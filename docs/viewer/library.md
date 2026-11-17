@@ -199,8 +199,8 @@ the list with ↑ ↓ and the pictures follow at once: the files near the select
   a plot saved later). It changes only when you ask:
     - **Update preview** (right-click the file; several selected files: **Update N previews**)
       draws it again from the file as it is now, by the rule above, so it picks up a plot saved
-      in the file since. On a file with a picture chosen in Explore it asks first, because that
-      picture can't be drawn again.
+      in the file since. It asks nothing, also on a file with a picture chosen in Explore: that
+      picture is replaced too (choose it again in Explore to get it back).
     - **Use as Library picture** in Explore (below).
 - **Choose a file's picture:** open it in Explore, show what you want (panels, zoom, operations),
   then **⋯ → Use as Library picture** (at the top). The Library then shows that picture, "Chosen in

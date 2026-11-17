@@ -1685,7 +1685,7 @@ function PreviewBox({ path, version, stopped = false }: { path: string; version:
             <>
               Chosen in Explore on {dateTime(preview.chosen_at)}
               {preview.changed_since && <span className="warn"> — before the file last changed; choose again in Explore to show its data now</span>}
-              .{" "}
+              . Right-click → Update preview draws it again as a file is first shown.{" "}
               <button className="link" onClick={reset} title="Show the automatic preview again, drawn of the file as it is now">
                 Reset preview
               </button>

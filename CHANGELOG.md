@@ -16,6 +16,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   it off, Reset view on; Settings → Explore → **When the data changes** chooses how a panel starts.
 - **Size of points** (Settings → Explore): Show points' dots are Small (3 screen pixels, about as
   before) or Large (4). Explore only; dense curves' dots still shrink to the line.
+- **Update preview asks nothing** (Library): it draws the picture again at once, also on a file
+  whose picture was chosen in Explore (before, a question came first).
 - **Check boxes and radio buttons keep their size** everywhere: an operation with a long name
   ("Subtract the mean") squeezed its box narrower than the others. A long name wraps instead.
 - **A development build says which commit it is**: `lbd-view --version`, Settings → About and the
