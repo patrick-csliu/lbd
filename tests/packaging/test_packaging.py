@@ -179,13 +179,10 @@ def test_python_version():
 @pytest.mark.parametrize("script", ["install.sh", "uninstall.sh"])
 def test_linux_scripts_parse(script):
     """`sh -n`: the Linux install scripts have no syntax errors (needs a POSIX shell)."""
-    import shutil
     import subprocess
     from pathlib import Path
 
-    sh = shutil.which("sh") or shutil.which("bash")
-    if not sh:
-        pytest.skip("no POSIX shell here")
+    sh = _posix_shell()
     path = Path(__file__).resolve().parents[2] / "packaging" / "linux" / script
     r = subprocess.run([sh, "-n", str(path)], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
@@ -204,12 +201,37 @@ def test_windows_installer_asks_for_shortcuts():
 
 
 def _posix_shell():
+    """A POSIX shell to run the Linux and macOS install scripts with. On Windows: Git for Windows'
+    own sh.exe, found next to git (from PowerShell, `sh` is often not on PATH and `bash` is the
+    WSL launcher in WindowsApps, which runs Linux with Windows paths: plan 19, 19.3); never a bash
+    from WindowsApps or System32. Elsewhere: sh or bash. None: the test is skipped, saying why."""
+    import os
     import shutil
+    import sys
+    from pathlib import Path
 
-    sh = shutil.which("sh") or shutil.which("bash")
-    if not sh:
-        pytest.skip("no POSIX shell here")
-    return sh
+    def wsl_launcher(p):
+        low = str(p).lower()
+        return "windowsapps" in low or "system32" in low
+
+    if sys.platform != "win32":
+        sh = shutil.which("sh") or shutil.which("bash")
+        if not sh:
+            pytest.skip("no POSIX shell here")
+        return sh
+    candidates = []
+    git = shutil.which("git")
+    if git:
+        root = Path(git).resolve().parent.parent              # <Git>/cmd/git.exe or <Git>/bin/git.exe
+        candidates += [root / "usr" / "bin" / "sh.exe", root / "bin" / "sh.exe"]
+    for base in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)"), os.environ.get("LOCALAPPDATA")):
+        if base:
+            candidates += [Path(base) / "Git" / "usr" / "bin" / "sh.exe", Path(base) / "Programs" / "Git" / "usr" / "bin" / "sh.exe"]
+    candidates += [shutil.which("sh"), shutil.which("bash")]
+    for c in candidates:
+        if c and Path(c).is_file() and not wsl_launcher(c):
+            return str(c)
+    pytest.skip("no POSIX shell here (Git for Windows' sh.exe not found; the WSL launcher can't run these tests)")
 
 
 def linux_package(folder, version):
@@ -235,8 +257,15 @@ def linux_package(folder, version):
 def linux_home(tmp_path):
     home = tmp_path / "home"
     (home / "Desktop").mkdir(parents=True, exist_ok=True)
+    import os
+    from pathlib import Path
+
+    # the shell's own tools (dirname, mkdir, …) first: from PowerShell, Git's usr/bin isn't on PATH
+    # (Git keeps shasum in usr/bin/core_perl, as Git Bash's own PATH has it)
+    shell_dir = Path(_posix_shell()).parent
+    tools = [str(d) for d in (shell_dir, shell_dir / "core_perl") if d.is_dir()]
     env = {"HOME": str(home), "XDG_DATA_HOME": str(home / "data"), "XDG_CONFIG_HOME": str(home / "config"),
-           "PATH": __import__("os").environ["PATH"]}
+           "PATH": os.pathsep.join(tools + [os.environ["PATH"]])}
     return home, env
 
 
@@ -525,8 +554,10 @@ def test_install_macos_sh_checks_the_checksum(tmp_path):
     arch = {"x86_64": "x86_64", "arm64": "arm64"}.get(_arch())
     if not arch:
         pytest.skip("the macOS script knows only arm64 and x86_64")
-    # the script uses macOS's shasum; Git's sh on Windows may have none (GitHub's runners don't)
-    if subprocess.run([sh, "-c", "command -v shasum"], capture_output=True).returncode != 0:
+    # the script uses macOS's shasum; Git's sh on Windows may have none (GitHub's runners don't).
+    # Looked for with the PATH the script gets (the shell's own tools first)
+    _, env = linux_home(tmp_path)
+    if subprocess.run([sh, "-c", "command -v shasum"], capture_output=True, env=env).returncode != 0:
         pytest.skip("no shasum here (macOS has it)")
     name = f"LBD-Viewer-1.3.0-macos-{arch}.dmg"
     release = fake_release(tmp_path / "release", {name: b"a disk image"})
