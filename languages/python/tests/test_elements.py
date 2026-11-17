@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 import lbd
+import lbd.plot as lp
 
 
 @pytest.fixture()
@@ -290,3 +291,58 @@ def test_the_flat_view_has_an_axis_per_dimension():
     assert flat.axes["cov[2]"].label == "cov dimension 2"
     assert flat.values["cov"].data is d.values["cov"].data          # shared, not copied
     assert _flat_view(flat) is flat and list(d.axes) == ["x"]
+
+
+def tomography():
+    d = lbd.Dataset()
+    d.add_axis("amp", np.arange(4.0))
+    d.add_value("bloch", np.arange(12.0).reshape(4, 3), axes="amp", shape=(3,), elements=["x", "y", "z"],
+                label="Bloch vector")
+    d.add_value("cov", np.arange(16.0).reshape(4, 2, 2), axes="amp", shape=(2, 2), elements=[["I", "Q"], ["I", "Q"]],
+                label="Covariance")
+    d.add_value("t3", np.zeros((4, 2, 2, 2)), axes="amp", shape=(2, 2, 2))
+    return d
+
+
+@pytest.mark.parametrize("value, offered", [("bloch", {"curve", "bars", "scatter"}),
+                                            ("cov", {"matrix", "bars3d", "curve"}), ("t3", set())])
+def test_each_data_point_offers_its_plot_types(value, offered):
+    """Plan 19 (19.16): a vector Curves, Bars, Scatter; a matrix Matrix, 3D bars, Curves; three or
+    more dimensions none. A type not offered says why and which are; lp.plot says the same."""
+    from lbd.plot import render
+
+    d = render.flat(tomography())
+    for name, kind in render.kinds.KINDS.items():
+        why = kind.fits(d, value)
+        assert (why is None) == (name in offered), (name, why)
+        if why and offered:
+            assert "isn't offered for a value whose data point is" in why and "it can be shown as" in why
+        elif why:
+            assert "read them with lbd.load" in why
+    with pytest.raises(render.RenderError, match="Map isn't offered"):
+        lp.plot(tomography(), "heatmap", "bloch")
+
+
+def test_curves_of_a_matrix_are_one_per_entry_all_named():
+    from lbd.plot import render
+    from lbd.plot.style import Style
+
+    d = tomography()
+    spec = render.resolve_spec(d, {"values": ["cov"], "kind": "curve"}, warn_unused=False)
+    assert spec["series"] == "cov[1·2]" and spec["slices"] == []
+    model = render.prepare_curves(render.for_kind(d, "curve"), spec, Style())
+    assert [label for _, label in model.lines] == ["I·I", "I·Q", "Q·I", "Q·Q"]
+    assert np.array_equal(render.for_kind(d, "curve").values["cov"].data[:, 1], d.values["cov"].data[:, 0, 1])
+
+
+def test_scatter_of_a_vector_draws_one_element_against_another():
+    from lbd.plot import render
+
+    d = tomography()
+    spec = render.resolve_spec(d, {"values": ["bloch"], "kind": "scatter"}, warn_unused=False)
+    assert (spec["values"], spec["x"], spec["color"]) == (["bloch.y"], "bloch.x", "amp")    # by the sweep
+    ax = lp.plot(d, "scatter", "bloch.z", x="bloch.x").axes[0]
+    assert ax.get_xlabel() == "Bloch vector x" and ax.get_ylabel() == "Bloch vector z"
+    xs, ys = np.concatenate([np.asarray(c.get_offsets()) for c in ax.collections]).T   # a collection per colour step
+    assert np.array_equal(xs, d.values["bloch"].data[:, 0]) and np.array_equal(ys, d.values["bloch"].data[:, 2])
+    assert render.needed_values(d, spec) == ["bloch"]                   # read from the file: the vector

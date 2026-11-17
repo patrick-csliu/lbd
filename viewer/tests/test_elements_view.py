@@ -26,8 +26,10 @@ def test_a_vector_per_point_is_curves_against_the_sweep(files):
     model = rnd.prepare_curves(d, spec, Style())
     assert [label for _, label in model.lines] == ["x", "y", "z"]
     cov = rnd.resolve_spec(d, {"values": ["cov"]}, warn_unused=False)
-    assert cov["kind"] == "curve" and cov["x"] == "amp" and cov["series"] == "cov[1]"
-    assert any(s["axis"] == "cov[2]" and s["text"] == "I" and s["elements"] == ["I", "Q"] for s in cov["slices"])
+    # a matrix per point (19.16): one curve per entry, every one named, no slider
+    assert cov["kind"] == "curve" and cov["x"] == "amp" and cov["series"] == "cov[1·2]" and cov["slices"] == []
+    entries = rnd.prepare_curves(rnd.for_kind(d, "curve"), cov, Style())
+    assert [label for _, label in entries.lines] == ["I·I", "I·Q", "Q·I", "Q·Q"]
 
 
 def test_an_axis_with_elements_names_its_ticks_and_legend(files):

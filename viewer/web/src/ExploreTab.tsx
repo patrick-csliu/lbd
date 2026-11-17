@@ -1,4 +1,4 @@
-import { drawnAxes, drawnAxesOf } from "./api";
+import { drawnAxes, drawnAxesOf, vectorElement } from "./api";
 import { CSSProperties, DragEvent, KeyboardEvent, MouseEvent, MutableRefObject, ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useResizable } from "./resizable";
 import NumberRange from "./NumberRange";
@@ -1246,7 +1246,8 @@ function ExploreControls({ heading, info, resolved, settings, updateSpec, update
   const Controls = kindOf(kind).controls;
   const Display = kindOf(kind).display; // the plot type's look options (16.47)
   const values = r.values ?? [];
-  const first = info.values.find((v) => v.name === values[0]);
+  const element = vectorElement(info, values[0]); // a vector's element in a scatter plot: bloch.y (19.16)
+  const first = info.values.find((v) => v.name === values[0]) ?? element?.value;
   const byName = new Map(info.values.map((v) => [v.name, v]));
   // a variable sweep's curves: the axes and values as drawn, on their real axes (16.41)
   const real = r.real_axes;
@@ -1298,7 +1299,7 @@ function ExploreControls({ heading, info, resolved, settings, updateSpec, update
       <fieldset className="field">
         <legend>{kind === "heatmap" ? "Value" : "Values"}</legend>
         {plottable.map((v) => {
-          const on = values.includes(v.name);
+          const on = values.includes(v.name) || element?.value.name === v.name;
           // a histogram overlays values of one unit
           const fits = !first || v.name === first.name || (kind === "curve" && axesOf(v).includes(along ?? "")) || (kind === "histogram" && unitOf(v) === unitOf(first)) || (kind === "scatter" && r.complex !== "iq" && v.axes.join() === first.axes.join());
           // a panel shows two units (left and right axis); a third goes in another panel
@@ -1341,7 +1342,7 @@ function ExploreControls({ heading, info, resolved, settings, updateSpec, update
       )}
 
       {/* the axes as one block: the same drop-downs in the same place for curves and maps */}
-      {!row.ownData && !row.noAxes && r.complex !== "iq" && (
+      {!row.ownData && !row.noAxes && r.complex !== "iq" && !element && (
       <div className={"field axes-field" + (kind === "heatmap" ? " two" : "")} role="group" aria-label="Axes">
         <span>Axes</span>
         <div className="axes-grid">

@@ -181,8 +181,17 @@ values (without a unit), so with them the panel has one axis.
   them instead of its numbers: as tick labels, in the legend, in cursor read-outs and on its
   slider. Type an element into the slider's box to go to it.
 - A value whose **data points are vectors or matrices** (a Bloch vector `x, y, z`, an I/Q
-  covariance) opens as one curve per element against the sweep; a matrix's second dimension gets
-  a slider.
+  covariance) opens as curves against the sweep: one per element of a vector, one per entry of a
+  matrix (named `I·I`, `I·Q`, `Q·I`, `Q·Q`). Only the plot types that mean something for it are
+  offered:
+
+    | Data point | Offered |
+    |---|---|
+    | vector | **Curves**; **Bars** (its elements at one sweep point); **Scatter**: one element against another (**Horizontal element**, **Vertical element**), coloured by the sweep |
+    | matrix | **Matrix**; **3D bars**; **Curves** (one per entry) |
+    | 3 or more dimensions | none: read them with `lbd.load` |
+
+    The others are greyed in **Plot** with the reason.
 
 ## Plot types
 

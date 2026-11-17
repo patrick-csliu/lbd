@@ -110,7 +110,7 @@ def _steps_of(v: Any, sel: Tuple[Any, ...], axis: str, shape: Tuple[int, ...]) -
 def iter_points(d: Any, spec: Dict[str, Any], block: int = BLOCK) -> Iterator[Tuple[int, np.ndarray, np.ndarray, Optional[np.ndarray], Optional[np.ndarray]]]:
     """Every point shown, part by part, never a whole value: (series, x, y, Colour by step or None,
     colour number or None), in stored units."""
-    d = flat(d)
+    d = element_values(flat(d))       # a vector's elements: values of their own (19.16)
     mode = spec["complex"]
     colour = spec.get("color")
     if colour == "none":
@@ -150,7 +150,7 @@ def prepare_scatter(d: Any, spec: Dict[str, Any], style: Style, big: Optional[Sp
     Viewer counts them per pixel, part by part). `whole_span`: the unit prefixes are chosen from
     the numbers at every slider position, not only the ones shown, so they stay while a slider
     moves (Explore, 16.49); the model's `whole` then holds their ranges."""
-    d = flat(d)
+    d = element_values(flat(d))       # a vector's elements: values of their own (19.16)
 
     def points_of(d_: Any, spec_: Dict[str, Any], name: str) -> Points:
         return _no_points(d_.values[name]) if big is not None else read_points(d_, spec_, name)
@@ -517,9 +517,54 @@ def _draw_density(fig: Any, ax: Any, model: ScatterModel, style: Style, image: n
     return drawn, ScalarMappable(norm=mcolors.LogNorm(1, max(top, 2)), cmap=scale)
 
 
+def element_names(v: Any) -> List[str]:
+    """The names a vector data point's elements get as values of their own in a scatter plot:
+    `bloch.x`, `bloch.y`, `bloch.z` (its elements' texts, else 1, 2, 3)."""
+    texts = (v.elements[0] if getattr(v, "elements", None) and v.elements[0] else None) or         [str(k + 1) for k in range(v.point_shape[0])]
+    return [f"{v.name}.{t}" for t in texts]
+
+
+def element_values(d: Any) -> Any:
+    """`d` (a flat view) with each element of a vector data point as a value of its own over the
+    sweep (plan 19, 19.16): scatter draws one element against another (`bloch.x` against
+    `bloch.z`), coloured by the sweep. The vector stays; values without one are shared."""
+    import copy
+    import dataclasses
+
+    vectors = [v for v in d.values.values() if len(getattr(v, "point_shape", ()) or ()) == 1
+               and v.axes and getattr(d.axes.get(v.axes[-1]), "point_of", None)]
+    if not vectors:
+        return d
+    out = copy.copy(d)
+    out.values = dict(d.values)
+    for v in vectors:
+        texts = [n.split(".", 1)[1] for n in element_names(v)]
+        sweep = list(v.axes[:-1])
+        for k, (name, text) in enumerate(zip(element_names(v), texts)):
+            if name in d.values:
+                continue
+            out.values[name] = dataclasses.replace(
+                v, name=name, label=f"{v.label} {text}", axes=sweep, dims=[(a,) for a in sweep],
+                data=None if v.data is None else np.asarray(v.data)[..., k],
+                measured=None if v.measured is None else np.asarray(v.measured)[..., k],
+                shape=tuple(v.shape[:-1]), point_shape=(), elements=[], point_labels=[])
+    return out
+
+
 def resolve(d, out, values, pick, spec, index_in, warn_unused, file_spec=None) -> Dict[str, Any]:
     file_spec = file_spec or {}
     first = d.values[values[0]]
+    vector_x = None
+    if len(getattr(first, "point_shape", ()) or ()) == 1:
+        # a vector per point: one element against another (19.16), at first the second against
+        # the first, coloured by the sweep
+        names = [n for n in element_names(first) if n in d.values]
+        if not names:
+            raise RenderError(f"'{first.name}' holds a vector per point; Scatter draws its elements against "
+                              "each other in a view made for it (lbd.plot does this by itself)")
+        values = out["values"] = [names[min(1, len(names) - 1)]]
+        vector_x = names[0]
+        first = d.values[values[0]]
     axes = list(first.axes)
     same_shape = [n for n, v in d.values.items() if v.axes == axes]   # values usable point by point
     if out["complex"] == "iq":
@@ -540,7 +585,7 @@ def resolve(d, out, values, pick, spec, index_in, warn_unused, file_spec=None) -
                                   f"or a value with the same axes ({[n for n in same_shape if n not in values]})")
             return x
 
-        x = pick("x", check_x, ([a for a in _swept(first) if not _is_point(d, a)] or _swept(first) or axes)[-1])
+        x = pick("x", check_x, vector_x or ([a for a in _swept(first) if not _is_point(d, a)] or _swept(first) or axes)[-1])
         out["x"] = x
         for name in values[1:]:
             v = d.values[name]
@@ -556,7 +601,9 @@ def resolve(d, out, values, pick, spec, index_in, warn_unused, file_spec=None) -
                               f"or a value with the same axes {same_shape}")
         return c
 
-    color = pick("color", check_color, None)
+    # an element of a vector (bloch.z): coloured by the sweep at first, which a scatter of two elements hides
+    element = "." in first.name and first.name.rsplit(".", 1)[0] in d.values
+    color = pick("color", check_color, axes[-1] if (vector_x or element) and axes else None)
     if color:
         for name in out["values"][1:]:
             if d.values[name].axes != axes:

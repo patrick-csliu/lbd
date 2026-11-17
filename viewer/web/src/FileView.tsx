@@ -1,4 +1,4 @@
-import { drawnAxes, drawnAxesOf } from "./api";
+import { drawnAxes, drawnAxesOf, vectorElement } from "./api";
 import { kindOf } from "./plotKinds";
 import { clockTime } from "./libraryColumns";
 import { PlotKindSelect } from "./PlotKindSelect";
@@ -524,7 +524,8 @@ function PlotControls({ info, resolved, update, styles, defaultStyle, preset, se
   const logScales = kindRow.scales ?? ["x", "y"];
   const valuesByName = Object.fromEntries(info.values.map((v) => [v.name, v]));
   const selected = resolved.values ?? [];
-  const first = valuesByName[selected[0]];
+  const element = vectorElement(info, selected[0]); // a vector's element in a scatter plot: bloch.y (19.16)
+  const first = valuesByName[selected[0]] ?? element?.value;
   // a variable sweep's curves: the axes and values as drawn, on their real axes (16.41)
   const real = resolved.real_axes;
   const axesOf = (v: ValueInfo) => real?.values[v.name] ?? drawnAxesOf(v);
@@ -633,7 +634,7 @@ function PlotControls({ info, resolved, update, styles, defaultStyle, preset, se
             <div className="checks">
               {here.map((v) => (
                 <label key={v.name} className="check">
-                  <input type="checkbox" checked={selected.includes(v.name)} onChange={(e) => toggleValue(v.name, e.target.checked)} />
+                  <input type="checkbox" checked={selected.includes(v.name) || element?.value.name === v.name} onChange={(e) => toggleValue(v.name, e.target.checked)} />
                   {v.label}
                   <span className="muted small"> ({v.axes.join(", ")})</span>
                 </label>
@@ -688,7 +689,7 @@ function PlotControls({ info, resolved, update, styles, defaultStyle, preset, se
           </label>
         )}
 
-        {kind === "scatter" && resolved.complex !== "iq" && (
+        {kind === "scatter" && resolved.complex !== "iq" && !element && (
           <label className="field">
             <span>Horizontal axis</span>
             <select value={resolved.x ?? ""} onChange={(e) => update({ x: e.target.value, index: {} })}>

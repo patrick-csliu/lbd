@@ -73,12 +73,52 @@ class RenderWarning(lbd.LBDWarning):
 
 def for_kind(d: "lbd.Dataset", kind: str) -> "lbd.Dataset":
     """The view of `d` that plot kind `kind` draws: curves see a variable sweep of two levels on
-    its real axes (`lbd.groups.curve_view`, 16.41); every other kind sees the flat view."""
+    its real axes (`lbd.groups.curve_view`, 16.41) and a matrix per data point as one curve per
+    entry (`matrix_entries`); every other kind sees the flat view."""
     if kind == "curve":
         from lbd.groups import curve_view
 
-        return curve_view(d)
+        return matrix_entries(curve_view(d))
+    if kind == "scatter":
+        from .scatter import element_values
+
+        return element_values(flat(d))
     return flat(d)
+
+
+def matrix_entries(d: "lbd.Dataset") -> "lbd.Dataset":
+    """`d` (a flat view) with each matrix data point's two dimensions as one: its entries, row by
+    row, named "I·I", "I·Q" … from the dimensions' elements (else "1·1" …), so curves draw one
+    curve per entry, every one named (plan 19, 19.16; not a row with the column on a slider).
+    The axis is `<value>[1·2]`, marked `point_of`. Values without such a data point are shared."""
+    import copy
+    import dataclasses
+
+    from lbd import Axis
+
+    matrices = [v for v in d.values.values() if len(getattr(v, "point_shape", ()) or ()) == 2
+                and len(v.axes) >= 2 and all(getattr(d.axes.get(a), "point_of", None) for a in v.axes[-2:])]
+    if not matrices:
+        return d
+    out = copy.copy(d)
+    out.axes, out.values = dict(d.axes), dict(d.values)
+    for v in matrices:
+        rows, cols = (d.axes[a] for a in v.axes[-2:])
+        names = [r.elements or [str(i + 1) for i in range(len(r))] for r in (rows, cols)]
+        entries = Axis(f"{v.name}[1·2]", np.arange(len(rows) * len(cols)), label=f"{v.label} entry",
+                       elements=[f"{a}·{b}" for a in names[0] for b in names[1]], point_of=v.name)
+        out.axes[entries.name] = entries
+        n = len(entries)
+
+        def joined(a):
+            return None if a is None else np.asarray(a).reshape(np.shape(a)[:-2] + (n,))
+
+        axes = list(v.axes[:-2]) + [entries.name]
+        out.values[v.name] = dataclasses.replace(
+            v, data=joined(v.data), measured=joined(v.measured), axes=axes, dims=[(a,) for a in axes],
+            shape=tuple(v.shape[:-2]) + (n,), point_shape=(n,), elements=[entries.elements],
+            point_labels=[f"{v.label} entry"])
+    return out
 
 
 def resolve_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], warn_unused: bool = True) -> Dict[str, Any]:
@@ -108,6 +148,8 @@ def resolve_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], warn_unused: 
     unknown = sorted(str(k) for k in spec if k not in SPEC_KEYS)
     if unknown:
         raise RenderError(f"unknown plot setting(s) {unknown}; allowed: {sorted(SPEC_KEYS)}")
+    if (spec.get("kind") or (getattr(d, "plot", None) or {}).get("kind")) == "scatter":
+        d = for_kind(d, "scatter")     # a vector's elements may be named: bloch.x (19.16)
     file_spec = d.plot if isinstance(d.plot, dict) else {}
     saved_kind = file_spec.get("kind")
     other_kind = (spec.get("kind") not in (None, "") and saved_kind not in (None, "", "auto")
@@ -192,6 +234,9 @@ def resolve_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], warn_unused: 
         return k
 
     kind = pick("kind", check_kind, check_kind("auto"))
+    if kind == "scatter":
+        d = for_kind(d, kind)          # a vector's elements as values of their own (19.16)
+        first = d.values[first.name]
     if kind == "curve":
         # curves draw a variable sweep on its real axes (16.41): the curve view of the dataset
         d = for_kind(d, kind)
@@ -1198,15 +1243,22 @@ def render_file(path, spec: Optional[Dict[str, Any]], style: Style, fmt: str = "
 
 
 def needed_values(d: "lbd.Dataset", resolved: Dict[str, Any]) -> List[str]:
+    """The values of the file a resolved plot reads (a vector's element, `bloch.x`, is `bloch`)."""
     d = flat(d)
-    names = list(resolved["values"])
+
+    def stored(n: str) -> str:
+        base = n.rsplit(".", 1)[0]
+        return base if n not in d.values and "." in n and base in d.values else n
+
+    names = list(dict.fromkeys(stored(n) for n in resolved["values"]))
     for key in ("x", "color"):
         n = resolved.get(key)
+        n = stored(n) if n else n
         if n and n in d.values and n not in names:
             names.append(n)
     kind = kinds.KINDS.get(resolved.get("kind"))
     if kind:
-        names += [n for n in kind.needs(resolved) if n not in names]
+        names += [n for n in (stored(m) for m in kind.needs(resolved)) if n not in names]
     return names
 
 

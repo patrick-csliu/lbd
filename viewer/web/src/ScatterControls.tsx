@@ -1,4 +1,4 @@
-import { drawnAxes, drawnAxesOf } from "./api";
+import { drawnAxes, drawnAxesOf, elementNames, vectorElement } from "./api";
 import { AxesChoice, ChoiceAxis, startingAxes } from "./AxesChoice";
 import { EqualAxes, GridTick } from "./CurveControls";
 import type { FileInfo, PlotSpec, ValueInfo } from "./api";
@@ -11,15 +11,42 @@ function axesOf(info: FileInfo, v: ValueInfo | undefined): ChoiceAxis[] {
   });
 }
 
-/** Where a new scatter plot starts: a complex value in the I/Q plane, then as `startingAxes`. */
+/** Where a new scatter plot starts: a complex value in the I/Q plane, then as `startingAxes`; a
+ * vector per point as the server starts it (its second element against its first, by the sweep). */
 function starting(info: FileInfo, v: ValueInfo | undefined): PlotSpec {
+  if (v?.point?.shape.length === 1) return {};
   return { ...startingAxes(axesOf(info, v)), ...(v?.complex ? { complex: "iq" } : {}) };
+}
+
+/** A vector per point (19.16): which element is drawn against which. */
+function ElementPair({ v, x, y, update }: { v: ValueInfo; x?: string; y?: string; update: KindControlsProps["update"] }) {
+  const names = elementNames(v);
+  const text = (n: string) => `${v.label || v.name} ${n.slice(v.name.length + 1)}`;
+  const choose = (label: string, value: string | undefined, set: (n: string) => void) => (
+    <label className="field">
+      <span>{label}</span>
+      <select aria-label={label} value={value ?? ""} onChange={(e) => set(e.target.value)}>
+        {names.map((n) => (
+          <option key={n} value={n}>
+            {text(n)}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  return (
+    <>
+      {choose("Horizontal element", x, (n) => update({ x: n }))}
+      {choose("Vertical element", y, (n) => update({ values: [n] }))}
+    </>
+  );
 }
 
 /** What a scatter plot shows besides x and y: Colour by, a slider or All per axis (Data). */
 function ScatterControls({ info, resolved, update, page }: KindControlsProps) {
-  const first = info.values.find((v) => v.name === resolved.values?.[0]);
-  const axes = axesOf(info, first);
+  const element = vectorElement(info, resolved.values?.[0]); // a vector's element: bloch.y (19.16)
+  const first = info.values.find((v) => v.name === resolved.values?.[0]) ?? element?.value;
+  const axes = axesOf(info, element ? { ...element.value, point: null } : first);
   const iq = resolved.complex === "iq";
   const color = resolved.color ?? "none";
   const drawn = !iq && resolved.x ? [resolved.x] : [];
@@ -29,7 +56,12 @@ function ScatterControls({ info, resolved, update, page }: KindControlsProps) {
   // Figure also colours by another value; a saved view doing so stays shown in Explore
   const sameAxes = info.values.filter((v) => v.axes.join() === first?.axes.join());
   const values = (page === "figure" ? sameAxes : sameAxes.filter((v) => v.name === color)).map((v) => ({ name: v.name, label: `${v.label || v.name} (value)` }));
-  return <AxesChoice axes={axes} color={color} all={all} drawn={drawn} values={values} onChange={update} />;
+  return (
+    <>
+      {element && <ElementPair v={element.value} x={resolved.x} y={resolved.values?.[0]} update={update} />}
+      <AxesChoice axes={axes} color={color} all={all} drawn={drawn} values={values} onChange={update} />
+    </>
+  );
 }
 
 /** How a scatter plot looks: equal axes, histograms beside it (Display, 16.47). */

@@ -459,6 +459,25 @@ export function drawnAxes(info: FileInfo): AxisInfo[] {
   return out;
 }
 
+/** A vector data point's elements as values of their own in a scatter plot (19.16): "bloch.x",
+ * "bloch.y" … (the elements' texts, else 1, 2 …; as lbd.plot.scatter.element_names). */
+export function elementNames(v: ValueInfo): string[] {
+  const p = v.point;
+  if (!p || p.shape.length !== 1) return [];
+  const texts = p.elements[0] ?? Array.from({ length: p.shape[0] }, (_, k) => String(k + 1));
+  return texts.map((t) => `${v.name}.${t}`);
+}
+
+/** The vector value and element number of a scatter plot's "bloch.y", or undefined. */
+export function vectorElement(info: FileInfo, name: string | undefined): { value: ValueInfo; k: number } | undefined {
+  if (!name || info.values.some((v) => v.name === name)) return undefined;
+  for (const v of info.values) {
+    const k = elementNames(v).indexOf(name);
+    if (k >= 0) return { value: v, k };
+  }
+  return undefined;
+}
+
 /** A value's dimensions as plots draw them: its sweep axes, then its data point's. */
 export function drawnAxesOf(v: ValueInfo): string[] {
   return [...v.axes, ...(v.point?.dims ?? []).map((a) => a.name)];

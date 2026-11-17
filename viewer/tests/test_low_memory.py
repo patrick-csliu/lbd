@@ -43,7 +43,7 @@ def test_every_file_opens_and_previews_with_no_free_memory(monkeypatch, tmp_path
         s = open_quietly(p)
         assert not s.summarised, p
         assert s.take_notes() == [], p                 # nothing to tell about small files
-        heatmaps = [n for n, v in lbd.info(p).values.items() if len(v.shape) >= 2]
+        heatmaps = [n for n, v in lbd.info(p).values.items() if len(v.shape) >= 2 and not v.point_shape]
         if heatmaps:
             open_quietly(p, {"values": [heatmaps[0]], "kind": "heatmap"})
         open_quietly(p, saved_view=False, summarise=False, bare=True)     # the Library's preview

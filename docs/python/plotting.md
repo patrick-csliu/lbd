@@ -271,6 +271,12 @@ fig = lp.quick(t, {"data": np.sin(2e7 * t), "fit": 0.9 * np.sin(2e7 * t)},
 [`lp.table`][lbd.plot.table] gives the numbers a curve plot or heat map shows (the complex mode
 applied, the series and slices chosen), with the same arguments as `lp.plot`. This is what LBD
 Viewer's **Save as CSV** writes ([Explore](../viewer/explore.md#getting-data-out)).
+A value whose data points are vectors or matrices is drawn only as what means something for it: a
+vector as `"curve"`, `"bars"` or `"scatter"` (one element against another, named `bloch.x`,
+`bloch.y` …: `lp.plot(d, "scatter", "bloch.z", x="bloch.x")`, coloured by the sweep), a matrix as
+`"matrix"`, `"bars3d"` or `"curve"` (one curve per entry). Another type is refused with the reason
+and the types that are offered.
+
 `to_csv` writes one data point per row, or for 2-D data a table (matrix):
 
 ```python

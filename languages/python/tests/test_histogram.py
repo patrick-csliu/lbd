@@ -303,8 +303,8 @@ def test_every_mock_file_with_numbers_draws(tmp_path):
     for path in mock_values.write_all(tmp_path, small=True):
         d = lbd.load(path)
         f = rnd.flat(d)
-        names = [n for n in f.values if hist.fits(f, n) is None]
-        assert names, path.name
+        names = [n for n in f.values if rnd.kinds.KINDS["histogram"].fits(f, n) is None]   # a data point: not offered
+        assert names or all(f.values[n].point_shape for n in f.values), path.name   # data points: none
         for name in names:
             with warnings.catch_warnings():                # variable sweeps: "all its points are counted"
                 warnings.simplefilter("ignore", rnd.RenderWarning)

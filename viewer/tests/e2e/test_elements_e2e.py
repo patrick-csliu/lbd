@@ -1,6 +1,8 @@
 """Elements and data points (format 1.2, plan 6a) in a real browser: a slider over a data point's
 dimension shows and takes its element, and the axes table lists elements."""
 
+import lbd
+import numpy as np
 from pageui import row
 from playwright.sync_api import expect
 from test_explore_e2e import explore, frames
@@ -10,12 +12,18 @@ def shown(page):
     return explore(page).locator(".tab-body:not([hidden])")
 
 
-def test_a_slider_shows_and_takes_an_element(viewer, values_files, new_page):
+def test_a_slider_shows_and_takes_an_element(viewer, new_page):
+    """An axis with elements on a slider (a matrix's entries are curves since 19.16, no slider)."""
+    d = lbd.Dataset(title="Quadratures")
+    d.add_axis("quadrature", elements=["I", "Q"], label="Quadrature")
+    d.add_axis("t", np.linspace(0, 1, 5))
+    d.add_axis("f", np.linspace(0, 1, 6))
+    d.add_value("v", np.zeros((2, 5, 6)), axes=["quadrature", "t", "f"])
+    d.plot = {"kind": "heatmap", "x": "f", "y": "t"}
+    d.save(viewer.data / "quadratures.lbd")
     page = new_page("Explore")
-    frames(page, lambda: row(page, "12 tomography.lbd").dblclick())
-    expect(shown(page).locator(".panel")).to_have_count(2)                  # Bloch vector, covariance
-    shown(page).locator(".panel").nth(1).click(position={"x": 5, "y": 5})
-    box = shown(page).get_by_label("Covariance column value")             # from point_labels (19.16)
+    frames(page, lambda: row(page, "quadratures.lbd").dblclick())
+    box = shown(page).get_by_label("Quadrature value")
     expect(box).to_have_value("I")
     box.fill("q")
     frames(page, lambda: box.press("Enter"))

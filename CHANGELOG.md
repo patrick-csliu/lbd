@@ -18,6 +18,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **`Axis.role` is gone** (Python): every axis in a dataset is swept. Plots name a data point's
   dimensions `bloch[1]`, `cov[1]`, `cov[2]` (files from LBD 2.0 keep `bloch_dim1` …, so their saved
   views still fit).
+- **A data point offers the plot types that mean something for it**: a vector Curves, Bars and
+  Scatter (new: one element against another, e.g. Bloch x against z, coloured by the sweep); a
+  matrix Matrix, 3D bars and Curves (now one curve per entry, every one named, `I·I` …, instead of
+  a row with the column on a slider); three or more dimensions none. The others are greyed with the
+  reason, and `lp.plot` refuses them saying which are offered.
 - **Values & axes lists only swept axes** (viewer): a data point is described in a new **Data
   point** column ("vector of 3: x, y, z", "2 × 2 matrix: row I, Q × column I, Q"); sliders over a
   data point's dimension are named from `point_labels` ("Covariance column").
