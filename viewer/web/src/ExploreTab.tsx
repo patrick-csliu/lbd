@@ -1,3 +1,4 @@
+import { drawnAxes, drawnAxesOf } from "./api";
 import { CSSProperties, DragEvent, KeyboardEvent, MouseEvent, MutableRefObject, ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useResizable } from "./resizable";
 import NumberRange from "./NumberRange";
@@ -445,7 +446,10 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
               const sliced = new Set(
                 opened
                   ? (opened.spec.slices ?? []).map((sl) => sl.axis)
-                  : (q.spec.values ?? []).flatMap((name) => infoRef.current?.values.find((v) => v.name === name)?.axes ?? []),
+                  : (q.spec.values ?? []).flatMap((name) => {
+                      const v = infoRef.current?.values.find((x) => x.name === name);
+                      return v ? drawnAxesOf(v) : [];
+                    }),
               );
               const same = Object.entries(moved).filter(([a, i]) => q.id !== id && sliced.has(a) && q.spec.index?.[a] !== i);
               if (!same.length) return q;
@@ -1246,9 +1250,9 @@ function ExploreControls({ heading, info, resolved, settings, updateSpec, update
   const byName = new Map(info.values.map((v) => [v.name, v]));
   // a variable sweep's curves: the axes and values as drawn, on their real axes (16.41)
   const real = r.real_axes;
-  const axesOf = (v: ValueInfo) => real?.values[v.name] ?? v.axes;
+  const axesOf = (v: ValueInfo) => real?.values[v.name] ?? drawnAxesOf(v);
   const label = (name: string) => {
-    const a = real?.axes.find((x) => x.name === name) ?? info.axes.find((x) => x.name === name) ?? byName.get(name);
+    const a = real?.axes.find((x) => x.name === name) ?? drawnAxes(info).find((x) => x.name === name) ?? byName.get(name);
     return a ? (a.label || a.name).replace(/ \(point number\)$/, r.levels || real ? "" : " (point number)") : name;
   };
   const plottable = info.values.filter((v) => v.shape.length > 0);

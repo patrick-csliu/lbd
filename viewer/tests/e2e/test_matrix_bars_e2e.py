@@ -200,7 +200,7 @@ def test_a_vector_as_bars_with_a_slider(viewer, new_page):
     page = new_page("Explore")
     frames(page, lambda: row(page, name).dblclick())
     frames(page, lambda: explore(page).get_by_label("Plot type").select_option("bars"))
-    expect(explore(page).get_by_label("Groups")).to_have_value("bloch_dim1")
+    expect(explore(page).get_by_label("Groups")).to_have_value("bloch[1]")
     expect(explore(page).get_by_label("Bars in a group")).to_have_value("none")
     expect(explore(page).locator(".controls").get_by_text("(point 1 of 6)")).to_be_visible()       # its slider
 

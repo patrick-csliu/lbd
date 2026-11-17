@@ -140,9 +140,9 @@ def row_from_summary(path: Path, root: str, st: os.stat_result, summary: Dict[st
     created = parse_created(summary.get("created"))
     if created:
         row["sort_time"], row["day"], row["date_from_file"] = created[0], created[1], 0
-    # the sweep: axes with more than one point that values lie on; not a data point's axes (format
-    # 1.2); a group's points count once, as many as its most points a value lies on (format 2.0)
-    used = [a for a in summary["axes"] if a.get("role") != "point" and any(a["name"] in v["axes"] for v in summary["values"])]
+    # the sweep: axes with more than one point that values lie on (a data point's dimensions are
+    # the value's, not axes); a group's points count once, as many as its most points a value lies on
+    used = [a for a in summary["axes"] if any(a["name"] in v["axes"] for v in summary["values"])]
     swept = [a for a in used if a["length"] > 1 and not a.get("group")]
     groups = {}
     for a in used:

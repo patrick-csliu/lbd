@@ -660,25 +660,32 @@ def variable_sweeps(real: "lbd.Dataset") -> Tuple[Dict[str, Dict[str, Any]], Dic
 
 def file_summary(d: "lbd.Dataset") -> Dict[str, Any]:
     sweeps, swept_values = variable_sweeps(d)      # the real axes of variable sweeps (16.42)
-    d = rnd.flat(d)                     # the page shows one axis per dimension, a data point's too
+    d = rnd.flat(d)                     # a group's level as one axis; a data point's dimensions apart
+    point = lambda name: d.axes[name].point_of is not None    # noqa: E731 (a dimension of a data point)
     # HDF5 lists group members alphabetically; show axes in the order the values use them.
     order: List[str] = []
     for v in d.values.values():
-        order += [a for a in v.axes if a not in order]
-    order += [a for a in d.axes if a not in order]
-    axes = []
-    for a in (d.axes[n] for n in order):
+        order += [a for a in v.axes if a not in order and not point(a)]
+    order += [a for a in d.axes if a not in order and not point(a)]
+
+    def axis(a) -> Dict[str, Any]:
         data = np.asarray(a.data)
         finite = data[np.isfinite(data)] if data.dtype.kind == "f" else data
-        axes.append({
+        return {
             "name": a.name, "unit": a.unit, "label": a.label, "length": int(data.size), "dtype": str(data.dtype),
-            "elements": a.elements, "role": a.role, "group": a.group,
+            "elements": a.elements, "group": a.group,
             "min": jsonable(finite.min()) if finite.size else None,
             "max": jsonable(finite.max()) if finite.size else None,
             **({"variable": sweeps[a.name]} if a.name in sweeps else {}),
-        })
-    values = [{"name": v.name, "unit": v.unit, "label": v.label, "axes": v.axes, "shape": list(v.shape),
-               "point_axes": [a for a in v.axes if d.axes[a].role == "point"],
+        }
+
+    # the sweep axes; a data point (plan 19, 19.16) is described with its value: its shape, the
+    # names of its positions and dimensions, and its dimensions as plots draw them (`dims`)
+    axes = [axis(d.axes[n]) for n in order]
+    values = [{"name": v.name, "unit": v.unit, "label": v.label, "axes": [a for a in v.axes if not point(a)],
+               "shape": list(v.shape),
+               "point": {"shape": list(v.point_shape), "elements": list(v.elements), "labels": list(v.point_labels),
+                         "dims": [axis(d.axes[a]) for a in v.axes if point(a)]} if v.point_shape else None,
                "dtype": v.dtype, "complex": v.dtype.startswith("complex"),
                **({"variable": swept_values[v.name]} if v.name in swept_values else {})} for v in d.values.values()]
     numbers = _single_numbers(d)

@@ -428,8 +428,6 @@ export interface AxisInfo {
   max: number | null;
   /** a text for each position (format 1.2), or null: numbered */
   elements?: string[] | null;
-  /** "point": an axis of a value's data point (format 1.2); null: a sweep axis */
-  role?: string | null;
   /** the axis group it is in (format 2.0): its points are listed with the group's other axes */
   group?: string | null;
   /** an axis of a variable sweep (16.42): its real label and range, its points in all, and below
@@ -445,12 +443,25 @@ export interface ValueInfo {
   shape: number[];
   dtype: string;
   complex: boolean;
-  /** the axes of one data point (format 1.2): the last of `axes` */
-  point_axes?: string[];
+  /** what each data point holds when it is more than one number (19.16): its shape, the names of
+   * its positions and of its dimensions, and its dimensions as plots draw and slide them */
+  point?: { shape: number[]; elements: (string[] | null)[]; labels: (string | null)[]; dims: AxisInfo[] } | null;
   /** a single number (no axes), as text with a unit prefix: "21 µs" */
   text?: string;
   /** a value on a variable sweep (16.42): its real axes, and its shape in steps */
   variable?: { axes: string[]; shape: string };
+}
+
+/** Every axis a plot can draw or slide: the sweep axes, then each data point's dimensions (19.16). */
+export function drawnAxes(info: FileInfo): AxisInfo[] {
+  const out = [...info.axes];
+  for (const v of info.values) for (const a of v.point?.dims ?? []) if (!out.some((x) => x.name === a.name)) out.push(a);
+  return out;
+}
+
+/** A value's dimensions as plots draw them: its sweep axes, then its data point's. */
+export function drawnAxesOf(v: ValueInfo): string[] {
+  return [...v.axes, ...(v.point?.dims ?? []).map((a) => a.name)];
 }
 
 export interface AxisValues {

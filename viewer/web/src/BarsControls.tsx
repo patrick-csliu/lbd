@@ -1,3 +1,4 @@
+import { drawnAxes, drawnAxesOf } from "./api";
 import { axisChoices, ComplexSelect } from "./KindFields";
 import type { ValueInfo } from "./api";
 import type { KindControlsProps, PlotKind } from "./plotKinds";
@@ -20,7 +21,7 @@ function BarsControls({ info, resolved: r, update }: KindControlsProps) {
   const axes = axisChoices(info, r, [r.x, r.series]);
   const anyComplex = values.some((n) => info.values.find((v) => v.name === n)?.complex);
   // a value joins the bars when it can stand beside them: on the same groups, or a single number too
-  const joins = (v: ValueInfo) => (v.shape.length === 0 ? singles : !singles && !!r.x && v.axes.includes(r.x));
+  const joins = (v: ValueInfo) => (v.shape.length === 0 ? singles : !singles && !!r.x && drawnAxesOf(v).includes(r.x));
   const toggle = (v: ValueInfo, on: boolean) => {
     if (on && !joins(v)) update({ values: [v.name], x: undefined, series: undefined, all: undefined, index: {} });
     else if (on) update({ values: [...values, v.name], series: undefined });
@@ -29,7 +30,7 @@ function BarsControls({ info, resolved: r, update }: KindControlsProps) {
   // every axis not drawn: a slider, or All (its points all go into each bar)
   const all = r.all ?? [];
   const notDrawn = [...(r.slices ?? []).map((s) => s.axis), ...all];
-  const others = info.axes.filter((a) => notDrawn.includes(a.name));
+  const others = drawnAxes(info).filter((a) => notDrawn.includes(a.name));
   const without = (a: string | undefined) => (all.includes(a ?? "") ? { all: all.filter((x) => x !== a) } : {});
   const setGroups = (a: string) => update(a === r.series ? { x: a, series: r.x } : { x: a, series: undefined, ...without(a) });
   const setAll = (a: string, on: boolean) => update({ all: on ? [...all, a] : all.filter((x) => x !== a) });

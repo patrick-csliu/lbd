@@ -1,3 +1,4 @@
+import { drawnAxes, drawnAxesOf } from "./api";
 import { useEffect, useState } from "react";
 import { AxesChoice } from "./AxesChoice";
 import type { KindControlsProps, PlotKind } from "./plotKinds";
@@ -35,8 +36,8 @@ function BinsField({ bins, onBins }: { bins: unknown; onBins: (bins: number | "a
 
 function axesOf(info: KindControlsProps["info"], resolved: KindControlsProps["resolved"]) {
   const first = info.values.find((v) => v.name === resolved.values?.[0]);
-  return (first?.axes ?? []).flatMap((name) => {
-    const a = info.axes.find((x) => x.name === name);
+  return (first ? drawnAxesOf(first) : []).flatMap((name) => {
+    const a = drawnAxes(info).find((x) => x.name === name);
     return a && !a.group ? [{ name, label: a.label || a.name, length: a.length, elements: a.elements }] : [];
   });
 }

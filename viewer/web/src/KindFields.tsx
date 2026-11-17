@@ -1,3 +1,4 @@
+import { drawnAxes } from "./api";
 import { useEffect, useState } from "react";
 import { api, FileInfo, PlotSpec } from "./api";
 import { COMPLEX_MODES } from "./FileView";
@@ -24,7 +25,7 @@ export function useValuesFor(path: string, kind: string): string[] | null {
 export function axisChoices(info: FileInfo, r: PlotSpec, drawn: (string | undefined)[]): { name: string; text: string }[] {
   const names = [...drawn.filter((a): a is string => !!a && a !== "none"), ...(r.slices ?? []).map((s) => s.axis)];
   const text = (name: string) => {
-    const a = info.axes.find((x) => x.name === name);
+    const a = drawnAxes(info).find((x) => x.name === name);
     return a?.label || (r.slices ?? []).find((s) => s.axis === name)?.label || name;
   };
   return [...new Set(names)].map((name) => ({ name, text: text(name) }));

@@ -1,11 +1,12 @@
+import { drawnAxes, drawnAxesOf } from "./api";
 import { AxesChoice, ChoiceAxis, startingAxes } from "./AxesChoice";
 import { EqualAxes, GridTick } from "./CurveControls";
 import type { FileInfo, PlotSpec, ValueInfo } from "./api";
 import type { KindControlsProps, PlotKind } from "./plotKinds";
 
 function axesOf(info: FileInfo, v: ValueInfo | undefined): ChoiceAxis[] {
-  return (v?.axes ?? []).flatMap((name) => {
-    const a = info.axes.find((x) => x.name === name);
+  return (v ? drawnAxesOf(v) : []).flatMap((name) => {
+    const a = drawnAxes(info).find((x) => x.name === name);
     return a && !a.group ? [{ name, label: a.label || a.name, length: a.length, elements: a.elements }] : [];
   });
 }

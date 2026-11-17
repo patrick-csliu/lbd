@@ -18,6 +18,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **`Axis.role` is gone** (Python): every axis in a dataset is swept. Plots name a data point's
   dimensions `bloch[1]`, `cov[1]`, `cov[2]` (files from LBD 2.0 keep `bloch_dim1` …, so their saved
   views still fit).
+- **Values & axes lists only swept axes** (viewer): a data point is described in a new **Data
+  point** column ("vector of 3: x, y, z", "2 × 2 matrix: row I, Q × column I, Q"); sliders over a
+  data point's dimension are named from `point_labels` ("Covariance column").
 
 - **A file being measured shows all of its data as it grows** (Explore). With all the data shown,
   the view stayed where the first picture was, so new points arrived outside it; now it follows

@@ -1,3 +1,4 @@
+import { drawnAxes, drawnAxesOf } from "./api";
 import { kindOf } from "./plotKinds";
 import { clockTime } from "./libraryColumns";
 import { PlotKindSelect } from "./PlotKindSelect";
@@ -189,7 +190,7 @@ export default function FileView(props: Props) {
 
   // Re-render whenever the view settings change (debounced; stale responses are dropped).
   // Single numbers (values without axes) aren't plotted; a file with nothing else shows a list.
-  const onlyNumbers = !!info && info.values.every((v) => v.axes.length === 0);
+  const onlyNumbers = !!info && info.values.every((v) => drawnAxesOf(v).length === 0);
 
   useEffect(() => {
     if (!plotted || !info || onlyNumbers) return;
@@ -526,14 +527,14 @@ function PlotControls({ info, resolved, update, styles, defaultStyle, preset, se
   const first = valuesByName[selected[0]];
   // a variable sweep's curves: the axes and values as drawn, on their real axes (16.41)
   const real = resolved.real_axes;
-  const axesOf = (v: ValueInfo) => real?.values[v.name] ?? v.axes;
+  const axesOf = (v: ValueInfo) => real?.values[v.name] ?? drawnAxesOf(v);
   const inStep = (a: string) => !!real?.axes.find((x) => x.name === a)?.in_step;
   const firstAxes = resolved.levels?.slice(-2) ?? (first ? axesOf(first) : []); // a variable sweep's map: its two inner levels
   const anyComplex = selected.some((n) => valuesByName[n]?.complex);
   // values with exactly the same axes as the first one: usable point by point in scatter plots
-  const sameShape = info.values.filter((v) => v.axes.length > 0 && v.axes.join(",") === firstAxes.join(","));
+  const sameShape = info.values.filter((v) => v.axes.length > 0 && drawnAxesOf(v).join(",") === firstAxes.join(","));
   const axisLabel = (name: string) => {
-    const a = real?.axes.find((x) => x.name === name) ?? info.axes.find((x) => x.name === name);
+    const a = real?.axes.find((x) => x.name === name) ?? drawnAxes(info).find((x) => x.name === name);
     return a ? `${a.label.replace(/ \(point number\)$/, resolved.levels || real ? "" : " (point number)")}${a.unit ? ` (${a.unit})` : ""}` : name;
   };
 
@@ -543,19 +544,19 @@ function PlotControls({ info, resolved, update, styles, defaultStyle, preset, se
   };
 
   // Axes with one point are fixed parameters (not swept): they don't count as dimensions.
-  const lengthOf = (axis: string) => (real?.axes.find((a) => a.name === axis) ?? info.axes.find((a) => a.name === axis))?.length ?? 0;
+  const lengthOf = (axis: string) => (real?.axes.find((a) => a.name === axis) ?? drawnAxes(info).find((a) => a.name === axis))?.length ?? 0;
   const sweptAxes = (v: ValueInfo) => v.axes.filter((a) => lengthOf(a) > 1);
   /** Whether a value can be drawn as plot kind k (the same rule as the renderer). */
-  const fits = (v: ValueInfo, k: string) => (k === "heatmap" ? sweptAxes(v).length >= 2 : v.axes.length > 0);
-  const numbers = info.values.filter((v) => v.axes.length === 0);
-  const withAxes = info.values.filter((v) => v.axes.length > 0);
+  const fits = (v: ValueInfo, k: string) => (k === "heatmap" ? sweptAxes(v).length >= 2 : drawnAxesOf(v).length > 0);
+  const numbers = info.values.filter((v) => drawnAxesOf(v).length === 0);
+  const withAxes = info.values.filter((v) => drawnAxesOf(v).length > 0);
   // Values that can join the plot: they share its horizontal axis (scatter: or its exact axes).
   const x = resolved.x;
   const joins = (v: ValueInfo) =>
     kind === "histogram"
       ? v.unit === first?.unit && v.complex === first?.complex // overlaid when they share a unit
       : kind === "scatter" && !(x && firstAxes.includes(x))
-        ? v.axes.join(",") === firstAxes.join(",")
+        ? drawnAxesOf(v).join(",") === firstAxes.join(",")
         : !!x && (real?.coordinates.includes(x) ? axesOf(v).join(",") === firstAxes.join(",") : axesOf(v).includes(x));
   const here = withAxes.filter(joins);
   const elsewhere = withAxes.filter((v) => !joins(v));
@@ -1013,6 +1014,15 @@ function pointsText(a: AxisInfo): string {
   return `${lo === hi ? lo : `${lo}–${hi}`} per step (${v.total} in all)`;
 }
 
+/** What a value's data point holds (19.16): "vector of 3: x, y, z", "2 × 2 matrix: row I, Q ×
+ * column I, Q", or "shape 2 × 3 × 4", with the names of positions and dimensions the file gives. */
+export function pointText(p: NonNullable<ValueInfo["point"]>): string {
+  const named = (k: string | null, el: string[] | null) => [k, el?.join(", ")].filter(Boolean).join(" ");
+  const parts = p.shape.map((_, k) => named(p.labels[k] ?? null, p.elements[k] ?? null));
+  const what = p.shape.length === 1 ? `vector of ${p.shape[0]}` : p.shape.length === 2 ? `${p.shape.join(" × ")} matrix` : `shape ${p.shape.join(" × ")}`;
+  return parts.some(Boolean) ? `${what}: ${parts.map((t) => t || "numbered").join(" × ")}` : what;
+}
+
 export function FileDetails({ info, metaFilter = false, layout = "explore", part = "all" }: { info: FileInfo; metaFilter?: boolean; layout?: "explore" | "library"; part?: "all" | "tables" | "meta" }) {
   const tables = part !== "meta", metaShown = part !== "tables";
   const [filter, setFilter] = useState("");
@@ -1020,7 +1030,8 @@ export function FileDetails({ info, metaFilter = false, layout = "explore", part
   const library = layout === "library";
   // the Library leaves out a column that is empty in every row (a file without units, labels …)
   const vCols = { label: !library || info.values.some((v) => v.label), unit: !library || info.values.some((v) => v.unit) };
-  const aCols = { label: !library || info.axes.some((a) => a.label || a.role === "point" || a.group), unit: !library || info.axes.some((a) => a.unit) };
+  const aCols = { label: !library || info.axes.some((a) => a.label || a.group), unit: !library || info.axes.some((a) => a.unit) };
+  const points = info.values.some((v) => v.point); // the Data point column: only when a value has one
   return (
     <div className={"details" + (library ? " library" : "")}>
       {!library && info.description && <p>{info.description}</p>}
@@ -1051,6 +1062,7 @@ export function FileDetails({ info, metaFilter = false, layout = "explore", part
             {vCols.label && <th>Label</th>}
             {vCols.unit && <th>Unit</th>}
             <th>Axes</th>
+            {points && <th>Data point</th>}
             <th>Shape</th>
             <th>Type</th>
           </tr>
@@ -1062,6 +1074,7 @@ export function FileDetails({ info, metaFilter = false, layout = "explore", part
               {vCols.label && <td data-label="Label">{v.label}</td>}
               {vCols.unit && <td data-label="Unit">{v.unit}</td>}
               <td data-label="Axes">{(v.variable?.axes ?? v.axes).join(", ") || "—"}</td>
+              {points && <td data-label="Data point">{v.point ? pointText(v.point) : ""}</td>}
               <td className="num" data-label="Shape">{v.variable ? v.variable.shape : v.shape.length ? v.shape.join(" × ") : `single number: ${v.text ?? "?"}`}</td>
               <td data-label="Type">{v.dtype}</td>
             </tr>
@@ -1087,7 +1100,6 @@ export function FileDetails({ info, metaFilter = false, layout = "explore", part
               <td><code>{a.name}</code></td>
               {aCols.label && <td data-label="Label">
                 {a.variable?.label ?? a.label}
-                {a.role === "point" && <span className="muted small"> (inside each data point)</span>}
                 {a.variable?.depends_on && (
                   <span className="muted small" title={`The points differ from one step of ${a.variable.depends_on} to the next`}>
                     {" "}(variable sweep: depends on {a.variable.depends_on})
