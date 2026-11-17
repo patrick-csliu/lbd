@@ -50,7 +50,11 @@ export const SECTIONS: { id: SettingsSection; title: string; settings: { id: str
   {
     id: "explore",
     title: "Explore",
-    settings: [{ id: "explore.line_traces", name: "Every trace at a cursor line, at most", words: "cursor vertical horizontal crossings markers traces limit" }],
+    settings: [
+      { id: "explore.line_traces", name: "Every trace at a cursor line, at most", words: "cursor vertical horizontal crossings markers traces limit" },
+      { id: "explore.when_data_changes", name: "When the data changes", words: "follow keep view zoom reset scale range autoscale" },
+      { id: "explore.point_size", name: "Size of points", words: "show points dots markers small large pixels" },
+    ],
   },
   {
     id: "memory",

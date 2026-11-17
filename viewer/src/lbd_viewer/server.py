@@ -54,7 +54,7 @@ from .updates import CheckError, Updates  # noqa: E402
 from . import export as csv_export  # noqa: E402
 from .explore import KINDS as EXPLORE_KINDS, ExploreClosed, ExploreError, ExploreSession, Sessions  # noqa: E402
 from .pages import PageError, Pages, UnknownPage  # noqa: E402
-from .config import (MEMORY_DEFAULTS, Config, ConfigError, Style, StyleError, _same_path, from_dict,  # noqa: E402
+from .config import (MEMORY_DEFAULTS, POINT_SIZES, Config, ConfigError, Style, StyleError, _same_path, from_dict,  # noqa: E402
                      previews_mode, section_defaults)
 
 CREATOR = f"LBD viewer {VERSION} (matplotlib {matplotlib.__version__})"
@@ -1519,7 +1519,8 @@ def create_app(state: AppState) -> FastAPI:
             preset = cfg.preset_for(body.preset, header.style_name, notes)
             style = cfg.resolve(preset=preset, file_style=header.style)
             s = ExploreSession(p, file_version(p), body.spec or {}, style, body.width, body.height, body.dpr,
-                               looks=lambda: cfg.settings()["explore"]["looks"])
+                               looks=lambda: cfg.settings()["explore"]["looks"],
+                               point_px=lambda: POINT_SIZES[cfg.settings()["explore"]["point_size"]])
         state.explore.add(s)
         return {"session": s.id, "spec": {**s.spec, "style_grid": s.style.figure.axes.grid.visible}, "kind": s.kind, "cells": getattr(s.model, "cells", None), "preset": preset,
                 "full": [list(s.full[0]), list(s.full[1])], "warnings": notes + warns + s.take_notes()}

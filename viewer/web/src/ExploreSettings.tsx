@@ -49,6 +49,14 @@ export function ExploreSettings({ settings, onSettings }: { settings: Settings; 
     }
   };
 
+  const setWhen = async (when: "follow" | "keep") => {
+    try {
+      onSettings(await api.setExplore({ when_data_changes: when }));
+    } catch (e) {
+      toast((e as Error).message, "error");
+    }
+  };
+
   const setPanels = async (n: number) => {
     try {
       onSettings(await api.setExplore({ new_panels: n }));
@@ -75,6 +83,16 @@ export function ExploreSettings({ settings, onSettings }: { settings: Settings; 
           <option value={6}>All values (up to 6)</option>
         </select>
       </Setting>
+      <Setting
+        id="explore.when_data_changes"
+        name="When the data changes"
+        help="An operation, a slider, other traces or new data in a file being measured. Follow the data: all of it is shown. Keep the view: it stays as it is, to compare before and after. Each panel has its own switch (beside Reset view); zooming in turns it off, Reset view on. This chooses how a new panel starts."
+      >
+        <select aria-label="When the data changes" value={settings.when_data_changes} onChange={(e) => setWhen(e.target.value as "follow" | "keep")}>
+          <option value="follow">Follow the data</option>
+          <option value="keep">Keep the view</option>
+        </select>
+      </Setting>
     </SettingsGroup>
     <SettingsGroup title="New plots start with">
       {Object.entries(settings.looks).flatMap(([kind, options]) =>
@@ -98,6 +116,26 @@ export function ExploreSettings({ settings, onSettings }: { settings: Settings; 
           );
         }),
       )}
+      <Setting
+        id="explore.point_size"
+        name="Size of points"
+        help="The dots of Show points on Curves: Small (3 screen pixels) or Large (4). Where a curve has more points than pixels, the dots shrink to the line's width either way. Explore only: the Figure page and exports draw the style's markers."
+      >
+        <select
+          aria-label="Size of points"
+          value={settings.point_size}
+          onChange={async (e) => {
+            try {
+              onSettings(await api.setExplore({ point_size: e.target.value as "small" | "large" }));
+            } catch (err) {
+              toast((err as Error).message, "error");
+            }
+          }}
+        >
+          <option value="small">Small (3 px)</option>
+          <option value="large">Large (4 px)</option>
+        </select>
+      </Setting>
       <p className="muted small">In Explore only; a tick under Display still changes one plot.</p>
     </SettingsGroup>
     <SettingsGroup title="Kept when a file is opened again">

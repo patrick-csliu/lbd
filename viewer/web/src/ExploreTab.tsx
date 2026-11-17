@@ -63,6 +63,8 @@ export interface PanelState {
   listOpen?: boolean;
   /** After "row / column as curve": the map to go back to. */
   back?: PlotSpec;
+  /** Follow the data (19.13): after a change, show all of the new data (undefined: the setting). */
+  follow?: boolean;
 }
 
 /** What is remembered for a file (LBD's database, never the file; catalog.py `upgrade`): its
@@ -85,6 +87,11 @@ export const MAX_PANELS = 6;
 let newPanels = 1;
 export function setNewPanels(n: number) {
   newPanels = Math.min(Math.max(Math.round(n) || 1, 1), MAX_PANELS);
+}
+/** Whether a new panel follows its data (Settings → Explore → When the data changes, 19.13). */
+let followDefault = true;
+export function setFollowDefault(on: boolean) {
+  followDefault = on;
 }
 /** The parts of a file's view brought back when it is opened again (Settings → Explore, 16.44). */
 let keepParts: KeepParts = KEEP_DEFAULTS;
@@ -153,6 +160,7 @@ function filledPanel(st: Partial<PanelState>): PanelState {
     cursors: { ...NO_CURSORS, ...(st.cursors ?? {}) },
     ...(st.listOpen !== undefined ? { listOpen: st.listOpen } : {}),
     ...(st.back ? { back: st.back } : {}),
+    ...(st.follow !== undefined ? { follow: st.follow } : {}),
   };
 }
 
@@ -450,6 +458,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
           shareCursors(id, cursors);
         },
         onView: (view: View) => updatePanel(id, (s) => (JSON.stringify(s.view) !== JSON.stringify(view) ? { ...s, view } : s)),
+        onFollowData: (on: boolean) => updatePanel(id, (s) => ((s.follow ?? followDefault) !== on ? { ...s, follow: on } : s)),
         onStat: (stat: ReduceStat) => updatePanel(id, (s) => ({ ...s, stat })),
         onListOpen: (listOpen: boolean) => updatePanel(id, (s) => ({ ...s, listOpen })),
         // Keys [ and ]: the first slider one step.
@@ -1015,6 +1024,8 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
                       stat={p.stat}
                       initialView={p.view}
                       onView={pa.onView}
+                      followData={p.follow ?? followDefault}
+                      onFollowData={pa.onFollowData}
                       cursors={p.cursors}
                       onCursors={pa.onCursors}
                       onReading={(a) => setLive(p.id, { reading: a })}

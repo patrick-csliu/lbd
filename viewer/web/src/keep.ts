@@ -69,6 +69,8 @@ export function kept(saved: Remembered, start: Remembered, keep: KeepParts, vers
       settings,
       cursors,
       view: keep.zoom && keep.plot && !fileChanged ? p.view : null,
+      // Follow the data goes with the zoom: kept with it, else as the setting says (19.13)
+      follow: keep.zoom && keep.plot && !fileChanged ? p.follow : undefined,
       ...(keep.plot ? {} : { back: undefined }),
     };
   });

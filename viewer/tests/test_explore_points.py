@@ -75,6 +75,18 @@ def test_dots_shrink_to_the_line_where_the_curve_is_dense(client, engine_test_1)
     assert sess.lines[0].get_marker() == "None"                      # the reduced line has no markers itself
 
 
+@pytest.mark.parametrize("choice, side", [("small", 3), ("large", 4)])
+def test_settings_choose_the_size_of_points_and_dense_curves_still_shrink(client, engine_test_1, choice, side):
+    """Settings → Explore → Size of points (plan 19, 3c): 3 or 4 screen pixels a side (a new
+    picture uses the setting at once); a dense curve's dots still shrink to the line."""
+    client.put("/api/settings", json={"explore": {"point_size": choice}}).raise_for_status()
+    o = open_view(client, engine_test_1, spec={"kind": "curve", "options": {"points": True}})
+    _, _, _, sess = drawn_dots(client, o["session"], xlim=[0.3, 0.3001])   # 100 points
+    assert sess.dot_artists[0].get_markersize() == pytest.approx(side * 72 / 96)
+    _, _, _, sess = drawn_dots(client, o["session"])                  # a million points
+    assert sess.dot_artists[0].get_markersize() == pytest.approx(1 * 72 / 96)
+
+
 def test_too_many_points_in_view_leave_the_dots_out_with_a_note(client, engine_test_1, monkeypatch):
     monkeypatch.setattr(explore, "DOTS_LIMIT", 100_000)
     o = open_view(client, engine_test_1, spec={"kind": "curve", "options": {"points": True}})

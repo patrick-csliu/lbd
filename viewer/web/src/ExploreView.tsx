@@ -178,6 +178,11 @@ interface Props {
   initialView: View | null;
   /** The view now (each new picture), to be remembered. */
   onView: (v: View) => void;
+  /** Follow the data (19.13): after a change (an operation, a slider, other traces, a new version of
+   * the file) show all of the new data; off: the view stays as it is. Zooming turns it off,
+   * Reset view on (onFollowData). */
+  followData: boolean;
+  onFollowData: (on: boolean) => void;
   /** The cursors to show (remembered, or set in the Cursors section); snapped ones come back by onCursors. */
   cursors: CursorsState;
   onCursors: (c: CursorsState) => void;
@@ -282,6 +287,8 @@ export default function ExploreView({
   onOpsInfo,
   follow = null,
   onUserView,
+  followData,
+  onFollowData,
   onSync,
   onCrange,
   dataItems,
@@ -389,6 +396,16 @@ export default function ExploreView({
   followRef.current = follow;
   const onUserViewRef = useRef(onUserView);
   onUserViewRef.current = onUserView;
+  const followDataRef = useRef(followData);
+  followDataRef.current = followData;
+  const onFollowDataRef = useRef(onFollowData);
+  onFollowDataRef.current = onFollowData;
+  // A map's colour range held while the panel keeps its view (19.13): sent as a fixed range
+  const heldClim = useRef<[number, number] | null>(null);
+  const sentSettings = () => {
+    const s = settingsRef.current, c = heldClim.current;
+    return !followDataRef.current && c && !s.clim ? { ...s, clim: c } : s;
+  };
   const onSyncRef = useRef(onSync);
   onSyncRef.current = onSync;
   const onCrangeRef = useRef(onCrange);
@@ -628,7 +645,7 @@ export default function ExploreView({
         ...(v ? moreOf(v) : {}),
         stat: statRef.current,
         format: formatRef.current,
-        settings: settingsRef.current,
+        settings: sentSettings(),
         draft: moving.current,
         ...sizeNow,
       })
@@ -655,6 +672,8 @@ export default function ExploreView({
           if (session.current !== sid) return;
         }
         frame.current = f;
+        // the colour range to hold while the view is kept (19.13): the one drawn while following
+        if (followDataRef.current || !heldClim.current) heldClim.current = f.meta.clim_shown ?? null;
         // a 3D plot just chosen: its first picture says the angle to turn from
         if (f.meta.angle && wanted.current && !angleOf(wanted.current)) wanted.current = { ...wanted.current, angle: f.meta.angle };
         if (all && showAll.current) {
@@ -860,8 +879,11 @@ export default function ExploreView({
   /** The user shows this view (or all the data): panels that follow this one are told. */
   const setView = useCallback(
     (v: View | null) => {
+      if (v === null) heldClim.current = null; // all of the data: its own colour range too
       showView(v);
       onUserViewRef.current?.(v);
+      // a zoom of the user's own keeps the view from now on; showing everything follows the data (19.13)
+      if ((v === null) !== followDataRef.current) onFollowDataRef.current(v === null);
     },
     [showView],
   );
@@ -945,7 +967,7 @@ export default function ExploreView({
 
   const specKey = JSON.stringify(spec);
   const openedSpecKey = useRef<string | null>(null); // the plot settings the session shows
-  const shownAllBefore = useRef(false); // the closed session's last picture showed all the data
+  const everOpened = useRef(false); // a session was opened here before (a new version of the file now)
   const [opens, setOpens] = useState(0); // a session opened: plot settings changed meanwhile are sent then
   const haveSize = !!size && size.w >= 50 && size.h >= 50;
   useEffect(() => {
@@ -953,11 +975,10 @@ export default function ExploreView({
     if (!haveSize || !size) return;
     let cancelled = false;
     let sid: string | null = null;
-    // A new version of the file: keep the zoom, or, if all the data was shown, show all of the new data.
-    // (The previous run's cleanup noted which, before it forgot its last picture: plan 19, 19.14.)
-    const wasAll = shownAllBefore.current;
-    shownAllBefore.current = false;
-    const keepView = wasAll ? null : wanted.current ?? initialViewRef.current;
+    // A new version of the file: following the data, show all of it (19.14); else keep the view.
+    const byVersion = everOpened.current;
+    everOpened.current = true;
+    const keepView = followDataRef.current && byVersion ? null : wanted.current ?? initialViewRef.current;
     initialViewRef.current = null;
     const open = (quiet = false) => {
       setStatus(quiet ? "Drawing…" : "Opening… (large files take a moment: the data is read and prepared once)");
@@ -983,7 +1004,10 @@ export default function ExploreView({
           // (a zoom remembered from before can miss the data as it is drawn now: all of it then)
           // opened again after the server closed it (16.38): the view asked for now, not the first one
           const keepNow = quiet ? wanted.current ?? keepView : keepView;
-          const usable = keepNow && onData(keepNow.xlim, o.full[0]) && onData(keepNow.ylim, o.full[1]) ? keepNow : null;
+          // kept as it is when the user keeps the view (Follow off, a new version: 19.13); a zoom
+          // remembered from before that misses the data shows all of it
+          const exact = byVersion && !followDataRef.current;
+          const usable = keepNow && (exact || (onData(keepNow.xlim, o.full[0]) && onData(keepNow.ylim, o.full[1]))) ? keepNow : null;
           wanted.current = usable;
           showAll.current = !usable;
           request();
@@ -1004,9 +1028,6 @@ export default function ExploreView({
     return () => {
       cancelled = true;
       session.current = null;
-      // whether the last picture showed all the data: asked by the next run, after the frame is gone
-      const f = frame.current;
-      shownAllBefore.current = !!f && !!wanted.current && same(wanted.current, { xlim: f.meta.full[0], ylim: f.meta.full[1] });
       frame.current = null;
       if (sid) api.exploreClose(sid).catch(() => {});
     };
@@ -1030,7 +1051,10 @@ export default function ExploreView({
         onOpenedRef.current(o);
         if (o.warnings.length) onErrorRef.current(o.warnings.join(" "));
         // (a histogram's bins follow its numbers, so another slice has other limits)
-        const keep = onlySlicesDiffer(before, specRef.current) && o.kind !== "histogram" && wanted.current;
+        const slicesOnly = onlySlicesDiffer(before, specRef.current);
+        if (!slicesOnly) heldClim.current = null; // another plot: its own colour range
+        // a slider moved: the view stays unless it follows the data (19.13)
+        const keep = slicesOnly && o.kind !== "histogram" && !followDataRef.current && wanted.current;
         const more = wanted.current && kindOf(o.kind).axes === "3d" ? moreOf(wanted.current) : {};       // a 3D plot's angle stays
         wanted.current = keep || { ...more, xlim: o.full[0], ylim: o.full[1] };
         dirty.current = true; // the last picture shows the old settings, even where the view is the same
@@ -1056,6 +1080,8 @@ export default function ExploreView({
     shownSettings.current = settingsKey;
     if ((before.xscale ?? "linear") !== (settings.xscale ?? "linear") || (before.yscale ?? "linear") !== (settings.yscale ?? "linear"))
       showAll.current = true;
+    // following the data: every change (operations, equations, traces …) shows all of the new data (19.13)
+    if (followDataRef.current) showAll.current = true;
     // a new equation for x or y: that axis measures something else now (old limits mean nothing)
     const eb = before.equations ?? {}, ea = settings.equations ?? {};
     const ex = (eb.x ?? "") !== (ea.x ?? ""), ey = (eb.y ?? "") !== (ea.y ?? "");
@@ -1527,7 +1553,23 @@ export default function ExploreView({
             {meta.note}
           </span>
         )}
-        <button className="ib" onClick={() => setView(null)} aria-label="Reset view" title="Reset view: all the data (key 0, or double-click the plot)">
+        <button
+          className="ib"
+          aria-label="Follow the data"
+          aria-pressed={followData}
+          onClick={() => {
+            onFollowDataRef.current(!followData);
+            if (!followData) setView(null); // on again: all of the data now
+          }}
+          title={
+            followData
+              ? "Follow the data (on): after a change (an operation, a slider, other traces, new data) all of it is shown. Click to keep the view instead"
+              : "Follow the data (off): the view stays as it is when the data changes, to compare before and after. Click to show all of the data again"
+          }
+        >
+          <Icon name="follow" />
+        </button>
+        <button className="ib" onClick={() => setView(null)} aria-label="Reset view" title="Reset view: all the data, and follow it again (key 0, or double-click the plot)">
           <Icon name="reset" />
         </button>
         {meta && kindOf(kindOfPanel).axes === "2d" && (

@@ -76,8 +76,16 @@ KEEP_DEFAULTS: Dict[str, bool] = {"panels": True, "plot": True, "traces": True, 
 # On: on. Off: as the style says (Grid) or off (Show points). Explore only: the Figure page keeps the
 # style's look. A plot type gets a line here when it gets such an option.
 LOOKS_DEFAULTS: Dict[str, Dict[str, bool]] = {"curve": {"grid": False, "points": False}, "scatter": {"grid": False}}
+# `when_data_changes`: what a new panel's view does when its data changes (an operation, a slider,
+# other traces, a new version of the file): "follow" shows all the new data, "keep" keeps the view
+# (plan 19, 19.13). Each panel has its own switch; zooming turns it off, Reset view on.
+WHEN_DATA_CHANGES = ("follow", "keep")
+# `point_size`: the side of a Show points dot in Explore, in screen (CSS) pixels (plan 19, 3c); the
+# Figure page draws the style's markers. Where a curve is dense, dots shrink to the line either way.
+POINT_SIZES: Dict[str, int] = {"small": 3, "large": 4}
 EXPLORE_DEFAULTS: Dict[str, Any] = {"line_traces": 20, "new_panels": 1, "keep": dict(KEEP_DEFAULTS),
-                                    "looks": {k: dict(v) for k, v in LOOKS_DEFAULTS.items()}}
+                                    "looks": {k: dict(v) for k, v in LOOKS_DEFAULTS.items()},
+                                    "when_data_changes": "follow", "point_size": "small"}
 MOST_PANELS = 6                                   # (ExploreTab.tsx MAX_PANELS)
 # The check for a new version (plan 16.25, updates.py), kept by the viewer, not set by the user:
 # when it last asked GitHub (local time, ISO), the newest release then and its page, and the
@@ -551,6 +559,11 @@ def _check_explore(e: Dict[str, Any]) -> Dict[str, Any]:
         raise ConfigError(f"Explore setting 'looks' must say true or false for these options: {LOOKS_DEFAULTS}, "
                           f"not {looks!r}")
     looks = {kind: {**opts, **looks.get(kind, {})} for kind, opts in LOOKS_DEFAULTS.items()}
+    w = e.get("when_data_changes")
+    if w not in WHEN_DATA_CHANGES:
+        raise ConfigError(f"Explore setting 'when_data_changes' must be one of {', '.join(WHEN_DATA_CHANGES)}, not {w!r}")
+    if e.get("point_size") not in POINT_SIZES:
+        raise ConfigError(f"Explore setting 'point_size' must be one of {', '.join(POINT_SIZES)}, not {e.get('point_size')!r}")
     return {**{k: e[k] for k in EXPLORE_DEFAULTS if k not in ("keep", "looks")}, "keep": {**KEEP_DEFAULTS, **keep},
             "looks": looks}
 

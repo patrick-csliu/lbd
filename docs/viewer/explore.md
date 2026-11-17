@@ -70,6 +70,22 @@ Every picture is complete: its axes always match its data. While you zoom or pan
 drawn at half resolution, which is faster; as soon as the mouse rests, the sharp picture follows.
 Pictures are drawn by the same engine as the figures, so Explore and Figure look alike.
 
+### When the data changes: Follow the data
+
+An operation, a slider, other traces or new data from a measurement change what is drawn. The
+**Follow the data** button in the panel's toolbar (beside ⟲) says what the view does then:
+
+- **On** (pressed): all of the new data is shown, and a map's automatic colour range is made for
+  it. Without this, the result of *Std of the traces* or of another slider position could be
+  outside the view.
+- **Off**: the view stays exactly as it is, and a map keeps its colours (a colour means the same
+  number as before), so you can compare before and after.
+
+Zooming, panning or typing **Limits** turns it off: your view stays. **⟲ Reset view**, **0** or a
+double-click show all the data and turn it on again. A change that gives the axes another meaning
+(an FFT turns time into frequency) shows all of the new data either way. How a new panel starts:
+Settings → Explore → **When the data changes**.
+
 ## Choosing traces
 
 Under the controls, a list shows each position of the axis that makes the traces: **Curves
@@ -673,7 +689,9 @@ pixel shows, and says so in the note above the plot:
   points per pixel column its line is already solid there: the dots shrink to the line's width,
   so they don't make it heavier. With more than 1.5 million stored points in view (all shown
   curves together) the dots are left out and the note says so: zoom in or show fewer curves to
-  see them. **Open in Figure** keeps Show points; the figure draws a dot on every point.
+  see them. A dot is 3 screen pixels a side, or 4 with Settings → Explore → **Size of points** →
+  Large. **Open in Figure** keeps Show points; the figure draws a dot on every point, of the
+  style's marker size.
 - **Many curves** (more than 30 on screen) are drawn together as one picture, which is much faster;
   their lines are then not smoothed (antialiased), so they look a little sharper-edged. Choose a
   few traces to see them drawn as in a figure.

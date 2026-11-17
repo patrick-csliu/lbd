@@ -32,7 +32,7 @@ def test_config_settings_roundtrip(tmp_path):
                                                "axes": True, "notify": False}, "explore": {"line_traces": 20, "new_panels": 1, "looks": {"curve": {"grid": False, "points": False}, "scatter": {"grid": False}}, "keep": {
                                   "panels": True, "plot": True, "traces": True, "colours": True, "limits": True,
                                   "sliders": True, "operations": False, "zoom": False, "sync": False,
-                                  "cursor_options": False}},
+                                  "cursor_options": False}, "when_data_changes": "follow", "point_size": "small"},
                               "last_version": None,
                               "updates": {"last_check": None, "latest": None, "url": None, "remind": None},
                               "first_start_done": False, "check_updates": None}
@@ -56,6 +56,12 @@ def test_config_settings_roundtrip(tmp_path):
     for bad in ({"bars": {"grid": True}}, {"scatter": {"points": True}}, {"curve": {"grid": "on"}}):
         with pytest.raises(ConfigError, match="looks"):
             cfg.set_explore({"looks": bad})
+    # how a new panel's view starts (19.13) and the size of Explore's points (19, 3c): one of the choices
+    assert cfg.set_explore({"when_data_changes": "keep"})["when_data_changes"] == "keep"
+    assert cfg.set_explore({"point_size": "large"})["point_size"] == "large"
+    for key, bad in (("when_data_changes", "follow!"), ("when_data_changes", True), ("point_size", 4), ("point_size", "huge")):
+        with pytest.raises(ConfigError, match=key):
+            cfg.set_explore({key: bad})
     # the Library's settings: checked, kept
     assert cfg.set_library({"card_main": "file", "card_fields": ["sweep", "tags"], "date_zone": "Europe/Paris"})["card_fields"] == ["sweep", "tags"]
     assert cfg.set_library({"card_main": "title", "card_fields": ["date"], "date_zone": "local"})["date_zone"] == "local"

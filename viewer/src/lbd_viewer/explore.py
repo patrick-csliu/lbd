@@ -181,7 +181,8 @@ class ExploreSession:
 
     def __init__(self, path: Path, version: str, spec: Dict[str, Any], style: Style,
                  width: int, height: int, dpr: float, saved_view: bool = True, summarise: bool = True,
-                 bare: bool = False, looks: Optional[Callable[[], Dict[str, Dict[str, bool]]]] = None):
+                 bare: bool = False, looks: Optional[Callable[[], Dict[str, Dict[str, bool]]]] = None,
+                 point_px: Optional[Callable[[], int]] = None):
         """`saved_view` False: the file's saved figure view (/plot) is not used at all (the
         Library's automatic previews, plan 8c, depend on the data only). `summarise` False: a
         map bigger than memory is refused instead of summarised (previews, drawn in the
@@ -196,6 +197,7 @@ class ExploreSession:
         self.saved_view = saved_view
         self.summarise = summarise
         self.looks = looks                            # Settings → Explore: look options a plot starts with (18.2)
+        self.point_px = point_px                      # Settings → Explore: Size of points, CSS pixels (19, 3c)
         self.bare = bare
         self._memory_said = False                     # the low-memory note: told once per session
         self._notes: List[str] = []
@@ -763,6 +765,16 @@ class ExploreSession:
         return notes
 
     @_locked
+    def clim_shown(self) -> Optional[List[float]]:
+        """A map's colour range as drawn (the numbers on its colour bar), or None: the page sends it
+        back as a fixed range while the panel keeps its view (Follow the data off, plan 19, 19.13)."""
+        if self.kind != "heatmap" or getattr(self, "image", None) is None:
+            return None
+        lo, hi = self.image.norm.vmin, self.image.norm.vmax
+        if lo is None or hi is None or not (np.isfinite(lo) and np.isfinite(hi)):
+            return None
+        return [float(lo), float(hi)]
+
     def crange_state(self) -> Optional[Dict[str, Any]]:
         """For the page: a map with sliders, its colour range's source ("slice" or "all") and,
         while every slice's range is worked out, how far ("working", fraction) or why it failed."""
@@ -1170,14 +1182,14 @@ class ExploreSession:
         None when points are off, or (with a note) when more than DOTS_LIMIT stored points are
         in view.
 
-        A dot is matplotlib's `.` marker of the style's marker size (half of it: 2.3 screen
-        pixels by default), rounded up, as its antialiased edge looks that wide. Where a curve has
+        A dot's side is Settings → Explore → Size of points: 3 (small) or 4 (large) screen pixels,
+        times the screen's pixel ratio (3 when no setting is given). Where a curve has
         more than two points per pixel column (its line is reduced), the dots would only make the
         line heavier: they shrink to the line's width."""
         self.dots_note = ""
         lw = self.lines[shown[0]].get_linewidth() * self.fig.dpi / 72 if shown else 1.0
-        size = 0.5 * self.style.figure.axes.lines.marker_size_pt * self.fig.dpi / 72
-        size = max(1, int(np.ceil(max(size, 2.0) * scale)))
+        px = self.point_px() if self.point_px else 3
+        size = max(1, int(round(px * self.dpr * scale)))
         if not self.points:
             return None, size
         xl, yl = self.ax.get_xlim(), self.ax.get_ylim()
@@ -1392,7 +1404,7 @@ class ExploreSession:
             "full": [list(self.full[0]), list(self.full[1])],
             "note": note, "reduced": reduced, "stat": stat, "draft": draft, "ops": self.ops_info(),
             "hidden": hidden, "empty": empty, "sync": self.sync_keys(),
-            "crange": self.crange_state(), "strips": self.view.strips, **self.view.meta(),
+            "crange": self.crange_state(), "clim_shown": self.clim_shown(), "strips": self.view.strips, **self.view.meta(),
             "ms": {"wait": round((t1 - t0) * 1000, 1), "reduce": round((t2 - t1) * 1000, 1),
                    "draw": round((t3 - t2) * 1000, 1), "encode": round((t4 - t3) * 1000, 1)},
         }

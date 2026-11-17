@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 
 export type IconName =
   | "reset" | "limits" | "cuts" | "download" | "folder" | "info" | "more" | "link" | "side" | "stacked"
-  | "gear" | "copy" | "help" | "swap" | "close" | "files" | "tag";
+  | "gear" | "copy" | "help" | "swap" | "close" | "files" | "tag" | "follow";
 
 const PATHS: Record<IconName, ReactNode> = {
   reset: (
@@ -16,6 +16,8 @@ const PATHS: Record<IconName, ReactNode> = {
     </>
   ),
   limits: <path d="M2 8h12M2 8l2.5-2.5M2 8l2.5 2.5M14 8l-2.5-2.5M14 8l-2.5 2.5" />,
+  // four corners: all of it in view (Follow the data, 19.13)
+  follow: <path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4M6 8h4M8 6v4" />,
   cuts: (
     <>
       <rect x="2" y="5" width="8.5" height="9" />

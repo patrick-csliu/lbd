@@ -9,6 +9,13 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **A file being measured shows all of its data as it grows** (Explore). With all the data shown,
   the view stayed where the first picture was, so new points arrived outside it; now it follows
   the data. A zoom you made still stays.
+- **Follow the data** (Explore): a button in each panel's toolbar. On, a change of the data (an
+  operation, a slider, other traces, new data) shows all of the new data; before, the view kept
+  the old range and the new data could be outside it (*Std of the traces*, a Bars slider). Off,
+  the view and a map's colour range stay as they are, to compare before and after. Zooming turns
+  it off, Reset view on; Settings → Explore → **When the data changes** chooses how a panel starts.
+- **Size of points** (Settings → Explore): Show points' dots are Small (3 screen pixels, about as
+  before) or Large (4). Explore only; dense curves' dots still shrink to the line.
 - **Check boxes and radio buttons keep their size** everywhere: an operation with a long name
   ("Subtract the mean") squeezed its box narrower than the others. A long name wraps instead.
 - **A development build says which commit it is**: `lbd-view --version`, Settings → About and the

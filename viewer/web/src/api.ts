@@ -65,6 +65,8 @@ export interface ExploreSettings {
   new_panels: number; // panels a file opened for the first time gets: 1 (the first value) … 6 (16.45)
   keep: KeepParts; // the parts of a file's view brought back when it is opened again (16.44)
   looks: Record<string, Record<string, boolean>>; // per plot type: look options a new plot starts with on (18.2)
+  when_data_changes: "follow" | "keep"; // a new panel's "Follow the data" (19.13)
+  point_size: "small" | "large"; // Show points: 3 or 4 screen pixels (19, 3c)
 }
 
 export interface MemorySettings {
@@ -742,6 +744,8 @@ export interface ExploreFrameMeta {
   asked?: [[number, number], [number, number]];
   /** A map with a slider: where its colour range comes from, and while every slice's range is
    *  worked out (crange.py) how far it is, or why it failed. */
+  /** a map's colour range as drawn: sent back as fixed while the panel keeps its view (19.13) */
+  clim_shown?: [number, number] | null;
   crange?: { from: "slice" | "all" | "histogram" | "scatter"; state?: "working" | "failed"; fraction?: number; slices?: number; error?: string | null; grow?: boolean } | null;
 }
 
