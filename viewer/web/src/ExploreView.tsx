@@ -214,6 +214,8 @@ interface Props {
   panelItems?: () => MenuEntry[];
   /** The plot couldn't be opened (the reason), so the controls can say so. */
   onFailed?: (msg: string) => void;
+  /** A picture of this version of the file is shown (or it failed): live updates are paced by it (19.15). */
+  onShown?: (version: string | null) => void;
   /** What a plot Explore can't draw offers instead: Figure, or the values as curves. */
   onOpenInFigure?: () => void;
 }
@@ -296,10 +298,15 @@ export default function ExploreView({
   active = true,
   panelItems,
   onFailed,
+  onShown,
   onOpenInFigure,
 }: Props) {
   const onFailedRef = useRef(onFailed);
   onFailedRef.current = onFailed;
+  const onShownRef = useRef(onShown);
+  onShownRef.current = onShown;
+  const versionRef = useRef(version);
+  versionRef.current = version;
   const toast = useToast();
   const limitsButton = useRef<HTMLButtonElement>(null);
   const [limitsOpen, setLimitsOpen] = useState(false);
@@ -672,6 +679,7 @@ export default function ExploreView({
           if (session.current !== sid) return;
         }
         frame.current = f;
+        onShownRef.current?.(versionRef.current);
         // the colour range to hold while the view is kept (19.13): the one drawn while following
         if (followDataRef.current || !heldClim.current) heldClim.current = f.meta.clim_shown ?? null;
         // a 3D plot just chosen: its first picture says the angle to turn from
@@ -1020,6 +1028,7 @@ export default function ExploreView({
             setError(msg);
             setStatus("");
             onFailedRef.current?.(msg);
+            onShownRef.current?.(versionRef.current); // nothing to wait for
           }
         });
     };

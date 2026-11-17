@@ -838,8 +838,11 @@ ticked again later comes back. A kept zoom is not used once the file changed.
 
 When the program writing a file adds data (a measurement or a simulation that runs), Explore
 shows the new data within about two seconds and **keeps your zoom, choices and cursors** (their
-values are read again). If all the data
-was shown, the view grows with it. If the file was rewritten with other contents (other axes or
+values are read again). With **Follow the data** on (see
+[When the data changes](#when-the-data-changes-follow-the-data)) the view grows with the data. A
+file whose picture takes a while (a large one) is drawn again once its last picture is shown, and
+then after a pause twice as long as that picture took, so Explore stays usable while it is
+measured. If the file was rewritten with other contents (other axes or
 values), Explore starts afresh and a note says why. A file that is still being written shows
 "Updating…" until it can be read.
 

@@ -51,6 +51,10 @@ interface Props {
 }
 
 /** One panel's plot, as remembered. */
+/** Live updates (19.15): the shortest time between two, and the longest wait for a picture. */
+const PACE_MIN_MS = 2000;
+const PACE_STALL_MS = 30_000;
+
 export interface PanelState {
   /** Stable while the panel exists (React key, sync and cursor bookkeeping). */
   id: string;
@@ -317,10 +321,30 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
     };
   }, [path]);
 
+  // Live updates paced (plan 19, 19.15): a new version is applied only once a panel has shown the
+  // last one (or it failed; at most 30 s), and at most every max(2 s, 2 × that update's time, from
+  // applying it to its first picture), so a file written fast never makes the panels redraw
+  // without a stop, and a slow picture never has the next one asked for while it is drawn.
+  const update = useRef<{ version: string | null; at: number; took: number | null }>({ version: null, at: 0, took: null });
+  const [paced, setPaced] = useState(0); // another look at the newest version: an update shown, a wait over
+  const onShown = useCallback((v: string | null) => {
+    const u = update.current;
+    if (u.took === null && v === u.version) {
+      u.took = Date.now() - u.at;
+      setPaced((k) => k + 1);
+    }
+  }, []);
   // The file changed on disk: read its description again. Data only added: keep the view;
   // otherwise start afresh and say why. A file still being written is tried again for 10 s.
   useEffect(() => {
     if (!info || typeof disk.version !== "string" || disk.version === info.version) return;
+    const u = update.current, now = Date.now();
+    const drawing = u.version === info.version && u.took === null;
+    const wait = drawing ? u.at + PACE_STALL_MS - now : u.version === info.version ? u.at + Math.max(PACE_MIN_MS, 2 * (u.took ?? 0)) - now : 0;
+    if (wait > 0) {
+      const t = window.setTimeout(() => setPaced((k) => k + 1), wait);
+      return () => window.clearTimeout(t);
+    }
     let live = true;
     api
       .file(path)
@@ -328,6 +352,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
         if (!live) return;
         failingSince.current = null;
         setUpdating(null);
+        update.current = { version: now.version ?? null, at: Date.now(), took: null };
         if (!grewOnly(info, now)) {
           onErrorRef.current(`${now.name} was rewritten with other contents, so its Explore view starts afresh.`);
           setRec(fresh(now));
@@ -344,7 +369,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
     return () => {
       live = false;
     };
-  }, [disk.version, info, path]);
+  }, [disk.version, info, path, paced]);
 
   // Remember what is shown, a moment after the last change (and when the tab closes).
   const recRef = useRef(rec);
@@ -1019,6 +1044,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
                       version={info.version}
                       onOpened={(o) => setLive(p.id, { resolved: o, failed: null })}
                       onFailed={(m) => setLive(p.id, { failed: m })}
+                      onShown={onShown}
                       onError={(m) => (several ? onError(`Panel ${i + 1}: ${m}`) : onError(m))}
                       settings={p.settings}
                       stat={p.stat}

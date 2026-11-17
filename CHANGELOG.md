@@ -26,6 +26,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **A CSV says what its numbers stand for**: for every axis the table uses that has elements, a
   comment line such as `state (Prepared state): 0 = ground, 1 = excited` (before, only Bars and
   Matrix wrote one, for their own axis).
+- **Live updates are paced** (Explore): a file being measured is drawn again only once its last
+  picture is shown, and then after a pause of at least 2 s or twice as long as that picture took.
+  A large file no longer keeps the panel redrawing without a stop.
 - **Check boxes and radio buttons keep their size** everywhere: an operation with a long name
   ("Subtract the mean") squeezed its box narrower than the others. A long name wraps instead.
 - **A development build says which commit it is**: `lbd-view --version`, Settings → About and the
