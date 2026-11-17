@@ -1,0 +1,47 @@
+"""Plan 19 (19.1): a development build says the commit it was made from (2.1.0-dev+abc1234); a
+release says only its version. Versions are compared with VERSION, never with what is shown."""
+
+import importlib
+import sys
+import types
+
+import lbd_viewer
+
+
+def reload_with(monkeypatch, version, commit):
+    """lbd_viewer as if it were `version`, with _build.py saying `commit` (None: no _build.py and
+    no git)."""
+    if commit is None:
+        monkeypatch.setitem(sys.modules, "lbd_viewer._build", None)          # import fails
+        monkeypatch.setattr("subprocess.run", lambda *a, **k: types.SimpleNamespace(returncode=128, stdout=""))
+    else:
+        monkeypatch.setitem(sys.modules, "lbd_viewer._build", types.SimpleNamespace(COMMIT=commit))
+    source = importlib.util.find_spec("lbd_viewer").origin
+    text = open(source, encoding="utf-8").read()
+    text = text.replace(f'__version__ = "{lbd_viewer.__version__}"', f'__version__ = "{version}"')
+    module = types.ModuleType("lbd_viewer_test")
+    module.__file__ = source
+    module.__package__ = "lbd_viewer"
+    exec(compile(text, source, "exec"), module.__dict__)
+    return module
+
+
+def test_a_development_build_shows_its_commit(monkeypatch):
+    m = reload_with(monkeypatch, "2.1.0.dev0", "abc1234")
+    assert m.VERSION == "2.1.0-dev" and m.VERSION_SHOWN == "2.1.0-dev+abc1234"
+
+
+def test_a_release_shows_only_its_version(monkeypatch):
+    m = reload_with(monkeypatch, "2.1.0", "abc1234")
+    assert m.VERSION_SHOWN == "2.1.0" and m.COMMIT is None
+
+
+def test_without_a_commit_the_version_alone(monkeypatch):
+    m = reload_with(monkeypatch, "2.1.0.dev0", None)
+    assert m.VERSION_SHOWN == "2.1.0-dev"
+
+
+def test_this_checkout_names_its_commit():
+    if ".dev" in lbd_viewer.__version__ and lbd_viewer.COMMIT:
+        assert lbd_viewer.VERSION_SHOWN == f"{lbd_viewer.VERSION}+{lbd_viewer.COMMIT}"
+        assert len(lbd_viewer.COMMIT) >= 7

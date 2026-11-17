@@ -4,6 +4,7 @@ import type { View, ViewSettings } from "./ExploreView";
 
 export interface AppState {
   version: string;
+  version_shown: string; // as people see it: 2.1.0-dev+abc1234 for a development build (19.1)
   first_start_done: boolean; // the first start's questions answered (18.8)
   check_updates: boolean | null; // ask GitHub for a newer version at a real start; null: not answered yet
   lbd_version: string;

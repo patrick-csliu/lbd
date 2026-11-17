@@ -68,9 +68,18 @@ Each ecosystem spells it its own way, and `check_versions.py` checks that every 
 | npm (`package.json`, `package-lock.json`) | `1.2.0-dev.0` |
 | everything else (Julia, MATLAB, ...) | `1.2.0-dev` |
 
-All of them sort before `1.2.0`. The viewer shows `1.2.0-dev`, and files written by a development
-build say so (`python lbd 1.2.0.dev0`). Where only numbers are allowed (the MATLAB toolbox, the
-Windows and macOS file versions), a development build is labelled `1.2.0`.
+All of them sort before `1.2.0`. The viewer shows `1.2.0-dev` with the commit it was built from,
+e.g. `1.2.0-dev+abc1234` (`lbd-view --version`, Settings → About, each line of the error log), so
+two builds between releases are never mixed up; a release shows only `1.2.0`. The build scripts
+write the commit into `viewer/src/lbd_viewer/_build.py` (`scripts/stamp_build.py`, not in git); a
+source checkout asks git. Versions are always compared without the commit. Files written by a
+development build say `python lbd 1.2.0.dev0`. Where only numbers are allowed (the MATLAB toolbox,
+the Windows and macOS file versions), a development build is labelled `1.2.0`.
+
+**Naming the coming version.** Between releases nothing says what the next number will be. A text
+that must name it ("files written before LBD … have no labels") says `{next version}` instead (in
+the docs, the spec, the viewer or a language module); `bump_version.py` writes the number in when it
+releases, and `check_versions.py` refuses a release version that still has one.
 
 A development version is never released: a pushed tag of one fails the Release workflow at its
 first step. Trial builds (*Run workflow*) of it are fine and are titled "LBD 1.2.0-dev (trial

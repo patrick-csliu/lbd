@@ -32,6 +32,7 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/lbd_viewer"]
-# Git-ignored but part of the package: the built web UI, and in the release wheel the Help
-# (docs) and the language modules (sdk), staged by scripts/build_wheels.py.
-artifacts = ["src/lbd_viewer/static", "src/lbd_viewer/docs", "src/lbd_viewer/sdk"]
+# Git-ignored but part of the package: the built web UI, in the release wheel the Help (docs) and
+# the language modules (sdk), staged by scripts/build_wheels.py, and the build's commit (_build.py,
+# scripts/stamp_build.py).
+artifacts = ["src/lbd_viewer/static", "src/lbd_viewer/docs", "src/lbd_viewer/sdk", "src/lbd_viewer/_build.py"]

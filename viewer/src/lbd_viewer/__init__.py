@@ -4,3 +4,33 @@ __version__ = "2.1.0.dev0"
 # As people see it: 1.2.0, or 1.2.0-dev while 1.2.0 is in development (__version__ is then
 # 1.2.0.dev0, the Python spelling; see scripts/check_versions.py).
 VERSION = __version__.replace(".dev0", "-dev")
+
+
+def _commit():
+    """The git commit this development build was made from (plan 19, 19.1): written into
+    _build.py by the build scripts (scripts/stamp_build.py); in a source checkout asked from git;
+    else None. A release doesn't need it: its version names it."""
+    try:
+        from ._build import COMMIT                    # generated, not in git
+
+        return COMMIT or None
+    except ImportError:
+        pass
+    import subprocess
+    from pathlib import Path
+
+    try:
+        r = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=Path(__file__).parent,
+                           capture_output=True, text=True, timeout=3)
+        if r.returncode != 0:
+            return None                                   # not a git checkout (an installed copy)
+        return r.stdout.strip() or None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+# Only a development version says its commit: two builds between releases are never mixed up.
+COMMIT = _commit() if ".dev" in __version__ else None
+# The version as shown (About, --version, the log): 2.1.0-dev+abc1234, or 2.1.0. Versions are
+# compared with VERSION, never with this.
+VERSION_SHOWN = f"{VERSION}+{COMMIT}" if COMMIT else VERSION

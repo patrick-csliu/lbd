@@ -331,7 +331,7 @@ export function SettingsDialog({
           {section === "about" && (
             <SettingsGroup title="Versions">
               <Setting id="about.version" name="LBD Viewer">
-                <span>{state.version}</span>
+                <span>{state.version_shown ?? state.version}</span>
               </Setting>
               <Setting id="about.format" name="File format">
                 <span>{state.lbd_version}</span>

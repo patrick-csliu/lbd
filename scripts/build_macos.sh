@@ -21,6 +21,7 @@ step() { printf '\033[36m==> %s\033[0m\n' "$1"; }
 step "Checking versions"
 VERSION=$(uv run python scripts/check_versions.py)
 echo "    version $VERSION"
+uv run python scripts/stamp_build.py   # the commit, for a development build
 
 step "Python build environment ($UV_PROJECT_ENVIRONMENT)"
 export NO_MKDOCS_2_WARNING=1   # Material's notice about MkDocs 2; pyproject keeps mkdocs below 2

@@ -170,6 +170,25 @@ def test_bump_dev_writes_each_spelling_and_starts_the_changelog(bump, versions, 
     assert "can't be released" in capsys.readouterr().out
 
 
+def test_the_coming_version_is_a_marker_until_the_release(bump, versions, repo, higher):
+    """Plan 19 (19.1): between releases a text that must name the coming version says
+    "{next version}"; the release writes the number in; a release version with a marker left is
+    found by check_versions."""
+    doc = repo / "docs" / "concepts.md"
+    doc.parent.mkdir(parents=True)
+    doc.write_text("Files written before LBD {next version} have no labels.\n", encoding="utf-8")
+    exempt = repo / "docs" / "developers" / "releases.md"
+    exempt.parent.mkdir(parents=True)
+    exempt.write_text("Write {next version} where a text names the coming version.\n", encoding="utf-8")
+    assert versions.markers_left(repo) == ["docs/concepts.md:1"]       # the guide that explains it is exempt
+    assert bump.main([higher, "--dev"], repo=repo) == 0
+    assert "{next version}" in doc.read_text(encoding="utf-8")         # a development version keeps it
+    assert bump.main([higher], repo=repo, today="2026-11-20") == 0
+    assert doc.read_text(encoding="utf-8") == f"Files written before LBD {higher} have no labels.\n"
+    assert "{next version}" in exempt.read_text(encoding="utf-8")
+    assert versions.markers_left(repo) == []
+
+
 def test_bump_dev_then_release(bump, repo, capsys, higher):
     changelog = repo / "CHANGELOG.md"
     changelog.write_text("# Changelog\n\n## 0.9.0 (2026-01-01)\n\n- older\n", encoding="utf-8")

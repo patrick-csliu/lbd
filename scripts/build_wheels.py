@@ -44,6 +44,7 @@ def remove_staged() -> None:
 
 def build(out: Path, prebuilt: List[str]) -> List[Path]:
     version = release_version("python")   # wheel names use the Python spelling (1.2.0.dev0)
+    run([sys.executable, str(REPO / "scripts" / "stamp_build.py")], REPO)   # the commit, for a development build
     out.mkdir(parents=True, exist_ok=True)
     remove_staged()   # leftovers of an interrupted run
     try:

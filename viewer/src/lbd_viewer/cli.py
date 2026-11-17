@@ -27,7 +27,7 @@ import platformdirs
 
 import lbd
 
-from . import VERSION
+from . import VERSION, VERSION_SHOWN
 from . import updates
 from .config import Config, ConfigError
 from .server import AppState, create_app
@@ -163,7 +163,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--new", action="store_true", help="always start a new server")
     ap.add_argument("--stop", action="store_true",
                     help="stop the running viewer (labels waiting are written first) and exit")
-    ap.add_argument("--version", action="version", version=f"lbd-view {VERSION}")
+    ap.add_argument("--version", action="version", version=f"lbd-view {VERSION_SHOWN}")
     return ap
 
 

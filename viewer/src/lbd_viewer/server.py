@@ -42,7 +42,7 @@ from lbd.plot.style import STYLE_SUFFIX, read_style_file  # noqa: E402
 from lbd.plot import whole as whole_file  # noqa: E402
 from lbd.plot.units import AUTO_UNITS, prefix_scale  # noqa: E402
 
-from . import VERSION  # noqa: E402
+from . import VERSION, VERSION_SHOWN  # noqa: E402
 from . import files, images, scan, sdk  # noqa: E402
 from .catalog import Catalog, catalog_dir, fitting, structure  # noqa: E402
 from . import labels, library_labels  # noqa: E402
@@ -577,7 +577,8 @@ def viewer_log(settings_dir: Path) -> Path:
     if not any(getattr(h, "baseFilename", None) == str(path) for h in log.handlers):
         path.parent.mkdir(parents=True, exist_ok=True)
         handler = logging.handlers.RotatingFileHandler(path, maxBytes=1_000_000, backupCount=1, encoding="utf-8")
-        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+        # each line says which build it came from (a development build: its commit, 19.1)
+        handler.setFormatter(logging.Formatter(f"%(asctime)s %(levelname)s [LBD {VERSION_SHOWN}] %(message)s"))
         log.addHandler(handler)
     return path
 
@@ -1042,7 +1043,7 @@ def create_app(state: AppState) -> FastAPI:
                 problems.append(state.catalog.problem)
                 state.catalog.problem = None
         return {
-            "version": VERSION, "lbd_version": lbd.FORMAT_VERSION,
+            "version": VERSION, "version_shown": VERSION_SHOWN, "lbd_version": lbd.FORMAT_VERSION,
             "roots": s["roots"], "default_style": s["default_style"], "styles": names,
             "open_files_in": s["open_files_in"], "open_data_in": s["open_data_in"], "theme": s["theme"],
             "first_start_done": s["first_start_done"], "check_updates": s["check_updates"],

@@ -11,6 +11,8 @@
      version, as the next release's number is chosen when it is released;
    - release: the top section, "## Unreleased" or "## <version> (in development)", becomes
      "## 1.2.0 (2026-11-03)". A release needs notes, so a missing or empty section is an error.
+   - release: every "{next version}" in the docs, the spec, the viewer and the languages (texts
+     that name the coming version) becomes the number (check_versions.marker_files).
 3. Checks the result with check_versions and prints the next steps.
 
 The new version must not be lower than the current one: 1.2.0-dev -> 1.2.0 releases it, and the
@@ -25,8 +27,8 @@ from pathlib import Path
 from typing import Dict, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_versions import (REPO, Version, VersionError, form_of, parse_version,  # noqa: E402
-                            the_version, version_locations)
+from check_versions import (MARKER, REPO, Version, VersionError, form_of, marker_files,  # noqa: E402
+                            parse_version, the_version, version_locations)
 
 # The section to release; the lookahead keeps a Windows line ending (\r) in place.
 SECTION_RE = re.compile(r"^## (?:Unreleased|\S+ \(in development\))[ \t]*(?=\r?$)", re.MULTILINE)
@@ -115,6 +117,9 @@ def main(argv=None, repo: Path = REPO, today: Optional[str] = None) -> int:
             texts[changelog] = start_changelog(read(changelog), new.spell("number"))
         else:
             texts[changelog] = date_changelog(read(changelog), str(new), today)
+            # texts that name the coming version say {next version} until now (plan 19, 19.1)
+            for path in marker_files(repo):
+                texts[path] = (texts.get(path) or read(path)).replace(MARKER, str(new))
     except (BumpError, FileNotFoundError) as e:
         print(f"bump_version: {e}", file=sys.stderr)
         return 1

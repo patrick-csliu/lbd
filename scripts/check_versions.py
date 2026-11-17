@@ -16,6 +16,10 @@ the development version its own way, and every file must use its own spelling (`
     "text"     everything else (Julia, MATLAB, ...)           1.2.0-dev
 
 All of them sort before 1.2.0, so a development build never passes for the release.
+
+Between releases nothing names the coming version (plan 19, 19.1): where a text must ("written
+before LBD {next version}"), it says {next version}, and bump_version.py writes the number in at the release.
+A release version with a marker left is refused (`markers_left`).
 """
 
 import re
@@ -136,6 +140,37 @@ def release_version(form: str = "text") -> str:
     return the_version().spell(form)
 
 
+MARKER = "{next version}"   # a space: never code in any language
+# Files that may name the coming version: docs, the spec, the UI and the server, every language
+MARKER_GLOBS = ["README.md", "docs/**/*.md", "spec/*.md", "viewer/src/**/*.py", "viewer/web/src/**/*.ts",
+                "viewer/web/src/**/*.tsx", "languages/**/*.py", "languages/**/*.m", "languages/**/*.jl",
+                "languages/**/*.md", "languages/**/*.toml"]
+MARKER_EXEMPT = {"docs/developers/releases.md"}          # explains the marker itself
+
+
+def marker_files(repo: Path = REPO) -> List[Path]:
+    """The files with the marker for the coming version in them."""
+    found = []
+    for pattern in MARKER_GLOBS:
+        for p in repo.glob(pattern):
+            rel = p.relative_to(repo).as_posix()
+            if rel in MARKER_EXEMPT or "/node_modules/" in rel or "/static/" in rel or not p.is_file():
+                continue
+            if MARKER in p.read_text(encoding="utf-8", errors="replace"):
+                found.append(p)
+    return sorted(set(found))
+
+
+def markers_left(repo: Path = REPO) -> List[str]:
+    """Each place ("file:line") that still says the marker instead of a version."""
+    out = []
+    for p in marker_files(repo):
+        for k, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+            if MARKER in line:
+                out.append(f"{p.relative_to(repo).as_posix()}:{k}")
+    return out
+
+
 def main() -> int:
     _, fmt = collect()
     spec = spec_version()
@@ -151,6 +186,14 @@ def main() -> int:
         print(f"format versions differ from the spec ({spec}):", file=sys.stderr)
         for k, v in bad_fmt.items():
             print(f"  {str(v):10s} {k}", file=sys.stderr)
+    if ok and not version.dev:
+        left = markers_left()
+        if left:
+            ok = False
+            print(f"a release can't say {MARKER} (the coming version); bump_version.py writes the number in:",
+                  file=sys.stderr)
+            for where in left:
+                print(f"  {where}", file=sys.stderr)
     if not ok:
         return 1
     print(version)

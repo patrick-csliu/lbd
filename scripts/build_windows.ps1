@@ -30,6 +30,7 @@ Step "Checking versions"
 $Version = (& uv run --quiet python scripts/check_versions.py).Trim()
 Check "version check"
 Write-Host "    version $Version"
+& uv run --quiet python scripts/stamp_build.py   # the commit, for a development build
 
 Step "Python build environment ($env:UV_PROJECT_ENVIRONMENT)"
 & uv sync --all-packages --group docs --quiet   # (its progress goes to stderr: PowerShell shows that as an error)

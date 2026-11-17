@@ -11,6 +11,17 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   the data. A zoom you made still stays.
 - **Check boxes and radio buttons keep their size** everywhere: an operation with a long name
   ("Subtract the mean") squeezed its box narrower than the others. A long name wraps instead.
+- **A development build says which commit it is**: `lbd-view --version`, Settings → About and the
+  error log show e.g. `2.1.0-dev+abc1234`. A release shows only its version.
+
+**For developers**
+
+- **Nothing names the coming version before its release**: `bump_version.py --dev` starts the
+  CHANGELOG with `## Unreleased`, and a text that must name the coming version says
+  `{next version}`, written in at the release (`check_versions.py` refuses a release with one left).
+  The build scripts stamp the commit (`scripts/stamp_build.py`). *Releases* explains both.
+- Tests that failed under load wait for the event instead of a fixed time; the packaging tests also
+  run from a PowerShell terminal (they took the WSL launcher for their shell).
 
 ## 2.0.0 (2026-11-16)
 
