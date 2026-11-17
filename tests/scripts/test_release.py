@@ -166,7 +166,7 @@ def test_bump_dev_writes_each_spelling_and_starts_the_changelog(bump, versions, 
     assert release["viewer/web/package.json"] == f"{higher}-dev.0"
     assert release["languages/julia/Project.toml"] == f"{higher}-dev"
     changelog = (repo / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert changelog.startswith(f"# Changelog\n\n## {higher} (in development)\n\n- a change")   # "Unreleased" renamed
+    assert changelog.startswith("# Changelog\n\n## Unreleased\n\n- a change")   # kept: no version named before the release
     assert "can't be released" in capsys.readouterr().out
 
 
@@ -176,8 +176,8 @@ def test_bump_dev_then_release(bump, repo, capsys, higher):
     assert bump.main([higher, "--dev"], repo=repo) == 0
     assert bump.main([higher, "--dev"], repo=repo) == 0        # again: the section is kept, not doubled
     text = changelog.read_text(encoding="utf-8")
-    assert text.count(f"## {higher} (in development)") == 1
-    changelog.write_text(text.replace("(in development)\n", "(in development)\n\n- a change\n"), encoding="utf-8")
+    assert text.count("## Unreleased") == 1 and "(in development)" not in text
+    changelog.write_text(text.replace("## Unreleased\n", "## Unreleased\n\n- a change\n"), encoding="utf-8")
     assert bump.main([higher], repo=repo, today="2026-11-03") == 0
     assert str(bump.the_version(repo)) == higher
     assert f"## {higher} (2026-11-03)\n\n- a change" in changelog.read_text(encoding="utf-8")

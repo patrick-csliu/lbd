@@ -7,7 +7,8 @@
    the viewer, each language's [[version]] files, uv.lock and package-lock.json), each in its
    own spelling (1.2.0.dev0 in Python files, 1.2.0-dev.0 in npm files, 1.2.0-dev elsewhere).
 2. CHANGELOG.md:
-   - --dev: a new top section "## 1.2.0 (in development)" (kept if it is already there);
+   - --dev: a new top section "## Unreleased" (kept if a section is already there): it names no
+     version, as the next release's number is chosen when it is released;
    - release: the top section, "## Unreleased" or "## <version> (in development)", becomes
      "## 1.2.0 (2026-11-03)". A release needs notes, so a missing or empty section is an error.
 3. Checks the result with check_versions and prints the next steps.
@@ -65,17 +66,12 @@ def date_changelog(text: str, version: str, today: str) -> str:
 
 
 def start_changelog(text: str, version: str) -> str:
-    """CHANGELOG text with "## <version> (in development)" as its top section: "## Unreleased"
-    is renamed, a missing section is added."""
-    heading = f"## {version} (in development)"
-    m = SECTION_RE.search(text)
-    if m and m.group(0).strip() == heading:
+    """CHANGELOG text with "## Unreleased" as its top section (a missing one is added). The section
+    names no version: the number of the next release is chosen when it is released (plan 19, 19.1).
+    A section already there ("## Unreleased", or "## <version> (in development)" from before) is kept."""
+    heading = "## Unreleased"
+    if SECTION_RE.search(text):
         return text
-    if m and m.group(0).strip() == "## Unreleased":
-        return text[:m.start()] + heading + text[m.end():]
-    if m:
-        raise BumpError(f'CHANGELOG.md already starts with "{m.group(0).strip()}"; '
-                        f'rename it to "{heading}" or release it first')
     first = re.search(r"^## ", text, re.MULTILINE)
     if not first:
         raise BumpError("CHANGELOG.md has no version sections")
@@ -124,7 +120,7 @@ def main(argv=None, repo: Path = REPO, today: Optional[str] = None) -> int:
         return 1
 
     rel = [p.resolve().relative_to(repo.resolve()).as_posix() for p in texts]
-    heading = f"## {new.spell('number')} (in development)" if new.dev else f"## {new} ({today})"
+    heading = "## Unreleased" if new.dev else f"## {new} ({today})"
     if args.dry_run:
         print(f"Would set {old} -> {new} in:\n  " + "\n  ".join(rel))
         print(f'and head the CHANGELOG section "{heading}". Nothing written (--dry-run).')

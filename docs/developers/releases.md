@@ -57,7 +57,9 @@ a build from the repository is never mistaken for the release before or after it
 uv run python scripts/bump_version.py 1.2.0 --dev    # right after releasing 1.1.0
 ```
 
-This writes `1.2.0-dev` everywhere and starts the CHANGELOG section `## 1.2.0 (in development)`.
+This writes `1.2.0-dev` everywhere and starts the CHANGELOG section `## Unreleased`. The number
+after a release is a placeholder (the next minor version): the release itself sets the real one,
+e.g. `3.0.0` when files of a new major format are written, so nothing names the next version early.
 Each ecosystem spells it its own way, and `check_versions.py` checks that every file uses its own:
 
 | Files | 1.2.0 in development |
