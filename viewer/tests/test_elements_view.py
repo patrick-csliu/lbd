@@ -100,3 +100,19 @@ def test_only_the_readers_know_the_old_form_of_data_points():
                 found += [f"{f.relative_to(root)}: {m.group(0)}" for m in
                           re.finditer(r"""role\W{0,4}(==|=|!=|:)\W{0,4}"point"|point_axes""", text)]
     assert not found, found
+
+
+def test_a_values_categories_in_the_summary_and_the_read_out(tmp_path):
+    """Plan 19 (19.6): the summary says what a value's numbers stand for; a read-out names it."""
+    d = lbd.Dataset(title="states")
+    d.add_axis("shot", np.arange(6.0))
+    d.add_value("state", [0.0, 1.0, 1.0, 0.0, 1.0, 0.0], axes="shot", categories=["ground", "excited"])
+    p = d.save(tmp_path / "states.lbd")
+    summary = file_summary(lbd.info(p))
+    assert summary["values"][0]["categories"] == ["ground", "excited"]
+    s = ExploreSession(p, "v", {"values": ["state"], "kind": "curve"}, Style(), 400, 300, 1)
+    try:
+        assert reading._value_item(s, "y", "state", 1.0)["text"] == "excited"
+        assert "text" not in reading._value_item(s, "y", "state", 0.5)          # not a category: the number
+    finally:
+        s.close()

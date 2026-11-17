@@ -110,6 +110,7 @@ Adds an N-D value.
 | `shape` | The shape of one data point (format 3.0): `(3,)` for a vector, `(2, 2)` for a matrix; `()`: one number. `data`'s dimensions are the value's axes first, then the data point's. |
 | `elements` | A data point's position texts: one vector for a vector (`["x", "y", "z"]`), one per dimension for a matrix (`[["I", "Q"], nothing]`). |
 | `point_labels` | A name for each dimension of a data point (`["row", "column"]`; `nothing` leaves one unnamed): the viewer says "Covariance row". |
+| `categories` | What the value's numbers stand for: number k is `categories[k+1]` (`["ground", "excited"]`: 0 ground, 1 excited). The data must be whole numbers `0 … n−1` (`NaN`: not measured); plots, read-outs and tables show the names. Format 1.4 / 2.2. |
 
 `size(data)` must equal the axis lengths in order.
 

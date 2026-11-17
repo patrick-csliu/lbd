@@ -288,7 +288,9 @@ setVersion(p, "2.0");
 lbd.load(p);                                        % 2.0 is known: no warning
 setVersion(p, "2.1");                               % with labels: known too
 lbd.load(p);
-setVersion(p, "2.2");
+setVersion(p, "2.2");                               % with categories: known too
+lbd.load(p);
+setVersion(p, "2.3");
 tc.verifyWarning(@() lbd.load(p), 'lbd:newerVersion');
 setVersion(p, "3.0");                               % data points on the value: known
 lbd.load(p);
@@ -419,6 +421,20 @@ tc.verifyError(@() d.addValue("c2", zeros(4, 2, 2), "amp", Shape=[2 2], PointLab
 tc.verifyError(@() d.addValue("r", zeros(4, 3), "amp"), 'lbd:invalid');
 tc.verifyError(@() d.addValue("r", zeros(3, 4), "amp", Shape=3), 'lbd:invalid');
 tc.verifyError(@() d.addValue("r", zeros(4, 3), "amp", Shape=3, Elements=["u" "v"]), 'lbd:invalid');
+end
+
+function testCategoriesNameAValuesNumbers(tc)
+% plan 19 (19.6): number k is Categories(k+1); the file gets the minor version with them (1.4)
+p = fullfile(tc.TestData.dir, "categories.lbd");
+d = lbd.Dataset("cat");
+d.addAxis("shot", 0:4);
+d.addValue("state", [0 1 1 NaN 0], "shot", Categories=["ground" "excited"]);
+d.save(p);
+r = lbd.load(p);
+tc.verifyEqual(r.Values.state.Categories, ["ground" "excited"]);
+tc.verifyEqual(r.LbdVersion, "1.4");
+tc.verifyError(@() d.addValue("bad", [0 2 1 0 0], "shot", Categories=["ground" "excited"]), 'lbd:invalid');
+tc.verifyError(@() d.addValue("half", [0 0.5 1 0 0], "shot", Categories=["ground" "excited"]), 'lbd:invalid');
 end
 
 function testFilesOfTheOldFormReadAsTheSameDataPoint(tc)

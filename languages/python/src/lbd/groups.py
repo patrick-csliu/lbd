@@ -384,7 +384,7 @@ def _add(nd: "Dataset", v: Value, data: np.ndarray, dims: List[Tuple[str, ...]],
     axes = [a for dim in dims for a in dim]
     w = Value(v.name, data, axes, unit=v.unit, label=v.label, shape=data.shape, dtype=v.dtype, dims=list(dims),
               point_shape=tuple(v.point_shape), elements=list(v.elements), point_labels=list(v.point_labels),
-              measured=measured)
+              measured=measured, categories=v.categories)
     w._point = list(v._point)
     w._owner = nd
     nd.values[v.name] = w

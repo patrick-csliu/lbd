@@ -40,7 +40,7 @@ const PACKAGE_VERSION = "2.1.0-dev"
 const FORMAT_VERSION = "3.0"            # the newest format this module reads and writes
 const GRID_VERSION = "1.2"              # what a file without an axis group is written as (spec §6)
 const FORMAT_MAJOR = parse(Int, split(FORMAT_VERSION, ".")[1])
-const LATEST_MINOR = Dict(1 => 3, 2 => 1, 3 => 0)   # the newest minor version known, per major version
+const LATEST_MINOR = Dict(1 => 4, 2 => 2, 3 => 0)   # the newest minor version known, per major version
 const POINT_VERSION = "3.0"            # a file with a value whose data point has a shape (spec §1.3)
 const NAME_RE = r"^[A-Za-z][A-Za-z0-9_]{0,62}$"
 const COMPRESS_MIN_SIZE = 1024
@@ -108,9 +108,12 @@ mutable struct Value
     # For an integer or Bool value filled by write!: true where something was written; nothing
     # for every other value (NaN means "not measured")
     measured::Any
+    # what its numbers stand for: number k is categories[k+1] (format 1.4 / 2.2 / 3.0); nothing:
+    # the numbers mean themselves
+    categories::Union{Vector{String},Nothing}
 end
 Value(name, data, axes, unit, label, shape, dtype) =
-    Value(name, data, axes, Tuple[(a,) for a in axes], unit, label, shape, dtype, (), Any[], Any[], nothing)
+    Value(name, data, axes, Tuple[(a,) for a in axes], unit, label, shape, dtype, (), Any[], Any[], nothing, nothing)
 
 """The shape of one data point of `v`: `()` for one number, `(3,)` for a vector of 3 …"""
 point_shape(v::Value) = v.point_shape
@@ -338,7 +341,7 @@ add_value!(d::Dataset, name::AbstractString; axes=String[], kw...) = add_value!(
 
 function add_value!(d::Dataset, name::AbstractString, data, axes=String[];
                     unit::AbstractString="", label::AbstractString=name, dtype=:auto,
-                    shape=(), elements=nothing, point_labels=nothing)
+                    shape=(), elements=nothing, point_labels=nothing, categories=nothing)
     check_new_name(d, name)
     dims = parse_dims(d, axes_list(axes), "value \"$name\"")
     axl = String[a for dm in dims for a in dm]
@@ -399,8 +402,9 @@ function add_value!(d::Dataset, name::AbstractString, data, axes=String[];
     end
     vshape = placeholder ? (Tuple(dim_length(d, dm) for dm in dims)..., point...) : arr isa Number ? () : size(arr)
     T = arr isa Number ? typeof(arr) : eltype(arr)
+    cats = categories === nothing ? nothing : check_categories(categories, placeholder ? nothing : arr, name)
     v = Value(String(name), arr, axl, Tuple[Tuple(dm) for dm in dims], String(unit), String(label), vshape,
-              DTYPE_NAMES[T], Tuple(point), named, labels, measured)
+              DTYPE_NAMES[T], Tuple(point), named, labels, measured, cats)
     d.values[v.name] = v
     placeholder && push!(d.placeholders, v.name)
     return v
@@ -836,7 +840,7 @@ function part(d::Dataset, v::Value, pos, sel)
     measured = v.measured isa AbstractArray ? copy(v.measured[idx...]) : v.measured
     shape = data isa AbstractArray ? size(data) : ()
     w = Value(v.name, data, String[a for dm in dims for a in dm], dims, v.unit, v.label, shape, v.dtype,
-              v.point_shape, copy(v.elements), copy(v.point_labels), measured)
+              v.point_shape, copy(v.elements), copy(v.point_labels), measured, v.categories)
     nd.values[v.name] = w
     return nd
 end
@@ -956,7 +960,7 @@ function to_dense(d::Dataset, name::AbstractString; round=nothing, rtol=nothing,
     end
     measured = mask === nothing || all(mask) ? nothing : mask
     m.values[name] = Value(name, out, copy(v.axes), Tuple[(a,) for a in v.axes], v.unit, v.label, shape, v.dtype,
-                           v.point_shape, copy(v.elements), copy(v.point_labels), measured)
+                           v.point_shape, copy(v.elements), copy(v.point_labels), measured, v.categories)
     return m
 end
 
@@ -1242,7 +1246,7 @@ function write_file(f, d::Dataset, compression::Bool; meta=d.meta,
                 HDF5.copy_object(src[data.where_], gv, v.name)
             end
             ds = gv[v.name]
-            for a in ("unit", "label", "axes", "point_shape", "point_elements", "point_labels")
+            for a in ("unit", "label", "axes", "point_shape", "point_elements", "point_labels", "categories")
                 haskey(attributes(ds), a) && delete_attribute(ds, a)
             end
             write_str_attr(ds, "unit", v.unit)
@@ -1293,6 +1297,8 @@ file_axes(d::Dataset) = [a for a in values(d.axes) if a.group === nothing]
 # names of its positions (point_elements) and dimensions (point_labels) as JSON lists, one entry
 # per dimension (null: none).
 function write_point(ds, v::Value)
+    v.categories === nothing || isempty(v.categories) ||          # what its numbers stand for
+        write_attribute(ds, "categories", String[c for c in v.categories])
     isempty(v.point_shape) && return
     n = length(v.point_shape)
     write_attribute(ds, "point_shape", Int64[v.point_shape...])
@@ -1747,9 +1753,13 @@ end
 "The lowest format version that holds `d`'s content (spec §6): 1.2 for a grid, 2.0 with an axis group, 3.0 with a data point of a shape; 1.3 / 2.1 with labels."
 function version_needed(d::Dataset)
     any(v -> !isempty(v.point_shape), values(d.values)) && return POINT_VERSION
+    major = isempty(d.groups) ? 1 : 2
+    any(v -> v.categories !== nothing, values(d.values)) && return "$major.$(CATEGORIES_MINOR[major])"
     ver = isempty(d.groups) ? GRID_VERSION : "2.0"
     return has_labels(d.labels) ? labels_version(ver) : ver
 end
+
+const CATEGORIES_MINOR = Dict(1 => 4, 2 => 2, 3 => 0)   # the first minor version with a value's categories
 
 function describe_value(name, ds)
     isbool = attr_int(ds, "lbd_bool") == 1
@@ -1758,8 +1768,36 @@ function describe_value(name, ds)
         throw(LBDError("value \"$name\" uses a type LBD does not support ($T)"))
     dtype = isbool ? "bool" : DTYPE_NAMES[T]
     shape = Tuple(reverse(collect(size(ds))))   # HDF5.jl reports dims in Julia (reversed) order
-    return Value(name, nothing, axes_list(attr_str(ds, "axes")), attr_str(ds, "unit"),
-                 attr_str(ds, "label", name), shape, dtype)
+    v = Value(name, nothing, axes_list(attr_str(ds, "axes")), attr_str(ds, "unit"),
+              attr_str(ds, "label", name), shape, dtype)
+    if haskey(attributes(ds), "categories")      # what its numbers stand for (format 1.4 / 2.2 / 3.0)
+        raw = read_attribute(ds, "categories")
+        raw isa AbstractString && (raw = [raw])
+        if raw isa AbstractVector && !isempty(raw) && all(c -> c isa AbstractString, raw)
+            v.categories = String[String(c) for c in raw]
+        else
+            @warn "value \"$name\" has categories that aren't a list of texts; they are ignored (its numbers are shown)"
+        end
+    end
+    return v
+end
+
+# `categories` of add_value!: texts, and (when the data is given) data of whole numbers 0 … n-1 or
+# NaN (not measured).
+function check_categories(categories, data, name)
+    cats = categories isa AbstractString ? [categories] : collect(categories)
+    (isempty(cats) || !all(c -> c isa AbstractString, cats)) &&
+        throw(LBDError("value \"$name\": categories must be a list of texts"))
+    cats = String[String(c) for c in cats]
+    data === nothing && return cats
+    nums = data isa Number ? [data] : vec(collect(data))
+    eltype(nums) <: Real || throw(LBDError("value \"$name\": categories name whole numbers 0 … $(length(cats) - 1); its data is $(eltype(nums))"))
+    for x in nums
+        (x isa AbstractFloat && isnan(x)) && continue
+        (x == round(x) && 0 <= x < length(cats)) || throw(LBDError("value \"$name\": with $(length(cats)) " *
+            "categories its numbers must be whole numbers 0 … $(length(cats) - 1) (or NaN: not measured), but it holds $x"))
+    end
+    return cats
 end
 
 function read_value_data(ds)

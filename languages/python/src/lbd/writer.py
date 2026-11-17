@@ -480,12 +480,14 @@ class Writer:
     def add_value(self, name: str, data: Any = None, axes: Union[str, Sequence[str], None] = None,
                   unit: str = "", label: Optional[str] = None, dtype: str = "auto",
                   shape: Optional[Sequence[int]] = None, elements: Optional[Sequence[Any]] = None,
-                  point_labels: Optional[Sequence[Optional[str]]] = None) -> Value:
+                  point_labels: Optional[Sequence[Optional[str]]] = None,
+                  categories: Optional[Sequence[str]] = None) -> Value:
         """As [`Dataset.add_value`][lbd.Dataset.add_value]; before the first `write`. Without
         data the value is filled by `write`; with data it is written whole at the start."""
         self._before_start("add_value")
         return self._d.add_value(name, data, axes=axes, unit=unit, label=label, dtype=dtype,
-                                 shape=shape, elements=elements, point_labels=point_labels)
+                                 shape=shape, elements=elements, point_labels=point_labels,
+                                 categories=categories)
 
     def _before_start(self, what: str) -> None:
         if self._state != "new":

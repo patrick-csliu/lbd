@@ -346,3 +346,50 @@ def test_scatter_of_a_vector_draws_one_element_against_another():
     xs, ys = np.concatenate([np.asarray(c.get_offsets()) for c in ax.collections]).T   # a collection per colour step
     assert np.array_equal(xs, d.values["bloch"].data[:, 0]) and np.array_equal(ys, d.values["bloch"].data[:, 2])
     assert render.needed_values(d, spec) == ["bloch"]                   # read from the file: the vector
+
+
+def test_categories_name_a_values_numbers(path):
+    """Plan 19 (19.6): number k of a value is `categories[k]`; written as the attribute categories;
+    a file gets the minor version with them (1.4, 2.2; 3.0 has them)."""
+    d = lbd.Dataset()
+    d.add_axis("shot", np.arange(5.0))
+    d.add_value("state", [0, 1, 1, np.nan, 0], axes="shot", categories=["ground", "excited"])
+    d.save(path)
+    r = lbd.load(path)
+    assert r.values["state"].categories == ["ground", "excited"] and r.lbd_version == "1.4"
+    with h5py.File(path, "r") as f:
+        assert list(f["values/state"].attrs["categories"]) == ["ground", "excited"]
+    with pytest.raises(lbd.LBDError, match=r"whole numbers 0 … 1"):
+        d.add_value("bad", [0, 2, 1, 0, 0], axes="shot", categories=["ground", "excited"])
+    with pytest.raises(lbd.LBDError, match=r"whole numbers 0 … 1"):
+        d.add_value("half", [0, 0.5, 1, 0, 0], axes="shot", categories=["ground", "excited"])
+    with h5py.File(path, "a") as f:
+        f["values/state"].attrs["categories"] = np.array([1, 2])
+    with pytest.warns(lbd.LBDWarning, match="categories that aren't a list of texts"):
+        assert lbd.load(path).values["state"].categories is None
+    with h5py.File(path, "a") as f:
+        f.attrs["lbd_version"] = "1.4"
+    d2 = lbd.Dataset()
+    d2.add_axis("x", np.arange(3.0))
+    d2.add_value("bloch", np.zeros((3, 3)), axes="x", shape=(3,))
+    d2.add_value("n", [0, 1, 0], axes="x", categories=["a", "b"])
+    d2.save(path)
+    assert lbd.load(path).lbd_version == "3.0"
+
+
+def test_categories_name_the_ticks_the_colours_and_the_csv(path):
+    d = lbd.Dataset()
+    d.add_axis("p", np.arange(3.0))
+    d.add_axis("shot", np.arange(6.0))
+    d.add_value("state", np.array([[0, 1, 1, 0, 1, 0]] * 3, dtype=float), axes=["p", "shot"],
+                categories=["ground", "excited"])
+    ax = lp.plot(d, "curve", "state", x="shot").axes[0]
+    assert [t.get_text() for t in ax.get_yticklabels()] == ["ground", "excited"]
+    fig = lp.plot(d, "heatmap", "state", x="shot", y="p")
+    assert [t.get_text() for t in fig.axes[1].get_yticklabels()] == ["ground", "excited"]    # the colour bar
+    assert "state: 0 = ground, 1 = excited" in lp.table(d, "curve", "state", x="shot").comments
+    d.save(path)
+    with h5py.File(path, "a") as f:
+        f["values/state"][0, 0] = 5                     # a number without a category
+    with pytest.warns(lbd.LBDWarning, match="those numbers are shown as numbers"):
+        lbd.load(path)

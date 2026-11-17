@@ -95,7 +95,20 @@ def _value_item(s: "ExploreSession", role: str, name: str, plot_value, line: Opt
             return {"role": role, "name": name, "label": q.label, "unit": sh.value_unit, "value": _num(plot_value)}
         return {"role": role, "name": name, "label": q.label, "unit": q.unit, "value": _num(plot_value / factor)}
     label, unit = _plotted(s, name)
-    return {"role": role, "name": name, "label": label, "unit": unit, "value": _num(plot_value / factor)}
+    out = {"role": role, "name": name, "label": label, "unit": unit, "value": _num(plot_value / factor)}
+    text = category_text(s.data.values.get(name), out["value"])
+    if text is not None:
+        out["text"] = text
+    return out
+
+
+def category_text(v, number) -> Optional[str]:
+    """The name of a value's number when the value has categories (19.6), else None: number k is
+    `categories[k]`; a number without one (not whole, out of range) is shown as the number."""
+    cats = getattr(v, "categories", None)
+    if not cats or number is None or not np.isfinite(number) or number != round(number) or not 0 <= number < len(cats):
+        return None
+    return cats[int(round(number))]
 
 
 def _model_axis_item(s: "ExploreSession", role: str, q, plot_value, factor: float, i: int) -> Dict[str, Any]:

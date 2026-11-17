@@ -106,6 +106,11 @@ print(d.values["cov"].data[4])           # the 2 × 2 matrix at the 5th amplitud
   `elements` and `point_labels`. The array always splits the same way: `data.shape` is the axes' lengths, then
   `point_shape` (a single number has `point_shape == ()`: no dimensions, as in numpy).
 - `write` takes a whole data point: `d.write(amp=4, cov=[[1, 0.1], [0.1, 2]])`.
+- **`categories`** on a value names its *numbers* (not positions): a state read out per shot,
+  `d.add_value("state", s, axes="shot", categories=["ground", "excited"])`, where 0 is ground and 1
+  excited. The data must be whole numbers `0 … n−1` (`NaN`: not measured). Plots name the ticks
+  (curves' vertical axis, a map's colour bar), read-outs and CSV comments name the numbers. Format
+  1.4 (2.2 with an axis group); a reader before it shows the numbers.
 - The file stores it as the model does: only `amp` is an axis, the value has `point_shape` (and
   `point_elements`, `point_labels`); such a file is format 3.0, which LBD before 3.0 can't open.
   Files written by LBD 2.0, which stored each dimension as a small axis (`bloch_dim1`,

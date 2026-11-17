@@ -552,4 +552,7 @@ def _comments(d, spec: Dict[str, Any], numbers: str, shown_units: bool) -> List[
     # the axes the table's columns use, whose numbers stand for names (19.9)
     used = dict.fromkeys(a for a in (spec.get("x"), spec.get("along"), spec.get("y"), spec.get("series")) if a in d.axes)
     out += [c for c in (elements_comment(a, d.axes[a]) for a in used) if c]
+    # the values whose numbers stand for names (19.6): the same form
+    out += [f"{n}: " + ", ".join(f"{i} = {c}" for i, c in enumerate(d.values[n].categories))
+            for n in spec["values"] if n in d.values and getattr(d.values[n], "categories", None)]
     return out

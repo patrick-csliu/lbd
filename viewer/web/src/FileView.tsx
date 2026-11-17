@@ -1072,7 +1072,12 @@ export function FileDetails({ info, metaFilter = false, layout = "explore", part
           {info.values.map((v) => (
             <tr key={v.name}>
               <td><code>{v.name}</code></td>
-              {vCols.label && <td data-label="Label">{v.label}</td>}
+              {vCols.label && (
+                <td data-label="Label">
+                  {v.label}
+                  {v.categories && <span className="muted small"> (categories: {v.categories.join(", ")})</span>}
+                </td>
+              )}
               {vCols.unit && <td data-label="Unit">{v.unit}</td>}
               <td data-label="Axes">{(v.variable?.axes ?? v.axes).join(", ") || "—"}</td>
               {points && <td data-label="Data point">{v.point ? pointText(v.point) : ""}</td>}

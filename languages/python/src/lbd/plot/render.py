@@ -647,6 +647,17 @@ def _element_ticks(axis, f: float) -> Optional[Tuple[np.ndarray, List[str]]]:
     return pos, [mathsafe(e) for e in elements[::step]]
 
 
+def _category_ticks(d, spec: Dict[str, Any], f: float) -> Optional[Tuple[np.ndarray, List[str]]]:
+    """Ticks (in plot units) naming the numbers of the plotted values when they have categories
+    (19.6), the same for all of them and real; else None."""
+    values = [d.values[n] for n in spec.get("values", []) if n in d.values]
+    cats = [getattr(v, "categories", None) for v in values]
+    if not cats or cats[0] is None or any(c != cats[0] for c in cats) or any(v.dtype.startswith("complex") for v in values):
+        return None
+    step = max(1, math.ceil(len(cats[0]) / MAX_ELEMENT_TICKS))
+    return np.arange(len(cats[0]), dtype=float)[::step] * f, [mathsafe(c) for c in cats[0][::step]]
+
+
 def _slices(d, axes: List[str], index_in: Dict[str, Any], spec: Dict[str, Any]):
     slices = []
     explicit = spec.get("index") or {}
@@ -935,6 +946,7 @@ class CurveModel:
     series_bar: Optional[Tuple[ScalarMappable, str]]    # many series: a colour bar instead of a legend
     auto_axes: List[Tuple[str, str]]
     x_ticks: Optional[Tuple[np.ndarray, List[str]]] = None   # an axis with elements: its texts as ticks
+    y_ticks: Optional[Tuple[np.ndarray, List[str]]] = None   # a value with categories: its names (19.6)
     whole: Optional[Tuple[float, float]] = None        # the values' range at every slider position (plot units)
 
 
@@ -958,6 +970,7 @@ class MapModel:
     auto_axes: List[Tuple[str, str]]
     x_ticks: Optional[Tuple[np.ndarray, List[str]]] = None   # an axis with elements: its texts as ticks
     y_ticks: Optional[Tuple[np.ndarray, List[str]]] = None
+    z_ticks: Optional[Tuple[np.ndarray, List[str]]] = None   # a value with categories: its names (19.6)
 
 
 def prepare_curves(d, spec, style: Style, big: Optional[Any] = None, whole_span: bool = False,
@@ -1053,6 +1066,7 @@ def prepare_curves(d, spec, style: Style, big: Optional[Any] = None, whole_span:
         y_label=axis_label(ylabel, yunit, ys.label.unit_format), x_scale=spec["x_scale"], y_scale=y_scale,
         ylim=ylim, series_bar=series_bar, auto_axes=auto_axes,
         x_ticks=None if x_is_value else _element_ticks(xa, xf),
+        y_ticks=None if y_scale == "log" else _category_ticks(d, spec, yf),
         whole=None if whole is None else (whole[0] * yf, whole[1] * yf))
 
 
@@ -1088,6 +1102,7 @@ def draw_curves(fig: Figure, ax, model: CurveModel, d, spec, style: Style,
     if model.ylim is not None:
         ax.set_ylim(*model.ylim)
     _element_axis(ax.xaxis, model.x_ticks)
+    _element_axis(ax.yaxis, model.y_ticks)
     ax.margins(x=0)
     look_options(ax, spec, model.xf, model.yf)
     _annotate(ax, d, spec, model.auto_axes)
@@ -1147,7 +1162,7 @@ def prepare_map(d, spec, style: Style, big: Optional[Any] = None,
         y_label=axis_label(spec.get("y_label") or ya.label, yunit, ys.label.unit_format),
         z_label=axis_label(spec.get("z_label") or label, zunit, ys.label.unit_format),
         x_scale=spec["x_scale"], y_scale=spec["y_scale"], auto_axes=auto_axes,
-        x_ticks=_element_ticks(xa, xf), y_ticks=_element_ticks(ya, yf))
+        x_ticks=_element_ticks(xa, xf), y_ticks=_element_ticks(ya, yf), z_ticks=_category_ticks(d, spec, zf))
 
 
 def draw_map(fig: Figure, ax, model: MapModel, d, spec, style: Style, image: Optional[np.ndarray] = None):
@@ -1171,7 +1186,9 @@ def draw_map(fig: Figure, ax, model: MapModel, d, spec, style: Style, image: Opt
     _element_axis(ax.xaxis, model.x_ticks)
     _element_axis(ax.yaxis, model.y_ticks)
     _annotate(ax, d, spec, model.auto_axes)
-    _colorbar(fig, mappable, ax, style, model.z_label)
+    cb = _colorbar(fig, mappable, ax, style, model.z_label)
+    if cb is not None and getattr(model, "z_ticks", None) is not None:   # a value with categories: named colours
+        _element_axis(cb.ax.yaxis, model.z_ticks)
     return mappable
 
 

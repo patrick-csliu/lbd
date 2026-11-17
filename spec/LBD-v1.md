@@ -25,7 +25,7 @@ that implement this spec, see [Python](../docs/python/files.md), [MATLAB](../doc
 │       ├── <axis name>           attrs: unit, label
 │       └── <axis name>._parent   (for every axis of the group but the first)
 ├── values/             (group)  one N-D dataset per value
-│   └── <value name>    attrs: unit, label, axes [, lbd_bool, point_shape, point_elements, point_labels]
+│   └── <value name>    attrs: unit, label, axes [, lbd_bool, categories, point_shape, point_elements, point_labels]
 ├── meta/               (group)  free key/value metadata, stored as attributes; may contain sub-groups
 ├── measured/           (group, optional)  one uint8 mask per integer / boolean value not fully measured
 ├── plot/               (group, optional)  attrs: spec, style, style_name [, matplotlib]
@@ -38,7 +38,7 @@ that implement this spec, see [Python](../docs/python/files.md), [MATLAB](../doc
 | Attribute | Type | Required | Meaning |
 |---|---|---|---|
 | `lbd_format` | string, `"LBD"` | must | Identifies the file as LBD. |
-| `lbd_version` | string, `"<major>.<minor>"` | must | Format version: `"3.0"` for a file with a data point of a shape (§1.3); otherwise `"1.2"` for a file without an axis group (§1.8) or labels (§1.9), `"1.3"` with labels, `"2.0"` with an axis group, `"2.1"` with both (`"1.0"` and `"1.1"` files are valid 1.2 files without the content added since). See §6. |
+| `lbd_version` | string, `"<major>.<minor>"` | must | Format version: `"3.0"` for a file with a data point of a shape (§1.3); otherwise `"1.2"` for a file without an axis group (§1.8) or labels (§1.9), `"1.3"` with labels, `"2.0"` with an axis group, `"2.1"` with both, `"1.4"` / `"2.2"` with a value's `categories` (`"1.0"` and `"1.1"` files are valid 1.2 files without the content added since). See §6. |
 | `title` | string | must (may be `""`) | Short human-readable title. |
 | `description` | string | must (may be `""`) | Free text. |
 | `created` | string, ISO-8601 with UTC offset | must | When the data was created (measured), e.g. `2026-10-13T16:09:00+08:00`. Given by the user when known; otherwise writers fill in the time of the first save. A writer saving a dataset that already has a `created` (set by the user, or read from a file) writes it unchanged. |
@@ -86,6 +86,7 @@ point of the other axes. (A group in `/axes` is an axis group, §1.8.)
   - `label`: string, must; defaults to the value name.
   - `axes`: string, must. The names of the axes along each dimension, **comma-separated, in logical order** (see §2), e.g. `"power,freq"`. It is `""` for a 0-D value.
   - `lbd_bool`: integer `1`, only for boolean data (see §3).
+  - `categories`: 1-D array of strings, may (since 1.4 / 2.2 / 3.0); what the value's numbers stand for: number *k* (from 0) is `categories[k]`, e.g. `["ground", "excited"]` for a state read out per shot. The data are whole numbers `0 … n−1` (`NaN` where not measured). Readers show the names (read-outs, tables, tick labels); a number without a category (negative, too large, not whole) is shown as the number, with a warning. Strings as for `elements`; a reader that finds something else ignores it with a warning. (Not to be confused with `point_elements`, which names the positions in a data point.)
   - `point_shape`, `point_elements`, `point_labels`: a data point with a shape (since 3.0), below.
 - For every swept dimension *i*: the axis named in position *i* must exist in `/axes`, and its length must equal the size of dimension *i*.
 - **Dimensions on an axis group** (since 2.0). A dimension can be one level of an axis group
@@ -283,17 +284,18 @@ Writers may store datasets chunked and gzip-compressed. Readers must handle this
 - Readers must ignore unknown attributes, groups and datasets anywhere in the file.
 - **Writers write the lowest version their content needs**: `"3.0"` for a file with a data point
   of a shape (§1.3); otherwise `"1.2"` for a file without an axis group or labels, `"1.3"` with
-  labels, `"2.0"` with an axis group, `"2.1"` with both. Readers of 1.x keep reading every file
-  without a group or a data point of a shape, and older readers ignore the labels.
+  labels, `"2.0"` with an axis group, `"2.1"` with both, and `"1.4"` / `"2.2"` with a value's
+  `categories` (with or without labels). Readers of 1.x keep reading every file without a group or
+  a data point of a shape, and older readers ignore the labels and categories (showing numbers).
 - A reader that supports 3.x reads every 1.x and 2.x file (and one for 2.x every 1.x file). It
-  warns for a minor version newer than it knows within that major (1.4, 2.2, 3.1 or later).
+  warns for a minor version newer than it knows within that major (1.5, 2.3, 3.1 or later).
 - Version history: **1.1** added the root `id` and `parent_id`; **1.2** added an axis's
   `elements`, data points with a shape (as `role="point"` axes), the `/measured` masks (§1.7) and
   files being written (§7); **2.0** added axis groups (§1.8, and dimensions on them in §1.3).
   Readers of 1.x refuse 2.0 files with "please update". **1.3** and **2.1** added the labels
   (§1.9). **3.0** stores a data point's shape on its value (§1.3: `point_shape`,
   `point_elements`, `point_labels`) instead of as axes; readers of 2.x refuse 3.0 files with
-  "please update".
+  "please update". **1.4**, **2.2** and **3.0** have a value's `categories` (§1.3).
 
 ---
 

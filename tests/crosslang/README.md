@@ -51,6 +51,7 @@ with a notice. See [languages/README.md](../../languages/README.md) for adding o
 | value `q` | scalar float64 `42.5` |
 | axis `state` | positions `0, 1, 2` with elements `["ground", "état 1", "量子"]` (format 1.2), made from the elements alone |
 | value `S(state)` | float64 `[0.5, 1.5, 2.5]` |
+| value `K(state)` | `[1, 0, 1]` (integers), categories `["off", "on"]` (what its numbers stand for); **check**: the categories and the numbers |
 | value `C(a)` | each data point a 2×2 matrix (shape `(2, 2)`, format 3.0): `C[i, r, c] = 100·i + 10·r + c`; elements `["I", "Q"]` for the first dimension, the second numbered; **check**: its axes are `a` only, its point shape (2, 2), no axis `C_dim1`; in the file (Python's check) `lbd_version="3.0"`, `axes="a"`, `point_shape=[2, 2]` |
 | meta | `sample="chip – é"`, `T_mK=12` (int), `names=["a","b"]`, `vec=[1,2,3]`, `mat=[[0,1,2],[3,4,5]]` (2×3), `vna.ifbw_Hz=1000.0`, `vna.averages=4` (int) |
 | plot | `spec={"kind":"heatmap","values":["M"]}`, `style_name="thesis"`, `matplotlib` a non-empty version text (Python writes the installed matplotlib version; MATLAB and Julia write `"3.9.0"`) |

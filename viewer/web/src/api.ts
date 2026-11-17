@@ -446,6 +446,8 @@ export interface ValueInfo {
   /** what each data point holds when it is more than one number (19.16): its shape, the names of
    * its positions and of its dimensions, and its dimensions as plots draw and slide them */
   point?: { shape: number[]; elements: (string[] | null)[]; labels: (string | null)[]; dims: AxisInfo[] } | null;
+  /** what its numbers stand for (19.6): number k is categories[k] */
+  categories?: string[] | null;
   /** a single number (no axes), as text with a unit prefix: "21 µs" */
   text?: string;
   /** a value on a variable sweep (16.42): its real axes, and its shape in steps */

@@ -1,7 +1,11 @@
 function lbd_write_point(did, v)
-%LBD_WRITE_POINT  A value's data point on its dataset (format 3.0, spec section 1.3): point_shape,
+%LBD_WRITE_POINT  A value's categories (what its numbers stand for), and its data point on its
+%dataset (format 3.0, spec section 1.3): point_shape,
 %a 1-D integer array; where given, the names of its positions (point_elements) and of its
 %dimensions (point_labels), as JSON lists with one entry per dimension (null: none).
+if isfield(v, 'Categories') && ~isempty(v.Categories)   % what its numbers stand for
+    lbd_write_attr(did, 'categories', string(v.Categories), true);
+end
 if isempty(v.PointShape), return; end
 n = numel(v.PointShape);
 sp = H5S.create_simple(1, n, []);

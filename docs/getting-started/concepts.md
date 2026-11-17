@@ -25,6 +25,9 @@ is not plotted: the viewer lists it with its value, e.g. *Q = 12346*.
 Several values can share axes. A sweep can store `S21`, `S11` and a fitted `f0(power)` in one
 file, all using the same `power` axis.
 
+**Categories** (format 1.4): a value's numbers can stand for names, e.g. a state read out per shot:
+0 is `ground`, 1 `excited`. Plots, read-outs and tables show the names.
+
 **Elements** (format 1.2): an axis's positions can have names, e.g. a qubit prepared in
 `ground` or `excited`, devices `Q1`, `Q2`, `Q3`. The axis still holds numbers (0, 1, 2 …); plots,
 cursors and sliders show the names.

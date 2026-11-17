@@ -34,8 +34,9 @@ _GRID_VERSION = "1.2"          # what a file without an axis group is written as
 _GROUP_VERSION = "2.0"         # a file with an axis group
 _POINT_VERSION = "3.0"         # a file with a value whose data point has a shape (spec §1.3)
 _LABELS_MINOR = {1: 3, 2: 1, 3: 0}   # the first minor version with /labels (spec §1.9), per major version
+_CATEGORIES_MINOR = {1: 4, 2: 2, 3: 0}   # the first with a value's categories (spec §1.3)
 _FORMAT_MAJOR = int(FORMAT_VERSION.split(".")[0])
-_LATEST_MINOR = {1: 3, 2: 1, 3: 0}   # the newest minor version known, per major version
+_LATEST_MINOR = {1: 4, 2: 2, 3: 0}   # the newest minor version known, per major version
 
 _NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,62}$")
 _STR_DTYPE = h5py.string_dtype("utf-8")
@@ -220,6 +221,10 @@ class Value:
     point_labels : list
         For each dimension of a data point, a name (`["row", "column"]`), or `None`
         (format 3.0); `[]` when each data point is one number.
+    categories : list of str or None
+        What the value's numbers stand for (format 1.4 / 2.2 / 3.0): number k is
+        `categories[k]`, e.g. `["ground", "excited"]` for a state read out per shot. `None`:
+        the numbers mean themselves.
     measured : numpy.ndarray or None
         For an integer or boolean value filled piece by piece (`add_value` without data, then
         `write`): `True` where something was written. `None` for every other value (float and
@@ -239,6 +244,7 @@ class Value:
     elements: List[Optional[List[str]]] = field(default_factory=list)
     point_labels: List[Optional[str]] = field(default_factory=list)
     measured: Optional[np.ndarray] = None
+    categories: Optional[List[str]] = None
     # a file written by LBD 2.0 or older named the data point's dimensions (axes with role
     # "point"): their names and labels, kept for drawing code (saved views name them)
     _point: List[Axis] = field(default_factory=list, repr=False, compare=False)
@@ -700,6 +706,7 @@ class Dataset:
         shape: Optional[Sequence[int]] = None,
         elements: Optional[Sequence[Any]] = None,
         point_labels: Optional[Sequence[Optional[str]]] = None,
+        categories: Optional[Sequence[str]] = None,
     ) -> Value:
         """Add an N-D value whose dimensions are tied to existing axes.
 
@@ -744,6 +751,10 @@ class Dataset:
         point_labels : list of str, optional
             A name for each dimension of a data point (`["row", "column"]`; `None` leaves one
             unnamed): plots say "Covariance row". Default: none.
+        categories : list of str, optional
+            What the value's numbers stand for: number k is `categories[k]` (`["ground",
+            "excited"]`: 0 is ground, 1 excited). The data must be whole numbers 0 … n−1 (NaN
+            for not measured). Plots, read-outs and tables show the names.
 
         Returns
         -------
@@ -833,8 +844,10 @@ class Dataset:
                            f"not shape={point}")
         named = _value_elements(elements, point, name)
         labels = _point_labels(point_labels, point, name)
+        cats = None if categories is None else _check_categories(categories, None if placeholder is not None else arr, name)
         value = Value(name, arr, axes_list, unit=unit, label=label, shape=arr.shape, dtype=str(arr.dtype),
-                      dims=dims, point_shape=point, elements=named, point_labels=labels, measured=measured)
+                      dims=dims, point_shape=point, elements=named, point_labels=labels, measured=measured,
+                      categories=cats)
         value._owner = self
         self.values[name] = value
         if placeholder is not None:
@@ -1444,6 +1457,8 @@ class Dataset:
                 if el is not None:
                     _check_elements(el, n, f"value '{key}', dimension {k + 1} of a data point")
             _point_labels(v.point_labels or None, point, key)
+            if v.categories is not None:
+                v.categories = _check_categories(v.categories, None, key)
             if v.measured is not None and np.shape(v.measured) != arr.shape:
                 raise LBDError(f"value '{key}': its measured mask has shape {np.shape(v.measured)}, not {arr.shape}")
         if not isinstance(self.meta, Mapping):
@@ -1674,6 +1689,8 @@ def _load_once(path: Path, writing: bool, wanted: Optional[set]) -> Dataset:
             part = tuple(slice(0, n) for n in v.shape)
             if wanted is None or name in wanted:
                 v.data = _read_value_data(ds, v, path, part)
+                if v.categories:
+                    _check_read_categories(v, path)
                 if masks is not None and name in masks:
                     m = np.asarray(masks[name][part] if masks[name].ndim == len(part) else masks[name][()]).astype(bool)
                     if m.shape == tuple(v.shape):
@@ -2109,10 +2126,13 @@ def _check_version(ver: str, path: Path) -> None:
 
 def _version_needed(d: "Dataset") -> str:
     """The lowest format version that holds `d`'s content (spec §6): 1.2 for a grid, 2.0 with an
-    axis group, 3.0 with a data point of a shape; 1.3 / 2.1 with labels (3.0 has them)."""
+    axis group, 3.0 with a data point of a shape; 1.3 / 2.1 with labels, 1.4 / 2.2 with a value's
+    categories (3.0 has both)."""
     if any(v.point_shape for v in d.values.values()):
         return _POINT_VERSION
     major = 2 if d.groups else 1
+    if any(v.categories for v in d.values.values()):
+        return f"{major}.{_CATEGORIES_MINOR[major]}"
     if _has_labels(d._labels):
         return f"{major}.{_LABELS_MINOR[major]}"
     return _GROUP_VERSION if d.groups else _GRID_VERSION
@@ -2186,6 +2206,14 @@ def _describe_value(name: str, ds: Any, path: Path) -> Value:
     if point is not None:
         v.point_shape, v.elements, v.point_labels = point
         v._point_attr = True
+    if "categories" in ds.attrs:                   # what its numbers stand for (format 1.4 / 2.2 / 3.0)
+        raw = _attr_to_python(ds.attrs["categories"], path)
+        raw = [raw] if isinstance(raw, str) else raw
+        if isinstance(raw, list) and raw and all(isinstance(t, str) for t in raw):
+            v.categories = raw
+        else:
+            _warn(f"{path.name}: value '{name}' has categories that aren't a list of texts; they are ignored "
+                  "(its numbers are shown)")
     return v
 
 
@@ -2194,9 +2222,11 @@ def _write_point(ds: h5py.Dataset, v: Value) -> None:
     the names of its positions (`point_elements`) and of its dimensions (`point_labels`), as
     JSON lists with one entry per dimension (`null`: none). Ones copied with the data (a value
     opened with `lbd.open`) are replaced."""
-    for key in ("point_shape", "point_elements", "point_labels"):
+    for key in ("point_shape", "point_elements", "point_labels", "categories"):
         if key in ds.attrs:
             del ds.attrs[key]
+    if v.categories:                               # what its numbers stand for (spec §1.3)
+        ds.attrs.create("categories", np.array(v.categories, dtype=object), dtype=_STR_DTYPE)
     if not v.point_shape:
         return
     ds.attrs["point_shape"] = np.asarray(v.point_shape, dtype=np.int64)
@@ -2393,6 +2423,32 @@ def _flat_view(d: Dataset) -> Dataset:
 
 
 # ---- helpers ---------------------------------------------------------------
+
+
+def _check_read_categories(v: "Value", path: Path) -> None:
+    """A value read with categories whose numbers don't all have one (not whole, out of range):
+    said once; those numbers are shown as numbers (spec §1.3)."""
+    try:
+        _check_categories(v.categories, v.data, v.name)
+    except LBDError as e:
+        _warn(f"{path.name}: {e}; those numbers are shown as numbers")
+
+
+def _check_categories(categories: Any, data: Any, name: str) -> List[str]:
+    """`categories` of a value: texts, and (when the data is given) data of whole numbers 0 … n−1
+    or NaN (not measured)."""
+    cats = _check_elements(categories, None, f"value '{name}': categories")
+    if data is None or hasattr(data, "_source"):
+        return cats
+    arr = np.asarray(data)
+    if arr.dtype.kind not in "iuf":
+        raise LBDError(f"value '{name}': categories name whole numbers 0 … {len(cats) - 1}; its data is {arr.dtype}")
+    shown = arr[np.isfinite(arr)] if arr.dtype.kind == "f" else arr
+    bad = shown[(shown != np.round(shown)) | (shown < 0) | (shown >= len(cats))] if shown.size else shown
+    if bad.size:
+        raise LBDError(f"value '{name}': with {len(cats)} categories its numbers must be whole numbers 0 … "
+                       f"{len(cats) - 1} (or NaN: not measured), but it holds {bad.flat[0]!r}")
+    return cats
 
 
 def _point_labels(labels: Any, point: tuple, name: str) -> List[Optional[str]]:

@@ -686,7 +686,7 @@ def file_summary(d: "lbd.Dataset") -> Dict[str, Any]:
                "shape": list(v.shape),
                "point": {"shape": list(v.point_shape), "elements": list(v.elements), "labels": list(v.point_labels),
                          "dims": [axis(d.axes[a]) for a in v.axes if point(a)]} if v.point_shape else None,
-               "dtype": v.dtype, "complex": v.dtype.startswith("complex"),
+               "dtype": v.dtype, "complex": v.dtype.startswith("complex"), "categories": v.categories,
                **({"variable": swept_values[v.name]} if v.name in swept_values else {})} for v in d.values.values()]
     numbers = _single_numbers(d)
     for v in values:

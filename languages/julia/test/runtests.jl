@@ -264,7 +264,12 @@ end
             delete_attribute(f, "lbd_version")
             write_attribute(f, "lbd_version", "2.2")
         end
-        @test_logs (:warn, r"newer than 2.1") LBD.load(p)
+        @test_logs LBD.load(p)                      # 2.2 (categories) is known too
+        h5open(p, "r+") do f
+            delete_attribute(f, "lbd_version")
+            write_attribute(f, "lbd_version", "2.3")
+        end
+        @test_logs (:warn, r"newer than 2.2") LBD.load(p)
         h5open(p, "r+") do f
             delete_attribute(f, "lbd_version")
             write_attribute(f, "lbd_version", "3.0")
@@ -352,6 +357,18 @@ end
         @test_throws LBDError add_value!(d, "r", zeros(4, 3), "amp")              # the shape must be said
         @test_throws LBDError add_value!(d, "r", zeros(3, 4), "amp"; shape=(3,)) # the axes come first
         @test_throws LBDError add_value!(d, "r", zeros(4, 3), "amp"; shape=(3,), elements=["u", "v"])
+    end
+
+    @testset "categories name a value's numbers" begin
+        p = joinpath(dir, "categories.lbd")
+        d = Dataset("cat")
+        add_axis!(d, "shot", collect(0.0:4.0))
+        add_value!(d, "state", [0.0, 1.0, 1.0, NaN, 0.0], "shot"; categories=["ground", "excited"])
+        LBD.save(p, d)
+        r = LBD.load(p)
+        @test r["state"].categories == ["ground", "excited"] && r.lbd_version == "1.4"
+        @test_throws LBDError add_value!(d, "bad", [0, 2, 1, 0, 0], "shot"; categories=["ground", "excited"])
+        @test_throws LBDError add_value!(d, "half", [0, 0.5, 1, 0, 0], "shot"; categories=["ground", "excited"])
     end
 
     @testset "files of the old form (role \"point\" axes) read as the same data point" begin

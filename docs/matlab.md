@@ -111,6 +111,7 @@ Adds an N-D value.
 | `Shape` | The size of one data point (format 3.0): `3` for a vector of 3, `[2 2]` for a matrix. Empty: one number. `data`'s dimensions are the value's axes first, then the data point's. |
 | `Elements` | A data point's position texts: a string array for a vector (`["x" "y" "z"]`), a cell with one string array per dimension for a matrix (`{["I" "Q"], ["I" "Q"]}`; `[]` leaves a dimension numbered). |
 | `PointLabels` | A name for each dimension of a data point (`["row" "column"]`; `""` leaves one unnamed): the viewer says "Covariance row". |
+| `Categories` | What the value's numbers stand for: number k is `Categories(k+1)` (`["ground" "excited"]`: 0 ground, 1 excited). The data must be whole numbers `0 … n−1` (`NaN`: not measured); plots, read-outs and tables show the names. Format 1.4 / 2.2. |
 
 - **Vectors:** a value with one axis accepts a row or a column vector and stores it as a column.
 - **Matrices:** `size(data)` must equal the axis lengths in order. MATLAB drops trailing

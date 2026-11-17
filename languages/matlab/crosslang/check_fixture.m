@@ -200,6 +200,7 @@ expect(isempty(d.Values.q.Axes) && d.Values.q.Data == 42.5, "q");
 expect(isequal(d.Axes.state.Elements, ["ground" "état 1" "量子"]), "state elements");
 expect(isequal(double(d.Axes.state.Data'), [0 1 2]), "state data");
 expect(isequal(d.Values.S.Data, [0.5 1.5 2.5]'), "S");
+expect(isequal(d.Values.K.Categories, ["off" "on"]) && isequal(double(d.Values.K.Data(:))', [1 0 1]), "K categories");
 [I2, R2, C2] = ndgrid(0:2, 0:1, 0:1);
 expect(isequal(d.Values.C.Axes, "a") && isequal(d.Values.C.PointShape, [2 2]), "C axes");
 expect(isequal(d.Values.C.Elements{1}, ["I" "Q"]) && isempty(d.Values.C.Elements{2}), "C elements");

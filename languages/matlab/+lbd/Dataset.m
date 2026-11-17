@@ -55,12 +55,13 @@ classdef Dataset < handle
         % to inner
         Groups (1,1) struct = struct()
         % Values.<name> = struct(Name, Data, Axes, Dims, Unit, Label, Shape, Dtype, PointShape,
-        % Elements, PointLabels, Measured): Axes, the sweep axes it depends on; Dims, how the sweep part is
+        % Elements, PointLabels, Categories, Measured): Axes, the sweep axes it depends on; Dims, how the sweep part is
         % stored, a cell with the axis names of each dimension ("A" for a fixed axis, ["A" "B"]
         % for the points of a group's level); PointShape, the size of one data point ([] for a
         % number); Shape, the data's size (the Dims' lengths, then PointShape); Elements, a cell
         % with each data point dimension's texts (string.empty: numbered); PointLabels, a name for
-        % each data point dimension ("": none; format 3.0); Measured, for an
+        % each data point dimension ("": none; format 3.0); Categories, what the value's numbers
+        % stand for (number k is Categories(k+1); string.empty: themselves); Measured, for an
         % integer or logical value filled by write, true where something was written ([] for
         % every other value: NaN means "not measured")
         Values (1,1) struct = struct()
@@ -257,6 +258,7 @@ classdef Dataset < handle
             %   d.addValue("bloch", b, "amp", Shape=3, Elements=["x" "y" "z"])   % a vector per point
             %   d.addValue("cov", c, "amp", Shape=[2 2], Elements={["I" "Q"], ["I" "Q"]}, ...
             %       PointLabels=["row" "column"])                            % its dimensions named
+            %   d.addValue("state", s, "shot", Categories=["ground" "excited"])  % 0 ground, 1 excited
             %   d.addValue("S21", [], ["power" "freq"], Dtype="complex128")   % filled by write
             %   Each data point is one number unless Shape says otherwise; DATA's dimensions are
             %   the value's axes first, then the data point's. DATA empty ([]): every point
@@ -273,6 +275,7 @@ classdef Dataset < handle
                 opts.Shape double = zeros(1, 0)
                 opts.Elements = []
                 opts.PointLabels string = string.empty
+                opts.Categories string = string.empty
             end
             obj.checkNewName(name);
             dims = obj.parseDims(lbd.Dataset.axesList(axes), sprintf('value "%s"', name));
@@ -359,12 +362,25 @@ classdef Dataset < handle
                 end
                 pointLabels = reshape(opts.PointLabels, 1, []);
             end
+            categories = reshape(opts.Categories, 1, []);
+            if ~isempty(categories) && ~placeholder && ~isa(data, 'lbd.OnDisk')
+                if ~isnumeric(data) || ~isreal(data)
+                    error('lbd:invalid', 'value "%s": Categories name whole numbers 0 ... %d; its data is %s', ...
+                        name, numel(categories) - 1, class(data));
+                end
+                shown = double(data(~isnan(double(data))));
+                bad = shown(shown ~= round(shown) | shown < 0 | shown >= numel(categories));
+                if ~isempty(bad)
+                    error('lbd:invalid', ['value "%s": with %d categories its numbers must be whole numbers 0 ... %d ' ...
+                        '(or NaN: not measured), but it holds %g'], name, numel(categories), numel(categories) - 1, bad(1));
+                end
+            end
             label = opts.Label;
             if isempty(label), label = name; end
             if isempty(dtypeName), dtypeName = lbd_dtype_name(data); end
             value = struct('Name', name, 'Data', data, 'Axes', axesList, 'Dims', {dims}, 'Unit', opts.Unit, ...
                 'Label', label, 'Shape', shape, 'Dtype', dtypeName, 'PointShape', point, ...
-                'Elements', {named}, 'PointLabels', pointLabels, 'Measured', measured);
+                'Elements', {named}, 'PointLabels', pointLabels, 'Categories', categories, 'Measured', measured);
             obj.Values.(name) = value;
             if placeholder, obj.Placeholders(end+1) = name; end
         end
@@ -571,7 +587,7 @@ classdef Dataset < handle
             m.Values.(name) = struct('Name', name, 'Data', out, 'Axes', v.Axes, ...
                 'Dims', {arrayfun(@(a) a, v.Axes, 'UniformOutput', false)}, 'Unit', v.Unit, 'Label', v.Label, ...
                 'Shape', shape, 'Dtype', v.Dtype, 'PointShape', v.PointShape, 'Elements', {v.Elements}, ...
-                'PointLabels', v.PointLabels, 'Measured', measured);
+                'PointLabels', v.PointLabels, 'Categories', v.Categories, 'Measured', measured);
         end
 
         function close(obj)
@@ -767,7 +783,7 @@ classdef Dataset < handle
                     where = data.Where;
                     obj.Source.run(@(src) copyValue(src, where, gid, val.Name));
                     did = H5D.open(gid, char(val.Name));
-                    for a = ["unit" "label" "axes" "point_shape" "point_elements" "point_labels"]
+                    for a = ["unit" "label" "axes" "point_shape" "point_elements" "point_labels" "categories"]
                         try, H5A.delete(did, char(a)); catch, end
                     end
                     isBool = false;                  % lbd_bool is copied with it
@@ -978,12 +994,18 @@ classdef Dataset < handle
                         if dtype == "bool", data = logical(data); end
                     end
                     [point, pointElements, pointLabels, found3] = lbd_read_point(did, name, base, shape);
+                    categories = lbd_attr_or(did, 'categories', string.empty);   % format 1.4 / 2.2 / 3.0
+                    if ~isempty(categories) && ~isstring(categories)
+                        warning('lbd:badCategories', ['%s: value "%s" has categories that aren''t a list of texts; ' ...
+                            'they are ignored (its numbers are shown)'], base, name);
+                        categories = string.empty;
+                    end
                     if found3, fromAttr(end+1) = name; end %#ok<AGROW>
                     d.Values.(name) = struct('Name', name, 'Data', data, ...
                         'Axes', lbd.Dataset.axesList(lbd_attr_or(did, 'axes', "")), 'Dims', {{}}, ...
                         'Unit', lbd_attr_or(did, 'unit', ""), 'Label', lbd_attr_or(did, 'label', name), ...
                         'Shape', shape, 'Dtype', dtype, 'PointShape', point, 'Elements', {pointElements}, ...
-                        'PointLabels', pointLabels, 'Measured', []);
+                        'PointLabels', pointLabels, 'Categories', reshape(string(categories), 1, []), 'Measured', []);
                     found(end+1) = name; %#ok<AGROW>
                     H5D.close(did);
                 end
@@ -1733,7 +1755,7 @@ classdef Dataset < handle
             if ~isempty(v.Measured), measured = reshape(lbd.Dataset.pick(v.Measured, idx), sz); end
             nd.Values.(v.Name) = struct('Name', v.Name, 'Data', data, 'Axes', [strings(1, 0) dims{:}], 'Dims', {dims}, ...
                 'Unit', v.Unit, 'Label', v.Label, 'Shape', shape, 'Dtype', v.Dtype, 'PointShape', v.PointShape, ...
-                'Elements', {v.Elements}, 'PointLabels', v.PointLabels, 'Measured', measured);
+                'Elements', {v.Elements}, 'PointLabels', v.PointLabels, 'Categories', v.Categories, 'Measured', measured);
         end
 
         function copyDim(obj, nd, dm)

@@ -32,6 +32,7 @@ function check(path)
     @test d["state"].elements == ["ground", "état 1", "量子"]
     @test d["state"].data == [0, 1, 2]
     @test d["S"].data == [0.5, 1.5, 2.5]
+    @test d["K"].categories == ["off", "on"] && d["K"].data == [1, 0, 1]
     @test d["C"].axes == ["a"] && LBD.point_shape(d["C"]) == (2, 2)
     @test d["C"].elements == Any[["I", "Q"], nothing]
     @test !haskey(d.axes, "C_dim1") && d["C"].point_labels == Any[nothing, nothing]

@@ -200,13 +200,13 @@ def test_version_checks(tmp_path):
     with h5py.File(p, "a") as f:
         f.attrs["lbd_version"] = "2.0"
     lbd.load(p)                                   # 2.0 is known: no warning
-    for known in ("1.3", "2.1", "3.0"):           # with labels (spec §1.9), data points (§1.3): known too
+    for known in ("1.3", "1.4", "2.1", "2.2", "3.0"):   # labels (§1.9), categories, data points (§1.3): known
         with h5py.File(p, "a") as f:
             f.attrs["lbd_version"] = known
         lbd.load(p)
     with h5py.File(p, "a") as f:
-        f.attrs["lbd_version"] = "2.2"
-    with pytest.warns(UserWarning, match="newer than 2.1"):
+        f.attrs["lbd_version"] = "2.3"
+    with pytest.warns(UserWarning, match="newer than 2.2"):
         lbd.load(p)
     with h5py.File(p, "a") as f:
         f.attrs["lbd_version"] = "4.0"

@@ -16,6 +16,7 @@ d.addValue("T", 100*I + 10*J + K, ["a" "b" "c"]);
 d.addValue("q", 42.5);
 d.addAxis("state", [], Elements=["ground" "état 1" "量子"]);
 d.addValue("S", [0.5 1.5 2.5], "state");
+d.addValue("K", [1 0 1], "state", Categories=["off" "on"]);           % what its numbers stand for
 [I2, R2, C2] = ndgrid(0:2, 0:1, 0:1);
 d.addValue("C", 100*I2 + 10*R2 + C2, "a", Shape=[2 2], Elements={["I" "Q"], []});
 d.Meta.sample = "chip – é";

@@ -180,6 +180,9 @@ values (without a unit), so with them the panel has one axis.
 - An axis with **elements** (format 1.2, e.g. a qubit prepared in `ground` or `excited`) shows
   them instead of its numbers: as tick labels, in the legend, in cursor read-outs and on its
   slider. Type an element into the slider's box to go to it.
+- A value with **categories** (its numbers stand for names: 0 `ground`, 1 `excited`) names its
+  ticks (curves' vertical axis, a map's colour bar), the cursor's read-out and a CSV comment line;
+  Values & axes lists them beside its label.
 - A value whose **data points are vectors or matrices** (a Bloch vector `x, y, z`, an I/Q
   covariance) opens as curves against the sweep: one per element of a vector, one per entry of a
   matrix (named `I·I`, `I·Q`, `Q·I`, `Q·Q`). Only the plot types that mean something for it are

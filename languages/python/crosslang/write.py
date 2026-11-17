@@ -23,6 +23,7 @@ d.add_value("T", (100 * i3 + 10 * j4 + k2).astype(float), axes=["a", "b", "c"])
 d.add_value("q", 42.5)
 d.add_axis("state", elements=["ground", "état 1", "量子"])
 d.add_value("S", [0.5, 1.5, 2.5], axes="state")
+d.add_value("K", [1, 0, 1], axes="state", categories=["off", "on"])           # what its numbers stand for
 r2, c2 = np.arange(2)[None, :, None], np.arange(2)[None, None, :]
 d.add_value("C", (100 * i3[:, :1, :1] + 10 * r2 + c2).astype(float), axes="a", shape=(2, 2),
             elements=[["I", "Q"], None])
