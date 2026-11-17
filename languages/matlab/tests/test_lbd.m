@@ -290,10 +290,12 @@ setVersion(p, "2.1");                               % with labels: known too
 lbd.load(p);
 setVersion(p, "2.2");
 tc.verifyWarning(@() lbd.load(p), 'lbd:newerVersion');
-setVersion(p, "3.0");
+setVersion(p, "3.0");                               % data points on the value: known
+lbd.load(p);
+setVersion(p, "4.0");
 tc.verifyError(@() lbd.load(p), 'lbd:version');
 v = lbd.version();
-tc.verifyEqual(v.lbd_version, "2.1");
+tc.verifyEqual(v.lbd_version, "3.0");
 end
 
 function setVersion(p, ver)
@@ -393,7 +395,7 @@ tc.verifyEqual(v.Axes, "amp");                      % what was swept
 tc.verifyEqual(v.PointShape, 3);                    % one data point
 tc.verifyEqual(v.Dims, {"amp"});
 tc.verifyFalse(isfield(d.Axes, "bloch_dim1"));      % a data point isn't a sweep axis
-d.addValue("cov", zeros(4, 2, 2), "amp", Shape=[2 2], Elements={["I" "Q"], []});
+d.addValue("cov", zeros(4, 2, 2), "amp", Shape=[2 2], Elements={["I" "Q"], []}, PointLabels=["row" "column"]);
 d.save(p);
 r = lbd.load(p);
 tc.verifyEqual(r.Values.bloch.Data, b);
@@ -405,11 +407,45 @@ tc.verifyEqual(r.Values.cov.PointShape, [2 2]);
 tc.verifyEqual(r.Values.cov.Shape, [4 2 2]);
 tc.verifyEqual(r.Values.cov.Elements{1}, ["I" "Q"]);
 tc.verifyEmpty(r.Values.cov.Elements{2});
-tc.verifyEqual(string(h5readatt(p, '/values/bloch', 'axes')), "amp,bloch_dim1");
+% the file (format 3.0): on the value, only swept axes are axes
+tc.verifyEqual(string(h5readatt(p, '/', 'lbd_version')), "3.0");
+tc.verifyEqual(string(h5readatt(p, '/values/bloch', 'axes')), "amp");
+tc.verifyEqual(double(h5readatt(p, '/values/bloch', 'point_shape')), 3);
+tc.verifyEqual(jsondecode(char(h5readatt(p, '/values/bloch', 'point_elements'))), {{'x'; 'y'; 'z'}});
+tc.verifyEqual(r.Values.cov.PointLabels, ["row" "column"]);
+tc.verifyEqual(r.Values.bloch.PointLabels, "");
+tc.verifyError(@() d.addValue("c2", zeros(4, 2, 2), "amp", Shape=[2 2], PointLabels="row"), 'lbd:invalid');
 % the shape must be said; the value's axes come first
 tc.verifyError(@() d.addValue("r", zeros(4, 3), "amp"), 'lbd:invalid');
 tc.verifyError(@() d.addValue("r", zeros(3, 4), "amp", Shape=3), 'lbd:invalid');
 tc.verifyError(@() d.addValue("r", zeros(4, 3), "amp", Shape=3, Elements=["u" "v"]), 'lbd:invalid');
+end
+
+function testFilesOfTheOldFormReadAsTheSameDataPoint(tc)
+% LBD 1.2 - 2.1 stored a data point's dimensions as axes with role "point" (plan 19, 19.16)
+p = fullfile(tc.TestData.dir, "old_form.lbd");
+d = lbd.Dataset("old");
+d.addAxis("amp", linspace(0, 0.5, 4));
+d.addValue("bloch", reshape(1:12, 4, 3), "amp", Shape=3, Elements=["x" "y" "z"]);
+d.save(p);
+fid = H5F.open(p, 'H5F_ACC_RDWR', 'H5P_DEFAULT');
+did = H5D.open(fid, '/values/bloch');
+H5A.delete(did, 'point_shape'); H5A.delete(did, 'point_elements'); H5A.delete(did, 'axes');
+H5D.close(did); H5A.delete(fid, 'lbd_version'); H5F.close(fid);
+h5writeatt(p, '/', 'lbd_version', '2.1');
+h5writeatt(p, '/values/bloch', 'axes', 'amp,bloch_dim1');
+h5create(p, '/axes/bloch_dim1', 3, 'Datatype', 'int64');
+h5write(p, '/axes/bloch_dim1', int64([0 1 2]));
+h5writeatt(p, '/axes/bloch_dim1', 'unit', ''); h5writeatt(p, '/axes/bloch_dim1', 'label', 'bloch');
+h5writeatt(p, '/axes/bloch_dim1', 'role', 'point');
+r = lbd.load(p);
+tc.verifyEqual(fieldnames(r.Axes), {'amp'});
+tc.verifyEqual(r.Values.bloch.Axes, "amp");
+tc.verifyEqual(r.Values.bloch.PointShape, 3);
+tc.verifyEqual(r.Values.bloch.Data, reshape(1:12, 4, 3));
+r.save(p);                                          % written again: the new form
+tc.verifyEqual(string(h5readatt(p, '/', 'lbd_version')), "3.0");
+tc.verifyEqual(string(h5readatt(p, '/values/bloch', 'axes')), "amp");
 end
 
 function testBadElementsInAFileWarn(tc)
@@ -967,6 +1003,7 @@ g = groupCase2().save(fullfile(tc.TestData.dir, "set_labels_group.lbd"));
 lbd.setLabels(g, Star=true);
 tc.verifyEqual(lbd.info(g).LbdVersion, "2.1");
 end
+
 
 function testWriterLabels(tc)
 p = fullfile(tc.TestData.dir, "live_labels.lbd");

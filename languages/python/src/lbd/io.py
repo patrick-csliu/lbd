@@ -29,12 +29,13 @@ from . import _labels
 from ._labels import Labels
 
 __version__ = "2.1.0.dev0"
-FORMAT_VERSION = "2.1"         # the newest format this module reads and writes
+FORMAT_VERSION = "3.0"         # the newest format this module reads and writes
 _GRID_VERSION = "1.2"          # what a file without an axis group is written as (spec §6)
 _GROUP_VERSION = "2.0"         # a file with an axis group
-_LABELS_MINOR = {1: 3, 2: 1}   # the first minor version with /labels (spec §1.9), per major version
+_POINT_VERSION = "3.0"         # a file with a value whose data point has a shape (spec §1.3)
+_LABELS_MINOR = {1: 3, 2: 1, 3: 0}   # the first minor version with /labels (spec §1.9), per major version
 _FORMAT_MAJOR = int(FORMAT_VERSION.split(".")[0])
-_LATEST_MINOR = {1: 3, 2: 1}   # the newest minor version known, per major version
+_LATEST_MINOR = {1: 3, 2: 1, 3: 0}   # the newest minor version known, per major version
 
 _NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,62}$")
 _STR_DTYPE = h5py.string_dtype("utf-8")
@@ -135,11 +136,6 @@ class Axis:
     elements : list of str or None
         A text for each position, in order (format 1.2): `["ground", "excited"]` for an axis
         swept over named states. `None`: the positions are known by their numbers.
-    role : str or None
-        `None` for every axis in `Dataset.axes` (a sweep axis). `"point"` marks an axis of a
-        dimension inside a value's data point, as the file stores it (format 1.2); such axes
-        aren't in `Dataset.axes`: a value describes its data point (`point_shape`,
-        `elements`).
     grows : bool
         An axis of unknown length (`add_axis(..., grows=True)`): [`write`][lbd.Dataset.write]
         adds its points. Not stored in the file (a saved file has the points written).
@@ -156,10 +152,13 @@ class Axis:
     unit: str = ""
     label: str = ""
     elements: Optional[List[str]] = None
-    role: Optional[str] = None
     grows: bool = False
     group: Optional[str] = None
     parent: Optional[np.ndarray] = None
+    # Not part of a dataset: drawing code's flat view (`_flat_view`) makes an axis for each
+    # dimension of a data point, marked with the value's name; the reader marks the old form's
+    # axes (format 1.2 – 2.1, role "point") while it turns them into the value's data point.
+    point_of: Optional[str] = field(default=None, repr=False, compare=False)
 
     def __len__(self) -> int:
         return len(self.data)
@@ -218,6 +217,9 @@ class Value:
     elements : list
         For each dimension of a data point, the text of each position, or `None` when it is
         known by number (format 1.2); `[]` when each data point is one number.
+    point_labels : list
+        For each dimension of a data point, a name (`["row", "column"]`), or `None`
+        (format 3.0); `[]` when each data point is one number.
     measured : numpy.ndarray or None
         For an integer or boolean value filled piece by piece (`add_value` without data, then
         `write`): `True` where something was written. `None` for every other value (float and
@@ -235,9 +237,13 @@ class Value:
     dims: List[tuple] = field(default_factory=list)
     point_shape: tuple = ()
     elements: List[Optional[List[str]]] = field(default_factory=list)
+    point_labels: List[Optional[str]] = field(default_factory=list)
     measured: Optional[np.ndarray] = None
-    # how the file names and labels the data point's dimensions (axes with role "point")
+    # a file written by LBD 2.0 or older named the data point's dimensions (axes with role
+    # "point"): their names and labels, kept for drawing code (saved views name them)
     _point: List[Axis] = field(default_factory=list, repr=False, compare=False)
+    # read from the file's point_shape (format 3.0), not from role "point" axes
+    _point_attr: bool = field(default=False, repr=False, compare=False)
     # the dataset it belongs to (for coords, rows, to_dense)
     _owner: Optional["Dataset"] = field(default=None, repr=False, compare=False)
 
@@ -693,6 +699,7 @@ class Dataset:
         dtype: str = "auto",
         shape: Optional[Sequence[int]] = None,
         elements: Optional[Sequence[Any]] = None,
+        point_labels: Optional[Sequence[Optional[str]]] = None,
     ) -> Value:
         """Add an N-D value whose dimensions are tied to existing axes.
 
@@ -728,12 +735,15 @@ class Dataset:
         shape : tuple of int, optional
             The shape of one data point, like numpy: `(3,)` for a vector of 3, `(2, 2)` for a
             matrix. Default `()`: one number. `data`'s last dimensions must have this shape.
-            The value describes its data point (`point_shape`, `elements`); the file stores
-            each of its dimensions as an axis named `<name>_dim1`, `<name>_dim2` …
+            The value describes its data point (`point_shape`, `elements`, `point_labels`);
+            the file stores them on the value (format 3.0): only swept axes are axes.
         elements : list, optional
             The text of each position in a data point: one list for a vector
             (`["u", "v", "w"]`), one list per dimension for more (`[["I", "Q"], ["I", "Q"]]`;
             `None` leaves a dimension numbered).
+        point_labels : list of str, optional
+            A name for each dimension of a data point (`["row", "column"]`; `None` leaves one
+            unnamed): plots say "Covariance row". Default: none.
 
         Returns
         -------
@@ -745,8 +755,8 @@ class Dataset:
         LBDError
             Invalid or used name; number of axes and `shape` don't match `data.ndim`; unknown or
             repeated axis; a dimension's size differs from its axis length; the data point's
-            shape differs from `shape`; `elements` of the wrong length; a data point axis name
-            already used; non-numeric or masked data; unknown `dtype`; or a conversion to
+            shape differs from `shape`; `elements` or `point_labels` of the wrong length;
+            non-numeric or masked data; unknown `dtype`; or a conversion to
             `dtype` that would change the numbers.
         TypeError
             `axes`, `unit`, `label` or `dtype` has the wrong type (e.g. a dict for `axes`).
@@ -764,6 +774,8 @@ class Dataset:
         >>> d.add_value("raw", counts, axes="t", dtype="float32")  # force a type
         >>> d.add_value("fit_Q", 12345.6)                          # scalar, no axes
         >>> d.add_value("bloch", b, axes="amp", shape=(3,), elements=["x", "y", "z"])   # (n_amp, 3)
+        >>> d.add_value("cov", c, axes="amp", shape=(2, 2), elements=[["I", "Q"], ["I", "Q"]],
+        ...             point_labels=["row", "column"])                              # (n_amp, 2, 2)
         """
         self._check_new_name(name)
         unit = _check_text(unit, "unit")
@@ -820,14 +832,10 @@ class Dataset:
             raise LBDError(f"value '{name}': its data points have shape {tuple(arr.shape[nd:])}, "
                            f"not shape={point}")
         named = _value_elements(elements, point, name)
+        labels = _point_labels(point_labels, point, name)
         value = Value(name, arr, axes_list, unit=unit, label=label, shape=arr.shape, dtype=str(arr.dtype),
-                      dims=dims, point_shape=point, elements=named, measured=measured)
+                      dims=dims, point_shape=point, elements=named, point_labels=labels, measured=measured)
         value._owner = self
-        value._point = _point_axes(value)
-        for p in value._point:
-            if p.name in self.axes or p.name in self.values or p.name in self._point_names():
-                raise LBDError(f"value '{name}' needs the name '{p.name}' for a dimension of its data points in the "
-                               "file, but it is already used; rename that axis or value")
         self.values[name] = value
         if placeholder is not None:
             self._placeholders.add(name)
@@ -1085,12 +1093,6 @@ class Dataset:
         _check_name(name)
         if name in self.axes or name in self.values or name in self.groups:
             raise LBDError(f"name '{name}' is already used by an axis, group or value")
-        if name in self._point_names():
-            raise LBDError(f"name '{name}' is used in the file for a dimension of a value's data points")
-
-    def _point_names(self) -> set:
-        """The names the file gives the dimensions of the values' data points."""
-        return {p.name for v in self.values.values() for p in v._point}
 
     # ---- reading values on groups -----------------------------------------
 
@@ -1393,9 +1395,6 @@ class Dataset:
                 raise LBDError(f"axis '{key}' contains NaN or inf")
             if a.elements is not None:
                 _check_elements(a.elements, arr.size, f"axis '{key}'")
-            if a.role is not None:
-                raise LBDError(f"axis '{key}' has role {a.role!r}; the axes of a dataset are sweep axes (None): "
-                               "a value describes its data points with shape= (point_shape)")
         for key, g in self.groups.items():
             if not isinstance(g, Group) or g.name != key:
                 raise LBDError(f"groups['{key}'] must be an lbd.Group named '{key}'")
@@ -1407,7 +1406,6 @@ class Dataset:
                     raise LBDError(f"group '{key}' lists '{a}', which isn't an axis of that group")
         from . import groups
 
-        shared: Dict[str, Axis] = {}          # data-point dimensions by their name in the file
         for key, v in self.values.items():
             if not isinstance(v, Value):
                 raise LBDError(f"values['{key}'] is a {type(v).__name__}, not an lbd.Value")
@@ -1445,14 +1443,7 @@ class Dataset:
             for k, (el, n) in enumerate(zip(v.elements, point)):
                 if el is not None:
                     _check_elements(el, n, f"value '{key}', dimension {k + 1} of a data point")
-            for p in _point_axes(v):
-                if p.name in self.axes or p.name in self.values:
-                    raise LBDError(f"value '{key}': the name '{p.name}' of a dimension of its data points is "
-                                   "also used by an axis or value")
-                other = shared.setdefault(p.name, p)
-                if len(other) != len(p) or other.elements != p.elements:
-                    raise LBDError(f"two values give the dimension '{p.name}' of their data points different "
-                                   "sizes or elements")
+            _point_labels(v.point_labels or None, point, key)
             if v.measured is not None and np.shape(v.measured) != arr.shape:
                 raise LBDError(f"value '{key}': its measured mask has shape {np.shape(v.measured)}, not {arr.shape}")
         if not isinstance(self.meta, Mapping):
@@ -1502,8 +1493,6 @@ class Dataset:
             ds.attrs["label"] = a.label
             if a.elements is not None:
                 ds.attrs.create("elements", np.array(a.elements, dtype=object), dtype=_STR_DTYPE)
-            if a.role is not None:
-                ds.attrs["role"] = a.role
         for g in self.groups.values():                # axis groups (spec §1.8), level by level
             gg = g_axes.create_group(g.name)
             gg.attrs["order"] = ",".join(g.order)
@@ -1528,7 +1517,8 @@ class Dataset:
                 ds = _create_dataset(g_values, v.name, data, compression, whole=len(v.point_shape))
             ds.attrs["unit"] = v.unit
             ds.attrs["label"] = v.label
-            ds.attrs["axes"] = ",".join(_dim_names(v))
+            ds.attrs["axes"] = ",".join(v.axes)
+            _write_point(ds, v)
             if is_bool:
                 ds.attrs["lbd_bool"] = np.int64(1)
 
@@ -2024,16 +2014,17 @@ def _read_group(d: Dataset, name: str, grp: h5py.Group, path: Path) -> None:
 
 
 def _resolve_dims(d: Dataset, values: Dict[str, Value], path: Path) -> None:
-    """Each value's axes as the file lists them → its dimensions: the last ones with role
-    "point" are its data point's (they move from `d.axes` to the value), the others are sweep
-    dimensions (a fixed axis, or a group's level)."""
+    """Each value's axes as the file lists them → its dimensions (a fixed axis, or a group's
+    level). A value's data point is on the value (format 3.0: `point_shape`, read already). Files
+    of format 1.2 – 2.1 stored a data point's dimensions as axes with role "point", listed last:
+    this is the one place that turns them into the value's data point (they leave `d.axes`)."""
     from . import groups
 
     trailing: Dict[str, int] = {}
     for v in values.values():
         names = list(v.axes)
         k = len(names)
-        while k > 0 and names[k - 1] in d.axes and d.axes[names[k - 1]].role == "point":
+        while not v._point_attr and k > 0 and names[k - 1] in d.axes and d.axes[names[k - 1]].point_of is not None:
             k -= 1
         for a in names[k:]:
             trailing[a] = trailing.get(a, 0) + 1
@@ -2041,15 +2032,19 @@ def _resolve_dims(d: Dataset, values: Dict[str, Value], path: Path) -> None:
             dims = groups.dimensions(d, names[:k], f"value '{v.name}'")
         except LBDError as e:
             raise LBDError(f"{path.name}: {e}") from None
-        if len(dims) + len(names) - k != len(v.shape):
-            raise LBDError(f"{path.name}: value '{v.name}' has {len(v.shape)} dimension(s) but axes={names}")
-        v._point = [copy.copy(d.axes[a]) for a in names[k:]]
+        inside = len(v.point_shape) if v._point_attr else len(names) - k
+        if len(dims) + inside != len(v.shape):
+            raise LBDError(f"{path.name}: value '{v.name}' has {len(v.shape)} dimension(s) but axes={names}"
+                           + (f" and point_shape={v.point_shape}" if v._point_attr else ""))
+        if not v._point_attr:                          # the old form: names and labels kept for plots
+            v._point = [dataclasses.replace(d.axes[a], point_of=v.name) for a in names[k:]]
+            v.point_shape = tuple(v.shape[len(dims):])
+            v.elements = [p.elements for p in v._point]
+            v.point_labels = [None] * len(v._point)
         v.axes = [a for dim in dims for a in dim]
         v.dims = dims
-        v.point_shape = tuple(v.shape[len(dims):])
-        v.elements = [p.elements for p in v._point]
     for name, a in list(d.axes.items()):
-        if a.role != "point":
+        if a.point_of is None:
             continue
         swept = [v.name for v in values.values() if name in v.axes]
         if trailing.get(name) and swept:
@@ -2058,7 +2053,7 @@ def _resolve_dims(d: Dataset, values: Dict[str, Value], path: Path) -> None:
         if trailing.get(name):
             del d.axes[name]
         else:
-            a.role = None
+            a.point_of = None
             _warn(f"{path.name}: axis '{name}' is marked as a dimension of a data point (role 'point') "
                   "but no value's data point uses it; it is read as a sweep axis")
 
@@ -2114,7 +2109,9 @@ def _check_version(ver: str, path: Path) -> None:
 
 def _version_needed(d: "Dataset") -> str:
     """The lowest format version that holds `d`'s content (spec §6): 1.2 for a grid, 2.0 with an
-    axis group; 1.3 / 2.1 with labels."""
+    axis group, 3.0 with a data point of a shape; 1.3 / 2.1 with labels (3.0 has them)."""
+    if any(v.point_shape for v in d.values.values()):
+        return _POINT_VERSION
     major = 2 if d.groups else 1
     if _has_labels(d._labels):
         return f"{major}.{_LABELS_MINOR[major]}"
@@ -2157,10 +2154,10 @@ def _read_axis(name: str, ds: Any, path: Path, where: Optional[str] = None, in_g
             _warn(f"{path.name}: axis '{name}' has elements that aren't one text per position "
                   f"({len(raw) if isinstance(raw, list) else type(raw).__name__} for {data.size} positions); "
                   "they are ignored")
-    if "role" in ds.attrs:
+    if "role" in ds.attrs:                         # format 1.2 – 2.1: a data point's dimension as an axis
         role = _attr_str(ds, "role", "", path)
         if role == "point":
-            axis.role = role
+            axis.point_of = "?"                        # which value's: _resolve_dims finds out
         else:
             _warn(f"{path.name}: axis '{name}' has an unknown role {role!r}; it is read as a sweep axis")
     return axis
@@ -2176,7 +2173,7 @@ def _describe_value(name: str, ds: Any, path: Path) -> Value:
         raise LBDError(f"{path.name}: value '{name}' has unsupported type {ds.dtype}")
     if is_bool and ds.dtype != np.uint8:
         raise LBDError(f"{path.name}: boolean value '{name}' must be stored as uint8, not {ds.dtype}")
-    return Value(
+    v = Value(
         name,
         None,
         _axes_list(_attr_str(ds, "axes", "", path)),
@@ -2185,6 +2182,74 @@ def _describe_value(name: str, ds: Any, path: Path) -> Value:
         shape=tuple(ds.shape),
         dtype=dtype,
     )
+    point = _read_point(ds, name, path)
+    if point is not None:
+        v.point_shape, v.elements, v.point_labels = point
+        v._point_attr = True
+    return v
+
+
+def _write_point(ds: h5py.Dataset, v: Value) -> None:
+    """A value's data point on its dataset (format 3.0, spec §1.3): its shape, and where given
+    the names of its positions (`point_elements`) and of its dimensions (`point_labels`), as
+    JSON lists with one entry per dimension (`null`: none). Ones copied with the data (a value
+    opened with `lbd.open`) are replaced."""
+    for key in ("point_shape", "point_elements", "point_labels"):
+        if key in ds.attrs:
+            del ds.attrs[key]
+    if not v.point_shape:
+        return
+    ds.attrs["point_shape"] = np.asarray(v.point_shape, dtype=np.int64)
+    n = len(v.point_shape)
+    elements = list(v.elements) + [None] * (n - len(v.elements))
+    labels = list(v.point_labels) + [None] * (n - len(v.point_labels))
+    if any(e is not None for e in elements):
+        ds.attrs["point_elements"] = json.dumps(elements, ensure_ascii=False)
+    if any(lab is not None for lab in labels):
+        ds.attrs["point_labels"] = json.dumps(labels, ensure_ascii=False)
+
+
+def _read_point(ds: h5py.Dataset, name: str, path: Path):
+    """(point_shape, elements, point_labels) of a value written as format 3.0, or None (one number
+    each, or a file of 1.2 – 2.1, whose data point dimensions are axes). A wrong shape is an
+    error; names that don't fit are left out with a warning, as an axis's elements."""
+    if "point_shape" not in ds.attrs:
+        for key in ("point_elements", "point_labels"):
+            if key in ds.attrs:
+                _warn(f"{path.name}: value '{name}' has {key} but no point_shape; it is ignored")
+        return None
+    raw = np.asarray(ds.attrs["point_shape"])
+    if raw.ndim > 1 or (raw.size and raw.dtype.kind not in "iu") or (raw.size and np.any(raw < 1)):
+        raise LBDError(f"{path.name}: value '{name}' has point_shape {raw.tolist()!r}; it must be a list of "
+                       "whole numbers ≥ 1 (the shape of one data point)")
+    point = tuple(int(n) for n in np.atleast_1d(raw))
+    if len(point) > len(ds.shape) or tuple(ds.shape[len(ds.shape) - len(point):]) != point:
+        raise LBDError(f"{path.name}: value '{name}' has shape {tuple(ds.shape)}, which doesn't end with its "
+                       f"point_shape {point}: the data must be the swept dimensions, then the data point")
+
+    def listed(key: str, check, what: str) -> List[Any]:
+        out: List[Any] = [None] * len(point)
+        if key not in ds.attrs:
+            return out
+        try:
+            got = json.loads(_attr_str(ds, key, "", path))
+        except ValueError:
+            got = None
+        if not isinstance(got, list) or len(got) != len(point):
+            _warn(f"{path.name}: value '{name}' has {key} that isn't a list with one entry per dimension of its "
+                  f"data point ({len(point)}); it is ignored")
+            return out
+        for k, (entry, n) in enumerate(zip(got, point)):
+            if entry is None or check(entry, n):
+                out[k] = entry
+            else:
+                _warn(f"{path.name}: value '{name}': {key} of dimension {k + 1} isn't {what}; it is ignored")
+        return out
+
+    elements = listed("point_elements", lambda e, n: isinstance(e, list) and len(e) == n
+                      and all(isinstance(t, str) for t in e), "one text per position")
+    labels = listed("point_labels", lambda e, n: isinstance(e, str), "a text")
+    return point, elements, labels
 
 
 def _bool_flag(ds: h5py.Dataset, name: str, path: Path) -> bool:
@@ -2275,38 +2340,34 @@ def _validate_loaded(d: Dataset, path: Path) -> None:
 
 
 def _point_axes(v: Value) -> List[Axis]:
-    """The axes the file stores for the dimensions of `v`'s data points (format 1.2: role
-    "point", holding 0 … n−1): their names and labels as known (`v._point`), else as writers
-    make them (`<value>_dim<k>`)."""
+    """An axis for each dimension of `v`'s data points (0 … n−1), for drawing code's flat view,
+    marked `point_of`: named as a file of format 1.2 – 2.1 named it (saved views use the name),
+    else `<value>[k]` (no axis can have that name); labelled "<value's label> <point label>"
+    ("Covariance row"), else as the old file said, else the value's label (and "dimension k")."""
     out = []
     for k, n in enumerate(v.point_shape):
         known = v._point[k] if k < len(v._point) else None
-        name = known.name if known is not None else f"{v.name}_dim{k + 1}"
-        label = known.label if known is not None else \
-            (f"{v.label} (dim{k + 1})" if len(v.point_shape) > 1 else v.label)
-        out.append(Axis(name, np.arange(n), unit=known.unit if known is not None else "", label=label,
-                        elements=v.elements[k] if k < len(v.elements) else None, role="point"))
+        named = v.point_labels[k] if k < len(v.point_labels) else None
+        if named:
+            label = f"{v.label} {named}"
+        elif known is not None:
+            label = known.label
+        else:
+            label = v.label if len(v.point_shape) == 1 else f"{v.label} dimension {k + 1}"
+        out.append(Axis(known.name if known is not None else f"{v.name}[{k + 1}]", np.arange(n),
+                        unit=known.unit if known is not None else "", label=label,
+                        elements=v.elements[k] if k < len(v.elements) else None, point_of=v.name))
     return out
 
 
-def _dim_names(v: Value) -> List[str]:
-    """One axis name per dimension of `v.data`, as the file's `axes` attribute lists them."""
-    return list(v.axes) + [p.name for p in _point_axes(v)]
-
-
 def _file_axes(d: Dataset) -> List[Axis]:
-    """Every axis the file stores: the sweep axes, then each value's data-point axes (once
-    each: values read from another program's file may share one)."""
-    out = {a.name: a for a in d.axes.values() if a.group is None}
-    for v in d.values.values():
-        for p in _point_axes(v):
-            out.setdefault(p.name, p)
-    return list(out.values())
+    """Every fixed axis the file stores under /axes (a group's are in its own group)."""
+    return [a for a in d.axes.values() if a.group is None]
 
 
 def _flat_view(d: Dataset) -> Dataset:
-    """`d` with one axis per dimension of every value, as the file lays it out (format 1.2):
-    a data point's dimensions are axes with role "point", listed last in the value's `axes`.
+    """`d` with one axis per dimension of every value: a data point's dimensions are axes
+    (`_point_axes`, marked `point_of`), listed last in the value's `axes`.
     A level of an axis group is one dimension: its axis (the level's last) is drawn against
     the point number, 0 … n−1, for now (it keeps `group`, so drawing code can say so).
 
@@ -2332,6 +2393,20 @@ def _flat_view(d: Dataset) -> Dataset:
 
 
 # ---- helpers ---------------------------------------------------------------
+
+
+def _point_labels(labels: Any, point: tuple, name: str) -> List[Optional[str]]:
+    """`point_labels` of add_value: a text (or None) per dimension of a data point."""
+    if labels is None:
+        return [None] * len(point)
+    labels = [labels] if isinstance(labels, str) else list(labels)    # one text: a vector's
+    if len(labels) != len(point):
+        raise LBDError(f"value '{name}': point_labels must have one entry per dimension of a data point "
+                       f"({len(point)}), not {len(labels)}")
+    for lab in labels:
+        if lab is not None and not isinstance(lab, str):
+            raise LBDError(f"value '{name}': point_labels must be texts (or None), not {type(lab).__name__}")
+    return labels
 
 
 def _check_name(name: Any) -> str:

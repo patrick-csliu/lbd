@@ -34,7 +34,7 @@ function check(path)
     @test d["S"].data == [0.5, 1.5, 2.5]
     @test d["C"].axes == ["a"] && LBD.point_shape(d["C"]) == (2, 2)
     @test d["C"].elements == Any[["I", "Q"], nothing]
-    @test !haskey(d.axes, "C_dim1") && d["a"].role === nothing
+    @test !haskey(d.axes, "C_dim1") && d["C"].point_labels == Any[nothing, nothing]
     @test d["C"].data == [100.0 * i + 10r + c for i in 0:2, r in 0:1, c in 0:1]
     m = d.meta
     @test m["sample"] == "chip – é"
@@ -68,7 +68,8 @@ end
 
 function check_groups(path)
     d = LBD.load(path)
-    @test d.lbd_version == "2.1"
+    # a group, labels and a data point (cov): 3.0; as LBD 2.0 wrote it (oldform/): 2.1
+    @test d.lbd_version == (basename(dirname(path)) == "oldform" ? "2.1" : "3.0")
     @test d.labels.tags == ["groups"]
     @test d.groups["AB"].order == ["A", "B"] && d.groups["PQR"].order == ["P", "Q", "R"]
     @test d["A"].data == [1, 2, 3] && d["B"].data == [10, 10, 20, 15, 25, 35]

@@ -1,10 +1,23 @@
 # Changelog
 
 All components (the viewer and every language module) share one version number.
-The file format has its own version (`lbd_version`, currently 2.1; a file is written with the
-lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with an axis group).
+The file format has its own version (`lbd_version`, currently 3.0; a file is written with the
+lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with an axis group,
+3.0 with a data point of a shape).
 
 ## Unreleased
+
+**Changes to how things behave** (read these when upgrading)
+
+- **File format 3.0: a data point is stored on its value.** A value whose data points are vectors
+  or matrices (`add_value(..., shape=...)`) now says so in the file (`point_shape`,
+  `point_elements`, and the new optional `point_labels`, e.g. `["row", "column"]`); only what was
+  swept is an axis. Before, each dimension of a data point was an axis of its own (`bloch_dim1`,
+  `role="point"`). Such a file is written as format 3.0, which LBD 2.0 can't open ("please
+  update"); every other file keeps its lower version. Files written by LBD 2.0 are read as before.
+- **`Axis.role` is gone** (Python): every axis in a dataset is swept. Plots name a data point's
+  dimensions `bloch[1]`, `cov[1]`, `cov[2]` (files from LBD 2.0 keep `bloch_dim1` …, so their saved
+  views still fit).
 
 - **A file being measured shows all of its data as it grows** (Explore). With all the data shown,
   the view stayed where the first picture was, so new points arrived outside it; now it follows

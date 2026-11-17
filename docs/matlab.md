@@ -108,8 +108,9 @@ Adds an N-D value.
 | `Unit` | Unit string. |
 | `Label` | Display text. Defaults to `name`. |
 | `Dtype` | `"auto"` keeps the class of `data`. Or force one of `"float64"`, `"float32"`, `"complex128"`, `"complex64"`, `"bool"`, `"int8"`…`"int64"`, `"uint8"`…`"uint64"`. |
-| `Shape` | The size of one data point (format 1.2): `3` for a vector of 3, `[2 2]` for a matrix. Empty: one number. `data`'s dimensions are the value's axes first, then the data point's. |
+| `Shape` | The size of one data point (format 3.0): `3` for a vector of 3, `[2 2]` for a matrix. Empty: one number. `data`'s dimensions are the value's axes first, then the data point's. |
 | `Elements` | A data point's position texts: a string array for a vector (`["x" "y" "z"]`), a cell with one string array per dimension for a matrix (`{["I" "Q"], ["I" "Q"]}`; `[]` leaves a dimension numbered). |
+| `PointLabels` | A name for each dimension of a data point (`["row" "column"]`; `""` leaves one unnamed): the viewer says "Covariance row". |
 
 - **Vectors:** a value with one axis accepts a row or a column vector and stores it as a column.
 - **Matrices:** `size(data)` must equal the axis lengths in order. MATLAB drops trailing
@@ -135,10 +136,11 @@ d.addAxis("state", [], Elements=["ground" "excited"]);                  % positi
 d.addValue("bloch", zeros(numel(v), 3), "t", Shape=3, Elements=["x" "y" "z"]);   % a vector per point
 ```
 
-A value's `Axes` are what was swept (`"t"`); its data point is described by `PointShape` (`3`)
-and `Elements`, and `Shape` is the data's size (`[numel(v) 3]`: the sweep, then the data point).
-In the file, each dimension of a data point is an axis of its own (`bloch_dim1`, with
-`role="point"`), so every reader reads it.
+A value's `Axes` are what was swept (`"t"`); its data point is described by `PointShape` (`3`),
+`Elements` and `PointLabels`, and `Shape` is the data's size (`[numel(v) 3]`: the sweep, then
+the data point). The file stores it the same way (format 3.0: only swept axes are axes); files
+written by LBD 2.0, which stored each dimension as an axis (`bloch_dim1`, `role="point"`), are
+read the same.
 
 ### `write`
 

@@ -269,8 +269,13 @@ end
             delete_attribute(f, "lbd_version")
             write_attribute(f, "lbd_version", "3.0")
         end
+        @test_logs LBD.load(p)                      # 3.0 (data points on the value) is known
+        h5open(p, "r+") do f
+            delete_attribute(f, "lbd_version")
+            write_attribute(f, "lbd_version", "4.0")
+        end
         @test_throws LBDVersionError LBD.load(p)
-        @test LBD.version().lbd_version == "2.1"
+        @test LBD.version().lbd_version == "3.0"
     end
 
     @testset "robust reading" begin
@@ -312,13 +317,13 @@ end
         @test r["state"].data == [0, 1]
         @test r["device"].elements == ["Q1", "état 1", "量子"]
         @test r["one"].elements == ["only"]
-        @test r["t"].elements === nothing && r["t"].role === nothing
+        @test r["t"].elements === nothing
         @test r.lbd_version == "1.2"
         @test_throws LBDError add_axis!(d, "x", [0, 1]; elements=["a", "b", "c"])
         @test_throws LBDError add_axis!(d, "y")
     end
 
-    @testset "the shape of a data point (format 1.2)" begin
+    @testset "the shape of a data point (format 3.0)" begin
         p = joinpath(dir, "shape.lbd")
         d = Dataset("shape")
         add_axis!(d, "amp", range(0, 0.5, length=4); unit="V")
@@ -326,19 +331,53 @@ end
         v = add_value!(d, "bloch", b, "amp"; shape=(3,), elements=["x", "y", "z"])
         @test v.axes == ["amp"] && v.point_shape == (3,) && v.dims == Tuple[("amp",)]
         @test !haskey(d.axes, "bloch_dim1")                 # a data point isn't a sweep axis
-        add_value!(d, "cov", zeros(4, 2, 2), "amp"; shape=(2, 2), elements=[["I", "Q"], nothing])
+        add_value!(d, "cov", zeros(4, 2, 2), "amp"; shape=(2, 2), elements=[["I", "Q"], nothing],
+                   point_labels=["row", "column"])
         LBD.save(p, d)
         r = LBD.load(p)
         @test r["bloch"].data == b
         @test r["bloch"].axes == ["amp"] && collect(keys(r.axes)) == ["amp"]
         @test LBD.point_shape(r["bloch"]) == (3,)
-        @test h5open(f -> read_attribute(f["values/bloch"], "axes"), p) == "amp,bloch_dim1"
+        h5open(p) do f                                     # on the value; only swept axes are axes
+            @test read_attribute(f, "lbd_version") == "3.0" && keys(f["axes"]) == ["amp"]
+            @test read_attribute(f["values/bloch"], "axes") == "amp"
+            @test read_attribute(f["values/bloch"], "point_shape") == [3]
+            @test read_attribute(f["values/bloch"], "point_elements") == "[[\"x\",\"y\",\"z\"]]"
+        end
+        @test r["cov"].point_labels == Any["row", "column"] && r["bloch"].point_labels == Any[nothing]
+        @test_throws LBDError add_value!(d, "c2", zeros(4, 2, 2), "amp"; shape=(2, 2), point_labels=["row"])
         @test r["bloch"].elements == Any[["x", "y", "z"]]
         @test r["cov"].elements == Any[["I", "Q"], nothing]
         @test LBD.point_shape(LBD.info(p)["cov"]) == (2, 2)
         @test_throws LBDError add_value!(d, "r", zeros(4, 3), "amp")              # the shape must be said
         @test_throws LBDError add_value!(d, "r", zeros(3, 4), "amp"; shape=(3,)) # the axes come first
         @test_throws LBDError add_value!(d, "r", zeros(4, 3), "amp"; shape=(3,), elements=["u", "v"])
+    end
+
+    @testset "files of the old form (role \"point\" axes) read as the same data point" begin
+        p = joinpath(dir, "old_form.lbd")
+        d = Dataset("old")
+        add_axis!(d, "amp", range(0, 0.5, length=4))
+        b = reshape(collect(1.0:12.0), 4, 3)
+        add_value!(d, "bloch", b, "amp"; shape=(3,), elements=["x", "y", "z"])
+        LBD.save(p, d)
+        h5open(p, "r+") do f                               # as LBD 1.2 – 2.1 wrote it
+            delete_attribute(f, "lbd_version"); write_attribute(f, "lbd_version", "2.1")
+            ds = f["values/bloch"]
+            for a in ("point_shape", "point_elements", "axes")
+                delete_attribute(ds, a)
+            end
+            write_attribute(ds, "axes", "amp,bloch_dim1")
+            f["axes"]["bloch_dim1"] = Int64[0, 1, 2]
+            ax = f["axes"]["bloch_dim1"]
+            write_attribute(ax, "unit", ""); write_attribute(ax, "label", "bloch")
+            write_attribute(ax, "role", "point"); write_attribute(ax, "elements", ["x", "y", "z"])
+        end
+        r = LBD.load(p)
+        @test collect(keys(r.axes)) == ["amp"] && r["bloch"].axes == ["amp"]
+        @test r["bloch"].point_shape == (3,) && r["bloch"].elements == Any[["x", "y", "z"]] && r["bloch"].data == b
+        LBD.save(p, r)                                     # written again: the new form
+        @test h5open(f -> (read_attribute(f, "lbd_version"), keys(f["axes"])), p) == ("3.0", ["amp"])
     end
 
     function make_planned()

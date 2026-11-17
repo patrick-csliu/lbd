@@ -252,7 +252,6 @@ function create_live!(f, d::Dataset)
         write_str_attr(ds, "unit", a.unit)
         write_str_attr(ds, "label", a.label)
         a.elements === nothing || write_attribute(ds, "elements", String[e for e in a.elements])
-        a.role === nothing || write_str_attr(ds, "role", a.role)
     end
     for g in values(d.groups)                    # each level grows as write! adds points
         gg = create_group(ga, g.name)
@@ -278,7 +277,8 @@ function create_live!(f, d::Dataset)
         end
         write_str_attr(ds, "unit", v.unit)
         write_str_attr(ds, "label", v.label)
-        write_str_attr(ds, "axes", join(vcat(v.axes, point_names(v)), ","))
+        write_str_attr(ds, "axes", join(v.axes, ","))
+        write_point(ds, v)
         T === Bool && write_attribute(ds, "lbd_bool", Int64(1))
     end
     if !isempty(masks)

@@ -124,7 +124,11 @@ end
 
 function checkGroups(p)
 d = lbd.load(p);
-expect(d.LbdVersion == "2.1", "version 2.1: " + d.LbdVersion);
+% a group, labels and a data point (cov): 3.0; as LBD 2.0 wrote it (oldform/): 2.1
+[~, folder] = fileparts(fileparts(p));
+want = "3.0";
+if folder == "oldform", want = "2.1"; end
+expect(d.LbdVersion == want, "version " + want + ": " + d.LbdVersion);
 expect(isequal(d.Labels.Tags, "groups"), "labels");
 expect(isequal(d.Groups.AB.Order, ["A" "B"]) && isequal(d.Groups.PQR.Order, ["P" "Q" "R"]), "group orders");
 expect(isequal(double(d.Axes.A.Data(:)'), [1 2 3]), "A");
@@ -199,7 +203,7 @@ expect(isequal(d.Values.S.Data, [0.5 1.5 2.5]'), "S");
 [I2, R2, C2] = ndgrid(0:2, 0:1, 0:1);
 expect(isequal(d.Values.C.Axes, "a") && isequal(d.Values.C.PointShape, [2 2]), "C axes");
 expect(isequal(d.Values.C.Elements{1}, ["I" "Q"]) && isempty(d.Values.C.Elements{2}), "C elements");
-expect(~isfield(d.Axes, "C_dim1") && d.Axes.a.Role == "", "roles");
+expect(~isfield(d.Axes, "C_dim1") && isequal(d.Values.C.PointLabels, ["" ""]), "the data point isn't an axis");
 expect(isequal(d.Values.C.Data, 100*I2 + 10*R2 + C2), "C");
 m = d.Meta;
 expect(m.sample == "chip – é", "meta sample");

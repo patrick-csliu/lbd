@@ -44,22 +44,23 @@ classdef Dataset < handle
     end
 
     properties (SetAccess = private)
-        % Axes.<name> = struct(Name, Data, Unit, Label, Elements, Role, Grows, Group, Parent): the
+        % Axes.<name> = struct(Name, Data, Unit, Label, Elements, Grows, Group, Parent): the
         % sweep axes. Elements, a text per position (string.empty: numbered); Grows, true for an
         % axis whose points write adds (addAxis(..., Grows=true)); Group, the axis group it is in
         % ("" for a fixed axis), whose points Data lists one per point of its level; Parent, for
         % each point of a group's axis below its first, the index (from 1) of its point in the
-        % level above ([] otherwise). Role is "" (a data point's dimensions aren't axes).
+        % level above ([] otherwise). A data point's dimensions aren't axes (they are its value's).
         Axes (1,1) struct = struct()
         % Groups.<name> = struct(Name, Order): axis groups (format 2.0), Order their axes, outer
         % to inner
         Groups (1,1) struct = struct()
         % Values.<name> = struct(Name, Data, Axes, Dims, Unit, Label, Shape, Dtype, PointShape,
-        % Elements, Measured): Axes, the sweep axes it depends on; Dims, how the sweep part is
+        % Elements, PointLabels, Measured): Axes, the sweep axes it depends on; Dims, how the sweep part is
         % stored, a cell with the axis names of each dimension ("A" for a fixed axis, ["A" "B"]
         % for the points of a group's level); PointShape, the size of one data point ([] for a
         % number); Shape, the data's size (the Dims' lengths, then PointShape); Elements, a cell
-        % with each data point dimension's texts (string.empty: numbered); Measured, for an
+        % with each data point dimension's texts (string.empty: numbered); PointLabels, a name for
+        % each data point dimension ("": none; format 3.0); Measured, for an
         % integer or logical value filled by write, true where something was written ([] for
         % every other value: NaN means "not measured")
         Values (1,1) struct = struct()
@@ -254,7 +255,8 @@ classdef Dataset < handle
             %   d.addValue("fit_Q", 1.2e4)                 % scalar, no axes
             %   d.addValue("v", x, "freq", Dtype="float32")
             %   d.addValue("bloch", b, "amp", Shape=3, Elements=["x" "y" "z"])   % a vector per point
-            %   d.addValue("cov", c, "amp", Shape=[2 2], Elements={["I" "Q"], ["I" "Q"]})
+            %   d.addValue("cov", c, "amp", Shape=[2 2], Elements={["I" "Q"], ["I" "Q"]}, ...
+            %       PointLabels=["row" "column"])                            % its dimensions named
             %   d.addValue("S21", [], ["power" "freq"], Dtype="complex128")   % filled by write
             %   Each data point is one number unless Shape says otherwise; DATA's dimensions are
             %   the value's axes first, then the data point's. DATA empty ([]): every point
@@ -270,6 +272,7 @@ classdef Dataset < handle
                 opts.Dtype (1,1) string = "auto"
                 opts.Shape double = zeros(1, 0)
                 opts.Elements = []
+                opts.PointLabels string = string.empty
             end
             obj.checkNewName(name);
             dims = obj.parseDims(lbd.Dataset.axesList(axes), sprintf('value "%s"', name));
@@ -348,19 +351,20 @@ classdef Dataset < handle
                     name, mat2str(shape(nd+1:end)), mat2str(point));
             end
             named = lbd.Dataset.valueElements(opts.Elements, point, name);
-            pointNames = name + "_dim" + string(1:numel(point));
-            for k = 1:numel(point)
-                if isfield(obj.Axes, pointNames(k)) || isfield(obj.Values, pointNames(k)) || isfield(obj.Groups, pointNames(k))
-                    error('lbd:invalid', ['value "%s" needs the name "%s" for a dimension of its data points in the ' ...
-                        'file, but it is already used; rename that axis or value'], name, pointNames(k));
+            pointLabels = strings(1, numel(point));
+            if ~isempty(opts.PointLabels)
+                if numel(opts.PointLabels) ~= numel(point)
+                    error('lbd:invalid', 'value "%s": PointLabels must have one name per dimension of a data point (%d), not %d', ...
+                        name, numel(point), numel(opts.PointLabels));
                 end
+                pointLabels = reshape(opts.PointLabels, 1, []);
             end
             label = opts.Label;
             if isempty(label), label = name; end
             if isempty(dtypeName), dtypeName = lbd_dtype_name(data); end
             value = struct('Name', name, 'Data', data, 'Axes', axesList, 'Dims', {dims}, 'Unit', opts.Unit, ...
                 'Label', label, 'Shape', shape, 'Dtype', dtypeName, 'PointShape', point, ...
-                'Elements', {named}, 'Measured', measured);
+                'Elements', {named}, 'PointLabels', pointLabels, 'Measured', measured);
             obj.Values.(name) = value;
             if placeholder, obj.Placeholders(end+1) = name; end
         end
@@ -567,7 +571,7 @@ classdef Dataset < handle
             m.Values.(name) = struct('Name', name, 'Data', out, 'Axes', v.Axes, ...
                 'Dims', {arrayfun(@(a) a, v.Axes, 'UniformOutput', false)}, 'Unit', v.Unit, 'Label', v.Label, ...
                 'Shape', shape, 'Dtype', v.Dtype, 'PointShape', v.PointShape, 'Elements', {v.Elements}, ...
-                'Measured', measured);
+                'PointLabels', v.PointLabels, 'Measured', measured);
         end
 
         function close(obj)
@@ -698,12 +702,6 @@ classdef Dataset < handle
             if isfield(obj.Axes, name) || isfield(obj.Values, name) || isfield(obj.Groups, name)
                 error('lbd:invalid', 'name "%s" is already used by an axis, group or value', name);
             end
-            vn = string(fieldnames(obj.Values))';
-            for k = vn
-                if any(lbd.Dataset.pointNames(obj.Values.(k)) == name)
-                    error('lbd:invalid', 'name "%s" is used in the file for a dimension of the data points of "%s"', name, k);
-                end
-            end
         end
 
         function writeFile(obj, path, compression, id, parent)
@@ -740,9 +738,6 @@ classdef Dataset < handle
                     lbd.Dataset.checkElements(a.Elements, numel(a.Data), sprintf('axis "%s"', a.Name));
                     lbd_write_attr(did, 'elements', string(a.Elements), true);
                 end
-                if isfield(a, 'Role') && strlength(a.Role) > 0
-                    lbd_write_attr(did, 'role', a.Role);
-                end
                 H5D.close(did);
             end
             for gname = string(fieldnames(obj.Groups))'     % axis groups (spec 1.8), level by level
@@ -772,7 +767,7 @@ classdef Dataset < handle
                     where = data.Where;
                     obj.Source.run(@(src) copyValue(src, where, gid, val.Name));
                     did = H5D.open(gid, char(val.Name));
-                    for a = ["unit" "label" "axes"]
+                    for a = ["unit" "label" "axes" "point_shape" "point_elements" "point_labels"]
                         try, H5A.delete(did, char(a)); catch, end
                     end
                     isBool = false;                  % lbd_bool is copied with it
@@ -786,7 +781,8 @@ classdef Dataset < handle
                 end
                 lbd_write_attr(did, 'unit', val.Unit);
                 lbd_write_attr(did, 'label', val.Label);
-                lbd_write_attr(did, 'axes', strjoin([val.Axes lbd.Dataset.pointNames(val)], ","));
+                lbd_write_attr(did, 'axes', strjoin(val.Axes, ","));
+                lbd_write_point(did, val);
                 if isBool, lbd_write_attr(did, 'lbd_bool', int64(1)); end
                 H5D.close(did);
             end
@@ -936,6 +932,8 @@ classdef Dataset < handle
             d.Labels = lbd_labels_read(fid, base);
             d.LabelsFromFile = false;
 
+            oldPoint = strings(1, 0);          % axes of files 1.2 - 2.1 that are a data point's dimension
+            fromAttr = strings(1, 0);          % values with point_shape (format 3.0)
             if H5L.exists(fid, 'axes', 'H5P_DEFAULT')
                 gid = H5G.open(fid, 'axes');
                 for name = lbd_link_names(gid)
@@ -954,16 +952,15 @@ classdef Dataset < handle
                             'position; they are ignored'], base, name);
                         elements = string.empty;
                     end
-                    role = string(lbd_attr_or(did, 'role', ""));
-                    if strlength(role) > 0 && role ~= "point"
+                    role = string(lbd_attr_or(did, 'role', ""));   % 1.2 - 2.1: a data point's dimension
+                    if role == "point"
+                        oldPoint(end+1) = name; %#ok<AGROW>
+                    elseif strlength(role) > 0
                         warning('lbd:badRole', '%s: axis "%s" has an unknown role "%s"; it is read as a sweep axis', ...
                             base, name, role);
-                        role = "";
                     end
-                    a = lbd.Dataset.axisStruct(name, data(:), lbd_attr_or(did, 'unit', ""), ...
+                    d.Axes.(name) = lbd.Dataset.axisStruct(name, data(:), lbd_attr_or(did, 'unit', ""), ...
                         lbd_attr_or(did, 'label', name), reshape(string(elements), 1, []), "", []);
-                    a.Role = role;
-                    d.Axes.(name) = a;
                     H5D.close(did);
                 end
                 H5G.close(gid);
@@ -980,11 +977,13 @@ classdef Dataset < handle
                         data = lbd_read_dataset(did);
                         if dtype == "bool", data = logical(data); end
                     end
+                    [point, pointElements, pointLabels, found3] = lbd_read_point(did, name, base, shape);
+                    if found3, fromAttr(end+1) = name; end %#ok<AGROW>
                     d.Values.(name) = struct('Name', name, 'Data', data, ...
                         'Axes', lbd.Dataset.axesList(lbd_attr_or(did, 'axes', "")), 'Dims', {{}}, ...
                         'Unit', lbd_attr_or(did, 'unit', ""), 'Label', lbd_attr_or(did, 'label', name), ...
-                        'Shape', shape, 'Dtype', dtype, 'PointShape', zeros(1, 0), 'Elements', {{}}, ...
-                        'Measured', []);
+                        'Shape', shape, 'Dtype', dtype, 'PointShape', point, 'Elements', {pointElements}, ...
+                        'PointLabels', pointLabels, 'Measured', []);
                     found(end+1) = name; %#ok<AGROW>
                     H5D.close(did);
                 end
@@ -1011,7 +1010,7 @@ classdef Dataset < handle
                 end
                 H5G.close(gid);
             end
-            d.resolveDims(base);
+            d.resolveDims(base, oldPoint, fromAttr);
             if writing                 % a growing axis, a group's levels and their values may be caught mid-write
                 d.sameLengths();
             end
@@ -1734,7 +1733,7 @@ classdef Dataset < handle
             if ~isempty(v.Measured), measured = reshape(lbd.Dataset.pick(v.Measured, idx), sz); end
             nd.Values.(v.Name) = struct('Name', v.Name, 'Data', data, 'Axes', [strings(1, 0) dims{:}], 'Dims', {dims}, ...
                 'Unit', v.Unit, 'Label', v.Label, 'Shape', shape, 'Dtype', v.Dtype, 'PointShape', v.PointShape, ...
-                'Elements', {v.Elements}, 'Measured', measured);
+                'Elements', {v.Elements}, 'PointLabels', v.PointLabels, 'Measured', measured);
         end
 
         function copyDim(obj, nd, dm)
@@ -1748,40 +1747,26 @@ classdef Dataset < handle
         end
 
         function fa = fileAxes(obj)
-            %FILEAXES  The axes the file stores at its top: the fixed axes, then each value's
-            %   data point dimensions (format 1.2: role "point", 0 ... n-1).
+            %FILEAXES  The fixed axes, which the file stores at the top of /axes (a group's are
+            %   in its own group).
             fa = {};
             for name = string(fieldnames(obj.Axes))'
                 if strlength(obj.Axes.(name).Group) == 0, fa{end+1} = obj.Axes.(name); end %#ok<AGROW>
             end
-            done = strings(1, 0);
-            for name = string(fieldnames(obj.Values))'
-                v = obj.Values.(name);
-                pn = lbd.Dataset.pointNames(v);
-                for k = 1:numel(v.PointShape)
-                    if any(done == pn(k)), continue; end
-                    done(end+1) = pn(k); %#ok<AGROW>
-                    label = v.Label;
-                    if numel(v.PointShape) > 1, label = v.Label + " (dim" + k + ")"; end
-                    el = string.empty;
-                    if k <= numel(v.Elements), el = v.Elements{k}; end
-                    a = lbd.Dataset.axisStruct(pn(k), int64(0:v.PointShape(k) - 1)', "", label, el, "", []);
-                    a.Role = "point";
-                    fa{end+1} = a; %#ok<AGROW>
-                end
-            end
         end
 
-        function resolveDims(obj, base)
-            %RESOLVEDIMS  Each value's axes as the file lists them -> its dimensions: the last
-            %   ones with role "point" are its data point's (they leave Axes), the others sweep
-            %   dimensions (a fixed axis, or a group's level).
+        function resolveDims(obj, base, oldPoint, fromAttr)
+            %RESOLVEDIMS  Each value's axes as the file lists them -> its dimensions (a fixed
+            %   axis, or a group's level). A data point is on the value (format 3.0: point_shape,
+            %   read already, FROMATTR). Files of 1.2 - 2.1 stored a data point's dimensions as
+            %   axes with role "point" (OLDPOINT), listed last: this is the one place that turns
+            %   them into the value's data point (they leave Axes).
             trailing = strings(1, 0);
             for name = string(fieldnames(obj.Values))'
                 v = obj.Values.(name);
                 names = v.Axes;
                 k = numel(names);
-                while k > 0 && isfield(obj.Axes, names(k)) && obj.Axes.(names(k)).Role == "point"
+                while ~any(fromAttr == name) && k > 0 && any(oldPoint == names(k))
                     k = k - 1;
                 end
                 trailing = [trailing names(k+1:end)]; %#ok<AGROW>
@@ -1790,17 +1775,22 @@ classdef Dataset < handle
                 catch err
                     error('lbd:invalid', '%s: %s', base, err.message);
                 end
-                if numel(dims) + numel(names) - k ~= numel(v.Shape)
+                inside = numel(names) - k;
+                if any(fromAttr == name), inside = numel(v.PointShape); end
+                if numel(dims) + inside ~= numel(v.Shape)
                     error('lbd:invalid', '%s: value "%s" has %d dimension(s) but axes=%s', base, name, numel(v.Shape), strjoin(names, ","));
                 end
-                v.Elements = arrayfun(@(a) obj.Axes.(a).Elements, names(k+1:end), 'UniformOutput', false);
+                if ~any(fromAttr == name)                 % the old form
+                    v.Elements = arrayfun(@(a) obj.Axes.(a).Elements, names(k+1:end), 'UniformOutput', false);
+                    v.PointShape = v.Shape(numel(dims)+1:end);
+                    v.PointLabels = strings(1, numel(v.PointShape));
+                end
                 v.Axes = [strings(1, 0) dims{:}];
                 v.Dims = dims;
-                v.PointShape = v.Shape(numel(dims)+1:end);
                 obj.Values.(name) = v;
             end
-            for a = string(fieldnames(obj.Axes))'
-                if obj.Axes.(a).Role ~= "point", continue; end
+            for a = oldPoint
+                if ~isfield(obj.Axes, a), continue; end
                 swept = false;
                 for name = string(fieldnames(obj.Values))'
                     swept = swept || any(obj.Values.(name).Axes == a);
@@ -1810,7 +1800,6 @@ classdef Dataset < handle
                 elseif any(trailing == a)
                     obj.Axes = rmfield(obj.Axes, a);
                 else
-                    obj.Axes.(a).Role = "";
                     warning('lbd:badRole', ['%s: axis "%s" is marked as a dimension of a data point (role "point") but ' ...
                         'no value''s data point uses it; it is read as a sweep axis'], base, a);
                 end
@@ -1982,13 +1971,7 @@ classdef Dataset < handle
         function a = axisStruct(name, data, unit, label, elements, group, parent)
             %AXISSTRUCT  One axis, as Axes holds it.
             a = struct('Name', name, 'Data', data, 'Unit', unit, 'Label', label, 'Elements', elements, ...
-                'Role', "", 'Grows', false, 'Group', group, 'Parent', parent);
-        end
-
-        function names = pointNames(v)
-            %POINTNAMES  The file's names for the dimensions of V's data points.
-            names = v.Name + "_dim" + string(1:numel(v.PointShape));
-            if isempty(v.PointShape), names = strings(1, 0); end
+                'Grows', false, 'Group', group, 'Parent', parent);
         end
 
         function x = pick(data, idx)

@@ -44,8 +44,8 @@ from .io import (
     __version__,
     _chunk_shape,
     _created_text,
-    _dim_names,
     _file_axes,
+    _write_point,
     _normalize_dtype,
     _plot_json,
     _style_json,
@@ -479,12 +479,13 @@ class Writer:
 
     def add_value(self, name: str, data: Any = None, axes: Union[str, Sequence[str], None] = None,
                   unit: str = "", label: Optional[str] = None, dtype: str = "auto",
-                  shape: Optional[Sequence[int]] = None, elements: Optional[Sequence[Any]] = None) -> Value:
+                  shape: Optional[Sequence[int]] = None, elements: Optional[Sequence[Any]] = None,
+                  point_labels: Optional[Sequence[Optional[str]]] = None) -> Value:
         """As [`Dataset.add_value`][lbd.Dataset.add_value]; before the first `write`. Without
         data the value is filled by `write`; with data it is written whole at the start."""
         self._before_start("add_value")
         return self._d.add_value(name, data, axes=axes, unit=unit, label=label, dtype=dtype,
-                                 shape=shape, elements=elements)
+                                 shape=shape, elements=elements, point_labels=point_labels)
 
     def _before_start(self, what: str) -> None:
         if self._state != "new":
@@ -551,8 +552,6 @@ class Writer:
             ds.attrs["label"] = a.label
             if a.elements is not None:
                 ds.attrs.create("elements", np.array(a.elements, dtype=object), dtype=h5py.string_dtype("utf-8"))
-            if a.role is not None:
-                ds.attrs["role"] = a.role
         for g in d.groups.values():                 # each level grows as write adds points
             gg = g_axes.create_group(g.name)
             gg.attrs["order"] = ",".join(g.order)
@@ -585,7 +584,8 @@ class Writer:
                 ds = g_values.create_dataset(v.name, data=data.astype(np.uint8) if is_bool else data)
             ds.attrs["unit"] = v.unit
             ds.attrs["label"] = v.label
-            ds.attrs["axes"] = ",".join(_dim_names(v))
+            ds.attrs["axes"] = ",".join(v.axes)
+            _write_point(ds, v)
             if is_bool:
                 ds.attrs["lbd_bool"] = np.int64(1)
             if v.measured is not None and placeholder:

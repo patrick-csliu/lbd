@@ -1,4 +1,4 @@
-# LBD file format — version 2.1
+# LBD file format — version 3.0
 
 LBD ("Lab Data", extension `.lbd`) is a file format for measurement and simulation data that can be written and read identically from any programming language, and viewed with the LBD viewer. Any language with HDF5 support can implement it; this repository provides implementations for Python, MATLAB and Julia.
 
@@ -20,12 +20,12 @@ that implement this spec, see [Python](../docs/python/files.md), [MATLAB](../doc
 /                       (root group)
 ├── attrs               lbd_format, lbd_version, title, description, created, writer [, id, parent_id]
 ├── axes/               (group)  one 1-D dataset per fixed axis, one group per axis group
-│   ├── <axis name>     attrs: unit, label [, elements, role]
+│   ├── <axis name>     attrs: unit, label [, elements]
 │   └── <group name>/   (group, since 2.0)  attrs: order
 │       ├── <axis name>           attrs: unit, label
 │       └── <axis name>._parent   (for every axis of the group but the first)
 ├── values/             (group)  one N-D dataset per value
-│   └── <value name>    attrs: unit, label, axes [, lbd_bool]
+│   └── <value name>    attrs: unit, label, axes [, lbd_bool, point_shape, point_elements, point_labels]
 ├── meta/               (group)  free key/value metadata, stored as attributes; may contain sub-groups
 ├── measured/           (group, optional)  one uint8 mask per integer / boolean value not fully measured
 ├── plot/               (group, optional)  attrs: spec, style, style_name [, matplotlib]
@@ -38,7 +38,7 @@ that implement this spec, see [Python](../docs/python/files.md), [MATLAB](../doc
 | Attribute | Type | Required | Meaning |
 |---|---|---|---|
 | `lbd_format` | string, `"LBD"` | must | Identifies the file as LBD. |
-| `lbd_version` | string, `"<major>.<minor>"` | must | Format version: `"1.2"` for a file without an axis group (§1.8) or labels (§1.9), `"1.3"` with labels, `"2.0"` with an axis group, `"2.1"` with both (`"1.0"` and `"1.1"` files are valid 1.2 files without the content added since). See §6. |
+| `lbd_version` | string, `"<major>.<minor>"` | must | Format version: `"3.0"` for a file with a data point of a shape (§1.3); otherwise `"1.2"` for a file without an axis group (§1.8) or labels (§1.9), `"1.3"` with labels, `"2.0"` with an axis group, `"2.1"` with both (`"1.0"` and `"1.1"` files are valid 1.2 files without the content added since). See §6. |
 | `title` | string | must (may be `""`) | Short human-readable title. |
 | `description` | string | must (may be `""`) | Free text. |
 | `created` | string, ISO-8601 with UTC offset | must | When the data was created (measured), e.g. `2026-10-13T16:09:00+08:00`. Given by the user when known; otherwise writers fill in the time of the first save. A writer saving a dataset that already has a `created` (set by the user, or read from a file) writes it unchanged. |
@@ -72,9 +72,11 @@ point of the other axes. (A group in `/axes` is an axis group, §1.8.)
   - `unit`: string, must; `""` for dimensionless.
   - `label`: string, must; a human-readable name used on plot axes, e.g. `"Frequency"`. Defaults to the axis name.
   - `elements`: 1-D array of strings, may (since 1.2); a text for each position of the axis, in order, e.g. `["ground", "excited"]` for an axis swept over named states. Readers show them instead of the numbers (tick labels, legends, read-outs). Any text; repeats allowed. Variable-length UTF-8 when written; readers must also accept fixed-length strings.
-  - `role`: string, may (since 1.2); `"point"` for an axis of a dimension inside a value's data point (§1.3). Absent: a sweep axis (every axis written before 1.2).
+- Every axis is something that was swept: a data point's own dimensions are described on its
+  value (§1.3), never as axes. (Files of 1.2 – 2.1 did store them as axes: §1.3, *Files written
+  before 3.0*.)
 - Axis values should be monotonic, but this is not enforced.
-- A reader that finds `elements` with another count than the axis's length, or not strings, or a `role` other than `"point"`, ignores it with a warning.
+- A reader that finds `elements` with another count than the axis's length, or not strings, ignores it with a warning.
 
 ### 1.3 Values — `/values/<name>`
 
@@ -84,7 +86,8 @@ point of the other axes. (A group in `/axes` is an axis group, §1.8.)
   - `label`: string, must; defaults to the value name.
   - `axes`: string, must. The names of the axes along each dimension, **comma-separated, in logical order** (see §2), e.g. `"power,freq"`. It is `""` for a 0-D value.
   - `lbd_bool`: integer `1`, only for boolean data (see §3).
-- For every dimension *i*: the axis named in position *i* must exist in `/axes`, and its length must equal the size of dimension *i*.
+  - `point_shape`, `point_elements`, `point_labels`: a data point with a shape (since 3.0), below.
+- For every swept dimension *i*: the axis named in position *i* must exist in `/axes`, and its length must equal the size of dimension *i*.
 - **Dimensions on an axis group** (since 2.0). A dimension can be one level of an axis group
   (§1.8): its points are the dimension's entries, so its size is the level's number of points.
   In `axes` it is written as the group's first *k* axes, consecutive and in the group's order
@@ -95,14 +98,34 @@ point of the other axes. (A group in `/axes` is an axis group, §1.8.)
   Consecutive names from one group form one dimension, so `axes="A,B,C"` with A, B in a group
   and C a fixed axis has two dimensions: the (A, B) points, then C. Fixed axes and other groups
   combine with it as a grid.
-- **Data points with a shape** (since 1.2). Each data point of a value is one number, unless its
-  last dimensions lie on axes with `role="point"`: then one data point is the array over those
-  dimensions (a vector, a matrix). Writers make one such axis per dimension of the data point,
-  named `<value>_dim<k>` (k = 1, 2 … within the data point), holding `0 … n−1` (and `elements` if
-  the positions have names); e.g. a Bloch vector per drive amplitude: `axes="amp,bloch_dim1"`,
-  with `/axes/bloch_dim1` = `[0, 1, 2]`, `role="point"`, `elements=["x", "y", "z"]`. These are
-  ordinary axes, so readers of earlier versions read such values (with every dimension as an
-  axis).
+- **Data points with a shape** (since 3.0). Each data point of a value is one number, unless the
+  value has `point_shape`: then one data point is an array of that shape (a vector, a matrix),
+  stored after the swept dimensions. `axes` names the swept dimensions only.
+  - `point_shape`: 1-D integer array, must for such a value; the shape of one data point, each
+    entry ≥ 1, e.g. `[3]` for a vector of 3, `[2, 2]` for a 2 × 2 matrix. The dataset's shape must
+    be the swept dimensions' sizes followed by `point_shape`; a reader refuses a file where it
+    isn't, saying so.
+  - `point_elements`: string, may; JSON, a list with one entry per dimension of the data point:
+    a list of texts, one per position (as an axis's `elements`), or `null` for a dimension known
+    by number. E.g. `'[["x", "y", "z"]]'`, `'[["I", "Q"], ["I", "Q"]]'`.
+  - `point_labels`: string, may; JSON, a list with one name (or `null`) per dimension of the data
+    point, e.g. `'["row", "column"]'`. Readers show "Covariance row"; without a name a dimension is
+    called by its number.
+  - A reader that finds `point_elements` or `point_labels` that aren't a list with one entry per
+    dimension, or an entry that doesn't fit (another count of texts than the dimension's size),
+    ignores it (or that entry) with a warning, as for an axis's `elements`.
+  - On a growing axis (§7) the growing axis is the first dimension and the data point the last;
+    on an axis group (§1.8), the group's points first, then the data point.
+  - E.g. a Bloch vector and a covariance matrix per drive amplitude: `/values/bloch` of shape
+    (21, 3), `axes="amp"`, `point_shape=[3]`, `point_elements='[["x", "y", "z"]]'`.
+- **Files written before 3.0.** Files of format 1.2 – 2.1 stored each dimension of a data point
+  as an axis in `/axes` with the attribute `role="point"` (named `<value>_dim<k>`, holding
+  `0 … n−1`, with `elements` for named positions), listed last in the value's `axes`
+  (`axes="amp,bloch_dim1"`). Readers of 3.0 read such a value as the same data point (its
+  `point_shape` from those dimensions, its `point_elements` from their `elements`); those axes are
+  not axes of the file. An axis with `role="point"` that no value's data point uses is read as a
+  sweep axis, with a warning; one that is also swept is an error. Writers of 3.0 write only the
+  new form.
 
 ### 1.4 Meta — `/meta`
 
@@ -153,7 +176,7 @@ measured points listed together, level by level. Only measured points are stored
 - A group in `/axes`, with attribute `order` (string, must): its axes, outer to inner,
   comma-separated (one or more).
 - For each axis X in `order`, a dataset `X`: 1-D numeric, with `unit` and `label` as in §1.2
-  (`elements` and `role` are not used on a group's axes; readers ignore them with a warning).
+  (`elements` is not used on a group's axes, nor `role` of files before 3.0; readers ignore them with a warning).
   It holds the coordinates of **level X**'s points:
   - level 1 (the first axis): each distinct coordinate once;
   - every further level: one entry per point of that level, and a dataset `X._parent` (1-D
@@ -193,7 +216,7 @@ file goes (a copy, a move to another computer).
   then.
 - Writers keep the labels when they save a file again, also to another file. A program changing
   only the labels of an existing file rewrites `/labels` in place, sets `written` to the time of
-  the change, and raises `lbd_version` to `1.3` (from 1.0 to 1.2) or `2.1` (from 2.0).
+  the change, and raises `lbd_version` to `1.3` (from 1.0 to 1.2) or `2.1` (from 2.0); a 3.0 file has them already.
 - A reader that can't read one attribute (wrong type, not a JSON list of strings) ignores it with
   a warning and reads the others.
 
@@ -258,16 +281,19 @@ Writers may store datasets chunked and gzip-compressed. Readers must handle this
 - A **minor** bump only adds optional content. A reader for `1.x` must read any `1.y` file, ignoring what it does not understand, and should warn when `y > x`.
 - A **major** bump may break compatibility. A reader must refuse a file whose major version is newer than it supports, with an error telling the user to update.
 - Readers must ignore unknown attributes, groups and datasets anywhere in the file.
-- **Writers write the lowest version their content needs**: `"1.2"` for a file without an axis
-  group or labels, `"1.3"` with labels, `"2.0"` with an axis group, `"2.1"` with both. Readers
-  of 1.x keep reading every file without a group, and older readers ignore the labels.
-- A reader that supports 2.x reads every 1.x file. It warns for a minor version newer than it
-  knows within that major (1.4 or later, 2.2 or later).
+- **Writers write the lowest version their content needs**: `"3.0"` for a file with a data point
+  of a shape (§1.3); otherwise `"1.2"` for a file without an axis group or labels, `"1.3"` with
+  labels, `"2.0"` with an axis group, `"2.1"` with both. Readers of 1.x keep reading every file
+  without a group or a data point of a shape, and older readers ignore the labels.
+- A reader that supports 3.x reads every 1.x and 2.x file (and one for 2.x every 1.x file). It
+  warns for a minor version newer than it knows within that major (1.4, 2.2, 3.1 or later).
 - Version history: **1.1** added the root `id` and `parent_id`; **1.2** added an axis's
-  `elements` and `role`, data points with a shape (§1.2, §1.3), the `/measured` masks (§1.7)
-  and files being written (§7); **2.0** added axis groups (§1.8, and dimensions on them in
-  §1.3). Readers of 1.x refuse 2.0 files with "please update". **1.3** and **2.1** added the
-  labels (§1.9).
+  `elements`, data points with a shape (as `role="point"` axes), the `/measured` masks (§1.7) and
+  files being written (§7); **2.0** added axis groups (§1.8, and dimensions on them in §1.3).
+  Readers of 1.x refuse 2.0 files with "please update". **1.3** and **2.1** added the labels
+  (§1.9). **3.0** stores a data point's shape on its value (§1.3: `point_shape`,
+  `point_elements`, `point_labels`) instead of as axes; readers of 2.x refuse 3.0 files with
+  "please update".
 
 ---
 
@@ -349,14 +375,31 @@ The same file with labels (format 1.3):
                           tags='["calibration"]' comment="" written="2026-11-11T09:30:00.125Z"
 ```
 
-A file with named positions and a vector per data point (format 1.2):
+A file with named positions (format 1.2):
 
 ```
 /axes/state         int64[2]     unit="" label="Prepared state" elements=["ground","excited"]
 /axes/amp           float64[21]  unit="V" label="Drive"
-/axes/bloch_dim1    int64[3]     unit="" label="bloch" role="point" elements=["x","y","z"]
 /values/P1          float64[2,21]    unit="" label="P1" axes="state,amp"
-/values/bloch       float64[21,3]    unit="" label="bloch" axes="amp,bloch_dim1"
+```
+
+A vector and a matrix per data point (format 3.0): only what was swept is an axis.
+
+```
+/                   lbd_version="3.0" …
+/axes/amp           float64[21]  unit="V" label="Drive"
+/values/bloch       float64[21,3]    unit="" label="Bloch vector" axes="amp"
+                                     point_shape=[3] point_elements='[["x", "y", "z"]]'
+/values/cov         float64[21,2,2]  unit="V^2" label="Covariance" axes="amp"
+                                     point_shape=[2, 2] point_elements='[["I", "Q"], ["I", "Q"]]'
+                                     point_labels='["row", "column"]'
+```
+
+The same Bloch vector as files of 1.2 – 2.1 stored it (still read, never written):
+
+```
+/axes/bloch_dim1    int64[3]     unit="" label="bloch" role="point" elements=["x","y","z"]
+/values/bloch       float64[21,3]    axes="amp,bloch_dim1"
 ```
 
 A variable sweep (format 2.0): A from [1, 2, 3]; for each A, B in `0 … A−1`; for each (A, B), C in
@@ -377,7 +420,7 @@ A variable sweep (format 2.0): A from [1, 2, 3]; for each A, B in `0 … A−1`;
 `g[3]`: `C[3]` = 1, `C._parent[3]` = 5 → B = `B[5]` = 2, `B._parent[5]` = 2 → A = `A[2]` = 3: the
 point (3, 2, 1); its f is `f[5]`.
 
-A group together with a fixed axis and a data point of shape (2, 2) (format 2.0): B chosen per A,
+A group together with a fixed axis and a data point of shape (2, 2) (format 3.0): B chosen per A,
 a spectrum over a fixed `freq` at each (A, B) point, and a 2 × 2 matrix per point:
 
 ```
@@ -386,10 +429,9 @@ a spectrum over a fixed `freq` at each (A, B) point, and a 2 × 2 matrix per poi
 /axes/AB/B          float64[6]   = [10, 10, 20, 15, 25, 35]
 /axes/AB/B._parent  int64[6]     = [0, 1, 1, 2, 2, 2]
 /axes/freq          float64[401]                        ← a fixed axis
-/axes/cov_dim1      int64[2]     role="point" elements=["I","Q"]
-/axes/cov_dim2      int64[2]     role="point" elements=["I","Q"]
 /values/S           float64[6,401]   axes="A,B,freq"            ← (A, B) points × freq
-/values/cov         float64[6,2,2]   axes="A,B,cov_dim1,cov_dim2"
+/values/cov         float64[6,2,2]   axes="A,B" point_shape=[2, 2]
+                                     point_elements='[["I", "Q"], ["I", "Q"]]'  ← (A, B) points, then the matrix
 ```
 
 <!-- --8<-- [end:body] -->

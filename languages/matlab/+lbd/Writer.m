@@ -402,7 +402,6 @@ classdef Writer < handle
                 lbd_write_attr(did, 'unit', a.Unit);
                 lbd_write_attr(did, 'label', a.Label);
                 if ~isempty(a.Elements), lbd_write_attr(did, 'elements', string(a.Elements), true); end
-                if strlength(a.Role) > 0, lbd_write_attr(did, 'role', a.Role); end
                 H5D.close(did);
             end
             for gname = string(fieldnames(d.Groups))'     % each level grows as write adds points
@@ -436,7 +435,8 @@ classdef Writer < handle
                 end
                 lbd_write_attr(did, 'unit', v.Unit);
                 lbd_write_attr(did, 'label', v.Label);
-                lbd_write_attr(did, 'axes', strjoin([v.Axes lbd.Dataset.pointNames(v)], ","));
+                lbd_write_attr(did, 'axes', strjoin(v.Axes, ","));
+                lbd_write_point(did, v);
                 if v.Dtype == "bool", lbd_write_attr(did, 'lbd_bool', int64(1)); end
                 H5D.close(did);
             end

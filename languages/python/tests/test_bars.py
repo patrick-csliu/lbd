@@ -68,7 +68,7 @@ def test_a_vector_in_each_point():
     d.add_axis("amp", np.arange(5.0), unit="V")
     d.add_value("bloch", np.arange(15.0).reshape(5, 3), axes="amp", shape=(3,), elements=["x", "y", "z"])
     b, spec = bar_set(d, values="bloch", index={"amp": 2})
-    assert spec["x"] == "bloch_dim1" and "series" not in spec and spec["index"] == {"amp": 2}
+    assert spec["x"] == "bloch[1]" and "series" not in spec and spec["index"] == {"amp": 2}
     assert b.groups == ["x", "y", "z"] and b.raw[0].tolist() == [6.0, 7.0, 8.0]
 
 

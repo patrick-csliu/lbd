@@ -29,13 +29,14 @@ file, all using the same `power` axis.
 `ground` or `excited`, devices `Q1`, `Q2`, `Q3`. The axis still holds numbers (0, 1, 2 …); plots,
 cursors and sliders show the names.
 
-**Data points with a shape** (format 1.2): each data point of a value is one number, unless you
+**Data points with a shape** (format 3.0): each data point of a value is one number, unless you
 say otherwise. A Bloch vector per drive amplitude is a value whose data points have shape `(3,)`
 (elements `x`, `y`, `z`); an I/Q covariance is a `(2, 2)` matrix per point. The value's array is
 then *its axes first, then the data point*: 21 amplitudes × 3 → shape 21 × 3. The value's axes
-are only what was swept (`amp`); the data point is described by the value itself (its shape and
-elements). In the file LBD stores one small axis for each dimension of a data point
-(`bloch_dim1`), so every program reads the file.
+are only what was swept (`amp`); the data point is described by the value itself (its shape, the
+names of its positions, and optionally of its dimensions: a covariance's `row` and `column`).
+The file stores it the same way: only `amp` is an axis. Such a file is format 3.0; LBD before
+3.0 can't open it (files written with data points by LBD 2.0 are still read).
 
 ## Variable sweeps (axis groups)
 
@@ -178,12 +179,13 @@ on each plot, such as GHz or µs, so the same quantity from different files can 
 
 Each file records the format version it was written with: the lowest version that holds its
 content. Most files are `1.2`; a file with [labels](../python/files.md#labels) is `1.3`, a file
-with an axis group `2.0`, with both `2.1`.
+with an axis group `2.0`, with both `2.1`; a file with a data point of a shape (a vector or a
+matrix per point) `3.0`.
 
 - A **newer minor version** (for example a `1.3` file read by a reader for `1.2`) can be read.
   The reader warns that some new content may be ignored (here: the labels).
-- A **newer major version** (`2.0` for a reader of `1.x`) is refused with a clear message
-  asking you to update.
+- A **newer major version** (`2.0` for a reader of `1.x`, `3.0` for one of `2.x`) is refused
+  with a clear message asking you to update. Every reader reads all older versions.
 
 The modules and the viewer of one release always share one version number, and the
 [Language modules](../viewer/language-modules.md) page of the viewer shows which one.

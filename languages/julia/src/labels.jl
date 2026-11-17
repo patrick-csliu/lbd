@@ -156,7 +156,7 @@ function read_labels(f, path)
     return l
 end
 
-const LABELS_MINOR = Dict(1 => 3, 2 => 1)   # the first minor version with labels, per major version
+const LABELS_MINOR = Dict(1 => 3, 2 => 1, 3 => 0)   # the first minor version with labels, per major version
 
 "The format version of a file once it has labels: 1.3 from 1.0 to 1.2, 2.1 from 2.0 (spec §6)."
 function labels_version(ver)

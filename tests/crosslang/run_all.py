@@ -19,6 +19,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from languages import discover  # noqa: E402
 
 
+from old_form import to_old_form  # noqa: E402 (next to this file)
+
 def show(result) -> None:
     text = (result.stdout + result.stderr).strip()
     if text:
@@ -64,6 +66,7 @@ def main(argv=None) -> int:
         r = lang.run(lang.section("crosslang")["write"], out=root / lang.id, root=root)
         show(r)
         ok &= r.returncode == 0
+    ok &= old_form_files(langs, root)
     for lang in langs:
         print(f"[check] {lang.name}")
         r = lang.run(lang.section("crosslang")["check"], root=root)
@@ -76,6 +79,22 @@ def main(argv=None) -> int:
     n = len(langs)
     print(f"{'ALL OK' if ok else 'FAILURES'} ({n} languages, {n}x{n} reads)")
     return 0 if ok else 1
+
+
+def old_form_files(langs, root: Path) -> bool:
+    """The files of one language rewritten as LBD 1.2 – 2.1 stored data points (role "point" axes),
+    in `oldform/`: every language's check reads them as it reads the others (plan 19, 19.16)."""
+    source = next((root / lang.id for lang in langs if (root / lang.id / "fixture.lbd").exists()), None)
+    if source is None:
+        return True
+    print(f"[old form] {source.name}'s fixture.lbd and groups.lbd, as LBD 2.0 wrote data points")
+    out = root / "oldform"
+    out.mkdir(exist_ok=True)
+    for name in ("fixture.lbd", "groups.lbd"):
+        if (source / name).exists():
+            shutil.copy2(source / name, out / name)
+            to_old_form(out / name)
+    return True
 
 
 LIVE_ROWS = 200        # written at about 20 rows per second

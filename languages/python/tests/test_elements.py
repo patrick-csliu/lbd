@@ -1,4 +1,7 @@
-"""Format 1.2 (plan 6a): elements of an axis, and the shape of a data point."""
+"""Format 1.2 (plan 6a): elements of an axis, and the shape of a data point; format 3.0 (plan 19,
+19.16): a data point is stored on its value, files of the old form (role "point" axes) still read."""
+
+import json
 
 import h5py
 import numpy as np
@@ -10,6 +13,29 @@ import lbd
 @pytest.fixture()
 def path(tmp_path):
     return tmp_path / "e.lbd"
+
+
+def to_old_form(path, version="1.2"):
+    """Rewrite a 3.0 file in the form LBD 1.2 – 2.1 wrote: each dimension of a data point an axis
+    `<value>_dim<k>` (role "point", 0 … n−1, its elements), listed last in the value's `axes`."""
+    with h5py.File(path, "a") as f:
+        f.attrs["lbd_version"] = version
+        for name, ds in f["values"].items():
+            if "point_shape" not in ds.attrs:
+                continue
+            shape = [int(n) for n in np.atleast_1d(ds.attrs["point_shape"])]
+            elements = json.loads(ds.attrs["point_elements"]) if "point_elements" in ds.attrs else [None] * len(shape)
+            names = []
+            for k, n in enumerate(shape):
+                axis = f["axes"].create_dataset(f"{name}_dim{k + 1}", data=np.arange(n))
+                axis.attrs["unit"], axis.attrs["label"], axis.attrs["role"] = "", f"{name} (dim{k + 1})", "point"
+                if elements[k] is not None:
+                    axis.attrs.create("elements", np.array(elements[k], dtype=object), dtype=h5py.string_dtype("utf-8"))
+                names.append(f"{name}_dim{k + 1}")
+            ds.attrs["axes"] = ",".join([a for a in str(ds.attrs["axes"]).split(",") if a] + names)
+            for key in ("point_shape", "point_elements", "point_labels"):
+                if key in ds.attrs:
+                    del ds.attrs[key]
 
 
 def test_an_axis_with_elements_is_written_and_read(path):
@@ -24,7 +50,7 @@ def test_an_axis_with_elements_is_written_and_read(path):
     assert list(r.axes["state"].data) == [0, 1]              # numbered itself
     assert r.axes["device"].elements == ["Q1", "état 1", "量子"]
     assert list(r.axes["device"].data) == [1, 2, 5]
-    assert r.axes["t"].elements is None and r.axes["t"].role is None
+    assert r.axes["t"].elements is None and r.axes["t"].point_of is None
     with h5py.File(path, "r") as f:
         assert f.attrs["lbd_version"] == "1.2"
         assert "role" not in f["axes/state"].attrs
@@ -66,7 +92,7 @@ def test_bad_elements_in_a_file_are_ignored_with_a_warning(path):
         f["axes/state"].attrs["role"] = "nonsense"
     with pytest.warns(lbd.LBDWarning) as caught:
         r = lbd.load(path)
-    assert r.axes["state"].elements is None and r.axes["state"].role is None
+    assert r.axes["state"].elements is None and r.axes["state"].point_of is None
     text = " ".join(str(w.message) for w in caught)
     assert "elements" in text and "unknown role" in text
 
@@ -85,9 +111,11 @@ def test_a_vector_per_data_point(path):
     assert r.values["bloch"].elements == [["x", "y", "z"]]
     assert list(r.axes) == ["amp"]
     assert lbd.info(path).values["bloch"].point_shape == (3,)
-    with h5py.File(path, "r") as f:                    # the file: as format 1.2 lays it out
-        assert f["values/bloch"].attrs["axes"] == "amp,bloch_dim1"
-        assert f["axes/bloch_dim1"].attrs["role"] == "point" and list(f["axes/bloch_dim1"][()]) == [0, 1, 2]
+    with h5py.File(path, "r") as f:                    # the file (3.0): on the value, only swept axes
+        assert f.attrs["lbd_version"] == "3.0" and list(f["axes"]) == ["amp"]
+        assert f["values/bloch"].attrs["axes"] == "amp" and list(f["values/bloch"].attrs["point_shape"]) == [3]
+        assert json.loads(f["values/bloch"].attrs["point_elements"]) == [["x", "y", "z"]]
+        assert "point_labels" not in f["values/bloch"].attrs
 
 
 def test_a_matrix_per_data_point_with_one_dimension_numbered(path):
@@ -130,27 +158,75 @@ def test_elements_of_a_data_point_are_checked():
         d.add_value("s", np.zeros((5, 3)), axes=["x"], shape="3")
 
 
-def test_a_data_point_axis_name_already_used_is_refused():
+def test_point_labels_are_written_and_read(path):
+    d = lbd.Dataset()
+    d.add_axis("amp", np.arange(4.0))
+    d.add_value("cov", np.zeros((4, 2, 2)), axes="amp", shape=(2, 2), elements=[["I", "Q"], ["I", "Q"]],
+                point_labels=["row", "column"])
+    d.save(path)
+    r = lbd.load(path).values["cov"]
+    assert r.point_labels == ["row", "column"] and r.elements == [["I", "Q"], ["I", "Q"]]
+    with pytest.raises(lbd.LBDError, match="point_labels must have one entry per dimension"):
+        d.add_value("c2", np.zeros((4, 2, 2)), axes="amp", shape=(2, 2), point_labels=["row"])
+
+
+def test_a_data_point_needs_no_name_of_its_own_in_the_file(path):
+    """An axis may be called anything, also what a 2.0 file called a dimension (r_dim1)."""
     d = lbd.Dataset()
     d.add_axis("x", np.arange(5))
     d.add_axis("r_dim1", [0, 1, 2])
-    with pytest.raises(lbd.LBDError, match="needs the name 'r_dim1'"):
-        d.add_value("r", np.zeros((5, 3)), axes=["x"], shape=(3,))
-    d.add_value("s", np.zeros((5, 3)), axes=["x"], shape=(3,))
-    with pytest.raises(lbd.LBDError, match="dimension of a value's data points"):
-        d.add_axis("s_dim1", [0, 1, 2])                # the file needs that name for s
-
-
-def test_older_readers_see_ordinary_axes(path):
-    """Every reader so far needs an axis for each dimension: the data point's axes are ordinary
-    axes in the file, so files of 1.2 stay readable (only the new attributes are unknown)."""
-    d = lbd.Dataset()
-    d.add_axis("x", np.arange(5))
     d.add_value("r", np.zeros((5, 3)), axes=["x"], shape=(3,))
     d.save(path)
+    assert set(lbd.load(path).axes) == {"x", "r_dim1"}
+
+
+def test_a_file_without_data_points_keeps_its_lowest_version(path):
+    d = lbd.Dataset()
+    d.add_axis("x", np.arange(5))
+    d.add_value("y", np.zeros(5), axes="x")
+    d.save(path)
+    assert lbd.load(path).lbd_version == "1.2"
+
+
+def test_files_of_the_old_form_read_to_the_same_model(path):
+    """LBD 1.2 – 2.1 stored a data point's dimensions as axes (role "point"): read into the same
+    value as a 3.0 file, the axes gone from `d.axes`; the plot names stay those of the file."""
+    from lbd.io import _flat_view
+
+    d = lbd.Dataset()
+    d.add_axis("amp", np.arange(4.0))
+    d.add_value("bloch", np.arange(12.0).reshape(4, 3), axes="amp", shape=(3,), elements=["x", "y", "z"])
+    d.add_value("cov", np.zeros((4, 2, 2)), axes="amp", shape=(2, 2), elements=[["I", "Q"], None])
+    d.save(path)
+    new = lbd.load(path)
+    to_old_form(path, "2.1")
+    old = lbd.load(path)
+    assert list(old.axes) == ["amp"]
+    for name in ("bloch", "cov"):
+        a, b = new.values[name], old.values[name]
+        assert (a.axes, a.point_shape, a.elements, a.point_labels) == (b.axes, b.point_shape, b.elements, b.point_labels)
+        assert np.array_equal(a.data, b.data)
+    assert _flat_view(old).values["cov"].axes == ["amp", "cov_dim1", "cov_dim2"]    # saved views name these
+    assert _flat_view(new).values["cov"].axes == ["amp", "cov[1]", "cov[2]"]
+    old.save(path)                                                   # written again: the new form
     with h5py.File(path, "r") as f:
-        assert f["values/r"].attrs["axes"] == "x,r_dim1"
-        assert f["axes/r_dim1"].shape == (3,)
+        assert f.attrs["lbd_version"] == "3.0" and list(f["axes"]) == ["amp"]
+
+
+def test_a_wrong_point_shape_is_a_clear_error(path):
+    d = lbd.Dataset()
+    d.add_axis("x", np.arange(5))
+    d.add_value("r", np.zeros((5, 3)), axes=["x"], shape=(3,), elements=["u", "v", "w"])
+    d.save(path)
+    with h5py.File(path, "a") as f:
+        f["values/r"].attrs["point_shape"] = np.array([4])
+    with pytest.raises(lbd.LBDError, match=r"doesn't end with its point_shape \(4,\)"):
+        lbd.load(path)
+    with h5py.File(path, "a") as f:
+        f["values/r"].attrs["point_shape"] = np.array([3])
+        f["values/r"].attrs["point_elements"] = '[["u", "v"]]'
+    with pytest.warns(lbd.LBDWarning, match="isn't one text per position"):
+        assert lbd.load(path).values["r"].elements == [None]
 
 
 def test_a_one_point_one_value_file_is_unchanged(path):
@@ -184,7 +260,7 @@ def test_a_point_axis_no_value_uses_is_read_as_a_sweep_axis(path):
         f["axes/x"].attrs["role"] = "point"
     with pytest.warns(lbd.LBDWarning, match="read as a sweep axis"):
         r = lbd.load(path)
-    assert r.axes["x"].role is None
+    assert r.axes["x"].point_of is None
 
 
 def test_a_point_axis_also_swept_is_refused(path):
@@ -194,6 +270,7 @@ def test_a_point_axis_also_swept_is_refused(path):
     d.add_axis("x2", np.arange(3))
     d.add_value("s", np.zeros((3, 3)), axes=["x", "x2"])
     d.save(path)
+    to_old_form(path)
     with h5py.File(path, "a") as f:
         f["values/s"].attrs["axes"] = "r_dim1,x"       # r_dim1 swept first: not s's data point
     with pytest.raises(lbd.LBDError, match="can't be both"):
@@ -201,14 +278,15 @@ def test_a_point_axis_also_swept_is_refused(path):
 
 
 def test_the_flat_view_has_an_axis_per_dimension():
-    """Drawing code (lbd.plot, the viewer) sees the 1.2 layout: one axis per dimension."""
+    """Drawing code (lbd.plot, the viewer) sees an axis per dimension, a data point's marked."""
     from lbd.io import _flat_view
 
     d = lbd.Dataset()
     d.add_axis("x", np.arange(5))
     d.add_value("cov", np.zeros((5, 2, 2)), axes="x", shape=(2, 2), elements=[["I", "Q"], None])
     flat = _flat_view(d)
-    assert flat.values["cov"].axes == ["x", "cov_dim1", "cov_dim2"]
-    assert flat.axes["cov_dim1"].role == "point" and flat.axes["cov_dim1"].elements == ["I", "Q"]
+    assert flat.values["cov"].axes == ["x", "cov[1]", "cov[2]"]
+    assert flat.axes["cov[1]"].point_of == "cov" and flat.axes["cov[1]"].elements == ["I", "Q"]
+    assert flat.axes["cov[2]"].label == "cov dimension 2"
     assert flat.values["cov"].data is d.values["cov"].data          # shared, not copied
     assert _flat_view(flat) is flat and list(d.axes) == ["x"]

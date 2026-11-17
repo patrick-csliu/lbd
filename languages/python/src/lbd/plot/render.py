@@ -569,8 +569,8 @@ def _swept(value) -> List[str]:
 
 
 def _is_point(d, axis: str) -> bool:
-    """An axis of one data point (format 1.2: role "point"), not a sweep."""
-    return getattr(d.axes[axis], "role", None) == "point"
+    """An axis of one data point (drawing code's flat view marks it `point_of`), not a sweep."""
+    return getattr(d.axes[axis], "point_of", None) is not None
 
 
 def position_text(axis, i: int) -> Optional[str]:
@@ -656,7 +656,7 @@ def _legend_label(axis, value: Any, i: Optional[int] = None) -> str:
     element alone ('x')."""
     text = None if i is None else position_text(axis, i)
     if text is not None:
-        return mathsafe(text) if getattr(axis, "role", None) == "point" else f"{mathsafe(axis.label)} = {mathsafe(text)}"
+        return mathsafe(text) if getattr(axis, "point_of", None) is not None else f"{mathsafe(axis.label)} = {mathsafe(text)}"
     number = _fmt(value).replace("-", "−")
     return f"{mathsafe(axis.label)} = {number} {axis.unit}".strip()
 

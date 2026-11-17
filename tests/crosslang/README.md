@@ -51,7 +51,7 @@ with a notice. See [languages/README.md](../../languages/README.md) for adding o
 | value `q` | scalar float64 `42.5` |
 | axis `state` | positions `0, 1, 2` with elements `["ground", "état 1", "量子"]` (format 1.2), made from the elements alone |
 | value `S(state)` | float64 `[0.5, 1.5, 2.5]` |
-| value `C(a)` | each data point a 2×2 matrix (shape `(2, 2)`, format 1.2): `C[i, r, c] = 100·i + 10·r + c`; elements `["I", "Q"]` for the first dimension, the second numbered; **check**: axes `a, C_dim1, C_dim2`, `C_dim1` and `C_dim2` have `role="point"`, `a` none |
+| value `C(a)` | each data point a 2×2 matrix (shape `(2, 2)`, format 3.0): `C[i, r, c] = 100·i + 10·r + c`; elements `["I", "Q"]` for the first dimension, the second numbered; **check**: its axes are `a` only, its point shape (2, 2), no axis `C_dim1`; in the file (Python's check) `lbd_version="3.0"`, `axes="a"`, `point_shape=[2, 2]` |
 | meta | `sample="chip – é"`, `T_mK=12` (int), `names=["a","b"]`, `vec=[1,2,3]`, `mat=[[0,1,2],[3,4,5]]` (2×3), `vna.ifbw_Hz=1000.0`, `vna.averages=4` (int) |
 | plot | `spec={"kind":"heatmap","values":["M"]}`, `style_name="thesis"`, `matplotlib` a non-empty version text (Python writes the installed matplotlib version; MATLAB and Julia write `"3.9.0"`) |
 
@@ -68,11 +68,11 @@ with a notice. See [languages/README.md](../../languages/README.md) for adding o
 | labels | tag `live` set before the first write, star set while measuring: the file has both, `lbd_version` `"1.3"` |
 | finish | closed as stopped on purpose (`close(stopped=True)` and its equivalents) |
 
-## Groups fixture definition (format 2.1; indices from 0 as in the file)
+## Groups fixture definition (format 3.0; indices from 0 as in the file)
 
 | Item | Definition |
 |---|---|
-| file | `<out>/groups.lbd`, title `Groups`, `lbd_version` `"2.1"` (an axis group and labels) |
+| file | `<out>/groups.lbd`, title `Groups`, `lbd_version` `"3.0"` (an axis group, labels, and `cov`'s data point) |
 | labels | tag `groups` |
 | group `AB` | order `A, B`; `A` unit V, `B` unit Hz; written by coordinates: A=1: B=10; A=2: B=10, 20; A=3: B=15, 25, 35. Levels: `A = [1, 2, 3]`, `B = [10, 10, 20, 15, 25, 35]`, `B._parent = [0, 1, 1, 2, 2, 2]` |
 | axis `C` | fixed, `[0.1, 0.2, 0.3]` |
@@ -84,6 +84,13 @@ with a notice. See [languages/README.md](../../languages/README.md) for adding o
 | group `PQR` | order `P, Q, R`, written with `parent=`: for P in 1…3 a point, under it Q in 0…P−1, under each R in 0…Q−1. `Q = [0, 0, 1, 0, 1, 2]`, `R = [0, 0, 0, 1]`, `R._parent = [2, 4, 5, 5]` |
 | values `u(P, Q)`, `w(P, Q, R)` | `u = 10·P + Q`: `[10, 20, 21, 30, 31, 32]`; `w = 100·P + 10·Q + R`: `[210, 310, 320, 321]` |
 | check also | `to_dense(f)`: B ticks `[10, 15, 20, 25, 35]`, NaN where not measured |
+
+
+**Files of the old form** (`oldform/`): before the checks the runner copies the first language's
+`fixture.lbd` and `groups.lbd` and rewrites them as LBD 1.2 – 2.1 stored a data point
+(`old_form.py`: an axis `<value>_dim<k>` with `role="point"` per dimension, listed last in the
+value's `axes`, `lbd_version="2.1"`). Every language's check reads them like the others: the same
+values, axes and data points (format 3.0 readers turn the old form into the new one).
 
 ## R+ fixture definition (plan 6d)
 

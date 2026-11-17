@@ -107,8 +107,9 @@ Adds an N-D value.
 | `unit` | Unit string. |
 | `label` | Display text. |
 | `dtype` | `:auto` keeps the element type, or pass a type to force it: `Float32`, `Float64`, `Int8`…`Int64`, `UInt8`…`UInt64`, `ComplexF32`, `ComplexF64`, `Bool`. |
-| `shape` | The shape of one data point (format 1.2): `(3,)` for a vector, `(2, 2)` for a matrix; `()`: one number. `data`'s dimensions are the value's axes first, then the data point's. |
+| `shape` | The shape of one data point (format 3.0): `(3,)` for a vector, `(2, 2)` for a matrix; `()`: one number. `data`'s dimensions are the value's axes first, then the data point's. |
 | `elements` | A data point's position texts: one vector for a vector (`["x", "y", "z"]`), one per dimension for a matrix (`[["I", "Q"], nothing]`). |
+| `point_labels` | A name for each dimension of a data point (`["row", "column"]`; `nothing` leaves one unnamed): the viewer says "Covariance row". |
 
 `size(data)` must equal the axis lengths in order.
 
@@ -130,9 +131,10 @@ add_value!(d, "bloch", zeros(length(v), 3), "t"; shape=(3,), elements=["x", "y",
 ```
 
 A value's `axes` are what was swept (`["t"]`); its data point is described by `v.point_shape`
-(`(3,)`) and `v.elements`, and `v.shape` is the data's size (the sweep, then the data point).
-In the file, each dimension of a data point is an axis of its own (`bloch_dim1`,
-`role="point"`), so every reader reads it.
+(`(3,)`), `v.elements` and `v.point_labels`, and `v.shape` is the data's size (the sweep, then
+the data point). The file stores it the same way (format 3.0: only swept axes are axes); files
+written by LBD 2.0, which stored each dimension as an axis (`bloch_dim1`, `role="point"`), are
+read the same.
 
 ## `write!`
 

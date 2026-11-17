@@ -37,10 +37,11 @@ export Writer, lbd_writer, writing_status, recover
 export Labels, add_tags!
 
 const PACKAGE_VERSION = "2.1.0-dev"
-const FORMAT_VERSION = "2.1"            # the newest format this module reads and writes
+const FORMAT_VERSION = "3.0"            # the newest format this module reads and writes
 const GRID_VERSION = "1.2"              # what a file without an axis group is written as (spec §6)
 const FORMAT_MAJOR = parse(Int, split(FORMAT_VERSION, ".")[1])
-const LATEST_MINOR = Dict(1 => 3, 2 => 1)   # the newest minor version known, per major version
+const LATEST_MINOR = Dict(1 => 3, 2 => 1, 3 => 0)   # the newest minor version known, per major version
+const POINT_VERSION = "3.0"            # a file with a value whose data point has a shape (spec §1.3)
 const NAME_RE = r"^[A-Za-z][A-Za-z0-9_]{0,62}$"
 const COMPRESS_MIN_SIZE = 1024
 const REPLACE_WAIT = 3.0   # seconds `save` waits for a file another program has open (Windows)
@@ -74,16 +75,15 @@ mutable struct Axis
     unit::String
     label::String
     elements::Union{Vector{String},Nothing}   # a text per position (format 1.2), or nothing: numbered
-    role::Union{String,Nothing}               # "point" only in a file (a data point's dimension); nothing here
     grows::Bool                               # write! adds its points (add_axis!(...; grows=true)); not stored
     group::Union{String,Nothing}              # the axis group it is in (format 2.0), nothing for a fixed axis
     # for an axis of a group below its first: for each point, the index (from 1) of its point in the
     # level above; nothing otherwise
     parent::Union{Vector{Int},Nothing}
 end
-Axis(name, data, unit, label) = Axis(name, data, unit, label, nothing, nothing, false, nothing, nothing)
-Axis(name, data, unit, label, elements, role) = Axis(name, data, unit, label, elements, role, false, nothing, nothing)
-Axis(name, data, unit, label, elements, role, grows) = Axis(name, data, unit, label, elements, role, grows, nothing, nothing)
+Axis(name, data, unit, label) = Axis(name, data, unit, label, nothing, false, nothing, nothing)
+Axis(name, data, unit, label, elements) = Axis(name, data, unit, label, elements, false, nothing, nothing)
+Axis(name, data, unit, label, elements, grows) = Axis(name, data, unit, label, elements, grows, nothing, nothing)
 Base.length(a::Axis) = length(a.data)
 
 """An axis group (format 2.0): axes whose points are listed together, outer to inner (`order`),
@@ -102,20 +102,19 @@ mutable struct Value
     label::String
     shape::Tuple              # logical shape (the dims' lengths, then point_shape), kept when data isn't loaded
     dtype::String
-    point_shape::Tuple        # the shape of one data point: () one number, (3,) a vector (format 1.2)
+    point_shape::Tuple        # the shape of one data point: () one number, (3,) a vector (format 3.0)
     elements::Vector{Any}     # per data-point dimension: its texts (Vector{String}) or nothing
+    point_labels::Vector{Any} # per data-point dimension: its name ("row") or nothing (format 3.0)
     # For an integer or Bool value filled by write!: true where something was written; nothing
     # for every other value (NaN means "not measured")
     measured::Any
 end
 Value(name, data, axes, unit, label, shape, dtype) =
-    Value(name, data, axes, Tuple[(a,) for a in axes], unit, label, shape, dtype, (), Any[], nothing)
+    Value(name, data, axes, Tuple[(a,) for a in axes], unit, label, shape, dtype, (), Any[], Any[], nothing)
 
 """The shape of one data point of `v`: `()` for one number, `(3,)` for a vector of 3 …"""
 point_shape(v::Value) = v.point_shape
 
-"The file's names for the dimensions of `v`'s data points (axes with role \"point\")."
-point_names(v::Value) = ["$(v.name)_dim$k" for k in 1:length(v.point_shape)]
 
 mutable struct Dataset
     title::String
@@ -242,9 +241,6 @@ function check_new_name(d::Dataset, name::AbstractString)
     occursin(NAME_RE, name) || throw(LBDError(
         "invalid name \"$name\": must start with a letter and contain only letters, digits and '_' (max 63)"))
     (haskey(d, name) || haskey(d.groups, name)) && throw(LBDError("name \"$name\" is already used by an axis, group or value"))
-    for v in values(d.values)
-        name in point_names(v) && throw(LBDError("name \"$name\" is used in the file for a dimension of the data points of \"$(v.name)\""))
-    end
 end
 
 """
@@ -280,7 +276,7 @@ function add_axis!(d::Dataset, name::AbstractString, data=nothing; unit::Abstrac
         haskey(d.groups, g) || throw(LBDError("axis \"$name\": there is no group \"$g\"; add it first with add_group!(d, \"$g\")"))
         (data === nothing && elements === nothing && !grows) || throw(LBDError(
             "axis \"$name\" is in group \"$g\": give no data, elements or grows; write! adds its points by coordinate"))
-        a = Axis(String(name), Float64[], String(unit), String(label), nothing, nothing, false, g,
+        a = Axis(String(name), Float64[], String(unit), String(label), nothing, false, g,
                  isempty(d.groups[g].order) ? nothing : Int[])
         push!(d.groups[g].order, a.name)
         d.axes[a.name] = a
@@ -289,7 +285,7 @@ function add_axis!(d::Dataset, name::AbstractString, data=nothing; unit::Abstrac
     if grows
         (data === nothing && elements === nothing) ||
             throw(LBDError("axis \"$name\" grows: give no data or elements; write! adds its points"))
-        a = Axis(String(name), Float64[], String(unit), String(label), nothing, nothing, true)
+        a = Axis(String(name), Float64[], String(unit), String(label), nothing, true)
         d.axes[a.name] = a
         return a
     end
@@ -304,7 +300,7 @@ function add_axis!(d::Dataset, name::AbstractString, data=nothing; unit::Abstrac
     arr = normalize_eltype(arr)
     haskey(DTYPE_NAMES, eltype(arr)) || throw(LBDError("axis \"$name\": unsupported element type $(eltype(arr))"))
     el = elements === nothing ? nothing : check_elements(elements, length(arr), "axis \"$name\"")
-    a = Axis(String(name), arr, String(unit), String(label), el, nothing)
+    a = Axis(String(name), arr, String(unit), String(label), el)
     d.axes[a.name] = a
     return a
 end
@@ -342,7 +338,7 @@ add_value!(d::Dataset, name::AbstractString; axes=String[], kw...) = add_value!(
 
 function add_value!(d::Dataset, name::AbstractString, data, axes=String[];
                     unit::AbstractString="", label::AbstractString=name, dtype=:auto,
-                    shape=(), elements=nothing)
+                    shape=(), elements=nothing, point_labels=nothing)
     check_new_name(d, name)
     dims = parse_dims(d, axes_list(axes), "value \"$name\"")
     axl = String[a for dm in dims for a in dm]
@@ -392,14 +388,19 @@ function add_value!(d::Dataset, name::AbstractString, data, axes=String[];
         throw(LBDError("value \"$name\": its data points have shape $(size(arr)[ndim+1:end]), not shape=$point"))
     end
     named = value_elements(elements, point, name)
-    for pn in ["$(name)_dim$k" for k in 1:length(point)]
-        (haskey(d, pn) || haskey(d.groups, pn)) && throw(LBDError("value \"$name\" needs the name \"$pn\" for a " *
-            "dimension of its data points in the file, but it is already used; rename that axis or value"))
+    labels = Any[nothing for _ in point]
+    if point_labels !== nothing
+        given = point_labels isa AbstractString ? [point_labels] : collect(point_labels)
+        length(given) == length(point) || throw(LBDError("value \"$name\": point_labels must have one entry per " *
+            "dimension of a data point ($(length(point))), not $(length(given))"))
+        all(l -> l === nothing || l isa AbstractString, given) ||
+            throw(LBDError("value \"$name\": point_labels must be texts (or nothing)"))
+        labels = Any[l === nothing ? nothing : String(l) for l in given]
     end
     vshape = placeholder ? (Tuple(dim_length(d, dm) for dm in dims)..., point...) : arr isa Number ? () : size(arr)
     T = arr isa Number ? typeof(arr) : eltype(arr)
     v = Value(String(name), arr, axl, Tuple[Tuple(dm) for dm in dims], String(unit), String(label), vshape,
-              DTYPE_NAMES[T], Tuple(point), named, measured)
+              DTYPE_NAMES[T], Tuple(point), named, labels, measured)
     d.values[v.name] = v
     placeholder && push!(d.placeholders, v.name)
     return v
@@ -822,7 +823,7 @@ function part(d::Dataset, v::Value, pos, sel)
                 keep = findall(==(p), ancestors(d, dm[1:m])[j])
                 src = d.axes[dm[m]]
                 parent = keep_above === nothing ? nothing : [searchsortedfirst(keep_above, q) for q in src.parent[keep]]
-                nd.axes[dm[m]] = Axis(dm[m], src.data[keep], src.unit, src.label, nothing, nothing, false, g, parent)
+                nd.axes[dm[m]] = Axis(dm[m], src.data[keep], src.unit, src.label, nothing, false, g, parent)
                 keep_above = keep
             end
             push!(idx, keep_above)
@@ -835,7 +836,7 @@ function part(d::Dataset, v::Value, pos, sel)
     measured = v.measured isa AbstractArray ? copy(v.measured[idx...]) : v.measured
     shape = data isa AbstractArray ? size(data) : ()
     w = Value(v.name, data, String[a for dm in dims for a in dm], dims, v.unit, v.label, shape, v.dtype,
-              v.point_shape, copy(v.elements), measured)
+              v.point_shape, copy(v.elements), copy(v.point_labels), measured)
     nd.values[v.name] = w
     return nd
 end
@@ -847,7 +848,7 @@ function copy_dim!(d::Dataset, nd::Dataset, dm)
     end
     for a in dm
         src = d.axes[a]
-        nd.axes[a] = Axis(a, copy(src.data), src.unit, src.label, src.elements, nothing, false, src.group,
+        nd.axes[a] = Axis(a, copy(src.data), src.unit, src.label, src.elements, false, src.group,
                           src.parent === nothing ? nothing : copy(src.parent))
     end
 end
@@ -951,11 +952,11 @@ function to_dense(d::Dataset, name::AbstractString; round=nothing, rtol=nothing,
     m = Dataset(d.title)
     for a in v.axes
         src = d.axes[a]
-        m.axes[a] = Axis(a, ticks[a], src.unit, src.label, src.group === nothing ? src.elements : nothing, nothing)
+        m.axes[a] = Axis(a, ticks[a], src.unit, src.label, src.group === nothing ? src.elements : nothing)
     end
     measured = mask === nothing || all(mask) ? nothing : mask
     m.values[name] = Value(name, out, copy(v.axes), Tuple[(a,) for a in v.axes], v.unit, v.label, shape, v.dtype,
-                           v.point_shape, copy(v.elements), measured)
+                           v.point_shape, copy(v.elements), copy(v.point_labels), measured)
     return m
 end
 
@@ -1219,7 +1220,6 @@ function write_file(f, d::Dataset, compression::Bool; meta=d.meta,
             check_elements(a.elements, length(a.data), "axis \"$(a.name)\"")
             write_attribute(ds, "elements", String[e for e in a.elements])
         end
-        a.role === nothing || write_str_attr(ds, "role", a.role)
     end
     for g in values(d.groups)                    # axis groups (spec §1.8), level by level
         gg = create_group(ga, g.name)
@@ -1242,12 +1242,13 @@ function write_file(f, d::Dataset, compression::Bool; meta=d.meta,
                 HDF5.copy_object(src[data.where_], gv, v.name)
             end
             ds = gv[v.name]
-            for a in ("unit", "label", "axes")
+            for a in ("unit", "label", "axes", "point_shape", "point_elements", "point_labels")
                 haskey(attributes(ds), a) && delete_attribute(ds, a)
             end
             write_str_attr(ds, "unit", v.unit)
             write_str_attr(ds, "label", v.label)
-            write_str_attr(ds, "axes", join(vcat(v.axes, point_names(v)), ","))
+            write_str_attr(ds, "axes", join(v.axes, ","))
+            write_point(ds, v)
             continue
         end
         isbool = (data isa Bool) || (data isa AbstractArray && eltype(data) === Bool)
@@ -1257,7 +1258,8 @@ function write_file(f, d::Dataset, compression::Bool; meta=d.meta,
         ds = write_array(gv, v.name, to_file(data), compression)
         write_str_attr(ds, "unit", v.unit)
         write_str_attr(ds, "label", v.label)
-        write_str_attr(ds, "axes", join(vcat(v.axes, point_names(v)), ","))
+        write_str_attr(ds, "axes", join(v.axes, ","))
+        write_point(ds, v)
         isbool && write_attribute(ds, "lbd_bool", Int64(1))
     end
 
@@ -1284,18 +1286,67 @@ function write_file(f, d::Dataset, compression::Bool; meta=d.meta,
     write_labels(f, d.labels)
 end
 
-# The axes the file stores at its top: the fixed axes, then each value's data point dimensions
-# (format 1.2: role "point", holding 0 … n-1).
-function file_axes(d::Dataset)
-    out = OrderedDict{String,Axis}(a.name => a for a in values(d.axes) if a.group === nothing)
-    for v in values(d.values)
-        for (k, (pn, n)) in enumerate(zip(point_names(v), v.point_shape))
-            haskey(out, pn) && continue
-            label = length(v.point_shape) > 1 ? "$(v.label) (dim$k)" : v.label
-            out[pn] = Axis(pn, collect(0:n-1), "", label, k <= length(v.elements) ? v.elements[k] : nothing, "point")
+# The fixed axes, which the file stores at the top of /axes (a group's are in its own group).
+file_axes(d::Dataset) = [a for a in values(d.axes) if a.group === nothing]
+
+# A value's data point on its dataset (format 3.0, spec §1.3): point_shape, and where given the
+# names of its positions (point_elements) and dimensions (point_labels) as JSON lists, one entry
+# per dimension (null: none).
+function write_point(ds, v::Value)
+    isempty(v.point_shape) && return
+    n = length(v.point_shape)
+    write_attribute(ds, "point_shape", Int64[v.point_shape...])
+    elements = Any[k <= length(v.elements) ? v.elements[k] : nothing for k in 1:n]
+    labels = Any[k <= length(v.point_labels) ? v.point_labels[k] : nothing for k in 1:n]
+    any(!isnothing, elements) && write_str_attr(ds, "point_elements", JSON3.write(elements))
+    any(!isnothing, labels) && write_str_attr(ds, "point_labels", JSON3.write(labels))
+end
+
+# (point_shape, elements, point_labels) of a value written as format 3.0, or nothing (one number per
+# point, or a file of 1.2 – 2.1, whose data point dimensions are axes). A wrong point_shape is an
+# error; names that don't fit are left out with a warning.
+function read_point(ds, name, shape, path)
+    at = attributes(ds)
+    if !haskey(at, "point_shape")
+        for key in ("point_elements", "point_labels")
+            haskey(at, key) && @warn "$(basename(path)): value \"$name\" has $key but no point_shape; it is ignored"
         end
+        return nothing
     end
-    return collect(values(out))
+    raw = read_attribute(ds, "point_shape")
+    raw = raw isa AbstractArray ? vec(raw) : [raw]
+    all(x -> x isa Integer && x >= 1, raw) || throw(LBDError("$(basename(path)): value \"$name\" has point_shape " *
+        "$raw; it must be a list of whole numbers ≥ 1 (the shape of one data point)"))
+    point = Tuple(Int.(raw))
+    n = length(point)
+    (n <= length(shape) && shape[end-n+1:end] == point) || throw(LBDError("$(basename(path)): value \"$name\" has " *
+        "shape $shape, which doesn't end with its point_shape $point: the data must be the swept dimensions, then the data point"))
+    function listed(key, fits, what)
+        out = Any[nothing for _ in 1:n]
+        haskey(at, key) || return out
+        got = try
+            JSON3.read(attr_str(ds, key))
+        catch
+            nothing
+        end
+        if !(got isa AbstractVector) || length(got) != n
+            @warn "$(basename(path)): value \"$name\" has $key that isn't a list with one entry per dimension of its data point ($n); it is ignored"
+            return out
+        end
+        for (k, e) in enumerate(got)
+            e === nothing && continue
+            if fits(e, point[k])
+                out[k] = e isa AbstractString ? String(e) : String[String(t) for t in e]
+            else
+                @warn "$(basename(path)): value \"$name\": $key of dimension $k isn't $what; it is ignored"
+            end
+        end
+        return out
+    end
+    elements = listed("point_elements", (e, m) -> e isa AbstractVector && length(e) == m && all(t -> t isa AbstractString, e),
+                      "one text per position")
+    labels = listed("point_labels", (e, m) -> e isa AbstractString, "a text")
+    return point, elements, labels
 end
 
 const CREATED_RE = r"^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$"
@@ -1435,13 +1486,15 @@ end
 function load_once(path, wanted, writing)
     d = open_for_reading(path, writing) do f
         d = read_header(f, path)
+        old_point = Set{String}()      # axes of files 1.2 – 2.1 that are a data point's dimension
+        new_form = Set{String}()       # values with point_shape (format 3.0)
         if haskey(f, "axes")
             for name in keys(f["axes"])
                 obj = f["axes"][name]
                 if obj isa HDF5.Group
                     read_group!(d, name, obj, path)
                 else
-                    d.axes[name] = read_axis(name, obj, path)
+                    d.axes[name] = read_axis(name, obj, path, old_point)
                 end
             end
         end
@@ -1449,6 +1502,11 @@ function load_once(path, wanted, writing)
             for name in keys(f["values"])
                 ds = f["values"][name]
                 v = describe_value(name, ds)
+                point = read_point(ds, name, v.shape, path)
+                if point !== nothing
+                    v.point_shape, v.elements, v.point_labels = point
+                    push!(new_form, name)
+                end
                 if wanted === nothing || name in wanted
                     v.data = read_value_data(ds)
                 end
@@ -1469,7 +1527,7 @@ function load_once(path, wanted, writing)
                 end
             end
         end
-        resolve_dims!(d, path)
+        resolve_dims!(d, path, old_point, new_form)
         writing && same_lengths!(d)       # a growing axis, a group's levels and their values may be caught mid-write
         if wanted !== nothing
             missing_names = setdiff(wanted, keys(d.values))
@@ -1481,7 +1539,7 @@ function load_once(path, wanted, writing)
     return d
 end
 
-function read_axis(name, ds, path)
+function read_axis(name, ds, path, old_point=Set{String}())
     data = vec(read(ds))
     a = Axis(name, data, attr_str(ds, "unit"), attr_str(ds, "label", name))
     if haskey(attributes(ds), "elements")
@@ -1493,9 +1551,9 @@ function read_axis(name, ds, path)
             @warn "$(basename(path)): axis \"$name\" has elements that aren't one text per position; they are ignored"
         end
     end
-    role = attr_str(ds, "role")
+    role = attr_str(ds, "role")                  # 1.2 – 2.1: a data point's dimension as an axis
     if role == "point"
-        a.role = role
+        push!(old_point, name)
     elseif !isempty(role)
         @warn "$(basename(path)): axis \"$name\" has an unknown role \"$role\"; it is read as a sweep axis"
     end
@@ -1529,7 +1587,7 @@ function read_group!(d::Dataset, name, g, path)
         (haskey(d.axes, a) || haskey(d.groups, a)) && throw(LBDError("$(basename(path)): \"$a\" (in group \"$name\") is used twice"))
         haskey(g, a) || throw(LBDError("$(basename(path)): /axes/$name/$a is missing"))
         ds = g[a]
-        ax = Axis(a, vec(read(ds)), attr_str(ds, "unit"), attr_str(ds, "label", a), nothing, nothing, false, String(name), nothing)
+        ax = Axis(a, vec(read(ds)), attr_str(ds, "unit"), attr_str(ds, "label", a), nothing, false, String(name), nothing)
         if k > 1
             haskey(g, a * "._parent") || throw(LBDError("$(basename(path)): axis \"$a\" of group \"$name\" has no \"$a._parent\"; it breaks the LBD format"))
             ax.parent = Int.(vec(read(g[a*"._parent"]))) .+ 1
@@ -1539,14 +1597,17 @@ function read_group!(d::Dataset, name, g, path)
     d.groups[String(name)] = Group(String(name), order)
 end
 
-# Each value's axes as the file lists them -> its dimensions: the last ones with role "point" are
-# its data point's (they leave d.axes), the others sweep dimensions (a fixed axis, a group's level).
-function resolve_dims!(d::Dataset, path)
+# Each value's axes as the file lists them -> its dimensions (a fixed axis, a group's level). A data
+# point is on the value (format 3.0: point_shape, read already). Files of 1.2 – 2.1 stored a data
+# point's dimensions as axes with role "point" (`old_point`), listed last: this is the one place
+# that turns them into the value's data point (they leave d.axes).
+function resolve_dims!(d::Dataset, path, old_point=Set{String}(), new_form=Set{String}())
     trailing = String[]
     for v in values(d.values)
         names = v.axes
         k = length(names)
-        while k > 0 && haskey(d.axes, names[k]) && d.axes[names[k]].role == "point"
+        is_new = v.name in new_form
+        while !is_new && k > 0 && names[k] in old_point
             k -= 1
         end
         append!(trailing, names[k+1:end])
@@ -1556,22 +1617,25 @@ function resolve_dims!(d::Dataset, path)
             e isa LBDError || rethrow()
             throw(LBDError("$(basename(path)): $(e.msg)"))
         end
-        length(dims) + length(names) - k == length(v.shape) || throw(LBDError(
+        inside = is_new ? length(v.point_shape) : length(names) - k
+        length(dims) + inside == length(v.shape) || throw(LBDError(
             "$(basename(path)): value \"$(v.name)\" has $(length(v.shape)) dimension(s) but axes=$names"))
-        v.elements = Any[d.axes[a].elements for a in names[k+1:end]]
+        if !is_new                                     # the old form
+            v.elements = Any[d.axes[a].elements for a in names[k+1:end]]
+            v.point_shape = Tuple(v.shape[length(dims)+1:end])
+            v.point_labels = Any[nothing for _ in v.point_shape]
+        end
         v.axes = String[a for dm in dims for a in dm]
         v.dims = Tuple[Tuple(dm) for dm in dims]
-        v.point_shape = Tuple(v.shape[length(dims)+1:end])
     end
     for (a, ax) in collect(d.axes)
-        ax.role == "point" || continue
+        a in old_point || continue
         swept = any(v -> a in v.axes, values(d.values))
         if a in trailing && swept
             throw(LBDError("$(basename(path)): axis \"$a\" is a dimension of a data point of some values and a sweep axis of others; it can't be both"))
         elseif a in trailing
             delete!(d.axes, a)
         else
-            ax.role = nothing
             @warn "$(basename(path)): axis \"$a\" is marked as a dimension of a data point (role \"point\") but no value's data point uses it; it is read as a sweep axis"
         end
     end
@@ -1680,8 +1744,9 @@ function check_version(ver, path)
     end
 end
 
-"The lowest format version that holds `d`'s content (spec §6): 1.2 for a grid, 2.0 with an axis group; 1.3 / 2.1 with labels."
+"The lowest format version that holds `d`'s content (spec §6): 1.2 for a grid, 2.0 with an axis group, 3.0 with a data point of a shape; 1.3 / 2.1 with labels."
 function version_needed(d::Dataset)
+    any(v -> !isempty(v.point_shape), values(d.values)) && return POINT_VERSION
     ver = isempty(d.groups) ? GRID_VERSION : "2.0"
     return has_labels(d.labels) ? labels_version(ver) : ver
 end

@@ -56,7 +56,7 @@ def test_two_short_axes():
 
 def test_a_matrix_in_each_point():
     d, cov = in_each_point()
-    g = grid_of(d, "cov", "cov_dim2", "cov_dim1", {"amp": 3})
+    g = grid_of(d, "cov", "cov[2]", "cov[1]", {"amp": 3})
     assert np.array_equal(g.blocks[0].raw, cov[3])
     assert g.row_labels == ["I", "Q"] and g.col_labels == ["I", "Q"]
 
@@ -79,7 +79,7 @@ def test_one_complex_mode():
 def test_a_vector_is_refused_with_the_reason():
     d, _ = in_each_point()
     with pytest.raises(render.RenderError, match="'bloch' is a vector in each point.*two axes, or a matrix"):
-        grid_of(d, "bloch", "bloch_dim1", "amp")
+        grid_of(d, "bloch", "bloch[1]", "amp")
     line = lbd.Dataset(title="t")
     line.add_axis("a", [1.0, 2.0])
     line.add_value("v", [1.0, 2.0], axes="a")
@@ -190,7 +190,7 @@ def test_row_zero_is_at_the_top():
 def test_the_starting_axes():
     d, _ = in_each_point()
     spec = render.resolve_spec(d, {"kind": "matrix", "values": "cov"})
-    assert (spec["y"], spec["x"]) == ("cov_dim1", "cov_dim2") and spec["index"] == {"amp": 0}
+    assert (spec["y"], spec["x"]) == ("cov[1]", "cov[2]") and spec["index"] == {"amp": 0}
     three = lbd.Dataset(title="t")
     three.add_axis("long", np.arange(9.0))
     three.add_axis("a", np.arange(3.0))

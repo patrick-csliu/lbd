@@ -69,7 +69,7 @@ print(d)                                                     # one line per axis
 ### Elements and data points
 
 An axis can name its positions (**elements**), and a value's data point can be a vector or a
-matrix (its **shape**, as in numpy). Format 1.2.
+matrix (its **shape**, as in numpy). Elements: format 1.2; data points with a shape: 3.0.
 
 ```python
 import numpy as np
@@ -84,7 +84,8 @@ d.add_value("P1", np.zeros((2, 21)), axes=["state", "amp"])
 bloch = np.stack([np.sin(amp), np.zeros(21), np.cos(amp)], axis=1)   # (21, 3): amp first
 d.add_value("bloch", bloch, axes="amp", shape=(3,), elements=["x", "y", "z"])
 cov = np.zeros((21, 2, 2))
-d.add_value("cov", cov, axes="amp", shape=(2, 2), elements=[["I", "Q"], ["I", "Q"]])
+d.add_value("cov", cov, axes="amp", shape=(2, 2), elements=[["I", "Q"], ["I", "Q"]],
+            point_labels=["row", "column"])
 
 print(d.axes["state"].elements)          # ['ground', 'excited']
 print(d.values["bloch"].axes)            # ['amp']: what was swept
@@ -99,14 +100,17 @@ print(d.values["cov"].data[4])           # the 2 × 2 matrix at the 5th amplitud
   then the data point's; `np.array([u, v, w])` (3 × N) needs `.T`, and LBD says so. Data with
   more dimensions than axes needs `shape=`: LBD doesn't guess.
 - **`elements`** on a value names a data point's positions: one list for a vector, one list per
-  dimension for a matrix (`None` leaves a dimension numbered).
-- A value's `axes` are what was swept; its data point is described by `point_shape` and
-  `elements`. The array always splits the same way: `data.shape` is the axes' lengths, then
+  dimension for a matrix (`None` leaves a dimension numbered). **`point_labels`** names its
+  dimensions (`["row", "column"]`; plots say "Covariance row").
+- A value's `axes` are what was swept; its data point is described by `point_shape`,
+  `elements` and `point_labels`. The array always splits the same way: `data.shape` is the axes' lengths, then
   `point_shape` (a single number has `point_shape == ()`: no dimensions, as in numpy).
 - `write` takes a whole data point: `d.write(amp=4, cov=[[1, 0.1], [0.1, 2]])`.
-- In the file, each dimension of a data point is a small axis of its own (`bloch_dim1`,
-  `cov_dim1`, `cov_dim2`, `role="point"`), so readers of every version read the file; the viewer
-  draws the vector as one curve per element against `amp`.
+- The file stores it as the model does: only `amp` is an axis, the value has `point_shape` (and
+  `point_elements`, `point_labels`); such a file is format 3.0, which LBD before 3.0 can't open.
+  Files written by LBD 2.0, which stored each dimension as a small axis (`bloch_dim1`,
+  `role="point"`), are read the same way. The viewer draws the vector as one curve per element
+  against `amp`.
 
 ### Filling values piece by piece
 

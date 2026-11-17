@@ -50,7 +50,12 @@ def check(path: Path) -> None:
     np.testing.assert_array_equal(d["S"].data, [0.5, 1.5, 2.5])
     assert d["C"].axes == ["a"] and d["C"].point_shape == (2, 2), (d["C"].axes, d["C"].point_shape)
     assert d["C"].elements == [["I", "Q"], None], d["C"].elements
-    assert "C_dim1" not in d.axes and d["a"].role is None        # a data point isn't a sweep axis
+    assert "C_dim1" not in d.axes and list(d["C"].point_labels) == [None, None]   # a data point isn't a sweep axis
+    if path.parent.name != "oldform":                    # the file (3.0): on the value, only swept axes
+        import h5py
+        with h5py.File(path, "r") as f:
+            assert f.attrs["lbd_version"] == "3.0" and "C_dim1" not in f["axes"], (f.attrs["lbd_version"], list(f["axes"]))
+            assert f["values/C"].attrs["axes"] == "a" and list(f["values/C"].attrs["point_shape"]) == [2, 2]
     r, c = np.ogrid[0:2, 0:2]
     np.testing.assert_array_equal(d["C"].data, 100 * np.arange(3)[:, None, None] + 10 * r + c)
     m = d.meta
@@ -85,7 +90,8 @@ def check_live(path: Path) -> None:
 
 def check_groups(path: Path) -> None:
     d = lbd.load(path)
-    assert d.lbd_version == "2.1", d.lbd_version
+    # a group, labels and a data point (cov): 3.0; as LBD 2.0 wrote it (oldform/): 2.1
+    assert d.lbd_version == ("2.1" if path.parent.name == "oldform" else "3.0"), d.lbd_version
     assert d.labels.tags == ["groups"], d.labels
     assert d.groups["AB"].order == ["A", "B"] and d.groups["PQR"].order == ["P", "Q", "R"]
     np.testing.assert_array_equal(d["A"].data, [1, 2, 3])
