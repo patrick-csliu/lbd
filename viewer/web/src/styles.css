@@ -70,7 +70,8 @@ input, select, textarea {
   border-radius: var(--radius); padding: 4px 6px; min-width: 0;
 }
 /* Check boxes and radio buttons keep their size: a long text beside them wraps instead of
-   squeezing them (min-width: 0 above let a flex row shrink them, plan 19, 19.12). */
+   squeezing them (min-width: 0 above let a flex row shrink them, plan 19, 19.12). Rules that size
+   text boxes (width: 100% …) name them with :not([type=checkbox]):not([type=radio]). */
 input[type=checkbox], input[type=radio] { flex: none; min-width: auto; padding: 0; }
 textarea { font-family: var(--mono); font-size: 12.5px; width: 100%; resize: vertical; }
 
@@ -182,7 +183,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 .confirm-dialog h3 { margin: 0 0 10px; }
 .export-dialog h3 { text-transform: none; letter-spacing: normal; font-size: 16px; color: var(--text); }
 .confirm-dialog p { margin: 0 0 10px; }
-.confirm-dialog input { width: 100%; box-sizing: border-box; }
+.confirm-dialog input:not([type=checkbox]):not([type=radio]) { width: 100%; box-sizing: border-box; }
 .dialog-error { color: var(--danger); margin-top: 8px !important; }
 .dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 button.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
@@ -233,9 +234,9 @@ legend { padding: 0 4px; font-weight: 600; font-size: 12px; color: var(--muted);
 .numbers-only { padding: 12px 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); max-width: 520px; }
 .slice-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .slice-value { display: flex; align-items: center; gap: 4px; font-size: 12px; }
-.slice-value input { width: 90px; }
+.slice-value input:not([type=checkbox]):not([type=radio]) { width: 90px; }
 .mini { display: flex; flex-direction: column; font-size: 12px; color: var(--muted); }
-.mini input { width: 90px; }
+.mini input:not([type=checkbox]):not([type=radio]) { width: 90px; }
 .json-edit { margin-top: 6px; display: flex; flex-direction: column; gap: 6px; }
 .figure-col { min-width: 0; }
 .figure-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
@@ -283,7 +284,7 @@ td.num { font-variant-numeric: tabular-nums; }
 .colors { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
 .color-item { display: inline-flex; align-items: center; }
 .color-item input[type="color"] { width: 34px; height: 26px; padding: 1px; }
-.quantities input, .quantities select { width: 100%; }
+.quantities input:not([type=checkbox]):not([type=radio]), .quantities select { width: 100%; }
 .styles-page .styles-preview { position: sticky; top: 12px; margin: 6px 0 14px; max-width: 480px; }
 .styles-page .styles-preview img { width: 100%; max-width: 700px; background: var(--figure-bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px; }
 
@@ -452,7 +453,7 @@ details.group fieldset > .group-fields { margin-top: -4px; }
 .axis-values li { display: flex; align-items: center; gap: 6px; padding: 1px 6px; font-size: 12px; font-variant-numeric: tabular-nums; }
 .axis-values li span { cursor: pointer; flex: 1; user-select: none; }
 .axis-values li:not(.on) span { color: var(--muted); }
-.number-range input { width: 9ch; }
+.number-range input:not([type=checkbox]):not([type=radio]) { width: 9ch; }
 .explore-limits { display: flex; flex-wrap: wrap; gap: 4px 18px; }
 .explore-limits .field { flex-direction: row; align-items: center; gap: 6px; }
 
@@ -598,7 +599,7 @@ details.group fieldset > .group-fields { margin-top: -4px; }
 .label-row textarea { width: 100%; box-sizing: border-box; font: inherit; resize: vertical; }
 .label-picker { position: absolute; top: 100%; left: 0; z-index: 20; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
   box-shadow: 0 4px 16px rgba(0,0,0,0.15); padding: 6px; min-width: 260px; max-height: 300px; overflow: auto; }
-.label-picker input { width: 100%; box-sizing: border-box; }
+.label-picker input:not([type=checkbox]):not([type=radio]) { width: 100%; box-sizing: border-box; }
 .label-picker ul { list-style: none; margin: 4px 0; padding: 0; }
 .label-picker li { padding: 1px 0; }
 .library-copies { font-size: 13px; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius); margin: 8px 0; }
@@ -769,7 +770,7 @@ details.group fieldset > .group-fields { margin-top: -4px; }
 .label-tree-head:hover .label-new, .label-tree-head .label-new:focus-visible { opacity: 1; }
 .label-tree-chosen { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 12px 6px 26px; }
 .label-find { padding: 4px 12px 2px; }
-.label-find input { width: 100%; box-sizing: border-box; }
+.label-find input:not([type=checkbox]):not([type=radio]) { width: 100%; box-sizing: border-box; }
 .library-label-tree .label-empty { margin: 0 12px 6px; }
 .library-folder.drop-here, .label-tree-head.drop-here { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
 .dialog-choice { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
@@ -797,7 +798,7 @@ details.group fieldset > .group-fields { margin-top: -4px; }
 
 /* ---- a label's path box with suggestions (labelPath.tsx): at most 8 rows, never a long list */
 .label-path { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.label-path input { width: 100%; box-sizing: border-box; }
+.label-path input:not([type=checkbox]):not([type=radio]) { width: 100%; box-sizing: border-box; }
 .label-path-list { list-style: none; margin: 0; padding: 2px 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
 .label-path-list li { display: flex; align-items: center; gap: 6px; min-height: 26px; padding: 0 6px 0 10px; cursor: pointer; font-size: 13px; }
 .label-path-list li[role=option]:hover { background: var(--panel-2); }

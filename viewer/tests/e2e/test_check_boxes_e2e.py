@@ -32,6 +32,17 @@ def test_operation_boxes_keep_their_size_with_long_names(sweep, viewer, new_page
     boxes_keep_their_size(page, "Explore with operations")
 
 
+def test_dialog_boxes_keep_their_size(sweep, viewer, new_page):
+    """A dialog's rule for its text box (width: 100%) made its radio buttons as wide as the dialog
+    once they no longer shrank (found in the checks of 19.4): Save as CSV's choices."""
+    page = new_page("Explore")
+    frames(page, lambda: row(page, "sweep.lbd").dblclick())
+    explore(page).get_by_role("button", name="Data", exact=True).first.click()
+    page.get_by_role("menuitem", name="Save as CSV…").first.click()
+    page.locator("dialog.export-dialog input[type=radio]").first.wait_for()
+    boxes_keep_their_size(page, "Save as CSV")
+
+
 def test_library_and_settings_boxes_keep_their_size(viewer, new_page):
     page = new_page("Library")
     page.locator(".library-row").first.wait_for(timeout=20_000)
