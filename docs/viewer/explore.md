@@ -18,7 +18,8 @@ opens it here. For a figure to export, use **Figure** (one click away, see below
    **Display** (how it looks: scales, colours, what a pixel shows when it stands for several cells,
    and each plot type's own look options, such as a histogram's bins or a matrix's numbers) and
    **Processing** (operations and equations).
-4. **The panel's toolbar**: its name, then **⟲** reset the view, **⇔** type the limits,
+4. **The panel's toolbar**: its name, then **Follow the data** (pressed: after a change all of the
+   data is shown, see [When the data changes](#when-the-data-changes-follow-the-data)), **⟲** reset the view, **⇔** type the limits,
    **✂** cuts (maps), **⤓** data (save as CSV, copy the picture) and **⋯** (mouse and keys,
    duplicate or remove the panel). Each icon says what it does when you point at it.
 5. **The cursors' values**, under the panel's title: a line per cursor, with the differences on
