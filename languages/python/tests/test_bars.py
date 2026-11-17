@@ -286,15 +286,78 @@ def error_bars(ax):
     return [c for c in ax.containers if type(c).__name__ == "ErrorbarContainer"]
 
 
+def drawn_spread(ax):
+    (drawn,) = error_bars(ax)
+    return [s[1][1] - s[0][1] for s in drawn.lines[2][0].get_segments()]
+
+
 def test_error_bars_only_with_all():
     d, magnitude = power_sweep()
     with_all = lp.plot(d, "bars", "S21", x="power", series="none", all=["frequency"], options={"errors": True}).axes[0]
-    (drawn,) = error_bars(with_all)
-    segments = drawn.lines[2][0].get_segments()
-    spread = [s[1][1] - s[0][1] for s in segments]
-    assert spread == pytest.approx(2 * np.nanstd(magnitude, axis=1))    # one standard deviation each way
+    assert drawn_spread(with_all) == pytest.approx(2 * np.nanstd(magnitude, axis=1))    # one standard deviation each way
     assert not error_bars(lp.plot(d, "bars", "S21", x="power", series="none", options={"errors": True}).axes[0])
     assert not error_bars(lp.plot(d, "bars", "S21", x="power", series="none", all=["frequency"]).axes[0])
+
+
+def test_error_bars_of_n_minus_1_or_n_and_a_saved_true_draws_n():
+    """Plan 19 (19.11): "sd" divides by N − 1 (the sample's), "sd_n" by N; LBD 2.0 saved `true` and
+    drew N, so `true` still means N (no warning: nothing is wrong with it)."""
+    d, magnitude = power_sweep()
+
+    def spread(errors):
+        return drawn_spread(lp.plot(d, "bars", "S21", x="power", series="none", all=["frequency"],
+                                    options={"errors": errors}).axes[0])
+
+    assert spread("sd") == pytest.approx(2 * np.nanstd(magnitude, axis=1, ddof=1))
+    assert spread("sd_n") == pytest.approx(2 * np.nanstd(magnitude, axis=1, ddof=0))
+    assert spread(True) == spread("sd_n")
+    _, spec = bar_set(d, values="S21", x="power", series="none", all=["frequency"], options={"errors": True})
+    assert spec["options"]["errors"] == "sd_n"
+    with pytest.raises(render.RenderError, match="errors must be one of"):
+        spread("sem")
+
+
+def test_a_bar_of_one_number_has_no_error_bar_of_n_minus_1():
+    d = lbd.Dataset(title="t")
+    d.add_axis("g", [0.0, 1.0])
+    d.add_axis("shot", [0.0, 1.0, 2.0])
+    d.add_value("v", [[1.0, np.nan, np.nan], [1.0, 2.0, 3.0]], axes=["g", "shot"])
+    ax = lp.plot(d, "bars", "v", x="g", all=["shot"], options={"errors": "sd"}).axes[0]
+    assert drawn_spread(ax) == pytest.approx([2.0])                 # only the bar of three numbers
+
+
+def test_error_bars_have_a_halo_in_the_background_colour():
+    """An error bar in the frame's colour on a bar of that colour (black on black) would vanish: a
+    stroke in the plot's background colour goes around it (19.11)."""
+    d, _ = power_sweep()
+    ax = lp.plot(d, "bars", "S21", x="power", series="none", all=["frequency"], options={"errors": "sd"}).axes[0]
+    (drawn,) = error_bars(ax)
+    for artist in [*drawn.lines[1], *drawn.lines[2]]:
+        (halo,) = artist.get_path_effects()
+        assert halo._gc["foreground"] == ax.get_facecolor() or halo._gc["foreground"] in ("white", "#ffffff")
+
+
+def test_an_error_bar_shows_on_a_bar_of_its_own_colour():
+    """Pixels: black bars (the frame's colour) with black error bars. Inside the bar, along the error
+    bar, the halo leaves a light gap on each side of the line (the dark theme inverts the picture,
+    so a light bar there gets a dark gap)."""
+    d = lbd.Dataset(title="t")
+    d.add_axis("g", [0.0])
+    d.add_axis("shot", np.arange(4.0))
+    d.add_value("v", [[8.0, 10.0, 10.0, 12.0]], axes=["g", "shot"])
+    fig = lp.plot(d, "bars", "v", x="g", all=["shot"], options={"errors": "sd"},
+                  style={"figure": {"axes": {"colors": ["black"], "grid": {"visible": False}}}})
+    fig.set_dpi(100)
+    fig.canvas.draw()
+    ax = fig.axes[0]
+    image = np.asarray(fig.canvas.buffer_rgba())[..., :3].astype(int).sum(axis=2)    # 0 black … 765 white
+    x, y = ax.transData.transform((0.0, 10.0 - 0.6))                    # on the error bar, inside the bar
+    col, row = int(round(x)), int(round(image.shape[0] - y))
+    across = image[row, col - 6:col + 7]
+    assert across.min() < 200                                           # the black line …
+    light = np.flatnonzero(across > 500)
+    assert (light < 6).any() and (light > 6).any()                      # … with light on both sides, in a black bar
+    assert across[0] < 200 and across[-1] < 200
 
 
 def test_all_of_a_drawn_axis_is_ignored_with_a_warning():

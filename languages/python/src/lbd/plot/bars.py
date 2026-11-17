@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
+from matplotlib import patheffects
 from matplotlib.text import Text
 from matplotlib.ticker import NullLocator
 
@@ -31,11 +32,29 @@ MARGIN = 0.05              # of the vertical range, as matplotlib's default
 STATS = {"mean": ("Mean", np.nanmean), "median": ("Median", np.nanmedian), "max": ("Max", np.nanmax),
          "min": ("Min", np.nanmin), "sum": ("Sum", np.nansum)}
 
+# Error bars (with All, 16.48; plan 19, 19.11): one standard deviation of each bar's numbers, of
+# N − 1 (the sample's: an estimate of the spread of what was measured) or of N (of these numbers
+# only). A view saved by LBD 2.0 says `true`: it drew N, and still does.
+ERRORS = {"sd": ("standard deviation (N−1)", 1), "sd_n": ("standard deviation (N)", 0)}
+
+
+def error_title(errors: str) -> str:
+    """"Standard deviation (N−1)": for a read-out or a column's label."""
+    what = ERRORS[errors][0]
+    return what[0].upper() + what[1:]
+
+
+def errors_of(options: Dict[str, Any]) -> Optional[str]:
+    """"sd", "sd_n" or None (no error bars) from a plot's options."""
+    e = (options or {}).get("errors")
+    return "sd_n" if e is True else e if e in ERRORS else None
+
+
 OPTIONS = {
     "layout": (lambda v: v in LAYOUTS, f"layout must be one of {LAYOUTS}"),
     "numbers": (lambda v: isinstance(v, bool), "numbers must be true or false"),
     "stat": (lambda v: v in STATS, f"stat must be one of {tuple(STATS)}"),
-    "errors": (lambda v: isinstance(v, bool), "errors must be true or false"),
+    "errors": (lambda v: v in ERRORS or v is False or v is True, f"errors must be one of {tuple(ERRORS)} or false"),
 }
 
 
@@ -58,6 +77,7 @@ class BarSet:
     right_scale: float         # drawn height / right axis number (bars of the right axis)
     auto_axes: List[Tuple[str, str]]
     spread: Optional[np.ndarray] = None    # with All: one standard deviation per bar, plot units as `heights`
+    spread_raw: Optional[np.ndarray] = None    # the same in stored units (read-outs, tables)
 
 
 def fits(d, name: str) -> Optional[str]:
@@ -86,6 +106,8 @@ def resolve(d, out, values, pick, spec, index_in, warn_unused, file_spec) -> Dic
     """`x`: the groups; `series`: the bars in a group (one value only); every other axis gets a slider,
     or with `all` its points all go into each bar (16.48)."""
     checked_options(d, out, spec, OPTIONS)
+    if (out.get("options") or {}).get("errors") is True:             # LBD 2.0: N, as it drew
+        out["options"]["errors"] = "sd_n"
     single = [n for n in values if not d.values[n].shape]
     if single:
         if len(single) < len(values):
@@ -138,15 +160,18 @@ class _Row:
     spread: Optional[np.ndarray] = None      # with All: one standard deviation of each bar's numbers
 
 
-def _statistic(numbers: np.ndarray, stat: str) -> Tuple[np.ndarray, np.ndarray]:
+def _statistic(numbers: np.ndarray, stat: str, ddof: int = 1) -> Tuple[np.ndarray, np.ndarray]:
     """(what each bar shows, its standard deviation) of `numbers` (groups, many each); a group
-    with no numbers has no bar (NaN), also for Sum."""
+    with no numbers has no bar (NaN), also for Sum. The standard deviation divides by N − `ddof`;
+    with N − 1 one number alone has none (NaN: no error bar)."""
     flat = numbers.reshape(numbers.shape[0], -1)
     some = np.isfinite(flat).any(axis=1)
     out, spread = np.full(len(flat), np.nan), np.full(len(flat), np.nan)
     if some.any():
         out[some] = STATS[stat][1](flat[some], axis=1)
-        spread[some] = np.nanstd(flat[some], axis=1)
+        enough = some & (np.isfinite(flat).sum(axis=1) > ddof)
+        if enough.any():
+            spread[enough] = np.nanstd(flat[enough], axis=1, ddof=ddof)
     return out, spread
 
 
@@ -175,6 +200,7 @@ def _rows(d, spec) -> Tuple[List[str], List[_Row]]:
     x, series = spec["x"], spec.get("series")
     groups = position_labels(d.axes[x])
     stat = (spec.get("options") or {}).get("stat", "mean")
+    ddof = ERRORS[errors_of(spec.get("options")) or "sd"][1]
     rows = []
     for v in values:
         whole = [a for a in spec.get("all", []) if a in v.axes]     # after the groups: each bar's many numbers
@@ -188,7 +214,7 @@ def _rows(d, spec) -> Tuple[List[str], List[_Row]]:
             for part, shown, label, unit in _parts(np.asarray(numbers), v, mode):
                 shown, spread = np.asarray(shown, dtype=float), None
                 if spec.get("all"):
-                    shown, spread = _statistic(shown, stat)
+                    shown, spread = _statistic(shown, stat, ddof)
                     label = f"{STATS[stat][0]} of {label}"
                 rows.append(_Row(", ".join(t for t in (name, part) if t), f"{column}_{part.lower()}" if part else column,
                                  shown, [label] * len(groups), [unit] * len(groups), spread))
@@ -234,12 +260,13 @@ def read_bars(d, spec, style: Style) -> BarSet:
         right_scale = float(tops[0] / tops[1]) if tops[0] > 0 and tops[1] > 0 else 1.0
         scale[unit_of == 1] *= right_scale
         heights = raw * scale
-    spread = (np.array([row.spread for row in rows], dtype=float) * scale
-              if all(row.spread is not None for row in rows) else None)
+    spread_raw = (np.array([row.spread for row in rows], dtype=float)
+                  if all(row.spread is not None for row in rows) else None)
+    spread = spread_raw * scale if spread_raw is not None else None
     names = [row.name for row in rows]
     return BarSet(groups=groups, names=names if len(names) > 1 else [""], heights=heights, raw=raw, unit_of=unit_of,
                   bar_labels=labels, bar_units=units_each, columns=[row.column for row in rows], units=units, labels=texts, shown_units=shown_units, factors=factors, right_scale=right_scale,
-                  auto_axes=auto_axes, spread=spread)
+                  auto_axes=auto_axes, spread=spread, spread_raw=spread_raw)
 
 
 @dataclass
@@ -316,7 +343,7 @@ def prepare(d, spec, style: Style, **kw) -> BarsModel:
     if y_scale == "log":
         r._check_log(bars.heights, "the vertical axis")
     numbers = options.get("numbers", False)
-    errors = bars.spread if options.get("errors") else None        # only with All: one bar, many numbers
+    errors = bars.spread if errors_of(options) else None           # only with All: one bar, many numbers
     ylim = _vertical_limits(bars.heights, bottom, q, bars.factors[0], y_scale == "log", numbers, errors)
     xs, ys = style.axis_style("x"), style.axis_style("y")
     xa = d.axes[spec["x"]] if spec.get("x") else None
@@ -339,7 +366,7 @@ def operated(m: BarsModel, raw: np.ndarray, factor: float, unit: str, label: str
     heights = raw * factor
     bottom = _stacked(heights) if m.stacked else m.bottom
     bars = dataclasses.replace(m.bars, heights=heights, raw=raw, factors=[factor], shown_units=[unit], labels=[label],
-                               bar_labels=np.full(raw.shape, label, dtype=object), spread=None)
+                               bar_labels=np.full(raw.shape, label, dtype=object), spread=None, spread_raw=None)
     ylim = _vertical_limits(heights, bottom, r.QuantityStyle(), factor, False, m.numbers)
     return dataclasses.replace(m, bars=bars, bottom=bottom, y=np.ravel(heights), z=heights, yf=factor, zf=factor,
                                limits=(m.limits[0], ylim), y_label=y_label, errors=None, artists={})
@@ -400,8 +427,13 @@ def draw(fig, ax, m: BarsModel, d, spec, style: Style) -> List[Any]:
         ok = np.isfinite(m.z) & np.isfinite(m.errors)
         centres, ends = (m.left + m.width / 2)[ok], (m.bottom + m.z)[ok]
         lw = style.to_rcparams()["axes.linewidth"]
-        m.artists["errors"] = ax.errorbar(centres, ends, yerr=m.errors[ok], fmt="none", ecolor=a.frame.color,
-                                          elinewidth=lw, capthick=lw, capsize=3, zorder=2.5)
+        drawn_errors = ax.errorbar(centres, ends, yerr=m.errors[ok], fmt="none", ecolor=a.frame.color,
+                                   elinewidth=lw, capthick=lw, capsize=3, zorder=2.5)
+        # a halo in the plot's background colour: seen on a bar of the frame's own colour too (19.11)
+        halo = [patheffects.withStroke(linewidth=lw + 2, foreground=a.facecolor)]
+        for artist in [*drawn_errors.lines[1], *drawn_errors.lines[2]]:
+            artist.set_path_effects(halo)
+        m.artists["errors"] = drawn_errors
     ax.axhline(0, color=a.frame.color, linewidth=style.to_rcparams()["axes.linewidth"], zorder=1.5)
     ax.set_axisbelow(True)
     ax.set_xlabel(m.x_label)

@@ -832,7 +832,7 @@ export interface CursorAsk {
 
 /** One number of a read-out, as stored (curves: as plotted, e.g. |S21| in dB). */
 export interface ReadItem {
-  role: "x" | "y" | "z" | "series";
+  role: "x" | "y" | "z" | "series" | "spread"; // spread: an error bar's standard deviation (19.11)
   name: string;
   label: string;
   unit: string;

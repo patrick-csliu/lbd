@@ -197,10 +197,11 @@ fig = lp.plot(d, "histogram", "S21", complex="db", color="none", all=["freq", "p
 
 Bars take `all` too: each bar then stands for all the numbers of those axes, and `options` says
 what it shows, `stat` (`"mean"`, `"median"`, `"max"`, `"min"`, `"sum"`; empty points are left out),
-and whether `errors` (one standard deviation) are drawn on it:
+and whether `errors` are drawn on it: one standard deviation, `"sd"` of N − 1 (the sample's) or
+`"sd_n"` of N (`true`, as LBD 2.0 saved it, means `"sd_n"`, which it drew):
 
 ```python
-fig = lp.plot(d, "bars", "S21", x="power", series="none", all=["freq"], options={"stat": "median", "errors": True})
+fig = lp.plot(d, "bars", "S21", x="power", series="none", all=["freq"], options={"stat": "median", "errors": "sd"})
 ```
 
 To count numbers of your own, `count_bins` does what the plot does:

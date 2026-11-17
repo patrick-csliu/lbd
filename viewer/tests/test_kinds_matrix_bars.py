@@ -309,8 +309,24 @@ def test_all_of_an_axis_on_bars(tmp_path):
     assert s.model.errors is not None and "errors" in s.model.artists
     t = export.session_table(s)
     t.to_csv(tmp_path / "t.csv")
-    assert np.loadtxt(tmp_path / "t.csv", delimiter=",").tolist() == [[-30, 3.0], [-20, 6.0]]
-    assert "Each bar: the mean of all Frequency (empty points left out)" in (tmp_path / "t.csv").read_text(encoding="utf-8")
+    sd_n = [np.std([1.0, 2.0, 6.0]), np.std([4.0, 8.0])]                        # a saved `true`: N, as 2.0 drew
+    assert np.loadtxt(tmp_path / "t.csv", delimiter=",").ravel().tolist() == pytest.approx([-30, 3.0, sd_n[0], -20, 6.0, sd_n[1]])
+    text = (tmp_path / "t.csv").read_text(encoding="utf-8")
+    assert "Each bar: the mean of all Frequency (empty points left out)" in text
+    assert "Error bars: one standard deviation (N) of each bar's numbers" in text and "v_sd_n" in text
+
+
+def test_a_bar_reads_its_standard_deviation(tmp_path):
+    """Plan 19 (19.11): with error bars, a clicked bar's read-out has the standard deviation, N − 1
+    or N as chosen, in the value's unit; without them, none."""
+    for errors, ddof in (("sd", 1), ("sd_n", 0)):
+        s = session(tmp_path, power_sweep, {"kind": "bars", "x": "power", "series": "none", "all": ["frequency"],
+                                            "options": {"errors": errors}})
+        got = items(read(s, 1, 1))["spread"]
+        assert got["value"] == pytest.approx(np.std([4.0, 8.0], ddof=ddof)) and got["unit"] == "V"
+        assert got["label"] == f"Standard deviation ({'N−1' if ddof else 'N'})"
+    s = session(tmp_path, power_sweep, {"kind": "bars", "x": "power", "series": "none", "all": ["frequency"]})
+    assert "spread" not in items(read(s, 1, 1))
 
 
 def test_a_preview_of_bars(tmp_path):

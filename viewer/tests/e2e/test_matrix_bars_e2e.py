@@ -221,8 +221,10 @@ def test_all_of_an_axis_on_bars(viewer, new_page):
     expect(ui.locator(".cursor-numbers")).to_contain_text("Mean of |S21|")
     frames(page, lambda: ui.get_by_label("Bar shows").select_option("max"))
     expect(ui.locator(".cursor-numbers")).to_contain_text("Max of |S21|")
-    frames(page, lambda: ui.get_by_label("Error bars").click())
-    expect(ui.get_by_label("Error bars")).to_be_checked()
+    expect(ui.get_by_label("Error bars")).to_have_value("off")
+    frames(page, lambda: ui.get_by_label("Error bars").select_option("sd"))         # N − 1 (19.11)
+    expect(ui.get_by_label("Error bars")).to_have_value("sd")
+    expect(ui.locator(".cursor-numbers")).to_contain_text("Standard deviation (N−1)")  # the bar's read-out
     frames(page, lambda: ui.get_by_label("All of Frequency").click())
     expect(ui.get_by_label("Bar shows")).to_have_count(0)
     expect(ui.get_by_label("Error bars")).to_have_count(0)

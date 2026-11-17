@@ -18,6 +18,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   before) or Large (4). Explore only; dense curves' dots still shrink to the line.
 - **Update preview asks nothing** (Library): it draws the picture again at once, also on a file
   whose picture was chosen in Explore (before, a question came first).
+- **Error bars of N − 1 or N** (Bars with All): Display → **Error bars** chooses None, Standard
+  deviation (N − 1) or (N); before, it was always N. `options={"errors": "sd"}` or `"sd_n"` in
+  `lp.plot`; a view saved as `true` still draws N. An error bar has an outline in the background
+  colour, so it shows on a black bar (or a light one in the dark theme), and a clicked bar's
+  read-out and Save as CSV give its standard deviation.
 - **Check boxes and radio buttons keep their size** everywhere: an operation with a long name
   ("Subtract the mean") squeezed its box narrower than the others. A long name wraps instead.
 - **A development build says which commit it is**: `lbd-view --version`, Settings → About and the

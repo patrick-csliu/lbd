@@ -102,8 +102,9 @@ function BarsControls({ info, resolved: r, update }: KindControlsProps) {
 
 /** Grouped or stacked, the numbers on the bars (Display, 16.47); with All, error bars (16.48). */
 function BarsDisplay({ resolved: r, update }: KindControlsProps) {
-  const options = (r.options ?? {}) as { layout?: string; numbers?: boolean; errors?: boolean };
-  const set = (patch: { layout?: string; numbers?: boolean; errors?: boolean }) => update({ options: { ...(r.options ?? {}), ...patch } });
+  const options = (r.options ?? {}) as { layout?: string; numbers?: boolean; errors?: boolean | "sd" | "sd_n" };
+  const set = (patch: { layout?: string; numbers?: boolean; errors?: boolean | "sd" | "sd_n" }) => update({ options: { ...(r.options ?? {}), ...patch } });
+  const errors = options.errors === true ? "sd_n" : options.errors || "off"; // true: saved by LBD 2.0, which drew N
   return (
     <>
       <label className="field">
@@ -118,13 +119,20 @@ function BarsDisplay({ resolved: r, update }: KindControlsProps) {
           <input type="checkbox" checked={!!options.numbers} onChange={(e) => set({ numbers: e.target.checked })} />
           Values on the bars
         </label>
-        {(r.all ?? []).length > 0 && (
-          <label className="check" title="One standard deviation of each bar's numbers, up and down from its end">
-            <input type="checkbox" checked={!!options.errors} onChange={(e) => set({ errors: e.target.checked })} />
-            Error bars
-          </label>
-        )}
       </div>
+      {(r.all ?? []).length > 0 && (
+        <label
+          className="field"
+          title="One standard deviation of each bar's numbers, up and down from its end. N − 1: the sample's, an estimate of the spread of what was measured (the usual choice). N: of these numbers only."
+        >
+          <span>Error bars</span>
+          <select aria-label="Error bars" value={errors} onChange={(e) => set({ errors: e.target.value === "off" ? false : (e.target.value as "sd" | "sd_n") })}>
+            <option value="off">None</option>
+            <option value="sd">Standard deviation (N − 1)</option>
+            <option value="sd_n">Standard deviation (N)</option>
+          </select>
+        </label>
+      )}
     </>
   );
 }

@@ -253,7 +253,11 @@ menu.
   then stands for many numbers, and **Bar shows** chooses what of them: **Mean** (at first),
   **Median**, **Max**, **Min** or **Sum**. Empty points are left out (a bar with none is not
   drawn), and the vertical axis says which, for example *Mean of \|S21\|*. **Error bars**, under
-  Display, draws one standard deviation of each bar's numbers; it is there while an axis is All.
+  Display, draws one standard deviation of each bar's numbers, up and down; it is there while an
+  axis is All. **Standard deviation (N − 1)** is the sample's, an estimate of the spread of what
+  was measured (the usual choice); **(N)** is of these numbers only. An error bar has a thin
+  outline in the plot's background colour, so it shows on a bar of its own colour too. A clicked
+  bar's read-out and Save as CSV give the standard deviation (CSV columns ending `_sd` or `_sd_n`).
 - **Complex values:** the usual choices, or **Re and Im**, two bars side by side.
 - Two units get a second vertical axis, as curves do; a third is refused, saying which.
 - A click selects a bar: its group, name and value are in the Cursors tab. The **Horizontal** cursor
