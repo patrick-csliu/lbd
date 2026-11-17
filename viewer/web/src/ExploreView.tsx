@@ -945,6 +945,7 @@ export default function ExploreView({
 
   const specKey = JSON.stringify(spec);
   const openedSpecKey = useRef<string | null>(null); // the plot settings the session shows
+  const shownAllBefore = useRef(false); // the closed session's last picture showed all the data
   const [opens, setOpens] = useState(0); // a session opened: plot settings changed meanwhile are sent then
   const haveSize = !!size && size.w >= 50 && size.h >= 50;
   useEffect(() => {
@@ -953,8 +954,9 @@ export default function ExploreView({
     let cancelled = false;
     let sid: string | null = null;
     // A new version of the file: keep the zoom, or, if all the data was shown, show all of the new data.
-    const f = frame.current;
-    const wasAll = !!f && !!wanted.current && same(wanted.current, { xlim: f.meta.full[0], ylim: f.meta.full[1] });
+    // (The previous run's cleanup noted which, before it forgot its last picture: plan 19, 19.14.)
+    const wasAll = shownAllBefore.current;
+    shownAllBefore.current = false;
     const keepView = wasAll ? null : wanted.current ?? initialViewRef.current;
     initialViewRef.current = null;
     const open = (quiet = false) => {
@@ -1002,6 +1004,9 @@ export default function ExploreView({
     return () => {
       cancelled = true;
       session.current = null;
+      // whether the last picture showed all the data: asked by the next run, after the frame is gone
+      const f = frame.current;
+      shownAllBefore.current = !!f && !!wanted.current && same(wanted.current, { xlim: f.meta.full[0], ylim: f.meta.full[1] });
       frame.current = null;
       if (sid) api.exploreClose(sid).catch(() => {});
     };

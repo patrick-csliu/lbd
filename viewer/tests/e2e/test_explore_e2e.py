@@ -191,6 +191,25 @@ def test_a_file_that_grows_keeps_the_zoom(sweep, viewer, new_page):
     expect(explore(page).locator(".axis-select legend")).to_contain_text("all 7")
 
 
+def test_a_file_that_grows_shows_all_of_it_when_all_was_shown(sweep, viewer, new_page):
+    """Plan 19 (19.14): with all the data shown (no zoom), a new version of the file shows all of
+    the new data. Before the fix the view stayed where the first picture was: the frame was
+    forgotten before Explore asked whether all of it was shown."""
+    page = new_page("Explore")
+    first = frames(page, lambda: row(page, "sweep.lbd").dblclick())
+    assert first["ylim"] == pytest.approx(first["full"][1])
+    d = lbd.Dataset(title="Sweep")                                 # two more traces, higher values
+    d.add_axis("power", [-40.0, -30.0, -20.0, -10.0, 0.0, 10.0, 20.0])
+    d.add_axis("t", np.arange(50.0))
+    d.add_value("v", np.repeat(np.arange(7.0)[:, None], 50, axis=1), axes=["power", "t"])
+    d.plot = {"kind": "curve", "x": "t", "series": "power"}
+    with page.expect_response(lambda r: r.url.endswith("/api/explore") and r.request.method == "POST", timeout=15_000):
+        d.save(viewer.data / "sweep.lbd")
+    again = frames(page, lambda: None)
+    assert max(again["full"][1]) > max(first["full"][1])           # the data grew
+    assert again["ylim"] == pytest.approx(again["full"][1])        # and all of it is shown
+
+
 def test_a_value_bigger_than_memory_steps_through_its_slider(viewer, new_page, monkeypatch):
     """Plan 6d: with little memory (a fake), a 3-D value is read by part; each slider position
     shows its own map, and the stored value read back is that position's."""

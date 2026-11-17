@@ -6,6 +6,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 
 ## Unreleased
 
+- **A file being measured shows all of its data as it grows** (Explore). With all the data shown,
+  the view stayed where the first picture was, so new points arrived outside it; now it follows
+  the data. A zoom you made still stays.
+
 ## 2.0.0 (2026-11-16)
 
 **Changes to how things behave** (read these when upgrading)
