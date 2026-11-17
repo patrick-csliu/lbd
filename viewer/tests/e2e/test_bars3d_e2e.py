@@ -70,19 +70,35 @@ def test_a_drag_turns_the_picture(viewer, new_page):
     assert last["draft"] is False                           # the sharp picture at rest
 
 
+def quiet(page: Page, arrived: list, still_ms: int = 1000, limit_ms: int = 20_000):
+    """Wait until no picture has arrived for `still_ms` (the panels have settled): a fixed wait
+    let a new panel's late pictures count as the turn's (plan 19, 19.2)."""
+    waited, last, count = 0, 0, len(arrived)
+    while waited < limit_ms:
+        page.wait_for_timeout(100)
+        waited += 100
+        if len(arrived) != count:
+            count, last = len(arrived), waited
+        elif waited - last >= still_ms:
+            return
+    raise AssertionError("the pictures didn't settle")
+
+
 def test_turning_never_moves_another_panel(viewer, new_page):
     files(viewer)
     page = new_page("Explore")
     open_bars(page, "rho.lbd")
+    arrived = []
+    page.on("response", lambda r: arrived.append(r.headers.get("x-lbd-frame", "")) if r.url.endswith("/render") else None)
     explore(page).get_by_role("button", name="+ Panel").click()
     with page.expect_response(lambda r: r.url.endswith("/render")):
         page.get_by_role("menuitem").first.click()
-    page.wait_for_timeout(800)
-    seen = []
-    page.on("response", lambda r: seen.append(r.headers.get("x-lbd-frame", "")) if r.url.endswith("/render") else None)
+    quiet(page, arrived)                                    # both panels drawn, sizes settled
+    before = len(arrived)
     drag(page, 40, 0)
-    page.wait_for_timeout(600)
-    assert seen and all('"angle"' in s for s in seen if s)
+    quiet(page, arrived)
+    seen = arrived[before:]
+    assert seen and all('"angle"' in s for s in seen if s)  # only the turned 3D panel drew
 
 
 def test_the_boxes_follow_and_set_the_angle(viewer, new_page):

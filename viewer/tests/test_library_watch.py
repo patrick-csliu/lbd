@@ -58,18 +58,22 @@ def _listed(ix, title):
     return ix.list(q=title)["total"] == 1
 
 
-def test_a_new_file_appears_by_notification_within_3_s(running, folder, monkeypatch):
+def test_a_new_file_appears_by_notification(running, folder, monkeypatch):
+    """Found by the system's notification, not by the full check: that one is set to once an hour.
+    About a second here; the generous wait is for a busy computer (it failed under load with a
+    3 s limit: plan 19, 19.2)."""
     monkeypatch.setattr(library_watch, "FULL_EVERY", 3600.0)      # no full check meanwhile
     ix = running()
     assert ix.status["watching"] == [{"path": str(folder.resolve()), "how": "notifications", "every": None, "reason": ""}]
+    scans = ix.status["scans"]
     t0 = time.monotonic()
     _small_file(folder / "sub" / "new.lbd", "Noticed")
-    assert _wait_for(lambda: _listed(ix, "Noticed"), 3), "the new file wasn't noticed within 3 s"
+    assert _wait_for(lambda: _listed(ix, "Noticed"), 20), "the new file wasn't noticed"
     print(f"\nnoticed after {time.monotonic() - t0:.2f} s")
     scans = ix.status["scans"]
     shutil.rmtree(folder / "sub")                                    # a folder removed: its files go
-    assert _wait_for(lambda: not _listed(ix, "Noticed"), 3)
-    assert ix.status["scans"] > scans and _listed(ix, "First")
+    assert _wait_for(lambda: not _listed(ix, "Noticed"), 20)
+    assert _wait_for(lambda: ix.status["scans"] > scans, 20) and _listed(ix, "First")
 
 
 def test_a_failing_observer_falls_back_to_timed_checks(running, folder, monkeypatch):

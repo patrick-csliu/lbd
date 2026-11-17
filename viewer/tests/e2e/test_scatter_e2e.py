@@ -228,13 +228,27 @@ def test_the_cursor_shows_in_its_colour_on_a_dark_picture(viewer, new_page):
     left, top, width, height = (v / meta["dpr"] for v in meta["plot"])
     overlay.click(position={"x": left + width * 0.3, "y": top + height * 0.4})
     expect(view.locator(".explore-readout .explore-pick").first).to_be_visible()
-    page.wait_for_timeout(300)
-    light = overlay.evaluate("""c => {
+    count = """c => {
         const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
-        let n = 0;
-        for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 128 && d[i] > 200 && d[i + 1] > 200 && d[i + 2] > 200) n++;
-        return n;
-    }""")
+        let white = 0, red = 0;
+        for (let i = 0; i < d.length; i += 4) {
+            if (d[i + 3] <= 128) continue;
+            if (d[i] > 200 && d[i + 1] > 200 && d[i + 2] > 200) white++;
+            else if (d[i] > 150 && d[i + 1] < 90 && d[i + 2] < 90) red++;
+        }
+        return [white, red];
+    }"""
+    # the cursor drawn (its red line there, and the same twice in a row): not a fixed wait (19.2)
+    last, seen = None, None
+    for _ in range(50):
+        now = overlay.evaluate(count)
+        if now[1] > 20 and now == last:
+            seen = now
+            break
+        last = now
+        page.wait_for_timeout(100)
+    assert seen, f"the cursor wasn't drawn (last count {last})"
+    light = seen[0]
     assert light < 100, f"{light} white pixels on the cursor layer"         # (before the fix: 454; the badge's number: about 10)
 
 
