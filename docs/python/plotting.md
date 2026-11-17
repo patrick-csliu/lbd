@@ -293,8 +293,9 @@ Numbers are always in the units stored in the file (Hz, not GHz: nothing rounded
 names each column's unit. (`units=` was removed in LBD 2.0.)
 
 The file starts with comment lines (`#`): the column names, where the numbers come from (file,
-the file's `id` and the `parent_id` it was made from, complex mode, fixed parameters), and each
-column's unit. Numbers are written at full precision,
+the file's `id` and the `parent_id` it was made from, complex mode, fixed parameters, what the
+numbers of an axis with elements stand for, such as `state (Prepared state): 0 = ground, 1 =
+excited`), and each column's unit. Numbers are written at full precision,
 with `.` as decimal point and `,` between columns. Give `encoding="utf-8"` when reading: units
 like µ and ° are in the comments. `t.estimate()` says how big the file will be before writing it.
 

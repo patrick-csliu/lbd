@@ -513,6 +513,15 @@ def _inside(coords: np.ndarray, lim: Optional[Tuple[float, float]]) -> Optional[
         return np.flatnonzero((coords >= lo) & (coords <= hi))
 
 
+def elements_comment(name: str, axis) -> Optional[str]:
+    """What the numbers of an axis with elements stand for, as a CSV's comment line (plan 19,
+    19.9): `state (Prepared state): 0 = ground, 1 = excited`; None for an axis of numbers."""
+    if not getattr(axis, "elements", None):
+        return None
+    label = axis.label if axis.label and axis.label.lower() != name.lower() else ""   # said once
+    return f"{name}{f' ({label})' if label else ''}: " + ", ".join(f"{i} = {e}" for i, e in enumerate(axis.elements))
+
+
 def identity(d) -> List[str]:
     """The measurement's id (format 1.1), so a CSV found later can be traced back to its file
     wherever it was moved (LBD Viewer's Library finds a file by its id), and the id of the file
@@ -540,4 +549,7 @@ def _comments(d, spec: Dict[str, Any], numbers: str, shown_units: bool) -> List[
              for s in spec.get("slices", [])]
     if fixed:
         out.append("fixed: " + ", ".join(fixed))
+    # the axes the table's columns use, whose numbers stand for names (19.9)
+    used = dict.fromkeys(a for a in (spec.get("x"), spec.get("along"), spec.get("y"), spec.get("series")) if a in d.axes)
+    out += [c for c in (elements_comment(a, d.axes[a]) for a in used) if c]
     return out

@@ -23,6 +23,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   `lp.plot`; a view saved as `true` still draws N. An error bar has an outline in the background
   colour, so it shows on a black bar (or a light one in the dark theme), and a clicked bar's
   read-out and Save as CSV give its standard deviation.
+- **A CSV says what its numbers stand for**: for every axis the table uses that has elements, a
+  comment line such as `state (Prepared state): 0 = ground, 1 = excited` (before, only Bars and
+  Matrix wrote one, for their own axis).
 - **Check boxes and radio buttons keep their size** everywhere: an operation with a long name
   ("Subtract the mean") squeezed its box narrower than the others. A long name wraps instead.
 - **A development build says which commit it is**: `lbd-view --version`, Settings → About and the

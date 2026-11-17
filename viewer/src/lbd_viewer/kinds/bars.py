@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 
 from lbd.plot import bars, render as rnd
-from lbd.plot.tables import Column, Rows, Table
+from lbd.plot.tables import Column, Rows, Table, elements_comment
 
 from .shape_ops import ShapeOps
 
@@ -134,8 +134,7 @@ class Bars(ShapeOps):
         if not s.spec.get("x"):
             return self._one_row(m.bars, numbers)
         xa = s.data.axes[s.spec["x"]]
-        comments = ([f"{xa.label or xa.name}: " + ", ".join(f"{k} = {t}" for k, t in enumerate(xa.elements))]
-                    if xa.elements is not None else [])
+        comments = [c for c in (elements_comment(s.spec["x"], xa),) if c]
         if s.spec.get("all"):                            # one bar stands for many numbers (16.48)
             stat = bars.STATS[(s.spec.get("options") or {}).get("stat", "mean")][0].lower()
             whole = ", ".join(s.data.axes[a].label or a for a in s.spec["all"])

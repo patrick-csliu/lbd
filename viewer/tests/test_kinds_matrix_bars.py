@@ -85,7 +85,7 @@ def test_the_table_is_the_grid(tmp_path):
     grid = np.loadtxt(tmp_path / "t.csv", delimiter=",")
     assert grid[1:, 1:] == pytest.approx(lbd.load(tmp_path / "x.lbd").values["probability"].data)
     text = (tmp_path / "t.csv").read_text(encoding="utf-8")
-    assert "Prepared: 0 = ground, 1 = excited, 2 = second" in text
+    assert "prepared: 0 = ground, 1 = excited, 2 = second" in text
     assert t.estimate("rows")["rows"] == 9
 
 
@@ -247,7 +247,7 @@ def test_the_bars_table(tmp_path):
     rows = np.loadtxt(tmp_path / "t.csv", delimiter=",")
     assert rows.tolist() == [[0, 0.71, 0.02], [1, 0.24, 0.03], [2, 0.05, 0.01]]
     text = (tmp_path / "t.csv").read_text(encoding="utf-8")
-    assert text.startswith("# state,population,error") and "State: 0 = ground, 1 = excited, 2 = second" in text
+    assert text.startswith("# state,population,error") and "state: 0 = ground, 1 = excited, 2 = second" in text
 
 
 def test_single_numbers_table(tmp_path):
