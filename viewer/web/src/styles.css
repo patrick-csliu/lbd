@@ -69,6 +69,9 @@ input, select, textarea {
   font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--border);
   border-radius: var(--radius); padding: 4px 6px; min-width: 0;
 }
+/* Check boxes and radio buttons keep their size: a long text beside them wraps instead of
+   squeezing them (min-width: 0 above let a flex row shrink them, plan 19, 19.12). */
+input[type=checkbox], input[type=radio] { flex: none; min-width: auto; padding: 0; }
 textarea { font-family: var(--mono); font-size: 12.5px; width: 100%; resize: vertical; }
 
 .muted { color: var(--muted); }
@@ -523,7 +526,7 @@ details.group fieldset > .group-fields { margin-top: -4px; }
 .op-list li.bad { border-color: var(--danger); background: var(--danger-soft); }
 .op-list li.off { opacity: 0.55; }
 .op-row { display: flex; align-items: center; gap: 6px; }
-.op-name { font-weight: 600; font-size: 13px; }
+.op-name { font-weight: 600; font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
 .op-settings { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 3px; }
 .op-settings input[type="number"] { width: 5em; }
 .op-list li.complex { border-style: dashed; }

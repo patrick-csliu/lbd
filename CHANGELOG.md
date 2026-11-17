@@ -9,6 +9,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **A file being measured shows all of its data as it grows** (Explore). With all the data shown,
   the view stayed where the first picture was, so new points arrived outside it; now it follows
   the data. A zoom you made still stays.
+- **Check boxes and radio buttons keep their size** everywhere: an operation with a long name
+  ("Subtract the mean") squeezed its box narrower than the others. A long name wraps instead.
 
 ## 2.0.0 (2026-11-16)
 
