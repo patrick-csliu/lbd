@@ -27,6 +27,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   (MATLAB `Categories=`, Julia `categories=`): number 0 is ground, 1 excited. Plots name the ticks
   (curves' vertical axis, a map's colour bar), read-outs, CSV comments and Values & axes name the
   numbers. Format 1.4 / 2.2 (3.0 has them); an older reader shows the numbers.
+- **Data too large to show says so** (Explore): a variable sweep drawn as curves with one step far
+  longer than the others (a grid of every step × the longest, e.g. 30 GB for 2 million points)
+  is refused before reading, suggesting a Map; it failed after half a minute. Running out of
+  memory anywhere gives a message with what to do instead of "this is a bug".
 - **Values & axes lists only swept axes** (viewer): a data point is described in a new **Data
   point** column ("vector of 3: x, y, z", "2 × 2 matrix: row I, Q × column I, Q"); sliders over a
   data point's dimension are named from `point_labels` ("Covariance column").

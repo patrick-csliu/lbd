@@ -986,6 +986,15 @@ def create_app(state: AppState) -> FastAPI:
         return JSONResponse({"detail": f"An unexpected error while {doing}: {type(exc).__name__}: {exc}. "
                                        f"This is a bug; the details are in {log_file}."}, status_code=500)
 
+    @app.exception_handler(MemoryError)
+    async def _out_of_memory(request: Request, exc: MemoryError):
+        # data larger than the memory free (plan 19, 19.7): said, not a crash or "a bug"
+        free = memory.shared().memory.available() / memory.GB
+        return JSONResponse({"detail": f"This needs more memory than this computer has free ({free:.1f} GB): {exc}. "
+                                       "Close other programs and try again, choose a smaller part (a slider, "
+                                       "a zoom), or read the file in a script with lbd.open (it reads by part)."},
+                            status_code=400)
+
     @app.exception_handler(ExploreError)
     async def _explore_error(request: Request, exc: ExploreError):
         # a session closed while this request used it: like an unknown session, the page reopens it

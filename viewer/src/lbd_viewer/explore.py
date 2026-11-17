@@ -301,9 +301,9 @@ class ExploreSession:
         if cells * summaries.BYTES_PER_CELL > total - m.reserve():
             return                                      # larger than the computer: summarised anyway
         self._memory_said = True
-        what, each = ("map", "cell") if is_map else ("curves", "point")
-        self._notes.append(f"This computer has little free memory ({available / memory.GB:.1f} GB free): this {what} "
-                           f"is shown from a summary. Close other programs and open the file again to see every {each}.")
+        what, each = ("this map is", "cell") if is_map else ("these curves are", "point")
+        self._notes.append(f"This computer has little free memory ({available / memory.GB:.1f} GB free): {what} "
+                           f"shown from a summary. Close other programs and open the file again to see every {each}.")
 
     def _start_looks(self, spec: Dict[str, Any]) -> Dict[str, Any]:
         """The look options the settings start this plot type with (18.2): one that is on there

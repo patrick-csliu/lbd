@@ -135,6 +135,9 @@ What works on summarised data:
 | Operations, choosing a map's rows | refused, with a message: they need all the data at once |
 | Curves of several values, an unwrapped phase | refused, with a message |
 | Library previews | not drawn: open the file in Explore |
+| A long thin map (two rows of millions of cells) | refused, with what to do (free memory, or a larger maximum) |
+| A variable sweep as curves with one step far longer than the others | refused before reading (the curves would be a grid of every step × the longest, mostly empty): shown as a Map instead |
+| Anything that runs out of memory | a message with how much is free and what to do, never a crash |
 
 **⚙ Settings → Memory for data** sets:
 
