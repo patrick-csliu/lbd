@@ -481,6 +481,10 @@ class ExploreSpecBody(_Body):
     spec: Dict[str, Any]                  # the plot settings to show from now on (values, kind, axes, ...)
 
 
+class ExploreExtendBody(_Body):
+    version: str                          # the file's version now (/api/file): its new rows are read
+
+
 class ExplorePickBody(_Body):
     x: float                              # a pixel of the last picture (top-left origin)
     y: float
@@ -1600,6 +1604,15 @@ def create_app(state: AppState) -> FastAPI:
             s.set_spec(body.spec)
         return {"session": s.id, "spec": {**s.spec, "style_grid": s.style.figure.axes.grid.visible}, "kind": s.kind, "cells": getattr(s.model, "cells", None),
                 "full": [list(s.full[0]), list(s.full[1])], "warnings": warns + s.take_notes()}
+
+    @app.post("/api/explore/{session_id}/extend")
+    def explore_extend(session_id: str, body: ExploreExtendBody):
+        """A file being measured has a new version: the session adds only its new rows (19.15).
+        `extended` false: not here (a summary, operations, a group …); the page opens it again."""
+        s = _session(session_id)
+        with quiet_writing(), collect_warnings() as warns:
+            done = s.extend(body.version)
+        return {"extended": done, "full": [list(s.full[0]), list(s.full[1])], "warnings": warns + s.take_notes()}
 
     @app.post("/api/explore/{session_id}/pick")
     def explore_pick(session_id: str, body: ExplorePickBody):

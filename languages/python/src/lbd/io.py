@@ -20,7 +20,7 @@ import uuid as _uuid
 import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Union
+from typing import Any, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Tuple, Union
 
 import h5py
 import numpy as np
@@ -2334,6 +2334,32 @@ def _read_value_data(ds: h5py.Dataset, v: Value, path: Path, part: tuple = ()) -
                   "they are read as True")
         arr = arr.astype(bool)
     return arr
+
+
+def _read_grown(path: PathLike, axis: str, values: Dict[str, "Value"], start: int
+                ) -> Optional[Tuple[np.ndarray, Dict[str, np.ndarray]]]:
+    """A file being written (spec §7) that grows along its fixed axis `axis`, the first dimension
+    of each of `values`: their rows from `start` on (the axis's points and each value's rows, as
+    `load` reads them), up to the rows all of them have (the writer extends them one after the
+    other). Reads only those rows, never the whole axis (plan 19, 19.15). None when the file
+    can't be read so (it changed in another way, or isn't open for reading while written)."""
+    try:
+        with _open(Path(path), "r", swmr=True) as f:
+            ax = f["axes"][axis]
+            sets = {name: f["values"][name] for name in values}
+            for ds in (ax, *sets.values()):
+                ds.refresh()
+            if ax.ndim != 1 or any(ds.ndim != len(values[n].shape) or ds.shape[1:] != tuple(values[n].shape[1:])
+                                   for n, ds in sets.items()):
+                return None
+            n = min([ax.shape[0]] + [ds.shape[0] for ds in sets.values()])
+            if n < start:
+                return None
+            rows = np.asarray(ax[start:n])
+            return rows, {name: _read_value_data(ds, values[name], Path(path), (slice(start, n),))
+                          for name, ds in sets.items()}
+    except (OSError, KeyError, ValueError, LBDError):
+        return None
 
 
 def _validate_loaded(d: Dataset, path: Path) -> None:

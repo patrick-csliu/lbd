@@ -854,7 +854,9 @@ values are read again). With **Follow the data** on (see
 [When the data changes](#when-the-data-changes-follow-the-data)) the view grows with the data. A
 file whose picture takes a while (a large one) is drawn again once its last picture is shown, and
 then after a pause twice as long as that picture took, so Explore stays usable while it is
-measured. If the file was rewritten with other contents (other axes or
+measured. Each update reads only the new rows of the file (along its growing axis) and adds them
+to what is shown; a plot shown from a summary, one with operations, or a variable sweep is read
+again whole instead. If the file was rewritten with other contents (other axes or
 values), Explore starts afresh and a note says why. A file that is still being written shows
 "Updating…" until it can be read.
 

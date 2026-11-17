@@ -1078,6 +1078,9 @@ export const api = {
   forget: (path: string) => call<{ ok: boolean }>("DELETE", "/api/explore/remembered", undefined, { path }),
   /** Other plot settings for an open session; answers like exploreOpen. */
   exploreSpec: (session: string, spec: PlotSpec) => call<ExploreOpen>("POST", `/api/explore/${encodeURIComponent(session)}/spec`, { spec }),
+  /** A file being measured has a new version: the session adds only its new rows (19.15); `extended` false: open it again. */
+  exploreExtend: (session: string, version: string) =>
+    call<{ extended: boolean; full: [[number, number], [number, number]]; warnings: string[] }>("POST", `/api/explore/${encodeURIComponent(session)}/extend`, { version }),
 
   state: () => call<AppState>("GET", "/api/state"),
   heartbeat: () => call<{ ok: boolean }>("POST", "/api/heartbeat"),

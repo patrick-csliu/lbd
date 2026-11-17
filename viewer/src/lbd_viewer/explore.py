@@ -217,6 +217,7 @@ class ExploreSession:
     def set_spec(self, spec: Dict[str, Any]) -> None:
         """Show other plot settings (values, kind, axes, slices, complex mode). The data already
         read is kept; values not read yet are read now."""
+        self.asked = dict(spec)                       # as asked (a resolved spec leaves out e.g. series "none")
         with warnings.catch_warnings():               # the same checks run again on the loaded data
             warnings.simplefilter("ignore", rnd.RenderWarning)
             resolved = rnd.resolve_spec(self.header, spec, warn_unused=False)
@@ -285,6 +286,54 @@ class ExploreSession:
         self.eq_state: Dict[str, Dict[str, str]] = {}
         self.settings: Dict[str, Any] = {}               # view settings (apply), reset with the plot
         self._build()
+
+    @_locked
+    def extend(self, version: str) -> bool:
+        """A file being measured grew (plan 19, 19.15 step 2): read only its new rows, add them to
+        the data held here and draw again, with the same settings, instead of opening the file
+        anew. True when done (or nothing new); False when this case isn't handled here (the
+        page opens the file again): a summarised plot, an axis group, operations or equations,
+        data read by part, or a change other than rows added along the outer axis."""
+        if version == self.version:
+            return True
+        if not str(self.path).lower().endswith(lbd.io.WRITING_SUFFIX) or self.base_kind not in ("curve", "heatmap"):
+            return False
+        if self.summarised or self.ops_list or (self.settings or {}).get("equations"):
+            return False
+        d = self.flat_data
+        real = getattr(d, "_unflat", d)
+        loaded = {n: v for n, v in d.values.items() if v.data is not None}
+        if real.groups or not loaded or any(not isinstance(v.data, np.ndarray) or v.measured is not None
+                                            or not v.axes for v in loaded.values()):
+            return False
+        grow = {v.axes[0] for v in loaded.values()}
+        if len(grow) != 1:
+            return False
+        axis = grow.pop()
+        start = len(d.axes[axis].data)
+        got = lbd.io._read_grown(self.path, axis, loaded, start)
+        if got is None:
+            return False
+        rows, new = got
+        if len(rows):
+            n = start + len(rows)
+
+            def grown(a: "lbd.Axis") -> "lbd.Axis":
+                return dataclasses.replace(a, data=np.concatenate([np.asarray(a.data), rows]))
+
+            for view in (self.flat_data, self.header):
+                view.axes[axis] = grown(view.axes[axis])
+                for name, v in view.values.items():
+                    if v.axes and v.axes[0] == axis:
+                        data = np.concatenate([v.data, new[name]]) if name in new and v.data is not None else v.data
+                        view.values[name] = dataclasses.replace(v, data=data, shape=(n, *tuple(v.shape)[1:]))
+            settings = dict(self.settings or {})
+            self.version = version
+            self.set_spec(self.asked)
+            if settings:
+                self.apply(settings)
+        self.version = version
+        return True
 
     def _note_memory(self, big: Any) -> None:
         """Data shown from its summary only because the computer's memory is short now (it would

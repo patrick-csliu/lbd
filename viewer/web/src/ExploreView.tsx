@@ -977,6 +977,8 @@ export default function ExploreView({
   const openedSpecKey = useRef<string | null>(null); // the plot settings the session shows
   const everOpened = useRef(false); // a session was opened here before (a new version of the file now)
   const [opens, setOpens] = useState(0); // a session opened: plot settings changed meanwhile are sent then
+  const [openKey, setOpenKey] = useState(0); // open the file again (a new version the session can't add itself)
+  const openedVersion = useRef<string | null>(null); // the file's version the session holds
   const haveSize = !!size && size.w >= 50 && size.h >= 50;
   useEffect(() => {
     const size = sizeRef.current;
@@ -992,6 +994,7 @@ export default function ExploreView({
       setStatus(quiet ? "Drawing…" : "Opening… (large files take a moment: the data is read and prepared once)");
       const s = specRef.current;
       openedSpecKey.current = JSON.stringify(s);
+      const asked = versionRef.current;
       api
         .exploreOpen(info.path, s, size.w, size.h, window.devicePixelRatio || 1)
         .then((o) => {
@@ -1001,6 +1004,7 @@ export default function ExploreView({
           }
           sid = o.session;
           session.current = o.session;
+          openedVersion.current = asked;
           reopened.current?.(o.session); // requests that found the old session closed go on with this one
           reopened.current = null;
           setOpens((k) => k + 1);
@@ -1040,8 +1044,41 @@ export default function ExploreView({
       frame.current = null;
       if (sid) api.exploreClose(sid).catch(() => {});
     };
-    // The view (zoom) is kept when the file is read again (a new version on disk).
-  }, [info.path, version, haveSize, request]);
+    // The view (zoom) is kept when the file is read again (a new version the session couldn't add).
+  }, [info.path, openKey, haveSize, request]);
+
+  // A new version of a file being measured (19.15): the session adds only the new rows and the
+  // picture is drawn again (following the data: all of it; else the view stays); when it can't
+  // (a summary, operations, an axis group, another change), the file is opened again.
+  useEffect(() => {
+    const sid = session.current;
+    if (!sid || openedVersion.current === null || version === openedVersion.current) return;
+    if (!version) {
+      setOpenKey((k) => k + 1);
+      return;
+    }
+    let live = true;
+    api
+      .exploreExtend(sid, version)
+      .then((r) => {
+        if (!live || session.current !== sid) return;
+        if (!r.extended) {
+          setOpenKey((k) => k + 1);
+          return;
+        }
+        openedVersion.current = version;
+        setOpened((o) => (o ? { ...o, full: r.full } : o));
+        if (followDataRef.current) {
+          wanted.current = null;
+          showAll.current = true;
+        }
+        request();
+      })
+      .catch(() => live && setOpenKey((k) => k + 1));
+    return () => {
+      live = false;
+    };
+  }, [version, opens, request]);
 
   // Other plot settings: the same session draws them. Moving a slider keeps the zoom; anything
   // else (another value, kind, axis, complex mode) starts from the whole data. Settings changed

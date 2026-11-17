@@ -177,6 +177,7 @@ def measure_file(name: str, path: Path, repeats: int) -> Dict[str, float]:
     from lbd_viewer import previews
     preview = min(timed(lambda: previews.draw(path, [{"spec": SPECS[name]}], (1, 1), Style()))
                   for _ in range(2))
+    live = measure_live(path, name, repeats) if name == "points" else {}
     per_step = [min(col) for col in zip(*steps)]     # each step: its fastest repeat
     per_pan = [min(col) for col in zip(*panned)]
     del lbd
@@ -194,7 +195,48 @@ def measure_file(name: str, path: Path, repeats: int) -> Dict[str, float]:
         "operations apply": ops_apply,
         "4 panels synced zoom": synced,
         "library preview": preview,
+        **live,
     }
+
+
+def measure_live(path: Path, name: str, repeats: int) -> Dict[str, float]:
+    """A file being measured (plan 19, 19.15): the curve of `path` written as `name.lbd.writing`,
+    then 1000 more points at a time; each update added to the open session (only the new rows
+    read) and drawn, against opening the file anew."""
+    import tempfile
+    import warnings
+
+    import lbd
+    from lbd.plot.style import Style
+    from lbd_viewer.explore import ExploreSession
+
+    src = lbd.load(path)
+    x, y = src.axes["x"].data, src.values["signal"].data
+    with tempfile.TemporaryDirectory() as tmp, warnings.catch_warnings():
+        warnings.simplefilter("ignore")                 # "still being written"
+        w = lbd.Writer(Path(tmp) / "live.lbd", title="benchmark: live")
+        w.add_axis("x", grows=True)
+        w.add_value("signal", axes="x")
+        w.write(x=x, signal=y)
+        w.flush()
+        p = w.writing_path
+        s = ExploreSession(p, "v0", SPECS[name], Style(), WIDTH, HEIGHT, 1.0)
+        s.render(None, None)
+        step = x[1] - x[0]
+        updates, opens = [], []
+        for k in range(1, repeats + 2):
+            more = x[-1] + step * np.arange(1, 1001) + (k - 1) * 1000 * step
+            w.write(x=more, signal=np.zeros(1000))
+            w.flush()
+
+            def update(k=k):
+                assert s.extend(f"v{k}")
+                s.render(None, None)
+            updates.append(timed(update))
+            opens.append(timed(lambda k=k: ExploreSession(p, f"v{k}", SPECS[name], Style(), WIDTH, HEIGHT, 1.0).render(None, None)))
+        s.close()
+        w.close()
+    return {"live update": min(updates[1:]), "live update by reopening": min(opens[1:])}
 
 
 def reference_ms() -> float:
