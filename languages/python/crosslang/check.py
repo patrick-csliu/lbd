@@ -1,5 +1,6 @@
 """Check every <root>/*/fixture.lbd against the fixture definition in README.md."""
 
+import json
 import sys
 from pathlib import Path
 
@@ -8,6 +9,20 @@ import tempfile
 import numpy as np
 
 import lbd
+
+
+def plot_attrs(path: Path) -> dict:
+    """The saved view's attributes as written (JSON ones parsed; `matplotlib` left out: a writer
+    records its own version)."""
+    import h5py
+    with h5py.File(path, "r") as f:
+        g = f.get("plot")
+        out = {}
+        for k, v in (g.attrs.items() if g is not None else []):
+            v = v.decode() if isinstance(v, bytes) else str(v)
+            if k != "matplotlib":
+                out[k] = json.loads(v) if k in ("spec", "style") else v
+        return out
 
 
 def check(path: Path) -> None:
@@ -28,6 +43,7 @@ def check(path: Path) -> None:
         d2.save(Path(tmp) / "again.lbd")
         again = lbd.load(Path(tmp) / "again.lbd")
         assert again.created == "2025-03-01T23:30:00+08:00", "created after saving again"
+        assert plot_attrs(Path(tmp) / "again.lbd") == plot_attrs(path), "/plot kept as written after saving again"
         assert again.id != d.id and again.parent_id == d.id, "saved to another file: a new id, parent_id"
     np.testing.assert_array_equal(d["x"].data, np.arange(10.0))
     assert d["x"].unit == "s" and d["a"].unit == "V" and d["b"].unit == "A" and d["c"].unit == "Hz"

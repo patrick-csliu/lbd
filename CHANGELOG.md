@@ -12,8 +12,18 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **Saved-view settings this LBD doesn't know are kept** (Python): a view saved by a newer LBD
   (e.g. with settings added later) is read with a warning, those settings are not used, and saving
   the file (`save`, saving in place, `lbd.set_plot`, LBD Viewer's Save view) writes them back
-  unchanged. Before, they were dropped when the file was saved. Files from this version can carry
+  unchanged, and so are `/plot` attributes it doesn't know. Before, they were dropped when the file was saved. Files from this version can carry
   new settings: update LBD on every computer that saves the same files.
+- **MATLAB keeps a file's saved view exactly** when it saves it again: settings whose names aren't
+  MATLAB names (`"S21.db"`, `"xtick.major.pad"`), one-item lists, settings this LBD doesn't know
+  and other `/plot` attributes come back as they were; only what you changed in `d.Plot` /
+  `d.Style` changes.
+- **Julia keeps the order of a saved view's settings** (`d.plot` / `d.style` read from a file are
+  `OrderedDict`s) and keeps `/plot` attributes it doesn't know when it saves.
+- **MATLAB `toDense` takes `RelTol=` / `AbsTol=`**, the names MATLAB's own functions use; `RTol=` /
+  `ATol=` give an error naming the new one.
+- **Julia writes while measuring with `LBD.Writer(path; ...) do w … end`**, like `open(path) do f`;
+  `lbd_writer` gives an error naming the new form.
 - **File format 3.0: a data point is stored on its value.** A value whose data points are vectors
   or matrices (`add_value(..., shape=...)`) now says so in the file (`point_shape`,
   `point_elements`, and the new optional `point_labels`, e.g. `["row", "column"]`); only what was

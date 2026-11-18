@@ -1,5 +1,18 @@
 using LBD
 using Test
+using HDF5, JSON3
+
+# The saved view's attributes as written (JSON ones parsed; matplotlib left out: a writer records
+# its own version).
+function plot_attrs(path)
+    HDF5.h5open(path, "r") do f
+        haskey(f, "plot") || return Dict{String,Any}()
+        g = f["plot"]
+        Dict{String,Any}(k => (k in ("spec", "style") ? JSON3.read(HDF5.read_attribute(g, k), Dict{String,Any}) :
+                               HDF5.read_attribute(g, k))
+                         for k in keys(HDF5.attributes(g)) if k != "matplotlib")
+    end
+end
 
 function check(path)
     d = LBD.load(path)
@@ -8,6 +21,7 @@ function check(path)
     again = joinpath(mktempdir(), "again.lbd")              # loaded and saved again: created kept
     LBD.save(again, LBD.load(path))
     @test LBD.load(again).created == "2025-03-01T23:30:00+08:00"
+    @test plot_attrs(again) == plot_attrs(path)           # /plot kept as written after saving again
     # the id: a UUID version 7; saved to another file: a new one, made from this one
     @test d.id !== nothing && occursin(r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$", d.id)
     @test LBD.load(again).id != d.id && LBD.load(again).parent_id == d.id

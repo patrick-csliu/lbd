@@ -638,3 +638,18 @@ def test_unknown_settings_survive_saving_in_place(tmp_path):
         d.title = "renamed"
         d.save()
     assert _saved_spec(p) == {"kind": "curve", "zzz": 1}
+
+
+def test_unknown_plot_attributes_survive_save(tmp_path):
+    p = _with_unknown_spec(tmp_path, {"kind": "curve"})
+    with h5py.File(p, "r+") as f:
+        f["plot"].attrs["zzz_attr"] = "kept"
+    d = lbd.load(p)
+    d.save(tmp_path / "out.lbd")
+    with h5py.File(tmp_path / "out.lbd", "r") as f:
+        assert f["plot"].attrs["zzz_attr"] == "kept"
+    with lbd.open(p, mode="r+") as d2:
+        d2.title = "x"
+        d2.save()
+    with h5py.File(p, "r") as f:
+        assert f["plot"].attrs["zzz_attr"] == "kept"

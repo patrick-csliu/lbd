@@ -174,6 +174,7 @@ again = fullfile(tempname, "again.lbd");                 % loaded and saved agai
 mkdir(fileparts(again));
 lbd.load(p).save(again);
 expect(lbd.load(again).Created == "2025-03-01T23:30:00+08:00", "created after saving again");
+expect(isequal(plotAttrs(again), plotAttrs(p)), "/plot kept as written after saving again");
 % the identity: a UUID version 7; saved to another file: a new one, the fixture's as its parent
 expect(~isempty(d.Id) && ~isempty(regexp(d.Id, '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$', 'once')), ...
     "id: " + strjoin(string(d.Id), ""));
@@ -221,5 +222,20 @@ end
 function expect(cond, what)
 if ~cond
     error('crosslang:mismatch', 'mismatch: %s', what);
+end
+end
+
+function a = plotAttrs(p)
+% The saved view's attributes as written (text, compared exactly; matplotlib left out: a writer
+% records its own version).
+a = struct();
+info = h5info(p);
+k = find(strcmp({info.Groups.Name}, "/plot"), 1);
+if isempty(k), return; end
+for at = info.Groups(k).Attributes'
+    if at.Name == "matplotlib", continue; end
+    v = at.Value;
+    if iscell(v), v = string(v); end
+    a.(matlab.lang.makeValidName(at.Name)) = string(v);
 end
 end

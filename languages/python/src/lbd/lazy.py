@@ -34,6 +34,7 @@ from .io import (
     _matplotlib_version,
     _open,
     _plot_json,
+    _write_plot_extras,
     _read_structure,
     _reading,
     _same_target,
@@ -326,6 +327,7 @@ def save_in_place(d: Dataset) -> Path:
             mpl = _matplotlib_version() or d.matplotlib
             if mpl:
                 g.attrs["matplotlib"] = mpl
+            _write_plot_extras(g, d._plot_extras)
         if _has_labels(d.labels):
             _raise_version_for_labels(f, source.path)
             d.lbd_version = _attr_str(f, "lbd_version", "", source.path)

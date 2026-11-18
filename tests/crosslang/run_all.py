@@ -67,6 +67,7 @@ def main(argv=None) -> int:
         show(r)
         ok &= r.returncode == 0
     ok &= old_form_files(langs, root)
+    ok &= plot_keep_file(langs, root)
     for lang in langs:
         print(f"[check] {lang.name}")
         r = lang.run(lang.section("crosslang")["check"], root=root)
@@ -94,6 +95,33 @@ def old_form_files(langs, root: Path) -> bool:
         if (source / name).exists():
             shutil.copy2(source / name, out / name)
             to_old_form(out / name)
+    return True
+
+
+PLOT_KEEP = {   # a saved view as a newer LBD could write it (plan 20.17, 20a §11.2)
+    "spec": {"kind": "heatmap", "values": ["M"], "zzz": {"a": [1], "b": None}},
+    "style": {"quantities": {"S21.db": {"vmin": -20}}, "rcparams": {"xtick.major.pad": 2}},
+}
+
+
+def plot_keep_file(langs, root: Path) -> bool:
+    """One language's fixture.lbd with a saved view holding what an older reader could lose: a
+    setting it doesn't know, a key that isn't a name in every language (`S21.db`,
+    `xtick.major.pad`), one-item lists, and an attribute it doesn't know. In `plotkeep/`: every
+    check reads it as a fixture, and its load-and-save-again step must keep /plot as written."""
+    import h5py, json
+    source = next((root / lang.id for lang in langs if (root / lang.id / "fixture.lbd").exists()), None)
+    if source is None:
+        return True
+    print(f"[plot keep] {source.name}'s fixture.lbd with settings a newer LBD could save")
+    out = root / "plotkeep"
+    out.mkdir(exist_ok=True)
+    shutil.copy2(source / "fixture.lbd", out / "fixture.lbd")
+    with h5py.File(out / "fixture.lbd", "r+") as f:
+        g = f["plot"]
+        for key, value in PLOT_KEEP.items():
+            g.attrs[key] = json.dumps(value)
+        g.attrs["zzz_attr"] = "kept"
     return True
 
 

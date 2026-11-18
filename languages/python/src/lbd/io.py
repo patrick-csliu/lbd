@@ -447,6 +447,8 @@ class Dataset:
         # Saved-view settings read from the file that this LBD doesn't know (a newer LBD wrote them):
         # kept and written back unchanged, never drawn (plan 20.17). Not part of `plot`.
         self._plot_unknown: Dict[str, Any] = {}
+        # /plot attributes this LBD doesn't know, as read (written back with the saved view, 20.17)
+        self._plot_extras: Dict[str, Any] = {}
         self._style: Optional[Dict[str, Any]] = None
         self._style_name: Optional[str] = None
         self.matplotlib: Optional[str] = None
@@ -1565,6 +1567,7 @@ class Dataset:
                 g_plot.attrs["style_name"] = style_name
             if mpl:
                 g_plot.attrs["matplotlib"] = mpl
+            _write_plot_extras(g_plot, self._plot_extras)
 
         _labels.write(f, self._labels)
 
@@ -2118,6 +2121,7 @@ def _read_header(f: h5py.File, path: Path) -> Dataset:
         d._style = _attr_json(g, "style", path)
         d._style_name = _attr_str(g, "style_name", "", path) or None
         d.matplotlib = _attr_str(g, "matplotlib", "", path) or None
+        d._plot_extras = {k: g.attrs[k] for k in g.attrs if k not in PLOT_ATTRS}
     if "labels" in f:
         d._labels = _labels.read(f["labels"], path)
     return d
@@ -3081,6 +3085,17 @@ def _attr_json(obj: h5py.Group, key: str, path: Path) -> Optional[Dict[str, Any]
         _warn(f"{path.name}: /plot/{key} must be a JSON object, not {type(data).__name__}; ignored")
         return None
     return data
+
+
+PLOT_ATTRS = ("spec", "style", "style_name", "matplotlib")   # the /plot attributes this LBD knows
+
+
+def _write_plot_extras(g: h5py.Group, extras: Mapping[str, Any]) -> None:
+    """/plot attributes read from the file that this LBD doesn't know (a newer LBD wrote them),
+    written back as they were (plan 20.17)."""
+    for key, value in extras.items():
+        if key not in g.attrs:
+            g.attrs[key] = value
 
 
 def _split_spec(spec: Optional[Dict[str, Any]], path: Path) -> Tuple[Optional[Dict[str, Any]], Dict[str, Any]]:
