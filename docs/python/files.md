@@ -415,6 +415,11 @@ lbd.set_plot("sweep.lbd", style={"quantities": {"S21.db": {"vmin": -30, "vmax": 
 lbd.set_plot("sweep.lbd", spec=None, style=None, style_name=None)   # remove everything
 ```
 
+A saved view can hold settings that a newer LBD added and this one doesn't know. They are read
+with a warning, not used, and written back unchanged whenever the file is saved (`save`,
+`set_plot`, the viewer's Save view), so an older LBD never removes what a newer one saved.
+Removing the saved view (`d.plot = None`, `spec=None`) removes them too.
+
 ## Errors and versions
 
 Everything LBD refuses raises [`LBDError`][lbd.LBDError]: invalid names, shapes or types, a file

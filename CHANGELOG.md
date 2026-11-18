@@ -9,6 +9,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 
 **Changes to how things behave** (read these when upgrading)
 
+- **Saved-view settings this LBD doesn't know are kept** (Python): a view saved by a newer LBD
+  (e.g. with settings added later) is read with a warning, those settings are not used, and saving
+  the file (`save`, saving in place, `lbd.set_plot`, LBD Viewer's Save view) writes them back
+  unchanged. Before, they were dropped when the file was saved. Files from this version can carry
+  new settings: update LBD on every computer that saves the same files.
 - **File format 3.0: a data point is stored on its value.** A value whose data points are vectors
   or matrices (`add_value(..., shape=...)`) now says so in the file (`point_shape`,
   `point_elements`, and the new optional `point_labels`, e.g. `["row", "column"]`); only what was

@@ -444,6 +444,9 @@ class Dataset:
         self._meta = Meta()
         self._labels = Labels()
         self._plot: Optional[Dict[str, Any]] = None
+        # Saved-view settings read from the file that this LBD doesn't know (a newer LBD wrote them):
+        # kept and written back unchanged, never drawn (plan 20.17). Not part of `plot`.
+        self._plot_unknown: Dict[str, Any] = {}
         self._style: Optional[Dict[str, Any]] = None
         self._style_name: Optional[str] = None
         self.matplotlib: Optional[str] = None
@@ -511,6 +514,8 @@ class Dataset:
     def plot(self, value: Optional[Dict[str, Any]]) -> None:
         if value is not None:
             _plot_json(value, "plot")
+        else:
+            self._plot_unknown = {}        # no saved view: nothing of it is kept
         self._plot = value
 
     @property
@@ -1367,7 +1372,7 @@ class Dataset:
                                "description": text("description", self.description, "")}
         created = checked("created", self.created, _created_text)
         out["created"] = created or _dt.datetime.now().astimezone().isoformat(timespec="seconds")
-        out["plot"] = checked("plot", self.plot, lambda v: _plot_json(v, "plot"))
+        out["plot"] = checked("plot", self.plot, lambda v: _plot_json(v, "plot", self._plot_unknown))
         out["style"] = checked("style", self.style, lambda v: _style_json(v, "style"))
         out["style_name"] = checked("style_name", self.style_name, _check_style_name)
         with h5py.File(f"lbd-meta-check-{id(self)}", "w", driver="core", backing_store=False) as scratch, \
@@ -1821,6 +1826,16 @@ def _plot_changes(spec: Any = _UNSET, style: Any = _UNSET, style_name: Any = _UN
 def _apply_plot(f: h5py.File, changes: Mapping[str, Optional[str]]) -> None:
     """Change the saved view of an open file (`_plot_changes`); LBD Viewer uses it too."""
     g = f.require_group("plot")
+    if changes.get("spec") is not None and "spec" in g.attrs:
+        # settings of the saved view this LBD doesn't know (a newer LBD wrote them): kept (20.17)
+        try:
+            old = json.loads(_attr_str(g, "spec", "", Path(f.filename)) or "{}")
+        except json.JSONDecodeError:
+            old = {}
+        kept = {k: v for k, v in old.items() if k not in PLOT_SPEC_KEYS} if isinstance(old, dict) else {}
+        if kept:
+            new = json.loads(changes["spec"])
+            changes = {**changes, "spec": _json_text({**kept, **new}, "spec")}
     for key, text in changes.items():
         if text is None:
             if key in g.attrs:
@@ -2098,7 +2113,8 @@ def _read_header(f: h5py.File, path: Path) -> Dataset:
         _warn(f"{path.name} has no /meta group (the format requires one); reading it without metadata")
     if "plot" in f:
         g = f["plot"]
-        d._plot = _attr_json(g, "spec", path)
+        spec = _attr_json(g, "spec", path)
+        d._plot, d._plot_unknown = _split_spec(spec, path)
         d._style = _attr_json(g, "style", path)
         d._style_name = _attr_str(g, "style_name", "", path) or None
         d.matplotlib = _attr_str(g, "matplotlib", "", path) or None
@@ -2638,7 +2654,9 @@ def _json_text(obj: Any, what: str) -> str:
         raise LBDError(f"{what} can't be stored as JSON: {e}") from None
 
 
-def _plot_json(spec: Any, what: str) -> str:
+def _plot_json(spec: Any, what: str, kept: Optional[Mapping[str, Any]] = None) -> str:
+    """The saved view as JSON text, checked. `kept`: settings read from the file that this LBD
+    doesn't know (plan 20.17); written back as they were, unless `spec` sets the same key."""
     if not isinstance(spec, Mapping):
         raise LBDError(f"{what} must be a dict of plot settings, not {type(spec).__name__}")
     unknown = sorted(str(k) for k in spec if k not in PLOT_SPEC_KEYS)
@@ -2648,7 +2666,7 @@ def _plot_json(spec: Any, what: str) -> str:
     if ann is not None and not (isinstance(ann, list) and all(isinstance(a, Mapping) for a in ann)):
         raise LBDError(f"{what}: annotations must be a list of objects such as "
                        '{"method": "axvline", "args": [1.0]}')
-    return _json_text(dict(spec), what)
+    return _json_text({**dict(kept or {}), **dict(spec)}, what)
 
 
 def _style_json(style: Any, what: str) -> str:
@@ -3062,12 +3080,20 @@ def _attr_json(obj: h5py.Group, key: str, path: Path) -> Optional[Dict[str, Any]
     if not isinstance(data, dict):
         _warn(f"{path.name}: /plot/{key} must be a JSON object, not {type(data).__name__}; ignored")
         return None
-    if key == "spec":
-        unknown = sorted(k for k in data if k not in PLOT_SPEC_KEYS)
-        if unknown:
-            _warn(f"{path.name}: the saved view has unknown setting(s) {unknown}; they are ignored")
-            data = {k: v for k, v in data.items() if k in PLOT_SPEC_KEYS}
     return data
+
+
+def _split_spec(spec: Optional[Dict[str, Any]], path: Path) -> Tuple[Optional[Dict[str, Any]], Dict[str, Any]]:
+    """A saved view read from a file: (the settings this LBD knows, the ones it doesn't). The
+    unknown ones (written by a newer LBD) are kept and written back unchanged, never drawn
+    (plan 20.17: a view saved by an older LBD must not lose them)."""
+    if spec is None:
+        return None, {}
+    unknown = {k: v for k, v in spec.items() if k not in PLOT_SPEC_KEYS}
+    if unknown:
+        _warn(f"{path.name}: the saved view has setting(s) {sorted(unknown)} that this LBD doesn't know "
+              "(a newer LBD wrote them); they are kept in the file but not used")
+    return {k: v for k, v in spec.items() if k in PLOT_SPEC_KEYS}, unknown
 
 
 def _contiguous(arr: np.ndarray) -> np.ndarray:

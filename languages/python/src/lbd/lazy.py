@@ -304,7 +304,7 @@ def save_in_place(d: Dataset) -> Path:
     source = d._source
     _check_text(d.title, "title")
     _check_text(d.description, "description")
-    plot_json = None if d.plot is None else _plot_json(d.plot, "plot")
+    plot_json = None if d.plot is None else _plot_json(d.plot, "plot", d._plot_unknown)
     style_json = None if d.style is None else _style_json(d.style, "style")
     style_name = None if d.style_name is None else _check_style_name(d.style_name)
     with h5py.File(f"lbd-meta-check-{id(d)}", "w", driver="core", backing_store=False) as scratch:

@@ -209,6 +209,17 @@ def test_put_file_plot_checks(client, data_dir):
     assert r.status_code == 200 and r.json()["style_name"] == "thesis"
 
 
+
+def test_save_view_keeps_settings_this_lbd_does_not_know(client, data_dir):
+    """A view saved by a newer LBD keeps its settings when this viewer saves the view (plan 20.17)."""
+    p = data_dir / "curve.lbd"
+    with h5py.File(p, "r+") as f:
+        f.require_group("plot").attrs["spec"] = json.dumps({"kind": "curve", "limits": {"x": [0, 1]}})
+    client.put("/api/file/plot", json={"path": str(p), "spec": {"kind": "curve", "title": "T"}}).raise_for_status()
+    with h5py.File(p, "r") as f:
+        assert json.loads(f["plot"].attrs["spec"]) == {"kind": "curve", "title": "T", "limits": {"x": [0, 1]}}
+
+
 # ---- render / export --------------------------------------------------------------------------
 
 
