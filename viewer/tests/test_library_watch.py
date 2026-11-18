@@ -19,7 +19,12 @@ def _small_file(path, title):
     d.save(path)
 
 
-def _wait_for(condition, seconds):
+WAIT = 20.0   # seconds; only a limit: each test goes on as soon as what it waits for happened
+
+
+def _wait_for(condition, seconds: float = WAIT):
+    """Wait until `condition()` holds (True), or `seconds` passed (False). The limit is generous for
+    a busy computer: limits of 3 to 10 s failed under load (plan 19, 19.2; plan 20, 20.10)."""
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         if condition():
@@ -46,7 +51,7 @@ def running(tmp_path, folder):
         prepare(ix)
         made.append(ix)
         ix.start()
-        assert _wait_for(lambda: ix.status["scans"] >= 1, 10), "the first full check didn't finish"
+        assert _wait_for(lambda: ix.status["scans"] >= 1), "the first full check didn't finish"
         return ix
 
     yield start
@@ -60,20 +65,19 @@ def _listed(ix, title):
 
 def test_a_new_file_appears_by_notification(running, folder, monkeypatch):
     """Found by the system's notification, not by the full check: that one is set to once an hour.
-    About a second here; the generous wait is for a busy computer (it failed under load with a
-    3 s limit: plan 19, 19.2)."""
+    About a second here."""
     monkeypatch.setattr(library_watch, "FULL_EVERY", 3600.0)      # no full check meanwhile
     ix = running()
     assert ix.status["watching"] == [{"path": str(folder.resolve()), "how": "notifications", "every": None, "reason": ""}]
     scans = ix.status["scans"]
     t0 = time.monotonic()
     _small_file(folder / "sub" / "new.lbd", "Noticed")
-    assert _wait_for(lambda: _listed(ix, "Noticed"), 20), "the new file wasn't noticed"
+    assert _wait_for(lambda: _listed(ix, "Noticed")), "the new file wasn't noticed"
     print(f"\nnoticed after {time.monotonic() - t0:.2f} s")
     scans = ix.status["scans"]
     shutil.rmtree(folder / "sub")                                    # a folder removed: its files go
-    assert _wait_for(lambda: not _listed(ix, "Noticed"), 20)
-    assert _wait_for(lambda: ix.status["scans"] > scans, 20) and _listed(ix, "First")
+    assert _wait_for(lambda: not _listed(ix, "Noticed"))
+    assert _wait_for(lambda: ix.status["scans"] > scans) and _listed(ix, "First")
 
 
 def test_a_failing_observer_falls_back_to_timed_checks(running, folder, monkeypatch):
@@ -88,7 +92,7 @@ def test_a_failing_observer_falls_back_to_timed_checks(running, folder, monkeypa
     assert watch["how"] == "timed" and watch["every"] == 0.5
     assert "notifications couldn't start: no notifications on this drive" in watch["reason"]
     _small_file(folder / "timed.lbd", "Timed")
-    assert _wait_for(lambda: _listed(ix, "Timed"), 3)
+    assert _wait_for(lambda: _listed(ix, "Timed"))
 
 
 def test_an_observer_that_stops_falls_back_to_timed_checks(running, folder, monkeypatch):
@@ -100,7 +104,7 @@ def test_an_observer_that_stops_falls_back_to_timed_checks(running, folder, monk
     watch.observer.stop()                                            # as when the system ends it
     watch.observer.join(timeout=5)
     _small_file(folder / "later.lbd", "Later")
-    assert _wait_for(lambda: _listed(ix, "Later"), 3)
+    assert _wait_for(lambda: _listed(ix, "Later"))
     assert ix.status["watching"][0]["how"] == "timed" and ix.status["watching"][0]["reason"] == "notifications stopped"
 
 
@@ -114,7 +118,7 @@ def test_the_full_check_finds_a_file_whose_notice_was_lost(running, folder, monk
 
     ix = running(lambda ix: setattr(ix.watcher, "accept", drop))
     _small_file(folder / "lost.lbd", "Lost notice")
-    assert _wait_for(lambda: _listed(ix, "Lost notice"), 5), "the full check didn't find it"
+    assert _wait_for(lambda: _listed(ix, "Lost notice")), "the full check didn't find it"
     assert lost, "the notice wasn't suppressed: the test proves nothing"
 
 

@@ -272,5 +272,9 @@ def test_the_strips_are_drawn_again_when_the_theme_changes(viewer, new_page):
     }"""
     page.emulate_media(color_scheme="dark")
     expect(page.locator("html")).to_have_attribute("data-theme", "dark")
-    page.wait_for_timeout(300)
-    assert top.evaluate(light_ink) > 0.03                                 # bars in the light ink, not only the frame
+    # bars in the light ink, not only the frame: once drawn again, not after a fixed wait (20.10)
+    for _ in range(100):
+        if (ink := top.evaluate(light_ink)) > 0.03:
+            break
+        page.wait_for_timeout(100)
+    assert ink > 0.03, f"the strip wasn't drawn again in the dark theme's ink ({ink:.3f})"
