@@ -8,6 +8,7 @@ import shutil
 
 import httpx
 import lbd
+from pageui import as_another_program
 from playwright.sync_api import Page, expect
 from test_library_e2e import every_file, lib_row, rows, shows, status
 
@@ -157,7 +158,7 @@ def test_duplicate_as_new_measurement_and_missing_labels(viewer, library_files, 
     pick(page, "Add a tag", "keep me")
     eventually(lambda: len(api_rows(viewer, tags="keep me")), 1)
     target = next(viewer.data.rglob("late resonator.lbd"))
-    target.unlink()
+    as_another_program(target.unlink)               # once its labels are written into it
     missing = page.locator(".library-labels").get_by_role("button", name=re.compile(r"Missing files: 1"))
     expect(missing).to_be_visible(timeout=15_000)
     missing.click()

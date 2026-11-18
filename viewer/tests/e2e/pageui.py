@@ -2,6 +2,7 @@
 open a file, pick a menu entry, switch to a page, double-click a file in Explorer / Finder."""
 
 import re
+import time
 
 import httpx
 from playwright.sync_api import Page, expect
@@ -9,6 +10,24 @@ from playwright.sync_api import Page, expect
 
 def exactly(name: str) -> re.Pattern:
     return re.compile(rf"^{re.escape(name)}$")
+
+
+def as_another_program(action, seconds: float = 20.0):
+    """Delete or write a data file as another program would, once the viewer has let go of it.
+
+    On Windows a file can't be deleted or written while any program has it open, and the viewer
+    opens a new or changed file by itself a moment later: the Library reads its details, a
+    preview is drawn, labels are written into it. On a busy computer that moment comes later, so
+    a plain delete could meet it (a test that failed under load, plan 20, 20.10). `lbd`'s own
+    `save` waits the same way. Tries again until the file is free, then the error."""
+    deadline = time.monotonic() + seconds
+    while True:
+        try:
+            return action()
+        except PermissionError:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(0.1)
 
 
 def row(page: Page, name: str):
