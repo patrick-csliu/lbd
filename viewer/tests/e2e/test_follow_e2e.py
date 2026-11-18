@@ -5,6 +5,8 @@ screen (measured: Std of the traces left 19 % of it in view, a Bars slider 10 %)
 stays exactly as it is, to compare before and after; a map keeps its colour range too. Zooming
 turns it off, Reset view on; Settings → Explore chooses how a new panel starts."""
 
+import re
+
 import httpx
 import lbd
 import numpy as np
@@ -81,14 +83,42 @@ def test_off_the_view_stays_for_comparing(traces, new_page):
     assert shows_all(on)
 
 
-def test_zooming_turns_it_off_and_reset_view_on(traces, new_page):
+def test_zooming_turns_it_off_reset_view_keeps_it_a_double_click_turns_it_on(traces, new_page):
+    """Plan 20.14: zooming turns Follow the data off; Reset view (a click, the key 0) shows all of
+    the data and leaves the switch as it was; a double-click on Reset view turns it on; a
+    double-click on the plot does nothing (its first click places a cursor)."""
     page = new_page("Explore")
     meta = frames(page, lambda: row(page, "traces.lbd").dblclick())
     page.mouse.move(*at(page, meta, 0.5, -6))
-    frames(page, lambda: page.mouse.wheel(0, -400))
+    zoomed = frames(page, lambda: page.mouse.wheel(0, -400))
     expect(switch(page)).to_have_attribute("aria-pressed", "false")
-    frames(page, lambda: explore(page).get_by_role("button", name="Reset view").click())
-    expect(switch(page)).to_have_attribute("aria-pressed", "true")
+    page.mouse.dblclick(*at(page, zoomed, 0.5, -6))                    # the plot: nothing
+    page.wait_for_timeout(600)
+    expect(switch(page)).to_have_attribute("aria-pressed", "false")
+    whole = frames(page, lambda: explore(page).get_by_role("button", name="Reset view").click())
+    assert shows_all(whole) and shows_all(whole, axis=0)
+    expect(switch(page)).to_have_attribute("aria-pressed", "false")     # a click keeps the switch
+    page.mouse.move(*at(page, whole, 0.5, -6))
+    frames(page, lambda: page.mouse.wheel(0, -400))
+    explore(page).get_by_label(re.compile("^Plot: click for a cursor")).focus()
+    frames(page, lambda: page.keyboard.press("0"))                      # the key 0: the same
+    expect(switch(page)).to_have_attribute("aria-pressed", "false")
+    explore(page).get_by_role("button", name="Reset view").dblclick()
+    expect(switch(page)).to_have_attribute("aria-pressed", "true")      # a double-click turns it on
+
+
+def test_off_other_data_choices_keep_the_view_the_plot_type_shows_all(traces, new_page):
+    """Plan 20.14: with Follow off, another data choice (here one curve instead of one per power)
+    keeps the view exactly; another plot type always shows all of the data."""
+    page = new_page("Explore")
+    meta = frames(page, lambda: row(page, "traces.lbd").dblclick())
+    page.mouse.move(*at(page, meta, 0.5, -6))
+    zoomed = frames(page, lambda: page.mouse.wheel(0, -400))
+    one = frames(page, lambda: explore(page).get_by_label("One curve per").select_option("none"))
+    assert one["xlim"] == pytest.approx(zoomed["xlim"]) and one["ylim"] == pytest.approx(zoomed["ylim"])
+    frames(page, lambda: explore(page).get_by_label("One curve per").select_option("power"))
+    as_map = frames(page, lambda: explore(page).get_by_label("Plot type").select_option("heatmap"))
+    assert shows_all(as_map) and shows_all(as_map, axis=0)
 
 
 def test_a_bars_slider_shows_all_of_the_new_bars_or_keeps_the_view(states, new_page):
@@ -137,3 +167,27 @@ def test_the_setting_chooses_how_a_new_panel_starts(viewer, traces, new_page):
     expect(switch(page)).to_have_attribute("aria-pressed", "false")
     after = add_operation(page, "Std of the traces")
     assert after["ylim"] == pytest.approx(first["ylim"])
+
+
+def test_off_no_operation_changes_the_view(viewer, new_page):
+    """Found by the user (2026-11-17): with Follow off, operations still rescaled the view. Each
+    operation that changed the axis's unit or prefix ("what it measures") showed all of it. Off,
+    the view stays: the same numbers, converted when only the prefix changed (V → mV)."""
+    d = lbd.Dataset(title="Volts")
+    d.add_axis("t", np.linspace(0, 1, 200), unit="s")
+    d.add_value("v", 5 + 1e-3 * np.sin(np.linspace(0, 12, 200)), axes="t", unit="V")
+    d.save(viewer.data / "volts.lbd")
+    page = new_page("Explore")
+    first = frames(page, lambda: row(page, "volts.lbd").dblclick())
+    switch(page).click()
+    expect(switch(page)).to_have_attribute("aria-pressed", "false")
+    mean = add_operation(page, "Subtract the mean")                      # now ±1 mV: shown in mV
+    r = mean["factors"]["y"] / first["factors"]["y"]
+    assert r == pytest.approx(1000)
+    assert mean["ylim"] == pytest.approx([y * r for y in first["ylim"]])  # the same numbers, in mV
+    assert mean["xlim"] == pytest.approx(first["xlim"])
+    norm = add_operation(page, "Normalize")                              # another unit: kept as it is
+    assert norm["ylim"] == pytest.approx(mean["ylim"]) and norm["xlim"] == pytest.approx(first["xlim"])
+    expect(switch(page)).to_have_attribute("aria-pressed", "false")
+    on = frames(page, lambda: switch(page).click())                      # on again: all of the new data
+    assert shows_all(on)

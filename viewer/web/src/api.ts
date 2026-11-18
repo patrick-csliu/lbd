@@ -776,10 +776,15 @@ export interface ExploreFrameMeta {
   equal?: boolean; // equal axes: xlim and ylim are what the server made of the view asked for
   /** the view asked for, before equal axes widened it */
   asked?: [[number, number], [number, number]];
-  /** A map with a slider: where its colour range comes from, and while every slice's range is
-   *  worked out (crange.py) how far it is, or why it failed. */
   /** a map's colour range as drawn: sent back as fixed while the panel keeps its view (19.13) */
   clim_shown?: [number, number] | null;
+  /** plot units per stored unit (the axes' prefixes): a kept view is converted when they change */
+  factors?: { x: number; y: number };
+  /** what each axis shows without its unit prefix: equal across two pictures when only the
+   *  prefix changed, so a kept view converts exactly (20.14) */
+  quantities?: { x: string; y: string };
+  /** A map with a slider: where its colour range comes from, and while every slice's range is
+   *  worked out (crange.py) how far it is, or why it failed. */
   crange?: { from: "slice" | "all" | "histogram" | "scatter"; state?: "working" | "failed"; fraction?: number; slices?: number; error?: string | null; grow?: boolean } | null;
 }
 

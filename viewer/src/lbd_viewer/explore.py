@@ -24,6 +24,7 @@ import io
 import dataclasses
 import functools
 import json
+import math
 import re
 import secrets
 import threading
@@ -42,7 +43,7 @@ import lbd
 from lbd.plot import render as rnd
 from lbd.plot.reduce import STATS, CurvePyramid, MapPyramid, cell_edges, curve_minmax, in_view, occupied_points, thin_in_order
 from lbd.plot.style import Style
-from lbd.plot.units import prefix_scale
+from lbd.plot.units import PREFIXES, prefix_scale
 
 from . import crange as crange_mod, equations, kinds, memory, summaries
 from . import operations as ops_mod
@@ -1453,6 +1454,10 @@ class ExploreSession:
             "full": [list(self.full[0]), list(self.full[1])],
             "note": note, "reduced": reduced, "stat": stat, "draft": draft, "ops": self.ops_info(),
             "hidden": hidden, "empty": empty, "sync": self.sync_keys(),
+            # plot units per stored unit (the axes' unit prefixes) and what each axis shows without its
+            # prefix: when only the prefix changed (5 V → 5000 mV), a view kept with Follow the data
+            # off is converted with the factors (20.14); worked out from the factor, not from text
+            "factors": self.factors(), "quantities": self.quantities(),
             "crange": self.crange_state(), "clim_shown": self.clim_shown(), "strips": self.view.strips, **self.view.meta(),
             "ms": {"wait": round((t1 - t0) * 1000, 1), "reduce": round((t2 - t1) * 1000, 1),
                    "draw": round((t3 - t2) * 1000, 1), "encode": round((t4 - t3) * 1000, 1)},
@@ -1460,6 +1465,19 @@ class ExploreSession:
         return body, meta
 
     @_locked
+    def factors(self) -> Dict[str, float]:
+        """Plot units per stored unit of each axis (its unit prefix): 1e-9 for GHz of Hz."""
+        return {"x": float(getattr(self.model, "xf", 1.0) or 1.0), "y": float(getattr(self.model, "yf", 1.0) or 1.0)}
+
+    def quantities(self) -> Dict[str, str]:
+        """What each axis shows, without the unit prefix LBD chose for it: the sync key with the
+        prefix taken off the unit (`Frequency (GHz)` → `Frequency (Hz)`). Two pictures whose
+        quantities are equal differ at most by the prefix, so their limits convert exactly
+        (20.14). The prefix comes from the factor, never guessed from the text."""
+        keys, factors = self.sync_keys(), self.factors()
+        return {axis: _without_prefix(keys.get(axis, ""), factors[axis], unit_only=(axis == "y" and self.kind != "heatmap"))
+                for axis in ("x", "y")}
+
     def sync_keys(self) -> Dict[str, str]:
         """What panels must share to follow each other's zoom (plan 4): the horizontal axis as
         drawn (its label, unit prefix included: an equation or an FFT changes it), and the
@@ -1644,3 +1662,22 @@ class Sessions:
 
     def __len__(self) -> int:
         return len(self._by_id)
+
+
+def _without_prefix(key: str, factor: float, unit_only: bool = False) -> str:
+    """`key` (an axis label "Frequency (GHz)", or a unit alone "mV") with the unit prefix that
+    `factor` (plot units per stored unit, e.g. 1e-9) stands for taken off: "Frequency (Hz)", "V".
+    Unchanged when the factor is 1 or the unit doesn't start with that prefix."""
+    if not factor or factor == 1.0:
+        return key
+    exponent = -round(math.log10(factor))
+    prefix = next((p for p, e in PREFIXES.items() if e == exponent and p), None)
+    if prefix is None:
+        return key
+    if unit_only:
+        return key[len(prefix):] if key.startswith(prefix) and len(key) > len(prefix) else key
+    m = re.search(r"\(([^()]*)\)\s*$", key)
+    if not m or not m.group(1).startswith(prefix) or len(m.group(1)) == len(prefix):
+        return key
+    return key[:m.start(1)] + m.group(1)[len(prefix):] + key[m.end(1):]
+

@@ -61,7 +61,8 @@ remembered in this browser.
 | Turn the mouse wheel | Zooms in or out around the mouse. **Shift**: only horizontally; **Alt**: only vertically. |
 | Drag with the left button | Zooms to the box you drew. A flat box zooms one axis only. |
 | Drag with the right or middle button | Moves the view. |
-| Double-click | Shows all the data again (also **⟲ Reset view**). |
+| **⟲ Reset view**, **0** or **Home** | Shows all the data again. **Follow the data** stays as it was. |
+| Double-click **⟲ Reset view** | Shows all the data and turns **Follow the data** on. |
 | Click | Puts cursor 1 on the nearest stored point (curves) or on the cell (maps), see [Reading values](#reading-values). |
 | Right-click | A menu: cursors, Max, Min, Peak, cuts, show everything. |
 | **⇔ Limits**, then type in **Horizontal** / **Vertical** *from … to* | Shows exactly that range. Empty boxes mean "to the end of the data". |
@@ -82,9 +83,22 @@ An operation, a slider, other traces or new data from a measurement change what 
 - **Off**: the view stays exactly as it is, and a map keeps its colours (a colour means the same
   number as before), so you can compare before and after.
 
-Zooming, panning or typing **Limits** turns it off: your view stays. **⟲ Reset view**, **0** or a
-double-click show all the data and turn it on again. A change that gives the axes another meaning
-(an FFT turns time into frequency) shows all of the new data either way. How a new panel starts:
+Zooming, panning or typing **Limits** turns it off: your view stays. **⟲ Reset view** or **0**
+show all the data and leave the switch as it is; a double-click on **⟲** shows all the data and
+turns it on. A double-click on the plot does nothing (its first click places a cursor).
+
+What follows the switch and what doesn't:
+
+| Change | The view |
+|---|---|
+| Log / linear scale, ⇅ Swap the axes, another plot type | always shows all of the new data |
+| Everything else: another value or one more, the horizontal or vertical axis, sliders, traces, All, how complex data is shown, a plot type's own choices (groups, bins …), every operation and equation, new data in a file being measured | **Follow the data** decides: on, all of the new data; off, the view stays exactly as it is |
+| Look only: colour map, Show points, Grid, values on the bars, digits | never moves the view |
+
+With the switch off, a change of only an axis's unit prefix (Subtract the mean: 5 V becomes
+5000 mV) converts the view, so the same data stays in view. After an operation that gives an axis
+another quantity (an FFT turns time into frequency), the old numbers stay: press ⟲ to see the new
+axis. Cursors at old numbers go when an axis shows another quantity. How a new panel starts:
 Settings → Explore → **When the data changes**.
 
 ## Choosing traces
@@ -287,7 +301,7 @@ go down from zero.
 
 - **Turning it:** drag on the plot; the server draws each new angle. **Elevation** and **Azimuth** show
   the angle and can be typed in, and **Default angle** brings the style's back. The arrow keys turn by
-  5° (with Shift 15°), `Home`, `0` or a double-click go back. The wheel zooms. Above 32 × 32 bars a
+  5° (with Shift 15°), `Home`, `0` or **⟲ Reset view** go back. The wheel zooms. Above 32 × 32 bars a
   quicker picture is shown while turning, and the sharp one follows when the mouse rests.
 - **Complex values** start as **Re and Im**, two pictures turning together on one vertical scale. The
   other choice of this type is **Height |z|, colour the phase**, with a phase colour bar; the usual

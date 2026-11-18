@@ -124,45 +124,45 @@ def test_equations_with_their_legend_and_messages(sweep, cfg, new_page):
     expect(ops(page).get_by_label("Equation for y")).to_have_value("y * 2 + power")
 
 
-def test_a_new_equation_shows_that_axis_whole_and_removes_the_cursors(sweep, new_page):
-    """Plan 11: the old limits of an axis whose equation changed mean nothing, so that axis shows
-    all its data; the other axis keeps its zoom. An operation that keeps the axes keeps the zoom;
-    one that changes what an axis measures (FFT) shows that axis whole."""
+def test_a_new_equation_follows_the_switch_and_removes_the_cursors(sweep, new_page):
+    """Plans 11 and 20.14: following the data, an equation shows all of its new numbers; with
+    Follow off (a zoom turns it off) the view stays exactly as it is, also across an operation.
+    The cursors (at the old numbers) go either way."""
     page = new_page("Explore")
     meta = frames(page, lambda: row(page, "sweep.lbd").dblclick())
     page.mouse.click(*at(page, meta, 20, 2))                           # a cursor, at the old numbers
     expect(explore(page).locator(".explore-pick").first).to_contain_text("t = 20")
-    page.mouse.move(*at(page, meta, 20, 2))
-    zoomed = frames(page, lambda: page.mouse.wheel(0, -600))
-    assert zoomed["xlim"][1] - zoomed["xlim"][0] < 40
     ops(page).locator(".equations > summary").click()
     box = ops(page).get_by_label("Equation for x")
     box.fill("x * 10")
-    after = frames(page, lambda: box.press("Enter"))
-    assert after["xlim"][0] <= 0 and after["xlim"][1] >= 490            # x: all of the new numbers
-    assert after["ylim"] == pytest.approx(zoomed["ylim"])               # y: the zoom kept
+    after = frames(page, lambda: box.press("Enter"))                   # Follow on: all of the new numbers
+    assert after["xlim"][0] <= 0 and after["xlim"][1] >= 490
     expect(explore(page).locator(".cursor-panel")).to_contain_text("Click the plot for cursor 1")   # cursors gone
 
+    page.mouse.move(*at(page, after, 200, 2))
+    zoomed = frames(page, lambda: page.mouse.wheel(0, -600))           # Follow off
     box = ops(page).get_by_label("Equation for y")
     box.fill("y * 100")
     after_y = frames(page, lambda: box.press("Enter"))
-    assert after_y["ylim"][0] <= 0 and after_y["ylim"][1] >= 400
-    assert after_y["xlim"] == pytest.approx(after["xlim"])
-
-    page.mouse.move(*at(page, after_y, 200, 200))
-    zoomed = frames(page, lambda: page.mouse.wheel(0, -600))
-    smooth = add(page, "Smooth")                                       # the axes stay what they were
+    assert after_y["xlim"] == pytest.approx(zoomed["xlim"]) and after_y["ylim"] == pytest.approx(zoomed["ylim"])
+    smooth = add(page, "Smooth")                                       # an operation: kept too
     assert smooth["xlim"] == pytest.approx(zoomed["xlim"]) and smooth["ylim"] == pytest.approx(zoomed["ylim"])
 
 
-def test_an_fft_shows_its_frequency_axis_whole(sweep, new_page):
+def test_an_fft_follows_the_switch(sweep, new_page):
+    """Following the data, an FFT shows its whole frequency axis; with Follow off (20.14) the view
+    stays as it was (Reset view shows the spectrum)."""
     page = new_page("Explore")
-    meta = frames(page, lambda: row(page, "sweep.lbd").dblclick())
-    page.mouse.move(*at(page, meta, 20, 2))
-    zoomed = frames(page, lambda: page.mouse.wheel(0, -600))
+    frames(page, lambda: row(page, "sweep.lbd").dblclick())
     fft = add(page, "FFT")
-    assert fft["xlim"] != pytest.approx(zoomed["xlim"])
     assert fft["xlim"][0] <= 0.01 and fft["xlim"][1] >= 0.49           # 0 … 0.5 per step: the whole spectrum
+
+    page2 = new_page("Explore")
+    meta = frames(page2, lambda: row(page2, "sweep.lbd").dblclick())
+    page2.mouse.move(*at(page2, meta, 20, 2))
+    zoomed = frames(page2, lambda: page2.mouse.wheel(0, -600))
+    kept = add(page2, "FFT")
+    assert kept["xlim"] == pytest.approx(zoomed["xlim"]) and kept["ylim"] == pytest.approx(zoomed["ylim"])
 
 
 def test_a_new_z_equation_lets_the_colours_follow(small_map, new_page):

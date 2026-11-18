@@ -333,6 +333,8 @@ export default function ExploreView({
   const onOpenedRef = useRef(onOpened);
   onOpenedRef.current = onOpened;
   const specRef = useRef(spec);
+  // the last drawn plot's resolved spec and kind (another kind or swapped axes always show all, 20.14)
+  const resolvedRef = useRef<(PlotSpec & { kind?: string }) | null>(null);
   specRef.current = spec;
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -658,14 +660,31 @@ export default function ExploreView({
       })
       .then(async (f) => {
         if (session.current !== sid) return;
-        // an operation changed what an axis measures (FFT: time → frequency, d/dx, normalize):
-        // show all of that axis, and the cursors (at the old numbers) go
+        // an operation changed what an axis measures (FFT: time → frequency, d/dx, normalize) or
+        // its unit prefix: following the data, show all of that axis; keeping the view (Follow
+        // off, 19.13), keep it: the same numbers stay in view, converted when only the prefix
+        // changed (V → mV). The cursors (at the old numbers) go either way.
         const was = frame.current?.meta.sync, now = f.meta.sync;
         if (check && !all && was && now && (was.x !== now.x || was.y !== now.y)) {
-          resetAxes.current = { x: resetAxes.current.x || was.x !== now.x, y: resetAxes.current.y || was.y !== now.y };
           if (cursorsRef.current.at.length) clearCursorsRef.current();
-          dirty.current = true;
-          return; // asked again (finally), with that axis whole
+          if (followDataRef.current) {
+            resetAxes.current = { x: resetAxes.current.x || was.x !== now.x, y: resetAxes.current.y || was.y !== now.y };
+            dirty.current = true;
+            return; // asked again (finally), with that axis whole
+          }
+          // only the unit prefix changed (the server's quantity without the prefix is the same: exact,
+          // 20.14): the same data stays in view, its numbers converted; another unit or quantity
+          // (normalize, FFT): the numbers kept as they are
+          const fw = frame.current?.meta.factors, fn = f.meta.factors, w = wanted.current;
+          const qw = frame.current?.meta.quantities, qn = f.meta.quantities;
+          const rx = fw && fn && qw && qn && was.x !== now.x && qw.x === qn.x ? fn.x / fw.x : 1;
+          const ry = fw && fn && qw && qn && was.y !== now.y && qw.y === qn.y ? fn.y / fw.y : 1;
+          if (w && (rx !== 1 || ry !== 1)) {
+            const scaled = (lim: [number, number], r: number) => [lim[0] * r, lim[1] * r] as [number, number];
+            wanted.current = { ...moreOf(w), xlim: scaled(w.xlim, rx), ylim: scaled(w.ylim, ry) };
+            dirty.current = true;
+            return; // asked again with the same numbers in the new prefix
+          }
         }
         if (reset.x || reset.y) {
           resetAxes.current = { x: resetAxes.current.x && !reset.x, y: resetAxes.current.y && !reset.y };
@@ -884,14 +903,16 @@ export default function ExploreView({
     },
     [paint, request, paintOverlay],
   );
-  /** The user shows this view (or all the data): panels that follow this one are told. */
+  /** The user shows this view (or all the data): panels that follow this one are told. A zoom
+   * of the user's own turns Follow the data off; showing everything leaves it as it was, unless
+   * `follow` (a double-click on Reset view) turns it on (20.14). */
   const setView = useCallback(
-    (v: View | null) => {
+    (v: View | null, follow = false) => {
       if (v === null) heldClim.current = null; // all of the data: its own colour range too
       showView(v);
       onUserViewRef.current?.(v);
-      // a zoom of the user's own keeps the view from now on; showing everything follows the data (19.13)
-      if ((v === null) !== followDataRef.current) onFollowDataRef.current(v === null);
+      if (v !== null && followDataRef.current) onFollowDataRef.current(false);
+      if (v === null && follow && !followDataRef.current) onFollowDataRef.current(true);
     },
     [showView],
   );
@@ -1009,6 +1030,7 @@ export default function ExploreView({
           reopened.current = null;
           setOpens((k) => k + 1);
           setOpened(o);
+          resolvedRef.current = { ...o.spec, kind: o.kind };
           onOpenedRef.current(o);
           // notes about what is drawn (a variable sweep against its point number …): in the panel, not a red toast
           if (o.warnings.length) setNote(o.warnings.map((w) => w.replace(/^[^:]*\.lbd: /, "")).join(" "));
@@ -1096,11 +1118,17 @@ export default function ExploreView({
         setOpened(o);
         onOpenedRef.current(o);
         if (o.warnings.length) onErrorRef.current(o.warnings.join(" "));
-        // (a histogram's bins follow its numbers, so another slice has other limits)
         const slicesOnly = onlySlicesDiffer(before, specRef.current);
         if (!slicesOnly) heldClim.current = null; // another plot: its own colour range
-        // a slider moved: the view stays unless it follows the data (19.13)
-        const keep = slicesOnly && o.kind !== "histogram" && !followDataRef.current && wanted.current;
+        // Another plot type or swapped axes always show all of the data; any other change keeps
+        // the view exactly while Follow the data is off (20.14: another value, axis, slider,
+        // complex mode, a plot type's own choices); following the data, all of it.
+        // (compared as drawn: the resolved spec of the last picture and of this one)
+        const was = resolvedRef.current, now = o.spec;
+        const swapped = !!was?.x && !!was?.y && was.x !== was.y && was.x === now.y && was.y === now.x;
+        const forced = !!was && (was.kind !== o.kind || swapped);
+        resolvedRef.current = { ...now, kind: o.kind };
+        const keep = !forced && !followDataRef.current && wanted.current;
         const more = wanted.current && kindOf(o.kind).axes === "3d" ? moreOf(wanted.current) : {};       // a 3D plot's angle stays
         wanted.current = keep || { ...more, xlim: o.full[0], ylim: o.full[1] };
         dirty.current = true; // the last picture shows the old settings, even where the view is the same
@@ -1128,11 +1156,12 @@ export default function ExploreView({
       showAll.current = true;
     // following the data: every change (operations, equations, traces …) shows all of the new data (19.13)
     if (followDataRef.current) showAll.current = true;
-    // a new equation for x or y: that axis measures something else now (old limits mean nothing)
+    // a new equation for x or y: that axis measures something else now
     const eb = before.equations ?? {}, ea = settings.equations ?? {};
     const ex = (eb.x ?? "") !== (ea.x ?? ""), ey = (eb.y ?? "") !== (ea.y ?? "");
     if (ex || ey) {
-      resetAxes.current = { x: resetAxes.current.x || ex, y: resetAxes.current.y || ey };
+      // following the data: that axis whole; keeping the view (Follow off): kept (19.13)
+      if (followDataRef.current) resetAxes.current = { x: resetAxes.current.x || ex, y: resetAxes.current.y || ey };
       if (cursorsRef.current.at.length) clearCursorsRef.current();
     }
     checkAxes.current = true;
@@ -1604,8 +1633,8 @@ export default function ExploreView({
           aria-label="Follow the data"
           aria-pressed={followData}
           onClick={() => {
-            onFollowDataRef.current(!followData);
-            if (!followData) setView(null); // on again: all of the data now
+            if (!followData) setView(null, true); // on again: all of the data now
+            else onFollowDataRef.current(false);
           }}
           title={
             followData
@@ -1615,7 +1644,13 @@ export default function ExploreView({
         >
           <Icon name="follow" />
         </button>
-        <button className="ib" onClick={() => setView(null)} aria-label="Reset view" title="Reset view: all the data, and follow it again (key 0, or double-click the plot)">
+        <button
+          className="ib"
+          onClick={() => (kindOf(kindRef.current).axes === "3d" ? setAngle(null) : setView(null))}
+          onDoubleClick={() => setView(null, true)}
+          aria-label="Reset view"
+          title="Reset view: all the data (key 0). Double-click: all the data, and follow it again"
+        >
           <Icon name="reset" />
         </button>
         {meta && kindOf(kindOfPanel).axes === "2d" && (
@@ -1768,7 +1803,6 @@ export default function ExploreView({
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerLeave={() => setMouse(null)}
-          onDoubleClick={() => (kindOf(kindRef.current).axes === "3d" ? setAngle(null) : setView(null))}
           onContextMenu={(e) => e.preventDefault()}
           onKeyDown={onKeyDown}
           tabIndex={0}

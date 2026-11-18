@@ -9,8 +9,15 @@ from playwright.sync_api import Page, expect
 
 
 def open_styles(page: Page, preset: str = "default") -> None:
-    page.locator("nav.pages.secondary").get_by_role("button", name="Styles", exact=True).click()
-    page.locator(".style-list").get_by_role("button", name=re.compile(rf"^{re.escape(preset)}")).click()
+    """The Styles page with `preset` shown, once its settings have arrived (typing earlier would be
+    replaced by them)."""
+    def loaded(r):
+        return r.request.method == "GET" and r.url.split("?")[0].endswith(f"/api/styles/{preset}")
+
+    with page.expect_response(loaded):
+        page.locator("nav.pages.secondary").get_by_role("button", name="Styles", exact=True).click()
+        if preset != "default":
+            page.locator(".style-list").get_by_role("button", name=re.compile(rf"^{re.escape(preset)}")).click()
     expect(page.locator(".style-editor h2")).to_contain_text(preset)
 
 
