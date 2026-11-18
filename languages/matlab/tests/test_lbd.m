@@ -903,8 +903,18 @@ tc.verifyWarning(@() e.write(A=0.1 + 0.2, B=2, f=2), 'lbd:nearEqual');
 tc.verifyWarning(@() e.toDense("f"), 'lbd:nearEqual');
 m = e.toDense("f", Round=9);
 tc.verifyEqual(size(m.Values.f.Data), [1 2]);
-m = e.toDense("f", RTol=1e-9);
+m = e.toDense("f", RelTol=1e-9);
 tc.verifyEqual(m.Values.f.Data, [1 2]);
+m = e.toDense("f", AbsTol=1e-9);
+tc.verifyEqual(m.Values.f.Data, [1 2]);
+% the old names (before 2.1) say what they are called now
+tc.verifyError(@() e.toDense("f", RTol=1e-9), 'lbd:invalid');
+tc.verifyError(@() e.toDense("f", ATol=1e-9), 'lbd:invalid');
+try
+    e.toDense("f", RTol=1e-9);
+catch err
+    tc.verifySubstring(err.message, "RTol was renamed RelTol");
+end
 end
 
 function testWriterGroupLive(tc)

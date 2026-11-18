@@ -61,7 +61,7 @@ does that, from every language, with the same calls you use to build a dataset.
     freqs = collect(range(6.99e9, 7.01e9, 201))
     measure(p) = 1 .- 0.8 ./ (1 .+ 2im .* (freqs .- 7e9) ./ 1e6)   # your instrument here
 
-    lbd_writer("power_sweep.lbd"; title="Resonator power sweep") do w
+    LBD.Writer("power_sweep.lbd"; title="Resonator power sweep") do w
         add_axis!(w, "power", powers; unit="dBm")
         add_axis!(w, "freq", freqs; unit="Hz")
         add_value!(w, "S21"; axes=["power", "freq"], dtype=ComplexF64)   # no data yet
@@ -132,7 +132,7 @@ point's coordinate with its data. A value on a growing axis has it as its first 
     ```julia
     using LBD
 
-    lbd_writer("cooldown.lbd"; title="Cool-down") do w
+    LBD.Writer("cooldown.lbd"; title="Cool-down") do w
         add_axis!(w, "time"; unit="s", grows=true)
         add_value!(w, "T"; axes="time", unit="K")
         for k in 0:4
@@ -191,7 +191,7 @@ each point by its coordinates, and the file holds only measured points, growing 
     ```julia
     using LBD
 
-    lbd_writer("adaptive.lbd"; title="Resonance tracking") do w
+    LBD.Writer("adaptive.lbd"; title="Resonance tracking") do w
         add_group!(w, "scan")
         add_axis!(w, "power"; group="scan", unit="dBm")
         add_axis!(w, "freq"; group="scan", unit="Hz")

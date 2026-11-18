@@ -202,8 +202,10 @@ d.save("variable.lbd");                            % format 2.0
   them from 0).
 - A value lies on an outer part of a group (`"A"`, `["A" "B"]`, or the group's name), never on
   `"B"` alone.
-- `d.toDense(name, Round=9)` or `RTol=1e-9` merges coordinates that differ only by rounding
-  (`write` warns about them); `Limit=Inf` lifts the size limit (1e8 cells).
+- `d.toDense(name, Round=9)` or `RelTol=1e-9` / `AbsTol=` (the names MATLAB's own functions
+  use; before 2.1 they were `RTol` / `ATol`, now an error naming the new one) merges coordinates
+  that differ only by rounding (`write` warns about them); `Limit=Inf` lifts the size limit (1e8
+  cells).
 - `lbd.Writer` takes the same calls (`w.addGroup`, `w.addAxis(..., Group=)`, `w.write`).
 
 ### `save`

@@ -500,19 +500,23 @@ classdef Dataset < handle
             %   and logicals). It doesn't interpolate; always a copy.
             %   m = d.toDense("f");
             %   m = d.toDense("f", Round=9);       % merge coordinates that differ only by rounding
-            %   m = d.toDense("f", RTol=1e-9);     % ... as isclose: |a - b| <= ATol + RTol*|b|
+            %   m = d.toDense("f", RelTol=1e-9);   % ... as isclose: |a - b| <= AbsTol + RelTol*|b|
             %   m = d.toDense("f", Limit=Inf);     % no size limit (default 1e8 cells)
             arguments
                 obj
                 name (1,1) string
                 opts.Round double = []
-                opts.RTol double = []
+                opts.RelTol double = []
+                opts.AbsTol double = []
+                opts.RTol double = []          % old names: an error naming the new one
                 opts.ATol double = []
                 opts.Limit (1,1) double = 1e8
             end
             v = obj.valueNamed(name);
-            if ~isempty(opts.Round) && (~isempty(opts.RTol) || ~isempty(opts.ATol))
-                error('lbd:invalid', 'toDense: give Round or RTol / ATol, not both');
+            if ~isempty(opts.RTol), error('lbd:invalid', 'toDense: RTol was renamed RelTol (as MATLAB''s own functions name it)'); end
+            if ~isempty(opts.ATol), error('lbd:invalid', 'toDense: ATol was renamed AbsTol (as MATLAB''s own functions name it)'); end
+            if ~isempty(opts.Round) && (~isempty(opts.RelTol) || ~isempty(opts.AbsTol))
+                error('lbd:invalid', 'toDense: give Round or RelTol / AbsTol, not both');
             end
             ticks = struct();
             where = cell(1, numel(v.Dims));
@@ -568,7 +572,7 @@ classdef Dataset < handle
             end
             if numel(unique(lin)) < numel(lin)
                 error('lbd:invalid', ['toDense: two points of "%s" fall into one cell: merging must not drop a ' ...
-                    'result. Use a smaller Round / RTol / ATol'], name);
+                    'result. Use a smaller Round / RelTol / AbsTol'], name);
             end
             data = lbd.Dataset.whole(v.Data);              % opened with lbd.open: read now
             out = lbd.Dataset.fillLike(data, [max(prod(T), 1) P]);
@@ -2003,10 +2007,10 @@ classdef Dataset < handle
             c = double(c(:));
             if ~isempty(opts.Round), c = round(c, opts.Round); end
             [u, ~, inv] = unique(c);
-            if ~isempty(opts.RTol) || ~isempty(opts.ATol)
+            if ~isempty(opts.RelTol) || ~isempty(opts.AbsTol)
                 r = 0; a = 0;
-                if ~isempty(opts.RTol), r = opts.RTol; end
-                if ~isempty(opts.ATol), a = opts.ATol; end
+                if ~isempty(opts.RelTol), r = opts.RelTol; end
+                if ~isempty(opts.AbsTol), a = opts.AbsTol; end
                 cl = zeros(size(u));
                 first = NaN; k = 0;
                 for i = 1:numel(u)
@@ -2024,7 +2028,7 @@ classdef Dataset < handle
                 close = find(diff(u) <= 1e-9 * scale);
                 if ~isempty(close)
                     warning('lbd:nearEqual', ['toDense: "%s" has coordinates that differ only by rounding (%.17g and %.17g): ' ...
-                        'they become separate ticks. Merge them with Round= or RTol= / ATol='], name, u(close(1)), u(close(1) + 1));
+                        'they become separate ticks. Merge them with Round= or RelTol= / AbsTol='], name, u(close(1)), u(close(1) + 1));
                 end
             end
             t = u;

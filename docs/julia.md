@@ -5,10 +5,14 @@ using LBD
 ```
 
 Exported names are `Dataset`, `Axis`, `Value`, `add_axis!`, `add_value!`, `write!`,
-`LBDError` and `LBDVersionError`, and for writing while measuring `Writer`, `lbd_writer`,
-`writing_status` and `recover` (see
-[Writing while measuring](getting-started/writing-while-measuring.md); the Writer also keeps the
-heartbeat file `name.lbd.live`). The file functions are called with the module prefix (`LBD.save`,
+`LBDError` and `LBDVersionError`, and for writing while measuring `Writer`, `writing_status`
+and `recover` (see [Writing while measuring](getting-started/writing-while-measuring.md); the
+Writer also keeps the heartbeat file `name.lbd.live`). Use the Writer as a do-block,
+`LBD.Writer(path; title=...) do w … end`, like `open(path) do f`: it is closed at the end of the
+block, and an error in the block leaves what was measured in the `.writing` file. (Before 2.1
+this was `lbd_writer(path) do w … end`; that name now gives an error naming the new form.)
+
+The file functions are called with the module prefix (`LBD.save`,
 `LBD.load`, `LBD.info`, `LBD.version`), so they don't clash with other packages.
 
 Requires Julia 1.9 or newer; it installs HDF5.jl, JSON3.jl and OrderedCollections.jl. To

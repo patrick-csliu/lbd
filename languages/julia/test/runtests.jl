@@ -554,7 +554,7 @@ end
     @testset "Writer: an error in the block, recover" begin
         p = joinpath(dir, "stopped.lbd")
         wref = Ref{Any}(nothing)
-        @test_logs (:warn, r"stopped with an error") match_mode=:any @test_throws ErrorException lbd_writer(p; flush_every=60) do w
+        @test_logs (:warn, r"stopped with an error") match_mode=:any @test_throws ErrorException LBD.Writer(p; flush_every=60) do w
             wref[] = w
             add_axis!(w, "x", 1:4)
             add_value!(w, "y"; axes="x")
@@ -568,6 +568,17 @@ end
         r = LBD.load(p)
         @test r.id == wref[].id
         @test r["y"].data[1:2] == [1.0, 2.0] && isnan(r["y"].data[3])
+    end
+
+    @testset "Writer: the old name lbd_writer says the new form" begin
+        e = try
+            lbd_writer(joinpath(dir, "old.lbd")) do w end
+            nothing
+        catch err
+            err
+        end
+        @test e isa LBDError && occursin("LBD.Writer(path; ...) do w", e.msg)
+        @test !isfile(joinpath(dir, "old.lbd.writing"))
     end
 
     @testset "Writer: stopped early, a name taken, bad metadata" begin
@@ -767,7 +778,7 @@ end
     end
     @testset "LBD.Writer with a group" begin
         p = joinpath(dir, "live_group.lbd")
-        lbd_writer(p; title="variable") do w
+        LBD.Writer(p; title="variable") do w
             add_group!(w, "ABC")
             for a in ("A", "B", "C")
                 add_axis!(w, a; group="ABC")

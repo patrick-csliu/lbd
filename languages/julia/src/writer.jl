@@ -16,11 +16,11 @@ const FINISH_WAIT = 10.0           # seconds the finish waits for a program hold
 Write a file while measuring: readers see the data as it comes, and a crash loses at most the
 last moments. Build it like a `Dataset` (`add_axis!`, `add_value!` without data, `w.meta`), then
 `write!` each point, trace or map as it is measured. It writes `path * ".writing"`; `close`
-makes it `path`. Use it with `lbd_writer`, which closes it, or leaves the `.writing` file when
-the block throws:
+makes it `path`. Use it as `Writer(path) do w … end` (like `open`), which closes it, or leaves the
+`.writing` file when the block throws:
 
 ```julia
-lbd_writer("sweep.lbd"; title="Resonator power sweep") do w
+LBD.Writer("sweep.lbd"; title="Resonator power sweep") do w
     add_axis!(w, "power", p; unit="dBm")
     add_axis!(w, "freq", f; unit="Hz")
     add_value!(w, "S21"; axes=["power", "freq"], dtype=ComplexF64)
@@ -151,13 +151,14 @@ add_tags!(w::Writer, tags::AbstractString...) = add_tags!(getfield(w, :d), tags.
 Base.show(io::IO, w::Writer) = print(io, "LBD.Writer(\"", w.state == :writing ? w.writing_path : w.path, "\", :", w.state, ")")
 
 """
-    lbd_writer(f, path; kw...)
+    LBD.Writer(f, path; kw...)
+    LBD.Writer(path; kw...) do w … end
 
-Run `f(w)` with a new `LBD.Writer(path; kw...)` and close it afterwards. If `f` throws, what was
-measured stays in the `.writing` file ("stopped before finishing"; `recover` makes it an `.lbd`
-file) and the error goes on.
+Run `f(w)` with a new `LBD.Writer(path; kw...)` and close it afterwards (as `open(path) do f`).
+If `f` throws, what was measured stays in the `.writing` file ("stopped before finishing";
+`recover` makes it an `.lbd` file) and the error goes on. Returns what `close` returns.
 """
-function lbd_writer(f::Function, path::AbstractString; kw...)
+function Writer(f::Function, path::AbstractString; kw...)
     w = Writer(path; kw...)
     try
         f(w)
@@ -173,6 +174,10 @@ function lbd_writer(f::Function, path::AbstractString; kw...)
     end
     return close(w)
 end
+
+"`lbd_writer` was renamed: `LBD.Writer(path; kw...) do w … end` (LBD 2.1). Calling it is an error that says so."
+lbd_writer(args...; kw...) = throw(LBDError(
+    "lbd_writer was renamed: write `LBD.Writer(path; ...) do w ... end` (as `open(path) do f`)"))
 
 function before_start(w::Writer, what)
     w.state == :new || throw(LBDError("$what: give every axis and value before the first write! " *
