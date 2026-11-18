@@ -139,12 +139,14 @@ def test_keys_turn_and_home_resets(viewer, new_page):
     assert frames(page, lambda: page.keyboard.press("Home"))["angle"] == {"elev": 35, "azim": -50, "zoom": 1}
 
 
-def test_double_click_resets(viewer, new_page):
+def test_reset_view_resets_the_angle(viewer, new_page):
+    """⟲ Reset view brings the default angle back (a double-click on the plot no longer does: its
+    first click reads a bar, plan 20.14)."""
     files(viewer)
     page = new_page("Explore")
     open_bars(page)
     frames(page, lambda: drag(page, 50, 0))
-    meta = frames(page, lambda: page.mouse.dblclick(*middle(page)))
+    meta = frames(page, lambda: explore(page).get_by_role("button", name="Reset view").click())
     assert meta["angle"]["azim"] == -50
 
 

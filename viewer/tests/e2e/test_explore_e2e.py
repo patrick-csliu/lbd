@@ -79,7 +79,7 @@ def test_explore_reads_zooms_and_resets(small_map, new_page):
     assert zoomed["xlim"][1] - zoomed["xlim"][0] < 19.5     # zoomed in ...
     assert zoomed["xlim"][0] < 8 < zoomed["xlim"][1]        # ... around the mouse
 
-    full = frames(page, lambda: explore(page).locator(".explore-overlay").dblclick(position={"x": 5, "y": 5}))
+    full = frames(page, lambda: explore(page).get_by_role("button", name="Reset view").click())
     assert full["xlim"] == pytest.approx([0.5, 20])
     assert len(opened) == 1                                 # one session for all of it
 
