@@ -125,6 +125,49 @@ end
         @test LBD.load(LBD.save(joinpath(dir, "p2.lbd"), r)).matplotlib == "3.10.1"
     end
 
+    @testset "saved view kept exactly (plan 20.17)" begin
+        # A saved view written by another language: dotted keys, one-item lists, a key this LBD
+        # doesn't know, an unknown /plot attribute. Read and saved again: the same JSON, keys
+        # in the same order (matplotlib applies some settings in order).
+        spec = """{"values": ["signal"], "kind": "curve", "zzz": {"a": 1}}"""
+        style = """{"quantities": {"S21.db": {"vmin": -20}}, "rcparams": {"xtick.major.pad": 2}}"""
+        compact(s) = replace(s, r"\s" => "")
+        p = joinpath(dir, "rawplot.lbd")
+        d = make_sweep()
+        d.style_name = "thesis"
+        LBD.save(p, d)
+        h5open(p, "r+") do f
+            g = f["plot"]
+            write_attribute(g, "spec", spec)
+            write_attribute(g, "style", style)
+            write_attribute(g, "zzz_attr", "kept")
+        end
+        r = LBD.load(p)
+        @test r.plot["values"] == ["signal"]
+        @test r.style["quantities"]["S21.db"]["vmin"] == -20
+        q = LBD.save(joinpath(dir, "rawplot2.lbd"), r)
+        h5open(q) do f
+            @test attr_string(f["plot"], "spec") == compact(spec)
+            @test attr_string(f["plot"], "style") == compact(style)
+            @test attr_string(f["plot"], "zzz_attr") == "kept"
+        end
+        # changed: only what changed changes
+        r.plot["kind"] = "heatmap"
+        q = LBD.save(joinpath(dir, "rawplot3.lbd"), r)
+        h5open(q) do f
+            @test attr_string(f["plot"], "spec") == """{"values":["signal"],"kind":"heatmap","zzz":{"a":1}}"""
+        end
+        # saved in place (LBD.open): the same
+        o = LBD.open(p; mode="r+")
+        o.title = "renamed"
+        LBD.save(o)
+        close(o)
+        h5open(p) do f
+            @test attr_string(f["plot"], "spec") == compact(spec)
+            @test attr_string(f["plot"], "zzz_attr") == "kept"
+        end
+    end
+
     @testset "info, partial load, compression" begin
         p = joinpath(dir, "sweep.lbd")
         i = LBD.info(p)

@@ -129,8 +129,10 @@ mutable struct Dataset
     groups::OrderedDict{String,Group}
     values::OrderedDict{String,Value}
     meta::OrderedDict{String,Any}
-    plot::Union{Dict{String,Any},Nothing}
-    style::Union{Dict{String,Any},Nothing}
+    # The saved view's spec and style. Read from a file they are OrderedDicts, so a save writes
+    # their keys in the order the file had (matplotlib applies some settings in order).
+    plot::Union{AbstractDict{String,Any},Nothing}
+    style::Union{AbstractDict{String,Any},Nothing}
     style_name::Union{String,Nothing}
     matplotlib::Union{String,Nothing}   # matplotlib version that last wrote the saved view (kept as is)
     labels::Labels                 # the file's labels (format 1.3); checked when set
@@ -143,12 +145,14 @@ mutable struct Dataset
     placeholders::Vector{String}   # ... and these are they (their data is in the file)
     lookups::Dict{String,Any}      # each group level's points by (parent, coordinate)
     source::Any                    # LBD.open: the file its values are read from (a LazySource), or nothing
+    plot_extras::Vector{Pair{String,Any}}   # /plot attributes this LBD doesn't know, written back as read
 end
 
 Dataset(title::AbstractString=""; description::AbstractString="", created=nothing) = Dataset(
     String(title), String(description), created === nothing ? nothing : created_text(created), nothing, GRID_VERSION,
     OrderedDict{String,Axis}(), OrderedDict{String,Group}(), OrderedDict{String,Value}(), OrderedDict{String,Any}(),
     nothing, nothing, nothing, nothing, Labels(), nothing, nothing, nothing, false, String[], Dict{String,Any}(), nothing,
+    Pair{String,Any}[],
 )
 
 # Settings are checked when they are set, so a mistake shows before measuring (plan 17):
@@ -165,6 +169,9 @@ function Base.setproperty!(d::Dataset, s::Symbol, x)
     elseif s in (:plot, :style) && x !== nothing
         x isa AbstractDict || throw(LBDError("$s must be a Dict, not $(typeof(x))"))
         json_or_error(x, String(s))
+        # a Dict{String,Any} or OrderedDict{String,Any} is kept as given; other key/value types
+        # are converted to one, keeping an OrderedDict's order
+        x isa AbstractDict{String,Any} || (x = x isa OrderedDict ? OrderedDict{String,Any}(x) : Dict{String,Any}(x))
     elseif s === :created && x !== nothing
         created_text(x)
     elseif s === :style_name && x !== nothing
@@ -1280,14 +1287,25 @@ function write_file(f, d::Dataset, compression::Bool; meta=d.meta,
 
     write_meta(create_group(f, "meta"), meta, "meta")
 
-    if plot !== nothing || style !== nothing || d.style_name !== nothing
-        gp = create_group(f, "plot")
-        plot !== nothing && write_str_attr(gp, "spec", plot)
-        style !== nothing && write_str_attr(gp, "style", style)
-        d.style_name !== nothing && write_str_attr(gp, "style_name", d.style_name)
-        d.matplotlib !== nothing && !isempty(d.matplotlib) && write_str_attr(gp, "matplotlib", d.matplotlib)
-    end
+    write_plot(f, d, plot, style)
     write_labels(f, d.labels)
+end
+
+# The /plot attributes this LBD reads; others are kept as they are (`plot_extras`).
+const PLOT_ATTRS = ("spec", "style", "style_name", "matplotlib")
+
+# The saved view (/plot) into `f`, which has none: spec and style as their JSON text, the style's
+# name, the matplotlib version, and the attributes this LBD doesn't know, as they were read.
+function write_plot(f, d::Dataset, plot, style)
+    plot === nothing && style === nothing && d.style_name === nothing && isempty(d.plot_extras) && return
+    gp = create_group(f, "plot")
+    plot !== nothing && write_str_attr(gp, "spec", plot)
+    style !== nothing && write_str_attr(gp, "style", style)
+    d.style_name !== nothing && write_str_attr(gp, "style_name", d.style_name)
+    d.matplotlib !== nothing && !isempty(d.matplotlib) && write_str_attr(gp, "matplotlib", d.matplotlib)
+    for (name, x) in d.plot_extras
+        x isa AbstractString ? write_str_attr(gp, name, x) : write_attribute(gp, name, x)
+    end
 end
 
 # The fixed axes, which the file stores at the top of /axes (a group's are in its own group).
@@ -1722,6 +1740,9 @@ function read_header(f, path)
         setfield!(d, :style, attr_json(g, "style", path))
         s = attr_str(g, "style_name"); d.style_name = isempty(s) ? nothing : s
         m = attr_str(g, "matplotlib"); d.matplotlib = isempty(m) ? nothing : m
+        for name in keys(attributes(g))
+            name in PLOT_ATTRS || push!(d.plot_extras, name => read_attribute(g, name))
+        end
     end
     setfield!(d, :labels, read_labels(f, path))
     return d
@@ -1881,7 +1902,9 @@ function attr_json(g, key, path)
     return to_plain(parsed)
 end
 
-to_plain(x::JSON3.Object) = Dict{String,Any}(String(k) => to_plain(v) for (k, v) in x)
+# A saved view as plain Julia: objects become OrderedDicts (the file's key order), lists stay
+# lists (also with one item), keys stay as written; JSON3.write gives the same JSON back.
+to_plain(x::JSON3.Object) = OrderedDict{String,Any}(String(k) => to_plain(v) for (k, v) in x)
 to_plain(x::JSON3.Array) = Any[to_plain(v) for v in x]
 to_plain(x) = x
 

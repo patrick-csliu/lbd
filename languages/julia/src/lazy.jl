@@ -186,13 +186,8 @@ function save_in_place(d::Dataset)
         haskey(f, "meta") && delete_object(f, "meta")
         write_meta(create_group(f, "meta"), d.meta, "meta")
         haskey(f, "plot") && delete_object(f, "plot")
-        if d.plot !== nothing || d.style !== nothing || d.style_name !== nothing
-            gp = create_group(f, "plot")
-            d.plot !== nothing && write_str_attr(gp, "spec", JSON3.write(d.plot))
-            d.style !== nothing && write_str_attr(gp, "style", JSON3.write(d.style))
-            d.style_name !== nothing && write_str_attr(gp, "style_name", d.style_name)
-            d.matplotlib !== nothing && !isempty(d.matplotlib) && write_str_attr(gp, "matplotlib", d.matplotlib)
-        end
+        write_plot(f, d, d.plot === nothing ? nothing : JSON3.write(d.plot),
+                   d.style === nothing ? nothing : JSON3.write(d.style))
         write_labels_in_place(f, d.labels)
     end
     has_labels(d.labels) && (d.lbd_version = labels_version(d.lbd_version))

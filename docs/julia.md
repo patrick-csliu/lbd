@@ -53,8 +53,8 @@ A mutable struct with these fields:
 | `axes` | `OrderedDict{String,Axis}` | Axes by name. |
 | `values` | `OrderedDict{String,Value}` | Values by name. |
 | `meta` | `OrderedDict{String,Any}` | Free metadata. Nested dicts become groups. See [meta types](#meta-values). |
-| `plot` | `Dict{String,Any}` or `nothing` | Default plot for the viewer: a [plot spec](styles/plot-settings.md). |
-| `style` | `Dict{String,Any}` or `nothing` | Per-file [style](styles/index.md) changes. |
+| `plot` | `Dict{String,Any}` or `nothing` | Default plot for the viewer: a [plot spec](styles/plot-settings.md). Read from a file it is an `OrderedDict{String,Any}`: saving writes it back with the same keys, in the same order, and every setting kept, also those this LBD doesn't know. |
+| `style` | `Dict{String,Any}` or `nothing` | Per-file [style](styles/index.md) changes (read from a file: an `OrderedDict`, as `plot`). |
 | `style_name` | `String` or `nothing` | Viewer style preset for this file. |
 | `matplotlib` | `String` or `nothing` | matplotlib version that last wrote the saved view (set by Python and the viewer). Julia keeps it when saving. |
 | `id` | `String` or `nothing` | The measurement's identity (a UUID, made at the first save; see `LBD.save`). Don't set it by hand; `new_id!(d)` makes a new one. |
