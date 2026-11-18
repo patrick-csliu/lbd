@@ -1,5 +1,5 @@
 import { drawnAxes, drawnAxesOf, elementNames, vectorElement } from "./api";
-import { AxesChoice, ChoiceAxis, startingAxes } from "./AxesChoice";
+import { AxesChoice, ChoiceAxis } from "./AxesChoice";
 import { EqualAxes, GridTick } from "./CurveControls";
 import type { FileInfo, PlotSpec, ValueInfo } from "./api";
 import type { KindControlsProps, PlotKind } from "./plotKinds";
@@ -11,11 +11,13 @@ function axesOf(info: FileInfo, v: ValueInfo | undefined): ChoiceAxis[] {
   });
 }
 
-/** Where a new scatter plot starts: a complex value in the I/Q plane, then as `startingAxes`; a
- * vector per point as the server starts it (its second element against its first, by the sweep). */
+/** Where a new scatter plot starts: a complex value in the I/Q plane. Its colours and the axes
+ * taken whole are left out, so the server's starting rule chooses them (lbd.plot.scatter: the same
+ * for lp.plot, 20.5c); a vector per point as the server starts it. */
 function starting(info: FileInfo, v: ValueInfo | undefined): PlotSpec {
+  void info;
   if (v?.point?.shape.length === 1) return {};
-  return { ...startingAxes(axesOf(info, v)), ...(v?.complex ? { complex: "iq" } : {}) };
+  return v?.complex ? { complex: "iq" } : {};
 }
 
 /** A vector per point (19.16): which element is drawn against which. */

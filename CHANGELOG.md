@@ -9,6 +9,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 
 **Changes to how things behave** (read these when upgrading)
 
+- **A new scatter plot starts the same everywhere**: `lp.plot(d, "scatter", …)` (and an export
+  without a saved view) now starts as LBD Viewer's pages do: an axis with names for its points
+  (e.g. the prepared state) gives the colours, the longest other axis goes in whole, the rest are
+  sliders. Before, `lp.plot` drew every point in one colour. Saved scatter views draw as before;
+  `color="none"` or `all=[...]` choose explicitly.
 - **Styles are for figures; Explore has its own look**: Explore and the Library's previews draw
   with LBD's built-in style, never a preset, a style file or a file's own style (before, they used
   the file's preset). A paper figure's fonts, colours or fixed scales no longer change Explore;

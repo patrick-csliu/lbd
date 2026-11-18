@@ -175,8 +175,12 @@ fig = lp.plot(m, "bars", "p", x="prepared", series="measured", options={"layout"
 fig = lp.plot(m, "bars3d", "p", options={"elev": 25, "azim": -60})
 ```
 
-A scatter plot takes all the points, unless `index` fixes an axis. With `all`, the axes listed keep all their
-points and the others not drawn are fixed; `options` holds `equal` (the same scale both ways) and `sides`
+A new scatter plot (no `color`, `all` or `index` given, and no scatter view saved in the file)
+starts as LBD Viewer does: an axis with names for its points, at most 32 of them, gives the
+colours; the longest other axis keeps all its points; the others are fixed (sliders in the viewer).
+`color="none"` and `all=[...]` choose yourself; a saved scatter view without `all` takes all the
+points, unless `index` fixes an axis. With `all`, the axes listed keep all their points and the
+others not drawn are fixed; `options` holds `equal` (the same scale both ways) and `sides`
 (histograms of the points beside the plot):
 
 ```python

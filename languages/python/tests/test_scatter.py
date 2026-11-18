@@ -44,10 +44,10 @@ def test_every_source():
     assert np.allclose(m.series[0][0], np.arange(200.0))
     assert np.allclose(m.series[0][1] / m.yf, q[0, 0])
     assert "Shot" in m.x_label and "Q" in m.y_label
-    m, _ = model_of(d, values="Q", x="I")
+    m, _ = model_of(d, values="Q", x="I", color="none")             # every point, one colour
     assert np.allclose(m.series[0][0] / m.xf, d.values["I"].data.ravel())
     assert "I" in m.x_label and m.equal is False
-    m, _ = model_of(d, values="IQ", complex="iq")
+    m, _ = model_of(d, values="IQ", complex="iq", color="none")
     z = d.values["IQ"].data.ravel()
     assert np.allclose(m.series[0][0] / m.xf, z.real) and np.allclose(m.series[0][1] / m.yf, z.imag)
     assert m.xf == m.yf and "Re I/Q" in m.x_label and "Im I/Q" in m.y_label and m.equal is False   # equal axes only when asked (16.32)
@@ -217,7 +217,7 @@ def test_sides_share_the_axes():
 
 def test_sides_with_one_group_are_bars_of_the_points_in_the_limits():
     d = shots()
-    fig, ax = figure(d, values="Q", x="I", options={"sides": True})
+    fig, ax = figure(d, values="Q", x="I", color="none", options={"sides": True})
     top = ax.child_axes[0]
     assert len(top.patches) == 1 and top.patches[0].get_fill()
     assert top.patches[0].get_data().values.sum() == d.values["I"].data.size
@@ -246,7 +246,7 @@ def test_sides_in_every_format(fmt):
 def test_the_style_sizes_the_sides():
     custom = Style.model_validate({"figure": {"axes": {"scatter": {"sides_size_mm": 30, "sides_alpha": 0.2}}}})
     d = shots()
-    spec = rnd.resolve_spec(d, {"kind": "scatter", "values": "Q", "x": "I", "options": {"sides": True}}, warn_unused=False)
+    spec = rnd.resolve_spec(d, {"kind": "scatter", "values": "Q", "x": "I", "color": "none", "options": {"sides": True}}, warn_unused=False)
     fig, ax = rnd.build_figure(d, spec, custom)
     assert ax.child_axes[0].patches[0].get_alpha() == 0.2
 
@@ -269,3 +269,24 @@ def test_legend_dots_are_readable_whatever_the_points_size():
         legend = fig.axes[0].get_legend() or fig.legends[0]
         sizes = [float(np.sqrt(h.get_sizes()[0])) for h in legend.legend_handles]
         assert len(sizes) == 2 and min(sizes) >= LEGEND_DOT_PT
+
+
+def test_a_new_scatter_starts_as_the_viewer_does():
+    """Plan 20.5c: with neither colours nor All chosen, a short axis with names for its points gives
+    the colours, the longest other axis goes in whole, the rest are sliders: the same for lp.plot
+    and the viewer's pages. An explicit choice wins."""
+    d = shots()                                          # IQ(readout_power 5?, state 2 named, shot 200)
+    _, spec = model_of(d, values="IQ", complex="iq")
+    assert spec["color"] == "state" and spec["all"] == ["shot"]
+    assert [s["axis"] for s in spec["slices"]] == ["readout_power"]
+    _, spec = model_of(d, values="IQ", complex="iq", color="none", all=[])
+    assert spec.get("color") is None and spec["all"] == []
+    _, spec = model_of(d, values="Q", x="shot")          # the horizontal axis isn't a candidate
+    assert spec["color"] == "state" and spec["all"] == ["readout_power"]
+    _, spec = model_of(d, values="IQ", complex="iq", index={})   # an empty index is no choice
+    assert spec["color"] == "state"
+    saved = shots()
+    saved.plot = {"kind": "scatter", "values": ["Q"], "x": "I"}    # a saved scatter view: as it drew
+    _, spec = model_of(saved)
+    assert spec.get("color") is None and "all" not in spec
+

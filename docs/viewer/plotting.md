@@ -58,7 +58,8 @@ curve, you choose which point of the other axis to show:
 
 On a scatter plot each axis not drawn has a choice: **All of …** ticked, all its points go in; unticked,
 it has a slider. A new scatter plot starts with a short axis with named positions as the colours, the
-longest axis All and the others sliders. A figure saved before this choice keeps drawing all its points.
+longest axis All and the others sliders: the same rule as `lbd.plot` (so a script and the viewer start
+alike). A figure saved before this choice keeps drawing all its points.
 
 A **variable sweep** (an axis group) is drawn as a heat map with its real coordinates: see
 [Plot types](explore.md#plot-types). The `options` setting `cells` chooses `rows`, `nearest` or `smooth`.

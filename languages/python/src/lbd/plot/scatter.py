@@ -29,6 +29,7 @@ from .style import MM, Style
 from .units import axis_label, mathsafe
 
 DENSITY_ABOVE = 200_000     # more points than this: LBD Viewer shows how many are in each pixel
+SHORT_FOR_COLOURS = 32       # an axis with names for its points and at most this many gives a new scatter its colours (20.5c)
 
 
 @dataclass
@@ -603,7 +604,25 @@ def resolve(d, out, values, pick, spec, index_in, warn_unused, file_spec=None) -
 
     # an element of a vector (bloch.z): coloured by the sweep at first, which a scatter of two elements hides
     element = "." in first.name and first.name.rsplit(".", 1)[0] in d.values
-    color = pick("color", check_color, axes[-1] if (vector_x or element) and axes else None)
+    # Where a scatter plot starts when neither colours nor All are chosen (plan 20.5c; the same rule
+    # for the viewer's pages and lp.plot): an axis with names for its points, short enough to tell
+    # apart, gives the colours; the longest other axis goes in whole; the rest are sliders. It
+    # depends on whether an axis has names for its points (data), never on what it is called.
+    start_color, start_all = None, None
+    # Only for a new scatter plot: nothing about colours, All or slider positions given, and no
+    # scatter view saved in the file (a saved view from before `all` keeps every point, as it drew).
+    saved_scatter = file_spec.get("kind") == "scatter"
+    # (an empty `index` gives no slider position; an empty `all` is a choice: every axis a slider)
+    nothing_chosen = (not saved_scatter and spec.get("color") is None and spec.get("all") is None
+                      and not spec.get("index") and file_spec.get("color") is None and file_spec.get("all") is None)
+    if nothing_chosen and not (vector_x or element):
+        drawn = [] if out["complex"] == "iq" else [out.get("x")]
+        free = [a for a in axes if a not in drawn and getattr(d.axes[a], "group", None) is None]
+        start_color = next((a for a in free if getattr(d.axes[a], "elements", None) and len(d.axes[a]) <= SHORT_FOR_COLOURS), None)
+        rest = [a for a in free if a != start_color]
+        start_all = [max(rest, key=lambda a: len(d.axes[a]))] if rest else []
+    default_color = axes[-1] if (vector_x or element) and axes else start_color
+    color = pick("color", check_color, default_color)
     if color:
         for name in out["values"][1:]:
             if d.values[name].axes != axes:
@@ -614,6 +633,8 @@ def resolve(d, out, values, pick, spec, index_in, warn_unused, file_spec=None) -
         _warn("z_label is the colour bar label; it is ignored without color=", RenderWarning)
     chosen = spec.get("all") is not None or file_spec.get("all") is not None
     whole = out.get("all", [])
+    if start_all is not None:                            # the starting choice above: as if chosen
+        chosen, whole = True, start_all
     on_group = [a for a in axes if getattr(d.axes[a], "group", None) is not None]
     if chosen:
         # each axis a slider or All; what is drawn or gives the colours has no slider

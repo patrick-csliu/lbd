@@ -11,7 +11,7 @@ set win over the ones saved in the file.
 | `x` | name | the value's last axis | Horizontal axis. Heat maps: an axis. Curves and scatter: an axis, or a **value** with the same axes as the plotted one (value against value; for curves each trace is then drawn at its own x, along the value's last swept axis). |
 | `y` | axis name | the last remaining axis | Heat maps: vertical axis. |
 | `series` | axis name or `"none"` | the first other axis | Curves of a single 2-D (or higher) value: one curve per point of this axis. `"none"` draws one curve and uses a slice instead. |
-| `color` | name or `"none"` | none | Scatter: colour the points by an axis (its coordinates) or by a value with the same axes. A short axis (e.g. the prepared state) gets one colour per point and a legend; a longer axis or a value gets a colour bar. |
+| `color` | name or `"none"` | a new scatter plot: an axis with names for its points (at most 32) | Scatter: colour the points by an axis (its coordinates) or by a value with the same axes. A short axis (e.g. the prepared state) gets one colour per point and a legend; a longer axis or a value gets a colour bar. |
 | `index` | object `{axis: index}` | `0` for each | Curves and heat maps: for every dimension not shown, which point to show (0-based, whole numbers; `-1` is the last point; sliders in the viewer). Scatter: by default **all** points are drawn; an axis listed here is fixed at that index. |
 | `all` | list of axis names | none | Scatter, histogram and bars: axes whose points all go in, instead of a slider (`index`). Bars: each bar then stands for all its numbers, shown as `options.stat`. |
 | `x_scale` | text | `"linear"` | `linear` or `log`. |
