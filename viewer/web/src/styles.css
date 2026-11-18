@@ -1124,3 +1124,7 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
 .first-start-kind legend { font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .first-start-choice { align-items: flex-start; margin: 6px 0; }
 .first-start-buttons { justify-content: flex-end; margin-top: 14px; }
+
+/* A preset changed or deleted elsewhere while the Styles page holds unsaved changes (plan 20.21) */
+.notice-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 10px; margin: 0 0 8px; border-radius: 4px; }
+.notice-bar.warning { background: var(--warn-soft); }

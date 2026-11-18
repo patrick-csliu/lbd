@@ -77,6 +77,12 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **Live updates are paced** (Explore): a file being measured is drawn again only once its last
   picture is shown, and then after a pause of at least 2 s or twice as long as that picture took.
   A large file no longer keeps the panel redrawing without a stop.
+- **The Styles page never loses changes silently**: choosing another preset, **+ New** or another
+  page with unsaved changes asks Save / Discard / Cancel (closing the browser tab warns too); a
+  preset saved or deleted in another tab or program shows up here, and when this page has unsaved
+  changes a bar says so instead of replacing them; saving over a newer version asks Overwrite /
+  Reload; settings of a preset that this LBD doesn't know (a newer LBD wrote them) are kept when
+  it is saved.
 - **Check boxes and radio buttons keep their size** everywhere: an operation with a long name
   ("Subtract the mean") squeezed its box narrower than the others. A long name wraps instead.
 - **A development build says which commit it is**: `lbd-view --version`, Settings → About and the

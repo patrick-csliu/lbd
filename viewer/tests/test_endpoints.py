@@ -310,6 +310,20 @@ def test_style_endpoints_statuses(client):
     assert client.put("/api/settings", json={"default_style": "nope"}).status_code == 400
 
 
+
+def test_a_save_from_an_outdated_copy_is_refused(client):
+    """The Styles page sends the version it loaded; a save after another tab saved is a 409
+    (plan 20.21, bug 3). Without a version (a new preset, Overwrite) there is no check."""
+    client.put("/api/styles/paper", json={"preset": {"figure": {"width_mm": 90}}}).raise_for_status()
+    loaded = client.get("/api/styles/paper").json()["version"]
+    assert loaded
+    client.put("/api/styles/paper", json={"preset": {"figure": {"width_mm": 100}},
+                                          "if_version": loaded}).raise_for_status()
+    r = client.put("/api/styles/paper", json={"preset": {"figure": {"width_mm": 110}}, "if_version": loaded})
+    assert r.status_code == 409 and "changed since this page loaded it" in r.json()["detail"]
+    r = client.put("/api/styles/paper", json={"preset": {"figure": {"width_mm": 110}}})
+    assert r.status_code == 200 and r.json()["resolved"]["figure"]["width_mm"] == 110
+
 def test_style_defaults_endpoint(client):
     body = client.get("/api/style-defaults").json()
     assert body["defaults"]["figure"]["width_mm"] == 85

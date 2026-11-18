@@ -635,6 +635,8 @@ export interface StyleDetail {
   name: string;
   preset: JsonObject;
   resolved: JsonObject;
+  /** Changes whenever the preset's file changes; null when not stored (an unchanged built-in). */
+  version: string | null;
   builtin: boolean;
   customized: boolean;
   warnings: string[];
@@ -1107,8 +1109,10 @@ export const api = {
     call<FileInfo>("PUT", "/api/file/plot", { path, ...changes }),
   styles: () => call<StyleEntry[]>("GET", "/api/styles"),
   style: (name: string) => call<StyleDetail>("GET", `/api/styles/${encodeURIComponent(name)}`),
-  saveStyle: (name: string, preset: JsonObject) =>
-    call<StyleDetail>("PUT", `/api/styles/${encodeURIComponent(name)}`, { preset }),
+  /** `ifVersion`: the preset's version when it was loaded; a save from an outdated copy (another
+   * tab saved meanwhile) fails with 409. Leave it out for a new preset or to overwrite. */
+  saveStyle: (name: string, preset: JsonObject, ifVersion?: string | null) =>
+    call<StyleDetail>("PUT", `/api/styles/${encodeURIComponent(name)}`, { preset, if_version: ifVersion ?? null }),
   deleteStyle: (name: string) => call<StyleEntry[]>("DELETE", `/api/styles/${encodeURIComponent(name)}`),
   /** Download a preset as a .lbd.json style file ("lbd") or a matplotlib .mplstyle ("mpl"). */
   async exportStyle(name: string, format: "lbd" | "mpl") {

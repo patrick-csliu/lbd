@@ -388,6 +388,10 @@ class RenderBody(_Body):
 
 class PresetBody(_Body):
     preset: Dict[str, Any]
+    # The preset's version when the page loaded it (GET /api/styles/{name} "version"): a save from
+    # an outdated copy (another tab or program saved meanwhile) is refused with 409 (plan 20.21).
+    # None: no check (a new preset, or "Overwrite" after that question).
+    if_version: Optional[str] = None
 
 
 class ImportBody(_Body):
@@ -1884,11 +1888,14 @@ def create_app(state: AppState) -> FastAPI:
             except KeyError:
                 raise HTTPException(404, f"no style named {name!r}")
             resolved = cfg.resolve(preset=name).model_dump()
-        return {"name": name, "preset": preset, "resolved": resolved,
+        return {"name": name, "preset": preset, "resolved": resolved, "version": cfg.store.version(name),
                 "builtin": cfg.is_builtin(name), "customized": cfg.is_customized(name), "warnings": warns}
 
     @app.put("/api/styles/{name}")
     def put_style(name: str, body: PresetBody):
+        if body.if_version is not None and cfg.store.version(name) != body.if_version:
+            raise HTTPException(409, f"the style {name!r} was changed since this page loaded it (in another tab "
+                                     "or program); reload it to see those changes, or overwrite them")
         cfg.save_preset(name, body.preset)
         state.pages.broadcast("styles_changed")
         return get_style(name)

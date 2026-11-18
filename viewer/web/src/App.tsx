@@ -150,7 +150,14 @@ function Shell() {
   if (state) setKeepParts(state.explore.keep); // what a file opened again brings back (16.44)
   if (state) setFollowDefault(state.explore.when_data_changes !== "keep"); // a new panel follows its data (19.13)
   const [fatal, setFatal] = useState<string | null>(null);
-  const [page, setPage] = useState<Page>(loadPage);
+  const [page, setPageNow] = useState<Page>(loadPage);
+  // A page that may be holding unsaved work (the Styles page) can hold up leaving it: it asks, and
+  // goes on with `go` once the user chose (plan 20.21, bug 1). Returns true when leaving is fine now.
+  const leaveGuard = useRef<((go: () => void) => boolean) | null>(null);
+  const setPage = (p: Page) => {
+    if (p !== "styles" && leaveGuard.current && !leaveGuard.current(() => setPageNow(p))) return;
+    setPageNow(p);
+  };
   useEffect(() => {
     try {
       sessionStorage.setItem(WORKSPACE_KEY, page);
@@ -1232,6 +1239,8 @@ function Shell() {
               await refreshState();
               setStyleRevision((n) => n + 1);
             }}
+            styleRevision={styleRevision}
+            leaveGuard={leaveGuard}
           />
         </div>
       )}

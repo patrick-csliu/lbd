@@ -26,7 +26,7 @@ setting.
 | Choose a preset to edit | Click it in the list. **default** marks the default preset; **built-in** marks the presets that come with the viewer. |
 | Change settings | Edit the form. Empty number fields marked *automatic* follow other settings (e.g. tick width = frame width). The preview on the right shows the result immediately, using the open data file. |
 | One axis different | Open **x axis only** or **y axis only**. Empty fields show the shared value they use (*shared*); fill in only what should differ. **Use the shared axis settings again** clears them. |
-| Save | **Save** stores the changes; **Discard changes** throws them away. |
+| Save | **Save** stores the changes; **Discard changes** throws them away. Choosing another preset, **+ New** or another page while there are unsaved changes asks first (Save, Discard or Cancel). If the preset is saved or deleted in another tab or program meanwhile, a bar says so and your changes stay; saving over the newer version asks whether to overwrite it or reload. Settings a newer LBD wrote into the preset are kept when you save. |
 | New preset | **+ New**, then type a name. It starts from the built-in defaults. |
 | Copy a preset | **Duplicate**, then type a name. The copy includes unsaved changes. |
 | Make it the default | **Make default**. The default preset is used for every file that doesn't name another one, and by Python's `lbd.plot` when no style is given. |

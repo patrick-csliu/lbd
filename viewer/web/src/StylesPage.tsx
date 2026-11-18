@@ -1,5 +1,6 @@
-import { ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, baseName, Json, JsonObject, StyleEntry } from "./api";
+import { ChangeEvent, MutableRefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, ApiError, baseName, Json, JsonObject, StyleEntry } from "./api";
+import { ConfirmDialog, ConfirmRequest } from "./menu";
 import { deepDiff, deepMerge } from "./util";
 import { useToast } from "./toast";
 import { HelpLink } from "./help";
@@ -7,6 +8,11 @@ import { HelpLink } from "./help";
 interface Props {
   previewPath: string | null;
   onChanged: () => void | Promise<void>;
+  /** Counts style changes made anywhere (this tab, another one, another program): the list and
+   * the open preset are read again (plan 20.21, bug 3). */
+  styleRevision?: number;
+  /** Set while this page is shown: asks before leaving it with unsaved changes (bug 1). */
+  leaveGuard?: MutableRefObject<((go: () => void) => boolean) | null>;
 }
 
 interface SchemaNode {
@@ -84,7 +90,7 @@ function title(key: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
-export default function StylesPage({ previewPath, onChanged }: Props) {
+export default function StylesPage({ previewPath, onChanged, styleRevision = 0, leaveGuard }: Props) {
   const toast = useToast();
   const [list, setList] = useState<StyleEntry[]>([]);
   const [selected, setSelected] = useState<string>("default");
@@ -98,6 +104,11 @@ export default function StylesPage({ previewPath, onChanged }: Props) {
   const [preview, setPreview] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  // the open preset's version when it was loaded: a save from an outdated copy is refused (bug 3)
+  const [version, setVersion] = useState<string | null>(null);
+  // the open preset was changed or deleted elsewhere while this page has unsaved changes
+  const [elsewhere, setElsewhere] = useState<"changed" | "deleted" | null>(null);
+  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
 
   const reloadList = useCallback(async () => setList(await api.styles()), []);
 
@@ -119,18 +130,76 @@ export default function StylesPage({ previewPath, onChanged }: Props) {
       .catch((e) => toast(`Can't list the installed fonts: ${(e as Error).message}`, "error"));
   }, [reloadList, toast]);
 
+  const load = useCallback(
+    async (name: string) => {
+      const s = await api.style(name);
+      setSaved(s.resolved);
+      setWorking(s.resolved);
+      setVersion(s.version);
+      setElsewhere(null);
+      s.warnings.forEach((w) => toast(w, "error"));
+    },
+    [toast],
+  );
+
   useEffect(() => {
+    load(selected).catch((e) => toast(e.message, "error"));
+  }, [selected, load, toast]);
+
+  const dirty = useMemo(() => JSON.stringify(saved) !== JSON.stringify(working), [saved, working]);
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  // the page guard calls the latest whenLeft (set after save is defined, below)
+  const whenLeftRef = useRef<(go: () => void) => boolean>(() => true);
+
+  // A style changed anywhere (this tab, another tab or program): the list and the open preset are
+  // read again. Unsaved changes here are never replaced: a bar says what happened instead.
+  const firstRevision = useRef(styleRevision);
+  useEffect(() => {
+    if (styleRevision === firstRevision.current) return;
+    reloadList().catch(() => undefined);
     api
       .style(selected)
       .then((s) => {
-        setSaved(s.resolved);
-        setWorking(s.resolved);
-        s.warnings.forEach((w) => toast(w, "error"));
+        if (s.version === version) return;
+        if (!dirtyRef.current) {
+          setSaved(s.resolved);
+          setWorking(s.resolved);
+          setVersion(s.version);
+          setElsewhere(null);
+        } else setElsewhere("changed");
       })
-      .catch((e) => toast(e.message, "error"));
-  }, [selected, toast]);
+      .catch((e) => {
+        if (e instanceof ApiError && e.status === 404) {
+          if (dirtyRef.current) setElsewhere("deleted");
+          else setSelected("default");
+        }
+      });
+    // only when a style changed somewhere
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [styleRevision]);
 
-  const dirty = useMemo(() => JSON.stringify(saved) !== JSON.stringify(working), [saved, working]);
+  /** Do `go` now if nothing is unsaved (true), else ask first: Save, Discard (then go) or Cancel. */
+  const whenLeft = (go: () => void, saveFirst: () => Promise<boolean>): boolean => {
+    if (!dirtyRef.current) return true;
+    setConfirm({
+      title: "Unsaved changes",
+      text: `The style "${selected}" has changes that aren't saved.`,
+      action: "Save",
+      onConfirm: async () => {
+        if (await saveFirst()) go();
+      },
+      secondary: {
+        label: "Discard",
+        onClick: () => {
+          setWorking(saved);
+          dirtyRef.current = false;
+          go();
+        },
+      },
+    });
+    return false;
+  };
   const entry = list.find((s) => s.name === selected);
 
   // Live preview with the unsaved changes, using the open file.
@@ -157,21 +226,73 @@ export default function StylesPage({ previewPath, onChanged }: Props) {
     if (preview) URL.revokeObjectURL(preview);
   }, [preview]);
 
+  // leaving the page or closing the tab with unsaved changes asks first (bug 1)
+  useEffect(() => {
+    if (!leaveGuard) return;
+    leaveGuard.current = (go) => whenLeftRef.current(go);
+    return () => {
+      leaveGuard.current = null;
+    };
+  }, [leaveGuard]);
+  useEffect(() => {
+    if (!dirty) return;
+    const onLeave = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onLeave);
+    return () => window.removeEventListener("beforeunload", onLeave);
+  }, [dirty]);
+
   if (!defaults || !schema || !working) return <div className="pad muted">Loading…</div>;
 
   const defs = (schema.$defs ?? {}) as Record<string, SchemaNode>;
 
-  const save = async (name = selected) => {
+  /** Save the form as preset `name`. `overwrite`: even if it was changed elsewhere since it was
+   * loaded. True when saved. */
+  const save = async (name = selected, overwrite = false): Promise<boolean> => {
     try {
-      await api.saveStyle(name, deepDiff(working, defaults));
+      const same = name === selected;
+      const s = await api.saveStyle(name, deepDiff(working, defaults), same && !overwrite ? version : null);
       await reloadList();
-      if (name !== selected) setSelected(name);
-      else setSaved(working);
+      if (!same) setSelected(name);
+      else {
+        setSaved(s.resolved);
+        setWorking(s.resolved);
+        setVersion(s.version);
+        setElsewhere(null);
+        dirtyRef.current = false;
+      }
       await onChanged();
       toast(`Saved style "${name}"`);
+      return true;
     } catch (e) {
+      if (e instanceof ApiError && e.status === 409) {
+        setConfirm({
+          title: "The style was changed elsewhere",
+          text:
+            `"${name}" was changed in another tab or program since this page loaded it. Overwrite replaces ` +
+            "those changes with yours. Reload shows the style as it is now (your changes here are dropped). " +
+            "Cancel keeps your changes here, unsaved.",
+          action: "Overwrite",
+          danger: true,
+          onConfirm: async () => {
+            await save(name, true);
+          },
+          secondary: { label: "Reload", onClick: () => load(name).catch((err) => toast((err as Error).message, "error")) },
+        });
+        return false;
+      }
       toast((e as Error).message, "error");
+      return false;
     }
+  };
+
+  whenLeftRef.current = (go) => whenLeft(go, () => save());
+
+  /** Show another preset, asking first when this one has unsaved changes. */
+  const choose = (name: string) => {
+    if (name !== selected && whenLeft(() => setSelected(name), () => save())) setSelected(name);
   };
 
   const askName = (suggestion: string): string | null => {
@@ -185,6 +306,7 @@ export default function StylesPage({ previewPath, onChanged }: Props) {
   };
 
   const createNew = async () => {
+    if (!whenLeft(() => void createNew(), () => save())) return;
     const name = askName("my style");
     if (!name) return;
     try {
@@ -247,6 +369,10 @@ export default function StylesPage({ previewPath, onChanged }: Props) {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
+    if (dirtyRef.current) {
+      toast(`Save or discard the changes to "${selected}" before importing.`, "error");
+      return;
+    }
     const suggestion = file.name.replace(/\.lbd\.json$/i, "").replace(/\.json$/i, "");
     const name = askName(suggestion);
     if (!name) return;
@@ -295,7 +421,7 @@ export default function StylesPage({ previewPath, onChanged }: Props) {
         <ul>
           {list.map((s) => (
             <li key={s.name}>
-              <button className={s.name === selected ? "active" : ""} onClick={() => setSelected(s.name)}>
+              <button className={s.name === selected ? "active" : ""} onClick={() => choose(s.name)}>
                 <span>{s.name}</span>
                 {s.default && <span className="badge accent">default</span>}
                 {s.builtin && <span className="badge">{s.customized ? "built-in, changed" : "built-in"}</span>}
@@ -310,6 +436,20 @@ export default function StylesPage({ previewPath, onChanged }: Props) {
       </aside>
 
       <section className="style-editor">
+        {elsewhere && (
+          <div className="notice-bar warning" role="status">
+            {elsewhere === "changed"
+              ? `"${selected}" was changed in another tab or program. Your changes here are not saved.`
+              : `"${selected}" was deleted in another tab or program. Your changes here are not saved.`}{" "}
+            <button onClick={() => (elsewhere === "changed" ? load(selected) : (setSelected("default"), setElsewhere(null)))}>
+              {elsewhere === "changed" ? "Reload" : "Discard"}
+            </button>{" "}
+            <button onClick={() => (elsewhere === "deleted" ? save(selected, true) : setElsewhere(null))}>
+              {elsewhere === "changed" ? "Keep mine" : "Save it again"}
+            </button>
+          </div>
+        )}
+        {confirm && <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />}
         <div className="editor-head">
           <h2>
             {selected} <HelpLink page="styles/settings.html" topic="every style setting" />

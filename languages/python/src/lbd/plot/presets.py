@@ -18,7 +18,7 @@ from typing import Any, Dict, List, Mapping, Optional, Union
 
 from lbd.io import _warn
 
-from .style import STYLE_SUFFIX, STYLE_VERSION, Style, StyleError, StyleWarning, from_dict
+from .style import STYLE_SUFFIX, STYLE_VERSION, Style, StyleError, StyleWarning, _only_unknown, deep_merge, from_dict
 
 BUILTIN_PRESETS: Dict[str, Dict[str, Any]] = {
     "default": {
@@ -265,11 +265,43 @@ class PresetStore:
         full = from_dict(partial)   # raises on unknown keys and bad values
         stored = {"lbd_style": STYLE_VERSION, "name": name, **full.diff()}
         with self._lock:
+            # settings of the stored preset this LBD doesn't know (a newer LBD, or another computer,
+            # wrote them): kept, so saving here never removes them (plan 20.21, bug 2)
+            kept = self._unknown_stored(name)
+            if kept:
+                stored = deep_merge(kept, stored)
             self.dir.mkdir(parents=True, exist_ok=True)
             tmp = self._path(name).with_name(f"{name}{STYLE_SUFFIX}.tmp-{os.getpid()}")
             tmp.write_text(json.dumps(stored, indent=2, ensure_ascii=False), encoding="utf-8")
             os.replace(tmp, self._path(name))
         return stored
+
+    def version(self, name: str) -> Optional[str]:
+        """A text that changes whenever the preset's file changes (None: not stored, e.g. an
+        unchanged built-in). LBD Viewer sends it back when saving, so a save made from an outdated
+        copy (another tab saved meanwhile) is noticed (plan 20.21, bug 3)."""
+        path = self._existing(check_name(name))
+        if path is None:
+            return None
+        try:
+            st = path.stat()
+        except OSError:
+            return None
+        return f"{st.st_mtime_ns}-{st.st_size}"
+
+    def _unknown_stored(self, name: str) -> Dict[str, Any]:
+        path = self._existing(name)
+        if path is None:
+            return {}
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        if not isinstance(data, dict):
+            return {}
+        data.pop("name", None)
+        data.pop("lbd_style", None)
+        return _only_unknown(data, Style)
 
     def delete(self, name: str) -> None:
         """Delete a user preset, or reset a changed built-in preset to its original settings.

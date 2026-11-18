@@ -705,6 +705,32 @@ def _strip_unknown(data: Any, model: type) -> Any:
     return out
 
 
+def _only_unknown(data: Any, model: type) -> Any:
+    """The part of `data` that `model` doesn't know (the opposite of _strip_unknown): e.g. the
+    settings a newer LBD wrote into a preset. Empty dict when there is none."""
+    if not isinstance(data, Mapping):
+        return {}
+    fields = model.model_fields
+    out: Dict[str, Any] = {}
+    for key, val in data.items():
+        if key not in fields:
+            out[key] = val
+            continue
+        if model is AxesStyle and key in ("xaxis", "yaxis"):
+            sub_part = _only_unknown(val, AxisStyle)
+        else:
+            sub, is_dict = _submodel(fields[key].annotation)
+            if sub is not None and is_dict and isinstance(val, Mapping):
+                sub_part = {n: p for n, item in val.items() if (p := _only_unknown(item, sub))}
+            elif sub is not None:
+                sub_part = _only_unknown(val, sub)
+            else:
+                sub_part = {}
+        if sub_part:
+            out[key] = sub_part
+    return out
+
+
 def _problems(e: ValidationError) -> str:
     parts = []
     for err in e.errors():

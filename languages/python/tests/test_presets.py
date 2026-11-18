@@ -198,3 +198,25 @@ def test_default_preset_has_a_description_and_otherwise_the_defaults(store):
     assert "APS and AIP" in s.description
     s.description, s.name = "", None
     assert s == Style()
+
+
+def test_saving_keeps_settings_this_lbd_does_not_know(store):
+    """A preset written by a newer LBD (or another computer) keeps its unknown settings when it is
+    saved here (plan 20.21, bug 2)."""
+    path = store.dir / "paper.lbd.json"
+    store.dir.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"lbd_style": 2, "name": "paper", "figure": {"width_mm": 90, "zzz": 1,
+                                "axes": {"lines": {"glow": True}}}, "later": {"a": [1]}}), encoding="utf-8")
+    stored = store.save("paper", {"figure": {"width_mm": 120}})
+    assert stored["figure"]["width_mm"] == 120
+    assert stored["figure"]["zzz"] == 1 and stored["figure"]["axes"]["lines"]["glow"] is True
+    assert stored["later"] == {"a": [1]}
+    assert json.loads(path.read_text(encoding="utf-8")) == stored
+
+
+def test_version_changes_when_the_preset_changes(store):
+    assert store.version("default") is None            # an unchanged built-in: not stored
+    store.save("paper", {"figure": {"width_mm": 90}})
+    v1 = store.version("paper")
+    store.save("paper", {"figure": {"width_mm": 91, "height_mm": 50}})
+    assert v1 and store.version("paper") != v1
