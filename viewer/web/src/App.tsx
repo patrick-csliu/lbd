@@ -14,7 +14,7 @@ import { SidebarToggle } from "./SidebarToggle";
 import { loadLibraryQuery, saveLibraryQuery } from "./libraryQuery";
 import FileView from "./FileView";
 import LibraryPage from "./LibraryPage";
-import ExploreTab, { setFollowDefault, setKeepParts, setNewPanels } from "./ExploreTab";
+import ExploreTab, { setFirstViewKeys, setFollowDefault, setKeepParts, setNewPanels } from "./ExploreTab";
 import ImageView from "./ImageView";
 import StyleFileView from "./StyleFileView";
 import StylesPage from "./StylesPage";
@@ -147,6 +147,7 @@ function Shell() {
   if (state) setDateZone(state.library.date_zone); // before the lists draw their dates
   if (state) setAutoUnits(state.auto_units); // the plots' units that take a prefix, before numbers are written
   if (state) setNewPanels(state.explore.new_panels); // panels a new file opens with (16.45)
+  if (state) setFirstViewKeys(state.explore_first_view); // what Explore takes from a saved view (20.2)
   if (state) setKeepParts(state.explore.keep); // what a file opened again brings back (16.44)
   if (state) setFollowDefault(state.explore.when_data_changes !== "keep"); // a new panel follows its data (19.13)
   const [fatal, setFatal] = useState<string | null>(null);

@@ -429,3 +429,17 @@ def test_a_picture_never_sees_a_half_changed_plot(data_dir, monkeypatch):
     picture.join(10)
     assert not errors and len(pictures) == 2 and s.kind == "scatter"
     s.close()
+
+
+def test_explore_never_uses_a_preset_or_the_files_style(client, cfg, data_dir):
+    """Plan 20.2: Explore draws with LBD's built-in look. A default preset and a file's own style
+    (here both turn the grid on) change nothing in Explore."""
+    cfg.save_preset("loud", {"figure": {"axes": {"grid": {"visible": True}}, "font": {"size_pt": 20}}})
+    cfg.set_default_style("loud")
+    p = data_dir / "sub" / "sweep.lbd"
+    lbd.set_plot(p, style={"figure": {"axes": {"grid": {"visible": True}}}}, style_name="loud")
+    o = open_view(client, p, {"kind": "curve"})
+    assert o["spec"]["style_grid"] is False                 # the built-in style's grid (off)
+    state = client.get("/api/state").json()
+    assert state["explore_first_view"] == ["values", "kind", "complex", "x", "y", "series", "index", "all",
+                                           "color", "x_scale", "y_scale"]

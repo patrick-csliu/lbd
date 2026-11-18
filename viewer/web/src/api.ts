@@ -9,6 +9,8 @@ export interface AppState {
   check_updates: boolean | null; // ask GitHub for a newer version at a real start; null: not answered yet
   lbd_version: string;
   roots: string[];
+  /** What Explore takes from a file's saved figure view, the first time (20.2). */
+  explore_first_view?: string[];
   default_style: string;
   styles: string[];
   platform: string;

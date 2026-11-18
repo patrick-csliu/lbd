@@ -210,7 +210,10 @@ the list with ↑ ↓ and the pictures follow at once: the files near the select
   changes later, it says "before the file last changed"; choose again to update it. **Reset
   preview** goes back to an automatic one, drawn of the file as it is now. Identical copies of a
   measurement share a chosen picture.
-- Automatic pictures use LBD's default style, not the file's: a preview is about the data.
+- Pictures are drawn as Explore draws them: with Explore's own look (never a preset or the
+  file's style), of what Explore would show first. So every preview looks alike, and changing a
+  preset never makes them out of date. A preview is about the data; the file's figure is on the
+  Figure page.
 - A file without a picture says why, e.g. "only single numbers"; one that couldn't be drawn is
   tried again when it changes.
 

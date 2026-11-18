@@ -38,7 +38,7 @@ from pydantic import BaseModel, ConfigDict  # noqa: E402
 
 import lbd  # noqa: E402
 from lbd.plot import render as rnd  # noqa: E402
-from lbd.plot.style import STYLE_SUFFIX, read_style_file  # noqa: E402
+from lbd.plot.style import STYLE_SUFFIX, Style, read_style_file  # noqa: E402
 from lbd.plot import whole as whole_file  # noqa: E402
 from lbd.plot.units import AUTO_UNITS, prefix_scale  # noqa: E402
 
@@ -52,7 +52,7 @@ from .previews import PreviewCache, PreviewError, Previewer  # noqa: E402
 from . import live, memory, reading, summaries, versions  # noqa: E402
 from .updates import CheckError, Updates  # noqa: E402
 from . import export as csv_export  # noqa: E402
-from .explore import KINDS as EXPLORE_KINDS, ExploreClosed, ExploreError, ExploreSession, Sessions  # noqa: E402
+from .explore import FIRST_VIEW_KEYS, KINDS as EXPLORE_KINDS, ExploreClosed, explore_style, ExploreError, ExploreSession, Sessions  # noqa: E402
 from .pages import PageError, Pages, UnknownPage  # noqa: E402
 from .config import (MEMORY_DEFAULTS, POINT_SIZES, Config, ConfigError, Style, StyleError, _same_path, from_dict,  # noqa: E402
                      previews_mode, section_defaults)
@@ -171,7 +171,7 @@ class AppState:
             self._previews = Previewer(
                 PreviewCache(catalog_dir(cfg.dir)), lib.versions, lambda: lib.generation,
                 mode=lambda: previews_mode(cfg.settings()["library"]),
-                style=lambda: cfg.resolve().model_dump(),     # the default style: never the file's
+                style=lambda: explore_style().model_dump(),   # Explore's own look: never a preset (20.3)
                 chosen=lambda path: self.chosen_preview(path) is not None,
                 processes=self.preview_processes)
             self._previews.start()
@@ -1075,6 +1075,8 @@ def create_app(state: AppState) -> FastAPI:
             "defaults": section_defaults(),
             # the page writes its numbers with the plots' prefix rule (one list, in lbd.plot.units)
             "auto_units": sorted(AUTO_UNITS),
+            # what Explore takes from a file's saved figure view, the first time only (20.2)
+            "explore_first_view": list(FIRST_VIEW_KEYS),
         }
 
     @app.post("/api/open")
@@ -1373,9 +1375,7 @@ def create_app(state: AppState) -> FastAPI:
             raise HTTPException(400, "send 1 to 6 panels and a grid [rows, columns] they fit in")
         notes: List[str] = []
         with collect_warnings() as warns:
-            header = lbd.info(p)
-            preset = cfg.preset_for(body.preset, header.style_name, notes)
-            style = cfg.resolve(preset=preset, file_style=header.style)
+            style = explore_style()                   # as Explore draws it: never a preset (20.3)
         job = {"path": str(p), "style": style.model_dump(), "panels": body.panels, "grid": body.grid,
                "saved_view": True}
         try:
@@ -1539,9 +1539,9 @@ def create_app(state: AppState) -> FastAPI:
             raise HTTPException(404, f"not a file: {body.path}")
         notes: List[str] = []
         with collect_warnings() as warns:
-            header = lbd.info(p)
-            preset = cfg.preset_for(body.preset, header.style_name, notes)
-            style = cfg.resolve(preset=preset, file_style=header.style)
+            # Explore's own look: LBD's built-in style, never a preset, a style file or the file's
+            # own style (20.2): a figure's settings never change Explore
+            preset, style = "", explore_style()
             s = ExploreSession(p, file_version(p), body.spec or {}, style, body.width, body.height, body.dpr,
                                looks=lambda: cfg.settings()["explore"]["looks"],
                                point_px=lambda: POINT_SIZES[cfg.settings()["explore"]["point_size"]])

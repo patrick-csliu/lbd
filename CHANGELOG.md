@@ -9,6 +9,12 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 
 **Changes to how things behave** (read these when upgrading)
 
+- **Styles are for figures; Explore has its own look**: Explore and the Library's previews draw
+  with LBD's built-in style, never a preset, a style file or a file's own style (before, they used
+  the file's preset). A paper figure's fonts, colours or fixed scales no longer change Explore;
+  changing a preset no longer makes previews out of date. The first time a file opens in Explore it
+  still starts from its saved view's data choices, now including `all`, Colour by and the log
+  scales; never its looks.
 - **Saved-view settings this LBD doesn't know are kept** (Python): a view saved by a newer LBD
   (e.g. with settings added later) is read with a warning, those settings are not used, and saving
   the file (`save`, saving in place, `lbd.set_plot`, LBD Viewer's Save view) writes them back

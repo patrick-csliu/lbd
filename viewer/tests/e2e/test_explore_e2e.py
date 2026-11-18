@@ -297,3 +297,18 @@ def test_a_file_opened_again_keeps_its_colours_not_its_zoom_or_cursors(sweep, vi
     assert reset["yscale"] == "linear"
     undone = frames(page, lambda: page.locator(".toast").get_by_role("button", name="Undo").click())
     assert undone["yscale"] == "log"
+
+
+def test_the_first_view_takes_the_saved_data_choices_and_log_scales_only(viewer, new_page):
+    """Plan 20.2: the first time a file opens in Explore, it starts from its saved figure view's
+    data choices (here the value and a log horizontal axis), not its looks (a title)."""
+    d = lbd.Dataset(title="Two values")
+    d.add_axis("f", np.logspace(0, 3, 40), unit="Hz")
+    d.add_value("a", np.linspace(1, 2, 40), axes="f")
+    d.add_value("b", np.linspace(5, 9, 40), axes="f")
+    d.plot = {"kind": "curve", "values": ["b"], "x_scale": "log", "title": "A paper figure"}
+    d.save(viewer.data / "first_view.lbd")
+    page = new_page("Explore")
+    meta = frames(page, lambda: row(page, "first_view.lbd").dblclick())
+    assert meta["xscale"] == "log"
+    assert min(meta["ylim"]) > 4                                      # b (5 … 9), not a

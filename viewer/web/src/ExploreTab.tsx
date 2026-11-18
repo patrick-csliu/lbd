@@ -90,6 +90,11 @@ export const MAX_PANELS = 6;
 /** How many panels a file opened for the first time gets (Settings → Explore, 16.45); App sets it
  * from the viewer's settings. */
 let newPanels = 1;
+// What Explore takes from a file's saved figure view, the first time only (20.2; the server's list)
+let firstViewKeys: string[] = ["values", "kind", "complex", "x", "y", "series", "index", "all", "color", "x_scale", "y_scale"];
+export function setFirstViewKeys(keys: string[] | undefined) {
+  if (keys?.length) firstViewKeys = keys;
+}
 export function setNewPanels(n: number) {
   newPanels = Math.min(Math.max(Math.round(n) || 1, 1), MAX_PANELS);
 }
@@ -115,14 +120,15 @@ const freshPanel = (spec: PlotSpec): PanelState => ({ id: newId(), spec, setting
 /** A file opened for the first time: panel 1 from the file's saved figure view, then one panel
  * per other value with axes, up to the setting's number (Settings → Explore: 1 by default). */
 function fresh(info: FileInfo): Remembered {
-  const first = startSpec(info);
+  const start = startView(info);
+  const first = start.spec;
   const names = info.values.filter((v) => v.shape.length > 0).map((v) => v.name);
   if (names.length > 1 && !first.values) first.values = [names[0]];
   const inFirst = first.values ?? names.slice(0, 1); // the server's default: the first value with axes
   const rest = names.filter((name) => !inFirst.includes(name)).slice(0, newPanels - 1);
   return {
     version: 2,
-    panels: [freshPanel(first), ...rest.map((name) => freshPanel({ values: [name] }))],
+    panels: [{ ...freshPanel(first), settings: start.settings }, ...rest.map((name) => freshPanel({ values: [name] }))],
     active: 0,
     layout: "side",
     sync: { x: true, y: false, sliders: true, cursors: true },
@@ -169,19 +175,30 @@ function filledPanel(st: Partial<PanelState>): PanelState {
   };
 }
 
-const START_KEYS = ["values", "complex", "x", "y", "series", "index", "kind"] as const;
 const CMAPS = ["viridis", "plasma", "magma", "cividis", "gray", "RdBu", "twilight"];
 // Plot settings after which earlier chosen traces (and cursor positions) no longer mean the same.
 const RESETS_SELECTION = ["kind", "values", "x", "y", "series"];
 
-/** What to plot first: the parts of the file's saved figure view that describe the data. */
-function startSpec(info: FileInfo): PlotSpec {
+/** What to plot first (20.2): the data choices of the file's saved figure view (the server's
+ * list), never its looks. The log scales go to Explore's own view settings. A choice Explore can't
+ * use is left to the automatic one, with a note. */
+function startView(info: FileInfo): { spec: PlotSpec; settings: ViewSettings; notes: string[] } {
   const out: PlotSpec = {};
-  const saved = info.plot ?? {};
-  for (const k of START_KEYS) if (saved[k] !== undefined) (out as Record<string, unknown>)[k] = saved[k];
-  if (out.kind === "auto" || !kindOf(out.kind).explore) delete out.kind; // the types Explore shows
+  const settings: ViewSettings = { crange: "all" };
+  const notes: string[] = [];
+  const saved = (info.plot ?? {}) as Record<string, unknown>;
+  for (const k of firstViewKeys) if (saved[k] !== undefined) (out as Record<string, unknown>)[k] = saved[k];
+  if (out.kind !== undefined && (out.kind === "auto" || !kindOf(out.kind).explore)) {
+    if (out.kind !== "auto") notes.push(`The file's saved view is a ${String(out.kind)} plot, which Explore doesn't show; the automatic plot type is used.`);
+    delete out.kind;
+  }
   if (out.complex === "iq" && out.kind !== "scatter") delete out.complex;
-  return out;
+  const scales = out as Record<string, unknown>;
+  if (scales.x_scale === "log") settings.xscale = "log";
+  if (scales.y_scale === "log") settings.yscale = "log";
+  delete scales.x_scale;
+  delete scales.y_scale;
+  return { spec: out, settings, notes };
 }
 
 /** What Open in Figure takes along: a plot type of its own and its choices (curves and maps: the file's view). */
@@ -313,6 +330,8 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
                    fresh(i), keepParts, i.version ?? null)
             : fresh(i),
         );
+        // the first time: what of the saved figure view Explore couldn't use says so (20.2)
+        if (!st?.panels?.length) startView(i).notes.forEach((n) => onErrorRef.current(n));
       } catch (e) {
         if (live) setLoadError((e as Error).message);
       }

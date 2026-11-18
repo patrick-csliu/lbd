@@ -49,6 +49,17 @@ from . import crange as crange_mod, equations, kinds, memory, summaries
 from . import operations as ops_mod
 
 KINDS = tuple(k for k in rnd.kinds.KINDS if k in kinds.interactions())
+# What Explore takes from a file's saved figure view (`/plot` spec), only the first time it opens a
+# file it remembers nothing for (plan 20.2): the data choices. Never the figure's style, labels,
+# annotations, limits or looks. One list, served to the page (/api/state "explore_first_view").
+FIRST_VIEW_KEYS = ("values", "kind", "complex", "x", "y", "series", "index", "all", "color", "x_scale", "y_scale")
+
+
+def explore_style() -> Style:
+    """Explore's own look (plan 20.2): LBD's built-in style, the same for every file and computer;
+    never a preset, a style file or a file's own style. Explore's settings (point size, grid and
+    points to start with) come on top."""
+    return Style()
 UNSORTED_LIMIT = 200_000   # a curve with unsorted x and more points than this is thinned for drawing
 # Above this many curves on screen, they are painted into one picture with Pillow (paint_lines)
 # instead of drawn line by line: matplotlib needs ~0.7 ms per line, so 1000 curves would take most

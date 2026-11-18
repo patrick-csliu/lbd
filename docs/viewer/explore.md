@@ -890,6 +890,15 @@ file with the same panels, zoom and cursors, and a message says so. See
 
 ## Explore and Figure
 
+- **Explore has its own look**: LBD's built-in style, the same for every file and computer.
+  Presets, style files and a file's own style are for figures only: they never change Explore.
+  What you can change here: the app's theme, the browser's zoom, and per panel the colour map,
+  colour range, log scales, limits, Show points and Grid (Settings → Explore chooses how they start).
+- **The first time** Explore opens a file, it starts from the data choices of the file's saved
+  figure view: which values, plot type, complex mode, axes, curves per, sliders, All, colours by,
+  log scales. Never its title, labels, annotations or looks. After that, Explore remembers your own
+  view (a new saved view doesn't move it). A choice Explore can't use is replaced by the automatic
+  one, and a message says so.
 - **Open in Figure** (at the top of an Explore tab) opens the same file in Figure, with the
   figure's own settings and style ([Plotting](plotting.md)). Panels and the right-hand axis are
   Explore's: a figure shows one plot.

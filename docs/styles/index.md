@@ -5,7 +5,8 @@ settings control a figure:
 
 - A **style** controls how it looks: size, fonts, frame, ticks, colours, markers, colour maps and
   fixed scales. Styles are named **presets** (Styles page, shared with Python) or **style files**
-  (`*.lbd.json`). A data file can also carry its own style changes.
+  (`*.lbd.json`). A data file can also carry its own style changes. Styles are for figures (the
+  Figure page, exports, `lbd.plot`); Explore and the Library's previews have their own look.
 - A **plot spec** controls what is drawn: which values, curve / scatter / heat map, which axis
   is horizontal, how complex data is shown, labels, and so on.
 
