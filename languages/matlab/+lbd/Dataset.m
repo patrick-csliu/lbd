@@ -87,6 +87,11 @@ classdef Dataset < handle
         Source = []
         % reading a file: its settings are taken as they are (no checks), its labels keep their time
         LabelsFromFile (1,1) logical = false
+        % the saved view as read from a file (lbd_plot_read): spec and style as their raw JSON
+        % text and decoded struct, so writing loses nothing (lbd_plot_json); /plot attributes
+        % this LBD doesn't know, written back as they were
+        PlotFromFile (1,1) struct = struct('spec', [], 'style', [])
+        PlotExtras = struct('Name', {}, 'Value', {}, 'AsArray', {})
     end
 
     methods
@@ -821,16 +826,7 @@ classdef Dataset < handle
             lbd_write_meta(gid, obj.Meta, "meta");
             H5G.close(gid);
 
-            if ~isempty(obj.Plot) || ~isempty(obj.Style) || ~isempty(obj.StyleName)
-                gid = H5G.create(fid, 'plot', 'H5P_DEFAULT', 'H5P_DEFAULT', 'H5P_DEFAULT');
-                if ~isempty(obj.Plot), lbd_write_attr(gid, 'spec', lbd_to_json(obj.Plot, "Plot")); end
-                if ~isempty(obj.Style), lbd_write_attr(gid, 'style', lbd_to_json(obj.Style, "Style")); end
-                if ~isempty(obj.StyleName), lbd_write_attr(gid, 'style_name', obj.StyleName); end
-                if ~isempty(obj.Matplotlib) && strlength(obj.Matplotlib) > 0
-                    lbd_write_attr(gid, 'matplotlib', obj.Matplotlib);
-                end
-                H5G.close(gid);
-            end
+            lbd_plot_write(fid, obj);
             lbd_labels_write(fid, obj.Labels);
             obj.Created = created;
             obj.Writer = writer;
@@ -937,12 +933,7 @@ classdef Dataset < handle
             end
             if H5L.exists(fid, 'plot', 'H5P_DEFAULT')
                 gid = H5G.open(fid, 'plot');
-                d.Plot = lbd_from_json(lbd_attr_or(gid, 'spec', ""), base, 'spec');
-                d.Style = lbd_from_json(lbd_attr_or(gid, 'style', ""), base, 'style');
-                d.StyleName = lbd_attr_or(gid, 'style_name', string.empty);
-                if d.StyleName == "", d.StyleName = string.empty; end
-                d.Matplotlib = lbd_attr_or(gid, 'matplotlib', string.empty);
-                if d.Matplotlib == "", d.Matplotlib = string.empty; end
+                lbd_plot_read(gid, d, base);
                 H5G.close(gid);
             end
             d.Labels = lbd_labels_read(fid, base);
@@ -2115,13 +2106,6 @@ gid = H5G.create(fid, 'meta', 'H5P_DEFAULT', 'H5P_DEFAULT', 'H5P_DEFAULT');
 lbd_write_meta(gid, d.Meta, "meta");
 H5G.close(gid);
 if H5L.exists(fid, 'plot', 'H5P_DEFAULT'), H5L.delete(fid, 'plot', 'H5P_DEFAULT'); end
-if ~isempty(d.Plot) || ~isempty(d.Style) || ~isempty(d.StyleName)
-    gid = H5G.create(fid, 'plot', 'H5P_DEFAULT', 'H5P_DEFAULT', 'H5P_DEFAULT');
-    if ~isempty(d.Plot), lbd_write_attr(gid, 'spec', lbd_to_json(d.Plot, "Plot")); end
-    if ~isempty(d.Style), lbd_write_attr(gid, 'style', lbd_to_json(d.Style, "Style")); end
-    if ~isempty(d.StyleName), lbd_write_attr(gid, 'style_name', d.StyleName); end
-    if ~isempty(d.Matplotlib) && strlength(d.Matplotlib) > 0, lbd_write_attr(gid, 'matplotlib', d.Matplotlib); end
-    H5G.close(gid);
-end
+lbd_plot_write(fid, d);
 lbd_labels_write(fid, d.Labels, true);
 end

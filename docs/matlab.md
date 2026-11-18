@@ -432,7 +432,12 @@ arrives as a column vector.
 `int64` results; convert with `double(d.Meta.averages)` when you need a double.
 
 **Plot and Style** are read back as structs, through `jsondecode`. Lists of text become cell
-arrays; use `string(d.Plot.values)` to get a string array.
+arrays; use `string(d.Plot.values)` to get a string array. Keys that aren't MATLAB names are
+renamed in the struct (`"S21.db"` is `d.Style.quantities.S21_db`, `"xtick.major.pad"` is
+`xtick_major_pad`), and a one-item list can show as a single value. The file still gets them
+back exactly: LBD keeps the saved view's JSON text as it was read, writes it back unchanged when
+you didn't change it, and when you did, changes only what you changed (keys keep their written
+names, lists stay lists, settings this LBD doesn't know are kept).
 
 ## Recipes
 

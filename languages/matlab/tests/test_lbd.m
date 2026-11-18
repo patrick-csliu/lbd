@@ -131,6 +131,67 @@ r2 = lbd.load(r.save(fullfile(tc.TestData.dir, "p2.lbd")));
 tc.verifyEqual(r2.Matplotlib, "3.10.1");
 end
 
+function p = writeRawPlot(tc, name)
+% A file whose saved view was written by another language: keys MATLAB can't use as field names,
+% one-item lists, a key this LBD doesn't know, and an unknown /plot attribute.
+d = makeSweep();
+d.StyleName = "thesis";
+p = d.save(fullfile(tc.TestData.dir, name));
+h5writeatt(p, '/plot', 'spec', '{"values": ["signal"], "kind": "curve", "zzz": {"a": 1}}');
+h5writeatt(p, '/plot', 'style', '{"quantities": {"S21.db": {"vmin": -20}}, "rcparams": {"xtick.major.pad": 2}}');
+h5writeatt(p, '/plot', 'zzz_attr', 'kept');
+end
+
+function t = compact(text)
+t = regexprep(string(text), '\s', '');
+end
+
+function testSavedViewKeptExactly(tc)
+% /plot read and written again is the same JSON: keys as written, lists stay lists (plan 20.17).
+p = writeRawPlot(tc, "rawplot.lbd");
+r = lbd.load(p);
+tc.verifyEqual(string(r.Plot.values), "signal");          % decoded for reading, as before
+tc.verifyEqual(r.Style.quantities.S21_db.vmin, -20);
+q = r.save(fullfile(tc.TestData.dir, "rawplot2.lbd"));
+tc.verifyEqual(string(h5readatt(q, '/plot', 'spec')), ...
+    "{""values"": [""signal""], ""kind"": ""curve"", ""zzz"": {""a"": 1}}");
+tc.verifyEqual(string(h5readatt(q, '/plot', 'style')), ...
+    "{""quantities"": {""S21.db"": {""vmin"": -20}}, ""rcparams"": {""xtick.major.pad"": 2}}");
+tc.verifyEqual(string(h5readatt(q, '/plot', 'zzz_attr')), "kept");
+tc.verifyEqual(string(h5readatt(q, '/plot', 'style_name')), "thesis");
+end
+
+function testSavedViewChangedKeepsTheRest(tc)
+% Changing the decoded struct changes only what was changed; the rest stays as written.
+p = writeRawPlot(tc, "rawplot3.lbd");
+r = lbd.load(p);
+r.Plot.kind = "heatmap";
+r.Plot.title = "T";                                       % a key the user adds
+r.Style.quantities.S21_db.vmin = -30;
+q = r.save(fullfile(tc.TestData.dir, "rawplot4.lbd"));
+tc.verifyEqual(compact(h5readatt(q, '/plot', 'spec')), ...
+    "{""values"":[""signal""],""kind"":""heatmap"",""zzz"":{""a"":1},""title"":""T""}");
+tc.verifyEqual(compact(h5readatt(q, '/plot', 'style')), ...
+    "{""quantities"":{""S21.db"":{""vmin"":-30}},""rcparams"":{""xtick.major.pad"":2}}");
+r.Plot.values = {'signal', 'other'};                      % a list changed keeps being a list
+r.Plot = rmfield(r.Plot, 'zzz');                           % a key the user removes
+q = r.save(fullfile(tc.TestData.dir, "rawplot5.lbd"));
+tc.verifyEqual(compact(h5readatt(q, '/plot', 'spec')), ...
+    "{""values"":[""signal"",""other""],""kind"":""heatmap"",""title"":""T""}");
+end
+
+function testSavedViewKeptInPlace(tc)
+% Saving an opened file in place keeps its saved view as written too.
+p = writeRawPlot(tc, "rawplot6.lbd");
+o = lbd.open(p, Mode="r+");
+o.Title = "renamed";
+o.save();
+o.close();
+tc.verifyEqual(string(h5readatt(p, '/plot', 'spec')), ...
+    "{""values"": [""signal""], ""kind"": ""curve"", ""zzz"": {""a"": 1}}");
+tc.verifyEqual(string(h5readatt(p, '/plot', 'zzz_attr')), "kept");
+end
+
 function testInfoPartialCompression(tc)
 p = fullfile(tc.TestData.dir, "sweep2.lbd");
 makeSweep().save(p);
