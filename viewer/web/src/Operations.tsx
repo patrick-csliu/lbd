@@ -70,6 +70,14 @@ const KINDS: { op: OpName; name: string; tip: string; along: ("x" | "traces")[];
 ];
 const byOp = new Map(KINDS.map((k) => [k.op, k]));
 
+/** How many operations and equations that are on don't run on this plot type (20.15): shown in the
+ * panel's note line and in the Processing section's title, so it is seen without opening it. */
+export function notApplied(ops: { on?: boolean }[] | undefined, opsOn: boolean | undefined, info: OpsInfo | null | undefined): number {
+  if (!info || opsOn === false) return 0;
+  const bad = (ops ?? []).filter((o, i) => o.on !== false && info.notes[i] != null && info.notes[i] !== "off").length;
+  return bad + Object.values(info.equations ?? {}).filter((e) => e.error).length;
+}
+
 
 export default function Operations({ kind, xLabel, tracesLabel, ops, on, info, onChange, onOn, complexValues, calculate, equations, onEquations, noEquations }: Props) {
   // the operations this plot type offers (operations.OFFERED on the server, 16.50); until the
@@ -128,6 +136,7 @@ export default function Operations({ kind, xLabel, tracesLabel, ops, on, info, o
           </label>
         )}
       </legend>
+      {info?.none_here && ops.length > 0 && <p className="ops-none-here small" role="note">{info.none_here}</p>}
       {ops.length === 0 && <p className="muted small" title="Operations change only what Explore shows; never the file">None: the stored data.</p>}
       <ol className="op-list">
         {ops.map((o, i) => {

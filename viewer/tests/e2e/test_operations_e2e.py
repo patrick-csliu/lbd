@@ -176,3 +176,39 @@ def test_a_new_z_equation_lets_the_colours_follow(small_map, new_page):
     box.fill("z * 1000")
     frames(page, lambda: box.press("Enter"))
     expect(explore(page).get_by_label("Colour range to")).to_have_value("")
+
+
+def test_operations_stay_across_plot_types_marked_where_they_dont_run(sweep, new_page):
+    """Plan 20.15: the Processing list stays when the plot type changes; a type that can't run
+    an operation draws the stored data with the others, never an error instead of the picture,
+    and marks each one that doesn't run (its row, a count in the panel's note line and in the
+    section title). Back on the first type, all of them run again."""
+    page = new_page("Explore")
+    frames(page, lambda: row(page, "sweep.lbd").dblclick())
+    add(page, "Smooth")
+    add(page, "FFT")
+    frames(page, lambda: explore(page).get_by_label("Plot type").select_option("histogram"))
+    expect(explore(page).locator(".error-box")).to_have_count(0)
+    expect(explore(page).locator("img, canvas.explore-picture").first).to_be_visible()
+    expect(ops(page).locator("li.bad")).to_have_count(1)                # FFT: not on a histogram
+    expect(ops(page).locator("li.bad")).to_contain_text("FFT")
+    expect(explore(page).locator(".ops-not-applied")).to_contain_text("1 operation not applied")
+    frames(page, lambda: explore(page).get_by_label("Plot type").select_option("curve"))
+    expect(ops(page).locator("li.bad")).to_have_count(0)
+    expect(explore(page).locator(".ops-not-applied")).to_have_count(0)
+
+
+def test_an_equation_on_a_type_without_equations_is_marked_not_an_error(sweep, new_page):
+    """Plan 20.15: equations are kept for the plot types that use them; on one that doesn't
+    (Scatter) the picture is drawn and the equation counts as not applied."""
+    page = new_page("Explore")
+    frames(page, lambda: row(page, "sweep.lbd").dblclick())
+    ops(page).locator(".equations > summary").click()
+    box = ops(page).get_by_label("Equation for y")
+    box.fill("y * 2")
+    frames(page, lambda: box.press("Enter"))
+    frames(page, lambda: explore(page).get_by_label("Plot type").select_option("scatter"))
+    expect(explore(page).locator(".error-box")).to_have_count(0)
+    expect(explore(page).locator(".ops-not-applied")).to_contain_text("1 operation not applied")
+    frames(page, lambda: explore(page).get_by_label("Plot type").select_option("curve"))
+    expect(explore(page).locator(".ops-not-applied")).to_have_count(0)

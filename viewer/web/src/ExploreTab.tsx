@@ -6,7 +6,7 @@ import { kept, KEEP_DEFAULTS, KeepParts } from "./keep";
 import { LabelsEditor } from "./LabelsEditor";
 import type { LabelChanges, LibraryFacets, LibraryRow } from "./api";
 import { api, CursorRead, CursorsAnswer, ExploreFrameMeta, ExploreOpen, FileInfo, OpsInfo, PlotSpec, ReduceStat, SyncKeys, ValueInfo } from "./api";
-import Operations from "./Operations";
+import Operations, { notApplied } from "./Operations";
 import Contrast from "./Contrast";
 import CursorPanel, { OtherPanel } from "./CursorPanel";
 import { kindOf } from "./plotKinds";
@@ -1195,6 +1195,9 @@ interface ControlsProps {
 
 /** The sections of the controls that are open (this browser); Data is open at first. */
 const SECTIONS_KEY = "lbd-explore-sections";
+/** Ask the panel's controls to open a section, e.g. "processing". */
+export const OPEN_SECTION_EVENT = "lbd-explore-open-section";
+
 function useSections(): [Record<string, boolean>, (name: string, open: boolean) => void] {
   const [open, setOpen] = useState<Record<string, boolean>>(() => {
     try {
@@ -1202,6 +1205,12 @@ function useSections(): [Record<string, boolean>, (name: string, open: boolean) 
     } catch {
       return { data: true };
     }
+  });
+  // another part of the panel can open a section (the note line's "N operations not applied", 20.15)
+  useEffect(() => {
+    const show = (e: Event) => set((e as CustomEvent<string>).detail, true);
+    window.addEventListener(OPEN_SECTION_EVENT, show);
+    return () => window.removeEventListener(OPEN_SECTION_EVENT, show);
   });
   const set = (name: string, on: boolean) =>
     setOpen((o) => {
@@ -1286,6 +1295,8 @@ function ExploreControls({ heading, info, resolved, settings, updateSpec, update
   const clim = settings.clim ?? [null, null];
 
   const opsCount = (settings.ops ?? []).length + Object.values(settings.equations ?? {}).filter(Boolean).length;
+  // operations and equations that don't run on this plot type (20.15): seen without opening the section
+  const notRun = notApplied(settings.ops, settings.ops_on, opsInfo);
   return (
     <div className="controls">
       {heading && <h2 className="panel-heading">{heading}</h2>}
@@ -1514,7 +1525,7 @@ function ExploreControls({ heading, info, resolved, settings, updateSpec, update
       )}
 
       <Section name="processing" title="Processing" open={!!sections.processing} onToggle={setSection}
-               badge={opsCount ? `${opsCount} on` : undefined}>
+               badge={opsCount ? `${opsCount} on${notRun ? ` · ${notRun} not applied` : ""}` : undefined}>
       {<Operations
         kind={kind}
         xLabel={label(along ?? r.x ?? "x")}

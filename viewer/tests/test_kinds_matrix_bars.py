@@ -150,10 +150,12 @@ def test_operations_need_one_number_per_cell(tmp_path):
     assert "another complex mode" in s.render(None, None)[1]["ops"]["notes"][0]
 
 
-def test_equations_are_refused(tmp_path):
+def test_equations_are_kept_for_other_types_and_marked(tmp_path):
+    """Plan 20.15: Matrix doesn't use equations: the picture is drawn, the equation marked."""
     s = session(tmp_path, mock.assignment_matrix, {"kind": "matrix"})
-    with pytest.raises(ExploreError, match="Equations aren't available"):
-        s.apply({"equations": {"z": "z*2"}})
+    s.apply({"equations": {"z": "z*2"}})
+    assert "Equations aren't used on Matrix" in s.ops_info()["equations"]["z"]["error"]
+    s.render(None, None)
 
 
 def test_a_large_matrix_says_why_there_are_no_numbers(tmp_path):

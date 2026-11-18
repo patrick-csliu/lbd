@@ -591,9 +591,14 @@ top of the list:
 | Scatter | Rotation and Auto-rotate (they turn the I/Q plane's points; Auto-rotate turns all shown points together), Subtract the mean (each axis minus its mean). The histograms beside the plot follow the changed points. |
 | A variable sweep's map | none yet |
 
-A view saved on one plot type and shown on another keeps its list: an operation this type
-doesn't offer is left out, and its row says so ("left out: Smooth (not offered on Bars)"); the
-others run.
+The list stays when you choose another plot type (and a view saved on one type keeps it on
+another): an operation this type doesn't offer is left out, and its row says so ("left out: Smooth
+(not offered on Bars)"); the others run. The picture is always drawn: a type that takes no
+operations shows the stored data, with a line at the top of **Processing** saying so. Equations are
+kept the same way for the types that use them (Curves, Map). What doesn't run is seen without
+opening Processing: the panel's toolbar shows **⚠ N operations not applied** (click it to open
+Processing), and the section's title counts them. Back on the first type, everything runs again;
+your ticks are never changed.
 
 ## Equations
 

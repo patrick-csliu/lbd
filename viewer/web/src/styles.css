@@ -1128,3 +1128,7 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
 /* A preset changed or deleted elsewhere while the Styles page holds unsaved changes (plan 20.21) */
 .notice-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 10px; margin: 0 0 8px; border-radius: 4px; }
 .notice-bar.warning { background: var(--warn-soft); }
+
+/* Operations that don't run on this plot type (plan 20.15) */
+.ops-none-here { background: var(--warn-soft); padding: 4px 8px; border-radius: 4px; margin: 2px 0 6px; }
+.ops-not-applied { color: var(--warn, #9a5b00); white-space: nowrap; }

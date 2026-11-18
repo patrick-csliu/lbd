@@ -925,8 +925,20 @@ class ExploreSession:
     def _apply_ops(self, ops: List[Dict[str, Any]], chosen: Optional[set], eqs: Dict[str, str]) -> bool:
         """Run the operations (on the chosen traces), then the equations, when any of them or the
         choice changed; True when the figure was set up again for another model."""
-        if (any(op["on"] for op in ops) or eqs) and not self.view.operations:
-            raise ExploreError(self.view.no_operations)
+        self.eq_given = dict(eqs)                         # the equations asked for (kept across plot types, 20.15)
+        if not self.view.operations or not self._takes_equations():
+            eqs = {}                                     # not used here: marked (ops_info), never an error
+        if any(op["on"] for op in ops) and not self.view.operations:
+            # a plot type without operations (20.15): the stored data is drawn, each operation
+            # that is on is marked with why, the list kept for the other plot types
+            self.ops_list, self.ops_key, self.ops_shown = ops, None, None
+            self.ops_result = ops_mod.Result(None, [self.view.no_operations if op["on"] else "off" for op in ops], 0)
+            self.eq_state = {}
+            if self.model is not self.base_model:
+                self.model = self.base_model
+                self._build()
+                return True
+            return False
         if self.view.operations in ("shape", "points"):
             return self.view.apply_ops(ops, eqs)
         if self.view.operations == "before":             # the type runs them itself, on its numbers
@@ -1013,6 +1025,11 @@ class ExploreSession:
             raise ExploreError(str(e)) from None
         return out
 
+    def _takes_equations(self) -> bool:
+        """Whether this plot type uses equations: curves, maps and the histogram (on its numbers,
+        before they are counted) do; Matrix, Bars, 3D bars, Scatter don't."""
+        return self.view.operations in (True, "before")
+
     @_locked
     def ops_info(self) -> Dict[str, Any]:
         """For the page: each operation's state (None: applied, "off", or why not), each equation
@@ -1023,6 +1040,14 @@ class ExploreSession:
         if left:
             info["notes"] = [left.get(i, n) for i, n in enumerate(info["notes"])]
         info["offered"] = ops_mod.OFFERED.get(self.view.name, [])
+        title = ops_mod.KIND_TITLES.get(self.view.name, self.view.name)
+        if not info["offered"]:
+            # a plot type that takes none: one line at the top of Processing (20.15)
+            info["none_here"] = f"{title} doesn't take operations: the list is kept for the other plot types"
+        given = getattr(self, "eq_given", {})
+        if given and not self._takes_equations():
+            info["equations"] = {f: {"error": f"Equations aren't used on {title}: kept for the other plot types"}
+                                 for f in given}
         return info
 
     def _ops_info(self) -> Dict[str, Any]:

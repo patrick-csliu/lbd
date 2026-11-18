@@ -38,6 +38,8 @@ import { ConfirmDialog, ConfirmRequest, ContextMenu, MenuAt, MenuEntry, Popover 
 import type { ExportSource } from "./ExportDialog";
 import type { PictureWhat } from "./clipboard";
 import { SummaryProgress } from "./SummaryProgress";
+import { notApplied } from "./Operations";
+import { OPEN_SECTION_EVENT } from "./ExploreTab";
 import { Icon } from "./icons";
 import { useToast } from "./toast";
 
@@ -1621,6 +1623,15 @@ export default function ExploreView({
       <div className="explore-toolbar">
         {title}
         <span className="spacer" />
+        {meta && notApplied(settings.ops, settings.ops_on, meta.ops) > 0 && (
+            <button
+              className="link ops-not-applied"
+              title="Some operations or equations don't run on this plot type: see Processing"
+              onClick={() => window.dispatchEvent(new CustomEvent(OPEN_SECTION_EVENT, { detail: "processing" }))}
+            >
+              ⚠ {notApplied(settings.ops, settings.ops_on, meta.ops)} {notApplied(settings.ops, settings.ops_on, meta.ops) === 1 ? "operation" : "operations"} not applied
+            </button>
+        )}
         {meta && (
           <span className={"explore-note" + (meta.reduced ? " reduced" : "")} title={meta.reduced
               ? `${meta.note}: more data than pixels, so each pixel shows several stored values. Zoom in to see every one; choose what a pixel shows in Display → Several cells per pixel. Cursors, Max / Min / Peak and the CSV always use the stored values.`

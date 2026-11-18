@@ -82,6 +82,12 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **Live updates are paced** (Explore): a file being measured is drawn again only once its last
   picture is shown, and then after a pause of at least 2 s or twice as long as that picture took.
   A large file no longer keeps the panel redrawing without a stop.
+- **Operations stay across plot types** (Explore): choosing a plot type that can't run some
+  operations or equations draws the picture anyway (before, a type without operations showed an
+  error instead of the picture); each one that doesn't run is marked in its row with why, a type
+  without operations says so at the top of Processing, and the panel's toolbar shows **⚠ N
+  operations not applied** (it opens Processing), as does the section's title. Going back, they all
+  run again.
 - **The Styles page never loses changes silently**: choosing another preset, **+ New** or another
   page with unsaved changes asks Save / Discard / Cancel (closing the browser tab warns too); a
   preset saved or deleted in another tab or program shows up here, and when this page has unsaved

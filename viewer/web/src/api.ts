@@ -847,6 +847,7 @@ export interface OpsInfo {
   names?: { name: string; means: string }[]; // what each name in an equation stands for
   names_note?: string; // why there is no legend (a summarised plot)
   offered?: string[]; // the operations this plot type offers (16.50)
+  none_here?: string; // this plot type takes no operations: why, and that the list is kept (20.15)
 }
 
 export interface ExploreFrame {
