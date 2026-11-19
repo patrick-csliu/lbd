@@ -263,6 +263,7 @@ def tight(tmp_path, monkeypatch):
     d.save(tmp_path / "tight.lbd")
     cache = memory.PartCache(memory.Memory(always_whole=0, system=lambda: (4 * memory.GB, 100_000)))
     monkeypatch.setitem(memory._shared, "cache", cache)
+    monkeypatch.setattr(memory, "axes_bytes", lambda path: 0)     # the axes always fit here (their rule: test_memory_rule.py)
     monkeypatch.setattr(hist, "BLOCK", 3000)
     return tmp_path / "tight.lbd"
 

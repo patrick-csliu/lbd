@@ -137,6 +137,13 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   ("Subtract the mean") squeezed its box narrower than the others. A long name wraps instead.
 - **A development build says which commit it is**: `lbd-view --version`, Settings → About and the
   error log show e.g. `2.1.0-dev+abc1234`. A release shows only its version.
+- **Data larger than the free memory is asked about, not refused** (Explore): an axis too large
+  for the free memory, and on data shown from its summary operations, choosing a map's rows,
+  several values in one curve plot and an unwrapped phase, now read the whole data after asking
+  "This needs about 12 GB; 8 GB is free. Your computer may slow down, and a measurement running on
+  it may be disturbed." with **Try anyway** / **Cancel**. With a maximum set in Settings → Memory,
+  more than it is refused, naming the setting; running out of memory anyway is a message. Before,
+  these were refused (or, for an axis, failed when memory ran out).
 
 **For developers**
 

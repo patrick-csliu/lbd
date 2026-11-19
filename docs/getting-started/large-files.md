@@ -132,12 +132,26 @@ What works on summarised data:
 | Zoom, pan, max / min / mean per pixel | as usual, the same picture |
 | Clicks, cursors, cuts, max / min / peak | read the exact stored numbers from the file |
 | A map's contrast histogram | from the summary: approximate (it says so); lowest and highest exact |
-| Operations, choosing a map's rows | refused, with a message: they need all the data at once |
-| Curves of several values, an unwrapped phase | refused, with a message |
+| Operations, choosing a map's rows | read all the data (asked first, see below); the result is drawn from memory |
+| Curves of several values, an unwrapped phase | read whole (asked first, see below) and drawn from memory |
 | Library previews | not drawn: open the file in Explore |
 | A long thin map (two rows of millions of cells) | refused, with what to do (free memory, or a larger maximum) |
 | A variable sweep as curves with one step far longer than the others | refused before reading (the curves would be a grid of every step × the longest, mostly empty): shown as a Map instead |
 | Anything that runs out of memory | a message with how much is free and what to do, never a crash |
+
+**Reading something whole that may not fit.** Axes are always read whole, and so is a
+summarised value for the cases above. Before reading, the viewer works out how much memory it
+needs (the number of stored numbers × their size) and:
+
+| | |
+|---|---|
+| it fits in the free memory | it is done, as for any file |
+| it needs more than is free, and no maximum is set | it asks first: *"This needs about 12 GB; 8 GB is free. Your computer may slow down, and a measurement running on it may be disturbed."* **Try anyway** reads it; **Cancel** leaves it undone |
+| it needs more than the maximum set (**Use at most**, below) | refused, with a message naming the setting |
+| it runs out of memory anyway | a message saying so and what to do |
+
+It asks because running out of memory often gives no error: the computer moves programs to disk
+and slows down (a measurement running on it too), or the system stops the viewer.
 
 **⚙ Settings → Memory for data** sets:
 

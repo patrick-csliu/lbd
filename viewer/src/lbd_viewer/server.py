@@ -52,7 +52,7 @@ from .previews import PreviewCache, PreviewError, Previewer  # noqa: E402
 from . import live, memory, reading, summaries, versions  # noqa: E402
 from .updates import CheckError, Updates  # noqa: E402
 from . import export as csv_export  # noqa: E402
-from .explore import FIRST_VIEW_KEYS, KINDS as EXPLORE_KINDS, ExploreClosed, explore_style, ExploreError, ExploreSession, Sessions  # noqa: E402
+from .explore import FIRST_VIEW_KEYS, KINDS as EXPLORE_KINDS, AskFirst, ExploreClosed, explore_style, ExploreError, ExploreSession, Sessions  # noqa: E402
 from .pages import PageError, Pages, UnknownPage  # noqa: E402
 from .config import (MEMORY_DEFAULTS, POINT_SIZES, Config, ConfigError, Style, StyleError, _same_path, from_dict,  # noqa: E402
                      previews_mode, section_defaults)
@@ -965,6 +965,10 @@ def create_app(state: AppState) -> FastAPI:
         if request.url.path.startswith("/api/"):
             if not secrets.compare_digest(request.headers.get("x-lbd-token", ""), state.token):
                 return JSONResponse({"detail": "missing or wrong session token; reopen the viewer"}, status_code=403)
+        if request.headers.get("x-lbd-try-anyway") == "1":
+            # "Try anyway" (20.7, 20.9): this request may read more than the free memory
+            with memory.permitted():
+                return await call_next(request)
         return await call_next(request)
 
     @app.exception_handler(lbd.LBDError)
@@ -1008,6 +1012,12 @@ def create_app(state: AppState) -> FastAPI:
                                        "Close other programs and try again, choose a smaller part (a slider, "
                                        "a zoom), or read the file in a script with lbd.open (it reads by part)."},
                             status_code=400)
+
+    @app.exception_handler(AskFirst)
+    async def _ask_first(request: Request, exc: AskFirst):
+        # more than the free memory (20.7, 20.9): the page asks Try anyway / Cancel, and sends the
+        # request again with the X-LBD-Try-Anyway header
+        return JSONResponse({"detail": str(exc), "ask": {"need": exc.need, "free": exc.free}}, status_code=409)
 
     @app.exception_handler(ExploreError)
     async def _explore_error(request: Request, exc: ExploreError):

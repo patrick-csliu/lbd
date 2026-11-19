@@ -38,6 +38,7 @@ import { ConfirmDialog, ConfirmRequest, ContextMenu, MenuAt, MenuEntry, Popover 
 import type { ExportSource } from "./ExportDialog";
 import type { PictureWhat } from "./clipboard";
 import { SummaryProgress } from "./SummaryProgress";
+import { cancelledText, MemoryAsk, memoryAsk, MemoryQuestion } from "./MemoryQuestion";
 import { notApplied } from "./Operations";
 import { OPEN_SECTION_EVENT } from "./ExploreTab";
 import { Icon } from "./icons";
@@ -320,6 +321,7 @@ export default function ExploreView({
   const [opened, setOpened] = useState<ExploreOpen | null>(null);
   const [status, setStatus] = useState("Opening…");
   const [error, setError] = useState<string | null>(null);
+  const [ask, setAsk] = useState<MemoryAsk | null>(null); // more than the free memory: Try anyway? (20.7, 20.9)
   const [meta, setMeta] = useState<ExploreFrameMeta | null>(null);
   const [timing, setTiming] = useState<string>("");
   const [reading, setReading] = useState<CursorsAnswer | null>(null);
@@ -746,6 +748,7 @@ export default function ExploreView({
         paint();
         setMeta(f.meta);
         setError(null);
+        setAsk(null);
         setStatus("");
         const ms = f.meta.ms;
         setTiming(
@@ -758,7 +761,13 @@ export default function ExploreView({
           reopenOnce(); // the picture is asked for again once it is open
           return;
         }
-        setError(e instanceof Error ? e.message : String(e));
+        const q = memoryAsk(e, () => {
+          api.permitOnce(sid);
+          dirty.current = true;
+          request();
+        });
+        if (q) setAsk(q);
+        else setError(e instanceof Error ? e.message : String(e));
       })
       .finally(() => {
         inflight.current = false;
@@ -1053,9 +1062,14 @@ export default function ExploreView({
           reopened.current = null;
           if (!cancelled) {
             const msg = e instanceof Error ? e.message : String(e);
-            setError(msg);
+            const q = memoryAsk(e, () => {
+              api.permitOnce(info.path);
+              open();
+            });
+            if (q) setAsk(q);
+            else setError(msg);
             setStatus("");
-            onFailedRef.current?.(msg);
+            if (!q) onFailedRef.current?.(msg);
             onShownRef.current?.(versionRef.current); // nothing to wait for
           }
         });
@@ -1141,7 +1155,13 @@ export default function ExploreView({
           reopenOnce(); // opened again with these settings
           return;
         }
-        setError(e instanceof Error ? e.message : String(e));
+        const q = memoryAsk(e, () => {
+          api.permitOnce(sid);
+          openedSpecKey.current = JSON.stringify(before); // sent again (the effect below)
+          setOpens((k) => k + 1);
+        });
+        if (q) setAsk(q);
+        else setError(e instanceof Error ? e.message : String(e));
         setStatus("");
       });
   }, [specKey, request, opens, reopenOnce]);
@@ -1760,7 +1780,21 @@ export default function ExploreView({
           </div>
         )}
       </div>
-      {error && (
+      {ask && (
+        <MemoryQuestion
+          ask={ask}
+          onTry={() => {
+            setAsk(null);
+            setStatus("Drawing…");
+            ask.retry();
+          }}
+          onCancel={() => {
+            setAsk(null);
+            setError(cancelledText(ask));
+          }}
+        />
+      )}
+      {error && !ask && (
         <div className="error-box explore-error" role="alert">
           <strong>This plot can't be shown.</strong>
           <details>

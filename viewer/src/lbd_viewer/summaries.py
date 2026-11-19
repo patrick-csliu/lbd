@@ -118,10 +118,13 @@ class BigMap:
         return lo * self.factor, hi * self.factor
 
     def __array__(self, dtype: Any = None, copy: Any = None) -> np.ndarray:
-        raise _explore_error(
-            f"this map has {self.shape[0]:,} × {self.shape[1]:,} cells, more than the memory available; it is shown "
-            "from its summary, and this needs all of it at once. Turn operations and row choices off, or read "
-            "the file in a script with lbd.open")
+        """All of it (operations, chosen rows: 20.9), read under the memory rule: asked first when
+        it won't fit in the free memory, refused above the maximum set."""
+        ny, nx = self.shape
+        with memory.whole(ny * nx * (np.dtype(self.value.dtype).itemsize + 8),
+                          f"this needs the whole map ({ny:,} × {nx:,} cells, shown from a summary) read at once, which"):
+            z = self._read(slice(0, ny), slice(0, nx), checked=True)
+        return z if dtype is None else z.astype(dtype, copy=False)
 
     def rows(self, r0: int, r1: int) -> np.ndarray:
         """Rows r0 … r1-1, all columns, as drawn but not scaled (for making the summary)."""
@@ -210,13 +213,14 @@ class BigMap:
         self._span = (float(f.attrs["lo"]), float(f.attrs["hi"]))
         self._file = f
 
-    def _read(self, rows: slice, cols: slice, scaled: bool = True) -> np.ndarray:
+    def _read(self, rows: slice, cols: slice, scaled: bool = True, checked: bool = False) -> np.ndarray:
+        """`checked`: the memory rule was asked already (a whole read, __array__)."""
         if self.mode in ("phase_unwrap", "phase_deg_unwrap"):     # a phase is unwrapped along the whole row
             whole_cols, keep = slice(0, self.shape[1]), cols
         else:
             whole_cols, keep = cols, None
         n = max(rows.stop - rows.start, 0) * max(whole_cols.stop - whole_cols.start, 0)
-        if n * BYTES_PER_CELL > max(memory.shared().memory.room(), MIN_BUDGET):
+        if not checked and n * BYTES_PER_CELL > max(memory.shared().memory.room(), MIN_BUDGET):
             raise _explore_error(
                 f"this needs {n:,} cells of the map read at once, more than the memory available; zoom in, "
                 "or choose a smaller area")
@@ -274,11 +278,12 @@ class BigCurves:
             return np.nan, np.nan
         return float(np.nanmin(r[:, 0])) * self.factor, float(np.nanmax(r[:, 1])) * self.factor
 
-    def read(self, traces: Any, points: slice, scaled: bool = True) -> np.ndarray:
-        """Traces (a slice or a list, increasing) × points (a slice), as drawn: (traces, points)."""
+    def read(self, traces: Any, points: slice, scaled: bool = True, checked: bool = False) -> np.ndarray:
+        """Traces (a slice or a list, increasing) × points (a slice), as drawn: (traces, points).
+        `checked`: the memory rule was asked already (a whole trace, BigTrace.__array__)."""
         k = list(range(self.traces)[traces]) if isinstance(traces, slice) else [int(t) for t in traces]
         n = len(k) * max(points.stop - points.start, 0)
-        if n * BYTES_PER_CELL > max(memory.shared().memory.room(), MIN_BUDGET):
+        if not checked and n * BYTES_PER_CELL > max(memory.shared().memory.room(), MIN_BUDGET):
             raise _explore_error(f"this needs {n:,} points of the curves read at once, more than the memory "
                                  "available; zoom in, or choose fewer traces")
         v = self.value
@@ -368,11 +373,13 @@ class BigTrace:
     __rmul__ = __mul__
 
     def __array__(self, dtype: Any = None, copy: Any = None) -> np.ndarray:
+        """The whole trace (operations: 20.9), read under the memory rule: asked first when it
+        won't fit in the free memory, refused above the maximum set."""
         c = self.curves
-        raise _explore_error(
-            f"these curves have {c.traces:,} × {c.points:,} points, more than the memory available; they are shown "
-            "from their summary, and this needs a whole trace at once. Turn operations off, or read the file "
-            "in a script with lbd.open")
+        with memory.whole(c.points * (np.dtype(c.value.dtype).itemsize + 8),
+                          f"this needs a whole trace ({c.points:,} points, shown from a summary) read at once, which"):
+            y = c.read([self.k], slice(0, c.points), checked=True)[0]
+        return y if dtype is None else y.astype(dtype, copy=False)
 
     def range(self) -> Tuple[float, float]:
         return self.curves.range([self.k])

@@ -8,7 +8,7 @@ import pytest
 
 from lbd import groups
 from lbd_viewer import memory
-from lbd_viewer.explore import ExploreError
+from lbd_viewer.explore import AskFirst, ExploreError
 from test_explore import open_view
 from test_low_memory import no_free_memory, open_quietly
 
@@ -33,8 +33,8 @@ def test_a_curve_larger_than_memory_is_summarised_and_says_so(monkeypatch, tmp_p
     s = open_quietly(big_curve(tmp_path), {"kind": "curve"})
     assert s.summarised
     assert any("these curves are shown from a summary" in n for n in s.take_notes())
-    with pytest.raises(ExploreError, match="this needs a whole trace at once. Turn operations off"):
-        s.apply({"ops": [{"op": "subtract_mean"}]})
+    with pytest.raises(AskFirst, match="Operations on data shown from a summary read all of it"):
+        s.apply({"ops": [{"op": "subtract_mean"}]})          # 20.9: asked first (test_memory_rule.py)
 
 
 def test_a_long_thin_map_larger_than_memory_says_what_to_do(monkeypatch, tmp_path):

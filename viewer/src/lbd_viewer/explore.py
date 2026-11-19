@@ -88,6 +88,15 @@ class ExploreError(ValueError):
     """A request the Explore view can't do; the message says what to do instead."""
 
 
+class AskFirst(ExploreError):
+    """Reading this needs more than the free memory (and no maximum is set): the page asks
+    "Try anyway" / "Cancel" first (memory.need, plan 20, 20.7 and 20.9)."""
+
+    def __init__(self, message: str, need: int, free: int):
+        super().__init__(message)
+        self.need, self.free = need, free
+
+
 class ExploreClosed(ExploreError):
     """The session was closed (unused for a while, or its page moved on) while a request used it."""
 
@@ -214,10 +223,19 @@ class ExploreSession:
         self._memory_said = False                     # the low-memory note: told once per session
         self._notes: List[str] = []
         self.last_used = time.monotonic()
-        self.header = self._read(lbd.info(path))
-        # the file's data as read (flat view); `self.data` is what the plot kind draws from it
-        # (curves: a variable sweep on its real axes, 16.41)
-        self.flat_data = self._read(lbd.load(path, values=[]))
+        # axes are read whole (20.7: never by part), twice here: the memory rule asks first when
+        # they don't fit in the free memory (a preview never asks: it says so)
+        try:
+            with memory.whole(2 * memory.axes_bytes(path), f"reading the axes of {Path(path).name} whole"):
+                self.header = self._read(lbd.info(path))
+                # the file's data as read (flat view); `self.data` is what the plot kind draws from it
+                # (curves: a variable sweep on its real axes, 16.41)
+                self.flat_data = self._read(lbd.load(path, values=[]))
+        except AskFirst as e:
+            if summarise:
+                raise
+            raise ExploreError(f"the axes of this file need about {memory.size_text(e.need)}, too much for a preview; "
+                               "open it in Explore") from None
         self.data = self.flat_data
         self.dpr = float(min(max(dpr, 1.0), MAX_DPR))
         dpi = 96 * self.dpr                           # 1 CSS pixel = 1/96 inch, as in browsers
@@ -261,9 +279,12 @@ class ExploreSession:
                     big = summaries.shared().summarise(
                         self.path, self.version, summaries.BigMap(v, new["x"], new["y"], new["index"], new["complex"]))
         except summaries.NothingToShrink:
-            # a summary would be as large as the data: draw the data itself, read whole
+            # a summary would be as large as the data (or can't show this, 20.9): draw the data
+            # itself, read whole
             big = None
-            self.flat_data = self._read(lbd.load(self.path, values=sorted(set(needed) | set(loaded))))
+            if not all(isinstance(self.flat_data.values[n].data, np.ndarray) for n in needed):
+                with memory.whole(0, "reading this data whole"):
+                    self.flat_data = self._read(lbd.load(self.path, values=sorted(set(needed) | set(loaded))))
             self.data = rnd.for_kind(self.flat_data, new["kind"])
         if big is not None:
             self._note_memory(big)
@@ -397,13 +418,17 @@ class ExploreSession:
         if not self.summarise:
             raise ExploreError(f"{what}: too many for a preview; open the file in Explore (they are summarised "
                                "once, then kept)")
-        if len(spec["values"]) > 1:
-            raise ExploreError(f"{what}; show one value at a time")
         if spec["x"] in self.data.values:
             raise ExploreError(f"{what}; show them against an axis, not against a value")
-        if spec["complex"] in ("phase_unwrap", "phase_deg_unwrap"):
-            raise ExploreError(f"{what}; an unwrapped phase needs each whole trace: choose the phase (not "
-                               "unwrapped), or read the file in a script with lbd.open")
+        whole = ("several values in one plot" if len(spec["values"]) > 1 else
+                 "an unwrapped phase" if spec["complex"] in ("phase_unwrap", "phase_deg_unwrap") else None)
+        if whole:
+            # not drawn from a summary (20.9): read whole and drawn from memory, the memory rule
+            # asking first when they won't fit (not again once they are read)
+            if not all(isinstance(self.data.values[n].data, np.ndarray) for n in spec["values"]):
+                memory.need(traces * points * summaries.BYTES_PER_CELL,
+                            f"{whole} reads these curves whole ({traces:,} × {points:,} points), which")
+            raise summaries.NothingToShrink()
         x = np.asarray(self.data.axes[along].data, dtype=float)
         if not (np.all(np.isfinite(x)) and np.all(np.diff(x) > 0)):
             raise ExploreError(f"{what}; they can be shown only along an increasing axis without gaps, and "
@@ -701,6 +726,7 @@ class ExploreSession:
         m = self.model
         xe, ye = cell_edges(m.x), cell_edges(m.y)
         try:
+            self._rows_drawn: Optional[set] = None        # rows chosen on a summarised map (_apply_map)
             if isinstance(m.z, summaries.BigMap):
                 self.pyramid = summaries.pyramid(m.z, xe, ye)
             else:
@@ -963,6 +989,14 @@ class ExploreSession:
         model, result, shown = self.base_model, None, None
         self.eq_state: Dict[str, Dict[str, str]] = {}
         if any(op["on"] for op in ops) or eqs:
+            m = self.base_model     # 20.9: all of a summarised value read (the memory rule asks first); drawn from memory
+            big = (m.z if isinstance(getattr(m, "z", None), summaries.BigMap) else
+                   m.lines[0][0].curves if getattr(m, "lines", None) and isinstance(m.lines[0][0], summaries.BigTrace)
+                   else None)
+            if big is not None:
+                cells = int(np.prod(big.shape)) if isinstance(big, summaries.BigMap) else big.traces * big.points
+                memory.need(cells * summaries.BYTES_PER_CELL,
+                            f"operations on data shown from a summary read all of it ({cells:,} numbers), which")
             base = ops_mod.grid_of(self, chosen)
             iq = next((op for op in ops if op["op"] == "iq_histogram" and op["on"]), None)
             start = base
@@ -1081,10 +1115,22 @@ class ExploreSession:
 
     def _apply_map(self, settings: Dict[str, Any], chosen: Optional[set], clim) -> None:
         old = (self.settings.get("select") or {}).get(self.spec.get("y"))
-        if chosen is not None and self.summarised:
-            raise ExploreError("choosing rows isn't possible on a map this large (it is shown from its summary); "
-                               "show all rows, or save a cut and open that")
-        if not self.summarised and ((None if old is None else set(old)) != chosen or not hasattr(self, "pyramid")):
+        if self.summarised:
+            # chosen rows of a map shown from its summary (20.9): the whole map read (the memory
+            # rule: asked first when it won't fit) and drawn from memory; all rows: the summary
+            if chosen != getattr(self, "_rows_drawn", None):
+                big = self.model.z
+                if chosen is None:
+                    self.pyramid = summaries.pyramid(big, cell_edges(self.model.x), cell_edges(self.model.y))
+                else:
+                    memory.need(int(np.prod(big.shape)) * summaries.BYTES_PER_CELL,
+                                f"choosing rows of this map ({big.shape[0]:,} × {big.shape[1]:,} cells, shown from a "
+                                "summary) reads all of it, which")
+                    z = np.array(big, dtype=float)
+                    z[[j for j in range(z.shape[0]) if j not in chosen], :] = np.nan
+                    self.pyramid = MapPyramid(z, cell_edges(self.model.x), cell_edges(self.model.y))
+                self._rows_drawn = chosen
+        elif ((None if old is None else set(old)) != chosen or not hasattr(self, "pyramid")):
             z = self.model.z
             if chosen is not None:                       # left-out rows are empty, in their place
                 z = z.copy()

@@ -267,15 +267,18 @@ def test_reading_a_summarised_map_reads_the_exact_stored_numbers(client, big, mo
     assert h["highest"] == pytest.approx(z.max(), rel=1e-6) and h["lowest"] == pytest.approx(z.min(), rel=1e-6)
 
 
-def test_whole_map_work_is_refused_with_a_message(client, big, monkeypatch):
+def test_whole_map_work_asks_first(client, big, monkeypatch):
+    """Plan 20 (20.9): chosen rows and operations read the whole map, asking first when it won't
+    fit in the free memory; Try anyway does it (test_memory_rule.py has every case)."""
     path, _ = big
     little_room(monkeypatch)
     sid, _, _ = picture(client, path, MAP)
-    r = client.post(f"/api/explore/{sid}/render", json={"format": "raw", "settings": {"select": {"y": [0, 1]}}})
-    assert r.status_code == 400 and "choosing rows" in r.json()["detail"]
-    r = client.post(f"/api/explore/{sid}/render", json={"format": "raw", "settings": {"ops": [{"op": "derivative"}]}})
-    detail = r.json()["detail"] if r.status_code == 400 else json.loads(r.headers["X-LBD-Frame"])["ops"]["notes"][0]
-    assert "more than the memory available" in detail
+    for settings, says in (({"select": {"y": [0, 1]}}, "Choosing rows"), ({"ops": [{"op": "derivative"}]}, "Operations")):
+        r = client.post(f"/api/explore/{sid}/render", json={"format": "raw", "settings": settings})
+        assert r.status_code == 409 and says in r.json()["detail"] and "is free" in r.json()["detail"]
+        r = client.post(f"/api/explore/{sid}/render", json={"format": "raw", "settings": settings},
+                        headers={"X-LBD-Try-Anyway": "1"})
+        assert r.status_code == 200, r.text
 
 
 def test_making_a_summary_shows_progress_and_can_be_cancelled(client, big, monkeypatch):
@@ -463,18 +466,22 @@ def test_reading_summarised_curves_reads_the_stored_points(client, long_traces, 
     r.raise_for_status()                                               # two traces, from the summary
 
 
-def test_what_summarised_curves_cant_show_is_refused_with_a_reason(client, long_traces, monkeypatch):
+def test_what_summarised_curves_cant_show_asks_to_read_them_whole(client, long_traces, monkeypatch):
+    """Plan 20 (20.9): an unwrapped phase, several values and operations read the curves whole,
+    asking first when they won't fit in the free memory."""
     path, _ = long_traces
     little_room(monkeypatch, room=1 << 20)                # 1 MB: two values of one trace each (60 000 points) too
-    for spec, says in (({**CURVES, "complex": "phase_unwrap"}, "unwrapped phase"),
-                       ({**CURVES, "values": ["S21", "S11"]}, "one value at a time")):
-        r = client.post("/api/explore", json={"path": str(path), "spec": spec, "width": 400, "height": 300, "dpr": 1})
-        assert r.status_code == 400 and says in r.json()["detail"]
+    for spec, says in (({**CURVES, "complex": "phase_unwrap"}, "An unwrapped phase"),
+                       ({**CURVES, "values": ["S21", "S11"]}, "Several values in one plot")):
+        body = {"path": str(path), "spec": spec, "width": 400, "height": 300, "dpr": 1}
+        r = client.post("/api/explore", json=body)
+        assert r.status_code == 409 and says in r.json()["detail"]
+        r = client.post("/api/explore", json=body, headers={"X-LBD-Try-Anyway": "1"})
+        assert r.status_code == 200, r.text
     little_room(monkeypatch)
     sid, _, _ = picture(client, path, CURVES)
     r = client.post(f"/api/explore/{sid}/render", json={"format": "raw", "settings": {"ops": [{"op": "derivative"}]}})
-    detail = r.json()["detail"] if r.status_code == 400 else json.loads(r.headers["X-LBD-Frame"])["ops"]["notes"][0]
-    assert "more than the memory available" in detail
+    assert r.status_code == 409 and "Operations on data shown from a summary" in r.json()["detail"]
 
 
 def test_a_curve_summary_made_in_several_passes_is_found_again(client, long_traces, monkeypatch):

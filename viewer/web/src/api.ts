@@ -703,35 +703,49 @@ export function initToken(): string {
 let token = "";
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  /** `ask`: reading this needs more than the free memory (server memory.need, 20.7/20.9): the page
+   *  asks "Try anyway" (the same request again after permitOnce) or "Cancel" */
+  constructor(public status: number, message: string, public ask?: { need: number; free: number }) {
     super(message);
   }
 }
 
-async function call<T>(method: string, path: string, body?: unknown, params?: Record<string, string>): Promise<T> {
-  const r = await send(method, path, body, params);
+// "Try anyway" (20.7, 20.9): the next Explore request about this file (open) or session (spec,
+// render) may read more than the free memory; used up by that one request.
+const tryAnyway = new Set<string>();
+export function permitOnce(key: string) {
+  tryAnyway.add(key);
+}
+function permitted(key: string): Record<string, string> {
+  return tryAnyway.delete(key) ? { "X-LBD-Try-Anyway": "1" } : {};
+}
+
+async function call<T>(method: string, path: string, body?: unknown, params?: Record<string, string>, headers?: Record<string, string>): Promise<T> {
+  const r = await send(method, path, body, params, undefined, headers);
   return (await r.json()) as T;
 }
 
 /** A request whose answer isn't JSON (e.g. a picture); errors are thrown as ApiError like call(). */
-async function send(method: string, path: string, body?: unknown, params?: Record<string, string>, signal?: AbortSignal): Promise<Response> {
+async function send(method: string, path: string, body?: unknown, params?: Record<string, string>, signal?: AbortSignal, headers?: Record<string, string>): Promise<Response> {
   const qs = params ? "?" + new URLSearchParams(params).toString() : "";
   const r = await fetch(path + qs, {
     method,
-    headers: { "X-LBD-Token": token, ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
+    headers: { "X-LBD-Token": token, ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...headers },
     body: body !== undefined ? JSON.stringify(body) : undefined,
     signal,
   });
   if (!r.ok) {
     let msg = `${r.status} ${r.statusText}`;
+    let ask: { need: number; free: number } | undefined;
     try {
       const j = await r.json();
       if (j && typeof j.detail === "string") msg = j.detail;
       else if (j && j.detail) msg = JSON.stringify(j.detail);
+      if (j && j.ask) ask = j.ask;
     } catch {
       /* not JSON */
     }
-    throw new ApiError(r.status, msg);
+    throw new ApiError(r.status, msg, ask);
   }
   return r;
 }
@@ -990,7 +1004,7 @@ async function exploreRender(
   signal?: AbortSignal,
 ): Promise<ExploreFrame> {
   const t0 = performance.now();
-  const r = await send("POST", `/api/explore/${encodeURIComponent(session)}/render`, { format: "raw", ...view }, undefined, signal);
+  const r = await send("POST", `/api/explore/${encodeURIComponent(session)}/render`, { format: "raw", ...view }, undefined, signal, permitted(session));
   const meta = JSON.parse(r.headers.get("X-LBD-Frame") ?? "{}") as ExploreFrameMeta;
   const blob = await r.blob();
   let image: ImageData | ImageBitmap;
@@ -1029,8 +1043,10 @@ export type RemindChoice = "later" | "never" | "install";
 export const api = {
   /** Open an Explore session for a file, drawn for a panel of width × height CSS pixels. */
   exploreOpen: (path: string, spec: PlotSpec | null, width: number, height: number, dpr: number) =>
-    call<ExploreOpen>("POST", "/api/explore", { path, spec, width: Math.round(width), height: Math.round(height), dpr }),
+    call<ExploreOpen>("POST", "/api/explore", { path, spec, width: Math.round(width), height: Math.round(height), dpr }, undefined, permitted(path)),
   exploreRender,
+  /** "Try anyway": the next open of this file, or request to this session, may read more than the free memory. */
+  permitOnce,
   exploreClose: (session: string) => call<{ ok: boolean }>("DELETE", `/api/explore/${encodeURIComponent(session)}`),
   /** Cursors snapped to the stored data, their read-outs and (maps) the cuts through cursor 1. */
   kinds: (path: string, spec: PlotSpec) => call<{ kinds: KindInfo[] }>("POST", "/api/kinds", { path, spec }),
@@ -1087,7 +1103,8 @@ export const api = {
   remember: (path: string, state: object) => call<{ ok: boolean }>("PUT", "/api/explore/remembered", { path, state }),
   forget: (path: string) => call<{ ok: boolean }>("DELETE", "/api/explore/remembered", undefined, { path }),
   /** Other plot settings for an open session; answers like exploreOpen. */
-  exploreSpec: (session: string, spec: PlotSpec) => call<ExploreOpen>("POST", `/api/explore/${encodeURIComponent(session)}/spec`, { spec }),
+  exploreSpec: (session: string, spec: PlotSpec) =>
+    call<ExploreOpen>("POST", `/api/explore/${encodeURIComponent(session)}/spec`, { spec }, undefined, permitted(session)),
   /** A file being measured has a new version: the session adds only its new rows (19.15); `extended` false: open it again. */
   exploreExtend: (session: string, version: string) =>
     call<{ extended: boolean; full: [[number, number], [number, number]]; warnings: string[] }>("POST", `/api/explore/${encodeURIComponent(session)}/extend`, { version }),

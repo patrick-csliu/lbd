@@ -14,15 +14,24 @@ idle programs), and never more than an optional fixed **maximum**.
 - `PartCache` keeps parts while there is room and drops the oldest when there isn't (checked
   before each read and by `trim()`, called every few seconds), giving the memory back.
 
+Reading something whole that may not fit (plan 20, 20.7 and 20.9: an axis, or the whole of a
+summarised value for operations, chosen rows, several values, an unwrapped phase) follows one
+rule, `need(nbytes, what)`: it fits in the free memory → done; more than the free memory and no
+maximum set → the page asks first (`AskFirst`; "Try anyway" sends the request again, run within
+`permitted()`); more than the maximum set → refused, naming the setting; a `MemoryError` anyway
+(`whole(...)`) → a message.
+
 The source of "available" and the clock are injectable, so tests decide how much memory there is.
 """
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import threading
 import time
 from collections import OrderedDict
-from typing import Any, Callable, Dict, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterator, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -69,6 +78,105 @@ class Memory:
     def available(self) -> int:
         """The bytes the operating system reports as available now."""
         return int(self._system()[1])
+
+    def free(self) -> int:
+        """The bytes free for LBD now: available, minus the reserve (the maximum not counted)."""
+        return max(0, self.available() - self.reserve())
+
+    def under_maximum(self) -> Optional[int]:
+        """The bytes left under the maximum set (None: no maximum)."""
+        if self.maximum is None:
+            return None
+        used = self.cache.bytes if self.cache is not None else 0
+        return max(0, int(self.maximum) - used)
+
+
+# -- the rule for reading something whole that may not fit (plan 20, 20.7 and 20.9) ------------
+
+_permitted: "contextvars.ContextVar[bool]" = contextvars.ContextVar("lbd_try_anyway", default=False)
+
+
+@contextlib.contextmanager
+def permitted(on: bool = True) -> Iterator[None]:
+    """Within this block, reads larger than the free memory go ahead without asking (the user
+    chose "Try anyway" for this request); the maximum set still holds."""
+    token = _permitted.set(on)
+    try:
+        yield
+    finally:
+        _permitted.reset(token)
+
+
+def size_text(nbytes: float) -> str:
+    """Bytes as a short size for messages: "12 GB", "1.5 GB", "300 MB"."""
+    if nbytes >= GB:
+        return f"{nbytes / GB:.0f} GB" if nbytes >= 10 * GB else f"{nbytes / GB:.1f} GB"
+    return f"{max(nbytes, 0) / (1 << 20):.0f} MB"
+
+
+def need(nbytes: int, what: str, mem: Optional[Memory] = None) -> None:
+    """The rule for `what` (e.g. "reading the axis 't' whole") taking `nbytes` now: returns when
+    it fits in the free memory (or the user chose Try anyway); raises `AskFirst` when it is more
+    than the free memory and no maximum is set; raises ExploreError when it is more than the
+    maximum set in Settings → Memory."""
+    from .explore import AskFirst, ExploreError       # explore imports this module
+
+    m = mem or shared().memory
+    nbytes = int(nbytes)
+    if nbytes <= m.always_whole:
+        return
+    left = m.under_maximum()
+    if left is not None and nbytes > left:
+        raise ExploreError(
+            f"{what} needs about {size_text(nbytes)}, more than the maximum set for LBD in Settings → Memory "
+            f"({size_text(m.maximum or 0)}, {size_text(left)} of it unused now); set a larger maximum there, or "
+            "choose a smaller part")
+    free = m.free()
+    if nbytes <= free or _permitted.get():
+        return
+    raise AskFirst(f"{what[:1].upper()}{what[1:]} needs about {size_text(nbytes)}; {size_text(free)} is free. "
+                   "Your computer may slow down, and a measurement running on it may be disturbed.", nbytes, free)
+
+
+def axes_bytes(path: Any) -> int:
+    """The bytes of every axis stored in the file (under /axes, a group's too), from their
+    shapes: nothing is read (axes are always read whole, 20.7)."""
+    from pathlib import Path
+
+    import h5py
+    from lbd import io
+
+    total = 0
+
+    def add(_name: str, obj: Any) -> None:
+        nonlocal total
+        if isinstance(obj, h5py.Dataset):
+            total += int(obj.size) * obj.dtype.itemsize
+
+    p = Path(path)
+    try:
+        with io._reading(p, p.name.lower().endswith(io.WRITING_SUFFIX)) as f:
+            axes = f.get("axes")
+            if isinstance(axes, h5py.Group):
+                axes.visititems(add)
+    except OSError:                  # unreadable now: the read that follows says what is wrong
+        return 0
+    return total
+
+
+@contextlib.contextmanager
+def whole(nbytes: int, what: str, mem: Optional[Memory] = None) -> Iterator[None]:
+    """`need(nbytes, what)`, then the block that reads it; a MemoryError there anyway (the free
+    memory went meanwhile, or the estimate was short) becomes a message saying what to do."""
+    from .explore import ExploreError
+
+    need(nbytes, what, mem)
+    try:
+        yield
+    except MemoryError as e:
+        free = (mem or shared().memory).available()
+        raise ExploreError(f"{what} ran out of memory ({e}; {size_text(free)} is free now). Close other programs "
+                           "and try again, or choose a smaller part") from None
 
 
 class PartCache:
