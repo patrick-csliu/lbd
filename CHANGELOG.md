@@ -100,6 +100,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **Live updates are paced** (Explore): a file being measured is drawn again only once its last
   picture is shown, and then after a pause of at least 2 s or twice as long as that picture took.
   A large file no longer keeps the panel redrawing without a stop.
+- **Marks in the data's own unit** (annotations `{"mark": "vline", "x": …}`, `hline`, `span`,
+  `text`, `arrow`, `letter`): what the Figure page will place by clicking; their positions are in the
+  plotted base unit, so a mark stays on the same data when the unit prefix shown changes.
 - **Each curve's look** (plot setting `curves`; `lbd.plot` now, the Figure page later): colour,
   line, marker, legend name … of one curve, by matplotlib's own Line2D property names, picked by
   value and position on the series axis; the legend shows the change.

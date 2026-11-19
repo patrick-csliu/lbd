@@ -873,3 +873,31 @@ def test_curves_are_checked_and_a_record_matching_nothing_is_noted():
         lp.plot(_series(), "curve", "v", x="t", series="p", curves=[{"value": "v", "index": 7, "color": "red"}])
     spec = rnd.resolve_spec(_series(), {"kind": "curve", "x": "t", "series": "p", "curves": [{"value": "v", "lw": 2}]})
     assert spec["curves"] == [{"value": "v", "linewidth": 2}]      # one spelling
+
+
+# ---- marks in the base unit (plan 20a §11.4) ----------------------------------------------------
+
+
+def test_a_mark_stays_on_the_same_data_when_the_prefix_changes():
+    marks = [{"mark": "hline", "y": 0.002, "label": "2 mV"}, {"mark": "vline", "x": 3},
+             {"mark": "span", "x": [1, 2]}, {"mark": "text", "x": 5, "y": 0.004, "text": "here"},
+             {"mark": "arrow", "x": 6, "y": 0.006, "text": "peak", "text_x": 2, "text_y": 0.008},
+             {"mark": "letter", "text": "(a)"}]
+    ax = lp.plot(_volts(1e-3), "curve", annotations=marks).axes[0]        # shown in mV
+    assert ax.lines[1].get_ydata()[0] == pytest.approx(2)
+    assert "2 mV" in [t.get_text() for t in ax.get_legend().get_texts()]
+    ax = lp.plot(_volts(1e-3), "curve", style=from_dict({"quantities": {"v": {"prefix": "µ"}}}), annotations=marks).axes[0]
+    assert ax.lines[1].get_ydata()[0] == pytest.approx(2000)               # the same 2 mV in µV
+    texts = {t.get_text(): t for t in ax.texts}
+    assert texts["here"].xy[1] == pytest.approx(4000) and "(a)" in texts
+
+
+def test_marks_are_checked():
+    with pytest.raises(RenderError, match="a vline needs x"):
+        lp.plot(_volts(1.0), "curve", annotations=[{"mark": "vline"}])
+    with pytest.raises(RenderError, match="mark must be one of"):
+        lp.plot(_volts(1.0), "curve", annotations=[{"mark": "circle", "x": 1}])
+    with pytest.raises(RenderError, match=r"a span needs x: \[from, to\]"):
+        lp.plot(_volts(1.0), "curve", annotations=[{"mark": "span", "x": 1}])
+    with pytest.raises(RenderError, match="a text has no args"):
+        lp.plot(_volts(1.0), "curve", annotations=[{"mark": "text", "x": 1, "y": 1, "text": "t", "args": []}])

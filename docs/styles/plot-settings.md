@@ -60,7 +60,23 @@ calls it after the data is drawn; everything else is matplotlib's. Two complete 
 | `{"patch": "<name>", "args": [...], "kwargs": {...}}` | `ax.add_patch(matplotlib.patches.<name>(*args, **kwargs))` | `Rectangle`, `Circle`, `Ellipse`, `Polygon`, `FancyArrowPatch`, … |
 | `{"on": "<target>", "method": "<name>", …}` | the method of another of the plot's objects | `"on": "xaxis"` / `"yaxis"`: `set_label_position`, `set_major_formatter` with a format text such as `"{x:.2f}"`; `"colorbar"`: the colour bar; `"legend"`: `set_title`; `"right_axes"`: the right-hand axis |
 
-`args`, `kwargs` and `on` (default `axes`) are optional. A target the plot doesn't have is an error
+| `{"mark": "<kind>", …}` | a mark LBD draws, its positions **in the data's own unit** | see below |
+
+`args`, `kwargs` and `on` (default `axes`) are optional.
+
+**Marks** are what the Figure page places when you click on the figure. Their positions are in the
+plotted base unit (after the complex mode, before the unit prefix: Hz, V, dB), so a mark stays on
+the same data when the prefix shown changes; matplotlib calls (above) use the numbers shown on the
+axes.
+
+| Mark | Needs | May have |
+|---|---|---|
+| `{"mark": "vline", "x": 4.95e9}` | `x` | `color`, `linestyle`, `linewidth`, `label` |
+| `{"mark": "hline", "y": -3}` | `y` | the same |
+| `{"mark": "span", "x": [4.9e9, 4.92e9]}` | `x` or `y`: [from, to] | `color`, `alpha`, `label` |
+| `{"mark": "text", "x": …, "y": …, "text": "dip"}` | `x`, `y`, `text` | `color`, `fontsize` |
+| `{"mark": "arrow", "x": …, "y": …, "text": "peak", "text_x": …, "text_y": …}` | the point, the text and where the text goes | `color`, `fontsize` |
+| `{"mark": "letter", "text": "(a)"}` | `text` (top left, inside the plot) | `fontsize` | A target the plot doesn't have is an error
 that says so ("this plot has no colour bar"). An example that marks a resonance:
 
 ```json

@@ -520,6 +520,18 @@ def real_axes(d, values: List[str]) -> Dict[str, Any]:
 BLOCKED_METHODS = frozenset({"clear", "cla", "remove", "draw", "draw_artist", "redraw_in_frame"})
 _ANNOTATION_KEYS = {"method", "patch", "args", "kwargs", "on"}
 
+# Marks placed on the Figure page by clicking (plan 20a §11.4): LBD's own items, their positions in the
+# plotted base unit (converted when drawn, so they stay on the same data whatever prefix is shown);
+# raw calls (method / patch) keep the units shown on the axes. Look keys: matplotlib's words.
+MARKS: Dict[str, Tuple[Tuple[str, ...], Tuple[str, ...]]] = {   # mark: (needed keys, optional keys)
+    "vline": (("x",), ("color", "linestyle", "linewidth", "label")),
+    "hline": (("y",), ("color", "linestyle", "linewidth", "label")),
+    "span": ((), ("x", "y", "color", "alpha", "label")),        # x: [from, to] or y: [from, to]
+    "text": (("x", "y", "text"), ("color", "fontsize")),
+    "arrow": (("x", "y", "text", "text_x", "text_y"), ("color", "fontsize")),
+    "letter": (("text",), ("fontsize",)),                      # a panel letter, top left inside the plot
+}
+
 # Where a call goes (plan 20a §12): matplotlib's objects of the plot. `axes` is the default.
 TARGETS = ("axes", "xaxis", "yaxis", "right_axes", "colorbar", "legend")
 # Each LBD setting that does a method's job: the method is refused on its target, naming the setting,
@@ -771,8 +783,67 @@ def _apply_positions(fig, ax, model, spec: Dict[str, Any]) -> None:
         (ax.set_xticks if axis == "x" else ax.set_yticks)(at, labels=t.get("labels"))
 
 
+def _check_mark(item: Dict[str, Any], where: str) -> Dict[str, Any]:
+    mark = item["mark"]
+    if mark not in MARKS:
+        raise RenderError(f"{where}: mark must be one of {', '.join(MARKS)}, not {mark!r}")
+    needed, optional = MARKS[mark]
+    missing = [k for k in needed if k not in item]
+    if missing:
+        raise RenderError(f"{where}: a {mark} needs {', '.join(missing)}")
+    extra = sorted(set(item) - set(needed) - set(optional) - {"mark"})
+    if extra:
+        raise RenderError(f"{where}: a {mark} has no {', '.join(extra)}")
+
+    def number(k):
+        v = item[k]
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not np.isfinite(v):
+            raise RenderError(f"{where}: {k} must be a number (in the data's own unit), not {v!r}")
+
+    for k in ("x", "y", "text_x", "text_y"):
+        if k in item and not (mark == "span" and k in ("x", "y")):
+            number(k)
+    if mark == "span":
+        ranges = [k for k in ("x", "y") if k in item]
+        if len(ranges) != 1 or not (isinstance(item[ranges[0]], list) and len(item[ranges[0]]) == 2
+                                    and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in item[ranges[0]])):
+            raise RenderError(f"{where}: a span needs x: [from, to] or y: [from, to]")
+    if "text" in item and not isinstance(item["text"], str):
+        raise RenderError(f"{where}: text must be text")
+    return dict(item)
+
+
+def _draw_mark(ax, item: Dict[str, Any], f: Dict[str, float], style: "Style") -> None:
+    """A mark (MARKS) drawn with its positions converted from the base unit."""
+    mark = item["mark"]
+    look = {k: item[k] for k in ("color", "linestyle", "linewidth", "label", "alpha") if k in item}
+    a = style.figure.axes
+    if mark == "vline":
+        ax.axvline(item["x"] * f["x"], **{"linestyle": ":", "color": a.frame.color, **look})
+    elif mark == "hline":
+        ax.axhline(item["y"] * f["y"], **{"linestyle": ":", "color": a.frame.color, **look})
+    elif mark == "span":
+        axis = "x" if "x" in item else "y"
+        lo, hi = (v * f[axis] for v in item[axis])
+        (ax.axvspan if axis == "x" else ax.axhspan)(lo, hi, **{"alpha": 0.15, "color": a.frame.color, "linewidth": 0, **look})
+    elif mark == "text":
+        ax.annotate(mathsafe(item["text"]), (item["x"] * f["x"], item["y"] * f["y"]),
+                    **{k: item[k] for k in ("color", "fontsize") if k in item})
+    elif mark == "arrow":
+        ax.annotate(mathsafe(item["text"]), (item["x"] * f["x"], item["y"] * f["y"]),
+                    xytext=(item["text_x"] * f["x"], item["text_y"] * f["y"]),
+                    arrowprops={"arrowstyle": "->", "color": item.get("color", a.frame.color),
+                                "linewidth": a.frame.linewidth_pt},
+                    **{k: item[k] for k in ("color", "fontsize") if k in item})
+    elif mark == "letter":
+        ax.annotate(mathsafe(item["text"]), (0.02, 0.98), xycoords="axes fraction", va="top", ha="left",
+                    fontweight="bold", **{k: item[k] for k in ("fontsize",) if k in item})
+
+
 def _check_annotation(item: Any, where: str) -> Dict[str, Any]:
     """One annotation item checked (see check_annotations)."""
+    if isinstance(item, dict) and "mark" in item:
+        return _check_mark(item, where)
     if not isinstance(item, dict):
         raise RenderError(f"{where} must be an object like {{\"method\": \"axvline\", \"args\": [1.0]}}, "
                           f"not {type(item).__name__}")
@@ -1163,13 +1234,14 @@ def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
     _apply_positions(fig, ax, model, spec)
     auto = getattr(model, "auto_axes", None) or getattr(getattr(model, "bars", None), "auto_axes", None) or []
     # 2. the calls on the axes, axis, right axes, colour bar, in list order;
-    _calls(fig, ax, d, [c for c in calls if c.get("on", "axes") != "legend"], auto)
+    factors = {"x": getattr(model, "xf", 1.0) or 1.0, "y": getattr(model, "yf", 1.0) or 1.0}
+    _calls(fig, ax, d, [c for c in calls if c.get("on", "axes") != "legend"], auto, factors, style)
     # 3. the legend, made from every labelled artist (also the calls' own: an axvline with a label);
     legend = ax.get_legend()
     if legend is not None and getattr(legend, "_lbd_standard", False):
         legend.remove()
         _legend(ax, style.figure.axes)
-    elif legend is None and any((c.get("kwargs") or {}).get("label") for c in calls) and kind.name != "bars":
+    elif legend is None and any((c.get("kwargs") or {}).get("label") or c.get("label") for c in calls) and kind.name != "bars":
         _legend(ax, style.figure.axes)
     # 4. the calls on the legend.
     _calls(fig, ax, d, [c for c in calls if c.get("on", "axes") == "legend"], [])
@@ -1202,11 +1274,13 @@ def _target(fig, ax, on: str):
     raise RenderError(f"unknown target {on!r}")
 
 
-def _calls(fig, ax, d, items: List[Dict[str, Any]], auto_axes: List[Tuple[str, str]]) -> None:
-    """Run calls (the spec's annotations) on their targets, in order."""
+def _calls(fig, ax, d, items: List[Dict[str, Any]], auto_axes: List[Tuple[str, str]],
+           factors: Optional[Dict[str, float]] = None, style: Optional["Style"] = None) -> None:
+    """Run calls (the spec's annotations) on their targets, in order; marks (MARKS) are drawn with
+    their positions converted from the base unit."""
     if not items:
         return
-    if auto_axes and any(c.get("on", "axes") in ("axes", "right_axes") for c in items):
+    if auto_axes and any(c.get("on", "axes") in ("axes", "right_axes") and "mark" not in c for c in items):
         names = ", ".join(f"'{n}' (now {u})" for n, u in auto_axes)
         _warn(f"annotations use the units shown on the axes, but the unit prefix of {names} is chosen "
               "automatically and may change with the data or style; set a fixed prefix "
@@ -1214,6 +1288,12 @@ def _calls(fig, ax, d, items: List[Dict[str, Any]], auto_axes: List[Tuple[str, s
     saved = getattr(d, "matplotlib", None)
     for item in items:
         i = item.get("_index", 0)
+        if "mark" in item:
+            try:
+                _draw_mark(ax, item, factors or {"x": 1.0, "y": 1.0}, style or Style())
+            except Exception as e:
+                raise RenderError(f"annotations[{i}] ({item['mark']}): {type(e).__name__}: {e}") from e
+            continue
         name = item.get("method") or item.get("patch")
         where = f"annotations[{i}]"
         try:
