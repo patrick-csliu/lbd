@@ -34,3 +34,13 @@ def test_export_takes_the_whole_state_too(client, data_dir):
     assert r.status_code == 200 and b"Saved label" not in r.content
     r = client.post("/api/export", json={"path": str(p), "spec": {}, "format": "svg"})
     assert b"Saved label" in r.content
+
+
+def test_a_saved_histogram_sent_whole_is_a_note_and_one_typed_is_refused(client, data_dir):
+    p = data_dir / "curve.lbd"
+    lbd.set_plot(p, spec={"kind": "histogram", "values": ["a"]})
+    body = client.post("/api/render", json={"path": str(p), "spec": {"kind": "histogram", "values": ["a"]}, "style": {}, "whole": True}).json()
+    assert body["spec"]["kind"] != "histogram" and any("histogram" in w for w in body["warnings"])
+    lbd.set_plot(p, spec={"kind": "curve"})
+    r = client.post("/api/render", json={"path": str(p), "spec": {"kind": "histogram"}, "style": {}, "whole": True})
+    assert r.status_code == 400 and "histogram" in r.json()["detail"]

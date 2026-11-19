@@ -132,12 +132,27 @@ COMPUTED_PLOTS_HINT = ("compute it yourself (e.g. numpy.histogram, numpy.mean, n
                        "or with matplotlib on lp.subplots() (e.g. ax.stairs for a histogram); Explore shows it")
 
 
-def figure_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+def figure_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], saved_view: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """The spec for a figure (the Figure page, its exports, lp.plot): computed plots refused.
     Asked for in `spec`: a RenderError saying what to do. From the file's saved view: drawn
-    without it, with a RenderWarning (the saved view keeps it, for Explore)."""
+    without it, with a RenderWarning (the saved view keeps it, for Explore).
+
+    `saved_view`: `spec` is the whole plot setting as the Figure page shows it, and this is the
+    file's saved view: a refused setting it has with the same value came from the file (a note),
+    not from the page (an error)."""
     spec = dict(spec or {})
     saved = d.plot if isinstance(d.plot, dict) else {}
+    if saved_view is not None:
+        saved = saved_view
+        if spec.get("kind") == "histogram" and saved.get("kind") == "histogram":
+            del spec["kind"]                               # the saved one: the note below
+        so, ss = spec.get("options"), saved.get("options")
+        if isinstance(so, dict) and isinstance(ss, dict):
+            from_file = [k for k in so if k in FIGURE_REFUSED_OPTIONS and ss.get(k) == so[k]]
+            if from_file:
+                _warn(f"{_where(d)}the saved view uses {', '.join(FIGURE_REFUSED_OPTIONS[k] for k in from_file)}, which "
+                      "figures don't draw (Explore does); drawn without", RenderWarning)
+                spec["options"] = {k: v for k, v in so.items() if k not in from_file}
     if spec.get("kind") == "histogram":
         raise RenderError(f"histograms aren't drawn in figures (they count the values): {COMPUTED_PLOTS_HINT}")
     asked = [k for k in (spec.get("options") or {}) if k in FIGURE_REFUSED_OPTIONS]
@@ -1957,6 +1972,8 @@ def render_file(path, spec: Optional[Dict[str, Any]], style: Style, fmt: str = "
     fmt = check_format(fmt)
     header = lbd.info(path)
     if not saved:
+        if figure:                                         # the saved view's refused settings: a note
+            spec = figure_spec(header, spec, saved_view=header.plot if isinstance(header.plot, dict) else {})
         header = without_saved_view(header)
     import warnings as _w
 
