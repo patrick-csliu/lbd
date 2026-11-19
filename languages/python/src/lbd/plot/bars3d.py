@@ -12,6 +12,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import matplotlib
 import matplotlib.colors as mcolors
+import matplotlib.layout_engine
+import matplotlib.ticker
 import numpy as np
 from matplotlib.artist import Artist
 from matplotlib.cm import ScalarMappable
@@ -163,15 +165,131 @@ def operated(m: Bars3dModel, raw: np.ndarray, factor: float, unit: str, label: s
                                norm=mcolors.Normalize(low, high if high > low else low + 1), axes=[], bars=[], quick=[])
 
 
+def stacked(fig, panels: int) -> bool:
+    """Re and Im one above the other when the figure is narrower than twice its height: side by side
+    each plot would get less than a square."""
+    width, height = fig.get_size_inches()
+    return panels > 1 and width < panels * height
+
+
 def make_axes(fig, m: Bars3dModel):
-    m.axes = [fig.add_subplot(1, len(m.panels), k + 1, projection="3d", computed_zorder=False)
-              for k in range(len(m.panels))]
+    n = len(m.panels)
+    rows, columns = (n, 1) if stacked(fig, n) else (1, n)
+    m.axes = [fig.add_subplot(rows, columns, k + 1, projection="3d", computed_zorder=False) for k in range(n)]
     return m.axes[0]
 
 
 def _ticks(places: np.ndarray, texts: List[str]) -> Tuple[np.ndarray, List[str]]:
     step = max(1, int(np.ceil(len(texts) / r.MAX_ELEMENT_TICKS)))
     return places[::step], texts[::step]
+
+
+# ---- fitting the texts: measured at each drawing, as the angle and the size change what fits ----
+
+TITLE_PADS = np.arange(0.0, 80.0, 0.5)     # the axis titles' distances tried, in matplotlib's 3D "points"
+
+
+def _boxes(texts, renderer) -> np.ndarray:
+    """The drawn boxes (x0, y0, x1, y1) of texts, in pixels."""
+    return np.array([t.get_window_extent(renderer).extents for t in texts]).reshape(-1, 4)
+
+
+def _clashes(a: np.ndarray, b: np.ndarray, gap: float) -> np.ndarray:
+    """For each box of `a`, whether it comes closer than `gap` to a box of `b`."""
+    if not len(a) or not len(b):
+        return np.zeros(len(a), dtype=bool)
+    apart = ((a[:, None, 2] + gap <= b[None, :, 0]) | (b[None, :, 2] + gap <= a[:, None, 0])
+             | (a[:, None, 3] + gap <= b[None, :, 1]) | (b[None, :, 3] + gap <= a[:, None, 1]))
+    return (~apart).any(axis=1)
+
+
+def _tick_texts(axis, renderer) -> List[Any]:
+    """The tick labels as they will be drawn: placing a 3D axis's ticks needs the drawing's projection."""
+    axis.get_tightbbox(renderer)
+    shown = [t.label1 for t in axis.get_major_ticks(len(axis.get_majorticklocs()))]
+    return [t for t in shown if t.get_visible() and t.get_text().strip()]
+
+
+def _thin(axis, places: np.ndarray, texts: Optional[List[str]], renderer, gap: float) -> None:
+    """Every n-th tick label, the fewest left out so that none overlap. `texts` None: numbers."""
+    axis.set_ticks(places, texts)
+    boxes = _boxes(_tick_texts(axis, renderer), renderer)
+    step = 1
+    while step < len(boxes):
+        kept = boxes[::step]
+        if not any(_clashes(kept[k:k + 1], kept[k + 1:], gap).any() for k in range(len(kept) - 1)):
+            break
+        step += 1
+    axis.set_ticks(places[::step], None if texts is None else texts[::step])
+
+
+def _thin_numbers(axis, renderer, gap: float) -> None:
+    """The height axis's usual numbers, every n-th of them when they overlap."""
+    axis.set_major_locator(matplotlib.ticker.AutoLocator())
+    low, high = sorted(axis.get_view_interval())
+    places = np.array([v for v in axis.get_majorticklocs() if low <= v <= high])
+    _thin(axis, places, None, renderer, gap)
+
+
+def _place_title(axis, obstacles: np.ndarray, renderer, gap: float) -> np.ndarray:
+    """The axis title just beyond the texts in its way. Its place moves in a straight line with
+    `labelpad`, so two measurements give every place; the nearest one that is clear is taken."""
+    if not axis.label.get_text():
+        return np.empty((0, 4))
+    places = []
+    for pad in (TITLE_PADS[0], TITLE_PADS[-1]):
+        axis.labelpad = pad
+        axis.get_tightbbox(renderer)
+        places.append(axis.label.get_window_extent(renderer).extents)
+    near, far = places
+    tried = near + np.outer((TITLE_PADS - TITLE_PADS[0]) / (TITLE_PADS[-1] - TITLE_PADS[0]), far - near)
+    clear = ~_clashes(tried, obstacles, gap)
+    axis.labelpad = TITLE_PADS[int(np.argmax(clear))] if clear.any() else TITLE_PADS[-1]
+    axis.get_tightbbox(renderer)
+    return _boxes([axis.label], renderer)
+
+
+def fit_texts(m: Bars3dModel, style: Style, renderer) -> None:
+    """Cell labels thinned until none overlap, the height numbers too, and each axis title placed
+    beyond the labels in its way, as far as the style's label distance."""
+    pt = renderer.points_to_pixels(1.0)
+    gap = pt                                             # between two labels
+    for a in m.axes:
+        a.apply_aspect()                                 # where the axes will be drawn
+        a.M = a.get_proj()                               # (the angle may have changed since the last drawing)
+        a.invM = np.linalg.inv(a.M)
+        _thin(a.xaxis, *_ticks(m.x, m.grid.col_labels), renderer, gap)
+        _thin(a.yaxis, *_ticks(m.y, m.grid.row_labels), renderer, gap)
+        _thin_numbers(a.zaxis, renderer, gap)
+        obstacles = np.vstack([_boxes(_tick_texts(axis, renderer), renderer) for axis in (a.xaxis, a.yaxis, a.zaxis)])
+        for name, axis in (("x", a.xaxis), ("y", a.yaxis)):
+            title_gap = max(style.axis_style(name).label.pad_pt, 1.0) * pt
+            obstacles = np.vstack([obstacles, _place_title(axis, obstacles, renderer, title_gap)])
+
+
+def _titles_in_layout(axis) -> None:
+    """matplotlib leaves a 3D axis's title out of the figure's layout, so a title could be cut off at
+    the figure's edge or run into the colour bar: here it counts."""
+    whole = axis.get_tightbbox
+    axis.get_tightbbox = lambda renderer=None, *, for_layout_only=False: whole(renderer)
+
+
+class _Fit(Artist):
+    """Fits the texts at each drawing (fit_texts), before anything is drawn. Under a layout engine
+    the layout is worked out again for the fitted texts, and the texts fitted to the new places."""
+
+    def __init__(self, m: Bars3dModel, style: Style):
+        super().__init__()
+        self.model, self.style = m, style
+        self.set_zorder(-2)
+        self.set_in_layout(False)
+
+    def draw(self, renderer) -> None:
+        fit_texts(self.model, self.style, renderer)
+        engine = self.get_figure(root=True).get_layout_engine()
+        if isinstance(engine, matplotlib.layout_engine.ConstrainedLayoutEngine):
+            engine.execute(self.get_figure(root=True))
+            fit_texts(self.model, self.style, renderer)
 
 
 def _bar_colours(m: Bars3dModel, p: Panel) -> np.ndarray:
@@ -257,6 +375,7 @@ def draw(fig, ax, m: Bars3dModel, d, spec, style: Style):
         raise r.RenderError("3D bars need a figure of their own: leave out ax=")
     rows, columns = len(m.y), len(m.x)
     m.bars, m.quick = [], []
+    one_above_other = m.axes[0].get_subplotspec().get_gridspec().nrows > 1
     for a, p in zip(m.axes, m.panels):
         m.bars.append(_draw_bars(a, m, p, style))
         m.quick.append(_quick_bars(a, m, p, style) if rows * columns > QUICK_ABOVE else None)
@@ -269,13 +388,21 @@ def draw(fig, ax, m: Bars3dModel, d, spec, style: Style):
         a.set_yticks(*_ticks(m.y, m.grid.row_labels))
         a.set_xlabel(m.x_label)
         a.set_ylabel(m.y_label)
+        _titles_in_layout(a.xaxis)
+        _titles_in_layout(a.yaxis)
         a.set_box_aspect((columns, rows, 0.75 * max(rows, columns)), zoom=m.zoom)
         a.view_init(elev=m.elev, azim=m.azim)
-        if p.title:
+        corner = []                                      # texts in the axes' empty top left corner
+        if p.title and one_above_other:
+            corner.append(p.title)                       # (above the plot it would take height, which is short)
+        elif p.title:
             a.set_title(p.title, loc="left")             # (the centre is the figure's own title)
         if m.colour_label or not style.figure.axes.image.colorbar.visible:     # the colour bar doesn't say the height
-            a.text2D(0.0, 1.0, m.z_label, transform=a.transAxes, ha="left", va="top")
+            corner.append(m.z_label)
+        if corner:
+            a.text2D(0.0, 1.0, "\n".join(corner), transform=a.transAxes, ha="left", va="top")
     fig.add_artist(_InOrder(m))
+    fig.add_artist(_Fit(m, style))
     if m.note:
         _warn(m.note, r.RenderWarning)
     scale = ScalarMappable(norm=m.norm, cmap=m.cmap)

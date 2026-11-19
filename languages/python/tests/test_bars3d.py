@@ -218,3 +218,80 @@ def test_an_axes_of_your_own_is_refused_with_the_reason():
 def test_a_wrong_angle_says_what_is_wrong():
     with pytest.raises(render.RenderError, match="elev must be a number from -90 to 90"):
         render.resolve_spec(grid(np.ones((2, 2))), {"kind": "bars3d", "options": {"elev": 120}})
+
+
+SMALL = {"figure": {"width_mm": 85, "height_mm": 64}}
+
+
+def drawn_texts(fig):
+    """The window boxes of every text the figure really draws (a 3D axes keeps tick labels it skips)."""
+    from matplotlib.text import Text
+
+    shown, draw = [], Text.draw
+
+    def recording(self, renderer):
+        draw(self, renderer)
+        if self.get_visible() and self.get_text().strip():
+            shown.append((self.get_text(), self.get_window_extent(renderer)))
+
+    Text.draw = recording
+    try:
+        fig.canvas.draw()
+    finally:
+        Text.draw = draw
+    return shown
+
+
+def overlapping(shown):
+    return [(a, b) for k, (a, ba) in enumerate(shown) for b, bb in shown[k + 1:] if ba.overlaps(bb)]
+
+
+def labelled_grid(n=8):
+    d = lbd.Dataset(title="t")
+    d.add_axis("rows", np.arange(float(n)), unit="V", label="Gate voltage")
+    d.add_axis("cols", np.arange(float(n)), unit="Hz", label="Drive frequency")
+    d.add_value("v", np.arange(float(n * n)).reshape(n, n), axes=["rows", "cols"], unit="A", label="Current")
+    return d
+
+
+def complex_labelled(n=8):
+    d = lbd.Dataset(title="t")
+    names = [f"s{k:03b}" for k in range(n)]
+    d.add_axis("a", np.arange(float(n)), elements=names)
+    d.add_axis("b", np.arange(float(n)), elements=names)
+    rho = np.exp(1j * np.add.outer(np.arange(n), np.arange(n))) / n
+    d.add_value("rho", rho, axes=["a", "b"], label="ρ")
+    return d
+
+
+@pytest.mark.parametrize("data,complex_", [(labelled_grid, None), (complex_labelled, "re_im"),
+                                           (complex_labelled, "abs_phase")])
+def test_no_texts_overlap_at_a_small_size(data, complex_):
+    spec = {"complex": complex_} if complex_ else {}
+    fig = lp.plot(data(), "bars3d", style=SMALL, **spec)
+    shown = drawn_texts(fig)
+    assert len(shown) > 6
+    assert overlapping(shown) == []
+
+
+def plots(fig):
+    return [a for a in fig.axes if hasattr(a, "get_proj")]
+
+
+def test_re_and_im_are_stacked_in_a_narrow_figure():
+    fig = lp.plot(complex_labelled(), "bars3d", style=SMALL, complex="re_im")
+    fig.canvas.draw()
+    top, bottom = (a.get_position() for a in plots(fig))
+    assert top.y0 >= bottom.y1 - 1e-9
+    wide = lp.plot(complex_labelled(), "bars3d", style={"figure": {"width_mm": 200, "height_mm": 64}})
+    wide.canvas.draw()
+    left, right = (a.get_position() for a in plots(wide))
+    assert right.x0 >= left.x1 - 1e-9
+
+
+def test_the_colour_bar_is_beside_the_plots():
+    fig = lp.plot(complex_labelled(), "bars3d", style=SMALL, complex="abs_phase")
+    fig.canvas.draw()
+    plot, = plots(fig)
+    bar, = (a for a in fig.axes if not hasattr(a, "get_proj"))
+    assert bar.get_window_extent().x0 >= plot.get_tightbbox().x1 - 1

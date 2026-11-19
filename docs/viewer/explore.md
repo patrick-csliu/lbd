@@ -305,7 +305,10 @@ go down from zero.
   quicker picture is shown while turning, and the sharp one follows when the mouse rests.
 - **Complex values** start as **Re and Im**, two pictures turning together on one vertical scale. The
   other choice of this type is **Height |z|, colour the phase**, with a phase colour bar; the usual
-  complex choices give one picture.
+  complex choices give one picture. Re and Im are side by side, or one above the other when the
+  picture is narrower than twice its height.
+- **Labels:** row and column labels that would overlap are thinned to every second, third, … one,
+  and the axis titles keep clear of them, so small figures stay readable.
 - **Reading values:** there are no cursor lines in 3D. A click picks the nearest bar top and shows its
   row, column and value in the Cursors tab; where tops overlap, the one nearest you. A hidden bar can be
   read in Matrix.

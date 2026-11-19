@@ -186,6 +186,16 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - Tests that failed under load wait for the event instead of a fixed time; the packaging tests also
   run from a PowerShell terminal (they took the WSL launcher for their shell).
 
+## Unreleased
+
+**Plotting (Figure, `lbd.plot`)**
+
+- **3D bars without overlapping text at small sizes** (Explore, Figure, `lp.plot`, exports): row and
+  column labels that would overlap are thinned to every n-th, as are the height axis's numbers; the
+  axis titles keep clear of the labels and are no longer cut off at the figure's edge; Re and Im are
+  one above the other when the figure is narrower than twice its height (their names then in the
+  plots' top left corner), with the colour bar after them.
+
 ## 2.0.0 (2026-11-16)
 
 **Changes to how things behave** (read these when upgrading)
