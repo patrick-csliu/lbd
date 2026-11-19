@@ -17,6 +17,7 @@ import ExportDialog, { ExportSource } from "./ExportDialog";
 import { around, compose, copyPng, pageBackground, pictureChoice, rememberPictureChoice, savePng } from "./clipboard";
 import type { MenuEntry } from "./menu";
 import AxisSelect from "./AxisSelect";
+import type { Handover } from "./OpenInFigure";
 import { FileDetails } from "./FileView";
 import { Segmented } from "./settingsUi";
 import { Icon } from "./icons";
@@ -44,7 +45,7 @@ import { MeasuringStatus } from "./MeasuringStatus";
 
 interface Props {
   path: string;
-  onOpenInFigure: (spec?: PlotSpec, looks?: PlotSpec["options"]) => void; // `spec`: what a plot type of its own shows; `looks`: options curves take along
+  onOpenInFigure: (handover?: Handover) => void; // the panel's data and what may go with it (20.2 points 5, 9)
   onError: (msg: string) => void;
   onMenu?: (e: MouseEvent) => void;
   /** The file's title, once read (its tab shows it). */
@@ -149,7 +150,7 @@ interface Live {
   reading: CursorsAnswer | null;
   opsInfo: OpsInfo | null;
   /** With the last picture: what it must share with another panel to follow its zoom, and where its data is. */
-  sync: (SyncKeys & { full: [[number, number], [number, number]] }) | null;
+  sync: (SyncKeys & { full: [[number, number], [number, number]]; factors?: { x: number; y: number } }) | null;
   /** The panel couldn't open its plot: why (the controls say so instead of "Opening…"). */
   failed?: string | null;
   /** A map with a slider: where its colours come from, and how far every slice's range is. */
@@ -201,12 +202,80 @@ function startView(info: FileInfo): { spec: PlotSpec; settings: ViewSettings; no
   return { spec: out, settings, notes };
 }
 
-/** What Open in Figure takes along: a plot type of its own and its choices (curves and maps: the file's view). */
-function figureSpec(opened: ExploreOpen | null, view?: View | null): PlotSpec | undefined {
-  if (!opened || opened.kind === "curve" || opened.kind === "heatmap") return undefined;
-  const { kind, values, complex, x, y, series, index, options } = opened.spec;
-  const angle = view?.angle as Angle | undefined; // a 3D plot's angle: in a figure, a setting
-  return { kind: opened.kind ?? kind, values, complex, x, y, series, index, options: angle ? { ...options, elev: angle.elev, azim: angle.azim, zoom: angle.zoom } : options };
+// Options that are looks (the figure's style decides) and their names; options a figure can't draw.
+const LOOK_NAMES: Record<string, string> = { points: "Show points", grid: "Grid", equal: "Equal axes", layout: "bars' layout", numbers: "numbers on the plot", digits: "digits", cells: "cells" };
+const COMPUTED: Record<string, string> = { stat: "a statistic over All", errors: "error bars", row_sums: "row sums", sides: "side histograms" };
+const rounded = (v: number) => Number(v.toPrecision(12));
+const short = (v: number) => String(Number(v.toPrecision(4)));
+
+/** What Open in Figure hands over (20.2 points 5, 9): the panel's data selection (every key of the
+ * first-view list, null where the panel has none, so the file's saved view doesn't fill it in),
+ * optional extras in the data's own unit, and what isn't taken, named. */
+function handoverOf(info: FileInfo, r: ExploreOpen, panel: PanelState, live: Live, label: string): Handover {
+  const s = r.spec as Record<string, unknown>;
+  const settings = panel.settings;
+  const spec: Record<string, unknown> = {};
+  // an explicit empty choice ("none": one curve, no colours; []: no axis whole) is a choice, not
+  // automatic: the resolved spec leaves it out, the panel's own settings have it (B4)
+  const asked = panel.spec as Record<string, unknown>;
+  const explicitEmpty = (v: unknown) => v === "none" || (Array.isArray(v) && v.length === 0);
+  for (const k of firstViewKeys) spec[k] = s[k] ?? (explicitEmpty(asked[k]) ? asked[k] : null);
+  spec.kind = r.kind;
+  spec.x_scale = settings.xscale === "log" ? "log" : null;     // Explore's log scales are view settings
+  spec.y_scale = settings.yscale === "log" ? "log" : null;
+  const cannot: string[] = [];
+  if (r.kind === "histogram") {
+    spec.kind = null;                                           // figures draw the stored numbers (20.18)
+    cannot.push("a histogram (it counts the values: the figure shows the file's plot)");
+  }
+  const opts = (s.options ?? {}) as Record<string, unknown>;
+  for (const [k, name] of Object.entries(COMPUTED)) if (opts[k]) cannot.push(name);
+  const opsOn = settings.ops_on !== false;
+  const ops = opsOn ? (settings.ops ?? []) : [];
+  if (ops.length) cannot.push(`operations: ${ops.map((o) => o.op.replace(/_/g, " ")).join(", ")}`);
+  const eqs = opsOn ? Object.entries(settings.equations ?? {}).filter(([, v]) => v) : [];
+  if (eqs.length) cannot.push(`equations (${eqs.map(([k]) => k).join(", ")})`);
+  const hidden = Object.entries(settings.select ?? {}).filter(([, v]) => Array.isArray(v));
+  if (hidden.length) cannot.push("the traces chosen in Explore (all are shown)");
+  if (settings.cscale === "log") cannot.push("the map's log colour scale");
+  const looks = Object.entries(LOOK_NAMES).filter(([k]) => opts[k] !== undefined && opts[k] !== false).map(([, n]) => n);
+  if (settings.cmap) looks.push(`colour map ${settings.cmap}`);
+  if (settings.invert) looks.push("inverted colours");
+
+  // the extras, off at first: in the data's own unit (Explore draws in the units shown)
+  const optional: Handover["optional"] = [];
+  const f = live.sync?.factors ?? live.reading?.factors;
+  const changed = ops.length > 0 || eqs.length > 0;            // other numbers than the stored ones
+  const view = panel.view;
+  if (view && f && !changed && (r.kind === "curve" || r.kind === "heatmap" || r.kind === "scatter")) {
+    const [x0, x1] = view.xlim, [y0, y1] = view.ylim;
+    optional.push({
+      id: "zoom",
+      label: "Zoom → axis limits",
+      detail: `x ${short(x0)}–${short(x1)}, y ${short(y0)}–${short(y1)}`,
+      patch: { limits: { x: [rounded(x0 / f.x), rounded(x1 / f.x)], y: [rounded(y0 / f.y), rounded(y1 / f.y)] } },
+    });
+  }
+  const clim = settings.clim;
+  const fz = live.reading?.factors?.z;
+  if (r.kind === "heatmap" && clim && clim[0] !== null && clim[1] !== null && fz && !changed) {
+    optional.push({ id: "crange", label: "Colour range → colour limits", detail: `${short(clim[0])}…${short(clim[1])}`, patch: { limits: { color: [rounded(clim[0] / fz), rounded(clim[1] / fz)] } } });
+  }
+  const angle = view?.angle as Angle | undefined;
+  if (r.kind === "bars3d" && angle) {
+    optional.push({ id: "angle", label: "3D angle", detail: `elev ${Math.round(angle.elev)}°, azim ${Math.round(angle.azim)}°`, patch: { options: { elev: angle.elev, azim: angle.azim, zoom: angle.zoom } } });
+  }
+  if (r.kind === "matrix" && opts.range) optional.push({ id: "range", label: "The matrix's range", detail: String(opts.range), patch: { options: { range: opts.range as string } } });
+
+  // the data in words
+  const name = (n: string) => info.values.find((v) => v.name === n)?.label || info.axes.find((a) => a.name === n)?.label || n;
+  const parts = [`${((s.values as string[] | undefined) ?? []).map(name).join(", ")}${s.complex && s.complex !== "abs" ? ` (${s.complex})` : ""}`];
+  if (s.x) parts.push(`against ${name(String(s.x))}`);
+  if (s.series && s.series !== "none") parts.push(`one curve per ${name(String(s.series))}`);
+  if (s.y && r.kind !== "curve") parts.push(`vertical ${name(String(s.y))}`);
+  if (spec.x_scale === "log") parts.push("log x");
+  if (spec.y_scale === "log") parts.push("log y");
+  return { panel: label, spec, dataText: parts.join(", "), optional, looks, cannot };
 }
 
 /** A file's shape, to tell data added (same names and axes, longer) from a different file. */
@@ -765,17 +834,11 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
   const several = n > 1;
   const act = rec.panels[rec.active] ?? rec.panels[0];
   const actLive = live[act.id] ?? NO_LIVE;
-  // curves and maps start from the file's own figure; another plot type goes with its choices
+  // the active panel's plot goes to the Figure page, asking what goes with it (20.2 points 5, 9)
   const openFigure = () => {
     const r = actLive.resolved;
-    // Show points on (16.39): the figure shows them too
-    if (!r || r.kind === "curve" || r.kind === "heatmap") return onOpenInFigure(undefined, r?.kind === "curve" && r.spec.options?.points ? { points: true } : undefined);
-    if (r.kind === "histogram") {
-      // a histogram is computed: figures draw the stored numbers (20.18); the Figure page opens the file
-      toast("Histograms aren't drawn on the Figure page (they count the values): make one in Python with numpy.histogram, drawn on lp.subplots() (ax.stairs). The Figure page shows the file's figure.", "info");
-      return onOpenInFigure(undefined);
-    }
-    onOpenInFigure({ ...figureSpec(r, act.view), color: r.spec.color, all: r.spec.all, y_scale: act.settings.yscale ?? r.spec.y_scale });
+    if (!r) return onOpenInFigure(undefined);
+    onOpenInFigure(handoverOf(info, r, act, actLive, several ? `panel ${rec.active + 1}` : ""));
   };
   const actApi = panelApi(act.id);
   const actActions = actionsOf(act.id);

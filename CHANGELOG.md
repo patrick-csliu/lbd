@@ -115,6 +115,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **Live updates are paced** (Explore): a file being measured is drawn again only once its last
   picture is shown, and then after a pause of at least 2 s or twice as long as that picture took.
   A large file no longer keeps the panel redrawing without a stop.
+- **Open in Figure asks what goes with it** (Explore): the panel's data always; its zoom as axis
+  limits, a map's colour range, a 3D angle or a matrix's range when ticked (remembered); looks
+  (Show points, Grid, colour map, bars' layout) and what a figure can't draw (operations, a
+  histogram, chosen traces) named, not taken; the Figure tab's unsaved changes asked about. Before,
+  curves and maps opened the file's own figure, and Show points and bars' looks went along.
 - **The Style section** (Figure): the settings most figures change (size, font, line width, markers,
   legend, ticks, grid, colour map, DPI), each saying where its value comes from (this file, the
   preset, the style saved in the file); and a ⚠ in the View line when the style saved in the file

@@ -53,7 +53,7 @@ def test_a_change_on_one_page_leaves_the_other(viewer, new_page):
     ex = explore(page)
     frames(page, lambda: ex.get_by_label("One curve per").select_option("none"))
     expect(ex.get_by_label("One curve per")).to_have_value("none")
-    ex.get_by_role("button", name="Open in Figure").click()
+    page.get_by_role("tab", name="Figure", exact=True).click()          # the Figure page as it was
     expect(figure_tab(page).get_by_label("One curve per")).to_have_value("b")
 
 

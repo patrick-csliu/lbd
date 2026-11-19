@@ -204,7 +204,7 @@ interface Props {
   /** The user changed the view here (zoom, pan, typed limits; null: show everything). */
   onUserView?: (v: View | null) => void;
   /** With each picture: what this view must share with another to follow its zoom, and where all its data is. */
-  onSync?: (s: (SyncKeys & { full: [Lim, Lim] }) | null) => void;
+  onSync?: (s: (SyncKeys & { full: [Lim, Lim]; factors?: { x: number; y: number } }) | null) => void;
   /** With each picture of a map with a slider: where its colours come from (crange.py). */
   onCrange?: (c: ExploreFrameMeta["crange"]) => void;
   /** Getting data out (plan 5): the entries of this panel's Data menu (also in the right-click menu). */
@@ -716,7 +716,8 @@ export default function ExploreView({
         // new size never widens it again and again: 16.49)
         onViewRef.current({ xlim: f.meta.xlim, ylim: f.meta.ylim, ...(f.meta.angle ? { angle: f.meta.angle } : {}) });
         onOpsInfoRef.current(f.meta.ops ?? null);
-        onSyncRef.current?.(f.meta.sync?.x !== undefined ? { ...(f.meta.sync as SyncKeys), full: f.meta.full } : null); // null: nothing to share
+        // null: nothing to share; `factors`: plot units per stored unit (Open in Figure's zoom → limits)
+        onSyncRef.current?.(f.meta.sync?.x !== undefined ? { ...(f.meta.sync as SyncKeys), full: f.meta.full, factors: f.meta.factors } : null);
         onCrangeRef.current?.(f.meta.crange ?? null);
         if (f.meta.crange?.state === "working" && !crangeTimer.current) {
           // every slice's colour range is being worked out: the same view again in a moment

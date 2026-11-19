@@ -204,10 +204,12 @@ export default function FileView(props: Props) {
   const savedStyle = (info?.style ?? {}) as JsonObject;
   // Another plot than the saved one (other values or plot type): the saved labels, annotations,
   // limits and curve looks were made for that one, so they are left out (and the notes say so).
+  // (A saved view that leaves the kind or values automatic isn't another plot for naming them.)
+  const savedKind = savedSpec.kind && savedSpec.kind !== "auto" ? savedSpec.kind : undefined;
   const otherPlot =
     !!info?.plot &&
-    ((changes.spec.kind !== undefined && changes.spec.kind !== null && changes.spec.kind !== savedSpec.kind) ||
-      (Array.isArray(changes.spec.values) && !same(changes.spec.values, savedSpec.values)));
+    ((savedKind !== undefined && changes.spec.kind !== undefined && changes.spec.kind !== null && changes.spec.kind !== savedKind) ||
+      (Array.isArray(savedSpec.values) && Array.isArray(changes.spec.values) && !same(changes.spec.values, savedSpec.values)));
   const forThatPlot = otherPlot ? PLOT_OWN_KEYS.filter((k) => savedSpec[k] !== undefined && !(k in changes.spec)) : [];
   const wholeSpec = useMemo(() => {
     const s = specWith(savedSpec, changes.spec) as PlotSpec;

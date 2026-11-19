@@ -314,7 +314,7 @@ go down from zero.
   read in Matrix.
 - **Size:** up to 64 × 64; beyond that bars hide each other, and the Plot menu says so.
 
-The angle is remembered with the view, and **Open in Figure** takes it along. There are no cuts, limits
+The angle is remembered with the view, and **Open in Figure** offers to take it along. There are no cuts, limits
 or zoom box, and panels turn on their own; sliders still follow each other. Operations that keep the
 shape are available, as on Matrix.
 
@@ -367,7 +367,8 @@ numbers chosen above, with cursors made for it. Both count in the same way.
 **Cursors.** Only a vertical cursor: it snaps to a bin and reads the bin's range and each series' count
 and fraction, whatever the vertical axis shows. Two cursors also give the count and fraction between
 them, both end bins included. **Save as CSV** writes each bin's low and high edge and a count column per
-series; it waits until the count is done. **Open in Figure** takes these choices along. Panels of
+series; it waits until the count is done. A figure draws the stored numbers, so **Open in Figure**
+names the histogram as not taken and opens the file's plot. Panels of
 histograms of the same quantity follow each other's zoom along x.
 
 ### Scatter
@@ -705,7 +706,7 @@ drawn against the point number, with a note.
 **Grid** (Display, Curves and Scatter) draws grid lines at the ticks. It starts as the style says
 (`figure.axes.grid`), or on when **Settings → Explore → New plots start with** says so for that plot
 type (the same for **Show points** on Curves); ticking or unticking it here changes this plot, and
-**Open in Figure** keeps it. The lines' colour and width stay the style's. **Equal axes** works on curves as on
+it is a look: **Open in Figure** leaves it to the figure's style. The lines' colour and width stay the style's. **Equal axes** works on curves as on
 a scatter plot (see [Scatter](#scatter)).
 
 ## Large data
@@ -729,8 +730,8 @@ pixel shows, and says so in the note above the plot:
   so they don't make it heavier. With more than 1.5 million stored points in view (all shown
   curves together) the dots are left out and the note says so: zoom in or show fewer curves to
   see them. A dot is 3 screen pixels a side, or 4 with Settings → Explore → **Size of points** →
-  Large. **Open in Figure** keeps Show points; the figure draws a dot on every point, of the
-  style's marker size.
+  Large. Show points is a look: **Open in Figure** leaves it to the figure's style (markers:
+  the Figure page's Curves section or its style).
 - **Many curves** (more than 30 on screen) are drawn together as one picture, which is much faster;
   their lines are then not smoothed (antialiased), so they look a little sharper-edged. Choose a
   few traces to see them drawn as in a figure.
@@ -905,9 +906,20 @@ file with the same panels, zoom and cursors, and a message says so. See
   log scales. Never its title, labels, annotations or looks. After that, Explore remembers your own
   view (a new saved view doesn't move it). A choice Explore can't use is replaced by the automatic
   one, and a message says so.
-- **Open in Figure** (at the top of an Explore tab) opens the same file in Figure, with the
-  figure's own settings and style ([Plotting](plotting.md)). Panels are Explore's: a figure shows
-  one plot. A figure draws a second unit on a right-hand axis too (its own matplotlib Axes; which
+- **Open in Figure** (at the top of an Explore tab) makes a figure of the active panel, asking
+  what goes with it:
+    - **always taken:** its data — values, plot type, complex mode, axes, curves per, slider
+      positions, All, Colour by, log scales;
+    - **to choose** (off at first; the dialog remembers): the zoom as axis limits, a map's colour
+      range as colour limits, a 3D plot's angle, a matrix's range — in the data's own unit;
+    - **not taken:** looks (Show points, Grid, colour map, inverted, bars' layout: the figure's style
+      decides), and what a figure can't draw (operations, equations, a histogram, statistics over
+      All, the traces chosen in Explore, a map's log colour scale), each named;
+    - when the file's Figure tab has unsaved changes, the dialog asks whether to replace them.
+
+  The Figure page then shows **View: from Explore, panel 2 · not saved**: Save view keeps it, Back
+  to saved view drops it ([Saving views](saving-and-exporting.md)). Panels are Explore's: a figure
+  shows one plot. A figure draws a second unit on a right-hand axis too (its own matplotlib Axes; which
   values go there can be chosen, `right`); Explore always decides by unit.
 - In Figure, **Open in Explore** goes the other way.
 - In the Files sidebar or the Library, right-click a data file: **Open in Explore** or **Open in Figure**.

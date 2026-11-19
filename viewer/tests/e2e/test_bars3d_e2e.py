@@ -4,7 +4,7 @@ a bar, and nothing of a flat plot is left on the page."""
 import lbd
 import mock_values as mock
 import numpy as np
-from pageui import open_file, plot_type, row
+from pageui import open_file, open_in_figure, plot_type, row
 from playwright.sync_api import Page, expect
 from test_explore_e2e import explore, frames
 
@@ -235,7 +235,7 @@ def test_open_in_figure_keeps_the_angle(viewer, new_page):
     page = new_page("Explore")
     open_bars(page)
     frames(page, lambda: drag(page, 100, 0))
-    explore(page).get_by_role("button", name="Open in Figure").click()
+    open_in_figure(page, choose=["3D angle"])                       # optional (20.2 point 9)
     body = page.locator(".tab-body:not([hidden])")
     expect(plot_type(page)).to_have_value("bars3d")
     expect(body.get_by_label("Azimuth")).to_have_value("-90")

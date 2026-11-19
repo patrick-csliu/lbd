@@ -1,0 +1,102 @@
+"""Open in Figure asks what goes with it (plan 20.2 points 5, 7, 9; OpenInFigure.tsx): the panel's
+data always; the zoom only when ticked (off at first, remembered), in the data's own unit; looks
+and what a figure can't draw named; the Figure tab's unsaved changes asked about in the dialog; the
+Figure page then says "from Explore"."""
+
+import re
+
+import numpy as np
+from playwright.sync_api import expect
+
+import lbd
+from pageui import row
+from test_explore_e2e import at, explore, frames
+from test_histogram_e2e import rendered
+
+
+def notch(viewer):
+    d = lbd.Dataset("notch")
+    f = np.linspace(6.99e9, 7.01e9, 201)
+    p = np.array([-60.0, -30.0, 0.0])
+    d.add_axis("p", p, unit="dBm", label="Power")
+    d.add_axis("f", f, unit="Hz", label="Frequency")
+    d.add_value("v", np.outer(np.ones(3), 1 - 0.5 / (1 + ((f - 7e9) / 1e6) ** 2)), axes=["p", "f"], unit="V", label="Signal")
+    d.plot = {"kind": "curve", "series": "p", "title": "Saved title"}
+    d.save(viewer.data / "notch.lbd")
+
+
+def open_explore(viewer, new_page, cfg):
+    cfg.set_explore({"new_panels": 1})
+    notch(viewer)
+    page = new_page("Explore")
+    meta = frames(page, lambda: row(page, "notch.lbd").dblclick())
+    return page, meta
+
+
+def dialog(page):
+    d = page.get_by_role("dialog", name=re.compile("in the Figure page"))
+    expect(d).to_be_visible()
+    return d
+
+
+def test_data_always_zoom_when_ticked_and_remembered(viewer, new_page, cfg):
+    page, meta = open_explore(viewer, new_page, cfg)
+    ex = explore(page)
+    meta = frames(page, lambda: ex.get_by_label("One curve per").select_option("none"))
+    mid = [sum(meta["xlim"]) / 2, sum(meta["ylim"]) / 2]                # the middle of what is shown
+    page.mouse.move(*at(page, meta, *mid))
+    frames(page, lambda: page.mouse.wheel(0, -600))                    # zoomed: the zoom can go along
+    explore(page).get_by_role("button", name="Open in Figure").first.click()
+    d = dialog(page)
+    expect(d).to_contain_text("Always taken")
+    expect(d).to_contain_text("Signal")
+    zoom = d.get_by_role("checkbox", name=re.compile("Zoom"))
+    expect(zoom).not_to_be_checked()                                   # off at first
+    with page.expect_response(lambda r: r.url.endswith("/api/render")) as answer:
+        d.get_by_role("button", name="Open in Figure").click()
+    spec = answer.value.json()["spec"]
+    assert "limits" not in spec and spec.get("series") in (None, "none")
+    assert spec.get("title") == "Saved title"                          # the same plot: its saved settings stay
+    fig = page.locator("main:not([hidden]) .tab-body:not([hidden])")
+    view = fig.get_by_role("group", name="View")
+    expect(view).to_contain_text("from Explore")
+    expect(view).to_contain_text("not saved")
+    # again, with the zoom (and the dialog remembers it)
+    page.get_by_role("tab", name="Explore", exact=True).click()
+    explore(page).get_by_role("button", name="Open in Figure").first.click()
+    d = dialog(page)
+    d.get_by_role("checkbox", name=re.compile("Zoom")).check()
+    expect(d).to_contain_text("unsaved changes")                         # the figure was changed (from Explore)
+    d.get_by_role("radio", name="Replace them").check()
+    with page.expect_response(lambda r: r.url.endswith("/api/render")) as answer:
+        d.get_by_role("button", name="Open in Figure").click()
+    lim = answer.value.json()["spec"]["limits"]["x"]
+    assert 6.98e9 < lim[0] < lim[1] < 7.02e9                           # the zoom, in Hz
+    page.get_by_role("tab", name="Explore", exact=True).click()
+    explore(page).get_by_role("button", name="Open in Figure").first.click()
+    expect(dialog(page).get_by_role("checkbox", name=re.compile("Zoom"))).to_be_checked()   # remembered
+    dialog(page).get_by_role("button", name="Cancel").click()
+
+
+def test_operations_are_named_and_keeping_the_figure_cancels(viewer, new_page, cfg):
+    page, _ = open_explore(viewer, new_page, cfg)
+    ops = explore(page).locator(".operations")
+    if not ops.is_visible():
+        explore(page).locator("details.controls-section summary", has_text="Processing").click()
+    ops.get_by_role("button", name="+ Add operation ▾").click()
+    frames(page, lambda: page.get_by_role("menuitem", name="Subtract the mean").click())
+    explore(page).get_by_role("button", name="Open in Figure").first.click()
+    d = dialog(page)
+    expect(d).to_contain_text("Can't be drawn in a figure")
+    expect(d).to_contain_text("subtract mean")
+    expect(d.get_by_role("checkbox", name=re.compile("Zoom"))).to_have_count(0)    # other numbers than stored
+    d.get_by_role("button", name="Open in Figure").click()
+    fig = page.locator("main:not([hidden]) .tab-body:not([hidden])")
+    title = fig.get_by_label("Title")
+    rendered(page, lambda: (title.fill("Mine"), title.press("Enter")))
+    page.get_by_role("tab", name="Explore", exact=True).click()
+    explore(page).get_by_role("button", name="Open in Figure").first.click()
+    d = dialog(page)
+    expect(d.get_by_role("radio", name="Keep the figure as it is")).to_be_checked()
+    expect(d.get_by_role("button", name="Open in Figure")).to_be_disabled()
+    d.get_by_role("button", name="Cancel").click()

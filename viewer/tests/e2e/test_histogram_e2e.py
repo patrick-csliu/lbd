@@ -3,7 +3,7 @@
 import re
 
 import mock_values
-from pageui import plot_type, row, section, type_json
+from pageui import open_in_figure, plot_type, row, section, type_json
 from playwright.sync_api import expect
 from test_explore_e2e import explore, frames
 
@@ -129,8 +129,8 @@ def test_open_in_figure_from_a_histogram_opens_the_files_figure_and_says_why(vie
     shots(viewer)
     page = new_page("Explore")
     view, _ = open_histogram(page)
-    view.get_by_role("button", name="Open in Figure").first.click()
-    expect(page.locator(".toast")).to_contain_text("Histograms aren't drawn on the Figure page")
+    text = open_in_figure(page, view)
+    assert "a histogram" in text                                     # named under Not taken
     figure = page.locator("main:not([hidden]) .tab-body:not([hidden])")
     expect(figure.get_by_label("Plot type")).not_to_have_value("histogram")
     expect(figure.locator(".error-box")).to_have_count(0)

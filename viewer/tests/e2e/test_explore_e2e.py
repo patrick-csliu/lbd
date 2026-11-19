@@ -9,7 +9,7 @@ import httpx
 import lbd
 import numpy as np
 import pytest
-from pageui import deliver, row
+from pageui import deliver, open_in_figure, row
 from playwright.sync_api import Page, expect
 
 
@@ -114,8 +114,7 @@ def test_a_figure_opens_in_explore_and_back(small_map, new_page):
     figure = explore(page)
     frames(page, lambda: figure.get_by_role("button", name="Open in Explore").click())
     expect(page.get_by_role("tab", name="Explore", exact=True)).to_have_attribute("aria-selected", "true")
-    explore(page).get_by_role("button", name="Open in Figure").click()
-    expect(page.get_by_role("tab", name="Figure", exact=True)).to_have_attribute("aria-selected", "true")
+    open_in_figure(page)
 
 
 def test_files_from_explorer_open_in_the_workspace_set(viewer, small_map, new_page):

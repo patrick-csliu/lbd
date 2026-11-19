@@ -104,3 +104,17 @@ def section(where, name: str):
         d.locator("summary").click()
     expect(d.locator(".section-body")).to_be_visible()
     return d
+
+
+def open_in_figure(page, where=None, choose=()):
+    """Open in Figure from Explore: the button (in `where`, else the Explore page), then the dialog
+    (20.2 point 9), ticking `choose` (e.g. "3D angle"). Returns the dialog's text."""
+    (where or page.locator("main:not([hidden])")).get_by_role("button", name="Open in Figure").first.click()
+    dialog = page.get_by_role("dialog", name=re.compile("in the Figure page"))
+    expect(dialog).to_be_visible()
+    text = dialog.inner_text()
+    for label in choose:
+        dialog.get_by_role("checkbox", name=re.compile(re.escape(label))).check()
+    dialog.get_by_role("button", name="Open in Figure").click()
+    expect(page.get_by_role("tab", name="Figure", exact=True)).to_have_attribute("aria-selected", "true")
+    return text

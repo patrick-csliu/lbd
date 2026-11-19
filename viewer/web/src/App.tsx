@@ -4,6 +4,8 @@ import { setAutoUnits } from "./units";
 import { CSSProperties, KeyboardEvent, MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_MEASUREMENTS, MeasurementsContext, notifyInBackground } from "./MeasuringStatus";
 import { onFinished } from "./watch";
+import { OpenInFigureDialog } from "./OpenInFigure";
+import type { Handover } from "./OpenInFigure";
 import { api, ApiError, AppState, baseName, fileKind, LibraryQuery, OpenDataIn, SidebarScope, OpenFilesIn, PageCommand, PageEntry, PlotSpec, TabState, Theme, viewerUrl, Workspace } from "./api";
 import FilesSidebar from "./FilesSidebar";
 import { lastSection, SECTIONS, SettingsDialog, SettingsSection } from "./SettingsDialog";
@@ -431,25 +433,35 @@ function Shell() {
     });
   }, []);
 
-  /** Open a file in a chosen workspace (menus, "Open in Explore" / "Open in Figure"). */
+  /** Open a file in a chosen workspace (menus, "Open in Explore" / "Open in Figure"). From an Explore
+   *  panel (`handover`), the dialog asks first what goes with it (20.2 points 5, 9). */
+  const [handing, setHanding] = useState<{ path: string; handover: Handover } | null>(null);
+  const figureFrom = useCallback(
+    (path: string, spec: Record<string, unknown>, from: string) => {
+      // the panel's data as unsaved changes over the file's saved view; the figure's own preset and
+      // style changes go (the dialog asked when there were any)
+      initialStates.current.set(path, { preset: null, override: {}, spec: spec as PlotSpec, from });
+      setFigureStarts((old) => ({ ...old, [path]: (old[path] ?? 0) + 1 }));
+      setPage("figure");
+      openTab(path, true);
+    },
+    [openTab],
+  );
   const openIn = useCallback(
-    (path: string, where: "explore" | "figure", spec?: PlotSpec, looks?: PlotSpec["options"]) => {
+    (path: string, where: "explore" | "figure", handover?: Handover) => {
       if (where === "explore") openExplore([path], true);
+      else if (handover) setHanding({ path, handover });
       else {
-        if (spec || looks) {
-          // the plot shown in Explore: the figure starts from it, keeping its own preset and style;
-          // `looks`: options Explore's curves take along (Show points), added to the figure's own
-          const now = tabStates.current.get(path) ?? initialStates.current.get(path);
-          const base = spec ?? now?.spec ?? {};
-          initialStates.current.set(path, { preset: null, override: {}, ...now, spec: looks ? { ...base, options: { ...(base.options ?? {}), ...looks } } : base, from: "Explore" });
-          setFigureStarts((old) => ({ ...old, [path]: (old[path] ?? 0) + 1 }));
-        }
         setPage("figure");
         openTab(path, true);
       }
     },
     [openExplore, openTab],
   );
+  const figureUnsaved = (path: string) => {
+    const now = tabStates.current.get(path) ?? initialStates.current.get(path);
+    return !!now && (Object.keys(now.spec ?? {}).length > 0 || Object.keys(now.override ?? {}).length > 0 || now.preset !== null);
+  };
 
   // A file renamed: its tab, unsaved settings and lock follow the new name.
   const fileRenamed = useCallback((oldPath: string, newPath: string) => {
@@ -1126,7 +1138,7 @@ function Shell() {
               <ExploreTab
                 path={t.path}
                 onTitle={(title) => setExploreTitles((old) => (old[t.path] === title ? old : { ...old, [t.path]: title }))}
-                onOpenInFigure={(spec, looks) => openIn(t.path, "figure", spec, looks)}
+                onOpenInFigure={(handover) => openIn(t.path, "figure", handover)}
                 onError={(m) => toast(m, "error")}
                 onMenu={(e) => {
                   e.preventDefault();
@@ -1249,6 +1261,18 @@ function Shell() {
         <div className="page single">
           <SdkPage />
         </div>
+      )}
+      {handing && (
+        <OpenInFigureDialog
+          handover={handing.handover}
+          unsaved={figureUnsaved(handing.path)}
+          onCancel={() => setHanding(null)}
+          onOpen={(spec) => {
+            const { path, handover } = handing;
+            setHanding(null);
+            figureFrom(path, spec, handover.panel ? `Explore, ${handover.panel}` : "Explore");
+          }}
+        />
       )}
     </div>
     </MeasurementsContext.Provider>

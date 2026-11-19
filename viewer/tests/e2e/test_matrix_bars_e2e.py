@@ -2,7 +2,7 @@
 controls, the Figure page, and Open in Figure."""
 
 import mock_values as mock
-from pageui import open_file, plot_type, row, tab
+from pageui import open_file, open_in_figure, plot_type, row, tab
 from playwright.sync_api import Page, expect
 from test_explore_e2e import at, explore, frames
 from test_reading_e2e import cursor_answer
@@ -166,11 +166,12 @@ def test_open_in_figure_keeps_the_matrix(viewer, new_page):
     open_as(page, name, "matrix")
     frames(page, lambda: explore(page).get_by_label("Colour range").select_option("unit"))
     frames(page, lambda: explore(page).get_by_label("Significant digits").select_option("2"))
-    explore(page).get_by_role("button", name="Open in Figure").click()
-    body = page.locator(".tab-body:not([hidden])")
+    text = open_in_figure(page, choose=["The matrix's range"])      # optional; digits are a look (20.2 point 9)
+    assert "digits" in text
+    body = page.locator("main:not([hidden]) .tab-body:not([hidden])")      # the Figure page's
     expect(plot_type(page)).to_have_value("matrix")
     expect(body.get_by_label("Colour range")).to_have_value("unit")
-    expect(body.get_by_label("Significant digits")).to_have_value("2")
+    expect(body.get_by_label("Significant digits")).not_to_have_value("2")
 
 
 def test_bars_from_the_plot_menu(viewer, new_page):
@@ -290,10 +291,11 @@ def test_open_in_figure_keeps_the_bars(viewer, new_page):
     page = new_page("Explore")
     open_as(page, name, "bars")
     frames(page, lambda: explore(page).get_by_label("Bars", exact=True).select_option("stacked"))
-    explore(page).get_by_role("button", name="Open in Figure").click()
+    text = open_in_figure(page)                                       # the layout is a look (20.2 point 9)
+    assert "bars' layout" in text
     body = page.locator("main:not([hidden]) .tab-body:not([hidden])")      # the Figure page's (Explore's is still there)
     expect(plot_type(page)).to_have_value("bars")
-    expect(body.get_by_label("Bars", exact=True)).to_have_value("stacked")
+    expect(body.get_by_label("Bars", exact=True)).not_to_have_value("stacked")
     expect(body.get_by_role("checkbox", name="Error", exact=True)).to_be_checked()
 
 
