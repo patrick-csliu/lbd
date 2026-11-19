@@ -309,6 +309,6 @@ def test_the_first_view_takes_the_saved_data_choices_and_log_scales_only(viewer,
     d.plot = {"kind": "curve", "values": ["b"], "x_scale": "log", "title": "A paper figure"}
     d.save(viewer.data / "first_view.lbd")
     page = new_page("Explore")
-    meta = frames(page, lambda: row(page, "first_view.lbd").dblclick())
+    meta = frames(page, lambda: row(page, "first_view.lbd").dblclick(), quiet_ms=1500)   # the last picture, also under load
     assert meta["xscale"] == "log"
     assert min(meta["ylim"]) > 4                                      # b (5 … 9), not a
