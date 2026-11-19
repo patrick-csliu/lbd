@@ -5,7 +5,7 @@
 // wide as the widest text it can take (sent by the server), with digits of one width.
 
 import { createContext, useContext, useEffect, useRef, useState } from "react";
-import { api, baseName, LiveStatus, MeasurementSettings } from "./api";
+import { api, baseName, finishedName, LiveStatus, MeasurementSettings } from "./api";
 import { clockTime } from "./libraryColumns";
 import { ConfirmDialog, ConfirmRequest } from "./menu";
 import { useToast } from "./toast";
@@ -86,7 +86,7 @@ export function MeasuringStatus({
           last.current = now.state;
           // told once when a measurement that was going stops (or goes quiet)
           if ((was === "measuring" || was === "elsewhere") && (now.state === "stopped" || now.state === "silent")) {
-            const text = `${baseName(path).replace(/\.writing$/i, "")}: ${headline(now)}.`;
+            const text = `${finishedName(baseName(path))}: ${headline(now)}.`;
             toast(text, "warning");
             notifyInBackground(settingsRef.current, "LBD: a measurement stopped", text);
           }
@@ -114,7 +114,7 @@ export function MeasuringStatus({
       text: elsewhere
         ? `This file is measured on ${st.computer ?? "another computer"} and synced here; this computer can't know whether ` +
           "that measurement still runs. Recover makes a copy here, " +
-          `"${baseName(path).replace(/\.lbd\.writing$/i, "")} (recovered).lbd", with everything it holds now, and leaves the file ` +
+          `"${finishedName(baseName(path)).replace(/\.lbd$/i, "")} (recovered).lbd", with everything it holds now, and leaves the file ` +
           "being written as it is (changing it would travel back through the sync)."
         : "Its measurement ended without finishing the file. Recover makes it an .lbd file with everything it holds.",
       action: elsewhere ? "Make a copy" : "Recover",

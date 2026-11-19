@@ -32,6 +32,8 @@ import {
   SyncKeys,
   SideBins,
   Sides,
+  isLive,
+  LIVE_FIGURE_TIP,
 } from "./api";
 import { labelPlaces, between, CursorsState, HELP, item, readText, si } from "./cursors";
 import { ConfirmDialog, ConfirmRequest, ContextMenu, MenuAt, MenuEntry, Popover } from "./menu";
@@ -1804,7 +1806,9 @@ export default function ExploreView({
           </details>
           {onOpenInFigure && (
             <div className="error-actions">
-              <button onClick={onOpenInFigure}>Open in Figure</button>
+              <button onClick={onOpenInFigure} disabled={isLive(info.path)} title={isLive(info.path) ? LIVE_FIGURE_TIP : undefined}>
+                Open in Figure
+              </button>
             </div>
           )}
         </div>

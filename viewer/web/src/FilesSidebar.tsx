@@ -1,6 +1,6 @@
 import { CSSProperties, KeyboardEvent, MouseEvent, ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import type React from "react";
-import { api, AppState, baseName, LibraryColumn, LibraryQuery, LibraryRow, LibrarySettings, SidebarScope } from "./api";
+import { api, AppState, baseName, isLive, LibraryColumn, LibraryQuery, LibraryRow, LibrarySettings, LIVE_FIGURE_TIP, SidebarScope } from "./api";
 import { cellText, COLUMNS, createdText } from "./libraryColumns";
 import { SortButtons } from "./SortButtons";
 import { reorder, startResize, useColumnMove } from "./columnDrag";
@@ -464,7 +464,7 @@ function RecentList(props: Props & { paths: string[] }) {
     e.preventDefault();
     const items: MenuEntry[] = [
       { label: "Open in Explore", onClick: () => props.onOpenIn(path, "explore") },
-      { label: "Open in Figure", onClick: () => props.onOpenIn(path, "figure") },
+      { label: "Open in Figure", onClick: () => props.onOpenIn(path, "figure"), disabled: isLive(path), title: isLive(path) ? LIVE_FIGURE_TIP : undefined },
       "-",
       ...fileEntries(path, state.platform, toast),
       { label: "Open in new browser tab", onClick: () => props.onOpenInNewBrowserTab(path) },

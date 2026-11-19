@@ -16,7 +16,6 @@ import { ConfirmDialog, ConfirmRequest } from "./menu";
 import { useToast } from "./toast";
 import { copyPath } from "./fileActions";
 import { Icon } from "./icons";
-import { MeasuringStatus } from "./MeasuringStatus";
 import { useDiskVersion } from "./watch";
 
 interface Props {
@@ -458,7 +457,6 @@ export default function FileView(props: Props) {
           <div className="muted small path" title={info.path}>
             {info.path}
           </div>
-          {/\.lbd\.writing$/i.test(info.path) && <MeasuringStatus path={info.path} />}
         </div>
         <div className="actions">
           {!plotted && (

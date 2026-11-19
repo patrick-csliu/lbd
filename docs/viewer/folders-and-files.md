@@ -70,7 +70,9 @@ in by place, apart from the Library's filters.
 3. **A folder you added.**
 4. **A subfolder:** click to open or close it.
 5. **A file.** The icon shows its kind (below). Click to look at it, double-click to keep it
-   open: in Explore to explore it, in Figure to plot it.
+   open: in Explore to explore it, in Figure to plot it. A file being measured
+   (`name.lbd.writing`) opens in Explore, also from Figure: it is plotted in Figure once the
+   measurement has finished.
 6. **The right-click menu** of a file: show it in Explorer, copy its path, open it in a new
    browser tab, rename it, move it to the Recycle Bin.
 
@@ -131,7 +133,7 @@ double-clicking or from the command line.
 | Action on a file | Result |
 |---|---|
 | **Single-click** (or Space) | Opens the file in a *preview tab*, whose name is in italics. For data files it shows the details. The next single-click replaces the preview tab, so browsing doesn't pile up tabs. |
-| **Double-click** (or Enter), or the **Plot** button | Keeps the tab. In [Explore](explore.md) the data is shown to explore; in Figure it is plotted as a figure. |
+| **Double-click** (or Enter), or the **Plot** button | Keeps the tab. In [Explore](explore.md) the data is shown to explore; in Figure it is plotted as a figure. A file being measured opens in Explore instead, with a message: Figure takes it once it has finished. |
 
 Click a tab to switch to it, double-click a preview tab to keep it, and close a tab with its
 **×**. Each tab keeps its own plot settings while it is open. Keeping several files in tabs is
@@ -166,7 +168,8 @@ Page 2, the next page you open is Page 2 again.
 page you used last, as kept tabs. That page comes to the front, or, if the browser doesn't
 allow it, its tab title flashes ("● 1 file arrived"). With no page open, a new browser tab
 opens. To get a new browser tab every time instead, choose it under **⚙** at the top right:
-*Files opened from Explorer / Finder: in a new browser tab*.
+*Files opened from Explorer / Finder: in a new browser tab*. A file being measured
+(`name.lbd.writing`) always opens in Explore, also when data files are set to open in Figure.
 
 **A file is open in Figure in one page at a time.** So two pages can never hold different
 unsaved settings for the same file. Opening a file that another page has asks **Show it in Page

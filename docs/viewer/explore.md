@@ -895,6 +895,11 @@ there reads *not measured yet*. When the measurement finishes, the tab moves to 
 file with the same panels, zoom and cursors, and a message says so. See
 [Writing while measuring](../getting-started/writing-while-measuring.md).
 
+A file being measured opens only in Explore, also when it has stopped or broken before
+finishing: **Open in Figure** is greyed out until it is finished (or recovered), and every other
+way into Figure (a double-click in Figure's Files sidebar, a file from File Explorer or Finder)
+opens it in Explore, with a message saying why.
+
 ## Explore and Figure
 
 - **Explore has its own look**: LBD's built-in style, the same for every file and computer.
@@ -907,7 +912,7 @@ file with the same panels, zoom and cursors, and a message says so. See
   view (a new saved view doesn't move it). A choice Explore can't use is replaced by the automatic
   one, and a message says so.
 - **Open in Figure** (at the top of an Explore tab) makes a figure of the active panel, asking
-  what goes with it:
+  what goes with it (a file [being measured](#files-that-change) waits until it has finished):
     - **always taken:** its data — values, plot type, complex mode, axes, curves per, slider
       positions, All, Colour by, log scales;
     - **to choose** (off at first; the dialog remembers): the zoom as axis limits, a map's colour
@@ -924,4 +929,4 @@ file with the same panels, zoom and cursors, and a message says so. See
 - In Figure, **Open in Explore** goes the other way.
 - In the Files sidebar or the Library, right-click a data file: **Open in Explore** or **Open in Figure**.
 - Data files double-clicked in File Explorer or Finder open in Explore, or in Figure: choose in
-  **⚙** (see [Settings](index.md#settings)).
+  **⚙** (see [Settings](index.md#settings)). A file being measured always opens in Explore.

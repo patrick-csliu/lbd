@@ -44,8 +44,9 @@ that holds the file.
 The right side shows as much as it can without scrolling, and works out its layout from its own
 width (any screen, any zoom, any width you drag it to):
 
-- **The header:** ☆ / ★ (click to star), the title, **Open in Explore** and **Open in Figure**;
-  then the date and the path on one line (⧉ copies it; point at it for the whole path).
+- **The header:** ☆ / ★ (click to star), the title, **Open in Explore** and **Open in Figure**
+  (it waits while the file is [being written](#files-being-written)); then the date and the
+  path on one line (⧉ copies it; point at it for the whole path).
 - **The [preview](#previews) and the file's facts side by side** when the side is wide enough
   (about 650 pixels): the description, when it was created, its size, and its labels, one row
   each: **Project**, **Users**, **Tags** and **Comment** (one line; click it to write more).
@@ -172,6 +173,10 @@ A measurement written with the Writer (see
 - **stopped before finishing**: its measurement ended without finishing it (a crash, an error,
   a script that ended without closing it). Select it and click **Recover**: it becomes
   `name.lbd` (or `name (2).lbd`) with everything it holds.
+
+Whatever its state, a file being written opens in **Explore**, never on the Figure page:
+**Open in Figure** is greyed out (point at it for why) and works once the file is finished or
+recovered as `name.lbd`.
 
 See [Writing while measuring](../getting-started/writing-while-measuring.md) and
 [Several computers](../getting-started/several-computers.md).

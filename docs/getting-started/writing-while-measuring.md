@@ -227,9 +227,12 @@ only the warning that an integer value wasn't measured everywhere is left out.
 
 - **LBD Viewer** lists the file as **measuring…** and shows it as it grows, with a status line:
   *Measuring · power 23 of 90 · 26 % · 47 069 of 180 090 points · about 12 min left* (what it
-  shows is set in ⚙ → Measurements). When the measurement finishes, its tabs move to the
-  finished file by themselves. It draws no Library preview until the file is finished, and
-  never writes into it: only the program that measures does.
+  shows is set in ⚙ → Measurements). It opens in **Explore**, never on the Figure page: a
+  figure is made from a finished file, so **Open in Figure** waits until the measurement has
+  finished (a stopped one: until it is recovered). When the measurement finishes, its tabs
+  move to the finished file by themselves, and Figure works as for any file. It draws no
+  Library preview until the file is finished, and never writes into it: only the program that
+  measures does.
 - **Your own scripts** read it with `lbd.load("power_sweep.lbd.writing")` (any language), which warns
   that it is still being written. `lbd.writing_status(...)` (MATLAB `lbd.writingStatus`) says
   `"measuring"` or `"stopped"`.

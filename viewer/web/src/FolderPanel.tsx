@@ -1,5 +1,5 @@
 import { createContext, KeyboardEvent, MouseEvent, useCallback, useContext, useEffect, useState } from "react";
-import { api, baseName, DirListing, FileKind, fileKind, joinPath, SearchResult } from "./api";
+import { api, baseName, DirListing, FileKind, fileKind, isLive, joinPath, LIVE_FIGURE_TIP, SearchResult } from "./api";
 import { ConfirmDialog, ConfirmRequest, ContextMenu, isMenuKey, MenuAt, menuAt, MenuEntry, systemNames } from "./menu";
 import { useToast } from "./toast";
 import { useDiskVersion } from "./watch";
@@ -129,7 +129,7 @@ export default function FolderPanel(props: Props) {
     if (kind === "file" && onOpenIn && fileKind(path) === "lbd")
       items.unshift(
         { label: "Open in Explore", onClick: () => onOpenIn(path, "explore") },
-        { label: "Open in Figure", onClick: () => onOpenIn(path, "figure") },
+        { label: "Open in Figure", onClick: () => onOpenIn(path, "figure"), disabled: isLive(path), title: isLive(path) ? LIVE_FIGURE_TIP : undefined },
         "-",
       );
     if (kind === "file")

@@ -6,7 +6,7 @@ import { DEFAULT_MEASUREMENTS, MeasurementsContext, notifyInBackground } from ".
 import { onFinished } from "./watch";
 import { OpenInFigureDialog } from "./OpenInFigure";
 import type { Handover } from "./OpenInFigure";
-import { api, ApiError, AppState, baseName, fileKind, LibraryQuery, OpenDataIn, SidebarScope, OpenFilesIn, PageCommand, PageEntry, PlotSpec, TabState, Theme, viewerUrl, Workspace } from "./api";
+import { api, ApiError, AppState, baseName, fileKind, isLive, LibraryQuery, LIVE_FIGURE_TIP, liveFigureMessage, OpenDataIn, SidebarScope, OpenFilesIn, PageCommand, PageEntry, PlotSpec, TabState, Theme, viewerUrl, Workspace } from "./api";
 import FilesSidebar from "./FilesSidebar";
 import { lastSection, SECTIONS, SettingsDialog, SettingsSection } from "./SettingsDialog";
 import { UpdateReminder } from "./Updates";
@@ -301,8 +301,43 @@ function Shell() {
   const pageInfo = useRef<PageInfo | null>(null);
   const [pageReady] = useState(() => deferred<PageInfo>());
 
+  /** Show data files in Explore tabs (a preview tab, or kept ones when `pinned`). */
+  const showInExplore = useCallback((data: string[], pinned: boolean) => {
+    if (!data.length) return;
+    setPage("explore");
+    setExploreTabs((prev) => {
+      let next = pinned ? prev : prev.filter((t) => t.pinned || data.includes(t.path));
+      for (const path of data) {
+        next = next.some((t) => t.path === path)
+          ? next.map((t) => (t.path === path ? { ...t, pinned: t.pinned || pinned } : t))
+          : [...next, { path, pinned }];
+      }
+      return next;
+    });
+    setExploreActive(data[data.length - 1]);
+  }, []);
+
+  /** A file being measured never opens on the Figure page: every way into Figure meets here
+   *  (openTab before it asks the viewer for the file, addTabs for files given to this page).
+   *  Such files go to Explore instead, with a message saying why. `given`: the viewer gave this
+   *  page the files (an older viewer could), so they are given back. Returns the other files. */
+  const liveToExplore = useCallback(
+    (paths: string[], pinned: boolean, given: boolean): string[] => {
+      const live = paths.filter(isLive);
+      if (!live.length) return paths;
+      const page = pageInfo.current;
+      if (given && page) for (const p of live) api.release(page.id, p).catch(() => undefined); // already given back: fine
+      showInExplore(live, pinned);
+      for (const p of live) toast(liveFigureMessage(p));
+      return paths.filter((p) => !isLive(p));
+    },
+    [showInExplore, toast],
+  );
+
   /** Add tabs locally (the viewer already agreed this page owns them). */
-  const addTabs = useCallback((paths: string[], pinned: boolean) => {
+  const addTabs = useCallback((given: string[], pinned: boolean) => {
+    const paths = liveToExplore(given, pinned, true);
+    if (!paths.length) return;
     setPage("figure");
     setTabs((prev) => {
       let next = prev;
@@ -313,8 +348,8 @@ function Shell() {
       }
       return next;
     });
-    if (paths.length) setActive(paths[paths.length - 1]);
-  }, []);
+    setActive(paths[paths.length - 1]);
+  }, [liveToExplore]);
 
   /** Remove tabs locally (after releasing them, or because they moved or were deleted). */
   const dropTabs = useCallback((paths: string[]) => {
@@ -360,6 +395,7 @@ function Shell() {
   /** Open a file from this page: single-click (preview) or double-click (kept). */
   const openTab = useCallback(
     async (path: string, pinned: boolean) => {
+      if (!liveToExplore([path], pinned, false).length) return; // being measured: shown in Explore, never asked for as a Figure file
       const existing = tabsRef.current.find((t) => t.path === path);
       if (existing) return addTabs([path], pinned);
       await pageReady.promise;
@@ -374,10 +410,14 @@ function Shell() {
         }
         addTabs([r.path], pinned);
       } catch (e) {
-        toast((e as Error).message, "error");
+        // the viewer refuses a file being measured (409; e.g. it was renamed meanwhile): Explore shows it
+        if (e instanceof ApiError && e.status === 409 && isLive(path)) {
+          toast(e.message);
+          showInExplore([path], pinned);
+        } else toast((e as Error).message, "error");
       }
     },
-    [addTabs, askShowElsewhere, closeTabs, pageReady, toast],
+    [addTabs, askShowElsewhere, closeTabs, liveToExplore, pageReady, showInExplore, toast],
   );
 
   const selectFile = useCallback((path: string) => openTab(path, false), [openTab]);
@@ -404,20 +444,9 @@ function Shell() {
       const data = paths.filter((p) => fileKind(p) === "lbd");
       const other = paths.filter((p) => fileKind(p) !== "lbd");
       for (const p of other) openTab(p, pinned);
-      if (!data.length) return;
-      setPage("explore");
-      setExploreTabs((prev) => {
-        let next = pinned ? prev : prev.filter((t) => t.pinned || data.includes(t.path));
-        for (const path of data) {
-          next = next.some((t) => t.path === path)
-            ? next.map((t) => (t.path === path ? { ...t, pinned: t.pinned || pinned } : t))
-            : [...next, { path, pinned }];
-        }
-        return next;
-      });
-      setExploreActive(data[data.length - 1]);
+      showInExplore(data, pinned);
     },
-    [openTab],
+    [openTab, showInExplore],
   );
 
   // the active Explore tab (a new preview tab too) is scrolled into view in the tab strip
@@ -438,6 +467,7 @@ function Shell() {
   const [handing, setHanding] = useState<{ path: string; handover: Handover } | null>(null);
   const figureFrom = useCallback(
     (path: string, spec: Record<string, unknown>, from: string) => {
+      if (isLive(path)) return void openTab(path, true); // goes to Explore, saying why
       // the panel's data as unsaved changes over the file's saved view; the figure's own preset and
       // style changes go (the dialog asked when there were any)
       initialStates.current.set(path, { preset: null, override: {}, spec: spec as PlotSpec, from });
@@ -450,6 +480,7 @@ function Shell() {
   const openIn = useCallback(
     (path: string, where: "explore" | "figure", handover?: Handover) => {
       if (where === "explore") openExplore([path], true);
+      else if (isLive(path)) openTab(path, true); // goes to Explore, saying why
       else if (handover) setHanding({ path, handover });
       else {
         setPage("figure");
@@ -589,16 +620,22 @@ function Shell() {
             return null;
           });
           if (!result) return;
+          // files being measured: not granted (never Figure files), they open in Explore
+          const live = result.explore ?? [];
           if ((stateRef.current ?? (await api.state())).open_data_in === "explore") {
             // Explore doesn't keep files: give back what was granted for the data files.
             const data = result.granted.filter((p) => fileKind(p) === "lbd");
             for (const p of data) await api.release(page.id, p).catch(() => undefined);
             addTabs(result.granted.filter((p) => !data.includes(p)), true);
-            openExplore(data, true);
-          } else addTabs(result.granted, true);
+            openExplore([...data, ...live], true);
+          } else {
+            addTabs(result.granted, true);
+            liveToExplore(live, true, false); // saying why they aren't in Figure
+          }
           for (const [p, n] of Object.entries(result.elsewhere)) toast(`${baseName(p)} is already open in Page ${n}.`);
           for (const p of result.busy) toast(`${baseName(p)} is being moved between pages; try again in a moment.`, "error");
-          if (result.granted.length) attention(`${plural(result.granted.length, "file")} opened`);
+          const opened = result.granted.length + live.length;
+          if (opened) attention(`${plural(opened, "file")} opened`);
           return;
         }
         case "show": {
@@ -640,7 +677,7 @@ function Shell() {
           }
       }
     },
-    [addTabs, closeExplore, dropTabs, fileRenamed, lockTabs, openExplore, receiveTransfer, refreshState, toast],
+    [addTabs, closeExplore, dropTabs, fileRenamed, liveToExplore, lockTabs, openExplore, receiveTransfer, refreshState, toast],
   );
 
   // Registered as a page: open what the address asks for, or (after sleep) re-check the tabs.
@@ -899,7 +936,7 @@ function Shell() {
       { label: "Close others", onClick: () => closeExplore(all.filter((p) => p !== path)), disabled: all.length < 2 },
       { label: "Close all", onClick: () => closeExplore(all) },
       "-",
-      { label: "Open in Figure", onClick: () => openIn(path, "figure") },
+      { label: "Open in Figure", onClick: () => openIn(path, "figure"), disabled: isLive(path), title: isLive(path) ? LIVE_FIGURE_TIP : undefined },
       {
         label: "Open in a new browser tab",
         onClick: () => {
@@ -1178,7 +1215,6 @@ function Shell() {
                       onDoubleClick={() => openFile(t.path)}
                     >
                       {lock ? (lock.transfer ? "⇢ " : "🔒 ") : ""}
-                      {measuredMark(t.path)}
                       {baseName(t.path)}
                     </button>
                     <button className="tab-close" aria-label={`Close ${baseName(t.path)}`} onClick={() => closeTabs([t.path])}>
@@ -1211,7 +1247,7 @@ function Shell() {
                 ) : fileKind(t.path) === "style" ? (
                   <StyleFileView
                     path={t.path}
-                    previewPath={tabs.find((x) => fileKind(x.path) === "lbd")?.path ?? null}
+                    previewPath={tabs.find((x) => fileKind(x.path) === "lbd" && !isLive(x.path))?.path ?? null}
                     onImported={async () => {
                       await refreshState();
                       setStyleRevision((n) => n + 1);
@@ -1244,8 +1280,8 @@ function Shell() {
         <div className="page single">
           <StylesPage
             previewPath={
-              tabs.find((t) => t.path === active && fileKind(t.path) === "lbd")?.path ??
-              tabs.find((t) => fileKind(t.path) === "lbd")?.path ??
+              tabs.find((t) => t.path === active && fileKind(t.path) === "lbd" && !isLive(t.path))?.path ??
+              tabs.find((t) => fileKind(t.path) === "lbd" && !isLive(t.path))?.path ??
               null
             }
             onChanged={async () => {
@@ -1308,7 +1344,7 @@ function EmptyMain({ hasRoots, where, onShowFiles }: { hasRoots: boolean; where:
 
 /** "● " before the name of a file being measured (name.lbd.writing). */
 function measuredMark(path: string) {
-  return /\.lbd\.writing$/i.test(path) ? (
+  return isLive(path) ? (
     <span className="tab-measuring" title="Being measured" aria-label="being measured">
       ●{" "}
     </span>

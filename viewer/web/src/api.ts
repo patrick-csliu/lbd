@@ -378,6 +378,7 @@ export interface AckResult {
   granted: string[];
   elsewhere: { [path: string]: number }; // opened by another page meanwhile: path -> page number
   busy: string[]; // being moved between pages
+  explore?: string[]; // files being measured: never Figure files, so not granted (and not owned); shown in Explore
 }
 
 export interface PageEntry {
@@ -552,6 +553,28 @@ export function fileKind(path: string): FileKind {
   if (p.endsWith(".lbd.json")) return "style";
   return "image";
 }
+
+/** A file being measured: name.lbd.writing. It keeps that name while it is measured (here or on
+ *  another computer), and when it went silent, stopped or broke, until it is finished or recovered
+ *  (then it is name.lbd). Such a file opens in Explore, never on the Figure page (the server
+ *  refuses it there too: 409). */
+export function isLive(path: string): boolean {
+  return /\.lbd\.writing$/i.test(path);
+}
+
+/** The name a file being measured gets when it finishes: name.lbd. */
+export function finishedName(path: string): string {
+  return path.replace(/\.writing$/i, "");
+}
+
+/** Why a file being measured doesn't open on the Figure page: the message shown when it goes to
+ *  Explore instead. */
+export function liveFigureMessage(path: string): string {
+  return `${baseName(path)} is being measured: it opens in Explore. Open it in Figure once the measurement has finished.`;
+}
+
+/** The tooltip of a disabled "Open in Figure" for a file being measured. */
+export const LIVE_FIGURE_TIP = "Being measured: open it in Figure once the measurement has finished.";
 
 export interface ImageInfo {
   path: string;

@@ -5,7 +5,7 @@ import NumberRange from "./NumberRange";
 import { kept, KEEP_DEFAULTS, KeepParts } from "./keep";
 import { LabelsEditor } from "./LabelsEditor";
 import type { LabelChanges, LibraryFacets, LibraryRow } from "./api";
-import { api, CursorRead, CursorsAnswer, ExploreFrameMeta, ExploreOpen, FileInfo, OpsInfo, PlotSpec, ReduceStat, SyncKeys } from "./api";
+import { api, CursorRead, isLive, LIVE_FIGURE_TIP, CursorsAnswer, ExploreFrameMeta, ExploreOpen, FileInfo, OpsInfo, PlotSpec, ReduceStat, SyncKeys } from "./api";
 import Operations, { notApplied } from "./Operations";
 import Contrast from "./Contrast";
 import CursorPanel, { OtherPanel } from "./CursorPanel";
@@ -985,9 +985,9 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
         <button className="ib" aria-label="Copy path" title="Copy the file's path" onClick={() => void copyPath(info.path, toast)}>
           <Icon name="copy" />
         </button>
-        {/\.lbd\.writing$/i.test(info.path) && <MeasuringStatus path={info.path} />}
+        {isLive(info.path) && <MeasuringStatus path={info.path} />}
         <span className="explore-head-actions">
-          <button className="primary" onClick={openFigure} title="Make a figure of this file: styles and export">
+          <button className="primary" onClick={openFigure} disabled={isLive(info.path)} title={isLive(info.path) ? LIVE_FIGURE_TIP : "Make a figure of this file: styles and export"}>
             Open in Figure
           </button>
           <button className="ib" aria-label="Show in folder" title="Show in folder" onClick={() => api.reveal(info.path).catch((e) => onError(e.message))}>
@@ -1332,7 +1332,9 @@ function ExploreControls({ heading, info, resolved, settings, updateSpec, update
       <div className="controls">
         {heading && <h2 className="panel-heading">{heading}</h2>}
         <p className="small">This plot can't be shown here: see the panel.</p>
-        <button onClick={onOpenInFigure}>Open in Figure</button>
+        <button onClick={onOpenInFigure} disabled={isLive(info.path)} title={isLive(info.path) ? LIVE_FIGURE_TIP : undefined}>
+          Open in Figure
+        </button>
       </div>
     ) : (
       <div className="controls muted small">Opening…</div>

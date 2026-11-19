@@ -6,6 +6,9 @@ import {
   ApiError,
   AppState,
   baseName,
+  finishedName,
+  isLive,
+  LIVE_FIGURE_TIP,
   FileInfo,
   formatBytes,
   LabelKind,
@@ -1434,12 +1437,12 @@ function WritingBox({ row, onRecovered }: { row: LibraryRow; onRecovered: (path:
         {row.writing === "stopped" ? (
           <>
             Its measurement ended without finishing it. <strong>Recover…</strong> makes it{" "}
-            <code>{baseName(row.path).replace(/\.writing$/i, "")}</code> with everything it holds.
+            <code>{finishedName(baseName(row.path))}</code> with everything it holds.
           </>
         ) : (
           <>
             This file is being written by a measurement and becomes{" "}
-            <code>{baseName(row.path).replace(/\.writing$/i, "")}</code> when it finishes. LBD doesn't change, rename or recycle it
+            <code>{finishedName(baseName(row.path))}</code> when it finishes. LBD doesn't change, rename or recycle it
             meanwhile.
           </>
         )}
@@ -1519,7 +1522,9 @@ function SelectedFile({
           <button className="primary" onClick={() => onOpenIn(path, "explore")}>
             Open in Explore
           </button>
-          <button onClick={() => onOpenIn(path, "figure")}>Open in Figure</button>
+          <button onClick={() => onOpenIn(path, "figure")} disabled={isLive(path)} title={isLive(path) ? LIVE_FIGURE_TIP : undefined}>
+            Open in Figure
+          </button>
         </div>
         <div className="file-sub small">
           {date && (

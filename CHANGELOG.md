@@ -9,6 +9,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 
 **Changes to how things behave** (read these when upgrading)
 
+- **A file being measured opens in Explore, never on the Figure page** (also a stopped or broken
+  one, `name.lbd.writing`): every way into Figure shows it in Explore with a message, and **Open
+  in Figure** waits, greyed out with the reason, until it has finished (or is recovered).
 - **Figures draw the stored numbers; computed plots are Explore's** (`lbd.plot`, the Figure page,
   exports): histograms, a bar's statistic over All with its error bars, a matrix's row sums and the
   histograms beside a scatter plot are refused with what to do (compute it, e.g. with numpy, and

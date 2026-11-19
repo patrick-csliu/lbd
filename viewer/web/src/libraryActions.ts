@@ -1,5 +1,5 @@
 import { Dispatch, SetStateAction, useState } from "react";
-import { api, baseName, LabelChanges, LibraryRow } from "./api";
+import { api, baseName, isLive, LabelChanges, LibraryRow, LIVE_FIGURE_TIP } from "./api";
 import { ConfirmRequest, MenuEntry, systemNames } from "./menu";
 import { fileEntries, renameRequest } from "./fileActions";
 import { useToast } from "./toast";
@@ -152,7 +152,7 @@ export function useFileActions(ctx: FileActionsContext) {
       items.push(
         "-",
         { label: "Open in Explore", onClick: () => ctx.onOpenIn(r.path, "explore") },
-        { label: "Open in Figure", onClick: () => ctx.onOpenIn(r.path, "figure") },
+        { label: "Open in Figure", onClick: () => ctx.onOpenIn(r.path, "figure"), disabled: isLive(r.path), title: isLive(r.path) ? LIVE_FIGURE_TIP : undefined },
         { label: "Save as CSV…", onClick: () => ctx.onSaveCsv(r.path) },
         "-",
         ...fileEntries(r.path, ctx.platform, toast),
