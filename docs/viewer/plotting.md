@@ -88,7 +88,15 @@ You can still pick it explicitly.
 
 ### Axes
 
-Set a title, or replace the axis, right-hand axis and colour bar labels. Units are added
+Set a title, or replace the axis, right-hand axis and colour bar labels.
+
+**Limits** set the range shown on each axis (x, y, the right-hand axis, the colour scale), and
+**Ticks** put ticks at the values you list (`-20, -10, 0`). Both are typed in the units the axis
+shows (e.g. GHz, mV) and saved in the data's own unit (Hz, V), so a saved range stays right when
+the prefix shown changes. Leave a field empty for automatic. Beside each row: where its range comes
+from — **automatic**, a **fixed scale** of the style (its range is shown in grey), or **this
+plot**. A tick outside the range shown is left out; how ticks are written and how many there are
+is set by the style. Units are added
 automatically. Changes apply when you leave the field or press Enter. Math is allowed between
 dollar signs, e.g. `$|S_{21}|$`.
 
@@ -96,18 +104,40 @@ dollar signs, e.g. `$|S_{21}|$`.
 
 | Control | Meaning |
 |---|---|
-| **Preset** | The style preset for this figure. It starts at the file's own preset if it names one, otherwise the default preset. Edit presets on the [Styles page](styles-page.md). |
-| **Width mm / Height mm** | Change the figure size for this file only. Leave empty to use the preset's size. |
-| **DPI (PNG/JPG)** | The resolution of PNG and JPG exports for this file (50–2400). Leave empty to use the preset's (Styles page, "PNG / raster resolution"). PDF and SVG are vector files, and the preview doesn't change. |
+| **Preset or the file's style** | What the figure's look starts from: the style saved in the file (or the preset it names, or the default), or a preset you pick. Edit presets on the [Styles page](styles-page.md). |
+| **Width, Height, Font, Font size, Line width, Markers, Legend, Ticks, Grid, Colour map, DPI** | The settings most figures change, for this file only. Each says where its value comes from: **this file**, the **preset**, or the style **saved in file**; an empty field takes the value shown in grey. DPI is the resolution of PNG and JPG exports (PDF and SVG are vector files; the preview doesn't change). |
 | **All style settings…** | Every [style setting](../styles/settings.md), in a window over the page, folded like matplotlib's own objects (figure → font, axes → frame, ticks, legend …). Beside each setting: where its value comes from (**built-in**, the **preset** or the style **saved in file**, or **this file**: the file's own settings, with your changes); an empty field takes the value below (shown in grey), and **auto** lets LBD choose (e.g. a title as large as the font). **Search** keeps the settings that match (*tick*, *legend*); **Only changed** lists this file's. Click a setting's **this file ↺** to take the value below again. |
 | **Style changes as JSON…** | This file's own [style settings](../styles/settings.md) (saved, with your changes), on top of the preset, in a [JSON window](#json-windows); delete a key to remove it. Example: `{"figure": {"font": {"size_pt": 9}}, "quantities": {"S21.db": {"vmin": -20, "vmax": 0}}}`. |
 
 
+### Curves
+
+For curves, a row per curve drawn: its **colour** (click the swatch; matplotlib's colours: `C1`,
+`tab:red`, `#D55E00`), its **legend name**, its **line** and its **marker**. An empty field takes the
+style's: the colour cycle, the curve's own legend text, the style's line. Only what you set is
+saved (plot setting [`curves`](../styles/plot-settings.md)); the section's title counts the curves
+and how many you changed. With many curves the first 40 have a row; the others: the `curves`
+setting in JSON.
+
 ### Annotations
 
-Lines, text, arrows and shapes drawn on the plot, as LBD's marks or matplotlib calls, e.g.
-`[{"method": "axvline", "args": [7.0], "kwargs": {"ls": ":"}}]`: **Edit as JSON…** opens them in a
-[JSON window](#json-windows). See [Annotations](../styles/plot-settings.md#annotations).
+Lines, text, arrows and shapes on the plot. The list says what each is, in the units shown;
+**✎** changes a mark (its position, text, colour, legend name), **×** removes it.
+
+**Add, then click on the figure:** **│ line** (one click: where), **─ line**, **▭ band** (two clicks:
+its edges), **T text** (where), **→ arrow** (the point, then where its text goes), **(a) letter** (a
+panel letter, top left; no click). **Esc** cancels. A position is saved in the data's own unit
+(Hz, V), rounded to about a thousandth of the axis span, so a mark stays on the same data when the
+prefix shown changes.
+
+**Edit as JSON…** opens them all in a [JSON window](#json-windows): any matplotlib call too, e.g.
+`[{"method": "axvline", "args": [7.0], "kwargs": {"ls": ":"}}]`. See
+[Annotations](../styles/plot-settings.md#annotations).
+
+**⚠ 'thesis' saved in this file differs from 'thesis' on this computer** (in the View line): the file
+carries the style it was saved with, and the preset of that name here has other settings. Click it
+to see each difference and choose which one draws: **saved in the file** (as it was saved) or **on
+this computer** (an unsaved change; Save view keeps it).
 
 These changes are not saved until you use **Save view**
 ([Saving views](saving-and-exporting.md)).

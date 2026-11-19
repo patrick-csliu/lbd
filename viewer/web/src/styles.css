@@ -1230,3 +1230,49 @@ button.src-chip.changed, .src-chip.changed { background: var(--accent-soft); col
 }
 .kind-display { display: flex; flex-direction: column; gap: 6px; }
 .kind-display:empty { display: none; }
+
+/* Limits and ticks (AxesRanges.tsx) */
+.axes-ranges { display: flex; flex-direction: column; gap: 6px; border-top: 1px dashed var(--border); padding-top: 8px; }
+.ranges-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-top: 4px; }
+.range-row { display: grid; grid-template-columns: minmax(5em, 7em) minmax(0, 1fr) auto minmax(0, 1fr) auto; gap: 6px; align-items: center; }
+.range-row.ticks { grid-template-columns: minmax(5em, 7em) minmax(0, 1fr) auto; }
+.range-row input { min-width: 0; width: 100%; font-size: 13px; padding: 4px 6px; }
+.range-row input.bad { border-color: var(--danger); }
+.range-name { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.src-chip.fixed { background: color-mix(in srgb, #2e9d4d 14%, var(--panel)); color: var(--text); }
+
+/* The Curves section (CurvesSection.tsx): a row per curve */
+.curves-list { display: flex; flex-direction: column; gap: 6px; }
+.curve-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto auto; gap: 6px; align-items: center; }
+.curve-row input, .curve-row select { min-width: 0; font-size: 13px; padding: 3px 5px; }
+.curve-row select { max-width: 6.5em; }
+.curve-row .curve-colour { grid-column: 2 / -1; }
+.curve-swatch { width: 18px; height: 18px; padding: 0; cursor: pointer; }
+
+/* The Annotations section (AnnotationsSection.tsx) */
+.annotations { display: flex; flex-direction: column; gap: 8px; }
+.annotation-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.annotation-row { display: flex; align-items: center; gap: 4px; background: var(--panel-2); border-radius: 4px; padding: 3px 6px; }
+.annotation-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+.mark-form { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 6px 4px; }
+.add-marks { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.add-marks button { font-size: 12.5px; padding: 3px 8px; }
+.figure.placing img { cursor: crosshair; }
+.notice-bar.placing { margin: 0; }
+
+/* The Style section's common settings (StyleCommon.tsx) and the ⚠ window */
+.style-common { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; }
+.common-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.common-field label { font-size: 12px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+.common-field input, .common-field select { min-width: 0; width: 100%; font-size: 13px; }
+button.link.warn-link { color: #9a6700; font-size: 12px; }
+:root[data-theme="dark"] button.link.warn-link { color: #e3b341; }
+.differs { padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
+.differs-table { border-collapse: collapse; font-size: 12.5px; }
+.differs-table th, .differs-table td { border-bottom: 1px solid var(--line-soft); padding: 3px 8px; text-align: left; }
+
+/* Open in Figure (OpenInFigure.tsx) */
+.confirm-dialog.open-in-figure { width: min(560px, calc(100vw - 32px)); }
+.open-in-figure section { margin: 0 0 10px; display: flex; flex-direction: column; gap: 4px; }
+.open-in-figure h4 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0.03em; color: var(--muted); }
+.open-in-figure p { margin: 0; }

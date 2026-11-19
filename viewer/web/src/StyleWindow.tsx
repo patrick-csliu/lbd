@@ -24,14 +24,14 @@ interface Props {
   onClose: () => void;
 }
 
-export function StyleWindow({ preset, defaultStyle, fileStyleName, fileStyleBase, fileStyle, changes, onChange, onClose }: Props) {
-  const lists = useEditorWords();
+/** The layers below a file's own style (20a §11.11): LBD's built-in defaults, and the preset picked
+ * on the page, else the style saved whole in the file, else the file's preset (or the default). */
+export function useBaseLayers(preset: string | null, defaultStyle: string, fileStyleName: string | null, fileStyleBase: JsonObject | null): { layers: Layer[]; problem: string | null; ready: boolean } {
   const [builtin, setBuiltin] = useState<JsonObject | null>(null);
   const [presetValue, setPresetValue] = useState<{ name: string; value: JsonObject } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const fromFile = !preset && !!fileStyleBase;
   const presetName = preset ?? fileStyleName ?? defaultStyle;
-
   useEffect(() => {
     api.styleDefaults().then((d) => setBuiltin(d.defaults)).catch((e) => setProblem(String(e.message ?? e)));
   }, []);
@@ -54,6 +54,14 @@ export function StyleWindow({ preset, defaultStyle, fileStyleName, fileStyleBase
   if (builtin) layers.push({ name: "built-in", value: builtin });
   if (fromFile) layers.push({ name: "saved in file", value: fileStyleBase! });
   else if (presetValue) layers.push({ name: `preset ${presetValue.name}`, value: presetValue.value });
+  return { layers, problem, ready: !!builtin && (fromFile || !!presetValue) };
+}
+
+export function StyleWindow({ preset, defaultStyle, fileStyleName, fileStyleBase, fileStyle, changes, onChange, onClose }: Props) {
+  const lists = useEditorWords();
+  const { layers: base, problem, ready } = useBaseLayers(preset, defaultStyle, fileStyleName, fileStyleBase);
+  const builtin = ready;
+  const layers: Layer[] = [...base];
   if (fileStyle) layers.push({ name: "this file", value: fileStyle });
 
   return (

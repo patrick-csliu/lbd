@@ -7,12 +7,17 @@ import type { ReactNode } from "react";
 
 import { api } from "./api";
 import type { FileInfo, JsonObject, PlotSpec, RenderResult } from "./api";
+import { AnnotationsSection } from "./AnnotationsSection";
+import type { Placing } from "./AnnotationsSection";
+import { AxesRanges } from "./AxesRanges";
+import { CurvesSection, curvesBadge } from "./CurvesSection";
 import { DataForm } from "./DataForm";
 import { HelpLink } from "./help";
 import { JsonWindow } from "./JsonWindow";
 import { kindOf } from "./plotKinds";
-import { StyleWindow } from "./StyleWindow";
-import { getAt } from "./styleLayers";
+import { useEditorWords } from "./JsonWindow";
+import { StyleCommon } from "./StyleCommon";
+import { StyleWindow, useBaseLayers } from "./StyleWindow";
 
 // ---- folding sections ---------------------------------------------------------------------
 
@@ -72,13 +77,18 @@ export interface FigureControlsProps {
   /** Set one style setting (undefined: remove it). */
   setStyleAt: (path: string[], value: unknown) => void;
   result: RenderResult | null;
+  /** A mark being placed by clicking on the figure (Annotations' Add), or null. */
+  placing: Placing | null;
+  onPlace: (p: Placing | null) => void;
 }
 
-export function FigureControls({ info, resolved, update, styles, defaultStyle, preset, setPreset, style, setStyle, setStyleAt, result }: FigureControlsProps) {
+export function FigureControls({ info, resolved, update, styles, defaultStyle, preset, setPreset, style, setStyle, setStyleAt, result, placing, onPlace }: FigureControlsProps) {
   const [open, setOpen] = useSections();
   const [jsonStyle, setJsonStyle] = useState(false);
   const [jsonAnn, setJsonAnn] = useState(false);
   const [allStyle, setAllStyle] = useState(false);
+  const words = useEditorWords();
+  const { layers } = useBaseLayers(preset, defaultStyle, info.style_name, info.style_base ?? null);
 
   if (!resolved) return <div className="controls muted small">Preparing…</div>;
   const kind = resolved.kind ?? "auto";
@@ -86,11 +96,6 @@ export function FigureControls({ info, resolved, update, styles, defaultStyle, p
   const annotations = resolved.annotations ?? [];
   const look = preset ?? (result?.style_saved ? `${info.style_name ?? "the file's"} (saved in the file)` : info.style_name ?? defaultStyle);
 
-  const number = (path: string[]) => {
-    const v = getAt(style, path);
-    return typeof v === "number" ? String(v) : "";
-  };
-  const setNumber = (path: string[], text: string) => setStyleAt(path, text === "" ? undefined : Number(text));
 
   return (
     <div className="controls figure-controls">
@@ -104,7 +109,7 @@ export function FigureControls({ info, resolved, update, styles, defaultStyle, p
         )}
       </Section>
 
-      <Section name="axes" title="Axes" badge="labels" open={!!open.axes} onToggle={setOpen}>
+      <Section name="axes" title="Axes" badge="labels · limits · ticks" open={!!open.axes} onToggle={setOpen}>
         {(
           [
             ["title", "Title"],
@@ -126,16 +131,22 @@ export function FigureControls({ info, resolved, update, styles, defaultStyle, p
           </label>
         ))}
         <p className="muted small">Units are added automatically.</p>
+        <AxesRanges spec={resolved} update={update} />
       </Section>
 
-      <Section name="annotations" title="Annotations" badge={annotations.length || undefined} open={!!open.annotations} onToggle={setOpen}>
-        <p className="muted small">Lines, text, arrows and shapes on the plot: LBD's marks, or any matplotlib call.</p>
-        <button onClick={() => setJsonAnn(true)}>Edit as JSON…</button>
+      {kind === "curve" && (
+        <Section name="curves" title="Curves" badge={curvesBadge(resolved)} open={!!open.curves} onToggle={setOpen}>
+          <CurvesSection spec={resolved} update={update} />
+        </Section>
+      )}
+
+      <Section name="annotations" title="Annotations" badge={annotations.length || undefined} open={!!open.annotations || !!placing} onToggle={setOpen}>
+        <AnnotationsSection spec={resolved} update={update} placing={placing} onPlace={onPlace} onJson={() => setJsonAnn(true)} canPlace={!!resolved.frame} />
       </Section>
 
       <Section name="style" title={<>Style <HelpLink page="styles/settings.html" topic="style settings" /></>} badge={look} open={!!open.style} onToggle={setOpen}>
         <label className="field">
-          <span>Preset</span>
+          <span>Preset or the file's style</span>
           <select value={preset ?? ""} onChange={(e) => setPreset(e.target.value || null)}>
             <option value="">{result?.style_saved ? `${info.style_name ?? "the style"} (saved in the file)` : `${info.style_name ?? defaultStyle} (${info.style_name ? "the file's" : "default"})`}</option>
             {styles.map((s) => (
@@ -146,25 +157,13 @@ export function FigureControls({ info, resolved, update, styles, defaultStyle, p
             ))}
           </select>
         </label>
-        <div className="field inline">
-          <label className="mini">
-            Width mm
-            <input type="number" min={10} max={1000} value={number(["figure", "width_mm"])} placeholder="preset" onChange={(e) => setNumber(["figure", "width_mm"], e.target.value)} />
-          </label>
-          <label className="mini">
-            Height mm
-            <input type="number" min={10} max={1000} value={number(["figure", "height_mm"])} placeholder="preset" onChange={(e) => setNumber(["figure", "height_mm"], e.target.value)} />
-          </label>
-          <label className="mini" title="Resolution of PNG and JPG exports (the preview is unaffected)">
-            DPI (PNG/JPG)
-            <input type="number" min={50} max={2400} step={50} value={number(["figure", "dpi"])} placeholder="preset" onChange={(e) => setNumber(["figure", "dpi"], e.target.value)} />
-          </label>
-        </div>
+        <StyleCommon kind={kind} style={style} layers={layers} schema={words?.schema ?? null} lists={words?.words ?? null} setStyleAt={setStyleAt} />
         <div className="row">
-          <button onClick={() => setAllStyle(true)} title="Every style setting, with where its value comes from">
+          <button className="link" onClick={() => setAllStyle(true)} title="Every style setting, with where its value comes from">
             All style settings…
           </button>
-          <button onClick={() => setJsonStyle(true)} title="This file's own style settings, on top of the preset, as JSON">
+          <span className="spacer" />
+          <button className="link" onClick={() => setJsonStyle(true)} title="This file's own style settings, on top of the preset, as JSON">
             Style changes as JSON…
           </button>
         </div>
@@ -231,6 +230,9 @@ export interface ViewLineProps {
   onSave: () => void;
   onRemove: () => void;
   saveDisabled?: string | null;
+  /** The style saved in the file differs from the preset of that name here (20a §11.11). */
+  differs?: string | null;
+  onDiffers?: () => void;
 }
 
 export function ViewLine(p: ViewLineProps) {
@@ -243,6 +245,11 @@ export function ViewLine(p: ViewLineProps) {
         {state && <span className="view-state"> · {state}</span>}
       </span>
       <span className="muted small view-look">Look: {p.look}</span>
+      {p.differs && (
+        <button className="link warn-link" onClick={p.onDiffers} title="See how they differ, and choose which one draws">
+          ⚠ '{p.differs}' saved in this file differs from '{p.differs}' on this computer
+        </button>
+      )}
       <span className="spacer" />
       <button className="icon subtle" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={!p.canUndo} onClick={p.onUndo}>
         ↶

@@ -903,3 +903,13 @@ def test_marks_are_checked():
         lp.plot(_volts(1.0), "curve", annotations=[{"mark": "span", "x": 1}])
     with pytest.raises(RenderError, match="a text has no args"):
         lp.plot(_volts(1.0), "curve", annotations=[{"mark": "text", "x": 1, "y": 1, "text": "t", "args": []}])
+
+
+def test_ticks_outside_the_range_dont_widen_it():
+    """Ticks at chosen positions (plan 20a §12) keep the range shown (matplotlib's set_ticks widens it)."""
+    d = lbd.Dataset()
+    d.add_axis("t", np.linspace(0, 1, 11), unit="s")
+    d.add_value("v", np.linspace(0.5, 1, 11), axes="t", unit="V")
+    fig = lp.plot(d, "curve", ["v"], ticks={"y": [0.0005, 0.6, 0.8]})
+    lo, hi = fig.axes[0].get_ylim()
+    assert lo > 0.4 and hi < 1.1

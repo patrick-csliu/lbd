@@ -3,6 +3,8 @@ undo and redo over the whole figure, Back to saved view, a saved setting cleared
 saving, settings made for another plot not shown (with a note), replacing another plot's saved view
 asks first, five folding sections with the figure beside them."""
 
+import re
+
 import numpy as np
 from playwright.sync_api import expect
 
@@ -102,7 +104,8 @@ def test_the_sections_fold_and_the_figure_stays_beside_them(viewer, new_page):
             continue                                                 # (E4)
         expect(fig.locator("details.figure-section summary", has_text=name)).to_have_count(1)
     expect(section(fig, "Data")).to_have_attribute("open", "")
-    expect(fig.locator("details.figure-section", has_text="Style").first).not_to_have_attribute("open", "")
+    style = fig.locator("details.figure-section").filter(has=page.locator("summary", has_text=re.compile("^Style")))
+    expect(style).not_to_have_attribute("open", "")
     controls = fig.locator(".figure-controls").bounding_box()
     figure = fig.locator(".figure-col").bounding_box()
     assert figure["x"] > controls["x"] + controls["width"] - 1          # beside the controls

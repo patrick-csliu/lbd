@@ -589,6 +589,13 @@ export interface RealAxes {
   coordinates: string[];
 }
 
+/** One curve's look (plot setting `curves`): which curve, and matplotlib Line2D properties. */
+export interface CurveLook {
+  value: string;
+  index?: number;
+  [property: string]: unknown;
+}
+
 export interface PlotSpec {
   kind?: string; // auto, or a plot type (plotKinds.ts)
   values?: string[];
@@ -613,6 +620,19 @@ export interface PlotSpec {
   all?: string[]; // axes whose points all go in (no slider)
   levels?: string[]; // answer: a variable sweep's levels, when drawn as a map
   real_axes?: RealAxes; // answer: a variable sweep's curves on their real axes (16.41)
+  /** The range shown, per axis (x, y, right, color), in the plotted base unit; null: automatic. */
+  limits?: Record<string, [number | null, number | null]>;
+  /** Ticks at chosen positions (base unit), with optional texts. */
+  ticks?: Record<string, { at: number[]; labels?: string[] }>;
+  /** Each curve's look: Line2D properties for a value (and its position on the series axis). */
+  curves?: CurveLook[];
+  /** answer: per axis shown, its unit as shown, shown numbers per base-unit number, a fixed range. */
+  shown?: Record<string, { factor: number; unit: string; fixed: [number | null, number | null] | null }>;
+  /** answer: the curves drawn (value, position on the series axis), their legend text and colour as drawn. */
+  drawn_curves?: { value: string; index: number | null; label: string; color: string }[];
+  /** answer: where the plot area is in the picture (fractions from the top left) and what its axes
+   *  span (units shown), to place marks by clicking (2D plots). */
+  frame?: { box: [number, number, number, number]; xlim: [number, number]; ylim: [number, number]; xscale: string; yscale: string };
   style_grid?: boolean; // answer: whether the style draws a grid (where the Grid tick starts, 16.32)
   along?: string; // answer: the axis the points of curves run along, when x is a value
   options?: JsonObject; // a plot type's own choices

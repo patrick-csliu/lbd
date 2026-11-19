@@ -19,7 +19,7 @@ import numbers
 import re
 import threading
 import warnings
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import matplotlib
@@ -49,7 +49,7 @@ SPEC_KEYS = PLOT_SPEC_KEYS
 # out when a spec comes back. `levels`: a variable sweep's levels drawn as a map; `real_axes`: the
 # axes and values of a variable sweep's curves (16.41), see `for_kind`; `style_grid`: whether the
 # style draws a grid (LBD Viewer: where the Grid tick starts, 16.32).
-ANSWER_KEYS = frozenset({"levels", "real_axes", "style_grid"})
+ANSWER_KEYS = frozenset({"levels", "real_axes", "style_grid", "shown", "drawn_curves", "frame"})
 KIND_FREE_KEYS = frozenset({"values", "complex", "x_scale", "y_scale", "title"})
 
 # rcParams are global in matplotlib, so renders are serialized.
@@ -838,7 +838,7 @@ def _apply_positions(fig, ax, model, spec: Dict[str, Any]) -> None:
         if axis == "right":
             rax = _right_for(ax, model, "ticks")
             if rax is not None:
-                rax.set_yticks([x * model.right["yf"] for x in t["at"]], labels=t.get("labels"))
+                _ticks_keeping_range(rax.yaxis, rax.get_ylim, rax.set_ylim, [x * model.right["yf"] for x in t["at"]], t.get("labels"))
             continue
         if f is None:
             _warn(f"ticks.{axis} isn't used by this plot type", RenderWarning)
@@ -849,7 +849,18 @@ def _apply_positions(fig, ax, model, spec: Dict[str, Any]) -> None:
             for cb in bars:
                 cb.set_ticks(at, labels=t.get("labels"))
             continue
-        (ax.set_xticks if axis == "x" else ax.set_yticks)(at, labels=t.get("labels"))
+        if axis == "x":
+            _ticks_keeping_range(ax.xaxis, ax.get_xlim, ax.set_xlim, at, t.get("labels"))
+        else:
+            _ticks_keeping_range(ax.yaxis, ax.get_ylim, ax.set_ylim, at, t.get("labels"))
+
+
+def _ticks_keeping_range(axis, get_lim, set_lim, at: List[float], labels: Optional[List[str]]) -> None:
+    """Ticks at chosen positions without widening the range shown: matplotlib's set_ticks widens
+    the view to show every tick; a tick outside the range (limits or automatic) is left out."""
+    lo, hi = get_lim()
+    axis.set_ticks(at, labels=labels)
+    set_lim(lo, hi)
 
 
 def _right_for(ax, model, key: str):
@@ -1302,6 +1313,8 @@ def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
     kind = kinds.KINDS[spec["kind"]]
     model = kind.prepare(d, spec, style)
     if ax is None:
+        fig._lbd_model = model                            # what shown_axes reads (the Figure page)
+    if ax is None:
         ax = kind.make_axes(fig, model)
     # The order by target (plan 20a §12), so nothing the user sets is overwritten by LBD:
     # 1. LBD draws (without the calls), then the title and the tick setup;
@@ -1309,6 +1322,8 @@ def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
     drawn = kind.draw(fig, ax, model, d, {**spec, "annotations": []}, style)
     if kind.name == "curve" and isinstance(drawn, list):
         _apply_curves(ax, model, drawn, spec)              # each curve's look, before the legend is made
+        if fig is not None:                                # the curves as drawn: the Figure page's Curves rows
+            fig._lbd_curves = _drawn_curves(model, drawn)
     if spec.get("title"):
         ax.set_title(mathsafe(spec["title"]))
     apply_axis_text(ax, style)
@@ -1511,6 +1526,10 @@ class CurveModel:
     # the right-hand axis (20.1): {"lines": indices of its lines, "yf", "label", "scale", "ylim"}; its
     # lines are in its own plot units (yf). None: one vertical axis (and always in Explore, `two_axes`).
     right: Optional[Dict[str, Any]] = None
+    # each axis' unit as shown (with its prefix) and a quantity's fixed range there (base unit), for
+    # the Figure page's limits (shown_axes)
+    units: Dict[str, str] = field(default_factory=dict)
+    fixed: Dict[str, Tuple[Optional[float], Optional[float]]] = field(default_factory=dict)
 
 
 @dataclass
@@ -1534,6 +1553,8 @@ class MapModel:
     x_ticks: Optional[Tuple[np.ndarray, List[str]]] = None   # an axis with elements: its texts as ticks
     y_ticks: Optional[Tuple[np.ndarray, List[str]]] = None
     z_ticks: Optional[Tuple[np.ndarray, List[str]]] = None   # a value with categories: its names (19.6)
+    units: Dict[str, str] = field(default_factory=dict)     # as CurveModel's
+    fixed: Dict[str, Tuple[Optional[float], Optional[float]]] = field(default_factory=dict)
 
 
 def prepare_curves(d, spec, style: Style, big: Optional[Any] = None, whole_span: bool = False,
@@ -1625,6 +1646,7 @@ def prepare_curves(d, spec, style: Style, big: Optional[Any] = None, whole_span:
     # Several values: the legend names them, so the axis gets a generic label.
     ylabel = spec.get("y_label") or (left_labels[0] if len(set(left_labels)) == 1 else "Value")
     right = None
+    rq, rshown = QuantityStyle(), ""
     if on_right:
         r0 = d.values[right_values[0]]
         rq = find_quantity(style, r0.name, r0.label, spec["complex"] if np.iscomplexobj(r0.data) else None)
@@ -1664,6 +1686,9 @@ def prepare_curves(d, spec, style: Style, big: Optional[Any] = None, whole_span:
         ylim=ylim, series_bar=series_bar, auto_axes=auto_axes,
         x_ticks=None if x_is_value else _element_ticks(xa, xf),
         y_ticks=None if y_scale == "log" else _category_ticks(d, spec, yf),
+        units={"x": xunit, "y": yunit, **({"right": rshown} if right else {})},
+        fixed={k: v for k, v in (("y", (quantity.vmin, quantity.vmax)), ("right", (rq.vmin, rq.vmax) if right else (None, None)))
+               if v != (None, None)},
         whole=None if whole is None else (whole[0] * yf, whole[1] * yf), ids=ids, right=right)
 
 
@@ -1778,7 +1803,9 @@ def prepare_map(d, spec, style: Style, big: Optional[Any] = None,
         y_label=axis_label(spec.get("y_label") or ya.label, yunit, ys.label.unit_format),
         z_label=axis_label(spec.get("z_label") or label, zunit, ys.label.unit_format),
         x_scale=spec["x_scale"], y_scale=spec["y_scale"], auto_axes=auto_axes,
-        x_ticks=_element_ticks(xa, xf), y_ticks=_element_ticks(ya, yf), z_ticks=_category_ticks(d, spec, zf))
+        x_ticks=_element_ticks(xa, xf), y_ticks=_element_ticks(ya, yf), z_ticks=_category_ticks(d, spec, zf),
+        units={"x": xunit, "y": yunit, "color": zunit},
+        fixed={"color": (q.vmin, q.vmax)} if (q.vmin, q.vmax) != (None, None) else {})
 
 
 def draw_map(fig: Figure, ax, model: MapModel, d, spec, style: Style, image: Optional[np.ndarray] = None):
@@ -1838,6 +1865,45 @@ def _from_matplotlib(e: BaseException) -> bool:
     return tb is not None and "matplotlib" in tb.tb_frame.f_code.co_filename.replace("\\", "/")
 
 
+def plot_frame(ax) -> Optional[Dict[str, Any]]:
+    """Where the plot area is in the saved picture (fractions of its width and height from the top
+    left) and what its axes span, in the numbers shown: the Figure page turns a click into a data
+    position (placing marks). None for 3D plots."""
+    if ax is None or getattr(ax, "name", "") == "3d":
+        return None
+    p = ax.get_position()
+    return {"box": [float(p.x0), float(1 - p.y1), float(p.width), float(p.height)],
+            "xlim": [float(v) for v in ax.get_xlim()], "ylim": [float(v) for v in ax.get_ylim()],
+            "xscale": ax.get_xscale(), "yscale": ax.get_yscale()}
+
+
+def _drawn_curves(model: Any, drawn: List[Any]) -> List[Dict[str, Any]]:
+    """Each curve drawn: its value and position on the series axis (as `curves` records name them),
+    its own legend text (before a record's `label`) and its colour as drawn."""
+    ids = getattr(model, "ids", None) or []
+    out = []
+    for line, (y, label), (value, index) in zip(drawn, model.lines, ids):
+        out.append({"value": value, "index": index, "label": label, "color": mcolors.to_hex(line.get_color())})
+    return out
+
+
+def shown_axes(model: Any) -> Dict[str, Dict[str, Any]]:
+    """Per axis a plot shows (x, y, right, color): `factor` (shown numbers per base-unit number),
+    `unit` (as shown, with its prefix) and `fixed` (a quantity's fixed range, base unit, or None).
+    The Figure page shows and takes limits and ticks in these units and stores them in the base
+    unit (plan 20a §12). Plot types without it: empty."""
+    units = getattr(model, "units", None) or {}
+    factors = {"x": getattr(model, "xf", None), "y": getattr(model, "yf", None), "color": getattr(model, "zf", None),
+               "right": (getattr(model, "right", None) or {}).get("yf")}
+    out = {}
+    for axis, unit in units.items():
+        f = factors.get(axis)
+        if f is not None:
+            fixed = (getattr(model, "fixed", None) or {}).get(axis)
+            out[axis] = {"factor": float(f), "unit": unit, "fixed": list(fixed) if fixed else None}
+    return out
+
+
 def render_dataset(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], style: Style, fmt: str = "svg",
                    display: bool = False, creator: Optional[str] = None,
                    warn_unused: bool = True, figure: bool = True) -> Tuple[bytes, Dict[str, Any]]:
@@ -1851,8 +1917,17 @@ def render_dataset(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], style: Styl
     meta = metadata(fmt, d, creator)
     with RENDER_LOCK, matplotlib.rc_context(style.to_rcparams()):
         try:
-            fig, _ = build_figure(d, resolved, style)
+            fig, ax = build_figure(d, resolved, style)
+            shown = shown_axes(getattr(fig, "_lbd_model", None))
+            if shown:
+                resolved = {**resolved, "shown": shown}
+            curves = getattr(fig, "_lbd_curves", None)
+            if curves:
+                resolved = {**resolved, "drawn_curves": curves}
             data = figure_bytes(fig, style, fmt, display, meta)
+            frame = plot_frame(ax)                        # after saving: the layout is final
+            if frame:
+                resolved = {**resolved, "frame": frame}
         except ValueError as e:
             if isinstance(e, RenderError) or not _from_matplotlib(e):
                 raise

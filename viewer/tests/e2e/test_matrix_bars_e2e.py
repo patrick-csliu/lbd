@@ -279,7 +279,7 @@ def test_bars_on_the_figure_page(viewer, new_page):
         plot_type(page).select_option("bars")
     body = page.locator(".tab-body:not([hidden])")
     with page.expect_response(lambda r: "/api/render" in r.url and r.ok):
-        body.get_by_label("Error").check()
+        body.get_by_role("checkbox", name="Error", exact=True).check()
     with page.expect_response(lambda r: "/api/render" in r.url and r.ok):
         body.get_by_label("Bars", exact=True).select_option("stacked")
     expect(body.get_by_text("Log y")).to_have_count(1)
@@ -294,7 +294,7 @@ def test_open_in_figure_keeps_the_bars(viewer, new_page):
     body = page.locator("main:not([hidden]) .tab-body:not([hidden])")      # the Figure page's (Explore's is still there)
     expect(plot_type(page)).to_have_value("bars")
     expect(body.get_by_label("Bars", exact=True)).to_have_value("stacked")
-    expect(body.get_by_label("Error")).to_be_checked()
+    expect(body.get_by_role("checkbox", name="Error", exact=True)).to_be_checked()
 
 
 def test_no_cuts_button_on_bars(viewer, new_page):

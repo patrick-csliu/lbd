@@ -1,5 +1,8 @@
 import { drawnAxesOf } from "./api";
+import { ADD, markFrom } from "./AnnotationsSection";
+import type { Annotation, Placing } from "./AnnotationsSection";
 import { FigureControls, ViewLine } from "./FigureControls";
+import { StyleDiffers } from "./StyleCommon";
 import { changesAnything, NO_CHANGES, redo, same, specWith, step, styleChanges, styleWith, undo } from "./figureState";
 import type { Changes, History } from "./figureState";
 import { setAt } from "./styleLayers";
@@ -94,6 +97,8 @@ export default function FileView(props: Props) {
   const [zoom, setZoom] = useState("fit");
   const [showInfo, setShowInfo] = useState(true);
   const renderSeq = useRef(0);
+  const [placing, setPlacing] = useState<Placing | null>(null);
+  const [showDiffers, setShowDiffers] = useState(false);
 
   const loadInfo = useCallback(async () => {
     try {
@@ -250,6 +255,43 @@ export default function FileView(props: Props) {
   const setStyleAt = (p: string[], v: unknown) => setStyle(setAt(wholeStyle as LayerJsonObject, p, v as LayerJson | undefined) as JsonObject);
   const setPreset = (p: string | null) => change((c) => ({ ...c, preset: p }));
 
+  // Placing a mark (Annotations' Add): a click on the figure is a point in the data's own unit;
+  // when the mark has all its points it is added; Esc cancels.
+  useEffect(() => {
+    if (!placing) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setPlacing(null);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [placing]);
+  const figureClick = (e: MouseEvent<HTMLImageElement>) => {
+    const frame = result?.spec.frame;
+    const shown = result?.spec.shown;
+    if (!placing || !frame || !shown?.x || !shown?.y) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const fx = (e.clientX - r.left) / r.width;
+    const fy = (e.clientY - r.top) / r.height;
+    const [left, top, w, h] = frame.box;
+    const along = (t: number, [a, b]: [number, number], scale: string) =>
+      scale === "log" ? 10 ** (Math.log10(a) + t * (Math.log10(b) - Math.log10(a))) : a + t * (b - a);
+    const tx = (fx - left) / w;
+    const ty = 1 - (fy - top) / h;
+    if (tx < 0 || tx > 1 || ty < 0 || ty > 1) return;           // outside the plot area
+    // a click is as exact as a pixel: rounded to about a thousandth of the axis' span (7.000 GHz, not 6.99999)
+    const round = (v: number, [a, b]: [number, number], scale: string) => {
+      const span = scale === "log" ? Math.abs(v) : Math.abs(b - a);
+      const step = 10 ** Math.floor(Math.log10(span / 1000));
+      return Number((Math.round(v / step) * step).toPrecision(12));
+    };
+    const sx = round(along(tx, frame.xlim, frame.xscale), frame.xlim, frame.xscale);
+    const sy = round(along(ty, frame.ylim, frame.yscale), frame.ylim, frame.yscale);
+    const point: [number, number] = [Number((sx / shown.x.factor).toPrecision(12)), Number((sy / shown.y.factor).toPrecision(12))];
+    const next = { ...placing, points: [...placing.points, point] };
+    const needs = ADD.find((a) => a.mark === placing.mark)?.clicks ?? 1;
+    if (next.points.length < needs) return setPlacing(next);
+    setPlacing(null);
+    update({ annotations: [...((resolved?.annotations ?? []) as Annotation[]), markFrom(next)] as PlotSpec["annotations"] });
+  };
+
   // Undo / Redo from the keyboard, when not typing in a field (a field has its own undo)
   const viewRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -330,6 +372,8 @@ export default function FileView(props: Props) {
         style: isEmptyObject(wholeStyle) ? null : wholeStyle,
         style_name: changes.preset ?? info.style_name ?? null,
         if_version: overwrite ? null : info.version,
+        // a preset picked here: this computer's, saved whole (also over the file's own of that name)
+        ...(changes.preset ? { style_from: "computer" as const } : {}),
       });
       setInfo(updated);
       restart();
@@ -466,7 +510,22 @@ export default function FileView(props: Props) {
             onSave={() => saveToFile()}
             onRemove={clearSaved}
             saveDisabled={!result ? "Wait for the figure" : locked ?? null}
+            differs={
+              info.style_name && info.style_base && ((result?.style_saved && (result.style_differences ?? []).length > 0) || changes.preset === info.style_name)
+                ? info.style_name
+                : null
+            }
+            onDiffers={() => setShowDiffers(true)}
           />
+          {showDiffers && info.style_name && (
+            <StyleDiffers
+              name={info.style_name}
+              result={result}
+              usingComputer={changes.preset === info.style_name}
+              onUse={(computer) => setPreset(computer ? info.style_name : null)}
+              onClose={() => setShowDiffers(false)}
+            />
+          )}
           {!hasSaved && !changed && null}
           {notes.length > 0 && (
             <ul className="warn-box" aria-label="Notes about this plot">
@@ -488,6 +547,8 @@ export default function FileView(props: Props) {
               setStyle={setStyle}
               setStyleAt={setStyleAt}
               result={result}
+              placing={placing}
+              onPlace={setPlacing}
             />
             <div className="figure-col">
               <div className="figure-toolbar">
@@ -518,9 +579,10 @@ export default function FileView(props: Props) {
                 </button>
               </div>
               {renderError && <div className="error-box">{renderError}</div>}
-              <div className={"figure" + (zoom === "fit" ? " fit" : "")}>
+              <div className={"figure" + (zoom === "fit" ? " fit" : "") + (placing ? " placing" : "")}>
                 {imgUrl && result && (
                   <img
+                    onClick={figureClick}
                     src={imgUrl}
                     alt={`Plot of ${(resolved?.values ?? []).join(", ")} from ${info.name}`}
                     style={zoom === "fit" ? undefined : { width: result.size_mm[0] * MM_TO_PX * Number(zoom) }}

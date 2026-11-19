@@ -115,6 +115,19 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **Live updates are paced** (Explore): a file being measured is drawn again only once its last
   picture is shown, and then after a pause of at least 2 s or twice as long as that picture took.
   A large file no longer keeps the panel redrawing without a stop.
+- **The Style section** (Figure): the settings most figures change (size, font, line width, markers,
+  legend, ticks, grid, colour map, DPI), each saying where its value comes from (this file, the
+  preset, the style saved in the file); and a ⚠ in the View line when the style saved in the file
+  differs from the preset of that name here, with the differences and a choice of which one draws.
+- **Annotations placed by clicking** (Figure: Annotations): Add a vertical or horizontal line, a band,
+  a text, an arrow or a panel letter, then click on the figure; the list says what each is in the
+  units shown, ✎ changes a mark, × removes it; Edit as JSON… for any matplotlib call.
+- **Each curve's look on the Figure page** (Curves): a row per curve with its colour, legend name,
+  line and marker; empty takes the style's; saved as the plot setting `curves`.
+- **Limits and ticks on the Figure page** (Axes): the range shown on each axis and ticks at chosen
+  values, typed in the units shown (GHz, mV) and saved in the data's own unit; each row says where
+  its range comes from (automatic, a fixed scale of the style, this plot). Ticks at chosen values
+  no longer widen the range shown (`lbd.plot` too: matplotlib widened it to show every tick).
 - **The Figure page shows what it holds** (plan 20.20): a View line at the top says what is shown
   (saved in the file, changed, from Explore, automatic) and which look, with **Save view**, **Back
   to saved view**, **Remove saved view**, and **↶ ↷** undo / redo over every change (Ctrl+Z, Ctrl+Y).
