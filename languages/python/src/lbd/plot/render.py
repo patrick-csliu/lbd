@@ -12,6 +12,7 @@ view (d.plot) may be older than the data; its invalid parts are ignored with a w
 from __future__ import annotations
 
 import difflib
+import functools
 import io
 import math
 import numbers
@@ -305,6 +306,9 @@ def resolve_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], warn_unused: 
         out[key] = pick(key, check_scale, "linear")
     # limits and ticks (plan 20a §12): in the plotted base unit (after the complex mode, before the
     # unit prefix), so they mean the same whatever prefix or style draws them
+    curves = pick("curves", check_curves, None)
+    if curves:
+        out["curves"] = curves
     for key, check in (("limits", check_limits), ("ticks", check_ticks)):
         val = pick(key, check, None)
         if val:
@@ -613,6 +617,76 @@ def check_annotations(v: Any, saved: bool = False, where_from: str = "") -> List
 
 
 LIMIT_AXES = ("x", "y", "right", "color")
+
+# A curve's look (plan 20a §12): matplotlib's Line2D properties, by their own names. These would
+# replace the data, break the figure or its file, or can't come from a JSON file:
+CURVE_REFUSED = frozenset({"data", "xdata", "ydata", "transform", "figure", "axes", "clip_box", "clip_on",
+                           "clip_path", "path_effects", "agg_filter", "sketch_params", "picker", "pickradius",
+                           "gid", "url", "animated", "mouseover", "in_layout", "rasterized", "snap", "visible",
+                           "drawstyle", "ds", "markevery", "dash_joinstyle", "solid_joinstyle", "dashes"})
+
+
+@functools.lru_cache(maxsize=1)
+def curve_properties() -> frozenset:
+    """Line2D's setter names (generated from matplotlib, no copy kept), less CURVE_REFUSED."""
+    from matplotlib.artist import ArtistInspector
+    from matplotlib.lines import Line2D
+
+    return frozenset(ArtistInspector(Line2D).get_setters()) - CURVE_REFUSED
+
+
+def check_curves(v: Any) -> List[Dict[str, Any]]:
+    """`curves`: [{"value": name, "index"?: position on the series axis, <Line2D property>: …}].
+    Aliases (c, lw, ls …) are written in full (one spelling)."""
+    from matplotlib import cbook
+    from matplotlib.lines import Line2D
+
+    if not isinstance(v, list):
+        raise RenderError(f"curves must be a list of records like {{\"value\": \"v\", \"color\": \"red\"}}, not {type(v).__name__}")
+    out = []
+    for i, rec in enumerate(v):
+        where = f"curves[{i}]"
+        if not isinstance(rec, dict) or not isinstance(rec.get("value"), str):
+            raise RenderError(f"{where} must be a record with the value it is for: {{\"value\": \"v\", …}}")
+        index = rec.get("index")
+        if index is not None and (not isinstance(index, int) or isinstance(index, bool) or index < 0):
+            raise RenderError(f"{where}: index is the curve's position on the series axis: 0, 1, 2 …")
+        props = {k: val for k, val in rec.items() if k not in ("value", "index")}
+        try:
+            props = cbook.normalize_kwargs(props, Line2D)
+        except TypeError as e:                                # an alias and its full name both given
+            raise RenderError(f"{where}: {e}") from None
+        allowed = curve_properties()
+        for k in props:
+            if k in CURVE_REFUSED:
+                raise RenderError(f"{where}: '{k}' can't be set for a curve (it would replace the data, break the figure "
+                                  "or its file, or needs a Python object)")
+            if k not in allowed:
+                raise RenderError(f"{where}: a curve has no property '{k}'{_suggest(k, sorted(allowed))}")
+        out.append({"value": rec["value"], **({"index": index} if index is not None else {}), **props})
+    return out
+
+
+def _apply_curves(ax, model, drawn_lines, spec: Dict[str, Any]) -> None:
+    """Each `curves` record on the curve it names (value, and position on the series axis);
+    a record that matches no curve: not applied, a warning."""
+    records = spec.get("curves") or []
+    ids = getattr(model, "ids", None)
+    if not records or not ids:
+        return
+    for i, rec in enumerate(records):
+        props = {k: v for k, v in rec.items() if k not in ("value", "index")}
+        hits = [line for line, (name, j) in zip(drawn_lines, ids)
+                if name == rec["value"] and (rec.get("index") is None or j == rec["index"])]
+        if not hits:
+            _warn(f"curves[{i}] ({rec['value']}{'' if rec.get('index') is None else ' at ' + str(rec['index'])}) "
+                  "matches no curve of this plot; not applied", RenderWarning)
+            continue
+        for line in hits:
+            try:
+                line.set(**props)
+            except (ValueError, TypeError, AttributeError) as e:
+                raise RenderError(f"curves[{i}]: {e}") from None
 
 
 def check_limits(v: Any) -> Dict[str, List[Optional[float]]]:
@@ -1080,7 +1154,9 @@ def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
     # The order by target (plan 20a §12), so nothing the user sets is overwritten by LBD:
     # 1. LBD draws (without the calls), then the title and the tick setup;
     calls = [{**c, "_index": i} for i, c in enumerate(spec.get("annotations") or [])]
-    kind.draw(fig, ax, model, d, {**spec, "annotations": []}, style)
+    drawn = kind.draw(fig, ax, model, d, {**spec, "annotations": []}, style)
+    if kind.name == "curve" and isinstance(drawn, list):
+        _apply_curves(ax, model, drawn, spec)              # each curve's look, before the legend is made
     if spec.get("title"):
         ax.set_title(mathsafe(spec["title"]))
     apply_axis_text(ax, style)
@@ -1241,6 +1317,7 @@ class CurveModel:
     x_ticks: Optional[Tuple[np.ndarray, List[str]]] = None   # an axis with elements: its texts as ticks
     y_ticks: Optional[Tuple[np.ndarray, List[str]]] = None   # a value with categories: its names (19.6)
     whole: Optional[Tuple[float, float]] = None        # the values' range at every slider position (plot units)
+    ids: Optional[List[Tuple[str, Optional[int]]]] = None   # each line: (value, its position on the series axis)
 
 
 @dataclass
@@ -1290,6 +1367,7 @@ def prepare_curves(d, spec, style: Style, big: Optional[Any] = None, whole_span:
     x_shown = x_raw * xf
     lines: List[Tuple[np.ndarray, str]] = []
     line_x: List[np.ndarray] = []
+    ids: List[Tuple[str, Optional[int]]] = []
     labels, units = [], []
     quantity: Optional[QuantityStyle] = None
     series_colors = None
@@ -1319,9 +1397,11 @@ def prepare_curves(d, spec, style: Style, big: Optional[Any] = None, whole_span:
                           else _legend_label(sa, sa.data[j], j))
                 lines.append((arr[:, j] if big is None else big.trace(j), legend))
                 line_x.append(x_shown[:, j] if x_is_value else x_shown)
+                ids.append((name, j))
         else:
             lines.append((arr if big is None else big.trace(0), label))
             line_x.append(x_shown)
+            ids.append((name, None))
     quantity = quantity or QuantityStyle()
 
     if big is not None:
@@ -1360,7 +1440,7 @@ def prepare_curves(d, spec, style: Style, big: Optional[Any] = None, whole_span:
         ylim=ylim, series_bar=series_bar, auto_axes=auto_axes,
         x_ticks=None if x_is_value else _element_ticks(xa, xf),
         y_ticks=None if y_scale == "log" else _category_ticks(d, spec, yf),
-        whole=None if whole is None else (whole[0] * yf, whole[1] * yf))
+        whole=None if whole is None else (whole[0] * yf, whole[1] * yf), ids=ids)
 
 
 def look_options(ax, spec: Dict[str, Any], xf: float = 1.0, yf: float = 1.0) -> None:
@@ -1615,7 +1695,7 @@ def _fits_map(d, name: str) -> Optional[str]:
 
 kinds.register(kinds.Kind(
     "curve", "Curves", _fits_curve, _resolve_curve_or_map, prepare_curves, draw_curves,
-    frozenset({"x", "series", "index", "x_scale", "y_scale", "x_label", "y_label", "annotations"})))
+    frozenset({"x", "series", "index", "x_scale", "y_scale", "x_label", "y_label", "annotations", "curves"})))
 kinds.register(kinds.Kind(
     "heatmap", "Map", _fits_map, _resolve_curve_or_map, prepare_map, draw_map,
     frozenset({"x", "y", "index", "x_scale", "y_scale", "x_label", "y_label", "z_label", "annotations"})))

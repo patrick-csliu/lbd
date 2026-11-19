@@ -839,3 +839,37 @@ def test_saved_limits_for_another_complex_mode_are_not_used():
     with pytest.warns(RenderWarning, match="made for complex=db"):
         ax = lp.plot(d, complex="phase").axes[0]
     assert ax.get_xlim() == pytest.approx((1, 5))              # x still means the same
+
+
+# ---- each curve's look (plan 20a §12) -----------------------------------------------------------
+
+
+def _series():
+    d = lbd.Dataset(title="t")
+    d.add_axis("p", [1.0, 2.0, 3.0], label="P")
+    d.add_axis("t", np.arange(10.0))
+    d.add_value("v", np.arange(30.0).reshape(3, 10), axes=["p", "t"])
+    return d
+
+
+def test_a_curves_look_by_value_and_series_position_reaches_the_legend():
+    fig = lp.plot(_series(), "curve", "v", x="t", series="p",
+                  curves=[{"value": "v", "index": 1, "c": "#D55E00", "marker": "o", "label": "the middle one"}])
+    ax = fig.axes[0]
+    middle = ax.lines[1]
+    assert middle.get_color() == "#D55E00" and middle.get_marker() == "o"
+    assert "the middle one" in [t.get_text() for t in ax.get_legend().get_texts()]
+    assert ax.lines[0].get_marker() != "o"                       # the others as the style draws them
+
+
+def test_curves_are_checked_and_a_record_matching_nothing_is_noted():
+    with pytest.raises(RenderError, match="would replace the data"):
+        lp.plot(_series(), "curve", "v", x="t", series="p", curves=[{"value": "v", "ydata": [1]}])
+    with pytest.raises(RenderError, match="no property 'colr'; did you mean color"):
+        lp.plot(_series(), "curve", "v", x="t", series="p", curves=[{"value": "v", "colr": "red"}])
+    with pytest.raises(RenderError, match=r"curves\[0\]"):
+        lp.plot(_series(), "curve", "v", x="t", series="p", curves=[{"value": "v", "c": "red", "color": "blue"}])
+    with pytest.warns(RenderWarning, match="matches no curve"):
+        lp.plot(_series(), "curve", "v", x="t", series="p", curves=[{"value": "v", "index": 7, "color": "red"}])
+    spec = rnd.resolve_spec(_series(), {"kind": "curve", "x": "t", "series": "p", "curves": [{"value": "v", "lw": 2}]})
+    assert spec["curves"] == [{"value": "v", "linewidth": 2}]      # one spelling
