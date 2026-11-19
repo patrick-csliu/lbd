@@ -8,7 +8,7 @@ import numpy as np
 from playwright.sync_api import expect
 
 import lbd
-from pageui import row, type_json
+from pageui import row, section, type_json
 from test_histogram_e2e import rendered
 
 
@@ -24,7 +24,7 @@ def open_figure(viewer, new_page):
 
 
 def style_window(page, figure):
-    figure.get_by_role("button", name="Style changes as JSON…").click()
+    section(figure, "Style").get_by_role("button", name="Style changes as JSON…").click()
     w = page.get_by_role("dialog", name="Style changes for this file")
     expect(w).to_be_visible()
     return w
@@ -121,7 +121,7 @@ def test_esc_with_unapplied_text_asks(viewer, new_page):
 def test_a_change_made_elsewhere_shows_in_the_open_window(viewer, new_page):
     page, figure = open_figure(viewer, new_page)
     w = style_window(page, figure)
-    rendered(page, lambda: figure.locator("input[placeholder='preset']").first.fill("66"))
+    rendered(page, lambda: section(figure, "Style").locator("input[placeholder='preset']").first.fill("66"))
     expect(w.locator(".cm-content")).to_contain_text("66")
 
 
@@ -137,7 +137,7 @@ def test_suggestions_for_a_style_key_an_rcparams_key_and_a_method(viewer, new_pa
     content.press("End")
     content.press("Control+Space")
     expect(page.locator(".cm-tooltip-autocomplete")).to_contain_text("xtick.major.pad")
-    figure.get_by_role("button", name=re.compile("Annotations as JSON")).click()
+    section(figure, "Annotations").get_by_role("button", name="Edit as JSON…").click()
     a = page.get_by_role("dialog", name="Annotations")
     c = a.locator(".cm-content")
     type_json(c, '[{"on": "xaxis", "method": "set_major_')

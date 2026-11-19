@@ -103,7 +103,7 @@ def test_saving_a_view_here_is_not_a_change_from_outside(viewer, new_page):
     # Save saves what is drawn: wait for the scatter to be drawn (not an earlier redraw).
     with one.expect_response(lambda r: r.url.endswith("/api/render") and '"scatter"' in (r.request.post_data or "")):
         plot_type(one).select_option("scatter")
-    body(one).get_by_role("button", name="Save this view to the file").click()
+    body(one).get_by_role("button", name="Save view").click()
     expect(toast(one, "Saved this view into the file")).to_be_visible()
     one.wait_for_timeout(3000)                          # a check or two later
     expect(note(one)).to_have_count(0)

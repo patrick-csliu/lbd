@@ -407,7 +407,7 @@ for p in Path("data").rglob("*.lbd"):
 ## Changing a file's saved view
 
 [`lbd.set_plot`][lbd.set_plot] changes only the plot settings stored in a file; the data isn't
-rewritten. It is what the viewer's **Save this view to the file** button uses.
+rewritten. It is what the viewer's **Save view** button uses.
 
 ```python
 lbd.set_plot("sweep.lbd", spec={"kind": "heatmap", "values": ["S21"], "complex": "db"})

@@ -441,7 +441,7 @@ function Shell() {
           // `looks`: options Explore's curves take along (Show points), added to the figure's own
           const now = tabStates.current.get(path) ?? initialStates.current.get(path);
           const base = spec ?? now?.spec ?? {};
-          initialStates.current.set(path, { preset: null, override: {}, ...now, spec: looks ? { ...base, options: { ...(base.options ?? {}), ...looks } } : base });
+          initialStates.current.set(path, { preset: null, override: {}, ...now, spec: looks ? { ...base, options: { ...(base.options ?? {}), ...looks } } : base, from: "Explore" });
           setFigureStarts((old) => ({ ...old, [path]: (old[path] ?? 0) + 1 }));
         }
         setPage("figure");

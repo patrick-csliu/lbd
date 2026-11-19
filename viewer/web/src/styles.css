@@ -1211,3 +1211,22 @@ button.src-chip.changed, .src-chip.changed { background: var(--accent-soft); col
 .value-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .value-row > .check { flex: 1; min-width: 0; }
 .value-row select.side { font-size: 12px; padding: 1px 4px; }
+
+/* The Figure page (FileView.tsx, FigureControls.tsx; plan 20.20): the View line, five folding
+   sections beside the figure, the figure staying in view while the controls scroll */
+.view-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; padding: 7px 12px;
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+.view-line .view-look { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.view-line .spacer { flex: 1; }
+.plot-area.figure-page { grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); }
+.figure-page .figure-col { position: sticky; top: 8px; }
+.figure-controls { gap: 10px; }
+.figure-section { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); overflow: hidden; }
+.figure-section > summary { border-bottom: none; }
+.figure-section[open] > summary { border-bottom: 1px solid var(--border); }
+@media (max-width: 900px) {
+  .plot-area.figure-page { grid-template-columns: minmax(0, 1fr); }
+  .figure-page .figure-col { order: -1; position: static; }
+}
+.kind-display { display: flex; flex-direction: column; gap: 6px; }
+.kind-display:empty { display: none; }

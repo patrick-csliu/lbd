@@ -1861,13 +1861,28 @@ def render_dataset(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], style: Styl
     return data, resolved
 
 
+def without_saved_view(d: "lbd.Dataset") -> "lbd.Dataset":
+    """A shallow copy of `d` without its saved view: `spec` alone says what is drawn (a key left
+    out is automatic, not the file's). The data is shared, not copied."""
+    import copy
+
+    out = copy.copy(d)
+    out._plot, out._plot_unknown = None, {}
+    return out
+
+
 def render_file(path, spec: Optional[Dict[str, Any]], style: Style, fmt: str = "svg",
                 display: bool = True, creator: Optional[str] = None,
-                warn_unused: bool = True, load: Optional[Any] = None, figure: bool = True) -> Tuple[bytes, Dict[str, Any]]:
+                warn_unused: bool = True, load: Optional[Any] = None, figure: bool = True,
+                saved: bool = True) -> Tuple[bytes, Dict[str, Any]]:
     """Render a file, reading only the values the plot needs (with `load(path, names)`, by
-    default `lbd.load(path, values=names)`)."""
+    default `lbd.load(path, values=names)`). `saved`: `spec` goes over the file's saved view
+    (True), or is the whole plot setting (False: LBD Viewer's Figure page, which shows and edits
+    the saved view itself, so a setting it removes is gone)."""
     fmt = check_format(fmt)
     header = lbd.info(path)
+    if not saved:
+        header = without_saved_view(header)
     import warnings as _w
 
     with _w.catch_warnings():  # the same checks run again below on the loaded data
@@ -1875,6 +1890,8 @@ def render_file(path, spec: Optional[Dict[str, Any]], style: Style, fmt: str = "
         resolved = resolve_spec(header, figure_spec(header, spec) if figure else spec, warn_unused=warn_unused)
     names = needed_values(header, resolved)
     d = load(path, names) if load else lbd.load(path, values=names)
+    if not saved:
+        d = without_saved_view(d)
     return render_dataset(d, spec, style, fmt, display, creator, warn_unused=warn_unused, figure=figure)
 
 

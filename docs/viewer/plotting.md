@@ -1,7 +1,10 @@
 # Plotting
 
 In the **Figure** workspace, double-click a data file to plot it (from Explore: **Open in
-Figure**). The controls are on the left and the figure on the right.
+Figure**). The View line at the top says what is shown ([Saving views](saving-and-exporting.md));
+the controls are in folding sections on the left — **Data**, **Axes**, **Annotations**, **Style** —
+and the figure stays in view on the right (above them in a narrow window). Data and Axes start
+open; the others remember whether you opened them.
 Every change redraws the figure straight away. The same settings are available in Python as the
 [plot spec](../styles/plot-settings.md) of [`lbd.plot.plot`][lbd.plot.plot].
 
@@ -83,9 +86,9 @@ You can still pick it explicitly.
 
 <div style="clear: both"></div>
 
-### Labels
+### Axes
 
-Open **Labels** to set a title, or to replace the axis and colour bar labels. Units are added
+Set a title, or replace the axis, right-hand axis and colour bar labels. Units are added
 automatically. Changes apply when you leave the field or press Enter. Math is allowed between
 dollar signs, e.g. `$|S_{21}|$`.
 
@@ -96,11 +99,17 @@ dollar signs, e.g. `$|S_{21}|$`.
 | **Preset** | The style preset for this figure. It starts at the file's own preset if it names one, otherwise the default preset. Edit presets on the [Styles page](styles-page.md). |
 | **Width mm / Height mm** | Change the figure size for this file only. Leave empty to use the preset's size. |
 | **DPI (PNG/JPG)** | The resolution of PNG and JPG exports for this file (50–2400). Leave empty to use the preset's (Styles page, "PNG / raster resolution"). PDF and SVG are vector files, and the preview doesn't change. |
-| **All style settings…** | Every [style setting](../styles/settings.md), in a window over the page, folded like matplotlib's own objects (figure → font, axes → frame, ticks, legend …). Beside each setting: where its value comes from (**built-in**, the **preset** or the style **saved in file**, **this file**, or **unsaved**: yours); an empty field takes that value (shown in grey), and **auto** lets LBD choose (e.g. a title as large as the font). **Search** keeps the settings that match (*tick*, *legend*); **Only changed** lists yours. Click a setting's **unsaved ↺** to take the value below again. |
-| **Style changes as JSON…** | Any other [style setting](../styles/settings.md) for this file only, applied on top of the preset, in a [JSON window](#json-windows). Example: `{"figure": {"font": {"size_pt": 9}}, "quantities": {"S21.db": {"vmin": -20, "vmax": 0}}}`. |
-| **Annotations as JSON…** | Lines, text, arrows and shapes drawn on the plot, as matplotlib calls or LBD's marks, e.g. `[{"method": "axvline", "args": [7.0], "kwargs": {"ls": ":"}}]`, in a [JSON window](#json-windows). See [Annotations](../styles/plot-settings.md#annotations). |
+| **All style settings…** | Every [style setting](../styles/settings.md), in a window over the page, folded like matplotlib's own objects (figure → font, axes → frame, ticks, legend …). Beside each setting: where its value comes from (**built-in**, the **preset** or the style **saved in file**, or **this file**: the file's own settings, with your changes); an empty field takes the value below (shown in grey), and **auto** lets LBD choose (e.g. a title as large as the font). **Search** keeps the settings that match (*tick*, *legend*); **Only changed** lists this file's. Click a setting's **this file ↺** to take the value below again. |
+| **Style changes as JSON…** | This file's own [style settings](../styles/settings.md) (saved, with your changes), on top of the preset, in a [JSON window](#json-windows); delete a key to remove it. Example: `{"figure": {"font": {"size_pt": 9}}, "quantities": {"S21.db": {"vmin": -20, "vmax": 0}}}`. |
 
-These changes are not saved until you use **Save this view to the file**
+
+### Annotations
+
+Lines, text, arrows and shapes drawn on the plot, as LBD's marks or matplotlib calls, e.g.
+`[{"method": "axvline", "args": [7.0], "kwargs": {"ls": ":"}}]`: **Edit as JSON…** opens them in a
+[JSON window](#json-windows). See [Annotations](../styles/plot-settings.md#annotations).
+
+These changes are not saved until you use **Save view**
 ([Saving views](saving-and-exporting.md)).
 
 ## Common tasks

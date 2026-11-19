@@ -60,7 +60,7 @@ export function StyleWindow({ preset, defaultStyle, fileStyleName, fileStyleBase
     <FloatingWindow id="file-style-form" title="All style settings" onClose={onClose} width={640} height={620}>
       {problem && <div className="error-text small">{problem}</div>}
       {lists && builtin ? (
-        <StyleForm schema={lists.schema} layers={layers} changes={changes} onChange={onChange} lists={lists.words} changedLabel="unsaved" />
+        <StyleForm schema={lists.schema} layers={layers} changes={changes} onChange={onChange} lists={lists.words} changedLabel="this file" />
       ) : (
         <p className="muted small" style={{ padding: 12 }}>
           Loading the settings…

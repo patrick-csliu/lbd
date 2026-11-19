@@ -8,7 +8,7 @@ import numpy as np
 from playwright.sync_api import expect
 
 import lbd
-from pageui import row
+from pageui import row, section
 from test_histogram_e2e import rendered
 
 
@@ -23,7 +23,7 @@ def open_form(viewer, new_page, style=None):
     page = new_page()
     rendered(page, lambda: row(page, "ramp.lbd").dblclick())
     figure = page.locator("main:not([hidden]) .tab-body:not([hidden])")
-    figure.get_by_role("button", name="All style settings…").click()
+    section(figure, "Style").get_by_role("button", name="All style settings…").click()
     w = page.get_by_role("dialog", name="All style settings")
     expect(w.get_by_role("searchbox", name="Search settings")).to_be_visible()
     return page, figure, w
@@ -42,7 +42,7 @@ def test_a_field_shows_where_its_value_comes_from_and_edits_redraw(viewer, new_p
     assert width.get_by_role("textbox").get_attribute("placeholder") == "85"
     answer = rendered(page, lambda: width.get_by_role("textbox").fill("70"))
     assert answer["size_mm"][0] == 70
-    expect(width.locator(".src-chip")).to_contain_text("unsaved")
+    expect(width.locator(".src-chip")).to_contain_text("this file")
     w.get_by_role("searchbox", name="Search settings").fill("height")
     expect(field(w, "Height (mm)").locator(".src-chip")).to_contain_text("this file")
     w.get_by_role("searchbox", name="Search settings").fill("width")
@@ -60,7 +60,7 @@ def test_automatic_and_from_preset_are_two_states(viewer, new_page):
     rendered(page, lambda: size.get_by_role("textbox").fill("14"))
     expect(auto).not_to_be_checked()
     rendered(page, lambda: auto.check())
-    expect(size.locator(".src-chip")).to_contain_text("unsaved")   # automatic, said by this figure
+    expect(size.locator(".src-chip")).to_contain_text("this file")   # automatic, said by this figure
     expect(size.get_by_role("textbox")).to_have_attribute("placeholder", "automatic")
 
 

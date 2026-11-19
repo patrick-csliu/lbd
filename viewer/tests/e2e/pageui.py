@@ -95,3 +95,12 @@ def type_json(where, text):
     box.click()
     box.press("Control+a")
     box.page.keyboard.insert_text(text)
+
+
+def section(where, name: str):
+    """A folding section of the Figure page (Data, Axes, Curves, Annotations, Style), opened."""
+    d = where.locator("details.figure-section").filter(has=where.page.locator("summary", has_text=re.compile(rf"^{name}"))).first
+    if d.get_attribute("open") is None:
+        d.locator("summary").click()
+    expect(d.locator(".section-body")).to_be_visible()
+    return d

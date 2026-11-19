@@ -3,7 +3,7 @@
 import re
 
 import mock_values
-from pageui import plot_type, row, type_json
+from pageui import plot_type, row, section, type_json
 from playwright.sync_api import expect
 from test_explore_e2e import explore, frames
 
@@ -179,7 +179,7 @@ def test_a_style_setting_for_histograms_is_refused_on_the_figure_page(viewer, ne
     page = new_page()
     rendered(page, lambda: row(page, "iq.lbd").dblclick())
     figure = page.locator("main:not([hidden]) .tab-body:not([hidden])")
-    figure.get_by_role("button", name="Style changes as JSON…").click()
+    section(figure, "Style").get_by_role("button", name="Style changes as JSON…").click()
     window = page.get_by_role("dialog", name="Style changes for this file")
     type_json(window, '{"figure": {"axes": {"histogram": {"fill_alpha": 0.25}}}}')
     with page.expect_response(lambda r: r.url.endswith("/api/check/style")) as answer:

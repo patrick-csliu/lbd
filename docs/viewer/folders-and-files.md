@@ -215,7 +215,7 @@ seconds. You don't need to close and open the file.
 - **An open tab** reads the file again and redraws its plot. Above the plot it says *Updated
   14:32:05*.
 - **Unsaved plot settings are dropped**, with a message, because they were made for the data
-  before. To keep a view across runs, save it into the file (**Save this view to the file**) or
+  before. To keep a view across runs, save it into the file (**Save view**) or
   have your program write it, then every new version opens like that.
 - **The Files sidebar** shows new files, and removes deleted ones (in its folder tree: in the folders that are open).
 - **A file that is gone** (deleted, or being written again) stays on screen as it was, with a

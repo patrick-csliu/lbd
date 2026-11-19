@@ -110,7 +110,7 @@ the power, or you type it, e.g. `-20`. Every control is explained in
 
 ![Save this view and Export](img/quickstart-save.png){ width="560" }
 
-1. **Save this view to the file** stores your plot settings inside `sweep.lbd`. From now on it
+1. **Save view** stores your plot settings inside `sweep.lbd`. From now on it
    opens like this, for anyone, on any computer. The data is never changed.
 2. **Export: PDF** saves the figure at its real size: 85 mm × 64 mm, 10 pt text, fonts
    embedded, ready for a column of an APS or AIP journal. PNG, SVG and JPG work the same way.

@@ -1,0 +1,269 @@
+// The Figure page's controls (plan 20.20, mockup planning/mockups/20-figure-page.html): five folding
+// sections — Data, Axes, Curves, Annotations, Style — and the View line above them. Data and Axes
+// open by default; the others remember whether they are open (in this browser).
+
+import { useState } from "react";
+import type { ReactNode } from "react";
+
+import { api } from "./api";
+import type { FileInfo, JsonObject, PlotSpec, RenderResult } from "./api";
+import { DataForm } from "./DataForm";
+import { HelpLink } from "./help";
+import { JsonWindow } from "./JsonWindow";
+import { kindOf } from "./plotKinds";
+import { StyleWindow } from "./StyleWindow";
+import { getAt } from "./styleLayers";
+
+// ---- folding sections ---------------------------------------------------------------------
+
+const SECTIONS_KEY = "lbd-figure-sections";
+const OPEN_FIRST: Record<string, boolean> = { data: true, axes: true, curves: false, annotations: false, style: false };
+
+function openSections(): Record<string, boolean> {
+  try {
+    return { ...OPEN_FIRST, ...JSON.parse(localStorage.getItem(SECTIONS_KEY) ?? "{}") };
+  } catch {
+    return { ...OPEN_FIRST };
+  }
+}
+
+function useSections(): [Record<string, boolean>, (name: string, open: boolean) => void] {
+  const [open, setOpen] = useState(openSections);
+  const set = (name: string, value: boolean) => {
+    setOpen((o) => {
+      const next = { ...o, [name]: value };
+      try {
+        localStorage.setItem(SECTIONS_KEY, JSON.stringify(next));
+      } catch {
+        /* not remembered: they open as at first next time */
+      }
+      return next;
+    });
+  };
+  return [open, set];
+}
+
+function Section({ name, title, badge, open, onToggle, children }: { name: string; title: ReactNode; badge?: ReactNode; open: boolean; onToggle: (name: string, open: boolean) => void; children: ReactNode }) {
+  return (
+    <details className="controls-section figure-section" open={open} onToggle={(e) => onToggle(name, (e.target as HTMLDetailsElement).open)}>
+      <summary>
+        {title}
+        {badge !== undefined && badge !== null && badge !== "" && <span className="section-badge">{badge}</span>}
+      </summary>
+      <div className="section-body">{children}</div>
+    </details>
+  );
+}
+
+// ---- the controls ---------------------------------------------------------------------------
+
+export interface FigureControlsProps {
+  info: FileInfo;
+  resolved: PlotSpec | undefined;
+  update: (p: PlotSpec) => void;
+  styles: string[];
+  defaultStyle: string;
+  /** The preset picked here, or null: the file's own look. */
+  preset: string | null;
+  setPreset: (p: string | null) => void;
+  /** The file's own style as shown (saved, with this page's changes). */
+  style: JsonObject;
+  setStyle: (s: JsonObject) => void;
+  /** Set one style setting (undefined: remove it). */
+  setStyleAt: (path: string[], value: unknown) => void;
+  result: RenderResult | null;
+}
+
+export function FigureControls({ info, resolved, update, styles, defaultStyle, preset, setPreset, style, setStyle, setStyleAt, result }: FigureControlsProps) {
+  const [open, setOpen] = useSections();
+  const [jsonStyle, setJsonStyle] = useState(false);
+  const [jsonAnn, setJsonAnn] = useState(false);
+  const [allStyle, setAllStyle] = useState(false);
+
+  if (!resolved) return <div className="controls muted small">Preparing…</div>;
+  const kind = resolved.kind ?? "auto";
+  const KindDisplay = kindOf(kind).display; // the plot type's look options (16.47)
+  const annotations = resolved.annotations ?? [];
+  const look = preset ?? (result?.style_saved ? `${info.style_name ?? "the file's"} (saved in the file)` : info.style_name ?? defaultStyle);
+
+  const number = (path: string[]) => {
+    const v = getAt(style, path);
+    return typeof v === "number" ? String(v) : "";
+  };
+  const setNumber = (path: string[], text: string) => setStyleAt(path, text === "" ? undefined : Number(text));
+
+  return (
+    <div className="controls figure-controls">
+      <Section name="data" title={<>Data <HelpLink page="viewer/plotting.html" topic="plot controls" /></>} open={!!open.data} onToggle={setOpen}>
+        <DataForm page="figure" info={info} kind={kind} spec={resolved} update={update} scales />
+        {KindDisplay && (
+          // the plot type's look options; empty for most maps, then not shown at all
+          <div className="kind-display" role="group" aria-label="Display">
+            <KindDisplay info={info} spec={resolved} resolved={resolved} update={update} page="figure" />
+          </div>
+        )}
+      </Section>
+
+      <Section name="axes" title="Axes" badge="labels" open={!!open.axes} onToggle={setOpen}>
+        {(
+          [
+            ["title", "Title"],
+            ["x_label", "Horizontal label"],
+            ["y_label", "Vertical label"],
+            ...(kind === "curve" && (resolved.values ?? []).length > 1 ? [["right_label", "Right label"]] : []),
+            ...(kind === "heatmap" || kind === "matrix" || (kind === "scatter" && resolved.color) ? [["z_label", "Colour bar label"]] : []),
+          ] as [keyof PlotSpec, string][]
+        ).map(([key, label]) => (
+          // keyed on the current value so Undo and Back to saved view refresh the uncontrolled input
+          <label key={`${key}:${(resolved[key] as string | undefined) ?? ""}`} className="field">
+            <span>{label}</span>
+            <input
+              defaultValue={(resolved[key] as string | undefined) ?? ""}
+              placeholder="automatic"
+              onBlur={(e) => e.target.value !== ((resolved[key] as string | undefined) ?? "") && update({ [key]: e.target.value || undefined } as PlotSpec)}
+              onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+            />
+          </label>
+        ))}
+        <p className="muted small">Units are added automatically.</p>
+      </Section>
+
+      <Section name="annotations" title="Annotations" badge={annotations.length || undefined} open={!!open.annotations} onToggle={setOpen}>
+        <p className="muted small">Lines, text, arrows and shapes on the plot: LBD's marks, or any matplotlib call.</p>
+        <button onClick={() => setJsonAnn(true)}>Edit as JSON…</button>
+      </Section>
+
+      <Section name="style" title={<>Style <HelpLink page="styles/settings.html" topic="style settings" /></>} badge={look} open={!!open.style} onToggle={setOpen}>
+        <label className="field">
+          <span>Preset</span>
+          <select value={preset ?? ""} onChange={(e) => setPreset(e.target.value || null)}>
+            <option value="">{result?.style_saved ? `${info.style_name ?? "the style"} (saved in the file)` : `${info.style_name ?? defaultStyle} (${info.style_name ? "the file's" : "default"})`}</option>
+            {styles.map((s) => (
+              <option key={s} value={s}>
+                {s}
+                {s === defaultStyle ? " (default)" : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="field inline">
+          <label className="mini">
+            Width mm
+            <input type="number" min={10} max={1000} value={number(["figure", "width_mm"])} placeholder="preset" onChange={(e) => setNumber(["figure", "width_mm"], e.target.value)} />
+          </label>
+          <label className="mini">
+            Height mm
+            <input type="number" min={10} max={1000} value={number(["figure", "height_mm"])} placeholder="preset" onChange={(e) => setNumber(["figure", "height_mm"], e.target.value)} />
+          </label>
+          <label className="mini" title="Resolution of PNG and JPG exports (the preview is unaffected)">
+            DPI (PNG/JPG)
+            <input type="number" min={50} max={2400} step={50} value={number(["figure", "dpi"])} placeholder="preset" onChange={(e) => setNumber(["figure", "dpi"], e.target.value)} />
+          </label>
+        </div>
+        <div className="row">
+          <button onClick={() => setAllStyle(true)} title="Every style setting, with where its value comes from">
+            All style settings…
+          </button>
+          <button onClick={() => setJsonStyle(true)} title="This file's own style settings, on top of the preset, as JSON">
+            Style changes as JSON…
+          </button>
+        </div>
+      </Section>
+
+      {allStyle && (
+        <StyleWindow
+          preset={preset}
+          defaultStyle={defaultStyle}
+          fileStyleName={info.style_name}
+          fileStyleBase={info.style_base ?? null}
+          fileStyle={null}
+          changes={style}
+          onChange={setStyle}
+          onClose={() => setAllStyle(false)}
+        />
+      )}
+      {jsonStyle && (
+        <JsonWindow
+          id="file-style-json"
+          title="Style changes for this file"
+          holds="style"
+          value={style}
+          check={(v) => {
+            if (typeof v !== "object" || v === null || Array.isArray(v)) return Promise.reject(new Error("The style must be a JSON object { … }"));
+            return api.checkStyle(v as JsonObject);
+          }}
+          onApply={(v) => setStyle(v as JsonObject)}
+          onClose={() => setJsonStyle(false)}
+          hint="This file's own settings, on top of the preset (the Styles page's keys). Ctrl+Space suggests."
+        />
+      )}
+      {jsonAnn && (
+        <JsonWindow
+          id="file-annotations-json"
+          title="Annotations"
+          holds="annotations"
+          value={annotations}
+          check={(v) => api.checkAnnotations(v)}
+          onApply={(v) => update({ annotations: (v as unknown[]).length ? (v as PlotSpec["annotations"]) : undefined })}
+          onClose={() => setJsonAnn(false)}
+          hint="matplotlib methods or patches (units shown on the axes), or marks (the data's own unit). Ctrl+Space suggests."
+        />
+      )}
+    </div>
+  );
+}
+
+// ---- the View line --------------------------------------------------------------------------
+
+export interface ViewLineProps {
+  /** What is shown: the saved view, automatic (nothing saved), or Explore's plot. */
+  base: "saved" | "automatic";
+  from: string | null;
+  changed: boolean;
+  /** Changed since it came from Explore (else "not saved"). */
+  changedSinceFrom: boolean;
+  look: string;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
+  onBack: () => void;
+  onSave: () => void;
+  onRemove: () => void;
+  saveDisabled?: string | null;
+}
+
+export function ViewLine(p: ViewLineProps) {
+  const what = p.from ? `from ${p.from}` : p.base === "saved" ? "saved in the file" : "automatic";
+  const state = p.from ? (p.changedSinceFrom ? "changed" : "not saved") : p.changed ? "changed" : p.base === "automatic" ? "nothing saved in the file" : "";
+  return (
+    <div className="view-line" role="group" aria-label="View">
+      <span className="view-what">
+        View: <strong>{what}</strong>
+        {state && <span className="view-state"> · {state}</span>}
+      </span>
+      <span className="muted small view-look">Look: {p.look}</span>
+      <span className="spacer" />
+      <button className="icon subtle" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={!p.canUndo} onClick={p.onUndo}>
+        ↶
+      </button>
+      <button className="icon subtle" title="Redo (Ctrl+Y)" aria-label="Redo" disabled={!p.canRedo} onClick={p.onRedo}>
+        ↷
+      </button>
+      {(p.changed || p.from) && (
+        <button onClick={p.onBack} title="Drop the unsaved changes and show the saved view (or the automatic plot) again">
+          Back to saved view
+        </button>
+      )}
+      {p.changed || p.from || p.base === "automatic" ? (
+        <button className="primary" onClick={p.onSave} disabled={!!p.saveDisabled} title={p.saveDisabled ?? "Store what is shown in the .lbd file: it opens like this everywhere"}>
+          Save view
+        </button>
+      ) : (
+        <button className="subtle" onClick={p.onRemove} title="Remove the saved view from the file: it opens with the automatic plot">
+          Remove saved view
+        </button>
+      )}
+    </div>
+  );
+}

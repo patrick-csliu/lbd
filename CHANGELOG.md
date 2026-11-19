@@ -115,6 +115,16 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **Live updates are paced** (Explore): a file being measured is drawn again only once its last
   picture is shown, and then after a pause of at least 2 s or twice as long as that picture took.
   A large file no longer keeps the panel redrawing without a stop.
+- **The Figure page shows what it holds** (plan 20.20): a View line at the top says what is shown
+  (saved in the file, changed, from Explore, automatic) and which look, with **Save view**, **Back
+  to saved view**, **Remove saved view**, and **↶ ↷** undo / redo over every change (Ctrl+Z, Ctrl+Y).
+  The controls are in folding sections (Data, Axes, Annotations, Style) beside the figure, which
+  stays in view (above them in a narrow window). The file's own style is shown in the fields and
+  the style JSON, and clearing a saved setting removes it from the file when saving (before, it
+  came back). A view of other values or another plot type doesn't take the saved labels,
+  annotations, limits and curve looks (a note says so), and saving over another plot's saved
+  view asks first. **Save this view to the file** is now **Save view**, **Reset** is **Back to
+  saved view**.
 - **One data form for Explore and Figure**: what is plotted (plot type, values, axes, one curve per,
   complex values, sliders) is chosen with the same form and the same rules on both pages; each page
   keeps its own choices. On the Figure page: values measured over other axes are in the same list

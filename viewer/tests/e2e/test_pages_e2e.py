@@ -134,7 +134,7 @@ def test_saving_a_view_of_a_file_changed_since_it_was_opened_asks_first(viewer, 
     st = os.stat(path)
     os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))  # another program wrote it
 
-    save = one.locator(".tab-body:not([hidden])").get_by_role("button", name="Save this view to the file")
+    save = one.locator(".tab-body:not([hidden])").get_by_role("button", name="Save view")
     save.click()
     dialog = one.get_by_role("dialog")
     expect(dialog).to_contain_text("changed since this tab opened it")
@@ -143,6 +143,9 @@ def test_saving_a_view_of_a_file_changed_since_it_was_opened_asks_first(viewer, 
 
     # The page now knows the new version: saving again doesn't ask.
     one.locator(".toast-close").first.click()
+    title = one.locator(".tab-body:not([hidden])").get_by_label("Title")       # a change to save
+    title.fill("Again")
+    title.press("Enter")
     save.click()
     expect(toast(one, "Saved this view into the file")).to_be_visible()
     expect(one.get_by_role("dialog")).to_have_count(0)

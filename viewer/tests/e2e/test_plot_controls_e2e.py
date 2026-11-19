@@ -14,7 +14,7 @@ import re
 import lbd
 import numpy as np
 import pytest
-from pageui import open_file, plot_type
+from pageui import open_file, plot_type, section
 from playwright.sync_api import Page, expect
 
 
@@ -148,5 +148,5 @@ def test_typing_a_value_goes_to_the_nearest_point(files, new_page):
 def test_dpi_next_to_width_and_height_goes_into_the_style(files, new_page):
     page = new_page()
     open_file(page, "power_sweep.lbd")
-    dpi = body(page).get_by_label("DPI (PNG/JPG)")
+    dpi = section(body(page), "Style").get_by_label("DPI (PNG/JPG)")
     wait_for_render(page, lambda: dpi.fill("300"), lambda sent: sent["style"] == {"figure": {"dpi": 300}})

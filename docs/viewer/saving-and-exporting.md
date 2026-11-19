@@ -4,26 +4,35 @@
 
 1. **Zoom:** how big the figure is shown here (it doesn't change the exported size).
 2. **Export:** PDF, SVG, PNG or JPG, at the figure's real size.
-3. **Save this view to the file** stores your plot settings inside the `.lbd` file.
-4. **Reset** drops your unsaved changes.
+3. **Save view** (in the View line above the controls) stores what is shown inside the `.lbd` file.
+4. **Back to saved view** drops your unsaved changes; **↶ / ↷** (Ctrl+Z, Ctrl+Y) undo and redo.
 
 ## Saving a view into the file
 
-A *view* is how a file is plotted: the plot settings and the style changes. **Save this view to
-the file** stores it inside the `.lbd` file:
+A *view* is how a file is plotted: the plot settings and the style. **Save view** stores what is
+shown inside the `.lbd` file, replacing the saved view:
 
 - the plot settings (type, values, axes, colour, complex mode, scales, labels, slider positions,
-  annotations);
-- your style changes for this file (merged with style changes already in the file);
-- the chosen preset's name.
+  annotations); a setting you cleared is removed;
+- the file's own style settings as shown (a setting you cleared is removed);
+- the preset, saved whole ([the style inside a data file](../styles/files-and-export.md#the-style-inside-a-data-file)).
+
+Saving over a saved view of another plot (other values or plot type) asks first.
 
 From then on the file opens like this everywhere: on any computer with LBD Viewer, for anyone
 you send it to, and with `lbd.plot.plot(path)` in Python. **The data itself is never changed.**
 
-| Button | Effect |
+The **View line** above the controls says what is shown and offers what fits:
+
+| View line | Buttons |
 |---|---|
-| **Reset** | Drops your unsaved changes and goes back to the file's saved view, or to the defaults. |
-| **Remove saved view** | Deletes the saved plot settings and style changes from the file. It appears only when the file has some. |
+| View: saved in the file | **Remove saved view**: deletes the saved plot settings and style from the file |
+| View: saved in the file · changed | **Save view**, **Back to saved view** |
+| View: from Explore · not saved (or · changed) | **Save view**, **Back to saved view** (Open in Figure from Explore) |
+| View: automatic · nothing saved in the file | **Save view** |
+
+**↶ / ↷** (or Ctrl+Z / Ctrl+Y outside a text field) undo and redo any change of the figure: data
+choices, labels, style, Back to saved view. Beside it, **Look:** names the style drawn.
 
 **If the file changed since you opened it** (another program, a Python script, or the viewer
 on another computer wrote it), saving asks first:

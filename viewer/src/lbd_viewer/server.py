@@ -390,6 +390,10 @@ class RenderBody(_Body):
     style: Optional[Dict[str, Any]] = None   # unsaved UI tweaks
     style_file: Optional[str] = None         # a .lbd.json file to use instead of a preset (preview)
     format: str = "svg"                      # export only; /api/render always returns SVG
+    # The Figure page (plan 20, 20a 7.2): `spec` and `style` are the whole plot settings and the
+    # file's whole own style as shown (the saved ones with the page's changes, removals included),
+    # not changes over the saved ones
+    whole: bool = False
 
 
 class PresetBody(_Body):
@@ -1523,15 +1527,19 @@ def create_app(state: AppState) -> FastAPI:
             # Preview a style file from a folder: it replaces the preset.
             sf = state.check_allowed(body.style_file)
             base = from_dict(read_style_file(sf), unknown="warn", where=sf.name)
-            merged = from_dict(header.style, base=base.model_dump(), unknown="warn", where="the file's own style")
-            return from_dict(body.style, base=merged.model_dump()), sf.name
+            own, over = (body.style, None) if body.whole else (header.style, body.style)
+            merged = from_dict(own, base=base.model_dump(), unknown="warn", where="the file's own style")
+            return from_dict(over, base=merged.model_dump()), sf.name
         if not body.preset:
             saved = saved_style(header)                 # the file's complete style (20a §11.11)
             if saved is not None:
-                merged = style_from_dict(header.style, base=saved.model_dump(), unknown="warn",
+                own, over = (body.style, None) if body.whole else (header.style, body.style)
+                merged = style_from_dict(own, base=saved.model_dump(), unknown="warn",
                                          where="the file's own style")
-                return style_from_dict(body.style, base=merged.model_dump()), header.style_name or ""
+                return style_from_dict(over, base=merged.model_dump()), header.style_name or ""
         preset = cfg.preset_for(body.preset, header.style_name, notes)
+        if body.whole:
+            return cfg.resolve(preset=preset, file_style=body.style), preset
         return cfg.resolve(preset=preset, file_style=header.style, ui_override=body.style), preset
 
     @app.post("/api/render")
@@ -1545,7 +1553,7 @@ def create_app(state: AppState) -> FastAPI:
             # The UI only shows the controls that apply, so settings left over from another plot
             # type are expected here and not reported.
             svg, spec = rnd.render_file(str(p), body.spec, style, fmt="svg", display=True, creator=CREATOR,
-                                        warn_unused=False, load=_load_for_view)
+                                        warn_unused=False, load=_load_for_view, saved=not body.whole)
         spec = {**spec, "style_grid": style.figure.axes.grid.visible}   # where the Grid tick starts (16.32)
         # drawn with the style saved in the file, and how it differs from the preset of that name here
         header = lbd.info(p)
@@ -1881,7 +1889,7 @@ def create_app(state: AppState) -> FastAPI:
         with collect_warnings() as warns:
             style, _ = _style_for(body, p, notes)
             data, spec = rnd.render_file(str(p), body.spec, style, fmt=fmt, display=False, creator=CREATOR,
-                                         warn_unused=False, load=_load_for_view)
+                                         warn_unused=False, load=_load_for_view, saved=not body.whole)
         name = rnd.safe_filename(f"{p.stem}_{'_'.join(spec['values'])}") + f".{fmt}"
         return p, fmt, data, name, notes + warns
 

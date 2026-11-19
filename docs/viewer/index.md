@@ -40,8 +40,8 @@ It has three workspaces, switched at the top left:
 9. **Figure toolbar:** zoom, the figure's printed size, and **Export** as PDF, SVG, PNG or JPG.
    See [Exporting](saving-and-exporting.md#exporting).
 10. **The figure:** exactly as it will be exported, redrawn after every change.
-11. **Save this view to the file** stores your plot settings inside the `.lbd` file, and
-    **Reset** drops unsaved changes. See [Saving a view](saving-and-exporting.md#saving-a-view-into-the-file).
+11. **Save view** stores your plot settings inside the `.lbd` file, and
+    **Back to saved view** drops unsaved changes. See [Saving a view](saving-and-exporting.md#saving-a-view-into-the-file).
 
 Below the figure, **File contents** shows the file's description, values, axes and metadata.
 

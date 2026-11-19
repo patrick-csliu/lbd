@@ -1,19 +1,19 @@
 import { drawnAxesOf } from "./api";
-import { StyleWindow } from "./StyleWindow";
-import { JsonWindow } from "./JsonWindow";
-import { kindOf } from "./plotKinds";
+import { FigureControls, ViewLine } from "./FigureControls";
+import { changesAnything, NO_CHANGES, redo, same, specWith, step, styleChanges, styleWith, undo } from "./figureState";
+import type { Changes, History } from "./figureState";
+import { setAt } from "./styleLayers";
+import type { Json as LayerJson, JsonObject as LayerJsonObject } from "./styleLayers";
 import { clockTime } from "./libraryColumns";
-import { DataForm } from "./DataForm";
 import { MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, AxisInfo, AxisValues, baseName, figurePng, FileInfo, formatBytes, Json, JsonObject, lastDownloadWarnings, PlotSpec, RenderResult, Slice, TabState, ValueInfo } from "./api";
-import { deepMerge, isEmptyObject } from "./util";
+import { isEmptyObject } from "./util";
 import { copyPng } from "./clipboard";
 import { ConfirmDialog, ConfirmRequest } from "./menu";
 import { useToast } from "./toast";
 import { copyPath } from "./fileActions";
 import { Icon } from "./icons";
 import { MeasuringStatus } from "./MeasuringStatus";
-import { HelpLink } from "./help";
 import { useDiskVersion } from "./watch";
 
 interface Props {
@@ -64,9 +64,17 @@ export default function FileView(props: Props) {
   const toast = useToast();
   const [info, setInfo] = useState<FileInfo | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [spec, setSpec] = useState<PlotSpec>(initialState?.spec ?? {});
-  const [preset, setPreset] = useState<string | null>(initialState?.preset ?? null);
-  const [override, setOverride] = useState<JsonObject>(initialState?.override ?? {});
+  // The unsaved changes over the saved view, with undo and redo over all of them (20.2 point 7,
+  // 20a §6, §7.2); a key set to null removes a saved setting (figureState.ts).
+  const started: Changes = { spec: (initialState?.spec ?? {}) as Record<string, unknown>, preset: initialState?.preset ?? null, override: (initialState?.override ?? {}) as JsonObject };
+  const [history, setHistory] = useState<History<Changes>>({ past: [], now: started, future: [] });
+  const changes = history.now;
+  const from = useRef<{ label: string; changes: Changes } | null>(initialState?.from ? { label: initialState.from, changes: started } : null);
+  const change = useCallback((fn: (c: Changes) => Changes) => setHistory((h) => step(h, fn(h.now))), []);
+  const restart = useCallback((c: Changes = NO_CHANGES) => {
+    from.current = null;
+    setHistory({ past: [], now: c, future: [] });
+  }, []);
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
 
   // Keep the App informed of the unsaved settings and the file version they were made on (they
@@ -75,11 +83,11 @@ export default function FileView(props: Props) {
   onStateChangeRef.current = onStateChange;
   const shownVersion = info ? info.version : initialState?.version;
   useEffect(() => {
-    onStateChangeRef.current?.({ spec, preset, override, version: shownVersion });
-  }, [spec, preset, override, shownVersion]);
+    onStateChangeRef.current?.({ spec: changes.spec as PlotSpec, preset: changes.preset, override: changes.override, version: shownVersion, from: from.current?.label });
+  }, [changes, shownVersion]);
   // The settings as they are now, for code that runs later (a reload after a change on disk).
-  const unsavedRef = useRef({ spec, preset, override });
-  unsavedRef.current = { spec, preset, override };
+  const unsavedRef = useRef(changes);
+  unsavedRef.current = changes;
   const [result, setResult] = useState<RenderResult | null>(null);
   const [renderError, setRenderError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -116,15 +124,11 @@ export default function FileView(props: Props) {
 
   const dropUnsaved = useCallback(
     (shown: FileInfo, why: string) => {
-      const { spec, preset, override } = unsavedRef.current;
-      const unsaved = Object.keys(spec).length > 0 || !isEmptyObject(override) || (preset !== null && preset !== (shown.style_name ?? null));
-      if (!unsaved) return;
-      setSpec({});
-      setPreset(null);
-      setOverride({});
+      if (!changesAnything(unsavedRef.current, shown.plot as Record<string, unknown> | null, shown.style)) return;
+      restart();
       toast(`${baseName(path)} ${why}, so your unsaved plot settings were dropped.`, "warning");
     },
-    [path, toast],
+    [path, toast, restart],
   );
 
   useEffect(() => {
@@ -190,6 +194,23 @@ export default function FileView(props: Props) {
     if (madeOn && info.version && madeOn !== info.version) dropUnsaved(info, "was changed on disk while this tab was being moved");
   }, [info, initialState, dropUnsaved]);
 
+  // ---- what is shown: the saved view with the changes over it, sent whole (20a §7.2)
+  const savedSpec = (info?.plot ?? {}) as Record<string, unknown>;
+  const savedStyle = (info?.style ?? {}) as JsonObject;
+  // Another plot than the saved one (other values or plot type): the saved labels, annotations,
+  // limits and curve looks were made for that one, so they are left out (and the notes say so).
+  const otherPlot =
+    !!info?.plot &&
+    ((changes.spec.kind !== undefined && changes.spec.kind !== null && changes.spec.kind !== savedSpec.kind) ||
+      (Array.isArray(changes.spec.values) && !same(changes.spec.values, savedSpec.values)));
+  const forThatPlot = otherPlot ? PLOT_OWN_KEYS.filter((k) => savedSpec[k] !== undefined && !(k in changes.spec)) : [];
+  const wholeSpec = useMemo(() => {
+    const s = specWith(savedSpec, changes.spec) as PlotSpec;
+    for (const k of forThatPlot) delete (s as Record<string, unknown>)[k];
+    return s;
+  }, [info, changes.spec, forThatPlot.join()]); // eslint-disable-line react-hooks/exhaustive-deps
+  const wholeStyle = useMemo(() => styleWith(savedStyle, changes.override), [info, changes.override]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Re-render whenever the view settings change (debounced; stale responses are dropped).
   // Single numbers (values without axes) aren't plotted; a file with nothing else shows a list.
   const onlyNumbers = !!info && info.values.every((v) => drawnAxesOf(v).length === 0);
@@ -200,7 +221,7 @@ export default function FileView(props: Props) {
     const id = window.setTimeout(async () => {
       setBusy(true);
       try {
-        const r = await api.render(path, spec, preset, isEmptyObject(override) ? null : override);
+        const r = await api.render(path, wholeSpec, changes.preset, wholeStyle, null, true);
         if (seq === renderSeq.current) {
           setResult(r);
           setRenderError(null);
@@ -212,7 +233,7 @@ export default function FileView(props: Props) {
       }
     }, 120);
     return () => window.clearTimeout(id);
-  }, [plotted, info, onlyNumbers, path, spec, preset, override, styleRevision]);
+  }, [plotted, info, onlyNumbers, path, wholeSpec, wholeStyle, changes.preset, styleRevision]);
 
   const imgUrl = useMemo(() => {
     if (!result) return null;
@@ -222,23 +243,48 @@ export default function FileView(props: Props) {
     if (imgUrl) URL.revokeObjectURL(imgUrl);
   }, [imgUrl]);
 
-  const update = (patch: PlotSpec) => setSpec((s) => ({ ...s, ...patch }));
+  // A change of the plot settings: undefined (automatic) removes the key.
+  const update = (patch: PlotSpec) =>
+    change((c) => ({ ...c, spec: { ...c.spec, ...Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, v === undefined ? null : v])) } }));
+  const setStyle = (wanted: JsonObject) => change((c) => ({ ...c, override: styleChanges(savedStyle, wanted) }));
+  const setStyleAt = (p: string[], v: unknown) => setStyle(setAt(wholeStyle as LayerJsonObject, p, v as LayerJson | undefined) as JsonObject);
+  const setPreset = (p: string | null) => change((c) => ({ ...c, preset: p }));
+
+  // Undo / Redo from the keyboard, when not typing in a field (a field has its own undo)
+  const viewRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = viewRef.current;
+    if (!el) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      // this tab, on show (other tabs and pages are hidden), and not typing in a field or window
+      if (!el.isConnected || el.closest("[hidden]") || el.offsetParent === null) return;
+      const t = e.target as HTMLElement;
+      if (t.closest("input, textarea, select, .cm-editor, [contenteditable], .floating, dialog")) return;
+      const k = e.key.toLowerCase();
+      if (k === "z" && !e.shiftKey) setHistory(undo);
+      else if (k === "y" || (k === "z" && e.shiftKey)) setHistory(redo);
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
 
   // Export: the system's "Save as" dialog; where there is none (501), a browser download.
   const doExport = async (fmt: string) => {
-    const style = isEmptyObject(override) ? null : override;
     try {
       let saved: string;
       let warnings: string[];
       try {
-        const r = await api.saveFigure(path, spec, preset, style, fmt);
+        const r = await api.saveFigure(path, wholeSpec, changes.preset, wholeStyle, fmt, true);
         if (r.path === null) return; // cancelled
         saved = r.path;
         warnings = r.warnings;
       } catch (e) {
         if (!(e instanceof ApiError && e.status === 501)) throw e;
         toast(`${e.message}.`);
-        saved = await api.exportFigure(path, spec, preset, style, fmt);
+        saved = await api.exportFigure(path, wholeSpec, changes.preset, wholeStyle, fmt, true);
         warnings = lastDownloadWarnings;
       }
       if (fmt === "jpg")
@@ -254,30 +300,39 @@ export default function FileView(props: Props) {
   // Copy picture: the exported PNG on the clipboard.
   const copyFigure = async () => {
     try {
-      await copyPng(figurePng(path, spec, preset, isEmptyObject(override) ? null : override));
+      await copyPng(figurePng(path, wholeSpec, changes.preset, wholeStyle, true));
       toast("Picture copied: paste it into slides, a chat or your notes.");
     } catch (e) {
       onError(`${(e as Error).message}.`);
     }
   };
 
-  // Save the view into the file. `overwrite`: even if the file changed since this tab loaded it.
-  const saveToFile = async (overwrite = false) => {
+  // Save the view into the file: what is shown, replacing the saved view. `overwrite`: even if the
+  // file changed since this tab loaded it; `asked`: replacing a saved view of another plot was confirmed.
+  const saveToFile = async (overwrite = false, asked = false) => {
     if (!result || !info) return;
-    const { slices: _slices, ...savedSpec } = result.spec;
+    const { slices: _slices, ...savedNow } = result.spec;
     void _slices;
-    const newStyle = deepMerge(info.style ?? {}, override);
+    if (!asked && info.plot && otherPlot) {
+      const describe = (s: PlotSpec) => `${(s.values ?? []).join(", ") || "automatic"}, ${KIND_NAMES[s.kind ?? "auto"] ?? s.kind}`;
+      setConfirm({
+        title: "Replace the saved view?",
+        text: `The file's saved view is another plot (${describe(info.plot as PlotSpec)}). Replace it with this one (${describe(savedNow)})?`,
+        action: "Replace",
+        onConfirm: () => saveToFile(overwrite, true),
+      });
+      return;
+    }
     saving.current = true;
     try {
       const updated = await api.saveFilePlot(path, {
-        spec: savedSpec,
-        style: isEmptyObject(newStyle) ? null : newStyle,
-        style_name: preset ?? info.style_name ?? null,
+        spec: savedNow,
+        style: isEmptyObject(wholeStyle) ? null : wholeStyle,
+        style_name: changes.preset ?? info.style_name ?? null,
         if_version: overwrite ? null : info.version,
       });
       setInfo(updated);
-      setOverride({});
-      setSpec({});
+      restart();
       toast("Saved this view into the file. It opens like this from now on, on any computer.");
     } catch (e) {
       if (e instanceof ApiError && e.status === 409 && e.message.includes("changed since you opened it")) {
@@ -289,13 +344,11 @@ export default function FileView(props: Props) {
             "changes here are dropped). Cancel keeps your changes here, unsaved.",
           action: "Overwrite",
           danger: true,
-          onConfirm: () => saveToFile(true),
+          onConfirm: () => saveToFile(true, true),
           secondary: {
             label: "Reload",
             onClick: async () => {
-              setSpec({});
-              setPreset(null);
-              setOverride({});
+              restart();
               await loadInfo();
             },
           },
@@ -312,9 +365,7 @@ export default function FileView(props: Props) {
     saving.current = true;
     try {
       setInfo(await api.saveFilePlot(path, { spec: null, style: null, style_name: null }));
-      setSpec({});
-      setPreset(null);
-      setOverride({});
+      restart();
       toast("Removed the saved view from the file.");
     } catch (e) {
       onError((e as Error).message);
@@ -336,9 +387,20 @@ export default function FileView(props: Props) {
 
   const resolved = result?.spec;
   const hasSaved = !!(info.plot || info.style || info.style_name);
+  const changed = changesAnything(changes, savedSpec, savedStyle);
+  const look = changes.preset
+    ? `'${changes.preset}'`
+    : result?.style_saved
+      ? `'${info.style_name ?? "the style"}' (saved in the file)`
+      : `'${result?.preset || info.style_name || defaultStyle}'`;
+  const notes = [
+    ...(forThatPlot.length ? [`The saved ${forThatPlot.map((k) => PLOT_OWN_NAMES[k]).join(", ")} ${forThatPlot.length > 1 ? "are" : "is"} for another plot: not shown (Back to saved view shows them).`] : []),
+    ...(info.warnings ?? []),
+    ...(!renderError && result ? result.warnings : []),
+  ];
 
   return (
-    <div className="file-view">
+    <div className="file-view" ref={viewRef}>
       {locked && (
         <div className="warn-box" role="status">
           🔒 {locked}
@@ -386,92 +448,88 @@ export default function FileView(props: Props) {
       )}
 
       {plotted && !onlyNumbers && (
-        <div className="plot-area">
-          <PlotControls
-            info={info}
-            resolved={resolved}
-            update={update}
-            styles={styles}
-            defaultStyle={defaultStyle}
-            preset={result?.preset ?? preset}
-            setPreset={setPreset}
-            override={override}
-            setOverride={setOverride}
+        <>
+          <ViewLine
+            base={info.plot ? "saved" : "automatic"}
+            from={from.current?.label ?? null}
+            changed={changed}
+            changedSinceFrom={!!from.current && !same(from.current.changes, changes)}
+            look={look}
+            canUndo={history.past.length > 0}
+            canRedo={history.future.length > 0}
+            onUndo={() => setHistory(undo)}
+            onRedo={() => setHistory(redo)}
+            onBack={() => {
+              from.current = null;
+              change(() => NO_CHANGES);
+            }}
+            onSave={() => saveToFile()}
+            onRemove={clearSaved}
+            saveDisabled={!result ? "Wait for the figure" : locked ?? null}
           />
-          <div className="figure-col">
-            <div className="figure-toolbar">
-              <label>
-                Zoom{" "}
-                <select value={zoom} onChange={(e) => setZoom(e.target.value)}>
-                  {ZOOMS.map(([v, l]) => (
-                    <option key={v} value={v}>
-                      {l}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {result && (
-                <span className="muted small">
-                  {result.size_mm[0]} × {result.size_mm[1]} mm
-                </span>
-              )}
-              {busy && <span className="muted small">Rendering…</span>}
-              <span className="spacer" />
-              <span className="muted small">Export:</span>
-              <button onClick={() => doExport("pdf")}>PDF</button>
-              <button onClick={() => doExport("svg")}>SVG</button>
-              <button onClick={() => doExport("png")}>PNG</button>
-              <button onClick={() => doExport("jpg")} title="Blurs thin lines and text a little; prefer PDF or PNG">JPG</button>
-              <button onClick={copyFigure} title="The figure as PNG on the clipboard, as Export makes it: paste it into slides or a chat">
-                Copy picture
-              </button>
-            </div>
-            {renderError && <div className="error-box">{renderError}</div>}
-            {(() => {
-              const notes = [...(info.warnings ?? []), ...(!renderError && result ? result.warnings : [])];
-              return notes.length ? (
-                <ul className="warn-box" aria-label="Notes about this plot">
-                  {notes.map((w) => (
-                    <li key={w}>{w}</li>
-                  ))}
-                </ul>
-              ) : null;
-            })()}
-            <div className={"figure" + (zoom === "fit" ? " fit" : "")}>
-              {imgUrl && result && (
-                <img
-                  src={imgUrl}
-                  alt={`Plot of ${(resolved?.values ?? []).join(", ")} from ${info.name}`}
-                  style={zoom === "fit" ? undefined : { width: result.size_mm[0] * MM_TO_PX * Number(zoom) }}
-                />
-              )}
-            </div>
-            <div className="save-row">
-              <button
-                onClick={() => saveToFile()}
-                disabled={!result || !!locked}
-                title={locked ?? "Store the plot settings and style changes inside the .lbd file"}
-              >
-                Save this view to the file
-              </button>
-              <button
-                onClick={() => {
-                  setSpec({});
-                  setPreset(null);
-                  setOverride({});
-                }}
-              >
-                Reset
-              </button>
-              {hasSaved && (
-                <button className="subtle" onClick={clearSaved}>
-                  Remove saved view
+          {!hasSaved && !changed && null}
+          {notes.length > 0 && (
+            <ul className="warn-box" aria-label="Notes about this plot">
+              {notes.map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+          )}
+          <div className="plot-area figure-page">
+            <FigureControls
+              info={info}
+              resolved={resolved}
+              update={update}
+              styles={styles}
+              defaultStyle={defaultStyle}
+              preset={changes.preset}
+              setPreset={setPreset}
+              style={wholeStyle}
+              setStyle={setStyle}
+              setStyleAt={setStyleAt}
+              result={result}
+            />
+            <div className="figure-col">
+              <div className="figure-toolbar">
+                <label>
+                  Zoom{" "}
+                  <select value={zoom} onChange={(e) => setZoom(e.target.value)}>
+                    {ZOOMS.map(([v, l]) => (
+                      <option key={v} value={v}>
+                        {l}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {result && (
+                  <span className="muted small">
+                    {result.size_mm[0]} × {result.size_mm[1]} mm
+                  </span>
+                )}
+                {busy && <span className="muted small">Rendering…</span>}
+                <span className="spacer" />
+                <span className="muted small">Export:</span>
+                <button onClick={() => doExport("pdf")}>PDF</button>
+                <button onClick={() => doExport("svg")}>SVG</button>
+                <button onClick={() => doExport("png")}>PNG</button>
+                <button onClick={() => doExport("jpg")} title="Blurs thin lines and text a little; prefer PDF or PNG">JPG</button>
+                <button onClick={copyFigure} title="The figure as PNG on the clipboard, as Export makes it: paste it into slides or a chat">
+                  Copy picture
                 </button>
-              )}
-              {hasSaved && <span className="muted small">This file has a saved view.</span>}
+              </div>
+              {renderError && <div className="error-box">{renderError}</div>}
+              <div className={"figure" + (zoom === "fit" ? " fit" : "")}>
+                {imgUrl && result && (
+                  <img
+                    src={imgUrl}
+                    alt={`Plot of ${(resolved?.values ?? []).join(", ")} from ${info.name}`}
+                    style={zoom === "fit" ? undefined : { width: result.size_mm[0] * MM_TO_PX * Number(zoom) }}
+                  />
+                )}
+              </div>
             </div>
           </div>
-        </div>
+        </>
       )}
 
       <div className="info-toggle">
@@ -485,176 +543,14 @@ export default function FileView(props: Props) {
   );
 }
 
-// ---- controls -------------------------------------------------------------------------
-
-interface ControlsProps {
-  info: FileInfo;
-  resolved: PlotSpec | undefined;
-  update: (p: PlotSpec) => void;
-  styles: string[];
-  defaultStyle: string;
-  preset: string | null;
-  setPreset: (p: string | null) => void;
-  override: JsonObject;
-  setOverride: (o: JsonObject) => void;
-}
-
-function PlotControls({ info, resolved, update, styles, defaultStyle, preset, setPreset, override, setOverride }: ControlsProps) {
-  const [showStyle, setShowStyle] = useState(false);
-  const [showLabels, setShowLabels] = useState(false);
-  const [showAnn, setShowAnn] = useState(false);
-  const [showForm, setShowForm] = useState(false);
-  const annotations = resolved?.annotations;
-
-  if (!resolved) return <div className="controls muted small">Preparing…</div>;
-
-  const kind = resolved.kind ?? "auto";
-  const kindRow = kindOf(kind);
-  const KindDisplay = kindRow.display; // the plot type's look options (16.47)
-
-  const figure = (override.figure ?? {}) as JsonObject;
-  const setFigure = (key: string, val: string) => {
-    const f = { ...figure };
-    if (val === "") delete f[key];
-    else f[key] = Number(val);
-    const o = { ...override, figure: f };
-    if (isEmptyObject(f)) delete (o as JsonObject).figure;
-    setOverride(o);
-  };
-
-
-  return (
-    <div className="controls">
-      <fieldset>
-        <legend>
-          Data <HelpLink page="viewer/plotting.html" topic="plot controls" />
-        </legend>
-        <DataForm page="figure" info={info} kind={kind} spec={resolved} update={update} scales />
-      </fieldset>
-
-      {KindDisplay && (
-        <fieldset aria-label="Display">
-          <legend>Display</legend>
-          <KindDisplay info={info} spec={resolved} resolved={resolved} update={update} page="figure" />
-        </fieldset>
-      )}
-
-      <fieldset>
-        <legend>
-          <button className="link" onClick={() => setShowLabels((s) => !s)} aria-expanded={showLabels}>
-            {showLabels ? "▾" : "▸"} Labels
-          </button>
-        </legend>
-        {showLabels && (
-          <>
-            {(
-              [
-                ["title", "Title"],
-                ["x_label", "Horizontal axis label"],
-                ["y_label", "Vertical axis label"],
-                ...(kind === "heatmap" || kind === "matrix" || (kind === "scatter" && resolved.color) ? [["z_label", "Colour bar label"]] : []),
-              ] as [keyof PlotSpec, string][]
-            ).map(([key, label]) => (
-              // keyed on the current value so Reset refreshes the uncontrolled input
-              <label key={`${key}:${(resolved[key] as string | undefined) ?? ""}`} className="field">
-                <span>{label}</span>
-                <input
-                  defaultValue={(resolved[key] as string | undefined) ?? ""}
-                  placeholder="automatic"
-                  onBlur={(e) => update({ [key]: e.target.value || undefined } as PlotSpec)}
-                  onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-                />
-              </label>
-            ))}
-            <p className="muted small">Units are added automatically.</p>
-          </>
-        )}
-      </fieldset>
-
-      <fieldset>
-        <legend>
-          Style <HelpLink page="styles/settings.html" topic="style settings" />
-        </legend>
-        <label className="field">
-          <span>Preset</span>
-          <select value={preset ?? defaultStyle} onChange={(e) => setPreset(e.target.value)}>
-            {styles.map((s) => (
-              <option key={s} value={s}>
-                {s}
-                {s === defaultStyle ? " (default)" : ""}
-                {s === info.style_name ? " (file)" : ""}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div className="field inline">
-          <label className="mini">
-            Width mm
-            <input type="number" min={10} max={1000} value={(figure.width_mm as number | undefined) ?? ""} placeholder="preset" onChange={(e) => setFigure("width_mm", e.target.value)} />
-          </label>
-          <label className="mini">
-            Height mm
-            <input type="number" min={10} max={1000} value={(figure.height_mm as number | undefined) ?? ""} placeholder="preset" onChange={(e) => setFigure("height_mm", e.target.value)} />
-          </label>
-          <label className="mini" title="Resolution of PNG and JPG exports (the preview is unaffected)">
-            DPI (PNG/JPG)
-            <input type="number" min={50} max={2400} step={50} value={(figure.dpi as number | undefined) ?? ""} placeholder="preset" onChange={(e) => setFigure("dpi", e.target.value)} />
-          </label>
-        </div>
-        <div className="row">
-          <button onClick={() => setShowForm(true)} title="Every style setting, with where its value comes from">
-            All style settings…
-          </button>
-          <button onClick={() => setShowStyle(true)} title="This file's style changes, on top of the preset, as JSON">
-            Style changes as JSON…
-          </button>
-          <button onClick={() => setShowAnn(true)} title="Lines, text, arrows and shapes on the plot, as JSON">
-            Annotations as JSON…{annotations && annotations.length ? ` (${annotations.length})` : ""}
-          </button>
-        </div>
-        {showForm && (
-          <StyleWindow
-            preset={preset}
-            defaultStyle={defaultStyle}
-            fileStyleName={info.style_name}
-            fileStyleBase={info.style_base ?? null}
-            fileStyle={info.style}
-            changes={override}
-            onChange={setOverride}
-            onClose={() => setShowForm(false)}
-          />
-        )}
-        {showStyle && (
-          <JsonWindow
-            id="file-style-json"
-            title="Style changes for this file"
-            holds="style"
-            value={override}
-            check={(v) => {
-              if (typeof v !== "object" || v === null || Array.isArray(v)) return Promise.reject(new Error("The style must be a JSON object { … }"));
-              return api.checkStyle(v as JsonObject);
-            }}
-            onApply={(v) => setOverride(v as JsonObject)}
-            onClose={() => setShowStyle(false)}
-            hint="Same keys as on the Styles page; applied on top of the preset. Ctrl+Space suggests."
-          />
-        )}
-        {showAnn && (
-          <JsonWindow
-            id="file-annotations-json"
-            title="Annotations"
-            holds="annotations"
-            value={annotations ?? []}
-            check={(v) => api.checkAnnotations(v)}
-            onApply={(v) => update({ annotations: v as PlotSpec["annotations"] })}
-            onClose={() => setShowAnn(false)}
-            hint="matplotlib methods or patches (units shown on the axes), or marks (the data's own unit). Ctrl+Space suggests."
-          />
-        )}
-      </fieldset>
-    </div>
-  );
-}
+// Plot settings made for one plot (its labels, marks, ranges, curve looks): left out when another
+// plot is shown (20.2 point 7).
+const PLOT_OWN_KEYS = ["title", "x_label", "y_label", "z_label", "right_label", "annotations", "limits", "ticks", "curves"] as const;
+const KIND_NAMES: Record<string, string> = { auto: "automatic", curve: "curves", heatmap: "map", scatter: "scatter", matrix: "matrix", bars: "bars", bars3d: "3D bars", histogram: "histogram" };
+const PLOT_OWN_NAMES: Record<string, string> = {
+  title: "title", x_label: "horizontal label", y_label: "vertical label", z_label: "colour bar label", right_label: "right label",
+  annotations: "annotations", limits: "limits", ticks: "ticks", curves: "curve looks",
+};
 
 // ---- file details ---------------------------------------------------------------------------
 

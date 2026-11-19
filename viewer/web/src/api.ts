@@ -393,6 +393,8 @@ export interface TabState {
   override: JsonObject;
   /** The file's version these settings were made on: if the file changed since, they are dropped. */
   version?: string | null;
+  /** Where the changes came from, e.g. "Explore" (Open in Figure): the View line says so. */
+  from?: string;
 }
 
 export interface DirListing {
@@ -1153,8 +1155,10 @@ export const api = {
   changes: (files: string[], dirs: string[]) => call<Changes>("POST", "/api/changes", { files, dirs }),
   search: (root: string, q: string) => call<SearchResult>("GET", "/api/search", undefined, { root, q }),
   file: (path: string) => call<FileInfo>("GET", "/api/file", undefined, { path }),
-  render: (path: string, spec: PlotSpec | null, preset: string | null, style: JsonObject | null, styleFile?: string | null) =>
-    call<RenderResult>("POST", "/api/render", { path, spec, preset, style, style_file: styleFile ?? null }),
+  /** `whole`: spec and style are the whole plot settings and the file's own style as shown (the
+   *  Figure page), not changes over the file's saved ones. */
+  render: (path: string, spec: PlotSpec | null, preset: string | null, style: JsonObject | null, styleFile?: string | null, whole = false) =>
+    call<RenderResult>("POST", "/api/render", { path, spec, preset, style, style_file: styleFile ?? null, whole }),
   /** An axis' values in full, e.g. to jump to the point nearest a typed value. */
   axis: (path: string, name: string) => call<AxisValues>("GET", "/api/axis", undefined, { path, name }),
   imageInfo: (path: string) => call<ImageInfo>("GET", "/api/image/info", undefined, { path }),
@@ -1307,12 +1311,12 @@ export const api = {
 
   /** Export a figure with the system's "Save as" dialog (data file's folder, name filled in).
    *  `path` is null if the user cancelled. 501: no dialog on this system, use exportFigure. */
-  saveFigure: (path: string, spec: PlotSpec | null, preset: string | null, style: JsonObject | null, format: string) =>
-    call<{ path: string | null; warnings: string[] }>("POST", "/api/export/save", { path, spec, preset, style, format }),
+  saveFigure: (path: string, spec: PlotSpec | null, preset: string | null, style: JsonObject | null, format: string, whole = false) =>
+    call<{ path: string | null; warnings: string[] }>("POST", "/api/export/save", { path, spec, preset, style, format, whole }),
 
   /** Export a figure and hand it to the browser as a download. */
-  async exportFigure(path: string, spec: PlotSpec | null, preset: string | null, style: JsonObject | null, format: string) {
-    return download("/api/export", "POST", { path, spec, preset, style, format }, `figure.${format}`);
+  async exportFigure(path: string, spec: PlotSpec | null, preset: string | null, style: JsonObject | null, format: string, whole = false) {
+    return download("/api/export", "POST", { path, spec, preset, style, format, whole }, `figure.${format}`);
   },
 };
 
@@ -1340,11 +1344,11 @@ function parseWarnings(header: string | null): string[] {
 
 /** Fetch a file from the API and hand it to the browser as a download. Returns the file name. */
 /** The figure as PNG bytes (Figure's Copy picture), as Export makes it. */
-export async function figurePng(path: string, spec: PlotSpec | null, preset: string | null, style: JsonObject | null): Promise<Blob> {
+export async function figurePng(path: string, spec: PlotSpec | null, preset: string | null, style: JsonObject | null, whole = false): Promise<Blob> {
   const r = await fetch("/api/export", {
     method: "POST",
     headers: { "X-LBD-Token": token, "Content-Type": "application/json" },
-    body: JSON.stringify({ path, spec, preset, style, format: "png" }),
+    body: JSON.stringify({ path, spec, preset, style, format: "png", whole }),
   });
   if (!r.ok) throw new ApiError(r.status, await errorText(r));
   return r.blob();
