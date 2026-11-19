@@ -331,11 +331,13 @@ def test_nan_on_series_axis_does_not_crash():
     rnd.build_figure(d, resolve_spec(d, {"kind": "curve"}), Style())
 
 
-def test_mixed_units_warn():
+def test_mixed_units_go_on_two_axes():
     d = sweep()
     d.add_value("V", np.ones((5, 21)), axes=["power", "freq"], unit="V")
-    with pytest.warns(RenderWarning, match="different units"):
-        draw(d, {"kind": "curve", "values": ["T", "V"], "series": "none"})
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")                 # no note that the axis shows no unit
+        fig = lp.plot(d, "curve", ["T", "V"], series="none")
+    assert lp.right_axis(fig.axes[0]) is not None
 
 
 def test_log_scale_with_non_positive_data_warns():

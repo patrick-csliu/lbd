@@ -252,9 +252,9 @@ def test_quick():
     assert len(fig.axes) == 2
 
 
-def test_two_units_on_one_vertical_axis_say_so_only_where_there_is_one_axis():
-    """16.51: a figure has one vertical axis, so two units get a note; Explore puts the second on
-    a right-hand axis (`two_axes`), so it gets none."""
+def test_two_units_get_a_right_hand_axis_without_a_note():
+    """20.1 (was 16.51's note): a figure puts the second unit on a right-hand axis, as Explore does
+    (`two_axes`, its own); neither says the axis shows no unit."""
     import warnings
 
     import numpy as np
@@ -265,11 +265,10 @@ def test_two_units_on_one_vertical_axis_say_so_only_where_there_is_one_axis():
     d.add_value("a", np.arange(5.0), axes="t", unit="V")
     d.add_value("b", np.arange(5.0), axes="t", unit="K")
     spec = rnd.resolve_spec(d, {"kind": "curve", "values": ["a", "b"]})
-    with pytest.warns(rnd.RenderWarning, match="different units"):
-        rnd.prepare_curves(d, spec, lp.load_style())
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        rnd.prepare_curves(d, spec, lp.load_style(), two_axes=True)
+        assert rnd.prepare_curves(d, spec, lp.load_style()).right["lines"] == [1]
+        assert rnd.prepare_curves(d, spec, lp.load_style(), two_axes=True).right is None
 
 
 def _ms_and_volts():

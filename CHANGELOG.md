@@ -16,6 +16,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   without it, with a warning, and keeps it for Explore, which still has them all. Their style
   settings (`figure.axes.histogram`, `figure.axes.scatter.sides_*`) are gone; the style format is
   version 3 (version 2 files are read as before).
+- **Figures of curves with two units get a right-hand axis** (`lp.plot`, the Figure page, exports),
+  as Explore draws them: the second unit's curves on a second matplotlib Axes with its own numbers
+  and unit prefix, dashed, one legend for both sides. Before, one axis without a unit and a
+  warning. A third unit is now an error (plot it in another figure) instead of that warning.
 - **A new scatter plot starts the same everywhere**: `lp.plot(d, "scatter", …)` (and an export
   without a saved view) now starts as LBD Viewer's pages do: an axis with names for its points
   (e.g. the prepared state) gives the colours, the longest other axis goes in whole, the rest are
@@ -100,6 +104,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **Live updates are paced** (Explore): a file being measured is drawn again only once its last
   picture is shown, and then after a pause of at least 2 s or twice as long as that picture took.
   A large file no longer keeps the panel redrawing without a stop.
+- **The right-hand axis, chosen**: plot settings `right` (which values go right; also two values of
+  one unit with very different ranges), `right_label`, `right_scale`, `limits.right`,
+  `ticks.right`, calls `"on": "right_axes"`; style `figure.axes.right_axis` (`match_color`,
+  `linestyle`); `lp.right_axis(ax)` gives that Axes for your own changes.
 - **Marks in the data's own unit** (annotations `{"mark": "vline", "x": …}`, `hline`, `span`,
   `text`, `arrow`, `letter`): what the Figure page will place by clicking; their positions are in the
   plotted base unit, so a mark stays on the same data when the unit prefix shown changes.

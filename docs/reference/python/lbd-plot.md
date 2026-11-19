@@ -85,12 +85,17 @@ For figures you draw with matplotlib yourself.
 |---|---|
 | an `lbd.Dataset` or an `.lbd` file | [`plot`][lbd.plot.plot] |
 | plain arrays | [`quick`][lbd.plot.quick] |
+| the right-hand axis `plot` drew (curves of two units) | [`right_axis`][lbd.plot.right_axis] |
 
 ::: lbd.plot.plot
     options:
       heading_level: 3
 
 ::: lbd.plot.quick
+    options:
+      heading_level: 3
+
+::: lbd.plot.right_axis
     options:
       heading_level: 3
 

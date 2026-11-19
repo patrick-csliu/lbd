@@ -53,7 +53,9 @@ _COMPRESS_MIN_SIZE = 1024
 PLOT_SPEC_KEYS = frozenset({"kind", "values", "complex", "x", "y", "series", "color", "index", "x_scale",
                             "y_scale", "title", "x_label", "y_label", "z_label", "annotations", "all", "options",
                             # plan 20a §12: positions in the plotted base unit
-                            "limits", "ticks", "curves"})
+                            "limits", "ticks", "curves",
+                            # plan 20.1: the right-hand axis of curves
+                            "right", "right_label", "right_scale"})
 _INT64 = np.iinfo(np.int64)
 
 PathLike = Union[str, "os.PathLike[str]"]

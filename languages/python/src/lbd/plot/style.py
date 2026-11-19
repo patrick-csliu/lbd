@@ -9,6 +9,7 @@
     │       ├── axis             both XAxis and YAxis: label, ticks, minor ticks
     │       ├── xaxis / yaxis    optional overrides of `axis` for one of them
     │       ├── grid, legend
+    │       ├── right_axis       the second Axes beside it (values of a second unit)
     │       ├── colors           colour cycle
     │       └── lines, scatter, image (+ colorbar)   defaults of the plotted elements
     └── quantities             fixed scales per quantity (LBD-specific)
@@ -216,6 +217,14 @@ class LinesStyle(_Model):
     marker_size_pt: float = Field(3.5, gt=0, le=30, description="Marker size")
 
 
+class RightAxisStyle(_Model):
+    """The right-hand axis (`figure.axes.right_axis`): a second matplotlib Axes beside the plot, for
+    values of a second unit. Its ticks, frame and fonts are those of `axis` / `yaxis`.
+    """
+    match_color: bool = Field(True, description="With one curve on it: its axis line, ticks and label in that curve's colour")
+    linestyle: Literal["-", "--", ":", "-."] = Field("--", description="Line style of its curves (readable in greyscale)")
+
+
 class ScatterStyle(_Model):
     """Markers of scatter plots (`figure.axes.scatter`).
     """
@@ -289,6 +298,7 @@ class AxesStyle(_Model):
     colors: List[Color] = Field(default_factory=lambda: list(DEFAULT_COLORS), min_length=1, json_schema_extra={"x-list-of": "color"},
                                 description="Colour cycle (default: Okabe-Ito, ordered to differ in greyscale)")
     lines: LinesStyle = Field(default_factory=LinesStyle, description="Curves")
+    right_axis: RightAxisStyle = Field(default_factory=RightAxisStyle, description="The right-hand axis (values of a second unit)")
     scatter: ScatterStyle = Field(default_factory=ScatterStyle, description="Scatter markers")
     matrix: MatrixStyle = Field(default_factory=MatrixStyle, description="Matrix: cells with their numbers")
     bars: BarsStyle = Field(default_factory=BarsStyle, description="Bars")

@@ -584,7 +584,9 @@ def plot(data, kind: Optional[str] = None, values: Union[None, str, Sequence[str
     **spec
         Plot settings: `complex` (`abs`, `db`, `phase`, `phase_deg`, `phase_unwrap`,
         `phase_deg_unwrap`, `real`, `imag`, and `iq` for scatter), `x`, `y`, `series`, `color`, `index`, `x_scale`, `y_scale`, `title`,
-        `x_label`, `y_label`, `z_label`. See the plot settings page of the documentation.
+        `x_label`, `y_label`, `z_label`, and for curves `right` (the values on a right-hand axis;
+        default: those of a second unit), `right_label`, `right_scale`. See the plot settings page
+        of the documentation.
 
     Returns
     -------
@@ -658,6 +660,31 @@ def plot(data, kind: Optional[str] = None, values: Union[None, str, Sequence[str
             raise TypeError(f"ax must be a matplotlib Axes, not {type(ax).__name__}")
         _r.build_figure(d, resolved, s, ax=ax)
         return ax
+
+
+def right_axis(ax):
+    """The right-hand axis that [`plot`][lbd.plot.plot] drew beside `ax`, or None.
+
+    Curves of two units get a second matplotlib Axes on the right (the values of the first
+    value's unit on the left, the others on the right; or the values in `right=[...]`). Use it
+    for your own changes to that side.
+
+    Parameters
+    ----------
+    ax : matplotlib Axes
+        The plot's axes (`fig.axes[0]` of a figure from `plot`, or the `ax` you passed).
+
+    Returns
+    -------
+    matplotlib Axes or None
+        The right-hand Axes, or None when the plot has one vertical axis.
+
+    Examples
+    --------
+    >>> fig = lp.plot(d, "curve", ["V", "I"])        # volts left, amperes right
+    >>> lp.right_axis(fig.axes[0]).set_ylim(0, 5)    # in the numbers shown (mA)
+    """
+    return _r.right_axis(ax)
 
 
 def _style_for(d: "lbd.Dataset", style: StyleLike, file_style: bool) -> Style:

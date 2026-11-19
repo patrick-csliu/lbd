@@ -121,6 +121,13 @@ empty means none.
 
 {{ style_table("LinesStyle") }}
 
+### Right-hand axis
+
+`figure.axes.right_axis` — the second Axes beside the plot when curves have two units (or the plot
+setting `right` chooses values for it). Its ticks, frame and fonts are those of `axis` / `yaxis`.
+
+{{ style_table("RightAxisStyle") }}
+
 ### Scatter
 
 `figure.axes.scatter` — markers of [scatter plots](plot-settings.md).

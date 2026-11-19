@@ -30,6 +30,7 @@ from .api import (
     list_styles,
     load_style,
     plot,
+    right_axis,
     prefix,
     quick,
     save,
@@ -44,7 +45,7 @@ from .units import PREFIXES, UnitWarning
 from .whole import Group, groups
 
 __all__ = [
-    "activate", "apply", "axis_label", "default_style", "list_styles", "load_style", "plot", "prefix",
+    "activate", "apply", "axis_label", "default_style", "list_styles", "load_style", "plot", "prefix", "right_axis",
     "groups", "quick", "save", "subplots", "table", "use",
     "BUILTIN_PRESETS", "PresetStore", "config_dir", "COMPLEX_MODES", "KINDS", "PREFIXES",
     "RenderError", "RenderWarning", "STYLE_SUFFIX", "Style", "StyleError", "StyleWarning", "UnitWarning",

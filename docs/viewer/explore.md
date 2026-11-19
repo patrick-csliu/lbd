@@ -903,8 +903,9 @@ file with the same panels, zoom and cursors, and a message says so. See
   view (a new saved view doesn't move it). A choice Explore can't use is replaced by the automatic
   one, and a message says so.
 - **Open in Figure** (at the top of an Explore tab) opens the same file in Figure, with the
-  figure's own settings and style ([Plotting](plotting.md)). Panels and the right-hand axis are
-  Explore's: a figure shows one plot.
+  figure's own settings and style ([Plotting](plotting.md)). Panels are Explore's: a figure shows
+  one plot. A figure draws a second unit on a right-hand axis too (its own matplotlib Axes; which
+  values go there can be chosen, `right`); Explore always decides by unit.
 - In Figure, **Open in Explore** goes the other way.
 - In the Files sidebar or the Library, right-click a data file: **Open in Explore** or **Open in Figure**.
 - Data files double-clicked in File Explorer or Finder open in Explore, or in Figure: choose in

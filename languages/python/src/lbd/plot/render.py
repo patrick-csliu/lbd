@@ -304,6 +304,9 @@ def resolve_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], warn_unused: 
 
     for key in ("x_scale", "y_scale"):
         out[key] = pick(key, check_scale, "linear")
+    right_scale = pick("right_scale", check_scale, None)          # curves: the right-hand axis (20.1)
+    if right_scale:
+        out["right_scale"] = right_scale
     # limits and ticks (plan 20a §12): in the plotted base unit (after the complex mode, before the
     # unit prefix), so they mean the same whatever prefix or style draws them
     curves = pick("curves", check_curves, None)
@@ -331,7 +334,7 @@ def resolve_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], warn_unused: 
         annotations = pick("annotations", check_annotations, [])
     if annotations:
         out["annotations"] = annotations
-    for key in ("title", "x_label", "y_label", "z_label"):
+    for key in ("title", "x_label", "y_label", "z_label", "right_label"):
         val = spec[key] if key in spec else file_spec.get(key)
         if val is None or val == "":
             continue
@@ -468,6 +471,9 @@ def _resolve_curve_or_map(d, out, values, pick, spec, index_in, warn_unused, fil
         elif explicit("series") and spec["series"] != "none" and warn_unused:
             why = "several values are plotted" if len(values) > 1 else f"'{first.name}' is 1-D"
             _warn(f"series={spec['series']!r} is ignored: {why}", RenderWarning)
+        right = pick("right", lambda v: _check_right(d, v, out["values"], out["complex"]), None)
+        if right:
+            out["right"] = right
 
     # Every remaining dimension is fixed at one index (a slice).
     all_axes: List[str] = []
@@ -491,6 +497,52 @@ def _resolve_curve_or_map(d, out, values, pick, spec, index_in, warn_unused, fil
               "(its values differ from point to point) of more than two levels: drawn against the point number",
               RenderWarning)
     return out
+
+
+def plotted_unit(d, name: str, mode: str) -> str:
+    """A value's unit as plotted (after the complex mode: dB, rad …); `d` may be header-only."""
+    v = d.values[name]
+    probe = np.array([1 + 1j]) if str(v.dtype).startswith("complex") else np.array([1.0])
+    return apply_complex(probe, v.label or v.name, v.unit, mode)[2]
+
+
+def _check_right(d, v: Any, values: List[str], mode: str) -> List[str]:
+    """`right` (20.1): the plotted values drawn on the right-hand axis; each side shows one unit."""
+    items = [v] if isinstance(v, str) else v
+    if not isinstance(items, (list, tuple)) or not items or not all(isinstance(x, str) for x in items):
+        raise RenderError(f"right must be a list of the plotted values' names, not {v!r}")
+    wrong = [x for x in items if x not in values]
+    if wrong:
+        raise RenderError(f"right: {', '.join(map(repr, wrong))} {'is' if len(wrong) == 1 else 'are'} not plotted; "
+                          f"plotted: {values}")
+    left = [x for x in values if x not in items]
+    if not left:
+        raise RenderError("right: every plotted value is on the right; leave at least one on the left")
+    for side, names in (("left", left), ("right", [x for x in values if x in items])):
+        units = list(dict.fromkeys(plotted_unit(d, n, mode) for n in names))
+        if len(units) > 1:
+            raise RenderError(f"the {side}-hand axis shows one unit, but {', '.join(names)} have "
+                              f"{', '.join(u or 'no unit' for u in units)}: put each unit's values on one side")
+    return [x for x in values if x in items]                  # in the plotted order
+
+
+def _right_values(spec: Dict[str, Any], units: List[str]) -> List[str]:
+    """The values on the right-hand axis: `right`, or else by unit (the first value's unit on the
+    left, the other on the right, as Explore does); a third unit can't be shown."""
+    if spec.get("right"):
+        return list(spec["right"])
+    distinct = list(dict.fromkeys(units))
+    if len(distinct) < 2:
+        return []
+    if len(distinct) > 2:
+        raise RenderError(f"these values have three units ({', '.join(u or 'no unit' for u in distinct)}); a plot "
+                          "shows two (left and right axis): plot the third value in another figure")
+    return [n for n, u in zip(spec["values"], units) if u != units[0]]
+
+
+def right_axis(ax) -> Optional[Any]:
+    """The right-hand Axes LBD drew beside `ax` (values of a second unit, or `right`), or None."""
+    return next((a for a in ax.figure.axes if a is not ax and getattr(a, "_lbd_right_of", None) is ax), None)
 
 
 def _label(d, name: str) -> str:
@@ -752,7 +804,10 @@ def _apply_positions(fig, ax, model, spec: Dict[str, Any]) -> None:
     for axis, lim in limits.items():
         f = factor.get(axis)
         if axis == "right":
-            continue                                          # the right-hand axis (20.1): with it
+            rax = _right_for(ax, model, "limits")
+            if rax is not None:
+                rax.set_ylim(*(None if x is None else x * model.right["yf"] for x in lim))
+            continue
         if f is None:
             _warn(f"limits.{axis} isn't used by this plot type", RenderWarning)
             continue
@@ -770,6 +825,9 @@ def _apply_positions(fig, ax, model, spec: Dict[str, Any]) -> None:
     for axis, t in ticks.items():
         f = factor.get(axis)
         if axis == "right":
+            rax = _right_for(ax, model, "ticks")
+            if rax is not None:
+                rax.set_yticks([x * model.right["yf"] for x in t["at"]], labels=t.get("labels"))
             continue
         if f is None:
             _warn(f"ticks.{axis} isn't used by this plot type", RenderWarning)
@@ -781,6 +839,14 @@ def _apply_positions(fig, ax, model, spec: Dict[str, Any]) -> None:
                 cb.set_ticks(at, labels=t.get("labels"))
             continue
         (ax.set_xticks if axis == "x" else ax.set_yticks)(at, labels=t.get("labels"))
+
+
+def _right_for(ax, model, key: str):
+    rax = right_axis(ax)
+    if rax is None or getattr(model, "right", None) is None:
+        _warn(f"{key}.right isn't used: this plot has no right-hand axis", RenderWarning)
+        return None
+    return rax
 
 
 def _check_mark(item: Dict[str, Any], where: str) -> Dict[str, Any]:
@@ -934,9 +1000,13 @@ def readable_dots(legend: Any) -> None:
 
 def _legend(ax, a) -> None:
     """The legend, when there is more than one labelled entry (curves, and annotations with a label)."""
-    handles, _ = ax.get_legend_handles_labels()
+    handles, labels = ax.get_legend_handles_labels()
+    right = right_axis(ax)
+    if right is not None:                              # one legend for both sides (20.1)
+        h, lab = right.get_legend_handles_labels()
+        handles, labels = handles + h, labels + lab
     if a.legend.visible and 1 < len(handles) <= a.legend.max_entries:
-        legend = ax.legend()
+        legend = ax.legend(handles, labels)
         legend._lbd_standard = True                    # made by this rule: build_figure makes it again (20a §12)
         readable_dots(legend)
 
@@ -1231,6 +1301,7 @@ def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
     if spec.get("title"):
         ax.set_title(mathsafe(spec["title"]))
     apply_axis_text(ax, style)
+    _right_look(ax, style)
     _apply_positions(fig, ax, model, spec)
     auto = getattr(model, "auto_axes", None) or getattr(getattr(model, "bars", None), "auto_axes", None) or []
     # 2. the calls on the axes, axis, right axes, colour bar, in list order;
@@ -1246,6 +1317,34 @@ def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
     # 4. the calls on the legend.
     _calls(fig, ax, d, [c for c in calls if c.get("on", "axes") == "legend"], [])
     return fig, ax
+
+
+def _right_look(ax, style: Style) -> None:
+    """The right-hand axis (20.1): its ticks, label size and colour like the y axis' (`yaxis`),
+    the left axes' right side left to it, and with `right_axis.match_color` and one curve on it
+    its axis line, ticks and label in that curve's colour."""
+    rax = right_axis(ax)
+    if rax is None:
+        return
+    s, rc = style.axis_style("y"), style.to_rcparams()
+    ax.tick_params(axis="y", which="both", right=False, labelright=False)
+    ax.spines["right"].set_visible(False)
+    for side in ("left", "top", "bottom"):
+        rax.spines[side].set_visible(False)
+    if s.label.size_pt:
+        rax.yaxis.label.set_size(s.label.size_pt)
+    rax.yaxis.labelpad = s.label.pad_pt
+    common = dict(direction=s.ticks.direction, color=style.figure.axes.frame.color,
+                  labelfontfamily=rc["font.family"][0], left=False, labelleft=False, right=True, labelright=True)
+    rax.tick_params(axis="y", which="major", length=s.ticks.length_pt, width=rc["ytick.major.width"],
+                    labelsize=s.ticks.label_size_pt or style.figure.font.size_pt, **common)
+    rax.tick_params(axis="y", which="minor", length=s.minor.length_pt, width=rc["ytick.minor.width"], **common)
+    lines = rax.get_lines()
+    if style.figure.axes.right_axis.match_color and len(lines) == 1:
+        c = lines[0].get_color()
+        rax.yaxis.label.set_color(c)
+        rax.tick_params(axis="y", which="both", colors=c)
+        rax.spines["right"].set_color(c)
 
 
 def _target(fig, ax, on: str):
@@ -1267,10 +1366,10 @@ def _target(fig, ax, on: str):
             raise RenderError("this plot has no colour bar: nothing to call on")
         return found[0]
     if on == "right_axes":
-        found = [a for a in fig.axes if a is not ax and getattr(a, "_lbd_right_of", None) is ax]
-        if not found:
+        found = right_axis(ax)
+        if found is None:
             raise RenderError("this plot has no right-hand axis: nothing to call on")
-        return found[0]
+        return found
     raise RenderError(f"unknown target {on!r}")
 
 
@@ -1398,6 +1497,9 @@ class CurveModel:
     y_ticks: Optional[Tuple[np.ndarray, List[str]]] = None   # a value with categories: its names (19.6)
     whole: Optional[Tuple[float, float]] = None        # the values' range at every slider position (plot units)
     ids: Optional[List[Tuple[str, Optional[int]]]] = None   # each line: (value, its position on the series axis)
+    # the right-hand axis (20.1): {"lines": indices of its lines, "yf", "label", "scale", "ylim"}; its
+    # lines are in its own plot units (yf). None: one vertical axis (and always in Explore, `two_axes`).
+    right: Optional[Dict[str, Any]] = None
 
 
 @dataclass
@@ -1488,17 +1590,47 @@ def prepare_curves(d, spec, style: Style, big: Optional[Any] = None, whole_span:
         yall = np.asarray(big.range(), dtype=float)
     else:
         yall = np.concatenate([np.ravel(y) for y, _ in lines]) if lines else np.array([])
-    if len(set(units)) > 1 and not (two_axes and len(set(units)) == 2):
+    # The right-hand axis (20.1): values of a second unit, or those in `right`. Explore (`two_axes`)
+    # puts them on a right-hand axis of its own instead.
+    right_values = [] if two_axes else _right_values(spec, units)
+    on_right = {k for k, (n, _) in enumerate(ids) if n in right_values}
+    left_values = [n for n in spec["values"] if n not in right_values]
+    if right_values and spec["values"][0] in right_values:      # the left axis' fixed scale: its first value
+        v0 = d.values[left_values[0]]
+        quantity = find_quantity(style, v0.name, v0.label, spec["complex"] if np.iscomplexobj(v0.data) else None)
+    left_units = [u for n, u in zip(spec["values"], units) if n not in right_values]
+    left_labels = [lab for n, lab in zip(spec["values"], labels) if n not in right_values]
+    if on_right:
+        yall = np.concatenate([np.ravel(y) for k, (y, _) in enumerate(lines) if k not in on_right])
+    if two_axes and len(set(units)) > 2:
         _warn(f"the curves have different units {sorted(set(units))}; the vertical axis shows no unit", RenderWarning)
-    common_unit = units[0] if len(set(units)) == 1 else ""
+    common_unit = left_units[0] if len(set(left_units)) == 1 else ""
     whole = None
     if whole_span and big is None:
         whole = whole_range([whole_numbers(d.values[n], spec["complex"]) for n in spec["values"]])
     yf, yunit = _unit_scale(np.array(whole) if whole else yall, common_unit, quantity, ys.label.auto_prefix)
     if _auto_prefix(quantity, common_unit, ys.label.auto_prefix):
-        auto_axes.append((spec["values"][0], yunit))
+        auto_axes.append((left_values[0], yunit))
     # Several values: the legend names them, so the axis gets a generic label.
-    ylabel = spec.get("y_label") or (labels[0] if len(set(labels)) == 1 else "Value")
+    ylabel = spec.get("y_label") or (left_labels[0] if len(set(left_labels)) == 1 else "Value")
+    right = None
+    if on_right:
+        r0 = d.values[right_values[0]]
+        rq = find_quantity(style, r0.name, r0.label, spec["complex"] if np.iscomplexobj(r0.data) else None)
+        rall = np.concatenate([np.ravel(lines[k][0]) for k in sorted(on_right)])
+        runit = units[spec["values"].index(right_values[0])]
+        rf, rshown = _unit_scale(rall, runit, rq, ys.label.auto_prefix)
+        if _auto_prefix(rq, runit, ys.label.auto_prefix):
+            auto_axes.append((right_values[0], rshown))
+        rlabels = [lab for n, lab in zip(spec["values"], labels) if n in right_values]
+        rscale = "log" if rq.scale == "log" else spec.get("right_scale", "linear")
+        if rscale == "log":
+            _check_log(rall, "the right-hand axis")
+        right = {"lines": sorted(on_right), "yf": rf, "scale": rscale,
+                 "label": axis_label(spec.get("right_label") or (rlabels[0] if len(set(rlabels)) == 1 else "Value"),
+                                     rshown, ys.label.unit_format),
+                 "ylim": None if rq.vmin is None and rq.vmax is None else
+                 (None if rq.vmin is None else rq.vmin * rf, None if rq.vmax is None else rq.vmax * rf)}
     y_scale = "log" if quantity.scale == "log" else spec["y_scale"]
     if spec["x_scale"] == "log":
         _check_log(x_raw, f"the horizontal axis '{xa.name}'")
@@ -1513,14 +1645,15 @@ def prepare_curves(d, spec, style: Style, big: Optional[Any] = None, whole_span:
         sm, sa = series_mappable
         series_bar = (sm, axis_label(sa.label, sa.unit, ys.label.unit_format))
     return CurveModel(
-        xs=line_x, lines=[((np.asarray(y) if big is None else y) * yf, lab) for y, lab in lines], colors=series_colors,
+        xs=line_x, lines=[((np.asarray(y) if big is None else y) * (right["yf"] if k in on_right else yf), lab)
+                          for k, (y, lab) in enumerate(lines)], colors=series_colors,
         xf=xf, yf=yf,
         x_label=axis_label(spec.get("x_label") or xa.label, xunit, xs.label.unit_format),
         y_label=axis_label(ylabel, yunit, ys.label.unit_format), x_scale=spec["x_scale"], y_scale=y_scale,
         ylim=ylim, series_bar=series_bar, auto_axes=auto_axes,
         x_ticks=None if x_is_value else _element_ticks(xa, xf),
         y_ticks=None if y_scale == "log" else _category_ticks(d, spec, yf),
-        whole=None if whole is None else (whole[0] * yf, whole[1] * yf), ids=ids)
+        whole=None if whole is None else (whole[0] * yf, whole[1] * yf), ids=ids, right=right)
 
 
 def look_options(ax, spec: Dict[str, Any], xf: float = 1.0, yf: float = 1.0) -> None:
@@ -1544,10 +1677,29 @@ def draw_curves(fig: Figure, ax, model: CurveModel, d, spec, style: Style,
     drawn = []
     # Show points (16.39): matplotlib's small dot on every stored point
     dots = {"marker": "."} if (spec.get("options") or {}).get("points") else {}
+    right, rax = model.right, None
+    if right is not None:                               # the right-hand axis (20.1): matplotlib's second Axes
+        rax = ax.twinx()
+        rax._lbd_right_of = ax
+        ax.set_zorder(rax.get_zorder() + 1)             # the left axes in front: its legend over every curve
+        ax.patch.set_visible(False)
+        cycle = matplotlib.rcParams["axes.prop_cycle"].by_key().get("color") or ["C0"]
     for j, (y, lab) in enumerate(model.lines):
         kw = {"color": model.colors[j], **dots} if model.colors is not None else dict(dots)
+        target = ax
+        if right is not None:                           # one colour cycle over both sides
+            kw.setdefault("color", cycle[j % len(cycle)])
+            if j in right["lines"]:
+                target = rax
+                kw["linestyle"] = style.figure.axes.right_axis.linestyle
         x, y = (model.xs[j], y) if data is None else data[j]
-        drawn += ax.plot(x, y, label=lab, **kw)
+        drawn += target.plot(x, y, label=lab, **kw)
+    if rax is not None:
+        rax.set_ylabel(right["label"])
+        rax.set_yscale(right["scale"])
+        if right["ylim"] is not None:
+            rax.set_ylim(*right["ylim"])
+        rax.grid(False, which="both")                   # the grid: the left axis' only
     ax.set_xlabel(model.x_label)
     ax.set_ylabel(model.y_label)
     ax.set_xscale(model.x_scale)
@@ -1775,7 +1927,8 @@ def _fits_map(d, name: str) -> Optional[str]:
 
 kinds.register(kinds.Kind(
     "curve", "Curves", _fits_curve, _resolve_curve_or_map, prepare_curves, draw_curves,
-    frozenset({"x", "series", "index", "x_scale", "y_scale", "x_label", "y_label", "annotations", "curves"})))
+    frozenset({"x", "series", "index", "x_scale", "y_scale", "x_label", "y_label", "annotations", "curves",
+               "right", "right_label", "right_scale"})))
 kinds.register(kinds.Kind(
     "heatmap", "Map", _fits_map, _resolve_curve_or_map, prepare_map, draw_map,
     frozenset({"x", "y", "index", "x_scale", "y_scale", "x_label", "y_label", "z_label", "annotations"})))
