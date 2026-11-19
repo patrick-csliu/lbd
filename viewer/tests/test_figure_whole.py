@@ -44,3 +44,13 @@ def test_a_saved_histogram_sent_whole_is_a_note_and_one_typed_is_refused(client,
     lbd.set_plot(p, spec={"kind": "curve"})
     r = client.post("/api/render", json={"path": str(p), "spec": {"kind": "histogram"}, "style": {}, "whole": True})
     assert r.status_code == 400 and "histogram" in r.json()["detail"]
+
+
+def test_the_styles_page_preview_takes_a_complete_style(client, data_dir):
+    """Plan 20.21 bug 4: a setting removed from a preset shows removed (the style replaces the preset
+    and the file's own, not merged over them)."""
+    p = saved(data_dir)                                   # its own style: width 120
+    client.put("/api/styles/talk", json={"preset": {"figure": {"height_mm": 90}}}).raise_for_status()
+    body = client.post("/api/render", json={"path": str(p), "preset": "talk", "style": {"figure": {"width_mm": 70}},
+                                            "style_complete": True}).json()
+    assert body["size_mm"] == [70, 64]                    # not the preset's 90, not the file's 120

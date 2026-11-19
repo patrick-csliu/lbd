@@ -76,9 +76,11 @@ function itemsOf(node: SchemaNode, defs: Record<string, SchemaNode>, path: strin
       out.push({ kind: "group", key, path: p, title, description, children: itemsOf(of, defs, p, [...path, "axis"]) });
     } else if (n.properties) {
       out.push({ kind: "group", key, path: p, title, description, children: itemsOf(n, defs, p, fb) });
-    } else if (raw["x-map-of"] || (typeof n.additionalProperties === "object" && n.additionalProperties)) {
+    } else if (typeof n.additionalProperties === "object" && n.additionalProperties) {
+      // a map of records (a fixed scale per quantity): a table, a column per field
       out.push({ kind: "quantities", key, path: p, title, description, node: deref(n.additionalProperties as SchemaNode, defs) });
     } else if (n.type === "object") {
+      // a map of free values (matplotlib's settings by name)
       out.push({ kind: "rcparams", key, path: p, title, description });
     } else if (n.type === "array" || raw["x-list-of"]) {
       out.push({ kind: "list", key, path: p, title, description, node: n });
@@ -114,7 +116,7 @@ export function StyleForm({ schema, layers, changes, onChange, lists, changedLab
   const defs = schema.$defs ?? {};
   const all = useMemo(() => itemsOf(schema, defs, []), [schema]);   // eslint-disable-line react-hooks/exhaustive-deps
   const items = shown(all, query, onlyChanged, changes);
-  const n = countSet(changes);
+  const n = countSet(Object.fromEntries(Object.entries(changes).filter(([k]) => !SKIP.has(k))) as JsonObject);
   const cycle = (sourceOf(layers, changes, ["figure", "axes", "colors"]).value as string[] | undefined) ?? [];
   const ctx: Ctx = { layers, changes, set: (path, v) => onChange(setAt(changes, path, v)), lists, cycle, changedLabel, defs };
   const searching = !!query.trim() || onlyChanged;
@@ -303,9 +305,9 @@ function ListField({ item, ctx }: { item: Extract<Item, { kind: "list" }>; ctx: 
       <span className="style-field-name" title={item.description}>
         {item.title}
       </span>
-      <span className="style-list">
+      <span className="style-values-list">
         {value.map((x, i) => (
-          <span key={i} className="style-list-item">
+          <span key={i} className="style-values-item">
             {colours && <span className="swatch" style={{ background: swatch(String(x), value as string[]) ?? "transparent" }} />}
             <input
               aria-label={`${item.title} ${i + 1}`}

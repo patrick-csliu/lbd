@@ -1176,9 +1176,10 @@ export const api = {
   search: (root: string, q: string) => call<SearchResult>("GET", "/api/search", undefined, { root, q }),
   file: (path: string) => call<FileInfo>("GET", "/api/file", undefined, { path }),
   /** `whole`: spec and style are the whole plot settings and the file's own style as shown (the
-   *  Figure page), not changes over the file's saved ones. */
-  render: (path: string, spec: PlotSpec | null, preset: string | null, style: JsonObject | null, styleFile?: string | null, whole = false) =>
-    call<RenderResult>("POST", "/api/render", { path, spec, preset, style, style_file: styleFile ?? null, whole }),
+   *  Figure page), not changes over the file's saved ones. `complete`: `style` is a complete style
+   *  that replaces the preset and the file's own (the Styles page's preview). */
+  render: (path: string, spec: PlotSpec | null, preset: string | null, style: JsonObject | null, styleFile?: string | null, whole = false, complete = false) =>
+    call<RenderResult>("POST", "/api/render", { path, spec, preset, style, style_file: styleFile ?? null, whole, ...(complete ? { style_complete: true } : {}) }),
   /** An axis' values in full, e.g. to jump to the point nearest a typed value. */
   axis: (path: string, name: string) => call<AxisValues>("GET", "/api/axis", undefined, { path, name }),
   imageInfo: (path: string) => call<ImageInfo>("GET", "/api/image/info", undefined, { path }),

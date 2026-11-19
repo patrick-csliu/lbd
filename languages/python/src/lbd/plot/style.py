@@ -335,7 +335,7 @@ class QuantityStyle(_Model):
     """Fixed scales for one quantity, so plots from different files can be compared.
 
     Used under `Style.quantities`, keyed by a value name, `<value name>.<complex mode>`
-    (e.g. `S21.db`) or a value label. Limits are in the value's own unit.
+    (e.g. `signal.db`) or a value label. Limits are in the value's own unit.
     """
     vmin: Optional[float] = Field(None, description="Lower limit, in the value's own unit. Empty: automatic")
     vmax: Optional[float] = Field(None, description="Upper limit, in the value's own unit. Empty: automatic")
@@ -392,10 +392,10 @@ class Style(_Model):
         default_factory=dict, json_schema_extra={"x-map-of": "rcparam"},
         description="Other matplotlib settings (rcParams), e.g. `{\"xtick.major.pad\": 2}`: font, lines, axes, ticks, "
                     "legend, grid, image … only; those LBD sets from its own settings are refused, naming them")
-    # Key: value name, "<value name>.<complex mode>" (e.g. "S21.db"), or value label.
+    # Key: value name, "<value name>.<complex mode>" (e.g. "signal.db"), or value label.
     quantities: Dict[str, QuantityStyle] = Field(
         default_factory=dict,
-        description="Fixed scales per quantity. Key: value name, `<value>.<complex mode>` (e.g. `S21.db`), or label")
+        description="Fixed scales per quantity. Key: value name, `<value>.<complex mode>` (e.g. `signal.db`), or label")
 
     @field_validator("lbd_style")
     @classmethod

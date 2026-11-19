@@ -394,6 +394,9 @@ class RenderBody(_Body):
     # file's whole own style as shown (the saved ones with the page's changes, removals included),
     # not changes over the saved ones
     whole: bool = False
+    # The Styles page's preview (plan 20.21, bug 4): `style` is a complete style that replaces the
+    # preset and the file's own, so a setting removed from the preset shows as removed
+    style_complete: bool = False
 
 
 class PresetBody(_Body):
@@ -1522,6 +1525,8 @@ def create_app(state: AppState) -> FastAPI:
         changes["style_base"] = cfg.resolve(preset=name).model_dump(mode="json", exclude={"name"})
 
     def _style_for(body: RenderBody, p: Path, notes: List[str]) -> Tuple[Style, str]:
+        if body.style_complete:
+            return style_from_dict(body.style or {}), body.preset or ""
         header = lbd.info(p)
         if body.style_file:
             # Preview a style file from a folder: it replaces the preset.

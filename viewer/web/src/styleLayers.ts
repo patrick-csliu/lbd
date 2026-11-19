@@ -91,7 +91,7 @@ export function matches(query: string, path: string[], title: string, descriptio
   return words.every((w) => text.includes(w.replace(/_/g, " ")));
 }
 
-const NAMES: Record<string, string> = { xaxis: "X axis", yaxis: "Y axis", facecolor: "Background", rcparams: "Other matplotlib settings (rcparams)", bars3d: "3D bars", cmap: "Colour map" };
+const NAMES: Record<string, string> = { dpi: "DPI", xaxis: "X axis", yaxis: "Y axis", facecolor: "Background", rcparams: "Other matplotlib settings (rcparams)", bars3d: "3D bars", cmap: "Colour map" };
 
 /** A setting's name for people, from its key ("size_pt" → "Size (pt)"); the schema's titles are
  * pydantic's own spelling of the key ("Width Mm"), so they aren't used. */

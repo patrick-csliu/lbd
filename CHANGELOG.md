@@ -115,6 +115,14 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **Live updates are paced** (Explore): a file being measured is drawn again only once its last
   picture is shown, and then after a pause of at least 2 s or twice as long as that picture took.
   A large file no longer keeps the panel redrawing without a stop.
+- **The Styles page, rebuilt on the shared style form**: search and Only changed; each setting says
+  whether the preset sets it or takes the built-in value (↺ takes it again); automatic is its own
+  choice; colours as text with a swatch (`C1`, `tab:blue`, transparency kept); fixed scales refuse an
+  empty or repeated name (before, a row could vanish); other matplotlib settings by name; the preview
+  shows a removed setting (before, a removal seemed to do nothing) and the preset alone unless you
+  tick the open file's own style; Edit as JSON… in a window, checked when applied; **Rename…**; the
+  page opens on the current default preset and keeps the saved answer; texts say presets are for
+  figures.
 - **Open in Figure asks what goes with it** (Explore): the panel's data always; its zoom as axis
   limits, a map's colour range, a 3D angle or a matrix's range when ticked (remembered); looks
   (Show points, Grid, colour map, bars' layout) and what a figure can't draw (operations, a

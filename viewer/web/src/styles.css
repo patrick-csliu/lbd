@@ -1197,8 +1197,8 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
   background-image: linear-gradient(45deg, #ccc 25%, transparent 25%, transparent 75%, #ccc 75%); }
 .src-chip { font-size: 11px; padding: 0 7px; border-radius: 9px; background: var(--panel-2); color: var(--muted); border: 1px solid var(--border); white-space: nowrap; }
 button.src-chip.changed, .src-chip.changed { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); cursor: pointer; }
-.style-list { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.style-list-item { display: inline-flex; gap: 3px; align-items: center; }
+.style-values-list { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.style-values-item { display: inline-flex; gap: 3px; align-items: center; }
 .rc-row { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .rc-row code { min-width: 12em; }
 .style-field.wide > table, .style-field.wide > button, .style-field.wide > .error-text { grid-column: 1 / -1; justify-self: start; }
@@ -1276,3 +1276,7 @@ button.link.warn-link { color: #9a6700; font-size: 12px; }
 .open-in-figure section { margin: 0 0 10px; display: flex; flex-direction: column; gap: 4px; }
 .open-in-figure h4 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0.03em; color: var(--muted); }
 .open-in-figure p { margin: 0; }
+
+/* The Styles page's form (StylesPage.tsx): the shared StyleForm, flowing with the page */
+.styles-form .style-form-body { overflow: visible; padding: 6px 0 12px; }
+.styles-form .style-form-bar { padding: 8px 0; position: sticky; top: 0; background: var(--bg); z-index: 2; }
