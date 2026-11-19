@@ -1,9 +1,9 @@
-import { drawnAxes, drawnAxesOf, vectorElement } from "./api";
+import { drawnAxesOf } from "./api";
 import { StyleWindow } from "./StyleWindow";
 import { JsonWindow } from "./JsonWindow";
 import { kindOf } from "./plotKinds";
 import { clockTime } from "./libraryColumns";
-import { PlotKindSelect } from "./PlotKindSelect";
+import { DataForm } from "./DataForm";
 import { MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, AxisInfo, AxisValues, baseName, figurePng, FileInfo, formatBytes, Json, JsonObject, lastDownloadWarnings, PlotSpec, RenderResult, Slice, TabState, ValueInfo } from "./api";
 import { deepMerge, isEmptyObject } from "./util";
@@ -510,60 +510,7 @@ function PlotControls({ info, resolved, update, styles, defaultStyle, preset, se
 
   const kind = resolved.kind ?? "auto";
   const kindRow = kindOf(kind);
-  const KindControls = kindRow.controls;
   const KindDisplay = kindRow.display; // the plot type's look options (16.47)
-  const logScales = kindRow.scales ?? ["x", "y"];
-  const valuesByName = Object.fromEntries(info.values.map((v) => [v.name, v]));
-  const selected = resolved.values ?? [];
-  const element = vectorElement(info, selected[0]); // a vector's element in a scatter plot: bloch.y (19.16)
-  const first = valuesByName[selected[0]] ?? element?.value;
-  // a variable sweep's curves: the axes and values as drawn, on their real axes (16.41)
-  const real = resolved.real_axes;
-  const axesOf = (v: ValueInfo) => real?.values[v.name] ?? drawnAxesOf(v);
-  const inStep = (a: string) => !!real?.axes.find((x) => x.name === a)?.in_step;
-  const firstAxes = resolved.levels?.slice(-2) ?? (first ? axesOf(first) : []); // a variable sweep's map: its two inner levels
-  const anyComplex = selected.some((n) => valuesByName[n]?.complex);
-  // values with exactly the same axes as the first one: usable point by point in scatter plots
-  const sameShape = info.values.filter((v) => v.axes.length > 0 && drawnAxesOf(v).join(",") === firstAxes.join(","));
-  const axisLabel = (name: string) => {
-    const a = real?.axes.find((x) => x.name === name) ?? drawnAxes(info).find((x) => x.name === name);
-    return a ? `${a.label.replace(/ \(point number\)$/, resolved.levels || real ? "" : " (point number)")}${a.unit ? ` (${a.unit})` : ""}` : name;
-  };
-
-  const toggleValue = (name: string, checked: boolean) => {
-    const next = checked ? [...selected, name] : selected.filter((v) => v !== name);
-    if (next.length) update({ values: next });
-  };
-
-  // Axes with one point are fixed parameters (not swept): they don't count as dimensions.
-  const lengthOf = (axis: string) => (real?.axes.find((a) => a.name === axis) ?? drawnAxes(info).find((a) => a.name === axis))?.length ?? 0;
-  const sweptAxes = (v: ValueInfo) => v.axes.filter((a) => lengthOf(a) > 1);
-  /** Whether a value can be drawn as plot kind k (the same rule as the renderer). */
-  const fits = (v: ValueInfo, k: string) => (k === "heatmap" ? sweptAxes(v).length >= 2 : drawnAxesOf(v).length > 0);
-  const numbers = info.values.filter((v) => drawnAxesOf(v).length === 0);
-  const withAxes = info.values.filter((v) => drawnAxesOf(v).length > 0);
-  // Values that can join the plot: they share its horizontal axis (scatter: or its exact axes).
-  const x = resolved.x;
-  const joins = (v: ValueInfo) =>
-    kind === "histogram"
-      ? v.unit === first?.unit && v.complex === first?.complex // overlaid when they share a unit
-      : kind === "scatter" && !(x && firstAxes.includes(x))
-        ? drawnAxesOf(v).join(",") === firstAxes.join(",")
-        : !!x && (real?.coordinates.includes(x) ? axesOf(v).join(",") === firstAxes.join(",") : axesOf(v).includes(x));
-  const here = withAxes.filter(joins);
-  const elsewhere = withAxes.filter((v) => !joins(v));
-  // Another value on its own: it brings its own axes, so the axis choices start afresh.
-  const fresh: PlotSpec = { x: undefined, y: undefined, series: undefined, color: undefined, all: undefined, index: {} };
-  const switchTo = (name: string) => update({ ...fresh, values: [name] });
-  const chooseKind = (k: string, drawable: string[] | null) => {
-    const can = (v: ValueInfo) => (drawable ? drawable.includes(v.name) : fits(v, k));
-    const now = valuesByName[selected[0]];
-    const value = now && can(now) ? undefined : info.values.find(can);
-    const starting = kindOf(k).starting?.(info, value ?? now);
-    const complex = resolved.complex === "re_im" ? { complex: undefined } : {};
-    update({ ...(value ? { ...fresh, values: [value.name] } : { color: undefined, all: undefined, x: undefined, y: undefined, series: undefined }), ...complex, kind: k, options: undefined, ...starting });
-  };
-  const axisName = (v: ValueInfo) => v.axes.filter((a) => lengthOf(a) > 1).map((a) => info.axes.find((x) => x.name === a)?.label || a).join(" × ") || v.axes.join(", ");
 
   const figure = (override.figure ?? {}) as JsonObject;
   const setFigure = (key: string, val: string) => {
@@ -582,174 +529,7 @@ function PlotControls({ info, resolved, update, styles, defaultStyle, preset, se
         <legend>
           Data <HelpLink page="viewer/plotting.html" topic="plot controls" />
         </legend>
-        <label className="field">
-          <span>Plot type</span>
-          <PlotKindSelect path={info.path} value={kind} first={selected[0]} page="figure" onChoose={chooseKind} />
-        </label>
-
-        {kindRow.ownData ? null : kind === "curve" || kind === "histogram" || (kind === "scatter" && resolved.complex !== "iq") ? (
-          <div className="field">
-            <span>Values</span>
-            <div className="checks">
-              {here.map((v) => (
-                <label key={v.name} className="check">
-                  <input type="checkbox" checked={selected.includes(v.name) || element?.value.name === v.name} onChange={(e) => toggleValue(v.name, e.target.checked)} />
-                  {v.label}
-                  <span className="muted small"> ({v.axes.join(", ")})</span>
-                </label>
-              ))}
-            </div>
-            {elsewhere.length > 0 && (
-              <div className="value-group" aria-label="Values on other axes">
-                <span className="muted small">On other axes (shown on their own):</span>
-                {elsewhere.map((v) => (
-                  <button key={v.name} className="link value-switch" onClick={() => switchTo(v.name)} title={`Plot ${v.label} instead`}>
-                    {v.label} <span className="muted small">({axisName(v)})</span>
-                  </button>
-                ))}
-              </div>
-            )}
-            {numbers.length > 0 && (
-              <div className="value-group" aria-label="Single numbers">
-                <span className="muted small">Numbers:</span>
-                {numbers.map((v) => (
-                  <span key={v.name} className="value-number">
-                    {v.label || v.name} = {v.text ?? "?"}
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-        ) : (
-          <label className="field">
-            <span>Value</span>
-            <select value={selected[0] ?? ""} onChange={(e) => update({ values: [e.target.value] })}>
-              {info.values
-                .filter((v) => (kind === "heatmap" ? fits(v, "heatmap") : kind === "scatter" ? v.complex : fits(v, kind)))
-                .map((v) => (
-                  <option key={v.name} value={v.name}>
-                    {v.label} ({v.axes.join(", ")})
-                  </option>
-                ))}
-            </select>
-          </label>
-        )}
-
-        {anyComplex && !kindRow.ownData && (
-          <label className="field">
-            <span>Complex data as</span>
-            <select value={resolved.complex ?? "abs"} onChange={(e) => update({ complex: e.target.value })}>
-              {COMPLEX_MODES.filter(([v]) => v !== "iq" || kind === "scatter").map(([v, l]) => (
-                <option key={v} value={v}>
-                  {l}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-
-        {kind === "scatter" && resolved.complex !== "iq" && !element && (
-          <label className="field">
-            <span>Horizontal axis</span>
-            <select value={resolved.x ?? ""} onChange={(e) => update({ x: e.target.value, index: {} })}>
-              <optgroup label="Axes">
-                {firstAxes.map((a) => (
-                  <option key={a} value={a}>
-                    {axisLabel(a)}
-                  </option>
-                ))}
-              </optgroup>
-              {sameShape.length > 0 && (
-                <optgroup label="Values (point by point)">
-                  {sameShape.map((v) => (
-                    <option key={v.name} value={v.name}>
-                      {v.label}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
-          </label>
-        )}
-        {KindControls && <KindControls info={info} spec={resolved} resolved={resolved} update={update} page="figure" />}
-        {kind !== "scatter" && !kindRow.ownData && !kindRow.noAxes && firstAxes.length > 0 && (
-          <label className="field">
-            <span>Horizontal axis</span>
-            <select value={resolved.x ?? ""} onChange={(e) => update({ x: e.target.value, y: undefined, series: undefined, index: {} })}>
-              {/* a variable sweep's curves: its real coordinates first, the position inside a step last */}
-              {[...(real?.coordinates ?? []), ...firstAxes.filter((a) => !inStep(a)), ...firstAxes.filter(inStep)].map((a) => (
-                <option key={a} value={a}>
-                  {axisLabel(a)}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {kind === "heatmap" && (
-          <label className="field">
-            <span>Vertical axis</span>
-            <select value={resolved.y ?? ""} onChange={(e) => update({ y: e.target.value, index: {} })}>
-              {firstAxes
-                .filter((a) => a !== resolved.x)
-                .map((a) => (
-                  <option key={a} value={a}>
-                    {axisLabel(a)}
-                  </option>
-                ))}
-            </select>
-          </label>
-        )}
-        {kind === "curve" && selected.length === 1 && firstAxes.some((a) => a !== (resolved.along ?? resolved.x) && lengthOf(a) > 1) && (
-          <label className="field">
-            <span>One curve per</span>
-            <select value={resolved.series ?? "none"} onChange={(e) => update({ series: e.target.value, index: {} })}>
-              <option value="none">— (single curve)</option>
-              {firstAxes
-                .filter((a) => a !== (resolved.along ?? resolved.x) && lengthOf(a) > 1) // a single-point axis would give one curve
-                .map((a) => (
-                  <option key={a} value={a}>
-                    {axisLabel(a)}
-                  </option>
-                ))}
-            </select>
-          </label>
-        )}
-
-        {(resolved.slices ?? []).map((s) =>
-          s.length === 1 ? (
-            // a parameter that wasn't swept: nothing to choose
-            <div key={s.axis} className="field">
-              <span>
-                {s.label} = {s.value ?? "?"} {s.unit} <span className="muted small">(fixed)</span>
-              </span>
-            </div>
-          ) : (
-            <SliceControl
-              key={s.axis}
-              path={info.path}
-              version={info.version}
-              slice={s}
-              onIndex={(i) => update({ index: { ...(resolved.index ?? {}), [s.axis]: i } })}
-            />
-          ),
-        )}
-
-        {logScales.length > 0 && (
-          <div className="field inline">
-            {logScales.includes("x") && (
-              <label className="check">
-                <input type="checkbox" checked={resolved.x_scale === "log"} onChange={(e) => update({ x_scale: e.target.checked ? "log" : "linear" })} />
-                Log x
-              </label>
-            )}
-            {logScales.includes("y") && (
-              <label className="check">
-                <input type="checkbox" checked={resolved.y_scale === "log"} onChange={(e) => update({ y_scale: e.target.checked ? "log" : "linear" })} />
-                Log y
-              </label>
-            )}
-          </div>
-        )}
+        <DataForm page="figure" info={info} kind={kind} spec={resolved} update={update} scales />
       </fieldset>
 
       {KindDisplay && (

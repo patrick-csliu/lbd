@@ -1,23 +1,23 @@
-import { drawnAxes, drawnAxesOf, vectorElement } from "./api";
+import { drawnAxes, drawnAxesOf } from "./api";
 import { CSSProperties, DragEvent, KeyboardEvent, MouseEvent, MutableRefObject, ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useResizable } from "./resizable";
 import NumberRange from "./NumberRange";
 import { kept, KEEP_DEFAULTS, KeepParts } from "./keep";
 import { LabelsEditor } from "./LabelsEditor";
 import type { LabelChanges, LibraryFacets, LibraryRow } from "./api";
-import { api, CursorRead, CursorsAnswer, ExploreFrameMeta, ExploreOpen, FileInfo, OpsInfo, PlotSpec, ReduceStat, SyncKeys, ValueInfo } from "./api";
+import { api, CursorRead, CursorsAnswer, ExploreFrameMeta, ExploreOpen, FileInfo, OpsInfo, PlotSpec, ReduceStat, SyncKeys } from "./api";
 import Operations, { notApplied } from "./Operations";
 import Contrast from "./Contrast";
 import CursorPanel, { OtherPanel } from "./CursorPanel";
 import { kindOf } from "./plotKinds";
-import { PlotKindSelect } from "./PlotKindSelect";
+import { DataForm } from "./DataForm";
 import { CursorsState, NO_CURSORS } from "./cursors";
 import ExploreView, { Angle, ExploreActions, Follow, View, ViewSettings } from "./ExploreView";
 import ExportDialog, { ExportSource } from "./ExportDialog";
 import { around, compose, copyPng, pageBackground, pictureChoice, rememberPictureChoice, savePng } from "./clipboard";
 import type { MenuEntry } from "./menu";
 import AxisSelect from "./AxisSelect";
-import { COMPLEX_MODES, FileDetails, SliceControl } from "./FileView";
+import { FileDetails } from "./FileView";
 import { Segmented } from "./settingsUi";
 import { Icon } from "./icons";
 import { middle } from "./labelText";
@@ -1276,42 +1276,17 @@ function ExploreControls({ heading, info, resolved, settings, updateSpec, update
     );
   const r = resolved.spec;
   const kind = resolved.kind;
-  const Controls = kindOf(kind).controls;
   const Display = kindOf(kind).display; // the plot type's look options (16.47)
   const values = r.values ?? [];
-  const element = vectorElement(info, values[0]); // a vector's element in a scatter plot: bloch.y (19.16)
-  const first = info.values.find((v) => v.name === values[0]) ?? element?.value;
   const byName = new Map(info.values.map((v) => [v.name, v]));
   // a variable sweep's curves: the axes and values as drawn, on their real axes (16.41)
   const real = r.real_axes;
-  const axesOf = (v: ValueInfo) => real?.values[v.name] ?? drawnAxesOf(v);
   const label = (name: string) => {
     const a = real?.axes.find((x) => x.name === name) ?? drawnAxes(info).find((x) => x.name === name) ?? byName.get(name);
     return a ? (a.label || a.name).replace(/ \(point number\)$/, r.levels || real ? "" : " (point number)") : name;
   };
-  const plottable = info.values.filter((v) => v.shape.length > 0);
   const anyComplex = values.some((n) => byName.get(n)?.complex);
-  // a value's unit as plotted (complex values: as the complex mode makes it)
-  const unitOf = (v: ValueInfo) => (v.complex ? `${r.complex ?? "abs"} of ${v.unit}` : v.unit);
-  const units = new Set(values.map((n) => byName.get(n)).filter((v): v is ValueInfo => !!v).map(unitOf));
-  // x: an axis of the plotted value, or (curves) a real value with the same axes
-  // a variable sweep's curves: its real coordinates first, the position inside a step last
-  const inStep = (a: string) => !!real?.axes.find((x) => x.name === a)?.in_step;
-  const firstAxes = first ? (r.levels?.slice(-2) ?? axesOf(first)) : [];
-  const xChoices = first
-    ? [
-        ...(real?.coordinates ?? []).map((c) => ({ name: c, text: label(c) })),
-        ...[...firstAxes.filter((a) => !inStep(a)), ...firstAxes.filter(inStep)].map((a) => ({ name: a, text: label(a) })),
-        ...(kind === "curve" || kind === "scatter"
-          ? info.values
-              .filter((v) => !values.includes(v.name) && !v.complex && v.shape.length > 0 && axesOf(v).join() === firstAxes.join())
-              .map((v) => ({ name: v.name, text: `${v.label || v.name} (value)` }))
-          : []),
-      ]
-    : [];
   const along = (r as PlotSpec & { along?: string }).along ?? r.x;
-  // a variable sweep's map: its two inner levels
-  const others = firstAxes.filter((a) => a !== along);
   // the traces that can be chosen: one per position of the series axis (curves) or map row
   const traceAxis = kind === "curve" ? r.series : kind === "heatmap" ? r.y : undefined;
   const row = kindOf(kind);
@@ -1325,141 +1300,40 @@ function ExploreControls({ heading, info, resolved, settings, updateSpec, update
     <div className="controls">
       {heading && <h2 className="panel-heading">{heading}</h2>}
       <Section name="data" title="Data" open={!!sections.data} onToggle={setSection}>
-      <label className="field">
-        <span>Plot</span>
-        <PlotKindSelect path={info.path} value={kind} first={first?.name} page="explore" onChoose={(k, fit) => updateSpec({ kind: k, x: undefined, y: undefined, series: undefined, color: undefined, all: undefined, options: undefined, ...(r.complex === "iq" || r.complex === "re_im" ? { complex: undefined } : {}), ...(fit?.length && first && !fit.includes(first.name) ? { values: [fit[0]] } : {}), ...kindOf(k).starting?.(info, first) })} />
-      </label>
-
-      {!row.ownData && (
-      <fieldset className="field">
-        <legend>{kind === "heatmap" ? "Value" : "Values"}</legend>
-        {plottable.map((v) => {
-          const on = values.includes(v.name) || element?.value.name === v.name;
-          // a histogram overlays values of one unit
-          const fits = !first || v.name === first.name || (kind === "curve" && axesOf(v).includes(along ?? "")) || (kind === "histogram" && unitOf(v) === unitOf(first)) || (kind === "scatter" && r.complex !== "iq" && v.axes.join() === first.axes.join());
-          // a panel shows two units (left and right axis); a third goes in another panel
-          const third = kind === "curve" && !on && units.size >= 2 && !units.has(unitOf(v));
-          return (
-            <label
-              key={v.name}
-              className="check"
-              draggable
-              onDragStart={(e) => e.dataTransfer.setData(DRAG_VALUE, v.name)}
-              onContextMenu={(e) => onValueMenu(e, v.name)}
-              title={
-                kind === "curve" && third
-                  ? "A third unit: clicking shows it here instead (or right-click: in another panel)"
-                  : kind === "curve" && !fits && !on
-                    ? "Different axis: clicking shows it here instead (or right-click: in another panel)"
-                    : "Drag onto a panel to show it there; right-click for more"
-              }
-            >
-              <input
-                type={kind === "heatmap" ? "radio" : "checkbox"}
-                name="explore-values"
-                checked={on}
-                // never locked (16.46): a value that can't join the plot replaces it, as on Histogram and Scatter
-                onChange={() => {
-                  if (kind === "heatmap") updateSpec({ values: [v.name], x: undefined, y: undefined });
-                  else if (kind === "curve" && !on && (!fits || third)) updateSpec({ values: [v.name], x: undefined, y: undefined, series: undefined });
-                  else if (kind === "histogram" && !fits) updateSpec({ values: [v.name], color: undefined, all: undefined, index: undefined });
-                  else if (kind === "scatter" && !fits) updateSpec({ values: [v.name], x: undefined, color: undefined, all: undefined, index: undefined, complex: undefined, ...kindOf(kind).starting?.(info, v) });
-                  else if (on && values.length > 1) updateSpec({ values: values.filter((n) => n !== v.name) });
-                  else if (!on) updateSpec({ values: [...values, v.name] });
-                }}
-              />
-              {v.label || v.name}
-              {v.unit && <span className="muted small"> ({v.unit})</span>}
-            </label>
-          );
+      <DataForm
+        page="explore"
+        info={info}
+        kind={kind}
+        spec={r}
+        update={updateSpec}
+        kindProps={{ settings, updateSettings, angle, setAngle }}
+        valueProps={(v, why) => ({
+          draggable: true,
+          onDragStart: (e) => e.dataTransfer.setData(DRAG_VALUE, v.name),
+          onContextMenu: (e) => onValueMenu(e, v.name),
+          title:
+            why === "third"
+              ? "A third unit: clicking shows it here instead (or right-click: in another panel)"
+              : why === "other-axes"
+                ? "Different axis: clicking shows it here instead (or right-click: in another panel)"
+                : "Drag onto a panel to show it there; right-click for more",
         })}
-      </fieldset>
-      )}
-
-      {/* the axes as one block: the same drop-downs in the same place for curves and maps */}
-      {!row.ownData && !row.noAxes && r.complex !== "iq" && !element && (
-      <div className={"field axes-field" + (kind === "heatmap" ? " two" : "")} role="group" aria-label="Axes">
-        <span>Axes</span>
-        <div className="axes-grid">
-          <span className="axes-name">Horizontal</span>
-          <select aria-label="Horizontal axis" value={r.x ?? ""} onChange={(e) => updateSpec({ x: e.target.value, y: undefined, series: undefined })}>
-            {xChoices.map((c) => (
-              <option key={c.name} value={c.name}>
-                {c.text}
-              </option>
-            ))}
-          </select>
-          {kind === "heatmap" && (
-            <>
-              <button className="axes-swap" title="Swap the horizontal and vertical axes" aria-label="Swap the axes" onClick={() => updateSpec({ x: r.y, y: r.x })}>
-                ⇅
-              </button>
-              <span className="axes-name">Vertical</span>
-              <select aria-label="Vertical axis" value={r.y ?? ""} onChange={(e) => updateSpec({ y: e.target.value })}>
-                {others.map((a) => (
-                  <option key={a} value={a}>
-                    {label(a)}
-                  </option>
-                ))}
-              </select>
-            </>
-          )}
-        </div>
-      </div>
-      )}
-
-      {Controls && <Controls info={info} spec={r} resolved={r} update={updateSpec} settings={settings} updateSettings={updateSettings} page="explore" angle={angle} setAngle={setAngle} />}
-      {(crange?.from === "histogram" || crange?.from === "scatter") && crange.state === "working" && <p className="small muted">Counting… {Math.round((crange.fraction ?? 0) * 100)} %</p>}
-
-      {kind === "curve" && values.length === 1 && others.length > 0 && (
-        <label className="field">
-          <span>One curve per</span>
-          <select aria-label="One curve per" value={r.series ?? "none"} onChange={(e) => updateSpec({ series: e.target.value })}>
-            <option value="none">(one curve)</option>
-            {others.map((a) => (
-              <option key={a} value={a}>
-                {label(a)}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-
-      {(anyComplex || r.complex === "iq") && !row.ownData && (
-        <label className="field">
-          <span>Complex values</span>
-          <select aria-label="Complex values" value={r.complex ?? "abs"} onChange={(e) => updateSpec({ complex: e.target.value })}>
-            {COMPLEX_MODES.filter(([v]) => v !== "iq" || kind === "scatter").map(([v, l]) => (
-              <option key={v} value={v}>
-                {l}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-
-      {(r.slices ?? []).map((s) => (
-        <SliceControl
-          key={s.axis}
-          path={info.path}
-          version={info.version}
-          slice={s}
-          onIndex={(i) => updateSpec({ index: { ...(r.index ?? {}), [s.axis]: i } })}
-        />
-      ))}
-
-      {traceAxis && traceAxis !== "none" && (
-        <AxisSelect
-          path={info.path}
-          version={info.version}
-          axis={traceAxis}
-          title={kind === "curve" ? `Curves shown (${label(traceAxis)})` : `Rows in the map (${label(traceAxis)})`}
-          chosen={settings.select?.[traceAxis] ?? null}
-          onChange={(chosen) => updateSettings({ select: chosen === null ? undefined : { [traceAxis]: chosen } })}
-          open={listOpen}
-          onOpen={onListOpen}
-        />
-      )}
+        afterControls={(crange?.from === "histogram" || crange?.from === "scatter") && crange.state === "working" && <p className="small muted">Counting… {Math.round((crange.fraction ?? 0) * 100)} %</p>}
+        afterSlices={
+          traceAxis && traceAxis !== "none" ? (
+            <AxisSelect
+              path={info.path}
+              version={info.version}
+              axis={traceAxis}
+              title={kind === "curve" ? `Curves shown (${label(traceAxis)})` : `Rows in the map (${label(traceAxis)})`}
+              chosen={settings.select?.[traceAxis] ?? null}
+              onChange={(chosen) => updateSettings({ select: chosen === null ? undefined : { [traceAxis]: chosen } })}
+              open={listOpen}
+              onOpen={onListOpen}
+            />
+          ) : null
+        }
+      />
 
       </Section>
 

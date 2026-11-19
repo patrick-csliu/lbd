@@ -115,6 +115,12 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **Live updates are paced** (Explore): a file being measured is drawn again only once its last
   picture is shown, and then after a pause of at least 2 s or twice as long as that picture took.
   A large file no longer keeps the panel redrawing without a stop.
+- **One data form for Explore and Figure**: what is plotted (plot type, values, axes, one curve per,
+  complex values, sliders) is chosen with the same form and the same rules on both pages; each page
+  keeps its own choices. On the Figure page: values measured over other axes are in the same list
+  (clicking one replaces the plot, as in Explore) instead of a separate "On other axes" list;
+  **Complex data as** is now **Complex values**; the axes are one block with ⇅ for maps. New on the
+  Figure page: **left / right** beside each value of curves of two units, and **Log right**.
 - **All style settings, with where each comes from** (Figure: All style settings…): every style
   setting in a window, folded like matplotlib's objects, each saying where its value comes from
   (built-in, the preset or the style saved in the file, this file, your unsaved change); empty takes

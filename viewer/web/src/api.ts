@@ -598,6 +598,9 @@ export interface PlotSpec {
   index?: Record<string, number>;
   x_scale?: "linear" | "log";
   y_scale?: "linear" | "log";
+  right?: string[]; // curves: the values on the right-hand axis (20.1); missing: by unit
+  right_scale?: "linear" | "log";
+  right_label?: string;
   title?: string;
   x_label?: string;
   y_label?: string;

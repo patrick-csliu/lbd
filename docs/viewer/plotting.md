@@ -11,15 +11,15 @@ Every change redraws the figure straight away. The same settings are available i
 
 1. **Plot type:** **Curves** (lines), **Scatter** (markers) or **Heat map** (a colour map of a
    value with two swept axes).
-2. **Values on this axis:** tick several to draw them together, e.g. data and fit.
-3. **On other axes:** values measured over another axis, e.g. a noise spectrum over frequency
-   next to a decay over delay. Click one to plot it instead, on its own axis.
-4. **Numbers:** the file's single numbers (values without axes) with their value, e.g.
+2. **Values:** tick several to draw them together, e.g. data and fit. A value measured over
+   another axis (a noise spectrum over frequency next to a decay over delay) replaces the plot
+   when you click it, on its own axis.
+3. **Numbers:** the file's single numbers (values without axes) with their value, e.g.
    `T1 = 21 µs`. They are listed, not plotted.
-5. **Horizontal axis:** which axis runs left to right.
-6. **Log x / Log y:** logarithmic axes.
-7. **Labels:** a title, and your own axis and colour bar labels.
-8. **Style:** the preset, the figure size and DPI, and changes for this file only.
+4. **Axes:** which axis runs left to right.
+5. **Log x / Log y:** logarithmic axes.
+6. **Labels:** a title, and your own axis and colour bar labels.
+7. **Style:** the preset, the figure size and DPI, and changes for this file only.
 
 <div style="clear: both"></div>
 
@@ -31,14 +31,14 @@ Every change redraws the figure straight away. The same settings are available i
 | **Value**, **Columns**, **Rows** (Matrix) | Which value and which of its axes; complex values show **Re and Im** side by side, or the usual choices. **Numbers**, **Significant digits**, **Row sums** (each row's sum beside it) and **Colour range** (0 to 1, −1 to 1, Auto) set what the cells show. |
 | **Elevation**, **Azimuth** (3D bars) | The angle of the picture, in degrees; **Default angle** brings the style's back. A figure is a picture: there is no dragging here. |
 | **Values**, **Groups**, **Bars in a group** (Bars) | What the bars are. **Bars** chooses Grouped or Stacked, **Values on the bars** writes each number at its bar. |
-| **Values** (curves, scatter) | Tick several values to draw them together; they share the horizontal axis. **On other axes** lists values measured over another axis; click one to plot it instead. **Numbers** lists the file's single numbers with their value. A single number isn't plotted: there is nothing to draw. A file with only single numbers shows the list instead of a figure. |
-| **Value** (heat map, I/Q scatter) | The value to show. Heat maps list values with two swept axes; the I/Q plane lists complex values. |
-| **Complex data as** | For complex values: magnitude, magnitude in dB (20·log₁₀), phase in radians or degrees, real part, imaginary part. For scatter also **I/Q plane**: real part against imaginary part, with equal scales. |
-| **Horizontal axis** | Which axis runs left to right. For scatter this can also be another **value** with the same axes: the two values are then plotted against each other, point by point. |
-| **Vertical axis** | Heat maps: which axis runs bottom to top. |
-| **One curve per** | Curves of a 2-D value: one curve per point of this axis, e.g. one curve per power. A short axis gets a legend, a long one a colour bar. Choose **— (single curve)** to draw one curve and pick the other axis's point with a slider instead. |
+| **Values** | The values to draw (a heat map shows one). Tick several to draw them together; they share the horizontal axis. A value measured over other axes, or of a third unit on curves, replaces the plot when you click it. **Numbers** lists the file's single numbers with their value. A file with only single numbers shows the list instead of a figure. The same list, with the same rules, as in Explore. |
+| **left / right** (beside a ticked value, curves of two units) | The vertical axis the value is drawn on. **(by unit)**: the first value's unit on the left, the other on the right, as Explore draws them. Choosing a side moves the value's unit there and the other unit to the other side; with one unit, two values of very different sizes can each have their own axis. Saved as `right`. |
+| **Axes: Horizontal** | Which axis runs left to right. For curves and scatter this can also be another **value** with the same axes: the two values are then plotted against each other, point by point. |
+| **Axes: Vertical** (heat maps), **⇅** | Which axis runs bottom to top; ⇅ swaps the two. |
+| **One curve per** | Curves of a 2-D value: one curve per point of this axis, e.g. one curve per power. A short axis gets a legend, a long one a colour bar. Choose **(one curve)** to draw one curve and pick the other axis's point with a slider instead. |
+| **Complex values** | For complex values: magnitude, magnitude in dB (20·log₁₀), phase in radians or degrees, real part, imaginary part. For scatter also **I/Q plane**: real part against imaginary part, with equal scales. |
 | **Colour by** | Scatter: colour the points by an axis (e.g. power) or by another value with the same axes. A short axis (e.g. the prepared state) gets one colour per point and a legend; a longer axis or a value gets a colour bar, with the style's fixed scales. |
-| **Log x / Log y** | Logarithmic axes. |
+| **Log x / Log y / Log right** | Logarithmic axes; **Log right** when values are on the right-hand axis. |
 
 **Show points** (curves, under **Display**) puts a small dot, matplotlib's `.` marker, on every
 stored point; its size is the style's marker size (`figure.axes.lines.marker_size_pt`), halved.
@@ -111,12 +111,12 @@ These changes are not saved until you use **Save this view to the file**
 | One curve per power | Curves; **One curve per** → Power. |
 | A single power from a sweep | Curves; **One curve per** → — (single curve); then the slider or type the power. |
 | A 2-D sweep as a map | Heat map; choose the horizontal and vertical axes. |
-| Another value from the same file | Click it under **On other axes**. |
+| Another value from the same file | Click it in **Values**: a value measured over other axes replaces the plot. |
 | A decay over many decades of time | **Log x**. A noise spectrum: **Log x** and **Log y**. |
 | Measured points against frequency | Scatter; Values = `T1`, Horizontal axis = `freq`. |
 | Quadrature against in-phase | Scatter; Values = `Q`, Horizontal axis = `I`. |
-| Readout I/Q blobs per prepared state | Scatter; Value = `IQ`, Complex data as = I/Q plane, Colour by = `prep`. |
-| Magnitude in dB | **Complex data as** → Magnitude (dB). |
+| Readout I/Q blobs per prepared state | Scatter; Value = `IQ`, Complex values = I/Q plane, Colour by = `prep`. |
+| Magnitude in dB | **Complex values** → Magnitude (dB). |
 
 ## Scatter
 

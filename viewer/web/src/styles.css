@@ -1206,3 +1206,8 @@ button.src-chip.changed, .src-chip.changed { background: var(--accent-soft); col
   .style-field, .style-field.wide { grid-template-columns: minmax(0, 1fr) auto; }
   .style-field-control { grid-column: 1 / -1; grid-row: 2; }
 }
+
+/* The data form (DataForm.tsx): a value and, on the Figure page, the vertical axis it is drawn on */
+.value-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.value-row > .check { flex: 1; min-width: 0; }
+.value-row select.side { font-size: 12px; padding: 1px 4px; }

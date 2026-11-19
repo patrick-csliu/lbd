@@ -83,10 +83,11 @@ def test_changing_the_plot_type_never_blames_the_saved_view(files, new_page):
 def test_a_value_on_another_axis_replaces_the_plot_and_numbers_are_listed(files, new_page):
     page = new_page()
     open_file(page, "t1_noise.lbd")
-    switch = body(page).get_by_role("button", name=re.compile(r"^S_V \(Frequency\)"))
+    # in the same list as the others (20.2 point 8: Explore's rule): clicking it replaces the plot
+    switch = body(page).get_by_role("checkbox", name=re.compile(r"^S_V"))
     wait_for_render(page, switch.click, lambda sent: sent["spec"].get("values") == ["S_V"])
     expect(body(page).get_by_role("checkbox", name=re.compile(r"^S_V"))).to_be_checked()
-    expect(body(page).locator(".controls")).to_contain_text("Frequency (Hz)")
+    expect(body(page).get_by_label("Horizontal axis").locator("option:checked")).to_contain_text("Frequency")
     expect(notes(page)).to_have_count(0)
     expect(page.locator(".toast")).to_have_count(0)
 
