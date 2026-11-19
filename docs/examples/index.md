@@ -19,10 +19,11 @@ what it makes, and how it works step by step, with links to the functions it use
 | Fix a unit prefix (MHz, mV, …) | [Curves](curves_resonator.md), [Heat map](heatmap_single_shot.md), [Scatter](scatter_iq_readout.md), [A box around a region, saved with the file](box_power_sweep.md) | [`lp.prefix`][lbd.plot.prefix] |
 | Override the style for one figure | [Curves](curves_resonator.md), [Scatter](scatter_iq_readout.md), [Two panels with a shared axis](subplots_wigner.md) | [`lp.plot`][lbd.plot.plot], [`lp.load_style`][lbd.plot.load_style] |
 | Your own matplotlib figure in the house style | [Two panels with a shared axis](subplots_wigner.md), [Log scale](logscale_noise.md) | [`lp.use`][lbd.plot.use], [`lp.axis_label`][lbd.plot.axis_label], [`lp.save`][lbd.plot.save] |
-| Combine panels with a shared axis | [Two panels with a shared axis](subplots_wigner.md) | [`lp.subplots`][lbd.plot.subplots] |
+| Combine panels with a shared axis | [Two panels with a shared axis](subplots_wigner.md), [Statistics and other computed plots](statistics_computed.md) | [`lp.subplots`][lbd.plot.subplots] |
 | Colour points by group with a legend | [Scatter](scatter_iq_readout.md) | [`lp.plot`][lbd.plot.plot] |
 | Log axes | [Log scale](logscale_noise.md) | [`lp.use`][lbd.plot.use] |
 | Make and share a style (preset, style file, .mplstyle) | [Styles](styles_and_presets.md) | [`lp.PresetStore`][lbd.plot.PresetStore], [`lp.Style`][lbd.plot.Style] |
+| Statistics and computed plots (mean ± std, histogram) | [Statistics and other computed plots](statistics_computed.md) | [`lbd.load`][lbd.load], [`lp.use`][lbd.plot.use] |
 
 ## Gallery
 
@@ -63,6 +64,12 @@ what it makes, and how it works step by step, with links to the functions it use
     **[Log scale: a noise spectrum in your own matplotlib code](logscale_noise.md)**
 
     lp.use for the style, lp.axis_label for "Name (unit)", lp.prefix for a readable number, lp.save.
+
+-   [![Statistics and other computed plots: mean ± standard deviation and a histogram](img/statistics_computed.png)](statistics_computed.md)
+
+    **[Statistics and other computed plots: mean ± standard deviation and a histogram](statistics_computed.md)**
+
+    lbd.load, numpy mean / std / histogram; lp.subplots and lp.use for the style; ax.errorbar, ax.stairs; lp.save.
 
 -   [![Quick look: plot numpy arrays in one call](img/quick_look.png)](quick_look.md)
 

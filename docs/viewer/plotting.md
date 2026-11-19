@@ -174,8 +174,9 @@ A figure draws the stored numbers. What computes new numbers from them is in Exp
 sums**, the histograms beside a scatter plot. The Figure page doesn't offer them; a file whose saved
 view uses one is drawn without it, with a message (the file keeps it, so Explore still shows it),
 and **Open in Figure** from a histogram opens the file's figure and says why. To put a statistic in a
-figure, compute it in Python and draw it with `lbd.plot`'s style: see
-[Plotting from Python](../python/plotting.md).
+figure, compute it in Python and draw it with `lbd.plot`'s style: see the example
+[Statistics and other computed plots](../examples/statistics_computed.md) (mean ± standard
+deviation with error bars, a histogram).
 
 ## What happens when you change the plot type
 

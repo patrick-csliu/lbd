@@ -139,6 +139,7 @@ nav:
       - "Two panels with a shared axis": examples/subplots_wigner.md
       - "A box around a region, saved with the file": examples/box_power_sweep.md
       - "Log scale": examples/logscale_noise.md
+      - "Statistics and other computed plots": examples/statistics_computed.md
       - "Quick look": examples/quick_look.md
       - "Styles": examples/styles_and_presets.md
       # gallery:end

@@ -244,6 +244,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 
 **Documentation**
 
+- A new example, **Statistics and other computed plots**: mean ± standard deviation with error bars
+  and a histogram from a file, computed with numpy and drawn in LBD's style (figures draw the
+  stored numbers).
 - The format has no order of values and axes: readers list them by name, so the default plot is the
   first value by name (the spec and the `values` plot setting say so; tests in every language).
 

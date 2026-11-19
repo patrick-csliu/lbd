@@ -203,6 +203,9 @@ ax.set_xlabel("Signal")
 ax.set_ylabel("Count")
 ```
 
+A whole example, mean ± standard deviation with error bars and a histogram from a file:
+[Statistics and other computed plots](../examples/statistics_computed.md).
+
 To count numbers of your own, `count_bins` does what the plot does:
 
 ```python

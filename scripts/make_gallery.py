@@ -47,7 +47,7 @@ NAV_START, NAV_END = "      # gallery:start  (written by scripts/make_gallery.py
 
 # The order in the gallery: figures first, the style example last.
 ORDER = ["curves_resonator", "heatmap_single_shot", "scatter_iq_readout", "subplots_wigner",
-         "box_power_sweep", "logscale_noise", "quick_look", "styles_and_presets"]
+         "box_power_sweep", "logscale_noise", "statistics_computed", "quick_look", "styles_and_presets"]
 
 # The tasks of the index table, in its order, with the functions that do them. An example's
 # "Tasks:" line must use these names, so the same task is always found under one name.
@@ -68,6 +68,7 @@ TASKS = {
     "Colour points by group with a legend": ["lbd.plot.plot"],
     "Log axes": ["lbd.plot.use"],
     "Make and share a style (preset, style file, .mplstyle)": ["lbd.plot.PresetStore", "lbd.plot.Style"],
+    "Statistics and computed plots (mean ± std, histogram)": ["lbd.load", "lbd.plot.use"],
 }
 
 # Runs one example like a user would, but with LBD's warnings as errors: an example must be clean.
