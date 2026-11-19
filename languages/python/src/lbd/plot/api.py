@@ -574,8 +574,10 @@ def plot(data, kind: Optional[str] = None, values: Union[None, str, Sequence[str
         The value(s) to plot. Default: the saved view's, else the first value with axes. Single
         numbers (values without axes) can only be drawn as bars.
     style : optional
-        As for [`load_style`][lbd.plot.load_style]. `None` works like the viewer: the dataset's
-        own preset (`style_name`) if it exists here, else the default preset.
+        As for [`load_style`][lbd.plot.load_style]. `None` works like the viewer: the style
+        saved whole in the dataset (`style_base`, with a warning once per style when the preset
+        of that name here differs), else its preset (`style_name`) if it exists here, else the
+        default preset.
     ax : matplotlib Axes, optional
         Draw into this Axes (one panel of a larger figure) instead of a new figure.
     file_style : bool, optional
@@ -687,10 +689,140 @@ def right_axis(ax):
     return _r.right_axis(ax)
 
 
+def complete_style(style: StyleLike) -> Tuple[Optional[str], Dict[str, Any]]:
+    """(its name, the style made complete) as a file stores them (`style_name`, `style_base`)."""
+    s = load_style(style)
+    return s.name or None, s.model_dump(mode="json", exclude={"name"})
+
+
+def saved_style(d: "lbd.Dataset") -> Optional[Style]:
+    """The style saved whole in the file (`style_base`), or None (none saved, or it can't be read:
+    a warning says so and the file is drawn as if it had none)."""
+    if not getattr(d, "style_base", None):
+        return None
+    where = f"{d.path.name + ': ' if d.path else ''}the style saved in the file"
+    try:
+        s = from_dict(d.style_base, unknown="warn", where=where)
+    except StyleError as e:
+        _warn(f"{where} can't be used ({e}); drawn with the preset named by the file", StyleWarning)
+        return None
+    s.name = d.style_name
+    return s
+
+
+def _flat(v: Any, at: str = "") -> Dict[str, Any]:
+    if isinstance(v, Mapping) and v:
+        out: Dict[str, Any] = {}
+        for k, x in v.items():
+            out.update(_flat(x, f"{at}.{k}" if at else str(k)))
+        return out
+    return {at: v}
+
+
+def style_differences(d: Union["lbd.Dataset", str, os.PathLike]) -> List[Dict[str, Any]]:
+    """How the style saved in a file differs from the preset of the same name on this computer.
+
+    A file saved with a preset carries that style whole (`style_base`) and is drawn with it.
+    When the preset of that name here has other settings, `plot` warns once and draws the file
+    as saved; this lists the differences.
+
+    Parameters
+    ----------
+    d : lbd.Dataset or path
+        The dataset or `.lbd` file (only its header is read).
+
+    Returns
+    -------
+    list of dict
+        One `{"setting": "figure.font.size_pt", "file": 9.0, "computer": 10.0}` per setting
+        that differs (`None`: not set on that side). Empty when they are the same, when the file
+        carries no style, or when this computer has no preset of that name.
+
+    Examples
+    --------
+    >>> for x in lp.style_differences("sweep.lbd"):
+    ...     print(x["setting"], x["file"], "→", x["computer"])
+    """
+    if isinstance(d, (str, os.PathLike)):
+        d = lbd.info(d)
+    return saved_differences(d, PresetStore())
+
+
+def saved_differences(d: "lbd.Dataset", store: PresetStore) -> List[Dict[str, Any]]:
+    """`style_differences` against the presets of `store` (LBD Viewer passes its own)."""
+    saved = saved_style(d)
+    if saved is None or not d.style_name or d.style_name not in store.names():
+        return []
+    a = _flat(saved.model_dump(mode="json", exclude={"name"}))
+    b = _flat(store.style(d.style_name).model_dump(mode="json", exclude={"name"}))
+    return [{"setting": k, "file": a.get(k), "computer": b.get(k)}
+            for k in sorted(set(a) | set(b)) if a.get(k) != b.get(k)]
+
+
+_WARNED_DIFFERENT: set = set()     # style names warned about in this run (once per style, 20a §11.11)
+
+
+def _say_if_different(d: "lbd.Dataset") -> None:
+    if not d.style_name or d.style_name in _WARNED_DIFFERENT:
+        return
+    diff = style_differences(d)
+    if not diff:
+        return
+    _WARNED_DIFFERENT.add(d.style_name)
+    shown = ", ".join(f"{x['setting']} {x['file']} → {x['computer']}" for x in diff[:3])
+    more = f" and {len(diff) - 3} more" if len(diff) > 3 else ""
+    where = d.path.name if d.path else "this dataset"
+    _warn(f"'{d.style_name}' saved in {where} differs from '{d.style_name}' on this computer ({shown}{more}); "
+          f"drawn as saved in the file. To use this computer's version: lp.plot(d, style={d.style_name!r}); "
+          "lp.style_differences(d) lists the differences, lp.restyle(paths, name) updates files", StyleWarning)
+
+
+def restyle(paths: Union[str, os.PathLike, Sequence[Union[str, os.PathLike]]], style: StyleLike) -> List[Path]:
+    """Save `style` whole into files' saved views (their `style_name` and `style_base`).
+
+    Files never follow a preset by themselves: after changing a preset, use this to update the
+    files that should look like it now (their data, saved view settings and own style changes
+    are not touched).
+
+    Parameters
+    ----------
+    paths : path or list of paths
+        `.lbd` files.
+    style : str, path, dict or Style
+        As for [`load_style`][lbd.plot.load_style], e.g. the preset's name.
+
+    Returns
+    -------
+    list of Path
+        The files updated. A file that can't be (being measured, read-only, not an LBD file) is
+        left as it is, with a warning naming it and why.
+
+    Examples
+    --------
+    >>> lp.restyle(sorted(Path("run7").glob("*.lbd")), "thesis")
+    """
+    name, base = complete_style(style)
+    items = [paths] if isinstance(paths, (str, os.PathLike)) else list(paths)
+    done: List[Path] = []
+    for p in items:
+        try:
+            lbd.set_plot(p, style_name=name, style_base=base)
+            done.append(Path(p))
+        except (lbd.LBDError, OSError) as e:
+            _warn(f"{Path(p).name}: not restyled: {e}", StyleWarning)
+    return done
+
+
 def _style_for(d: "lbd.Dataset", style: StyleLike, file_style: bool) -> Style:
     store = PresetStore()
     own = d.style if file_style else None
     if style is None:
+        saved = saved_style(d)              # the file's complete style (20a §11.11, case 2)
+        if saved is not None:
+            _say_if_different(d)
+            if not own:
+                return saved
+            return from_dict(own, base=saved.model_dump(), unknown="warn", where="the file's own style")
         name = default_preset_name()
         if d.style_name:
             if d.style_name in store.names():

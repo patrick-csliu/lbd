@@ -28,7 +28,7 @@ that implement this spec, see [Python](../docs/python/files.md), [MATLAB](../doc
 │   └── <value name>    attrs: unit, label, axes [, lbd_bool, categories, point_shape, point_elements, point_labels]
 ├── meta/               (group)  free key/value metadata, stored as attributes; may contain sub-groups
 ├── measured/           (group, optional)  one uint8 mask per integer / boolean value not fully measured
-├── plot/               (group, optional)  attrs: spec, style, style_name [, matplotlib]
+├── plot/               (group, optional)  attrs: spec, style, style_name [, style_base, matplotlib]
 ├── labels/             (group, optional, since 1.3)  attrs: star, project, users, tags, comment, written
 └── extra/              (group, optional)  anything; ignored by LBD readers
 ```
@@ -146,8 +146,9 @@ Booleans are stored as integers `0`/`1`. There is no null/missing; writers must 
 | Attribute | Type | Meaning |
 |---|---|---|
 | `spec` | JSON string | Default plot for this file, e.g. `{"kind": "heatmap", "values": ["S21"], "complex": "db"}`. |
-| `style` | JSON string | Per-file style override, deep-merged on top of the selected style preset. |
-| `style_name` | string | Name of a viewer style preset to use for this file. |
+| `style` | JSON string | Per-file style override, deep-merged on top of the style below (`style_base`, else the selected style preset). |
+| `style_name` | string | Name of the style preset (or style file) the view was made with. With `style_base`, information: where the look came from. Without it (files of older writers), the preset to use. |
+| `style_base` | JSON string, optional | The complete style the view was made with: every setting, the writer's built-in defaults included, so the file draws the same figure everywhere. Written together with `style_name` when a view is saved with a style; readers draw with it (plus `style`) unless a style is chosen when drawing. |
 | `matplotlib` | string, optional | The matplotlib version that last wrote the saved view, e.g. `"3.11.2"`. Informational: the view may contain matplotlib calls (annotations), and this says which matplotlib they were written for. Writers that don't use matplotlib (MATLAB, Julia) keep the value they read. |
 
 The meaning of the JSON keys is defined by the viewer, not by this spec. Readers must preserve them as opaque JSON.

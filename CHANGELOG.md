@@ -16,6 +16,15 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   without it, with a warning, and keeps it for Explore, which still has them all. Their style
   settings (`figure.axes.histogram`, `figure.axes.scatter.sides_*`) are gone; the style format is
   version 3 (version 2 files are read as before).
+- **A file carries its complete style**: saving a view (LBD Viewer's Save view,
+  `d.set_style("thesis")`, `w.set_style(…)` while measuring) stores the style whole in the file
+  (`/plot` `style_base`, beside `style_name`). The file then draws the same figure on every
+  computer: where that preset is missing (no warning any more) or has other settings, and after
+  LBD's built-in defaults change. Before, a file stored only the preset's name and was drawn with
+  whatever that name meant on the computer. When the preset of that name here differs, `lp.plot`
+  warns once per style and draws the file as saved (`style="thesis"` uses this computer's);
+  `lp.style_differences(d)` lists the differences, `lp.restyle(paths, "thesis")` updates files on
+  purpose. Files saved before keep working as before.
 - **Figures of curves with two units get a right-hand axis** (`lp.plot`, the Figure page, exports),
   as Explore draws them: the second unit's curves on a second matplotlib Axes with its own numbers
   and unit prefix, dashed, one legend for both sides. Before, one axis without a unit and a

@@ -62,7 +62,7 @@ Every function takes a `style` argument, in any of these forms:
 | file path | `"figs/thesis.lbd.json"` | A [style file](../styles/files-and-export.md#style-files). Any path ending in `.json`, or any existing file, is read as a file. |
 | dict | `{"figure": {"width_mm": 120}}` | Settings merged over the built-in defaults (partial is fine). |
 | `Style` | `lp.load_style("thesis")` | A [style object](../reference/python/style.md). |
-| `None` | | The **default preset**, as chosen on the viewer's Styles page. |
+| `None` | | The style saved in the file ([inside the data file](../styles/files-and-export.md#the-style-inside-a-data-file)), else the file's preset, else the **default preset**, as chosen on the viewer's Styles page. |
 
 Presets are stored where the viewer keeps them (`%APPDATA%\lbd\styles` on Windows,
 `~/.config/lbd/styles` on Linux), so a preset made in the viewer is available in Python at

@@ -392,6 +392,11 @@ class Dataset:
         Style changes for this file only, e.g. `{"figure": {"width_mm": 120}}`.
     style_name : str or None
         Name of a style preset to use for this file.
+    style_base : dict or None
+        The complete style the figure was made with (every setting, LBD's built-in defaults
+        included), so the file draws the same figure on any computer and with any later LBD;
+        `style` is applied on top. Set it with [`set_style`][lbd.Dataset.set_style] (which also
+        sets `style_name`); LBD Viewer's Save view writes it.
     matplotlib : str or None
         The matplotlib version that last wrote the saved view (`plot`, `style`), e.g. `"3.11.2"`.
         Set by `save` and `lbd.set_plot` when matplotlib is installed; only informational (it
@@ -455,6 +460,7 @@ class Dataset:
         self._plot_extras: Dict[str, Any] = {}
         self._style: Optional[Dict[str, Any]] = None
         self._style_name: Optional[str] = None
+        self._style_base: Optional[Dict[str, Any]] = None
         self.matplotlib: Optional[str] = None
         self.path: Optional[Path] = None
         self._id: Optional[str] = None
@@ -541,6 +547,44 @@ class Dataset:
     @style_name.setter
     def style_name(self, value: Optional[str]) -> None:
         self._style_name = None if value is None else _check_style_name(value)
+
+    @property
+    def style_base(self) -> Optional[Dict[str, Any]]:
+        return self._style_base
+
+    @style_base.setter
+    def style_base(self, value: Optional[Dict[str, Any]]) -> None:
+        if value is not None:
+            _style_json(value, "style_base")
+        self._style_base = value
+
+    def set_style(self, style: Any) -> None:
+        """Make this dataset's figures with `style`, saved whole in the file.
+
+        Sets `style_name` (the preset's or style file's name) and `style_base` (the style made
+        complete: every setting, LBD's built-in defaults included). The file then draws the same
+        figure on every computer, also where that preset is missing or different, and with
+        later versions of LBD. `style` (this file's own changes) stays as it is.
+
+        Parameters
+        ----------
+        style : str, path, dict or lbd.plot.Style
+            A preset name, a style file, a dict of settings or a Style, as `lbd.plot.load_style`
+            takes them. Needs the plotting extra (`pip install "lbd[plot]"`).
+
+        Raises
+        ------
+        lbd.plot.StyleError
+            Unknown preset, unreadable style file or invalid settings.
+
+        Examples
+        --------
+        >>> d.set_style("thesis")
+        >>> d.save("sweep.lbd")              # draws with this 'thesis' everywhere
+        """
+        from lbd.plot.api import complete_style      # needs matplotlib (the plotting extra)
+
+        self.style_name, self.style_base = complete_style(style)
 
     @property
     def labels(self) -> Labels:
@@ -1267,7 +1311,7 @@ class Dataset:
         left = s["left_out"]
         plot_json, style_json, style_name = s["plot"], s["style"], s["style_name"]
         mpl = None
-        if plot_json is not None or style_json is not None or style_name is not None:
+        if plot_json is not None or style_json is not None or style_name is not None or self.style_base is not None:
             mpl = _matplotlib_version() or self.matplotlib
 
         created = s["created"]
@@ -1561,7 +1605,7 @@ class Dataset:
 
         _write_meta(f.create_group("meta"), self.meta if meta is None else meta, "meta")
 
-        if plot_json is not None or style_json is not None or style_name is not None:
+        if plot_json is not None or style_json is not None or style_name is not None or self.style_base is not None:
             g_plot = f.create_group("plot")
             if plot_json is not None:
                 g_plot.attrs["spec"] = plot_json
@@ -1569,6 +1613,8 @@ class Dataset:
                 g_plot.attrs["style"] = style_json
             if style_name is not None:
                 g_plot.attrs["style_name"] = style_name
+            if self.style_base is not None:
+                g_plot.attrs["style_base"] = _style_json(self.style_base, "style_base")
             if mpl:
                 g_plot.attrs["matplotlib"] = mpl
             _write_plot_extras(g_plot, self._plot_extras)
@@ -1751,7 +1797,8 @@ def info(path: PathLike) -> Dataset:
 _UNSET: Any = object()
 
 
-def set_plot(path: PathLike, *, spec: Any = _UNSET, style: Any = _UNSET, style_name: Any = _UNSET) -> None:
+def set_plot(path: PathLike, *, spec: Any = _UNSET, style: Any = _UNSET, style_name: Any = _UNSET,
+             style_base: Any = _UNSET) -> None:
     """Change only the saved view of an existing file; the data is not touched or rewritten.
 
     This is what LBD Viewer's *Save this view to the file* uses. Use it to give files a default
@@ -1769,6 +1816,9 @@ def set_plot(path: PathLike, *, spec: Any = _UNSET, style: Any = _UNSET, style_n
         Style changes for this file, e.g. `{"figure": {"width_mm": 120}}`.
     style_name : str or None, optional
         Name of a style preset for this file.
+    style_base : dict or None, optional
+        The complete style the figure is drawn with (see `Dataset.style_base`); usually written
+        by `lbd.plot.restyle` or LBD Viewer.
 
     Raises
     ------
@@ -1791,10 +1841,10 @@ def set_plot(path: PathLike, *, spec: Any = _UNSET, style: Any = _UNSET, style_n
     >>> lbd.set_plot("sweep.lbd", style={"quantities": {"S21.db": {"vmin": -30, "vmax": 0}}})
     >>> lbd.set_plot("sweep.lbd", spec=None, style=None, style_name=None)   # remove everything
     """
-    if spec is _UNSET and style is _UNSET and style_name is _UNSET:
-        raise TypeError("set_plot needs at least one of spec=, style= or style_name=")
+    if spec is _UNSET and style is _UNSET and style_name is _UNSET and style_base is _UNSET:
+        raise TypeError("set_plot needs at least one of spec=, style=, style_name= or style_base=")
     path = _edit_path(path, "set_plot")
-    changes = _plot_changes(spec, style, style_name)
+    changes = _plot_changes(spec, style, style_name, style_base)
     with _open(path, "r+") as f:
         _check_editable(f, path)
         _apply_plot(f, changes)
@@ -1818,7 +1868,8 @@ def _check_editable(f: h5py.File, path: Path) -> None:
     _check_version(_attr_str(f, "lbd_version", "", path), path)
 
 
-def _plot_changes(spec: Any = _UNSET, style: Any = _UNSET, style_name: Any = _UNSET) -> Dict[str, Optional[str]]:
+def _plot_changes(spec: Any = _UNSET, style: Any = _UNSET, style_name: Any = _UNSET,
+                  style_base: Any = _UNSET) -> Dict[str, Optional[str]]:
     """set_plot's arguments, checked, as the texts to store (None: remove)."""
     changes: Dict[str, Optional[str]] = {}
     if spec is not _UNSET:
@@ -1827,6 +1878,8 @@ def _plot_changes(spec: Any = _UNSET, style: Any = _UNSET, style_name: Any = _UN
         changes["style"] = None if style is None else _style_json(style, "style")
     if style_name is not _UNSET:
         changes["style_name"] = None if style_name is None else _check_style_name(style_name)
+    if style_base is not _UNSET:
+        changes["style_base"] = None if style_base is None else _style_json(style_base, "style_base")
     return changes
 
 
@@ -1849,7 +1902,7 @@ def _apply_plot(f: h5py.File, changes: Mapping[str, Optional[str]]) -> None:
                 del g.attrs[key]
         else:
             g.attrs[key] = text
-    if not any(k in g.attrs for k in ("spec", "style", "style_name")):
+    if not any(k in g.attrs for k in ("spec", "style", "style_name", "style_base")):
         del f["plot"]                      # nothing left (a version alone means nothing)
     else:
         mpl = _matplotlib_version()
@@ -2124,6 +2177,7 @@ def _read_header(f: h5py.File, path: Path) -> Dataset:
         d._plot, d._plot_unknown = _split_spec(spec, path)
         d._style = _attr_json(g, "style", path)
         d._style_name = _attr_str(g, "style_name", "", path) or None
+        d._style_base = _attr_json(g, "style_base", path)
         d.matplotlib = _attr_str(g, "matplotlib", "", path) or None
         d._plot_extras = {k: g.attrs[k] for k in g.attrs if k not in PLOT_ATTRS}
     if "labels" in f:
@@ -2677,10 +2731,18 @@ def _plot_json(spec: Any, what: str, kept: Optional[Mapping[str, Any]] = None) -
     return _json_text({**dict(kept or {}), **dict(spec)}, what)
 
 
+STYLE_MAX_BYTES = 60_000   # an HDF5 attribute holds at most 64 KB (in the object header)
+
+
 def _style_json(style: Any, what: str) -> str:
     if not isinstance(style, Mapping):
         raise LBDError(f"{what} must be a dict of style settings, not {type(style).__name__}")
-    return _json_text(dict(style), what)
+    text = _json_text(dict(style), what)
+    size = len(text.encode("utf-8"))
+    if size > STYLE_MAX_BYTES:
+        raise LBDError(f"{what} is {size // 1000} KB as text; a file holds at most {STYLE_MAX_BYTES // 1000} KB of it "
+                       "(an HDF5 attribute's limit): use fewer settings (e.g. fewer quantities or colours)")
+    return text
 
 
 def _as_array(data: Any, what: str) -> np.ndarray:
@@ -3091,7 +3153,7 @@ def _attr_json(obj: h5py.Group, key: str, path: Path) -> Optional[Dict[str, Any]
     return data
 
 
-PLOT_ATTRS = ("spec", "style", "style_name", "matplotlib")   # the /plot attributes this LBD knows
+PLOT_ATTRS = ("spec", "style", "style_name", "style_base", "matplotlib")   # the /plot attributes this LBD knows
 
 
 def _write_plot_extras(g: h5py.Group, extras: Mapping[str, Any]) -> None:

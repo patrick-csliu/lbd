@@ -25,6 +25,28 @@ A style file is the complete style as JSON, named `<name>.lbd.json`:
 Keep the style file of a paper next to its data, so anyone can make the figures again exactly.
 Files may also be partial (only some keys); missing keys use the defaults.
 
+## The style inside a data file
+
+Saving a view (**Save view** on the Figure page, `d.set_style("thesis")` in Python, `w.set_style`
+while measuring) stores the style **whole** in the `.lbd` file: its name (`style_name`) and every
+setting (`style_base`, LBD's built-in defaults included), with the file's own changes (`style`) on
+top. So the file draws the same figure on every computer: where the preset is missing, where a
+preset of the same name has other settings, and after a later LBD changes a default. It adds a
+few KB to the file.
+
+When the preset of that name on this computer differs from the one saved in the file, the file is
+still drawn as saved, and you are told:
+
+- **Python:** `lp.plot` warns once per style ("'thesis' saved in sweep.lbd differs from 'thesis'
+  on this computer …"). `lp.plot(d, style="thesis")` draws with this computer's;
+  `lp.style_differences(d)` lists the differences; `lp.restyle(paths, "thesis")` saves this
+  computer's 'thesis' into files on purpose (only their style changes).
+- Files never follow a preset by themselves: after changing a preset, update the files that should
+  change, and leave the others (e.g. a published paper's) as they are.
+
+Files saved by earlier versions hold only the preset's name and are drawn with the preset of that
+name here, as before.
+
 ## matplotlib `.mplstyle` export
 
 **Export .mplstyle** on the Styles page (or `style.to_mplstyle()` in Python) writes the style

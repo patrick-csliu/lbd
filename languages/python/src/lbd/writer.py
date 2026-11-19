@@ -439,6 +439,12 @@ class Writer:
     plot = property(lambda self: self._d.plot, lambda self, v: setattr(self._d, "plot", v))
     style = property(lambda self: self._d.style, lambda self, v: setattr(self._d, "style", v))
     style_name = property(lambda self: self._d.style_name, lambda self, v: setattr(self._d, "style_name", v))
+    style_base = property(lambda self: self._d.style_base, lambda self, v: setattr(self._d, "style_base", v))
+
+    def set_style(self, style: Any) -> None:
+        """The style of this file's figures, saved whole when the file finishes; as
+        [`Dataset.set_style`][lbd.Dataset.set_style]."""
+        self._d.set_style(style)
     labels = property(lambda self: self._d.labels, lambda self, v: setattr(self._d, "labels", v),
                       doc="The file's labels, as `Dataset.labels`. Set before the first write, they are in the "
                           "file from the start; set later, they are written when it finishes.")
@@ -815,9 +821,11 @@ class Writer:
             f.attrs["description"] = d.description
             del f["meta"]
             _write_meta(f.create_group("meta"), d.meta, "meta")
-            if plot_json is not None or style_json is not None or style_name is not None:
+            base_json = None if d.style_base is None else _style_json(d.style_base, "style_base")
+            if plot_json is not None or style_json is not None or style_name is not None or base_json is not None:
                 g = f.create_group("plot")
-                for key, val in (("spec", plot_json), ("style", style_json), ("style_name", style_name)):
+                for key, val in (("spec", plot_json), ("style", style_json), ("style_name", style_name),
+                                 ("style_base", base_json)):
                     if val is not None:
                         g.attrs[key] = val
                 mpl = _matplotlib_version()

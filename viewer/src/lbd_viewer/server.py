@@ -38,7 +38,8 @@ from pydantic import BaseModel, ConfigDict  # noqa: E402
 
 import lbd  # noqa: E402
 from lbd.plot import render as rnd  # noqa: E402
-from lbd.plot.style import STYLE_SUFFIX, Style, read_style_file  # noqa: E402
+from lbd.plot.api import saved_differences, saved_style  # noqa: E402
+from lbd.plot.style import STYLE_SUFFIX, Style, from_dict as style_from_dict, read_style_file  # noqa: E402
 from lbd.plot import whole as whole_file  # noqa: E402
 from lbd.plot.units import AUTO_UNITS, prefix_scale  # noqa: E402
 
@@ -428,6 +429,9 @@ class FilePlotBody(_Body):
     style: Optional[Dict[str, Any]] = None
     style_name: Optional[str] = None
     if_version: Optional[str] = None      # the file's `version` when the page loaded it
+    # Save view with the file's own saved style (`style_base`) kept ("file", the default when the
+    # preset's name is the file's) or replaced by the preset of that name here ("computer")
+    style_from: Optional[str] = None
 
 
 class PagePathBody(_Body):
@@ -1467,6 +1471,10 @@ def create_app(state: AppState) -> FastAPI:
             raise HTTPException(400, "nothing to change: send spec, style and/or style_name")
         if isinstance(changes.get("spec"), dict):      # answers sent back with the settings aren't saved
             changes["spec"] = {k: v for k, v in changes["spec"].items() if k not in rnd.ANSWER_KEYS}
+        if body.style_from not in (None, "file", "computer"):
+            raise HTTPException(400, f"style_from must be 'file' or 'computer', not {body.style_from!r}")
+        if "spec" in changes:
+            _with_style_base(p, changes, body.style_from)
         try:
             state.pages.check_unlocked(str(p))
         except PageError as e:
@@ -1489,6 +1497,26 @@ def create_app(state: AppState) -> FastAPI:
             summary = file_summary(lbd.info(p))
         return {**summary, "warnings": warns}
 
+    def _with_style_base(p: Path, changes: Dict[str, Any], style_from: Optional[str]) -> None:
+        """Save view saves the look as shown, whole (20a §11.11): `style_name` the preset in use (the
+        default preset included) and `style_base` that preset made complete; the file's own saved
+        style is kept when the page drew with it. Removing the view removes it too."""
+        if changes["spec"] is None:
+            if changes.get("style_name", "") is None:
+                changes["style_base"] = None
+            return
+        with warnings.catch_warnings():                 # the file's own problems: said when it is shown
+            warnings.simplefilter("ignore")
+            header = lbd.info(p) if p.is_file() else None
+            usable = header is not None and saved_style(header) is not None
+        asked = changes.get("style_name") if "style_name" in changes else (header.style_name if header else None)
+        if (header is not None and header.style_base is not None and asked == header.style_name
+                and style_from != "computer" and usable):
+            return                                      # drawn with the file's own: kept as it is
+        name = cfg.preset_for(None, asked)              # a name missing here: the default was shown
+        changes["style_name"] = name
+        changes["style_base"] = cfg.resolve(preset=name).model_dump(mode="json", exclude={"name"})
+
     def _style_for(body: RenderBody, p: Path, notes: List[str]) -> Tuple[Style, str]:
         header = lbd.info(p)
         if body.style_file:
@@ -1497,6 +1525,12 @@ def create_app(state: AppState) -> FastAPI:
             base = from_dict(read_style_file(sf), unknown="warn", where=sf.name)
             merged = from_dict(header.style, base=base.model_dump(), unknown="warn", where="the file's own style")
             return from_dict(body.style, base=merged.model_dump()), sf.name
+        if not body.preset:
+            saved = saved_style(header)                 # the file's complete style (20a §11.11)
+            if saved is not None:
+                merged = style_from_dict(header.style, base=saved.model_dump(), unknown="warn",
+                                         where="the file's own style")
+                return style_from_dict(body.style, base=merged.model_dump()), header.style_name or ""
         preset = cfg.preset_for(body.preset, header.style_name, notes)
         return cfg.resolve(preset=preset, file_style=header.style, ui_override=body.style), preset
 
@@ -1513,8 +1547,16 @@ def create_app(state: AppState) -> FastAPI:
             svg, spec = rnd.render_file(str(p), body.spec, style, fmt="svg", display=True, creator=CREATOR,
                                         warn_unused=False, load=_load_for_view)
         spec = {**spec, "style_grid": style.figure.axes.grid.visible}   # where the Grid tick starts (16.32)
+        # drawn with the style saved in the file, and how it differs from the preset of that name here
+        header = lbd.info(p)
+        with warnings.catch_warnings():                 # said above, while drawing
+            warnings.simplefilter("ignore")
+            from_file = not body.preset and not body.style_file and saved_style(header) is not None
+            differences = saved_differences(header, cfg.store) if from_file else []
         return {"svg": svg.decode("utf-8"), "spec": spec, "preset": preset,
-                "size_mm": [style.figure.width_mm, style.figure.height_mm], "warnings": notes + warns}
+                "size_mm": [style.figure.width_mm, style.figure.height_mm], "warnings": notes + warns,
+                "style_saved": from_file,
+                "style_differences": differences}
 
     # -- Explore view (explore.py): a session per Explore tab, pictures of its current view
 

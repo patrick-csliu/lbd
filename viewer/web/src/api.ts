@@ -626,6 +626,10 @@ export interface RenderResult {
   preset: string;
   size_mm: [number, number];
   warnings: string[];
+  /** Drawn with the style saved whole in the file (`style_base`, plan 20a §11.11). */
+  style_saved: boolean;
+  /** How that saved style differs from the preset of the same name on this computer. */
+  style_differences: { setting: string; file: unknown; computer: unknown }[];
 }
 
 export interface StyleEntry {
@@ -1135,7 +1139,7 @@ export const api = {
   importStyle: (name: string, content: unknown, overwrite = false) =>
     call<StyleDetail>("POST", "/api/styles/import", { name, content, overwrite }),
   /** Save the view into the file. With `if_version`, a file changed since then gives 409. */
-  saveFilePlot: (path: string, changes: { spec?: PlotSpec | null; style?: JsonObject | null; style_name?: string | null; if_version?: string | null }) =>
+  saveFilePlot: (path: string, changes: { spec?: PlotSpec | null; style?: JsonObject | null; style_name?: string | null; if_version?: string | null; style_from?: "file" | "computer" | null }) =>
     call<FileInfo>("PUT", "/api/file/plot", { path, ...changes }),
   styles: () => call<StyleEntry[]>("GET", "/api/styles"),
   style: (name: string) => call<StyleDetail>("GET", `/api/styles/${encodeURIComponent(name)}`),

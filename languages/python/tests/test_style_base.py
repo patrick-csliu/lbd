@@ -1,0 +1,168 @@
+"""The file carries its complete style (plan 20a §11.11): `style_base` beside `style_name`, so a
+file draws the same figure on every computer, whatever presets are there."""
+
+import warnings
+
+import numpy as np
+import pytest
+
+pytest.importorskip("matplotlib")
+
+import lbd  # noqa: E402
+import lbd.plot as lp  # noqa: E402
+from lbd.plot import api  # noqa: E402
+from lbd.plot.presets import PresetStore  # noqa: E402
+from lbd.plot.style import StyleWarning  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def config(tmp_path, monkeypatch):
+    monkeypatch.setenv("LBD_CONFIG_DIR", str(tmp_path / "config"))
+    api._WARNED_DIFFERENT.clear()
+    PresetStore().save("paper", {"figure": {"width_mm": 91, "font": {"size_pt": 9}}})
+
+
+def data():
+    d = lbd.Dataset("ramp")
+    d.add_axis("t", np.linspace(0, 1, 11), unit="s")
+    d.add_value("v", np.linspace(0, 2, 11), axes="t", unit="V")
+    d.plot = {"kind": "curve"}
+    return d
+
+
+def saved(tmp_path, style="paper"):
+    d = data()
+    d.set_style(style)
+    p = tmp_path / "ramp.lbd"
+    d.save(p)
+    return p
+
+
+def width(fig):
+    return round(fig.get_size_inches()[0] * 25.4)
+
+
+def test_set_style_stores_the_name_and_the_complete_style(tmp_path):
+    p = saved(tmp_path)
+    d = lbd.load(p)
+    assert d.style_name == "paper"
+    assert d.style_base["figure"]["width_mm"] == 91
+    assert d.style_base["figure"]["axes"]["legend"]["max_entries"] == 6      # the built-in defaults too
+    assert "name" not in d.style_base
+
+
+def test_a_file_draws_the_same_after_its_preset_is_deleted_without_a_warning(tmp_path):
+    p = saved(tmp_path)
+    PresetStore().delete("paper")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert width(lp.plot(p)) == 91
+
+
+def test_a_changed_preset_warns_once_per_style_and_draws_as_saved(tmp_path):
+    p = saved(tmp_path)
+    PresetStore().save("paper", {"figure": {"width_mm": 120, "font": {"size_pt": 9}}})
+    with pytest.warns(StyleWarning, match=r"'paper' saved in ramp.lbd differs.*figure.width_mm 91.0 → 120.0.*style='paper'"):
+        assert width(lp.plot(p)) == 91
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")                  # a loop over many files: said once
+        lp.plot(p)
+    assert lp.style_differences(p) == [{"setting": "figure.width_mm", "file": 91.0, "computer": 120.0}]
+
+
+def test_a_style_passed_now_wins(tmp_path):
+    p = saved(tmp_path)
+    PresetStore().save("paper", {"figure": {"width_mm": 120}})
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert width(lp.plot(p, style="paper")) == 120
+
+
+def test_the_files_own_changes_go_on_top_of_the_saved_style(tmp_path):
+    d = data()
+    d.set_style("paper")
+    d.style = {"figure": {"height_mm": 50}}
+    p = tmp_path / "own.lbd"
+    d.save(p)
+    fig = lp.plot(p)
+    assert width(fig) == 91 and round(fig.get_size_inches()[1] * 25.4) == 50
+
+
+def test_no_differences_when_the_same_or_no_preset_here(tmp_path):
+    p = saved(tmp_path)
+    assert lp.style_differences(p) == []
+    PresetStore().delete("paper")
+    assert lp.style_differences(p) == []
+
+
+def test_code_without_a_style_writes_none(tmp_path):
+    d = data()
+    p = tmp_path / "plain.lbd"
+    d.save(p)
+    assert lbd.load(p).style_base is None
+
+
+def test_an_old_file_draws_as_before(tmp_path):
+    d = data()
+    d.style_name = "paper"                     # only the name: an older LBD's file
+    p = tmp_path / "old.lbd"
+    d.save(p)
+    assert width(lp.plot(p)) == 91
+    PresetStore().delete("paper")
+    with pytest.warns(StyleWarning, match="doesn't exist here"):
+        lp.plot(p)
+
+
+def test_a_changed_builtin_default_doesnt_change_a_saved_figure(tmp_path):
+    """The saved style holds every setting: one whose built-in default was another when the file
+    was saved (here: a height of 77 mm) draws as saved, not with today's default."""
+    p = saved(tmp_path, {"figure": {"width_mm": 80}})        # a style without a preset's name
+    base = lbd.load(p).style_base
+    base["figure"]["height_mm"] = 77.0
+    lbd.set_plot(p, style_base=base)
+    assert round(lp.plot(p).get_size_inches()[1] * 25.4) == 77
+
+
+def test_restyle_updates_chosen_files_only_in_their_style(tmp_path):
+    p = saved(tmp_path)
+    PresetStore().save("paper", {"figure": {"width_mm": 120}})
+    before = lbd.load(p)
+    with pytest.warns(StyleWarning, match="not restyled"):
+        done = lp.restyle([p, tmp_path / "missing.lbd"], "paper")
+    assert done == [p]
+    after = lbd.load(p)
+    assert after.style_base["figure"]["width_mm"] == 120
+    assert after.plot == before.plot and after.style == before.style
+    np.testing.assert_array_equal(after.values["v"].data, before.values["v"].data)
+    assert lp.style_differences(p) == []
+
+
+def test_set_plot_writes_and_removes_style_base(tmp_path):
+    p = saved(tmp_path)
+    lbd.set_plot(p, spec=None, style=None, style_name=None, style_base=None)
+    d = lbd.load(p)
+    assert d.style_base is None and d.style_name is None
+
+
+def test_a_huge_style_is_a_clear_message():
+    d = data()
+    with pytest.raises(lbd.LBDError, match="at most 60 KB"):
+        d.style_base = {"quantities": {f"q{i}": {"label": "x" * 100} for i in range(1000)}}
+
+
+def test_the_writer_saves_the_style_whole(tmp_path):
+    p = tmp_path / "live.lbd"
+    with lbd.Writer(p) as w:
+        w.add_axis("t", np.arange(3.0))
+        w.add_value("v", axes="t")
+        w.set_style("paper")
+        w.write(t=0, v=1.0)
+    d = lbd.load(p)
+    assert d.style_name == "paper" and d.style_base["figure"]["width_mm"] == 91
+
+
+def test_an_unreadable_saved_style_falls_back_with_a_warning(tmp_path):
+    p = saved(tmp_path)
+    lbd.set_plot(p, style_base={"figure": {"width_mm": -5}})
+    with pytest.warns(StyleWarning, match="the style saved in the file can't be used"):
+        assert width(lp.plot(p)) == 91              # the preset named by the file
