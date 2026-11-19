@@ -12,8 +12,8 @@ Every change redraws the figure straight away. The same settings are available i
 
 ![The plot controls of a file with values on two axes and a single number](img/plot-controls.png){ width="340" align=right }
 
-1. **Plot type:** **Curves** (lines), **Scatter** (markers) or **Heat map** (a colour map of a
-   value with two swept axes).
+1. **Plot:** **Curves** (lines), **Scatter** (markers), **Heat map** (a colour map of a
+   value with two swept axes) and the other plot types.
 2. **Values:** tick several to draw them together, e.g. data and fit. A value measured over
    another axis (a noise spectrum over frequency next to a decay over delay) replaces the plot
    when you click it, on its own axis.
@@ -21,8 +21,12 @@ Every change redraws the figure straight away. The same settings are available i
    `T1 = 21 µs`. They are listed, not plotted.
 4. **Axes:** which axis runs left to right.
 5. **Log x / Log y:** logarithmic axes.
-6. **Labels:** a title, and your own axis and colour bar labels.
-7. **Style:** the preset, the figure size and DPI, and changes for this file only.
+6. **Axes** section: a title, your own axis and colour bar labels, limits and ticks.
+7. **Curves** section: one curve's colour, line or markers.
+8. **Annotations** section: lines, text and marks on the figure.
+9. **Style** section: the preset, the common settings (size, fonts) and changes for this file only.
+
+The sections fold; a folded one says what it holds. Each is described below.
 
 <div style="clear: both"></div>
 
@@ -30,7 +34,7 @@ Every change redraws the figure straight away. The same settings are available i
 
 | Control | Meaning |
 |---|---|
-| **Plot type** | **Curves** draws lines. **Scatter** draws markers (see [below](#common-tasks)). **Heat map** draws a colour map of a value with at least two axes that have more than one point. **Matrix** draws cells with their numbers, **Bars** bars with labels, and **3D bars** a bar per cell; see [Plot types](explore.md#plot-types) for what each one is for. **Histogram** counts the values: see [below](#histogram). |
+| **Plot** | **Curves** draws lines. **Scatter** draws markers (see [below](#common-tasks)). **Heat map** draws a colour map of a value with at least two axes that have more than one point. **Matrix** draws cells with their numbers, **Bars** bars with labels, and **3D bars** a bar per cell; see [Plot types](explore.md#plot-types) for what each one is for. **Histogram** counts the values: see [below](#histogram). |
 | **Value**, **Columns**, **Rows** (Matrix) | Which value and which of its axes; complex values show **Re and Im** side by side, or the usual choices. **Numbers**, **Significant digits**, **Row sums** (each row's sum beside it) and **Colour range** (0 to 1, −1 to 1, Auto) set what the cells show. |
 | **Elevation**, **Azimuth** (3D bars) | The angle of the picture, in degrees; **Default angle** brings the style's back. A figure is a picture: there is no dragging here. |
 | **Values**, **Groups**, **Bars in a group** (Bars) | What the bars are. **Bars** chooses Grouped or Stacked, **Values on the bars** writes each number at its bar. |

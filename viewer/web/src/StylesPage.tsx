@@ -476,7 +476,7 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
               <p className="muted small">Loading the settings…</p>
             )}
             <p className="muted small">
-              {n ? `${n} setting${n === 1 ? "" : "s"} differ from LBD's built-in values.` : "All settings are LBD's built-in values."}
+              {n ? `${n} setting${n === 1 ? " differs" : "s differ"} from LBD's built-in values.` : "All settings are LBD's built-in values."}
             </p>
           </div>
 

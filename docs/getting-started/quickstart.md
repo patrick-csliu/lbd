@@ -97,10 +97,10 @@ Units are scaled for you: the frequency axis reads *Frequency (GHz)*.
 
 ![Curves, one per power, in dB](img/quickstart-curves.png)
 
-1. **Plot type** → *Curves*.
-2. **Complex values** → *Magnitude (dB)*.
-3. **One curve per** → *Power (dBm)*: one curve per power, coloured from low (dark) to high
+1. **Plot** → *Curves*.
+2. **One curve per** → *Power*: one curve per power, coloured from low (dark) to high
    (yellow) power.
+3. **Complex values** → *Magnitude (dB)*.
 
 To look at one power only, choose **One curve per** → *— (single curve)*. A slider then picks
 the power, or you type it, e.g. `-20`. Every control is explained in

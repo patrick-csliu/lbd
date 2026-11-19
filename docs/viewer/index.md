@@ -36,11 +36,13 @@ It has three workspaces, switched at the top left:
    file open there shows it, so you can choose one. Right-click a tab to close it or move it to another page. See
    [Tabs](folders-and-files.md#tabs).
 7. **File header:** the file's title and path, and **Show in folder**.
-8. **Plot controls:** what to plot and how, and the style. See [Plotting](plotting.md).
+8. **Plot controls,** in folding sections: **Data** (what to plot), **Axes**, **Curves**,
+   **Annotations** and **Style**. See [Plotting](plotting.md).
 9. **Figure toolbar:** zoom, the figure's printed size, and **Export** as PDF, SVG, PNG or JPG.
    See [Exporting](saving-and-exporting.md#exporting).
 10. **The figure:** exactly as it will be exported, redrawn after every change.
-11. **Save view** stores your plot settings inside the `.lbd` file, and
+11. **The View line:** what is shown (the saved view, the automatic plot, changed) and its look;
+    **↶ / ↷** undo and redo; **Save view** stores your plot settings inside the `.lbd` file, and
     **Back to saved view** drops unsaved changes. See [Saving a view](saving-and-exporting.md#saving-a-view-into-the-file).
 
 Below the figure, **File contents** shows the file's description, values, axes and metadata.

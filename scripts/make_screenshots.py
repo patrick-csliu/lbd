@@ -230,12 +230,14 @@ def save(page: Page, path: Path, clip: Dict[str, float] = None) -> None:
     print(f"  {path.relative_to(REPO)}")
 
 
-def region(page: Page, selector: str, pad: int = 12, nth: int = 0, extra_right: int = 0, extra_bottom: int = 0):
+def region(page: Page, selector: str, pad: int = 12, nth: int = 0, extra_right: int = 0, extra_bottom: int = 0,
+           extra_top: int = 0):
     """A clip around an element, with some margin."""
     box = page.locator(selector).nth(nth).bounding_box()
-    x, y = max(0, box["x"] - pad), max(0, box["y"] - pad)
-    return {"x": x, "y": y, "width": min(SIZE["width"] - x, box["width"] + 2 * pad + extra_right),
-            "height": min(SIZE["height"] - y, box["height"] + 2 * pad + extra_bottom)}
+    x, y = max(0, box["x"] - pad), max(0, box["y"] - pad - extra_top)
+    size = page.viewport_size
+    return {"x": x, "y": y, "width": min(size["width"] - x, box["width"] + 2 * pad + extra_right),
+            "height": min(size["height"] - y, box["height"] + 2 * pad + extra_bottom + extra_top)}
 
 
 def fresh(page: Page, url: str, workspace: str = "Figure") -> None:
@@ -270,10 +272,10 @@ def overview(page: Page, url: str, ctx) -> None:
         (5, ".sidebar", 0, "r"),
         (6, "main:not([hidden]) .tabs .tab", 0, "b"),
         (7, ".tab-body:not([hidden]) .file-head", 0, "r"),
-        (8, ".tab-body:not([hidden]) .controls", 0, "tr"),
+        (8, ".tab-body:not([hidden]) .figure-controls", 0, "tr"),
         (9, ".tab-body:not([hidden]) .figure-toolbar", 0, "b"),
         (10, ".tab-body:not([hidden]) .figure", 0, "tr"),
-        (11, ".tab-body:not([hidden]) .save-row", 0, "r"),
+        (11, ".tab-body:not([hidden]) .view-line", 0, "r"),
     ])
     save(page, VIEWER_IMG / "overview.png")
 
@@ -577,18 +579,23 @@ def files_sidebar(page: Page, url: str, ctx) -> None:
 def plot_controls(page: Page, url: str, ctx) -> None:
     fresh(page, url)
     open_file(page, "t1_noise.lbd")
-    controls = ".tab-body:not([hidden]) .controls"
+    controls = ".tab-body:not([hidden]) .figure-controls"
+    body(page).locator(".figure-section > summary", has_text="Axes").click()   # folded: every section shows
+    page.wait_for_timeout(200)
     mark(page, [
         (1, f"{controls} select", 0, "L"),
-        (2, f"{controls} .checks", 0, "L"),
+        (2, f"{controls} fieldset.field", 0, "L"),
         (3, f"{controls} .value-group", 0, "L"),
-        (4, f"{controls} .value-group", 1, "L"),
-        (5, f"{controls} select", 1, "L"),
-        (6, f"{controls} .field.inline", 0, "L"),
-        (7, f"{controls} fieldset", 1, "L"),
-        (8, f"{controls} fieldset", 2, "L"),
+        (4, f"{controls} .axes-field", 0, "L"),
+        (5, f"{controls} .field.inline", 0, "L"),
+        (6, f"{controls} .figure-section > summary", 1, "L"),
+        (7, f"{controls} .figure-section > summary", 2, "L"),
+        (8, f"{controls} .figure-section > summary", 3, "L"),
+        (9, f"{controls} .figure-section > summary", 4, "L"),
     ])
+    page.set_viewport_size({"width": SIZE["width"], "height": 900})    # every section head in the picture
     save(page, VIEWER_IMG / "plot-controls.png", clip=region(page, controls, pad=34))
+    page.set_viewport_size(SIZE)
 
 
 @shot
@@ -598,36 +605,37 @@ def slider(page: Page, url: str, ctx) -> None:
     choose(page, "Plot type", "curve")
     body(page).locator("label.field", has_text="One curve per").locator("select").select_option("none")
     settle(page)
-    controls = ".tab-body:not([hidden]) .controls"
+    controls = ".tab-body:not([hidden]) .figure-controls"
     mark(page, [
         (1, f"{controls} input[type=range]", 0, "L"),
         (2, f"{controls} .slice-value input", 0, "t"),
     ])
-    save(page, VIEWER_IMG / "slider.png", clip=region(page, f"{controls} fieldset", pad=34))
+    save(page, VIEWER_IMG / "slider.png", clip=region(page, f"{controls} .figure-section", pad=34))
 
 
 @shot
 def fixed_parameter(page: Page, url: str, ctx) -> None:
     fresh(page, url)
     open_file(page, "one_power.lbd")
-    controls = ".tab-body:not([hidden]) .controls"
-    mark(page, [(1, f"{controls} .field", 4, "L")])
-    save(page, VIEWER_IMG / "fixed-parameter.png", clip=region(page, f"{controls} fieldset", pad=34))
+    controls = ".tab-body:not([hidden]) .figure-controls"
+    fixed = body(page).locator(".field", has_text="(fixed)").first.evaluate("e => [...document.querySelectorAll('.tab-body:not([hidden]) .figure-controls .field')].indexOf(e)")
+    mark(page, [(1, f"{controls} .field", fixed, "L")])
+    save(page, VIEWER_IMG / "fixed-parameter.png", clip=region(page, f"{controls} .figure-section", pad=34))
 
 
 @shot
 def save_export(page: Page, url: str, ctx) -> None:
     fresh(page, url)
     open_file(page, "sweep.lbd")
-    choose(page, "Complex data as", "db")
+    choose(page, "Complex values", "db")
     figure_col = ".tab-body:not([hidden]) .figure-col"
     mark(page, [
         (1, f"{figure_col} .figure-toolbar select", 0, "tl"),
         (2, f"{figure_col} .figure-toolbar button", 0, "tl"),
-        (3, ".tab-body:not([hidden]) .save-row button", 0, "tl"),
-        (4, ".tab-body:not([hidden]) .save-row button", 1, "tl"),
+        (3, ".tab-body:not([hidden]) .view-line button.primary", 0, "tl"),
+        (4, ".tab-body:not([hidden]) .view-line button:not(.icon):not(.primary):not(.link)", 0, "tl"),
     ])
-    save(page, VIEWER_IMG / "save-export.png", clip=region(page, figure_col, pad=16))
+    save(page, VIEWER_IMG / "save-export.png", clip=region(page, ".tab-body:not([hidden]) .plot-area", pad=16, extra_top=50))
 
 
 @shot
@@ -686,7 +694,7 @@ def styles_page(page: Page, url: str, ctx) -> None:
         (1, ".style-list ul", 0, "r"),
         (2, ".style-list .panel-head .actions", 0, "b"),
         (3, ".editor-head .actions", 0, "tl"),
-        (4, ".style-editor .group", 0, "tl"),
+        (4, ".style-editor .style-group", 0, "tl"),
         (5, ".styles-preview", 0, "tl"),
     ])
     save(page, VIEWER_IMG / "styles-page.png")
@@ -718,7 +726,7 @@ def quickstart_open(page: Page, url: str, ctx) -> None:
     open_file(page, "sweep.lbd")
     mark(page, [
         (1, ".sidebar .file-row.active", 0, "r"),
-        (2, ".tab-body:not([hidden]) .controls", 0, "tl"),
+        (2, ".tab-body:not([hidden]) .figure-controls", 0, "tl"),
         (3, ".tab-body:not([hidden]) .figure", 0, "tl"),
     ])
     save(page, QUICKSTART_IMG / "quickstart-open.png")
@@ -728,13 +736,14 @@ def quickstart_open(page: Page, url: str, ctx) -> None:
 def quickstart_curves(page: Page, url: str, ctx) -> None:
     fresh(page, url)
     open_file(page, "sweep.lbd")
-    choose(page, "Complex data as", "db")
+    choose(page, "Complex values", "db")
     choose(page, "Plot type", "curve")
-    controls = ".tab-body:not([hidden]) .controls"
+    controls = ".tab-body:not([hidden]) .figure-controls"
+    index = "(t) => [...document.querySelectorAll('.tab-body:not([hidden]) .figure-controls label.field')].findIndex(e => e.querySelector('span')?.textContent === t)"
     mark(page, [
-        (1, f"{controls} label.field", 0, "l"),
-        (2, f"{controls} label.field", 1, "l"),
-        (3, f"{controls} label.field", 3, "l"),
+        (1, f"{controls} label.field", page.evaluate(index, "Plot"), "l"),
+        (2, f"{controls} label.field", page.evaluate(index, "One curve per"), "l"),
+        (3, f"{controls} label.field", page.evaluate(index, "Complex values"), "l"),
     ])
     save(page, QUICKSTART_IMG / "quickstart-curves.png", clip=region(page, ".tab-body:not([hidden]) .plot-area", pad=8))
 
@@ -743,12 +752,12 @@ def quickstart_curves(page: Page, url: str, ctx) -> None:
 def quickstart_save(page: Page, url: str, ctx) -> None:
     fresh(page, url)
     open_file(page, "sweep.lbd")
-    choose(page, "Complex data as", "db")
+    choose(page, "Complex values", "db")
     mark(page, [
-        (1, ".tab-body:not([hidden]) .save-row button", 0, "tl"),
+        (1, ".tab-body:not([hidden]) .view-line button.primary", 0, "tl"),
         (2, ".tab-body:not([hidden]) .figure-toolbar button", 0, "tl"),
     ])
-    save(page, QUICKSTART_IMG / "quickstart-save.png", clip=region(page, ".tab-body:not([hidden]) .figure-col", pad=16))
+    save(page, QUICKSTART_IMG / "quickstart-save.png", clip=region(page, ".tab-body:not([hidden]) .plot-area", pad=16, extra_top=50))
 
 
 # ---- run ---------------------------------------------------------------------------------------
