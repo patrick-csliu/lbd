@@ -26,7 +26,8 @@ files side by side), so these rules decide who may do what (docs/viewer/folders-
 3. Delivery (a double-clicked file): `offer` asks the page that already has the file open to show
    it; other files go to the most recently focused live page, which must acknowledge (`ack`)
    within `ack_timeout`. Otherwise the caller withdraws them and opens a new browser tab instead.
-   Never delivered twice, never lost.
+   Never delivered twice, never lost. Files the caller marks for Explore only travel in the same
+   delivery but are never owned.
 4. Moving tabs to another page is a two-step hand-off: `start_transfer` locks the files (still owned
    by the source); the target `claim`s the files with their unsaved state, then `complete`s, which
    moves ownership; only then is the source told to close its tabs. Without completion in time
@@ -47,7 +48,7 @@ import secrets
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Set
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set
 
 
 class PageError(Exception):
@@ -113,6 +114,7 @@ class Delivery:
     sent: float
     status: str = "pending"
     current: Dict[str, Optional[str]] = field(default_factory=dict)
+    explore: List[str] = field(default_factory=list)   # sent for Explore only: never owned
 
     def __post_init__(self):
         self.current = self.current or {p: p for p in self.paths}
@@ -343,11 +345,16 @@ class Pages:
 
     # ---- rule 3: delivery ---------------------------------------------------------------------
 
-    def offer(self, paths: List[str]) -> Offer:
+    def offer(self, paths: List[str], explore: Sequence[str] = ()) -> Offer:
         """Place double-clicked files. A file already open in a page is shown there (rule 1: no
         second copy); a file being moved is shown in the page it is moving from; the others are
         sent to the most recently focused live page, which must `ack`. With no page open they are
-        `unplaced` (the caller opens a new browser tab)."""
+        `unplaced` (the caller opens a new browser tab).
+
+        `explore`: files the caller sends to Explore only (the caller decides which). They go with
+        the others to that page, in the command's "explore" list, and acknowledging them never
+        makes the page their owner (rule 1 is about Figure)."""
+        explore = list(explore)
         with self._changed:
             self.expire()
             shown, rest, busy = [], [], []
@@ -366,10 +373,13 @@ class Pages:
                 else:
                     rest.append(path)
             target = self._last_focused()
-            if not rest or target is None:
-                return Offer(shown, None, rest, busy)
-            command = self._send(target, "open", {"paths": list(rest)}, needs_ack=True)
-            delivery = Delivery(command.id, target.id, list(rest), self.clock())
+            if not (rest or explore) or target is None:
+                return Offer(shown, None, rest + explore, busy)
+            data: Dict[str, Any] = {"paths": list(rest)}
+            if explore:
+                data["explore"] = explore
+            command = self._send(target, "open", data, needs_ack=True)
+            delivery = Delivery(command.id, target.id, list(rest), self.clock(), explore=explore)
             self.deliveries[command.id] = delivery
             return Offer(shown, delivery, [], busy)
 
@@ -402,7 +412,10 @@ class Pages:
                     granted.append(sent)
             self._pages_changed()
             self._changed.notify_all()
-            return {"granted": granted, "elsewhere": elsewhere, "busy": busy}
+            answer: Dict[str, Any] = {"granted": granted, "elsewhere": elsewhere, "busy": busy}
+            if delivery.explore:
+                answer["explore"] = list(delivery.explore)   # for Explore, owned by no page
+            return answer
 
     def wait_for_ack(self, delivery: Delivery, timeout: Optional[float] = None) -> bool:
         """Wait up to `timeout` real seconds (default ack_timeout) for the page to acknowledge.

@@ -1,10 +1,15 @@
 """Files being written (plan 6b): name.lbd.writing in folders and the Library, their status,
 Recover, no previews, and the actions LBD refuses for them."""
 
+import threading
+
 import numpy as np
 import pytest
 
 import lbd
+from lbd_viewer import cli, server
+
+from test_pages_http import api, new_page, next_command    # noqa: F401  (`api`: a fixture)
 
 
 def measuring(folder, name="live.lbd"):
@@ -120,3 +125,87 @@ def test_explored_while_written(client, writing):
         o = r.json()
         assert not any("still being written" in m for m in o.get("warnings", [])), o.get("warnings")   # plan 9
         client.delete(f"/api/explore/{o['session']}")
+
+
+# ---- a file being measured never becomes a Figure file (plan 20 follow-up) -------------------
+# The browser opens such files in Explore; the server refuses them for the Figure page too, so
+# no client can make one a Figure file (own it, draw or export its figure, move it as a tab).
+
+FIGURE_REFUSED = "open it in Explore. It can go to the Figure page once the measurement has finished"
+
+
+def figure_refused(r):
+    assert r.status_code == 409, r.text
+    assert "is being measured: " + FIGURE_REFUSED in r.json()["detail"]
+
+
+@pytest.mark.parametrize("call", [
+    lambda c, p: c.post("/api/render", json={"path": p}),
+    lambda c, p: c.post("/api/export", json={"path": p, "format": "png"}),
+    lambda c, p: c.post("/api/export/save", json={"path": p, "format": "pdf"}),
+])
+def test_no_figure_while_measured(client, writing, call, monkeypatch):
+    asked = []
+    monkeypatch.setattr(server, "native_save_dialog", lambda *a: asked.append(a))
+    for p in (str(writing[0].writing_path), str(writing[1])):     # measuring, and stopped (no writer)
+        figure_refused(call(client, p))
+    assert not asked                                               # refused before the dialog
+
+
+def test_an_ordinary_file_still_draws_and_exports(client, data_dir, writing):
+    p = str(data_dir / "curve.lbd")
+    assert client.post("/api/render", json={"path": p}).status_code == 200
+    assert client.post("/api/export", json={"path": p, "format": "png"}).status_code == 200
+
+
+def test_a_page_cant_own_a_measured_file(api, data_dir, writing):
+    page, _ = new_page(api)
+    for p in (str(writing[0].writing_path), str(writing[1])):
+        figure_refused(api.post(f"/api/pages/{page}/acquire", json={"path": p}))
+    assert api.get("/api/pages").json()["pages"][0]["files"] == []
+    ordinary = str(data_dir / "curve.lbd")
+    assert api.post(f"/api/pages/{page}/acquire", json={"path": ordinary}).json() == {"path": ordinary}
+
+
+def test_a_measured_file_cant_be_moved_as_a_figure_tab(api, writing):
+    one, _ = new_page(api)
+    two, _ = new_page(api)
+    figure_refused(api.post("/api/transfers", json={"page": one, "paths": [str(writing[1])], "to": two}))
+
+
+def test_a_delivered_measured_file_goes_to_explore(api, data_dir, writing):
+    """Double-clicked (Explorer, Finder): it arrives in the "open" command as an Explore file, and
+    the page's confirmation never makes it the file's owner."""
+    page, _ = new_page(api)
+    live, stopped_file, ordinary = str(writing[0].writing_path), str(writing[1]), str(data_dir / "curve.lbd")
+    answers = {}
+
+    def take():
+        command = next_command(api, page, wait=5)
+        answers["command"] = command
+        answers["ack"] = api.post(f"/api/pages/{page}/ack/{command['id']}").json()
+
+    t = threading.Thread(target=take)
+    t.start()
+    r = api.post("/api/deliver", json={"files": [ordinary, live, stopped_file]}).json()
+    t.join()
+    assert r == {"delivered": True, "shown": [], "busy": [], "unplaced": []}
+    assert answers["command"]["kind"] == "open"
+    assert answers["command"]["data"] == {"paths": [ordinary], "explore": [live, stopped_file]}
+    assert answers["ack"] == {"granted": [ordinary], "elsewhere": {}, "busy": [], "explore": [live, stopped_file]}
+    assert api.get("/api/pages").json()["pages"][0]["files"] == [ordinary]
+
+
+def test_a_measured_file_delivered_alone_or_to_no_page(api, writing):
+    live = str(writing[0].writing_path)
+    assert api.post("/api/deliver", json={"files": [live]}).json()["unplaced"] == [live]   # no page open
+    page, _ = new_page(api)
+    r = api.post("/api/deliver", json={"files": [live]}).json()       # nobody acknowledges
+    assert r == {"delivered": False, "shown": [], "busy": [], "unplaced": [live]}
+    assert next_command(api, page) == {}                               # withdrawn: never arrives late
+
+
+def test_a_new_browser_tab_for_a_measured_file_opens_explore(writing):
+    """With no page open, lbd-view opens a browser tab per file: a measured one asks for Explore."""
+    assert "in=explore" in cli.viewer_url(1, "t", str(writing[1]))
+    assert "in=" not in cli.viewer_url(1, "t", "C:/x.lbd")

@@ -224,6 +224,18 @@ def test_delivery_acknowledged_makes_the_page_the_owner(pages):
     assert pages.owner("b.lbd").id == one.id
 
 
+def test_files_for_explore_only_are_delivered_but_never_owned(pages):
+    one = listening(pages)
+    offer = pages.offer(["a.lbd"], explore=["m.lbd"])
+    (kind, data), = drain(pages, one)
+    assert kind == "open" and data == {"paths": ["a.lbd"], "explore": ["m.lbd"]}
+    assert pages.ack(one.id, offer.delivery.command_id) == {
+        "granted": ["a.lbd"], "elsewhere": {}, "busy": [], "explore": ["m.lbd"]}
+    assert pages.owner("m.lbd") is None and pages.owner("a.lbd").id == one.id
+    assert pages.offer([], explore=["m.lbd"]).delivery.explore == ["m.lbd"]     # alone, too
+    assert Pages().offer([], explore=["m.lbd"]).unplaced == ["m.lbd"]            # no page open
+
+
 def test_an_already_open_file_is_shown_where_it_is(pages, clock):
     one, two = listening(pages), listening(pages)
     pages.acquire(one.id, "a.lbd")

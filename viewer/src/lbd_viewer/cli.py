@@ -28,7 +28,7 @@ import platformdirs
 import lbd
 
 from . import VERSION, VERSION_SHOWN
-from . import updates
+from . import scan, updates
 from .config import Config, ConfigError
 from .server import AppState, create_app
 
@@ -74,6 +74,8 @@ def viewer_url(port: int, token: str, open_path: Optional[str] = None) -> str:
     q = {"token": token}
     if open_path:
         q["open"] = open_path
+        if scan.is_writing(open_path):                  # being measured: Explore, never Figure
+            q["in"] = "explore"
     return f"http://127.0.0.1:{port}/?{urllib.parse.urlencode(q)}"
 
 

@@ -280,6 +280,15 @@ def refuse_writing(p: Path, what: str) -> None:
                                  f"LBD doesn't {what} it. When it stopped, Recover makes it an .lbd file.")
 
 
+def refuse_figure(p: Path) -> None:
+    """A file being measured (name.lbd.writing: measuring, measured elsewhere, silent, stopped)
+    never becomes a Figure file: no page owns it, no figure is drawn or exported from it. Explore
+    shows it. The browser already sends it there; this is the server's backstop (409)."""
+    if scan.is_writing(p.name):
+        raise HTTPException(409, f"{p.name} is being measured: open it in Explore. It can go to the Figure "
+                                 f"page once the measurement has finished (if it stopped, after Recover).")
+
+
 @contextlib.contextmanager
 def collect_warnings() -> Iterator[List[str]]:
     """Collect LBD warnings raised inside the block into a list (filled when the block ends).
@@ -859,16 +868,20 @@ def deliver_files(state: AppState, files: List[str], dirs: List[str]) -> Dict[st
     within a few seconds. Returns {"delivered", "shown", "busy", "unplaced"}: files in
     "unplaced" need a new browser tab (no page took them); "busy" files are being moved between
     pages right now. FileNotFoundError for a missing file, ConfigError for a bad folder.
+
+    A file being measured is never a Figure file (refuse_figure): it is sent in the "open"
+    command's "explore" list, and the page that takes it doesn't own it.
     """
     opened = [state.open_file(f) for f in files]
     for d in dirs:
         state.config.add_root(d)
     if dirs:
         state.pages.broadcast("roots_changed")
-    offer = state.pages.offer(opened)
+    live = [p for p in opened if scan.is_writing(Path(p).name)]
+    offer = state.pages.offer([p for p in opened if p not in live], explore=live)
     unplaced = list(offer.unplaced)
     if offer.delivery is not None and not state.pages.wait_for_ack(offer.delivery):
-        unplaced += [p for p in offer.delivery.current.values() if p is not None]
+        unplaced += [p for p in offer.delivery.current.values() if p is not None] + offer.delivery.explore
     if not opened:                                  # only folders: bring a page forward
         page = state.pages.attention()
         return {"delivered": page is not None, "shown": [], "busy": [], "unplaced": []}
@@ -1550,6 +1563,7 @@ def create_app(state: AppState) -> FastAPI:
     @app.post("/api/render")
     def render_view(body: RenderBody):
         p = state.check_allowed(body.path)
+        refuse_figure(p)
         if body.format.lower() != "svg":
             raise HTTPException(400, "/api/render always returns SVG; use /api/export for other formats")
         notes: List[str] = []
@@ -1889,6 +1903,7 @@ def create_app(state: AppState) -> FastAPI:
     def _export(body: RenderBody) -> Tuple[Path, str, bytes, str, List[str]]:
         """Render a figure for export: (data file, format, bytes, default file name, warnings)."""
         p = state.check_allowed(body.path)
+        refuse_figure(p)
         fmt = rnd.check_format(body.format)
         notes: List[str] = []
         with collect_warnings() as warns:
@@ -2331,8 +2346,11 @@ def create_app(state: AppState) -> FastAPI:
     @app.post("/api/pages/{page_id}/acquire")
     def page_acquire(page_id: str, body: PagePathBody):
         """The page opens a file: {"path"} (its canonical spelling), plus {"owner": n} if Page n
-        has it open already (then this page doesn't open it)."""
-        path = str(state.check_allowed(body.path))
+        has it open already (then this page doesn't open it). Only Figure acquires files, so a
+        file being measured is refused (409, refuse_figure)."""
+        p = state.check_allowed(body.path)
+        refuse_figure(p)
+        path = str(p)
         other = page_call(state.pages.acquire, page_id, path)
         return {"path": path} if other is None else {"path": path, "owner": other.number}
 
@@ -2351,6 +2369,8 @@ def create_app(state: AppState) -> FastAPI:
 
     @app.post("/api/transfers")
     def start_transfer(body: TransferBody):
+        for p in body.paths:                 # moved tabs are Figure tabs: never a file being measured
+            refuse_figure(Path(p))
         transfer = page_call(state.pages.start_transfer, body.page, [canonical(p) for p in body.paths],
                              {canonical(k): v for k, v in body.states.items()}, body.to)
         return {"id": transfer.id, "timeout": transfer.timeout}
