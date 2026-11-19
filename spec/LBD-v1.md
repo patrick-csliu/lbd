@@ -263,7 +263,7 @@ Writers choose the type automatically from the input ("auto"): the input's numer
 
 - Axis and value names must match `^[A-Za-z][A-Za-z0-9_]{0,62}$`, so they are valid identifiers in common programming languages.
 - Names are case-sensitive.
-- The order of axes and values inside `/axes` and `/values` has no meaning. Most HDF5 libraries list them alphabetically. The dimension order of a value is defined only by its `axes` attribute.
+- The order of values and axes is not part of the format: HDF5 groups promise no order, and readers list the members of `/axes` and `/values` by name, whatever order they were written in. Anything that needs "the first value" (e.g. the default plot without a saved `spec`) takes the first by name. The dimension order of a value is defined only by its `axes` attribute.
 - An axis and a value must not share a name. Since 2.0 the same holds for groups: fixed axes,
   groups, the axes in groups and values all have different names, and a group's name follows
   the same rule. The datasets `X._parent` contain a `.`, which no name may, so they can't clash.

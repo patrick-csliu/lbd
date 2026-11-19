@@ -571,7 +571,7 @@ def plot(data, kind: Optional[str] = None, values: Union[None, str, Sequence[str
         The plot type. `None`/`"auto"`: curves, or a heat map when the value has two or more axes
         with more than one point.
     values : str or list of str, optional
-        The value(s) to plot. Default: the saved view's, else the first value with axes. Single
+        The value(s) to plot. Default: the saved view's, else the first value with axes (by name in a file read back). Single
         numbers (values without axes) can only be drawn as bars.
     style : optional
         As for [`load_style`][lbd.plot.load_style]. `None` works like the viewer: the style

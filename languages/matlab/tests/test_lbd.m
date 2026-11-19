@@ -44,6 +44,19 @@ tc.verifyEqual(r.Values.mag.Label, "|S21|");
 tc.verifyEqual(r.Values.S21.Dtype, "complex128");
 end
 
+function testReadBackByName(tc)
+% The format has no order of values or axes: a file lists them by name.
+d = lbd.Dataset();
+d.addAxis("zeta_axis", [0 1]);
+d.addAxis("alpha_axis", [0 1 2]);
+d.addValue("zeta", ones(2, 3), ["zeta_axis" "alpha_axis"]);
+d.addValue("alpha", zeros(2, 3), ["zeta_axis" "alpha_axis"]);
+r = lbd.load(d.save(fullfile(tc.TestData.dir, "order.lbd")));
+tc.verifyEqual(string(fieldnames(r.Values))', ["alpha" "zeta"]);
+tc.verifyEqual(string(fieldnames(r.Axes))', ["alpha_axis" "zeta_axis"]);
+tc.verifyEqual(r.Values.alpha.Axes, ["zeta_axis" "alpha_axis"]);   % a value's own axes keep their order
+end
+
 function testLayoutOnDisk(tc)
 p = fullfile(tc.TestData.dir, "layout.lbd");
 makeSweep().save(p);

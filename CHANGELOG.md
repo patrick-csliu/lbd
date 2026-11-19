@@ -113,6 +113,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **Live updates are paced** (Explore): a file being measured is drawn again only once its last
   picture is shown, and then after a pause of at least 2 s or twice as long as that picture took.
   A large file no longer keeps the panel redrawing without a stop.
+- **3D bars without overlapping text at small sizes** (Explore, Figure, `lp.plot`, exports): row and
+  column labels that would overlap are thinned to every n-th, as are the height axis's numbers; the
+  axis titles keep clear of the labels and are no longer cut off at the figure's edge; Re and Im are
+  one above the other when the figure is narrower than twice its height (their names then in the
+  plots' top left corner), with the colour bar after them.
 - **The right-hand axis, chosen**: plot settings `right` (which values go right; also two values of
   one unit with very different ranges), `right_label`, `right_scale`, `limits.right`,
   `ticks.right`, calls `"on": "right_axes"`; style `figure.axes.right_axis` (`match_color`,
@@ -177,6 +182,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   from a pyramid too. Operations, a summarised plot, a variable sweep, log scales, chosen map rows
   and a typed colour range still prepare it all again.
 
+**Documentation**
+
+- The format has no order of values and axes: readers list them by name, so the default plot is the
+  first value by name (the spec and the `values` plot setting say so; tests in every language).
+
 **For developers**
 
 - **Nothing names the coming version before its release**: `bump_version.py --dev` starts the
@@ -185,16 +195,6 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   The build scripts stamp the commit (`scripts/stamp_build.py`). *Releases* explains both.
 - Tests that failed under load wait for the event instead of a fixed time; the packaging tests also
   run from a PowerShell terminal (they took the WSL launcher for their shell).
-
-## Unreleased
-
-**Plotting (Figure, `lbd.plot`)**
-
-- **3D bars without overlapping text at small sizes** (Explore, Figure, `lp.plot`, exports): row and
-  column labels that would overlap are thinned to every n-th, as are the height axis's numbers; the
-  axis titles keep clear of the labels and are no longer cut off at the figure's edge; Re and Im are
-  one above the other when the figure is narrower than twice its height (their names then in the
-  plots' top left corner), with the colour bar after them.
 
 ## 2.0.0 (2026-11-16)
 

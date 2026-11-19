@@ -11,6 +11,23 @@ import pytest
 import lbd
 
 
+def test_values_and_axes_are_read_back_by_name(tmp_path):
+    """The format has no order of values or axes: a file lists them by name, whatever order they were
+    added in, and the default plot is the first value by name."""
+    from lbd.plot import render
+
+    d = lbd.Dataset(title="t")
+    d.add_axis("zeta_axis", [0.0, 1.0])
+    d.add_axis("alpha_axis", [0.0, 1.0, 2.0])
+    d.add_value("zeta", np.ones((2, 3)), axes=["zeta_axis", "alpha_axis"])
+    d.add_value("alpha", np.zeros((2, 3)), axes=["zeta_axis", "alpha_axis"])
+    r = lbd.load(d.save(tmp_path / "order.lbd"))
+    assert list(r.values) == ["alpha", "zeta"]
+    assert list(r.axes) == ["alpha_axis", "zeta_axis"]
+    assert render.resolve_spec(r, {})["values"] == ["alpha"]
+    assert list(r.values["alpha"].axes) == ["zeta_axis", "alpha_axis"]     # a value's own axes keep their order
+
+
 def make_sweep():
     f = np.linspace(4e9, 8e9, 41)
     p = np.arange(-40, 1, 4.0)

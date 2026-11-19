@@ -37,6 +37,19 @@ end
         @test r["mag"].label == "|S21|"
     end
 
+    @testset "values and axes are read back by name" begin
+        # The format has no order of values or axes: a file lists them by name.
+        d = LBD.Dataset()
+        add_axis!(d, "zeta_axis", [0.0, 1.0])
+        add_axis!(d, "alpha_axis", [0.0, 1.0, 2.0])
+        add_value!(d, "zeta", ones(2, 3), ["zeta_axis", "alpha_axis"])
+        add_value!(d, "alpha", zeros(2, 3), ["zeta_axis", "alpha_axis"])
+        r = LBD.load(LBD.save(joinpath(dir, "order.lbd"), d))
+        @test collect(keys(r.values)) == ["alpha", "zeta"]
+        @test collect(keys(r.axes)) == ["alpha_axis", "zeta_axis"]
+        @test r["alpha"].axes == ["zeta_axis", "alpha_axis"]     # a value's own axes keep their order
+    end
+
     @testset "layout and dimension order on disk" begin
         p = joinpath(dir, "sweep.lbd")
         h5open(p) do f
