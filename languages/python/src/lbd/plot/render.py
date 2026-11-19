@@ -645,6 +645,17 @@ def _patch_classes() -> List[str]:
                   if isinstance(c, type) and issubclass(c, mpatches.Patch) and not n.startswith("_"))
 
 
+def call_words() -> Dict[str, Any]:
+    """The names an editor suggests in `annotations` (plan 20a §7.4): the targets (`on`), each
+    target's methods that may be called, the patch classes and LBD's marks."""
+    methods = {}
+    for t in TARGETS:
+        names = _axes_methods() if t in ("axes", "right_axes") else sorted(
+            n for n in dir(_target_class(t)) if not n.startswith("_") and callable(getattr(_target_class(t), n, None)))
+        methods[t] = [n for n in names if _refused(t, n) is None]
+    return {"targets": list(TARGETS), "methods": methods, "patches": _patch_classes(), "marks": list(MARKS)}
+
+
 def _suggest(name: str, choices: List[str]) -> str:
     close = difflib.get_close_matches(name, choices, n=3)
     return f"; did you mean {', '.join(close)}?" if close else ""

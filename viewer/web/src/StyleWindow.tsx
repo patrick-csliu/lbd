@@ -1,0 +1,71 @@
+// "All style settings…" on the Figure page (20a §7.3): the whole style form in a floating window,
+// showing for every setting where its value comes from (built-in, the preset or the style saved in
+// the file, this file's own changes) and editing this figure's unsaved changes.
+
+import { useEffect, useState } from "react";
+
+import { api } from "./api";
+import type { JsonObject } from "./api";
+import { FloatingWindow } from "./FloatingWindow";
+import { useEditorWords } from "./JsonWindow";
+import { StyleForm } from "./StyleForm";
+import type { Layer } from "./styleLayers";
+
+interface Props {
+  /** The preset picked on the page, or null: the file's own (its saved style or its preset). */
+  preset: string | null;
+  defaultStyle: string;
+  fileStyleName: string | null;
+  /** The style saved whole in the file (`style_base`), if any. */
+  fileStyleBase: JsonObject | null;
+  fileStyle: JsonObject | null;
+  changes: JsonObject;
+  onChange: (changes: JsonObject) => void;
+  onClose: () => void;
+}
+
+export function StyleWindow({ preset, defaultStyle, fileStyleName, fileStyleBase, fileStyle, changes, onChange, onClose }: Props) {
+  const lists = useEditorWords();
+  const [builtin, setBuiltin] = useState<JsonObject | null>(null);
+  const [presetValue, setPresetValue] = useState<{ name: string; value: JsonObject } | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const fromFile = !preset && !!fileStyleBase;
+  const presetName = preset ?? fileStyleName ?? defaultStyle;
+
+  useEffect(() => {
+    api.styleDefaults().then((d) => setBuiltin(d.defaults)).catch((e) => setProblem(String(e.message ?? e)));
+  }, []);
+  useEffect(() => {
+    if (fromFile) return;
+    let live = true;
+    api
+      .style(presetName)
+      .then((s) => live && setPresetValue({ name: presetName, value: s.resolved }))
+      .catch(() =>
+        // a preset named by the file that doesn't exist here: the default is drawn
+        api.style(defaultStyle).then((s) => live && setPresetValue({ name: defaultStyle, value: s.resolved })),
+      );
+    return () => {
+      live = false;
+    };
+  }, [presetName, defaultStyle, fromFile]);
+
+  const layers: Layer[] = [];
+  if (builtin) layers.push({ name: "built-in", value: builtin });
+  if (fromFile) layers.push({ name: "saved in file", value: fileStyleBase! });
+  else if (presetValue) layers.push({ name: `preset ${presetValue.name}`, value: presetValue.value });
+  if (fileStyle) layers.push({ name: "this file", value: fileStyle });
+
+  return (
+    <FloatingWindow id="file-style-form" title="All style settings" onClose={onClose} width={640} height={620}>
+      {problem && <div className="error-text small">{problem}</div>}
+      {lists && builtin ? (
+        <StyleForm schema={lists.schema} layers={layers} changes={changes} onChange={onChange} lists={lists.words} changedLabel="unsaved" />
+      ) : (
+        <p className="muted small" style={{ padding: 12 }}>
+          Loading the settings…
+        </p>
+      )}
+    </FloatingWindow>
+  );
+}

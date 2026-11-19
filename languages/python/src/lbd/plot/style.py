@@ -100,9 +100,11 @@ def _marker(v: str) -> str:
     return v
 
 
-Color = Annotated[str, AfterValidator(_color)]
-Cmap = Annotated[str, AfterValidator(_cmap)]
-Marker = Annotated[str, AfterValidator(_marker)]
+# `x-choices` in the schema: which list a form offers for the field (LBD Viewer, plan 20.21: lists
+# from the server, not typed into the page)
+Color = Annotated[str, AfterValidator(_color), Field(json_schema_extra={"x-choices": "color"})]
+Cmap = Annotated[str, AfterValidator(_cmap), Field(json_schema_extra={"x-choices": "cmap"})]
+Marker = Annotated[str, AfterValidator(_marker), Field(json_schema_extra={"x-choices": "marker"})]
 
 
 class _Model(BaseModel):

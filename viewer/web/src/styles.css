@@ -15,6 +15,10 @@
   --danger-soft: #fbeaea;
   --warn-soft: #fff6dc;
   --figure-bg: #ffffff;
+  --json-key: #0b5d8f;      /* the JSON box (JsonEditor.tsx): keys, texts, numbers, true / false / null */
+  --json-string: #8a4b00;
+  --json-number: #1d7a3a;
+  --json-literal: #7a3fa0;
   --radius: 6px;
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
   --mono: ui-monospace, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace;
@@ -40,6 +44,10 @@
   --warn-soft: #3a3320;
   /* figures stay on white: they are print figures */
   --figure-bg: #ffffff;
+  --json-key: #7cc4f0;
+  --json-string: #f0b37a;
+  --json-number: #8fd99f;
+  --json-literal: #cfa3ec;
   color-scheme: dark;
 }
 
@@ -237,7 +245,6 @@ legend { padding: 0 4px; font-weight: 600; font-size: 12px; color: var(--muted);
 .slice-value input:not([type=checkbox]):not([type=radio]) { width: 90px; }
 .mini { display: flex; flex-direction: column; font-size: 12px; color: var(--muted); }
 .mini input:not([type=checkbox]):not([type=radio]) { width: 90px; }
-.json-edit { margin-top: 6px; display: flex; flex-direction: column; gap: 6px; }
 .figure-col { min-width: 0; }
 .figure-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 .figure { background: var(--figure-bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; overflow: auto; min-height: 120px; }
@@ -1132,3 +1139,70 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
 /* Operations that don't run on this plot type (plan 20.15) */
 .ops-none-here { background: var(--warn-soft); padding: 4px 8px; border-radius: 4px; margin: 2px 0 6px; }
 .ops-not-applied { color: var(--warn, #9a5b00); white-space: nowrap; }
+
+/* A window over the page that doesn't block it (FloatingWindow.tsx, plan 20a §7.4) */
+.floating { position: fixed; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--border);
+  border-radius: var(--radius); box-shadow: 0 10px 34px rgb(0 0 0 / 0.28); min-width: 0; }
+.floating-title { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 6px 0 12px; flex: none; cursor: move;
+  user-select: none; touch-action: none; border-bottom: 1px solid var(--border); background: var(--panel-2);
+  border-radius: var(--radius) var(--radius) 0 0; }
+.floating-name { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.floating-close { border: none; background: none; padding: 2px 8px; cursor: pointer; color: var(--muted); }
+.floating-close:hover { color: var(--text); background: var(--panel); }
+.floating-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
+.floating-edge { position: absolute; touch-action: none; }
+.floating-n, .floating-s { left: 8px; right: 8px; height: 6px; cursor: ns-resize; }
+.floating-n { top: -3px; } .floating-s { bottom: -3px; }
+.floating-e, .floating-w { top: 8px; bottom: 8px; width: 6px; cursor: ew-resize; }
+.floating-e { right: -3px; } .floating-w { left: -3px; }
+.floating-ne, .floating-nw, .floating-se, .floating-sw { width: 12px; height: 12px; }
+.floating-ne { top: -4px; right: -4px; cursor: nesw-resize; } .floating-sw { bottom: -4px; left: -4px; cursor: nesw-resize; }
+.floating-nw { top: -4px; left: -4px; cursor: nwse-resize; } .floating-se { bottom: -4px; right: -4px; cursor: nwse-resize; }
+
+/* The JSON box (JsonEditor.tsx) */
+.json-editor { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.json-editor-text { flex: 1; min-height: 0; overflow: hidden; }
+.json-editor-text .cm-editor { height: 100%; }
+.json-editor-bar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--border); flex-wrap: wrap; }
+.json-editor-status { flex: 1; min-width: 12em; font-size: 12px; }
+.json-editor-status.bad { color: var(--danger); }
+.cm-tooltip { z-index: 100000 !important; }   /* the editor's suggestions, above any floating window */
+.cm-tooltip.cm-tooltip-autocomplete, .cm-tooltip { background: var(--panel); color: var(--text); border: 1px solid var(--border);
+  border-radius: 4px; box-shadow: 0 6px 18px rgb(0 0 0 / 0.22); }
+.cm-tooltip-autocomplete > ul { font-family: var(--mono); font-size: 12.5px; max-height: 16em; }
+.cm-tooltip-autocomplete > ul > li[aria-selected] { background: var(--accent); color: var(--accent-text); }
+.cm-completionDetail { color: var(--muted); margin-left: 0.8em; font-style: normal; font-family: var(--font); }
+.cm-tooltip-autocomplete > ul > li[aria-selected] .cm-completionDetail { color: inherit; }
+
+/* The style form (StyleForm.tsx): settings by matplotlib's tree, each with where its value comes from */
+.style-form { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.style-form-bar { display: flex; gap: 12px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.style-form-bar input[type="search"] { flex: 1; min-width: 12em; }
+.style-form-body { overflow: auto; padding: 6px 10px 12px; flex: 1; min-height: 0; }
+.style-group > summary { cursor: pointer; padding: 5px 0; font-weight: 600; display: flex; gap: 8px; align-items: center; }
+.style-group.depth-1 > summary, .style-group.depth-2 > summary, .style-group.depth-3 > summary { font-weight: 500; }
+.style-group-body { padding-left: 14px; border-left: 1px solid var(--line-soft); margin-left: 4px; }
+.style-field { display: grid; grid-template-columns: minmax(8em, 13em) minmax(0, 1fr) auto; gap: 2px 10px; align-items: center;
+  padding: 4px 0; border-bottom: 1px solid var(--line-soft); }
+.style-field.wide { grid-template-columns: minmax(8em, 13em) minmax(0, 1fr) auto; }
+.style-field-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.style-field.is-changed .style-field-name { font-weight: 600; }
+.style-field-control { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.style-field-control > input, .style-field-control > select, .style-text input { min-width: 0; width: 100%; max-width: 16em; }
+.style-field-control input.bad { border-color: var(--danger); }
+.style-field-help { grid-column: 1 / -1; font-size: 11.5px; }
+.style-field .check.auto { font-size: 12px; white-space: nowrap; }
+.style-text { display: flex; gap: 6px; align-items: center; min-width: 0; flex: 1; }
+.swatch { width: 16px; height: 16px; flex: none; border-radius: 3px; border: 1px solid var(--border);
+  background-image: linear-gradient(45deg, #ccc 25%, transparent 25%, transparent 75%, #ccc 75%); }
+.src-chip { font-size: 11px; padding: 0 7px; border-radius: 9px; background: var(--panel-2); color: var(--muted); border: 1px solid var(--border); white-space: nowrap; }
+button.src-chip.changed, .src-chip.changed { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); cursor: pointer; }
+.style-list { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.style-list-item { display: inline-flex; gap: 3px; align-items: center; }
+.rc-row { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.rc-row code { min-width: 12em; }
+.style-field.wide > table, .style-field.wide > button, .style-field.wide > .error-text { grid-column: 1 / -1; justify-self: start; }
+@media (max-width: 560px) {
+  .style-field, .style-field.wide { grid-template-columns: minmax(0, 1fr) auto; }
+  .style-field-control { grid-column: 1 / -1; grid-row: 2; }
+}

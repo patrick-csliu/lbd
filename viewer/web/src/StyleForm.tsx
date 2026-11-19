@@ -1,0 +1,520 @@
+// The style form shared by the Styles page and the Figure page's "All style settings…" window
+// (plan 20.21a, b, f; 20a §7.3, §11.10). Generated from the style's JSON schema, folded by
+// matplotlib's object tree (figure → font, axes → frame, ticks, legend …).
+//
+// It shows the value of every setting and where it comes from (the layers: built-in, preset or
+// the style saved in the file, the file's own changes) and edits only the top layer, `changes`:
+// - an empty field takes the layers below ("from preset"); its value shows as a grey placeholder;
+// - "automatic" is a value of its own (null), for settings that have one;
+// - "Only changed" lists what `changes` sets; the search box keeps the settings that match.
+
+import { useMemo, useState } from "react";
+
+import { countSet, getAt, matches, setAt, sourceOf, swatch, titleOf } from "./styleLayers";
+import type { Json, JsonObject, Layer, Source } from "./styleLayers";
+import type { SchemaNode } from "./jsonTools";
+
+/** Lists the form offers (from the server: /api/editor/words). */
+export interface StyleLists {
+  cmaps: string[];
+  markers: string[];
+  prefixes: string[];
+  rcparams: string[];
+}
+
+interface Props {
+  schema: SchemaNode;
+  /** The layers below the changes, lowest first (e.g. built-in, preset, file). */
+  layers: Layer[];
+  changes: JsonObject;
+  onChange: (changes: JsonObject) => void;
+  lists: StyleLists | null;
+  /** What "changed" is called here (e.g. "this file", "this preset"). */
+  changedLabel?: string;
+}
+
+// ---- the schema as a tree of items ----------------------------------------------------------
+
+type Item =
+  | { kind: "group"; key: string; path: string[]; title: string; description: string; children: Item[] }
+  | { kind: "leaf"; key: string; path: string[]; fallback?: string[]; title: string; description: string; node: SchemaNode }
+  | { kind: "list"; key: string; path: string[]; title: string; description: string; node: SchemaNode }
+  | { kind: "quantities"; key: string; path: string[]; title: string; description: string; node: SchemaNode }
+  | { kind: "rcparams"; key: string; path: string[]; title: string; description: string };
+
+const SKIP = new Set(["lbd_style", "name"]);
+
+function deref(node: SchemaNode | undefined, defs: Record<string, SchemaNode>): SchemaNode {
+  if (!node) return {};
+  if (node.$ref) return { ...defs[node.$ref.split("/").pop()!], description: node.description ?? defs[node.$ref.split("/").pop()!]?.description };
+  const ref = node.anyOf?.find((x) => x.$ref)?.$ref;
+  if (ref) return { ...defs[ref.split("/").pop()!], description: node.description };
+  return node;
+}
+
+/** The non-null part of a nullable node, and whether null (automatic) is allowed. */
+function primitive(node: SchemaNode): { base: SchemaNode; nullable: boolean } {
+  if (node.anyOf) {
+    const base = node.anyOf.find((x) => x.type !== "null") ?? {};
+    return { base: { ...base, description: node.description, title: node.title }, nullable: node.anyOf.some((x) => x.type === "null") };
+  }
+  return { base: node, nullable: false };
+}
+
+function itemsOf(node: SchemaNode, defs: Record<string, SchemaNode>, path: string[], fallback?: string[]): Item[] {
+  const out: Item[] = [];
+  for (const [key, raw] of Object.entries(node.properties ?? {})) {
+    if (!path.length && SKIP.has(key)) continue;
+    const p = [...path, key];
+    const fb = fallback ? [...fallback, key] : undefined;
+    const n = deref(raw, defs);
+    const title = titleOf(key);
+    const description = String(raw.description ?? n.description ?? "");
+    if (raw["x-partial-of"]) {
+      // xaxis / yaxis: the shared axis' settings, each falling back on it (`axis`)
+      const of = defs[String(raw["x-partial-of"])] ?? {};
+      out.push({ kind: "group", key, path: p, title, description, children: itemsOf(of, defs, p, [...path, "axis"]) });
+    } else if (n.properties) {
+      out.push({ kind: "group", key, path: p, title, description, children: itemsOf(n, defs, p, fb) });
+    } else if (raw["x-map-of"] || (typeof n.additionalProperties === "object" && n.additionalProperties)) {
+      out.push({ kind: "quantities", key, path: p, title, description, node: deref(n.additionalProperties as SchemaNode, defs) });
+    } else if (n.type === "object") {
+      out.push({ kind: "rcparams", key, path: p, title, description });
+    } else if (n.type === "array" || raw["x-list-of"]) {
+      out.push({ kind: "list", key, path: p, title, description, node: n });
+    } else {
+      out.push({ kind: "leaf", key, path: p, fallback: fb, title, description, node: raw });
+    }
+  }
+  return out;
+}
+
+/** The items to show: those matching the search (a group's title matching shows all of it), and
+ * with "Only changed" those set in the changes. */
+function shown(items: Item[], query: string, onlyChanged: boolean, changes: JsonObject, parentMatch = false): Item[] {
+  const out: Item[] = [];
+  for (const it of items) {
+    const hit = parentMatch || matches(query, it.path, it.title, it.description);
+    const changed = getAt(changes, it.path) !== undefined;
+    if (it.kind === "group") {
+      const children = shown(it.children, query, onlyChanged, changes, hit && !!query.trim());
+      if (children.length) out.push({ ...it, children });
+    } else if (hit && (!onlyChanged || changed)) {
+      out.push(it);
+    }
+  }
+  return out;
+}
+
+// ---- the form -------------------------------------------------------------------------------
+
+export function StyleForm({ schema, layers, changes, onChange, lists, changedLabel = "changed" }: Props) {
+  const [query, setQuery] = useState("");
+  const [onlyChanged, setOnlyChanged] = useState(false);
+  const defs = schema.$defs ?? {};
+  const all = useMemo(() => itemsOf(schema, defs, []), [schema]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const items = shown(all, query, onlyChanged, changes);
+  const n = countSet(changes);
+  const cycle = (sourceOf(layers, changes, ["figure", "axes", "colors"]).value as string[] | undefined) ?? [];
+  const ctx: Ctx = { layers, changes, set: (path, v) => onChange(setAt(changes, path, v)), lists, cycle, changedLabel, defs };
+  const searching = !!query.trim() || onlyChanged;
+  return (
+    <div className="style-form">
+      <div className="style-form-bar">
+        <input type="search" placeholder="Search settings (e.g. tick, legend, font)" aria-label="Search settings" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <label className="check">
+          <input type="checkbox" checked={onlyChanged} onChange={(e) => setOnlyChanged(e.target.checked)} />
+          Only changed{n ? ` (${n})` : ""}
+        </label>
+      </div>
+      <div className="style-form-body">
+        {items.length === 0 && <p className="muted small">{onlyChanged && !n ? `Nothing ${changedLabel === "changed" ? "changed" : `set by ${changedLabel}`} yet.` : "No setting matches."}</p>}
+        {items.map((it) => (
+          <ItemView key={it.key} item={it} ctx={ctx} depth={0} open={searching} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+interface Ctx {
+  layers: Layer[];
+  changes: JsonObject;
+  set: (path: string[], v: Json | undefined) => void;
+  lists: StyleLists | null;
+  cycle: string[];
+  changedLabel: string;
+  defs: Record<string, SchemaNode>;
+}
+
+function ItemView({ item, ctx, depth, open }: { item: Item; ctx: Ctx; depth: number; open: boolean }) {
+  if (item.kind === "group") {
+    const n = countSet(getAt(ctx.changes, item.path));
+    return (
+      <details className={`style-group depth-${depth}`} open={open || depth < 1}>
+        <summary title={item.description}>
+          {item.title}
+          {n > 0 && <span className="badge accent">{n} changed</span>}
+        </summary>
+        <div className="style-group-body">
+          {item.children.map((c) => (
+            <ItemView key={c.key} item={c} ctx={ctx} depth={depth + 1} open={open} />
+          ))}
+        </div>
+      </details>
+    );
+  }
+  if (item.kind === "leaf") return <LeafField item={item} ctx={ctx} />;
+  if (item.kind === "list") return <ListField item={item} ctx={ctx} />;
+  if (item.kind === "quantities") return <QuantitiesField item={item} ctx={ctx} />;
+  return <RcParamsField item={item} ctx={ctx} />;
+}
+
+/** "from preset: 120" — a value below the changes, for placeholders and the first option. */
+function shownValue(v: Json | undefined): string {
+  if (v === undefined) return "";
+  if (v === null) return "automatic";
+  if (typeof v === "boolean") return v ? "yes" : "no";
+  if (typeof v === "object") return JSON.stringify(v);
+  return String(v);
+}
+
+function SourceChip({ src, onReset, label }: { src: Source; onReset: () => void; label: string }) {
+  if (src.from === "changed") {
+    return (
+      <button className="src-chip changed" title={`Set by ${label}; click to take the value below again (${src.inheritedFrom || "built-in"}: ${shownValue(src.inherited)})`} onClick={onReset}>
+        {label} ↺
+      </button>
+    );
+  }
+  return <span className="src-chip">{src.from || "built-in"}</span>;
+}
+
+function LeafField({ item, ctx }: { item: Extract<Item, { kind: "leaf" }>; ctx: Ctx }) {
+  const src = sourceOf(ctx.layers, ctx.changes, item.path, item.fallback);
+  const { base, nullable } = primitive(item.node);
+  const mine = getAt(ctx.changes, item.path);
+  const set = (v: Json | undefined) => ctx.set(item.path, v);
+  const below = `${src.inheritedFrom || "built-in"}: ${shownValue(src.inherited)}`;
+  const kind = String(base["x-choices"] ?? "");
+  let control: React.ReactNode;
+  if (base.type === "boolean") {
+    control = (
+      <select aria-label={item.title} value={mine === undefined ? "" : String(mine)} onChange={(e) => set(e.target.value === "" ? undefined : e.target.value === "true")}>
+        <option value="">{`(${below})`}</option>
+        <option value="true">yes</option>
+        <option value="false">no</option>
+      </select>
+    );
+  } else if (base.enum) {
+    control = (
+      <select aria-label={item.title} value={mine === undefined ? "" : mine === null ? "__auto" : String(mine)} onChange={(e) => set(e.target.value === "" ? undefined : e.target.value === "__auto" ? null : e.target.value)}>
+        <option value="">{`(${below})`}</option>
+        {nullable && <option value="__auto">automatic</option>}
+        {(base.enum as unknown[]).map((o) => (
+          <option key={String(o)} value={String(o)}>
+            {String(o)}
+          </option>
+        ))}
+      </select>
+    );
+  } else if (base.type === "number" || base.type === "integer") {
+    control = <NumberInput title={item.title} node={base} value={mine === null ? undefined : (mine as number | undefined)} placeholder={shownValue(src.inherited)} onChange={set} auto={mine === null} />;
+  } else {
+    const list = kind === "cmap" ? ctx.lists?.cmaps : kind === "marker" ? ctx.lists?.markers : undefined;
+    const id = list ? `style-form-${kind}` : undefined;
+    const sw = kind === "color" ? swatch(String(src.value ?? ""), ctx.cycle) : null;
+    control = (
+      <span className="style-text">
+        {kind === "color" && <span className="swatch" style={{ background: sw ?? "transparent" }} title={sw ? String(src.value) : "not shown"} />}
+        <input aria-label={item.title} list={id} value={mine === undefined || mine === null ? "" : String(mine)} placeholder={mine === null ? "automatic" : shownValue(src.inherited)} onChange={(e) => set(e.target.value === "" ? undefined : e.target.value)} />
+        {list && (
+          <datalist id={id}>
+            {list.map((c) => (
+              <option key={c} value={c} />
+            ))}
+          </datalist>
+        )}
+      </span>
+    );
+  }
+  return (
+    <div className={`style-field${src.from === "changed" ? " is-changed" : ""}`}>
+      <span className="style-field-name" title={item.description}>
+        {item.title}
+      </span>
+      <span className="style-field-control">
+        {control}
+        {nullable && base.type !== "boolean" && !base.enum && (
+          <label className="check auto" title="Automatic: LBD chooses (e.g. from the font size)">
+            <input type="checkbox" checked={src.value === null} onChange={(e) => set(e.target.checked ? null : undefined)} />
+            auto
+          </label>
+        )}
+      </span>
+      <SourceChip src={src} label={ctx.changedLabel} onReset={() => set(undefined)} />
+      {item.description && <small className="muted style-field-help">{item.description}</small>}
+    </div>
+  );
+}
+
+/** A number typed freely: kept as text while it isn't a number yet; empty takes the value below. */
+function NumberInput({ title, node, value, placeholder, onChange, auto }: { title: string; node: SchemaNode; value: number | undefined; placeholder: string; onChange: (v: Json | undefined) => void; auto: boolean }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const shownText = draft ?? (value === undefined ? "" : String(value));
+  const lo = (node.minimum ?? node.exclusiveMinimum) as number | undefined;
+  const hi = (node.maximum ?? node.exclusiveMaximum) as number | undefined;
+  const bad = draft !== null && draft.trim() !== "" && !Number.isFinite(Number(draft));
+  return (
+    <input
+      aria-label={title}
+      inputMode="decimal"
+      className={bad ? "bad" : undefined}
+      title={bad ? "Not a number yet" : lo !== undefined || hi !== undefined ? `From ${lo ?? "−∞"} to ${hi ?? "∞"}` : undefined}
+      value={shownText}
+      placeholder={auto ? "automatic" : placeholder}
+      onChange={(e) => {
+        const t = e.target.value;
+        if (t.trim() === "") {
+          setDraft(null);
+          onChange(undefined);
+        } else if (Number.isFinite(Number(t)) && !/[.eE+-]$/.test(t)) {
+          setDraft(null);
+          onChange(node.type === "integer" ? Math.round(Number(t)) : Number(t));
+        } else {
+          setDraft(t);
+        }
+      }}
+      onBlur={() => setDraft(null)}
+    />
+  );
+}
+
+/** A list: colours as text with a swatch (C1, tab:blue, #rrggbbaa), other lists as numbers or text. */
+function ListField({ item, ctx }: { item: Extract<Item, { kind: "list" }>; ctx: Ctx }) {
+  const src = sourceOf(ctx.layers, ctx.changes, item.path);
+  const value = (Array.isArray(src.value) ? src.value : []) as Json[];
+  const itemNode = (item.node.items ?? {}) as SchemaNode;
+  const colours = itemNode["x-choices"] === "color" || item.node["x-list-of"] === "color";
+  const numbers = itemNode.type === "number" || itemNode.type === "integer";
+  const set = (v: Json[]) => ctx.set(item.path, v);
+  return (
+    <div className={`style-field wide${src.from === "changed" ? " is-changed" : ""}`}>
+      <span className="style-field-name" title={item.description}>
+        {item.title}
+      </span>
+      <span className="style-list">
+        {value.map((x, i) => (
+          <span key={i} className="style-list-item">
+            {colours && <span className="swatch" style={{ background: swatch(String(x), value as string[]) ?? "transparent" }} />}
+            <input
+              aria-label={`${item.title} ${i + 1}`}
+              value={String(x ?? "")}
+              size={colours ? 9 : 6}
+              onChange={(e) => set(value.map((y, j) => (j === i ? (numbers && e.target.value !== "" && Number.isFinite(Number(e.target.value)) ? Number(e.target.value) : e.target.value) : y)))}
+            />
+            <button className="icon subtle" aria-label={`Remove ${item.title} ${i + 1}`} disabled={value.length <= ((item.node.minItems as number | undefined) ?? 0)} onClick={() => set(value.filter((_, j) => j !== i))}>
+              ×
+            </button>
+          </span>
+        ))}
+        <button onClick={() => set([...value, colours ? "#000000" : numbers ? 1 : ""])}>+ Add</button>
+      </span>
+      <SourceChip src={src} label={ctx.changedLabel} onReset={() => ctx.set(item.path, undefined)} />
+      {item.description && <small className="muted style-field-help">{item.description}</small>}
+    </div>
+  );
+}
+
+/** Fixed scales (`quantities`): one row per quantity name. Rows from below can be changed (the
+ * changes then hold their own row) but not removed here; names must be new and not empty. */
+function QuantitiesField({ item, ctx }: { item: Extract<Item, { kind: "quantities" }>; ctx: Ctx }) {
+  const merged: JsonObject = {};
+  for (const l of ctx.layers) Object.assign(merged, (getAt(l.value, item.path) as JsonObject | undefined) ?? {});
+  const mine = (getAt(ctx.changes, item.path) as JsonObject | undefined) ?? {};
+  const names = Array.from(new Set([...Object.keys(merged), ...Object.keys(mine)]));
+  const [problem, setProblem] = useState<string | null>(null);
+  const cols = Object.entries(item.node.properties ?? {});
+  const setCell = (name: string, key: string, v: Json | undefined) => ctx.set([...item.path, name, key], v);
+  const rename = (from: string, to: string) => {
+    const t = to.trim();
+    if (t === from) return setProblem(null);
+    if (!t) return setProblem("A fixed scale needs a name (a value's name or label).");
+    if (names.includes(t)) return setProblem(`'${t}' is already in the list; change that row instead.`);
+    const next: JsonObject = {};
+    for (const [k, v] of Object.entries(mine)) next[k === from ? t : k] = v;
+    setProblem(null);
+    ctx.set(item.path, Object.keys(next).length ? next : undefined);
+  };
+  return (
+    <div className="style-field wide">
+      <span className="style-field-name" title={item.description}>
+        {item.title}
+      </span>
+      <small className="muted style-field-help">{item.description}</small>
+      {names.length > 0 && (
+        <table className="quantities">
+          <thead>
+            <tr>
+              <th>Name</th>
+              {cols.map(([k, n]) => (
+                <th key={k} title={String(n.description ?? "")}>
+                  {titleOf(k)}
+                </th>
+              ))}
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {names.map((name) => {
+              const own = name in mine;
+              const below = name in merged;
+              return (
+                <tr key={name}>
+                  <td>
+                    <input defaultValue={name} aria-label="Quantity name" disabled={below} title={below ? "From the layer below: its name can't change here" : undefined} onBlur={(e) => rename(name, e.target.value)} />
+                  </td>
+                  {cols.map(([k, n]) => {
+                    const { base } = primitive(n);
+                    const v = getAt(mine, [name, k]);
+                    const under = getAt(merged, [name, k]);
+                    const label = `${name} ${k}`;
+                    if (k === "prefix" && ctx.lists) {
+                      return (
+                        <td key={k}>
+                          <select aria-label={label} value={v === undefined ? "__below" : v === null ? "__auto" : String(v)} onChange={(e) => setCell(name, k, e.target.value === "__below" ? undefined : e.target.value === "__auto" ? null : e.target.value)}>
+                            <option value="__below">{below ? `(${shownValue(under)})` : "(automatic)"}</option>
+                            <option value="__auto">automatic</option>
+                            <option value="">none</option>
+                            {ctx.lists.prefixes.map((p) => (
+                              <option key={p} value={p}>
+                                {p}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                      );
+                    }
+                    if (base.enum) {
+                      return (
+                        <td key={k}>
+                          <select aria-label={label} value={v === undefined ? "" : String(v)} onChange={(e) => setCell(name, k, e.target.value === "" ? undefined : e.target.value)}>
+                            <option value="">{`(${shownValue(under) || String(base.default ?? "")})`}</option>
+                            {(base.enum as unknown[]).map((o) => (
+                              <option key={String(o)} value={String(o)}>
+                                {String(o)}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                      );
+                    }
+                    return (
+                      <td key={k}>
+                        <input
+                          aria-label={label}
+                          list={base["x-choices"] === "cmap" ? "style-form-cmap" : undefined}
+                          value={v === undefined || v === null ? "" : String(v)}
+                          placeholder={shownValue(under) || "automatic"}
+                          onChange={(e) => {
+                            const t = e.target.value;
+                            const num = base.type === "number" || base.type === "integer";
+                            setCell(name, k, t === "" ? undefined : num && Number.isFinite(Number(t)) ? Number(t) : t);
+                          }}
+                        />
+                      </td>
+                    );
+                  })}
+                  <td>
+                    <button className="icon subtle" aria-label={`Remove ${name}`} disabled={below} title={below ? "From the layer below: it can't be removed here" : undefined} onClick={() => ctx.set([...item.path, name], undefined)}>
+                      ×
+                    </button>
+                    {own && below && <span className="src-chip changed">{ctx.changedLabel}</span>}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+      {problem && <div className="error-text small" role="alert">{problem}</div>}
+      {ctx.lists && (
+        <datalist id="style-form-cmap">
+          {ctx.lists.cmaps.map((c) => (
+            <option key={c} value={c} />
+          ))}
+        </datalist>
+      )}
+      <button
+        onClick={() => {
+          let n = 1;
+          while (names.includes(`quantity${n}`)) n++;
+          ctx.set([...item.path, `quantity${n}`], { scale: "linear" });
+        }}
+      >
+        + Fixed scale
+      </button>
+    </div>
+  );
+}
+
+/** Other matplotlib settings (`rcparams`): name and value; names from matplotlib's own list. */
+function RcParamsField({ item, ctx }: { item: Extract<Item, { kind: "rcparams" }>; ctx: Ctx }) {
+  const merged: JsonObject = {};
+  for (const l of ctx.layers) Object.assign(merged, (getAt(l.value, item.path) as JsonObject | undefined) ?? {});
+  const mine = (getAt(ctx.changes, item.path) as JsonObject | undefined) ?? {};
+  const [newKey, setNewKey] = useState("");
+  const allowed = ctx.lists?.rcparams;
+  const keys = Array.from(new Set([...Object.keys(merged), ...Object.keys(mine)]));
+  const parse = (t: string): Json => {
+    try {
+      return JSON.parse(t) as Json;
+    } catch {
+      return t;
+    }
+  };
+  const add = () => {
+    const k = newKey.trim();
+    if (!k || keys.includes(k)) return;
+    ctx.set([...item.path, k], "");
+    setNewKey("");
+  };
+  return (
+    <div className="style-field wide">
+      <span className="style-field-name" title={item.description}>
+        {item.title}
+      </span>
+      <small className="muted style-field-help">{item.description}</small>
+      {keys.map((k) => {
+        const v = k in mine ? mine[k] : merged[k];
+        return (
+          <div key={k} className="rc-row">
+            <code>{k}</code>
+            <input aria-label={k} value={typeof v === "string" ? v : JSON.stringify(v)} onChange={(e) => ctx.set([...item.path, k], parse(e.target.value))} />
+            {k in mine ? (
+              <button className="icon subtle" aria-label={`Remove ${k}`} onClick={() => ctx.set([...item.path, k], undefined)}>
+                ×
+              </button>
+            ) : (
+              <span className="src-chip">{"below"}</span>
+            )}
+            {allowed && !allowed.includes(k) && <span className="error-text small">not a setting a style may set (Apply says why)</span>}
+          </div>
+        );
+      })}
+      <div className="rc-row">
+        <input list="style-form-rc" placeholder="matplotlib setting, e.g. xtick.major.pad" aria-label="New matplotlib setting" value={newKey} onChange={(e) => setNewKey(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
+        <button onClick={add} disabled={!newKey.trim()}>
+          + Add
+        </button>
+        {allowed && (
+          <datalist id="style-form-rc">
+            {allowed.map((k) => (
+              <option key={k} value={k} />
+            ))}
+          </datalist>
+        )}
+      </div>
+    </div>
+  );
+}

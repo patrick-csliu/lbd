@@ -86,3 +86,12 @@ def open_settings(page: Page, section: str):
     dialog = page.get_by_role("dialog", name="Settings")
     dialog.get_by_role("tab", name=re.compile(rf"^{re.escape(section)}")).click()
     return dialog
+
+
+def type_json(where, text):
+    """Replace the text of a JSON box (CodeMirror, JsonEditor.tsx) by `text`: select all, then
+    insert. (`fill` sometimes inserts at the cursor the editor just moved to a marked problem.)"""
+    box = where if "cm-content" in (where.get_attribute("class") or "") else where.locator(".cm-content")
+    box.click()
+    box.press("Control+a")
+    box.page.keyboard.insert_text(text)

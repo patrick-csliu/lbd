@@ -1,4 +1,6 @@
 import { drawnAxes, drawnAxesOf, vectorElement } from "./api";
+import { StyleWindow } from "./StyleWindow";
+import { JsonWindow } from "./JsonWindow";
 import { kindOf } from "./plotKinds";
 import { clockTime } from "./libraryColumns";
 import { PlotKindSelect } from "./PlotKindSelect";
@@ -498,22 +500,11 @@ interface ControlsProps {
 }
 
 function PlotControls({ info, resolved, update, styles, defaultStyle, preset, setPreset, override, setOverride }: ControlsProps) {
-  const [jsonText, setJsonText] = useState("");
-  const [jsonError, setJsonError] = useState<string | null>(null);
   const [showStyle, setShowStyle] = useState(false);
   const [showLabels, setShowLabels] = useState(false);
   const [showAnn, setShowAnn] = useState(false);
-  const [annText, setAnnText] = useState("");
-  const [annError, setAnnError] = useState<string | null>(null);
+  const [showForm, setShowForm] = useState(false);
   const annotations = resolved?.annotations;
-
-  useEffect(() => {
-    setJsonText(isEmptyObject(override) ? "" : JSON.stringify(override, null, 2));
-  }, [override]);
-
-  useEffect(() => {
-    setAnnText(annotations && annotations.length ? JSON.stringify(annotations, null, 2) : "");
-  }, [JSON.stringify(annotations ?? [])]);
 
   if (!resolved) return <div className="controls muted small">Preparing…</div>;
 
@@ -584,38 +575,6 @@ function PlotControls({ info, resolved, update, styles, defaultStyle, preset, se
     setOverride(o);
   };
 
-  const applyAnnotations = () => {
-    if (!annText.trim()) {
-      update({ annotations: [] });
-      setAnnError(null);
-      return;
-    }
-    try {
-      const v = JSON.parse(annText);
-      if (!Array.isArray(v) || v.some((x) => typeof x !== "object" || x === null || Array.isArray(x)))
-        throw new Error('must be a JSON list of objects, e.g. [{"method": "axvline", "args": [7.0]}]');
-      update({ annotations: v });
-      setAnnError(null);
-    } catch (e) {
-      setAnnError((e as Error).message);
-    }
-  };
-
-  const applyJson = () => {
-    if (!jsonText.trim()) {
-      setOverride({});
-      setJsonError(null);
-      return;
-    }
-    try {
-      const v = JSON.parse(jsonText);
-      if (typeof v !== "object" || v === null || Array.isArray(v)) throw new Error("must be a JSON object");
-      setOverride(v);
-      setJsonError(null);
-    } catch (e) {
-      setJsonError((e as Error).message);
-    }
-  };
 
   return (
     <div className="controls">
@@ -862,45 +821,55 @@ function PlotControls({ info, resolved, update, styles, defaultStyle, preset, se
             <input type="number" min={50} max={2400} step={50} value={(figure.dpi as number | undefined) ?? ""} placeholder="preset" onChange={(e) => setFigure("dpi", e.target.value)} />
           </label>
         </div>
-        <button className="link" onClick={() => setShowStyle((s) => !s)} aria-expanded={showStyle}>
-          {showStyle ? "▾" : "▸"} Style changes for this file (JSON)
-        </button>
-        {showStyle && (
-          <div className="json-edit">
-            <textarea
-              value={jsonText}
-              onChange={(e) => setJsonText(e.target.value)}
-              rows={8}
-              spellCheck={false}
-              placeholder={'{\n  "figure": {"font": {"size_pt": 9}},\n  "quantities": {"S21.db": {"vmin": -20, "vmax": 0}}\n}'}
-            />
-            {jsonError && <div className="error-text small">{jsonError}</div>}
-            <div className="row">
-              <button onClick={applyJson}>Apply</button>
-              <span className="muted small">Same keys as on the Styles page. Applied on top of the preset.</span>
-            </div>
-          </div>
+        <div className="row">
+          <button onClick={() => setShowForm(true)} title="Every style setting, with where its value comes from">
+            All style settings…
+          </button>
+          <button onClick={() => setShowStyle(true)} title="This file's style changes, on top of the preset, as JSON">
+            Style changes as JSON…
+          </button>
+          <button onClick={() => setShowAnn(true)} title="Lines, text, arrows and shapes on the plot, as JSON">
+            Annotations as JSON…{annotations && annotations.length ? ` (${annotations.length})` : ""}
+          </button>
+        </div>
+        {showForm && (
+          <StyleWindow
+            preset={preset}
+            defaultStyle={defaultStyle}
+            fileStyleName={info.style_name}
+            fileStyleBase={info.style_base ?? null}
+            fileStyle={info.style}
+            changes={override}
+            onChange={setOverride}
+            onClose={() => setShowForm(false)}
+          />
         )}
-        <button className="link" onClick={() => setShowAnn((s) => !s)} aria-expanded={showAnn}>
-          {showAnn ? "▾" : "▸"} Annotations (JSON list){annotations && annotations.length ? ` · ${annotations.length}` : ""}
-        </button>
+        {showStyle && (
+          <JsonWindow
+            id="file-style-json"
+            title="Style changes for this file"
+            holds="style"
+            value={override}
+            check={(v) => {
+              if (typeof v !== "object" || v === null || Array.isArray(v)) return Promise.reject(new Error("The style must be a JSON object { … }"));
+              return api.checkStyle(v as JsonObject);
+            }}
+            onApply={(v) => setOverride(v as JsonObject)}
+            onClose={() => setShowStyle(false)}
+            hint="Same keys as on the Styles page; applied on top of the preset. Ctrl+Space suggests."
+          />
+        )}
         {showAnn && (
-          <div className="json-edit">
-            <textarea
-              value={annText}
-              onChange={(e) => setAnnText(e.target.value)}
-              rows={8}
-              spellCheck={false}
-              placeholder={'[\n  {"method": "axvline", "args": [7.0], "kwargs": {"ls": ":"}},\n  {"method": "annotate", "args": ["dip"],\n   "kwargs": {"xy": [7.0, -15], "xytext": [0.6, 0.3], "textcoords": "axes fraction",\n              "arrowprops": {"arrowstyle": "->"}}},\n  {"patch": "Rectangle", "args": [[6.99, -20], 0.02, 10], "kwargs": {"fill": false}}\n]'}
-            />
-            {annError && <div className="error-text small">{annError}</div>}
-            <div className="row">
-              <button onClick={applyAnnotations}>Apply</button>
-              <span className="muted small">
-                matplotlib Axes methods or patches, in the units shown on the axes. <HelpLink page="styles/plot-settings.html" anchor="annotations" topic="annotations" />
-              </span>
-            </div>
-          </div>
+          <JsonWindow
+            id="file-annotations-json"
+            title="Annotations"
+            holds="annotations"
+            value={annotations ?? []}
+            check={(v) => api.checkAnnotations(v)}
+            onApply={(v) => update({ annotations: v as PlotSpec["annotations"] })}
+            onClose={() => setShowAnn(false)}
+            hint="matplotlib methods or patches (units shown on the axes), or marks (the data's own unit). Ctrl+Space suggests."
+          />
         )}
       </fieldset>
     </div>

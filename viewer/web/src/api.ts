@@ -518,6 +518,8 @@ export interface FileInfo {
   plot: PlotSpec | null;
   style: JsonObject | null;
   style_name: string | null;
+  /** The complete style saved in the file (plan 20a §11.11), or null. */
+  style_base: JsonObject | null;
   /** matplotlib version that last wrote the saved view, if any */
   matplotlib: string | null;
   /** changes when the file is written; sent back when saving, so a changed file isn't overwritten */
@@ -620,6 +622,18 @@ export interface KindInfo {
   explore: boolean;
 }
 
+export interface EditorWords {
+  targets: string[];
+  methods: Record<string, string[]>;
+  patches: string[];
+  marks: string[];
+  rcparams: string[];
+  /** Lists a style form offers (the schema's `x-choices`; fixed scales' unit prefixes). */
+  cmaps: string[];
+  markers: string[];
+  prefixes: string[];
+}
+
 export interface RenderResult {
   svg: string;
   spec: PlotSpec;
@@ -712,6 +726,8 @@ export class ApiError extends Error {
   /** `ask`: reading this needs more than the free memory (server memory.need, 20.7/20.9): the page
    *  asks "Try anyway" (the same request again after permitOnce) or "Cancel" */
   /** `again`: preparing large data was cancelled; the page offers Try again (20.19) */
+  /** `problems`: a refused setting's problems with their paths (plan 20a §11.12), for an editor to mark */
+  problems?: { path: string; message: string }[];
   constructor(public status: number, message: string, public ask?: { need: number; free: number }, public again?: boolean) {
     super(message);
   }
@@ -745,8 +761,10 @@ async function send(method: string, path: string, body?: unknown, params?: Recor
     let msg = `${r.status} ${r.statusText}`;
     let ask: { need: number; free: number } | undefined;
     let again = false;
+    let problems: { path: string; message: string }[] | undefined;
     try {
       const j = await r.json();
+      if (j && Array.isArray(j.problems)) problems = j.problems;
       if (j && typeof j.detail === "string") msg = j.detail;
       else if (j && j.detail) msg = JSON.stringify(j.detail);
       if (j && j.ask) ask = j.ask;
@@ -754,7 +772,9 @@ async function send(method: string, path: string, body?: unknown, params?: Recor
     } catch {
       /* not JSON */
     }
-    throw new ApiError(r.status, msg, ask, again);
+    const err = new ApiError(r.status, msg, ask, again);
+    err.problems = problems;
+    throw err;
   }
   return r;
 }
@@ -1160,6 +1180,11 @@ export const api = {
   },
   fonts: () => call<{ installed: string[]; generic: string[] }>("GET", "/api/fonts"),
   styleDefaults: () => call<{ defaults: JsonObject; schema: JsonObject }>("GET", "/api/style-defaults"),
+  /** What the JSON editor suggests (plan 20a §7.4). */
+  editorWords: () => call<EditorWords>("GET", "/api/editor/words"),
+  /** A style or annotations checked as Apply uses them; refused: an ApiError with `problems`. */
+  checkStyle: (style: JsonObject) => call<{ ok: true }>("POST", "/api/check/style", { style }),
+  checkAnnotations: (annotations: unknown) => call<{ ok: true }>("POST", "/api/check/annotations", { annotations }),
   setDefaultStyle: (name: string) => call<AppState>("PUT", "/api/settings", { default_style: name }),
   setOpenFilesIn: (where: OpenFilesIn) => call<AppState>("PUT", "/api/settings", { open_files_in: where }),
   setOpenDataIn: (where: OpenDataIn) => call<AppState>("PUT", "/api/settings", { open_data_in: where }),

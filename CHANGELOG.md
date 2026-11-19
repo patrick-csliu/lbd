@@ -113,6 +113,18 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **Live updates are paced** (Explore): a file being measured is drawn again only once its last
   picture is shown, and then after a pause of at least 2 s or twice as long as that picture took.
   A large file no longer keeps the panel redrawing without a stop.
+- **All style settings, with where each comes from** (Figure: All style settings…): every style
+  setting in a window, folded like matplotlib's objects, each saying where its value comes from
+  (built-in, the preset or the style saved in the file, this file, your unsaved change); empty takes
+  that value, **auto** lets LBD choose; search, Only changed; colours accept matplotlib's names
+  (`C1`, `tab:blue`, `#rrggbbaa`) with a swatch; a fixed scale's name can't be empty or used twice;
+  other matplotlib settings (`rcparams`) by name. The Styles page will use the same form.
+- **JSON in a window, checked when you apply** (Figure: style changes and annotations): the JSON
+  opens in a window over the page that you can move and size (the figure stays in view). Apply or
+  Ctrl+Enter checks that it is JSON (a key given twice too) and then the settings, marking each
+  problem at its line and applying nothing until all are fixed; Format writes it readably;
+  Ctrl+Space suggests style settings, matplotlib's settings and methods. Before, a plain text box
+  showed only the first error.
 - **3D bars without overlapping text at small sizes** (Explore, Figure, `lp.plot`, exports): row and
   column labels that would overlap are thinned to every n-th, as are the height axis's numbers; the
   axis titles keep clear of the labels and are no longer cut off at the figure's edge; Re and Im are

@@ -184,6 +184,9 @@ recently used); an unknown session is a 404 and the UI opens a new one.
 | `GET /api/styles` | | `[{name, builtin, customized, default}]`; `default` first, then alphabetical |
 | `GET /api/fonts` | | `{installed, generic}`: the font families installed on this computer (sorted) and the generic ones; the Styles page offers these |
 | `GET /api/style-defaults` | | `{defaults, schema}`: the built-in defaults and the JSON schema of `Style` |
+| `GET /api/editor/words` | | What the JSON windows suggest: `{targets, methods: {target: [names]}, patches, marks, rcparams}` (annotation targets and the methods that may be called on each; matplotlib settings a style's `rcparams` may set). |
+| `POST /api/check/style` | `{style}` | `{ok: true}`, or 400 with `problems: [{path, message}]` (e.g. `figure.font.sise_pt`): a (partial) style checked as Apply uses it. |
+| `POST /api/check/annotations` | `{annotations}` | `{ok: true}`, or 400 with `problems` (`annotations[2]`). |
 | `GET /api/styles/{name}` | | `{name, preset, resolved, builtin, customized, warnings}`: `preset` holds only the stored differences, `resolved` is complete |
 | `PUT /api/styles/{name}` | `{preset}` | Same as GET. 400 for invalid names, unknown settings or invalid values. |
 | `GET /api/styles/{name}/export` | `?format=lbd` or `mpl` | The complete style as a `<name>.lbd.json` file, or matplotlib's `<name>.mplstyle`, as a download |

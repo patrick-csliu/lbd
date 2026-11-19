@@ -717,7 +717,7 @@ def file_summary(d: "lbd.Dataset") -> Dict[str, Any]:
         "lbd_version": d.lbd_version, "size": stat.st_size if stat else None,
         "axes": axes, "values": values, "meta": jsonable(d.meta),
         "groups": {g.name: list(g.order) for g in d.groups.values()},
-        "plot": d.plot, "style": d.style, "style_name": d.style_name, "matplotlib": d.matplotlib,
+        "plot": d.plot, "style": d.style, "style_name": d.style_name, "style_base": d.style_base, "matplotlib": d.matplotlib,
         # the labels the file holds (/labels, plan 17), or None; the Library may show newer ones
         "labels": {**d.labels.as_dict(), "written": d.labels.written} if d.labels.written else None,
         "version": file_version(d.path) if d.path else None,
@@ -1929,6 +1929,35 @@ def create_app(state: AppState) -> FastAPI:
 
         installed = sorted({f.name for f in font_manager.fontManager.ttflist}, key=str.lower)
         return {"installed": installed, "generic": ["sans-serif", "serif", "monospace"]}
+
+    @app.get("/api/editor/words")
+    def editor_words():
+        """What the JSON editor suggests (plan 20a §7.4): annotation targets, methods per target,
+        patch classes, marks; the matplotlib settings a style's `rcparams` may set."""
+        from lbd.plot.style import rcparam_problem
+
+        from matplotlib.markers import MarkerStyle
+
+        from lbd.plot.units import PREFIXES
+
+        return {**rnd.call_words(),
+                "rcparams": sorted(k for k in matplotlib.rcParams if rcparam_problem(k) is None),
+                # lists a style form offers (`x-choices` in the style schema; prefixes of fixed scales)
+                "cmaps": sorted(matplotlib.colormaps, key=lambda c: (c.endswith("_r"), c.lower())),
+                "markers": [m for m in MarkerStyle.markers if isinstance(m, str) and m not in ("None", "none", " ", "")],
+                "prefixes": [p for p in PREFIXES if p]}
+
+    @app.post("/api/check/style")
+    def check_style(body: Dict[str, Any] = Body(...)):
+        """A style (partial) checked as Apply would use it: 400 with `problems` [{path, message}]."""
+        style_from_dict(body.get("style"))
+        return {"ok": True}
+
+    @app.post("/api/check/annotations")
+    def check_annotations_body(body: Dict[str, Any] = Body(...)):
+        """`annotations` checked as Apply would use them: 400 with `problems` [{path, message}]."""
+        rnd.check_annotations(body.get("annotations"))
+        return {"ok": True}
 
     @app.get("/api/style-defaults")
     def style_defaults():

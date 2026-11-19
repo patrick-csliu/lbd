@@ -1,0 +1,146 @@
+"""The JSON box in a floating window (plan 20a §7.4, §11.12): the window is moved, sized and kept
+on screen; the text is checked only on Apply (format first, then the settings), each problem
+marked at its line, nothing applied; Format; Esc with unapplied text asks; suggestions."""
+
+import re
+
+import numpy as np
+from playwright.sync_api import expect
+
+import lbd
+from pageui import row, type_json
+from test_histogram_e2e import rendered
+
+
+def open_figure(viewer, new_page):
+    d = lbd.Dataset("ramp")
+    t = np.linspace(0, 1, 30)
+    d.add_axis("t", t, unit="s", label="Time")
+    d.add_value("v", np.sin(6 * t), axes="t", unit="V", label="Voltage")
+    d.save(viewer.data / "ramp.lbd")
+    page = new_page()
+    rendered(page, lambda: row(page, "ramp.lbd").dblclick())
+    return page, page.locator("main:not([hidden]) .tab-body:not([hidden])")
+
+
+def style_window(page, figure):
+    figure.get_by_role("button", name="Style changes as JSON…").click()
+    w = page.get_by_role("dialog", name="Style changes for this file")
+    expect(w).to_be_visible()
+    return w
+
+
+def test_the_window_moves_resizes_and_opens_where_it_was(viewer, new_page):
+    page, figure = open_figure(viewer, new_page)
+    w = style_window(page, figure)
+    start = w.bounding_box()
+    t = w.locator(".floating-title").bounding_box()
+    page.mouse.move(t["x"] + 40, t["y"] + 10)
+    page.mouse.down()
+    page.mouse.move(t["x"] - 60, t["y"] + 70, steps=4)
+    page.mouse.up()
+    moved = w.bounding_box()
+    assert abs(moved["x"] - (start["x"] - 100)) < 3 and abs(moved["y"] - (start["y"] + 60)) < 3
+    corner = w.locator(".floating-se").bounding_box()
+    page.mouse.move(corner["x"] + 5, corner["y"] + 5)
+    page.mouse.down()
+    page.mouse.move(corner["x"] + 85, corner["y"] + 45, steps=4)
+    page.mouse.up()
+    sized = w.bounding_box()
+    assert abs(sized["width"] - (moved["width"] + 80)) < 3 and abs(sized["height"] - (moved["height"] + 40)) < 3
+    w.get_by_role("button", name="Close").click()
+    expect(w).to_be_hidden()
+    w = style_window(page, figure)
+    again = w.bounding_box()
+    assert abs(again["x"] - sized["x"]) < 3 and abs(again["width"] - sized["width"]) < 3
+    page.set_viewport_size({"width": 500, "height": 400})            # the browser window shrinks
+    page.wait_for_timeout(100)
+    small = w.bounding_box()
+    assert small["x"] + 40 <= 500 and small["y"] + 30 <= 400 and small["width"] <= 500
+
+
+def test_apply_and_ctrl_enter_redraw(viewer, new_page):
+    page, figure = open_figure(viewer, new_page)
+    w = style_window(page, figure)
+    type_json(w, '{"figure": {"width_mm": 70}}')
+    answer = rendered(page, lambda: w.get_by_role("button", name="Apply").click())
+    assert answer["size_mm"][0] == 70
+    type_json(w, '{"figure": {"width_mm": 75}}')
+    answer = rendered(page, lambda: w.locator(".cm-content").press("Control+Enter"))
+    assert answer["size_mm"][0] == 75
+
+
+def test_a_json_error_and_a_setting_error_are_marked_and_nothing_applied(viewer, new_page):
+    page, figure = open_figure(viewer, new_page)
+    w = style_window(page, figure)
+    asked = []
+    page.on("request", lambda r: asked.append(r.url) if "/api/check/" in r.url or r.url.endswith("/api/render") else None)
+    type_json(w, '{\n  "figure": {\n    "width_mm": 70,\n  }\n}')
+    page.wait_for_timeout(300)
+    assert not asked                                               # nothing checked before Apply
+    w.get_by_role("button", name="Apply").click()
+    expect(w.get_by_role("alert")).to_contain_text("Line 4")
+    expect(w.get_by_role("alert")).to_contain_text("comma before the end")
+    assert not asked                                               # not JSON: the server isn't asked
+    type_json(w, '{\n  "figure": {\n    "font": {"sise_pt": 9}\n  }\n}')
+    with page.expect_response(lambda r: r.url.endswith("/api/check/style")) as answer:
+        w.get_by_role("button", name="Apply").click()
+    assert answer.value.status == 400
+    expect(w.get_by_role("alert")).to_contain_text("sise_pt")
+    expect(w.locator(".cm-lintRange-error")).to_have_count(1)
+    assert w.locator(".cm-lintRange-error").inner_text() == '"sise_pt"'      # marked at the key itself
+    assert not [u for u in asked if u.endswith("/api/render")]     # nothing applied
+
+
+def test_format_keeps_key_order_and_short_lists_and_leaves_bad_json_alone(viewer, new_page):
+    page, figure = open_figure(viewer, new_page)
+    w = style_window(page, figure)
+    type_json(w, '{"figure":{"width_mm":70,"axes":{"colors":["#000000","#0072B2"]}}}')
+    w.get_by_role("button", name="Format").click()
+    text = w.locator(".cm-content").inner_text()
+    assert text.index("width_mm") < text.index("axes") and '["#000000", "#0072B2"]' in text
+    type_json(w, '{"figure": {"width_mm": 70')
+    w.get_by_role("button", name="Format").click()
+    assert w.locator(".cm-content").inner_text() == '{"figure": {"width_mm": 70'
+    expect(w.get_by_role("alert")).to_be_visible()
+
+
+def test_esc_with_unapplied_text_asks(viewer, new_page):
+    page, figure = open_figure(viewer, new_page)
+    w = style_window(page, figure)
+    type_json(w, '{"figure": {"width_mm": 70}}')
+    w.locator(".cm-content").press("Escape")
+    expect(w.get_by_role("alert")).to_contain_text("applied")
+    w.get_by_role("button", name="Keep editing").click()
+    expect(w.get_by_role("alert")).to_have_count(0)
+    w.locator(".cm-content").press("Escape")
+    w.get_by_role("alert").get_by_role("button", name="Close").click()
+    expect(w).to_be_hidden()
+
+
+def test_a_change_made_elsewhere_shows_in_the_open_window(viewer, new_page):
+    page, figure = open_figure(viewer, new_page)
+    w = style_window(page, figure)
+    rendered(page, lambda: figure.locator("input[placeholder='preset']").first.fill("66"))
+    expect(w.locator(".cm-content")).to_contain_text("66")
+
+
+def test_suggestions_for_a_style_key_an_rcparams_key_and_a_method(viewer, new_page):
+    page, figure = open_figure(viewer, new_page)
+    w = style_window(page, figure)
+    content = w.locator(".cm-content")
+    type_json(content, '{"figure": {"fo')
+    content.press("End")
+    content.press("Control+Space")
+    expect(page.locator(".cm-tooltip-autocomplete")).to_contain_text("font")
+    type_json(content, '{"rcparams": {"xtick.major.p')
+    content.press("End")
+    content.press("Control+Space")
+    expect(page.locator(".cm-tooltip-autocomplete")).to_contain_text("xtick.major.pad")
+    figure.get_by_role("button", name=re.compile("Annotations as JSON")).click()
+    a = page.get_by_role("dialog", name="Annotations")
+    c = a.locator(".cm-content")
+    type_json(c, '[{"on": "xaxis", "method": "set_major_')
+    c.press("End")
+    c.press("Control+Space")
+    expect(page.locator(".cm-tooltip-autocomplete")).to_contain_text("set_major_formatter")

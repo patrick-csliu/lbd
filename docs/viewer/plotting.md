@@ -96,8 +96,9 @@ dollar signs, e.g. `$|S_{21}|$`.
 | **Preset** | The style preset for this figure. It starts at the file's own preset if it names one, otherwise the default preset. Edit presets on the [Styles page](styles-page.md). |
 | **Width mm / Height mm** | Change the figure size for this file only. Leave empty to use the preset's size. |
 | **DPI (PNG/JPG)** | The resolution of PNG and JPG exports for this file (50–2400). Leave empty to use the preset's (Styles page, "PNG / raster resolution"). PDF and SVG are vector files, and the preview doesn't change. |
-| **Style changes for this file (JSON)** | Any other [style setting](../styles/settings.md) for this file only, applied on top of the preset. Example: `{"figure": {"font": {"size_pt": 9}}, "quantities": {"S21.db": {"vmin": -20, "vmax": 0}}}`. Press **Apply**. |
-| **Annotations (JSON list)** | Lines, text, arrows and shapes drawn on the plot, as matplotlib calls, e.g. `[{"method": "axvline", "args": [7.0], "kwargs": {"ls": ":"}}]`. Press **Apply**. See [Annotations](../styles/plot-settings.md#annotations). |
+| **All style settings…** | Every [style setting](../styles/settings.md), in a window over the page, folded like matplotlib's own objects (figure → font, axes → frame, ticks, legend …). Beside each setting: where its value comes from (**built-in**, the **preset** or the style **saved in file**, **this file**, or **unsaved**: yours); an empty field takes that value (shown in grey), and **auto** lets LBD choose (e.g. a title as large as the font). **Search** keeps the settings that match (*tick*, *legend*); **Only changed** lists yours. Click a setting's **unsaved ↺** to take the value below again. |
+| **Style changes as JSON…** | Any other [style setting](../styles/settings.md) for this file only, applied on top of the preset, in a [JSON window](#json-windows). Example: `{"figure": {"font": {"size_pt": 9}}, "quantities": {"S21.db": {"vmin": -20, "vmax": 0}}}`. |
+| **Annotations as JSON…** | Lines, text, arrows and shapes drawn on the plot, as matplotlib calls or LBD's marks, e.g. `[{"method": "axvline", "args": [7.0], "kwargs": {"ls": ":"}}]`, in a [JSON window](#json-windows). See [Annotations](../styles/plot-settings.md#annotations). |
 
 These changes are not saved until you use **Save this view to the file**
 ([Saving views](saving-and-exporting.md)).
@@ -163,3 +164,20 @@ instead.
 | **150 % / 200 %** | Enlarges it. |
 
 The figure's real size in mm is shown next to the zoom box.
+
+## JSON windows
+
+Settings written as JSON open in a window over the page, so the figure stays in view: drag it by
+its title, size it by its edges or corners; it opens where you last left it.
+
+- **Apply** (or **Ctrl+Enter**) checks the text, and only then: first that it is JSON (no comments,
+  no comma before a closing bracket, no key given twice), then the settings themselves. Each
+  problem is marked at its line, and nothing is applied until all are fixed. Nothing is checked
+  while you type.
+- **Format** (or **Shift+Alt+F**, and every Apply) writes the JSON readably: two spaces, short lists
+  on one line, keys in the order you wrote them. Numbers are written as JSON writes them (`1e9`
+  becomes `1000000000`).
+- **Ctrl+Space** suggests what can go where the cursor is: the style's settings (with what each
+  does), matplotlib's settings in `rcparams`, and in annotations the targets (`on`) and the methods
+  of each.
+- **Esc** or **✕** closes the window; with text you haven't applied, it asks first.
