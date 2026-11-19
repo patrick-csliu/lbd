@@ -299,7 +299,7 @@ def test_a_file_opened_again_keeps_its_colours_not_its_zoom_or_cursors(sweep, vi
     assert undone["yscale"] == "log"
 
 
-def test_the_first_view_takes_the_saved_data_choices_and_log_scales_only(viewer, new_page):
+def test_the_first_view_takes_the_saved_data_choices_and_log_scales_only(viewer, cfg, new_page):
     """Plan 20.2: the first time a file opens in Explore, it starts from its saved figure view's
     data choices (here the value and a log horizontal axis), not its looks (a title)."""
     d = lbd.Dataset(title="Two values")
@@ -308,6 +308,7 @@ def test_the_first_view_takes_the_saved_data_choices_and_log_scales_only(viewer,
     d.add_value("b", np.linspace(5, 9, 40), axes="f")
     d.plot = {"kind": "curve", "values": ["b"], "x_scale": "log", "title": "A paper figure"}
     d.save(viewer.data / "first_view.lbd")
+    cfg.set_explore({"new_panels": 1})                                # one panel: its pictures only
     page = new_page("Explore")
     meta = frames(page, lambda: row(page, "first_view.lbd").dblclick(), quiet_ms=1500)   # the last picture, also under load
     assert meta["xscale"] == "log"
