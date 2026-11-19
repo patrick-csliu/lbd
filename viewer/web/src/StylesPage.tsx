@@ -15,6 +15,7 @@ import { HelpLink } from "./help";
 import { JsonWindow, useEditorWords } from "./JsonWindow";
 import { ConfirmDialog, ConfirmRequest } from "./menu";
 import { StyleForm } from "./StyleForm";
+import { StyleUsersWindow } from "./StyleUsers";
 import { countSet } from "./styleLayers";
 import { useToast } from "./toast";
 import { deepMerge } from "./util";
@@ -47,6 +48,9 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
   const [withFile, setWithFile] = useState(false);
   const [fileStyle, setFileStyle] = useState<JsonObject | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
+  // after a save: the Library's files saved with this preset, offered an update (20a §11.11)
+  const [users, setUsers] = useState<{ name: string; count: number } | null>(null);
+  const [usersOpen, setUsersOpen] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -206,6 +210,10 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
       }
       await onChanged();
       toast(`Saved style "${name}"`);
+      api
+        .styleFiles(name)
+        .then((r) => setUsers(r.files.length ? { name, count: r.files.length } : null))
+        .catch(() => undefined);
       return true;
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
@@ -405,6 +413,16 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
             </button>
           </div>
         )}
+        {users && users.name === selected && (
+          <div className="notice-bar" role="status">
+            <span>
+              {users.count} file{users.count === 1 ? " in your Library was" : "s in your Library were"} saved with '{users.name}'. Update{" "}
+              {users.count === 1 ? "it" : "them"} to '{users.name}' as it is now?
+            </span>
+            <button onClick={() => setUsersOpen(users.name)}>Choose files…</button>
+            <button onClick={() => setUsers(null)}>Not now</button>
+          </div>
+        )}
         {confirm && <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />}
         <div className="editor-head">
           <h2>
@@ -419,6 +437,9 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
             </button>
             <button onClick={() => setJson(true)} title="This preset's settings as JSON">
               Edit as JSON…
+            </button>
+            <button onClick={() => setUsersOpen(selected)} title="The Library's files saved with this style; update them to it">
+              Files using it…
             </button>
             <button onClick={duplicate}>Duplicate</button>
             {!entry?.builtin && <button onClick={rename}>Rename…</button>}
@@ -478,6 +499,16 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
           </div>
         </div>
       </section>
+      {usersOpen && (
+        <StyleUsersWindow
+          name={usersOpen}
+          onClose={() => setUsersOpen(null)}
+          onDone={(n) => {
+            setUsers(null);
+            if (n) toast(`Updated ${n} file${n === 1 ? "" : "s"} to '${usersOpen}'`);
+          }}
+        />
+      )}
       {json && (
         <JsonWindow
           id="preset-json"

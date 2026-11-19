@@ -1280,3 +1280,8 @@ button.link.warn-link { color: #9a6700; font-size: 12px; }
 /* The Styles page's form (StylesPage.tsx): the shared StyleForm, flowing with the page */
 .styles-form .style-form-body { overflow: visible; padding: 6px 0 12px; }
 .styles-form .style-form-bar { padding: 8px 0; position: sticky; top: 0; background: var(--bg); z-index: 2; }
+
+/* Files saved with a preset (StyleUsers.tsx) */
+.style-users { padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
+.style-users-table { border-collapse: collapse; font-size: 12.5px; width: 100%; }
+.style-users-table th, .style-users-table td { border-bottom: 1px solid var(--line-soft); padding: 3px 6px; text-align: left; }

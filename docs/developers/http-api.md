@@ -188,6 +188,8 @@ recently used); an unknown session is a 404 and the UI opens a new one.
 | `POST /api/check/style` | `{style}` | `{ok: true}`, or 400 with `problems: [{path, message}]` (e.g. `figure.font.sise_pt`): a (partial) style checked as Apply uses it. |
 | `POST /api/check/annotations` | `{annotations}` | `{ok: true}`, or 400 with `problems` (`annotations[2]`). |
 | `GET /api/styles/{name}` | | `{name, preset, resolved, builtin, customized, warnings}`: `preset` holds only the stored differences, `resolved` is complete |
+| `GET /api/styles/{name}/files` | | `{files: [{path, folder, name, mtime, writing}]}`: the Library's files saved with this preset (their `style_name`), newest first |
+| `POST /api/styles/{name}/files` | `{paths}` | `{updated, skipped: [{path, reason}]}`: saves this preset whole into each file's `/plot` `style_base` (and `style_name`); data, plot settings and the file's own style untouched; files being measured or not writable skipped |
 | `PUT /api/styles/{name}` | `{preset}` | Same as GET. 400 for invalid names, unknown settings or invalid values. |
 | `GET /api/styles/{name}/export` | `?format=lbd` or `mpl` | The complete style as a `<name>.lbd.json` file, or matplotlib's `<name>.mplstyle`, as a download |
 | `POST /api/styles/import` | `{name, content, overwrite?}` | Same as GET of the new preset. `content` is the style file's JSON (object or text). 400 for bad JSON, invalid values, or an existing name without `overwrite`. |

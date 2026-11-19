@@ -1208,6 +1208,11 @@ export const api = {
   },
   fonts: () => call<{ installed: string[]; generic: string[] }>("GET", "/api/fonts"),
   styleDefaults: () => call<{ defaults: JsonObject; schema: JsonObject }>("GET", "/api/style-defaults"),
+  /** The Library's files saved with a preset, and updating them to it (plan 20a §11.11). */
+  styleFiles: (name: string) =>
+    call<{ files: { path: string; folder: string; name: string; mtime: number; writing: string | null }[] }>("GET", `/api/styles/${encodeURIComponent(name)}/files`),
+  updateStyleFiles: (name: string, paths: string[]) =>
+    call<{ updated: string[]; skipped: { path: string; reason: string }[] }>("POST", `/api/styles/${encodeURIComponent(name)}/files`, { paths }),
   /** What the JSON editor suggests (plan 20a §7.4). */
   editorWords: () => call<EditorWords>("GET", "/api/editor/words"),
   /** A style or annotations checked as Apply uses them; refused: an ApiError with `problems`. */

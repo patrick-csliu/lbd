@@ -691,6 +691,17 @@ class LibraryIndex:
         r["star"] = bool(r["star"])
         return r
 
+    def style_users(self, name: str) -> List[Dict[str, Any]]:
+        """The Library's files saved with style preset `name` (their header's `style_name`, plan 20a
+        §11.11): path, folder, name, modified time, whether being written. Newest first."""
+        roots = self.roots()
+        with self._lock:
+            found = self._connect().execute(
+                "SELECT path, root, folder, name, mtime FROM files WHERE json_extract(summary, '$.style_name') = ? "
+                "ORDER BY mtime DESC", [name]).fetchall()
+        return [{"path": p, "folder": f, "name": n, "mtime": m, "writing": writing_status(p)}
+                for p, r, f, n, m in found if r in roots]
+
     def folder_summary(self, folder: str) -> Dict[str, Any]:
         """What leaves the Library with `folder` (an open folder being removed): its files, how
         many have labels, and the labels no file elsewhere has, per kind."""

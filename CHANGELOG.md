@@ -115,6 +115,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **Live updates are paced** (Explore): a file being measured is drawn again only once its last
   picture is shown, and then after a pause of at least 2 s or twice as long as that picture took.
   A large file no longer keeps the panel redrawing without a stop.
+- **Update the files saved with a preset** (Styles page): after saving a preset, a bar says how many
+  files in your Library were saved with it; **Choose files…** (or **Files using it…**) lists them,
+  all ticked, and updates only the ticked files' saved style. Files being measured or that can't be
+  written are left as they are, with the reason.
 - **The Styles page, rebuilt on the shared style form**: search and Only changed; each setting says
   whether the preset sets it or takes the built-in value (↺ takes it again); automatic is its own
   choice; colours as text with a swatch (`C1`, `tab:blue`, transparency kept); fixed scales refuse an

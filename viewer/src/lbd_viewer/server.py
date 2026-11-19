@@ -1972,6 +1972,45 @@ def create_app(state: AppState) -> FastAPI:
         rnd.check_annotations(body.get("annotations"))
         return {"ok": True}
 
+    @app.get("/api/styles/{name}/files")
+    def style_files(name: str):
+        """The Library's files saved with this preset (plan 20a §11.11): after the preset changes,
+        they may be updated to it (POST)."""
+        return {"files": state.library.style_users(name)}
+
+    @app.post("/api/styles/{name}/files")
+    def style_files_update(name: str, body: Dict[str, Any] = Body(...)):
+        """Save this computer's preset `name` whole into the chosen files (their `style_base`, and
+        `style_name`): their data, saved view and own style are not touched. A file being measured
+        or that can't be written is left as it is and listed with why."""
+        from lbd.io import _apply_plot, _check_editable, _plot_changes
+
+        if name not in cfg.style_names():
+            raise HTTPException(404, f"no style named {name!r}")
+        base = cfg.resolve(preset=name).model_dump(mode="json", exclude={"name"})
+        texts = _plot_changes(style_name=name, style_base=base)
+        updated, skipped = [], []
+        for raw in body.get("paths") or []:
+            try:
+                p = state.check_allowed(raw)
+            except HTTPException as e:
+                skipped.append({"path": raw, "reason": str(e.detail)})
+                continue
+            if writing_status(str(p)) or p.name.lower().endswith(".writing"):
+                skipped.append({"path": str(p), "reason": "being measured: update it when it is finished"})
+                continue
+            try:
+                state.pages.check_unlocked(str(p))
+
+                def change(f) -> None:
+                    _check_editable(f, p)
+                    _apply_plot(f, texts)
+                files.edit_data_file(p, change, cfg.settings()["library"]["data_file_edits"])
+                updated.append(str(p))
+            except (PageError, files.DataEditError, OSError, lbd.LBDError) as e:
+                skipped.append({"path": str(p), "reason": str(e)})
+        return {"updated": updated, "skipped": skipped}
+
     @app.get("/api/style-defaults")
     def style_defaults():
         return {"defaults": Style().model_dump(), "schema": Style.model_json_schema()}

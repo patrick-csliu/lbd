@@ -42,6 +42,9 @@ still drawn as saved, and you are told:
   on this computer …"). `lp.plot(d, style="thesis")` draws with this computer's;
   `lp.style_differences(d)` lists the differences; `lp.restyle(paths, "thesis")` saves this
   computer's 'thesis' into files on purpose (only their style changes).
+- **LBD Viewer:** a ⚠ in the Figure page's View line; click it to see each difference and choose
+  which draws. After you save a preset on the Styles page, it offers to update the Library's files
+  saved with it (**Choose files…**, or **Files using it…** later).
 - Files never follow a preset by themselves: after changing a preset, update the files that should
   change, and leave the others (e.g. a published paper's) as they are.
 
