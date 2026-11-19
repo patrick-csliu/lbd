@@ -100,6 +100,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **Live updates are paced** (Explore): a file being measured is drawn again only once its last
   picture is shown, and then after a pause of at least 2 s or twice as long as that picture took.
   A large file no longer keeps the panel redrawing without a stop.
+- **Any other matplotlib setting in a style** (`rcparams`, beside the style's tree): e.g.
+  `{"rcparams": {"xtick.major.pad": 2}}`, checked by matplotlib (a typo says "did you mean"); those
+  LBD sets from its own settings, and those that could run programs or change how files are saved
+  (`text.usetex`, `savefig.*` …), are refused with the reason; from a file, left out with a warning.
 - **Operations stay across plot types** (Explore): choosing a plot type that can't run some
   operations or equations draws the picture anyway (before, a type without operations showed an
   error instead of the picture); each one that doesn't run is marked in its row with why, a type

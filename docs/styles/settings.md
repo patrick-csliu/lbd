@@ -157,6 +157,29 @@ families). `cmap` is any matplotlib colour map, e.g. `viridis`, `magma`, `cividi
 
 {{ style_table("ColorbarStyle") }}
 
+## Other matplotlib settings (rcparams)
+
+`rcparams` — beside the tree: any other of [matplotlib's settings](https://matplotlib.org/stable/users/explain/customizing.html)
+in the groups `font`, `lines`, `axes`, `xtick`, `ytick`, `legend`, `grid`, `patch`, `hatch`, `image`,
+`markers`, `errorbar`, `boxplot`, `contour`, `scatter`, `mathtext` and `figure`, by matplotlib's own names:
+
+```json
+{"rcparams": {"xtick.major.pad": 2, "legend.handlelength": 1.5}}
+```
+
+They are applied after LBD's own settings. matplotlib checks each name and value: a typo is an
+error with "did you mean". Refused, each with its reason:
+
+- a setting LBD sets from its own settings above (e.g. `font.size` is `figure.font.size_pt`): change
+  it there, so each setting has one home;
+- settings that could run programs or change how files are saved (`text.usetex`, LaTeX preambles,
+  `savefig.*`, backends …);
+- other groups.
+
+In a style read from a file (a preset, a data file's style), a refused or unknown one is left out
+with a warning, so a style from a newer matplotlib still works. A figure keeps them when it is
+drawn and exported by LBD; save a figure of your own inside `lp.use(style)`.
+
 ## Quantities
 
 `quantities.<name>` — fixed scales and units for one physical quantity, used by every plot

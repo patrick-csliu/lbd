@@ -1,5 +1,6 @@
 """The Style model: unknown keys, checked values and assignments, fonts, files."""
 
+import re
 import json
 
 import pytest
@@ -244,3 +245,38 @@ def test_mplstyle_export():
     assert text.startswith("# T") and "axes.prop_cycle: cycler('color'" in text
     assert "#" not in text.split("figure.facecolor:")[1].splitlines()[0]
     assert "unit prefixes" in Style().to_mplstyle()
+
+
+# ---- rcparams: any other matplotlib default (plan 20a §11.3) --------------------------------------
+
+
+def test_rcparams_reach_matplotlib_after_lbds_own_settings():
+    from lbd.plot.style import from_dict
+
+    s = from_dict({"rcparams": {"xtick.major.pad": 2, "legend.handlelength": 1.5}})
+    rc = s.to_rcparams(check_font=False)
+    assert rc["xtick.major.pad"] == 2 and rc["legend.handlelength"] == 1.5
+
+
+@pytest.mark.parametrize("setting, why", [
+    ({"xtick.major.padd": 2}, "did you mean 'xtick.major.pad'"),
+    ({"text.usetex": True}, "could run programs"),
+    ({"savefig.directory": "/tmp"}, "could run programs"),
+    ({"font.size": 9}, "set by LBD from its own style settings"),
+    ({"xtick.color": "red"}, "set by LBD from its own style settings"),
+    ({"date.autoformatter.day": "%d"}, "isn't one of the settings a style may set"),
+    ({"xtick.major.pad": "big"}, "Could not convert"),
+])
+def test_rcparams_refused_say_why(setting, why):
+    from lbd.plot.style import StyleError, from_dict
+
+    with pytest.raises(StyleError, match=re.escape(why)):
+        from_dict({"rcparams": setting})
+
+
+def test_rcparams_from_a_file_are_dropped_with_a_warning_the_rest_kept():
+    from lbd.plot.style import StyleWarning, from_dict
+
+    with pytest.warns(StyleWarning, match="text.usetex"):
+        s = from_dict({"rcparams": {"text.usetex": True, "lines.dash_capstyle": "round"}}, unknown="warn")
+    assert s.rcparams == {"lines.dash_capstyle": "round"}

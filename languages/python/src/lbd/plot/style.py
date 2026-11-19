@@ -372,6 +372,11 @@ class Style(_Model):
     name: Optional[str] = Field(None, description="Name of the style (presets and style files)")
     description: str = Field("", description="Free text, e.g. what the style is for")
     figure: FigureStyle = Field(default_factory=FigureStyle, description="The figure and everything in it")
+    # Any other matplotlib default, beside the tree (plan 20a §3.1, §11.3): checked by rcparam_problem.
+    rcparams: Dict[str, Any] = Field(
+        default_factory=dict,
+        description="Other matplotlib settings (rcParams), e.g. `{\"xtick.major.pad\": 2}`: font, lines, axes, ticks, "
+                    "legend, grid, image … only; those LBD sets from its own settings are refused, naming them")
     # Key: value name, "<value name>.<complex mode>" (e.g. "S21.db"), or value label.
     quantities: Dict[str, QuantityStyle] = Field(
         default_factory=dict,
@@ -504,6 +509,7 @@ class Style(_Model):
             rc[f"{t}.minor.width"] = s.minor.width_pt if s.minor.width_pt else 0.75 * frame_w
         rc["xtick.top"] = x.ticks.mirror
         rc["ytick.right"] = y.ticks.mirror
+        rc.update(self.rcparams)                       # checked (rcparam_problem): never one of the above
         return rc
 
     # -- files
@@ -651,6 +657,53 @@ def _submodel(annotation: Any) -> Tuple[Optional[type], bool]:
     return None, False
 
 
+# rcparams (plan 20a §11.3): groups of matplotlib settings a style may set; inside them, keys that would
+# let a file run programs or change files (LaTeX, backends, saving) are refused anyway.
+RCPARAM_GROUPS = ("font.", "lines.", "axes.", "xtick.", "ytick.", "legend.", "grid.", "patch.", "hatch.",
+                  "image.", "markers.", "errorbar.", "boxplot.", "contour.", "scatter.", "mathtext.", "figure.")
+RCPARAM_REFUSED = ("text.usetex", "text.latex.preamble", "pgf.", "backend", "savefig.", "svg.", "pdf.", "ps.",
+                   "animation.", "figure.figsize", "figure.dpi", "interactive", "keymap.", "webagg.", "tk.", "macosx.")
+# matplotlib settings LBD's drawing code sets itself (not from to_rcparams): an rcparam can't change them
+RCPARAM_SET_BY_DRAWING = ("xtick.color", "ytick.color", "xtick.labelcolor", "ytick.labelcolor",
+                          "figure.constrained_layout.use", "axes.unicode_minus", "mathtext.fontset",
+                          "figure.facecolor", "axes.facecolor")
+
+
+@functools.lru_cache(maxsize=1)
+def _rc_from_style() -> frozenset:
+    """The matplotlib settings LBD's own style settings write (Style.to_rcparams)."""
+    return frozenset(Style().to_rcparams(check_font=False))
+
+
+def rcparam_problem(key: Any) -> Optional[str]:
+    """Why `key` can't be an `rcparams` setting, or None. Checked against matplotlib's own list;
+    a key LBD sets from its own settings is refused (one home for each setting)."""
+    import matplotlib
+
+    if not isinstance(key, str):
+        return f"rcparams keys are matplotlib setting names (text), not {type(key).__name__}"
+    if key not in matplotlib.rcParams:
+        close = difflib.get_close_matches(key, list(matplotlib.rcParams), n=1)
+        return f"matplotlib has no setting '{key}'" + (f"; did you mean '{close[0]}'?" if close else "")
+    if key.startswith(RCPARAM_REFUSED) or key == "backend":
+        return f"'{key}' can't be set by a style (it could run programs or change how files are saved)"
+    if key in _rc_from_style() or key in RCPARAM_SET_BY_DRAWING:
+        return f"'{key}' is set by LBD from its own style settings: change it there (see Style settings)"
+    if not key.startswith(RCPARAM_GROUPS):
+        return f"'{key}' isn't one of the settings a style may set ({', '.join(g.rstrip('.') for g in RCPARAM_GROUPS)})"
+    return None
+
+
+def _rcparam_value_problem(key: str, value: Any) -> Optional[str]:
+    import matplotlib
+
+    try:
+        matplotlib.rcParams.validate[key](value)
+    except (ValueError, TypeError, KeyError) as e:
+        return f"rcparams.{key}: {e}"
+    return None
+
+
 def _unknown_keys(data: Any, model: type, prefix: str = "") -> List[str]:
     """Paths of keys in `data` that `model` doesn't have, with a suggestion where one is close."""
     if not isinstance(data, Mapping):
@@ -665,6 +718,12 @@ def _unknown_keys(data: Any, model: type, prefix: str = "") -> List[str]:
             continue
         if model is AxesStyle and key in ("xaxis", "yaxis"):
             out += _unknown_keys(val, AxisStyle, path + ".")
+            continue
+        if model is Style and key == "rcparams" and isinstance(val, Mapping):
+            for k, v in val.items():
+                why = rcparam_problem(k) or _rcparam_value_problem(k, v)
+                if why:
+                    out.append(f"'{path}.{k}' ({why})")
             continue
         sub, is_dict = _submodel(fields[key].annotation)
         if sub is not None and is_dict and isinstance(val, Mapping):
@@ -686,6 +745,9 @@ def _strip_unknown(data: Any, model: type) -> Any:
             continue
         if model is AxesStyle and key in ("xaxis", "yaxis"):
             out[key] = _strip_unknown(val, AxisStyle)
+            continue
+        if model is Style and key == "rcparams" and isinstance(val, Mapping):
+            out[key] = {k: v for k, v in val.items() if not (rcparam_problem(k) or _rcparam_value_problem(k, v))}
             continue
         sub, is_dict = _submodel(fields[key].annotation)
         if sub is not None and is_dict and isinstance(val, Mapping):
