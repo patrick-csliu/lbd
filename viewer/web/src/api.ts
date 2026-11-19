@@ -570,11 +570,11 @@ export function finishedName(path: string): string {
 /** Why a file being measured doesn't open on the Figure page: the message shown when it goes to
  *  Explore instead. */
 export function liveFigureMessage(path: string): string {
-  return `${baseName(path)} is being measured: it opens in Explore. Open it in Figure once the measurement has finished.`;
+  return `${baseName(path)} is a measurement that hasn't finished: it opens in Explore. Open it in Figure once it has finished (a stopped one after Recover).`;
 }
 
 /** The tooltip of a disabled "Open in Figure" for a file being measured. */
-export const LIVE_FIGURE_TIP = "Being measured: open it in Figure once the measurement has finished.";
+export const LIVE_FIGURE_TIP = "Not finished: open it in Figure once the measurement has finished (a stopped one after Recover).";
 
 export interface ImageInfo {
   path: string;

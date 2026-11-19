@@ -131,12 +131,12 @@ def test_explored_while_written(client, writing):
 # The browser opens such files in Explore; the server refuses them for the Figure page too, so
 # no client can make one a Figure file (own it, draw or export its figure, move it as a tab).
 
-FIGURE_REFUSED = "open it in Explore. It can go to the Figure page once the measurement has finished"
+FIGURE_REFUSED = "open it in Explore. It can go to the Figure page once it has finished"
 
 
 def figure_refused(r):
     assert r.status_code == 409, r.text
-    assert "is being measured: " + FIGURE_REFUSED in r.json()["detail"]
+    assert "is a measurement that hasn't finished: " + FIGURE_REFUSED in r.json()["detail"]
 
 
 @pytest.mark.parametrize("call", [

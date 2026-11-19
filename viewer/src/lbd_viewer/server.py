@@ -285,8 +285,8 @@ def refuse_figure(p: Path) -> None:
     never becomes a Figure file: no page owns it, no figure is drawn or exported from it. Explore
     shows it. The browser already sends it there; this is the server's backstop (409)."""
     if scan.is_writing(p.name):
-        raise HTTPException(409, f"{p.name} is being measured: open it in Explore. It can go to the Figure "
-                                 f"page once the measurement has finished (if it stopped, after Recover).")
+        raise HTTPException(409, f"{p.name} is a measurement that hasn't finished: open it in Explore. It can go to the "
+                                 f"Figure page once it has finished (a stopped one after Recover).")
 
 
 @contextlib.contextmanager

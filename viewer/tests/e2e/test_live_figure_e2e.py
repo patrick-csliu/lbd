@@ -13,11 +13,11 @@ from test_explore_e2e import explore
 from test_library_e2e import lib_row
 from test_live_e2e import status, sweep_writer
 
-TIP = "Being measured: open it in Figure once the measurement has finished."
+TIP = "Not finished: open it in Figure once the measurement has finished (a stopped one after Recover)."
 
 
 def message(name: str) -> str:
-    return f"{name} is being measured: it opens in Explore. Open it in Figure once the measurement has finished."
+    return f"{name} is a measurement that hasn't finished: it opens in Explore. Open it in Figure once it has finished (a stopped one after Recover)."
 
 
 def figure_tabs(page: Page):
