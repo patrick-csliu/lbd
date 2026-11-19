@@ -280,3 +280,13 @@ def test_rcparams_from_a_file_are_dropped_with_a_warning_the_rest_kept():
     with pytest.warns(StyleWarning, match="text.usetex"):
         s = from_dict({"rcparams": {"text.usetex": True, "lines.dash_capstyle": "round"}}, unknown="warn")
     assert s.rcparams == {"lines.dash_capstyle": "round"}
+
+
+def test_the_schema_says_what_a_form_needs():
+    """Plan 20.21d, f: forms tell an axis override, a list and a map of rcparams from their schema,
+    never from a key's name or from 'an object without properties'."""
+    schema = Style.model_json_schema()
+    axes = schema["$defs"]["AxesStyle"]["properties"]
+    assert axes["xaxis"]["x-partial-of"] == "AxisStyle" and axes["yaxis"]["x-partial-of"] == "AxisStyle"
+    assert axes["colors"]["x-list-of"] == "color"
+    assert schema["properties"]["rcparams"]["x-map-of"] == "rcparam"

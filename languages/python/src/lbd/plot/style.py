@@ -279,11 +279,14 @@ class AxesStyle(_Model):
     title: TitleStyle = Field(default_factory=TitleStyle, description="The title above the plot")
     axis: AxisStyle = Field(default_factory=AxisStyle, description="Both axes: label, ticks, minor ticks")
     # Partial AxisStyle dicts; merged over `axis` for that axis only.
-    xaxis: Dict[str, Any] = Field(default_factory=dict, description="Settings of `axis` that differ for the x axis only")
-    yaxis: Dict[str, Any] = Field(default_factory=dict, description="Settings of `axis` that differ for the y axis only")
+    # partial AxisStyle: the schema says so ("x-partial-of"), for forms (plan 20.21d; checked by _partial_axis)
+    xaxis: Dict[str, Any] = Field(default_factory=dict, description="Settings of `axis` that differ for the x axis only",
+                                  json_schema_extra={"x-partial-of": "AxisStyle"})
+    yaxis: Dict[str, Any] = Field(default_factory=dict, description="Settings of `axis` that differ for the y axis only",
+                                  json_schema_extra={"x-partial-of": "AxisStyle"})
     grid: GridStyle = Field(default_factory=GridStyle, description="Grid lines")
     legend: LegendStyle = Field(default_factory=LegendStyle, description="The legend")
-    colors: List[Color] = Field(default_factory=lambda: list(DEFAULT_COLORS), min_length=1,
+    colors: List[Color] = Field(default_factory=lambda: list(DEFAULT_COLORS), min_length=1, json_schema_extra={"x-list-of": "color"},
                                 description="Colour cycle (default: Okabe-Ito, ordered to differ in greyscale)")
     lines: LinesStyle = Field(default_factory=LinesStyle, description="Curves")
     scatter: ScatterStyle = Field(default_factory=ScatterStyle, description="Scatter markers")
@@ -374,7 +377,7 @@ class Style(_Model):
     figure: FigureStyle = Field(default_factory=FigureStyle, description="The figure and everything in it")
     # Any other matplotlib default, beside the tree (plan 20a §3.1, §11.3): checked by rcparam_problem.
     rcparams: Dict[str, Any] = Field(
-        default_factory=dict,
+        default_factory=dict, json_schema_extra={"x-map-of": "rcparam"},
         description="Other matplotlib settings (rcParams), e.g. `{\"xtick.major.pad\": 2}`: font, lines, axes, ticks, "
                     "legend, grid, image … only; those LBD sets from its own settings are refused, naming them")
     # Key: value name, "<value name>.<complex mode>" (e.g. "S21.db"), or value label.
