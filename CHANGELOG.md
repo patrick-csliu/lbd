@@ -153,6 +153,12 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **Long thin maps larger than memory are shown** (Explore): a map with a few rows of millions of
   cells is summarised reading strips of columns (the rows are the long side) instead of being
   refused because two rows didn't fit.
+- **Live updates no longer slow down as the file grows** (Explore): the new points of curves along
+  the growing axis, or the new rows of a map, are added to the plot and its summary pyramid in
+  place instead of preparing all the data again (about 30 ms per update at 1 or 5 million points,
+  was about 100 ms at 1 million and growing). A single long curve of a file being measured is drawn
+  from a pyramid too. Operations, a summarised plot, a variable sweep, log scales, chosen map rows
+  and a typed colour range still prepare it all again.
 
 **For developers**
 

@@ -202,7 +202,8 @@ def measure_file(name: str, path: Path, repeats: int) -> Dict[str, float]:
 def measure_live(path: Path, name: str, repeats: int) -> Dict[str, float]:
     """A file being measured (plan 19, 19.15): the curve of `path` written as `name.lbd.writing`,
     then 1000 more points at a time; each update added to the open session (only the new rows
-    read) and drawn, against opening the file anew."""
+    read) and drawn, against opening the file anew; and the same update once the file has 5 times
+    the points (20.6: the cost follows the new points, so about the same)."""
     import tempfile
     import warnings
 
@@ -234,9 +235,26 @@ def measure_live(path: Path, name: str, repeats: int) -> Dict[str, float]:
                 s.render(None, None)
             updates.append(timed(update))
             opens.append(timed(lambda k=k: ExploreSession(p, f"v{k}", SPECS[name], Style(), WIDTH, HEIGHT, 1.0).render(None, None)))
+        # the same update once the file is 5 times as long (20.6): it should cost the same
+        end = (repeats + 1) * 1000 + 4 * x.size          # points written after x[-1] by then
+        more = x[-1] + step * ((repeats + 1) * 1000 + np.arange(1, 4 * x.size + 1))
+        w.write(x=more, signal=np.zeros(more.size))
+        w.flush()
+        assert s.extend("v-long")
+        later = []
+        for k in range(repeats + 1):
+            more = x[-1] + step * (end + 1000 * k + np.arange(1, 1001))
+            w.write(x=more, signal=np.zeros(1000))
+            w.flush()
+
+            def update(k=k):
+                assert s.extend(f"v-long-{k}")
+                s.render(None, None)
+            later.append(timed(update))
         s.close()
         w.close()
-    return {"live update": min(updates[1:]), "live update by reopening": min(opens[1:])}
+    return {"live update": min(updates[1:]), "live update by reopening": min(opens[1:]),
+            "live update at 5x the points": min(later[1:])}
 
 
 def reference_ms() -> float:

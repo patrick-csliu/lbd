@@ -11,6 +11,10 @@ single hot cell). Here the choice is made on purpose and reported:
 - curves (`curve_minmax`): the smallest and largest value in each pixel column, so a spike of one
   point stays visible.
 
+A file being measured grows (20.6): `CurvePyramid.extend` and `MapPyramid.append_rows` add the
+new points or rows, making only each level's last block and the new ones, in buffers that grow in
+place (`grown`), so an update costs what the new data costs, not the whole file.
+
 Zoomed in, when cells are bigger than pixels, nothing is reduced: each pixel shows the cell under
 its centre. Values read off the screen (clicks, cursors) must come from the full data, not from
 these pictures.
@@ -33,6 +37,40 @@ STATS = ("max", "min", "mean")
 
 class ReduceError(ValueError):
     """The data can't be reduced as asked (e.g. a map axis that isn't monotonic)."""
+
+
+class _Room(np.ndarray):
+    """A buffer with room to grow (made by `grown`); the arrays handed out are views of its start."""
+
+
+def grown(a: np.ndarray, start: int, more: np.ndarray, axis: int = 0) -> np.ndarray:
+    """`a` up to `start` along `axis` (0 or the last), then `more`: a view of a buffer with room,
+    written in place when `a` is already such a view with room enough (the cost follows `more`,
+    not `a`), else copied into a new buffer with room for as much again. Another view of the same
+    buffer sees the part from `start` on change: hand the result on, not `a`."""
+    a, more = np.asarray(a), np.asarray(more)
+    ax = axis % a.ndim
+    end = start + more.shape[ax]
+    root = a
+    while isinstance(root.base, np.ndarray):
+        root = root.base
+    fits = (isinstance(root, _Room) and root.dtype == np.result_type(a.dtype, more.dtype)
+            and root.strides == a.strides and root.shape[ax] >= end
+            and a.__array_interface__["data"][0] == root.__array_interface__["data"][0]
+            and all(n == m for i, (n, m) in enumerate(zip(root.shape, a.shape)) if i != ax))
+    if not fits:
+        shape = list(a.shape)
+        shape[ax] = max(2 * end, 1024)
+        root = _Room(tuple(shape), dtype=np.result_type(a.dtype, more.dtype))
+        keep = [slice(None)] * a.ndim
+        keep[ax] = slice(0, start)
+        root[tuple(keep)] = a[tuple(keep)]
+    put = [slice(None)] * a.ndim
+    put[ax] = slice(start, end)
+    root[tuple(put)] = more
+    out = [slice(None)] * a.ndim
+    out[ax] = slice(0, end)
+    return root[tuple(out)].view(np.ndarray)
 
 
 def cell_edges(centres: np.ndarray) -> np.ndarray:
@@ -109,11 +147,13 @@ class MapPyramid:
         if z.shape != (len(ye) - 1, len(xe) - 1):
             raise ReduceError(f"a map of {z.shape[0]}×{z.shape[1]} cells needs {z.shape[1] + 1} x edges and "
                               f"{z.shape[0] + 1} y edges, not {len(xe)} and {len(ye)}")
-        if not _monotonic(xe, "horizontal"):          # stored in increasing order from here on
+        self.flipped = (not _monotonic(xe, "horizontal"), not _monotonic(ye, "vertical"))
+        if self.flipped[0]:                              # stored in increasing order from here on
             xe, z = xe[::-1], z[:, ::-1]
-        if not _monotonic(ye, "vertical"):
+        if self.flipped[1]:
             ye, z = ye[::-1], z[::-1, :]
         self.shape = z.shape
+        self.smallest = smallest
         self.lazy = False                                # in memory: any level is read at once
         # Level 0 is the map itself; its sum and count are made per view, from the visible part only.
         self.levels: List[_Level] = [_Level(z, z, None, None, xe, ye)]
@@ -159,6 +199,65 @@ class MapPyramid:
             lye = ye[np.minimum(np.arange(ny + 1) * step, len(ye) - 1)]
             self.levels.append(_Level(seen(vmax), seen(vmin), seen(vsum), seen(count), order(lxe, fx), order(lye, fy)))
         return self
+
+    def append_rows(self, rows: np.ndarray, y_edges: Sequence[float]) -> None:
+        """Rows added after the last (a file being measured, 20.6): `rows` (k, columns, in the
+        map's own order), `y_edges` all the map's cell edges now (increasing). Only the last row
+        of blocks of each level and the new ones are made: the cost follows the new rows. The
+        same pyramid as one made from the whole map (ReduceError: a map stored upside down, or
+        one read from a file, can't grow: make it again)."""
+        rows = np.atleast_2d(np.asarray(rows, dtype=float))
+        ye = np.asarray(y_edges, dtype=float)
+        ny0, nx = self.shape
+        if self.lazy or self.flipped[1]:
+            raise ReduceError("this map's pyramid can't grow (read from a file, or its rows stored upside down)")
+        if rows.shape[1] != nx or len(ye) != ny0 + rows.shape[0] + 1:
+            raise ReduceError(f"rows of {nx} cells and {ny0 + rows.shape[0] + 1} y edges are needed, not "
+                              f"{rows.shape[1]} cells and {len(ye)} edges")
+        if not _monotonic(ye, "vertical"):
+            raise ReduceError("the map's y edges must stay increasing as rows are added")
+        if self.flipped[0]:
+            rows = rows[:, ::-1]
+        z = grown(self.levels[0].max, ny0, rows)
+        self.shape = z.shape
+        self.levels[0] = _Level(z, z, None, None, self.levels[0].xe, ye)
+        for k in range(1, len(self.levels)):
+            step = 2 ** k
+            j0 = ny0 // step                             # the first row of blocks to make again
+            if k == 1:
+                part = z[2 * j0:]
+                vmax = vmin = part
+                vsum, count = np.nan_to_num(part), np.isfinite(part).astype(np.int32)
+            else:
+                b = self.levels[k - 1]
+                vmax, vmin, vsum, count = b.max[2 * j0:], b.min[2 * j0:], b.sum[2 * j0:], b.count[2 * j0:]
+            lv = self.levels[k]
+            made = (_halve(vmax, np.nan, np.fmax).astype(np.float32), _halve(vmin, np.nan, np.fmin).astype(np.float32),
+                    _halve(vsum, 0.0, np.add), _halve(count, 0, np.add))
+            arrays = [grown(old, j0, new) for old, new in zip((lv.max, lv.min, lv.sum, lv.count), made)]
+            nyk = arrays[0].shape[0]
+            self.levels[k] = _Level(*arrays, lv.xe, ye[np.minimum(np.arange(nyk + 1) * step, len(ye) - 1)])
+        self._more_levels()
+
+    def _more_levels(self) -> None:
+        """Levels on top while the coarsest still has more blocks than `smallest` (as __init__)."""
+        xe, ye = self.levels[0].xe, self.levels[0].ye
+        while max(self.levels[-1].max.shape) > self.smallest:
+            k = len(self.levels)
+            step = 2 ** k
+            b = self.levels[-1]
+            if k == 1:
+                z = b.max
+                vmax = vmin = z
+                vsum, count = np.nan_to_num(z), np.isfinite(z).astype(np.int32)
+            else:
+                vmax, vmin, vsum, count = b.max, b.min, b.sum, b.count
+            vmax = _halve(vmax, np.nan, np.fmax).astype(np.float32)
+            vmin = _halve(vmin, np.nan, np.fmin).astype(np.float32)
+            vsum, count = _halve(vsum, 0.0, np.add), _halve(count, 0, np.add)
+            ny, nx = vmax.shape
+            self.levels.append(_Level(vmax, vmin, vsum, count, xe[np.minimum(np.arange(nx + 1) * step, len(xe) - 1)],
+                                      ye[np.minimum(np.arange(ny + 1) * step, len(ye) - 1)]))
 
     def raster(self, px_x_edges: Sequence[float], px_y_edges: Sequence[float], stat: str = "max") -> Raster:
         """The map as seen through a plot area whose pixel boundaries are at these data values
@@ -538,6 +637,8 @@ class CurvePyramid:
         x = np.asarray(x, dtype=float)
         y = np.atleast_2d(np.asarray(ys, dtype=float))
         self.x, self.y = x, y
+        self.smallest = smallest
+        self.lazy = False
         self.levels: List[Tuple[Any, Any]] = []                      # (lo, hi): (curves, blocks) each
         lo, hi = y, y
         while lo.shape[1] > smallest:
@@ -551,7 +652,38 @@ class CurvePyramid:
         about four blocks per pixel column, or the points in view when zoomed in."""
         self = cls.__new__(cls)
         self.x, self.y, self.levels = np.asarray(x, dtype=float), ys, list(levels)
+        self.lazy = True
         return self
+
+    def extend(self, x_new: Sequence[float], ys_new: Any) -> None:
+        """Points added after the last of every curve (a file being measured, 20.6): `x_new`
+        (k,) continuing to increase, `ys_new` (curves, k). Only each level's last block and the
+        new ones are made: the cost follows the new points. The same pyramid as one made from
+        all the points (ReduceError: one read from a file can't grow; make it again)."""
+        xn = np.asarray(x_new, dtype=float)
+        yn = np.asarray(ys_new, dtype=float).reshape(self.y.shape[0], -1)
+        if self.lazy:
+            raise ReduceError("a pyramid read from a file can't grow; make it again")
+        if yn.shape[1] != xn.size:
+            raise ReduceError(f"{xn.size} new x need {xn.size} new points per curve, not {yn.shape[1]}")
+        if not xn.size:
+            return
+        if (self.x.size and not xn[0] > self.x[-1]) or np.any(np.diff(xn) <= 0):
+            raise ReduceError("the points added must continue the increasing x")
+        n0 = self.x.size
+        self.x = grown(self.x, n0, xn)
+        self.y = grown(self.y, n0, yn, axis=1)
+        levels: List[Tuple[Any, Any]] = []
+        for i, (lo, hi) in enumerate(self.levels):
+            b0 = n0 // 2 ** (i + 1)                      # the first block to make again
+            src_lo, src_hi = (self.y, self.y) if i == 0 else levels[i - 1]
+            lo = grown(lo, b0, _pair(src_lo[:, 2 * b0:], np.fmin), axis=1)
+            hi = grown(hi, b0, _pair(src_hi[:, 2 * b0:], np.fmax), axis=1)
+            levels.append((lo, hi))
+        while (levels[-1][0] if levels else self.y).shape[1] > self.smallest:
+            lo, hi = levels[-1] if levels else (self.y, self.y)
+            levels.append((_pair(lo, np.fmin), _pair(hi, np.fmax)))
+        self.levels = levels
 
     def _level(self, pxe: np.ndarray) -> Optional[int]:
         """The coarsest level with at least two blocks per pixel column in view (None: zoomed in so

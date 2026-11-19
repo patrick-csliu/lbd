@@ -21,6 +21,7 @@ Renders share lbd.plot's RENDER_LOCK: matplotlib's settings are global.
 from __future__ import annotations
 
 import io
+import copy
 import dataclasses
 import functools
 import json
@@ -41,7 +42,8 @@ from matplotlib.figure import Figure
 
 import lbd
 from lbd.plot import render as rnd
-from lbd.plot.reduce import STATS, CurvePyramid, MapPyramid, cell_edges, curve_minmax, in_view, occupied_points, thin_in_order
+from lbd.plot.reduce import (STATS, CurvePyramid, MapPyramid, ReduceError, cell_edges, curve_minmax, grown, in_view,
+                              occupied_points, thin_in_order)
 from lbd.plot.style import Style
 from lbd.plot.units import PREFIXES, prefix_scale
 
@@ -365,22 +367,135 @@ class ExploreSession:
         if len(rows):
             n = start + len(rows)
 
-            def grown(a: "lbd.Axis") -> "lbd.Axis":
-                return dataclasses.replace(a, data=np.concatenate([np.asarray(a.data), rows]))
-
+            # (grown in place: the cost follows the new rows, not the file, 20.6)
+            ax = grown(np.asarray(d.axes[axis].data), start, rows)
+            data = {name: grown(v.data, start, new[name]) for name, v in loaded.items() if name in new}
             for view in (self.flat_data, self.header):
-                view.axes[axis] = grown(view.axes[axis])
+                view.axes[axis] = dataclasses.replace(view.axes[axis], data=ax)
                 for name, v in view.values.items():
                     if v.axes and v.axes[0] == axis:
-                        data = np.concatenate([v.data, new[name]]) if name in new and v.data is not None else v.data
-                        view.values[name] = dataclasses.replace(v, data=data, shape=(n, *tuple(v.shape)[1:]))
+                        view.values[name] = dataclasses.replace(v, data=data.get(name, v.data), shape=(n, *tuple(v.shape)[1:]))
             settings = dict(self.settings or {})
             self.version = version
-            self.set_spec(self.asked)
-            if settings:
-                self.apply(settings)
+            if not self._append(axis, start, rows, new):     # else everything prepared again
+                self.set_spec(self.asked)
+                if settings:
+                    self.apply(settings)
         self.version = version
         return True
+
+    def _append(self, axis: str, start: int, rows: np.ndarray, new: Dict[str, np.ndarray]) -> bool:
+        """The rows just added (extend) added to the plot as drawn, without preparing all of it
+        again (20.6): their part of the model made alone, the lines or the map and their
+        pyramids grown in place, the limits widened. The cost follows the new rows. False when
+        that isn't the same picture as preparing it all (the caller does that): curves not along
+        the growing axis, a map whose rows aren't it, another unit prefix for the whole, a log
+        scale, chosen rows, a colour range typed or from every slice, two units."""
+        m, settings = self.base_model, self.settings or {}
+        if self.model is not m or self.kind != self.base_kind or getattr(m, "units_apart", None):
+            return False
+        if self.ax.get_xscale() != "linear" or self.ax.get_yscale() != "linear":
+            return False
+        sub = copy.copy(self.data)                       # the new rows only
+        sub.axes = {**self.data.axes, axis: dataclasses.replace(self.data.axes[axis], data=rows)}
+        sub.values = {name: (dataclasses.replace(v, data=new[name], shape=(len(rows), *tuple(v.shape)[1:]))
+                             if name in new else v) for name, v in self.data.values.items()}
+        same = ("xf", "yf", "x_label", "y_label", "x_ticks", "y_ticks")
+        try:
+            with warnings.catch_warnings(), rnd.RENDER_LOCK, matplotlib.rc_context(self.style.to_rcparams()):
+                warnings.simplefilter("ignore", rnd.RenderWarning)     # said when the plot was made
+                if self.base_kind == "curve":
+                    if self.spec.get("x") != axis or self.spec.get("along", axis) != axis:
+                        return False
+                    nm = rnd.prepare_curves(sub, self.spec, self.style, whole_span=True, two_axes=True)
+                    if (any(getattr(nm, k) is not None or getattr(m, k) is not None for k in ("x_ticks", "y_ticks"))
+                            or any(getattr(nm, k) != getattr(m, k) for k in same if k not in ("x_ticks", "y_ticks"))
+                            or [lab for _, lab in nm.lines] != [lab for _, lab in m.lines]
+                            or getattr(self._units_apart(nm), "units_apart", None)):
+                        return False
+                    return self._append_curves(m, nm)
+                if self.spec.get("y") != axis or settings.get("select") or settings.get("crange") == "all" \
+                        or settings.get("cscale") == "log" or any(v is not None for v in settings.get("clim") or []) \
+                        or getattr(self, "style_fixed", False) or self.zspan is not None or not isinstance(m, rnd.MapModel):
+                    return False
+                nm = rnd.prepare_map(sub, self.spec, self.style, zspan=self.zspan)
+                if (not isinstance(nm, rnd.MapModel) or nm.zf != m.zf or nm.z_label != m.z_label or nm.z_ticks is not None
+                        or m.z_ticks is not None or any(getattr(nm, k) is not None for k in ("x_ticks", "y_ticks"))
+                        or any(getattr(nm, k) != getattr(m, k) for k in same if k not in ("x_ticks", "y_ticks"))
+                        or not np.array_equal(nm.x, m.x)):
+                    return False
+                return self._append_map(m, nm)
+        except (rnd.RenderError, ReduceError, ValueError, KeyError):
+            return False                                 # prepared whole instead, which says what is wrong
+
+    def _append_curves(self, m: "rnd.CurveModel", nm: "rnd.CurveModel") -> bool:
+        if len(self.x_groups) != 1 or not self.x_groups[0][2] or not all(x is m.xs[0] for x in m.xs):
+            return False
+        x_old, ks, _ = self.x_groups[0]
+        xn = np.asarray(nm.xs[0], dtype=float)
+        if not (np.all(np.isfinite(xn)) and np.all(np.diff(xn) > 0) and (x_old.size == 0 or xn[0] > x_old[-1])):
+            return False
+        n0 = x_old.size
+        x = grown(np.asarray(m.xs[0], dtype=float), n0, xn)
+        lines = [(grown(np.asarray(y, dtype=float), n0, np.asarray(ny, dtype=float)), lab)
+                 for (y, lab), (ny, _) in zip(m.lines, nm.lines)]
+        whole = m.whole if nm.whole is None or m.whole is None else (min(m.whole[0], nm.whole[0]), max(m.whole[1], nm.whole[1]))
+        # the lowest and highest of the lines shown: worked out once, then from the new points
+        shown = [k for k, v in enumerate(self.visible) if v] or list(range(len(m.lines)))
+        span = getattr(self, "_live_span", None)
+        if span is None or span[0] != shown:
+            span = (shown, _finite_range([m.lines[k][0] for k in shown]))
+        lo, hi = _finite_range([np.asarray(nm.lines[k][0], dtype=float) for k in shown])
+        y_span = (np.nanmin([span[1][0], lo]), np.nanmax([span[1][1], hi])) if np.isfinite(lo) else span[1]
+        self._live_span = (shown, y_span)
+        pyr = self.pyramids.pop(id(m.xs[0]), None)
+        if pyr is not None:
+            pyr.extend(xn, np.stack([np.asarray(ny, dtype=float) for ny, _ in nm.lines]))
+        self.base_model = self.raw_model = self.model = dataclasses.replace(m, xs=[x] * len(lines), lines=lines, whole=whole)
+        self.x_groups = [(x, ks, True)]
+        if pyr is None and len(ks) > 0 and x.size > 4096 and x[0] < x[-1] and (len(ks) > 1 or self._growing()):
+            pyr = CurvePyramid(x, np.stack([lines[k][0] for k in ks]))       # now long enough: made once
+        if pyr is not None:
+            self.pyramids[id(x)] = pyr
+        ylim = m.ylim if m.ylim and None not in m.ylim else self._padded(y_span)
+        if whole is not None and self._slider_moves() and not (m.ylim and None not in m.ylim):
+            ylim = self._padded(whole, False)
+        self._widened(((float(x[0]), float(x[-1])), ylim))
+        return True
+
+    def _append_map(self, m: "rnd.MapModel", nm: "rnd.MapModel") -> bool:
+        if self.pyramid.flipped[1] or len(nm.y) == 0:
+            return len(nm.y) == 0
+        y = grown(np.asarray(m.y, dtype=float), len(m.y), np.asarray(nm.y, dtype=float))
+        ye = cell_edges(y)
+        self.pyramid.append_rows(nm.z, ye)               # checks before it changes anything
+        z = self.pyramid.levels[0].max                   # the map itself, grown (shared with the pyramid)
+        if self.pyramid.flipped[0]:
+            z = z[:, ::-1]
+        finite = nm.z[np.isfinite(nm.z)]
+        if finite.size:                                  # the colours from all the data, as drawn whole
+            m.norm.vmin = float(finite.min()) if m.norm.vmin is None else min(m.norm.vmin, float(finite.min()))
+            m.norm.vmax = float(finite.max()) if m.norm.vmax is None else max(m.norm.vmax, float(finite.max()))
+        self.base_model = self.raw_model = self.model = dataclasses.replace(m, y=y, z=z)
+        self.y_edges = np.sort(ye)
+        self.image.set_norm(m.norm)
+        if self.image.colorbar is not None:
+            self.image.colorbar.update_normal(self.image)
+        self._widened(((float(self.x_edges[0]), float(self.x_edges[-1])), (float(self.y_edges[0]), float(self.y_edges[-1]))))
+        return True
+
+    def _widened(self, full: Tuple[Tuple[float, float], Tuple[float, float]]) -> None:
+        """The limits that show all the data now, laid out as `_build` does."""
+        self.full = full
+        self.ax.set_xlim(*full[0])
+        self.ax.set_ylim(*full[1])
+        self.view.lay_out()
+        self.last_lines = None
+
+    def _growing(self) -> bool:
+        """A file being measured: a single long curve gets a pyramid too, so an update costs what
+        the new points cost (20.6)."""
+        return str(self.path).lower().endswith(lbd.io.WRITING_SUFFIX)
 
     def _note_memory(self, big: Any) -> None:
         """Data shown from its summary only because the computer's memory is short now (it would
@@ -674,7 +789,7 @@ class ExploreSession:
             self.pyramids = {id(x): summaries.curve_pyramid(m.lines[0][0].curves, x)}
         else:
             self.pyramids = {id(x): CurvePyramid(x, np.stack([m.lines[k][0] for k in ks]))
-                             for x, ks, ok in self.x_groups if ok and len(ks) > 1 and x.size > 4096
+                             for x, ks, ok in self.x_groups if ok and (len(ks) > 1 or self._growing()) and x.size > 4096
                              and np.all(np.isfinite(x)) and x[0] < x[-1]}
         # One vertical axis: the traces are named in the list and when clicked, so the figure's
         # colour bar for many series (a second axis) is left out here.

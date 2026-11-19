@@ -876,8 +876,10 @@ values are read again). With **Follow the data** on (see
 file whose picture takes a while (a large one) is drawn again once its last picture is shown, and
 then after a pause twice as long as that picture took, so Explore stays usable while it is
 measured. Each update reads only the new rows of the file (along its growing axis) and adds them
-to what is shown; a plot shown from a summary, one with operations, or a variable sweep is read
-again whole instead. If the file was rewritten with other contents (other axes or
+to what is shown: curves along that axis and a map whose rows are that axis grow in place, so an
+update takes about as long however long the file already is. A plot shown from a summary, one
+with operations, a variable sweep, a log scale, chosen rows of a map or a typed colour range is
+prepared again whole instead (the same picture, taking longer as the file grows). If the file was rewritten with other contents (other axes or
 values), Explore starts afresh and a note says why. A file that is still being written shows
 "Updating…" until it can be read.
 

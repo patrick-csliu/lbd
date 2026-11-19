@@ -7,7 +7,7 @@ cells, a one-point spike, a gap. A slow brute-force reduction checks the fast on
 import numpy as np
 import pytest
 
-from lbd.plot.reduce import (CurvePyramid, MapPyramid, ReduceError, cell_edges, curve_levels, curve_minmax, in_view, map_levels,
+from lbd.plot.reduce import (STATS, CurvePyramid, MapPyramid, ReduceError, cell_edges, grown, curve_levels, curve_minmax, in_view, map_levels,
                               nearest_point)
 
 
@@ -494,3 +494,84 @@ def test_a_map_too_long_both_ways_says_what_to_do():
     z = np.zeros((2, 100))
     with pytest.raises(ReduceError, match="two columns of 2 cells don't fit in the memory available"):
         column_built(z, budget=10)
+
+
+# -- growing (a file being measured, 20.6) ----------------------------------------------------------
+
+def test_grown_writes_in_place_once_it_has_room():
+    a = grown(np.arange(3.0), 3, np.array([3.0, 4.0]))
+    b = grown(a, 5, np.array([5.0]))
+    np.testing.assert_array_equal(b, np.arange(6.0))
+    assert np.shares_memory(a, b)                                   # no copy the second time
+    c = grown(b, 2, np.array([9.0]))                                # from an earlier place: the rest goes
+    np.testing.assert_array_equal(c, [0.0, 1.0, 9.0])
+    m = grown(np.zeros((2, 3)), 3, np.ones((2, 2)), axis=1)         # along the last axis
+    assert m.shape == (2, 5) and m[:, 3:].sum() == 4
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_curves_extended_in_pieces_equal_a_pyramid_of_all_the_points(seed):
+    rng = np.random.default_rng(seed)
+    n = int(rng.integers(5_000, 20_000))
+    x = np.cumsum(rng.uniform(0.1, 1, n))
+    y = rng.normal(size=(3, n))
+    y[rng.random(y.shape) < 0.01] = np.nan
+    first = int(rng.integers(1, 3000))
+    pyr = CurvePyramid(x[:first], y[:, :first])
+    cuts = np.sort(rng.integers(first, n, 6))
+    for a, b in zip([first, *cuts], [*cuts, n]):
+        pyr.extend(x[a:b], y[:, a:b])
+    whole = CurvePyramid(x, y)
+    np.testing.assert_array_equal(pyr.x, whole.x)
+    np.testing.assert_array_equal(pyr.y, whole.y)
+    assert len(pyr.levels) == len(whole.levels)
+    for (lo, hi), (wlo, whi) in zip(pyr.levels, whole.levels):
+        np.testing.assert_array_equal(lo, wlo)
+        np.testing.assert_array_equal(hi, whi)
+    pxe = np.linspace(x[0], x[-1], 301)
+    (a, _), (b, _) = pyr.minmax(pxe), whole.minmax(pxe)
+    for (xa, ya), (xb, yb) in zip(a, b):
+        np.testing.assert_array_equal(xa, xb)
+        np.testing.assert_array_equal(ya, yb)
+
+
+def test_curves_extended_must_continue_their_x():
+    pyr = CurvePyramid(np.arange(10.0), np.zeros((1, 10)))
+    with pytest.raises(ReduceError, match="continue the increasing x"):
+        pyr.extend([5.0], [[1.0]])
+
+
+@pytest.mark.parametrize("seed", range(3))
+@pytest.mark.parametrize("flip_x", [False, True])
+def test_a_map_with_rows_appended_in_pieces_equals_a_pyramid_of_the_whole_map(seed, flip_x):
+    rng = np.random.default_rng(seed)
+    ny, nx = int(rng.integers(150, 400)), int(rng.integers(70, 200))
+    z = rng.normal(size=(ny, nx))
+    z[rng.random(z.shape) < 0.05] = np.nan
+    xe = np.cumsum(rng.uniform(0.2, 3, nx + 1))
+    if flip_x:
+        xe = xe[::-1]
+    ye = np.cumsum(rng.uniform(0.2, 3, ny + 1))
+    first = int(rng.integers(1, 60))
+    pyr = MapPyramid(z[:first], xe, ye[:first + 1], smallest=8)
+    cuts = np.sort(rng.integers(first, ny, 5))
+    for a, b in zip([first, *cuts], [*cuts, ny]):
+        pyr.append_rows(z[a:b], ye[:b + 1])
+    whole = MapPyramid(z, xe, ye, smallest=8)
+    assert pyr.shape == whole.shape and len(pyr.levels) == len(whole.levels)
+    for lv, wl in zip(pyr.levels, whole.levels):
+        for name in ("max", "min", "sum", "count", "xe", "ye"):
+            a, b = getattr(lv, name), getattr(wl, name)
+            if b is None:
+                assert a is None
+            else:
+                np.testing.assert_array_equal(a, b)
+    for stat in STATS:
+        px, py = pixels(min(xe), max(xe), 37), pixels(ye[0], ye[-1], 23)
+        np.testing.assert_array_equal(pyr.raster(px, py, stat).image, whole.raster(px, py, stat).image)
+
+
+def test_a_map_stored_upside_down_cant_grow():
+    pyr = MapPyramid(np.zeros((3, 3)), np.arange(4.0), np.arange(4.0)[::-1])
+    with pytest.raises(ReduceError, match="can't grow"):
+        pyr.append_rows(np.zeros((1, 3)), np.arange(5.0)[::-1])

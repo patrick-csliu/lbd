@@ -67,3 +67,92 @@ def test_operations_or_a_finished_file_are_opened_anew(tmp_path):
         s.close()
     finally:
         w.close()
+
+
+# -- the cost follows the new rows (20.6) -------------------------------------------------------------
+
+def _no_full_prepare(monkeypatch):
+    """Counts set_spec: an update added in place doesn't prepare everything again."""
+    calls = []
+    real = ExploreSession.set_spec
+
+    def counted(self, spec):
+        calls.append(spec)
+        return real(self, spec)
+
+    monkeypatch.setattr(ExploreSession, "set_spec", counted)
+    return calls
+
+
+@pytest.mark.parametrize("kind, spec, columns", [
+    ("one long curve", {"kind": "curve", "x": "t"}, 1),
+    ("traces", {"kind": "curve", "x": "t", "series": "f"}, 30),
+    ("map", {"kind": "heatmap", "x": "f", "y": "t"}, 30),
+])
+def test_rows_added_in_pieces_are_drawn_as_a_full_redraw_without_preparing_all(tmp_path, monkeypatch, kind, spec, columns):
+    w = lbd.Writer(tmp_path / "live.lbd", title=kind)
+    w.add_axis("t", grows=True)
+    if columns > 1:
+        w.add_axis("f", np.linspace(0, 1, columns))
+    w.add_value("v", axes=["t", "f"] if columns > 1 else "t")
+    rng = np.random.default_rng(2)
+    per = 1000 if kind != "map" else 20
+    try:
+        t = 0
+        def write(k):
+            nonlocal t
+            for _ in range(k):
+                w.write(t=float(t), v=rng.normal(size=columns) if columns > 1 else float(rng.normal()))
+                t += 1
+        write(6 * per)
+        w.flush()
+        path = w.writing_path
+        s = ExploreSession(path, file_version(path), spec, Style(), 400, 300, 1)
+        pixels(s)
+        calls = _no_full_prepare(monkeypatch)
+        for _ in range(4):
+            write(per)
+            w.flush()
+            assert s.extend(file_version(path))
+            pixels(s)
+        assert calls == []                                         # added in place every time
+        fresh = ExploreSession(path, file_version(path), spec, Style(), 400, 300, 1)
+        a, meta_a = pixels(s)
+        b, meta_b = pixels(fresh)
+        assert meta_a["full"] == meta_b["full"] and np.array_equal(a, b)
+        if kind != "map":
+            assert s.pyramids and fresh.pyramids                   # long curves: from their pyramid
+        s.close()
+        fresh.close()
+    finally:
+        w.close()
+
+
+def test_a_variable_sweep_being_measured_is_prepared_again_and_drawn_the_same(tmp_path):
+    """An axis group (a variable sweep) isn't added in place: the session prepares it again
+    (or the page opens it anew); the picture is the same as a fresh one."""
+    w = lbd.Writer(tmp_path / "sweep.lbd", title="sweep")
+    w.add_group("scan")
+    w.add_axis("A", group="scan")
+    w.add_axis("B", group="scan")
+    w.add_value("v", axes=["A", "B"])
+    try:
+        for a in range(4):
+            w.write(A=float(a), B=np.arange(3.0 + a), v=np.arange(3.0 + a) * a)
+        w.flush()
+        path = w.writing_path
+        s = ExploreSession(path, file_version(path), {"kind": "curve"}, Style(), 400, 300, 1)
+        for a in range(4, 8):
+            w.write(A=float(a), B=np.arange(3.0 + a), v=np.arange(3.0 + a) * a)
+        w.flush()
+        if not s.extend(file_version(path)):                       # the page opens it again
+            s.close()
+            s = ExploreSession(path, file_version(path), {"kind": "curve"}, Style(), 400, 300, 1)
+        fresh = ExploreSession(path, file_version(path), {"kind": "curve"}, Style(), 400, 300, 1)
+        a, meta_a = pixels(s)
+        b, meta_b = pixels(fresh)
+        assert meta_a["full"] == meta_b["full"] and np.array_equal(a, b)
+        s.close()
+        fresh.close()
+    finally:
+        w.close()
