@@ -27,6 +27,7 @@ write = ["matlab", "-batch", "addpath(getenv('LBD_LANG_DIR')); addpath(fullfile(
 check = ["matlab", "-batch", "addpath(getenv('LBD_LANG_DIR')); addpath(fullfile(getenv('LBD_LANG_DIR'), 'crosslang')); check_fixture(getenv('LBD_ROOT'))"]
 read_live = ["matlab", "-batch", "addpath(getenv('LBD_LANG_DIR')); addpath(fullfile(getenv('LBD_LANG_DIR'), 'crosslang')); read_live(getenv('LBD_FILE'))"]
 write_heartbeat = ["matlab", "-batch", "addpath(getenv('LBD_LANG_DIR')); addpath(fullfile(getenv('LBD_LANG_DIR'), 'crosslang')); write_heartbeat(getenv('LBD_OUT'))"]
+write_style = ["matlab", "-batch", "addpath(getenv('LBD_LANG_DIR')); addpath(fullfile(getenv('LBD_LANG_DIR'), 'crosslang')); write_style(getenv('LBD_FILE'), getenv('LBD_OUT'))"]
 
 [sdk]
 requires = "matlab"

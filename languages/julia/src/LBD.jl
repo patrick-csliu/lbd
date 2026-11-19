@@ -35,6 +35,7 @@ export Dataset, Axis, Value, Group, add_axis!, add_value!, add_group!, write!, n
 export coords, rows, to_dense
 export Writer, lbd_writer, writing_status, recover
 export Labels, add_tags!
+export set_style!
 
 const PACKAGE_VERSION = "2.1.0-dev"
 const FORMAT_VERSION = "3.0"            # the newest format this module reads and writes
@@ -134,6 +135,9 @@ mutable struct Dataset
     plot::Union{AbstractDict{String,Any},Nothing}
     style::Union{AbstractDict{String,Any},Nothing}
     style_name::Union{String,Nothing}
+    # The complete style the view was made with: every setting, LBD's built-in defaults included
+    # (`set_style!`; /plot style_base, spec §1.5). An OrderedDict, read from a file as it is.
+    style_base::Union{AbstractDict{String,Any},Nothing}
     matplotlib::Union{String,Nothing}   # matplotlib version that last wrote the saved view (kept as is)
     labels::Labels                 # the file's labels (format 1.3); checked when set
     # The measurement's identity (a UUID version 7) and the one it was made from; set by `save`
@@ -151,13 +155,14 @@ end
 Dataset(title::AbstractString=""; description::AbstractString="", created=nothing) = Dataset(
     String(title), String(description), created === nothing ? nothing : created_text(created), nothing, GRID_VERSION,
     OrderedDict{String,Axis}(), OrderedDict{String,Group}(), OrderedDict{String,Value}(), OrderedDict{String,Any}(),
-    nothing, nothing, nothing, nothing, Labels(), nothing, nothing, nothing, false, String[], Dict{String,Any}(), nothing,
+    nothing, nothing, nothing, nothing, nothing, Labels(), nothing, nothing, nothing, false, String[], Dict{String,Any}(), nothing,
     Pair{String,Any}[],
 )
 
 # Settings are checked when they are set, so a mistake shows before measuring (plan 17):
 # `d.labels = (tags=["calibration"],)` (the time they were set is now), `d.meta = Dict(...)`,
-# `d.plot = ...`, `d.style = ...`, `d.created = ...`. A file is read without these checks.
+# `d.plot = ...`, `d.style = ...`, `d.style_base = ...`, `d.created = ...`. A file is read
+# without these checks.
 function Base.setproperty!(d::Dataset, s::Symbol, x)
     if s === :labels
         l = as_labels(x)
@@ -166,9 +171,10 @@ function Base.setproperty!(d::Dataset, s::Symbol, x)
     elseif s === :meta
         check_meta(x)
         return setfield!(d, :meta, x isa OrderedDict{String,Any} ? x : OrderedDict{String,Any}(string(k) => v for (k, v) in x))
-    elseif s in (:plot, :style) && x !== nothing
+    elseif s in (:plot, :style, :style_base) && x !== nothing
         x isa AbstractDict || throw(LBDError("$s must be a Dict, not $(typeof(x))"))
-        json_or_error(x, String(s))
+        text = json_or_error(x, String(s))
+        s === :style_base && check_style_size(text, "style_base")
         # a Dict{String,Any} or OrderedDict{String,Any} is kept as given; other key/value types
         # are converted to one, keeping an OrderedDict's order
         x isa AbstractDict{String,Any} || (x = x isa OrderedDict ? OrderedDict{String,Any}(x) : Dict{String,Any}(x))
@@ -1292,16 +1298,19 @@ function write_file(f, d::Dataset, compression::Bool; meta=d.meta,
 end
 
 # The /plot attributes this LBD reads; others are kept as they are (`plot_extras`).
-const PLOT_ATTRS = ("spec", "style", "style_name", "matplotlib")
+const PLOT_ATTRS = ("spec", "style", "style_name", "style_base", "matplotlib")
 
 # The saved view (/plot) into `f`, which has none: spec and style as their JSON text, the style's
-# name, the matplotlib version, and the attributes this LBD doesn't know, as they were read.
+# name, the complete style, the matplotlib version, and the attributes this LBD doesn't know, as
+# they were read.
 function write_plot(f, d::Dataset, plot, style)
-    plot === nothing && style === nothing && d.style_name === nothing && isempty(d.plot_extras) && return
+    plot === nothing && style === nothing && d.style_name === nothing && d.style_base === nothing &&
+        isempty(d.plot_extras) && return
     gp = create_group(f, "plot")
     plot !== nothing && write_str_attr(gp, "spec", plot)
     style !== nothing && write_str_attr(gp, "style", style)
     d.style_name !== nothing && write_str_attr(gp, "style_name", d.style_name)
+    d.style_base !== nothing && write_str_attr(gp, "style_base", JSON3.write(d.style_base))
     d.matplotlib !== nothing && !isempty(d.matplotlib) && write_str_attr(gp, "matplotlib", d.matplotlib)
     for (name, x) in d.plot_extras
         x isa AbstractString ? write_str_attr(gp, name, x) : write_attribute(gp, name, x)
@@ -1738,6 +1747,7 @@ function read_header(f, path)
         g = f["plot"]
         setfield!(d, :plot, attr_json(g, "spec", path))
         setfield!(d, :style, attr_json(g, "style", path))
+        setfield!(d, :style_base, attr_json(g, "style_base", path))
         s = attr_str(g, "style_name"); d.style_name = isempty(s) ? nothing : s
         m = attr_str(g, "matplotlib"); d.matplotlib = isempty(m) ? nothing : m
         for name in keys(attributes(g))
@@ -1908,6 +1918,7 @@ to_plain(x::JSON3.Object) = OrderedDict{String,Any}(String(k) => to_plain(v) for
 to_plain(x::JSON3.Array) = Any[to_plain(v) for v in x]
 to_plain(x) = x
 
+include("style.jl")
 include("safety.jl")
 include("live.jl")
 include("writer.jl")

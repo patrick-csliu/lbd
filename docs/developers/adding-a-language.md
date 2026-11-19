@@ -56,7 +56,11 @@ Folders whose names start with `_` (like `languages/_template/`) are ignored.
    - `read_live` (optional): read a measurement while Python writes it;
    - `write_heartbeat` (optional, for a language with a Writer): write `<out>/stopped.lbd`
      (3 of 4 rows, then stop without finishing) and `<out>/finished.lbd` (all rows), so the
-     heartbeat file `name.lbd.live` is checked (spec §7).
+     heartbeat file `name.lbd.live` is checked (spec §7);
+   - `write_style` (optional): save the style file `{file}` whole with the data, into
+     `<out>/styled.lbd` and, with the Writer, `<out>/styled-live.lbd` (spec §1.5). The module
+     merges the file over LBD's built-in style, a copy of which `scripts/write_builtin_style.py`
+     writes into the module (add the module's copy to its `COPIES`).
 
    The existing scripts in `python/crosslang/` are the reference.
 5. **Write `example.<ext>`**, the same example as the other languages, and `README.md`.
@@ -122,6 +126,7 @@ write = ["julia", "--project=.", "crosslang/write.jl", "{out}"]
 check = ["julia", "--project=.", "crosslang/check.jl", "{root}"]
 read_live = ["julia", "--project=.", "crosslang/read_live.jl", "{file}"]   # optional
 write_heartbeat = ["julia", "--project=.", "crosslang/write_heartbeat.jl", "{out}"]   # optional
+write_style = ["julia", "--project=.", "crosslang/write_style.jl", "{file}", "{out}"]   # optional
 
 [sdk]
 requires = "matlab"        # needed by `build`
@@ -140,6 +145,7 @@ first element is looked up on `PATH`. These placeholders are replaced:
 | `{lang_dir}` | this language folder | `LBD_LANG_DIR` |
 | `{out}` | `[crosslang].write`: folder to write `fixture.lbd` into | `LBD_OUT` |
 | `{root}` | `[crosslang]`: folder holding every language's fixture folder | `LBD_ROOT` |
+| `{file}` | `[crosslang].read_live`: the file being measured; `write_style`: the style file | `LBD_FILE` |
 | `{dest}` | `[sdk].build`: this language's folder in the SDK | `LBD_DEST` |
 | `{version}` | `[sdk].build`: release version | `LBD_VERSION` |
 

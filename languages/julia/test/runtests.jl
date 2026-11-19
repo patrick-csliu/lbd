@@ -1009,3 +1009,5 @@ end
     @test rescued["values"]["mag"]["data"] == ones(3) && occursin("size", rescued["error"])
     @test rescued["axes"]["power"]["unit"] == "dBm" && rescued["values"]["S21"]["axes"] == ["power", "freq"]
 end
+
+include("style_base.jl")

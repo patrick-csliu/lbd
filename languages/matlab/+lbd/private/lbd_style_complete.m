@@ -1,0 +1,113 @@
+function [name, text] = lbd_style_complete(file)
+% A style file (.lbd.json) made complete, as a file stores it (spec 1.5): NAME for /plot
+% style_name (the file's "name", else the file name without .lbd.json) and TEXT, the JSON for
+% /plot style_base: the file's settings merged over LBD's built-in defaults, "name" left out.
+%
+% The defaults are builtin-style.json next to this function, a copy of Python's Style model
+% written by scripts/write_builtin_style.py. Merged as in Python: objects key by key (deeply),
+% lists and single values replaced. The merge works on the JSON text itself (lbd_json_nodes), so
+% keys that aren't MATLAB names ("xtick.major.pad") and one-item lists are kept exactly.
+% Settings are not checked here; LBD checks them when it draws the file.
+file = string(file);
+if ~isscalar(file) || strlength(file) == 0
+    error('lbd:invalid', 'the style file must be one file name, e.g. "thesis.lbd.json"');
+end
+if ~isfile(file)
+    error('lbd:notFound', 'style file not found: %s', file);
+end
+[~, stem, ext] = fileparts(file);
+fileName = stem + ext;
+over = readText(file);
+try
+    decoded = jsondecode(over);
+catch err
+    error('lbd:invalid', '%s is not a valid style file (JSON): %s', fileName, err.message);
+end
+if ~isstruct(decoded) || ~isscalar(decoded)
+    error('lbd:invalid', '%s: a style file must contain a JSON object, e.g. {"figure": {"width_mm": 120}}', fileName);
+end
+
+name = string.empty;
+if isfield(decoded, 'name') && ~isempty(decoded.name)
+    if ~ischar(decoded.name)
+        error('lbd:invalid', '%s: "name" must be text', fileName);
+    end
+    name = string(decoded.name);
+end
+if isempty(name) || strlength(strtrim(name)) == 0
+    if endsWith(fileName, ".lbd.json")
+        name = extractBefore(fileName, strlength(fileName) - strlength(".lbd.json") + 1);
+    else
+        name = stem;
+    end
+end
+
+base = readText(fullfile(fileparts(mfilename('fullpath')), 'builtin-style.json'));
+text = string(merge(lbd_json_nodes(base), lbd_json_nodes(over), true));
+bytes = numel(unicode2native(char(text), 'UTF-8'));
+if bytes > 60000
+    error('lbd:invalid', ['%s makes a style of %d KB as text; a file holds at most 60 KB of it ' ...
+        '(an HDF5 attribute''s limit): use fewer settings (e.g. fewer quantities or colours)'], ...
+        fileName, floor(bytes / 1000));
+end
+end
+
+function t = merge(base, over, top)
+% OVER merged into BASE (both objects), as compact JSON text; at the TOP, "name" is left out.
+overKeys = keyNames(over);
+parts = {};
+for k = 1:numel(base.Keys)
+    key = keyNames(base, k);
+    if top && key == "name", continue; end
+    j = find(overKeys == key, 1);
+    if isempty(j)
+        child = compact(base.Children{k});
+    elseif base.Children{k}.Kind == "object" && over.Children{j}.Kind == "object"
+        child = merge(base.Children{k}, over.Children{j}, false);
+    else
+        child = compact(over.Children{j});
+    end
+    parts{end+1} = [char(base.Keys(k)) ':' child]; %#ok<AGROW>
+end
+baseKeys = keyNames(base);
+for j = 1:numel(over.Keys)
+    if any(baseKeys == overKeys(j)) || (top && overKeys(j) == "name"), continue; end
+    parts{end+1} = [char(over.Keys(j)) ':' compact(over.Children{j})]; %#ok<AGROW>
+end
+t = ['{' strjoin(parts, ',') '}'];
+end
+
+function names = keyNames(node, k)
+% An object's keys as text (quotes and escapes resolved), or its K-th key.
+if nargin < 2, k = 1:numel(node.Keys); end
+names = strings(1, numel(k));
+for i = 1:numel(k)
+    names(i) = string(jsondecode(char(node.Keys(k(i)))));
+end
+end
+
+function t = compact(node)
+% A node's JSON text without the spaces and line breaks between its parts.
+switch node.Kind
+    case "object"
+        parts = cell(1, numel(node.Keys));
+        for k = 1:numel(node.Keys)
+            parts{k} = [char(node.Keys(k)) ':' compact(node.Children{k})];
+        end
+        t = ['{' strjoin(parts, ',') '}'];
+    case "array"
+        t = ['[' strjoin(cellfun(@compact, node.Children, 'UniformOutput', false), ',') ']'];
+    otherwise
+        t = char(node.Text);
+end
+end
+
+function text = readText(file)
+fid = fopen(file, 'r', 'n', 'UTF-8');
+if fid < 0
+    error('lbd:notFound', 'can''t read the style file %s', file);
+end
+closer = onCleanup(@() fclose(fid));
+text = string(fread(fid, [1 Inf], '*char'));
+if startsWith(text, char(65279)), text = extractAfter(text, 1); end   % a byte order mark
+end

@@ -52,7 +52,8 @@ You can set these properties:
 | `Meta` | struct | Free metadata. Nested structs become groups. See [meta types](#meta-values). |
 | `Plot` | struct, JSON text, or `[]` | Default plot for the viewer: a [plot spec](styles/plot-settings.md), e.g. `struct("kind","heatmap","complex","db")`. |
 | `Style` | struct, JSON text, or `[]` | Per-file [style](styles/index.md) changes, e.g. `struct("figure", struct("width_mm", 120))`. |
-| `StyleName` | string or empty | Name of a viewer style preset for this file. |
+| `StyleName` | string or empty | Name of the style the view was made with (a viewer style preset or a style file). |
+| `StyleBase` | struct, JSON text, or `[]` | The complete style the file is drawn with: every setting, LBD's built-in defaults included. Set by [`setStyle`](#setstyle-the-style-saved-with-the-data). |
 | `Matplotlib` | string or empty | matplotlib version that last wrote the saved view (set by Python and the viewer). MATLAB keeps it when saving. |
 | `Labels` | struct | The file's [labels](#labels): `Star` (true/false), `Project` (text, `""` for none), `Users` and `Tags` (texts), `Comment` (text); `Written` says when they were last set. Checked when set. |
 | `Created` | string, datetime or empty | When the data was created, ISO-8601 with a UTC offset (`"2026-10-13T16:09:00+08:00"`); a datetime without a time zone, or a text without an offset, is taken in this computer's time zone. Empty: `save` fills in the time of the first save. A loaded file keeps its `Created`, and saving again keeps it. |
@@ -252,6 +253,24 @@ with `lbd:notFound` if neither exists.
 
 Typing `d` (or calling `disp(d)`) prints the title and one line per axis and value.
 
+### `setStyle`: the style saved with the data
+
+```matlab
+d.setStyle("thesis.lbd.json");
+d.save("sweep.lbd");
+```
+
+Saves the style of a [style file](styles/files-and-export.md) (`.lbd.json`, made on LBD Viewer's
+Styles page or with Python's `lbd.plot`) **whole** in the data file: `StyleName` gets the style's
+name (its `"name"`, else the file name without `.lbd.json`) and `StyleBase` every setting, the
+file's settings over LBD's built-in defaults. The file then draws the same figure in LBD Viewer
+and in Python on every computer, also where that style is missing or has other settings.
+`Style` (this file's own changes) stays as it is and is drawn on top. `lbd.Writer` has
+`w.setStyle(...)` too. Presets are kept by LBD Viewer and Python; MATLAB takes style files.
+
+**Errors** with `lbd:notFound` if the file doesn't exist, and `lbd:invalid` if it isn't JSON or
+not a JSON object. The settings themselves are checked when the file is drawn.
+
 ---
 
 ## `lbd.load`
@@ -433,7 +452,7 @@ arrives as a column vector.
 `averages = 4` written in Python is `int64(4)` in MATLAB. Arithmetic with `double` then gives
 `int64` results; convert with `double(d.Meta.averages)` when you need a double.
 
-**Plot and Style** are read back as structs, through `jsondecode`. Lists of text become cell
+**Plot, Style and StyleBase** are read back as structs, through `jsondecode`. Lists of text become cell
 arrays; use `string(d.Plot.values)` to get a string array. Keys that aren't MATLAB names are
 renamed in the struct (`"S21.db"` is `d.Style.quantities.S21_db`, `"xtick.major.pad"` is
 `xtick_major_pad`), and a one-item list can show as a single value. The file still gets them
@@ -455,8 +474,8 @@ d.save("sweep.lbd");
 
 ```matlab
 d.Plot = struct("kind", "curve", "values", {{"trace"}}, "y_label", "Signal");
-d.Style = struct("figure", struct("width_mm", 120, "height_mm", 70));
-d.StyleName = "thesis";
+d.setStyle("thesis.lbd.json");                % the style, saved whole with the data
+d.Style = struct("figure", struct("height_mm", 70));   % this file's own changes on top
 d.save("run.lbd");
 ```
 

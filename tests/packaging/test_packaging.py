@@ -32,6 +32,9 @@ def test_stage_sdk_with_fallbacks(load_module, tmp_path, monkeypatch, capsys):
         assert (dest / lang.id / "language.toml").is_file()
         assert (dest / lang.id / "LICENSE").is_file()
     assert (dest / "matlab" / "+lbd").is_dir()                # fallback_copy
+    # the data file the code reads: LBD's built-in style (scripts/write_builtin_style.py)
+    assert (dest / "matlab" / "+lbd" / "private" / "builtin-style.json").is_file()
+    assert (dest / "julia" / "src" / "builtin-style.json").is_file()
     assert ("python", ) == tuple(c[0] for c in calls if c[0] == "python")[:1]
     assert all(kw.get("version") for _, kw in calls)
 

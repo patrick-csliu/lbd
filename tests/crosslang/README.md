@@ -143,6 +143,17 @@ crash) — and `finished.lbd`, the same with all 4 rows, finished. `run_all.py` 
 7, the axis `power` at `index` 2 of `length` 4, this computer's name, `program` naming the
 language; and there must be no `finished.lbd.live`.
 
+## The style saved with the data (spec §1.5)
+
+`run_all.py` writes one partial style file (`STYLE_FILE`: a name with non-ASCII letters, a
+setting whose key has dots, a one-item list, nested settings). Every language with a
+`write_style` command saves it whole, with its style-file call, into `{out}/styled.lbd` (a
+dataset, `x` = `[0, 1, 2]`, `y(x)`) and `{out}/styled-live.lbd` (the same with its Writer); the
+style file is `{file}`. `run_all.py` then reads `/plot` of each: `style_name` is the style's
+name and `style_base`, parsed, equals what Python's `lbd.plot` makes of the file (the built-in
+defaults with the file's settings merged in, `name` left out). Numbers compare by value
+(`120 == 120.0`); key order doesn't matter.
+
 When the format gains a feature, extend these tables and every language's `write`/`check`
 script together.
 

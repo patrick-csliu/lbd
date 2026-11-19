@@ -30,6 +30,9 @@ classdef Dataset < handle
         Plot = []                      % struct: default plot spec, stored as JSON
         Style = []                     % struct: per-file style override, stored as JSON
         StyleName string = string.empty
+        % struct: the complete style the view was made with (every setting, LBD's built-in
+        % defaults included), stored as JSON; set by setStyle, read from a file as it is
+        StyleBase = []
         Matplotlib string = string.empty  % matplotlib version that last wrote the saved view (kept as is)
         % When the data was created: ISO-8601 text with a UTC offset, or a datetime. Empty: save
         % fills in the time of the first save; a loaded file keeps its time, and saving keeps it.
@@ -90,7 +93,7 @@ classdef Dataset < handle
         % the saved view as read from a file (lbd_plot_read): spec and style as their raw JSON
         % text and decoded struct, so writing loses nothing (lbd_plot_json); /plot attributes
         % this LBD doesn't know, written back as they were
-        PlotFromFile (1,1) struct = struct('spec', [], 'style', [])
+        PlotFromFile (1,1) struct = struct('spec', [], 'style', [], 'style_base', [])
         PlotExtras = struct('Name', {}, 'Value', {}, 'AsArray', {})
     end
 
@@ -125,6 +128,10 @@ classdef Dataset < handle
             if ~isempty(v) && ~obj.LabelsFromFile, lbd_to_json(v, "Style"); end %#ok<MCSUP>
             obj.Style = v;
         end
+        function set.StyleBase(obj, v)
+            if ~isempty(v) && ~obj.LabelsFromFile, lbd_to_json(v, "StyleBase"); end %#ok<MCSUP>
+            obj.StyleBase = v;
+        end
         function set.StyleName(obj, v)
             if ~isempty(v) && ~obj.LabelsFromFile && (~isscalar(v) || strlength(v) == 0) %#ok<MCSUP>
                 error('lbd:invalid', 'StyleName must be one non-empty name (or empty to remove it)');
@@ -152,9 +159,27 @@ classdef Dataset < handle
                 lbd_check_meta(obj.Meta);
                 if ~isempty(obj.Plot), lbd_to_json(obj.Plot, "Plot"); end
                 if ~isempty(obj.Style), lbd_to_json(obj.Style, "Style"); end
+                if ~isempty(obj.StyleBase), lbd_to_json(obj.StyleBase, "StyleBase"); end
             catch err
                 problems(end+1) = struct('Where', "settings", 'What', string(err.message), 'Fix', "change or remove it");
             end
+        end
+
+        function setStyle(obj, file)
+            %SETSTYLE  Make this file's figures with the style in a style file (.lbd.json),
+            %   saved whole with the data: StyleName gets the style's name (its "name", else the
+            %   file name without .lbd.json) and StyleBase the complete style (the file's settings
+            %   over LBD's built-in defaults). The file then draws the same figure in LBD Viewer
+            %   and lbd.plot on every computer, also where that style is missing or different.
+            %   Style (this file's own changes) stays as it is.
+            %   d.setStyle("thesis.lbd.json"); d.save("sweep.lbd");
+            %   Style files are made on LBD Viewer's Styles page or with Python's lbd.plot
+            %   (Style.save). Their settings are checked when the file is drawn.
+            [name, text] = lbd_style_complete(file);
+            base = jsondecode(text);
+            obj.StyleBase = base;
+            obj.StyleName = name;
+            obj.PlotFromFile.style_base = struct('Text', text, 'Read', base);   % written exactly
         end
 
         function addTags(obj, tags)
@@ -660,6 +685,7 @@ classdef Dataset < handle
             % Check the saved view before anything is written.
             if ~isempty(obj.Plot), lbd_to_json(obj.Plot, "Plot"); end
             if ~isempty(obj.Style), lbd_to_json(obj.Style, "Style"); end
+            if ~isempty(obj.StyleBase), lbd_to_json(obj.StyleBase, "StyleBase"); end
             if ~isempty(obj.StyleName) && (~isscalar(obj.StyleName) || strlength(obj.StyleName) == 0)
                 error('lbd:invalid', 'StyleName must be one non-empty name (or empty to remove it)');
             end
@@ -1885,6 +1911,7 @@ classdef Dataset < handle
             %SAVEINPLACE  The description, metadata and saved view rewritten in the opened file.
             if ~isempty(obj.Plot), lbd_to_json(obj.Plot, "Plot"); end
             if ~isempty(obj.Style), lbd_to_json(obj.Style, "Style"); end
+            if ~isempty(obj.StyleBase), lbd_to_json(obj.StyleBase, "StyleBase"); end
             check = tempname + ".h5";                % metadata that can't be stored: refused before any change
             cfid = H5F.create(check, 'H5F_ACC_TRUNC', 'H5P_DEFAULT', 'H5P_DEFAULT');
             try

@@ -28,7 +28,8 @@ Files may also be partial (only some keys); missing keys use the defaults.
 ## The style inside a data file
 
 Saving a view (**Save view** on the Figure page, `d.set_style("thesis")` in Python, `w.set_style`
-while measuring) stores the style **whole** in the `.lbd` file: its name (`style_name`) and every
+while measuring; a style file in MATLAB, `d.setStyle("thesis.lbd.json")`, and Julia,
+`set_style!(d, "thesis.lbd.json")`) stores the style **whole** in the `.lbd` file: its name (`style_name`) and every
 setting (`style_base`, LBD's built-in defaults included), with the file's own changes (`style`) on
 top. So the file draws the same figure on every computer: where the preset is missing, where a
 preset of the same name has other settings, and after a later LBD changes a default. It adds a

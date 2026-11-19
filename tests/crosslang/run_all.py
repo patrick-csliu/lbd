@@ -75,6 +75,7 @@ def main(argv=None) -> int:
         ok &= r.returncode == 0
     ok &= read_while_measuring(langs, root)
     ok &= heartbeats(langs, root)
+    ok &= styles(langs, root)
     if not args.keep:
         shutil.rmtree(root, ignore_errors=True)
     n = len(langs)
@@ -194,6 +195,78 @@ def heartbeats(langs, root: Path) -> bool:
                 problems.append("finished.lbd.live is left after the finish")
             if not (out / "finished.lbd").exists():
                 problems.append("finished.lbd is missing")
+        print(f"    {'ok' if not problems else 'FAILED: ' + '; '.join(problems)}")
+        ok &= not problems
+    return ok
+
+
+STYLE_FILE = {   # a partial style file (README.md, "The style saved with the data")
+    "lbd_style": 3,
+    "name": "Cross – ü",
+    "description": "the cross-language style",
+    "figure": {"width_mm": 120, "font": {"size_pt": 9},
+               "axes": {"colors": ["#123456"], "grid": {"visible": True},
+                        "xaxis": {"ticks": {"direction": "out"}}}},
+    "rcparams": {"xtick.major.pad": 2},
+}
+
+
+def json_difference(a, b, at: str = "") -> str:
+    """Where two parsed JSON values differ ("" if they don't); numbers compare by value (10 == 10.0)."""
+    if isinstance(a, dict) and isinstance(b, dict):
+        if set(a) != set(b):
+            return f"{at or 'the style'}: keys {sorted(set(a) ^ set(b))} in only one"
+        return next((d for k in a if (d := json_difference(a[k], b[k], f"{at}.{k}" if at else k))), "")
+    if isinstance(a, list) and isinstance(b, list):
+        if len(a) != len(b):
+            return f"{at}: {len(a)} items, expected {len(b)}"
+        return next((d for i, (x, y) in enumerate(zip(a, b)) if (d := json_difference(x, y, f"{at}[{i}]"))), "")
+    if isinstance(a, bool) or isinstance(b, bool) or not isinstance(a, (int, float)) or not isinstance(b, (int, float)):
+        return "" if type(a) is type(b) and a == b else f"{at}: {a!r}, expected {b!r}"
+    return "" if a == b else f"{at}: {a!r}, expected {b!r}"
+
+
+def styles(langs, root: Path) -> bool:
+    """One style file saved whole with the data by every language (`write_style`): the files'
+    `style_base` (as parsed JSON) and `style_name` equal what Python makes of the style file."""
+    import json
+
+    import h5py
+
+    writers = [lang for lang in langs if lang.section("crosslang").get("write_style")]
+    if not writers:
+        return True
+    from lbd.plot.api import complete_style
+
+    folder = root / "style"
+    folder.mkdir(parents=True, exist_ok=True)
+    style = folder / "cross.lbd.json"
+    style.write_text(json.dumps(STYLE_FILE, ensure_ascii=False, indent=2), encoding="utf-8")
+    want_name, want_base = complete_style(style)
+    ok = True
+    for lang in writers:
+        print(f"[style] {lang.name}")
+        out = folder / lang.id
+        r = lang.run(lang.section("crosslang")["write_style"], file=style, out=out, root=root)
+        show(r)
+        problems = [] if r.returncode == 0 else ["the script failed"]
+        for name in ("styled.lbd", "styled-live.lbd") if not problems else ():
+            if not (out / name).is_file():
+                problems.append(f"{name} is missing")
+                continue
+            with h5py.File(out / name, "r") as f:
+                attrs = f["plot"].attrs if "plot" in f else {}
+                got_name, got_base = attrs.get("style_name"), attrs.get("style_base")
+            got_name = got_name.decode() if isinstance(got_name, bytes) else got_name
+            if got_name != want_name:
+                problems.append(f"{name}: style_name {got_name!r}, expected {want_name!r}")
+            if got_base is None:
+                problems.append(f"{name}: no style_base")
+                continue
+            base = json.loads(got_base.decode() if isinstance(got_base, bytes) else got_base)
+            diff = json_difference(base, want_base)
+            if diff:
+                problems.append(f"{name}: style_base differs from Python's at {diff}")
         print(f"    {'ok' if not problems else 'FAILED: ' + '; '.join(problems)}")
         ok &= not problems
     return ok

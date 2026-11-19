@@ -35,6 +35,7 @@ classdef Writer < handle
         Plot
         Style
         StyleName
+        StyleBase                      % the complete style, as lbd.Dataset's StyleBase (setStyle)
         Labels                         % the file's labels, as lbd.Dataset's Labels
     end
 
@@ -108,6 +109,13 @@ classdef Writer < handle
         function set.Style(obj, v), obj.D.Style = v; end
         function v = get.StyleName(obj), v = obj.D.StyleName; end
         function set.StyleName(obj, v), obj.D.StyleName = v; end
+        function v = get.StyleBase(obj), v = obj.D.StyleBase; end
+        function set.StyleBase(obj, v), obj.D.StyleBase = v; end
+        function setStyle(obj, file)
+            %SETSTYLE  As lbd.Dataset/setStyle: the style of a style file, saved whole with the
+            %   data (written when the file is finished). w.setStyle("thesis.lbd.json")
+            obj.D.setStyle(file);
+        end
         function v = get.Labels(obj), v = obj.D.Labels; end
         function set.Labels(obj, v), obj.D.Labels = v; end
         function addTags(obj, tags)
@@ -560,6 +568,7 @@ classdef Writer < handle
             d = obj.D;
             if ~isempty(d.Plot), lbd_to_json(d.Plot, "Plot"); end
             if ~isempty(d.Style), lbd_to_json(d.Style, "Style"); end
+            if ~isempty(d.StyleBase), lbd_to_json(d.StyleBase, "StyleBase"); end
             fcpl = H5P.create('H5P_FILE_ACCESS');
             H5P.set_fapl_core(fcpl, 64 * 1024, false);
             fid = H5F.create(char("lbd-meta-check-" + string(feature('getpid'))), 'H5F_ACC_TRUNC', 'H5P_DEFAULT', fcpl);
@@ -586,13 +595,7 @@ classdef Writer < handle
             gid = H5G.create(fid, 'meta', 'H5P_DEFAULT', 'H5P_DEFAULT', 'H5P_DEFAULT');
             lbd_write_meta(gid, d.Meta, "meta");
             H5G.close(gid);
-            if ~isempty(d.Plot) || ~isempty(d.Style) || ~isempty(d.StyleName)
-                gid = H5G.create(fid, 'plot', 'H5P_DEFAULT', 'H5P_DEFAULT', 'H5P_DEFAULT');
-                if ~isempty(d.Plot), lbd_write_attr(gid, 'spec', lbd_to_json(d.Plot, "Plot")); end
-                if ~isempty(d.Style), lbd_write_attr(gid, 'style', lbd_to_json(d.Style, "Style")); end
-                if ~isempty(d.StyleName), lbd_write_attr(gid, 'style_name', d.StyleName); end
-                H5G.close(gid);
-            end
+            lbd_plot_write(fid, d);
             lbd_labels_write(fid, d.Labels, true);   % also labels set while measuring, with their time
             if H5L.exists(fid, 'measured', 'H5P_DEFAULT')
                 gid = H5G.open(fid, 'measured');

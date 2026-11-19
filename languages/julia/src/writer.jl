@@ -137,14 +137,23 @@ function Writer(path::AbstractString; title::AbstractString="", description::Abs
 end
 
 function Base.getproperty(w::Writer, s::Symbol)
-    s in (:title, :description, :meta, :plot, :style, :style_name, :labels, :axes, :groups, :values, :id) && return getfield(getfield(w, :d), s)
+    s in (:title, :description, :meta, :plot, :style, :style_name, :style_base, :labels, :axes, :groups, :values, :id) &&
+        return getfield(getfield(w, :d), s)
     return getfield(w, s)
 end
 function Base.setproperty!(w::Writer, s::Symbol, x)
     s in (:title, :description, :meta, :plot, :style, :style_name) && return setfield!(getfield(w, :d), s, x)
-    s === :labels && return setproperty!(getfield(w, :d), s, x)
+    s in (:labels, :style_base) && return setproperty!(getfield(w, :d), s, x)
     return setfield!(w, s, x)
 end
+
+"""
+    set_style!(w::Writer, file)
+
+As `set_style!` for a Dataset: the style of a style file, saved whole with the data (written
+when the file is finished).
+"""
+set_style!(w::Writer, file::AbstractString) = (set_style!(getfield(w, :d), file); w)
 
 "Add tags to the file's labels: set before the first write, they are in the file from the start; set later, they are written when it finishes."
 add_tags!(w::Writer, tags::AbstractString...) = add_tags!(getfield(w, :d), tags...)
@@ -578,12 +587,8 @@ function finish_description(w::Writer)
         write_str_attr(f, "description", d.description)
         delete_object(f, "meta")
         write_meta(create_group(f, "meta"), d.meta, "meta")
-        if d.plot !== nothing || d.style !== nothing || d.style_name !== nothing
-            gp = create_group(f, "plot")
-            d.plot !== nothing && write_str_attr(gp, "spec", JSON3.write(d.plot))
-            d.style !== nothing && write_str_attr(gp, "style", JSON3.write(d.style))
-            d.style_name !== nothing && write_str_attr(gp, "style_name", d.style_name)
-        end
+        write_plot(f, d, d.plot === nothing ? nothing : JSON3.write(d.plot),
+                   d.style === nothing ? nothing : JSON3.write(d.style))
         write_labels_in_place(f, d.labels)   # also labels set while measuring, with their time
         if haskey(f, "measured")
             gm = f["measured"]

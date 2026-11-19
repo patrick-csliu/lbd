@@ -24,7 +24,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   whatever that name meant on the computer. When the preset of that name here differs, `lp.plot`
   warns once per style and draws the file as saved (`style="thesis"` uses this computer's);
   `lp.style_differences(d)` lists the differences, `lp.restyle(paths, "thesis")` updates files on
-  purpose. Files saved before keep working as before.
+  purpose. Files saved before keep working as before. MATLAB (`d.setStyle("thesis.lbd.json")`)
+  and Julia (`set_style!(d, "thesis.lbd.json")`) save a style file's style whole the same way
+  (also their Writers), and read it back (`StyleBase`, `d.style_base`).
 - **Figures of curves with two units get a right-hand axis** (`lp.plot`, the Figure page, exports),
   as Explore draws them: the second unit's curves on a second matplotlib Axes with its own numbers
   and unit prefix, dashed, one legend for both sides. Before, one axis without a unit and a

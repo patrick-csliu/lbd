@@ -59,7 +59,8 @@ A mutable struct with these fields:
 | `meta` | `OrderedDict{String,Any}` | Free metadata. Nested dicts become groups. See [meta types](#meta-values). |
 | `plot` | `Dict{String,Any}` or `nothing` | Default plot for the viewer: a [plot spec](styles/plot-settings.md). Read from a file it is an `OrderedDict{String,Any}`: saving writes it back with the same keys, in the same order, and every setting kept, also those this LBD doesn't know. |
 | `style` | `Dict{String,Any}` or `nothing` | Per-file [style](styles/index.md) changes (read from a file: an `OrderedDict`, as `plot`). |
-| `style_name` | `String` or `nothing` | Viewer style preset for this file. |
+| `style_name` | `String` or `nothing` | Name of the style the view was made with (a viewer style preset or a style file). |
+| `style_base` | `Dict{String,Any}` or `nothing` | The complete style the file is drawn with: every setting, LBD's built-in defaults included. Set by [`set_style!`](#set_style-the-style-saved-with-the-data) (read from a file: an `OrderedDict`, as `plot`). |
 | `matplotlib` | `String` or `nothing` | matplotlib version that last wrote the saved view (set by Python and the viewer). Julia keeps it when saving. |
 | `id` | `String` or `nothing` | The measurement's identity (a UUID, made at the first save; see `LBD.save`). Don't set it by hand; `new_id!(d)` makes a new one. |
 | `parent_id` | `String` or `nothing` | The `id` of the file this one was made from. |
@@ -233,6 +234,25 @@ measurement on purpose.
 **Throws** `LBDError` if:
 - meta contains something that can't be stored,
 - a value was loaded without its data.
+
+## `set_style!`: the style saved with the data
+
+```julia
+set_style!(d, "thesis.lbd.json")
+LBD.save("sweep.lbd", d)
+```
+
+Saves the style of a [style file](styles/files-and-export.md) (`.lbd.json`, made on LBD Viewer's
+Styles page or with Python's `lbd.plot`) **whole** in the data file: `d.style_name` gets the
+style's name (its `"name"`, else the file name without `.lbd.json`) and `d.style_base` every
+setting, the file's settings over LBD's built-in defaults. The file then draws the same figure in
+LBD Viewer and in Python on every computer, also where that style is missing or has other
+settings. `d.style` (this file's own changes) stays as it is and is drawn on top. An
+`LBD.Writer` takes `set_style!(w, ...)` too. Presets are kept by LBD Viewer and Python; Julia
+takes style files.
+
+**Throws** `LBDError` if the file doesn't exist, isn't JSON or isn't a JSON object. The
+settings themselves are checked when the file is drawn.
 
 ## `LBD.load`
 
@@ -411,8 +431,8 @@ LBD.save("sweep.lbd", d)
 
 ```julia
 d.plot = Dict{String,Any}("kind" => "curve", "values" => ["trace"], "y_label" => "Signal")
-d.style = Dict{String,Any}("figure" => Dict{String,Any}("width_mm" => 120, "height_mm" => 70))
-d.style_name = "thesis"
+set_style!(d, "thesis.lbd.json")                  # the style, saved whole with the data
+d.style = Dict{String,Any}("figure" => Dict{String,Any}("height_mm" => 70))   # this file's own changes on top
 LBD.save("run.lbd", d)
 ```
 
