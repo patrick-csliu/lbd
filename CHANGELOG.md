@@ -100,6 +100,13 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **Live updates are paced** (Explore): a file being measured is drawn again only once its last
   picture is shown, and then after a pause of at least 2 s or twice as long as that picture took.
   A large file no longer keeps the panel redrawing without a stop.
+- **Annotations: other targets, and nothing is overwritten**: an entry can call a method of the
+  plot's axis objects, colour bar, legend or right-hand axis (`"on": "xaxis"` …); LBD draws the plot
+  and its tick setup first, then the calls in order, then the legend (with every labelled call),
+  then the calls on the legend: `tick_params` now really changes the ticks (before, LBD's tick
+  setup ran after it and undid it, silently). A call that does what a plot setting does
+  (`set_title`, `set_xlabel`, `set_xscale`, `legend`, `twinx` …) is refused naming the setting; in a
+  saved view it is left out with a warning. Errors from the viewer name the setting's path.
 - **Any other matplotlib setting in a style** (`rcparams`, beside the style's tree): e.g.
   `{"rcparams": {"xtick.major.pad": 2}}`, checked by matplotlib (a typo says "did you mean"); those
   LBD sets from its own settings, and those that could run programs or change how files are saved

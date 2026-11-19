@@ -625,3 +625,16 @@ def test_figure_refuses_a_histogram_and_a_saved_one_says_so(client, data_dir):
     lbd.set_plot(data_dir / "h.lbd", spec={"kind": "histogram"})
     body = client.post("/api/render", json={"path": str(data_dir / "h.lbd")}).json()
     assert body["spec"]["kind"] == "curve" and any("saved view is a histogram" in w for w in body["warnings"])
+
+
+def test_refused_settings_come_with_their_paths(client, data_dir):
+    """Plan 20a §11.12: a 400 for a setting says which one, so the JSON editor marks its line."""
+    p = str(data_dir / "curve.lbd")
+    r = client.post("/api/render", json={"path": p, "spec": {"annotations": [{"method": "axvline", "args": [1.0]},
+                                                                            {"method": "set_title", "args": ["x"]}]}})
+    assert r.status_code == 400 and r.json()["problems"] == [{"path": "annotations[1]", "message": r.json()["detail"]}]
+    r = client.post("/api/render", json={"path": p, "style": {"figure": {"font": {"size_pt": 400}}}})
+    assert r.status_code == 400 and r.json()["problems"][0]["path"] == "figure.font.size_pt"
+    r = client.put("/api/styles/paper", json={"preset": {"figure": {"widht_mm": 9}}})
+    assert r.status_code == 400 and r.json()["problems"][0]["path"] == "figure.widht_mm"
+

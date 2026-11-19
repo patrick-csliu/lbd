@@ -732,3 +732,56 @@ def test_style_versions_2_and_3_are_read_and_old_histogram_settings_warn():
         from_dict({"lbd_style": 2, "figure": {"axes": {"histogram": {"fill_alpha": 0.5}}}}, unknown="warn")
     with pytest.raises(StyleError, match="histogram"):
         from_dict({"figure": {"axes": {"histogram": {"fill_alpha": 0.5}}}})
+
+
+# ---- calls in order, by target (plan 20a §12) ---------------------------------------------------
+
+
+def _curve():
+    d = lbd.Dataset(title="t")
+    d.add_axis("t", np.arange(10.0))                  # no unit: no automatic prefix to warn about
+    d.add_value("v", np.arange(10.0) ** 2, axes="t")
+    return d
+
+
+def test_tick_params_are_no_longer_overwritten_by_lbd():
+    """Before 20a §12 LBD pinned the ticks after the calls, so this drew in / black silently."""
+    fig = lp.plot(_curve(), "curve", "v", annotations=[{"method": "tick_params", "kwargs": {"direction": "out", "colors": "red"}}])
+    tick = fig.axes[0].xaxis.get_major_ticks()[0]
+    assert tick._tickdir == "out" and tick.tick1line.get_color() == "red"
+
+
+def test_a_call_that_does_a_settings_job_is_refused_naming_it():
+    with pytest.raises(RenderError, match="plot setting title") as e:
+        lp.plot(_curve(), "curve", "v", annotations=[{"method": "set_title", "args": ["x"]}])
+    assert e.value.problems[0]["path"] == "annotations[0]"
+
+
+def test_a_saved_refused_call_is_left_out_with_a_warning_the_others_drawn():
+    d = _curve()
+    d.plot = {"kind": "curve", "annotations": [{"method": "set_title", "args": ["x"]},
+                                                {"method": "axvline", "args": [3.0], "kwargs": {"label": "here"}}]}
+    with pytest.warns(RenderWarning, match=r"annotations\[0\].*left out"):
+        fig = lp.plot(d)
+    ax = fig.axes[0]
+    assert ax.get_title() == "" and any(line.get_label() == "here" for line in ax.lines)
+
+
+def test_calls_go_to_their_target_and_a_missing_one_says_so():
+    fig = lp.plot(_curve(), "curve", "v", annotations=[{"on": "xaxis", "method": "set_label_position", "args": ["top"]}])
+    assert fig.axes[0].xaxis.get_label_position() == "top"
+    with pytest.raises(RenderError, match="no colour bar"):
+        lp.plot(_curve(), "curve", "v", annotations=[{"on": "colorbar", "method": "set_ticks", "args": [[0, 1]]}])
+    with pytest.raises(RenderError, match="no legend"):
+        lp.plot(_curve(), "curve", "v", annotations=[{"on": "legend", "method": "set_title", "args": ["T"]}])
+    with pytest.raises(RenderError, match="XAxis has no method"):
+        lp.plot(_curve(), "curve", "v", annotations=[{"on": "xaxis", "method": "set_lable_position", "args": ["top"]}])
+
+
+def test_a_labelled_call_reaches_the_legend_and_legend_calls_run_last():
+    d = _curve()
+    d.add_value("w", np.arange(10.0), axes="t")
+    fig = lp.plot(d, "curve", ["v", "w"], annotations=[{"method": "axvline", "args": [3.0], "kwargs": {"label": "marker"}},
+                                                       {"on": "legend", "method": "set_title", "args": ["Values"]}])
+    legend = fig.axes[0].get_legend()
+    assert "marker" in [t.get_text() for t in legend.get_texts()] and legend.get_title().get_text() == "Values"

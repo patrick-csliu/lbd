@@ -788,6 +788,15 @@ def _only_unknown(data: Any, model: type) -> Any:
     return out
 
 
+def _problem_list(e: ValidationError) -> List[Dict[str, str]]:
+    """Each problem with the setting's path, for an editor to mark its place: [{path, message}]."""
+    out = []
+    for err in e.errors():
+        msg = err["msg"][len("Value error, "):] if err["msg"].startswith("Value error, ") else err["msg"]
+        out.append({"path": ".".join(str(p) for p in err["loc"]), "message": msg})
+    return out
+
+
 def _problems(e: ValidationError) -> str:
     parts = []
     for err in e.errors():
@@ -816,7 +825,10 @@ def from_dict(data: Optional[Mapping[str, Any]], base: Optional[Dict[str, Any]] 
     if problems:
         text = f"unknown style setting(s) {', '.join(problems)}"
         if unknown == "error":
-            raise StyleError(text)
+            err = StyleError(text)
+            # each problem's path ('figure.font.sise_pt' …) for an editor to mark its place (20a §11.12)
+            err.problems = [{"path": p.split("'")[1] if "'" in p else p, "message": p} for p in problems]
+            raise err
         _warn(f"{where + ': ' if where else ''}{text} ignored", StyleWarning)
         data = _strip_unknown(data, Style)
     merged = deep_merge(base or Style().model_dump(), data)
@@ -828,7 +840,9 @@ def validate(data: Dict[str, Any]) -> Style:
     try:
         return Style.model_validate(data)
     except ValidationError as e:
-        raise StyleError(f"invalid style: {_problems(e)}") from None
+        err = StyleError(f"invalid style: {_problems(e)}")
+        err.problems = _problem_list(e)
+        raise err from None
 
 
 def read_style_file(path: Union[str, Path]) -> Dict[str, Any]:

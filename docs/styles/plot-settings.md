@@ -53,10 +53,12 @@ calls it after the data is drawn; everything else is matplotlib's. Two complete 
 
 | Entry | Calls | Use for |
 |---|---|---|
-| `{"method": "<name>", "args": [...], "kwargs": {...}}` | `ax.<name>(*args, **kwargs)`, any [Axes method](https://matplotlib.org/stable/api/axes_api.html) | `axvline`, `axhline`, `axvspan`, `axhspan`, `text`, `annotate`, `plot`, `fill_between`, `errorbar`, `set_xlim`, … |
+| `{"method": "<name>", "args": [...], "kwargs": {...}}` | `ax.<name>(*args, **kwargs)`, any [Axes method](https://matplotlib.org/stable/api/axes_api.html) | `axvline`, `axhline`, `axvspan`, `axhspan`, `text`, `annotate`, `plot`, `fill_between`, `errorbar`, `tick_params`, `set_xlim`, … |
 | `{"patch": "<name>", "args": [...], "kwargs": {...}}` | `ax.add_patch(matplotlib.patches.<name>(*args, **kwargs))` | `Rectangle`, `Circle`, `Ellipse`, `Polygon`, `FancyArrowPatch`, … |
+| `{"on": "<target>", "method": "<name>", …}` | the method of another of the plot's objects | `"on": "xaxis"` / `"yaxis"`: `set_label_position`, `set_major_formatter` with a format text such as `"{x:.2f}"`; `"colorbar"`: the colour bar; `"legend"`: `set_title`; `"right_axes"`: the right-hand axis |
 
-`args` and `kwargs` are optional. An example that marks a resonance:
+`args`, `kwargs` and `on` (default `axes`) are optional. A target the plot doesn't have is an error
+that says so ("this plot has no colour bar"). An example that marks a resonance:
 
 ```json
 "annotations": [
@@ -85,9 +87,19 @@ Rules:
   `annotate` instead.
 - **The style applies**: font size, line width and the colour cycle come from the style unless
   you set them; `"color": "C1"` is the second colour of the cycle.
+- **Order**: LBD draws the plot, its title and tick setup first; then the calls on the axes, the
+  axis objects, the right-hand axis and the colour bar, in the list's order; then the legend, made
+  from everything with a label; then the calls on the legend. So nothing you set is overwritten:
+  `tick_params` really changes the ticks.
 - **Legend**: an entry with a `"label"` joins the legend.
+- **One home for each setting**: a call that does what a plot setting does is refused and names
+  it: `set_title` (use `title`), `set_xlabel` / `set_ylabel` (`x_label`, `y_label`), `set_xscale` /
+  `set_yscale` (`x_scale`, `y_scale`), `legend` (the style's legend), `twinx` and the like (the
+  right-hand axis). In a file's saved view such an entry is left out with a warning; the others are
+  drawn.
 - **Not allowed**: `clear`, `cla`, `remove`, `draw`, `draw_artist`, `redraw_in_frame` and the
-  `get_…` methods, which would remove the plot or do nothing.
+  `get_…` methods, which would remove the plot or do nothing (on the axis objects also `set_visible`,
+  `set_units`, `set_converter`).
 - **Errors**: an unknown name stops the plot with a suggestion (*no method 'axvlin'; did you
   mean axvline?*); an error from matplotlib names the entry
   (*annotations[2] (annotate): …*).

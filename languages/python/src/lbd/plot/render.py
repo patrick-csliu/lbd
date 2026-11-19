@@ -303,7 +303,12 @@ def resolve_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], warn_unused: 
 
     for key in ("x_scale", "y_scale"):
         out[key] = pick(key, check_scale, "linear")
-    annotations = pick("annotations", check_annotations, [])
+    if explicit("annotations"):
+        annotations = check_annotations(spec["annotations"])
+    elif isinstance(file_spec.get("annotations"), list):
+        annotations = check_annotations(file_spec["annotations"], saved=True, where_from=_where(d))
+    else:
+        annotations = pick("annotations", check_annotations, [])
     if annotations:
         out["annotations"] = annotations
     for key in ("title", "x_label", "y_label", "z_label"):
@@ -493,7 +498,51 @@ def real_axes(d, values: List[str]) -> Dict[str, Any]:
 # Axes methods that would wreck the plot instead of drawing on it (get_* only read, so they are
 # refused as well: they would do nothing).
 BLOCKED_METHODS = frozenset({"clear", "cla", "remove", "draw", "draw_artist", "redraw_in_frame"})
-_ANNOTATION_KEYS = {"method", "patch", "args", "kwargs"}
+_ANNOTATION_KEYS = {"method", "patch", "args", "kwargs", "on"}
+
+# Where a call goes (plan 20a §12): matplotlib's objects of the plot. `axes` is the default.
+TARGETS = ("axes", "xaxis", "yaxis", "right_axes", "colorbar", "legend")
+# Each LBD setting that does a method's job: the method is refused on its target, naming the setting,
+# so a setting has one home (20a §4.2, §11.9, §12). Generated lists below; add here with a new field.
+FIELD_METHODS: Dict[str, Tuple[str, List[str]]] = {
+    "title": ("axes", ["set_title"]),
+    "x_label": ("axes", ["set_xlabel"]),
+    "y_label": ("axes", ["set_ylabel"]),
+    "x_scale": ("axes", ["set_xscale"]),
+    "y_scale": ("axes", ["set_yscale"]),
+    "the style's legend (figure.axes.legend)": ("axes", ["legend"]),
+    "right (the right-hand axis)": ("axes", ["twinx", "twiny", "secondary_xaxis", "secondary_yaxis"]),
+}
+# Methods that would break the plot or its file rather than draw on it, per target.
+TARGET_BLOCKED: Dict[str, frozenset] = {
+    "axes": BLOCKED_METHODS,
+    "xaxis": frozenset({"remove", "clear", "set_visible", "set_units", "set_converter", "set_label_text"}),
+    "yaxis": frozenset({"remove", "clear", "set_visible", "set_units", "set_converter", "set_label_text"}),
+    "right_axes": BLOCKED_METHODS,
+    "colorbar": frozenset({"remove", "update_normal", "set_label"}),
+    "legend": frozenset({"remove", "set_visible"}),
+}
+
+
+def _refused(target: str, name: str) -> Optional[str]:
+    """Why method `name` can't be called on `target`, or None."""
+    if name in TARGET_BLOCKED.get(target, frozenset()) or name.startswith("get_"):
+        return f"'{name}' can't be used in annotations (it doesn't draw anything or would remove the plot)"
+    for field, (t, methods) in FIELD_METHODS.items():
+        if t == target and name in methods:
+            return f"'{name}' does what the plot setting {field} does: use that instead"
+    return None
+
+
+def _target_class(target: str):
+    """The matplotlib class of a target, for checking a method exists before drawing."""
+    from matplotlib.axes import Axes
+    from matplotlib.axis import XAxis, YAxis
+    from matplotlib.colorbar import Colorbar
+    from matplotlib.legend import Legend
+
+    return {"axes": Axes, "right_axes": Axes, "xaxis": XAxis, "yaxis": YAxis, "colorbar": Colorbar,
+            "legend": Legend}[target]
 
 
 def _axes_methods() -> List[str]:
@@ -515,49 +564,76 @@ def _suggest(name: str, choices: List[str]) -> str:
     return f"; did you mean {', '.join(close)}?" if close else ""
 
 
-def check_annotations(v: Any) -> List[Dict[str, Any]]:
-    """Check the `annotations` setting: a list of {"method" or "patch", "args", "kwargs"}.
+def check_annotations(v: Any, saved: bool = False, where_from: str = "") -> List[Dict[str, Any]]:
+    """Check the `annotations` setting: a list of {"method" or "patch", "args", "kwargs", "on"?}.
 
-    Only checks that matplotlib has the method (an Axes method) or the patch class
-    (matplotlib.patches); the arguments are matplotlib's business and are checked when drawing.
+    `on`: the object the method is called on (TARGETS; `axes` by default). Checks that matplotlib
+    has the method (or the patch class) and that no plot setting does its job (FIELD_METHODS);
+    the arguments are matplotlib's business and are checked when drawing. `saved`: from a file's
+    saved view: an item that can't be used is left out with a warning (the others are drawn);
+    typed: an error, whose `problems` name the item.
     """
     if not isinstance(v, list):
         raise RenderError(f"annotations must be a list, not {type(v).__name__}")
+    if saved:
+        out = []
+        for i, item in enumerate(v):
+            try:
+                out += check_annotations([item])
+            except RenderError as e:
+                _warn(f"{where_from}saved view: annotations[{i}]: {str(e).split(': ', 1)[-1]}; left out", RenderWarning)
+        return out
     out = []
     for i, item in enumerate(v):
         where = f"annotations[{i}]"
-        if not isinstance(item, dict):
-            raise RenderError(f"{where} must be an object like {{\"method\": \"axvline\", \"args\": [1.0]}}, "
-                              f"not {type(item).__name__}")
-        extra = sorted(str(k) for k in item if k not in _ANNOTATION_KEYS)
-        if extra:
-            raise RenderError(f"{where}: unknown key(s) {extra}; use method or patch, args, kwargs")
-        if ("method" in item) == ("patch" in item):
-            raise RenderError(f"{where} needs exactly one of 'method' (an Axes method, e.g. axvline) "
-                              "or 'patch' (a matplotlib.patches class, e.g. Rectangle)")
-        if not isinstance(item.get("args", []), list):
-            raise RenderError(f"{where}: args must be a list, not {type(item['args']).__name__}")
-        if not isinstance(item.get("kwargs", {}), dict):
-            raise RenderError(f"{where}: kwargs must be an object, not {type(item['kwargs']).__name__}")
-        if "method" in item:
-            name = item["method"]
-            if not isinstance(name, str):
-                raise RenderError(f"{where}: method must be text, not {type(name).__name__}")
-            if name in BLOCKED_METHODS or name.startswith("get_"):
-                raise RenderError(f"{where}: '{name}' can't be used in annotations (it doesn't draw anything "
-                                  "or would remove the plot)")
-            methods = _axes_methods()
-            if name not in methods:
-                raise RenderError(f"{where}: matplotlib's Axes has no method {name!r}{_suggest(name, methods)}")
-        else:
-            name = item["patch"]
-            if not isinstance(name, str):
-                raise RenderError(f"{where}: patch must be text, not {type(name).__name__}")
-            patches = _patch_classes()
-            if name not in patches:
-                raise RenderError(f"{where}: matplotlib.patches has no shape {name!r}{_suggest(name, patches)}")
-        out.append(dict(item))
+        try:
+            out.append(_check_annotation(item, where))
+        except RenderError as e:
+            e.problems = [{"path": where, "message": str(e)}]
+            raise
     return out
+
+
+def _check_annotation(item: Any, where: str) -> Dict[str, Any]:
+    """One annotation item checked (see check_annotations)."""
+    if not isinstance(item, dict):
+        raise RenderError(f"{where} must be an object like {{\"method\": \"axvline\", \"args\": [1.0]}}, "
+                          f"not {type(item).__name__}")
+    extra = sorted(str(k) for k in item if k not in _ANNOTATION_KEYS)
+    if extra:
+        raise RenderError(f"{where}: unknown key(s) {extra}; use method or patch, args, kwargs, on")
+    if ("method" in item) == ("patch" in item):
+        raise RenderError(f"{where} needs exactly one of 'method' (an Axes method, e.g. axvline) "
+                          "or 'patch' (a matplotlib.patches class, e.g. Rectangle)")
+    if not isinstance(item.get("args", []), list):
+        raise RenderError(f"{where}: args must be a list, not {type(item['args']).__name__}")
+    if not isinstance(item.get("kwargs", {}), dict):
+        raise RenderError(f"{where}: kwargs must be an object, not {type(item['kwargs']).__name__}")
+    target = item.get("on", "axes")
+    if target not in TARGETS:
+        raise RenderError(f"{where}: on must be one of {', '.join(TARGETS)}, not {target!r}")
+    if "method" in item:
+        name = item["method"]
+        if not isinstance(name, str):
+            raise RenderError(f"{where}: method must be text, not {type(name).__name__}")
+        why = _refused(target, name)
+        if why:
+            raise RenderError(f"{where}: {why}")
+        cls = _target_class(target)
+        methods = _axes_methods() if target in ("axes", "right_axes") else sorted(
+            n for n in dir(cls) if not n.startswith("_") and callable(getattr(cls, n, None)))
+        if name not in methods:
+            raise RenderError(f"{where}: matplotlib's {cls.__name__} has no method {name!r}{_suggest(name, methods)}")
+    else:
+        if target not in ("axes", "right_axes"):
+            raise RenderError(f"{where}: a patch is drawn on the axes (on: axes or right_axes)")
+        name = item["patch"]
+        if not isinstance(name, str):
+            raise RenderError(f"{where}: patch must be text, not {type(name).__name__}")
+        patches = _patch_classes()
+        if name not in patches:
+            raise RenderError(f"{where}: matplotlib.patches has no shape {name!r}{_suggest(name, patches)}")
+    return dict(item)
 
 
 def _auto_prefix(q: QuantityStyle, unit: str, auto: bool) -> bool:
@@ -612,7 +688,9 @@ def _legend(ax, a) -> None:
     """The legend, when there is more than one labelled entry (curves, and annotations with a label)."""
     handles, _ = ax.get_legend_handles_labels()
     if a.legend.visible and 1 < len(handles) <= a.legend.max_entries:
-        readable_dots(ax.legend())
+        legend = ax.legend()
+        legend._lbd_standard = True                    # made by this rule: build_figure makes it again (20a §12)
+        readable_dots(legend)
 
 
 def pick_dict(file_spec: Dict[str, Any], key: str, check: Callable[[Any], Any], d) -> Dict[str, Any]:
@@ -896,11 +974,86 @@ def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
     model = kind.prepare(d, spec, style)
     if ax is None:
         ax = kind.make_axes(fig, model)
-    kind.draw(fig, ax, model, d, spec, style)
+    # The order by target (plan 20a §12), so nothing the user sets is overwritten by LBD:
+    # 1. LBD draws (without the calls), then the title and the tick setup;
+    calls = [{**c, "_index": i} for i, c in enumerate(spec.get("annotations") or [])]
+    kind.draw(fig, ax, model, d, {**spec, "annotations": []}, style)
     if spec.get("title"):
         ax.set_title(mathsafe(spec["title"]))
     apply_axis_text(ax, style)
+    auto = getattr(model, "auto_axes", None) or getattr(getattr(model, "bars", None), "auto_axes", None) or []
+    # 2. the calls on the axes, axis, right axes, colour bar, in list order;
+    _calls(fig, ax, d, [c for c in calls if c.get("on", "axes") != "legend"], auto)
+    # 3. the legend, made from every labelled artist (also the calls' own: an axvline with a label);
+    legend = ax.get_legend()
+    if legend is not None and getattr(legend, "_lbd_standard", False):
+        legend.remove()
+        _legend(ax, style.figure.axes)
+    elif legend is None and any((c.get("kwargs") or {}).get("label") for c in calls) and kind.name != "bars":
+        _legend(ax, style.figure.axes)
+    # 4. the calls on the legend.
+    _calls(fig, ax, d, [c for c in calls if c.get("on", "axes") == "legend"], [])
     return fig, ax
+
+
+def _target(fig, ax, on: str):
+    """The matplotlib object `on` names in this plot, or a RenderError saying it has none."""
+    if on == "axes":
+        return ax
+    if on == "xaxis":
+        return ax.xaxis
+    if on == "yaxis":
+        return ax.yaxis
+    if on == "legend":
+        found = ax.get_legend() or (fig.legends[0] if fig.legends else None)
+        if found is None:
+            raise RenderError("this plot has no legend (one curve, or the style hides it): nothing to call on")
+        return found
+    if on == "colorbar":
+        found = [a._colorbar for a in fig.axes if getattr(a, "_colorbar", None) is not None]
+        if not found:
+            raise RenderError("this plot has no colour bar: nothing to call on")
+        return found[0]
+    if on == "right_axes":
+        found = [a for a in fig.axes if a is not ax and getattr(a, "_lbd_right_of", None) is ax]
+        if not found:
+            raise RenderError("this plot has no right-hand axis: nothing to call on")
+        return found[0]
+    raise RenderError(f"unknown target {on!r}")
+
+
+def _calls(fig, ax, d, items: List[Dict[str, Any]], auto_axes: List[Tuple[str, str]]) -> None:
+    """Run calls (the spec's annotations) on their targets, in order."""
+    if not items:
+        return
+    if auto_axes and any(c.get("on", "axes") in ("axes", "right_axes") for c in items):
+        names = ", ".join(f"'{n}' (now {u})" for n, u in auto_axes)
+        _warn(f"annotations use the units shown on the axes, but the unit prefix of {names} is chosen "
+              "automatically and may change with the data or style; set a fixed prefix "
+              f"(style quantities, e.g. quantities.{auto_axes[0][0]}.prefix)", RenderWarning)
+    saved = getattr(d, "matplotlib", None)
+    for item in items:
+        i = item.get("_index", 0)
+        name = item.get("method") or item.get("patch")
+        where = f"annotations[{i}]"
+        try:
+            target = _target(fig, ax, item.get("on", "axes"))
+        except RenderError as e:
+            raise RenderError(f"{where} ({name}): {e}") from None
+        args, kwargs = list(item.get("args", [])), dict(item.get("kwargs", {}))
+        try:
+            if "patch" in item:
+                import matplotlib.patches as mpatches
+
+                target.add_patch(getattr(mpatches, name)(*args, **kwargs))
+            else:
+                getattr(target, name)(*args, **kwargs)
+        except Exception as e:
+            versions = (f" (the view was saved with matplotlib {saved}; this is {matplotlib.__version__})"
+                        if saved and saved != matplotlib.__version__ else "")
+            err = RenderError(f"{where} ({name}): {type(e).__name__}: {e}{versions}")
+            err.problems = [{"path": where, "message": str(err)}]
+            raise err from e
 
 
 def apply_axis_text(ax, style: Style) -> None:

@@ -971,9 +971,15 @@ def create_app(state: AppState) -> FastAPI:
     async def _lbd_error(request: Request, exc: lbd.LBDError):
         return JSONResponse({"detail": str(exc)}, status_code=400)
 
+    def _with_problems(exc: Exception) -> Dict[str, Any]:
+        """The answer of a refused setting: its text, and each problem with the setting's path (an
+        editor marks its place, plan 20a §11.12)."""
+        problems = getattr(exc, "problems", None)
+        return {"detail": str(exc), **({"problems": problems} if problems else {})}
+
     @app.exception_handler(rnd.RenderError)
     async def _render_error(request: Request, exc: rnd.RenderError):
-        return JSONResponse({"detail": str(exc)}, status_code=400)
+        return JSONResponse(_with_problems(exc), status_code=400)
 
     @app.exception_handler(ConfigError)
     async def _config_error(request: Request, exc: ConfigError):
@@ -981,7 +987,7 @@ def create_app(state: AppState) -> FastAPI:
 
     @app.exception_handler(StyleError)
     async def _style_error(request: Request, exc: StyleError):
-        return JSONResponse({"detail": str(exc)}, status_code=400)
+        return JSONResponse(_with_problems(exc), status_code=400)
 
     @app.exception_handler(Exception)
     async def _unexpected(request: Request, exc: Exception):
