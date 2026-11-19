@@ -1,4 +1,5 @@
-"""Maps and curves bigger than the memory available (plan 6d, B): summarised once, kept on disk.
+"""Maps and curves bigger than the memory available (plan 6d, B): summarised when opened, on disk
+while open (plan 20, 20.19).
 
 A map the viewer can't hold (memory.py says how much it may use) is never read whole:
 
@@ -6,20 +7,24 @@ A map the viewer can't hold (memory.py says how much it may use) is never read w
   file — a cell for a click or a cursor, a row or column for a cut, the cells in view when zoomed
   in. Reading it whole is refused with a message (operations, choosing rows).
 - Its zoom summary (the map's pyramid: max, min, sum and count of blocks of 2×2, 4×4, … cells,
-  `lbd.plot.reduce.map_levels`) is made by reading the file strip by strip, once, and kept in
-  `SummaryCache`: one HDF5 file per map in LBD's local data folder (`catalog_dir/summaries/`).
-  A view then reads about two blocks per pixel each way from it.
-- Making it takes a while for a big file: its progress is shown, and it can be cancelled
-  (`Job`, `/api/summaries`). The cache keeps the most recently used summaries up to the size set
-  in Settings (20 GB by default), and can be emptied.
+  `lbd.plot.reduce.map_levels`) is made by reading the file strip by strip when it is opened,
+  into a temporary HDF5 file in LBD's local data folder (`catalog_dir/summaries/`, `SummaryCache`):
+  it can't be held in memory (the data is larger than memory). A view then reads about two blocks
+  per pixel each way from it.
+- Making it takes a while for a big file: the reason, its progress and time left are shown, and
+  it can be cancelled (`Job`, `/api/summaries`).
+- Nothing is kept between openings (20.19): every view showing a summary holds a `Lease` on it
+  (views of the same plot share one); when the last lets go (closed, another plot, unused for a
+  while) it is deleted, and so are all of them when the viewer stops, and leftovers (after a crash)
+  when it starts.
 
 Curves (`BigCurves`: the traces of one value along a sorted axis, each a `BigTrace`) work the
 same way: their pyramid (each trace's min and max over blocks of 2, 4, 8, … points,
 `lbd.plot.reduce.curve_levels`) is made reading stretches of points, and a view reads about four
 blocks per pixel column, or the points in view when zoomed in.
 
-A summary is found again by the file, its version (changes when the file is written), the value,
-the axes drawn, the slider positions and the complex mode.
+A summary is shared by the file, its version (changes when the file is written), the value, the
+axes drawn, the slider positions and the complex mode.
 """
 
 from __future__ import annotations
@@ -27,6 +32,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import threading
 import time
 import warnings
@@ -65,8 +71,10 @@ class Cancelled(Exception):
 class Job:
     """A summary being made: how far it is (0 … 1), and a way to cancel it."""
 
-    def __init__(self, path: str, what: str):
+    def __init__(self, path: str, what: str, need: int = 0, free: int = 0):
+        """`need`: the bytes the data would take in memory; `free`: the bytes free (the reason)."""
         self.path, self.what = path, what
+        self.need, self.free = int(need), int(free)
         self.fraction = 0.0
         self.cancelled = False
         self.started = time.monotonic()
@@ -81,7 +89,25 @@ class Job:
 
     def info(self) -> Dict[str, Any]:
         return {"path": self.path, "what": self.what, "fraction": round(self.fraction, 4),
-                "seconds": round(time.monotonic() - self.started, 1)}
+                "seconds": round(time.monotonic() - self.started, 1), "need": self.need, "free": self.free}
+
+
+class Lease:
+    """A view's hold on an open summary (SummaryCache): `release()` once it no longer shows it
+    (closes its handle; the summary is deleted when no view holds one). Releasing twice is fine."""
+
+    def __init__(self, cache: "SummaryCache", key: str, f: h5py.File):
+        self.cache, self.key, self.file = cache, key, f
+        self.done = False
+
+    def release(self) -> None:
+        if self.done:
+            return
+        self.done = True
+        try:
+            self.file.close()
+        finally:
+            self.cache._release(self.key)
 
 
 class BigMap:
@@ -99,17 +125,18 @@ class BigMap:
         self.shape = (value.shape[value.axes.index(y)], value.shape[value.axes.index(x)])
         self.pyramid_levels: Optional[List[Tuple[Any, Any, Any, Any]]] = None    # set by SummaryCache
         self._file: Optional[h5py.File] = None                                   # the summary, open
+        self.lease: Optional[Lease] = None                                       # this view's hold on it
 
     def __mul__(self, f: float) -> "BigMap":
         out = BigMap(self.value, self.x, self.y, self.index, self.mode, self.factor * f, self._span)
-        out.pyramid_levels, out._file = self.pyramid_levels, self._file
+        out.pyramid_levels, out._file, out.lease = self.pyramid_levels, self._file, self.lease
         return out
 
     def close(self) -> None:
-        """Let go of the summary's file (a closed view; on Windows it can then be removed)."""
-        if self._file is not None:
-            self._file.close()
-            self._file = None
+        """Let go of the summary (a closed view, another plot): deleted when no view shows it."""
+        self._file = None
+        if self.lease is not None:
+            self.lease.release()
 
     __rmul__ = __mul__
 
@@ -169,6 +196,10 @@ class BigMap:
 
     def what(self) -> str:
         return f"summarising {self.value.name} ({self.shape[0]:,} × {self.shape[1]:,} cells)"
+
+    def nbytes(self) -> int:
+        """What the map would take in memory, drawn (the reason it is summarised)."""
+        return int(np.prod(self.shape, dtype=np.int64)) * BYTES_PER_CELL
 
     def build(self, f: h5py.File, budget: int, progress: Callable[[float], None]) -> None:
         """Make the summary into the open file `f` (reading the map strip by strip)."""
@@ -255,16 +286,19 @@ class BigCurves:
         self.pyramid_levels: Optional[List[Tuple[Any, Any]]] = None     # (lo, hi) per level, set by attach
         self._ranges: Optional[np.ndarray] = None                      # (traces, 2): each one's lowest, highest
         self._file: Optional[h5py.File] = None
+        self.lease: Optional[Lease] = None
 
     def __mul__(self, f: float) -> "BigCurves":
         out = BigCurves(self.value, self.along, self.series, self.index, self.mode, self.factor * f)
         out.pyramid_levels, out._ranges, out._file = self.pyramid_levels, self._ranges, self._file
+        out.lease = self.lease
         return out
 
     def close(self) -> None:
-        if self._file is not None:
-            self._file.close()
-            self._file = None
+        """Let go of the summary (a closed view, another plot): deleted when no view shows it."""
+        self._file = None
+        if self.lease is not None:
+            self.lease.release()
 
     def trace(self, k: int) -> "BigTrace":
         return BigTrace(self, k)
@@ -313,6 +347,10 @@ class BigCurves:
     def what(self) -> str:
         return (f"summarising {self.value.name} ({self.traces:,} trace{'s' * (self.traces != 1)} of "
                 f"{self.points:,} points)")
+
+    def nbytes(self) -> int:
+        """What the curves would take in memory, drawn (the reason they are summarised)."""
+        return self.traces * self.points * BYTES_PER_CELL
 
     def build(self, f: h5py.File, budget: int, progress: Callable[[float], None]) -> None:
         """Make the summary into the open file `f` (reading stretches of points of every trace)."""
@@ -461,17 +499,16 @@ def histogram_cells(big: BigMap, most: int = 4_000_000) -> Tuple[np.ndarray, int
 
 
 class SummaryCache:
-    """The summaries kept on disk (one HDF5 file each), most recently used kept, up to `limit()`
-    bytes; and the summaries being made (`jobs`, by file)."""
+    """The summaries of the views open now: one temporary HDF5 file each in `folder`, shared by
+    every view of the same plot (`Lease`), deleted when the last lets go; and the summaries being
+    made (`jobs`, by file). Nothing is kept between openings (20.19)."""
 
-    def __init__(self, folder: Path, limit: Callable[[], int]):
+    def __init__(self, folder: Path):
         self.folder = Path(folder)
-        self.limit = limit
         self.jobs: Dict[str, Job] = {}
         self._lock = threading.Lock()
         self._making: Dict[str, threading.Lock] = {}
-
-    # -- finding or making one ---------------------------------------------------------------
+        self._users: Dict[str, int] = {}                 # leases held, by summary
 
     @staticmethod
     def key(path: Any, version: str, big: Any) -> str:
@@ -479,8 +516,9 @@ class SummaryCache:
         return hashlib.sha1(text.encode("utf-8")).hexdigest()
 
     def summarise(self, path: Any, version: str, big: Any) -> Any:
-        """`big` (BigMap or BigCurves) with its summary: found on disk, or made now (reading the
-        file part by part; progress in `jobs[path]`, "cancelled" if cancelled)."""
+        """`big` (BigMap or BigCurves) with its summary and a lease on it: the one another view
+        of the same plot shows now, or made now (reading the file part by part; progress in
+        `jobs[path]`). Cancelled: an ExploreError with `again` (the page offers Try again)."""
         key = self.key(path, version, big)
         with self._lock:
             making = self._making.setdefault(key, threading.Lock())
@@ -492,7 +530,7 @@ class SummaryCache:
         return big
 
     def _open(self, key: str, big: Any) -> bool:
-        """Attach the summary `key` to `big` (kept open while it is shown); False if there is none."""
+        """Attach the summary `key` to `big`, with a lease; False if there is none."""
         p = self.folder / f"{key}.h5"
         if not p.exists():
             return False
@@ -500,24 +538,43 @@ class SummaryCache:
         try:
             f = h5py.File(p, "r")
             big.attach(f)
-        except (OSError, KeyError) as e:                # a damaged or old entry: made again
+        except (OSError, KeyError) as e:                # damaged (a crash while it was written): made again
             if f is not None:
                 f.close()
             self._remove(p)
             if p.exists():
-                raise _explore_error(f"the summary {p} can't be read ({e}) or removed; delete it, "
-                                     "or empty the summaries in Settings") from None
+                raise _explore_error(f"the summary {p} can't be read ({e}) or removed; close the viewer, "
+                                     "delete that file and open the data again") from None
             return False
-        try:
-            os.utime(p)                                  # recently used: kept longest
-        except OSError:
-            pass
+        with self._lock:
+            self._users[key] = self._users.get(key, 0) + 1
+        big.lease = Lease(self, key, f)
         return True
+
+    def _release(self, key: str) -> None:
+        with self._lock:
+            left = self._users.get(key, 0) - 1
+            if left > 0:
+                self._users[key] = left
+                return
+            self._users.pop(key, None)
+        # no view shows it: deleted (on Windows a handle still open elsewhere keeps it; it goes when
+        # another summary is let go, or at the viewer's exit)
+        self._remove(self.folder / f"{key}.h5")
+        self._remove_unused()
+
+    def _remove_unused(self) -> None:
+        for p in self.entries():
+            with self._lock:
+                making = self._making.get(p.stem)
+                used = p.stem in self._users or (making is not None and making.locked())
+            if not used:
+                self._remove(p)
 
     def _make(self, key: str, path: str, big: Any) -> None:
         self.folder.mkdir(parents=True, exist_ok=True)
         part = self.folder / f"{key}.part"
-        job = Job(path, big.what())
+        job = Job(path, big.what(), big.nbytes(), memory.shared().memory.free())
         with self._lock:
             self.jobs[path] = job
         said: List[str] = []
@@ -529,7 +586,16 @@ class SummaryCache:
             os.replace(part, self.folder / f"{key}.h5")
         except Cancelled:
             self._remove(part)
-            raise _explore_error("summarising this large data was cancelled") from None
+            e = _explore_error("not drawn: preparing it for drawing was cancelled")
+            e.again = True                               # the page offers Try again
+            raise e from None
+        except OSError as e:
+            # the temporary summary can't be written: most often a full disk (20.19)
+            self._remove(part)
+            raise _explore_error(
+                f"this data is larger than the memory LBD may use, so it is prepared for drawing in a temporary "
+                f"file in {self.folder}, and that file can't be written ({e}); {self._disk_free()} is free on that "
+                "disk. Free disk space there and open the file again") from None
         except BaseException:
             self._remove(part)
             raise
@@ -539,38 +605,41 @@ class SummaryCache:
                     del self.jobs[path]
         for message in said:                             # each said once, not once per strip
             warnings.warn(message, rnd.RenderWarning)
-        self.trim()
 
-    # -- size, trimming, emptying ------------------------------------------------------------
+    def _disk_free(self) -> str:
+        try:
+            return memory.size_text(shutil.disk_usage(self.folder).free)
+        except OSError:
+            return "an unknown amount"
+
+    # -- what is on disk -----------------------------------------------------------------------
 
     def entries(self) -> List[Path]:
         if not self.folder.is_dir():
             return []
-        return sorted(self.folder.glob("*.h5"), key=lambda p: p.stat().st_mtime)     # oldest first
+        return sorted(self.folder.glob("*.h5"))
 
     def size(self) -> int:
         return sum(p.stat().st_size for p in self.entries())
 
-    def trim(self) -> None:
-        """Remove the least recently used summaries while all of them take more than the limit
-        (one in use, open in a view, stays)."""
-        total = self.size()
-        for p in self.entries()[:-1]:
-            if total <= self.limit():
-                break
-            size = p.stat().st_size
-            if self._remove(p):
-                total -= size
+    def remove_leftovers(self) -> None:
+        """At the viewer's start: delete every summary left in the folder (a crash, a killed
+        viewer, or an older LBD that kept them)."""
+        if not self.folder.is_dir():
+            return
+        for p in list(self.folder.glob("*.h5")) + list(self.folder.glob("*.part")):
+            if not self._remove(p):
+                warnings.warn(f"the old summary {p} can't be deleted now (open in another program?); "
+                              "it is tried again when the viewer stops", rnd.RenderWarning)
 
-    def empty(self) -> Dict[str, int]:
-        """Remove every summary not in use now; returns {"removed": n, "kept": n in use}."""
-        removed = kept = 0
-        for p in self.entries():
-            if self._remove(p):
-                removed += 1
-            else:
-                kept += 1
-        return {"removed": removed, "kept": kept}
+    def close(self) -> None:
+        """At the viewer's exit: every summary deleted (views still open let go first)."""
+        with self._lock:
+            self._users.clear()
+        if not self.folder.is_dir():
+            return
+        for p in list(self.folder.glob("*.h5")) + list(self.folder.glob("*.part")):
+            self._remove(p)
 
     @staticmethod
     def _remove(p: Path) -> bool:
@@ -579,7 +648,7 @@ class SummaryCache:
             return True
         except FileNotFoundError:
             return True
-        except OSError:                                  # open in a view (Windows): removed another time
+        except OSError:                                  # still open (Windows): removed another time
             return False
 
     def progress(self) -> List[Dict[str, Any]]:
@@ -598,15 +667,16 @@ class SummaryCache:
 _shared: Dict[str, SummaryCache] = {}
 
 
-def configure(folder: Path, limit_gb: Callable[[], float]) -> SummaryCache:
-    """Set the viewer's summary cache up (server start)."""
-    _shared["cache"] = SummaryCache(folder, lambda: int(limit_gb() * memory.GB))
-    return _shared["cache"]
+def configure(folder: Path) -> SummaryCache:
+    """Set the viewer's summaries up (server start): leftovers in `folder` are deleted."""
+    _shared["cache"] = cache = SummaryCache(folder)
+    cache.remove_leftovers()
+    return cache
 
 
 def shared() -> SummaryCache:
     if "cache" not in _shared:
-        raise RuntimeError("the summary cache isn't set up (summaries.configure)")
+        raise RuntimeError("the summaries aren't set up (summaries.configure)")
     return _shared["cache"]
 
 

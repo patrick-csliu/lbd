@@ -74,7 +74,6 @@ export interface ExploreSettings {
 export interface MemorySettings {
   reserve_gb: number | null;
   maximum_gb: number | null;
-  summary_cache_gb: number;
   /** this computer, now (read-only) */
   total_gb: number | null;
   reserve_now_gb: number | null;
@@ -87,6 +86,9 @@ export interface SummaryJob {
   what: string;
   fraction: number;
   seconds: number;
+  /** the bytes the data would take in memory, and the bytes free (why it is summarised) */
+  need?: number;
+  free?: number;
 }
 
 /** Save as CSV (server: export.py, /api/explore/export-csv): the choices of the dialog. */
@@ -705,7 +707,8 @@ let token = "";
 export class ApiError extends Error {
   /** `ask`: reading this needs more than the free memory (server memory.need, 20.7/20.9): the page
    *  asks "Try anyway" (the same request again after permitOnce) or "Cancel" */
-  constructor(public status: number, message: string, public ask?: { need: number; free: number }) {
+  /** `again`: preparing large data was cancelled; the page offers Try again (20.19) */
+  constructor(public status: number, message: string, public ask?: { need: number; free: number }, public again?: boolean) {
     super(message);
   }
 }
@@ -737,15 +740,17 @@ async function send(method: string, path: string, body?: unknown, params?: Recor
   if (!r.ok) {
     let msg = `${r.status} ${r.statusText}`;
     let ask: { need: number; free: number } | undefined;
+    let again = false;
     try {
       const j = await r.json();
       if (j && typeof j.detail === "string") msg = j.detail;
       else if (j && j.detail) msg = JSON.stringify(j.detail);
       if (j && j.ask) ask = j.ask;
+      if (j && j.again) again = true;
     } catch {
       /* not JSON */
     }
-    throw new ApiError(r.status, msg, ask);
+    throw new ApiError(r.status, msg, ask, again);
   }
   return r;
 }
@@ -1164,12 +1169,11 @@ export const api = {
   remindUpdates: (choice: RemindChoice) => call<UpdatesState>("POST", "/api/updates/remind", { choice }),
   setLibrary: (changes: Partial<LibrarySettings>) => call<AppState>("PUT", "/api/settings", { library: changes }),
   setExplore: (changes: Partial<ExploreSettings>) => call<AppState>("PUT", "/api/settings", { explore: changes }),
-  setMemory: (changes: Partial<Pick<MemorySettings, "reserve_gb" | "maximum_gb" | "summary_cache_gb">>) =>
+  setMemory: (changes: Partial<Pick<MemorySettings, "reserve_gb" | "maximum_gb">>) =>
     call<AppState>("PUT", "/api/settings", { memory: changes }),
   // summaries of maps bigger than memory (summaries.py)
   summaries: () => call<{ making: SummaryJob[]; count: number; bytes: number }>("GET", "/api/summaries"),
   cancelSummary: (path: string) => call<{ ok: boolean }>("POST", "/api/summaries/cancel", { path }),
-  emptySummaries: () => call<{ removed: number; kept: number; count: number; bytes: number }>("POST", "/api/summaries/empty"),
 
   // ---- Library: the index of the data files under the open folders (library.py)
   libraryList: (query: LibraryQuery, offset: number, limit: number) => {

@@ -28,7 +28,7 @@ On Windows, the installed program is `lbd-view.exe` in the install folder. On Li
 | Style presets (`styles/<name>.lbd.json`) | `%APPDATA%\lbd\styles\` | `~/.config/lbd/styles/` | `~/Library/Application Support/lbd/styles/` |
 | Log of the installed app (`viewer.log`) | `%LOCALAPPDATA%\lbd\Logs\` | none; messages go to the terminal or the desktop session log | `~/Library/Logs/lbd/` (the app); with uv none, messages go to the terminal |
 | LBD's database: the remembered [Explore](explore.md#what-is-remembered-and-where) views (`catalog.sqlite`), the [Library](library.md#what-is-kept-and-where)'s index of your data files (`library.sqlite`, a cache: deleting it only means the files are read again), and the log of unexpected errors (`viewer.log`) | `%LOCALAPPDATA%\lbd\` | `~/.local/share/lbd/` | `~/Library/Application Support/lbd/` |
-| Summaries of maps and curves larger than memory (`summaries/`, a cache: emptied from **⚙**, made again when needed) | `%LOCALAPPDATA%\lbd\summaries\` | `~/.local/share/lbd/summaries/` | `~/Library/Application Support/lbd/summaries/` |
+| Summaries of maps and curves larger than memory (`summaries/`: temporary, while such a file is open; deleted when it closes) | `%LOCALAPPDATA%\lbd\summaries\` | `~/.local/share/lbd/summaries/` | `~/Library/Application Support/lbd/summaries/` |
 | Running-viewer lock (`server.json`) | `%LOCALAPPDATA%\Temp\lbd\` | `$XDG_RUNTIME_DIR/lbd/` | `~/Library/Caches/TemporaryItems/lbd/` |
 | Which folders are expanded in the Files sidebar's folder tree | the browser's site storage | the browser's site storage | the browser's site storage |
 

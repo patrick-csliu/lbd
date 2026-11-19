@@ -71,8 +71,8 @@ Esc, **×** or a click beside the dialog closes it. A link can open a section:
 
 A setting takes effect at once, except one that changes a lot, which asks first and says what will
 happen: how data files are edited (in place or copy and swap), reading each file's details (how many
-files), previews of every file (how many are drawn), less room for summaries than they take now, and
-emptying the picture cache or the summaries (how much is deleted). **Reset this section…** names
+files), previews of every file (how many are drawn), and emptying the picture cache (how much is
+deleted). **Reset this section…** names
 those it would switch. A risky memory limit is only warned about, under its field.
 
 | Section | Settings |
@@ -82,7 +82,7 @@ those it would switch. A risky memory limit is only warned about, under its fiel
 | **Library, Dates** | **Show dates in**: this computer's time zone (the default), another time zone, or as written in each file (see [Library](library.md)) |
 | **Files sidebar** | What the [Files sidebar](folders-and-files.md#the-files-sidebar) of Explore and Figure can list besides the Library selection: Folders, Starred, Recent. |
 | **Explore** | **Panels for a new file**; **When the data changes** (Follow the data or Keep the view: how a new panel starts, see [Follow the data](explore.md#when-the-data-changes-follow-the-data)); **New plots start with**: Grid on Curves, Show points on Curves, Grid on Scatter (on: a new plot starts with it; off: as the style says, or without points); **Size of points** (Show points' dots: Small, 3 screen pixels, or Large, 4; Explore only); **Kept when a file is opened again**; how many visible traces a vertical or horizontal cursor marks at its line, at most (more can make each cursor move slow) |
-| **Memory** | How much memory to leave free for the rest of the computer, an optional most to use, and how much disk the summaries of large data may take ([Large files](../getting-started/large-files.md#large-files-in-lbd-viewer)). |
+| **Memory** | How much memory to leave free for the rest of the computer, and an optional most to use ([Large files](../getting-started/large-files.md#large-files-in-lbd-viewer)). |
 | **About** | The viewer's version and the file format's. |
 | **Measurements** | What the status line of a file being measured shows (time left, percentage, points, the slow outer axes; or nothing), and a browser notification when a measurement finishes or stops while the viewer is in the background (off at first; the browser asks once) ([Writing while measuring](../getting-started/writing-while-measuring.md)). |
 

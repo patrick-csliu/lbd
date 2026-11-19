@@ -761,8 +761,8 @@ export default function ExploreView({
           reopenOnce(); // the picture is asked for again once it is open
           return;
         }
-        const q = memoryAsk(e, () => {
-          api.permitOnce(sid);
+        const q = memoryAsk(e, (permit) => {
+          if (permit) api.permitOnce(sid);
           dirty.current = true;
           request();
         });
@@ -1023,7 +1023,7 @@ export default function ExploreView({
     const keepView = followDataRef.current && byVersion ? null : wanted.current ?? initialViewRef.current;
     initialViewRef.current = null;
     const open = (quiet = false) => {
-      setStatus(quiet ? "Drawing…" : "Opening… (large files take a moment: the data is read and prepared once)");
+      setStatus(quiet ? "Drawing…" : "Opening… (large files take a moment: the data is read and prepared)");
       const s = specRef.current;
       openedSpecKey.current = JSON.stringify(s);
       const asked = versionRef.current;
@@ -1062,8 +1062,8 @@ export default function ExploreView({
           reopened.current = null;
           if (!cancelled) {
             const msg = e instanceof Error ? e.message : String(e);
-            const q = memoryAsk(e, () => {
-              api.permitOnce(info.path);
+            const q = memoryAsk(e, (permit) => {
+              if (permit) api.permitOnce(info.path);
               open();
             });
             if (q) setAsk(q);
@@ -1155,8 +1155,8 @@ export default function ExploreView({
           reopenOnce(); // opened again with these settings
           return;
         }
-        const q = memoryAsk(e, () => {
-          api.permitOnce(sid);
+        const q = memoryAsk(e, (permit) => {
+          if (permit) api.permitOnce(sid);
           openedSpecKey.current = JSON.stringify(before); // sent again (the effect below)
           setOpens((k) => k + 1);
         });
@@ -1786,7 +1786,7 @@ export default function ExploreView({
           onTry={() => {
             setAsk(null);
             setStatus("Drawing…");
-            ask.retry();
+            ask.retry(ask.kind === "memory");
           }}
           onCancel={() => {
             setAsk(null);

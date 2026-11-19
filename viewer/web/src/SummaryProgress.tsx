@@ -1,9 +1,15 @@
-// A map or curves bigger than the memory available are summarised once, reading the file part by part
-// (server: summaries.py, plan 6d). While Explore waits for that, this shows how far it is and
-// a Cancel button; the open (or new plot settings) request then answers "cancelled".
+// A map or curves bigger than the memory available are summarised each time they are opened, reading
+// the file part by part (server: summaries.py, plan 6d and 20.19). While Explore waits for that, this
+// says why (so nobody thinks it crashed), how far it is, the time left and a Cancel button; the open
+// (or new plot settings) request then answers "cancelled", and the panel offers Try again.
 
 import { useEffect, useState } from "react";
-import { api, SummaryJob } from "./api";
+import { api, formatBytes, SummaryJob } from "./api";
+
+/** "about 20 s left", "about 3 min left" */
+function timeLeft(seconds: number): string {
+  return seconds < 90 ? `about ${Math.max(1, Math.ceil(seconds))} s left` : `about ${Math.round(seconds / 60)} min left`;
+}
 
 export function SummaryProgress({ path }: { path: string }) {
   const [job, setJob] = useState<SummaryJob | null>(null);
@@ -33,11 +39,13 @@ export function SummaryProgress({ path }: { path: string }) {
   return (
     <div className="summary-progress" role="status">
       <div>
-        This data is larger than the memory available: {job.what}, once; the summary is kept for next time.
+        This file is larger than the memory LBD may use
+        {job.need ? ` (${formatBytes(job.need)}, ${formatBytes(job.free ?? 0)} free)` : ""}: preparing it for drawing ({job.what}). This
+        is done each time it is opened.
       </div>
-      <progress max={1} value={job.fraction} aria-label="Summary made so far" />
+      <progress max={1} value={job.fraction} aria-label="Prepared so far" />
       <span className="muted small">
-        {Math.round(job.fraction * 100)} %{left !== null ? `, about ${Math.ceil(left)} s left` : ""}
+        {Math.round(job.fraction * 100)} %{left !== null ? ` · ${timeLeft(left)}` : ""}
       </span>{" "}
       <button
         onClick={() =>

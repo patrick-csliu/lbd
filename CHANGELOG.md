@@ -144,6 +144,12 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   it may be disturbed." with **Try anyway** / **Cancel**. With a maximum set in Settings → Memory,
   more than it is refused, naming the setting; running out of memory anyway is a message. Before,
   these were refused (or, for an axis, failed when memory ran out).
+- **Summaries of large data are no longer kept**: a map or curves larger than the memory LBD may
+  use are prepared each time the file is opened, into a temporary file deleted when no tab or
+  panel shows it any more (and at the viewer's exit; leftovers at its start, including the
+  summaries an older LBD kept). The wait says why, with progress, the time left and Cancel (then
+  "not drawn", with Try again); a full disk is a message. Settings → Memory no longer has "Keep on
+  disk, up to" and "Summaries now".
 
 **For developers**
 

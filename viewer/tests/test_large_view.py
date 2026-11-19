@@ -165,7 +165,7 @@ def test_complex_operations_part_by_part_equal_whole(cube):
 
 def test_memory_settings(client):
     s = client.get("/api/state").json()["memory"]
-    assert s["reserve_gb"] is None and s["maximum_gb"] is None and s["summary_cache_gb"] == 20
+    assert s["reserve_gb"] is None and s["maximum_gb"] is None
     r = client.put("/api/settings", json={"memory": {"maximum_gb": 8, "reserve_gb": 3}})
     r.raise_for_status()
     assert r.json()["memory"]["maximum_gb"] == 8
@@ -221,13 +221,13 @@ def test_a_map_bigger_than_memory_is_drawn_from_its_summary(client, big, monkeyp
     assert by_summary == whole                                        # the same picture
 
 
-def test_a_summary_is_found_again_and_made_again_when_the_file_changes(client, big, monkeypatch):
+def test_a_summary_is_shared_while_open_and_made_again_when_the_file_changes(client, big, monkeypatch):
     path, _ = big
     little_room(monkeypatch)
-    picture(client, path, MAP)
+    picture(client, path, MAP)                                         # still open: its summary shared
     seen = reads(monkeypatch)
     picture(client, path, MAP)
-    assert not any(n > 1_000_000 for _, n in seen)                    # no strips read: found on disk
+    assert not any(n > 1_000_000 for _, n in seen)                    # no strips read: the open one
     assert len(summaries.shared().entries()) == 1
     picture(client, path, {**MAP, "complex": "phase"})                # another drawing: another summary
     assert len(summaries.shared().entries()) == 2
@@ -304,27 +304,10 @@ def test_making_a_summary_shows_progress_and_can_be_cancelled(client, big, monke
     assert making and making[0]["path"] == str(path.resolve()) and "1,001 × 1,201 cells" in making[0]["what"]
     client.post("/api/summaries/cancel", json={"path": str(path)}).raise_for_status()
     t.join(10)
-    assert answer["r"].status_code == 400 and "cancelled" in answer["r"].json()["detail"]
+    assert answer["r"].status_code == 400 and "cancelled" in answer["r"].json()["detail"] and answer["r"].json()["again"]
     assert client.get("/api/summaries").json()["making"] == []
     assert not list(summaries.shared().folder.glob("*.part")) and summaries.shared().entries() == []
     assert client.post("/api/summaries/cancel", json={"path": str(path)}).status_code == 404
-
-
-def test_the_summary_cache_is_trimmed_and_emptied(client, big, monkeypatch):
-    path, _ = big
-    little_room(monkeypatch)
-    for mode in ("db", "phase", "real"):
-        sid, _, _ = picture(client, path, {**MAP, "complex": mode})
-        client.delete(f"/api/explore/{sid}")
-    c = summaries.shared()
-    sizes = [p.stat().st_size for p in c.entries()]
-    assert len(sizes) == 3
-    gb = (sizes[0] + sizes[1]) * 1.01 / GB                            # room for two
-    client.put("/api/settings", json={"memory": {"summary_cache_gb": gb}}).raise_for_status()
-    assert len(c.entries()) == 2
-    assert client.get("/api/summaries").json()["count"] == 2
-    out = client.post("/api/summaries/empty").json()
-    assert out["removed"] == 2 and out["count"] == out["bytes"] == 0 and c.entries() == []
 
 
 def test_a_summary_made_in_several_passes_gives_the_same_means(client, big, monkeypatch):
@@ -484,7 +467,7 @@ def test_what_summarised_curves_cant_show_asks_to_read_them_whole(client, long_t
     assert r.status_code == 409 and "Operations on data shown from a summary" in r.json()["detail"]
 
 
-def test_a_curve_summary_made_in_several_passes_is_found_again(client, long_traces, monkeypatch):
+def test_a_curve_summary_made_in_several_passes_is_shared_while_open(client, long_traces, monkeypatch):
     from lbd.plot.reduce import CurvePyramid
 
     path, y = long_traces
@@ -500,8 +483,10 @@ def test_a_curve_summary_made_in_several_passes_is_found_again(client, long_trac
         for (xa, ya), (xb, yb) in zip(a, b):
             np.testing.assert_array_equal(xa, xb)
             np.testing.assert_allclose(yb, ya, rtol=1e-6)
-    client.delete(f"/api/explore/{sid}")
     seen = reads(monkeypatch)
-    picture(client, path, CURVES)
-    assert max((n for _, n in seen), default=0) < 30001 * 16        # found on disk: nothing made again
+    sid2, _, _ = picture(client, path, CURVES)
+    assert max((n for _, n in seen), default=0) < 30001 * 16        # the open one: nothing made again
     assert len(summaries.shared().entries()) == 1
+    client.delete(f"/api/explore/{sid}")
+    client.delete(f"/api/explore/{sid2}")
+    assert summaries.shared().entries() == []                         # closed: nothing kept (20.19)

@@ -34,7 +34,7 @@ def made_up(monkeypatch, tmp_path, available=0, maximum=None):
     system = Made(available)
     m = Memory(maximum=maximum, system=system, always_whole=0)
     monkeypatch.setitem(memory._shared, "cache", PartCache(m))
-    monkeypatch.setitem(summaries._shared, "cache", summaries.SummaryCache(tmp_path / "summaries", lambda: GB))
+    monkeypatch.setitem(summaries._shared, "cache", summaries.SummaryCache(tmp_path / "summaries"))
     return system, m
 
 

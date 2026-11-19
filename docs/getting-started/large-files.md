@@ -119,11 +119,20 @@ The viewer decides by itself, by the memory the computer has free **now**:
 - **A bigger value** is read by part: only the map or the curves on screen. Parts already read
   are kept while memory is free (moving a slider back is instant) and the next slider positions
   are read ahead; when other programs need the memory, the oldest parts are dropped.
-- **A single map or set of curves that doesn't fit at all** is *summarised* once: the viewer
-  reads the file part by part (with a progress bar and **Cancel**) and keeps, for blocks of
-  cells or points, their highest, lowest and mean value, on disk. The next time the same plot
-  opens at once. Zooming in reads only the part of the file in view, so you always see the
-  stored numbers when you are close enough.
+- **A single map or set of curves that doesn't fit at all** is *summarised* when it is opened:
+  the viewer reads the file part by part and writes, for blocks of cells or points, their
+  highest, lowest and mean value into a temporary file in LBD's data folder (it can't stay in
+  memory: the data is larger than memory). Zooming in reads only the part of the file in view,
+  so you always see the stored numbers when you are close enough.
+
+**Prepared each time it opens; nothing is kept.** Reading a whole large file takes a while (about
+as long as copying it), so while it is prepared the plot says why, how far it is and the time
+left, e.g. *"This file is larger than the memory LBD may use (12 GB, 8 GB free): preparing it for
+drawing … 45 % · about 1 min left"*, with **Cancel** (the plot then says it was not drawn, with
+**Try again**). Several tabs or panels showing the same plot share one summary; it is deleted when
+the last of them closes (or shows another plot), and all of them when the viewer stops; any left
+after a crash are deleted when it starts. If the temporary file can't be written (a full disk), a
+message says so and how much is free there.
 
 What works on summarised data:
 
@@ -157,10 +166,8 @@ and slows down (a measurement running on it too), or the system stops the viewer
 
 - **Leave free**: memory never used by LBD (empty: 0; the viewer uses what the computer reports
   as available, and the system makes room by moving idle programs to disk);
-- **Use at most**: an optional limit for LBD's data;
-- **Summaries of large data on disk**: how much disk the summaries may take (20 GB; the least
-  recently used are removed first), and **Empty** to remove them now. Summaries are made again
-  when needed; a changed file gets a new one.
+- **Use at most**: an optional limit for LBD's data (with it, reading more than it is refused;
+  without, more than the free memory asks first).
 
 When a plot is summarised only because little memory is free now (it would fit in the
 computer's memory), the viewer says so once, with how much is free: close other programs and

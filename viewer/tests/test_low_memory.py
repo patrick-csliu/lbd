@@ -24,7 +24,7 @@ def no_free_memory(monkeypatch, tmp_path, always_whole=memory.ALWAYS_WHOLE, tota
     monkeypatch.setattr(memory, "axes_bytes", lambda path: 0)
     m = Memory(system=lambda: (total, 0), always_whole=always_whole)
     monkeypatch.setitem(memory._shared, "cache", PartCache(m))
-    monkeypatch.setitem(summaries._shared, "cache", summaries.SummaryCache(tmp_path / "summaries", lambda: GB))
+    monkeypatch.setitem(summaries._shared, "cache", summaries.SummaryCache(tmp_path / "summaries"))
     return m
 
 

@@ -238,7 +238,7 @@ def test_a_value_bigger_than_memory_steps_through_its_slider(viewer, new_page, m
 
 def test_a_map_and_curves_bigger_than_memory_are_shown_from_their_summary(viewer, new_page, monkeypatch):
     """Plan 6d B: with little memory (a fake), a 300 × 400 map and 30 traces of 5000 points are
-    summarised once (kept on disk); a click still reads the exact stored number."""
+    summarised when opened (on disk while shown, 20.19); a click still reads the exact stored number."""
     from lbd_viewer import memory, summaries
 
     system = lambda: (4 * memory.GB, 100_000)                      # 100 kB of room
@@ -264,7 +264,7 @@ def test_a_map_and_curves_bigger_than_memory_are_shown_from_their_summary(viewer
     expect(explore(page).locator(".explore-pick")).to_contain_text("7 at x = ")
     meta = frames(page, lambda: row(page, "long.lbd").dblclick())
     assert meta["ylim"][0] < 0 and meta["ylim"][1] > 29                   # every trace's range, from the summary
-    assert len(summaries.shared().entries()) == 2
+    assert 1 <= len(summaries.shared().entries()) <= 2                 # the map's goes when its view does
 
 
 def test_a_file_opened_again_keeps_its_colours_not_its_zoom_or_cursors(sweep, viewer, cfg, new_page):

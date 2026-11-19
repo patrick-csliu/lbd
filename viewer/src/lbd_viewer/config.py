@@ -56,9 +56,9 @@ LIBRARY_DEFAULTS: Dict[str, Any] = {"read_headers": True, "notice_seen": False, 
                                     "date_zone": "local", "card_main": "title", "card_fields": ["date"],
                                     "data_file_edits": "in_place"}
 # Memory for data (plan 6d, memory.py): what to leave free for the rest of the computer (None:
-# automatic, max(2 GB, 10% of RAM)), the most LBD may use (None: no maximum), and the disk cache
-# of large maps' and curves' summaries. In GB.
-MEMORY_DEFAULTS: Dict[str, Any] = {"reserve_gb": None, "maximum_gb": None, "summary_cache_gb": 20.0}
+# none), and the most LBD may use (None: no maximum). In GB. (Summaries of large data are no
+# longer kept, 20.19: a "summary_cache_gb" from an older LBD is ignored.)
+MEMORY_DEFAULTS: Dict[str, Any] = {"reserve_gb": None, "maximum_gb": None}
 # Files being measured (plan 9, live.py): show the progress at all, and each of its parts; a
 # browser notification when a measurement finishes or stops while the page is in the background.
 MEASUREMENTS_DEFAULTS: Dict[str, Any] = {"progress": True, "time": True, "percent": True, "points": True,
@@ -337,8 +337,7 @@ class Config:
             return s["library"]
 
     def set_memory(self, changes: Dict[str, Any]) -> Dict[str, Any]:
-        """Change the memory settings (reserve_gb, maximum_gb: a number or None; summary_cache_gb);
-        returns them all."""
+        """Change the memory settings (reserve_gb, maximum_gb: a number or None); returns them all."""
         unknown = sorted(set(changes) - set(MEMORY_DEFAULTS))
         if unknown:
             raise ConfigError(f"unknown memory setting(s) {unknown}; known: {sorted(MEMORY_DEFAULTS)}")
@@ -534,9 +533,6 @@ def _check_memory(memory: Dict[str, Any]) -> Dict[str, Any]:
         x = memory.get(key)
         if x is not None and (isinstance(x, bool) or not isinstance(x, (int, float)) or x < 0):
             raise ConfigError(f"memory setting '{key}' must be a number of GB (≥ 0) or empty (automatic), not {x!r}")
-    x = memory.get("summary_cache_gb")
-    if isinstance(x, bool) or not isinstance(x, (int, float)) or x < 0:
-        raise ConfigError(f"memory setting 'summary_cache_gb' must be a number of GB (≥ 0), not {x!r}")
     return {k: (None if memory[k] is None else float(memory[k])) for k in MEMORY_DEFAULTS}
 
 

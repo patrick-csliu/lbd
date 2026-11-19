@@ -248,6 +248,7 @@ class ExploreSession:
         """Show other plot settings (values, kind, axes, slices, complex mode). The data already
         read is kept; values not read yet are read now."""
         self.asked = dict(spec)                       # as asked (a resolved spec leaves out e.g. series "none")
+        held = self._summaries()                      # let go once the new plot is set up (20.19)
         with warnings.catch_warnings():               # the same checks run again on the loaded data
             warnings.simplefilter("ignore", rnd.RenderWarning)
             resolved = rnd.resolve_spec(self.header, spec, warn_unused=False)
@@ -275,7 +276,7 @@ class ExploreSession:
                 if new["y"] in v.axes and new["x"] in v.axes and summaries.too_big(shape):
                     if not self.summarise:
                         raise ExploreError(f"this map has {shape[0]:,} × {shape[1]:,} cells, too many for a preview; "
-                                           "open it in Explore (it is summarised once, then kept)")
+                                           "open it in Explore (it is prepared each time it is opened)")
                     big = summaries.shared().summarise(
                         self.path, self.version, summaries.BigMap(v, new["x"], new["y"], new["index"], new["complex"]))
         except summaries.NothingToShrink:
@@ -319,6 +320,19 @@ class ExploreSession:
         self.eq_state: Dict[str, Dict[str, str]] = {}
         self.settings: Dict[str, Any] = {}               # view settings (apply), reset with the plot
         self._build()
+        for big in held:                                 # the summaries the old plot showed: gone unless shown again
+            big.close()
+
+    def _summaries(self) -> List[Any]:
+        """The summarised map or curves this view shows (each holds a lease on its summary)."""
+        out = []
+        for model in {id(m): m for m in (getattr(self, "base_model", None), getattr(self, "model", None))}.values():
+            if isinstance(getattr(model, "z", None), summaries.BigMap):
+                out.append(model.z)
+            lines = getattr(model, "lines", None)
+            if lines and isinstance(lines[0][0], summaries.BigTrace):
+                out.append(lines[0][0].curves)
+        return out
 
     @_locked
     def extend(self, version: str) -> bool:
@@ -416,8 +430,8 @@ class ExploreSession:
             return None
         what = f"these curves have {traces:,} × {points:,} points, more than the memory available"
         if not self.summarise:
-            raise ExploreError(f"{what}: too many for a preview; open the file in Explore (they are summarised "
-                               "once, then kept)")
+            raise ExploreError(f"{what}: too many for a preview; open the file in Explore (they are prepared "
+                               "each time it is opened)")
         if spec["x"] in self.data.values:
             raise ExploreError(f"{what}; show them against an axis, not against a value")
         whole = ("several values in one plot" if len(spec["values"]) > 1 else
@@ -1691,12 +1705,8 @@ class ExploreSession:
         session then gets ExploreClosed."""
         with self.lock, rnd.RENDER_LOCK:
             self.fig = None
-            for model in {id(m): m for m in (getattr(self, "base_model", None), getattr(self, "model", None))}.values():
-                if isinstance(getattr(model, "z", None), summaries.BigMap):
-                    model.z.close()
-                lines = getattr(model, "lines", None)
-                if lines and isinstance(lines[0][0], summaries.BigTrace):
-                    lines[0][0].curves.close()
+            for big in self._summaries():               # deleted when no other view shows it (20.19)
+                big.close()
 
 
 class Sessions:

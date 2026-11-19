@@ -62,8 +62,6 @@ export const SECTIONS: { id: SettingsSection; title: string; settings: { id: str
     settings: [
       { id: "memory.reserve_gb", name: "Leave free", words: "ram memory gb reserve limit" },
       { id: "memory.maximum_gb", name: "Use at most", words: "ram memory gb maximum limit" },
-      { id: "memory.summary_cache_gb", name: "Summaries kept on disk, up to", words: "large data maps cache gb disk" },
-      { id: "memory.summaries", name: "Summaries now", words: "empty clear cache disk" },
     ],
   },
   {
@@ -120,7 +118,6 @@ const BIG_SETTINGS: [string, (to: unknown) => string][] = [
   ["library.read_headers", (to) => (to ? "Read each file's details: on (every file is read; in cloud storage, downloaded)" : "Read each file's details: off")],
   ["library.previews", (to) => (to === "all" ? "Previews of every file, drawn in the background" : `Previews: ${String(to)}`)],
   ["library.data_file_edits", (to) => `Edit data files: ${EDIT_TEXTS[to as DataFileEdits]?.name.toLowerCase() ?? String(to)}`],
-  ["memory.summary_cache_gb", (to) => `Summaries kept on disk, up to ${String(to)} GB (fewer may be deleted)`],
 ];
 
 export function SettingsDialog({

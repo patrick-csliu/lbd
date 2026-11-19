@@ -27,7 +27,7 @@ def test_config_settings_roundtrip(tmp_path):
                                           "sidebar_layout": "two", "sidebar_main": "title",
                                           "sidebar_fields": ["date", "sweep", "project", "tags"], "date_zone": "local", "card_main": "title", "card_fields": ["date"],
                                           "data_file_edits": "in_place"},
-                              "memory": {"reserve_gb": None, "maximum_gb": None, "summary_cache_gb": 20.0},
+                              "memory": {"reserve_gb": None, "maximum_gb": None},
                               "measurements": {"progress": True, "time": True, "percent": True, "points": True,
                                                "axes": True, "notify": False}, "explore": {"line_traces": 20, "new_panels": 1, "looks": {"curve": {"grid": False, "points": False}, "scatter": {"grid": False}}, "keep": {
                                   "panels": True, "plot": True, "traces": True, "colours": True, "limits": True,
