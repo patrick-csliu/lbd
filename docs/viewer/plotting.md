@@ -121,23 +121,21 @@ These changes are not saved until you use **Save this view to the file**
 
 Scatter has the same **Colour by** and **All of …** as Explore, plus **Grid** and **Equal axes** (under
 Display, as for curves; Equal axes starts off). In Figure, **Colour by** can also
-be another value with the same axes. **Histograms beside the plot** adds a histogram of the points in the
-figure's limits above and to the right of the plot, on its axes; a legend then goes under the figure. Their
-size and opacity are in the style (`figure.axes.scatter`, `sides_size_mm`, `sides_alpha`).
+be another value with the same axes. The histograms beside the plot are Explore's (they are computed;
+figures draw the stored numbers).
 
 A figure is exact: it always draws its markers, however many (above 5000 they are stored as a picture inside
 SVG and PDF files). The points per pixel are only Explore's way of showing very many.
 
-## Histogram
+## Computed plots are Explore's
 
-**Histogram** counts how many numbers fall in each bin. It has the controls it has in Explore: **Colour by**
-(an outline per step of one axis, or None), **All of …** for each other axis (unticked: a slider), **Bins**
-(empty: Auto), **Draw** (Bars or Outline), **Vertical axis** (Count, Fraction or Density) and **Log y**. Values
-of the same unit can be ticked together, as outlines. Complex values are counted after **Complex data as**.
-
-A large file is read part by part while the figure is drawn. The bars' opacity and the outlines' width are
-in the style (`figure.axes.histogram`). A saved view keeps all of this; a viewer older than this version
-says it can't draw the saved view and uses its own default plot.
+A figure draws the stored numbers. What computes new numbers from them is in Explore only: a
+**Histogram**, a bar's statistic over **All** (**Bar shows**) and its **Error bars**, a matrix's **Row
+sums**, the histograms beside a scatter plot. The Figure page doesn't offer them; a file whose saved
+view uses one is drawn without it, with a message (the file keeps it, so Explore still shows it),
+and **Open in Figure** from a histogram opens the file's figure and says why. To put a statistic in a
+figure, compute it in Python and draw it with `lbd.plot`'s style: see
+[Plotting from Python](../python/plotting.md).
 
 ## What happens when you change the plot type
 

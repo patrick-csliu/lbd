@@ -123,19 +123,17 @@ def test_click_reads_the_bin_and_two_cursors_the_count_between(viewer, new_page)
     expect(between.locator("tbody tr").nth(1)).to_contain_text("excited")
 
 
-def test_open_in_figure_keeps_the_choices(viewer, new_page):
+def test_open_in_figure_from_a_histogram_opens_the_files_figure_and_says_why(viewer, new_page):
+    """Plan 20.18: a histogram is computed, so figures don't draw it; Open in Figure opens the file's
+    figure on the Figure page (no error) and says why."""
     shots(viewer)
     page = new_page("Explore")
     view, _ = open_histogram(page)
-    frames(page, lambda: view.get_by_label("Bins").fill("7"))
-    frames(page, lambda: view.get_by_label("Vertical axis").select_option("fraction"))
     view.get_by_role("button", name="Open in Figure").first.click()
+    expect(page.locator(".toast")).to_contain_text("Histograms aren't drawn on the Figure page")
     figure = page.locator("main:not([hidden]) .tab-body:not([hidden])")
-    expect(figure.get_by_label("Plot type")).to_have_value("histogram")
-    expect(figure.get_by_label("Colour by")).to_have_value("state")
-    expect(figure.get_by_label("Bins")).to_have_value("7")
-    expect(figure.get_by_label("Vertical axis")).to_have_value("fraction")
-
+    expect(figure.get_by_label("Plot type")).not_to_have_value("histogram")
+    expect(figure.locator(".error-box")).to_have_count(0)
 
 def rendered(page, action, quiet_ms=500):
     """Do `action` and return the answer of the last figure it brings."""
@@ -166,27 +164,23 @@ def figure_of(page, name="iq.lbd"):
     return page.locator("main:not([hidden]) .tab-body:not([hidden])")
 
 
-def test_histogram_on_the_figure_page(viewer, new_page):
+def test_the_figure_page_offers_no_histogram(viewer, new_page):
+    """Plan 20.18: the Figure page's plot types don't include Histogram (Explore's do)."""
     shots(viewer)
     page = new_page()
-    figure = figure_of(page)
-    expect(figure.get_by_label("Colour by")).to_have_value("state")
-    rendered(page, lambda: figure.get_by_label("Colour by").select_option("none"))
-    expect(figure.get_by_label("Draw", exact=True)).to_be_enabled()
-    rendered(page, lambda: figure.get_by_label("Bins").fill("5"))
-    answer = rendered(page, lambda: figure.get_by_label("Vertical axis").select_option("density"))
-    assert answer["spec"]["options"] == {"bins": 5, "hist_style": "bars", "hist_y": "density"}
-    assert answer["spec"]["color"] == "none"
-    expect(figure.get_by_label("Horizontal axis")).to_have_count(0)
-    expect(figure.get_by_text("Log x")).to_have_count(0)
+    rendered(page, lambda: row(page, "iq.lbd").dblclick())
+    figure = page.locator("main:not([hidden]) .tab-body:not([hidden])")
+    options = figure.get_by_label("Plot type").locator("option").all_inner_texts()
+    assert options and not any("Histogram" in o for o in options)
 
-
-def test_style_changes_the_histogram(viewer, new_page):
+def test_a_style_setting_for_histograms_is_refused_on_the_figure_page(viewer, new_page):
+    """Plan 20.18: histograms left the figure style; typing their old setting is an error that names it."""
     shots(viewer)
     page = new_page()
-    figure = figure_of(page)
-    rendered(page, lambda: figure.get_by_label("Colour by").select_option("none"))
+    rendered(page, lambda: row(page, "iq.lbd").dblclick())
+    figure = page.locator("main:not([hidden]) .tab-body:not([hidden])")
     figure.get_by_role("button", name="Style changes for this file (JSON)").click()
     figure.locator("textarea").first.fill('{"figure": {"axes": {"histogram": {"fill_alpha": 0.25}}}}')
-    answer = rendered(page, lambda: figure.get_by_role("button", name="Apply").first.click())
-    assert "opacity: 0.25" in answer["svg"]
+    with page.expect_response(lambda r: r.url.endswith("/api/render")) as answer:
+        figure.get_by_role("button", name="Apply").first.click()
+    assert answer.value.status == 400 and "histogram" in answer.value.text()

@@ -36,7 +36,9 @@ from lbd.io import _warn
 
 from .units import normalize_prefix
 
-STYLE_VERSION = 2
+STYLE_VERSION = 3
+OLDEST_STYLE_VERSION = 2   # files of style version 2 are read as they are (version 3 dropped the
+                           # side-histogram and histogram settings: Explore only, plan 20.18)
 STYLE_SUFFIX = ".lbd.json"
 OKABE_ITO = ["#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9", "#F0E442", "#000000"]
 # The default colour cycle: Okabe-Ito (colour-blind safe), ordered so the first colours also differ
@@ -222,8 +224,6 @@ class ScatterStyle(_Model):
     alpha: float = Field(0.6, ge=0, le=1, description="Opacity")
     edgecolor: Color = Field("none", description="Marker edge colour, or none")
     edgewidth_pt: float = Field(0.0, ge=0, le=5, description="Marker edge width")
-    sides_size_mm: float = Field(14.0, gt=0, le=100, description="Height of the histograms beside the plot")
-    sides_alpha: float = Field(0.7, ge=0, le=1, description="Opacity of their bars")
 
 
 class ColorbarStyle(_Model):
@@ -271,13 +271,6 @@ class Bars3dStyle(_Model):
     phase_cmap: Cmap = Field("twilight", description="Colour map of a phase: a cyclic one")
 
 
-class HistogramStyle(_Model):
-    """Histograms (`figure.axes.histogram`).
-    """
-    fill_alpha: float = Field(0.8, ge=0, le=1, description="Opacity of filled bars")
-    line_width: float = Field(1.25, gt=0, description="Width of outlines, in points")
-
-
 class AxesStyle(_Model):
     """The plotting area, matplotlib's Axes (`figure.axes`): frame, axes, grid, legend, colours and plotted elements.
     """
@@ -297,7 +290,6 @@ class AxesStyle(_Model):
     matrix: MatrixStyle = Field(default_factory=MatrixStyle, description="Matrix: cells with their numbers")
     bars: BarsStyle = Field(default_factory=BarsStyle, description="Bars")
     bars3d: Bars3dStyle = Field(default_factory=Bars3dStyle, description="3D bars")
-    histogram: HistogramStyle = Field(default_factory=HistogramStyle, description="Histograms")
     image: ImageStyle = Field(default_factory=ImageStyle, description="Heat maps and colour scales")
 
     @field_validator("xaxis", "yaxis")
@@ -376,7 +368,7 @@ class Style(_Model):
     >>> s.figure.width_mm = 170
     >>> s.save("thesis-wide.lbd.json")
     """
-    lbd_style: int = Field(STYLE_VERSION, ge=1, description="Style format version (2)")
+    lbd_style: int = Field(STYLE_VERSION, ge=1, description="Style format version (3)")
     name: Optional[str] = Field(None, description="Name of the style (presets and style files)")
     description: str = Field("", description="Free text, e.g. what the style is for")
     figure: FigureStyle = Field(default_factory=FigureStyle, description="The figure and everything in it")
@@ -388,8 +380,8 @@ class Style(_Model):
     @field_validator("lbd_style")
     @classmethod
     def _version(cls, v: int) -> int:
-        if v < STYLE_VERSION:
-            raise ValueError(f"style version {v} is not supported (expected {STYLE_VERSION})")
+        if v < OLDEST_STYLE_VERSION:
+            raise ValueError(f"style version {v} is not supported (expected {OLDEST_STYLE_VERSION} to {STYLE_VERSION})")
         if v > STYLE_VERSION:
             _warn(f"this style was made for a newer LBD (style version {v}, this LBD reads {STYLE_VERSION}); "
                   "settings it doesn't know are ignored", StyleWarning)

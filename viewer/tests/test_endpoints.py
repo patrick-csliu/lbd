@@ -613,14 +613,15 @@ def test_a_settings_section_is_reset(client):
     assert client.post("/api/settings/reset", json={"section": "nope"}).status_code == 400
 
 
-def test_figure_draws_a_histogram(client, data_dir):
+def test_figure_refuses_a_histogram_and_a_saved_one_says_so(client, data_dir):
+    """Plan 20.18: histograms are Explore only. Asked for on the Figure page: a 400 saying what to do;
+    a saved histogram view: the automatic plot type, with a warning."""
     d = lbd.Dataset()
     d.add_axis("t", np.arange(5.0))
     d.add_value("x", np.arange(5.0), axes="t", unit="V")
     d.save(data_dir / "h.lbd")
     r = client.post("/api/render", json={"path": str(data_dir / "h.lbd"), "spec": {"kind": "histogram", "options": {"bins": 3}}})
-    r.raise_for_status()
-    body = r.json()
-    assert body["spec"]["kind"] == "histogram" and body["svg"].startswith("<?xml") and not body["warnings"]
-    r = client.post("/api/render", json={"path": str(data_dir / "h.lbd"), "spec": {"kind": "histogram", "options": {"bins": 1}}})
-    assert r.status_code == 400 and "bins must be" in r.text
+    assert r.status_code == 400 and "histograms aren't drawn in figures" in r.text and "Explore" in r.text
+    lbd.set_plot(data_dir / "h.lbd", spec={"kind": "histogram"})
+    body = client.post("/api/render", json={"path": str(data_dir / "h.lbd")}).json()
+    assert body["spec"]["kind"] == "curve" and any("saved view is a histogram" in w for w in body["warnings"])

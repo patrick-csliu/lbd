@@ -66,19 +66,13 @@ function ScatterControls({ info, resolved, update, page }: KindControlsProps) {
   );
 }
 
-/** How a scatter plot looks: equal axes, histograms beside it (Display, 16.47). */
+/** How a scatter plot looks: grid, equal axes (Display, 16.47; the histograms beside it are
+ * Explore's strips, 20.18). */
 function ScatterDisplay(props: KindControlsProps) {
-  const { resolved, update, page } = props;
   return (
     <>
       <GridTick {...props} />
       <EqualAxes {...props} />
-      {page === "figure" && (
-        <label className="check" title="Histograms of the points in the figure's limits, above and beside the plot">
-          <input type="checkbox" checked={!!resolved.options?.sides} onChange={(e) => update({ options: { ...(resolved.options ?? {}), sides: e.target.checked } })} />
-          Histograms beside the plot
-        </label>
-      )}
     </>
   );
 }

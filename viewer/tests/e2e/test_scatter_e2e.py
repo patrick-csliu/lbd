@@ -194,15 +194,12 @@ def test_figure_scatter_slider_and_all(viewer, new_page):
     expect(figure.get_by_role("slider")).to_have_count(0)
 
 
-def test_histograms_beside_the_plot_on_the_figure_page(viewer, new_page):
+def test_the_figure_page_has_no_histograms_beside_the_plot(viewer, new_page):
+    """Plan 20.18: the histograms beside a scatter plot are computed: Explore's strips only."""
     shots(viewer)
     page = new_page()
     rendered(page, lambda: row(page, "iq.lbd").dblclick())
-    rendered(page, lambda: plot_type(page).select_option("scatter"))
-    figure = page.locator("main:not([hidden]) .tab-body:not([hidden])")
-    answer = rendered(page, lambda: figure.get_by_role("checkbox", name="Histograms beside the plot").click())
-    assert answer["spec"]["options"]["sides"] is True
-
+    expect(page.get_by_text("Histograms beside the plot")).to_have_count(0)
 
 def test_scatter_offers_its_three_operations(viewer, new_page):
     """16.50 / 16.8: the page lists exactly what the server offers for Scatter."""

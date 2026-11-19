@@ -9,6 +9,7 @@ import pytest
 pytest.importorskip("matplotlib")
 
 import lbd  # noqa: E402
+import lbd.plot as lp  # noqa: E402
 from lbd.plot import render as rnd  # noqa: E402
 from lbd.plot.render import RenderError, RenderWarning, resolve_spec  # noqa: E402
 from lbd.plot.style import Style, from_dict  # noqa: E402
@@ -605,7 +606,7 @@ def test_histogram_saved_view_round_trip(tmp_path):
     spec = rnd.resolve_spec(back, None)
     assert spec["kind"] == "histogram" and spec["color"] == "state" and spec["all"] == ["shot"]
     assert spec["options"] == {"bins": 12, "hist_style": "bars", "hist_y": "fraction"}
-    png, _ = rnd.render_dataset(back, None, Style(), fmt="png")
+    png, _ = rnd.render_dataset(back, None, Style(), fmt="png", figure=False)
     assert png[:4] == b"\x89PNG"
 
 
@@ -624,7 +625,7 @@ def test_histogram_export_formats(fmt):
     d = lbd.Dataset()
     d.add_axis("t", np.arange(5.0))
     d.add_value("x", np.arange(5.0), axes="t")
-    data, _ = rnd.render_dataset(d, {"kind": "histogram"}, Style(), fmt=fmt)
+    data, _ = rnd.render_dataset(d, {"kind": "histogram"}, Style(), fmt=fmt, figure=False)
     assert len(data) > 500
 
 
@@ -660,3 +661,74 @@ def test_show_points_must_be_true_or_false():
     d.plot = {"kind": "curve", "values": ["T"], "options": {"points": 1}}
     with pytest.warns(RenderWarning, match="points must be true or false; using the default instead"):
         assert "points" not in resolve_spec(d, {}).get("options", {})
+
+
+def _explore_plot(data, kind=None, values=None, style=None, **spec):
+    """Draw as Explore does: computed plots (statistics, histograms, row sums, side histograms)
+    are Explore only (plan 20.18), so these tests draw without the figure filter of lp.plot."""
+    import lbd.plot as lp
+    from lbd.plot import render as _rnd
+    from lbd.plot.style import Style as _Style
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+    full = dict(spec)
+    if kind:
+        full["kind"] = kind
+    if values is not None:
+        full["values"] = [values] if isinstance(values, str) else list(values)
+    s = lp.load_style(style) if style is not None and not isinstance(style, _Style) else (style or _Style())
+    d = _rnd.flat(data)
+    import matplotlib
+    with _rnd.RENDER_LOCK, matplotlib.rc_context(s.to_rcparams()):
+        fig, _ = _rnd.build_figure(d, _rnd.resolve_spec(d, full), s)
+    FigureCanvasAgg(fig)                                  # drawn on, as lp.plot's figures
+    return fig
+
+
+# ---- computed plots are Explore only (plan 20.18) -------------------------------------------------
+
+
+def _two_axes():
+    d = lbd.Dataset(title="t")
+    d.add_axis("state", [0.0, 1.0], elements=["ground", "excited"])
+    d.add_axis("shot", np.arange(20.0))
+    d.add_value("p", np.random.default_rng(1).random((2, 20)), axes=["state", "shot"])
+    return d
+
+
+@pytest.mark.parametrize("kind, options, what", [
+    ("histogram", {}, "histograms aren't drawn in figures"),
+    ("bars", {"stat": "mean"}, "a statistic over All"),
+    ("bars", {"errors": "sd"}, "error bars of a statistic"),
+    ("matrix", {"row_sums": True}, "row sums"),
+    ("scatter", {"sides": True}, "histograms beside the plot"),
+])
+def test_figures_refuse_computed_plots_and_say_what_to_do(kind, options, what):
+    with pytest.raises(rnd.RenderError, match=what) as e:
+        lp.plot(_two_axes(), kind, "p", options=options)
+    assert "lp.quick" in str(e.value) and "Explore" in str(e.value)
+    with pytest.raises(rnd.RenderError, match=what):
+        rnd.render_dataset(_two_axes(), {"kind": kind, "values": ["p"], "options": options}, Style(), fmt="svg")
+
+
+def test_a_saved_view_with_computed_plots_is_drawn_without_them_and_keeps_them(tmp_path):
+    d = _two_axes()
+    d.plot = {"kind": "bars", "values": ["p"], "x": "state", "all": ["shot"], "options": {"stat": "median", "errors": "sd"}}
+    with pytest.warns(rnd.RenderWarning, match="drawn without"):
+        lp.plot(d)
+    d.plot = {"kind": "histogram", "values": ["p"]}
+    with pytest.warns(rnd.RenderWarning, match="the saved view is a histogram"):
+        fig = lp.plot(d)
+    assert fig.axes
+    assert d.plot == {"kind": "histogram", "values": ["p"]}           # the saved view itself is unchanged
+
+
+def test_style_versions_2_and_3_are_read_and_old_histogram_settings_warn():
+    from lbd.plot.style import STYLE_VERSION, StyleError, StyleWarning, from_dict
+
+    assert STYLE_VERSION == 3
+    assert from_dict({"lbd_style": 2, "figure": {"width_mm": 90}}).figure.width_mm == 90
+    with pytest.warns(StyleWarning, match="histogram"):
+        from_dict({"lbd_style": 2, "figure": {"axes": {"histogram": {"fill_alpha": 0.5}}}}, unknown="warn")
+    with pytest.raises(StyleError, match="histogram"):
+        from_dict({"figure": {"axes": {"histogram": {"fill_alpha": 0.5}}}})

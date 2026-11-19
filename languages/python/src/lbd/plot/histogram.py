@@ -22,6 +22,16 @@ from .units import axis_label, mathsafe
 MOST_BINS = 10_000
 
 
+
+class _ExploreHistogram:
+    """How Explore's histograms look (plan 20.18: a histogram is a computation, so it is Explore
+    only and not in the figure style any more)."""
+    fill_alpha = 0.8      # opacity of filled bars
+    line_width = 1.25     # width of outlines, in points
+
+
+EXPLORE_HISTOGRAM = _ExploreHistogram()
+
 def count_bins(values: Any, bins: Any = 50, range: Optional[Tuple[float, float]] = None) -> Tuple[np.ndarray, np.ndarray]:
     """(edges, counts) of the finite numbers in `values`. `bins`: how many, or the edges themselves
     (then `range` is ignored, and blocks counted with the same edges simply add up). `range`: (lo, hi);
@@ -326,7 +336,7 @@ def _outline(model: HistModel, series: HistSeries, log: bool) -> Tuple[np.ndarra
 
 def draw_series(ax: Any, model: HistModel, style: Style, log: bool) -> List[Any]:
     """The bars or outlines: one path per series, so many bins stay quick."""
-    hist = style.figure.axes.histogram
+    hist = EXPLORE_HISTOGRAM                              # histograms are Explore only (20.18): its own look
     drawn = []
     for s in model.series:
         if model.style == "bars":

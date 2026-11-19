@@ -86,10 +86,10 @@ def test_names_are_not_case_sensitive(store):
 
 def test_save_stores_only_differences(store):
     stored = store.save("paper", {"figure": {"width_mm": 90, "height_mm": 64}})
-    assert stored == {"lbd_style": 2, "name": "paper", "figure": {"width_mm": 90.0}}
+    assert stored == {"lbd_style": 3, "name": "paper", "figure": {"width_mm": 90.0}}
     on_disk = json.loads((store.dir / "paper.lbd.json").read_text(encoding="utf-8"))
     assert on_disk == stored
-    assert store.preset("paper") == {"lbd_style": 2, "figure": {"width_mm": 90.0}}
+    assert store.preset("paper") == {"lbd_style": 3, "figure": {"width_mm": 90.0}}
     assert store.style("paper").name == "paper"
     assert not list(store.dir.glob("*.tmp*"))
 

@@ -273,18 +273,18 @@ def test_log_axis_draws_with_empty_bins():
 
 
 @pytest.mark.parametrize("style", ["bars", "outline"])
-def test_drawing_follows_the_style(style):
+def test_drawing_has_explores_look(style):
+    """Histograms are Explore only (plan 20.18): their look is Explore's, not a style setting."""
     d = shots()
-    custom = Style.model_validate({"figure": {"axes": {"histogram": {"fill_alpha": 0.25, "line_width": 3}}}})
     resolved = rnd.resolve_spec(d, {"kind": "histogram", "values": "I", "color": "none", "options": {"hist_style": style}},
                                 warn_unused=False)
-    m = hist.prepare(d, resolved, custom)
-    fig = rnd.new_figure(custom)
-    artist = hist.draw(fig, fig.add_subplot(), m, d, resolved, custom)[0]
+    m = hist.prepare(d, resolved, Style())
+    fig = rnd.new_figure(Style())
+    artist = hist.draw(fig, fig.add_subplot(), m, d, resolved, Style())[0]
     if style == "bars":
-        assert artist.get_alpha() == 0.25 and artist.get_fill()
+        assert artist.get_alpha() == hist.EXPLORE_HISTOGRAM.fill_alpha and artist.get_fill()
     else:
-        assert artist.get_linewidth() == 3
+        assert artist.get_linewidth() == hist.EXPLORE_HISTOGRAM.line_width
 
 
 @pytest.mark.parametrize("bins", ["x", 1, 10_001, 2.5, True])
@@ -308,7 +308,7 @@ def test_every_mock_file_with_numbers_draws(tmp_path):
         for name in names:
             with warnings.catch_warnings():                # variable sweeps: "all its points are counted"
                 warnings.simplefilter("ignore", rnd.RenderWarning)
-                png, _ = rnd.render_dataset(d, {"kind": "histogram", "values": name}, Style(), fmt="png", warn_unused=False)
+                png, _ = rnd.render_dataset(d, {"kind": "histogram", "values": name}, Style(), fmt="png", warn_unused=False, figure=False)
             assert png[:4] == b"\x89PNG"
 
 
@@ -321,3 +321,25 @@ def test_a_group_counts_all_its_points(tmp_path, name, value):
     assert "variable sweep" in hist.notes_of(m)[0]
     with pytest.raises(rnd.RenderError, match="variable sweep"):
         model_of(d, values=value, color=rnd.flat(d).values[value].axes[0])
+
+
+def _explore_plot(data, kind=None, values=None, style=None, **spec):
+    """Draw as Explore does: computed plots (statistics, histograms, row sums, side histograms)
+    are Explore only (plan 20.18), so these tests draw without the figure filter of lp.plot."""
+    import lbd.plot as lp
+    from lbd.plot import render as _rnd
+    from lbd.plot.style import Style as _Style
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+    full = dict(spec)
+    if kind:
+        full["kind"] = kind
+    if values is not None:
+        full["values"] = [values] if isinstance(values, str) else list(values)
+    s = lp.load_style(style) if style is not None and not isinstance(style, _Style) else (style or _Style())
+    d = _rnd.flat(data)
+    import matplotlib
+    with _rnd.RENDER_LOCK, matplotlib.rc_context(s.to_rcparams()):
+        fig, _ = _rnd.build_figure(d, _rnd.resolve_spec(d, full), s)
+    FigureCanvasAgg(fig)                                  # drawn on, as lp.plot's figures
+    return fig

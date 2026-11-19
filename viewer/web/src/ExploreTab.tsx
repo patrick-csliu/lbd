@@ -770,6 +770,11 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
     const r = actLive.resolved;
     // Show points on (16.39): the figure shows them too
     if (!r || r.kind === "curve" || r.kind === "heatmap") return onOpenInFigure(undefined, r?.kind === "curve" && r.spec.options?.points ? { points: true } : undefined);
+    if (r.kind === "histogram") {
+      // a histogram is computed: figures draw the stored numbers (20.18); the Figure page opens the file
+      toast("Histograms aren't drawn on the Figure page (they count the values): make one in Python with numpy.histogram, drawn on lp.subplots() (ax.stairs). The Figure page shows the file's figure.", "info");
+      return onOpenInFigure(undefined);
+    }
     onOpenInFigure({ ...figureSpec(r, act.view), color: r.spec.color, all: r.spec.all, y_scale: act.settings.yscale ?? r.spec.y_scale });
   };
   const actApi = panelApi(act.id);

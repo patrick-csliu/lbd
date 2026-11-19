@@ -121,6 +121,42 @@ def matrix_entries(d: "lbd.Dataset") -> "lbd.Dataset":
     return out
 
 
+# Computed plots are Explore only (plan 20.18): figures (the Figure page, its exports, lp.plot) draw
+# the stored numbers. A spec asking for one is refused; a saved view using one is drawn without it.
+FIGURE_REFUSED_OPTIONS = {
+    "stat": "a statistic over All (Bar shows)", "errors": "error bars of a statistic",
+    "row_sums": "row sums", "sides": "histograms beside the plot",
+}
+COMPUTED_PLOTS_HINT = ("compute it yourself (e.g. numpy.histogram, numpy.mean, numpy.std) and draw it with lp.quick, "
+                       "or with matplotlib on lp.subplots() (e.g. ax.stairs for a histogram); Explore shows it")
+
+
+def figure_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """The spec for a figure (the Figure page, its exports, lp.plot): computed plots refused.
+    Asked for in `spec`: a RenderError saying what to do. From the file's saved view: drawn
+    without it, with a RenderWarning (the saved view keeps it, for Explore)."""
+    spec = dict(spec or {})
+    saved = d.plot if isinstance(d.plot, dict) else {}
+    if spec.get("kind") == "histogram":
+        raise RenderError(f"histograms aren't drawn in figures (they count the values): {COMPUTED_PLOTS_HINT}")
+    asked = [k for k in (spec.get("options") or {}) if k in FIGURE_REFUSED_OPTIONS]
+    if asked:
+        what = ", ".join(FIGURE_REFUSED_OPTIONS[k] for k in asked)
+        raise RenderError(f"{what} {'is' if len(asked) == 1 else 'are'} computed, and figures draw the stored numbers: "
+                          f"{COMPUTED_PLOTS_HINT}")
+    if "kind" not in spec and saved.get("kind") == "histogram":
+        _warn(f"{_where(d)}the saved view is a histogram, which figures don't draw (Explore does); "
+              "the automatic plot type is shown", RenderWarning)
+        spec["kind"] = "auto"
+    if "options" not in spec and isinstance(saved.get("options"), dict):
+        left = [k for k in saved["options"] if k in FIGURE_REFUSED_OPTIONS]
+        if left:
+            _warn(f"{_where(d)}the saved view uses {', '.join(FIGURE_REFUSED_OPTIONS[k] for k in left)}, which figures "
+                  "don't draw (Explore does); drawn without", RenderWarning)
+            spec["options"] = {k: v for k, v in saved["options"].items() if k not in FIGURE_REFUSED_OPTIONS}
+    return spec
+
+
 def resolve_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], warn_unused: bool = True) -> Dict[str, Any]:
     """Fill in defaults and check a plot spec against a dataset. `d` may be header-only.
 
@@ -1224,10 +1260,13 @@ def _from_matplotlib(e: BaseException) -> bool:
 
 def render_dataset(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], style: Style, fmt: str = "svg",
                    display: bool = False, creator: Optional[str] = None,
-                   warn_unused: bool = True) -> Tuple[bytes, Dict[str, Any]]:
-    """Render an in-memory (fully loaded) dataset. Returns (image bytes, resolved spec)."""
+                   warn_unused: bool = True, figure: bool = True) -> Tuple[bytes, Dict[str, Any]]:
+    """Render an in-memory (fully loaded) dataset. Returns (image bytes, resolved spec).
+    `figure`: computed plots are refused (figure_spec); False only for Explore's own pictures."""
     d = flat(d)
     fmt = check_format(fmt)
+    if figure:
+        spec = figure_spec(d, spec)
     resolved = resolve_spec(d, spec, warn_unused=warn_unused)
     meta = metadata(fmt, d, creator)
     with RENDER_LOCK, matplotlib.rc_context(style.to_rcparams()):
@@ -1244,7 +1283,7 @@ def render_dataset(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], style: Styl
 
 def render_file(path, spec: Optional[Dict[str, Any]], style: Style, fmt: str = "svg",
                 display: bool = True, creator: Optional[str] = None,
-                warn_unused: bool = True, load: Optional[Any] = None) -> Tuple[bytes, Dict[str, Any]]:
+                warn_unused: bool = True, load: Optional[Any] = None, figure: bool = True) -> Tuple[bytes, Dict[str, Any]]:
     """Render a file, reading only the values the plot needs (with `load(path, names)`, by
     default `lbd.load(path, values=names)`)."""
     fmt = check_format(fmt)
@@ -1253,10 +1292,10 @@ def render_file(path, spec: Optional[Dict[str, Any]], style: Style, fmt: str = "
 
     with _w.catch_warnings():  # the same checks run again below on the loaded data
         _w.simplefilter("ignore", RenderWarning)
-        resolved = resolve_spec(header, spec, warn_unused=warn_unused)
+        resolved = resolve_spec(header, figure_spec(header, spec) if figure else spec, warn_unused=warn_unused)
     names = needed_values(header, resolved)
     d = load(path, names) if load else lbd.load(path, values=names)
-    return render_dataset(d, spec, style, fmt, display, creator, warn_unused=warn_unused)
+    return render_dataset(d, spec, style, fmt, display, creator, warn_unused=warn_unused, figure=figure)
 
 
 def needed_values(d: "lbd.Dataset", resolved: Dict[str, Any]) -> List[str]:

@@ -263,7 +263,7 @@ def test_style_export_import_roundtrip(client, data_dir, tmp_path):
     assert r.status_code == 200
     assert 'thesis.lbd.json"' in r.headers["content-disposition"]
     full = r.json()
-    assert full["lbd_style"] == 2 and full["figure"]["width_mm"] == 140
+    assert full["lbd_style"] == 3 and full["figure"]["width_mm"] == 140
     assert full["figure"]["axes"]["frame"]["linewidth_pt"] == 0.6      # complete, not only the changes
     # import it back under a new name
     r = client.post("/api/styles/import", json={"name": "thesis copy", "content": full})

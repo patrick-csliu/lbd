@@ -170,7 +170,7 @@ m = lbd.Dataset(title="Assignment")
 m.add_axis("prepared", [0.0, 1.0], label="Prepared", elements=["ground", "excited"])
 m.add_axis("measured", [0.0, 1.0], label="Measured", elements=["ground", "excited"])
 m.add_value("p", [[0.97, 0.03], [0.06, 0.94]], axes=["prepared", "measured"], label="Probability")
-fig = lp.plot(m, "matrix", "p", options={"digits": 2, "row_sums": True})
+fig = lp.plot(m, "matrix", "p", options={"digits": 2})
 fig = lp.plot(m, "bars", "p", x="prepared", series="measured", options={"layout": "stacked", "numbers": True})
 fig = lp.plot(m, "bars3d", "p", options={"elev": 25, "azim": -60})
 ```
@@ -180,32 +180,27 @@ starts as LBD Viewer does: an axis with names for its points, at most 32 of them
 colours; the longest other axis keeps all its points; the others are fixed (sliders in the viewer).
 `color="none"` and `all=[...]` choose yourself; a saved scatter view without `all` takes all the
 points, unless `index` fixes an axis. With `all`, the axes listed keep all their points and the
-others not drawn are fixed; `options` holds `equal` (the same scale both ways) and `sides`
-(histograms of the points beside the plot):
+others not drawn are fixed; `options` holds `equal` (the same scale both ways):
 
 ```python
-fig = lp.plot(d, "scatter", "S21", complex="iq", color="none", all=["freq"], index={"power": 0},
-              options={"sides": True})
+fig = lp.plot(d, "scatter", "S21", complex="iq", color="none", all=["freq"], index={"power": 0})
 ```
 
-A histogram counts the numbers of a value. `all` lists the axes whose points all go in, `index` fixes
-the others, `color` gives an outline per step of one axis (or `"none"`), and `options` holds the bins
-(`"auto"` or a number), `hist_style` (`"bars"`, `"outline"`) and `hist_y` (`"count"`, `"fraction"`,
-`"density"`). A large file opened with `lbd.open` is counted part by part.
+**Figures draw the stored numbers.** What computes new numbers from them is in LBD Viewer's
+Explore only: histograms, a statistic per bar over All (`stat`) with its error bars (`errors`), a
+matrix's row sums (`row_sums`), and the histograms beside a scatter plot (`sides`). `lp.plot`
+refuses them with what to do, and a saved view that uses one is drawn without it (with a
+warning; the file keeps it, for Explore). Compute what you need and draw it, in LBD's style:
 
 ```python
-fig = lp.plot(d, "histogram", "S21", complex="db", all=["freq"], index={"power": 0})
-fig = lp.plot(d, "histogram", "S21", complex="db", color="none", all=["freq", "power"],
-              options={"bins": 40, "hist_style": "outline", "hist_y": "density"})
-```
+import numpy as np
 
-Bars take `all` too: each bar then stands for all the numbers of those axes, and `options` says
-what it shows, `stat` (`"mean"`, `"median"`, `"max"`, `"min"`, `"sum"`; empty points are left out),
-and whether `errors` are drawn on it: one standard deviation, `"sd"` of N − 1 (the sample's) or
-`"sd_n"` of N (`true`, as LBD 2.0 saved it, means `"sd_n"`, which it drew):
-
-```python
-fig = lp.plot(d, "bars", "S21", x="power", series="none", all=["freq"], options={"stat": "median", "errors": "sd"})
+shots = np.random.default_rng(0).normal(0.2, 0.05, 5000)        # e.g. a value read with lbd.load
+counts, edges = np.histogram(shots, bins=40)
+fig, ax = lp.subplots()                                  # a figure in LBD's style
+ax.stairs(counts, edges, fill=True)
+ax.set_xlabel("Signal")
+ax.set_ylabel("Count")
 ```
 
 To count numbers of your own, `count_bins` does what the plot does:

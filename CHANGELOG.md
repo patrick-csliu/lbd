@@ -9,6 +9,13 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 
 **Changes to how things behave** (read these when upgrading)
 
+- **Figures draw the stored numbers; computed plots are Explore's** (`lbd.plot`, the Figure page,
+  exports): histograms, a bar's statistic over All with its error bars, a matrix's row sums and the
+  histograms beside a scatter plot are refused with what to do (compute it, e.g. with numpy, and
+  draw it with `lp.quick` or matplotlib inside `lp.use(style)`); a saved view using one is drawn
+  without it, with a warning, and keeps it for Explore, which still has them all. Their style
+  settings (`figure.axes.histogram`, `figure.axes.scatter.sides_*`) are gone; the style format is
+  version 3 (version 2 files are read as before).
 - **A new scatter plot starts the same everywhere**: `lp.plot(d, "scatter", …)` (and an export
   without a saved view) now starts as LBD Viewer's pages do: an axis with names for its points
   (e.g. the prepared state) gives the colours, the longest other axis goes in whole, the rest are

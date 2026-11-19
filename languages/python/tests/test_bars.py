@@ -255,9 +255,9 @@ def test_a_group_with_no_numbers_has_no_bar():
 
 def test_the_axis_title_says_which_statistic():
     d, _ = power_sweep()
-    ax = lp.plot(d, "bars", "S21", x="power", series="none", all=["frequency"], options={"stat": "median"}).axes[0]
+    ax = _explore_plot(d, "bars", "S21", x="power", series="none", all=["frequency"], options={"stat": "median"}).axes[0]
     assert ax.get_ylabel().startswith("Median of |S21|")
-    assert lp.plot(d, "bars", "S21", x="power", series="none").axes[0].get_ylabel().startswith("|S21|")
+    assert _explore_plot(d, "bars", "S21", x="power", series="none").axes[0].get_ylabel().startswith("|S21|")
 
 
 def test_all_keeps_bars_in_a_group():
@@ -279,7 +279,7 @@ def test_an_all_axis_is_not_chosen_for_the_bars_in_a_group():
 def test_a_wrong_statistic_says_why():
     d, _ = power_sweep()
     with pytest.raises(render.RenderError, match="stat must be one of"):
-        lp.plot(d, "bars", "S21", x="power", all=["frequency"], options={"stat": "mode"})
+        _explore_plot(d, "bars", "S21", x="power", all=["frequency"], options={"stat": "mode"})
 
 
 def error_bars(ax):
@@ -293,10 +293,10 @@ def drawn_spread(ax):
 
 def test_error_bars_only_with_all():
     d, magnitude = power_sweep()
-    with_all = lp.plot(d, "bars", "S21", x="power", series="none", all=["frequency"], options={"errors": True}).axes[0]
+    with_all = _explore_plot(d, "bars", "S21", x="power", series="none", all=["frequency"], options={"errors": True}).axes[0]
     assert drawn_spread(with_all) == pytest.approx(2 * np.nanstd(magnitude, axis=1))    # one standard deviation each way
-    assert not error_bars(lp.plot(d, "bars", "S21", x="power", series="none", options={"errors": True}).axes[0])
-    assert not error_bars(lp.plot(d, "bars", "S21", x="power", series="none", all=["frequency"]).axes[0])
+    assert not error_bars(_explore_plot(d, "bars", "S21", x="power", series="none", options={"errors": True}).axes[0])
+    assert not error_bars(_explore_plot(d, "bars", "S21", x="power", series="none", all=["frequency"]).axes[0])
 
 
 def test_error_bars_of_n_minus_1_or_n_and_a_saved_true_draws_n():
@@ -305,7 +305,7 @@ def test_error_bars_of_n_minus_1_or_n_and_a_saved_true_draws_n():
     d, magnitude = power_sweep()
 
     def spread(errors):
-        return drawn_spread(lp.plot(d, "bars", "S21", x="power", series="none", all=["frequency"],
+        return drawn_spread(_explore_plot(d, "bars", "S21", x="power", series="none", all=["frequency"],
                                     options={"errors": errors}).axes[0])
 
     assert spread("sd") == pytest.approx(2 * np.nanstd(magnitude, axis=1, ddof=1))
@@ -322,7 +322,7 @@ def test_a_bar_of_one_number_has_no_error_bar_of_n_minus_1():
     d.add_axis("g", [0.0, 1.0])
     d.add_axis("shot", [0.0, 1.0, 2.0])
     d.add_value("v", [[1.0, np.nan, np.nan], [1.0, 2.0, 3.0]], axes=["g", "shot"])
-    ax = lp.plot(d, "bars", "v", x="g", all=["shot"], options={"errors": "sd"}).axes[0]
+    ax = _explore_plot(d, "bars", "v", x="g", all=["shot"], options={"errors": "sd"}).axes[0]
     assert drawn_spread(ax) == pytest.approx([2.0])                 # only the bar of three numbers
 
 
@@ -330,7 +330,7 @@ def test_error_bars_have_a_halo_in_the_background_colour():
     """An error bar in the frame's colour on a bar of that colour (black on black) would vanish: a
     stroke in the plot's background colour goes around it (19.11)."""
     d, _ = power_sweep()
-    ax = lp.plot(d, "bars", "S21", x="power", series="none", all=["frequency"], options={"errors": "sd"}).axes[0]
+    ax = _explore_plot(d, "bars", "S21", x="power", series="none", all=["frequency"], options={"errors": "sd"}).axes[0]
     (drawn,) = error_bars(ax)
     for artist in [*drawn.lines[1], *drawn.lines[2]]:
         (halo,) = artist.get_path_effects()
@@ -345,7 +345,7 @@ def test_an_error_bar_shows_on_a_bar_of_its_own_colour():
     d.add_axis("g", [0.0])
     d.add_axis("shot", np.arange(4.0))
     d.add_value("v", [[8.0, 10.0, 10.0, 12.0]], axes=["g", "shot"])
-    fig = lp.plot(d, "bars", "v", x="g", all=["shot"], options={"errors": "sd"},
+    fig = _explore_plot(d, "bars", "v", x="g", all=["shot"], options={"errors": "sd"},
                   style={"figure": {"axes": {"colors": ["black"], "grid": {"visible": False}}}})
     fig.set_dpi(100)
     fig.canvas.draw()
@@ -365,3 +365,25 @@ def test_all_of_a_drawn_axis_is_ignored_with_a_warning():
     with pytest.warns(render.RenderWarning, match="all.*'power'.*groups"):
         _, spec = bar_set(d, values="S21", x="power", series="none", all=["power", "frequency"])
     assert spec["all"] == ["frequency"]
+
+
+def _explore_plot(data, kind=None, values=None, style=None, **spec):
+    """Draw as Explore does: computed plots (statistics, histograms, row sums, side histograms)
+    are Explore only (plan 20.18), so these tests draw without the figure filter of lp.plot."""
+    import lbd.plot as lp
+    from lbd.plot import render as _rnd
+    from lbd.plot.style import Style as _Style
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+    full = dict(spec)
+    if kind:
+        full["kind"] = kind
+    if values is not None:
+        full["values"] = [values] if isinstance(values, str) else list(values)
+    s = lp.load_style(style) if style is not None and not isinstance(style, _Style) else (style or _Style())
+    d = _rnd.flat(data)
+    import matplotlib
+    with _rnd.RENDER_LOCK, matplotlib.rc_context(s.to_rcparams()):
+        fig, _ = _rnd.build_figure(d, _rnd.resolve_spec(d, full), s)
+    FigureCanvasAgg(fig)                                  # drawn on, as lp.plot's figures
+    return fig

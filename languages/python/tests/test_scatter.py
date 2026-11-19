@@ -239,16 +239,16 @@ def test_sides_keep_equal_axes():
 
 @pytest.mark.parametrize("fmt", ["svg", "pdf", "png", "jpg"])
 def test_sides_in_every_format(fmt):
-    data, _ = rnd.render_dataset(shots(), {"kind": "scatter", "values": "Q", "x": "I", "options": {"sides": True}}, Style(), fmt=fmt)
+    data, _ = rnd.render_dataset(shots(), {"kind": "scatter", "values": "Q", "x": "I", "options": {"sides": True}}, Style(), fmt=fmt, figure=False)
     assert len(data) > 1000
 
 
-def test_the_style_sizes_the_sides():
-    custom = Style.model_validate({"figure": {"axes": {"scatter": {"sides_size_mm": 30, "sides_alpha": 0.2}}}})
+def test_the_sides_have_explores_look():
+    """The histograms beside a scatter plot are Explore only (plan 20.18): their look is Explore's."""
     d = shots()
     spec = rnd.resolve_spec(d, {"kind": "scatter", "values": "Q", "x": "I", "color": "none", "options": {"sides": True}}, warn_unused=False)
-    fig, ax = rnd.build_figure(d, spec, custom)
-    assert ax.child_axes[0].patches[0].get_alpha() == 0.2
+    fig, ax = rnd.build_figure(d, spec, Style())
+    assert ax.child_axes[0].patches[0].get_alpha() == sc.SIDES_ALPHA
 
 
 def test_a_legend_goes_under_the_sides():
@@ -265,7 +265,7 @@ def test_legend_dots_are_readable_whatever_the_points_size():
 
     style = {"figure": {"axes": {"scatter": {"size_pt": 2.5}}}}
     for options in ({}, {"sides": True}):
-        fig = lp.plot(shots(), "scatter", "IQ", complex="iq", color="state", style=style, options=options)
+        fig = _explore_plot(shots(), "scatter", "IQ", complex="iq", color="state", style=style, options=options)
         legend = fig.axes[0].get_legend() or fig.legends[0]
         sizes = [float(np.sqrt(h.get_sizes()[0])) for h in legend.legend_handles]
         assert len(sizes) == 2 and min(sizes) >= LEGEND_DOT_PT
@@ -290,3 +290,24 @@ def test_a_new_scatter_starts_as_the_viewer_does():
     _, spec = model_of(saved)
     assert spec.get("color") is None and "all" not in spec
 
+
+def _explore_plot(data, kind=None, values=None, style=None, **spec):
+    """Draw as Explore does: computed plots (statistics, histograms, row sums, side histograms)
+    are Explore only (plan 20.18), so these tests draw without the figure filter of lp.plot."""
+    import lbd.plot as lp
+    from lbd.plot import render as _rnd
+    from lbd.plot.style import Style as _Style
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+    full = dict(spec)
+    if kind:
+        full["kind"] = kind
+    if values is not None:
+        full["values"] = [values] if isinstance(values, str) else list(values)
+    s = lp.load_style(style) if style is not None and not isinstance(style, _Style) else (style or _Style())
+    d = _rnd.flat(data)
+    import matplotlib
+    with _rnd.RENDER_LOCK, matplotlib.rc_context(s.to_rcparams()):
+        fig, _ = _rnd.build_figure(d, _rnd.resolve_spec(d, full), s)
+    FigureCanvasAgg(fig)                                  # drawn on, as lp.plot's figures
+    return fig

@@ -29,6 +29,9 @@ from .style import MM, Style
 from .units import axis_label, mathsafe
 
 DENSITY_ABOVE = 200_000     # more points than this: LBD Viewer shows how many are in each pixel
+# The histograms beside a scatter plot are Explore only (a computation, plan 20.18): their look
+SIDES_SIZE_MM = 14.0       # height of the histograms beside the plot
+SIDES_ALPHA = 0.7          # opacity of their bars
 SHORT_FOR_COLOURS = 32       # an axis with names for its points and at most this many gives a new scatter its colours (20.5c)
 
 
@@ -432,19 +435,18 @@ def draw_sides(fig: Any, ax: Any, model: ScatterModel, spec: Dict[str, Any], sty
     """Histograms of the points in the figure's limits, above and beside the plot, on its axes:
     bars for one group, outlines for several. Returns the two axes."""
     a = style.figure.axes
-    sc = a.scatter
     if model.equal:                                      # (matplotlib: no datalim on axes shared both ways)
         ax.set_aspect("equal", adjustable="box", anchor="SW")     # (the strips go above and to the right of it)
     ax.apply_aspect()
     found = sides(model, ax.get_xlim(), ax.get_ylim(), (ax.get_xscale(), ax.get_yscale()), a.colors)
     width_mm, height_mm = (v / MM for v in fig.get_size_inches())
-    top = ax.inset_axes([0, 1.03, 1, sc.sides_size_mm / height_mm * 1.3], sharex=ax)
-    right = ax.inset_axes([1.03, 0, sc.sides_size_mm / width_mm * 1.3, 1], sharey=ax)
+    top = ax.inset_axes([0, 1.03, 1, SIDES_SIZE_MM / height_mm * 1.3], sharex=ax)
+    right = ax.inset_axes([1.03, 0, SIDES_SIZE_MM / width_mm * 1.3, 1], sharey=ax)
     one = len(found["colours"]) == 1
     for strip, bins, orientation in ((top, found["x"], "vertical"), (right, found["y"], "horizontal")):
         for counts, colour, label in zip(bins["counts"], found["colours"], found["labels"]):
             if one:
-                strip.stairs(counts, bins["edges"], orientation=orientation, fill=True, color=colour, alpha=sc.sides_alpha,
+                strip.stairs(counts, bins["edges"], orientation=orientation, fill=True, color=colour, alpha=SIDES_ALPHA,
                              linewidth=0)
             else:
                 strip.stairs(counts, bins["edges"], orientation=orientation, color=colour, linewidth=a.lines.width_pt)

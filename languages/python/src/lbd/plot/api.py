@@ -637,6 +637,7 @@ def plot(data, kind: Optional[str] = None, values: Union[None, str, Sequence[str
         d = data
     else:
         raise TypeError(f"data must be an lbd.Dataset or a path to an .lbd file, not {type(data).__name__}")
+    full_spec = _r.figure_spec(d, full_spec)             # computed plots are Explore only (20.18)
     resolved = _r.resolve_spec(d, full_spec)
     missing = [n for n in _r.needed_values(d, resolved) if d.values[n].data is None]
     if missing:

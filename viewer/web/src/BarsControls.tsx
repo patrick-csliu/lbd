@@ -15,7 +15,9 @@ const STATS: [string, string][] = [
   ["sum", "Sum"],
 ];
 
-function BarsControls({ info, resolved: r, update }: KindControlsProps) {
+function BarsControls({ info, resolved: r, update, page }: KindControlsProps) {
+  // statistics over All are Explore only (20.18): figures draw the stored numbers
+  const statistics = page !== "figure";
   const values = r.values ?? [];
   const singles = values.length > 0 && info.values.find((v) => v.name === values[0])?.shape.length === 0;
   const axes = axisChoices(info, r, [r.x, r.series]);
@@ -84,7 +86,7 @@ function BarsControls({ info, resolved: r, update }: KindControlsProps) {
           ))}
         </div>
       )}
-      {all.length > 0 && (
+      {statistics && all.length > 0 && (
         <label className="field" title="Each bar stands for many numbers: what it shows of them. Empty points are left out.">
           <span>Bar shows</span>
           <select aria-label="Bar shows" value={stat} onChange={(e) => update({ options: { ...(r.options ?? {}), stat: e.target.value } })}>
@@ -102,7 +104,7 @@ function BarsControls({ info, resolved: r, update }: KindControlsProps) {
 }
 
 /** Grouped or stacked, the numbers on the bars (Display, 16.47); with All, error bars (16.48). */
-function BarsDisplay({ resolved: r, update }: KindControlsProps) {
+function BarsDisplay({ resolved: r, update, page }: KindControlsProps) {
   const options = (r.options ?? {}) as { layout?: string; numbers?: boolean; errors?: boolean | "sd" | "sd_n" };
   const set = (patch: { layout?: string; numbers?: boolean; errors?: boolean | "sd" | "sd_n" }) => update({ options: { ...(r.options ?? {}), ...patch } });
   const errors = options.errors === true ? "sd_n" : options.errors || "off"; // true: saved by LBD 2.0, which drew N
@@ -121,7 +123,7 @@ function BarsDisplay({ resolved: r, update }: KindControlsProps) {
           Values on the bars
         </label>
       </div>
-      {(r.all ?? []).length > 0 && (
+      {page !== "figure" && (r.all ?? []).length > 0 && (
         <label
           className="field"
           title="One standard deviation of each bar's numbers, up and down from its end. N − 1: the sample's, an estimate of the spread of what was measured (the usual choice). N: of these numbers only."

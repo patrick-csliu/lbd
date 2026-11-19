@@ -75,7 +75,7 @@ def test_style_file_roundtrip(tmp_path):
     s = from_dict({"figure": {"width_mm": 120, "axes": {"colors": ["#ff0000"]}}, "quantities": {"T": {"vmin": 1}}})
     s.name = "mine"
     p = s.save(tmp_path / "mine.lbd.json")
-    assert json.loads(p.read_text())["lbd_style"] == 2
+    assert json.loads(p.read_text())["lbd_style"] == 3
     back = Style.load(p)
     assert back.model_dump() == s.model_dump()
     assert lp.load_style(p).figure.width_mm == 120

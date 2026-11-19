@@ -207,7 +207,7 @@ def assignment():
 
 
 def test_row_sums_are_shown():
-    _, ax, _ = drawn(assignment(), values="p", x="measured", y="prepared", options={"row_sums": True})
+    ax = _explore_plot(assignment(), "matrix", values="p", x="measured", y="prepared", options={"row_sums": True}).axes[0]
     sums = next(a for a in ax.artists if isinstance(a, matrix.CellNumbers) and a.texts[0].get_position()[0] == 2)
     assert [t.get_text() for t in sums.texts] == ["1", "1", "1"]
     assert "Σ" in [t.get_text() for t in ax.texts]
@@ -246,3 +246,25 @@ def test_a_saved_view_keeps_the_matrix(tmp_path):
     d.save(tmp_path / "m.lbd")
     spec = render.resolve_spec(lbd.load(tmp_path / "m.lbd"), {})
     assert spec["kind"] == "matrix" and spec["options"] == {"digits": 2, "range": "auto"} and spec["x"] == "prepared"
+
+
+def _explore_plot(data, kind=None, values=None, style=None, **spec):
+    """Draw as Explore does: computed plots (statistics, histograms, row sums, side histograms)
+    are Explore only (plan 20.18), so these tests draw without the figure filter of lp.plot."""
+    import lbd.plot as lp
+    from lbd.plot import render as _rnd
+    from lbd.plot.style import Style as _Style
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+    full = dict(spec)
+    if kind:
+        full["kind"] = kind
+    if values is not None:
+        full["values"] = [values] if isinstance(values, str) else list(values)
+    s = lp.load_style(style) if style is not None and not isinstance(style, _Style) else (style or _Style())
+    d = _rnd.flat(data)
+    import matplotlib
+    with _rnd.RENDER_LOCK, matplotlib.rc_context(s.to_rcparams()):
+        fig, _ = _rnd.build_figure(d, _rnd.resolve_spec(d, full), s)
+    FigureCanvasAgg(fig)                                  # drawn on, as lp.plot's figures
+    return fig
