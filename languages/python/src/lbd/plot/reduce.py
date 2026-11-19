@@ -16,8 +16,9 @@ its centre. Values read off the screen (clicks, cursors) must come from the full
 these pictures.
 
 A map or curves bigger than memory (plan 6d) get their pyramid built part by part (`map_levels`:
-strips of rows; `curve_levels`: stretches of points) and kept on disk; `from_levels` reads from
-it, and from the file itself when zoomed in, only the part in view.
+strips of rows, or of columns when the rows are the long side; `curve_levels`: stretches of
+points) and kept on disk; `from_levels` reads from it, and from the file itself when zoomed in,
+only the part in view.
 """
 
 from __future__ import annotations
@@ -113,6 +114,7 @@ class MapPyramid:
         if not _monotonic(ye, "vertical"):
             ye, z = ye[::-1], z[::-1, :]
         self.shape = z.shape
+        self.lazy = False                                # in memory: any level is read at once
         # Level 0 is the map itself; its sum and count are made per view, from the visible part only.
         self.levels: List[_Level] = [_Level(z, z, None, None, xe, ye)]
         vmax, vmin = z, z
@@ -148,6 +150,7 @@ class MapPyramid:
 
         self = cls.__new__(cls)
         self.shape = tuple(z.shape)
+        self.lazy = True                                 # read from a file: a view reads a bounded part
         self.levels = [_Level(seen(z), seen(z), None, None, order(xe, fx), order(ye, fy))]
         for k, (vmax, vmin, vsum, count) in enumerate(levels, start=1):
             ny, nx = vmax.shape
@@ -176,6 +179,15 @@ class MapPyramid:
         lv = self.levels[level]
         x0, x1, xa, xb = _ranges(lv.xe, pxe)
         y0, y1, ya, yb = _ranges(lv.ye, pye)
+        # Read from a file (a summary), a long thin map seen whole would need far more cells than
+        # pixels at the level its short side asks for (two rows of millions of cells): coarser
+        # levels until the part read is at most 16 cells per pixel (20.8)
+        most = 16 * (len(pxe) - 1) * (len(pye) - 1)
+        while self.lazy and level + 1 < len(self.levels) and (x1 - x0 + 1) * (y1 - y0 + 1) > most:
+            level += 1
+            lv = self.levels[level]
+            x0, x1, xa, xb = _ranges(lv.xe, pxe)
+            y0, y1, ya, yb = _ranges(lv.ye, pye)
         image = np.full((len(pye) - 1, len(pxe) - 1), np.nan)
         if x0 > x1 or y0 > y1:                          # the view shows none of the map
             return Raster(image, level, (cx, cy), stat)
@@ -224,9 +236,10 @@ def _flip_slice(s: slice, n: int) -> slice:
 
 
 def map_levels(read_rows: Callable[[int, int], np.ndarray], shape: Tuple[int, int],
-               store: Callable[[int, int, np.ndarray, np.ndarray, np.ndarray, np.ndarray], None],
-               load: Callable[[int, int, int], Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]],
-               budget: int, smallest: int = 64, progress: Optional[Callable[[float], None]] = None) -> int:
+               store: Callable[..., None],
+               load: Callable[..., Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]],
+               budget: int, smallest: int = 64, progress: Optional[Callable[[float], None]] = None,
+               read_cols: Optional[Callable[[int, int], np.ndarray]] = None) -> int:
     """Make levels 1, 2, … of a map's pyramid (as MapPyramid does) without holding the map:
     strips of rows are read one at a time, each made into its part of as many levels as fit.
 
@@ -235,7 +248,30 @@ def map_levels(read_rows: Callable[[int, int], np.ndarray], shape: Tuple[int, in
     `load(level, r0, r1)`: rows of a level stored before, as (max, min, sum, count): the next
     levels are made from it when the first strips couldn't hold them all.
     `budget`: bytes a strip and its work may take. `progress(fraction)` is called after each
-    strip of the map (it may raise to stop). Returns the number of levels made."""
+    strip of the map (it may raise to stop). Returns the number of levels made.
+
+    `read_cols(c0, c1)`: columns c0 … c1-1 (every row; rows × those columns). Given, and the rows
+    are the long side (more columns than rows: a long thin map, 20.8), the map is read in strips
+    of columns instead; the pyramid is the same. `store` and `load` are then called with
+    `axis=1` and a column start (their arrays still rows × columns)."""
+    ny, nx = shape
+    if read_cols is not None and nx > ny:
+        # the same work on the turned map: a level of the turned map is the level turned
+        def read_turned(c0: int, c1: int) -> np.ndarray:
+            return np.asarray(read_cols(c0, c1)).T
+
+        def store_turned(k: int, c0: int, *arrays: np.ndarray) -> None:
+            store(k, c0, *(a.T for a in arrays), axis=1)
+
+        def load_turned(k: int, c0: int, c1: int) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+            return tuple(a.T for a in load(k, c0, c1, axis=1))     # type: ignore[return-value]
+
+        return _map_levels(read_turned, (nx, ny), store_turned, load_turned, budget, smallest, progress, "columns")
+    return _map_levels(read_rows, shape, store, load, budget, smallest, progress, "rows")
+
+
+def _map_levels(read_rows, shape, store, load, budget, smallest, progress, strips: str) -> int:
+    """map_levels by strips of rows (`strips`: what they are, for the message)."""
     ny, nx = shape
     sizes = [(ny, nx)]
     while max(sizes[-1]) > smallest:
@@ -248,7 +284,7 @@ def map_levels(read_rows: Callable[[int, int], np.ndarray], shape: Tuple[int, in
         per_row = w * 40                               # the strip as float, its four sums, temporaries
         most = max(int(np.log2(max(budget // per_row, 1))), 0)
         if most < 1:
-            raise ReduceError(f"two rows of {w} cells don't fit in the memory available; "
+            raise ReduceError(f"two {strips} of {w} cells don't fit in the memory available; "
                               "free some memory or set a larger maximum in Settings")
         last = min(done + most, top)
         rows = 2 ** (last - done)

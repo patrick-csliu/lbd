@@ -432,3 +432,65 @@ def test_occupied_points_on_log_axes():
     # even in log10, the curve is a straight line through one pixel per column
     assert 600 not in dots
     assert len(dots) == 40 and np.all((x[dots] >= 10) & (x[dots] <= 1000))
+
+
+def column_built(z, budget, smallest=64):
+    """map_levels given columns too (20.8): the levels it stores, kept in a dict, and the strips read."""
+    kept, reads = {}, []
+
+    def read_cols(c0, c1):
+        reads.append(("cols", c0, c1))
+        return z[:, c0:c1]
+
+    def read_rows(r0, r1):
+        reads.append(("rows", r0, r1))
+        return z[r0:r1]
+
+    def store(k, start, *arrays, axis=0):
+        if k not in kept:
+            n = int(np.ceil(z.shape[0] / 2 ** k)), int(np.ceil(z.shape[1] / 2 ** k))
+            kept[k] = [np.zeros(n, a.dtype) for a in arrays]
+        for whole, part in zip(kept[k], arrays):
+            if axis == 0:
+                whole[start:start + part.shape[0]] = part
+            else:
+                whole[:, start:start + part.shape[1]] = part
+
+    def load(k, a, b, axis=0):
+        return tuple(x[a:b] if axis == 0 else x[:, a:b] for x in kept[k])
+
+    top = map_levels(read_rows, z.shape, store, load, budget, smallest=smallest, read_cols=read_cols)
+    return top, kept, reads
+
+
+@pytest.mark.parametrize("shape", [(2, 300_001), (3, 40_000), (5, 1_000)])
+def test_a_long_thin_map_is_read_in_strips_of_columns_with_the_same_pyramid(shape):
+    """20.8: rows that are the long side: strips of columns, too long for two rows in the budget;
+    every level equals the one made from the whole map."""
+    rng = np.random.default_rng(shape[1])
+    z = rng.normal(size=shape)
+    z[rng.random(z.shape) < 0.05] = np.nan
+    budget = shape[0] * 40 * 64                                     # two rows don't fit; 64 columns do
+    top, kept, reads = column_built(z, budget)
+    assert {r[0] for r in reads} == {"cols"} and max(c1 - c0 for _, c0, c1 in reads) <= 64
+    whole = MapPyramid(z, np.arange(shape[1] + 1.0), np.arange(shape[0] + 1.0))
+    assert top == len(whole.levels) - 1
+    for k in range(1, top + 1):
+        lv = whole.levels[k]
+        vmax, vmin, vsum, count = kept[k]
+        np.testing.assert_array_equal(vmax, lv.max)
+        np.testing.assert_array_equal(vmin, lv.min)
+        np.testing.assert_allclose(vsum, lv.sum, rtol=1e-12, atol=1e-9)
+        np.testing.assert_array_equal(count, lv.count)
+
+
+def test_ordinary_maps_are_still_read_in_strips_of_rows():
+    z = np.random.default_rng(1).normal(size=(300, 200))
+    _, _, reads = column_built(z, budget=200 * 40 * 8)
+    assert {r[0] for r in reads} == {"rows"}
+
+
+def test_a_map_too_long_both_ways_says_what_to_do():
+    z = np.zeros((2, 100))
+    with pytest.raises(ReduceError, match="two columns of 2 cells don't fit in the memory available"):
+        column_built(z, budget=10)

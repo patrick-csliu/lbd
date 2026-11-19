@@ -157,6 +157,10 @@ class BigMap:
         """Rows r0 … r1-1, all columns, as drawn but not scaled (for making the summary)."""
         return self._read(slice(r0, r1), slice(0, self.shape[1]), scaled=False)
 
+    def cols(self, c0: int, c1: int) -> np.ndarray:
+        """Columns c0 … c1-1, all rows, as drawn but not scaled (a long thin map's summary, 20.8)."""
+        return self._read(slice(0, self.shape[0]), slice(c0, c1), scaled=False)
+
     def __getitem__(self, key: Any) -> Any:
         if not isinstance(key, tuple) or len(key) != 2:
             raise IndexError("a big map takes [rows, columns]")
@@ -205,9 +209,9 @@ class BigMap:
         """Make the summary into the open file `f` (reading the map strip by strip)."""
         ny, nx = self.shape
 
-        def store(k, r0, *arrays):
+        def store(k, r0, *arrays, axis=0):
             # kept smaller than made: sums as float32 (a mean to 7 digits), counts as 16 bits
-            # while a block can't have more cells than that
+            # while a block can't have more cells than that; `axis` 1: columns from r0
             vmax, vmin, vsum, count = arrays
             arrays = (vmax, vmin, vsum.astype(np.float32), count.astype(np.uint16 if 4 ** k < 1 << 16 else np.int32))
             g = f.require_group(f"L{k}")
@@ -215,14 +219,22 @@ class BigMap:
                 if name not in g:
                     n = (-(-ny // 2 ** k), -(-nx // 2 ** k))
                     g.create_dataset(name, shape=n, dtype=a.dtype, chunks=(min(n[0], 64), min(n[1], 1024)))
-                g[name][r0:r0 + a.shape[0]] = a
+                if axis == 0:
+                    g[name][r0:r0 + a.shape[0]] = a
+                else:
+                    g[name][:, r0:r0 + a.shape[1]] = a
 
-        def load(k, r0, r1):
+        def load(k, r0, r1, axis=0):
             g = f[f"L{k}"]                               # sums and counts as made, to add them up
-            return (g["max"][r0:r1], g["min"][r0:r1], g["sum"][r0:r1].astype(float), g["count"][r0:r1].astype(np.int32))
+            part = (slice(r0, r1),) if axis == 0 else (slice(None), slice(r0, r1))
+            return (g["max"][part], g["min"][part], g["sum"][part].astype(float), g["count"][part].astype(np.int32))
 
+        # strips of columns when the rows are the long side (20.8), except for an unwrapped
+        # phase, which needs whole rows
+        unwrap = self.mode in ("phase_unwrap", "phase_deg_unwrap")
         try:
-            top = map_levels(self.rows, self.shape, store, load, budget, progress=progress)
+            top = map_levels(self.rows, self.shape, store, load, budget, progress=progress,
+                             read_cols=None if unwrap else self.cols)
         except ReduceError as e:
             raise _explore_error(str(e)) from None
         if top == 0:

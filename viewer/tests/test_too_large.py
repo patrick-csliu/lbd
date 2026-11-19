@@ -37,10 +37,74 @@ def test_a_curve_larger_than_memory_is_summarised_and_says_so(monkeypatch, tmp_p
         s.apply({"ops": [{"op": "subtract_mean"}]})          # 20.9: asked first (test_memory_rule.py)
 
 
-def test_a_long_thin_map_larger_than_memory_says_what_to_do(monkeypatch, tmp_path):
+def test_a_long_thin_map_larger_than_memory_is_summarised(monkeypatch, tmp_path):
+    """20.8: two rows of 2 million cells (two rows don't fit the strip): read in strips of columns."""
     no_free_memory(monkeypatch, tmp_path, always_whole=0)
+    s = open_quietly(thin_map(tmp_path), {"kind": "heatmap", "x": "x", "y": "y"})
+    assert s.summarised
+    s.render(None, None, "max", "raw", False)
+
+
+def test_a_map_too_long_both_ways_says_what_to_do(monkeypatch, tmp_path):
+    from lbd_viewer import summaries
+
+    no_free_memory(monkeypatch, tmp_path, always_whole=0)
+    monkeypatch.setattr(summaries, "MIN_BUDGET", 100)            # not even two columns of 300 cells
+    d = lbd.Dataset(title="square")
+    d.add_axis("y", np.arange(300.0))
+    d.add_axis("x", np.arange(400.0))
+    d.add_value("z", np.zeros((300, 400)), axes=["y", "x"])
     with pytest.raises(ExploreError, match="don't fit in the memory available; free some memory or set a larger maximum"):
-        open_quietly(thin_map(tmp_path), {"kind": "heatmap", "x": "x", "y": "y"})
+        open_quietly(d.save(tmp_path / "square.lbd"), {"kind": "heatmap", "x": "x", "y": "y"})
+
+
+def _levels_of(z, top):
+    """Each level (max, min, sum, count) of the whole map's pyramid, as MapPyramid makes them."""
+    from lbd.plot.reduce import _halve
+
+    vmax = vmin = z
+    vsum, count = np.nan_to_num(z), np.isfinite(z).astype(np.int32)
+    out = []
+    for _ in range(top):
+        vmax, vmin = _halve(vmax, np.nan, np.fmax), _halve(vmin, np.nan, np.fmin)
+        vsum, count = _halve(vsum, 0.0, np.add), _halve(count, 0, np.add)
+        out.append((vmax, vmin, vsum, count))
+    return out
+
+
+def test_a_map_of_2_by_10_million_cells_gets_its_summary_by_columns(monkeypatch, tmp_path):
+    """20.8: a made-up map of 2 × 10 million cells with little memory: summarised in strips of
+    columns, drawn, and its summary equals the one made from the whole map. Its time is measured
+    (printed: reading columns depends on the file's chunks)."""
+    import time
+
+    n = 10_000_000
+    z = np.random.default_rng(3).normal(size=(2, n))
+    z[0, 1234567] = 50.0                                         # one hot cell
+    d = lbd.Dataset(title="long thin map")
+    d.add_axis("y", np.arange(2.0))
+    d.add_axis("x", np.arange(float(n)))
+    d.add_value("z", z, axes=["y", "x"])
+    path = d.save(tmp_path / "thin.lbd")
+    no_free_memory(monkeypatch, tmp_path, always_whole=0)
+    t0 = time.perf_counter()
+    s = open_quietly(path, {"kind": "heatmap", "x": "x", "y": "y"})
+    took = time.perf_counter() - t0
+    print(f"\n2 x 10 million cells summarised in {took:.1f} s")
+    assert s.summarised
+    data, meta = s.render(None, None, "max", "raw", False)
+    assert meta["width"] > 0
+    stored = s.model.z.pyramid_levels
+    for k, (vmax, vmin, vsum, count) in enumerate(_levels_of(z, len(stored)), start=1):
+        if k not in (1, 2, 5, len(stored)):
+            continue
+        smax, smin, ssum, scount = (np.asarray(a[...]) for a in stored[k - 1])
+        np.testing.assert_allclose(smax, vmax, rtol=1e-6)        # kept as float32
+        np.testing.assert_allclose(smin, vmin, rtol=1e-6)
+        np.testing.assert_allclose(ssum, vsum, rtol=1e-5, atol=1e-3)
+        np.testing.assert_array_equal(scount, count)
+    assert float(np.nanmax(np.asarray(stored[-1][0][...]))) == 50.0
+    s.close()
 
 
 def test_a_variable_sweep_too_large_as_curves_says_so_before_reading(monkeypatch, tmp_path):

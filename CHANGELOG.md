@@ -150,6 +150,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   summaries an older LBD kept). The wait says why, with progress, the time left and Cancel (then
   "not drawn", with Try again); a full disk is a message. Settings → Memory no longer has "Keep on
   disk, up to" and "Summaries now".
+- **Long thin maps larger than memory are shown** (Explore): a map with a few rows of millions of
+  cells is summarised reading strips of columns (the rows are the long side) instead of being
+  refused because two rows didn't fit.
 
 **For developers**
 
