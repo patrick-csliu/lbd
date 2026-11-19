@@ -100,6 +100,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **Live updates are paced** (Explore): a file being measured is drawn again only once its last
   picture is shown, and then after a pause of at least 2 s or twice as long as that picture took.
   A large file no longer keeps the panel redrawing without a stop.
+- **Limits and ticks at chosen values** (plot settings `limits`, `ticks`; `lbd.plot` now, the Figure
+  page's controls later): stored in the plotted base unit (Hz, V, dB …), so a saved range stays
+  the same data when the unit prefix shown changes; a plot's limits win over a quantity's fixed
+  scale. `set_xlim`, `set_ylim`, `set_xticks` … in annotations are refused, naming them.
 - **Annotations: other targets, and nothing is overwritten**: an entry can call a method of the
   plot's axis objects, colour bar, legend or right-hand axis (`"on": "xaxis"` …); LBD draws the plot
   and its tick setup first, then the calls in order, then the legend (with every labelled call),

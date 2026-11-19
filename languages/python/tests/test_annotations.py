@@ -70,7 +70,7 @@ def test_must_be_a_list():
 
 
 def test_good_entries_pass():
-    items = [{"method": "axvline", "args": [1]}, {"method": "set_xlim", "args": [0, 1]},
+    items = [{"method": "axvline", "args": [1]}, {"method": "tick_params", "kwargs": {"direction": "out"}},
              {"patch": "Rectangle", "args": [[0, 0], 1, 1], "kwargs": {"fill": False}}]
     assert check_annotations(items) == items
 

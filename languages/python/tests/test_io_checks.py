@@ -508,8 +508,8 @@ def _saved_spec(path):
 
 
 def test_unknown_saved_view_settings_survive_save(tmp_path):
-    """A view saved by a newer LBD (here `limits`, `zzz`) loses nothing when this LBD saves the file."""
-    spec = {"kind": "curve", "values": ["v"], "limits": {"x": [1, 2]}, "zzz": [1, {"a": None}]}
+    """A view saved by a newer LBD (here `later_setting`, `zzz`) loses nothing when this LBD saves the file."""
+    spec = {"kind": "curve", "values": ["v"], "later_setting": {"x": [1, 2]}, "zzz": [1, {"a": None}]}
     p = _with_unknown_spec(tmp_path, spec)
     with pytest.warns(LBDWarning, match="kept in the file but not used"):
         d = lbd.load(p)

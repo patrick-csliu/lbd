@@ -303,6 +303,22 @@ def resolve_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], warn_unused: 
 
     for key in ("x_scale", "y_scale"):
         out[key] = pick(key, check_scale, "linear")
+    # limits and ticks (plan 20a §12): in the plotted base unit (after the complex mode, before the
+    # unit prefix), so they mean the same whatever prefix or style draws them
+    for key, check in (("limits", check_limits), ("ticks", check_ticks)):
+        val = pick(key, check, None)
+        if val:
+            same_complex = explicit(key) or (file_spec.get("complex") or "abs") == complex_mode
+            if not same_complex:
+                # made for another way of showing the complex numbers (dB, phase …): their vertical and
+                # colour positions mean something else now
+                dropped = [a for a in ("y", "right", "color") if a in val]
+                if dropped:
+                    _warn(f"{_where(d)}saved view: {key} for {', '.join(dropped)} were made for complex={file_spec.get('complex') or 'abs'}; "
+                          "not used", RenderWarning)
+                val = {a: v for a, v in val.items() if a not in dropped}
+            if val:
+                out[key] = val
     if explicit("annotations"):
         annotations = check_annotations(spec["annotations"])
     elif isinstance(file_spec.get("annotations"), list):
@@ -353,7 +369,7 @@ def resolve_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], warn_unused: 
         out["options"] = options
 
     if warn_unused:
-        unused = sorted(k for k in spec if explicit(k) and k not in {"kind", "values", "complex", "title", "all", "options"}
+        unused = sorted(k for k in spec if explicit(k) and k not in {"kind", "values", "complex", "title", "all", "options", "limits", "ticks"}
                         and k not in kinds.KINDS[kind].applies)
         if unused:
             _warn(f"{unused} {'is' if len(unused) == 1 else 'are'} not used by a {kind} plot; ignored", RenderWarning)
@@ -512,6 +528,8 @@ FIELD_METHODS: Dict[str, Tuple[str, List[str]]] = {
     "y_scale": ("axes", ["set_yscale"]),
     "the style's legend (figure.axes.legend)": ("axes", ["legend"]),
     "right (the right-hand axis)": ("axes", ["twinx", "twiny", "secondary_xaxis", "secondary_yaxis"]),
+    "limits": ("axes", ["set_xlim", "set_ylim", "set_xbound", "set_ybound"]),
+    "ticks": ("axes", ["set_xticks", "set_yticks", "set_xticklabels", "set_yticklabels"]),
 }
 # Methods that would break the plot or its file rather than draw on it, per target.
 TARGET_BLOCKED: Dict[str, frozenset] = {
@@ -592,6 +610,91 @@ def check_annotations(v: Any, saved: bool = False, where_from: str = "") -> List
             e.problems = [{"path": where, "message": str(e)}]
             raise
     return out
+
+
+LIMIT_AXES = ("x", "y", "right", "color")
+
+
+def check_limits(v: Any) -> Dict[str, List[Optional[float]]]:
+    """`limits`: {axis: [from, to]} for x, y, right, color, in the plotted base unit; null: automatic."""
+    if not isinstance(v, dict):
+        raise RenderError(f"limits must be an object like {{\"x\": [0, 1]}}, not {type(v).__name__}")
+    out = {}
+    for axis, lim in v.items():
+        if axis not in LIMIT_AXES:
+            raise RenderError(f"limits: {axis!r} is not one of {', '.join(LIMIT_AXES)}")
+        if not (isinstance(lim, (list, tuple)) and len(lim) == 2
+                and all(x is None or (isinstance(x, (int, float)) and not isinstance(x, bool) and np.isfinite(x)) for x in lim)):
+            raise RenderError(f"limits.{axis} must be [from, to]: numbers or null (automatic), not {lim!r}")
+        if lim[0] is not None and lim[1] is not None and lim[0] == lim[1]:
+            raise RenderError(f"limits.{axis}: from and to are the same ({lim[0]})")
+        out[axis] = [None if x is None else float(x) for x in lim]
+    return out
+
+
+def check_ticks(v: Any) -> Dict[str, Dict[str, Any]]:
+    """`ticks`: {axis: [positions]} or {axis: {"at": [positions], "labels": [texts]}}, in the
+    plotted base unit."""
+    if not isinstance(v, dict):
+        raise RenderError(f"ticks must be an object like {{\"y\": [0, 0.5, 1]}}, not {type(v).__name__}")
+    out = {}
+    for axis, t in v.items():
+        if axis not in LIMIT_AXES:
+            raise RenderError(f"ticks: {axis!r} is not one of {', '.join(LIMIT_AXES)}")
+        at, labels = (t, None) if isinstance(t, list) else ((t or {}).get("at"), (t or {}).get("labels")) if isinstance(t, dict) else (None, None)
+        if not (isinstance(at, list) and all(isinstance(x, (int, float)) and not isinstance(x, bool) and np.isfinite(x) for x in at)):
+            raise RenderError(f"ticks.{axis} must be a list of numbers, or {{\"at\": [numbers], \"labels\": [texts]}}")
+        if isinstance(t, dict) and set(t) - {"at", "labels"}:
+            raise RenderError(f"ticks.{axis}: use at and labels, not {sorted(set(t) - {'at', 'labels'})}")
+        if labels is not None and not (isinstance(labels, list) and len(labels) == len(at) and all(isinstance(x, str) for x in labels)):
+            raise RenderError(f"ticks.{axis}.labels must be a text for each position ({len(at)})")
+        out[axis] = {"at": [float(x) for x in at], **({"labels": labels} if labels is not None else {})}
+    return out
+
+
+def _apply_positions(fig, ax, model, spec: Dict[str, Any]) -> None:
+    """The spec's limits and ticks (base unit) on the drawn plot: converted with the model's unit
+    factors (plot units per stored unit). Automatic < the quantity's fixed scale < these."""
+    limits, ticks = spec.get("limits") or {}, spec.get("ticks") or {}
+    if not limits and not ticks:
+        return
+    factor = {"x": getattr(model, "xf", None), "y": getattr(model, "yf", None), "color": getattr(model, "zf", None)}
+    if ax.name == "3d":
+        if limits or ticks:
+            _warn("limits and ticks aren't used on 3D bars", RenderWarning)
+        return
+    for axis, lim in limits.items():
+        f = factor.get(axis)
+        if axis == "right":
+            continue                                          # the right-hand axis (20.1): with it
+        if f is None:
+            _warn(f"limits.{axis} isn't used by this plot type", RenderWarning)
+            continue
+        lo, hi = (None if x is None else x * f for x in lim)
+        if axis == "x":
+            ax.set_xlim(lo, hi)
+        elif axis == "y":
+            ax.set_ylim(lo, hi)
+        else:
+            mappables = [m for m in ax.collections + ax.images if getattr(m, "get_array", lambda: None)() is not None]
+            if not mappables:
+                _warn("limits.color isn't used: this plot has no colours from a value", RenderWarning)
+            for m in mappables:
+                m.set_clim(lo, hi)
+    for axis, t in ticks.items():
+        f = factor.get(axis)
+        if axis == "right":
+            continue
+        if f is None:
+            _warn(f"ticks.{axis} isn't used by this plot type", RenderWarning)
+            continue
+        at = [x * f for x in t["at"]]
+        if axis == "color":
+            bars = [a._colorbar for a in fig.axes if getattr(a, "_colorbar", None) is not None]
+            for cb in bars:
+                cb.set_ticks(at, labels=t.get("labels"))
+            continue
+        (ax.set_xticks if axis == "x" else ax.set_yticks)(at, labels=t.get("labels"))
 
 
 def _check_annotation(item: Any, where: str) -> Dict[str, Any]:
@@ -981,6 +1084,7 @@ def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
     if spec.get("title"):
         ax.set_title(mathsafe(spec["title"]))
     apply_axis_text(ax, style)
+    _apply_positions(fig, ax, model, spec)
     auto = getattr(model, "auto_axes", None) or getattr(getattr(model, "bars", None), "auto_axes", None) or []
     # 2. the calls on the axes, axis, right axes, colour bar, in list order;
     _calls(fig, ax, d, [c for c in calls if c.get("on", "axes") != "legend"], auto)

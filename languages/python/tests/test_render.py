@@ -785,3 +785,57 @@ def test_a_labelled_call_reaches_the_legend_and_legend_calls_run_last():
                                                        {"on": "legend", "method": "set_title", "args": ["Values"]}])
     legend = fig.axes[0].get_legend()
     assert "marker" in [t.get_text() for t in legend.get_texts()] and legend.get_title().get_text() == "Values"
+
+
+# ---- limits and ticks in the plotted base unit (plan 20a §12) ------------------------------------
+
+
+def _volts(scale):
+    d = lbd.Dataset(title="t")
+    d.add_axis("t", np.arange(10.0))
+    d.add_value("v", scale * np.arange(10.0), axes="t", unit="V")
+    return d
+
+
+def test_limits_are_in_the_base_unit_whatever_the_prefix_shown():
+    """A saved y limit of 2 mV stays 2 mV when the data or the style changes the prefix (20a §12)."""
+    spec = {"kind": "curve", "limits": {"y": [0, 0.002], "x": [2, None]}}
+    ax = lp.plot(_volts(1e-3), **spec).axes[0]               # shown in mV
+    assert ax.get_ylim() == pytest.approx((0, 2)) and ax.get_xlim()[0] == 2
+    ax = lp.plot(_volts(1.0), **spec).axes[0]                 # shown in V: the same 2 mV
+    assert ax.get_ylim() == pytest.approx((0, 0.002))
+    ax = lp.plot(_volts(1e-3), style=from_dict({"quantities": {"v": {"prefix": "µ"}}}), **spec).axes[0]
+    assert ax.get_ylim() == pytest.approx((0, 2000))            # restyled to µV: still 2 mV
+
+
+def test_limits_win_over_a_quantitys_fixed_scale():
+    style = from_dict({"quantities": {"v": {"vmin": 0, "vmax": 0.009, "prefix": "m"}}})
+    ax = lp.plot(_volts(1e-3), "curve", style=style, limits={"y": [0.001, 0.002]}).axes[0]
+    assert ax.get_ylim() == pytest.approx((1, 2))
+
+
+def test_ticks_at_chosen_values_with_labels():
+    ax = lp.plot(_volts(1e-3), "curve", ticks={"y": [0, 0.004, 0.008], "x": {"at": [0, 9], "labels": ["start", "end"]}}).axes[0]
+    assert list(ax.get_yticks()) == pytest.approx([0, 4, 8])
+    assert [t.get_text() for t in ax.get_xticklabels()] == ["start", "end"]
+
+
+def test_bad_limits_and_ticks_say_what_is_wrong_and_calls_doing_their_job_are_refused():
+    with pytest.raises(RenderError, match=r"limits.y must be \[from, to\]"):
+        lp.plot(_volts(1.0), "curve", limits={"y": [0]})
+    with pytest.raises(RenderError, match="'z' is not one of"):
+        lp.plot(_volts(1.0), "curve", limits={"z": [0, 1]})
+    with pytest.raises(RenderError, match="labels must be a text for each position"):
+        lp.plot(_volts(1.0), "curve", ticks={"x": {"at": [0, 1], "labels": ["a"]}})
+    with pytest.raises(RenderError, match="plot setting limits"):
+        lp.plot(_volts(1.0), "curve", annotations=[{"method": "set_ylim", "args": [0, 1]}])
+
+
+def test_saved_limits_for_another_complex_mode_are_not_used():
+    d = lbd.Dataset(title="t")
+    d.add_axis("t", np.arange(10.0))
+    d.add_value("z", np.exp(1j * np.arange(10.0)), axes="t")
+    d.plot = {"kind": "curve", "complex": "db", "limits": {"y": [-3, 1], "x": [1, 5]}}
+    with pytest.warns(RenderWarning, match="made for complex=db"):
+        ax = lp.plot(d, complex="phase").axes[0]
+    assert ax.get_xlim() == pytest.approx((1, 5))              # x still means the same
