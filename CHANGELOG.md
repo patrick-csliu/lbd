@@ -270,6 +270,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   of in the toolbar, which no longer re-wraps and moves the Export buttons in a half window;
   **Copy picture** stays with the Export buttons; the notes about the plot are under the figure;
   in a narrow window the figure stays on top while the controls scroll under it.
+- **Errors and notes on the Figure page speak the page's words** (plan 21): *Left / right: every
+  value is on the right. Choose left for one of them, or (by unit)* instead of the setting's name;
+  *Style: DPI must be at least 50*; a curve look and the log-scale notes name values and axes by
+  their labels; *the saved limits are for another plot*.
 - **A title wider than the figure gets a note** (Figure, `lp.plot`, exports): it is cut off at both
   ends, so the Figure page says "The title is wider than the figure: shorten it or make the figure
   wider", and `lp.plot` gives the same text as a `RenderWarning`.

@@ -17,6 +17,7 @@ import { useToast } from "./toast";
 import { copyPath } from "./fileActions";
 import { Icon } from "./icons";
 import { useDiskVersion } from "./watch";
+import { forAnotherPlot, inPageWords } from "./pageWords";
 import { useSteps } from "./SliceSteps";
 import { PathLine } from "./PathLine";
 
@@ -506,6 +507,8 @@ export default function FileView(props: Props) {
           return s as PlotSpec;
         })();
   const hasSaved = !!(info.plot || info.style || info.style_name);
+  // names → labels as the page shows them, for refusals and notes in the page's words (F-010)
+  const labels = Object.fromEntries([...info.values, ...info.axes].map((v) => [v.name, v.label || v.name]));
   const changed = changesAnything(changes, savedSpec, savedStyle);
   const look = changes.preset
     ? `'${changes.preset}'`
@@ -513,10 +516,10 @@ export default function FileView(props: Props) {
       ? `'${info.style_name ?? "the style"}' (saved in the file)`
       : `'${result?.preset || info.style_name || defaultStyle}'`;
   const notes = [
-    ...(forThatPlot.length ? [`The saved ${forThatPlot.map((k) => PLOT_OWN_NAMES[k]).join(", ")} ${forThatPlot.length > 1 ? "are" : "is"} for another plot: not shown (Back to saved view shows them).`] : []),
+    ...(forThatPlot.length ? [forAnotherPlot(forThatPlot.map((k) => PLOT_OWN_NAMES[k]))] : []),
     ...(info.warnings ?? []),
     ...(!renderError && result ? result.warnings : []),
-  ];
+  ].map((w) => inPageWords(w, labels));
 
   return (
     <div className="file-view" ref={viewRef}>
@@ -652,12 +655,12 @@ export default function FileView(props: Props) {
                 <div className="error-box" role="alert">
                   {history.past.length > 0 ? (
                     <>
-                      This change can't be drawn: {renderError}{" "}
+                      This change can't be drawn: {inPageWords(renderError, labels)}{" "}
                       <button onClick={() => setHistory(undo)}>Undo it</button>
                       <div className="muted small">The figure shown is the last one that could be drawn; your next change starts from it.</div>
                     </>
                   ) : (
-                    <>This figure can't be drawn: {renderError}</>
+                    <>This figure can't be drawn: {inPageWords(renderError, labels)}</>
                   )}
                 </div>
               )}

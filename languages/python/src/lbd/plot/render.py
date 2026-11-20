@@ -1300,6 +1300,13 @@ def _norm(q: QuantityStyle, factor: float = 1.0) -> mcolors.Normalize:
     return mcolors.LogNorm(vmin=vmin, vmax=vmax) if q.scale == "log" else mcolors.Normalize(vmin=vmin, vmax=vmax)
 
 
+def _label_of(d, name: str) -> str:
+    """A value's or axis' label as the page shows it (its name when it has none), for notes."""
+    item = d.values.get(name) if hasattr(d, "values") else None
+    item = item if item is not None else (d.axes.get(name) if hasattr(d, "axes") else None)
+    return (getattr(item, "label", None) or name) if item is not None else name
+
+
 def _check_log(values: np.ndarray, what: str) -> None:
     finite = values[np.isfinite(values)] if values.size else values
     if finite.size and np.any(finite <= 0):
@@ -1697,7 +1704,7 @@ def prepare_curves(d, spec, style: Style, big: Optional[Any] = None, whole_span:
                  (None if rq.vmin is None else rq.vmin * rf, None if rq.vmax is None else rq.vmax * rf)}
     y_scale = "log" if quantity.scale == "log" else spec["y_scale"]
     if spec["x_scale"] == "log":
-        _check_log(x_raw, f"the horizontal axis '{xa.name}'")
+        _check_log(x_raw, f"the horizontal axis ({xa.label or xa.name})")
     if y_scale == "log":
         _check_log(yall.real if np.iscomplexobj(yall) else yall, "the vertical axis")
     ylim = None
@@ -1824,10 +1831,10 @@ def prepare_map(d, spec, style: Style, big: Optional[Any] = None,
         span = np.asarray(zspan, dtype=float)
     zf, zunit = _unit_scale(span, unit, q, ys.label.auto_prefix and q.vmin is None and q.vmax is None)
     if q.scale == "log":
-        _check_log(np.asarray(span, dtype=float), f"the colour scale of '{name}'")
+        _check_log(np.asarray(span, dtype=float), f"the colour scale of {_label_of(d, name)}")
     for scale, raw, axis in ((spec["x_scale"], x_raw, xa), (spec["y_scale"], y_raw, ya)):
         if scale == "log":
-            _check_log(raw, f"axis '{axis.name}'")
+            _check_log(raw, f"the axis {axis.label or axis.name}")
     return MapModel(
         x=x_raw * xf, y=y_raw * yf, z=z * zf, xf=xf, yf=yf, zf=zf, norm=_norm(q, zf), cmap=q.cmap or a.image.cmap,
         x_label=axis_label(spec.get("x_label") or xa.label, xunit, xs.label.unit_format),

@@ -155,10 +155,10 @@ def prepare(d, spec, style, zspan: Optional[Tuple[float, float]] = None) -> Grou
     span = np.asarray(zspan if zspan is not None else z, dtype=float)
     zf, zunit = rnd._unit_scale(span, unit, q, ys.label.auto_prefix and q.vmin is None and q.vmax is None)
     if q.scale == "log":
-        rnd._check_log(span, f"the colour scale of '{name}'")
+        rnd._check_log(span, f"the colour scale of {rnd._label_of(d, name)}")
     for scale, raw, axis in ((spec["x_scale"], x_raw, xa), (spec["y_scale"], y_raw, ya)):
         if scale == "log":
-            rnd._check_log(raw, f"axis '{axis.name}'")
+            rnd._check_log(raw, f"the axis {axis.label or axis.name}")
     chosen = _option(spec)
     model = GroupMapModel(
         x=x_raw * xf, y=y_raw * yf, z=np.asarray(z, dtype=float) * zf, point=keep, row=row,
