@@ -2,7 +2,7 @@
 // sections — Data, Axes, Curves, Annotations, Style — and the View line above them. Data and Axes
 // open by default; the others remember whether they are open (in this browser).
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { api } from "./api";
@@ -84,6 +84,12 @@ export interface FigureControlsProps {
 
 export function FigureControls({ info, resolved, update, styles, defaultStyle, preset, setPreset, style, setStyle, setStyleAt, result, placing, onPlace }: FigureControlsProps) {
   const [open, setOpen] = useSections();
+  const controlsRef = useRef<HTMLDivElement>(null);
+  // the Curves section's link to where the legend is placed and shown: open Style, show its Legend row
+  const openStyleSection = () => {
+    setOpen("style", true);
+    window.setTimeout(() => controlsRef.current?.querySelector("[role=group][aria-label=Legend]")?.scrollIntoView({ block: "center" }), 50);
+  };
   const [jsonStyle, setJsonStyle] = useState(false);
   const [jsonAnn, setJsonAnn] = useState(false);
   const [allStyle, setAllStyle] = useState(false);
@@ -98,7 +104,7 @@ export function FigureControls({ info, resolved, update, styles, defaultStyle, p
 
 
   return (
-    <div className="controls figure-controls">
+    <div className="controls figure-controls" ref={controlsRef}>
       <Section name="data" title={<>Data <HelpLink page="viewer/plotting.html" topic="plot controls" /></>} open={!!open.data} onToggle={setOpen}>
         <DataForm page="figure" info={info} kind={kind} spec={resolved} update={update} scales />
         {KindDisplay && (
@@ -136,7 +142,7 @@ export function FigureControls({ info, resolved, update, styles, defaultStyle, p
 
       {kind === "curve" && (
         <Section name="curves" title="Curves" badge={curvesBadge(resolved)} open={!!open.curves} onToggle={setOpen}>
-          <CurvesSection spec={resolved} update={update} />
+          <CurvesSection spec={resolved} update={update} onLegend={openStyleSection} />
         </Section>
       )}
 

@@ -35,7 +35,7 @@ function sameCurve(a: { value: string; index?: number | null }, b: { value: stri
   return a.value === b.value && (a.index ?? null) === (b.index ?? null);
 }
 
-export function CurvesSection({ spec, update }: { spec: PlotSpec; update: (p: PlotSpec) => void }) {
+export function CurvesSection({ spec, update, onLegend }: { spec: PlotSpec; update: (p: PlotSpec) => void; onLegend?: () => void }) {
   const drawn = spec.drawn_curves ?? [];
   const looks = spec.curves ?? [];
   const [colouring, setColouring] = useState<string | null>(null);   // the row whose colour is being typed
@@ -91,6 +91,11 @@ export function CurvesSection({ spec, update }: { spec: PlotSpec; update: (p: Pl
       })}
       {drawn.length > SHOWN_AT_MOST && <p className="muted small">The first {SHOWN_AT_MOST} of {drawn.length} curves; the others: Edit as JSON (`curves`).</p>}
       <p className="muted small">Colour · legend name · line · marker. Empty: from the style. A colour as matplotlib writes it: <code>C1</code>, <code>tab:red</code>, <code>#D55E00</code>.</p>
+      {onLegend && (
+        <button className="link small" onClick={onLegend}>
+          Legend: place and show → Style
+        </button>
+      )}
     </div>
   );
 }

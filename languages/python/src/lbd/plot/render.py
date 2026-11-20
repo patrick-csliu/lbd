@@ -49,7 +49,7 @@ SPEC_KEYS = PLOT_SPEC_KEYS
 # out when a spec comes back. `levels`: a variable sweep's levels drawn as a map; `real_axes`: the
 # axes and values of a variable sweep's curves (16.41), see `for_kind`; `style_grid`: whether the
 # style draws a grid (LBD Viewer: where the Grid tick starts, 16.32).
-ANSWER_KEYS = frozenset({"levels", "real_axes", "style_grid", "shown", "drawn_curves", "frame", "along"})
+ANSWER_KEYS = frozenset({"levels", "real_axes", "style_grid", "shown", "drawn_curves", "frame", "along", "legend_box"})
 KIND_FREE_KEYS = frozenset({"values", "complex", "x_scale", "y_scale", "title"})
 
 # rcParams are global in matplotlib, so renders are serialized.
@@ -1067,11 +1067,17 @@ def legend_place(legend, entries: int, constrained: bool = True) -> Tuple[str, D
         if legend.anchor is None and constrained:
             return "figure", {"loc": figure_loc, **columns}
         anchor = legend.anchor if legend.anchor is not None else LEGEND_OUTSIDE_ANCHORS[legend.location]
-        return "axes", {"loc": corner, "bbox_to_anchor": tuple(anchor), **columns}
+        return "axes", {"loc": corner, "bbox_to_anchor": tuple(anchor), **columns, **_on_the_point(legend)}
     if legend.anchor is None:
         return "axes", {"loc": legend.location}
     loc = "upper right" if legend.location == "best" else legend.location
-    return "axes", {"loc": loc, "bbox_to_anchor": tuple(legend.anchor)}
+    return "axes", {"loc": loc, "bbox_to_anchor": tuple(legend.anchor), "borderaxespad": 0.0}
+
+
+def _on_the_point(legend) -> Dict[str, Any]:
+    """A position puts the legend's corner exactly on its point (no padding between them), so a
+    legend dragged on the Figure page lands where it was dropped (plan 21.2c)."""
+    return {"borderaxespad": 0.0} if legend.anchor is not None else {}
 
 
 def _remove_standard_legend(ax) -> None:
@@ -1967,6 +1973,25 @@ def plot_frame(ax) -> Optional[Dict[str, Any]]:
             "xscale": ax.get_xscale(), "yscale": ax.get_yscale()}
 
 
+def legend_box(fig, ax, style: Style) -> Optional[Dict[str, Any]]:
+    """Where the style's legend is in the saved picture (as `plot_frame`'s box: fractions from the
+    top left) and its `corner` (fractions of the box from its top left) that a position (legend
+    `anchor`) puts on a point: the Figure page drags the legend and writes that point (plan 21.2c).
+    None without a legend of the style's."""
+    legend = next((g for g in [ax.get_legend(), *fig.legends] if g is not None and getattr(g, "_lbd_standard", False)), None)
+    if legend is None:
+        return None
+    bb = legend.get_window_extent()
+    w, h = fig.bbox.width, fig.bbox.height
+    # the corner once a position is set (an outside place's corner faces the plot)
+    placed = style.figure.axes.legend.model_copy(update={"anchor": (0.5, 0.5)})
+    loc = legend_place(placed, len(legend.texts))[1]["loc"]
+    across = 0.0 if "left" in loc else 1.0 if "right" in loc else 0.5
+    down = 0.0 if "upper" in loc else 1.0 if "lower" in loc else 0.5
+    return {"box": [float(bb.x0 / w), float(1 - bb.y1 / h), float(bb.width / w), float(bb.height / h)],
+            "corner": [across, down]}
+
+
 def _drawn_curves(model: Any, drawn: List[Any]) -> List[Dict[str, Any]]:
     """Each curve drawn: its value and position on the series axis (as `curves` records name them),
     its own legend text (before a record's `label`) and its colour as drawn."""
@@ -2018,6 +2043,9 @@ def render_dataset(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], style: Styl
             frame = plot_frame(ax)                        # after saving: the layout is final
             if frame:
                 resolved = {**resolved, "frame": frame}
+                box = legend_box(fig, ax, style)
+                if box:
+                    resolved = {**resolved, "legend_box": box}
         except ValueError as e:
             if isinstance(e, RenderError) or not _from_matplotlib(e):
                 raise

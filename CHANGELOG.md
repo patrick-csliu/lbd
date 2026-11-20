@@ -296,6 +296,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   value is on the right. Choose left for one of them, or (by unit)* instead of the setting's name;
   *Style: DPI must be at least 50*; a curve look and the log-scale notes name values and axes by
   their labels; *the saved limits are for another plot*.
+- **Drag the legend on the figure** (Figure page, plan 21): drop it where it should go; that
+  fills in the style's legend position, saved with the view and drawn the same by `lbd.plot`;
+  Undo puts it back. With a position the legend's corner sits exactly on the point. The Curves
+  section links to the Legend row of the Style section.
 - **A title wider than the figure gets a note** (Figure, `lp.plot`, exports): it is cut off at both
   ends, so the Figure page says "The title is wider than the figure: shorten it or make the figure
   wider", and `lp.plot` gives the same text as a `RenderWarning`.

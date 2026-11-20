@@ -315,6 +315,44 @@ export default function FileView(props: Props) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [placing]);
+  // Drag the legend (plan 21.2c): press on it, drop it where it should go; the style's legend
+  // position (figure.axes.legend.anchor) gets the point its corner is dropped on, in parts of the
+  // plot area, so it is saved and drawn the same everywhere. The figure is drawn again on drop.
+  const [legendDrag, setLegendDrag] = useState<{ x: number; y: number; dx: number; dy: number; img: DOMRect; left: number; top: number } | null>(null);
+  const atFraction = (e: { clientX: number; clientY: number }, img: Element) => {
+    const r = img.getBoundingClientRect();
+    return { fx: (e.clientX - r.left) / r.width, fy: (e.clientY - r.top) / r.height, r };
+  };
+  const onLegend = (fx: number, fy: number) => {
+    const b = result?.spec.legend_box?.box;
+    return !!b && !placing && fx >= b[0] && fx <= b[0] + b[2] && fy >= b[1] && fy <= b[1] + b[3];
+  };
+  const legendDown = (e: React.PointerEvent<HTMLImageElement>) => {
+    const { fx, fy, r } = atFraction(e, e.currentTarget);
+    if (e.button !== 0 || !onLegend(fx, fy)) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setLegendDrag({ x: fx, y: fy, dx: 0, dy: 0, img: r, left: e.currentTarget.offsetLeft, top: e.currentTarget.offsetTop });
+  };
+  const legendMove = (e: React.PointerEvent<HTMLImageElement>) => {
+    const { fx, fy } = atFraction(e, e.currentTarget);
+    if (legendDrag) setLegendDrag({ ...legendDrag, dx: fx - legendDrag.x, dy: fy - legendDrag.y });
+    else e.currentTarget.style.cursor = onLegend(fx, fy) ? "move" : "";
+  };
+  const legendUp = () => {
+    const drag = legendDrag;
+    setLegendDrag(null);
+    const lb = result?.spec.legend_box;
+    const frame = result?.spec.frame;
+    if (!drag || !lb || !frame || Math.hypot(drag.dx * drag.img.width, drag.dy * drag.img.height) < 3) return;
+    const [bx, by, bw, bh] = lb.box;
+    const [left, top, w, h] = frame.box;
+    const cx = bx + drag.dx + lb.corner[0] * bw;           // the corner, dropped (picture fractions from the top left)
+    const cy = by + drag.dy + lb.corner[1] * bh;
+    const round = (v: number) => Math.round(v * 1000) / 1000;
+    setStyleAt(["figure", "axes", "legend", "anchor"], [round((cx - left) / w), round(1 - (cy - top) / h)]);
+  };
+
   const figureClick = (e: MouseEvent<HTMLImageElement>) => {
     const frame = result?.spec.frame;
     const shown = result?.spec.shown;
@@ -670,9 +708,26 @@ export default function FileView(props: Props) {
                     Drawing…
                   </span>
                 )}
+                {legendDrag && result?.spec.legend_box && (
+                  <span
+                    className="legend-drag"
+                    aria-hidden
+                    style={{
+                      left: legendDrag.left + (result.spec.legend_box.box[0] + legendDrag.dx) * legendDrag.img.width,
+                      top: legendDrag.top + (result.spec.legend_box.box[1] + legendDrag.dy) * legendDrag.img.height,
+                      width: result.spec.legend_box.box[2] * legendDrag.img.width,
+                      height: result.spec.legend_box.box[3] * legendDrag.img.height,
+                    }}
+                  />
+                )}
                 {imgUrl && result && (
                   <img
                     onClick={figureClick}
+                    onPointerDown={legendDown}
+                    onPointerMove={legendMove}
+                    onPointerUp={legendUp}
+                    onPointerCancel={() => setLegendDrag(null)}
+                    draggable={false}
                     src={imgUrl}
                     alt={`Plot of ${(resolved?.values ?? []).join(", ")} from ${info.name}`}
                     style={zoom === "fit" ? undefined : { width: result.size_mm[0] * MM_TO_PX * Number(zoom) }}

@@ -656,6 +656,8 @@ export interface PlotSpec {
   /** answer: where the plot area is in the picture (fractions from the top left) and what its axes
    *  span (units shown), to place marks by clicking (2D plots). */
   frame?: { box: [number, number, number, number]; xlim: [number, number]; ylim: [number, number]; xscale: string; yscale: string };
+  /** Where the style's legend is (fractions of the picture from its top left) and the corner a position puts on a point. */
+  legend_box?: { box: [number, number, number, number]; corner: [number, number] };
   style_grid?: boolean; // answer: whether the style draws a grid (where the Grid tick starts, 16.32)
   along?: string; // answer: the axis the points of curves run along, when x is a value
   options?: JsonObject; // a plot type's own choices
