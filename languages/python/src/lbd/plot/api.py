@@ -608,7 +608,8 @@ def plot(data, kind: Optional[str] = None, values: Union[None, str, Sequence[str
     -----
     RenderWarning
         A setting doesn't apply to this plot type and was ignored (e.g. `color` on a curve),
-        or the file's saved view refers to something that no longer exists.
+        the file's saved view refers to something that no longer exists, a log scale has values
+        <= 0 (those points aren't drawn), or the title is wider than the figure.
 
     Examples
     --------
