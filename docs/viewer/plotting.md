@@ -147,7 +147,9 @@ to see each difference and choose which one draws: **saved in the file** (as it 
 this computer** (an unsaved change; Save view keeps it).
 
 These changes are not saved until you use **Save view**
-([Saving views](saving-and-exporting.md)).
+([Saving views](saving-and-exporting.md)). Reloading or closing the browser tab while a Figure
+tab has unsaved changes asks first (the browser's own question): a reloaded page shows the same
+workspace, but not its open tabs or their unsaved changes.
 
 ## Common tasks
 

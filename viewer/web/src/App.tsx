@@ -493,6 +493,19 @@ function Shell() {
     const now = tabStates.current.get(path) ?? initialStates.current.get(path);
     return !!now && (Object.keys(now.spec ?? {}).length > 0 || Object.keys(now.override ?? {}).length > 0 || now.preset !== null);
   };
+  // Reloading or closing the browser tab while a Figure tab has unsaved changes asks first, with
+  // the browser's own question (21.5l): the tabs and their changes aren't restored after a reload.
+  const figureUnsavedRef = useRef(figureUnsaved);
+  figureUnsavedRef.current = figureUnsaved;
+  useEffect(() => {
+    const onLeave = (e: BeforeUnloadEvent) => {
+      if (!tabsRef.current.some((t) => figureUnsavedRef.current(t.path))) return;
+      e.preventDefault();
+      e.returnValue = ""; // older browsers ask only with this set
+    };
+    window.addEventListener("beforeunload", onLeave);
+    return () => window.removeEventListener("beforeunload", onLeave);
+  }, []);
 
   // A file renamed: its tab, unsaved settings and lock follow the new name.
   const fileRenamed = useCallback((oldPath: string, newPath: string) => {

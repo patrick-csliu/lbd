@@ -268,6 +268,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **‹ › beside every slider** (Figure and Explore): each moves one point, greyed out at the ends;
   holding one walks through the points, never faster than the pictures come back (a large map
   in Explore gets no queue of steps).
+- **Leaving with unsaved Figure changes asks first**: reloading or closing the browser tab while
+  a Figure tab has unsaved changes shows the browser's own question (tabs aren't restored after a
+  reload, so the changes would be lost).
 
 **Documentation**
 
