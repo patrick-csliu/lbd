@@ -37,6 +37,7 @@ def test_the_banner_and_the_checklist_update_only_the_ticked_files(viewer, new_p
     s.get_by_role("searchbox", name="Search settings").fill("width")
     width = s.locator(".style-field").filter(has=page.locator(".style-field-name", has_text=re.compile(r"^Width \(mm\)$"))).first
     width.get_by_role("textbox").fill("70")
+    width.get_by_role("textbox").press("Enter")
     s.get_by_role("button", name="Save", exact=True).click()
     bar = s.locator(".notice-bar", has_text="saved with 'paper'")
     expect(bar).to_contain_text("2 files in your Library were saved with 'paper'")

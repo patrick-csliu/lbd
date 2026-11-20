@@ -149,4 +149,4 @@ def test_dpi_next_to_width_and_height_goes_into_the_style(files, new_page):
     page = new_page()
     open_file(page, "power_sweep.lbd")
     dpi = section(body(page), "Style").get_by_label("DPI (PNG/JPG)")
-    wait_for_render(page, lambda: dpi.fill("300"), lambda sent: sent["style"] == {"figure": {"dpi": 300}})
+    wait_for_render(page, lambda: (dpi.fill("300"), dpi.press("Enter")), lambda sent: sent["style"] == {"figure": {"dpi": 300}})

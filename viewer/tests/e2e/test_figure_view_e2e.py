@@ -61,7 +61,7 @@ def test_undo_and_redo_over_the_whole_figure(viewer, new_page):
     page, fig, _, _ = open_figure(viewer, new_page)
     title = section(fig, "Axes").get_by_label("Title")
     rendered(page, lambda: (title.fill("One"), title.press("Enter")))
-    answer = rendered(page, lambda: section(fig, "Style").get_by_label("Width mm").fill("90"))
+    answer = rendered(page, lambda: (section(fig, "Style").get_by_label("Width mm").fill("90"), section(fig, "Style").get_by_label("Width mm").press("Enter")))
     assert answer["size_mm"][0] == 90 and answer["spec"]["title"] == "One"
     answer = rendered(page, lambda: view_line(fig).get_by_role("button", name="Undo").click())
     assert answer["size_mm"][0] == 120 and answer["spec"]["title"] == "One"
@@ -76,7 +76,7 @@ def test_a_cleared_saved_setting_is_removed_when_saving(viewer, new_page):
     label = section(fig, "Axes").get_by_label("Horizontal label")
     answer = rendered(page, lambda: (label.fill(""), label.press("Enter")))
     assert "x_label" not in answer["spec"]
-    answer = rendered(page, lambda: section(fig, "Style").get_by_label("Width mm").fill(""))
+    answer = rendered(page, lambda: (section(fig, "Style").get_by_label("Width mm").fill(""), section(fig, "Style").get_by_label("Width mm").press("Enter")))
     assert answer["size_mm"][0] == 85                                # the preset's: the file's own removed
     view_line(fig).get_by_role("button", name="Save view").click()
     expect(toast(page, "Saved this view into the file")).to_be_visible()

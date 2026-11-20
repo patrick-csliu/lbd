@@ -8,7 +8,7 @@ import type { JsonObject, PlotSpec, RenderResult } from "./api";
 import { FloatingWindow } from "./FloatingWindow";
 import type { SchemaNode } from "./jsonTools";
 import { schemaAt } from "./jsonTools";
-import { PairInput } from "./StyleForm";
+import { NumberInput, PairInput } from "./StyleForm";
 import { getAt, sourceOf } from "./styleLayers";
 import type { Json, Layer } from "./styleLayers";
 
@@ -116,17 +116,27 @@ function CommonField({ c, style, layers, schema, lists, setStyleAt }: { c: Commo
         onChange={(v) => setStyleAt(c.path, v)}
       />
     );
+  } else if (c.kind === "number") {
+    const node = schema ? schemaAt(schema, c.path) : undefined;
+    control = (
+      <NumberInput
+        id={id}
+        spin
+        title={c.label}
+        node={node?.anyOf?.find((x) => x.type === "number" || x.type === "integer") ?? node}
+        value={typeof mine === "number" ? mine : undefined}
+        placeholder={shown(below.value)}
+        onChange={(v) => setStyleAt(c.path, v)}
+      />
+    );
   } else {
     control = (
       <input
         id={id}
-        type={c.kind === "number" ? "number" : "text"}
+        type="text"
         value={mine === undefined || mine === null ? "" : String(mine)}
         placeholder={shown(below.value)}
-        onChange={(e) => {
-          const t = e.target.value;
-          setStyleAt(c.path, t === "" ? undefined : c.kind === "number" ? Number(t) : t);
-        }}
+        onChange={(e) => setStyleAt(c.path, e.target.value === "" ? undefined : e.target.value)}
       />
     );
   }

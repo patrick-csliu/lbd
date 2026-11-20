@@ -40,7 +40,7 @@ def test_a_field_shows_where_its_value_comes_from_and_edits_redraw(viewer, new_p
     width = field(w, "Width (mm)")
     expect(width.locator(".src-chip")).to_contain_text("preset")
     assert width.get_by_role("textbox").get_attribute("placeholder") == "85"
-    answer = rendered(page, lambda: width.get_by_role("textbox").fill("70"))
+    answer = rendered(page, lambda: (width.get_by_role("textbox").fill("70"), width.get_by_role("textbox").press("Enter")))
     assert answer["size_mm"][0] == 70
     expect(width.locator(".src-chip")).to_contain_text("this file")
     w.get_by_role("searchbox", name="Search settings").fill("height")
@@ -57,7 +57,7 @@ def test_automatic_and_from_preset_are_two_states(viewer, new_page):
     auto = size.get_by_role("checkbox", name="auto")
     expect(auto).to_be_checked()                                 # the built-in value is automatic
     expect(size.locator(".src-chip")).to_contain_text("preset")
-    rendered(page, lambda: size.get_by_role("textbox").fill("14"))
+    rendered(page, lambda: (size.get_by_role("textbox").fill("14"), size.get_by_role("textbox").press("Enter")))
     expect(auto).not_to_be_checked()
     rendered(page, lambda: auto.check())
     expect(size.locator(".src-chip")).to_contain_text("this file")   # automatic, said by this figure
@@ -109,6 +109,24 @@ def sent_style(page, action):
     finally:
         page.remove_listener("request", collect)
     return sent[-1]["style"]
+
+
+def test_a_number_applies_on_enter_and_only_in_its_range(viewer, new_page):
+    """21.5k (F-006): as in the Style section, a number is a draft until Enter or leaving the field."""
+    page, figure, w = open_form(viewer, new_page)
+    w.get_by_role("searchbox", name="Search settings").fill("width")
+    box = field(w, "Width (mm)").get_by_role("textbox")
+    sent = []
+    page.on("request", lambda r: sent.append(r) if r.url.endswith("/api/render") else None)
+    box.press_sequentially("5", delay=100)
+    box.press("Enter")
+    expect(box).to_have_attribute("aria-invalid", "true")
+    expect(box).to_have_attribute("title", "Outside the range: above 10 to 1000")
+    page.wait_for_timeout(600)
+    assert sent == []
+    box.press_sequentially("0", delay=100)                              # 50
+    style = sent_style(page, lambda: box.press("Enter"))
+    assert style["figure"]["width_mm"] == 50 and len(sent) == 1
 
 
 def test_the_legend_position_is_two_numbers_applied_together(viewer, new_page):

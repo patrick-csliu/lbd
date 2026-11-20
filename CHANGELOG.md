@@ -25,6 +25,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **A Legend row in the Style section** (Figure): **Show** (automatic / on / off), **Where** and
   **Position** across / up, each saying where its value comes from; All style settings has the
   position as two number fields too.
+- **Style numbers apply when you leave the field or press Enter** (Figure: Style section and All
+  style settings; Styles page): typing 150 into DPI is one change and one Undo step, no longer
+  three renders with two red errors on the way. A number outside the setting's range is marked
+  at the field, which says the range, and isn't sent; Esc puts the value back.
 - **A file being measured opens in Explore, never on the Figure page** (also a stopped or broken
   one, `name.lbd.writing`): every way into Figure shows it in Explore with a message, and **Open
   in Figure** waits, greyed out with the reason, until it has finished (or is recovered).

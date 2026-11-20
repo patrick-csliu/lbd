@@ -40,9 +40,9 @@ def test_common_settings_show_where_their_value_comes_from(viewer, new_page):
     height = style.locator(".common-field", has_text="Height mm")
     expect(height.locator(".src-chip")).to_have_text("preset")
     expect(height.get_by_role("spinbutton")).to_have_attribute("placeholder", "64")
-    answer = rendered(page, lambda: height.get_by_role("spinbutton").fill("50"))
+    answer = rendered(page, lambda: (height.get_by_role("spinbutton").fill("50"), height.get_by_role("spinbutton").press("Enter")))
     assert answer["size_mm"] == [120, 50]
-    answer = rendered(page, lambda: width.get_by_role("spinbutton").fill(""))
+    answer = rendered(page, lambda: (width.get_by_role("spinbutton").fill(""), width.get_by_role("spinbutton").press("Enter")))
     assert answer["size_mm"][0] == 85                                # the preset's
     expect(width.locator(".src-chip")).to_have_text("preset")
     answer = rendered(page, lambda: style.locator(".common-field", has_text="Grid").get_by_role("combobox").select_option("true"))
@@ -105,3 +105,51 @@ def test_the_legend_row_shows_places_and_saves_the_legend(viewer, new_page):
     legend = style.get_by_role("group", name="Legend")
     expect(legend.get_by_label("Where")).to_have_value("outside right")
     expect(legend.get_by_role("spinbutton", name="Legend position up")).to_have_value("0.5")
+
+
+def renders_sent(page):
+    """The style of each render request the page sends from now on (a list that fills up)."""
+    sent = []
+    page.on("request", lambda r: sent.append(r.post_data_json["style"]) if r.url.endswith("/api/render") else None)
+    return sent
+
+
+def test_a_number_applies_when_you_leave_the_field_as_one_step(viewer, new_page):
+    """21.5k (F-006): typing 150 into DPI at a person's pace sent 150, then refused 1 and 15 with a
+    red error each, and made three undo steps."""
+    ramp(viewer)
+    page = new_page("Figure")
+    fig, style = open_style(page)
+    page.wait_for_timeout(600)
+    sent = renders_sent(page)
+    dpi = style.get_by_label("DPI (PNG/JPG)")
+    dpi.press_sequentially("150", delay=150)
+    page.wait_for_timeout(600)
+    assert sent == []                                                  # nothing while typing
+    expect(dpi).not_to_have_attribute("aria-invalid", "true")
+    rendered(page, lambda: dpi.press("Enter"))
+    assert [s["figure"]["dpi"] for s in sent] == [150]
+    expect(fig.locator(".error-text, [role=alert]")).to_have_count(0)
+    undo = fig.get_by_role("group", name="View").get_by_role("button", name="Undo")
+    rendered(page, lambda: undo.click())
+    expect(dpi).to_have_value("")                                      # one step back: the preset's again
+    expect(undo).to_be_disabled()
+
+
+def test_a_number_outside_its_range_is_marked_and_not_sent(viewer, new_page):
+    ramp(viewer)
+    page = new_page("Figure")
+    fig, style = open_style(page)
+    page.wait_for_timeout(600)
+    sent = renders_sent(page)
+    width = style.get_by_label("Width mm")
+    width.fill("0")
+    width.press("Enter")
+    width.blur()
+    expect(width).to_have_attribute("aria-invalid", "true")
+    expect(width).to_have_attribute("title", "Outside the range: above 10 to 1000")
+    page.wait_for_timeout(800)
+    assert sent == []
+    width.press("Escape")                                              # back to what it was
+    expect(width).to_have_value("")
+    expect(width).not_to_have_attribute("aria-invalid", "true")

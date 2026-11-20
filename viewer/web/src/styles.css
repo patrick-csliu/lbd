@@ -1326,6 +1326,7 @@ label.check.cant { opacity: 0.55; cursor: not-allowed; }
 .common-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .common-field label { font-size: 12px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
 .common-field input, .common-field select { min-width: 0; width: 100%; font-size: 13px; }
+.common-field input.bad { border-color: var(--danger); background: var(--danger-soft); }
 .common-label { font-size: 12px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
 /* a row of settings of one thing (the legend: Show, Where, Position across / up) */
 .common-row { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: flex-end;

@@ -273,34 +273,42 @@ function LeafField({ item, ctx }: { item: Extract<Item, { kind: "leaf" }>; ctx: 
   );
 }
 
-/** A number typed freely: kept as text while it isn't a number yet; empty takes the value below. */
-function NumberInput({ title, node, value, placeholder, onChange, auto }: { title: string; node: SchemaNode; value: number | undefined; placeholder: string; onChange: (v: Json | undefined) => void; auto: boolean }) {
+/** A style number (plan 21.5k): typed freely as a draft and applied when you leave the field or
+ * press Enter (one step to undo; the arrow keys of a number field apply at once), and only when it
+ * is a number in the setting's range: otherwise the field is marked, says the range, and nothing
+ * is sent. Empty takes the value below; Esc puts the value back. Used by the style form and the
+ * Style section's common settings. */
+export function NumberInput({ title, node, value, placeholder, onChange, auto, id, spin }: { title: string; node: SchemaNode | undefined; value: number | undefined; placeholder: string; onChange: (v: Json | undefined) => void; auto?: boolean; id?: string; spin?: boolean }) {
   const [draft, setDraft] = useState<string | null>(null);
   const shownText = draft ?? (value === undefined ? "" : String(value));
-  const lo = (node.minimum ?? node.exclusiveMinimum) as number | undefined;
-  const hi = (node.maximum ?? node.exclusiveMaximum) as number | undefined;
-  const bad = draft !== null && draft.trim() !== "" && !Number.isFinite(Number(draft));
+  const problem = draft !== null && draft.trim() !== "" ? numberProblem(node, draft) : null;
+  const commit = () => {
+    if (draft === null || problem) return;              // nothing typed, or kept and marked
+    setDraft(null);
+    const next = draft.trim() === "" ? undefined : Number(draft);
+    if (next !== value) onChange(next);
+  };
   return (
     <input
-      aria-label={title}
+      id={id}
+      aria-label={id ? undefined : title}
+      type={spin ? "number" : "text"}
       inputMode="decimal"
-      className={bad ? "bad" : undefined}
-      title={bad ? "Not a number yet" : lo !== undefined || hi !== undefined ? `From ${lo ?? "−∞"} to ${hi ?? "∞"}` : undefined}
+      className={problem ? "bad" : undefined}
+      aria-invalid={problem ? true : undefined}
+      title={problem ?? (rangeText(node) || undefined)}
       value={shownText}
       placeholder={auto ? "automatic" : placeholder}
-      onChange={(e) => {
-        const t = e.target.value;
-        if (t.trim() === "") {
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") commit();
+        else if (e.key === "Escape" && draft !== null) {
+          e.stopPropagation();                            // only the field, not the window around it
           setDraft(null);
-          onChange(undefined);
-        } else if (Number.isFinite(Number(t)) && !/[.eE+-]$/.test(t)) {
-          setDraft(null);
-          onChange(node.type === "integer" ? Math.round(Number(t)) : Number(t));
-        } else {
-          setDraft(t);
         }
       }}
-      onBlur={() => setDraft(null)}
+      onKeyUp={(e) => spin && (e.key === "ArrowUp" || e.key === "ArrowDown") && commit()}
     />
   );
 }
