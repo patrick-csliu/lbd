@@ -126,6 +126,10 @@ saved (plot setting [`curves`](../styles/plot-settings.md)); the section's title
 and how many you changed. With many curves the first 40 have a row; the others: the `curves`
 setting in JSON.
 
+A curve's settings belong to that curve: when it is no longer drawn (you untick its value, choose
+another plot type, or another **One curve per** axis), they go with it, and **Undo** brings them
+back.
+
 ### Annotations
 
 Lines, text, arrows and shapes on the plot. The list says what each is, in the units shown;

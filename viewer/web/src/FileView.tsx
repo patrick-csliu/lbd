@@ -280,7 +280,28 @@ export default function FileView(props: Props) {
 
   // A change of the plot settings: undefined (automatic) removes the key.
   const update = (patch: PlotSpec) =>
-    change((c) => ({ ...c, spec: { ...c.spec, ...Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, v === undefined ? null : v])) } }));
+    change((c) => {
+      const spec = { ...c.spec, ...Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, v === undefined ? null : v])) };
+      return { ...c, spec: withLiveLooks(c.spec, spec, patch) };
+    });
+  // A curve look belongs to its curve (F-003): a change of what is plotted (values, plot type, one
+  // curve per) drops the looks of curves it no longer draws, in the same step, so Undo brings them
+  // back; a look of one curve of a series goes when the series axis changes (it would move to
+  // another curve). The figure's warning about a look that matches no curve stays for scripts.
+  const withLiveLooks = (before: Record<string, unknown>, spec: Record<string, unknown>, patch: PlotSpec) => {
+    if ("curves" in patch || !["values", "kind", "series"].some((k) => k in patch)) return spec;
+    const now = specWith(savedSpec, spec) as PlotSpec;
+    const looks = now.curves ?? [];
+    if (!looks.length) return spec;
+    const was = specWith(savedSpec, before) as PlotSpec;
+    const kind = now.kind ?? resolved?.kind;
+    const values = now.values ?? resolved?.values ?? [];
+    const seriesMoved = "kind" in patch || ("series" in patch && (now.series ?? null) !== (was.series ?? resolved?.series ?? null));
+    const kept = kind === "curve" || kind === undefined || kind === "auto"
+      ? looks.filter((l) => values.includes(l.value) && (l.index === undefined || l.index === null || !seriesMoved))
+      : [];
+    return kept.length === looks.length ? spec : { ...spec, curves: kept.length ? kept : null };
+  };
   const setStyle = (wanted: JsonObject) => change((c) => ({ ...c, override: styleChanges(savedStyle, wanted) }));
   const setStyleAt = (p: string[], v: unknown) => setStyle(setAt(wholeStyle as LayerJsonObject, p, v as LayerJson | undefined) as JsonObject);
   const setPreset = (p: string | null) => change((c) => ({ ...c, preset: p }));
