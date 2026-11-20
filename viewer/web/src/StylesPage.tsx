@@ -18,6 +18,7 @@ import { StyleForm } from "./StyleForm";
 import { StyleUsersWindow } from "./StyleUsers";
 import { countSet } from "./styleLayers";
 import { useToast } from "./toast";
+import { useMedia } from "./useMedia";
 import { deepMerge } from "./util";
 
 interface Props {
@@ -31,6 +32,10 @@ interface Props {
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** Below this width the preset list, the form and the preview don't fit side by side: the list
+ * becomes a drop-down above the form, so the preview keeps its room (plan 21.3). */
+const LIST_AS_MENU_MEDIA = "(max-width: 1199px)";
 
 export default function StylesPage({ previewPath, onChanged, styleRevision = 0, leaveGuard }: Props) {
   const toast = useToast();
@@ -53,6 +58,7 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
   const [usersOpen, setUsersOpen] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const listAsMenu = useMedia(LIST_AS_MENU_MEDIA);
 
   const reloadList = useCallback(async () => {
     const l = await api.styles();
@@ -363,43 +369,74 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
 
   const n = countSet(Object.fromEntries(Object.entries(working).filter(([k]) => k !== "lbd_style" && k !== "name")) as JsonObject);
 
-  return (
-    <div className="styles-page">
-      <aside className="style-list">
-        <div className="panel-head">
-          <h2>
-            Styles <HelpLink page="viewer/styles-page.html" topic="the Styles page" />
-          </h2>
-          <div className="actions">
-            <button onClick={createNew}>+ New</button>
-            <button onClick={() => fileInput.current?.click()} title="Add a .lbd.json style file as a preset">
-              Import…
+  const newAndImport = (
+    <>
+      <button onClick={createNew}>+ New</button>
+      <button onClick={() => fileInput.current?.click()} title="Add a .lbd.json style file as a preset">
+        Import…
+      </button>
+    </>
+  );
+
+  // the presets: a list beside the form when there is room, else a drop-down above it (21.3)
+  const presetList = (
+    <aside className="style-list">
+      <div className="panel-head">
+        <h2>
+          Styles <HelpLink page="viewer/styles-page.html" topic="the Styles page" />
+        </h2>
+        <div className="actions">{newAndImport}</div>
+      </div>
+      <ul>
+        {list.map((s) => (
+          <li key={s.name}>
+            <button className={s.name === selected ? "active" : ""} onClick={() => choose(s.name)}>
+              <span>
+                {s.name}
+                {s.name === selected && dirty ? " •" : ""}
+              </span>
+              {s.default && <span className="badge accent">default</span>}
+              {s.builtin && <span className="badge">{s.customized ? "built-in, changed" : "built-in"}</span>}
             </button>
-            <input ref={fileInput} type="file" accept=".json,application/json" hidden onChange={importFile} />
-          </div>
-        </div>
-        <ul>
-          {list.map((s) => (
-            <li key={s.name}>
-              <button className={s.name === selected ? "active" : ""} onClick={() => choose(s.name)}>
-                <span>
-                  {s.name}
-                  {s.name === selected && dirty ? " •" : ""}
-                </span>
-                {s.default && <span className="badge accent">default</span>}
-                {s.builtin && <span className="badge">{s.customized ? "built-in, changed" : "built-in"}</span>}
-              </button>
-            </li>
-          ))}
-        </ul>
-        <p className="muted small">
-          Presets are for figures: the Figure page, its exports and <code>lbd.plot</code> in Python. Explore and the Library's
-          pictures have their own look. The <strong>default</strong> style is used for a figure unless its file carries
-          another or you pick one.
-        </p>
-      </aside>
+          </li>
+        ))}
+      </ul>
+      <p className="muted small">
+        Presets are for figures: the Figure page, its exports and <code>lbd.plot</code> in Python. Explore and the Library's
+        pictures have their own look. The <strong>default</strong> style is used for a figure unless its file carries
+        another or you pick one.
+      </p>
+    </aside>
+  );
+  const presetMenu = (
+    <div className="style-picker">
+      <select
+        aria-label="Style"
+        value={selected}
+        onChange={(e) => choose(e.target.value)}
+        title="Presets are for figures: the Figure page, its exports and lbd.plot in Python."
+      >
+        {list.map((s) => (
+          <option key={s.name} value={s.name}>
+            {s.name}
+            {s.default ? " (default)" : ""}
+            {s.builtin ? (s.customized ? " · built-in, changed" : " · built-in") : ""}
+            {s.name === selected && dirty ? " •" : ""}
+          </option>
+        ))}
+      </select>
+      {newAndImport}
+      <HelpLink page="viewer/styles-page.html" topic="the Styles page" />
+    </div>
+  );
+
+  return (
+    <div className={listAsMenu ? "styles-page compact" : "styles-page"}>
+      <input ref={fileInput} type="file" accept=".json,application/json" hidden onChange={importFile} />
+      {!listAsMenu && presetList}
 
       <section className="style-editor">
+        {listAsMenu && presetMenu}
         {elsewhere && (
           <div className="notice-bar warning" role="status">
             {elsewhere === "changed"
@@ -480,7 +517,7 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
             </p>
           </div>
 
-          <div className="styles-preview">
+          <div className="styles-preview sticky-preview">
             <h3>Preview</h3>
             {!previewPath && <p className="muted small">Open a data file on the Figure page to preview the style with it.</p>}
             {previewPath && (

@@ -19,6 +19,12 @@ have their own look and never use them.
 
 The page opens on the current default preset.
 
+The preview always stays in view while you scroll through the settings. In a window too narrow
+for the list, the settings and the preview side by side, the presets become a drop-down above the
+settings (with **+ New** and **Import…** beside it). In a narrow window (a phone, or a window
+less than about 900 pixels wide) the preview sits on top, at most about 40 % of the window high,
+and the settings scroll under it.
+
 | Action | How |
 |---|---|
 | Find a setting | Type in **Search settings** (*tick*, *legend*, *font size*): only the settings that match stay. **Only changed** lists what this preset sets. |

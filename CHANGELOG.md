@@ -278,6 +278,12 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **Open in Figure's dialog** (Explore): the zoom is shown in the units the axes show, with their
   prefix (x 4.498–5.502 GHz); over unsaved Figure changes it says that opening replaces them
   (Cancel keeps them) instead of offering a choice that did nothing.
+- **The Styles page keeps its preview in view**: wide, the preview stays beside the settings while
+  they scroll, at least about 320 pixels wide; when the preset list, the settings and the preview
+  don't fit side by side, the presets become a drop-down above the settings; in a narrow window
+  the preview sits on top (at most about 40 % of the window) and the settings scroll under it.
+  Before, a half-width window left the preview about 150 pixels wide, and a narrow one put it
+  under the whole form.
 
 **Documentation**
 
