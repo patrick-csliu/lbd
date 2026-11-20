@@ -462,15 +462,21 @@ export default function FileView(props: Props) {
   // with the changes made since over it, so a control shows a click at once and a second click
   // builds on the first, before the figure comes back. The answer's own keys (drawn curves, frame,
   // units shown) stay those of the last figure.
-  const shownChanges = refusedNow === changes && lastGood.current ? lastGood.current : changes;
-  const resolved: PlotSpec | undefined = result
-    ? (() => {
-        const s: Record<string, unknown> = { ...result.spec, ...specWith(savedSpec, shownChanges.spec) };
-        for (const [k, v] of Object.entries(shownChanges.spec)) if (v === null || v === undefined) delete s[k];
-        for (const k of forThatPlot) delete s[k];
-        return s as PlotSpec;
-      })()
-    : undefined;
+  // The figure on show is that of the current settings (or, after a refused change, of the last
+  // ones drawn): its answer is the whole truth, also for what a change left automatic (a new plot
+  // type's rows and columns). While a newer change is still being drawn, its settings go over it.
+  const showingLastGood = refusedNow === changes && !!lastGood.current;
+  const upToDate = !!drawnFrom && drawnFrom.spec === wholeSpec && drawnFrom.style === wholeStyle && drawnFrom.preset === changes.preset;
+  const resolved: PlotSpec | undefined = !result
+    ? undefined
+    : upToDate || showingLastGood
+      ? result.spec
+      : (() => {
+          const s: Record<string, unknown> = { ...result.spec, ...wholeSpec };
+          for (const [k, v] of Object.entries(changes.spec)) if (v === null || v === undefined) delete s[k];
+          for (const k of forThatPlot) delete s[k];
+          return s as PlotSpec;
+        })();
   const hasSaved = !!(info.plot || info.style || info.style_name);
   const changed = changesAnything(changes, savedSpec, savedStyle);
   const look = changes.preset
