@@ -116,8 +116,9 @@ Rules:
 - **Legend**: an entry with a `"label"` joins the legend.
 - **One home for each setting**: a call that does what a plot setting does is refused and names
   it: `set_title` (use `title`), `set_xlabel` / `set_ylabel` (`x_label`, `y_label`), `set_xscale` /
-  `set_yscale` (`x_scale`, `y_scale`), `legend` (the style's legend), `twinx` and the like (the
-  right-hand axis). In a file's saved view such an entry is left out with a warning; the others are
+  `set_yscale` (`x_scale`, `y_scale`), `legend` (the style's legend), `set_bbox_to_anchor` and
+  `set_loc` on the legend (the style's legend position, `figure.axes.legend.anchor` and
+  `location`), `twinx` and the like (the right-hand axis). In a file's saved view such an entry is left out with a warning; the others are
   drawn.
 - **Not allowed**: `clear`, `cla`, `remove`, `draw`, `draw_artist`, `redraw_in_frame` and the
   `get_…` methods, which would remove the plot or do nothing (on the axis objects also `set_visible`,

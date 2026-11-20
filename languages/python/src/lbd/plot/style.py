@@ -200,6 +200,11 @@ class GridStyle(_Model):
     linestyle: Literal["-", "--", ":", "-."] = Field("-", description="Grid line style")
 
 
+# A legend position across or up, as a part of the plot area; a little outside it is allowed (a
+# legend beside the plot), far outside would leave the figure.
+LegendFraction = Annotated[float, Field(ge=-1, le=2, allow_inf_nan=False)]
+
+
 class LegendStyle(_Model):
     """The legend (`figure.axes.legend`).
     """
@@ -208,6 +213,11 @@ class LegendStyle(_Model):
                                  "off: never")
     frame: bool = Field(False, description="Draw a box around the legend")
     location: Literal[LEGEND_LOCATIONS] = Field("best", description="Where the legend goes")
+    anchor: Optional[Tuple[LegendFraction, LegendFraction]] = Field(
+        None, json_schema_extra={"x-item-names": ["across", "up"]},
+        description="Position across and up, as parts of the plot area (0 0: bottom left, 1 1: top right; below 0 or "
+                    "above 1: outside it). The legend's location corner sits here; with best, its upper-right "
+                    "corner. Empty: the place location gives")
     size_pt: Optional[float] = Field(None, gt=3, le=60, description="Empty: the font size")
     max_entries: int = Field(6, ge=1, le=100, description="With Show automatic: no legend above this many entries")
 

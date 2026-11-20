@@ -66,7 +66,7 @@ def test_automatic_and_from_preset_are_two_states(viewer, new_page):
 
 def test_search_and_only_changed(viewer, new_page):
     page, figure, w = open_form(viewer, new_page)
-    w.get_by_role("searchbox", name="Search settings").fill("legend location")
+    w.get_by_role("searchbox", name="Search settings").fill("legend.location")
     expect(w.locator(".style-field")).to_have_count(1)
     rendered(page, lambda: field(w, "Location").get_by_role("combobox").select_option("upper left"))
     w.get_by_role("searchbox", name="Search settings").fill("")
@@ -93,3 +93,41 @@ def test_colours_accept_matplotlib_names_and_fixed_scales_refuse_a_name_twice(vi
     names.nth(1).fill("")
     names.nth(1).blur()
     expect(w.get_by_role("alert")).to_contain_text("needs a name")
+
+
+def sent_style(page, action):
+    """Do `action` and return the style of the last render request it sends."""
+    sent = []
+
+    def collect(r):
+        if r.url.endswith("/api/render"):
+            sent.append(r.post_data_json)
+
+    page.on("request", collect)
+    try:
+        rendered(page, action)
+    finally:
+        page.remove_listener("request", collect)
+    return sent[-1]["style"]
+
+
+def test_the_legend_position_is_two_numbers_applied_together(viewer, new_page):
+    """21.2a: across and up; nothing is sent until both are numbers in range, then on leaving."""
+    page, figure, w = open_form(viewer, new_page)
+    w.get_by_role("searchbox", name="Search settings").fill("legend position")
+    position = field(w, "Position")
+    across, up = position.get_by_role("spinbutton", name="Position across"), position.get_by_role("spinbutton", name="Position up")
+    across.fill("0.3")
+    up.focus()                                                   # one of two: kept, marked, nothing sent
+    expect(up).to_have_class(re.compile("bad"))
+    up.fill("5")
+    across.focus()
+    expect(up).to_have_attribute("title", re.compile("Outside the range"))
+    up.fill("0.4")
+    style = sent_style(page, lambda: up.press("Enter"))
+    assert style["figure"]["axes"]["legend"]["anchor"] == [0.3, 0.4]
+    expect(position.locator(".src-chip")).to_contain_text("this file")
+    across.fill("")
+    up.fill("")
+    style = sent_style(page, lambda: up.press("Enter"))           # both empty: the value below again
+    assert "anchor" not in style.get("figure", {}).get("axes", {}).get("legend", {})

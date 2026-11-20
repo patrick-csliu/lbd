@@ -115,6 +115,14 @@ axis), and each annotation with a `"label"`:
 - `on`: whenever there is an entry, also one, and above `max_entries`.
 - `off`: never.
 
+`anchor` puts the legend at a point of your choice: `[across, up]`, as parts of the plot area
+(`[0, 0]` its bottom left, `[1, 1]` its top right; from −1 to 2, so a little outside it is
+allowed). The legend's `location` corner sits at that point: `{"location": "lower left",
+"anchor": [0.05, 0.6]}` puts its lower-left corner there. `best` has no corner, so with an anchor
+the upper-right corner is used. Empty (`null`, the default): the place `location` gives. In
+annotations, the legend's own `set_bbox_to_anchor` and `set_loc` are refused for this reason
+(one home for each setting).
+
 Styles and files from LBD 2.0 have `visible` instead: `true` is read as `automatic`, `false` as
 `off` (with a warning, until the style is saved again).
 

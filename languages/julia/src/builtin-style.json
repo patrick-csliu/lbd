@@ -60,6 +60,7 @@
         "show": "automatic",
         "frame": false,
         "location": "best",
+        "anchor": null,
         "size_pt": null,
         "max_entries": 6
       },

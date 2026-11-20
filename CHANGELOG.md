@@ -14,6 +14,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   and above Max entries; **off** never. A style or file with the old `visible` draws the same:
   `true` reads as automatic, `false` as off (with a warning saying so, until the style is saved
   again). An LBD older than this one doesn't know `show` and ignores it, with a warning.
+- **The legend at a chosen position** (style `figure.axes.legend.anchor`: across and up, as parts
+  of the plot area): its Where corner sits at that point (with best: its upper-right corner), so
+  it can go where no curve is. Because this is now a setting, the annotation calls
+  `set_bbox_to_anchor` and `set_loc` on the legend are refused, naming it; in a saved view such an
+  entry is left out with a warning.
 - **A file being measured opens in Explore, never on the Figure page** (also a stopped or broken
   one, `name.lbd.writing`): every way into Figure shows it in Explore with a message, and **Open
   in Figure** waits, greyed out with the reason, until it has finished (or is recovered).

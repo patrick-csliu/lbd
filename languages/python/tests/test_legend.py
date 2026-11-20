@@ -8,6 +8,7 @@ import pytest
 import lbd
 import lbd.plot as lp
 from lbd.plot.presets import PresetStore
+from lbd.plot.render import RenderError, RenderWarning
 from lbd.plot.style import Style, StyleError, StyleWarning, from_dict
 
 
@@ -106,3 +107,75 @@ def test_an_old_preset_is_read_and_saved_the_new_way(tmp_path):
         assert store.style("old").figure.axes.legend.show == "off"
     stored = store.save("old", {"figure": {"axes": {"legend": {"show": "off"}}}})
     assert stored["figure"]["axes"]["legend"] == {"show": "off"}       # the old key isn't kept beside it
+
+
+# ---- Position across / up (21.2a) ----------------------------------------------------------------
+
+def anchor_point(legend):
+    """The legend's anchor as parts of its axes (0..1 across and up)."""
+    ax = legend.axes
+    box = legend.get_bbox_to_anchor()
+    return tuple(float(v) for v in np.round(ax.transAxes.inverted().transform((box.x0, box.y0)), 6))
+
+
+def loc_code(name: str) -> int:
+    from matplotlib.legend import Legend
+
+    return Legend.codes[name]
+
+
+def test_the_position_reaches_the_legend_with_its_location_corner():
+    legend = legend_of(2, location="lower left", anchor=[0.3, 0.4])
+    assert anchor_point(legend) == (0.3, 0.4)
+    assert legend._loc == loc_code("lower left")
+
+
+def test_best_with_a_position_puts_the_upper_right_corner_there():
+    legend = legend_of(2, anchor=[0.5, 0.5])
+    assert legend._loc == loc_code("upper right") and anchor_point(legend) == (0.5, 0.5)
+
+
+def test_without_a_position_the_location_places_it():
+    legend = legend_of(2, location="lower right")
+    assert legend._loc == loc_code("lower right") and anchor_point(legend) == (0.0, 0.0)   # the whole axes
+
+
+@pytest.mark.parametrize("anchor", [[0.5], [0.5, 0.5, 0.5], ["a", 0.5], [3.0, 0.5], [0.5, float("nan")]])
+def test_a_position_is_two_numbers_near_the_plot(anchor):
+    with pytest.raises(StyleError, match="figure.axes.legend.anchor"):
+        from_dict({"figure": {"axes": {"legend": {"anchor": anchor}}}})
+
+
+def test_the_position_goes_through_json_and_the_schema():
+    s = from_dict({"figure": {"axes": {"legend": {"anchor": [0.25, 1.1]}}}})
+    again = from_dict(json.loads(json.dumps(s.model_dump(mode="json"))))
+    assert again.figure.axes.legend.anchor == (0.25, 1.1)
+    assert Style().figure.axes.legend.anchor is None
+    field = Style.model_json_schema()["$defs"]["LegendStyle"]["properties"]["anchor"]
+    assert field["x-item-names"] == ["across", "up"]
+
+
+@pytest.mark.parametrize("method", ["set_bbox_to_anchor", "set_loc"])
+def test_legend_calls_doing_the_positions_job_are_refused(method):
+    with pytest.raises(RenderError, match="legend position"):
+        lp.plot(curves(2), "curve", ["v0", "v1"], annotations=[{"on": "legend", "method": method, "args": ["center"]}])
+
+
+def test_a_saved_legend_position_call_is_left_out_with_a_warning():
+    d = curves(2)
+    d.plot = {"kind": "curve", "values": ["v0", "v1"],
+              "annotations": [{"on": "legend", "method": "set_bbox_to_anchor", "args": [[0.5, 0.5]]}]}
+    with pytest.warns(RenderWarning, match=r"annotations\[0\].*left out"):
+        fig = lp.plot(d)
+    assert anchor_point(fig.axes[0].get_legend()) == (0.0, 0.0)
+
+
+@pytest.mark.parametrize("suffix", [".pdf", ".png", ".svg"])
+def test_an_export_at_the_real_size_keeps_the_position(tmp_path, suffix):
+    style = {"figure": {"axes": {"legend": {"anchor": [0.5, 0.5]}}}}
+    fig = lp.plot(curves(2), "curve", ["v0", "v1"], style=style)
+    size = tuple(fig.get_size_inches())
+    path = tmp_path / f"f{suffix}"
+    lp.save(fig, path, style=style)
+    assert path.stat().st_size > 0 and tuple(fig.get_size_inches()) == size
+    assert anchor_point(fig.axes[0].get_legend()) == (0.5, 0.5)

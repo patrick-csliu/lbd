@@ -220,6 +220,19 @@ function LeafField({ item, ctx }: { item: Extract<Item, { kind: "leaf" }>; ctx: 
         ))}
       </select>
     );
+  } else if (base.type === "array" && Array.isArray(base.prefixItems)) {
+    const names = (item.node["x-item-names"] as string[] | undefined) ?? (base.prefixItems as SchemaNode[]).map((_, i) => String(i + 1));
+    const under = Array.isArray(src.inherited) ? (src.inherited as Json[]) : [];
+    control = (
+      <PairInput
+        title={item.title}
+        names={names}
+        items={base.prefixItems as SchemaNode[]}
+        value={Array.isArray(mine) ? (mine as number[]) : undefined}
+        placeholders={names.map((_, i) => (under[i] === undefined ? (src.inherited === null ? "auto" : "") : String(under[i])))}
+        onChange={set}
+      />
+    );
   } else if (base.type === "number" || base.type === "integer") {
     control = <NumberInput title={item.title} node={base} value={mine === null ? undefined : (mine as number | undefined)} placeholder={shownValue(src.inherited)} onChange={set} auto={mine === null} />;
   } else {
@@ -289,6 +302,78 @@ function NumberInput({ title, node, value, placeholder, onChange, auto }: { titl
       }}
       onBlur={() => setDraft(null)}
     />
+  );
+}
+
+/** The range a number setting allows, from its schema node ("From 50 to 2400"), or "". */
+export function rangeText(node: SchemaNode | undefined): string {
+  if (!node) return "";
+  const lo = (node.minimum ?? node.exclusiveMinimum) as number | undefined;
+  const hi = (node.maximum ?? node.exclusiveMaximum) as number | undefined;
+  if (lo === undefined && hi === undefined) return "";
+  const from = lo === undefined ? "" : `${node.exclusiveMinimum !== undefined ? "above" : "from"} ${lo}`;
+  const to = hi === undefined ? "" : `${node.exclusiveMaximum !== undefined ? "below" : "to"} ${hi}`;
+  const text = [from, to].filter(Boolean).join(" ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** Why the text typed can't be this setting's number (not a number, or outside its range), or null. */
+export function numberProblem(node: SchemaNode | undefined, text: string): string | null {
+  const t = text.trim();
+  const n = Number(t);
+  if (t === "" || !Number.isFinite(n)) return "Not a number";
+  if (!node) return null;
+  if (node.type === "integer" && !Number.isInteger(n)) return "A whole number";
+  const outside =
+    (typeof node.minimum === "number" && n < node.minimum) ||
+    (typeof node.exclusiveMinimum === "number" && n <= node.exclusiveMinimum) ||
+    (typeof node.maximum === "number" && n > node.maximum) ||
+    (typeof node.exclusiveMaximum === "number" && n >= node.exclusiveMaximum);
+  return outside ? `Outside the range: ${rangeText(node).toLowerCase()}` : null;
+}
+
+/** A fixed number of numbers (a position: across, up): applied when you leave the fields or press
+ * Enter, once every one is a number in its range; all empty takes the value below. */
+function PairInput({ title, names, items, value, placeholders, onChange }: { title: string; names: string[]; items: SchemaNode[]; value: number[] | undefined; placeholders: string[]; onChange: (v: Json | undefined) => void }) {
+  const [draft, setDraft] = useState<string[] | null>(null);
+  const texts = draft ?? names.map((_, i) => (value && value[i] !== undefined ? String(value[i]) : ""));
+  const problems = texts.map((t, i) => (t.trim() === "" ? null : numberProblem(items[i], t)));
+  const empty = texts.every((t) => t.trim() === "");
+  const missing = !empty && texts.some((t) => t.trim() === "");
+  const commit = () => {
+    if (draft === null) return;
+    if (empty) {
+      setDraft(null);
+      onChange(undefined);
+    } else if (!missing && problems.every((p) => p === null)) {
+      setDraft(null);
+      onChange(texts.map(Number));
+    }                                                  // otherwise: kept, marked, nothing sent
+  };
+  return (
+    <span className="style-pair" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && commit()}>
+      {names.map((name, i) => {
+        const why = problems[i] ?? (missing && texts[i].trim() === "" ? `Give ${names.join(" and ")}, or leave all empty` : null);
+        return (
+          <label key={name} className="style-pair-item">
+            {name}
+            <input
+              aria-label={`${title} ${name}`}
+              type="number"
+              step={0.01}
+              inputMode="decimal"
+              className={draft !== null && why ? "bad" : undefined}
+              title={draft !== null && why ? why : rangeText(items[i])}
+              value={texts[i]}
+              placeholder={placeholders[i]}
+              onChange={(e) => setDraft(texts.map((t, j) => (j === i ? e.target.value : t)))}
+              onKeyDown={(e) => e.key === "Enter" && commit()}
+              onKeyUp={(e) => (e.key === "ArrowUp" || e.key === "ArrowDown") && commit()}   // a nudge applies at once
+            />
+          </label>
+        );
+      })}
+    </span>
   );
 }
 

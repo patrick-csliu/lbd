@@ -613,6 +613,7 @@ FIELD_METHODS: Dict[str, Tuple[str, List[str]]] = {
     "x_scale": ("axes", ["set_xscale"]),
     "y_scale": ("axes", ["set_yscale"]),
     "the style's legend (figure.axes.legend)": ("axes", ["legend"]),
+    "the style's legend position (figure.axes.legend.anchor, location)": ("legend", ["set_bbox_to_anchor", "set_loc"]),
     "right (the right-hand axis)": ("axes", ["twinx", "twiny", "secondary_xaxis", "secondary_yaxis"]),
     "limits": ("axes", ["set_xlim", "set_ylim", "set_xbound", "set_ybound"]),
     "ticks": ("axes", ["set_xticks", "set_yticks", "set_xticklabels", "set_yticklabels"]),
@@ -1038,6 +1039,16 @@ def readable_dots(legend: Any) -> None:
             h.set_markersize(max(h.get_markersize(), LEGEND_DOT_PT))
 
 
+def legend_place(legend) -> Dict[str, Any]:
+    """matplotlib's `loc` and `bbox_to_anchor` for the style's legend (LegendStyle): `location`
+    alone, or with `anchor` the legend's `location` corner at that point of the plot area (fractions
+    of it); "best" has no corner, so with an anchor it is the upper-right one (plan 21.2a)."""
+    if legend.anchor is None:
+        return {"loc": legend.location}
+    loc = "upper right" if legend.location == "best" else legend.location
+    return {"loc": loc, "bbox_to_anchor": tuple(legend.anchor)}
+
+
 def _legend(ax, a) -> None:
     """The legend of the labelled entries (curves, and annotations with a label), when the style's
     `legend.show` wants one for that many (LegendStyle.shown_for)."""
@@ -1047,7 +1058,7 @@ def _legend(ax, a) -> None:
         h, lab = right.get_legend_handles_labels()
         handles, labels = handles + h, labels + lab
     if a.legend.shown_for(len(handles)):
-        legend = ax.legend(handles, labels)
+        legend = ax.legend(handles, labels, **legend_place(a.legend))
         legend._lbd_standard = True                    # made by this rule: build_figure makes it again (20a §12)
         readable_dots(legend)
 
