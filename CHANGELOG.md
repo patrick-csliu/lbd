@@ -266,6 +266,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   plot type or another *One curve per* axis drops the colour, line or marker set for a curve no
   longer drawn (Undo brings it back), instead of *"curves[0] … matches no curve of this plot"*
   and saving it into the file; a look of one curve of a series no longer moves to another curve.
+- **The Figure page keeps still while it draws** (plan 21): *Drawing…* shows on the figure instead
+  of in the toolbar, which no longer re-wraps and moves the Export buttons in a half window;
+  **Copy picture** stays with the Export buttons; the notes about the plot are under the figure;
+  in a narrow window the figure stays on top while the controls scroll under it.
 - **A title wider than the figure gets a note** (Figure, `lp.plot`, exports): it is cut off at both
   ends, so the Figure page says "The title is wider than the figure: shorten it or make the figure
   wider", and `lp.plot` gives the same text as a `RenderWarning`.

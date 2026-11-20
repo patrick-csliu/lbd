@@ -187,7 +187,7 @@ def start_viewer(data: Path) -> Tuple[str, uvicorn.Server]:
 def settle(page: Page) -> None:
     """Wait until no figure is being drawn."""
     page.wait_for_timeout(300)
-    page.locator("text=Rendering…").wait_for(state="hidden", timeout=15_000)
+    page.locator(".drawing-badge").wait_for(state="hidden", timeout=15_000)
     page.wait_for_timeout(200)
 
 

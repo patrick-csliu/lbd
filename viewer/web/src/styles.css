@@ -268,7 +268,12 @@ legend { padding: 0 4px; font-weight: 600; font-size: 12px; color: var(--muted);
 .mini input:not([type=checkbox]):not([type=radio]) { width: 90px; }
 .figure-col { min-width: 0; }
 .figure-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
-.figure { background: var(--figure-bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; overflow: auto; min-height: 120px; }
+.figure { position: relative; background: var(--figure-bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; overflow: auto; min-height: 120px; }
+/* while a figure is drawn: a badge on it, so nothing around it moves (F-002) */
+.drawing-badge { position: absolute; top: 6px; right: 6px; z-index: 1; padding: 2px 8px; font-size: 12px; color: var(--muted); background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); pointer-events: none; }
+.figure-size { min-width: 11ch; font-variant-numeric: tabular-nums; }
+.export-group { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.figure-notes { margin-top: 8px; }
 .figure img { display: block; margin: 0 auto; }
 .figure.fit img { width: 100%; max-width: 900px; height: auto; }
 .save-row { display: flex; gap: 8px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
@@ -1266,14 +1271,18 @@ label.check.cant { opacity: 0.55; cursor: not-allowed; }
 .view-line .view-look { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .view-line .spacer { flex: 1; }
 .plot-area.figure-page { grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); }
-.figure-page .figure-col { position: sticky; top: 8px; }
+.figure-page .figure-col { --sticky-top: 8px; --sticky-max: none; }
 .figure-controls { gap: 10px; }
 .figure-section { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); overflow: hidden; }
 .figure-section > summary { border-bottom: none; }
 .figure-section[open] > summary { border-bottom: 1px solid var(--border); }
 @media (max-width: 900px) {
   .plot-area.figure-page { grid-template-columns: minmax(0, 1fr); }
-  .figure-page .figure-col { order: -1; position: static; }
+  /* narrow: the figure on top stays in view while the controls under it scroll (F-008) */
+  .figure-page .figure-col { order: -1; --sticky-top: 0px; --sticky-max: 45vh; padding-bottom: 6px; }
+  .figure-page .figure-col .figure { flex: 0 1 auto; min-height: 0; display: flex; justify-content: center; }
+  .figure-page .figure-col .figure.fit img { width: auto; max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; }
+  .figure-page .figure-col .figure-notes { flex: none; max-height: 4.5em; overflow: auto; }
 }
 .kind-display { display: flex; flex-direction: column; gap: 6px; }
 .kind-display:empty { display: none; }

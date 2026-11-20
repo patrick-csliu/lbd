@@ -605,13 +605,6 @@ export default function FileView(props: Props) {
             />
           )}
           {!hasSaved && !changed && null}
-          {notes.length > 0 && (
-            <ul className="warn-box" aria-label="Notes about this plot">
-              {notes.map((w) => (
-                <li key={w}>{w}</li>
-              ))}
-            </ul>
-          )}
           <div className="plot-area figure-page">
             <FigureControls
               info={info}
@@ -628,7 +621,9 @@ export default function FileView(props: Props) {
               placing={placing}
               onPlace={setPlacing}
             />
-            <div className="figure-col">
+            <div className="figure-col sticky-preview">
+              {/* the toolbar keeps its layout while a figure is drawn (F-002): "Drawing…" sits on
+                  the figure, the size has a fixed width, the notes are under the figure */}
               <div className="figure-toolbar">
                 <label>
                   Zoom{" "}
@@ -640,21 +635,18 @@ export default function FileView(props: Props) {
                     ))}
                   </select>
                 </label>
-                {result && (
-                  <span className="muted small">
-                    {result.size_mm[0]} × {result.size_mm[1]} mm
-                  </span>
-                )}
-                {busy && <span className="muted small">Rendering…</span>}
+                <span className="muted small figure-size">{result ? `${result.size_mm[0]} × ${result.size_mm[1]} mm` : ""}</span>
                 <span className="spacer" />
-                <span className="muted small">Export:</span>
-                <button onClick={() => doExport("pdf")}>PDF</button>
-                <button onClick={() => doExport("svg")}>SVG</button>
-                <button onClick={() => doExport("png")}>PNG</button>
-                <button onClick={() => doExport("jpg")} title="Blurs thin lines and text a little; prefer PDF or PNG">JPG</button>
-                <button onClick={copyFigure} title="The figure as PNG on the clipboard, as Export makes it: paste it into slides or a chat">
-                  Copy picture
-                </button>
+                <span className="export-group">
+                  <span className="muted small">Export:</span>
+                  <button onClick={() => doExport("pdf")}>PDF</button>
+                  <button onClick={() => doExport("svg")}>SVG</button>
+                  <button onClick={() => doExport("png")}>PNG</button>
+                  <button onClick={() => doExport("jpg")} title="Blurs thin lines and text a little; prefer PDF or PNG">JPG</button>
+                  <button onClick={copyFigure} title="The figure as PNG on the clipboard, as Export makes it: paste it into slides or a chat">
+                    Copy picture
+                  </button>
+                </span>
               </div>
               {renderError && (
                 <div className="error-box" role="alert">
@@ -669,7 +661,12 @@ export default function FileView(props: Props) {
                   )}
                 </div>
               )}
-              <div className={"figure" + (zoom === "fit" ? " fit" : "") + (placing ? " placing" : "")}>
+              <div className={"figure" + (zoom === "fit" ? " fit" : "") + (placing ? " placing" : "")} aria-busy={busy}>
+                {busy && (
+                  <span className="drawing-badge" role="status">
+                    Drawing…
+                  </span>
+                )}
                 {imgUrl && result && (
                   <img
                     onClick={figureClick}
@@ -679,6 +676,13 @@ export default function FileView(props: Props) {
                   />
                 )}
               </div>
+              {notes.length > 0 && (
+                <ul className="warn-box figure-notes" aria-label="Notes about this plot">
+                  {notes.map((w) => (
+                    <li key={w}>{w}</li>
+                  ))}
+                </ul>
+              )}
             </div>
           </div>
         </>
