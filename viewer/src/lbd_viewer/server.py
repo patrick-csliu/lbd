@@ -40,6 +40,7 @@ import lbd  # noqa: E402
 from lbd.plot import render as rnd  # noqa: E402
 from lbd.plot.api import saved_differences, saved_style  # noqa: E402
 from lbd.plot.style import STYLE_SUFFIX, Style, from_dict as style_from_dict, read_style_file  # noqa: E402
+from lbd.plot import samples  # noqa: E402
 from lbd.plot import whole as whole_file  # noqa: E402
 from lbd.plot.units import AUTO_UNITS, prefix_scale  # noqa: E402
 
@@ -406,6 +407,11 @@ class RenderBody(_Body):
     # The Styles page's preview (plan 20.21, bug 4): `style` is a complete style that replaces the
     # preset and the file's own, so a setting removed from the preset shows as removed
     style_complete: bool = False
+
+
+class StylePreviewBody(_Body):
+    sample: str                              # a built-in sample figure (lbd.plot.samples)
+    style: Optional[Dict[str, Any]] = None   # the style as edited, complete or partial (over the built-in)
 
 
 class PresetBody(_Body):
@@ -2053,6 +2059,25 @@ def create_app(state: AppState) -> FastAPI:
     @app.get("/api/style-defaults")
     def style_defaults():
         return {"defaults": Style().model_dump(), "schema": Style.model_json_schema()}
+
+    @app.get("/api/style-preview")
+    def style_preview_samples():
+        """The built-in sample figures the Styles page's preview can draw (plan 21.4)."""
+        return {"samples": samples.describe()}
+
+    @app.post("/api/style-preview")
+    def style_preview(body: StylePreviewBody):
+        """A built-in sample figure drawn with a style as edited on the Styles page (plan 21.4):
+        answered as /api/render answers. An unknown sample or an invalid style: 400 with why."""
+        try:
+            d = samples.sample(body.sample)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        with collect_warnings() as warns:
+            style = style_from_dict(body.style or {})
+            svg, spec = rnd.render_dataset(d, None, style, fmt="svg", display=True, creator=CREATOR)
+        return {"svg": svg.decode("utf-8"), "spec": spec, "size_mm": [style.figure.width_mm, style.figure.height_mm],
+                "warnings": warns}
 
     @app.get("/api/styles/{name}")
     def get_style(name: str):

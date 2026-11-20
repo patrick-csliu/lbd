@@ -689,6 +689,47 @@ def right_axis(ax):
     return _r.right_axis(ax)
 
 
+def preview(style: StyleLike = None, sample: str = "curves"):
+    """Draw a built-in sample figure in a style, to see what the style looks like.
+
+    **Use it when** you are making or changing a style preset (or a style file) and want to see
+    it without data of your own: the same sample figures as the preview of LBD Viewer's Styles
+    page, drawn by the same code. Each sample is made for a group of settings, so pick the one
+    that shows what you are changing.
+
+    Parameters
+    ----------
+    style : optional
+        As for [`load_style`][lbd.plot.load_style]: a preset name, a style file, a dict or a
+        Style. `None`: the default preset.
+    sample : {"curves", "map", "scatter", "two_axes"}, optional
+        `"curves"` (colours, lines, markers, legend, title, axis labels, ticks, grid, frame),
+        `"map"` (colour map and colour bar), `"scatter"` (markers, colours by group, legend) or
+        `"two_axes"` (the right-hand axis).
+
+    Returns
+    -------
+    matplotlib.figure.Figure
+        The figure at the style's size: show it, or save it with [`save`][lbd.plot.save].
+
+    Raises
+    ------
+    ValueError
+        `sample` is not one of the samples (the message lists them).
+    StyleError
+        The style is invalid or the preset doesn't exist.
+
+    Examples
+    --------
+    >>> fig = lp.preview("default")                      # the curves sample
+    >>> fig = lp.preview({"figure": {"width_mm": 120}}, sample="map")
+    """
+    from .samples import sample as _sample
+
+    d = _sample(sample)
+    return plot(d, style=load_style(style), file_style=False)
+
+
 def complete_style(style: StyleLike) -> Tuple[Optional[str], Dict[str, Any]]:
     """(its name, the style made complete) as a file stores them (`style_name`, `style_base`)."""
     s = load_style(style)

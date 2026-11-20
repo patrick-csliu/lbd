@@ -284,6 +284,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   the preview sits on top (at most about 40 % of the window) and the settings scroll under it.
   Before, a half-width window left the preview about 150 pixels wide, and a narrow one put it
   under the whole form.
+- **Built-in sample figures for checking a style** (`lbd.plot`): `lp.preview(style, sample=…)`
+  draws one of four made-up figures in a style: `"curves"` (colours, lines, markers, legend, title,
+  axis labels, ticks, grid, frame), `"map"` (colour map and colour bar), `"scatter"` (markers,
+  colours by group, legend) and `"two_axes"` (the right-hand axis). The data is fixed, so only the
+  style changes the picture. `lbd.plot.samples.sample(name)` gives the data as a Dataset.
 
 **Documentation**
 

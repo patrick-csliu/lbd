@@ -19,6 +19,7 @@ a `Style`. These three are for looking at styles.
 | see which preset names exist | [`list_styles`][lbd.plot.list_styles] |
 | get the full settings of a preset, file or dict (to read or change them) | [`load_style`][lbd.plot.load_style] |
 | know what you get when you pass no style | [`default_style`][lbd.plot.default_style] |
+| see what a style looks like, on a built-in sample figure | [`preview`][lbd.plot.preview] |
 
 ::: lbd.plot.list_styles
     options:
@@ -29,6 +30,10 @@ a `Style`. These three are for looking at styles.
       heading_level: 3
 
 ::: lbd.plot.default_style
+    options:
+      heading_level: 3
+
+::: lbd.plot.preview
     options:
       heading_level: 3
 

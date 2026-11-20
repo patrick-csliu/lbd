@@ -47,6 +47,7 @@ import lbd.plot as lp     # figures (pip install "lbd[plot]")
 |---|---|---|
 | see the preset names | [`lp.list_styles`][lbd.plot.list_styles] | `lp.list_styles()` |
 | read or change settings in Python | [`lp.load_style`][lbd.plot.load_style] | `s = lp.load_style("thesis"); s.figure.width_mm` |
+| see what a style looks like, without data of your own | [`lp.preview`][lbd.plot.preview] | `fig = lp.preview("thesis", sample="map")` |
 | keep a style next to a paper's data | [`Style.save`][lbd.plot.style.Style.save] | `lp.load_style("thesis").save("thesis.lbd.json")` |
 | give a style to someone without LBD | [`Style.to_mplstyle`][lbd.plot.style.Style.to_mplstyle] | [mplstyle recipe](plotting.md#a-style-for-matplotlib-users-without-lbd) |
 | create, change or delete a preset | [`PresetStore`][lbd.plot.PresetStore] | `lp.PresetStore().save("paper", {...})` |

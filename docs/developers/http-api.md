@@ -186,6 +186,8 @@ recently used); an unknown session is a 404 and the UI opens a new one.
 | `GET /api/styles` | | `[{name, builtin, customized, default}]`; `default` first, then alphabetical |
 | `GET /api/fonts` | | `{installed, generic}`: the font families installed on this computer (sorted) and the generic ones; the Styles page offers these |
 | `GET /api/style-defaults` | | `{defaults, schema}`: the built-in defaults and the JSON schema of `Style` |
+| `GET /api/style-preview` | | `{samples: [{name, title, shows}]}`: the built-in sample figures of the Styles page's preview (`lbd.plot.samples`) |
+| `POST /api/style-preview` | `{sample, style?}` | `{svg, spec, size_mm, warnings}` as `/api/render`: the sample drawn with `style` (over the built-in values). 400 with the reason for an unknown sample (the message lists them) or an invalid style. |
 | `GET /api/editor/words` | | What the JSON windows suggest: `{targets, methods: {target: [names]}, patches, marks, rcparams}` (annotation targets and the methods that may be called on each; matplotlib settings a style's `rcparams` may set). |
 | `POST /api/check/style` | `{style}` | `{ok: true}`, or 400 with `problems: [{path, message}]` (e.g. `figure.font.sise_pt`): a (partial) style checked as Apply uses it. |
 | `POST /api/check/annotations` | `{annotations}` | `{ok: true}`, or 400 with `problems` (`annotations[2]`). |

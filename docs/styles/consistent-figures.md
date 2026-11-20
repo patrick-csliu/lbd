@@ -32,6 +32,19 @@ lp.PresetStore().save("paper", {
 })
 ```
 
+#### Check a preset from Python: `lp.preview`
+
+[`lp.preview`][lbd.plot.preview] draws one of the built-in sample figures in a style: the same
+made-up data as the preview of the Styles page, so you see the style without data of your own.
+Pick the sample that shows what you are changing: `"curves"` (colours, lines, markers, legend,
+title, axis labels, ticks, grid, frame), `"map"` (colour map and colour bar), `"scatter"`
+(markers, colours by group, legend) or `"two_axes"` (the right-hand axis).
+
+```python
+fig = lp.preview("paper")                        # the curves sample
+lp.save(lp.preview("paper", sample="map"), "paper-map.pdf", style="paper")
+```
+
 ### 2. Keep it with the paper
 
 A preset lives on your computer. Save the style as a file next to the paper's data, so it is
