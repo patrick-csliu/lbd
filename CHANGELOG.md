@@ -262,6 +262,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   starts at 0 says why it can't place a mark; a curved map on a log axis draws, leaving out the
   rows at or below 0 (with the usual note) instead of matplotlib's error. In `lbd.plot`,
   `right=[]` means by unit.
+- **A title wider than the figure gets a note** (Figure, `lp.plot`, exports): it is cut off at both
+  ends, so the Figure page says "The title is wider than the figure: shorten it or make the figure
+  wider", and `lp.plot` gives the same text as a `RenderWarning`.
 
 **Documentation**
 

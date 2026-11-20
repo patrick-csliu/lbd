@@ -194,7 +194,9 @@ out. Neither gives a note: the saved view isn't wrong.
 
 A **yellow note** means the figure was drawn but something was adjusted or ignored. For
 example, the file names a style preset that doesn't exist on this computer, its saved view
-refers to a value that was removed, or a log scale hides values ≤ 0.
+refers to a value that was removed, or a log scale hides values ≤ 0. A title wider than the
+figure is cut off at both ends (on screen and in every export): the note says so, and a shorter
+title or a wider figure (Style: **Width**) fixes it.
 
 Settings that can't work at all (an index out of range, an unknown axis) show a **red error**
 instead.

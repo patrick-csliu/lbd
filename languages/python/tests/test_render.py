@@ -913,3 +913,25 @@ def test_ticks_outside_the_range_dont_widen_it():
     fig = lp.plot(d, "curve", ["v"], ticks={"y": [0.0005, 0.6, 0.8]})
     lo, hi = fig.axes[0].get_ylim()
     assert lo > 0.4 and hi < 1.1
+
+
+# ---- a title wider than the figure (plan 21.5n, F-013) ----------------------------------------
+
+LONG_TITLE = "A very long figure title that goes on and on, much wider than a narrow figure can show"
+
+
+def test_a_title_wider_than_the_figure_gets_a_note():
+    narrow = from_dict({"figure": {"width_mm": 60}})
+    with pytest.warns(RenderWarning, match="The title is wider than the figure: shorten it or make the figure wider"):
+        lp.plot(_volts(1.0), "curve", title=LONG_TITLE, style=narrow)
+    # the Figure page's render answer carries it as a note (the server records the same warning)
+    with pytest.warns(RenderWarning, match="The title is wider than the figure"):
+        rnd.render_dataset(_volts(1.0), {"kind": "curve", "title": LONG_TITLE}, narrow)
+
+
+def test_a_title_that_fits_and_no_title_give_no_note():
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        lp.plot(_volts(1.0), "curve", title="Fits")
+        lp.plot(_volts(1.0), "curve")
+        lp.plot(_volts(1.0), "curve", title=LONG_TITLE, style=from_dict({"figure": {"width_mm": 400}}))

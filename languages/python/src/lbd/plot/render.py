@@ -1360,7 +1360,20 @@ def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
         _legend(ax, style.figure.axes)
     # 4. the calls on the legend.
     _calls(fig, ax, d, [c for c in calls if c.get("on", "axes") == "legend"], [])
+    _check_title_width(fig, ax)
     return fig, ax
+
+
+def _check_title_width(fig: Figure, ax) -> None:
+    """A title wider than the whole figure is cut off at both ends (in the figure and in every
+    export), so say so (plan 21.5n). The title's width doesn't depend on the layout, only on its
+    text and font, so it is measured without drawing the figure."""
+    title = ax.title.get_text()
+    if not title:
+        return
+    width = ax.title.get_window_extent().width             # display pixels, like the figure's width
+    if width > fig.bbox.width:
+        _warn("The title is wider than the figure: shorten it or make the figure wider", RenderWarning)
 
 
 def _right_look(ax, style: Style) -> None:

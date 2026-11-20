@@ -357,7 +357,7 @@ worked but ignored or adjusted something gives a warning.
 | [`RenderError`][lbd.plot.RenderError] (a `ValueError`) | The plot can't be made: an unknown value or axis, a heat map of a 1-D value, an index out of range… The message lists the valid choices. |
 | `TypeError` / `ValueError` | An argument of the wrong type or shape, e.g. `color=` for a curve, arrays of different lengths in `quick`. |
 | `ImportError` | `lbd.plot` imported without `pip install "lbd[plot]"`. |
-| [`RenderWarning`][lbd.plot.RenderWarning] | A setting doesn't apply to the plot type (`color` on a curve), or the file's saved view refers to a value that no longer exists. |
+| [`RenderWarning`][lbd.plot.RenderWarning] | A setting doesn't apply to the plot type (`color` on a curve), or the file's saved view refers to a value that no longer exists. The title is wider than the figure, so both its ends are cut off: shorten it or make the figure wider. |
 | [`StyleWarning`][lbd.plot.StyleWarning] | A style *file* (or the style saved in an `.lbd` file) has settings this version doesn't know; they are ignored. The file's style preset doesn't exist on this computer. |
 | [`UnitWarning`][lbd.plot.UnitWarning] | An automatic unit prefix was asked for a unit that doesn't get one (e.g. `dBm`). |
 
