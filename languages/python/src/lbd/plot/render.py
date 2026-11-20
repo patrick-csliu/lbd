@@ -1039,26 +1039,66 @@ def readable_dots(legend: Any) -> None:
             h.set_markersize(max(h.get_markersize(), LEGEND_DOT_PT))
 
 
-def legend_place(legend) -> Dict[str, Any]:
-    """matplotlib's `loc` and `bbox_to_anchor` for the style's legend (LegendStyle): `location`
-    alone, or with `anchor` the legend's `location` corner at that point of the plot area (fractions
-    of it); "best" has no corner, so with an anchor it is the upper-right one (plan 21.2a)."""
+# The places beside the plot (plan 21.2b): (matplotlib's place for a figure legend, the corner that
+# sits at a chosen position). A figure legend with constrained layout goes beyond everything at that
+# side (a right-hand axis, a colour bar, the title) and the plot area gets smaller to make room.
+LEGEND_OUTSIDE_PLACES = {
+    "outside right": ("outside right upper", "upper left"),
+    "outside top": ("outside upper center", "lower left"),
+}
+LEGEND_TOP_COLUMNS = 4         # at most this many entries side by side in a legend above the plot
+# Without constrained layout (a figure that isn't LBD's own), a legend beside the plot is an Axes
+# legend at these points (parts of the plot area): it may then cover a right-hand axis or a title.
+LEGEND_OUTSIDE_ANCHORS = {"outside right": (1.02, 1.0), "outside top": (0.0, 1.02)}
+
+
+def legend_place(legend, entries: int, constrained: bool = True) -> Tuple[str, Dict[str, Any]]:
+    """Where the style's legend (LegendStyle) goes: ("axes" or "figure", the legend's keywords).
+
+    `location` alone; with `anchor` the legend's `location` corner at that point of the plot area
+    (parts of it); "best" has no corner, so with an anchor it is the upper-right one (plan 21.2a).
+    "outside right" / "outside top" without an anchor: a figure legend beside or above everything
+    (constrained layout makes room); with one, the corner facing the plot at the anchor (21.2b).
+    """
+    columns = {"ncols": min(entries, LEGEND_TOP_COLUMNS)} if legend.location == "outside top" else {}
+    outside = LEGEND_OUTSIDE_PLACES.get(legend.location)
+    if outside is not None:
+        figure_loc, corner = outside
+        if legend.anchor is None and constrained:
+            return "figure", {"loc": figure_loc, **columns}
+        anchor = legend.anchor if legend.anchor is not None else LEGEND_OUTSIDE_ANCHORS[legend.location]
+        return "axes", {"loc": corner, "bbox_to_anchor": tuple(anchor), **columns}
     if legend.anchor is None:
-        return {"loc": legend.location}
+        return "axes", {"loc": legend.location}
     loc = "upper right" if legend.location == "best" else legend.location
-    return {"loc": loc, "bbox_to_anchor": tuple(legend.anchor)}
+    return "axes", {"loc": loc, "bbox_to_anchor": tuple(legend.anchor)}
+
+
+def _remove_standard_legend(ax) -> None:
+    """Remove the legend this rule made before (on the axes, or beside the plot on the figure)."""
+    fig = ax.figure
+    for legend in [ax.get_legend(), *(fig.legends if fig is not None else [])]:
+        if legend is not None and getattr(legend, "_lbd_standard", False):
+            legend.remove()
 
 
 def _legend(ax, a) -> None:
     """The legend of the labelled entries (curves, and annotations with a label), when the style's
-    `legend.show` wants one for that many (LegendStyle.shown_for)."""
+    `legend.show` wants one for that many (LegendStyle.shown_for), where `legend_place` says."""
+    _remove_standard_legend(ax)                        # made again: never two
     handles, labels = ax.get_legend_handles_labels()
     right = right_axis(ax)
     if right is not None:                              # one legend for both sides (20.1)
         h, lab = right.get_legend_handles_labels()
         handles, labels = handles + h, labels + lab
     if a.legend.shown_for(len(handles)):
-        legend = ax.legend(handles, labels, **legend_place(a.legend))
+        from matplotlib.layout_engine import ConstrainedLayoutEngine
+
+        fig = ax.figure
+        engine = fig.get_layout_engine() if fig is not None else None
+        constrained = isinstance(engine, ConstrainedLayoutEngine)
+        on, keywords = legend_place(a.legend, len(handles), constrained)
+        legend = (fig if on == "figure" else ax).legend(handles, labels, **keywords)
         legend._lbd_standard = True                    # made by this rule: build_figure makes it again (20a §12)
         readable_dots(legend)
 

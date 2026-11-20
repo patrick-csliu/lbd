@@ -19,6 +19,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   it can go where no curve is. Because this is now a setting, the annotation calls
   `set_bbox_to_anchor` and `set_loc` on the legend are refused, naming it; in a saved view such an
   entry is left out with a warning.
+- **The legend beside the plot**: the legend locations **outside right** and **outside top** put it
+  right of or above everything (a right-hand axis, a colour bar, the title), so it covers no data;
+  the plot area gets smaller, the figure keeps its size, on screen and in every export.
 - **A file being measured opens in Explore, never on the Figure page** (also a stopped or broken
   one, `name.lbd.writing`): every way into Figure shows it in Explore with a message, and **Open
   in Figure** waits, greyed out with the reason, until it has finished (or is recovered).

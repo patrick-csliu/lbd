@@ -179,3 +179,101 @@ def test_an_export_at_the_real_size_keeps_the_position(tmp_path, suffix):
     lp.save(fig, path, style=style)
     assert path.stat().st_size > 0 and tuple(fig.get_size_inches()) == size
     assert anchor_point(fig.axes[0].get_legend()) == (0.5, 0.5)
+
+
+# ---- Outside the plot (21.2b) ----------------------------------------------------------------------
+
+def two_units() -> lbd.Dataset:
+    d = lbd.Dataset(title="t")
+    t = np.linspace(0, 1, 20)
+    d.add_axis("t", t, unit="s", label="Time")
+    d.add_value("V", 2 + np.sin(t), axes="t", unit="V", label="Voltage")
+    d.add_value("I", (2 + np.cos(t)) * 1e-3, axes="t", unit="A", label="Current")
+    return d
+
+
+def a_map() -> lbd.Dataset:
+    d = lbd.Dataset(title="t")
+    d.add_axis("x", np.arange(5.0))
+    d.add_axis("y", np.arange(4.0))
+    d.add_value("z", np.arange(20.0).reshape(5, 4), axes=["x", "y"])
+    return d
+
+
+MARKS = [{"method": "axvline", "args": [1.0], "kwargs": {"label": "first"}},
+         {"method": "axvline", "args": [2.0], "kwargs": {"label": "second"}}]
+
+
+def outside(fig):
+    """The figure's legend (beside the plot), the boxes of everything else drawn and the page, in pixels."""
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    assert all(ax.get_legend() is None for ax in fig.axes) and len(fig.legends) == 1
+    legend = fig.legends[0].get_window_extent(renderer)
+    others = [ax.get_tightbbox(renderer) for ax in fig.axes]
+    return legend, others, fig.bbox
+
+
+@pytest.mark.parametrize("case", ["curves", "right axis", "colour bar", "title"])
+@pytest.mark.parametrize("where", ["outside right", "outside top"])
+def test_a_legend_beside_the_plot_covers_nothing_and_stays_in_the_figure(where, case):
+    style = {"figure": {"axes": {"legend": {"location": where}}}}
+    if case == "right axis":
+        fig = lp.plot(two_units(), "curve", ["V", "I"], style=style)
+    elif case == "colour bar":
+        fig = lp.plot(a_map(), "heatmap", "z", annotations=MARKS, style=style)
+    else:
+        fig = lp.plot(curves(3), "curve", ["v0", "v1", "v2"], style=style, **({"title": "A title"} if case == "title" else {}))
+    size = tuple(fig.get_size_inches())
+    legend, others, page = outside(fig)
+    assert page.x0 <= legend.x0 and legend.x1 <= page.x1 + 0.5 and page.y0 <= legend.y0 and legend.y1 <= page.y1 + 0.5
+    for box in others:                                   # the plot, a right axis, a colour bar, the title
+        if where == "outside right":
+            assert legend.x0 >= box.x1 - 0.5
+        else:
+            assert legend.y0 >= box.y1 - 0.5
+    assert tuple(fig.get_size_inches()) == size          # the plot gets smaller, the figure keeps its size
+
+
+def test_a_legend_above_the_plot_puts_entries_side_by_side():
+    fig = lp.plot(curves(6), "curve", [f"v{i}" for i in range(6)],
+                  style={"figure": {"axes": {"legend": {"location": "outside top"}}}})
+    assert fig.legends[0]._ncols == 4
+
+
+@pytest.mark.parametrize("where, corner", [("outside right", "upper left"), ("outside top", "lower left")])
+def test_a_position_wins_over_the_place_beside_the_plot(where, corner):
+    legend = legend_of(2, location=where, anchor=[1.1, 0.5])
+    assert legend is not None and legend._loc == loc_code(corner) and anchor_point(legend) == (1.1, 0.5)
+
+
+def test_the_legend_beside_the_plot_is_made_once_with_a_labelled_annotation():
+    fig = lp.plot(curves(2), "curve", ["v0", "v1"], annotations=MARKS[:1],
+                  style={"figure": {"axes": {"legend": {"location": "outside right"}}}})
+    assert len(fig.legends) == 1 and [t.get_text() for t in fig.legends[0].get_texts()] == ["v0", "v1", "first"]
+
+
+def test_legend_calls_reach_a_legend_beside_the_plot():
+    fig = lp.plot(curves(2), "curve", ["v0", "v1"], annotations=[{"on": "legend", "method": "set_title", "args": ["Values"]}],
+                  style={"figure": {"axes": {"legend": {"location": "outside right"}}}})
+    assert fig.legends[0].get_title().get_text() == "Values"
+
+
+@pytest.mark.parametrize("suffix", [".pdf", ".png", ".svg"])
+def test_an_export_at_the_real_size_keeps_the_legend_beside_the_plot(tmp_path, suffix):
+    style = {"figure": {"axes": {"legend": {"location": "outside right"}}}}
+    fig = lp.plot(two_units(), "curve", ["V", "I"], style=style)
+    size = tuple(fig.get_size_inches())
+    lp.save(fig, tmp_path / f"f{suffix}", style=style)
+    assert tuple(fig.get_size_inches()) == size
+    legend, others, page = outside(fig)
+    assert legend.x1 <= page.x1 + 0.5 and all(legend.x0 >= box.x1 - 0.5 for box in others)
+
+
+def test_matplotlibs_own_setting_gets_best_for_a_place_beside_the_plot():
+    import matplotlib
+
+    rc = from_dict({"figure": {"axes": {"legend": {"location": "outside top"}}}}).to_rcparams()
+    assert rc["legend.loc"] == "best"
+    with matplotlib.rc_context(rc):                      # matplotlib accepts it
+        assert matplotlib.rcParams["legend.loc"] == "best"

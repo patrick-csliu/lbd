@@ -105,7 +105,13 @@ there show the shared value they inherit.
 {{ style_table("LegendStyle") }}
 
 `location` takes any matplotlib legend location: `best`, `upper right`, `lower left`,
-`center right`, ….
+`center right`, …, or a place beside the plot:
+
+- `outside right`: right of everything (a right-hand axis, a colour bar), at the top;
+- `outside top`: above everything (also the title), up to 4 entries side by side.
+
+The plot area gets smaller to make room; the figure keeps its size. matplotlib's own setting
+(`legend.loc`, e.g. in an `.mplstyle` export or `lp.use`) has no such place and gets `best`.
 
 `show` says when there is a legend. Its entries are the curves (and the points of a short colour
 axis), and each annotation with a `"label"`:
@@ -119,7 +125,8 @@ axis), and each annotation with a `"label"`:
 (`[0, 0]` its bottom left, `[1, 1]` its top right; from −1 to 2, so a little outside it is
 allowed). The legend's `location` corner sits at that point: `{"location": "lower left",
 "anchor": [0.05, 0.6]}` puts its lower-left corner there. `best` has no corner, so with an anchor
-the upper-right corner is used. Empty (`null`, the default): the place `location` gives. In
+the upper-right corner is used; with `outside right` the upper-left corner, with `outside top`
+the lower-left one. Empty (`null`, the default): the place `location` gives. In
 annotations, the legend's own `set_bbox_to_anchor` and `set_loc` are refused for this reason
 (one home for each setting).
 

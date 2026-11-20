@@ -67,7 +67,11 @@ class StyleWarning(lbd.LBDWarning):
 
 
 LEGEND_LOCATIONS = ("best", "upper right", "upper left", "lower left", "lower right", "right",
-                    "center left", "center right", "lower center", "upper center", "center")
+                    "center left", "center right", "lower center", "upper center", "center",
+                    "outside right", "outside top")
+# Beside the plot (plan 21.2b): drawn by lbd.plot (render.legend_place); matplotlib's own setting
+# (rcParams legend.loc, e.g. for `lp.use`) has no such place for an Axes legend, so it gets "best".
+LEGEND_OUTSIDE = ("outside right", "outside top")
 
 
 def _color(v: str) -> str:
@@ -519,7 +523,7 @@ class Style(_Model):
             "grid.alpha": a.grid.alpha,
             "grid.linestyle": a.grid.linestyle,
             "legend.frameon": a.legend.frame,
-            "legend.loc": a.legend.location,
+            "legend.loc": "best" if a.legend.location in LEGEND_OUTSIDE else a.legend.location,
             "legend.fontsize": a.legend.size_pt if a.legend.size_pt else "medium",
             "lines.linewidth": a.lines.width_pt,
             "lines.linestyle": a.lines.style,

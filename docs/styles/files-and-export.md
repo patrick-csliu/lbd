@@ -67,7 +67,7 @@ The parts of a style that matplotlib has no setting for are not included:
 - fixed scales per quantity,
 - colour bar size,
 - scatter marker size and opacity,
-- legend `show` and `max_entries`,
+- legend `show`, `max_entries`, `anchor` and the places beside the plot,
 - different label sizes for x and y.
 
 Use `lbd.plot` to get those too.
