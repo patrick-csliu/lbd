@@ -2,7 +2,7 @@
 // always taken; the zoom, a map's colour range, a 3D angle and a matrix's range only when ticked
 // (off at first, remembered); looks are never taken (the figure's style decides) and what a
 // figure can't draw is named. When the file's Figure tab has unsaved changes, the dialog says that
-// opening replaces them; Cancel keeps them (no choice that does nothing, plan 21.5p).
+// opening replaces them, as one step Undo takes back; Cancel keeps them (no choice that does nothing, plan 21.5p).
 
 import { useEffect, useRef, useState } from "react";
 
@@ -109,7 +109,7 @@ export function OpenInFigureDialog({ handover: h, unsaved, onOpen, onCancel }: P
         {unsaved && (
           <section role="note" aria-label="The Figure tab has unsaved changes">
             <h4>The Figure tab of this file has unsaved changes</h4>
-            <p className="small">Open in Figure replaces them; Cancel keeps the figure as it is.</p>
+            <p className="small">Open in Figure replaces them (Undo there brings them back); Cancel keeps the figure as it is.</p>
           </section>
         )}
         <div className="dialog-buttons">

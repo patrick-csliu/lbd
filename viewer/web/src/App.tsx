@@ -248,6 +248,9 @@ function Shell() {
   const tabStates = useRef(new Map<string, TabState>());
   const initialStates = useRef(new Map<string, TabState>());
   const [figureStarts, setFigureStarts] = useState<Record<string, number>>({}); // a new start: the figure is made anew
+  // Settings handed to a Figure tab that is open already (Open in Figure, "Replace them"): one
+  // undoable step there, so Undo brings the replaced changes back (21.5p, F-015).
+  const [handed, setHanded] = useState<Record<string, { seq: number; state: TabState }>>({});
 
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -475,8 +478,13 @@ function Shell() {
       if (isLive(path)) return void openTab(path, true); // goes to Explore, saying why
       // the panel's data as unsaved changes over the file's saved view; the figure's own preset and
       // style changes go (the dialog asked when there were any)
-      initialStates.current.set(path, { preset: null, override: {}, spec: spec as PlotSpec, from });
-      setFigureStarts((old) => ({ ...old, [path]: (old[path] ?? 0) + 1 }));
+      const state: TabState = { preset: null, override: {}, spec: spec as PlotSpec, from };
+      if (tabsRef.current.some((t) => t.path === path)) {
+        setHanded((old) => ({ ...old, [path]: { seq: (old[path]?.seq ?? 0) + 1, state } }));
+      } else {
+        initialStates.current.set(path, state);
+        setFigureStarts((old) => ({ ...old, [path]: (old[path] ?? 0) + 1 }));
+      }
       setPage("figure");
       openTab(path, true);
     },
@@ -1306,6 +1314,7 @@ function Shell() {
                     styleRevision={styleRevision}
                     onError={(m) => toast(m, "error")}
                     initialState={initialStates.current.get(t.path)}
+                    handed={handed[t.path]}
                     onStateChange={(s) => tabStates.current.set(t.path, s)}
                     onMenu={(e) => openTabMenu(e, t.path)}
                     locked={locks.get(t.path)?.reason ?? null}

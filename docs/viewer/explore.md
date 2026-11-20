@@ -929,7 +929,8 @@ opens it in Explore, with a message saying why.
       decides), and what a figure can't draw (operations, equations, a histogram, statistics over
       All, the traces chosen in Explore, a map's log colour scale), each named;
     - when the file's Figure tab has unsaved changes, the dialog says that Open in Figure replaces
-      them; **Cancel** keeps the figure as it is.
+      them, as one step that **Undo** on the Figure page takes back; **Cancel** keeps the figure as
+      it is.
 
   The Figure page then shows **View: from Explore, panel 2 · not saved**: Save view keeps it, Back
   to saved view drops it ([Saving views](saving-and-exporting.md)). Panels are Explore's: a figure

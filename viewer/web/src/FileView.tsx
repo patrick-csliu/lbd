@@ -31,6 +31,8 @@ interface Props {
   onError: (msg: string) => void;
   /** Unsaved settings this tab starts with (it was moved here from another page). */
   initialState?: TabState;
+  /** Settings handed over while the tab is open (Open in Figure): a new `seq` makes them one undoable step. */
+  handed?: { seq: number; state: TabState };
   /** Reports the unsaved settings, so they can travel when the tab moves to another page. */
   onStateChange?: (state: TabState) => void;
   /** Why this tab can't be saved right now (being moved, or open in another page), or null. */
@@ -65,7 +67,7 @@ const MM_TO_PX = 96 / 25.4;
 const GIVE_UP_AFTER = 10_000;
 
 export default function FileView(props: Props) {
-  const { path, plotted, onPlot, styles, defaultStyle, styleRevision, onError, initialState, onStateChange, locked, onMenu, onOpenInExplore } = props;
+  const { path, plotted, onPlot, styles, defaultStyle, styleRevision, onError, initialState, handed, onStateChange, locked, onMenu, onOpenInExplore } = props;
   const toast = useToast();
   const [info, setInfo] = useState<FileInfo | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -93,6 +95,18 @@ export default function FileView(props: Props) {
     setHistory({ past: [], now: c, future: [] });
   }, []);
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  // Settings handed over from Explore while this tab is open: they replace the changes in one
+  // step (Undo brings the replaced ones back), and the View line says where they came from.
+  const handedSeq = useRef(handed?.seq ?? 0);
+  useEffect(() => {
+    if (!handed || handed.seq === handedSeq.current) return;
+    handedSeq.current = handed.seq;
+    const next: Changes = { spec: (handed.state.spec ?? {}) as Record<string, unknown>, preset: null, override: {} };
+    from.current = handed.state.from ? { label: handed.state.from, changes: next } : null;
+    lastGood.current = null;
+    refused.current = null;
+    setHistory((h) => step(h, next));
+  }, [handed]);
 
   // Keep the App informed of the unsaved settings and the file version they were made on (they
   // move along with the tab).

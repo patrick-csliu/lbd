@@ -300,6 +300,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   fills in the style's legend position, saved with the view and drawn the same by `lbd.plot`;
   Undo puts it back. With a position the legend's corner sits exactly on the point. The Curves
   section links to the Legend row of the Style section.
+- **Open in Figure over unsaved changes can be undone** (plan 21): replacing a Figure tab's unsaved
+  changes with Explore's plot is one step there, so **Undo** brings them back.
 - **A title wider than the figure gets a note** (Figure, `lp.plot`, exports): it is cut off at both
   ends, so the Figure page says "The title is wider than the figure: shorten it or make the figure
   wider", and `lp.plot` gives the same text as a `RenderWarning`.

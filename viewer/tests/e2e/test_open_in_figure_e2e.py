@@ -99,9 +99,27 @@ def test_operations_are_named_and_keeping_the_figure_cancels(viewer, new_page, c
     page.get_by_role("tab", name="Explore", exact=True).click()
     explore(page).get_by_role("button", name="Open in Figure").first.click()
     d = dialog(page)
-    expect(d).to_contain_text("Open in Figure replaces them; Cancel keeps the figure as it is")
+    expect(d).to_contain_text("Open in Figure replaces them (Undo there brings them back); Cancel keeps the figure as it is")
     expect(d.get_by_role("radio")).to_have_count(0)                     # no choice that does nothing (21.5p)
     expect(d.get_by_role("button", name="Open in Figure")).to_be_enabled()
     d.get_by_role("button", name="Cancel").click()
     page.get_by_role("tab", name="Figure", exact=True).click()
     expect(fig.get_by_label("Title")).to_have_value("Mine")             # Cancel kept the figure's changes
+
+
+def test_replacing_the_figures_changes_can_be_undone(viewer, new_page, cfg):
+    """Open in Figure over a Figure tab with unsaved changes: one step, Undo brings them back (21.5p)."""
+    page, _ = open_explore(viewer, new_page, cfg)
+    explore(page).get_by_role("button", name="Open in Figure").first.click()
+    dialog(page).get_by_role("button", name="Open in Figure").click()
+    fig = page.locator("main:not([hidden]) .tab-body:not([hidden])")
+    title = fig.get_by_label("Title")
+    rendered(page, lambda: (title.fill("Mine"), title.press("Enter")))
+    page.get_by_role("tab", name="Explore", exact=True).click()
+    explore(page).get_by_role("button", name="Open in Figure").first.click()
+    rendered(page, lambda: dialog(page).get_by_role("button", name="Open in Figure").click())
+    expect(fig.get_by_label("Title")).not_to_have_value("Mine")
+    expect(fig.get_by_role("group", name="View")).to_contain_text("from Explore")
+    answer = rendered(page, lambda: fig.get_by_role("group", name="View").get_by_role("button", name="Undo").click())
+    assert answer["spec"]["title"] == "Mine"
+    expect(fig.get_by_label("Title")).to_have_value("Mine")
