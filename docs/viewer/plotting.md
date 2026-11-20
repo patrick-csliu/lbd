@@ -58,7 +58,10 @@ Its [plot setting](../styles/plot-settings.md) is `points` in `options`.
 When a value has more axes than the plot shows, for example a power sweep drawn as a single
 curve, you choose which point of the other axis to show:
 
-1. **The slider** steps through the measured points (*point 1 of 13*).
+1. **The slider** steps through the measured points (*point 1 of 13*). **‹** and **›** beside it
+   move one point back or on (greyed out at the ends); hold one to walk through the points, as fast
+   as the figure is drawn. A clicked slider also takes keys: **←** **→** one point, **Page Up** /
+   **Page Down** bigger steps, **Home** / **End** the first and last point.
 2. **The box** takes the axis value: type `-42` for Power in dBm and press Enter. It goes to the
    nearest measured point (−40 dBm) and shows that point's exact value. A value beyond the axis
    goes to its nearest end, with a note.

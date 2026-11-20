@@ -265,6 +265,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **A title wider than the figure gets a note** (Figure, `lp.plot`, exports): it is cut off at both
   ends, so the Figure page says "The title is wider than the figure: shorten it or make the figure
   wider", and `lp.plot` gives the same text as a `RenderWarning`.
+- **‹ › beside every slider** (Figure and Explore): each moves one point, greyed out at the ends;
+  holding one walks through the points, never faster than the pictures come back (a large map
+  in Explore gets no queue of steps).
 
 **Documentation**
 

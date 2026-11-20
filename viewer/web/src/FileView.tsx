@@ -17,6 +17,7 @@ import { useToast } from "./toast";
 import { copyPath } from "./fileActions";
 import { Icon } from "./icons";
 import { useDiskVersion } from "./watch";
+import { useSteps } from "./SliceSteps";
 
 interface Props {
   path: string;
@@ -704,6 +705,11 @@ export function SliceControl({ path, version, slice: s, onIndex }: { path: strin
   const [text, setText] = useState(shown);
   const [note, setNote] = useState<string | null>(null);
   useEffect(() => setText(shown), [shown]);
+  // ‹ ›: one point each, holding walks on at the pace the answers come back (21.1)
+  const steps = useSteps(s.index, s.length, (i) => {
+    setNote(null);
+    onIndex(i);
+  });
 
   const commit = async () => {
     if (text.trim() === shown) return;
@@ -761,17 +767,25 @@ export function SliceControl({ path, version, slice: s, onIndex }: { path: strin
           {s.unit}
         </span>
       </label>
-      <input
-        type="range"
-        aria-label={`${s.label} position`}
-        min={0}
-        max={s.length - 1}
-        value={s.index}
-        onChange={(e) => {
-          setNote(null);
-          onIndex(Number(e.target.value));
-        }}
-      />
+      <div className="slice-row">
+        <button type="button" className="slice-step" title="Previous point" aria-label={`${s.label} previous point`} {...steps.previous}>
+          ‹
+        </button>
+        <input
+          type="range"
+          aria-label={`${s.label} position`}
+          min={0}
+          max={s.length - 1}
+          value={s.index}
+          onChange={(e) => {
+            setNote(null);
+            onIndex(Number(e.target.value));
+          }}
+        />
+        <button type="button" className="slice-step" title="Next point" aria-label={`${s.label} next point`} {...steps.next}>
+          ›
+        </button>
+      </div>
       {note && <span className="muted small">{note}</span>}
     </div>
   );

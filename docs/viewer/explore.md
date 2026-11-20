@@ -173,6 +173,13 @@ the two are always compared at the same power. They follow by **stored step** (t
 the 5th power in the others); a panel without that slider isn't touched. Switch it off to show,
 say, the ground and the excited state side by side in two panels of the same value.
 
+**Stepping through a slider.** **‹** and **›** beside a slider move one point back or on (greyed
+out at the ends). Holding one walks on, one point per new picture: the next step waits until the
+last one is drawn, so a large map is never sent a queue of steps. A clicked slider takes **←**
+**→** (one point), **Page Up** / **Page Down** (bigger steps) and **Home** / **End** (the ends);
+after clicking the plot, **[** and **]** move the first slider (see **Keys** under
+[Reading values](#reading-values)).
+
 **cursors** are apart from **x**: zoom four temperatures to one time range but put a cursor on
 each one's own drop (x on, cursors off), or read every panel at one time while each keeps its
 own zoom (x off, cursors on).
