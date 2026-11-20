@@ -18,7 +18,8 @@ It has three workspaces, switched at the top left:
 
 1. **Workspaces and pages:** **Library**, **Explore** and **Figure** on the left; **Styles** (how
    figures look) and **Language modules** (installing the module for each programming language
-   you use) on the right. See [The viewer's pages](#the-viewers-pages) below. A new page starts
+   you use) on the right; in a window narrower than 600 px they and **Help** are in the **⋯**
+   menu, so the page never scrolls sideways. See [The viewer's pages](#the-viewers-pages) below. A new page starts
    on the **Library**; one opened for a file (from Explorer or a script) starts on that file; a
    reloaded page stays where it was.
 2. **Page number:** this browser tab's number. You can open the viewer in several browser tabs.

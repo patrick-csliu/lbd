@@ -271,6 +271,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **Leaving with unsaved Figure changes asks first**: reloading or closing the browser tab while
   a Figure tab has unsaved changes shows the browser's own question (tabs aren't restored after a
   reload, so the changes would be lost).
+- **No sideways scroll in a narrow window**: below 600 px the top bar puts Styles, Language
+  modules and Help in a **⋯** menu, and the Figure page's file header puts its buttons under the
+  title and the path on one line, cut short with the whole path in the tooltip and a copy button
+  (as in the Library).
 
 **Documentation**
 

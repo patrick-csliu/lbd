@@ -10,7 +10,7 @@ import { api, ApiError, AppState, baseName, fileKind, isLive, LibraryQuery, LIVE
 import FilesSidebar from "./FilesSidebar";
 import { lastSection, SECTIONS, SettingsDialog, SettingsSection } from "./SettingsDialog";
 import { UpdateReminder } from "./Updates";
-import { DRAWER_MEDIA, useMedia } from "./useMedia";
+import { DRAWER_MEDIA, NARROW_BAR_MEDIA, useMedia } from "./useMedia";
 import { useResizable, widestContent } from "./resizable";
 import { SidebarToggle } from "./SidebarToggle";
 import { loadLibraryQuery, saveLibraryQuery } from "./libraryQuery";
@@ -30,6 +30,11 @@ import { fileEntries, renameRequest } from "./fileActions";
 
 // The three workspaces (find files, explore data, make figures), and two pages of settings.
 type Page = Workspace | "styles" | "sdk";
+/** The settings pages, on the right of the top bar (in its ⋯ menu when the window is narrow). */
+const SETTINGS_PAGES: [Page, string][] = [
+  ["styles", "Styles"],
+  ["sdk", "Language modules"],
+];
 
 // Width of the Files sidebar: dragged by the user, remembered in this browser.
 const SIDEBAR_KEY = "lbd-sidebar-width";
@@ -863,6 +868,15 @@ function Shell() {
     setPage(p);
   };
 
+  // A narrow window folds the settings pages and Help into a ⋯ menu (21.5j: no sideways scroll).
+  const narrowBar = useMedia(NARROW_BAR_MEDIA);
+  const [topMenu, setTopMenu] = useState<MenuAt | null>(null);
+  const topMenuItems: MenuEntry[] = [
+    ...SETTINGS_PAGES.map(([p, label]) => ({ label: page === p ? `${label} (shown)` : label, onClick: () => goTo(p) })),
+    "-",
+    { label: "Help", title: "Open the documentation (works offline)", onClick: () => void window.open(docsUrl(), "_blank", "noopener") },
+  ];
+
   const toggleFolders = () => {
     if (drawerMode) {
       setDrawerOpen((o) => !o);
@@ -992,7 +1006,7 @@ function Shell() {
               <path d="M6 22 L12 14 L17 18 L26 8" stroke="white" strokeWidth="3" fill="none" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </span>
-          LBD Viewer
+          <span className="brand-name">LBD Viewer</span>
           {pageMe && (
             <span className="page-badge" title="This browser tab's number among the viewer's open pages (for Move to)">
               Page {pageMe.number}
@@ -1012,18 +1026,30 @@ function Shell() {
             </button>
           ))}
         </nav>
-        <nav className="pages secondary" aria-label="Settings pages">
-          {(
-            [
-              ["styles", "Styles"],
-              ["sdk", "Language modules"],
-            ] as [Page, string][]
-          ).map(([p, label]) => (
-            <button key={p} aria-current={page === p ? "page" : undefined} className={page === p ? "active" : ""} onClick={() => goTo(p)}>
-              {label}
+        {narrowBar ? (
+          // a narrow window (21.5j): the settings pages and Help in a menu, so the bar fits
+          <nav className="pages secondary" aria-label="Settings pages">
+            <button
+              className={"top-more" + (page === "styles" || page === "sdk" ? " active" : "")}
+              aria-label="More pages"
+              title="Styles, Language modules, Help"
+              aria-haspopup="menu"
+              aria-expanded={topMenu !== null}
+              onClick={(e) => setTopMenu(topMenu ? null : menuAt(e, topMenuItems))}
+            >
+              ⋯
             </button>
-          ))}
-        </nav>
+          </nav>
+        ) : (
+          <nav className="pages secondary" aria-label="Settings pages">
+            {SETTINGS_PAGES.map(([p, label]) => (
+              <button key={p} aria-current={page === p ? "page" : undefined} className={page === p ? "active" : ""} onClick={() => goTo(p)}>
+                {label}
+              </button>
+            ))}
+          </nav>
+        )}
+        {topMenu && <ContextMenu menu={topMenu} onClose={() => setTopMenu(null)} />}
         {state && (
           <div className="settings">
             <button className="icon" title="Settings" aria-label="Settings" aria-haspopup="dialog" aria-expanded={settingsSection !== null} onClick={() => openSettings()}>
@@ -1046,9 +1072,11 @@ function Shell() {
             {firstStartNeeded(state) && <FirstStart state={state} onSettings={setState} />}
           </div>
         )}
-        <a className="help-button" href={docsUrl()} target="_blank" rel="noopener" title="Open the documentation (works offline)">
-          Help
-        </a>
+        {!narrowBar && (
+          <a className="help-button" href={docsUrl()} target="_blank" rel="noopener" title="Open the documentation (works offline)">
+            Help
+          </a>
+        )}
       </header>
 
       {page === "library" && state && (

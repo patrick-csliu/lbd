@@ -18,6 +18,7 @@ import { copyPath } from "./fileActions";
 import { Icon } from "./icons";
 import { useDiskVersion } from "./watch";
 import { useSteps } from "./SliceSteps";
+import { PathLine } from "./PathLine";
 
 interface Props {
   path: string;
@@ -504,11 +505,9 @@ export default function FileView(props: Props) {
         </div>
       )}
       <div className="file-head" onContextMenu={onMenu}>
-        <div>
+        <div className="file-title">
           <h1>{info.title || info.name}</h1>
-          <div className="muted small path" title={info.path}>
-            {info.path}
-          </div>
+          <PathLine path={info.path} />
         </div>
         <div className="actions">
           {!plotted && (

@@ -31,9 +31,10 @@ import { SortButtons } from "./SortButtons";
 import { useFolderCheck, WatchingNote } from "./LibraryCheck";
 import { LabelsEditor } from "./LabelsEditor";
 import { ConfirmDialog, ConfirmRequest, ContextMenu, isMenuKey, MenuAt, menuAt, MenuEntry } from "./menu";
-import { copyPath, fileEntries } from "./fileActions";
+import { fileEntries } from "./fileActions";
 import { useToast } from "./toast";
 import { useFileActions } from "./libraryActions";
+import { PathLine } from "./PathLine";
 import ExportDialog from "./ExportDialog";
 import { Chip, LabelChip } from "./LabelChip";
 import { Setting } from "./settingsUi";
@@ -1568,22 +1569,6 @@ function plainReadError(e: string): string {
   if (/no such file|not found|not a file|doesn't exist/i.test(e)) return "It isn't there any more.";
   if (/permission|access is denied/i.test(e)) return "This computer's user may not read it.";
   return "It isn't an .lbd file this version of LBD can read.";
-}
-
-/** A path on one line: the folder is cut in the middle when it is too long ("C:\Data\…"),
- * the file's name stays whole; the full path in the tooltip and a copy button. */
-function PathLine({ path }: { path: string }) {
-  const toast = useToast();
-  const cut = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1;
-  return (
-    <div className="path-line small muted" title={path}>
-      <span className="path-folder">{path.slice(0, cut)}</span>
-      <span className="path-name">{path.slice(cut)}</span>
-      <button className="icon subtle" aria-label="Copy the path" title="Copy the path" onClick={() => copyPath(path, toast)}>
-        ⧉
-      </button>
-    </div>
-  );
 }
 
 // ---- previews (plan 8c, previews.py)
