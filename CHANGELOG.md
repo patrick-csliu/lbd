@@ -29,6 +29,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   style settings; Styles page): typing 150 into DPI is one change and one Undo step, no longer
   three renders with two red errors on the way. A number outside the setting's range is marked
   at the field, which says the range, and isn't sent; Esc puts the value back.
+- **Units written one way** (Figure: Style section): "Width (mm)", "Height (mm)", "Font size (pt)",
+  "Line width (pt)", as in All style settings and on the Styles page.
 - **A file being measured opens in Explore, never on the Figure page** (also a stopped or broken
   one, `name.lbd.writing`): every way into Figure shows it in Explore with a message, and **Open
   in Figure** waits, greyed out with the reason, until it has finished (or is recovered).

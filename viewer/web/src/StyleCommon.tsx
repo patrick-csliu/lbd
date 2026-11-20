@@ -25,11 +25,11 @@ interface Common {
 }
 
 const COMMON: Common[] = [
-  { path: ["figure", "width_mm"], label: "Width mm", kind: "number" },
-  { path: ["figure", "height_mm"], label: "Height mm", kind: "number" },
+  { path: ["figure", "width_mm"], label: "Width (mm)", kind: "number" },
+  { path: ["figure", "height_mm"], label: "Height (mm)", kind: "number" },
   { path: ["figure", "font", "family"], label: "Font", kind: "text" },
-  { path: ["figure", "font", "size_pt"], label: "Font size pt", kind: "number" },
-  { path: ["figure", "axes", "lines", "width_pt"], label: "Line width pt", kind: "number", kinds: ["curve"] },
+  { path: ["figure", "font", "size_pt"], label: "Font size (pt)", kind: "number" },
+  { path: ["figure", "axes", "lines", "width_pt"], label: "Line width (pt)", kind: "number", kinds: ["curve"] },
   { path: ["figure", "axes", "lines", "marker"], label: "Markers", kind: "choice", list: "markers", kinds: ["curve"] },
   { path: ["figure", "axes", "axis", "ticks", "direction"], label: "Ticks", kind: "choice" },
   { path: ["figure", "axes", "grid", "visible"], label: "Grid", kind: "bool" },
