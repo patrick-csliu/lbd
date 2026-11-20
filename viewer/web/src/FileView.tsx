@@ -313,6 +313,11 @@ export default function FileView(props: Props) {
     const sx = round(along(tx, frame.xlim, frame.xscale), frame.xlim, frame.xscale);
     const sy = round(along(ty, frame.ylim, frame.yscale), frame.ylim, frame.yscale);
     const point: [number, number] = [Number((sx / shown.x.factor).toPrecision(12)), Number((sy / shown.y.factor).toPrecision(12))];
+    // a log axis whose range starts at or below 0 has no number for a click there (F-016)
+    if (!point.every(Number.isFinite)) {
+      toast("A click here has no position: this log axis starts at or below 0. Set its limits above 0 (Axes), or use a linear scale, to place the mark.", "warning");
+      return;
+    }
     const next = { ...placing, points: [...placing.points, point] };
     const needs = ADD.find((a) => a.mark === placing.mark)?.clicks ?? 1;
     if (next.points.length < needs) return setPlacing(next);

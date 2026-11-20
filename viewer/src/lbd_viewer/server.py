@@ -1630,8 +1630,11 @@ def create_app(state: AppState) -> FastAPI:
         out = []
         for k in rnd.kinds.KINDS.values():
             why = k.fits(d, first) if first else "this file has no values"
+            each = {n: k.fits(d, n) for n in names}
+            # `refused`: why it can't draw each other value, so the value list can say so (F-016)
             out.append({"name": k.name, "title": k.title, "why": why, "explore": k.name in EXPLORE_KINDS,
-                        "values": [n for n in names if k.fits(d, n) is None]})
+                        "values": [n for n in names if each[n] is None],
+                        "refused": {n: w for n, w in each.items() if w is not None}})
         return {"kinds": out}
 
     @app.post("/api/explore")

@@ -522,10 +522,13 @@ def plotted_unit(d, name: str, mode: str) -> str:
 
 
 def _check_right(d, v: Any, values: List[str], mode: str) -> List[str]:
-    """`right` (20.1): the plotted values drawn on the right-hand axis; each side shows one unit."""
+    """`right` (20.1): the plotted values drawn on the right-hand axis; each side shows one unit.
+    An empty list is the same as none given: by unit (plan 21, F-001)."""
     items = [v] if isinstance(v, str) else v
-    if not isinstance(items, (list, tuple)) or not items or not all(isinstance(x, str) for x in items):
+    if not isinstance(items, (list, tuple)) or not all(isinstance(x, str) for x in items):
         raise RenderError(f"right must be a list of the plotted values' names, not {v!r}")
+    if not items:
+        return []
     wrong = [x for x in items if x not in values]
     if wrong:
         raise RenderError(f"right: {', '.join(map(repr, wrong))} {'is' if len(wrong) == 1 else 'are'} not plotted; "

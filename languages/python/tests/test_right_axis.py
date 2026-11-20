@@ -197,3 +197,11 @@ def test_the_spec_keys_are_saved_and_read_back(tmp_path):
     assert right.get_ylabel() == "Bias (mA)" and right.get_yscale() == "log"
     buf = io.BytesIO()
     fig.savefig(buf, format="svg")
+
+
+def test_an_empty_right_is_by_unit():
+    """`right: []` is the same as none given (plan 21, F-001): no error, sides by unit."""
+    fig = lp.plot(two_units(), "curve", ["V", "V2"], right=[])
+    assert lp.right_axis(fig.axes[0]) is None
+    left, right = drawn(lp.plot(two_units(), "curve", ["V", "I"], right=[]))
+    assert right is not None and right.get_ylabel() == "Current (mA)"

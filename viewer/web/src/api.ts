@@ -667,6 +667,8 @@ export interface KindInfo {
   title: string;
   why: string | null;
   values: string[];
+  /** Why this type can't draw each of the other values. */
+  refused?: Record<string, string>;
   explore: boolean;
 }
 

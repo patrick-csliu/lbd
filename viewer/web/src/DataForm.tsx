@@ -19,6 +19,7 @@ import { COMPLEX_MODES, SliceControl } from "./FileView";
 import { kindOf } from "./plotKinds";
 import type { KindControlsProps } from "./plotKinds";
 import { PlotKindSelect } from "./PlotKindSelect";
+import { useRefused } from "./useRefused";
 
 interface Props {
   page: "explore" | "figure";
@@ -44,6 +45,7 @@ type Side = "left" | "right";
 export function DataForm({ page, info, kind, spec: r, update, kindProps, valueProps, afterControls, afterSlices, scales }: Props) {
   const row = kindOf(kind);
   const Controls = row.controls;
+  const refusedBy = useRefused(info, kind); // values this plot type can't draw, and why (F-016)
   const values = r.values ?? [];
   const element = vectorElement(info, values[0]); // a vector's element in a scatter plot: bloch.y (19.16)
   const byName = new Map(info.values.map((v) => [v.name, v]));
@@ -86,6 +88,13 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
   const twoSides = page === "figure" && kind === "curve" && values.length >= 2;
   const autoSide = (v: ValueInfo): Side => (first && unitOf(v) !== unitOf(first) ? "right" : "left");
   const sideOf = (v: ValueInfo): Side => (r.right ? (r.right.includes(v.name) ? "right" : "left") : autoSide(v));
+  // `right` for these values (F-001): only plotted names; none, or every value, on the right is
+  // the same as by unit (no key), so a click never builds a split the figure refuses.
+  const normalRight = (names: string[], right: string[] | undefined): string[] | undefined => {
+    if (!right) return undefined;
+    const kept = right.filter((n) => names.includes(n));
+    return kept.length === 0 || kept.length === names.length ? undefined : kept;
+  };
   // Each side shows one unit: a value's unit goes with it, a second unit to the other side; at
   // least one value stays on the left.
   const setSide = (name: string, side: Side | "auto") => {
@@ -98,7 +107,7 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
       v.name === name ? side === "right" : twoUnits ? (unitOf(v) === unitOf(chosen)) === (side === "right") : sideOf(v) === "right",
     );
     if (right.length === now.length) right = [chosen];
-    update({ right: right.map((v) => v.name) });
+    update({ right: normalRight(values, right.map((v) => v.name)) });
   };
 
   const chooseKind = (k: string, fit: string[] | null) => {
@@ -124,8 +133,15 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
     else if (kind === "curve" && !on && (!fits || third)) update({ values: [v.name], x: undefined, y: undefined, series: undefined, right: undefined });
     else if (kind === "histogram" && !fits) update({ values: [v.name], color: undefined, all: undefined, index: undefined });
     else if (kind === "scatter" && !fits) update({ values: [v.name], x: undefined, color: undefined, all: undefined, index: undefined, complex: undefined, ...kindOf(kind).starting?.(info, v) });
-    else if (on && values.length > 1) update({ values: values.filter((n) => n !== v.name), ...(r.right ? { right: r.right.filter((n) => n !== v.name) } : {}) });
-    else if (!on) update({ values: [...values, v.name] });
+    else if (on && values.length > 1) {
+      const left = values.filter((n) => n !== v.name);
+      update({ values: left, right: normalRight(left, r.right) });
+    } else if (!on) {
+      // a value joins the side its unit is on (by unit when no side was chosen)
+      const added = [...values, v.name];
+      const withUnit = (r.right ?? []).some((n) => byName.get(n) && unitOf(byName.get(n)!) === unitOf(v));
+      update({ values: added, right: normalRight(added, r.right && withUnit ? [...r.right, v.name] : r.right) });
+    }
   };
 
   return (
@@ -150,10 +166,11 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
             // a plot shows two units (left and right axis); a third replaces it
             const third = kind === "curve" && !on && units.size >= 2 && !units.has(unitOf(v));
             const why = kind === "curve" && third ? "third" : kind === "curve" && !fits && !on ? "other-axes" : "";
+            const cant = !on ? refusedBy[v.name] : undefined;
             return (
               <div key={v.name} className="value-row">
-                <label className="check" {...valueProps?.(v, why)}>
-                  <input type={kind === "heatmap" ? "radio" : "checkbox"} name={`${page}-values`} checked={on} onChange={() => pick(v, on, fits, third)} />
+                <label className={"check" + (cant ? " cant" : "")} title={cant ? `Not in this plot type: ${cant}` : undefined} {...valueProps?.(v, why)}>
+                  <input type={kind === "heatmap" ? "radio" : "checkbox"} name={`${page}-values`} checked={on} disabled={!!cant} onChange={() => pick(v, on, fits, third)} />
                   {v.label || v.name}
                   {v.unit && <span className="muted small"> ({v.unit})</span>}
                 </label>

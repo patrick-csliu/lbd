@@ -173,3 +173,17 @@ def test_export(fmt, cells):
 
 def test_no_scipy():
     assert "scipy" not in Path(groupmap.__file__).read_text(encoding="utf-8").replace("scipy isn't", "")
+
+
+def test_a_curved_grid_on_a_log_axis_leaves_out_rows_at_zero_with_a_note():
+    """Log y on a grid whose rows start at 0 draws the others (plan 21, F-016), as curves do."""
+    with pytest.warns(render.RenderWarning, match="log scale but has values <= 0"):
+        fig = lp.plot(mock_values.curved_grid(True), "heatmap", y_scale="log")
+    y0, y1 = fig.axes[0].get_ylim()
+    assert 0 < y0 < y1
+
+
+def test_a_grid_entirely_at_or_below_zero_on_a_log_axis_is_refused_with_what_to_do():
+    d = group({0.0: [-2, -1], -1.0: [-2, -1]})
+    with pytest.warns(render.RenderWarning), pytest.raises(render.RenderError, match="use a linear scale"):
+        lp.plot(d, "heatmap", y_scale="log", x_scale="log")

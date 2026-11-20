@@ -1210,6 +1210,7 @@ button.src-chip.changed, .src-chip.changed { background: var(--accent-soft); col
 /* The data form (DataForm.tsx): a value and, on the Figure page, the vertical axis it is drawn on */
 .value-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .value-row > .check { flex: 1; min-width: 0; }
+label.check.cant { opacity: 0.55; cursor: not-allowed; }
 .value-row select.side { font-size: 12px; padding: 1px 4px; }
 
 /* The Figure page (FileView.tsx, FigureControls.tsx; plan 20.20): the View line, five folding

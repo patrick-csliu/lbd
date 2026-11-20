@@ -2,6 +2,7 @@ import { drawnAxes, drawnAxesOf } from "./api";
 import { axisChoices, ComplexSelect } from "./KindFields";
 import type { ValueInfo } from "./api";
 import type { KindControlsProps, PlotKind } from "./plotKinds";
+import { useRefused } from "./useRefused";
 
 /** Bars' controls: which values, the groups and the bars in a group, a slider or All for every
  * other axis, and with All what a bar shows of its numbers (16.48). */
@@ -24,8 +25,12 @@ function BarsControls({ info, resolved: r, update, page }: KindControlsProps) {
   const anyComplex = values.some((n) => info.values.find((v) => v.name === n)?.complex);
   // a value joins the bars when it can stand beside them: on the same groups, or a single number too
   const joins = (v: ValueInfo) => (v.shape.length === 0 ? singles : !singles && !!r.x && drawnAxesOf(v).includes(r.x));
+  const refused = useRefused(info, "bars"); // values bars can't draw, and why (F-016)
+  // a chart shows two units (left and right axis): a value of a third replaces it, as on curves
+  const units = new Set(values.map((n) => info.values.find((v) => v.name === n)?.unit ?? ""));
+  const third = (v: ValueInfo) => units.size >= 2 && !units.has(v.unit ?? "");
   const toggle = (v: ValueInfo, on: boolean) => {
-    if (on && !joins(v)) update({ values: [v.name], x: undefined, series: undefined, all: undefined, index: {} });
+    if (on && (!joins(v) || third(v))) update({ values: [v.name], x: undefined, series: undefined, all: undefined, index: {} });
     else if (on) update({ values: [...values, v.name], series: undefined });
     else if (values.length > 1) update({ values: values.filter((n) => n !== v.name) });
   };
@@ -41,13 +46,18 @@ function BarsControls({ info, resolved: r, update, page }: KindControlsProps) {
     <>
       <fieldset className="field">
         <legend>Values</legend>
-        {info.values.map((v) => (
-          <label key={v.name} className="check" title={joins(v) || values.includes(v.name) ? undefined : "On other axes: shown instead of what is shown now"}>
-            <input type="checkbox" checked={values.includes(v.name)} onChange={(e) => toggle(v, e.target.checked)} />
+        {info.values.map((v) => {
+          const on = values.includes(v.name);
+          const cant = on ? undefined : refused[v.name];
+          const instead = !on && (!joins(v) || third(v)) ? (third(v) ? "A third unit: shown instead of what is shown now" : "On other axes: shown instead of what is shown now") : undefined;
+          return (
+          <label key={v.name} className={"check" + (cant ? " cant" : "")} title={cant ? `Not in this plot type: ${cant}` : instead}>
+            <input type="checkbox" checked={on} disabled={!!cant} onChange={(e) => toggle(v, e.target.checked)} />
             {v.label || v.name}
             {v.unit && <span className="muted small"> ({v.unit})</span>}
           </label>
-        ))}
+          );
+        })}
       </fieldset>
       {!singles && (
         <label className="field">

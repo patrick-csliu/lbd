@@ -253,6 +253,15 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   write a style the figure refuses, after which the file didn't draw); a view with a value as the
   horizontal axis can be saved again (*unknown plot setting 'along'*); a double-click saves once;
   a figure still being drawn for an older change is cancelled by a newer one.
+- **Clicks on the Figure page no longer build a plot the figure refuses** (plan 21): choosing
+  **left** for a value when every value has one unit, unticking a value after choosing a side, or
+  ticking one while a side is chosen gave *"right must be a list …"* and similar errors; now
+  nothing on the right is the same as by unit, and a ticked value joins the side of its unit. A
+  value the plot type can't draw is greyed out with the reason (a matrix as bars, a single row as a
+  heat map); a third unit on a bar chart replaces it as on curves; a click on a log axis that
+  starts at 0 says why it can't place a mark; a curved map on a log axis draws, leaving out the
+  rows at or below 0 (with the usual note) instead of matplotlib's error. In `lbd.plot`,
+  `right=[]` means by unit.
 
 **Documentation**
 
