@@ -244,6 +244,15 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   was about 100 ms at 1 million and growing). A single long curve of a file being measured is drawn
   from a pyramid too. Operations, a summarised plot, a variable sweep, log scales, chosen map rows
   and a typed colour range still prepare it all again.
+- **The Figure page's controls show your change at once** (plan 21): two quick clicks both count
+  (a second click no longer undoes the first while the figure is drawn), and a change the figure
+  can't draw no longer breaks every later change: the error says *This change can't be drawn*
+  with **Undo it**, the controls show the last figure drawn, and the next change starts from it.
+- **Save view saves what is shown** (plan 21): it waits for the figure of your last change and is
+  greyed out while a change can't be drawn (it used to save the last figure that worked, and could
+  write a style the figure refuses, after which the file didn't draw); a view with a value as the
+  horizontal axis can be saved again (*unknown plot setting 'along'*); a double-click saves once;
+  a figure still being drawn for an older change is cancelled by a newer one.
 
 **Documentation**
 

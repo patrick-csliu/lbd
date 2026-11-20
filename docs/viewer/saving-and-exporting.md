@@ -19,6 +19,11 @@ shown inside the `.lbd` file, replacing the saved view:
 
 Saving over a saved view of another plot (other values or plot type) asks first.
 
+**Save view** waits until the figure shows your last change (*Wait for the figure*), and is greyed
+out while a change can't be drawn (undo it or change the setting first), so what is saved is what
+is shown. The viewer also draws the view once more before it writes the file: a view that can't
+be drawn is never saved.
+
 From then on the file opens like this everywhere: on any computer with LBD Viewer, for anyone
 you send it to, and with `lbd.plot.plot(path)` in Python. **The data itself is never changed.**
 

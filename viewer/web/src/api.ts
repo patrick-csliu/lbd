@@ -1201,8 +1201,8 @@ export const api = {
   /** `whole`: spec and style are the whole plot settings and the file's own style as shown (the
    *  Figure page), not changes over the file's saved ones. `complete`: `style` is a complete style
    *  that replaces the preset and the file's own (the Styles page's preview). */
-  render: (path: string, spec: PlotSpec | null, preset: string | null, style: JsonObject | null, styleFile?: string | null, whole = false, complete = false) =>
-    call<RenderResult>("POST", "/api/render", { path, spec, preset, style, style_file: styleFile ?? null, whole, ...(complete ? { style_complete: true } : {}) }),
+  render: async (path: string, spec: PlotSpec | null, preset: string | null, style: JsonObject | null, styleFile?: string | null, whole = false, complete = false, signal?: AbortSignal) =>
+    (await (await send("POST", "/api/render", { path, spec, preset, style, style_file: styleFile ?? null, whole, ...(complete ? { style_complete: true } : {}) }, undefined, signal)).json()) as RenderResult,
   /** An axis' values in full, e.g. to jump to the point nearest a typed value. */
   axis: (path: string, name: string) => call<AxisValues>("GET", "/api/axis", undefined, { path, name }),
   imageInfo: (path: string) => call<ImageInfo>("GET", "/api/image/info", undefined, { path }),

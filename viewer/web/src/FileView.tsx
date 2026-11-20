@@ -72,7 +72,19 @@ export default function FileView(props: Props) {
   const [history, setHistory] = useState<History<Changes>>({ past: [], now: started, future: [] });
   const changes = history.now;
   const from = useRef<{ label: string; changes: Changes } | null>(initialState?.from ? { label: initialState.from, changes: started } : null);
-  const change = useCallback((fn: (c: Changes) => Changes) => setHistory((h) => step(h, fn(h.now))), []);
+  // The changes of the last figure that could be drawn, and whether the newest ones were refused
+  // (F-017): a refused change stays in the history (Undo takes it back), but the next change starts
+  // from the last figure that could be drawn, so one refused setting doesn't stay under every later change.
+  // While the newest changes are refused, the controls show (and build on) the last figure drawn,
+  // the figure shown under the error.
+  const lastGood = useRef<Changes | null>(null);
+  const refused = useRef<Changes | null>(null);
+  const [refusedNow, setRefusedNow] = useState<Changes | null>(null);
+  // What the figure on show was drawn from: Save view saves it only while it is what the controls
+  // say (F-004), not while a newer change is still being drawn or was refused.
+  const [drawnFrom, setDrawnFrom] = useState<{ spec: PlotSpec; style: JsonObject; preset: string | null } | null>(null);
+  const base = (now: Changes) => (refused.current === now && lastGood.current ? lastGood.current : now);
+  const change = useCallback((fn: (c: Changes) => Changes) => setHistory((h) => step(h, fn(base(h.now)))), []); // eslint-disable-line react-hooks/exhaustive-deps
   const restart = useCallback((c: Changes = NO_CHANGES) => {
     from.current = null;
     setHistory({ past: [], now: c, future: [] });
@@ -224,21 +236,36 @@ export default function FileView(props: Props) {
   useEffect(() => {
     if (!plotted || !info || onlyNumbers) return;
     const seq = ++renderSeq.current;
+    const sent = changes;
+    // A newer change cancels the figure still being drawn for an older one (F-012): one at a time.
+    const cancel = new AbortController();
     const id = window.setTimeout(async () => {
       setBusy(true);
       try {
-        const r = await api.render(path, wholeSpec, changes.preset, wholeStyle, null, true);
+        const r = await api.render(path, wholeSpec, changes.preset, wholeStyle, null, true, false, cancel.signal);
         if (seq === renderSeq.current) {
+          lastGood.current = sent;
+          refused.current = null;
+          setRefusedNow(null);
+          setDrawnFrom({ spec: wholeSpec, style: wholeStyle, preset: changes.preset });
           setResult(r);
           setRenderError(null);
         }
       } catch (e) {
-        if (seq === renderSeq.current) setRenderError((e as Error).message);
+        if (cancel.signal.aborted) return;
+        if (seq === renderSeq.current) {
+          refused.current = sent;
+          setRefusedNow(sent);
+          setRenderError((e as Error).message);
+        }
       } finally {
         if (seq === renderSeq.current) setBusy(false);
       }
     }, 120);
-    return () => window.clearTimeout(id);
+    return () => {
+      window.clearTimeout(id);
+      cancel.abort();
+    };
   }, [plotted, info, onlyNumbers, path, wholeSpec, wholeStyle, changes.preset, styleRevision]);
 
   const imgUrl = useMemo(() => {
@@ -353,7 +380,7 @@ export default function FileView(props: Props) {
   // Save the view into the file: what is shown, replacing the saved view. `overwrite`: even if the
   // file changed since this tab loaded it; `asked`: replacing a saved view of another plot was confirmed.
   const saveToFile = async (overwrite = false, asked = false) => {
-    if (!result || !info) return;
+    if (!result || !info || saving.current) return;       // a second click while saving: one save (F-011)
     const { slices: _slices, ...savedNow } = result.spec;
     void _slices;
     if (!asked && info.plot && otherPlot) {
@@ -407,6 +434,7 @@ export default function FileView(props: Props) {
   };
 
   const clearSaved = async () => {
+    if (saving.current) return;
     saving.current = true;
     try {
       setInfo(await api.saveFilePlot(path, { spec: null, style: null, style_name: null }));
@@ -430,7 +458,19 @@ export default function FileView(props: Props) {
   }
   if (!info) return <div className="file-view muted pad">Loading…</div>;
 
-  const resolved = result?.spec;
+  // What the controls show and build on (F-005): the last answer, which fills in what is automatic,
+  // with the changes made since over it, so a control shows a click at once and a second click
+  // builds on the first, before the figure comes back. The answer's own keys (drawn curves, frame,
+  // units shown) stay those of the last figure.
+  const shownChanges = refusedNow === changes && lastGood.current ? lastGood.current : changes;
+  const resolved: PlotSpec | undefined = result
+    ? (() => {
+        const s: Record<string, unknown> = { ...result.spec, ...specWith(savedSpec, shownChanges.spec) };
+        for (const [k, v] of Object.entries(shownChanges.spec)) if (v === null || v === undefined) delete s[k];
+        for (const k of forThatPlot) delete s[k];
+        return s as PlotSpec;
+      })()
+    : undefined;
   const hasSaved = !!(info.plot || info.style || info.style_name);
   const changed = changesAnything(changes, savedSpec, savedStyle);
   const look = changes.preset
@@ -509,7 +549,13 @@ export default function FileView(props: Props) {
             }}
             onSave={() => saveToFile()}
             onRemove={clearSaved}
-            saveDisabled={!result ? "Wait for the figure" : locked ?? null}
+            saveDisabled={
+              renderError
+                ? "This change can't be drawn: undo it or change the setting first"
+                : !result || !drawnFrom || drawnFrom.spec !== wholeSpec || drawnFrom.style !== wholeStyle || drawnFrom.preset !== changes.preset
+                  ? "Wait for the figure"
+                  : locked ?? null
+            }
             differs={
               info.style_name && info.style_base && ((result?.style_saved && (result.style_differences ?? []).length > 0) || changes.preset === info.style_name)
                 ? info.style_name
@@ -578,7 +624,19 @@ export default function FileView(props: Props) {
                   Copy picture
                 </button>
               </div>
-              {renderError && <div className="error-box">{renderError}</div>}
+              {renderError && (
+                <div className="error-box" role="alert">
+                  {history.past.length > 0 ? (
+                    <>
+                      This change can't be drawn: {renderError}{" "}
+                      <button onClick={() => setHistory(undo)}>Undo it</button>
+                      <div className="muted small">The figure shown is the last one that could be drawn; your next change starts from it.</div>
+                    </>
+                  ) : (
+                    <>This figure can't be drawn: {renderError}</>
+                  )}
+                </div>
+              )}
               <div className={"figure" + (zoom === "fit" ? " fit" : "") + (placing ? " placing" : "")}>
                 {imgUrl && result && (
                   <img

@@ -199,6 +199,11 @@ refers to a value that was removed, or a log scale hides values ≤ 0.
 Settings that can't work at all (an index out of range, an unknown axis) show a **red error**
 instead.
 
+When a change you just made can't be drawn, the red error says **This change can't be drawn**
+and why, with **Undo it**. The figure and the controls stay as the last figure that could be
+drawn, and your next change starts from that figure, so the refused change doesn't stay under
+it. Undo (or **Undo it**) takes the refused change back.
+
 ## Zoom
 
 | Option | Meaning |

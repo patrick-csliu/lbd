@@ -1505,6 +1505,7 @@ def create_app(state: AppState) -> FastAPI:
         from lbd.io import _apply_plot, _check_editable, _plot_changes
 
         texts = _plot_changes(**changes)               # a bad view is refused before the file is touched
+        _check_drawable(p, changes)
 
         def change(f) -> None:
             _check_editable(f, p)
@@ -1516,6 +1517,26 @@ def create_app(state: AppState) -> FastAPI:
                 raise HTTPException(409, str(e))
             summary = file_summary(lbd.info(p))
         return {**summary, "warnings": warns}
+
+    def _check_drawable(p: Path, changes: Dict[str, Any]) -> None:
+        """Draw the view about to be saved, without showing it (F-004): settings or a style the
+        figure refuses are refused here (400 with the reason) before the file is touched, so a saved
+        view always draws, in the viewer and in `lp.plot`."""
+        spec = changes.get("spec")
+        if spec is None and "style" not in changes:
+            return                                       # removing the view: nothing to draw
+        with warnings.catch_warnings():                  # said when the view is shown
+            warnings.simplefilter("ignore")
+            header = lbd.info(p)
+            base = changes.get("style_base", header.style_base if "style_base" not in changes else None)
+            own = changes.get("style", header.style)
+            if base:
+                style = style_from_dict(own, base=style_from_dict(base).model_dump(), where="the file's own style")
+            else:
+                preset = cfg.preset_for(None, changes.get("style_name", header.style_name), [])
+                style = cfg.resolve(preset=preset, file_style=own)
+            rnd.render_file(str(p), spec if spec is not None else (header.plot or {}), style, fmt="svg",
+                            display=True, creator=CREATOR, warn_unused=False, load=_load_for_view, saved=False)
 
     def _with_style_base(p: Path, changes: Dict[str, Any], style_from: Optional[str]) -> None:
         """Save view saves the look as shown, whole (20a §11.11): `style_name` the preset in use (the

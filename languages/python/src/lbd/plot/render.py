@@ -49,7 +49,7 @@ SPEC_KEYS = PLOT_SPEC_KEYS
 # out when a spec comes back. `levels`: a variable sweep's levels drawn as a map; `real_axes`: the
 # axes and values of a variable sweep's curves (16.41), see `for_kind`; `style_grid`: whether the
 # style draws a grid (LBD Viewer: where the Grid tick starts, 16.32).
-ANSWER_KEYS = frozenset({"levels", "real_axes", "style_grid", "shown", "drawn_curves", "frame"})
+ANSWER_KEYS = frozenset({"levels", "real_axes", "style_grid", "shown", "drawn_curves", "frame", "along"})
 KIND_FREE_KEYS = frozenset({"values", "complex", "x_scale", "y_scale", "title"})
 
 # rcParams are global in matplotlib, so renders are serialized.
