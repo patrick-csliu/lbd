@@ -8,10 +8,11 @@ import type { JsonObject, PlotSpec, RenderResult } from "./api";
 import { FloatingWindow } from "./FloatingWindow";
 import type { SchemaNode } from "./jsonTools";
 import { schemaAt } from "./jsonTools";
+import { PairInput } from "./StyleForm";
 import { getAt, sourceOf } from "./styleLayers";
 import type { Json, Layer } from "./styleLayers";
 
-type Kind = "number" | "text" | "bool" | "choice";
+type Kind = "number" | "text" | "bool" | "choice" | "pair";
 interface Common {
   path: string[];
   label: string;
@@ -19,6 +20,8 @@ interface Common {
   list?: "cmaps" | "markers";
   /** Shown only for these plot types (missing: all). */
   kinds?: string[];
+  /** Fields of one row with this title (the legend: show, where, position). */
+  row?: string;
 }
 
 const COMMON: Common[] = [
@@ -28,11 +31,13 @@ const COMMON: Common[] = [
   { path: ["figure", "font", "size_pt"], label: "Font size pt", kind: "number" },
   { path: ["figure", "axes", "lines", "width_pt"], label: "Line width pt", kind: "number", kinds: ["curve"] },
   { path: ["figure", "axes", "lines", "marker"], label: "Markers", kind: "choice", list: "markers", kinds: ["curve"] },
-  { path: ["figure", "axes", "legend", "location"], label: "Legend", kind: "choice" },
   { path: ["figure", "axes", "axis", "ticks", "direction"], label: "Ticks", kind: "choice" },
   { path: ["figure", "axes", "grid", "visible"], label: "Grid", kind: "bool" },
   { path: ["figure", "axes", "image", "cmap"], label: "Colour map", kind: "choice", list: "cmaps", kinds: ["heatmap", "matrix", "scatter", "bars3d"] },
   { path: ["figure", "dpi"], label: "DPI (PNG/JPG)", kind: "number" },
+  { path: ["figure", "axes", "legend", "show"], label: "Show", kind: "choice", row: "Legend" },
+  { path: ["figure", "axes", "legend", "location"], label: "Where", kind: "choice", row: "Legend" },
+  { path: ["figure", "axes", "legend", "anchor"], label: "Position", kind: "pair", row: "Legend" },
 ];
 
 function shown(v: Json | undefined): string {
@@ -51,58 +56,94 @@ interface Props {
 }
 
 export function StyleCommon({ kind, style, layers, schema, lists, setStyleAt }: Props) {
+  const fields = COMMON.filter((c) => !c.kinds || c.kinds.includes(kind));
+  const field = (c: Common) => <CommonField key={c.path.join("-")} c={c} style={style} layers={layers} schema={schema} lists={lists} setStyleAt={setStyleAt} />;
+  const rows = Array.from(new Set(fields.map((c) => c.row).filter((r): r is string => !!r)));
   return (
     <div className="style-common">
-      {COMMON.filter((c) => !c.kinds || c.kinds.includes(kind)).map((c) => {
-        const mine = getAt(style as Json, c.path);
-        const below = sourceOf(layers, {}, c.path);
-        const chip = mine !== undefined ? "this file" : below.from.startsWith("preset") ? "preset" : below.from || "built-in";
-        const id = `common-${c.path.join("-")}`;
-        let control: React.ReactNode;
-        if (c.kind === "bool") {
-          control = (
-            <select id={id} value={mine === undefined ? "" : String(mine)} onChange={(e) => setStyleAt(c.path, e.target.value === "" ? undefined : e.target.value === "true")}>
-              <option value="">{`${chip === "this file" ? below.from : chip}: ${shown(below.value)}`}</option>
-              <option value="true">on</option>
-              <option value="false">off</option>
-            </select>
-          );
-        } else if (c.kind === "choice") {
-          const fromSchema = schema ? schemaAt(schema, c.path) : undefined;
-          const options = c.list ? (lists?.[c.list] ?? []) : ((fromSchema?.enum ?? []) as string[]);
-          control = (
-            <select id={id} value={mine === undefined ? "" : String(mine)} onChange={(e) => setStyleAt(c.path, e.target.value === "" ? undefined : e.target.value)}>
-              <option value="">{`${chip === "this file" ? (below.from.startsWith("preset") ? "preset" : below.from) : chip}: ${shown(below.value) || "none"}`}</option>
-              {options.map((o) => (
-                <option key={o} value={o}>
-                  {o === "" ? "none" : o}
-                </option>
-              ))}
-            </select>
-          );
-        } else {
-          control = (
-            <input
-              id={id}
-              type={c.kind === "number" ? "number" : "text"}
-              value={mine === undefined || mine === null ? "" : String(mine)}
-              placeholder={shown(below.value)}
-              onChange={(e) => {
-                const t = e.target.value;
-                setStyleAt(c.path, t === "" ? undefined : c.kind === "number" ? Number(t) : t);
-              }}
-            />
-          );
-        }
-        return (
-          <div key={id} className="common-field">
-            <label htmlFor={id}>
-              {c.label} <span className={`src-chip${chip === "this file" ? " changed" : ""}`}>{chip}</span>
-            </label>
-            {control}
-          </div>
-        );
-      })}
+      {fields.filter((c) => !c.row).map(field)}
+      {rows.map((r) => (
+        <div key={r} className="common-row" role="group" aria-label={r}>
+          <span className="common-row-title">{r}</span>
+          {fields.filter((c) => c.row === r).map(field)}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** One common setting: its control, the value below as placeholder or first choice, and its source. */
+function CommonField({ c, style, layers, schema, lists, setStyleAt }: { c: Common } & Omit<Props, "kind">) {
+  const mine = getAt(style as Json, c.path);
+  const below = sourceOf(layers, {}, c.path);
+  const chip = mine !== undefined ? "this file" : below.from.startsWith("preset") ? "preset" : below.from || "built-in";
+  const id = `common-${c.path.join("-")}`;
+  let control: React.ReactNode;
+  if (c.kind === "bool") {
+    control = (
+      <select id={id} value={mine === undefined ? "" : String(mine)} onChange={(e) => setStyleAt(c.path, e.target.value === "" ? undefined : e.target.value === "true")}>
+        <option value="">{`${chip === "this file" ? below.from : chip}: ${shown(below.value)}`}</option>
+        <option value="true">on</option>
+        <option value="false">off</option>
+      </select>
+    );
+  } else if (c.kind === "choice") {
+    const fromSchema = schema ? schemaAt(schema, c.path) : undefined;
+    const options = c.list ? (lists?.[c.list] ?? []) : ((fromSchema?.enum ?? []) as string[]);
+    control = (
+      <select id={id} value={mine === undefined ? "" : String(mine)} onChange={(e) => setStyleAt(c.path, e.target.value === "" ? undefined : e.target.value)}>
+        <option value="">{`${chip === "this file" ? (below.from.startsWith("preset") ? "preset" : below.from) : chip}: ${shown(below.value) || "none"}`}</option>
+        {options.map((o) => (
+          <option key={o} value={o}>
+            {o === "" ? "none" : o}
+          </option>
+        ))}
+      </select>
+    );
+  } else if (c.kind === "pair") {
+    const node = schema ? schemaAt(schema, c.path) : undefined;
+    const base = node?.anyOf?.find((x) => x.type === "array") ?? node;
+    const items = (base?.prefixItems ?? []) as SchemaNode[];
+    const names = (node?.["x-item-names"] as string[] | undefined) ?? items.map((_, i) => String(i + 1));
+    const under = Array.isArray(below.value) ? (below.value as Json[]) : [];
+    control = (
+      <PairInput
+        title={c.row ? `${c.row} ${c.label.toLowerCase()}` : c.label}
+        names={names}
+        items={items}
+        value={Array.isArray(mine) ? (mine as number[]) : undefined}
+        placeholders={names.map((_, i) => (under[i] === undefined ? "auto" : String(under[i])))}
+        onChange={(v) => setStyleAt(c.path, v)}
+      />
+    );
+  } else {
+    control = (
+      <input
+        id={id}
+        type={c.kind === "number" ? "number" : "text"}
+        value={mine === undefined || mine === null ? "" : String(mine)}
+        placeholder={shown(below.value)}
+        onChange={(e) => {
+          const t = e.target.value;
+          setStyleAt(c.path, t === "" ? undefined : c.kind === "number" ? Number(t) : t);
+        }}
+      />
+    );
+  }
+  const tag = <span className={`src-chip${chip === "this file" ? " changed" : ""}`}>{chip}</span>;
+  const help = schema ? String(schemaAt(schema, c.path)?.description ?? "") || undefined : undefined;   // the setting's note, on hover
+  return (
+    <div className={`common-field${c.kind === "pair" ? " pair" : ""}`}>
+      {c.kind === "pair" ? (
+        <span className="common-label" title={help}>
+          {c.label} {tag}
+        </span>
+      ) : (
+        <label htmlFor={id} title={help}>
+          {c.label} {tag}
+        </label>
+      )}
+      {control}
     </div>
   );
 }

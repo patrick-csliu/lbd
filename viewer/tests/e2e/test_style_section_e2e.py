@@ -73,3 +73,35 @@ def test_a_differing_preset_is_shown_and_either_can_draw(viewer, new_page, cfg):
     expect(view).to_contain_text("changed")
     answer = rendered(page, lambda: w.get_by_role("radio", name="saved in the file").check())
     assert answer["size_mm"][0] == 91
+
+
+def test_the_legend_row_shows_places_and_saves_the_legend(viewer, new_page):
+    """21.2: Show on gives one curve a legend; Where outside right makes room beside the plot;
+    Position across / up moves it; Save view keeps it in the file, and it reopens so."""
+    path = ramp(viewer)
+    page = new_page("Figure")
+    fig, style = open_style(page)
+    legend = style.get_by_role("group", name="Legend")
+    answer = rendered(page, lambda: legend.get_by_label("Show").select_option("off"))
+    assert "legend_1" not in answer["svg"]
+    answer = rendered(page, lambda: legend.get_by_label("Show").select_option("on"))
+    assert "legend_1" in answer["svg"]                                 # also for one curve
+    expect(legend.locator(".common-field", has_text="Show").locator(".src-chip")).to_have_text("this file")
+    inside = answer["spec"]["frame"]["box"][2]
+    answer = rendered(page, lambda: legend.get_by_label("Where").select_option("outside right"))
+    assert answer["spec"]["frame"]["box"][2] < inside - 0.05           # the plot made room beside it
+    across = legend.get_by_role("spinbutton", name="Legend position across")
+    up = legend.get_by_role("spinbutton", name="Legend position up")
+    across.fill("0.5")
+    up.fill("0.5")
+    moved = rendered(page, lambda: up.press("Enter"))
+    assert moved["svg"] != answer["svg"]
+    page.get_by_role("group", name="View").get_by_role("button", name="Save view").click()
+    page.wait_for_timeout(500)
+    saved = lbd.load(path).style["figure"]["axes"]["legend"]
+    assert saved == {"show": "on", "location": "outside right", "anchor": [0.5, 0.5]}
+    page.get_by_role("button", name="Close ramp.lbd").click()
+    fig, style = open_style(page)
+    legend = style.get_by_role("group", name="Legend")
+    expect(legend.get_by_label("Where")).to_have_value("outside right")
+    expect(legend.get_by_role("spinbutton", name="Legend position up")).to_have_value("0.5")

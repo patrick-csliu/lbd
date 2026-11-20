@@ -22,6 +22,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **The legend beside the plot**: the legend locations **outside right** and **outside top** put it
   right of or above everything (a right-hand axis, a colour bar, the title), so it covers no data;
   the plot area gets smaller, the figure keeps its size, on screen and in every export.
+- **A Legend row in the Style section** (Figure): **Show** (automatic / on / off), **Where** and
+  **Position** across / up, each saying where its value comes from; All style settings has the
+  position as two number fields too.
 - **A file being measured opens in Explore, never on the Figure page** (also a stopped or broken
   one, `name.lbd.writing`): every way into Figure shows it in Explore with a message, and **Open
   in Figure** waits, greyed out with the reason, until it has finished (or is recovered).

@@ -334,7 +334,7 @@ export function numberProblem(node: SchemaNode | undefined, text: string): strin
 
 /** A fixed number of numbers (a position: across, up): applied when you leave the fields or press
  * Enter, once every one is a number in its range; all empty takes the value below. */
-function PairInput({ title, names, items, value, placeholders, onChange }: { title: string; names: string[]; items: SchemaNode[]; value: number[] | undefined; placeholders: string[]; onChange: (v: Json | undefined) => void }) {
+export function PairInput({ title, names, items, value, placeholders, onChange }: { title: string; names: string[]; items: SchemaNode[]; value: number[] | undefined; placeholders: string[]; onChange: (v: Json | undefined) => void }) {
   const [draft, setDraft] = useState<string[] | null>(null);
   const texts = draft ?? names.map((_, i) => (value && value[i] !== undefined ? String(value[i]) : ""));
   const problems = texts.map((t, i) => (t.trim() === "" ? null : numberProblem(items[i], t)));
