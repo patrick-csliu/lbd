@@ -52,6 +52,8 @@ def test_data_always_zoom_when_ticked_and_remembered(viewer, new_page, cfg):
     expect(d).to_contain_text("Signal")
     zoom = d.get_by_role("checkbox", name=re.compile("Zoom"))
     expect(zoom).not_to_be_checked()                                   # off at first
+    # the zoom in the units the axes show, prefix included (21.5p): Hz shown as GHz
+    expect(d).to_contain_text(re.compile(r"x [\d.]+–[\d.]+ GHz, y −?[\d.e−-]+–[\d.e−-]+ m?V"))
     with page.expect_response(lambda r: r.url.endswith("/api/render")) as answer:
         d.get_by_role("button", name="Open in Figure").click()
     spec = answer.value.json()["spec"]
@@ -67,7 +69,7 @@ def test_data_always_zoom_when_ticked_and_remembered(viewer, new_page, cfg):
     d = dialog(page)
     d.get_by_role("checkbox", name=re.compile("Zoom")).check()
     expect(d).to_contain_text("unsaved changes")                         # the figure was changed (from Explore)
-    d.get_by_role("radio", name="Replace them").check()
+    expect(d).to_contain_text("Open in Figure replaces them")
     with page.expect_response(lambda r: r.url.endswith("/api/render")) as answer:
         d.get_by_role("button", name="Open in Figure").click()
     lim = answer.value.json()["spec"]["limits"]["x"]
@@ -97,6 +99,9 @@ def test_operations_are_named_and_keeping_the_figure_cancels(viewer, new_page, c
     page.get_by_role("tab", name="Explore", exact=True).click()
     explore(page).get_by_role("button", name="Open in Figure").first.click()
     d = dialog(page)
-    expect(d.get_by_role("radio", name="Keep the figure as it is")).to_be_checked()
-    expect(d.get_by_role("button", name="Open in Figure")).to_be_disabled()
+    expect(d).to_contain_text("Open in Figure replaces them; Cancel keeps the figure as it is")
+    expect(d.get_by_role("radio")).to_have_count(0)                     # no choice that does nothing (21.5p)
+    expect(d.get_by_role("button", name="Open in Figure")).to_be_enabled()
     d.get_by_role("button", name="Cancel").click()
+    page.get_by_role("tab", name="Figure", exact=True).click()
+    expect(fig.get_by_label("Title")).to_have_value("Mine")             # Cancel kept the figure's changes

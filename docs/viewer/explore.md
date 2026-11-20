@@ -923,11 +923,13 @@ opens it in Explore, with a message saying why.
     - **always taken:** its data — values, plot type, complex mode, axes, curves per, slider
       positions, All, Colour by, log scales;
     - **to choose** (off at first; the dialog remembers): the zoom as axis limits, a map's colour
-      range as colour limits, a 3D plot's angle, a matrix's range — in the data's own unit;
+      range as colour limits, a 3D plot's angle, a matrix's range (the dialog shows the zoom in the
+      units the axes show, e.g. mV; the figure stores it in the data's own unit);
     - **not taken:** looks (Show points, Grid, colour map, inverted, bars' layout: the figure's style
       decides), and what a figure can't draw (operations, equations, a histogram, statistics over
       All, the traces chosen in Explore, a map's log colour scale), each named;
-    - when the file's Figure tab has unsaved changes, the dialog asks whether to replace them.
+    - when the file's Figure tab has unsaved changes, the dialog says that Open in Figure replaces
+      them; **Cancel** keeps the figure as it is.
 
   The Figure page then shows **View: from Explore, panel 2 · not saved**: Save view keeps it, Back
   to saved view drops it ([Saving views](saving-and-exporting.md)). Panels are Explore's: a figure

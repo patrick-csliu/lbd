@@ -275,6 +275,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   modules and Help in a **⋯** menu, and the Figure page's file header puts its buttons under the
   title and the path on one line, cut short with the whole path in the tooltip and a copy button
   (as in the Library).
+- **Open in Figure's dialog** (Explore): the zoom is shown in the units the axes show, with their
+  prefix (x 4.498–5.502 GHz); over unsaved Figure changes it says that opening replaces them
+  (Cancel keeps them) instead of offering a choice that did nothing.
 
 **Documentation**
 

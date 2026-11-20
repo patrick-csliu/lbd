@@ -208,6 +208,15 @@ const COMPUTED: Record<string, string> = { stat: "a statistic over All", errors:
 const rounded = (v: number) => Number(v.toPrecision(12));
 const short = (v: number) => String(Number(v.toPrecision(4)));
 
+/** The units the last picture's axes show, prefix included (" GHz", or "" without a unit), from
+ *  what the server says each axis is (SyncKeys): x and a map's y as their label "Frequency (GHz)",
+ *  the vertical axis of curves and points as the unit alone. */
+function drawnUnits(sync: Live["sync"], kind: string): { x: string; y: string } {
+  const inBrackets = (label: string | undefined) => /\(([^()]*)\)\s*$/.exec(label ?? "")?.[1] ?? "";
+  const spaced = (u: string) => (u ? ` ${u}` : "");
+  return { x: spaced(inBrackets(sync?.x)), y: spaced(kind === "heatmap" ? inBrackets(sync?.y) : (sync?.y ?? "")) };
+}
+
 /** What Open in Figure hands over (20.2 points 5, 9): the panel's data selection (every key of the
  * first-view list, null where the panel has none, so the file's saved view doesn't fill it in),
  * optional extras in the data's own unit, and what isn't taken, named. */
@@ -249,10 +258,12 @@ function handoverOf(info: FileInfo, r: ExploreOpen, panel: PanelState, live: Liv
   const view = panel.view;
   if (view && f && !changed && (r.kind === "curve" || r.kind === "heatmap" || r.kind === "scatter")) {
     const [x0, x1] = view.xlim, [y0, y1] = view.ylim;
+    // in the units the axes show, with their prefix (the view's numbers are in those units)
+    const unit = drawnUnits(live.sync, r.kind);
     optional.push({
       id: "zoom",
       label: "Zoom → axis limits",
-      detail: `x ${short(x0)}–${short(x1)}, y ${short(y0)}–${short(y1)}`,
+      detail: `x ${short(x0)}–${short(x1)}${unit.x}, y ${short(y0)}–${short(y1)}${unit.y}`,
       patch: { limits: { x: [rounded(x0 / f.x), rounded(x1 / f.x)], y: [rounded(y0 / f.y), rounded(y1 / f.y)] } },
     });
   }

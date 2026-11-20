@@ -1,8 +1,8 @@
 // Open in Figure asks what goes with it (plan 20.2 points 5, 7, 9): the panel's data selection is
 // always taken; the zoom, a map's colour range, a 3D angle and a matrix's range only when ticked
 // (off at first, remembered); looks are never taken (the figure's style decides) and what a
-// figure can't draw is named. When the file's Figure tab has unsaved changes, the same dialog asks
-// whether to replace them.
+// figure can't draw is named. When the file's Figure tab has unsaved changes, the dialog says that
+// opening replaces them; Cancel keeps them (no choice that does nothing, plan 21.5p).
 
 import { useEffect, useRef, useState } from "react";
 
@@ -61,7 +61,6 @@ export function OpenInFigureDialog({ handover: h, unsaved, onOpen, onCancel }: P
     const r = remembered();
     return Object.fromEntries(h.optional.map((o) => [o.id, !!r[o.id]]));
   });
-  const [replace, setReplace] = useState(false);
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     ref.current?.showModal();
@@ -108,21 +107,14 @@ export function OpenInFigureDialog({ handover: h, unsaved, onOpen, onCancel }: P
           </section>
         )}
         {unsaved && (
-          <section role="group" aria-label="The Figure tab has unsaved changes">
+          <section role="note" aria-label="The Figure tab has unsaved changes">
             <h4>The Figure tab of this file has unsaved changes</h4>
-            <label className="check">
-              <input type="radio" name="oif-unsaved" checked={replace} onChange={() => setReplace(true)} />
-              Replace them
-            </label>
-            <label className="check">
-              <input type="radio" name="oif-unsaved" checked={!replace} onChange={() => setReplace(false)} />
-              Keep the figure as it is
-            </label>
+            <p className="small">Open in Figure replaces them; Cancel keeps the figure as it is.</p>
           </section>
         )}
         <div className="dialog-buttons">
           <button onClick={onCancel}>Cancel</button>
-          <button className="primary" disabled={unsaved && !replace} onClick={open} title={unsaved && !replace ? "The figure keeps its changes: Cancel, or choose Replace them" : undefined}>
+          <button className="primary" onClick={open}>
             Open in Figure
           </button>
         </div>
