@@ -9,6 +9,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 
 **Changes to how things behave** (read these when upgrading)
 
+- **The legend shows automatic, on or off** (style `figure.axes.legend.show`, replacing `visible`):
+  automatic is the rule so far (2 entries up to Max entries); **on** shows it also for one curve
+  and above Max entries; **off** never. A style or file with the old `visible` draws the same:
+  `true` reads as automatic, `false` as off (with a warning saying so, until the style is saved
+  again). An LBD older than this one doesn't know `show` and ignores it, with a warning.
 - **A file being measured opens in Explore, never on the Figure page** (also a stopped or broken
   one, `name.lbd.writing`): every way into Figure shows it in Explore with a message, and **Open
   in Figure** waits, greyed out with the reason, until it has finished (or is recovered).

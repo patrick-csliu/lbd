@@ -107,6 +107,17 @@ there show the shared value they inherit.
 `location` takes any matplotlib legend location: `best`, `upper right`, `lower left`,
 `center right`, ….
 
+`show` says when there is a legend. Its entries are the curves (and the points of a short colour
+axis), and each annotation with a `"label"`:
+
+- `automatic` (the default): with 2 entries up to `max_entries`. One curve needs no legend, and
+  very many entries would cover the plot.
+- `on`: whenever there is an entry, also one, and above `max_entries`.
+- `off`: never.
+
+Styles and files from LBD 2.0 have `visible` instead: `true` is read as `automatic`, `false` as
+`off` (with a warning, until the style is saved again).
+
 ### Colours
 
 `figure.axes.colors` — a list of colours used for successive curves and scatter series. The

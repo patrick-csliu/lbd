@@ -57,7 +57,7 @@
         "linestyle": "-"
       },
       "legend": {
-        "visible": true,
+        "show": "automatic",
         "frame": false,
         "location": "best",
         "size_pt": null,

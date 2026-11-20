@@ -18,7 +18,8 @@ from typing import Any, Dict, List, Mapping, Optional, Union
 
 from lbd.io import _warn
 
-from .style import STYLE_SUFFIX, STYLE_VERSION, Style, StyleError, StyleWarning, _only_unknown, deep_merge, from_dict
+from .style import (STYLE_SUFFIX, STYLE_VERSION, Style, StyleError, StyleWarning, _only_unknown, deep_merge, from_dict,
+                    renamed_settings)
 
 BUILTIN_PRESETS: Dict[str, Dict[str, Any]] = {
     "default": {
@@ -301,7 +302,7 @@ class PresetStore:
             return {}
         data.pop("name", None)
         data.pop("lbd_style", None)
-        return _only_unknown(data, Style)
+        return _only_unknown(renamed_settings(data, warn=False), Style)   # an old name is known, not kept
 
     def delete(self, name: str) -> None:
         """Delete a user preset, or reset a changed built-in preset to its original settings.

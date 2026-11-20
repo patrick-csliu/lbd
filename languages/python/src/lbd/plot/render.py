@@ -1039,13 +1039,14 @@ def readable_dots(legend: Any) -> None:
 
 
 def _legend(ax, a) -> None:
-    """The legend, when there is more than one labelled entry (curves, and annotations with a label)."""
+    """The legend of the labelled entries (curves, and annotations with a label), when the style's
+    `legend.show` wants one for that many (LegendStyle.shown_for)."""
     handles, labels = ax.get_legend_handles_labels()
     right = right_axis(ax)
     if right is not None:                              # one legend for both sides (20.1)
         h, lab = right.get_legend_handles_labels()
         handles, labels = handles + h, labels + lab
-    if a.legend.visible and 1 < len(handles) <= a.legend.max_entries:
+    if a.legend.shown_for(len(handles)):
         legend = ax.legend(handles, labels)
         legend._lbd_standard = True                    # made by this rule: build_figure makes it again (20a §12)
         readable_dots(legend)

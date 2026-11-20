@@ -203,11 +203,19 @@ class GridStyle(_Model):
 class LegendStyle(_Model):
     """The legend (`figure.axes.legend`).
     """
-    visible: bool = Field(True, description="Show a legend when there is more than one curve")
+    show: Literal["automatic", "on", "off"] = Field(
+        "automatic", description="automatic: with 2 entries up to Max entries; on: whenever there is an entry; "
+                                 "off: never")
     frame: bool = Field(False, description="Draw a box around the legend")
     location: Literal[LEGEND_LOCATIONS] = Field("best", description="Where the legend goes")
     size_pt: Optional[float] = Field(None, gt=3, le=60, description="Empty: the font size")
-    max_entries: int = Field(6, ge=1, le=100, description="Hide the legend above this many entries")
+    max_entries: int = Field(6, ge=1, le=100, description="With Show automatic: no legend above this many entries")
+
+    def shown_for(self, entries: int) -> bool:
+        """Whether a plot with this many legend entries gets a legend (`show`, `max_entries`)."""
+        if self.show == "off" or entries < 1:
+            return False
+        return self.show == "on" or 1 < entries <= self.max_entries
 
 
 class LinesStyle(_Model):
@@ -820,6 +828,37 @@ def _problems(e: ValidationError) -> str:
     return "; ".join(parts)
 
 
+def renamed_settings(data: Mapping[str, Any], where: str = "", warn: bool = True) -> Mapping[str, Any]:
+    """`data` with the settings an earlier LBD wrote under another name written the new way.
+
+    `figure.axes.legend.visible` (LBD 2.0, true / false) became `figure.axes.legend.show`
+    (plan 21.2d): true is "automatic" (the same rule), false is "off". The value means the same,
+    so true changes quietly; false is told (a StyleWarning, unless `warn` is False), so a style
+    file can be saved the new way. When `show` is given too, it wins. Any other value of
+    `visible` is left as it is: it is then an unknown setting, reported as usual.
+    """
+    figure = data.get("figure")
+    axes = figure.get("axes") if isinstance(figure, Mapping) else None
+    legend = axes.get("legend") if isinstance(axes, Mapping) else None
+    if not isinstance(legend, Mapping) or not isinstance(legend.get("visible"), bool):
+        return data
+    visible = legend["visible"]
+    new_legend = {k: v for k, v in legend.items() if k != "visible"}
+    pre = f"{where}: " if where else ""
+    if "show" in new_legend:
+        if warn and not visible and new_legend["show"] != "off":
+            _warn(f"{pre}figure.axes.legend.visible (false) ignored: figure.axes.legend.show "
+                  f"({new_legend['show']!r}) is set too and replaces it", StyleWarning)
+    else:
+        new_legend["show"] = "automatic" if visible else "off"
+        if warn and not visible:
+            _warn(f"{pre}figure.axes.legend.visible: false is now figure.axes.legend.show: 'off' "
+                  "(the same: no legend); save the style again to write it the new way", StyleWarning)
+    out = copy.deepcopy(dict(data))
+    out["figure"]["axes"]["legend"] = new_legend
+    return out
+
+
 def from_dict(data: Optional[Mapping[str, Any]], base: Optional[Dict[str, Any]] = None,
               unknown: str = "error", where: str = "") -> Style:
     """A complete Style from a (partial) dict, merged over `base` or the defaults.
@@ -833,6 +872,7 @@ def from_dict(data: Optional[Mapping[str, Any]], base: Optional[Dict[str, Any]] 
         data = {}
     if not isinstance(data, Mapping):
         raise StyleError(f"a style must be a JSON object (dict), not {type(data).__name__}")
+    data = renamed_settings(data, where=where)
     problems = _unknown_keys(data, Style)
     if problems:
         text = f"unknown style setting(s) {', '.join(problems)}"

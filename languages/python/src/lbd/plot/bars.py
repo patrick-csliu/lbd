@@ -453,7 +453,7 @@ def draw(fig, ax, m: BarsModel, d, spec, style: Style) -> List[Any]:
         m.artists["numbers"] = _numbers(ax, m, style)
     r._annotate(ax, d, spec, m.bars.auto_axes)
     handles, _ = ax.get_legend_handles_labels()
-    if a.legend.visible and 1 < len(handles) <= a.legend.max_entries:      # above the bars: they fill the plot
+    if a.legend.shown_for(len(handles)):      # above the bars: they fill the plot
         ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.0), ncols=min(len(handles), 4), frameon=False)
     return drawn
 
