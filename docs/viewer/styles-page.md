@@ -15,7 +15,24 @@ have their own look and never use them.
    **Axes** → **Frame**, **Title**, **Axis** (label, major and minor ticks), **X axis / Y axis**,
    **Grid**, **Legend**, **Lines**, … plus **Fixed scales per quantity** and **Other matplotlib
    settings**.
-5. **The preview:** the file open in Figure, drawn with this preset as you edit it.
+5. **The preview:** a figure drawn with this preset as you edit it. Choose what it draws with
+   the buttons above it:
+    - **Curves**: several curves with a legend, a title and axis labels with units (colours,
+      lines, markers, ticks, grid, frame);
+    - **Map**: a heat map with its colour bar;
+    - **Scatter**: points coloured by group, with a legend;
+    - **Two axes**: two values in different units, the second on a right-hand axis;
+    - the **name of the file** in front on the Figure page, to see the style with your own data
+      (greyed, saying *Open a file on the Figure page*, while no file is open there).
+
+    The samples are made-up data, the same every time, so only the style changes them. Opening a
+    group of settings shows the sample made for it (**Colorbar** or **Image** shows **Map**,
+    **Right axis** shows **Two axes**, **Scatter** shows **Scatter**, **Legend** or **Lines**
+    shows **Curves**), until you pick one yourself; your pick stays, and this browser remembers
+    it. **Fit** scales the figure to the space; **Real size** shows it at the style's width and
+    height in mm (at 100 % zoom), as it will be printed. From Python, `lp.preview("name",
+    sample="map")` draws the same samples (see
+    [Check a preset from Python](../styles/consistent-figures.md#check-a-preset-from-python-lppreview)).
 
 The page opens on the current default preset.
 
@@ -33,7 +50,7 @@ and the settings scroll under it.
 | Colours | Each colour as text with a swatch: matplotlib's names (`C1`, `tab:blue`), `#rrggbb` or `#rrggbbaa` (with transparency). **×** removes one, **+ Add** adds one. Curves and scatter series use them in order. |
 | Fixed scales | **+ Fixed scale** adds a row: a quantity's name (a value name, a value name plus how complex numbers are shown such as `signal.db`, or an axis), min, max, colour map, linear or log scale and unit prefix. A name must not be empty or used twice. See [fixed scales](../styles/scales-and-units.md#fixed-scales-per-quantity). |
 | Other matplotlib settings | Type a matplotlib setting's name (suggested as you type, e.g. `xtick.major.pad`) and its value. Names LBD sets from its own settings are refused, and say which setting to use. |
-| Preview with a file's own style | Tick **with this file's own style settings** under the preview: the open file's own changes on top of the preset, as its figure is drawn. |
+| Preview with a file's own style | Choose the file's button above the preview, then tick **with this file's own style settings**: the file's own changes on top of the preset, as its figure is drawn. |
 | Save | **Save** stores the changes; **Discard changes** throws them away. Choosing another preset, **+ New** or another page while there are unsaved changes asks first (Save, Discard or Cancel). If the preset is saved or deleted in another tab or program meanwhile, a bar says so and your changes stay; saving over the newer version asks whether to overwrite it or reload. Settings a newer LBD wrote into the preset are kept when you save. |
 | New preset | **+ New**, then type a name. It starts from the built-in values. |
 | Copy a preset | **Duplicate**, then type a name. The copy includes unsaved changes. |

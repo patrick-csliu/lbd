@@ -323,8 +323,19 @@ td.num { font-variant-numeric: tabular-nums; }
    Its own variables say where it sticks (--sticky-top) and how high it may grow (--sticky-max). */
 .sticky-preview { position: sticky; top: var(--sticky-top, 0px); z-index: 2; max-height: var(--sticky-max, 40vh); display: flex; flex-direction: column; min-height: 0; background: var(--bg); }
 .sticky-preview > * { flex: none; }
-.sticky-preview > img { flex: 0 1 auto; min-height: 0; }
+.sticky-preview > img, .sticky-preview > .sticky-picture { flex: 0 1 auto; min-height: 0; }
 .sticky-preview img { display: block; max-width: 100%; object-fit: contain; }
+/* the picture's own box inside it: scaled to fit, or at its real size and scrolled (.real-size) */
+.sticky-picture { display: flex; flex-direction: column; overflow: hidden; }
+.sticky-picture > img { flex: 0 1 auto; min-height: 0; }
+.sticky-picture.real-size { overflow: auto; }
+.sticky-picture.real-size > img { flex: none; max-width: none; box-sizing: content-box; object-fit: fill; }
+.preview-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
+.preview-head h3 { margin: 0; }
+.preview-picks { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+.preview-picks button, .preview-head .segmented button { font-size: 12px; padding: 2px 9px; }
+.preview-picks button.on { background: var(--accent-soft); border-color: var(--accent); }
+.preview-picks .file-pick { max-width: 18em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .styles-preview { --sticky-top: 12px; --sticky-max: calc(100vh - 110px); margin: 6px 0 14px; max-width: 760px; }
 .styles-preview h3 { margin-top: 0; }
 .styles-preview img { width: 100%; background: var(--figure-bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px; }

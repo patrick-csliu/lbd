@@ -696,6 +696,13 @@ export interface RenderResult {
   style_differences: { setting: string; file: unknown; computer: unknown }[];
 }
 
+/** A built-in sample figure for checking a style: `title` as the button says it, what it `shows`. */
+export interface StyleSample {
+  name: string;
+  title: string;
+  shows: string;
+}
+
 export interface StyleEntry {
   name: string;
   builtin: boolean;
@@ -1233,6 +1240,11 @@ export const api = {
   },
   fonts: () => call<{ installed: string[]; generic: string[] }>("GET", "/api/fonts"),
   styleDefaults: () => call<{ defaults: JsonObject; schema: JsonObject }>("GET", "/api/style-defaults"),
+  /** The built-in sample figures of the Styles page's preview (lbd.plot.samples). */
+  styleSamples: () => call<{ samples: StyleSample[] }>("GET", "/api/style-preview"),
+  /** A sample figure drawn with `style` (complete, as edited): answered as `render` answers. */
+  stylePreview: (sample: string, style: JsonObject) =>
+    call<{ svg: string; size_mm: [number, number]; warnings: string[] }>("POST", "/api/style-preview", { sample, style }),
   /** The Library's files saved with a preset, and updating them to it (plan 20a §11.11). */
   styleFiles: (name: string) =>
     call<{ files: { path: string; folder: string; name: string; mtime: number; writing: string | null }[] }>("GET", `/api/styles/${encodeURIComponent(name)}/files`),

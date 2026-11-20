@@ -1,6 +1,7 @@
 // The Styles page (plan 20.21, rewritten around the shared StyleForm): presets on the left, the
 // form in the middle (each setting saying whether this preset sets it or takes LBD's built-in
-// value), a preview on the right (the preset alone, or with a data file's own changes), and the
+// value), a preview on the right (a built-in sample figure, or the Figure page's file alone or
+// with its own changes, plan 21.4; on top when narrow, 21.3), and the
 // preset's actions above. Presets are for figures (the Figure page, exports, lbd.plot): Explore
 // and the Library's previews never use them.
 //
@@ -10,7 +11,7 @@
 
 import { ChangeEvent, MutableRefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { api, ApiError, baseName, JsonObject, StyleEntry } from "./api";
+import { api, ApiError, baseName, JsonObject, StyleEntry, StyleSample } from "./api";
 import { HelpLink } from "./help";
 import { JsonWindow, useEditorWords } from "./JsonWindow";
 import { ConfirmDialog, ConfirmRequest } from "./menu";
@@ -37,6 +38,44 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
  * becomes a drop-down above the form, so the preview keeps its room (plan 21.3). */
 const LIST_AS_MENU_MEDIA = "(max-width: 1199px)";
 
+/** CSS pixels per millimetre at 100 % (96 per inch): Real size draws the style's width in mm. */
+const MM_TO_PX = 96 / 25.4;
+
+/** What the preview draws: a built-in sample figure by name, or the Figure page's file. */
+type PreviewPick = string;
+const FILE_PICK = "file";
+const PICK_KEY = "lbd-styles-preview";
+
+/** The sample that shows a group of settings: opening the group switches to it (plan 21.4), by
+ * the group's title as the form shows it. Groups not listed keep the sample shown. */
+const SAMPLE_FOR_GROUP: Record<string, string> = {
+  Image: "map",
+  Colorbar: "map",
+  "Right axis": "two_axes",
+  Scatter: "scatter",
+  Legend: "curves",
+  Lines: "curves",
+};
+
+/** The remembered preview choice of this browser ({pick, real}); defaults when there is none. */
+function rememberedPreview(): { pick: PreviewPick; real: boolean } {
+  try {
+    const v = JSON.parse(localStorage.getItem(PICK_KEY) ?? "null");
+    if (v && typeof v.pick === "string") return { pick: v.pick, real: v.real === true };
+  } catch {
+    // storage blocked or unreadable: the defaults
+  }
+  return { pick: "curves", real: false };
+}
+
+function rememberPreview(v: { pick: PreviewPick; real: boolean }) {
+  try {
+    localStorage.setItem(PICK_KEY, JSON.stringify(v));
+  } catch {
+    // storage blocked: the choice lasts while the page is open
+  }
+}
+
 export default function StylesPage({ previewPath, onChanged, styleRevision = 0, leaveGuard }: Props) {
   const toast = useToast();
   const lists = useEditorWords();
@@ -52,7 +91,13 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
   const [json, setJson] = useState(false);
   const [withFile, setWithFile] = useState(false);
   const [fileStyle, setFileStyle] = useState<JsonObject | null>(null);
-  const [preview, setPreview] = useState<string | null>(null);
+  const [preview, setPreview] = useState<{ url: string; sizeMm: [number, number] } | null>(null);
+  const [sampleList, setSampleList] = useState<StyleSample[]>([]);
+  const [pick, setPick] = useState<PreviewPick>(() => rememberedPreview().pick);
+  const [realSize, setRealSize] = useState(() => rememberedPreview().real);
+  // a sample picked by hand stays until another is picked by hand; opening a group switches only before
+  const handPicked = useRef(false);
+  const formRef = useRef<HTMLDivElement>(null);
   // after a save: the Library's files saved with this preset, offered an update (20a §11.11)
   const [users, setUsers] = useState<{ name: string; count: number } | null>(null);
   const [usersOpen, setUsersOpen] = useState<string | null>(null);
@@ -130,17 +175,62 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
     if (previewPath) api.file(previewPath).then((f) => setFileStyle(f.style)).catch(() => undefined);
   }, [previewPath]);
 
-  // The preview: the preset as edited, complete (removals show, bug 4), alone or with the file's own
+  // the built-in sample figures (plan 21.4)
   useEffect(() => {
-    if (!previewPath || !working || !defaults) return;
+    api
+      .styleSamples()
+      .then((r) => setSampleList(r.samples))
+      .catch((e) => toast(`Can't load the sample figures: ${(e as Error).message}`, "error"));
+  }, [toast]);
+
+  // What is drawn: the pick, or Curves while the Figure page has no file for the file's button
+  const shown: PreviewPick = pick === FILE_PICK && !previewPath ? "curves" : pick;
+  const choosePreview = (p: PreviewPick, byHand: boolean) => {
+    if (byHand) handPicked.current = true;
+    setPick(p);
+    rememberPreview({ pick: p, real: realSize });
+  };
+  const chooseRealSize = (real: boolean) => {
+    setRealSize(real);
+    rememberPreview({ pick, real });
+  };
+  const choosePreviewRef = useRef(choosePreview);
+  choosePreviewRef.current = choosePreview;
+
+  // Opening a group of the form shows the sample made for it (Colorbar → Map, …), unless a sample
+  // was picked by hand. `toggle` doesn't bubble: listened for on the way down (capture).
+  const formReady = !!defaults && !!working && !!selected;
+  useEffect(() => {
+    const form = formRef.current;
+    if (!form) return;
+    const onToggle = (e: Event) => {
+      const group = e.target as HTMLDetailsElement;
+      if (!(group instanceof HTMLDetailsElement) || !group.open || handPicked.current) return;
+      const title = group.querySelector(":scope > summary")?.firstChild?.textContent?.trim() ?? "";
+      const sample = SAMPLE_FOR_GROUP[title];
+      if (sample) choosePreviewRef.current(sample, false);
+    };
+    form.addEventListener("toggle", onToggle, true);
+    return () => form.removeEventListener("toggle", onToggle, true);
+  }, [formReady]);
+
+  // The preview: the preset as edited, complete (removals show, bug 4), drawn on a sample figure,
+  // or on the Figure page's file, alone or with that file's own style
+  useEffect(() => {
+    if (!working || !defaults) return;
     let cancelled = false;
     const id = window.setTimeout(async () => {
       try {
         const complete = deepMerge(defaults, working);
-        const style = withFile && fileStyle ? deepMerge(complete, fileStyle) : complete;
-        const r = await api.render(previewPath, null, null, style, null, false, true);
+        let r: { svg: string; size_mm: [number, number] };
+        if (shown === FILE_PICK && previewPath) {
+          const style = withFile && fileStyle ? deepMerge(complete, fileStyle) : complete;
+          r = await api.render(previewPath, null, null, style, null, false, true);
+        } else {
+          r = await api.stylePreview(shown, complete);
+        }
         if (!cancelled) {
-          setPreview(URL.createObjectURL(new Blob([r.svg], { type: "image/svg+xml" })));
+          setPreview({ url: URL.createObjectURL(new Blob([r.svg], { type: "image/svg+xml" })), sizeMm: r.size_mm });
           setPreviewError(null);
         }
       } catch (e) {
@@ -151,9 +241,9 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
       cancelled = true;
       window.clearTimeout(id);
     };
-  }, [previewPath, working, defaults, withFile, fileStyle]);
+  }, [shown, previewPath, working, defaults, withFile, fileStyle]);
   useEffect(() => () => {
-    if (preview) URL.revokeObjectURL(preview);
+    if (preview) URL.revokeObjectURL(preview.url);
   }, [preview]);
 
   // leaving the page or closing the tab with unsaved changes asks first (bug 1)
@@ -499,7 +589,7 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
         </div>
 
         <div className="editor-body">
-          <div className="form styles-form">
+          <div className="form styles-form" ref={formRef}>
             {lists ? (
               <StyleForm
                 schema={lists.schema}
@@ -518,21 +608,55 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
           </div>
 
           <div className="styles-preview sticky-preview">
-            <h3>Preview</h3>
-            {!previewPath && <p className="muted small">Open a data file on the Figure page to preview the style with it.</p>}
-            {previewPath && (
-              <p className="muted small">
-                {baseName(previewPath)} {dirty && "· unsaved changes"}
-              </p>
-            )}
-            {previewPath && fileStyle && Object.keys(fileStyle).length > 0 && (
+            <div className="preview-head">
+              <h3>Preview</h3>
+              <div className="segmented" role="group" aria-label="Preview size">
+                <button className={realSize ? "" : "on"} aria-pressed={!realSize} onClick={() => chooseRealSize(false)} title="Scaled to fit this space">
+                  Fit
+                </button>
+                <button
+                  className={realSize ? "on" : ""}
+                  aria-pressed={realSize}
+                  onClick={() => chooseRealSize(true)}
+                  title="The style's width and height in mm, at 100 % zoom"
+                >
+                  Real size
+                </button>
+              </div>
+            </div>
+            <div className="preview-picks" role="group" aria-label="Preview figure">
+              {sampleList.map((s) => (
+                <button key={s.name} className={shown === s.name ? "on" : ""} aria-pressed={shown === s.name} title={`Shows ${s.shows}`} onClick={() => choosePreview(s.name, true)}>
+                  {s.title}
+                </button>
+              ))}
+              <button
+                className={shown === FILE_PICK ? "on file-pick" : "file-pick"}
+                aria-pressed={shown === FILE_PICK}
+                disabled={!previewPath}
+                title={previewPath ? `The file in front on the Figure page: ${previewPath}` : "Open a file on the Figure page to preview the style with it"}
+                onClick={() => choosePreview(FILE_PICK, true)}
+              >
+                {previewPath ? baseName(previewPath) : "Open a file on the Figure page"}
+              </button>
+            </div>
+            {dirty && <p className="muted small">Unsaved changes shown</p>}
+            {shown === FILE_PICK && fileStyle && Object.keys(fileStyle).length > 0 && (
               <label className="check small">
                 <input type="checkbox" checked={withFile} onChange={(e) => setWithFile(e.target.checked)} />
                 with this file's own style settings
               </label>
             )}
             {previewError && <div className="error-box">{previewError}</div>}
-            {previewPath && preview && <img src={preview} alt="Preview of the style" />}
+            {preview && (
+              <div className={realSize ? "sticky-picture real-size" : "sticky-picture"}>
+                <img
+                  src={preview.url}
+                  alt="Preview of the style"
+                  style={realSize ? { width: preview.sizeMm[0] * MM_TO_PX, height: preview.sizeMm[1] * MM_TO_PX } : undefined}
+                />
+              </div>
+            )}
           </div>
         </div>
       </section>

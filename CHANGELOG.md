@@ -289,6 +289,12 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   axis labels, ticks, grid, frame), `"map"` (colour map and colour bar), `"scatter"` (markers,
   colours by group, legend) and `"two_axes"` (the right-hand axis). The data is fixed, so only the
   style changes the picture. `lbd.plot.samples.sample(name)` gives the data as a Dataset.
+- **The Styles page previews a style without a file**: buttons above the preview choose Curves,
+  Map, Scatter, Two axes or the file in front on the Figure page (greyed while none is open).
+  Opening a group of settings shows the sample made for it (Colorbar → Map, Right axis → Two
+  axes, …) until you pick one yourself; the pick is remembered in this browser. **Fit / Real
+  size** shows the figure scaled to the space or at the style's size in mm. Before, the preview
+  needed a file open on the Figure page.
 
 **Documentation**
 
