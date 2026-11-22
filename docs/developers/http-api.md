@@ -84,7 +84,12 @@ The index of the data files under the open folders (`library.py`, `library.sqlit
 at start, every 7 minutes and at once after `POST/DELETE /api/roots` or a change of
 `library.read_headers`; between those, the folders the system's notifications say changed
 (`library_watch.py`, `watchdog`), and folders on a network drive or without notifications on a
-timer (60 s, 10 s). A path outside the open folders is a 403.
+timer (60 s, 10 s). A path outside the open folders is a 403. Besides one row per file, the
+index keeps each file's values and axes (`items`: kind, name, label, unit) and metadata entries
+(`meta`: the key with nested keys joined by `.`, its text, and its number and unit as the file
+states them, also scaled to the unit's base: `12 mK` → 0.012 K) for the search's fields. An index
+made by another LBD version (its schema) is deleted and built again from the files; labels are
+kept, since they live in the label files and the data files.
 
 | Method and path | Body / query | Response |
 |---|---|---|

@@ -384,6 +384,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   numbers, dates and sizes, numbers with units, and `/patterns/`; every mistake (an unclosed quote,
   an unknown field, text where a number belongs, a bad pattern, …) is said with its place, and
   that part is searched as plain text.
+- **The Library's index is built again once** after upgrading (it now also keeps each file's values,
+  axes and metadata entries, with numbers and units, for searching by field). Until it is done the
+  list fills up as files are read; labels are kept.
 
 **Documentation**
 

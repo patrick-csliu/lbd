@@ -42,7 +42,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 from . import library_watch, scan, versions
 from .library_watch import is_inside
 
-SCHEMA_VERSION = 4     # 4: file_labels, and copies compared by their data (plan 17)
+SCHEMA_VERSION = 5     # 5: items and meta tables for the search's fields (plan 22); 4: file_labels (plan 17)
 LIBRARY_FILE = "library.sqlite"
 SORTS = {
     "name": "COALESCE(NULLIF(title, ''), name) COLLATE NOCASE",
@@ -134,8 +134,50 @@ def _flatten(meta: Any, prefix: str = "") -> Iterable[str]:
         yield str(meta)
 
 
+def meta_entries(meta: Any, prefix: str = "") -> Iterable[Tuple[str, str, Optional[float], str]]:
+    """Every metadata entry as (key, text, number, unit): nested keys joined by '.' ("fridge.T_mK").
+    A number entry has no unit; a text entry that is a number with a unit ("12 mK") gives both,
+    as the file states them (never guessed from the key's name). Lists become one text; a large
+    array (summarized by the summary) its shape."""
+    from .search import parse_number
+
+    if isinstance(meta, dict) and not meta.get("array"):
+        for k, v in meta.items():
+            yield from meta_entries(v, f"{prefix}{k}.")
+        return
+    key = prefix[:-1]
+    if not key or meta is None:
+        return
+    if isinstance(meta, dict):                     # a large array, summarized
+        yield key, f"array {'×'.join(str(n) for n in meta.get('shape', []))}", None, ""
+    elif isinstance(meta, bool) or isinstance(meta, (int, float)):
+        yield key, str(meta), float(meta), ""
+    elif isinstance(meta, list):
+        yield key, ", ".join(str(v) for v in _leaves(meta)[:50]), None, ""
+    else:
+        text = str(meta)
+        number = parse_number(text)
+        yield key, text, number[0] if number else None, number[1] if number else ""
+
+
+def _leaves(items: List[Any]) -> List[Any]:
+    out: List[Any] = []
+    for v in items:
+        out += _leaves(v) if isinstance(v, list) else [v]
+    return out
+
+
+def _meta_row(path: str, key: str, text: str, number: Optional[float], unit: str) -> Tuple[Any, ...]:
+    """A row of the meta table: also the number in its unit's base (mK -> K), for comparisons."""
+    from .search import scaled, unit_base
+
+    exponent, base = unit_base(unit)
+    return (path, key, text, number, unit, base, None if number is None else scaled(number, exponent))
+
+
 def row_from_summary(path: Path, root: str, st: os.stat_result, summary: Dict[str, Any]) -> Dict[str, Any]:
-    """A row of the index from a file's header summary (server.file_summary)."""
+    """A row of the index from a file's header summary (server.file_summary). Its values and axes
+    (`_items`) and metadata entries (`_meta`) go into their own tables (`_write`)."""
     row = _stat_row(path, root, st)
     created = parse_created(summary.get("created"))
     if created:
@@ -158,6 +200,14 @@ def row_from_summary(path: Path, root: str, st: os.stat_result, summary: Dict[st
     for item in summary["axes"] + values:
         words += [item["name"], item.get("label") or "", item.get("unit") or ""]
     words += list(_flatten(summary.get("meta") or {}))
+    entries = list(meta_entries(summary.get("meta") or {}))
+    # each piece of text on its own line, as written: what a /pattern/ is tried against (^ and $
+    # are the start and end of a name, a title, one metadata entry …)
+    pieces = [summary.get("title") or "", path.name, summary.get("description") or ""]
+    for item in summary["axes"] + values:
+        pieces += [item["name"], item.get("label") or "", item.get("unit") or ""]
+    for key, text, _, _ in entries:
+        pieces += [key, text]
     row.update({
         "read": 1, "title": summary.get("title") or "", "description": summary.get("description") or "",
         "id": summary.get("id"), "parent_id": summary.get("parent_id"),
@@ -167,6 +217,11 @@ def row_from_summary(path: Path, root: str, st: os.stat_result, summary: Dict[st
         "searchable": "\n".join(w for w in words if w).lower(),
         "summary": json.dumps(summary),
         "file_labels": json.dumps(summary["labels"]) if summary.get("labels") else None,   # /labels (plan 17)
+        "pieces": "\n".join(p.replace("\n", " ") for p in pieces if p),
+        "view": 1 if summary.get("plot") else 0,
+        "_items": [(str(path), kind, item["name"], item.get("label") or "", item.get("unit") or "")
+                   for kind, items in (("axis", summary["axes"]), ("value", values)) for item in items],
+        "_meta": [_meta_row(str(path), *e) for e in entries],
     })
     return row
 
@@ -182,6 +237,7 @@ def _stat_row(path: Path, root: str, st: os.stat_result, error: Optional[str] = 
         "writer": None, "lbd_version": None, "sweep": "", "points": 0, "value_names": "",
         "searchable": path.name.lower(), "summary": None, "error": error, "seen": time.time(), "file_labels": None,
         "id": None, "parent_id": None, "fsid": f"{st.st_dev}:{st.st_ino}", "hash": None, "copies": 0, "conflict": 0,
+        "pieces": path.name, "view": 0, "_items": [], "_meta": [],
     }
 
 
@@ -287,7 +343,19 @@ class LibraryIndex:
                 searchable TEXT, summary TEXT, error TEXT, seen REAL,
                 id TEXT, parent_id TEXT, fsid TEXT, hash TEXT, copies INTEGER DEFAULT 0, conflict INTEGER DEFAULT 0,
                 star INTEGER DEFAULT 0, project TEXT, users TEXT DEFAULT '', tags TEXT DEFAULT '',
-                comment TEXT DEFAULT '', label_text TEXT DEFAULT '', file_labels TEXT)""")
+                comment TEXT DEFAULT '', label_text TEXT DEFAULT '', file_labels TEXT,
+                pieces TEXT, view INTEGER DEFAULT 0)""")
+            # the search's fields (plan 22): each value and axis, each metadata entry (nested keys
+            # joined by '.'; `number` and `unit` as the file states them, `scaled` the number in
+            # the unit's base `base`: 12 mK -> 0.012 K)
+            db.execute("CREATE TABLE IF NOT EXISTS items (path TEXT NOT NULL, kind TEXT NOT NULL, name TEXT, "
+                       "label TEXT, unit TEXT)")
+            db.execute("CREATE TABLE IF NOT EXISTS meta (path TEXT NOT NULL, key TEXT NOT NULL, text TEXT, "
+                       "number REAL, unit TEXT, base TEXT, scaled REAL)")
+            db.execute("CREATE INDEX IF NOT EXISTS items_path ON items (path)")
+            db.execute("CREATE INDEX IF NOT EXISTS items_name ON items (name COLLATE NOCASE)")
+            db.execute("CREATE INDEX IF NOT EXISTS meta_path ON meta (path)")
+            db.execute("CREATE INDEX IF NOT EXISTS meta_key ON meta (key COLLATE NOCASE, number)")
             db.execute("CREATE TABLE IF NOT EXISTS sidecars (folder TEXT PRIMARY KEY)")
             db.execute("CREATE INDEX IF NOT EXISTS files_id ON files (id)")
             db.execute("CREATE INDEX IF NOT EXISTS files_root ON files (root)")
@@ -325,14 +393,24 @@ class LibraryIndex:
             return row
 
     def _write(self, rows: List[Dict[str, Any]]) -> None:
+        """Rows into the index: each file's row, and its values, axes and metadata entries in
+        their tables (those of its earlier version replaced)."""
         if not rows:
             return
-        cols = list(rows[0])
+        items = [i for r in rows for i in r.get("_items", [])]
+        meta = [m for r in rows for m in r.get("_meta", [])]
+        cols = [c for c in rows[0] if not c.startswith("_")]
         with self._lock:
             db = self._connect()
             db.execute("BEGIN")
+            paths = [(r["path"],) for r in rows]
+            db.executemany("DELETE FROM items WHERE path = ?", paths)
+            db.executemany("DELETE FROM meta WHERE path = ?", paths)
             db.executemany(f"INSERT OR REPLACE INTO files ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
                            [[r[c] for c in cols] for r in rows])
+            db.executemany("INSERT INTO items (path, kind, name, label, unit) VALUES (?, ?, ?, ?, ?)", items)
+            db.executemany("INSERT INTO meta (path, key, text, number, unit, base, scaled) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                           meta)
             db.execute("COMMIT")
 
     # -- indexing
@@ -418,7 +496,8 @@ class LibraryIndex:
             with self._lock:
                 db = self._connect()
                 db.execute("BEGIN")
-                db.executemany("DELETE FROM files WHERE path = ?", [(g,) for g in gone])
+                for table in ("files", "items", "meta"):
+                    db.executemany(f"DELETE FROM {table} WHERE path = ?", [(g,) for g in gone])
                 db.execute("COMMIT")
         moved_to = set(renames.values())
         result = ScanResult(
