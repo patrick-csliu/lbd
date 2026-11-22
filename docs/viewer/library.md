@@ -200,20 +200,23 @@ the list with ↑ ↓ and the pictures follow at once: the files near the select
 
     ![The picture view](img/library-pictures.png)
 
+- **One line under the picture** says where it comes from: **Drawn 20 Nov 16:00 · Update**, or
+  **Chosen in Explore 20 Nov · Reset** (with *file changed since* when the file changed after it
+  was chosen). Point at the line or its **ⓘ** for the full date and what follows below.
 - **A preview stays.** Once a file has a picture, it keeps it when the file changes (data added,
   a plot saved later). It changes only when you ask:
-    - **Update preview** (right-click the file; several selected files: **Update N previews**)
+    - **Update** on that line, or **Update preview** (right-click the file; several selected
+      files: **Update N previews**)
       draws it again from the file as it is now, by the rule above, so it picks up a plot saved
       in the file since. It asks nothing, also on a file with a picture chosen in Explore: that
       picture is replaced too (choose it again in Explore to get it back).
     - **Use as Library picture** in Explore (below).
 - **Choose a file's picture:** open it in Explore, show what you want (panels, zoom, operations),
   then **⋯ → Use as Library picture** (at the top). The Library then shows that picture, "Chosen in
-  Explore on …", and keeps it however you change Explore afterwards. It is the only way to a
+  Explore …", and keeps it however you change Explore afterwards. It is the only way to a
   picture of several panels; each gets a thin frame, with a gap between them, so two maps don't
   read as one. Only the picture is kept, so it shows the data as it was then: if the file
-  changes later, it says "before the file last changed"; choose again to update it. **Reset
-  preview** goes back to an automatic one, drawn of the file as it is now. Identical copies of a
+  changes later, it says "file changed since"; choose again to update it. **Reset** goes back to an automatic one, drawn of the file as it is now. Identical copies of a
   measurement share a chosen picture.
 - Pictures are drawn as Explore draws them: with Explore's own look (never a preset or the
   file's style), of what Explore would show first. So every preview looks alike, and changing a

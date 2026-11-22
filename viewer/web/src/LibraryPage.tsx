@@ -1634,6 +1634,12 @@ function PreviewBox({ path, version, stopped = false }: { path: string; version:
       .libraryPreviewReset(path)
       .then(again)
       .catch((e) => toast((e as Error).message, "error"));
+  // the same as the menu's Update preview: drawn again of the file as it is now
+  const update = () =>
+    api
+      .libraryPreviewUpdate([path], true)
+      .then(again)
+      .catch((e) => toast((e as Error).message, "error"));
   let inside: ReactNode;
   if (url) inside = <img src={url} alt="Preview of the file" />;
   else if (error) inside = <span className="warn">The preview couldn't be asked for: {error}</span>;
@@ -1669,25 +1675,53 @@ function PreviewBox({ path, version, stopped = false }: { path: string; version:
       <div className="preview-box" data-state={url ? "picture" : preview && !preview.picture ? preview.state : "asking"}>
         {inside}
       </div>
-      {preview?.picture && (
-        <div className="preview-about small muted">
-          {preview.source === "chosen" ? (
-            <>
-              Chosen in Explore on {dateTime(preview.chosen_at)}
-              {preview.changed_since && <span className="warn"> — before the file last changed; choose again in Explore to show its data now</span>}
-              . Right-click → Update preview draws it again as a file is first shown.{" "}
-              <button className="link" onClick={reset} title="Show the automatic preview again, drawn of the file as it is now">
-                Reset preview
-              </button>
-            </>
-          ) : (
-            <>
-              Drawn on {dateTime(preview.drawn_at)}; it stays when the file changes. Right-click → Update preview draws it again; to show
-              another view here: Explore → ⋯ → Use as Library picture.
-            </>
-          )}
-        </div>
+      {preview?.picture && <PreviewNote preview={preview} onUpdate={update} onReset={reset} />}
+    </div>
+  );
+}
+
+/** "20 Nov 16:00" (with the year when it isn't this year's): short, in the tool's own words
+ *  whatever the browser's language, like every date in the Library. */
+function shortDate(seconds: number, withTime: boolean): string {
+  const d = new Date(seconds * 1000);
+  const year = d.getFullYear() === new Date().getFullYear() ? "" : ` ${d.getFullYear()}`;
+  const time = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; // as localTime writes it
+  return `${d.getDate()} ${MONTHS[d.getMonth()]}${year}${withTime ? ` ${time}` : ""}`;
+}
+
+/** The one line under the selected file's picture (22.10a): when it was drawn or chosen, Update or
+ *  Reset, and an ⓘ; the explanation is the line's tooltip. */
+function PreviewNote({ preview, onUpdate, onReset }: { preview: Preview & { picture: Blob }; onUpdate: () => void; onReset: () => void }) {
+  const chosen = preview.source === "chosen";
+  const tip = chosen
+    ? [
+        `Chosen in Explore on ${dateTime(preview.chosen_at)}.`,
+        preview.changed_since ? "It was chosen before the file last changed: choose again in Explore to show its data now." : "",
+        "It stays however Explore changes. Reset shows the automatic preview again, drawn of the file as it is now.",
+      ]
+    : [
+        `Drawn on ${dateTime(preview.drawn_at)}.`,
+        "It stays when the file changes; Update draws it again (right-click → Update preview does the same).",
+        "To show another view here: Explore → ⋯ → Use as Library picture.",
+      ];
+  const title = tip.filter(Boolean).join(" ");
+  return (
+    <div className="preview-about small muted" title={title} data-drawn-at={chosen ? undefined : preview.drawn_at}>
+      <span className="preview-about-when">{chosen ? `Chosen in Explore ${shortDate(preview.chosen_at, false)}` : `Drawn ${shortDate(preview.drawn_at, true)}`}</span>
+      {chosen && preview.changed_since && <span className="warn">file changed since</span>}
+      <span aria-hidden="true">·</span>
+      {chosen ? (
+        <button className="link" onClick={onReset}>
+          Reset
+        </button>
+      ) : (
+        <button className="link" onClick={onUpdate}>
+          Update
+        </button>
       )}
+      <span className="preview-about-info" role="img" aria-label="About this picture" title={title}>
+        ⓘ
+      </span>
     </div>
   );
 }

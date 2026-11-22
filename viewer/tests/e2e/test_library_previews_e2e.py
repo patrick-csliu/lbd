@@ -39,7 +39,7 @@ def test_the_selected_file_shows_its_preview_and_the_next_one_is_ready(viewer, n
     page = new_page("Library")
     row(page, "a.lbd").click()
     expect(preview(page).locator("img")).to_be_visible(timeout=30_000)
-    expect(preview(page)).to_contain_text("it stays when the file changes")
+    expect(preview(page).locator(".preview-about")).to_contain_text("Drawn ")
     page.keyboard.press("ArrowDown")                         # the row after it was drawn ahead
     expect(preview(page).locator("img")).to_be_visible(timeout=5_000)
 
@@ -96,15 +96,18 @@ def test_the_picture_view_sorts_and_shows_the_chosen_fields(viewer, new_page):
 
 
 def test_a_preview_says_when_it_was_drawn_in_the_tools_date_format(viewer, browser):
-    """Dates are written as the Library writes them (2026-03-14 23:30), whatever the browser's
-    language: a browser set to Chinese (Taiwan) showed "Drawn on 2026年11月13日 下午5:46"."""
+    """Dates are written in the tool's own words (14 Mar 23:30; in the tooltip as the Library writes
+    them, 2026-03-14 23:30), whatever the browser's language: a browser set to Chinese (Taiwan)
+    showed "Drawn on 2026年11月13日 下午5:46"."""
     c = browser.new_context(viewport={"width": 1280, "height": 800}, locale="zh-TW")
     try:
         page = c.new_page()
         page.goto(viewer.url)
         row(page, "c.lbd").click()
         expect(preview(page).locator("img")).to_be_visible(timeout=30_000)
-        expect(page.locator(".library-detail")).to_contain_text(re.compile(r"Drawn on \d{4}-\d{2}-\d{2} \d{2}:\d{2};"))
+        about = preview(page).locator(".preview-about")
+        expect(about).to_contain_text(re.compile(r"Drawn \d{1,2} [A-Z][a-z]{2}( \d{4})? \d{2}:\d{2}"))
+        expect(about).to_have_attribute("title", re.compile(r"Drawn on \d{4}-\d{2}-\d{2} \d{2}:\d{2}\."))
     finally:
         c.close()
 
@@ -139,12 +142,14 @@ def test_a_preview_chosen_in_explore_stays_until_reset(viewer, new_page):
     page.get_by_role("menuitem", name="Use as Library picture").click()
     expect(page.get_by_text(re.compile("Library picture updated"))).to_be_visible(timeout=30_000)
     page.get_by_role("tab", name="Library", exact=True).click()
-    expect(preview(page)).to_contain_text("Chosen in Explore on", timeout=10_000)
+    expect(preview(page)).to_contain_text("Chosen in Explore", timeout=10_000)
     # the file changes: the chosen picture stays, and says it was chosen before
     change(viewer.data / "c.lbd")
-    expect(preview(page)).to_contain_text("before the file last changed", timeout=20_000)
-    preview(page).get_by_role("button", name="Reset preview").click()
-    expect(preview(page)).to_contain_text("it stays when the file changes", timeout=30_000)
+    about = preview(page).locator(".preview-about")
+    expect(about.locator(".warn")).to_have_text("file changed since", timeout=20_000)
+    expect(about).to_have_attribute("title", re.compile("before the file last changed"))
+    preview(page).get_by_role("button", name="Reset", exact=True).click()
+    expect(about).to_contain_text("Drawn ", timeout=30_000)
 
 
 def shown_picture(page: Page) -> bytes:
@@ -196,11 +201,38 @@ def test_update_preview_draws_a_changed_file_again_also_a_chosen_picture(viewer,
     page.get_by_role("menuitem", name="Use as Library picture").click()
     expect(page.get_by_text(re.compile("Library picture updated"))).to_be_visible(timeout=30_000)
     page.get_by_role("tab", name="Library", exact=True).click()
-    expect(preview(page)).to_contain_text("Chosen in Explore on", timeout=10_000)
+    expect(preview(page)).to_contain_text("Chosen in Explore", timeout=10_000)
     row(page, "own.lbd").click(button="right")
     page.get_by_role("menuitem", name="Update preview").click()
-    expect(preview(page)).to_contain_text("it stays when the file changes", timeout=30_000)
+    expect(preview(page).locator(".preview-about")).to_contain_text("Drawn ", timeout=30_000)
     expect(page.get_by_role("dialog")).to_have_count(0)
+
+
+def test_the_preview_note_is_one_line_and_its_update_draws_again(viewer, browser):
+    """22.10a: under the picture one short line, "Drawn 20 Nov 16:00 · Update ⓘ", also in a 960 px
+    window; Update draws the picture again (a new drawn_at); the explanation is in the tooltip."""
+    c = browser.new_context(viewport={"width": 960, "height": 800})
+    try:
+        page = c.new_page()
+        page.goto(viewer.url)
+        page.get_by_role("tab", name="Library", exact=True).click()
+        row(page, "a.lbd").click()
+        expect(preview(page).locator("img")).to_be_visible(timeout=30_000)
+        about = preview(page).locator(".preview-about")
+        expect(about).to_contain_text("Drawn ")
+        line = about.evaluate("e => parseFloat(getComputedStyle(e).lineHeight)")
+        assert about.bounding_box()["height"] <= line * 1.5, "the preview's note takes more than one line"
+        tip = about.get_attribute("title")
+        for words in ("stays when the file changes", "Update draws it again", "Use as Library picture"):
+            assert words in tip
+        assert about.get_by_label("About this picture").get_attribute("title") == tip
+        before = about.get_attribute("data-drawn-at")
+        page.wait_for_timeout(1100)                        # drawn_at is in seconds
+        about.get_by_role("button", name="Update", exact=True).click()
+        expect(about).not_to_have_attribute("data-drawn-at", before or "", timeout=30_000)
+        expect(about).to_have_attribute("data-drawn-at", re.compile(r"^\d"))
+    finally:
+        c.close()
 
 
 def test_a_file_being_measured_shows_live(viewer, new_page):

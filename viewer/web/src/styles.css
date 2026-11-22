@@ -687,7 +687,12 @@ details.group fieldset > .group-fields { margin-top: -4px; }
 .preview-box { aspect-ratio: 4 / 3; width: 100%; display: flex; align-items: center; justify-content: center; text-align: center; padding: 0; border: 1px solid var(--border); border-radius: var(--radius); background: #fff; overflow: hidden; }
 .preview-box:not([data-state="picture"]) { background: var(--panel-2); padding: 12px; }
 .preview-box img { width: 100%; height: 100%; object-fit: contain; display: block; }
-.preview-about { margin-top: 4px; }
+/* one line under the picture (22.10a): the date gives way (…) before Update / Reset and the ⓘ do */
+.preview-about { margin-top: 4px; display: flex; align-items: baseline; gap: 6px; white-space: nowrap; min-width: 0; }
+.preview-about > * { flex: none; }
+.preview-about > .preview-about-when { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.preview-about .warn { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.preview-about-info { cursor: help; }
 .preview-none { padding: 8px 10px; border: 1px dashed var(--border); border-radius: var(--radius); max-width: none; }
 /* the Library's selected file: title, path, date, then the actions (they wrap, never squeeze the path) */
 /* the header: ★ title and the buttons on one line (the buttons wrap under a long title), then the
