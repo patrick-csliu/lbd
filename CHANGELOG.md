@@ -340,6 +340,13 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   matplotlib placing millions of minor ticks between them, which took all memory and never
   finished; while a figure is drawn, an axis asked for more ticks than matplotlib's limit stops
   with an error naming its ticks and limits.
+- **More Figure page clicks that led to an error or a stale note** (plan 22, found by rechecking
+  plan 21): a value not on the axes of the value used as the horizontal axis is greyed out with the
+  reason; a curved map on a log axis draws the cells above 0 instead of refusing when every row has
+  some at or below 0; an axis chosen as horizontal or vertical leaves its slider; limits and ticks of
+  a right-hand axis or colour scale the plot no longer has go with it (Undo brings them back); a look
+  for one curve of a series goes when a second value is ticked; the View line says *saving…* while
+  Save view runs; a wide table of values scrolls in its own box at 360 px.
 
 **Documentation**
 

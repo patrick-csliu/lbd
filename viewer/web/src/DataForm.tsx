@@ -166,10 +166,15 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
             // a plot shows two units (left and right axis); a third replaces it
             const third = kind === "curve" && !on && units.size >= 2 && !units.has(unitOf(v));
             const why = kind === "curve" && third ? "third" : kind === "curve" && !fits && !on ? "other-axes" : "";
-            const cant = !on ? refusedBy[v.name] : undefined;
+            // a value used as the horizontal axis takes only values on its own axes (F-020)
+            const xValue = r.x ? byName.get(r.x) : undefined;
+            const offX = xValue && !on && v.name !== xValue.name && axesOf(v).join() !== axesOf(xValue).join()
+              ? `it isn't on the axes of ${xValue.label || xValue.name}, the horizontal axis: choose an axis as horizontal first`
+              : undefined;
+            const cant = on ? undefined : refusedBy[v.name] ? `Not in this plot type: ${refusedBy[v.name]}` : offX ? `Not with this horizontal axis: ${offX}` : undefined;
             return (
               <div key={v.name} className="value-row">
-                <label className={"check" + (cant ? " cant" : "")} title={cant ? `Not in this plot type: ${cant}` : undefined} {...valueProps?.(v, why)}>
+                <label className={"check" + (cant ? " cant" : "")} title={cant} {...valueProps?.(v, why)}>
                   <input type={kind === "heatmap" ? "radio" : "checkbox"} name={`${page}-values`} checked={on} disabled={!!cant} onChange={() => pick(v, on, fits, third)} />
                   {v.label || v.name}
                   {v.unit && <span className="muted small"> ({v.unit})</span>}

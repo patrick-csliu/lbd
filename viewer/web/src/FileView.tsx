@@ -147,6 +147,7 @@ export default function FileView(props: Props) {
   // previous version stays shown and it tries again, for up to GIVE_UP_AFTER.
   const disk = useDiskVersion("file", path);
   const saving = useRef(false); // our own Save view / Remove saved view: not a change from outside
+  const [savingNow, setSavingNow] = useState(false); // shown on the View line while it runs (F-023)
   const [diskNote, setDiskNote] = useState<{ kind: "updated" | "updating" | "gone" | "failed"; text: string } | null>(null);
   const failing = useRef<{ version: string; since: number } | null>(null);
   const [retry, setRetry] = useState(0);
@@ -303,7 +304,9 @@ export default function FileView(props: Props) {
   // curve per) drops the looks of curves it no longer draws, in the same step, so Undo brings them
   // back; a look of one curve of a series goes when the series axis changes (it would move to
   // another curve). The figure's warning about a look that matches no curve stays for scripts.
-  const withLiveLooks = (before: Record<string, unknown>, spec: Record<string, unknown>, patch: PlotSpec) => {
+  const withLiveLooks = (before: Record<string, unknown>, spec: Record<string, unknown>, patch: PlotSpec) =>
+    withoutStaleParts(withoutDeadLooks(before, spec, patch), patch);
+  const withoutDeadLooks = (before: Record<string, unknown>, spec: Record<string, unknown>, patch: PlotSpec) => {
     if ("curves" in patch || !["values", "kind", "series"].some((k) => k in patch)) return spec;
     const now = specWith(savedSpec, spec) as PlotSpec;
     const looks = now.curves ?? [];
@@ -311,11 +314,39 @@ export default function FileView(props: Props) {
     const was = specWith(savedSpec, before) as PlotSpec;
     const kind = now.kind ?? resolved?.kind;
     const values = now.values ?? resolved?.values ?? [];
-    const seriesMoved = "kind" in patch || ("series" in patch && (now.series ?? null) !== (was.series ?? resolved?.series ?? null));
+    // a look of one curve of a series: gone when the series axis changes, or when several values
+    // are plotted (one curve each: no series any more, plan 22, F-003)
+    const seriesMoved = "kind" in patch || values.length > 1 || ("series" in patch && (now.series ?? null) !== (was.series ?? resolved?.series ?? null));
     const kept = kind === "curve" || kind === undefined || kind === "auto"
       ? looks.filter((l) => values.includes(l.value) && (l.index === undefined || l.index === null || !seriesMoved))
       : [];
     return kept.length === looks.length ? spec : { ...spec, curves: kept.length ? kept : null };
+  };
+  // Settings of a part the plot no longer has (plan 22, F-021, F-022), dropped in the same step
+  // (Undo brings them back): limits and ticks of the right-hand axis or the colour scale, and a
+  // slider position of the axis just chosen as horizontal or vertical.
+  const withoutStaleParts = (spec: Record<string, unknown>, patch: PlotSpec) => {
+    const now = specWith(savedSpec, spec) as PlotSpec;
+    let out = spec;
+    if (("x" in patch || "y" in patch) && now.index) {
+      const index = Object.fromEntries(Object.entries(now.index).filter(([axis]) => axis !== now.x && axis !== now.y));
+      if (Object.keys(index).length !== Object.keys(now.index).length) out = { ...out, index };
+    }
+    if (["kind", "values", "color", "right"].some((k) => k in patch)) {
+      const kind = now.kind && now.kind !== "auto" ? now.kind : resolved?.kind;
+      const values = now.values ?? resolved?.values ?? [];
+      const units = new Set(values.map((n) => info?.values.find((v) => v.name === n)?.unit ?? ""));
+      const gone: string[] = [];
+      if (kind !== "curve" || (units.size < 2 && !(now.right ?? []).length)) gone.push("right");
+      if (kind === "curve" || kind === "bars" || kind === "histogram" || (kind === "scatter" && !now.color)) gone.push("color");
+      for (const key of ["limits", "ticks"] as const) {
+        const part = now[key] as Record<string, unknown> | undefined;
+        if (!part || !gone.some((g) => g in part)) continue;
+        const kept = Object.fromEntries(Object.entries(part).filter(([axis]) => !gone.includes(axis)));
+        out = { ...out, [key]: Object.keys(kept).length ? kept : null };
+      }
+    }
+    return out;
   };
   const setStyle = (wanted: JsonObject) => change((c) => ({ ...c, override: styleChanges(savedStyle, wanted) }));
   const setStyleAt = (p: string[], v: unknown) => setStyle(setAt(wholeStyle as LayerJsonObject, p, v as LayerJson | undefined) as JsonObject);
@@ -475,6 +506,7 @@ export default function FileView(props: Props) {
       return;
     }
     saving.current = true;
+    setSavingNow(true);
     try {
       const updated = await api.saveFilePlot(path, {
         spec: savedNow,
@@ -511,6 +543,7 @@ export default function FileView(props: Props) {
       }
     } finally {
       saving.current = false;
+      setSavingNow(false);
     }
   };
 
@@ -621,6 +654,7 @@ export default function FileView(props: Props) {
       {plotted && !onlyNumbers && (
         <>
           <ViewLine
+            saving={savingNow}
             base={info.plot ? "saved" : "automatic"}
             from={from.current?.label ?? null}
             changed={changed}

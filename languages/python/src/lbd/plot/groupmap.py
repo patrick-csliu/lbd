@@ -196,8 +196,9 @@ def _typical(values: List[np.ndarray], log: bool) -> float:
 
 def row_cells(m: GroupMapModel) -> List[Tuple[Tuple[float, float], np.ndarray, np.ndarray]]:
     """Each row's strip and its cells: `((low, high), cell edges, numbers)`, in plot units. The
-    same place given twice: the later point is kept, with a warning. On a log scale a row with a
-    place at or below 0 can't be drawn: it is left out (plan 21, F-016), as curves leave out such points."""
+    same place given twice: the later point is kept, with a warning. On a log scale the places at or
+    below 0 can't be drawn: those cells (or, across the rows, those rows) are left out, as curves
+    leave out such points (plan 22, F-016); the note is prepare_map's."""
     along = m.x if m.rows_on == "y" else m.y
     log_along = (m.x_scale if m.rows_on == "y" else m.y_scale) == "log"
     log_rows = (m.y_scale if m.rows_on == "y" else m.x_scale) == "log"
@@ -209,18 +210,21 @@ def row_cells(m: GroupMapModel) -> List[Tuple[Tuple[float, float], np.ndarray, n
         if at.size < sel.size:
             _warn(f"{sel.size - at.size} points of a variable sweep have the same place; the later one is drawn",
                   rnd.RenderWarning)
-        each.append((at, m.z[sel[::-1][first]]))
-    width = _typical([a for a, _ in each], log_along)
-    strips = _edges(m.row_at[order], log_rows, _typical([m.row_at[order]], log_rows))
-    cells = [((strips[k], strips[k + 1]), _edges(at, log_along, width), z) for k, (at, z) in enumerate(each)]
-    if not (log_rows or log_along):
-        return cells
-    drawable = lambda a: bool(np.all(np.isfinite(a)) and np.all(np.asarray(a) > 0))  # noqa: E731
-    kept = [c for c in cells if (not log_rows or drawable(c[0])) and (not log_along or drawable(c[1]))]
-    if not kept:
-        raise rnd.RenderError("every row has a place at or below 0, which a log scale can't show: "
+        z = m.z[sel[::-1][first]]
+        if log_along:                                   # only the cells above 0 along the row
+            keep = np.isfinite(at) & (at > 0)
+            at, z = at[keep], z[keep]
+        each.append((at, z))
+    row_at = m.row_at[order]
+    rows = [k for k, (at, _) in enumerate(each) if at.size and (not log_rows or (np.isfinite(row_at[k]) and row_at[k] > 0))]
+    if not rows:
+        raise rnd.RenderError("every place is at or below 0 on a log axis, which can't show it: "
                               "use a linear scale for that axis")
-    return kept                                  # the note that points <= 0 aren't drawn: prepare_map's
+    each = [each[k] for k in rows]
+    row_at = row_at[rows]
+    width = _typical([a for a, _ in each], log_along)
+    strips = _edges(row_at, log_rows, _typical([row_at], log_rows))
+    return [((strips[k], strips[k + 1]), _edges(at, log_along, width), z) for k, (at, z) in enumerate(each)]
 
 
 def _unit_box(m: GroupMapModel, x: np.ndarray, y: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:

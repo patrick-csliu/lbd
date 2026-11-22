@@ -221,6 +221,8 @@ export function FigureControls({ info, resolved, update, styles, defaultStyle, p
 // ---- the View line --------------------------------------------------------------------------
 
 export interface ViewLineProps {
+  /** A save into the file is running: the line says so instead of "changed" (F-023). */
+  saving?: boolean;
   /** What is shown: the saved view, automatic (nothing saved), or Explore's plot. */
   base: "saved" | "automatic";
   from: string | null;
@@ -243,7 +245,9 @@ export interface ViewLineProps {
 
 export function ViewLine(p: ViewLineProps) {
   const what = p.from ? `from ${p.from}` : p.base === "saved" ? "saved in the file" : "automatic";
-  const state = p.from ? (p.changedSinceFrom ? "changed" : "not saved") : p.changed ? "changed" : p.base === "automatic" ? "nothing saved in the file" : "";
+  const state = p.saving
+    ? "saving…"
+    : p.from ? (p.changedSinceFrom ? "changed" : "not saved") : p.changed ? "changed" : p.base === "automatic" ? "nothing saved in the file" : "";
   return (
     <div className="view-line" role="group" aria-label="View">
       <span className="view-what">

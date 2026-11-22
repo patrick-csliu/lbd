@@ -187,3 +187,18 @@ def test_a_grid_entirely_at_or_below_zero_on_a_log_axis_is_refused_with_what_to_
     d = group({0.0: [-2, -1], -1.0: [-2, -1]})
     with pytest.warns(render.RenderWarning), pytest.raises(render.RenderError, match="use a linear scale"):
         lp.plot(d, "heatmap", y_scale="log", x_scale="log")
+
+
+def test_log_x_on_a_curved_grid_draws_the_cells_above_zero():
+    """Log x where every row also has places at or below 0 (plan 22, F-016 reopened): the cells
+    above 0 are drawn, not refused because each row has some at or below 0."""
+    with pytest.warns(render.RenderWarning, match="log scale but has values <= 0"):
+        fig = lp.plot(mock_values.curved_grid(True), "heatmap", x_scale="log")
+    x0, x1 = fig.axes[0].get_xlim()
+    assert 0 < x0 < x1
+
+
+def test_the_rows_axis_on_a_log_scale_leaves_out_the_rows_at_zero():
+    with pytest.warns(render.RenderWarning, match="log scale but has values <= 0"):
+        fig = lp.plot(mock_values.curved_grid(True), "heatmap", x="y", y="x", x_scale="log")
+    assert fig.axes[0].get_xlim()[0] > 0
