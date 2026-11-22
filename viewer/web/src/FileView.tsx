@@ -1137,32 +1137,59 @@ function fmt(x: number | null): string {
   return Math.abs(x) >= 1e5 || (x !== 0 && Math.abs(x) < 1e-3) ? x.toExponential(4) : String(Number(x.toPrecision(6)));
 }
 
+/** The longest key width the keys' column grows to, in characters; a longer key wraps. */
+const META_KEY_MOST = 24;
+
+/**
+ * A file's metadata (22.10b): the plain entries (key: value) first, as rows of a key column and a
+ * value column (in the Library's layout flowing through columns); then each group as a block of
+ * the whole width with its heading ("fridge · 1 entry") and its own entries the same way. So
+ * folding or opening a group (`fold`) changes only that block's height: nothing moves sideways.
+ */
 function MetaTree({ value, fold = false }: { value: JsonObject; fold?: boolean }) {
+  const entries = Object.entries(value);
+  const isGroup = (v: Json) => isObject(v) && !(v as JsonObject).array;
+  const plain = entries.filter(([, v]) => !isGroup(v));
+  const groups = entries.filter(([, v]) => isGroup(v)) as [string, JsonObject][];
+  // the keys' column: as wide as the longest key here (monospace, so in characters)
+  const keyWidth = Math.min(META_KEY_MOST, Math.max(0, ...plain.map(([k]) => k.length)));
   return (
-    <ul className="meta">
-      {Object.entries(value).map(([k, v]) =>
-        isObject(v) && !(v as JsonObject).array ? (
-          fold ? (
-            <li key={k}>
-              <details open>
-                <summary className="meta-key">{k}</summary>
-                <MetaTree value={v as JsonObject} fold />
-              </details>
-            </li>
-          ) : (
+    <div className="meta">
+      {plain.length > 0 && (
+        <ul className="meta-plain" style={{ "--meta-key": keyWidth } as import("react").CSSProperties}>
+          {plain.map(([k, v]) => (
             <li key={k}>
               <span className="meta-key">{k}</span>
-              <MetaTree value={v as JsonObject} />
+              <span className="meta-val">{metaText(v)}</span>
             </li>
-          )
-        ) : (
-          <li key={k}>
-            <span className="meta-key">{k}</span>
-            <span className="meta-val">{metaText(v)}</span>
-          </li>
-        ),
+          ))}
+        </ul>
       )}
-    </ul>
+      {groups.map(([k, v]) => {
+        const n = Object.keys(v).length;
+        const head = (
+          <>
+            <span className="meta-key">{k}</span>
+            <span className="meta-count"> · {n === 1 ? "1 entry" : `${n} entries`}</span>
+          </>
+        );
+        return (
+          <section className="meta-group" key={k} aria-label={k}>
+            {fold ? (
+              <details open>
+                <summary>{head}</summary>
+                <MetaTree value={v} fold />
+              </details>
+            ) : (
+              <>
+                <div className="meta-group-head">{head}</div>
+                <MetaTree value={v} />
+              </>
+            )}
+          </section>
+        );
+      })}
+    </div>
   );
 }
 

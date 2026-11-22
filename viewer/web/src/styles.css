@@ -300,10 +300,19 @@ td.num { font-variant-numeric: tabular-nums; }
    column headings, a line under each, and more space above every section after the first */
 .details > h3 { font-size: 12px; font-weight: 700; color: var(--text); letter-spacing: 0.03em; margin: 18px 0 4px; padding-bottom: 3px; border-bottom: 1px solid var(--line-title); }
 .details > h3:first-child { margin-top: 6px; }
-.meta { list-style: none; margin: 0; padding-left: 14px; }
-.details > .meta { padding-left: 0; }
-.meta li { padding: 1px 0; }
-.meta-key { font-family: var(--mono); font-size: 12.5px; margin-right: 10px; color: var(--muted); }
+/* metadata (22.10b): plain entries as rows of a key column (as wide as the longest key, --meta-key
+   characters) and a value column; then each group as a block of the whole width, its entries
+   indented under its heading. Folding a group changes only its own block's height. */
+.meta { margin: 0; }
+.meta-plain { list-style: none; margin: 0; padding: 0; }
+.meta-plain > li { display: flex; align-items: baseline; gap: 10px; padding: 1px 0; break-inside: avoid; }
+.meta-plain .meta-key { flex: none; width: calc(var(--meta-key, 8) * 1ch); max-width: 60%; overflow-wrap: anywhere; }
+.meta-plain .meta-val { flex: 1 1 0; min-width: 0; }
+.meta-group { margin-top: 4px; }
+.meta-group > details > summary, .meta-group-head { padding: 1px 0; }
+.meta-group > details > .meta, .meta-group > .meta { padding-left: 14px; }
+.meta-count { font-size: 12px; color: var(--muted); }
+.meta-key { font-family: var(--mono); font-size: 12.5px; color: var(--muted); }
 .meta-val { font-family: var(--mono); font-size: 12.5px; word-break: break-word; }
 
 /* ---- styles page ---- */
@@ -803,8 +812,8 @@ details.group fieldset > .group-fields { margin-top: -4px; }
 .details.library table { width: auto; min-width: min(100%, 520px); max-width: 100%; }
 /* a table wider than the pane scrolls by itself (the rest of the pane doesn't move sideways) */
 @container detail (max-width: 649px) { .details.library table { display: block; overflow-x: auto; } }
-.details.library > .meta { columns: 220px; column-gap: 24px; }
-.details.library > .meta > li { break-inside: avoid; }
+/* the plain entries (also a group's) flow through columns; the groups come below, full width */
+.details.library .meta-plain { columns: 220px; column-gap: 24px; }
 .details.library .file-written { margin-top: 14px; font-size: 13px; }
 .details.library .file-written summary { cursor: pointer; color: var(--muted); }
 

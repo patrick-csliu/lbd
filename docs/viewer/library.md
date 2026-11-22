@@ -53,7 +53,9 @@ width (any screen, any zoom, any width you drag it to):
   On a narrower side, one under the other.
 - **Values** and **Axes:** the tables of what the file holds (a column that is empty in every row,
   such as Unit, is left out; a wide table scrolls by itself on a narrow side).
-- **Metadata**, in columns, with a filter box.
+- **Metadata**, with a filter box: the plain entries first, in columns, each key and its value on
+  one row; then each group of entries below them, across the whole width, under its heading
+  (**▾ group** · 2 entries). Folding a group moves nothing else.
 - At the end, folded: **File (written by, format)**.
 
 When a file holds a lot (many values, axes or metadata), the side scrolls; nothing is squeezed.

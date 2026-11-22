@@ -357,6 +357,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   picture again, as right-click → Update preview) or **Chosen in Explore 20 Nov · Reset**, with
   *file changed since* when it applies; the explanation is in the line's tooltip and its ⓘ.
   Before, it took several lines in a half-width window.
+- **Metadata groups no longer move the other entries** (Library and Explore): the plain entries come
+  first, in columns, each key and its value on one row with the keys lined up; then each group
+  below them across the whole width, under its heading with its count (**▾ group** · 1 entry).
+  Folding or opening a group changes only its own height; before, the columns re-balanced and a
+  folded group could sit beside a plain entry as if it were its value.
 
 **Documentation**
 
