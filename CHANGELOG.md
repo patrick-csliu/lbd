@@ -397,6 +397,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   `is:` / `has:` / `no:` words at the cursor, most used first; a label typed that no file has is
   said with the closest one ("no tag 'papr' — did you mean paper?"). `/api/library/list` can
   search among given files only (`paths`, for the Recent list).
+- **The search stays fast**: with 20 000 files, a search of 6 parts and a metadata comparison
+  takes about 50 ms here (the search runs once per page of the list; long texts are stored after
+  the columns a search reads). For developers: the SQL is checked against a Python reference of
+  the same rules over random searches (`test_search_differential.py`).
 - **The Library's index is built again once** after upgrading (it now also keeps each file's values,
   axes and metadata entries, with numbers and units, for searching by field). Until it is done the
   list fills up as files are read; labels are kept.

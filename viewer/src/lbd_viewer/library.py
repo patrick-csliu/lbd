@@ -692,11 +692,12 @@ class LibraryIndex:
                 version TEXT NOT NULL, size INTEGER, mtime REAL, read INTEGER NOT NULL,
                 title TEXT, description TEXT, created TEXT, sort_time REAL, day TEXT, date_from_file INTEGER,
                 writer TEXT, lbd_version TEXT, sweep TEXT, points INTEGER, value_names TEXT,
-                searchable TEXT, summary TEXT, error TEXT, seen REAL,
+                error TEXT, seen REAL,
                 id TEXT, parent_id TEXT, fsid TEXT, hash TEXT, copies INTEGER DEFAULT 0, conflict INTEGER DEFAULT 0,
                 star INTEGER DEFAULT 0, project TEXT, users TEXT DEFAULT '', tags TEXT DEFAULT '',
-                comment TEXT DEFAULT '', label_text TEXT DEFAULT '', file_labels TEXT,
-                pieces TEXT, view INTEGER DEFAULT 0)""")
+                comment TEXT DEFAULT '', label_text TEXT DEFAULT '', view INTEGER DEFAULT 0,
+                searchable TEXT, pieces TEXT, file_labels TEXT, summary TEXT)""")
+            # (the long texts last: a search reading the short columns skips them, schema 5)
             # the search's fields (plan 22): each value and axis, each metadata entry (nested keys
             # joined by '.'; `number` and `unit` as the file states them, `scaled` the number in
             # the unit's base `base`: 12 mK -> 0.012 K)
@@ -707,7 +708,9 @@ class LibraryIndex:
             db.execute("CREATE INDEX IF NOT EXISTS items_path ON items (path)")
             db.execute("CREATE INDEX IF NOT EXISTS items_name ON items (name COLLATE NOCASE)")
             db.execute("CREATE INDEX IF NOT EXISTS meta_path ON meta (path)")
-            db.execute("CREATE INDEX IF NOT EXISTS meta_key ON meta (key COLLATE NOCASE, number)")
+            # an entry's number, and its number in its unit's base, found without reading the table
+            db.execute("CREATE INDEX IF NOT EXISTS meta_key ON meta (key COLLATE NOCASE, number, path)")
+            db.execute("CREATE INDEX IF NOT EXISTS meta_scaled ON meta (key COLLATE NOCASE, base, scaled, path)")
             db.execute("CREATE TABLE IF NOT EXISTS sidecars (folder TEXT PRIMARY KEY)")
             db.execute("CREATE INDEX IF NOT EXISTS files_id ON files (id)")
             db.execute("CREATE INDEX IF NOT EXISTS files_root ON files (root)")
@@ -1058,10 +1061,6 @@ class LibraryIndex:
         cond = sql(tree)
         return " WHERE " + cond, sql.args
 
-    def _count(self, db: sqlite3.Connection, where: str, args: List[Any]) -> int:
-        self._functions.start(self.pattern_seconds)
-        return db.execute(f"SELECT COUNT(*) FROM files{where}", args).fetchone()[0]
-
     def _unchecked(self) -> List[Dict[str, Any]]:
         """The problem when the last search's patterns ran out of time."""
         n = len(self._functions.unchecked)
@@ -1094,12 +1093,14 @@ class LibraryIndex:
         labels = self.label_problems(q) if q.strip() else []
         with self._lock:
             db = self._connect()
-            total = self._count(db, where, args)
-            unchecked = self._unchecked()
+            # the search runs once: the files it finds (their row ids), then the page among them
             self._functions.start(self.pattern_seconds)
-            cur = db.execute(f"SELECT {', '.join(ROW_FIELDS)} FROM files{where} "
+            ids = [i for (i,) in db.execute(f"SELECT rowid FROM files{where}", args)]
+            unchecked = self._unchecked()
+            cur = db.execute(f"SELECT {', '.join(ROW_FIELDS)} FROM files WHERE rowid IN (SELECT value FROM json_each(?)) "
                              f"ORDER BY {sorts[sort]} {direction}, path LIMIT ? OFFSET ?",
-                             args + [max(1, min(limit, 1000)), max(0, offset)])
+                             [json.dumps(ids), max(1, min(limit, 1000)), max(0, offset)])
+            total = len(ids)
             rows = [dict(zip(ROW_FIELDS, r)) for r in cur]
         for r in rows:
             r["writing"] = writing_status(r["path"])

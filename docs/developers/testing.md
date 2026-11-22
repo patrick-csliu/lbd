@@ -113,6 +113,7 @@ The Explore view must stay fast on large data. That is checked in two ways:
 | What | How | When |
 |---|---|---|
 | **Why it is fast**: each view is drawn once (no second layout, also deep in and with an axis offset), drafts reduce half the pixels with the same axes, maps and many curves are read from their pyramids, many curves are one picture with one axis | ordinary tests in `viewer/tests/test_explore.py`: exact, and the same on every computer | every test run |
+| **The Library's search is fast**: 20 000 indexed files, a search with 6 parts and a `meta.` comparison with a unit (aim: under ~100 ms; the test allows 0.5 s on a busy computer), its facets and suggestions; the times are printed (`pytest -s`) | `viewer/tests/test_search_speed.py` (serial: run alone) | every test run |
 | **How fast it is**: times of opening, the full view, zooming and panning (drafts), the sharp picture, picking, moving a cursor and applying operations, on 1000 traces × 10 000 points, a 4001 × 4001 map and a curve of 1 000 000 points | `scripts/benchmark_explore.py`: prints a table and compares it with earlier runs **on the same computer** | when the drawing code changed since the last run on this computer, before a release, or when asked |
 
 ```bash
@@ -173,6 +174,17 @@ and are tested in three layers:
 When a rule changes, change `pages.py` and its rule test first; the random runs then show
 whether the change breaks a combination nobody thought of. To try more seeds once, widen the
 `range(300)` in `test_pages_random.py`.
+
+## The Library's search
+
+The search syntax (`viewer/src/lbd_viewer/search.py`) is read in one place and turned into SQL in
+`library.py`. Its tests: `test_search.py` (every rule and field, GitHub's examples translated, the
+mistakes with their places, text → tree → text), `test_library_search.py` (the index tables and
+each field over a small library, numbers with units, the time limit of patterns, facet counts),
+`test_search_http.py` (the endpoints), and `test_search_differential.py`: a plain Python
+reference matcher of the same rules against the SQL answer, for random searches over the mock
+library (seeded; a failure names the seed and the search text). A change to a rule changes both
+`library.py` and the reference, or the differential test fails.
 
 ## Coverage
 
