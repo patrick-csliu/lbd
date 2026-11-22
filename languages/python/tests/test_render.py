@@ -910,9 +910,11 @@ def test_ticks_outside_the_range_dont_widen_it():
     d = lbd.Dataset()
     d.add_axis("t", np.linspace(0, 1, 11), unit="s")
     d.add_value("v", np.linspace(0.5, 1, 11), axes="t", unit="V")
-    fig = lp.plot(d, "curve", ["v"], ticks={"y": [0.0005, 0.6, 0.8]})
+    with pytest.warns(RenderWarning, match=r"ticks\.y: 1 of 3 typed ticks are outside the range shown"):
+        fig = lp.plot(d, "curve", ["v"], ticks={"y": [0.0005, 0.6, 0.8]})
     lo, hi = fig.axes[0].get_ylim()
     assert lo > 0.4 and hi < 1.1
+    assert list(fig.axes[0].get_yticks()) == [0.6, 0.8]                # the one outside is left out (plan 22)
 
 
 # ---- a title wider than the figure (plan 21.5n, F-013) ----------------------------------------

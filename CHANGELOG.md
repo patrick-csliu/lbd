@@ -335,6 +335,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   axes, …) until you pick one yourself; the pick is remembered in this browser. **Fit / Real
   size** shows the figure scaled to the space or at the style's size in mm. Before, the preview
   needed a file open on the Figure page.
+- **Typed ticks can no longer hang the viewer** (plan 22, F-019): ticks typed outside the range
+  shown (e.g. after choosing another horizontal axis) are left out with a note, instead of
+  matplotlib placing millions of minor ticks between them, which took all memory and never
+  finished; while a figure is drawn, an axis asked for more ticks than matplotlib's limit stops
+  with an error naming its ticks and limits.
 
 **Documentation**
 

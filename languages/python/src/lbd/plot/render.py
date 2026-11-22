@@ -54,6 +54,42 @@ KIND_FREE_KEYS = frozenset({"values", "complex", "x_scale", "y_scale", "title"})
 
 # rcParams are global in matplotlib, so renders are serialized.
 RENDER_LOCK = threading.RLock()
+# While LBD draws a figure, a tick locator that would place more ticks than matplotlib's own limit
+# stops the drawing with an error instead of building them (plan 22, F-019: millions of minor
+# ticks took all memory and never finished). Other matplotlib use is left as it is.
+_DRAWING = threading.local()
+
+
+def _guard_tick_counts() -> None:
+    import matplotlib.ticker as mticker
+
+    if getattr(mticker.Locator.raise_if_exceeds, "_lbd_guard", False):
+        return
+    original = mticker.Locator.raise_if_exceeds
+
+    def raise_if_exceeds(self, locs):
+        if getattr(_DRAWING, "on", False) and len(locs) > self.MAXTICKS:
+            raise RenderError(f"an axis would get {len(locs):,} ticks (more than {self.MAXTICKS}); check its "
+                              "typed ticks and limits")
+        return original(self, locs)
+
+    raise_if_exceeds._lbd_guard = True
+    mticker.Locator.raise_if_exceeds = raise_if_exceeds
+
+
+_guard_tick_counts()
+
+
+class _drawing:
+    """Marks this thread as drawing an LBD figure (for the tick guard above)."""
+
+    def __enter__(self):
+        self.before = getattr(_DRAWING, "on", False)
+        _DRAWING.on = True
+
+    def __exit__(self, *exc):
+        _DRAWING.on = self.before
+        return False
 
 
 class RenderError(ValueError):
@@ -857,7 +893,7 @@ def _apply_positions(fig, ax, model, spec: Dict[str, Any]) -> None:
         if axis == "right":
             rax = _right_for(ax, model, "ticks")
             if rax is not None:
-                _ticks_keeping_range(rax.yaxis, rax.get_ylim, rax.set_ylim, [x * model.right["yf"] for x in t["at"]], t.get("labels"))
+                _ticks_keeping_range(rax.yaxis, rax.get_ylim, rax.set_ylim, [x * model.right["yf"] for x in t["at"]], t.get("labels"), "right")
             continue
         if f is None:
             _warn(f"ticks.{axis} isn't used by this plot type", RenderWarning)
@@ -869,16 +905,30 @@ def _apply_positions(fig, ax, model, spec: Dict[str, Any]) -> None:
                 cb.set_ticks(at, labels=t.get("labels"))
             continue
         if axis == "x":
-            _ticks_keeping_range(ax.xaxis, ax.get_xlim, ax.set_xlim, at, t.get("labels"))
+            _ticks_keeping_range(ax.xaxis, ax.get_xlim, ax.set_xlim, at, t.get("labels"), "x")
         else:
-            _ticks_keeping_range(ax.yaxis, ax.get_ylim, ax.set_ylim, at, t.get("labels"))
+            _ticks_keeping_range(ax.yaxis, ax.get_ylim, ax.set_ylim, at, t.get("labels"), "y")
 
 
-def _ticks_keeping_range(axis, get_lim, set_lim, at: List[float], labels: Optional[List[str]]) -> None:
+def _ticks_keeping_range(axis, get_lim, set_lim, at: List[float], labels: Optional[List[str]],
+                         name: str = "") -> None:
     """Ticks at chosen positions without widening the range shown: matplotlib's set_ticks widens
-    the view to show every tick; a tick outside the range (limits or automatic) is left out."""
+    the view to show every tick; a tick outside the range (limits or automatic) is left out, with a
+    note. Fewer than two ticks in view leave no spacing for automatic minor ticks, which would then
+    be placed by the million (plan 22, F-019): those are switched off."""
+    from matplotlib.ticker import NullLocator
+
     lo, hi = get_lim()
-    axis.set_ticks(at, labels=labels)
+    low, high = min(lo, hi), max(lo, hi)
+    keep = [i for i, x in enumerate(at) if low <= x <= high]
+    if len(keep) < len(at):
+        _warn(f"ticks.{name or axis.axis_name}: {len(at) - len(keep)} of {len(at)} typed ticks are outside the "
+              f"range shown ({low:.6g} … {high:.6g}), so they are left out", RenderWarning)
+    if not keep:
+        return                                          # the automatic ticks stay
+    axis.set_ticks([at[i] for i in keep], labels=[labels[i] for i in keep] if labels else None)
+    if len(keep) < 2:
+        axis.set_minor_locator(NullLocator())
     set_lim(lo, hi)
 
 
@@ -2030,7 +2080,7 @@ def render_dataset(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], style: Styl
         spec = figure_spec(d, spec)
     resolved = resolve_spec(d, spec, warn_unused=warn_unused)
     meta = metadata(fmt, d, creator)
-    with RENDER_LOCK, matplotlib.rc_context(style.to_rcparams()):
+    with RENDER_LOCK, matplotlib.rc_context(style.to_rcparams()), _drawing():
         try:
             fig, ax = build_figure(d, resolved, style)
             shown = shown_axes(getattr(fig, "_lbd_model", None))
