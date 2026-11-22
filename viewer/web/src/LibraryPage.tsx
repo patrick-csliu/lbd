@@ -28,7 +28,7 @@ import {
   SearchPart,
 } from "./api";
 import { BoxReading, quoted, readBox, samePath, withEdits, withoutPart, withPart, withValues } from "./searchText";
-import { SearchChips, TypedFilters } from "./SearchBox";
+import { SearchBox, SearchChips, TypedFilters } from "./SearchBox";
 import { docsUrl } from "./help";
 import { FileDetails, FileFacts } from "./FileView";
 import { SortButtons } from "./SortButtons";
@@ -352,7 +352,7 @@ export default function LibraryPage(props: Props) {
 
   const firstPage = Math.max(0, Math.floor((Math.floor(view.top / lineH) * perLine) / PAGE));
   const lastPage = Math.floor(((Math.floor((view.top + view.height) / lineH) + 1) * perLine) / PAGE) + 1;
-  const { total, rowAt, indexOf, loadedRows, listError, pages } = useLibraryRows(query, generation, firstPage, lastPage);
+  const { total, rowAt, indexOf, loadedRows, listError, problems: listProblems, pages } = useLibraryRows(query, generation, firstPage, lastPage);
   const selectedRow = (() => {
     const i = indexOf(selected);
     return i >= 0 ? rowAt(i) ?? null : null;
@@ -782,13 +782,15 @@ export default function LibraryPage(props: Props) {
       <section className="library-middle" aria-label="Files">
         <div className="library-search-row">
           {!filtersShown && <SidebarToggle open={false} onToggle={toggleFilters} what="folders, dates, labels" count={filterCount} />}
-          <input
+          <SearchBox
             className="library-search"
-            type="search"
             value={typed}
-            onChange={(e) => setTyped(e.target.value)}
-            placeholder={settings.read_headers ? "Search names, descriptions, values, units, metadata…" : "Search file names…"}
-            aria-label="Search the files"
+            onChange={setTyped}
+            parsed={parsed}
+            error={parseError}
+            more={typed.trim() === q ? listProblems : undefined}
+            placeholder={settings.read_headers ? "Search names, descriptions, values, metadata… (ⓘ: fields, without, or)" : "Search file names…"}
+            label="Search the files"
           />
           {folderCheck.button}
         </div>
@@ -797,7 +799,6 @@ export default function LibraryPage(props: Props) {
             {total === null ? "…" : filtered && all !== undefined && total !== all ? `${total} of ${all} files` : `${total} file${total === 1 ? "" : "s"}`}
           </span>
           <SearchChips parts={parse?.parts ?? []} onRemove={removePart} />
-          {parseError && <span className="warn">{parseError}</span>}
           {filtered && (
             <button className="link small" onClick={clearAll}>
               Clear all
@@ -1031,20 +1032,9 @@ export default function LibraryPage(props: Props) {
                 : filtered
                   ? (
                       <>
-                        {idInSearch(q) ? "No file with this id in the open folders. Add the folder that holds it (+ Add folder)." : <>No file matches{q ? <> "{q}"</> : null}.</>}{" "}
-                        {q && (
-                          <button
-                            className="link"
-                            onClick={() => {
-                              setTyped("");
-                              setQ("");
-                            }}
-                          >
-                            Clear the search
-                          </button>
-                        )}{" "}
+                        {idInSearch(q) ? "No file with this id in the open folders. Add the folder that holds it (+ Add folder)." : "No file matches the search."}{" "}
                         <button className="link" onClick={clearAll}>
-                          Clear all filters
+                          Clear the search
                         </button>
                       </>
                     )

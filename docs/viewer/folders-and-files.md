@@ -19,8 +19,8 @@ going back to the [Library](library.md).
   Library to change them. So: narrow the files down once in the Library, then go through them
   in Explore or Figure.
 - **Search in these files…** narrows the sidebar's list only; it never changes the Library's
-  search. It takes the same syntax as the Library's search (see
-  [Searching the Library](search.md)), and both must match: `-draft` here lists the Library
+  search. It is the same box as the Library's, with its suggestions, mistakes said under it and
+  **ⓘ** (see [Searching the Library](search.md)), and both searches must match: `-draft` here lists the Library
   selection without the files with "draft". (When either search has an `OR`, it is kept apart in
   brackets, so `a OR b` in the Library and `c` here mean `(a OR b) c`.)
 - In the **Recent** list the search works the same way, among the files opened lately. It can

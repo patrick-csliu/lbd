@@ -401,6 +401,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   takes about 50 ms here (the search runs once per page of the list; long texts are stored after
   the columns a search reads). For developers: the SQL is checked against a Python reference of
   the same rules over random searches (`test_search_differential.py`).
+- **The search box helps while typing** (Library, and the Files sidebar's **Search in these
+  files…**): a mistake is underlined in red where it is and said under the box, with "that part is
+  searched as plain text" when it is; suggestions at the cursor (field names, labels, value and axis
+  names, units, metadata keys, `is:` words; ↑ ↓ choose, Enter or Tab takes one, Esc closes); **ⓘ**
+  beside the box shows the rules in a short table, and a click on an example puts it in the box.
 - **The left boxes write into the search, and show what is typed** (Library): ticking a tag puts
   `tag:"paper"` in the search box (two tags in one box: `tag:"paper","draft"`, any of them), the
   folder tree `in:"<folder>"`, the date tree `date:2026-03`, ★ `is:starred`, ⚠ `is:conflict`;

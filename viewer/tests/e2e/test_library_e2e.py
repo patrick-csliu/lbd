@@ -344,7 +344,7 @@ def test_a_file_is_found_by_the_id_in_a_csv(viewer, new_page):
     d.add_value("v", [1.0, 2.0], axes="x")
     d.save(viewer.data / "only one.lbd")
     page = new_page("Library")
-    box = page.get_by_role("searchbox").first
+    box = page.get_by_label("Search the files")
     expect(page.locator(".library-row").filter(has_text="Only one")).to_have_count(1)
     box.fill(f"# id: {lbd.info(viewer.data / 'only one.lbd').id}")
     expect(page.locator(".library-row")).to_have_count(1)

@@ -183,3 +183,55 @@ def test_the_sidebar_search_joins_the_librarys_and_recent_is_searched(viewer, ne
     sidebar(page).get_by_label("Search in these files").fill('tag:"paper"')
     expect(recent).to_have_count(1)
     expect(recent).to_have_text("Beta")
+
+
+def test_a_mistake_is_marked_and_said_and_the_list_still_answers(viewer, new_page):
+    make_files(viewer)
+    page = new_page("Library")
+    box(page).fill("valu:Beta")
+    note = page.locator(".library-middle .search-problems")
+    expect(note).to_contain_text("no field 'valu'")
+    expect(note).to_contain_text("searched as plain text")
+    expect(page.locator(".library-middle .search-marks mark")).to_have_text("valu:Beta")   # the part underlined
+    expect(page.locator(".library-status")).to_contain_text(re.compile(r"^0 of \d+ files"))  # answered, as text
+    box(page).fill("Beta")
+    expect(note).to_have_count(0)
+
+
+def test_suggestions_while_typing_and_the_rules_with_examples(viewer, new_page):
+    make_files(viewer)
+    page = new_page("Library")
+    lists(page, ["Alpha", "Beta", "Alpha and Beta", "Gamma", "Beta again"])
+    box(page).click()
+    box(page).press_sequentially("tag:dra")
+    options = page.locator(".library-middle .search-suggestions [role=option]")
+    expect(options.first).to_contain_text("draft")
+    box(page).press("Enter")                                           # takes the one shown first
+    expect(box(page)).to_have_value(re.compile(r'^tag:"?draft"? $'))
+    expect(options).to_have_count(0)
+    lists(page, ["Beta"])
+    # ↓ ↑ choose, Esc closes
+    box(page).fill("")
+    box(page).press_sequentially("is:")
+    expect(options.first).to_be_visible()
+    box(page).press("ArrowDown")
+    expect(options.nth(1)).to_have_attribute("aria-selected", "true")
+    box(page).press("Escape")
+    expect(options).to_have_count(0)
+    # ⓘ: the rules, an example click puts it in the box
+    box(page).fill("")
+    page.locator(".library-middle").get_by_role("button", name="Search rules").click()
+    rules = page.get_by_role("dialog", name="Search rules")
+    rules.get_by_role("button", name="-word", exact=True).click()
+    expect(box(page)).to_have_value("-word")
+    expect(rules).to_have_count(0)
+
+
+def test_the_sidebar_search_marks_its_mistakes_too(viewer, new_page):
+    make_files(viewer)
+    page = new_page("Explore")
+    sidebar(page).get_by_label("Files listed").select_option("library")
+    sidebar(page).get_by_label("Search in these files").fill('"Beta')
+    expect(sidebar(page).locator(".search-problems")).to_contain_text("quote")
+    rows = sidebar(page).locator(".files-row .files-name")
+    expect(rows).to_have_count(3)                                      # read as closed at the end: "Beta"

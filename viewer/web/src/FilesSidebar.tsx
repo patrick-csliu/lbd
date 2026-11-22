@@ -12,7 +12,7 @@ import { useFileActions } from "./libraryActions";
 import { PAGE, useLibraryRows, useLibraryStatus } from "./libraryRows";
 import { NO_FILTERS, useSearchParse } from "./libraryQuery";
 import { andTexts, isInside } from "./searchText";
-import { SearchChips } from "./SearchBox";
+import { SearchBox, SearchChips } from "./SearchBox";
 import FolderPanel from "./FolderPanel";
 
 /**
@@ -134,6 +134,12 @@ function useNarrowing(): [string, string, (v: string) => void] {
     return () => window.clearTimeout(id);
   }, [typed]);
   return [typed, words, setTyped];
+}
+
+/** "Search in these files…": the Library's search box (mistakes, suggestions, ⓘ), for the sidebar's own words. */
+function SidebarSearch({ typed, words, onTyped }: { typed: string; words: string; onTyped: (v: string) => void }) {
+  const { parsed, error } = useSearchParse(words);
+  return <SearchBox className="filter" value={typed} onChange={onTyped} parsed={parsed} error={error} label="Search in these files" placeholder="Search in these files…" />;
 }
 
 /** A list of Library rows (the Library selection, or the starred files), windowed like the Library's. */
@@ -292,7 +298,7 @@ function LibraryList(props: Props & { showFilters: boolean }) {
     <>
       {props.showFilters && <FilterChips query={query} onEdit={props.onEditInLibrary} />}
       <div className="filter-row">
-        <input className="filter" type="search" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Search in these files…" aria-label="Search in these files" />
+        <SidebarSearch typed={typed} words={words} onTyped={setTyped} />
         <button className="icon subtle" title="How each file is shown: one line, two lines or columns; which fields" aria-label="How the files are shown" onClick={layoutMenu}>
           ⋯
         </button>
@@ -510,7 +516,7 @@ function RecentList(props: Props & { paths: string[] }) {
   };
   return (
     <>
-      <input className="filter" type="search" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Search in these files…" aria-label="Search in these files" />
+      <SidebarSearch typed={typed} words={words} onTyped={setTyped} />
       {searchError && <div className="error-box small">The search didn't answer: {searchError}</div>}
       {searching && outside > 0 && (
         <p className="files-note small" role="note">

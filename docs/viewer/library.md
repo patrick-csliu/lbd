@@ -18,7 +18,11 @@ select described on the right.
 3. **Search:** type words to find files that contain all of them, in their name, description,
    value and axis names and units, or metadata (keys and values). The search also takes fields,
    "without", "or" and comparisons (`tag:paper -user:alex`, `points:>1000`): see
-   [Searching the Library](search.md). The line below says what is shown, e.g. "37 of 412 files",
+   [Searching the Library](search.md). While you type, the box suggests what can come next at the
+   cursor (field names, labels, value names, metadata keys…: **↑ ↓** choose, **Enter** or **Tab**
+   takes one, **Esc** closes); a mistake is underlined in red and said under the box (that part is
+   then searched as plain text, so the list still answers). **ⓘ** beside the box shows the rules
+   with examples; click one to put it in the box. The line below says what is shown, e.g. "37 of 412 files",
    with a **chip** for each part of the search (`date: 2026-03`, `without user: alex`,
    `points > 1000`); its **×** removes that part from the text. **Clear all** empties the search.
 4. **The list:** one row per data file, newest first. Click a column title to sort by it; click
