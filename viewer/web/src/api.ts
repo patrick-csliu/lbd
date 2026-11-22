@@ -176,6 +176,34 @@ export interface SearchParse {
   problems: SearchProblem[];
 }
 
+/** A suggestion for the part at the cursor (GET /api/library/suggest): q.slice(from, to) becomes `insert`. */
+export interface SearchSuggestion {
+  insert: string;
+  label: string;
+  kind: "field" | "tag" | "user" | "project" | "value" | "axis" | "unit" | "meta_key" | "word";
+  detail: string;
+}
+
+export interface SearchSuggestions {
+  from: number;
+  to: number;
+  items: SearchSuggestion[];
+}
+
+/** A page's Library filters stored before plan 22 (POST /api/library/text turns them into one search text). */
+export interface StoredLibraryFilters {
+  folder?: string | null;
+  date?: string;
+  project?: string;
+  tags?: string[];
+  users?: string[];
+  starred?: boolean;
+  conflicts?: boolean;
+  q?: string;
+  sort?: string;
+  order?: string;
+}
+
 /** A column of the Library's list. */
 export type LibraryColumn =
   | "name"
@@ -1364,6 +1392,11 @@ export const api = {
   /** The parts of a search text (chips, the left boxes) and its mistakes. */
   libraryParse: async (q: string, signal?: AbortSignal): Promise<SearchParse> =>
     (await send("GET", "/api/library/parse", undefined, { q }, signal)).json() as Promise<SearchParse>,
+  /** Suggestions for the part of `q` at the cursor `at`. */
+  librarySuggest: async (q: string, at: number, signal?: AbortSignal): Promise<SearchSuggestions> =>
+    (await send("GET", "/api/library/suggest", undefined, { q, at: String(at) }, signal)).json() as Promise<SearchSuggestions>,
+  /** Older stored filters as one search text (converted once). */
+  libraryText: (filters: StoredLibraryFilters) => call<{ q: string }>("POST", "/api/library/text", filters),
   // ---- Library previews (previews.py)
   /** `now`: the selected file (drawn first); else a picture in view (drawn after it). */
   libraryPreview: async (path: string, now = true, signal?: AbortSignal): Promise<Preview> => {

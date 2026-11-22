@@ -372,6 +372,21 @@ class PathsBody(_Body):
     paths: List[str]
 
 
+class LibraryTextBody(_Body):
+    """A page's stored Library filters (LibraryQuery before plan 22); `sort` and `order` are
+    accepted with them and not part of the search."""
+    folder: Optional[str] = None
+    date: str = ""
+    project: str = ""
+    tags: List[str] = []
+    users: List[str] = []
+    starred: bool = False
+    conflicts: bool = False
+    q: str = ""
+    sort: Optional[str] = None
+    order: Optional[str] = None
+
+
 class WantBody(_Body):
     paths: List[str]
     now: bool = False                        # the selected file (or Show preview); else rows near it
@@ -1211,15 +1226,17 @@ def create_app(state: AppState) -> FastAPI:
     def library_list(folder: Optional[str] = Query(None), q: str = Query(""), date: str = Query(""),
                      sort: str = Query("date"), order: str = Query("desc"), offset: int = Query(0),
                      limit: int = Query(200), project: str = Query(""), tags: List[str] = Query([]),
-                     users: List[str] = Query([]), starred: bool = Query(False), conflicts: bool = Query(False)):
+                     users: List[str] = Query([]), starred: bool = Query(False), conflicts: bool = Query(False),
+                     paths: Optional[List[str]] = Query(None)):
         """One page of the data files under `folder` (absent: every open folder) matching the
         search text `q` (search.py) and the separate filters older pages send, joined by AND:
         made on `date` ("2026", "2026-03", "2026-03-14"), the labels chosen (`project` and its
-        sub-projects; any of `tags`; any of `users`; `starred`; only `conflicts`); sorted. With
-        `problems`: the mistakes in `q` and a pattern that took too long."""
+        sub-projects; any of `tags`; any of `users`; `starred`; only `conflicts`); `paths`
+        (repeatable): only among these files (the Recent list); sorted. With `problems`: the
+        mistakes in `q`, labels that no file has, and a pattern that took too long."""
         try:
             out = state.library.list(_library_folder(folder), q, date, sort, order, offset, limit,
-                                     project, tags, users, starred, conflicts)
+                                     project, tags, users, starred, conflicts, paths)
         except ValueError as e:
             raise HTTPException(400, str(e))
         for r in out["rows"]:
@@ -1238,8 +1255,26 @@ def create_app(state: AppState) -> FastAPI:
     @app.get("/api/library/parse")
     def library_parse(q: str = Query("")):
         """The search text read by the Library's rules (search.py): every part with its place and
-        chip text, and the mistakes, each with its place and whether that part is searched as text."""
-        return search_syntax.answer(q)
+        chip text, and the mistakes, each with its place and whether that part is searched as text;
+        a label that no file has is one too (it matches nothing)."""
+        out = search_syntax.answer(q)
+        if q.strip():
+            out["problems"] = sorted(out["problems"] + state.library.label_problems(q),
+                                     key=lambda p: (p["start"], p["end"]))
+        return out
+
+    @app.get("/api/library/suggest")
+    def library_suggest(q: str = Query(""), at: Optional[int] = Query(None)):
+        """Suggestions for the part of the search at the cursor `at` (default: the end): {from,
+        to, items: [{insert, label, kind, detail}]}; q[from:to] is replaced by an item's insert."""
+        return state.library.suggest(q, len(q) if at is None else at)
+
+    @app.post("/api/library/text")
+    def library_text(body: LibraryTextBody):
+        """The Library's separate filters (a page's stored state from before plan 22) as one search
+        text with the same meaning: {q}."""
+        return {"q": search_syntax.filters_text(body.folder, body.date, body.project, body.tags, body.users,
+                                                body.starred, body.conflicts, body.q)}
 
     @app.get("/api/library/file")
     def library_file(path: str = Query(...)):

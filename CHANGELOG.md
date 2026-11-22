@@ -392,6 +392,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   `/patterns/` (with a 2 s limit that says how many files weren't checked). Mistakes are said in
   the list's answer (`problems`). The left boxes' counts leave out their own field. The rules:
   the new page **Searching the Library**.
+- **Suggestions and stored filters for the search box** (`GET /api/library/suggest`, `POST
+  /api/library/text`): field names, labels, value and axis names, units, metadata keys and the
+  `is:` / `has:` / `no:` words at the cursor, most used first; a label typed that no file has is
+  said with the closest one ("no tag 'papr' — did you mean paper?"). `/api/library/list` can
+  search among given files only (`paths`, for the Recent list).
 - **The Library's index is built again once** after upgrading (it now also keeps each file's values,
   axes and metadata entries, with numbers and units, for searching by field). Until it is done the
   list fills up as files are read; labels are kept.

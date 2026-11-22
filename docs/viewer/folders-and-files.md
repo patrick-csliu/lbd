@@ -18,7 +18,8 @@ going back to the [Library](library.md).
   **Edit ↗** goes to the Library to change them. So: narrow the files down once in the Library,
   then go through them in Explore or Figure.
 - **Search in these files…** narrows the sidebar's list only; it never changes the Library's
-  filters.
+  filters. It takes the same syntax as the Library's search: see
+  [Searching the Library](search.md).
 - **Click** a file to look at it, **double-click** (or Enter) to keep it open. **↑ ↓** step
   through the list, showing each file in turn. **Space** stars it; **right-click** gives the
   same menu as in the Library (star, tags, project, open, show in folder, rename, …).

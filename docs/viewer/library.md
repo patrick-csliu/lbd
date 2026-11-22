@@ -18,7 +18,8 @@ select described on the right.
 3. **Search:** type words to find files that contain all of them, in their name, description,
    value and axis names and units, or metadata (keys and values). The line below says what is
    shown, e.g. "37 of 412 files · Date: 2026 › Mar · Search: "resonator"", with an **×** for each
-   filter and **Clear all**.
+   filter and **Clear all**. The search also takes fields, "without", "or" and comparisons
+   (`tag:paper -user:alex`, `points:>1000`): see [Searching the Library](search.md).
 4. **The list:** one row per data file, newest first. Click a column title to sort by it; click
    again to reverse. Right-click the titles to choose the columns (see [Columns](#columns)).
 

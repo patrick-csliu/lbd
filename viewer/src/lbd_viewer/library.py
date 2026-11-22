@@ -24,6 +24,7 @@ what the Library lists, filters and searches by, kept on this computer.
 
 from __future__ import annotations
 
+import difflib
 import hashlib
 import json
 import logging
@@ -1073,11 +1074,12 @@ class LibraryIndex:
     def list(self, folder: Optional[str] = None, q: str = "", date: str = "", sort: str = "date",
              order: str = "desc", offset: int = 0, limit: int = 200, project: str = "",
              tags: Iterable[str] = (), users: Iterable[str] = (), starred: bool = False,
-             conflicts: bool = False) -> Dict[str, Any]:
+             conflicts: bool = False, paths: Optional[Iterable[str]] = None) -> Dict[str, Any]:
         """One page of the files under `folder` (None: every open folder) matching the search
         text `q` (search.py: words, fields, OR, …) and the separate filters (the date "2026",
         "2026-03" or "2026-03-14", labels), sorted; `problems`: the text's mistakes (with their
-        place) and, when patterns took too long, how many files weren't checked."""
+        place), labels typed that no file has, and, when patterns took too long, how many files
+        weren't checked. `paths`: only among these files (the Files sidebar's Recent list)."""
         self.last_request = time.monotonic()
         sorts = {**SORTS, **LABEL_SORTS}
         if sort not in sorts:
@@ -1085,6 +1087,11 @@ class LibraryIndex:
         direction = "DESC" if order == "desc" else "ASC"
         tree, problems = self._search(folder, q, date, project, tags, users, starred, conflicts)
         where, args = self._where(tree)
+        if paths is not None:
+            among = [str(Path(p).resolve()) for p in paths]
+            where += f"{' AND' if where else ' WHERE'} files.path IN ({', '.join('?' * len(among)) or 'NULL'})"
+            args = args + among
+        labels = self.label_problems(q) if q.strip() else []
         with self._lock:
             db = self._connect()
             total = self._count(db, where, args)
@@ -1100,7 +1107,8 @@ class LibraryIndex:
             r["tags"] = [t for t in (r["tags"] or "").split("\n") if t]
             r["star"] = bool(r["star"])
         return {"rows": rows, "total": total, "generation": self.generation,
-                "problems": [_problem(p) for p in problems] + unchecked}
+                "problems": sorted([_problem(p) for p in problems] + labels, key=lambda p: (p["start"], p["end"]))
+                + unchecked}
 
     def row(self, path: str) -> Optional[Dict[str, Any]]:
         """One file's row as `list` gives it (its labels too), or None when the Library doesn't
@@ -1217,6 +1225,108 @@ class LibraryIndex:
                 "projects": _label_tree(trees["projects"]), "users": _label_tree(trees["users"]),
                 "tags": _label_tree(trees["tags"]), "starred": n_starred, "missing": len(self.missing),
                 "generation": self.generation}
+
+    # -- the search box: suggestions and labels that don't exist
+
+    def _labels(self, field: str) -> Dict[str, int]:
+        """Every label of a kind (project, user, tag) with its number of files; labels kept
+        without a file too, with 0."""
+        column = {"project": "project", "user": "users", "tag": "tags"}[field]
+        counts: Dict[str, int] = {label: 0 for label in self.kept.get({"user": "users", "tag": "tags"}.get(field, field), {})}
+        with self._lock:
+            for (text,) in self._connect().execute(f"SELECT {column} FROM files WHERE COALESCE({column}, '') != ''"):
+                for label in (text.split("\n") if field != "project" else [text]):
+                    if label:
+                        counts[label] = counts.get(label, 0) + 1
+        return counts
+
+    def label_problems(self, text: str) -> List[Dict[str, Any]]:
+        """A label typed in the search that no file has (`tag:papr`): it matches nothing, said
+        with the closest label ("no tag 'papr' — did you mean paper?")."""
+        out: List[Dict[str, Any]] = []
+        known: Dict[str, Dict[str, int]] = {}
+
+        def walk(node: Optional["search.Node"]) -> None:
+            if node is None:
+                return
+            if isinstance(node, search.Not):
+                walk(node.item)
+            elif isinstance(node, (search.And, search.Or)):
+                for i in node.items:
+                    walk(i)
+            elif node.field in ("project", "user", "tag") and not node.regex:
+                labels = known.setdefault(node.field, self._labels(node.field))
+                folded = [lb.casefold() for lb in labels]
+                for v, quoted in zip(node.values, node.quoted):
+                    w = v.casefold()
+                    hit = any(lb == w or lb.startswith(w + "/") for lb in folded) if quoted else any(w in lb for lb in folded)
+                    if not hit:
+                        guess = difflib.get_close_matches(v, list(labels), n=1, cutoff=0.5)
+                        hint = f" — did you mean {guess[0]}?" if guess else ""
+                        out.append({"start": node.start, "end": node.end, "as_text": False,
+                                    "message": f"no {node.field} '{v}'{hint} (no file has it)"})
+
+        walk(search.parse(text).tree)
+        return out
+
+    def suggest(self, q: str, at: int, limit: int = 20) -> Dict[str, Any]:
+        """Suggestions for the part of the search at the cursor (`GET /api/library/suggest`):
+        {from, to, items: [{insert, label, kind, detail}]}; replace q[from:to] by an item's
+        `insert`. Field names while a word is typed; after `tag:` / `user:` / `project:` the
+        labels in use, after `value:` / `axis:` / `unit:` the names and units in the index, after
+        `meta.` the metadata keys (after `meta.<key>:` its values), after `is:` / `has:` / `no:`
+        their words. Most used first; at most `limit`."""
+        self.last_request = time.monotonic()
+        s = search.suggest_at(q, at)
+        p = s.prefix.casefold()
+        items: List[Dict[str, Any]] = []
+
+        def files(n: int) -> str:
+            return f"{n} file{'s' if n != 1 else ''}"
+
+        if s.field is None:
+            for name in list(search.FIELDS) + ["meta."]:
+                if name.startswith(p) and (name != p or not p):
+                    items.append({"insert": name if name == "meta." else name + ":", "label": name if name == "meta." else name + ":",
+                                  "kind": "field", "detail": search.FIELD_HELP[name]})
+            items.sort(key=lambda i: (not i["insert"].startswith(p) if p else False))
+        elif s.field == "meta.":
+            with self._lock:
+                rows = self._connect().execute(
+                    "SELECT key, COUNT(DISTINCT path) AS n FROM meta WHERE key LIKE ? ESCAPE '\\' "
+                    "GROUP BY key COLLATE NOCASE ORDER BY n DESC, key COLLATE NOCASE LIMIT ?",
+                    ["%" + _escape_like(p) + "%", limit]).fetchall()
+            for key, n in rows:
+                items.append({"insert": "meta." + ".".join(search.quote_key_part(k) for k in key.split(".")) + ":",
+                              "label": key, "kind": "meta_key", "detail": files(n)})
+        elif s.field in ("is", "has", "no"):
+            words = search.IS_WORDS if s.field == "is" else search.HAS_WORDS
+            items = [{"insert": s.head + w, "label": w, "kind": "word", "detail": d} for w, d in words.items()
+                     if w.startswith(p)]
+        elif s.field in ("project", "user", "tag"):
+            labels = sorted(((lb, n) for lb, n in self._labels(s.field).items() if p in lb.casefold()),
+                            key=lambda x: (not x[0].casefold().startswith(p), -x[1], x[0].casefold()))
+            items = [{"insert": s.head + search.quote_value(lb), "label": lb, "kind": s.field, "detail": files(n)}
+                     for lb, n in labels[:limit]]
+        elif s.field in ("value", "axis", "unit"):
+            column, where = ("unit", "COALESCE(unit, '') != ''") if s.field == "unit" else ("name", "kind = ?")
+            args: List[Any] = [] if s.field == "unit" else [s.field]
+            with self._lock:
+                rows = self._connect().execute(
+                    f"SELECT {column}, COUNT(DISTINCT path) AS n FROM items WHERE {where} AND {column} LIKE ? ESCAPE '\\' "
+                    f"GROUP BY {column} COLLATE NOCASE ORDER BY n DESC, {column} COLLATE NOCASE LIMIT ?",
+                    args + ["%" + _escape_like(p) + "%", limit]).fetchall()
+            items = [{"insert": s.head + search.quote_value(name), "label": name, "kind": s.field, "detail": files(n)}
+                     for name, n in rows]
+        elif s.field == "meta" and s.key is not None:
+            with self._lock:
+                rows = self._connect().execute(
+                    "SELECT text, COUNT(DISTINCT path) AS n FROM meta WHERE key = ? COLLATE NOCASE AND text LIKE ? "
+                    "ESCAPE '\\' GROUP BY text ORDER BY n DESC, text LIMIT ?",
+                    [".".join(s.key), "%" + _escape_like(p) + "%", limit]).fetchall()
+            items = [{"insert": s.head + search.quote_value(text), "label": text, "kind": "value", "detail": files(n)}
+                     for text, n in rows]
+        return {"from": s.start, "to": s.end, "items": items[:limit]}
 
     def _folder_tree(self, counts: List[Tuple[str, str, int]]) -> List[Dict[str, Any]]:
         trees = []

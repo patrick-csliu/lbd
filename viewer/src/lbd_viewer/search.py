@@ -822,6 +822,59 @@ def answer(text: str) -> Dict[str, Any]:
                          for p in q.problems]}
 
 
+# ---- suggestions while typing ------------------------------------------------------------------
+
+@dataclass
+class SuggestAt:
+    """The part of the text at the cursor that suggestions replace (`start`..`end`), and what it
+    is: a field name being typed (`field` None, `prefix` its letters), a value of `field` (`key`
+    for meta.<key>:; `prefix` the value typed so far, `head` what stays before it: the field and
+    the values before the last comma), or a meta key (`field` "meta.", `prefix` the key so far)."""
+    start: int
+    end: int
+    field: Optional[str]
+    prefix: str
+    head: str = ""
+    key: Optional[List[str]] = None
+
+
+def suggest_at(text: str, at: int) -> SuggestAt:
+    """What is being typed at the cursor `at` (search.py's rules, so the page needs none)."""
+    at = max(0, min(at, len(text)))
+    start = at
+    in_quote = text[:at].count('"') % 2 == 1      # inside a quoted value: spaces belong to it
+    while start > 0 and (in_quote or not text[start - 1].isspace()) and text[start - 1] != "(":
+        start -= 1
+        if text[start] == '"' and in_quote and (start == 0 or text[start - 1] != "\\"):
+            in_quote = False
+    end = at
+    while end < len(text) and not text[end].isspace() and text[end] != ")":
+        end += 1
+    if text.startswith("-", start):
+        start += 1
+    word = text[start:end]
+    meta = _meta_key(word, 0) if word.lower().startswith("meta.") else None
+    if meta is not None:
+        key, after = meta
+        return _value_at(start, end, word, after, "meta", key)
+    if word.lower().startswith("meta.") and ":" not in word:
+        return SuggestAt(start + 5, end, "meta.", word[5:].strip('"'))
+    m = _FIELD_NAME.match(word)
+    if m:
+        name = ALIASES.get(m.group(0).lower(), m.group(0).lower())
+        if name in FIELDS:
+            return _value_at(start, end, word, m.end() + 1, name, None)
+    return SuggestAt(start, end, None, word)
+
+
+def _value_at(start: int, end: int, word: str, after: int, field: str, key: Optional[List[str]]) -> SuggestAt:
+    values = word[after:]
+    cut = values.rfind(",") + 1 if field != "in" else 0
+    head = word[:after + cut]
+    prefix = values[cut:].lstrip("><=").strip('"')
+    return SuggestAt(start, end, field, prefix, head, key)
+
+
 # ---- today's LibraryQuery fields as text (stored state converts once) -----------------------
 
 def filters_text(folder: Optional[str] = None, date: str = "", project: str = "", tags=(), users=(),
