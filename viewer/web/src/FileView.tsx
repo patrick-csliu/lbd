@@ -592,6 +592,19 @@ export default function FileView(props: Props) {
           return s as PlotSpec;
         })();
   const hasSaved = !!(info.plot || info.style || info.style_name);
+  // The figure page: the page doesn't scroll, only the controls (and File contents, their last
+  // part) do; the head line, the View line and the figure stay put (plan 22.12).
+  const figureMode = plotted && !onlyNumbers;
+  const fileContents = (
+    <>
+      <div className="info-toggle">
+        <button className="link" onClick={() => setShowInfo((s) => !s)} aria-expanded={showInfo}>
+          {showInfo ? "▾" : "▸"} File contents
+        </button>
+      </div>
+      {showInfo && <FileDetails info={info} />}
+    </>
+  );
   // names → labels as the page shows them, for refusals and notes in the page's words (F-010)
   const labels = Object.fromEntries([...info.values, ...info.axes].map((v) => [v.name, v.label || v.name]));
   const changed = changesAnything(changes, savedSpec, savedStyle);
@@ -607,7 +620,7 @@ export default function FileView(props: Props) {
   ].map((w) => inPageWords(w, labels));
 
   return (
-    <div className="file-view" ref={viewRef}>
+    <div className={"file-view" + (figureMode ? " figure-mode" : "")} ref={viewRef}>
       {locked && (
         <div className="warn-box" role="status">
           🔒 {locked}
@@ -695,6 +708,8 @@ export default function FileView(props: Props) {
           )}
           {!hasSaved && !changed && null}
           <div className="plot-area figure-page">
+            {/* only this column scrolls (plan 22.12): the head, the View line and the figure stay put */}
+            <div className="controls-col">
             <FigureControls
               info={info}
               resolved={resolved}
@@ -710,6 +725,8 @@ export default function FileView(props: Props) {
               placing={placing}
               onPlace={setPlacing}
             />
+            {fileContents}
+            </div>
             <div className="figure-col sticky-preview">
               {/* the toolbar keeps its layout while a figure is drawn (F-002): "Drawing…" sits on
                   the figure, the size has a fixed width, the notes are under the figure */}
@@ -794,12 +811,7 @@ export default function FileView(props: Props) {
         </>
       )}
 
-      <div className="info-toggle">
-        <button className="link" onClick={() => setShowInfo((s) => !s)} aria-expanded={showInfo}>
-          {showInfo ? "▾" : "▸"} File contents
-        </button>
-      </div>
-      {showInfo && <FileDetails info={info} />}
+      {!figureMode && fileContents}
       {confirm && <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />}
     </div>
   );

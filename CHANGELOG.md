@@ -347,6 +347,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   a right-hand axis or colour scale the plot no longer has go with it (Undo brings them back); a look
   for one curve of a series goes when a second value is ticked; the View line says *saving…* while
   Save view runs; a wide table of values scrolls in its own box at 360 px.
+- **The Figure page doesn't move when you scroll** (plan 22): only the controls scroll; the file's
+  line (now one line: name, path, buttons) and the View line with Save view stay visible, and the
+  figure stays where it is. File contents is the last part of the controls.
 
 **Documentation**
 

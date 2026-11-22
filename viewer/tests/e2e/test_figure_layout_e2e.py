@@ -55,5 +55,5 @@ def test_in_a_narrow_window_the_figure_stays_in_view(viewer, new_page):
     page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
     fig.locator(".figure-controls").evaluate("el => el.scrollIntoView({block: 'end'})")
     img = fig.locator(".figure img").bounding_box()
-    assert img["y"] >= -1 and img["y"] + img["height"] <= 800 * 0.6
+    assert img["y"] >= -1 and img["y"] + img["height"] <= 800      # fully in view (the head and View line above it, plan 22.12)
     assert img["height"] > 80

@@ -3,7 +3,7 @@
 In the **Figure** workspace, double-click a data file to plot it (from Explore: **Open in
 Figure**). The View line at the top says what is shown ([Saving views](saving-and-exporting.md));
 the controls are in folding sections on the left — **Data**, **Axes**, **Curves** (curve plots), **Annotations**, **Style** —
-and the figure stays in view on the right (in a narrow window: on top, while the controls scroll under it). While a figure is drawn, *Drawing…* shows on it; notes about the plot are under it. Data and Axes start
+and the figure on the right. Only the controls scroll: the file's line (name, path, Open in Explore, Show in folder), the View line and the figure stay where they are (in a narrow window the figure is on top and the controls scroll under it). **File contents** (values, axes, metadata) is the last part of the controls. While a figure is drawn, *Drawing…* shows on it; notes about the plot are under it. Data and Axes start
 open; the others remember whether you opened them.
 Every change redraws the figure straight away. The same settings are available in Python as the
 [plot spec](../styles/plot-settings.md) of [`lbd.plot.plot`][lbd.plot.plot].

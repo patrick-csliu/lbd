@@ -1280,6 +1280,22 @@ label.check.cant { opacity: 0.55; cursor: not-allowed; }
 .view-line .view-look { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .view-line .spacer { flex: 1; }
 .plot-area.figure-page { grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); }
+/* The Figure page doesn't move (plan 22.12): the tab doesn't scroll; the head line and the View
+   line stay; the controls column (with File contents at its end) scrolls on its own; the figure
+   column stays put and scrolls inside only when the figure is larger than it. */
+.tab-body:has(> .file-view.figure-mode) { overflow: hidden; }
+.file-view.figure-mode { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; padding-bottom: 10px; }
+.file-view.figure-mode > * { flex: none; }
+.file-view.figure-mode > .plot-area { flex: 1 1 auto; min-height: 0; align-items: stretch; }
+.figure-mode .controls-col { min-height: 0; overflow-y: auto; padding-right: 4px; overscroll-behavior: contain; }
+.figure-mode .controls-col .figure-controls { margin-bottom: 6px; }
+.figure-mode .figure-page .figure-col { min-height: 0; overflow: auto; }
+@media (min-width: 600px) { .figure-mode .file-head { align-items: center; } }
+.figure-mode .file-head .file-title { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.figure-mode .file-head .file-title h1 { font-size: 17px; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; max-width: 50%; }
+.figure-mode .file-head .file-title > :not(h1) { flex: 1 1 0; min-width: 0; overflow: hidden; }
+.figure-mode .file-head { min-width: 0; }
+.figure-mode .file-head .actions { min-width: 0; flex-wrap: wrap; }
 .figure-page .figure-col { --sticky-top: 8px; --sticky-max: none; }
 .figure-controls { gap: 10px; }
 .figure-section { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); overflow: hidden; }
@@ -1287,6 +1303,8 @@ label.check.cant { opacity: 0.55; cursor: not-allowed; }
 .figure-section[open] > summary { border-bottom: 1px solid var(--border); }
 @media (max-width: 900px) {
   .plot-area.figure-page { grid-template-columns: minmax(0, 1fr); }
+  .file-view.figure-mode > .plot-area { grid-template-rows: auto minmax(0, 1fr); }
+  .figure-mode .figure-page .figure-col { overflow: hidden; }
   /* narrow: the figure on top stays in view while the controls under it scroll (F-008) */
   .figure-page .figure-col { order: -1; --sticky-top: 0px; --sticky-max: 45vh; padding-bottom: 6px; }
   .figure-page .figure-col .figure { flex: 0 1 auto; min-height: 0; display: flex; justify-content: center; }
