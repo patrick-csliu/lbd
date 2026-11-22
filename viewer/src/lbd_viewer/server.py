@@ -48,6 +48,7 @@ from . import VERSION, VERSION_SHOWN  # noqa: E402
 from . import files, images, scan, sdk  # noqa: E402
 from .catalog import Catalog, catalog_dir, fitting, structure  # noqa: E402
 from . import labels, library_labels  # noqa: E402
+from . import search as search_syntax  # noqa: E402  (the Library's search text; `search` is an endpoint here)
 from .label_writer import LabelWriter  # noqa: E402
 from .library import LibraryIndex, writing_status  # noqa: E402
 from .previews import PreviewCache, PreviewError, Previewer  # noqa: E402
@@ -1229,6 +1230,12 @@ def create_app(state: AppState) -> FastAPI:
         """The date tree (with counts) of the files listed, the open folders' tree with counts, and
         the project / users / tags trees, starred, conflicts and missing counts."""
         return state.library.facets(_library_folder(folder), q, date)
+
+    @app.get("/api/library/parse")
+    def library_parse(q: str = Query("")):
+        """The search text read by the Library's rules (search.py): every part with its place and
+        chip text, and the mistakes, each with its place and whether that part is searched as text."""
+        return search_syntax.answer(q)
 
     @app.get("/api/library/file")
     def library_file(path: str = Query(...)):

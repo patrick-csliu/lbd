@@ -377,6 +377,14 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   calibrated screen, at any browser zoom, and the line under the buttons says **100% (print
   size)**; on a screen not calibrated it says **100% (approximate)** with **Calibrate this screen**.
 
+**Library search, GitHub style** (plan 22)
+
+- **The search syntax is read by the viewer** (`GET /api/library/parse`): words, `"phrases"`,
+  `-` / `NOT`, `OR`, brackets, `field:value` (with `meta.<key>:`), comparisons and ranges for
+  numbers, dates and sizes, numbers with units, and `/patterns/`; every mistake (an unclosed quote,
+  an unknown field, text where a number belongs, a bad pattern, …) is said with its place, and
+  that part is searched as plain text.
+
 **Documentation**
 
 - A new example, **Statistics and other computed plots**: mean ± standard deviation with error bars

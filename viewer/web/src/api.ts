@@ -142,6 +142,40 @@ export interface ExportJob extends SummaryJob {
 
 // ---- Library (server: library.py; keep in sync with /api/library in server.py) ----
 
+/** One part of a search text (GET /api/library/parse; the rules: search.py). */
+export interface SearchPart {
+  /** the part as written (q.slice(start, end)); a "-" or "NOT" before it included */
+  text: string;
+  start: number;
+  end: number;
+  /** null for a plain word, phrase or pattern; "meta.<key>" for one metadata entry */
+  field: string | null;
+  /** for "meta.<key>": the key's parts (nested keys) */
+  key?: string[];
+  op: ":" | ">" | ">=" | "<" | "<=" | "..";
+  /** several: any of them; a range ("..") is [from, to], "*" for an open end */
+  values: string[];
+  negated: boolean;
+  regex: boolean;
+  /** joined to the rest by AND at the top level (not inside OR or brackets): the left boxes may show it */
+  top: boolean;
+  /** the chip's text in plain words: "tag: paper or draft", "without user: alex" */
+  chip: string;
+}
+
+/** A mistake in a search text, at start..end; `as_text`: that part is searched as plain text. */
+export interface SearchProblem {
+  start: number;
+  end: number;
+  message: string;
+  as_text: boolean;
+}
+
+export interface SearchParse {
+  parts: SearchPart[];
+  problems: SearchProblem[];
+}
+
 /** A column of the Library's list. */
 export type LibraryColumn =
   | "name"
@@ -1326,6 +1360,10 @@ export const api = {
   libraryStatus: () => call<LibraryStatus>("GET", "/api/library/status"),
   /** Check the open folders now (waits for a check that is running): what it found. */
   libraryCheck: () => call<LibraryCheck>("POST", "/api/library/check"),
+  // ---- Library search (search.py): the text read by the rules, never re-implemented here
+  /** The parts of a search text (chips, the left boxes) and its mistakes. */
+  libraryParse: async (q: string, signal?: AbortSignal): Promise<SearchParse> =>
+    (await send("GET", "/api/library/parse", undefined, { q }, signal)).json() as Promise<SearchParse>,
   // ---- Library previews (previews.py)
   /** `now`: the selected file (drawn first); else a picture in view (drawn after it). */
   libraryPreview: async (path: string, now = true, signal?: AbortSignal): Promise<Preview> => {
