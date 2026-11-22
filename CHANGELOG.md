@@ -362,6 +362,13 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   below them across the whole width, under its heading with its count (**▾ group** · 1 entry).
   Folding or opening a group changes only its own height; before, the columns re-balanced and a
   folded group could sit beside a plain entry as if it were its value.
+- **⚙ → Display: calibrate the screen for "100% (print size)"**. A browser can't know its screen's
+  size, so 100 % was 96 pixels per inch, which is a different real size on every screen, display
+  scaling and browser zoom. Now a bar is matched once against a card (85.6 mm) or measured with a
+  ruler; the viewer keeps that screen's own pixels per mm in its settings (every browser on the
+  computer shares it) and works out 100 % at any browser zoom or display scaling. The size the
+  system reports for the screen is the bar's starting value (`GET /api/screen`), never saved without
+  the check. Each screen is kept by its size in pixels; **Reset** forgets this screen's.
 
 **Documentation**
 

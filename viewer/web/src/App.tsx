@@ -1,6 +1,7 @@
 import { FirstStart, firstStartNeeded } from "./FirstStart";
 import { setDateZone } from "./libraryColumns";
 import { setAutoUnits } from "./units";
+import { onOpenCalibration, setCalibrations } from "./printScale";
 import { CSSProperties, KeyboardEvent, MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_MEASUREMENTS, MeasurementsContext, notifyInBackground } from "./MeasuringStatus";
 import { onFinished } from "./watch";
@@ -211,6 +212,9 @@ function Shell() {
     return m ? (SECTIONS.some((x) => x.id === m[1]) ? (m[1] as SettingsSection) : lastSection()) : null;
   });
   const openSettings = useCallback((section?: SettingsSection) => setSettingsSection(section ?? lastSection()), []);
+  // "100% (print size)" (printScale.ts): the screens' calibrations, and "Calibrate this screen" links
+  useEffect(() => setCalibrations(state?.display?.screens), [state?.display]);
+  useEffect(() => onOpenCalibration(() => openSettings("display")), [openSettings]);
   useEffect(() => {
     const onHash = () => {
       const m = /^#settings(?:\/(\w+))?$/.exec(window.location.hash);

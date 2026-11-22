@@ -1,0 +1,113 @@
+"""'100% (print size)' the same real size on every screen (plan 22.11): a screen is calibrated
+once in ⚙ Settings → Display (physical pixels per mm, kept in the viewer's settings, so every
+browser shares it); a screen without a calibration says "approximate"."""
+
+import re
+
+import pytest
+from playwright.sync_api import expect
+
+from lbd_viewer import screen as system_screen
+
+SCREEN = {"width": 1920, "height": 1080}
+PHYSICAL = 5.0          # the calibration made here: 5 physical pixels per mm
+
+
+@pytest.fixture(autouse=True)
+def system_says(monkeypatch):
+    """The size the system reports for the screen: none, unless a test sets one (the computer
+    running the tests has a screen of its own)."""
+    said = {"size": None}
+    monkeypatch.setattr(system_screen, "_query", lambda: lambda: said["size"])
+    return said
+
+
+def open_page(browser, viewer, dpr, screen=SCREEN):
+    c = browser.new_context(viewport={"width": 1280, "height": 800}, screen=screen, device_scale_factor=dpr)
+    page = c.new_page()
+    page.goto(viewer.url)
+    expect(page).to_have_title(re.compile(r"Page \d+$"))
+    return c, page
+
+
+def display_settings(page):
+    page.get_by_role("button", name="Settings", exact=True).click()
+    d = page.get_by_role("dialog", name="Settings")
+    d.get_by_role("tab", name="Display").click()
+    return d
+
+
+def calibrate(page):
+    """Settings → Display: the bar measured as bar × pixel ratio ÷ PHYSICAL mm."""
+    d = display_settings(page)
+    state = d.locator("[data-setting='display.calibration']")
+    expect(state).to_contain_text("100% (approximate)")
+    bar = float(d.locator(".calibration-bar").get_attribute("data-css-px"))
+    # drawn as long as it says (once the dialog's opening animation is over)
+    page.wait_for_function("b => Math.abs(document.querySelector('.calibration-bar').getBoundingClientRect().width - b) < 0.5", arg=bar)
+    dpr = page.evaluate("devicePixelRatio")
+    d.get_by_label("Measured length of the bar in mm").fill(f"{bar * dpr / PHYSICAL:.6f}")
+    d.get_by_role("button", name="Save for this screen").click()
+    expect(state).to_contain_text("100% (print size)")
+    d.get_by_role("button", name="Close the settings").click()
+
+
+def test_a_calibration_keeps_this_screens_physical_pixels_per_mm(viewer, browser, cfg):
+    c, page = open_page(browser, viewer, 1.5)
+    try:
+        calibrate(page)
+    finally:
+        c.close()
+    assert abs(cfg.settings()["display"]["screens"]["1920x1080"] - PHYSICAL) < 1e-4
+    # the same screen at another zoom or display scaling: still calibrated, the bar a card's width
+    c, page = open_page(browser, viewer, 2)
+    try:
+        d = display_settings(page)
+        expect(d.locator("[data-setting='display.calibration']")).to_contain_text("100% (print size)")
+        bar = float(d.locator(".calibration-bar").get_attribute("data-css-px"))
+        assert abs(bar * 2 / PHYSICAL - 85.6) < 0.5          # in device pixels: 85.6 mm
+    finally:
+        c.close()
+
+
+def test_the_systems_size_is_the_bars_starting_length_never_saved_by_itself(viewer, browser, cfg, system_says):
+    system_says["size"] = (480.0, 270.0)                 # 1920 CSS px over 480 mm: 4 px per mm
+    c, page = open_page(browser, viewer, 1)
+    try:
+        d = display_settings(page)
+        expect(d.get_by_text("Your screen says it is 480 mm wide")).to_be_visible()
+        expect(d.locator(".calibration-bar")).to_have_attribute("data-css-px", str(round(85.6 * 4)))
+        expect(d.locator("[data-setting='display.calibration']")).to_contain_text("100% (approximate)")
+    finally:
+        c.close()
+    assert cfg.settings()["display"]["screens"] == {}
+
+
+def test_a_wrong_length_is_said_and_not_saved(viewer, browser, cfg):
+    c, page = open_page(browser, viewer, 1)
+    try:
+        d = display_settings(page)
+        field = d.get_by_label("Measured length of the bar in mm")
+        field.fill("0")
+        expect(d.get_by_text("a number above 0")).to_be_visible()
+        expect(d.get_by_role("button", name="Save for this screen")).to_be_disabled()
+        field.fill("0.01")
+        expect(d.get_by_text("which no screen has")).to_be_visible()
+        expect(d.get_by_role("button", name="Save for this screen")).to_be_disabled()
+    finally:
+        c.close()
+    assert cfg.settings()["display"]["screens"] == {}
+
+
+def test_reset_forgets_this_screen_only(viewer, browser, cfg):
+    cfg.set_display({"screens": {"1920x1080": 5.0, "2560x1440": 6.0}})
+    c, page = open_page(browser, viewer, 1)
+    try:
+        d = display_settings(page)
+        state = d.locator("[data-setting='display.calibration']")
+        expect(state).to_contain_text("100% (print size)")
+        d.locator(".calibration-actions").get_by_role("button", name="Reset", exact=True).click()
+        expect(state).to_contain_text("100% (approximate)")
+        assert cfg.settings()["display"]["screens"] == {"2560x1440": 6.0}
+    finally:
+        c.close()

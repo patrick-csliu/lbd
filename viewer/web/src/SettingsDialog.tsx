@@ -12,12 +12,13 @@ import { MemorySettings } from "./MemorySettings";
 import { MeasurementSettings } from "./MeasurementSettings";
 import { SidebarScopeSettings } from "./FilesSidebar";
 import { DateZoneSetting } from "./DateZoneSetting";
+import { DisplaySettings } from "./DisplaySettings";
 import { PreviewSettings } from "./LibraryPage";
 import { Segmented, Setting, SettingsGroup, Switch } from "./settingsUi";
 import { useToast } from "./toast";
 import { UpdateSettings } from "./Updates";
 
-export type SettingsSection = "about" | "general" | "library" | "sidebar" | "explore" | "memory" | "measurements";
+export type SettingsSection = "about" | "general" | "display" | "library" | "sidebar" | "explore" | "memory" | "measurements";
 
 /** The sections, and for "Find a setting" every setting in them: its name and the words it is
  * found by (its help, and other words people use). */
@@ -29,6 +30,13 @@ export const SECTIONS: { id: SettingsSection; title: string; settings: { id: str
       { id: "theme", name: "Theme", words: "dark light system colours colors appearance mode" },
       { id: "open_files_in", name: "Files opened from Explorer / Finder open in", words: "double-click browser tab viewer window" },
       { id: "open_data_in", name: "Data files go to", words: "explore figure double-click open" },
+    ],
+  },
+  {
+    id: "display",
+    title: "Display",
+    settings: [
+      { id: "display.calibration", name: "Print size on this screen", words: "100% real size calibrate calibration ruler card mm zoom scale dpi screen monitor" },
     ],
   },
   {
@@ -325,6 +333,7 @@ export function SettingsDialog({
               </SettingsGroup>
             </>
           )}
+          {section === "display" && <DisplaySettings onSettings={onSettings} />}
           {section === "sidebar" && <SidebarScopeSettings state={state} onSettings={onSettings} />}
           {section === "explore" && <ExploreSettings settings={state.explore} onSettings={onSettings} />}
           {section === "memory" && <MemorySettings settings={state.memory} onSettings={onSettings} />}

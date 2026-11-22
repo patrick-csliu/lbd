@@ -9,7 +9,9 @@ Styles themselves (schema, presets, resolution) live in lbd.plot.
 from __future__ import annotations
 
 import json
+import math
 import os
+import re
 import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -92,6 +94,12 @@ MOST_PANELS = 6                                   # (ExploreTab.tsx MAX_PANELS)
 # reminder's choice: {"later": "YYYY-MM-DD"} (not again that day) or {"never": "X.Y.Z"} (not for
 # that version).
 UPDATES_DEFAULTS: Dict[str, Any] = {"last_check": None, "latest": None, "url": None, "remind": None}
+# "100% (print size)" (plan 22.11, the page's printScale.ts): each calibrated screen's PHYSICAL
+# pixels per mm, under the screen's key ("1920x1080", its size as the browser reports it). Kept
+# here, not in a browser, so every browser on this computer shares it.
+DISPLAY_DEFAULTS: Dict[str, Any] = {"screens": {}}
+SCREEN_KEY = re.compile(r"^\d{1,6}x\d{1,6}$")
+PHYSICAL_PX_PER_MM = (0.5, 100.0)            # from a projector to a dense phone (printScale.ts the same)
 # The sections of the Settings dialog (SettingsDialog.tsx) and the settings in each, as
 # "key" (top level) or "group.key"; "Reset this section" puts these back to their defaults.
 GENERAL_DEFAULTS: Dict[str, Any] = {"theme": "system", "open_files_in": "viewer", "open_data_in": "explore"}
@@ -102,6 +110,7 @@ SETTINGS_SECTIONS: Dict[str, List[str]] = {
     "memory": [f"memory.{k}" for k in MEMORY_DEFAULTS],
     "measurements": [f"measurements.{k}" for k in MEASUREMENTS_DEFAULTS],
     "explore": [f"explore.{k}" for k in EXPLORE_DEFAULTS],
+    "display": ["display.screens"],
 }
 
 
@@ -109,7 +118,7 @@ def setting_default(key: str) -> Any:
     """The default of a setting named as in SETTINGS_SECTIONS."""
     group, _, name = key.rpartition(".")
     table = {"": GENERAL_DEFAULTS, "library": LIBRARY_DEFAULTS, "memory": MEMORY_DEFAULTS,
-             "measurements": MEASUREMENTS_DEFAULTS, "explore": EXPLORE_DEFAULTS}[group]
+             "measurements": MEASUREMENTS_DEFAULTS, "explore": EXPLORE_DEFAULTS, "display": DISPLAY_DEFAULTS}[group]
     value = table[name]
     return list(value) if isinstance(value, list) else dict(value) if isinstance(value, dict) else value
 
@@ -161,7 +170,7 @@ class Config:
                     "theme": "system", "library": dict(LIBRARY_DEFAULTS), "memory": dict(MEMORY_DEFAULTS),
                     "measurements": dict(MEASUREMENTS_DEFAULTS), "explore": dict(EXPLORE_DEFAULTS),
                     "last_version": None, "updates": dict(UPDATES_DEFAULTS),
-                    "first_start_done": False, "check_updates": None}
+                    "first_start_done": False, "check_updates": None, "display": {"screens": {}}}
         if not isinstance(data, dict):
             raise ConfigError(f"{self.settings_path} must contain a JSON object; fix or delete the file")
         roots = data.get("roots", [])
@@ -203,6 +212,10 @@ class Config:
             updates = _check_updates({**UPDATES_DEFAULTS, **(data.get("updates") or {})})
         except ConfigError as e:
             raise ConfigError(f"{self.settings_path}: {e}; fix or delete the file") from None
+        try:
+            display = _check_display({"screens": {}, **(data.get("display") or {})})
+        except ConfigError as e:
+            raise ConfigError(f"{self.settings_path}: {e}; fix or delete the file") from None
         # The first start's questions (18.8): asked until answered. Settings from before them with
         # folders in them are past their first start; the version-check question is still asked.
         done = data.get("first_start_done", bool(roots))
@@ -217,7 +230,8 @@ class Config:
         return {"roots": list(roots), "default_style": default or None, "open_files_in": open_in,
                 "open_data_in": open_data, "theme": theme, "library": library, "memory": memory,
                 "measurements": measurements, "explore": explore, "last_version": last_version,
-                "updates": updates, "first_start_done": done, "check_updates": check_updates}
+                "updates": updates, "first_start_done": done, "check_updates": check_updates,
+                "display": display}
 
     def settings(self) -> Dict[str, Any]:
         """{"roots": [...], "default_style": name, "open_files_in": ..., "open_data_in": ...,
@@ -230,7 +244,8 @@ class Config:
                 "open_data_in": stored["open_data_in"], "theme": stored["theme"], "library": stored["library"],
                 "memory": stored["memory"], "measurements": stored["measurements"], "explore": stored["explore"],
                 "last_version": stored["last_version"], "updates": stored["updates"],
-                "first_start_done": stored["first_start_done"], "check_updates": stored["check_updates"]}
+                "first_start_done": stored["first_start_done"], "check_updates": stored["check_updates"],
+                "display": stored["display"]}
 
     def problems(self) -> List[str]:
         """Things the user should know about the settings (shown as warnings in the viewer)."""
@@ -370,6 +385,28 @@ class Config:
             self._save_settings(s)
             return s["measurements"]
 
+    def set_display(self, changes: Dict[str, Any]) -> Dict[str, Any]:
+        """Change the screens' calibrations for "100% (print size)": `{"screens": {key: physical px
+        per mm, or None to forget that screen}}`, merged into those kept (other screens stay);
+        returns them all."""
+        unknown = sorted(set(changes) - set(DISPLAY_DEFAULTS))
+        if unknown:
+            raise ConfigError(f"unknown display setting(s) {unknown}; known: {sorted(DISPLAY_DEFAULTS)}")
+        screens_changed = changes.get("screens", {})
+        if not isinstance(screens_changed, dict):
+            raise ConfigError(f"display setting 'screens' must be {{screen: pixels per mm}}, not {screens_changed!r}")
+        with self._lock:
+            s = self.settings()
+            screens = dict(s["display"]["screens"])
+            for key, value in screens_changed.items():
+                if value is None:
+                    screens.pop(key, None)
+                else:
+                    screens[key] = value
+            s["display"] = _check_display({"screens": screens})
+            self._save_settings(s)
+            return s["display"]
+
     def set_updates(self, changes: Dict[str, Any]) -> Dict[str, Any]:
         """Change what the check for a new version keeps (UPDATES_DEFAULTS); returns it all."""
         unknown = sorted(set(changes) - set(UPDATES_DEFAULTS))
@@ -399,6 +436,11 @@ class Config:
             self.set_measurements(groups["measurements"])
         if "explore" in groups:
             self.set_explore(groups["explore"])
+        if "display" in groups:                       # every screen's calibration is forgotten
+            with self._lock:
+                s = self.settings()
+                s["display"] = _check_display(groups["display"])
+                self._save_settings(s)
 
     def set_first_start_done(self, done: bool) -> None:
         """The first start's questions were answered (18.8): they aren't asked again."""
@@ -575,6 +617,21 @@ def _check_updates(u: Dict[str, Any]) -> Dict[str, Any]:
         raise ConfigError(f"update setting 'remind' must be {{\"later\": date}}, {{\"never\": version}} or empty, "
                           f"not {remind!r}")
     return {k: u[k] for k in UPDATES_DEFAULTS}
+
+
+def _check_display(d: Dict[str, Any]) -> Dict[str, Any]:
+    screens = d.get("screens")
+    if not isinstance(screens, dict):
+        raise ConfigError(f"display setting 'screens' must be {{screen: pixels per mm}}, not {screens!r}")
+    low, high = PHYSICAL_PX_PER_MM
+    for key, value in screens.items():
+        if not (isinstance(key, str) and SCREEN_KEY.match(key)):
+            raise ConfigError(f"display setting 'screens': {key!r} is no screen size (width x height, e.g. 1920x1080)")
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) \
+                or not low <= value <= high:
+            raise ConfigError(f"display setting 'screens': the screen {key} must have {low:g} to {high:g} "
+                              f"pixels per mm, not {value!r}; calibrate it again")
+    return {"screens": {k: float(v) for k, v in screens.items()}}
 
 
 def _check_measurements(m: Dict[str, Any]) -> Dict[str, Any]:

@@ -29,12 +29,26 @@ export interface AppState {
   explore: ExploreSettings;
   /** what the status of a file being measured shows (config.MEASUREMENTS_DEFAULTS) */
   measurements: MeasurementSettings;
+  /** "100% (print size)": each calibrated screen's physical pixels per mm (config.DISPLAY_DEFAULTS, printScale.ts) */
+  display: DisplaySettings;
   /** this computer's user name (suggested first when labelling users) */
   login: string;
   /** the units that get an automatic prefix, on plots and in the page's numbers (lbd.plot.units.AUTO_UNITS) */
   auto_units: string[];
   /** the default of each setting of each Settings section: {section: {"memory.maximum_gb": null, ...}} */
   defaults?: Record<string, Record<string, unknown>>;
+}
+
+/** "100% (print size)" (plan 22.11): physical pixels per mm of each calibrated screen, by its key ("1920x1080"). */
+export interface DisplaySettings {
+  screens: Record<string, number>;
+}
+
+/** The primary screen's physical size as the system reports it (GET /api/screen), or null. */
+export interface ScreenSize {
+  width_mm: number;
+  height_mm: number;
+  source: "system";
 }
 
 /** Files being measured (plan 9): show the progress, each of its parts; browser notifications. */
@@ -1373,6 +1387,9 @@ export const api = {
   recoverFile: (path: string) => call<{ path: string; copy: boolean }>("POST", "/api/file/recover", { path }),
   live: (path: string, value?: string) => call<LiveStatus>("GET", "/api/live", undefined, value ? { path, value } : { path }),
   setMeasurements: (changes: Partial<MeasurementSettings>) => call<AppState>("PUT", "/api/settings", { measurements: changes }),
+  /** Calibrations of screens: {key: physical px per mm}, or null to forget that screen (others stay). */
+  setDisplay: (changes: { screens: Record<string, number | null> }) => call<AppState>("PUT", "/api/settings", { display: changes }),
+  screen: () => call<ScreenSize | null>("GET", "/api/screen"),
 
   /** Export a figure with the system's "Save as" dialog (data file's folder, name filled in).
    *  `path` is null if the user cancelled. 501: no dialog on this system, use exportFigure. */

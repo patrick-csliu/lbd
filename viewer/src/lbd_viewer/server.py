@@ -51,7 +51,7 @@ from . import labels, library_labels  # noqa: E402
 from .label_writer import LabelWriter  # noqa: E402
 from .library import LibraryIndex, writing_status  # noqa: E402
 from .previews import PreviewCache, PreviewError, Previewer  # noqa: E402
-from . import live, memory, reading, summaries, versions  # noqa: E402
+from . import live, memory, reading, screen, summaries, versions  # noqa: E402
 from .updates import CheckError, Updates  # noqa: E402
 from . import export as csv_export  # noqa: E402
 from .explore import FIRST_VIEW_KEYS, KINDS as EXPLORE_KINDS, AskFirst, ExploreClosed, explore_style, ExploreError, ExploreSession, Sessions  # noqa: E402
@@ -439,6 +439,7 @@ class SettingsBody(_Body):
     explore: Optional[Dict[str, Any]] = None  # {line_traces?} (config.EXPLORE_DEFAULTS)
     first_start_done: Optional[bool] = None   # the first start's questions answered (18.8)
     check_updates: Optional[bool] = None      # ask GitHub for a newer version at a real start (18.8)
+    display: Optional[Dict[str, Any]] = None  # {screens?: {key: physical px per mm, or null}} (config.DISPLAY_DEFAULTS)
 
 
 class SectionBody(_Body):
@@ -1113,7 +1114,7 @@ def create_app(state: AppState) -> FastAPI:
             "roots": s["roots"], "default_style": s["default_style"], "styles": names,
             "open_files_in": s["open_files_in"], "open_data_in": s["open_data_in"], "theme": s["theme"],
             "first_start_done": s["first_start_done"], "check_updates": s["check_updates"],
-            "library": s["library"], "memory": {**s["memory"], **memory_now()}, "measurements": s["measurements"], "explore": s["explore"], "login": getpass.getuser(), "platform": sys.platform, "config_dir": str(cfg.dir), "warnings": problems + warns,
+            "library": s["library"], "memory": {**s["memory"], **memory_now()}, "measurements": s["measurements"], "explore": s["explore"], "display": s["display"], "login": getpass.getuser(), "platform": sys.platform, "config_dir": str(cfg.dir), "warnings": problems + warns,
             "defaults": section_defaults(),
             # the page writes its numbers with the plots' prefix rule (one list, in lbd.plot.units)
             "auto_units": sorted(AUTO_UNITS),
@@ -2173,9 +2174,11 @@ def create_app(state: AppState) -> FastAPI:
         if (body.default_style is None and body.open_files_in is None and body.open_data_in is None
                 and body.theme is None and body.library is None and body.memory is None
                 and body.measurements is None and body.explore is None and body.first_start_done is None
-                and body.check_updates is None):
+                and body.check_updates is None and body.display is None):
             raise HTTPException(400, "nothing to change: send default_style, open_files_in, open_data_in, theme, "
-                                     "library, memory, measurements, explore, first_start_done and/or check_updates")
+                                     "library, memory, measurements, explore, display, first_start_done and/or check_updates")
+        if body.display is not None:
+            cfg.set_display(body.display)
         if body.check_updates is not None:
             cfg.set_check_updates(body.check_updates)     # from the next real start (cli._start_update_check)
         if body.first_start_done is not None:
@@ -2201,9 +2204,16 @@ def create_app(state: AppState) -> FastAPI:
                 state.wake_library()                      # read what is missing (or stop reading)
         if (body.open_files_in is not None or body.open_data_in is not None or body.theme is not None
                 or body.library is not None or body.memory is not None or body.measurements is not None
-                or body.explore is not None or body.first_start_done is not None or body.check_updates is not None):
+                or body.explore is not None or body.first_start_done is not None or body.check_updates is not None
+                or body.display is not None):
             state.pages.broadcast("settings_changed")      # every page shows the new setting
         return get_state()
+
+    @app.get("/api/screen")
+    def get_screen():
+        """The primary screen's physical size as the system reports it, a first guess for calibrating
+        "100% (print size)" (⚙ Settings → Display); null when the system can't say (logged)."""
+        return screen.screen_size()
 
     @app.post("/api/settings/reset")
     def reset_settings(body: SectionBody):

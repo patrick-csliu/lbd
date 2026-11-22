@@ -964,6 +964,18 @@ details.group fieldset > .group-fields { margin-top: -4px; }
 .setting-stack .field-error { margin: 0; max-width: 30ch; }
 .setting-row .setting-help { grid-column: 1; color: var(--muted); font-size: 12.5px; max-width: 60ch; }
 .setting-row.sub { padding-left: 28px; }
+/* Settings → Display (22.11): the calibration bar, matched against a card or measured with a ruler;
+   its ends are marked so a card's edges can be lined up with them */
+.calibration { padding: 4px 0 8px; overflow-x: auto; }
+.calibration p { margin: 4px 0 8px; max-width: 60ch; }
+.calibration-bar { height: 28px; margin: 10px 0; box-sizing: border-box; background: var(--accent); opacity: 0.85;
+  border-left: 2px solid var(--text); border-right: 2px solid var(--text); }
+.calibration-controls, .calibration-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; }
+.calibration-controls input[type="range"] { flex: 1 1 160px; min-width: 120px; max-width: 320px; }
+.calibration-mm { display: inline-flex; align-items: center; gap: 6px; }
+.calibration-mm input { width: 7ch; }
+.calibration-state.ok { color: var(--accent); font-weight: 600; }
+.print-scale { margin: 2px 0 6px; }
 .setting-row.sub .setting-name { font-weight: 500; }
 .setting-row.disabled .setting-name { color: var(--muted); }
 .setting-row.found, .settings-checks.found { animation: setting-found 1.6s; }

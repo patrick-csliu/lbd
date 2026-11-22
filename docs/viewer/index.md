@@ -81,6 +81,7 @@ those it would switch. A risky memory limit is only warned about, under its fiel
 | Section | Settings |
 |---|---|
 | **General** | **Theme**: *System* follows the light or dark mode of Windows, macOS or Linux, also when it changes while the viewer is open; *Light* and *Dark* stay as chosen. Figures always stay on white, because they are print figures; the Help pages have their own light/dark switch. **Files opened from Explorer / Finder** open *in this viewer (a tab)*, the default, or *in a new browser tab*, and data files go to *Explore* (the default) or *Figure*. |
+| **Display** | **Print size on this screen**: calibrate it once so that 100 % of a figure is its real printed size (see [Print size](#print-size-calibrate-the-screen) below). |
 | **Library** | **Read each file's details** (for folders in cloud storage, see [Library](library.md#reading-each-files-details-cloud-storage)); which **previews** are drawn, and the picture cache ([Previews](library.md#previews)). |
 | **Library, Dates** | **Show dates in**: this computer's time zone (the default), another time zone, or as written in each file (see [Library](library.md)) |
 | **Files sidebar** | What the [Files sidebar](folders-and-files.md#the-files-sidebar) of Explore and Figure can list besides the Library selection: Folders, Starred, Recent. |
@@ -90,6 +91,25 @@ those it would switch. A risky memory limit is only warned about, under its fiel
 | **Measurements** | What the status line of a file being measured shows (time left, percentage, points, the slow outer axes; or nothing), and a browser notification when a measurement finishes or stops while the viewer is in the background (off at first; the browser asks once) ([Writing while measuring](../getting-started/writing-while-measuring.md)). |
 
 The Library's own choices (its columns, the sidebar's layout) are made where they are used.
+
+### Print size: calibrate the screen
+
+A browser can't know how big its screen is: a pixel is a different length on every screen, and the
+system's display scaling and the browser's zoom change it again. So **100 %** of a figure (the
+Figure page's Zoom, the Styles page's **Real size**) is only approximate, 96 pixels per inch, and
+says **100% (approximate)**, until the screen is calibrated once:
+
+1. **⚙ → Display**. The bar starts at the width the computer reports for the screen, if it does.
+2. Hold a card against the bar (a bank or ID card is 85.6 mm wide) and make the bar as long as the
+   card with the slider or **−** / **+**; or measure the bar with a ruler and type its length.
+3. **Save for this screen**. 100 % then says **100% (print size)** and is the real size.
+
+Zooming the browser (Ctrl + / −) or changing the system's display scaling keeps 100 % at the real
+size: the calibration is kept as the screen's own pixels per mm, and the page works out the rest.
+It is kept in the viewer's settings, so every browser on this computer uses it. Each screen is
+kept by its size in pixels, so a second monitor of another size needs its own calibration (two
+monitors of the same size in pixels share one). **Reset** forgets this screen's calibration.
+In Firefox, whose screen size changes with its zoom, a zoomed page may say approximate again.
 
 ## The viewer's pages
 
