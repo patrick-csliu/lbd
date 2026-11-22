@@ -167,3 +167,42 @@ def test_on_a_screen_without_a_calibration_real_size_is_approximate(viewer, brow
         expect(d.get_by_role("tab", name="Display")).to_have_attribute("aria-selected", "true")
     finally:
         c.close()
+
+
+def test_the_figure_pages_100_percent_is_the_printed_size(viewer, browser, cfg):
+    """The Figure page's Zoom 100 % uses the same calibration (plan 22.11, lane A's hookup)."""
+    import numpy as np
+
+    import lbd
+    from pageui import row
+    from test_histogram_e2e import rendered
+
+    d = lbd.Dataset("print")
+    t = np.linspace(0, 1, 20)
+    d.add_axis("t", t, unit="s")
+    d.add_value("v", t, axes="t", unit="V")
+    d.style = {"figure": {"width_mm": 120, "height_mm": 70}}
+    for n in (1, 2):                                    # a file per page: one page owns an open file
+        d.save(viewer.data / f"print{n}.lbd")
+    c, page = open_page(browser, viewer, 1)
+    try:
+        calibrate(page)
+    finally:
+        c.close()
+    for dpr in (1, 2):
+        c = browser.new_context(viewport={"width": 1280, "height": 800}, screen=SCREEN, device_scale_factor=dpr)
+        c.add_init_script("try { sessionStorage.setItem('lbd-sidebar-scope', 'folders') } catch (e) {}")
+        page = c.new_page()
+        page.goto(viewer.url)
+        try:
+            expect(page).to_have_title(re.compile(r"Page \d+$"))
+            page.get_by_role("tab", name="Figure", exact=True).click()
+            rendered(page, lambda: row(page, f"print{dpr}.lbd").dblclick())
+            fig = page.locator("main:not([hidden]) .tab-body:not([hidden])")
+            zoom = fig.get_by_label("Zoom")
+            zoom.select_option("1")
+            expect(zoom.locator("option[value='1']")).to_have_text("100% (print size)")
+            mm = fig.locator(".figure img").evaluate("e => parseFloat(getComputedStyle(e).width)") * dpr / PHYSICAL
+            assert abs(mm - 120) < 0.5, f"at pixel ratio {dpr} the figure is {mm:.2f} mm wide, not 120"
+        finally:
+            c.close()

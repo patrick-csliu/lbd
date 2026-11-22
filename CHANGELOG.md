@@ -353,6 +353,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **The figure's own edge is visible** (Figure page, Styles preview, plan 22): the area around it is
   grey instead of white, and the picture has a thin outline and shadow, so its white margin isn't
   mistaken for the page.
+- **The Figure page's Zoom 100 % is the printed size on a calibrated screen** (plan 22): it uses the
+  calibration of ⚙ Settings → Display (the same as the Styles page's Real size), says *100% (print
+  size)* or *100% (approximate)* with **Calibrate**, and at 100–200 % the figure keeps its size and
+  scrolls in its column instead of being scaled down.
 - **The Library's preview note is one line**: **Drawn 20 Nov 16:00 · Update** (Update draws the
   picture again, as right-click → Update preview) or **Chosen in Explore 20 Nov · Reset**, with
   *file changed since* when it applies; the explanation is in the line's tooltip and its ⓘ.

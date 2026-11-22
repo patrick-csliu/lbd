@@ -1322,6 +1322,8 @@ label.check.cant { opacity: 0.55; cursor: not-allowed; }
 .figure-mode .controls-col { min-height: 0; overflow-y: auto; padding-right: 4px; overscroll-behavior: contain; }
 .figure-mode .controls-col .figure-controls { margin-bottom: 6px; }
 .figure-mode .figure-page .figure-col { min-height: 0; overflow: auto; }
+/* at 100 % / 150 % / 200 % the figure keeps its size (printScale.ts) and the column scrolls: never scaled down */
+.figure-page .figure:not(.fit) img { max-width: none; max-height: none; flex: none; }
 @media (min-width: 600px) { .figure-mode .file-head { align-items: center; } }
 .figure-mode .file-head .file-title { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 .figure-mode .file-head .file-title h1 { font-size: 17px; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; max-width: 50%; }

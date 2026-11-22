@@ -18,6 +18,7 @@ import { copyPath } from "./fileActions";
 import { Icon } from "./icons";
 import { useDiskVersion } from "./watch";
 import { forAnotherPlot, inPageWords } from "./pageWords";
+import { openCalibration, printLabel, usePrintScale } from "./printScale";
 import { useSteps } from "./SliceSteps";
 import { PathLine } from "./PathLine";
 
@@ -55,14 +56,13 @@ export const COMPLEX_MODES: [string, string][] = [
   ["iq", "I/Q plane (real vs imaginary)"],
 ];
 
+// The zooms; 100 % is the printed size where this screen is calibrated (printScale.ts, plan 22.11).
 const ZOOMS: [string, string][] = [
   ["fit", "Fit"],
-  ["1", "100% (print size)"],
+  ["1", "100%"],
   ["1.5", "150%"],
   ["2", "200%"],
 ];
-
-const MM_TO_PX = 96 / 25.4;
 // A changed file that can't be read (still being written) is tried again for this long.
 const GIVE_UP_AFTER = 10_000;
 
@@ -123,6 +123,7 @@ export default function FileView(props: Props) {
   const [renderError, setRenderError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [zoom, setZoom] = useState("fit");
+  const printScale = usePrintScale();
   const [showInfo, setShowInfo] = useState(true);
   const renderSeq = useRef(0);
   const [placing, setPlacing] = useState<Placing | null>(null);
@@ -734,13 +735,18 @@ export default function FileView(props: Props) {
                 <label>
                   Zoom{" "}
                   <select value={zoom} onChange={(e) => setZoom(e.target.value)}>
-                    {ZOOMS.map(([v, l]) => (
+                    {ZOOMS.map(([v, l]) => [v, v === "1" ? printLabel(printScale.calibrated) : l]).map(([v, l]) => (
                       <option key={v} value={v}>
                         {l}
                       </option>
                     ))}
                   </select>
                 </label>
+                {zoom !== "fit" && !printScale.calibrated && (
+                  <button className="link small" onClick={openCalibration} title="Measure this screen once, so 100% is the printed size">
+                    Calibrate
+                  </button>
+                )}
                 <span className="muted small figure-size">{result ? `${result.size_mm[0]} × ${result.size_mm[1]} mm` : ""}</span>
                 <span className="spacer" />
                 <span className="export-group">
@@ -795,7 +801,7 @@ export default function FileView(props: Props) {
                     draggable={false}
                     src={imgUrl}
                     alt={`Plot of ${(resolved?.values ?? []).join(", ")} from ${info.name}`}
-                    style={zoom === "fit" ? undefined : { width: result.size_mm[0] * MM_TO_PX * Number(zoom) }}
+                    style={zoom === "fit" ? undefined : { width: result.size_mm[0] * printScale.pxPerMm * Number(zoom) }}
                   />
                 )}
               </div>
