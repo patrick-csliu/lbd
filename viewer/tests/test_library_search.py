@@ -2,6 +2,7 @@
 the search text turned into SQL (library.py), with the rules of search.py."""
 
 import sqlite3
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import numpy as np
@@ -97,3 +98,165 @@ def test_pieces_keep_their_case_one_per_line(tmp_path):
     ix.scan()
     pieces = ix._connect().execute("SELECT pieces FROM files WHERE path = ?", (str(f),)).fetchone()[0].split("\n")
     assert "T1 Fit" in pieces and "Run_03.lbd" in pieces and "sample" in pieces and "A12" in pieces
+
+
+# ---- B3: the search text as SQL --------------------------------------------------------------
+
+@pytest.fixture(scope="module")
+def lab(tmp_path_factory):
+    """A small library with one file per case, labelled: ({short name: path}, the index, root)."""
+    from lbd_viewer import library_labels
+
+    tmp = tmp_path_factory.mktemp("search")
+    root = tmp / "data"
+    z = timezone(timedelta(hours=1))
+    files = {
+        "rabi": _file(root / "2026" / "rabi_03.lbd", "Rabi amplitude", values=("I", "Q"), axis=("amp", "V", "Drive"),
+                      meta={"sample": "A12", "fridge": {"T_mxc": "12 mK"}, "run id": 42},
+                      description="cool down done", created=datetime(2026, 3, 14, 9, 30, tzinfo=z)),
+        "ramsey": _file(root / "2026" / "ramsey_04.lbd", "Ramsey", values=("P1",), axis=("delay", "s", "Delay"),
+                        meta={"sample": "A13", "fridge": {"T_mxc": "0.012 K"}, "when": "2026-01-20"},
+                        description="cooldown repeat", created=datetime(2026, 1, 20, 12, 0, tzinfo=z)),
+        "warm": _file(root / "2025" / "warm snapshot.lbd", "Warm check", values=("power",), axis=("time", "s", "Time"),
+                      meta={"fridge": {"T_mxc": "50 mK"}, "level": "-30 dBm", "plain": 12},
+                      created=datetime(2025, 12, 31, 23, 0, tzinfo=z)),
+        "shot": _file(root / "2025" / "big_shot.lbd", "Shot noise", values=("noise",),
+                      axis=("freq", "GHz", "Frequency"), meta={"fridge": {"T_mxc": "about 50 mK"}, "note": "x"},
+                      created=datetime(2025, 6, 2, 10, 0, tzinfo=z)),
+    }
+    ix = index_of(tmp, [root])
+    ix.scan()
+    p = {k: str(v.resolve()) for k, v in files.items()}
+    library_labels.set_labels(ix, [p["rabi"]], {"star": True, "project": "Qubit A", "add_tags": ["paper", "to check"],
+                                                "add_users": ["alex"], "comment": "nice fringes"})
+    library_labels.set_labels(ix, [p["ramsey"]], {"project": "Qubit A/fit", "add_tags": ["draft"], "add_users": ["bo"]})
+    library_labels.set_labels(ix, [p["warm"]], {"add_tags": ["newspaper"]})
+    ix.scan()
+    yield p, ix, root
+    ix.close()
+
+
+def found(lab, q, **kw):
+    p, ix, _ = lab
+    names = {v: k for k, v in p.items()}
+    out = ix.list(q=q, limit=1000, **kw)
+    return {names[r["path"]] for r in out["rows"]}
+
+
+ALL = {"rabi", "ramsey", "warm", "shot"}
+
+
+@pytest.mark.parametrize("q, want", [
+    ("", ALL),
+    ("rabi", {"rabi"}), ("ra", {"rabi", "ramsey"}), ("-rabi", {"ramsey", "warm", "shot"}),
+    ("NOT rabi", {"ramsey", "warm", "shot"}),
+    ("rabi OR shot", {"rabi", "shot", "warm"}), ("(rabi OR shot) -noise", {"rabi", "warm"}), ("rabi or shot", set()),
+    ('"cool down"', {"rabi"}), ("cool", {"rabi", "ramsey"}), ('"cool"', {"rabi"}),
+    ("name:rabi_03", {"rabi"}), ("name:ram", {"ramsey"}), ("title:warm", {"warm"}), ('title:"shot noise"', {"shot"}),
+    ("description:repeat", {"ramsey"}), ("desc:cool", {"rabi", "ramsey"}), ("folder:2025", {"warm", "shot"}),
+    ("value:power", {"warm"}), ("value:p1", {"ramsey"}), ("axis:delay", {"ramsey"}), ("axis:drive", {"rabi"}),
+    ("value:power -axis:time", set()), ("unit:GHz", {"shot"}), ("meta:sample", {"rabi", "ramsey"}),
+    ("meta:a13", {"ramsey"}), ("meta.sample:A12", {"rabi"}), ('meta."run id":42', {"rabi"}),
+    ("project:qubit", {"rabi", "ramsey"}), ('project:"Qubit A"', {"rabi", "ramsey"}), ('project:"qubit a/fit"', {"ramsey"}),
+    ("tag:paper", {"rabi", "warm"}), ('tag:"paper"', {"rabi"}), ("tag:paper,draft", {"rabi", "ramsey", "warm"}),
+    ("tag:paper tag:draft", set()), ('tag:"to check"', {"rabi"}), ("-user:alex", {"ramsey", "warm", "shot"}),
+    ("user:alex,bo", {"rabi", "ramsey"}), ("comment:fringes", {"rabi"}),
+    ("is:starred", {"rabi"}), ("-is:starred", {"ramsey", "warm", "shot"}), ("has:tag", {"rabi", "ramsey", "warm"}),
+    ("no:tag", {"shot"}), ("has:comment", {"rabi"}), ("no:project", {"warm", "shot"}),
+    ("has:labels", {"rabi", "ramsey", "warm"}), ("has:user,comment", {"rabi", "ramsey"}),
+    ("has:description", {"rabi", "ramsey"}), ("has:view", set()), ("is:damaged", set()), ("is:unread", set()),
+    ("is:measuring", set()), ("is:copy", set()), ("is:conflict", set()),
+    ("date:2026", {"rabi", "ramsey"}), ("date:2026-03", {"rabi"}), ("date:2026-03-14", {"rabi"}),
+    ("date:>=2026-01-20", {"rabi", "ramsey"}), ("date:>2026-01-20", {"rabi"}), ("date:<2026", {"warm", "shot"}),
+    ("date:<=2025-06-02", {"shot"}), ("date:2025-07..2026-01", {"warm", "ramsey"}), ("date:2026..*", {"rabi", "ramsey"}),
+    ("date:2026-03-14T09:30+01:00", {"rabi"}), ("date:>=2026-03-14T09:30:00+01:00", {"rabi"}),
+    ("date:>2026-03-14T09:30:00+01:00", set()),
+    ("points:5", ALL), ("points:>5", set()), ("points:1..5", ALL), ("points:*..4", set()),
+    ("size:>1GB", set()), ("size:<1GB", ALL),
+    (r"name:/^r.*_0[3-4]\.lbd$/", {"rabi", "ramsey"}), ("name:/shot$/", set()), (r"name:/shot\.lbd$/", {"warm", "shot"}),
+    (r"name:/_shot\.lbd$/", {"shot"}),
+    ("-name:/snapshot/", {"rabi", "ramsey", "shot"}), ("/^ramsey$/", {"ramsey"}), ("/(?-i)^Ramsey$/", {"ramsey"}),
+    ("/(?-i)^ramsey$/", set()), ("value:/^[IQ]$/", {"rabi"}), ("meta.sample:/^A1[0-2]$/", {"rabi"}),
+    ("rabi OR /^warm/", {"rabi", "warm"}), ("tag:/^to /", {"rabi"}),
+])
+def test_each_rule_and_field(lab, q, want):
+    assert found(lab, q) == want, q
+
+
+@pytest.mark.parametrize("q, want", [
+    ("meta.fridge.T_mxc:<50mK", {"rabi", "ramsey"}),            # 12 mK, 0.012 K; not 50 mK, not "about 50 mK"
+    ("meta.fridge.T_mxc:<=50mK", {"rabi", "ramsey", "warm"}),
+    ("meta.fridge.T_mxc:12mK", {"rabi", "ramsey"}), ("meta.fridge.T_mxc:0.012K", {"rabi", "ramsey"}),
+    ("meta.fridge.T_mxc:>0.02K", {"warm"}), ("meta.fridge.T_mxc:10..20mK", {"rabi", "ramsey"}),
+    ("meta.fridge.T_mxc:<50", {"rabi", "ramsey"}),               # plain numbers: 12 and 0.012 (not 50)
+    ("meta.fridge.T_mxc:<50dBm", set()),                         # another unit
+    ("meta.level:<-20dBm", {"warm"}), ("meta.level:<-20mW", set()),
+    ("meta.plain:<50mK", set()), ("meta.plain:12", {"warm"}),    # stored without a unit: only without one
+    ('meta.fridge.T_mxc:"50 mK"', {"warm", "shot"}),             # quoted: text, whole words
+    ("meta.fridge.T_mxc:about", {"shot"}),
+    ("meta.when:>2026-01-01", {"ramsey"}), ("meta.when:2026-01", {"ramsey"}), ("meta.when:<2026-01-20", set()),
+])
+def test_numbers_with_units(lab, q, want):
+    assert found(lab, q) == want, q
+
+
+def test_a_mistake_is_searched_as_text_and_said(lab):
+    p, ix, _ = lab
+    out = ix.list(q="valu:power rabi")
+    assert out["total"] == 0 and out["problems"][0]["message"].startswith("no field 'valu'")
+    assert ix.list(q="points:many")["problems"][0]["as_text"]
+    assert ix.list(q="rabi")["problems"] == []
+
+
+def test_the_old_parameters_still_work_and_join_the_text(lab):
+    p, ix, root = lab
+    assert found(lab, "", tags=["paper"]) == {"rabi"}                    # a tick: that label, not "newspaper"
+    assert found(lab, "", project="Qubit A") == {"rabi", "ramsey"}
+    assert found(lab, "ramsey", project="Qubit A") == {"ramsey"}
+    assert found(lab, "", users=["alex", "bo"], starred=True) == {"rabi"}
+    assert found(lab, "", date="2025") == {"warm", "shot"}
+    assert found(lab, "", folder=str(root / "2025")) == {"warm", "shot"}
+    assert found(lab, f'in:"{(root / "2025").as_posix()}"') == {"warm", "shot"}
+    assert found(lab, f'-in:"{(root / "2025").as_posix()}"') == {"rabi", "ramsey"}
+
+
+def test_facet_counts_leave_out_their_own_field(lab):
+    p, ix, _ = lab
+    f = ix.facets(q="tag:draft date:2026-03")
+    # the tags box: every file of March 2026 (not only the draft ones); the dates: every draft one
+    assert {t["label"]: t["count"] for t in f["tags"]} == {"paper": 1, "to check": 1}
+    assert f["dates"] == {"2026": {"01": {"20": 1}}}
+    assert ix.facets(q="is:starred")["starred"] == 1 and ix.facets(q="is:starred tag:draft")["starred"] == 0
+    assert ix.facets(q="-tag:paper")["tags"] == ix.facets()["tags"]      # a part of its own box: left out too
+    # inside OR it isn't the box's own part: it narrows every box
+    assert sum(t["count"] for t in ix.facets(q="(tag:draft OR rabi)")["tags"]) == 3
+
+
+def test_a_slow_pattern_stops_and_says_how_many_files_were_not_checked(lab):
+    p, ix, _ = lab
+    ix.pattern_seconds = -1.0                           # the time is up before the first file
+    try:
+        out = ix.list(q="/a/")
+    finally:
+        ix.pattern_seconds = library.PATTERN_SECONDS
+    assert out["total"] == 0
+    assert out["problems"] == [{"start": 0, "end": 0, "as_text": False, "message":
+                                "the pattern took too long: 4 files not checked (the list shows what it found; "
+                                "narrow the search with other parts first)"}]
+    assert ix.list(q="/a/")["problems"] == []
+
+
+def test_patterns_run_after_the_other_parts(lab):
+    p, ix, _ = lab
+    seen = []
+    real = ix._functions.pattern
+    ix._functions.pattern = lambda *a: seen.append(a[1]) or real(*a)
+    try:
+        ix._db.close()
+        ix._db = None                                   # connected again: the spy is registered
+        assert found(lab, "/a/ name:ramsey") == {"ramsey"}
+        assert set(seen) == {p["ramsey"]}
+    finally:
+        del ix._functions.pattern
+        ix._db.close()
+        ix._db = None

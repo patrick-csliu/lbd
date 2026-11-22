@@ -230,6 +230,32 @@ def parse_size(text: str) -> Optional[float]:
     return n[0] * SIZE_UNITS[n[1].lower() or "b"]
 
 
+def size_step(text: str) -> Tuple[float, float]:
+    """(bytes, step) of a size as written: `size:10MB` means 10 MB up to under 11 MB, `2.5GB`
+    2.5 up to under 2.6 GB (the size as the Library shows it, to the digits written)."""
+    n = parse_number(text)
+    assert n is not None, text
+    digits = text.strip()[:len(text.strip()) - len(n[1])].strip()
+    decimals = len(digits.split(".", 1)[1]) if "." in digits and "e" not in digits.lower() else 0
+    unit = SIZE_UNITS[n[1].lower() or "b"]
+    return n[0] * unit, 10.0 ** -decimals * unit
+
+
+def without(node: Optional[Node], leave_out) -> Optional[Node]:
+    """The tree without its top-level parts (joined to the rest by AND, alone or after `-`) for
+    which `leave_out(term)` is true: a filter box's counts leave out its own field."""
+    def drop(n: Node) -> bool:
+        t = n.item if isinstance(n, Not) else n
+        return isinstance(t, Term) and bool(leave_out(t))
+
+    if node is None or drop(node):
+        return None
+    if isinstance(node, And) and not node.brackets:
+        kept = [i for i in node.items if not drop(i)]
+        return None if not kept else kept[0] if len(kept) == 1 else And(kept)
+    return node
+
+
 # ---- reading the text ------------------------------------------------------------------------
 
 def parse(text: str) -> Query:

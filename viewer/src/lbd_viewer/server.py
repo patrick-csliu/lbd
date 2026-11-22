@@ -1212,10 +1212,11 @@ def create_app(state: AppState) -> FastAPI:
                      sort: str = Query("date"), order: str = Query("desc"), offset: int = Query(0),
                      limit: int = Query(200), project: str = Query(""), tags: List[str] = Query([]),
                      users: List[str] = Query([]), starred: bool = Query(False), conflicts: bool = Query(False)):
-        """One page of the data files under `folder` (absent: every open folder) whose text has
-        all the words of `q`, made on `date` ("2026", "2026-03", "2026-03-14"), with the labels
-        chosen (`project` and its sub-projects; any of `tags`; any of `users`; `starred`; only
-        `conflicts`), sorted."""
+        """One page of the data files under `folder` (absent: every open folder) matching the
+        search text `q` (search.py) and the separate filters older pages send, joined by AND:
+        made on `date` ("2026", "2026-03", "2026-03-14"), the labels chosen (`project` and its
+        sub-projects; any of `tags`; any of `users`; `starred`; only `conflicts`); sorted. With
+        `problems`: the mistakes in `q` and a pattern that took too long."""
         try:
             out = state.library.list(_library_folder(folder), q, date, sort, order, offset, limit,
                                      project, tags, users, starred, conflicts)
@@ -1226,10 +1227,13 @@ def create_app(state: AppState) -> FastAPI:
         return out
 
     @app.get("/api/library/facets")
-    def library_facets(folder: Optional[str] = Query(None), q: str = Query(""), date: str = Query("")):
+    def library_facets(folder: Optional[str] = Query(None), q: str = Query(""), date: str = Query(""),
+                       project: str = Query(""), tags: List[str] = Query([]), users: List[str] = Query([]),
+                       starred: bool = Query(False), conflicts: bool = Query(False)):
         """The date tree (with counts) of the files listed, the open folders' tree with counts, and
-        the project / users / tags trees, starred, conflicts and missing counts."""
-        return state.library.facets(_library_folder(folder), q, date)
+        the project / users / tags trees, starred, conflicts and missing counts; each box's counts
+        leave out that box's own field from the search."""
+        return state.library.facets(_library_folder(folder), q, date, project, tags, users, starred, conflicts)
 
     @app.get("/api/library/parse")
     def library_parse(q: str = Query("")):

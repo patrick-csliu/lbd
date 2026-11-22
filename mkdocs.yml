@@ -146,6 +146,7 @@ nav:
   - LBD Viewer:
       - viewer/index.md
       - Library: viewer/library.md
+      - Searching the Library: viewer/search.md
       - Explore: viewer/explore.md
       - Folders and files: viewer/folders-and-files.md
       - "Figure: plotting": viewer/plotting.md

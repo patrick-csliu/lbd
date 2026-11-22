@@ -39,7 +39,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
-from . import library_watch, scan, versions
+from . import library_watch, scan, search, versions
 from .library_watch import is_inside
 
 SCHEMA_VERSION = 5     # 5: items and meta tables for the search's fields (plan 22); 4: file_labels (plan 17)
@@ -261,6 +261,354 @@ def _like(word: str) -> str:
     return "%" + word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 
+def _escape_like(text: str) -> str:
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+# ---- the search text as SQL (plan 22): search.py reads the text into a tree; _Sql turns the
+# tree into a condition on `files` with parameters (never text pasted into SQL).
+
+# A whole id alone, or in a line pasted from a CSV ("# id: 0192…"): the file, its copies and the
+# files made from it.
+_ID_LINE = re.compile(r"^\s*#.*?\b([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b\s*$",
+                      re.IGNORECASE)
+PATTERN_SECONDS = 2.0     # the time one search's /patterns/ may take; past it, files are left unchecked
+_TEXT_COLUMNS = {         # each text field's text
+    "name": "files.name", "title": "COALESCE(files.title, '')", "description": "COALESCE(files.description, '')",
+    "comment": "COALESCE(files.comment, '')",
+    "folder": "replace(substr(files.path, 1, length(files.path) - length(files.name)), '\\', '/')",
+}
+_LABEL_COLUMNS = {"project": "COALESCE(files.project, '')", "user": "COALESCE(files.users, '')",
+                  "tag": "COALESCE(files.tags, '')"}
+# everything a plain word searches, one piece per line as written (for patterns and phrases)
+_ALL_LINES = ("(COALESCE(files.pieces, files.name) || char(10) || COALESCE(files.project, '') || "
+              "COALESCE(files.users, '') || COALESCE(files.tags, '') || char(10) || COALESCE(files.comment, ''))")
+_HAS = {
+    "project": "COALESCE(files.project, '') != ''",
+    "user": "replace(COALESCE(files.users, ''), char(10), '') != ''",
+    "tag": "replace(COALESCE(files.tags, ''), char(10), '') != ''",
+    "comment": "COALESCE(files.comment, '') != ''",
+    "description": "COALESCE(files.description, '') != ''",
+    "view": "COALESCE(files.view, 0) = 1",
+}
+_HAS["labels"] = "(files.star = 1 OR " + " OR ".join(_HAS[k] for k in ("project", "user", "tag", "comment")) + ")"
+_IS = {
+    "starred": "files.star = 1", "measuring": "lower(files.name) LIKE '%.lbd.writing'",
+    "copy": "files.copies > 0", "conflict": "files.conflict = 1", "damaged": "files.error IS NOT NULL",
+    "unread": "files.read = 0",
+}
+_DATE_TEXT = "m.text GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]*' AND "    # a metadata text that is a date
+
+
+class _Sql:
+    """One search tree as an SQL condition on `files` (`__call__`) and its parameters (`args`).
+    Every term is 1 or 0, never NULL (columns are COALESCEd), so NOT is exact; only a /pattern/
+    past the time limit is NULL: not checked, so neither found nor left out."""
+
+    def __init__(self) -> None:
+        self.args: List[Any] = []
+
+    def __call__(self, node: "search.Node") -> str:
+        if isinstance(node, search.Term):
+            return self.term(node)
+        if isinstance(node, search.Not):
+            return f"NOT ({self(node.item)})"
+        if isinstance(node, search.Or):
+            return "(" + " OR ".join(self(i) for i in node.items) + ")"
+        # patterns last: the other parts narrow the files first (SQLite checks AND from the left)
+        items = sorted(node.items, key=_has_pattern)
+        return "(" + " AND ".join(self(i) for i in items) + ")"
+
+    def arg(self, value: Any) -> str:
+        self.args.append(value)
+        return "?"
+
+    # -- matching text
+
+    def text(self, column: str, value: str, quoted: bool = False, regex: bool = False, lowered: bool = False) -> str:
+        """`column` matches the value: inside it, its whole words in that order (quoted), or the
+        pattern (on each line). `lowered`: the column holds lowercased text."""
+        if regex:
+            return f"lbd_re({self.arg(value)}, files.path, {column})"
+        if lowered:
+            like = f"{column} LIKE {self.arg('%' + _escape_like(value.lower()) + '%')} ESCAPE '\\'"
+        elif value.isascii():                       # SQLite's LIKE ignores the case of ASCII letters only
+            like = f"{column} LIKE {self.arg('%' + _escape_like(value) + '%')} ESCAPE '\\'"
+        else:
+            like = f"lbd_has({column}, {self.arg(value)})"
+        if quoted:
+            return f"({like} AND lbd_words({self.arg(value)}, {column}))"
+        return like
+
+    def any_of(self, t: "search.Term", one: Callable[[str, bool], str]) -> str:
+        parts = [one(v, q) for v, q in zip(t.values, t.quoted)]
+        return parts[0] if len(parts) == 1 else "(" + " OR ".join(parts) + ")"
+
+    # -- terms
+
+    def term(self, t: "search.Term") -> str:
+        if t.field is None:
+            return self.any_of(t, lambda v, q: self.word(v, q, t.regex))
+        if t.key is not None:
+            return self.meta(t)
+        kind = search.FIELDS[t.field]
+        if t.field in _TEXT_COLUMNS:
+            column = _TEXT_COLUMNS[t.field]
+            fix = (lambda v: v.replace("\\", "/")) if t.field == "folder" and not t.regex else (lambda v: v)
+            return self.any_of(t, lambda v, q: self.text(column, fix(v), q, t.regex))
+        if t.field in ("value", "axis", "unit"):
+            return self.items(t)
+        if t.field == "meta":
+            return self.meta_text(t)
+        if kind == "label":
+            return self.any_of(t, lambda v, q: self.label(t.field, v, q, t.regex))
+        if kind == "folder":
+            return self.any_of(t, lambda v, q: self.folder(v))
+        if kind == "id":
+            column = "COALESCE(files.id, '')" if t.field == "id" else "COALESCE(files.parent_id, '')"
+            return self.any_of(t, lambda v, q: f"{column} LIKE {self.arg(_escape_like(v.lower()) + '%')} ESCAPE '\\'")
+        if kind == "state":
+            if t.field == "is":
+                return self.any_of(t, lambda v, q: _IS[v.lower()])
+            has = self.any_of(t, lambda v, q: _HAS[v.lower()])
+            return has if t.field == "has" else f"NOT ({has})"
+        if kind == "number":
+            return self.compare("files.points", t, [None if n is None else n[0] for n in search.term_numbers(t)])
+        if kind == "size":
+            return self.size(t)
+        return self.date(t, "files.day", "files.sort_time")
+
+    def word(self, value: str, quoted: bool, regex: bool) -> str:
+        """A plain word, phrase or pattern: everything searchable (as before plan 22), or an id."""
+        if regex:
+            return self.text(_ALL_LINES, value, regex=True)
+        text = self.text("(files.searchable || char(10) || files.label_text)", value, lowered=True)
+        if quoted:
+            return f"({text} AND lbd_words({self.arg(value)}, {_ALL_LINES}))"
+        word = value.lower()
+        if _WHOLE_ID.fullmatch(word):              # the file, its copies and the files made from it
+            return f"({text} OR files.id = {self.arg(word)} OR files.parent_id = {self.arg(word)})"
+        if _ID_START.fullmatch(word):               # the start of an id, or a plain word
+            return (f"({text} OR COALESCE(files.id, '') LIKE {self.arg(word + '%')} "
+                    f"OR COALESCE(files.parent_id, '') LIKE {self.arg(word + '%')})")
+        return text
+
+    def items(self, t: "search.Term") -> str:
+        """value: / axis: (a name or label) and unit: (any value's or axis's unit), in `items`."""
+        def one(v: str, q: bool) -> str:
+            if t.field == "unit":
+                return self.text("COALESCE(i.unit, '')", v, q, t.regex)
+            return f"({self.text('i.name', v, q, t.regex)} OR {self.text('COALESCE(i.label, char(0))', v, q, t.regex)})"
+
+        kind = "" if t.field == "unit" else f"i.kind = {self.arg(t.field)} AND "
+        cond = kind + self.any_of(t, one)
+        if t.regex:                                 # per file, after the other parts narrowed them
+            return f"EXISTS (SELECT 1 FROM items i WHERE i.path = files.path AND {cond})"
+        return f"files.path IN (SELECT i.path FROM items i WHERE {cond})"
+
+    def meta_text(self, t: "search.Term") -> str:
+        """meta: any metadata key or value, as text."""
+        def one(v: str, q: bool) -> str:
+            return f"({self.text('m.key', v, q, t.regex)} OR {self.text('COALESCE(m.text, char(0))', v, q, t.regex)})"
+
+        cond = self.any_of(t, one)
+        if t.regex:
+            return f"EXISTS (SELECT 1 FROM meta m WHERE m.path = files.path AND {cond})"
+        return f"files.path IN (SELECT m.path FROM meta m WHERE {cond})"
+
+    def label(self, field: str, value: str, quoted: bool, regex: bool) -> str:
+        """project: / user: / tag:: inside a label's name; quoted: that label and those under it
+        (what a tick in a filter box means)."""
+        column = _LABEL_COLUMNS[field]
+        if regex or not quoted:
+            return self.text(column, value, regex=regex)
+        if field == "project":
+            return (f"({column} = {self.arg(value)} COLLATE NOCASE OR "
+                    f"{column} LIKE {self.arg(_escape_like(value + '/') + '%')} ESCAPE '\\')")
+        return (f"({column} LIKE {self.arg('%' + _escape_like(chr(10) + value + chr(10)) + '%')} ESCAPE '\\' OR "
+                f"{column} LIKE {self.arg('%' + _escape_like(chr(10) + value + '/') + '%')} ESCAPE '\\')")
+
+    def folder(self, value: str) -> str:
+        """in: a folder and the folders inside it."""
+        try:
+            f = str(Path(value).resolve())
+        except (OSError, RuntimeError, ValueError):
+            f = value
+        return f"files.path LIKE {self.arg(_escape_like(f.rstrip(chr(92) + '/') + os.sep) + '%')} ESCAPE '\\'"
+
+    # -- numbers and dates
+
+    def compare(self, column: str, t: "search.Term", numbers: List[Optional[float]]) -> str:
+        """`column` against a term's numbers (any of them for ':'; None: an open end of a range)."""
+        if t.op == "..":
+            lo, hi = numbers
+            parts = ([f"{column} >= {self.arg(lo)}"] if lo is not None else []) + \
+                    ([f"{column} <= {self.arg(hi)}"] if hi is not None else [])
+            return "(" + " AND ".join(parts) + ")" if parts else "1"
+        if t.op != ":":
+            return f"{column} {t.op} {self.arg(numbers[0])}"
+        return "(" + " OR ".join(f"{column} = {self.arg(n)}" for n in numbers) + ")"
+
+    def size(self, t: "search.Term") -> str:
+        """size: in bytes; `size:10MB` is 10 MB up to under 11 MB (as the Library shows sizes)."""
+        if t.op == ":":
+            ors = []
+            for v in t.values:
+                lo, step = search.size_step(v)
+                ors.append(f"(files.size >= {self.arg(lo)} AND files.size < {self.arg(lo + step)})")
+            return "(" + " OR ".join(ors) + ")"
+        return self.compare("files.size", t, [None if v == "*" else search.parse_size(v) for v in t.values])
+
+    def date(self, t: "search.Term", day: str, when: str, guard: str = "") -> str:
+        """A date term: a date without a time on a day text (`day`: "YYYY-MM-DD…"), one with a time
+        on a timestamp (`when`). `guard`: the condition that the text is a date at all."""
+        def bound(v: str, edge: str, op: str) -> str:
+            d = search.parse_date(v)
+            if d.day_start is not None:
+                return f"{guard}{day} {op} {self.arg(d.day_start if edge == 'start' else d.day_end)}"
+            return f"{when} {op} {self.arg(d.time_start if edge == 'start' else d.time_end)}"
+
+        if t.op == "..":
+            lo, hi = t.values
+            parts = ([bound(lo, "start", ">=")] if lo != "*" else []) + ([bound(hi, "end", "<")] if hi != "*" else [])
+            return "(" + " AND ".join(parts) + ")" if parts else "1"
+        if t.op == ":":
+            return "(" + " OR ".join(f"({bound(v, 'start', '>=')} AND {bound(v, 'end', '<')})" for v in t.values) + ")"
+        edge, op = {">": ("end", ">="), ">=": ("start", ">="), "<": ("start", "<"), "<=": ("end", "<")}[t.op]
+        return bound(t.values[0], edge, op)
+
+    # -- one metadata entry
+
+    def meta(self, t: "search.Term") -> str:
+        """meta.<key>: one entry: its text; its number (with a unit: compared in the unit's base, so
+        mK and K compare, and an entry in another unit doesn't match; without a unit: the stored
+        number, whatever its unit); or its date (an ISO text)."""
+        key = f"m.key = {self.arg('.'.join(t.key))} COLLATE NOCASE"
+        if t.regex:
+            cond = self.text("COALESCE(m.text, '')", t.values[0], regex=True)
+            return f"EXISTS (SELECT 1 FROM meta m WHERE m.path = files.path AND {key} AND {cond})"
+        numbers = search.term_numbers(t)
+        if t.op != ":":
+            if all(_is_date(v) for v in t.values):
+                cond = self.date(t, "m.text", "lbd_time(m.text)", guard=_DATE_TEXT)
+            else:
+                cond = self.meta_numbers(t, numbers)
+        else:
+            ors = [self.meta_value(t, v, q, n) for v, q, n in zip(t.values, t.quoted, numbers)]
+            cond = ors[0] if len(ors) == 1 else "(" + " OR ".join(ors) + ")"
+        return f"files.path IN (SELECT m.path FROM meta m WHERE {key} AND {cond})"
+
+    def meta_value(self, t: "search.Term", v: str, quoted: bool, n: Optional[Tuple[float, str]]) -> str:
+        """meta.<key>:v: a number equal to it, a date in it, or text containing it. (The SQL is
+        built in the order it reads: each part adds its parameters as it is written.)"""
+        if quoted or (n is None and not _is_date(v)):
+            return self.text("COALESCE(m.text, '')", v, quoted)
+        if n is not None:
+            equal = self.meta_equal(n)
+            return f"({equal} OR (m.number IS NULL AND {self.text('COALESCE(m.text, char(0))', v)}))"
+        single = search.Term(t.start, t.end, "meta", ":", [v], [False], key=t.key)
+        date = self.date(single, "m.text", "lbd_time(m.text)", guard=_DATE_TEXT)
+        return f"({date} OR {self.text('COALESCE(m.text, char(0))', v)})"
+
+    def meta_equal(self, n: Tuple[float, str]) -> str:
+        number, unit = n
+        if not unit:
+            lo, hi = _around(number)
+            return f"m.number BETWEEN {self.arg(lo)} AND {self.arg(hi)}"
+        exponent, base = search.unit_base(unit)
+        lo, hi = _around(search.scaled(number, exponent))
+        return f"(m.base = {self.arg(base)} AND m.scaled BETWEEN {self.arg(lo)} AND {self.arg(hi)})"
+
+    def meta_numbers(self, t: "search.Term", numbers: List[Optional[Tuple[float, str]]]) -> str:
+        """A comparison or range on an entry's number."""
+        given = [n for n in numbers if n is not None]
+        if not any(u for _, u in given):            # no unit: the stored numbers, whatever their unit
+            return f"(m.number IS NOT NULL AND {self.compare('m.number', t, [None if n is None else n[0] for n in numbers])})"
+        split = [None if n is None else search.unit_base(n[1]) for n in numbers]
+        bases = {s[1] for s in split if s is not None}
+        if len(bases) > 1:
+            return "0"                              # 10mK..20dBm: no entry is in both units
+        values = [None if n is None else search.scaled(n[0], s[0]) for n, s in zip(numbers, split)]
+        return f"(m.base = {self.arg(bases.pop())} AND {self.compare('m.scaled', t, values)})"
+
+
+def _problem(p: "search.Problem") -> Dict[str, Any]:
+    return {"start": p.start, "end": p.end, "message": p.message, "as_text": p.as_text}
+
+
+def _is_date(value: str) -> bool:
+    """A metadata date in the search: `2026-01-15` (a bare year is a number there)."""
+    return value == "*" or ("-" in value and search.parse_date(value) is not None)
+
+
+def _around(x: float) -> Tuple[float, float]:
+    """x give or take what floats can't tell apart (12 mK typed and 0.012 K stored are equal)."""
+    d = abs(x) * 1e-9
+    return x - d, x + d
+
+
+def _has_pattern(node: "search.Node") -> bool:
+    if isinstance(node, search.Term):
+        return node.regex
+    if isinstance(node, search.Not):
+        return _has_pattern(node.item)
+    return any(_has_pattern(i) for i in node.items)
+
+
+class _SqlFunctions:
+    """The Python functions the search's SQL calls (registered on the connection): patterns with
+    a time limit per search, whole words, case-insensitive text beyond ASCII, dates in text."""
+
+    def __init__(self) -> None:
+        self.deadline: Optional[float] = None
+        self.unchecked: set = set()
+        self._patterns: Dict[str, Any] = {}
+        self._words: Dict[str, Any] = {}
+
+    def start(self, seconds: Optional[float]) -> None:
+        """A new search: its patterns may take `seconds` (None: no limit)."""
+        self.deadline = None if seconds is None else time.monotonic() + seconds
+        self.unchecked = set()
+
+    def register(self, db: sqlite3.Connection) -> None:
+        db.create_function("lbd_re", 3, self.pattern)
+        db.create_function("lbd_words", 2, self.words, deterministic=True)
+        db.create_function("lbd_has", 2, lambda text, needle: int(needle.casefold() in (text or "").casefold()),
+                           deterministic=True)
+        db.create_function("lbd_time", 1, _text_time, deterministic=True)
+
+    def pattern(self, pattern: str, path: str, text: Optional[str]) -> Optional[int]:
+        """1 when a line of `text` matches; None when the search's time is up (not checked)."""
+        if self.deadline is not None and time.monotonic() > self.deadline:
+            self.unchecked.add(path)
+            return None
+        rx = self._patterns.get(pattern)
+        if rx is None:
+            rx = self._patterns[pattern] = search.compile_pattern(pattern)
+        return int(any(rx.search(line) for line in (text or "").split("\n")))
+
+    def words(self, phrase: str, text: Optional[str]) -> int:
+        """1 when `text` has the phrase's words, whole and in that order, on one line."""
+        rx = self._words.get(phrase)
+        if rx is None:
+            body = r"[ \t]+".join(re.escape(w) for w in phrase.split())
+            rx = self._words[phrase] = re.compile(r"(?<!\w)" + body + r"(?!\w)", re.IGNORECASE)
+        return int(bool(rx.search(text or "")))
+
+
+def _text_time(text: Optional[str]) -> Optional[float]:
+    """The UTC timestamp of an ISO date and time in a text (this computer's zone when it has
+    none), or None."""
+    if not text:
+        return None
+    t = text.strip()
+    try:
+        when = datetime.fromisoformat(t[:-1] + "+00:00" if t.endswith(("Z", "z")) else t)
+    except ValueError:
+        return None
+    return (when if when.tzinfo else when.astimezone()).timestamp()
+
+
 @dataclass
 class ScanResult:
     """What one check of the folders found: data files new to the index, changed (another
@@ -284,6 +632,8 @@ class LibraryIndex:
         self.roots, self.read_headers = roots, read_headers
         self._summarize = summarize
         self._db: Optional[sqlite3.Connection] = None
+        self._functions = _SqlFunctions()
+        self.pattern_seconds = PATTERN_SECONDS   # how long one search's /patterns/ may take
         self._lock = threading.RLock()           # the connection
         self._scanning = threading.Lock()        # one scan at a time
         self._recent: "deque[Tuple[int, ScanResult]]" = deque(maxlen=20)   # (scans done, result): for check()
@@ -330,6 +680,7 @@ class LibraryIndex:
 
     def _open(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None)
+        self._functions.register(db)              # the search's patterns, words, dates (_SqlFunctions)
         try:
             db.execute("PRAGMA journal_mode=WAL")
             version = db.execute("PRAGMA user_version").fetchone()[0]
@@ -685,61 +1036,60 @@ class LibraryIndex:
 
     # -- what the Library asks
 
-    def _where(self, folder: Optional[str], q: str, date: str, project: str = "", tags: Iterable[str] = (),
-               users: Iterable[str] = (), starred: bool = False, conflicts: bool = False) -> Tuple[str, List[Any]]:
-        clauses, args = [], []
-        if project:                                        # this project and the ones inside it
-            clauses.append("(project = ? OR project LIKE ? ESCAPE '\\')")
-            args += [project, _like(project + "/")[1:]]
-        for key, chosen in (("tags", list(tags)), ("users", list(users))):
-            if chosen:                                     # any of them (OR), each with its sub-labels
-                ors = []
-                for label in chosen:
-                    ors.append(f"({key} LIKE ? ESCAPE '\\' OR {key} LIKE ? ESCAPE '\\')")
-                    args += [_like("\n" + label + "\n"), _like("\n" + label + "/")]
-                clauses.append("(" + " OR ".join(ors) + ")")
-        if starred:
-            clauses.append("star = 1")
-        if conflicts:
-            clauses.append("conflict = 1")
-        if folder:
-            f = str(Path(folder).resolve())
-            clauses.append("(path LIKE ? ESCAPE '\\')")
-            args.append(_like(f.rstrip("\\/") + os.sep)[1:])
-        if date:
-            clauses.append("day LIKE ?")
-            args.append(date + "%")
-        whole_id = _WHOLE_ID.search(q.lower())
-        if whole_id:
-            # an id, also inside a line pasted from a CSV ("# id: 0192…"): the file, its copies
-            # and the files made from it
-            clauses.append("(id = ? OR parent_id = ?)")
-            args += [whole_id.group(0)] * 2
-            q = ""
-        for word in q.lower().split():
-            if _ID_START.fullmatch(word):                # the start of an id, or a plain word
-                clauses.append("((searchable || ' ' || label_text) LIKE ? ESCAPE '\\' OR id LIKE ? OR parent_id LIKE ?)")
-                args += [_like(word), word + "%", word + "%"]
-                continue
-            clauses.append("(searchable || ' ' || label_text) LIKE ? ESCAPE '\\'")
-            args.append(_like(word))
-        return (" WHERE " + " AND ".join(clauses)) if clauses else "", args
+    def _search(self, folder: Optional[str], q: str, date: str = "", project: str = "", tags: Iterable[str] = (),
+                users: Iterable[str] = (), starred: bool = False,
+                conflicts: bool = False) -> Tuple[Optional["search.Node"], List["search.Problem"]]:
+        """The search as one tree (search.py): the separate filters older pages send (`folder`,
+        `date`, labels, starred, conflicts) AND the text `q`; and the text's mistakes."""
+        older = search.parse(search.filters_text(folder, date, project, list(tags), list(users), starred, conflicts))
+        pasted = _ID_LINE.match(q)                 # "# id: 0192…" from a CSV: the id
+        query = search.parse(pasted.group(1).lower() if pasted else q)
+        trees = [t for t in (older.tree, query.tree) if t is not None]
+        tree = None if not trees else trees[0] if len(trees) == 1 else search.And(trees)
+        return tree, query.problems
+
+    @staticmethod
+    def _where(tree: Optional["search.Node"]) -> Tuple[str, List[Any]]:
+        """The search tree as an SQL WHERE clause with its parameters."""
+        if tree is None:
+            return "", []
+        sql = _Sql()
+        cond = sql(tree)
+        return " WHERE " + cond, sql.args
+
+    def _count(self, db: sqlite3.Connection, where: str, args: List[Any]) -> int:
+        self._functions.start(self.pattern_seconds)
+        return db.execute(f"SELECT COUNT(*) FROM files{where}", args).fetchone()[0]
+
+    def _unchecked(self) -> List[Dict[str, Any]]:
+        """The problem when the last search's patterns ran out of time."""
+        n = len(self._functions.unchecked)
+        if not n:
+            return []
+        return [{"start": 0, "end": 0, "as_text": False,
+                 "message": f"the pattern took too long: {n} file{'s' if n != 1 else ''} not checked "
+                            "(the list shows what it found; narrow the search with other parts first)"}]
 
     def list(self, folder: Optional[str] = None, q: str = "", date: str = "", sort: str = "date",
              order: str = "desc", offset: int = 0, limit: int = 200, project: str = "",
              tags: Iterable[str] = (), users: Iterable[str] = (), starred: bool = False,
              conflicts: bool = False) -> Dict[str, Any]:
         """One page of the files under `folder` (None: every open folder) matching the search
-        words (all of them) and the date ("2026", "2026-03" or "2026-03-14"), sorted."""
+        text `q` (search.py: words, fields, OR, …) and the separate filters (the date "2026",
+        "2026-03" or "2026-03-14", labels), sorted; `problems`: the text's mistakes (with their
+        place) and, when patterns took too long, how many files weren't checked."""
         self.last_request = time.monotonic()
         sorts = {**SORTS, **LABEL_SORTS}
         if sort not in sorts:
             raise ValueError(f"sort must be one of {', '.join(sorts)}, not {sort!r}")
         direction = "DESC" if order == "desc" else "ASC"
-        where, args = self._where(folder, q, date, project, tags, users, starred, conflicts)
+        tree, problems = self._search(folder, q, date, project, tags, users, starred, conflicts)
+        where, args = self._where(tree)
         with self._lock:
             db = self._connect()
-            total = db.execute(f"SELECT COUNT(*) FROM files{where}", args).fetchone()[0]
+            total = self._count(db, where, args)
+            unchecked = self._unchecked()
+            self._functions.start(self.pattern_seconds)
             cur = db.execute(f"SELECT {', '.join(ROW_FIELDS)} FROM files{where} "
                              f"ORDER BY {sorts[sort]} {direction}, path LIMIT ? OFFSET ?",
                              args + [max(1, min(limit, 1000)), max(0, offset)])
@@ -749,7 +1099,8 @@ class LibraryIndex:
             r["users"] = [u for u in (r["users"] or "").split("\n") if u]
             r["tags"] = [t for t in (r["tags"] or "").split("\n") if t]
             r["star"] = bool(r["star"])
-        return {"rows": rows, "total": total, "generation": self.generation}
+        return {"rows": rows, "total": total, "generation": self.generation,
+                "problems": [_problem(p) for p in problems] + unchecked}
 
     def row(self, path: str) -> Optional[Dict[str, Any]]:
         """One file's row as `list` gives it (its labels too), or None when the Library doesn't
@@ -804,21 +1155,43 @@ class LibraryIndex:
         return {"files": files, "labelled": labelled,
                 "labels_only_here": {k: sorted(here[k] - elsewhere[k]) for k in here}}
 
-    def facets(self, folder: Optional[str] = None, q: str = "", date: str = "") -> Dict[str, Any]:
+    def facets(self, folder: Optional[str] = None, q: str = "", date: str = "", project: str = "",
+               tags: Iterable[str] = (), users: Iterable[str] = (), starred: bool = False,
+               conflicts: bool = False) -> Dict[str, Any]:
         """The date tree (year → month → day, with counts) of the files under `folder` matching
         the search, the folder tree of every open folder with the number of files below each, and
-        the number of files in all of them (`total`: a folder opened inside another counts once)."""
+        the number of files in all of them (`total`: a folder opened inside another counts once).
+        Each box's counts are for the search without that box's own field (the date tree without
+        `date:`, the tags without `tag:`, …: its top-level parts), so they say what a click there
+        gives."""
         self.last_request = time.monotonic()
-        where, args = self._where(folder, q, "")
+        tree, _ = self._search(folder, q, date, project, tags, users, starred, conflicts)
+
+        def leaving_out(field: str, word: Optional[str] = None) -> Tuple[str, List[Any]]:
+            return self._where(search.without(tree, lambda t: t.field == field and
+                                              (word is None or word in [v.lower() for v in t.values])))
+
+        boxes = {"project": leaving_out("project"), "user": leaving_out("user"), "tag": leaving_out("tag"),
+                 "starred": leaving_out("is", "starred")}
         with self._lock:
             db = self._connect()
+            where, args = leaving_out("date")
+            self._functions.start(self.pattern_seconds)
             days = db.execute(f"SELECT day, COUNT(*) FROM files{where} GROUP BY day", args).fetchall()
             folders = db.execute("SELECT root, folder, COUNT(*) FROM files GROUP BY root, folder").fetchall()
             total = db.execute("SELECT COUNT(*) FROM files").fetchone()[0]
-            conflicts = db.execute(f"SELECT COUNT(*) FROM files{where}{' AND' if where else ' WHERE'} conflict = 1",
-                                   args).fetchone()[0]
-            lw, la = self._where(folder, q, date)
-            labelled = db.execute(f"SELECT project, users, tags, star FROM files{lw}", la).fetchall()
+            where, args = leaving_out("is", "conflict")
+            self._functions.start(self.pattern_seconds)
+            n_conflicts = db.execute(f"SELECT COUNT(*) FROM files{where}{' AND' if where else ' WHERE'} conflict = 1",
+                                     args).fetchone()[0]
+            labelled: Dict[str, list] = {}
+            answers: Dict[Tuple[str, Tuple[Any, ...]], list] = {}    # boxes with the same search: one query
+            for box, (where, args) in boxes.items():
+                if (where, tuple(args)) not in answers:
+                    self._functions.start(self.pattern_seconds)
+                    answers[(where, tuple(args))] = db.execute(
+                        f"SELECT project, users, tags, star FROM files{where}", args).fetchall()
+                labelled[box] = answers[(where, tuple(args))]
         dates: Dict[str, Dict[str, Dict[str, int]]] = {}
         for day, n in days:
             if day:
@@ -828,20 +1201,21 @@ class LibraryIndex:
         for kind, tree in (("project", "projects"), ("users", "users"), ("tags", "tags")):
             for label in self.kept.get(kind, {}):                # kept without a file: shown, with 0
                 _count(trees[tree], label, 0)
-        starred = 0
-        for project, users, tags, star in labelled:
-            starred += 1 if star else 0
-            if project:
-                _count(trees["projects"], project)
-            for u in (users or "").split("\n"):
+        n_starred = sum(1 for *_, star in labelled["starred"] if star)
+        for p, *_ in labelled["project"]:
+            if p:
+                _count(trees["projects"], p)
+        for _, us, *_ in labelled["user"]:
+            for u in (us or "").split("\n"):
                 if u:
                     _count(trees["users"], u)
-            for t in (tags or "").split("\n"):
+        for _, _, ts, _ in labelled["tag"]:
+            for t in (ts or "").split("\n"):
                 if t:
                     _count(trees["tags"], t)
-        return {"dates": dates, "folders": self._folder_tree(folders), "total": total, "conflicts": conflicts,
+        return {"dates": dates, "folders": self._folder_tree(folders), "total": total, "conflicts": n_conflicts,
                 "projects": _label_tree(trees["projects"]), "users": _label_tree(trees["users"]),
-                "tags": _label_tree(trees["tags"]), "starred": starred, "missing": len(self.missing),
+                "tags": _label_tree(trees["tags"]), "starred": n_starred, "missing": len(self.missing),
                 "generation": self.generation}
 
     def _folder_tree(self, counts: List[Tuple[str, str, int]]) -> List[Dict[str, Any]]:

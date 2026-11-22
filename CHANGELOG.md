@@ -384,6 +384,14 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   numbers, dates and sizes, numbers with units, and `/patterns/`; every mistake (an unclosed quote,
   an unknown field, text where a number belongs, a bad pattern, …) is said with its place, and
   that part is searched as plain text.
+- **Search the Library like GitHub**: `rabi -draft` (without), `rabi OR ramsey`, brackets,
+  `"exact words"`, one field (`name:`, `value:`, `axis:`, `unit:`, `tag:`, `user:`, `project:`,
+  `folder:`, `in:`, `date:`, `points:`, `size:`, `is:starred`, `has:view`, `no:tag`, …), one
+  metadata entry (`meta.fridge.T_mxc:<20mK`: numbers with units compared after their prefix, a
+  unit only as the file states it), dates and numbers with `>`, `<=` and ranges (`10..50`), and
+  `/patterns/` (with a 2 s limit that says how many files weren't checked). Mistakes are said in
+  the list's answer (`problems`). The left boxes' counts leave out their own field. The rules:
+  the new page **Searching the Library**.
 - **The Library's index is built again once** after upgrading (it now also keeps each file's values,
   axes and metadata entries, with numbers and units, for searching by field). Until it is done the
   list fills up as files are read; labels are kept.
