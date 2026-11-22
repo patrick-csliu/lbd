@@ -350,6 +350,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **The Figure page doesn't move when you scroll** (plan 22): only the controls scroll; the file's
   line (now one line: name, path, buttons) and the View line with Save view stay visible, and the
   figure stays where it is. File contents is the last part of the controls.
+- **The figure's own edge is visible** (Figure page, Styles preview, plan 22): the area around it is
+  grey instead of white, and the picture has a thin outline and shadow, so its white margin isn't
+  mistaken for the page.
 
 **Documentation**
 

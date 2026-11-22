@@ -15,6 +15,8 @@
   --danger-soft: #fbeaea;
   --warn-soft: #fff6dc;
   --figure-bg: #ffffff;
+  /* around a figure: not white, so the figure's own white edge shows where it ends (plan 22.10c) */
+  --figure-surround: #dde1e6;
   --json-key: #0b5d8f;      /* the JSON box (JsonEditor.tsx): keys, texts, numbers, true / false / null */
   --json-string: #8a4b00;
   --json-number: #1d7a3a;
@@ -44,6 +46,7 @@
   --warn-soft: #3a3320;
   /* figures stay on white: they are print figures */
   --figure-bg: #ffffff;
+  --figure-surround: #2b3036;
   --json-key: #7cc4f0;
   --json-string: #f0b37a;
   --json-number: #8fd99f;
@@ -268,7 +271,9 @@ legend { padding: 0 4px; font-weight: 600; font-size: 12px; color: var(--muted);
 .mini input:not([type=checkbox]):not([type=radio]) { width: 90px; }
 .figure-col { min-width: 0; }
 .figure-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
-.figure { position: relative; background: var(--figure-bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; overflow: auto; min-height: 120px; }
+.figure { position: relative; background: var(--figure-surround); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; overflow: auto; min-height: 120px; }
+/* the picture is exactly the figure (its size when exported): an outline and a shadow show its edge */
+.figure img, .styles-preview .sticky-picture img { box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.22), 0 2px 8px rgba(0, 0, 0, 0.18); }
 /* while a figure is drawn: a badge on it, so nothing around it moves (F-002) */
 .drawing-badge { position: absolute; top: 6px; right: 6px; z-index: 1; padding: 2px 8px; font-size: 12px; color: var(--muted); background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); pointer-events: none; }
 .figure-size { min-width: 11ch; font-variant-numeric: tabular-nums; }
@@ -347,7 +352,8 @@ td.num { font-variant-numeric: tabular-nums; }
 .preview-picks .file-pick { max-width: 18em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .styles-preview { --sticky-top: 12px; --sticky-max: calc(100vh - 110px); margin: 6px 0 14px; max-width: 760px; }
 .styles-preview h3 { margin-top: 0; }
-.styles-preview img { width: 100%; background: var(--figure-bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px; }
+.styles-preview img { width: 100%; }
+.styles-preview .sticky-picture { background: var(--figure-surround); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; }
 
 /* ---- SDK page ---- */
 .sdk-page { max-width: 860px; margin: 0 auto; padding: 18px 18px 60px; }

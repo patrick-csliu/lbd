@@ -50,3 +50,11 @@ def test_file_contents_are_the_last_part_of_the_controls(viewer, new_page):
     fig.locator(".controls-col").evaluate("el => el.scrollTop = el.scrollHeight")
     expect(fig.locator(".controls-col").get_by_text("operator")).to_be_visible()
     assert img.bounding_box() == before
+
+
+def test_the_figure_edge_shows_against_its_surround(viewer, new_page):
+    """Around the figure is not white, and the picture has an outline (plan 22.10c)."""
+    page, fig = open_figure(viewer, new_page, 1440, 900)
+    surround = fig.locator(".figure").evaluate("e => getComputedStyle(e).backgroundColor")
+    assert surround not in ("rgb(255, 255, 255)", "rgba(0, 0, 0, 0)")
+    assert fig.locator(".figure img").evaluate("e => getComputedStyle(e).boxShadow") != "none"
