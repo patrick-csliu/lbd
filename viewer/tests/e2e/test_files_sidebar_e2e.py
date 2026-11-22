@@ -28,7 +28,7 @@ def choose(page: Page, scope: str):
 def library_search(page: Page, text: str):
     page.get_by_role("tab", name="Library", exact=True).click()
     page.get_by_label("Search the files").fill(text)
-    expect(page.locator(".library-status")).to_contain_text(f'"{text}"')
+    expect(page.locator(".library-status .search-chip .chip-text")).to_have_text(text)
 
 
 def test_the_sidebar_sorts_by_name_and_date_in_every_layout(viewer, library_files, new_page):
@@ -63,7 +63,7 @@ def test_the_library_selection_and_stepping_through_it(viewer, library_files, ne
     page.get_by_role("tab", name="Explore", exact=True).click()
     choose(page, "library")
     # the same files as the Library, its filters shown read-only
-    expect(sidebar(page).locator(".files-filters")).to_contain_text('"resonator"')
+    expect(sidebar(page).locator(".files-filters .search-chip")).to_have_text("resonator")
     expect(sidebar(page).locator(".files-row").first).to_contain_text(first)
     # click: shows the file; ↓: the next one
     sidebar(page).locator(".files-row").nth(0).click()
@@ -101,7 +101,7 @@ def test_a_new_browser_tab_starts_with_the_same_filters(viewer, library_files, n
     other = opened.value
     other.get_by_role("tab", name="Figure", exact=True).click()
     sidebar(other).get_by_label("Files listed").select_option("library")
-    expect(sidebar(other).locator(".files-filters")).to_contain_text('"fridge"')
+    expect(sidebar(other).locator(".files-filters .search-chip")).to_have_text("fridge")
     assert "library=" not in other.url                      # taken from the address, then hidden
     # from then on, each tab has its own
     library_search(other, "rabi")

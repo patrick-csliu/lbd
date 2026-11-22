@@ -73,7 +73,8 @@ def test_labels_on_one_and_several_files_filter_and_search(viewer, library_files
     tags.get_by_role("button", name="flux", exact=True).click()                   # again: cleared
     page.locator(".library-labels").get_by_role("tree", name="Project").get_by_role("button", name="Qubit A", exact=True).click()
     expect(rows(page)).to_have_count(1)
-    page.get_by_role("button", name="Any project").click()
+    expect(page.get_by_label("Search the files")).to_have_value('project:"Qubit A"')        # the tick wrote its part
+    page.get_by_role("button", name='Remove project:"Qubit A" from the search').click()   # its chip × unticks it
     page.locator(".library-labels").get_by_label("★ Starred only").check()
     expect(rows(page)).to_have_count(1)
     page.locator(".library-labels").get_by_label("★ Starred only").uncheck()

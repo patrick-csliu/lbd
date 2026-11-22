@@ -368,6 +368,8 @@ export interface LibraryPage {
   rows: LibraryRow[];
   total: number;
   generation: number;
+  /** the search's mistakes, and a pattern that took too long (older viewers: absent) */
+  problems?: SearchProblem[];
 }
 
 export interface LibraryFolder {
@@ -423,17 +425,12 @@ export interface LibraryCheck {
   folders: number;
 }
 
+/** What the Library lists: the search text (every filter is a part of it: the left boxes write
+ *  `in:"…"`, `date:`, `tag:"…"`, `is:starred` … into it, plan 22.4) and the order. */
 export interface LibraryQuery {
-  folder: string | null;
   q: string;
-  date: string;
   sort: LibraryColumn;
   order: "asc" | "desc";
-  project: string;
-  tags: string[];
-  users: string[];
-  starred: boolean;
-  conflicts: boolean;
 }
 
 export type OpenFilesIn = "viewer" | "browser-tab";
@@ -1353,18 +1350,14 @@ export const api = {
   cancelSummary: (path: string) => call<{ ok: boolean }>("POST", "/api/summaries/cancel", { path }),
 
   // ---- Library: the index of the data files under the open folders (library.py)
-  libraryList: (query: LibraryQuery, offset: number, limit: number) => {
-    const qs = new URLSearchParams({ q: query.q, date: query.date, sort: query.sort, order: query.order, offset: String(offset), limit: String(limit) });
-    if (query.folder) qs.set("folder", query.folder);
-    if (query.project) qs.set("project", query.project);
-    for (const t of query.tags) qs.append("tags", t);
-    for (const u of query.users) qs.append("users", u);
-    if (query.starred) qs.set("starred", "true");
-    if (query.conflicts) qs.set("conflicts", "true");
+  /** A page of the files the search finds; `paths`: only among these files (the Recent list). */
+  libraryList: (query: LibraryQuery, offset: number, limit: number, paths?: string[]) => {
+    const qs = new URLSearchParams({ q: query.q, sort: query.sort, order: query.order, offset: String(offset), limit: String(limit) });
+    for (const p of paths ?? []) qs.append("paths", p);
     return call<LibraryPage>("GET", `/api/library/list?${qs.toString()}`);
   },
-  libraryFacets: (folder: string | null, q: string, date = "") =>
-    call<LibraryFacets>("GET", "/api/library/facets", undefined, { ...(folder ? { folder } : {}), q, date }),
+  /** The boxes on the left for a search: each box's counts leave out its own field. */
+  libraryFacets: (q: string) => call<LibraryFacets>("GET", "/api/library/facets", undefined, { q }),
   librarySetLabels: (paths: string[], changes: LabelChanges) =>
     call<{ notes: string[] }>("POST", "/api/library/labels", { paths, ...changes }),
   /** Keep a label although no file has it yet, in an open folder (`root`; default the first). */

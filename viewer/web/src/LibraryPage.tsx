@@ -24,7 +24,11 @@ import {
   Preview,
   PreviewMode,
   SameId,
+  SearchParse,
+  SearchPart,
 } from "./api";
+import { BoxReading, quoted, readBox, samePath, withEdits, withoutPart, withPart, withValues } from "./searchText";
+import { SearchChips, TypedFilters } from "./SearchBox";
 import { docsUrl } from "./help";
 import { FileDetails, FileFacts } from "./FileView";
 import { SortButtons } from "./SortButtons";
@@ -36,7 +40,7 @@ import { useToast } from "./toast";
 import { useFileActions } from "./libraryActions";
 import { PathLine } from "./PathLine";
 import ExportDialog from "./ExportDialog";
-import { Chip, LabelChip } from "./LabelChip";
+import { LabelChip } from "./LabelChip";
 import { Setting } from "./settingsUi";
 import { labelPath, shortLabel } from "./labelText";
 import { whereItGoes } from "./labelPath";
@@ -45,7 +49,7 @@ import { reorder, startResize, useColumnMove } from "./columnDrag";
 import { DRAWER_MEDIA, ONE_PANE_MEDIA, useMedia } from "./useMedia";
 import { useResizable, widestContent } from "./resizable";
 import { SidebarToggle } from "./SidebarToggle";
-import { NO_FILTERS } from "./libraryQuery";
+import { NO_FILTERS, useSearchParse } from "./libraryQuery";
 import { MeasuringStatus } from "./MeasuringStatus";
 import { useDiskVersion } from "./watch";
 import { PAGE, useLibraryRows, useLibraryStatus } from "./libraryRows";
@@ -97,10 +101,14 @@ const HELP_COPIES = docsUrl("viewer/library.html", "copies-and-the-same-measurem
 const CONFLICT_TIP = "Looks like a copy of another file, but the two differ — click for details";
 
 
-/** "2026 › Oct › 14" for a date filter "2026-10-14". */
-function dateLabel(date: string): string {
-  const [y, m, d] = date.split("-");
-  return [y, m && MONTHS[Number(m) - 1], d && String(Number(d))].filter(Boolean).join(" › ");
+/** The path of the first folder in the trees for which `same` holds. */
+function findPath(trees: LibraryFolder[], same: (path: string) => boolean): string | null {
+  for (const t of trees) {
+    if (same(t.path)) return t.path;
+    const inner = findPath(t.children, same);
+    if (inner) return inner;
+  }
+  return null;
 }
 
 function findFolder(trees: LibraryFolder[], path: string): LibraryFolder | null {
@@ -195,32 +203,63 @@ export default function LibraryPage(props: Props) {
 
   // ---- what is listed
   // the filters belong to this browser tab (App): the Files sidebar lists the same files
-  const { folder, q, date, sort, order, project, tags, users, starred, conflicts } = query;
+  // one search state, the text (plan 22.4): the left boxes write their parts into it and show the
+  // parts typed the way they write them (searchText.ts); the server reads it (search.py)
+  const { q, sort, order } = query;
   const patch = (p: Partial<LibraryQuery>) => onQuery((old) => ({ ...old, ...p }));
-  const setFolder = (v: string | null) => patch({ folder: v });
   const setQ = (v: string) => patch({ q: v });
-  const setDate = (v: string) => patch({ date: v });
-  const setProject = (v: string) => patch({ project: v });
-  const setTags = (v: string[]) => patch({ tags: v });
-  const setUsers = (v: string[]) => patch({ users: v });
-  const setStarred = (v: boolean) => patch({ starred: v });
-  const setConflicts = (v: boolean) => patch({ conflicts: v });
   /** every filter off (the sort stays) */
   const clearAll = () => {
     setTyped("");
     onQuery((old) => ({ ...NO_FILTERS, sort: old.sort, order: old.order }));
   };
   const [typed, setTyped] = useState(q); // the search box; `q` follows it a moment after typing stops
+  const typedNow = useRef(typed);
+  typedNow.current = typed;
   useEffect(() => {
     const id = window.setTimeout(() => typed.trim() !== q && setQ(typed.trim()), 200);
     return () => window.clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [typed]);
   useEffect(() => {
-    // the search changed elsewhere (a chip's ×, another page's filters): show it in the box
+    // the search changed elsewhere (a box, a chip's ×, another page's filters): show it in the box
     setTyped((t) => (t.trim() === q ? t : q));
   }, [q]);
   const queryKey = JSON.stringify(query);
+  const { parsed, error: parseError } = useSearchParse(q);
+  const parse = parsed?.text === q ? parsed.parse : null; // (null while the new text is being read)
+  const shownParse = parsed?.parse ?? null; // what the boxes show: the last answer until the new one comes
+  /** Change the search as a box or a chip does: `change` gets the text in the box now (also words
+   *  typed a moment ago) with its parts, and gives the new text. */
+  const editSearch = async (change: (text: string, parts: SearchParse) => string) => {
+    const text = typedNow.current.trim();
+    try {
+      const parts = parsed?.text === text ? parsed.parse : await api.libraryParse(text);
+      const next = change(text, parts).trim();
+      setTyped(next);
+      setQ(next);
+    } catch (e) {
+      toast(`The search couldn't be changed: ${(e as Error).message}`, "error");
+    }
+  };
+  const windows = state.platform === "win32";
+  const boxes = {
+    project: readBox(shownParse, "project"),
+    user: readBox(shownParse, "user"),
+    tag: readBox(shownParse, "tag"),
+    in: readBox(shownParse, "in"),
+    date: readBox(shownParse, "date"),
+    starred: readBox(shownParse, "starred"),
+    conflict: readBox(shownParse, "conflict"),
+  };
+  const date = boxes.date.ticked[0] ?? "";
+  // ★ and ⚠ follow a click at once (a check box can't wait for the server to read the new text)
+  const [wantIs, setWantIs] = useState<{ starred?: boolean; conflict?: boolean }>({});
+  useEffect(() => {
+    if (parse) setWantIs({}); // the new text read: the boxes show it
+  }, [parse]);
+  const starred = wantIs.starred ?? !!boxes.starred.own;
+  const conflicts = wantIs.conflict ?? !!boxes.conflict.own;
 
   // ---- the index: changes (generation), progress
   const { status, generation, refresh } = useLibraryStatus(true);
@@ -231,13 +270,64 @@ export default function LibraryPage(props: Props) {
   useEffect(() => {
     let live = true;
     api
-      .libraryFacets(folder, q, date)
+      .libraryFacets(q)
       .then((f) => live && setFacets(f))
       .catch((e) => live && toast((e as Error).message, "error"));
     return () => {
       live = false;
     };
-  }, [folder, q, date, generation, state.roots, toast]);
+  }, [q, generation, state.roots, toast]);
+  // the folder the search is in (in:"…"), as the folder tree writes it: that folder in the tree
+  const inFolder = boxes.in.ticked[0] ?? null;
+  const treeFolder = (path: string): string => {
+    const seen = facets ? findPath(facets.folders, (p) => samePath(p, path, windows)) : null;
+    return seen ?? path;
+  };
+  const folder = inFolder === null ? null : treeFolder(inFolder);
+
+  // ---- the left boxes write into the search (and untick: remove their part)
+  /** A label clicked in Project, Users or Tags: ticked (any of the ticked ones; one project), ticked
+   *  again: unticked; a crossed-out one (typed -tag:"x"): its part removed. */
+  const pickLabel = (kind: "project" | "user" | "tag", label: string) =>
+    editSearch((text, parts) => {
+      const r = readBox(parts, kind);
+      const crossed = r.crossed.find((c) => c.value === label);
+      if (crossed) return withValues(text, crossed.part, crossed.part.values.filter((v) => v !== label));
+      if (r.own && r.ticked.includes(label)) return withValues(text, r.own, r.ticked.filter((v) => v !== label));
+      const values = kind === "project" ? [label] : [...r.ticked, label];
+      return r.own ? withValues(text, r.own, values) : withPart(text, `${kind}:${values.map(quoted).join(",")}`);
+    });
+  /** The folder tree: a folder (and the ones inside it), or every folder (null). */
+  const setFolder = (f: string | null) =>
+    editSearch((text, parts) => {
+      const own = readBox(parts, "in").own;
+      const written = f === null ? null : `in:${quoted(f)}`;
+      if (own) return withEdits(text, [{ part: own, written }]);
+      return written ? withPart(text, written) : text;
+    });
+  /** The date tree: a year, month or day; "" any date. */
+  const setDate = (d: string) =>
+    editSearch((text, parts) => {
+      const own = readBox(parts, "date").own;
+      const written = d ? `date:${d}` : null;
+      if (own) return withEdits(text, [{ part: own, written }]);
+      return written ? withPart(text, written) : text;
+    });
+  /** ★ Starred only, ⚠ Copies that differ: `is:starred`, `is:conflict`. */
+  const setIs = (word: "starred" | "conflict", on: boolean) => {
+    setWantIs((w) => ({ ...w, [word]: on }));
+    return editSearch((text, parts) => {
+      const own = readBox(parts, word).own;
+      if (on) return own ? text : withPart(text, `is:${word}`);
+      return own ? withoutPart(text, own) : text;
+    });
+  };
+  /** A chip's ×: its part out of the search (the box that showed it unticks). */
+  const removePart = (part: SearchPart) =>
+    editSearch((text, parts) => {
+      const same = parts.parts.find((p) => p.start === part.start && p.text === part.text);
+      return same ? withoutPart(text, same) : text;
+    });
 
   // ---- the rows: pages of PAGE rows, asked for when they come into view
   const scroller = useRef<HTMLDivElement>(null);
@@ -629,9 +719,9 @@ export default function LibraryPage(props: Props) {
   // ---- the status line
   const shownFolder = folder && facets ? findFolder(facets.folders, folder) : null;
   const all = folder ? shownFolder?.count : facets?.folders.reduce((n, f) => n + f.count, 0);
-  const filtered = !!(q || date || project || tags.length || users.length || starred || conflicts);
-  // the filters chosen on the left (not the search: it is in view), on the Filters button
-  const filterCount = (folder ? 1 : 0) + (date ? 1 : 0) + (project ? 1 : 0) + tags.length + users.length + (starred ? 1 : 0) + (conflicts ? 1 : 0);
+  const filtered = !!q;
+  // the filters of the search (its parts with a field), on the button that shows the boxes
+  const filterCount = parse ? parse.parts.filter((p) => p.field !== null).length : 0;
   const gridColumns = gridTemplate(columns, widths);
 
   return (
@@ -657,8 +747,9 @@ export default function LibraryPage(props: Props) {
           roots={state.roots}
           facets={facets}
           folder={folder}
+          typed={boxes.in.typed}
           onFolder={(f) => {
-            patch({ folder: f, date: "" });
+            setFolder(f);
             setFiltersOpen(false);
           }}
           onRootsChanged={onRootsChanged}
@@ -669,6 +760,7 @@ export default function LibraryPage(props: Props) {
         <DateTree
           dates={facets?.dates ?? {}}
           date={date}
+          typed={boxes.date.typed}
           onDate={(d) => {
             setDate(d);
             setFiltersOpen(false);
@@ -676,16 +768,12 @@ export default function LibraryPage(props: Props) {
         />
         <LabelFilters
           facets={facets}
-          project={project}
-          tags={tags}
-          users={users}
+          boxes={boxes}
           starred={starred}
           conflicts={conflicts}
-          onProject={setProject}
-          onTags={setTags}
-          onUsers={setUsers}
-          onStarred={setStarred}
-          onConflicts={setConflicts}
+          onPick={pickLabel}
+          onStarred={(on) => setIs("starred", on)}
+          onConflicts={(on) => setIs("conflict", on)}
           onMissing={() => setShowMissing(true)}
           manage={manage}
         />
@@ -706,49 +794,11 @@ export default function LibraryPage(props: Props) {
         </div>
         <div className="library-status small" role="status">
           <span>
-            {total === null ? "…" : filtered && all !== undefined ? `${total} of ${all} files` : `${total} file${total === 1 ? "" : "s"}`}
+            {total === null ? "…" : filtered && all !== undefined && total !== all ? `${total} of ${all} files` : `${total} file${total === 1 ? "" : "s"}`}
           </span>
-          {folder && (
-            <Chip removeLabel="Show all folders" onRemove={() => setFolder(null)}>
-              Folder: {shownFolder?.name ?? baseName(folder)}
-            </Chip>
-          )}
-          {date && (
-            <Chip removeLabel="Any date" onRemove={() => setDate("")}>
-              Date: {dateLabel(date)}
-            </Chip>
-          )}
-          {q && (
-            <Chip
-              removeLabel="Clear the search"
-              onRemove={() => {
-                setTyped("");
-                setQ("");
-              }}
-            >
-              Search: "{q}"
-            </Chip>
-          )}
-          {project && (
-            <LabelChip prefix="project" label={project} removeLabel="Any project" onRemove={() => setProject("")} />
-          )}
-          {users.map((u) => (
-            <LabelChip key={"u" + u} prefix="user" label={u} removeLabel={`Not only user ${u}`} onRemove={() => setUsers(users.filter((x) => x !== u))} />
-          ))}
-          {tags.map((t) => (
-            <LabelChip key={"t" + t} prefix="tag" label={t} removeLabel={`Not only tag ${t}`} onRemove={() => setTags(tags.filter((x) => x !== t))} />
-          ))}
-          {starred && (
-            <Chip removeLabel="Starred or not" onRemove={() => setStarred(false)}>
-              ★ starred
-            </Chip>
-          )}
-          {conflicts && (
-            <Chip removeLabel="All files, not only copies that differ" onRemove={() => setConflicts(false)}>
-              ⚠ copies that differ
-            </Chip>
-          )}
-          {(filtered || folder) && (
+          <SearchChips parts={parse?.parts ?? []} onRemove={removePart} />
+          {parseError && <span className="warn">{parseError}</span>}
+          {filtered && (
             <button className="link small" onClick={clearAll}>
               Clear all
             </button>
@@ -798,7 +848,7 @@ export default function LibraryPage(props: Props) {
         {!!facets?.conflicts && !conflicts && (
           <div className="library-conflicts" role="note">
             ⚠ {facets.conflicts} files look like copies of each other but differ.{" "}
-            <button className="link" onClick={() => setConflicts(true)}>
+            <button className="link" onClick={() => setIs("conflict", true)}>
               Show them
             </button>
           </div>
@@ -1075,7 +1125,11 @@ export default function LibraryPage(props: Props) {
                     row={selectedRow}
                     generation={generation}
                     onShow={(path) => {
-                      patch({ folder: null, conflicts: false });
+                      // the other copy may be in another folder: every folder, not only copies that differ
+                      editSearch((text, parts) => {
+                        const own = [readBox(parts, "in").own, readBox(parts, "conflict").own];
+                        return withEdits(text, own.filter((p): p is SearchPart => !!p).map((part) => ({ part, written: null })));
+                      });
                       setChosen([path]);
                       onSelect(path);
                     }}
@@ -1108,6 +1162,7 @@ function LibraryFolders({
   roots,
   facets,
   folder,
+  typed,
   onFolder,
   onRootsChanged,
   platform,
@@ -1119,6 +1174,8 @@ function LibraryFolders({
   roots: string[];
   facets: LibraryFacets | null;
   folder: string | null;
+  /** parts of the search about folders this tree can't show (typed: "+ 1 typed filter") */
+  typed: number;
   onFolder: (f: string | null) => void;
   onRootsChanged: (roots: string[]) => void;
   platform: string;
@@ -1247,7 +1304,9 @@ function LibraryFolders({
   return (
     <div className="library-folders">
       <div className="panel-head">
-        <h2>Folders</h2>
+        <h2>
+          Folders <TypedFilters count={typed} />
+        </h2>
         <div className="actions">
           <button onClick={() => setAdding((a) => !a)} aria-expanded={adding}>
             + Add folder
@@ -1306,7 +1365,7 @@ function guide(depth: number): CSSProperties {
 
 // ---- left: the date tree (year → month → day), from each file's `created`
 
-function DateTree({ dates, date, onDate }: { dates: LibraryFacets["dates"]; date: string; onDate: (d: string) => void }) {
+function DateTree({ dates, date, typed, onDate }: { dates: LibraryFacets["dates"]; date: string; typed: number; onDate: (d: string) => void }) {
   const [open, setOpen] = useState<Set<string>>(new Set());
   // the chosen date's year and month are unfolded
   useEffect(() => {
@@ -1328,7 +1387,9 @@ function DateTree({ dates, date, onDate }: { dates: LibraryFacets["dates"]; date
   return (
     <div className="library-dates">
       <div className="panel-head">
-        <h2>Date</h2>
+        <h2>
+          Date <TypedFilters count={typed} />
+        </h2>
         {date && (
           <button className="link small" onClick={() => onDate("")}>
             Any date
@@ -1820,7 +1881,7 @@ export function PreviewSettings({ settings, onSettings }: { settings: LibrarySet
   const choose = (chosen: PreviewMode) => {
     if (chosen !== "all" || settings.previews === "all") return void apply(chosen);
     api
-      .libraryFacets(null, "")
+      .libraryFacets("")
       .then((f) => f.total)
       .catch(() => null)
       .then((total) =>
@@ -1904,22 +1965,20 @@ export const DRAG_FILES = "application/x-lbd-files";
 
 function LabelFilters(props: {
   facets: LibraryFacets | null;
-  project: string;
-  tags: string[];
-  users: string[];
+  /** what each box shows of the search (searchText.ts readBox) */
+  boxes: Record<"project" | "user" | "tag" | "starred" | "conflict", BoxReading>;
+  /** ★ Starred only and ⚠ Copies that differ ticked (at once after a click) */
   starred: boolean;
   conflicts: boolean;
-  onProject: (p: string) => void;
-  onTags: (t: string[]) => void;
-  onUsers: (u: string[]) => void;
+  /** a label clicked: ticked, unticked, or its crossed-out part removed */
+  onPick: (kind: "project" | "user" | "tag", label: string) => void;
   onStarred: (s: boolean) => void;
   onConflicts: (c: boolean) => void;
   onMissing: () => void;
   manage: LabelManagement;
 }) {
-  const { facets, project, tags, users, starred, conflicts, manage } = props;
-  const many = (list: string[], set: (l: string[]) => void) => (label: string) =>
-    set(list.includes(label) ? list.filter((x) => x !== label) : [...list, label]);
+  const { facets, boxes, manage } = props;
+  const { starred, conflicts } = props;
   const [find, setFind] = useState("");
   const [folded, setFolded] = useState<LabelKind[]>(() => {
     try {
@@ -1943,7 +2002,9 @@ function LabelFilters(props: {
   return (
     <div className="library-labels">
       <div className="panel-head">
-        <h2>Labels</h2>
+        <h2>
+          Labels <TypedFilters count={boxes.starred.typed + boxes.conflict.typed} />
+        </h2>
       </div>
       <div className="library-label-switches">
         <label className="check">
@@ -1967,9 +2028,9 @@ function LabelFilters(props: {
           <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find a label…" aria-label="Find a label" />
         </div>
       )}
-      <LabelTree kind="project" title="Project" empty="No projects yet" nodes={facets?.projects ?? []} chosen={project ? [project] : []} onPick={(l) => props.onProject(project === l ? "" : l)} manage={manage} {...foldProps("project")} />
-      <LabelTree kind="users" title="Users" empty="No users yet" nodes={facets?.users ?? []} chosen={users} onPick={many(users, props.onUsers)} manage={manage} {...foldProps("users")} />
-      <LabelTree kind="tags" title="Tags" empty="No tags yet" nodes={facets?.tags ?? []} chosen={tags} onPick={many(tags, props.onTags)} manage={manage} {...foldProps("tags")} />
+      <LabelTree kind="project" title="Project" empty="No projects yet" nodes={facets?.projects ?? []} box={boxes.project} onPick={(l) => props.onPick("project", l)} manage={manage} {...foldProps("project")} />
+      <LabelTree kind="users" title="Users" empty="No users yet" nodes={facets?.users ?? []} box={boxes.user} onPick={(l) => props.onPick("user", l)} manage={manage} {...foldProps("users")} />
+      <LabelTree kind="tags" title="Tags" empty="No tags yet" nodes={facets?.tags ?? []} box={boxes.tag} onPick={(l) => props.onPick("tag", l)} manage={manage} {...foldProps("tags")} />
     </div>
   );
 }
@@ -1984,7 +2045,7 @@ function LabelTree({
   title,
   empty,
   nodes,
-  chosen,
+  box,
   onPick,
   manage,
   find,
@@ -1995,7 +2056,8 @@ function LabelTree({
   title: string;
   empty: string;
   nodes: LabelNode[];
-  chosen: string[];
+  /** what this box shows of the search: ticked labels, crossed-out ones (⊘), typed parts it can't show */
+  box: BoxReading;
   onPick: (label: string) => void;
   manage: LabelManagement;
   /** the "Find a label" text: only matching labels (and the ones they are in) are shown */
@@ -2043,7 +2105,9 @@ function LabelTree({
   // a label is shown when it, or a label inside it, matches the "Find a label" text; found ones are unfolded
   const needle = find.trim().toLowerCase();
   const matches = (n: LabelNode): boolean => !needle || n.label.toLowerCase().includes(needle) || n.children.some(matches);
-  const holdsChosen = (n: LabelNode): boolean => chosen.some((c) => c === n.label || c.startsWith(n.label + "/"));
+  const chosen = box.ticked;
+  const crossed = box.crossed.map((c) => c.value);
+  const holdsChosen = (n: LabelNode): boolean => [...chosen, ...crossed].some((c) => c === n.label || c.startsWith(n.label + "/"));
   const isOpen = (n: LabelNode) => (needle ? n.children.some(matches) : open.has(n.label));
   /** At most SHOWN rows per level (the most used, kept A→Z; chosen ones always), then "Show N more…". */
   const level = (list: LabelNode[], parent: string, depth: number): ReactNode[] => {
@@ -2086,9 +2150,14 @@ function LabelTree({
         ) : (
           <span className="twisty" />
         )}
-        <button className="link folder-name" onClick={() => onPick(n.label)}>
+        <button
+          className={"link folder-name" + (crossed.includes(n.label) ? " crossed" : "")}
+          onClick={() => onPick(n.label)}
+          title={crossed.includes(n.label) ? `Without this ${word} (typed in the search) — click to remove that part` : undefined}
+        >
           {chosen.includes(n.label) && <span className="tree-check" aria-hidden="true">✓ </span>}
-          {n.name}
+          {crossed.includes(n.label) && <span className="tree-without" aria-hidden="true">⊘ </span>}
+          <span className="label-name">{n.name}</span>
         </button>
         <span className="count">{n.count}</span>
       </div>
@@ -2114,16 +2183,20 @@ function LabelTree({
             {title}
             <span className="label-tree-count">· {total}</span>
           </button>
+          <TypedFilters count={box.typed} />
         </h3>
         <button className="link small label-new" onClick={() => manage.create(kind)} aria-label={`New ${title.toLowerCase()}`} title={`A new ${word}, kept even before a file has it`}>
           + New
         </button>
       </div>
       {hidden ? (
-        chosen.length > 0 && (
+        chosen.length + crossed.length > 0 && (
           <div className="label-tree-chosen">
             {chosen.map((c) => (
               <LabelChip key={c} label={c} max={30} removeLabel={`Not only ${word} ${c}`} onRemove={() => onPick(c)} />
+            ))}
+            {crossed.map((c) => (
+              <LabelChip key={"⊘" + c} prefix="⊘" label={c} max={30} removeLabel={`Not without ${word} ${c}`} onRemove={() => onPick(c)} />
             ))}
           </div>
         )

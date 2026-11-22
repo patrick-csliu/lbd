@@ -218,7 +218,7 @@ export function SettingsDialog({
   const askReadHeaders = (on: boolean) => {
     if (!on) return setReadHeaders(false);
     api
-      .libraryFacets(null, "")
+      .libraryFacets("")
       .then((f) => f.total)
       .catch(() => null)
       .then((total) =>

@@ -1537,7 +1537,7 @@ function FileLabels({ path }: { path: string }) {
   const [login, setLogin] = useState("");
   const load = useCallback(() => {
     api.libraryFile(path).then((f) => setRow(f.row)).catch((e) => toast((e as Error).message, "error"));
-    api.libraryFacets(null, "").then(setFacets).catch(() => setFacets(null));
+    api.libraryFacets("").then(setFacets).catch(() => setFacets(null));
   }, [path, toast]);
   useEffect(() => {
     load();

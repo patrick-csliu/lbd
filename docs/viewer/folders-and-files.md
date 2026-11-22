@@ -14,12 +14,18 @@ going back to the [Library](library.md).
 5. **◧‹** hides the sidebar; **◧›** at the left of the tab row shows it again.
 
 - **Library selection** (always there): the Library's list with this browser tab's filters
-  (folder, date, search, labels) and sort. The filters show above the list, read-only;
-  **Edit ↗** goes to the Library to change them. So: narrow the files down once in the Library,
-  then go through them in Explore or Figure.
+  (its search, with the folder, date and labels chosen on the left written into it) and sort.
+  The parts of that search show above the list as chips, read-only; **Edit ↗** goes to the
+  Library to change them. So: narrow the files down once in the Library, then go through them
+  in Explore or Figure.
 - **Search in these files…** narrows the sidebar's list only; it never changes the Library's
-  filters. It takes the same syntax as the Library's search: see
-  [Searching the Library](search.md).
+  search. It takes the same syntax as the Library's search (see
+  [Searching the Library](search.md)), and both must match: `-draft` here lists the Library
+  selection without the files with "draft". (When either search has an `OR`, it is kept apart in
+  brackets, so `a OR b` in the Library and `c` here mean `(a OR b) c`.)
+- In the **Recent** list the search works the same way, among the files opened lately. It can
+  only find files in the Library's open folders: when some recent files are elsewhere, the
+  sidebar says how many.
 - **Click** a file to look at it, **double-click** (or Enter) to keep it open. **↑ ↓** step
   through the list, showing each file in turn. **Space** stars it; **right-click** gives the
   same menu as in the Library (star, tags, project, open, show in folder, rename, …).
@@ -52,7 +58,7 @@ follows the Library's.
 | **Recent** | the data files you opened lately in this browser tab, newest first |
 
 A new browser tab made from this one (a file's **Open in new browser tab**, or a tab's **Move
-to a new browser tab**) starts with the same Library filters; after that each tab has its own.
+to a new browser tab**) starts with the same Library search; after that each tab has its own.
 **Move to Page N** leaves that page's filters as they are.
 
 In a window narrower than about 1280 pixels the sidebar slides over the plot when you click

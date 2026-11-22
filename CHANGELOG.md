@@ -401,6 +401,17 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   takes about 50 ms here (the search runs once per page of the list; long texts are stored after
   the columns a search reads). For developers: the SQL is checked against a Python reference of
   the same rules over random searches (`test_search_differential.py`).
+- **The left boxes write into the search, and show what is typed** (Library): ticking a tag puts
+  `tag:"paper"` in the search box (two tags in one box: `tag:"paper","draft"`, any of them), the
+  folder tree `in:"<folder>"`, the date tree `date:2026-03`, ★ `is:starred`, ⚠ `is:conflict`;
+  unticking removes it. The other way round, a part typed the way a click writes it ticks its box;
+  `-tag:"old"` shows *old* crossed out (⊘, a click removes it); a part a box can't show (part of a
+  name, a range, inside `OR` or brackets) leaves the box as it is and its heading says **+ 1 typed
+  filter**. The line under the search shows every part as a chip with ×. A browser tab's kept
+  filters and a new browser tab's handed-over ones are read once as the same search text. The
+  Files sidebar's search joins the Library's by AND (in brackets when either has an `OR`), and its
+  **Recent** list is searched by the viewer with the same rules (files outside the open folders
+  can't be found; the sidebar says so).
 - **The Library's index is built again once** after upgrading (it now also keeps each file's values,
   axes and metadata entries, with numbers and units, for searching by field). Until it is done the
   list fills up as files are read; labels are kept.

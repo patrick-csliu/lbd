@@ -10,7 +10,9 @@ import { useToast } from "./toast";
 import ExportDialog from "./ExportDialog";
 import { useFileActions } from "./libraryActions";
 import { PAGE, useLibraryRows, useLibraryStatus } from "./libraryRows";
-import { NO_FILTERS } from "./libraryQuery";
+import { NO_FILTERS, useSearchParse } from "./libraryQuery";
+import { andTexts, isInside } from "./searchText";
+import { SearchChips } from "./SearchBox";
 import FolderPanel from "./FolderPanel";
 
 /**
@@ -95,26 +97,27 @@ export default function FilesSidebar(props: Props) {
       ) : scope === "recent" ? (
         <RecentList {...props} paths={recent} />
       ) : (
-        <LibraryList {...props} query={scope === "starred" ? { ...NO_FILTERS, starred: true } : query} showFilters={scope === "library"} />
+        <LibraryList {...props} query={scope === "starred" ? { ...NO_FILTERS, q: "is:starred" } : query} showFilters={scope === "library"} />
       )}
     </div>
   );
 }
 
-/** The filters of the Library selection, read-only, with Edit ↗ to change them in the Library. */
+/** The Library's search (the Library selection), read-only, with Edit ↗ to change it in the Library. */
 function FilterChips({ query, onEdit }: { query: LibraryQuery; onEdit: () => void }) {
-  const chips: string[] = [];
-  if (query.folder) chips.push(baseName(query.folder));
-  if (query.date) chips.push(query.date);
-  if (query.q) chips.push(`"${query.q}"`);
-  if (query.project) chips.push(`project ${query.project}`);
-  for (const u of query.users) chips.push(`user ${u}`);
-  for (const t of query.tags) chips.push(`tag ${t}`);
-  if (query.starred) chips.push("★ starred");
-  if (query.conflicts) chips.push("⚠ copies that differ");
+  const { parsed, error } = useSearchParse(query.q);
+  const parts = parsed?.text === query.q ? parsed.parse.parts : null;
   return (
     <div className="files-filters small">
-      {chips.length ? chips.map((c) => <span key={c} className="chip">{c}</span>) : <span className="muted">All files in the Library</span>}
+      {!query.q.trim() ? (
+        <span className="muted">All files in the Library</span>
+      ) : parts ? (
+        <SearchChips parts={parts} />
+      ) : (
+        <span className="chip" title={error ?? undefined}>
+          {query.q}
+        </span>
+      )}
       <button className="link" onClick={onEdit} title="Change the filters in the Library">
         Edit ↗
       </button>
@@ -144,8 +147,8 @@ function LibraryList(props: Props & { showFilters: boolean }) {
   const [ownSort, setOwnSort] = useState<{ sort: LibraryColumn; order: "asc" | "desc" } | null>(() => loadSort());
   useEffect(() => saveSort(ownSort), [ownSort]);
   const sorted = ownSort ? { sort: ownSort.sort, order: ownSort.order } : {};
-  // the sidebar's words narrow the Library's search (all words must match)
-  const shownQuery: LibraryQuery = { ...(words ? { ...query, q: [query.q, words].filter(Boolean).join(" ") } : query), ...sorted };
+  // the sidebar's search narrows the Library's (both must match: joined by AND)
+  const shownQuery: LibraryQuery = { ...query, q: andTexts(query.q, words), ...sorted };
   const [widths, setWidths] = useState<Record<string, number>>(() => loadWidths());
   const setSetting = (changes: Partial<LibrarySettings>) =>
     api
@@ -457,7 +460,32 @@ function RecentList(props: Props & { paths: string[] }) {
   const { paths, activePath, onSelect, onOpen, state } = props;
   const toast = useToast();
   const [typed, words, setTyped] = useNarrowing();
-  const shown = words ? paths.filter((p) => words.toLowerCase().split(/\s+/).every((w) => p.toLowerCase().includes(w))) : paths;
+  // searched by the server, among these paths (the same rules as the Library's search), kept in
+  // the order they were opened; the server knows only the files of the open folders
+  const [found, setFound] = useState<{ words: string; paths: Set<string> } | null>(null);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const pathsKey = paths.join("\n");
+  useEffect(() => {
+    if (!words || !paths.length) return setFound(null);
+    let live = true;
+    api
+      .libraryList({ q: words, sort: "date", order: "desc" }, 0, Math.max(1, paths.length), paths)
+      .then((r) => {
+        if (!live) return;
+        setFound({ words, paths: new Set(r.rows.map((row) => row.path)) });
+        setSearchError(null);
+      })
+      .catch((e) => live && setSearchError((e as Error).message));
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [words, pathsKey]);
+  const searching = !!words && !!paths.length;
+  // (while the answer comes, the last one stays)
+  const shown = !searching || !found ? paths : paths.filter((p) => found.paths.has(p));
+  const roots = state.roots;
+  const outside = paths.filter((p) => !roots.some((r) => isInside(p, r, state.platform === "win32"))).length;
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const rowMenu = (e: MouseEvent | KeyboardEvent, path: string) => {
@@ -483,6 +511,12 @@ function RecentList(props: Props & { paths: string[] }) {
   return (
     <>
       <input className="filter" type="search" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Search in these files…" aria-label="Search in these files" />
+      {searchError && <div className="error-box small">The search didn't answer: {searchError}</div>}
+      {searching && outside > 0 && (
+        <p className="files-note small" role="note">
+          {outside === 1 ? "1 file here is" : `${outside} files here are`} outside the Library's folders: the search can't find {outside === 1 ? "it" : "them"}.
+        </p>
+      )}
       <div className="files-list" tabIndex={0} role="listbox" aria-label="Files opened lately" onKeyDown={onKey}>
         {shown.map((p) => (
           <div

@@ -53,17 +53,18 @@ def test_folders_dates_and_search_filter_the_list(viewer, library_files, new_pag
     here = page.evaluate("new Date('2026-03-14T23:30:00+08:00').toLocaleString('sv-SE').slice(0, 16)")
     expect(lib_row(page, "Late resonator sweep")).to_contain_text(here)
     expect(lib_row(page, "Late resonator sweep")).not_to_contain_text("+08")
-    expect(status(page)).to_contain_text("2026 › Mar › 14")
+    expect(status(page)).to_contain_text("date: 2026-03-14")                    # the date tree wrote it into the search
+    expect(page.get_by_label("Search the files")).to_have_value("date:2026-03-14")
     page.get_by_role("button", name="Any date").first.click()
     # search: words in the description, a metadata value
     box = page.get_by_label("Search the files")
     box.fill("re-cooling")
-    expect(status(page)).to_contain_text('"re-cooling"')
+    expect(status(page).locator(".search-chip .chip-text")).to_have_text("re-cooling")
     expect(status(page)).to_contain_text(re.compile(r"\d+ of \d+ files"))
     n = int(re.search(r"(\d+) of", status(page).inner_text()).group(1))
     assert 0 < n < every_file(viewer)
     box.fill("alice")                                                     # meta: operator = Alice
-    expect(status(page)).to_contain_text('"alice"')
+    expect(status(page).locator(".search-chip .chip-text")).to_have_text("alice")
     expect(rows(page).first).to_be_visible()
 
 

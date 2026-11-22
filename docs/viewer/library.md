@@ -16,16 +16,36 @@ select described on the right.
 2. **Dates:** year → month → day, with the number of files on each. Click one to see only those
    files; click it again to see all dates.
 3. **Search:** type words to find files that contain all of them, in their name, description,
-   value and axis names and units, or metadata (keys and values). The line below says what is
-   shown, e.g. "37 of 412 files · Date: 2026 › Mar · Search: "resonator"", with an **×** for each
-   filter and **Clear all**. The search also takes fields, "without", "or" and comparisons
-   (`tag:paper -user:alex`, `points:>1000`): see [Searching the Library](search.md).
+   value and axis names and units, or metadata (keys and values). The search also takes fields,
+   "without", "or" and comparisons (`tag:paper -user:alex`, `points:>1000`): see
+   [Searching the Library](search.md). The line below says what is shown, e.g. "37 of 412 files",
+   with a **chip** for each part of the search (`date: 2026-03`, `without user: alex`,
+   `points > 1000`); its **×** removes that part from the text. **Clear all** empties the search.
 4. **The list:** one row per data file, newest first. Click a column title to sort by it; click
    again to reverse. Right-click the titles to choose the columns (see [Columns](#columns)).
 
 5. **The selected file:** see [The selected file](#the-selected-file).
 
-The folders, dates and labels on the left are the **filters**. Their sidebar hides with the
+The folders, dates and labels on the left are the **filters**. **They write into the search**: a
+click puts the part you could also type into the search box, and a second click takes it out
+again, so the box always shows everything the list is narrowed by.
+
+| Click | Writes |
+|---|---|
+| a folder | `in:"D:\Data\2026"` (that folder and the folders inside it; **All folders** removes it) |
+| a year, month or day | `date:2026`, `date:2026-03`, `date:2026-03-14` |
+| a project, user or tag | `project:"Qubit A"`, `user:"alex"`, `tag:"paper"`; a second tag in the box: `tag:"paper","draft"` (any of them) |
+| ★ Starred only | `is:starred` |
+| ⚠ Copies that differ | `is:conflict` |
+
+It works the other way round too: a part you type the way a click writes it ticks its box
+(`tag:"paper"` ticks *paper*, `in:"D:/Data/2026"` selects that folder). A label typed as
+"without" (`-tag:"old"`) shows crossed out, **⊘ old**; clicking it removes that part. A part a
+box can't show (`tag:pap`, part of a name; `date:>=2026-01-15`, a range; anything inside `OR` or
+brackets) leaves the box as it is, and its heading says **+ 1 typed filter**. The counts in each
+box are for the rest of the search, so they say what a click there would give.
+
+Their sidebar hides with the
 ◧‹ button at the top of it, and comes back with ◧› at the edge of the list (the number on it
 counts the filters in use while they are hidden). Drag the sidebar's edge, or the edge of the
 selected file, to make them wider or narrower (double-click the sidebar's edge: fit the longest
@@ -293,7 +313,8 @@ everything under `Qubit A/…`.
   label them in the right column ("5 of 12" shows a label only some of them have) or with the
   right-click menu. **Space** stars or unstars the selected files.
 - **Filter** with the boxes on the left (Project, Users, Tags, ★ Starred only): several choices
-  in one box show files with any of them; choices in different boxes must all match. Search also
+  in one box show files with any of them; choices in different boxes must all match. Each choice
+  is written into the search (`tag:"paper","draft"`, see the filters at the top of this page). Search also
   finds labels and comments.
 - **Many labels:** each heading (Project · 12, Users · 300 …) says how many there are, stays at
   the top while its labels scroll by, and folds its section away with a click (this browser
