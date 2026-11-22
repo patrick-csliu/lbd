@@ -20,6 +20,7 @@ import { StyleUsersWindow } from "./StyleUsers";
 import { countSet } from "./styleLayers";
 import { useToast } from "./toast";
 import { useMedia } from "./useMedia";
+import { openCalibration, printLabel, usePrintScale } from "./printScale";
 import { deepMerge } from "./util";
 
 interface Props {
@@ -37,9 +38,6 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 /** Below this width the preset list, the form and the preview don't fit side by side: the list
  * becomes a drop-down above the form, so the preview keeps its room (plan 21.3). */
 const LIST_AS_MENU_MEDIA = "(max-width: 1199px)";
-
-/** CSS pixels per millimetre at 100 % (96 per inch): Real size draws the style's width in mm. */
-const MM_TO_PX = 96 / 25.4;
 
 /** What the preview draws: a built-in sample figure by name, or the Figure page's file. */
 type PreviewPick = string;
@@ -95,6 +93,8 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
   const [sampleList, setSampleList] = useState<StyleSample[]>([]);
   const [pick, setPick] = useState<PreviewPick>(() => rememberedPreview().pick);
   const [realSize, setRealSize] = useState(() => rememberedPreview().real);
+  // Real size: the style's mm at this screen's print scale (calibrated in ⚙ → Display, else 96 dpi)
+  const print = usePrintScale();
   // a sample picked by hand stays until another is picked by hand; opening a group switches only before
   const handPicked = useRef(false);
   const formRef = useRef<HTMLDivElement>(null);
@@ -618,12 +618,25 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
                   className={realSize ? "on" : ""}
                   aria-pressed={realSize}
                   onClick={() => chooseRealSize(true)}
-                  title="The style's width and height in mm, at 100 % zoom"
+                  title={`The style's width and height in mm: ${printLabel(print.calibrated)}`}
                 >
                   Real size
                 </button>
               </div>
             </div>
+            {realSize && (
+              <p className="print-scale small muted">
+                {printLabel(print.calibrated)}
+                {!print.calibrated && (
+                  <>
+                    {" · "}
+                    <button className="link" onClick={openCalibration} title="⚙ Settings → Display: match a bar against a card or a ruler, once per screen">
+                      Calibrate this screen
+                    </button>
+                  </>
+                )}
+              </p>
+            )}
             <div className="preview-picks" role="group" aria-label="Preview figure">
               {sampleList.map((s) => (
                 <button key={s.name} className={shown === s.name ? "on" : ""} aria-pressed={shown === s.name} title={`Shows ${s.shows}`} onClick={() => choosePreview(s.name, true)}>
@@ -653,7 +666,7 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
                 <img
                   src={preview.url}
                   alt="Preview of the style"
-                  style={realSize ? { width: preview.sizeMm[0] * MM_TO_PX, height: preview.sizeMm[1] * MM_TO_PX } : undefined}
+                  style={realSize ? { width: preview.sizeMm[0] * print.pxPerMm, height: preview.sizeMm[1] * print.pxPerMm } : undefined}
                 />
               </div>
             )}

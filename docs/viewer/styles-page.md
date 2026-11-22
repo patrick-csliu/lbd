@@ -30,7 +30,9 @@ have their own look and never use them.
     **Right axis** shows **Two axes**, **Scatter** shows **Scatter**, **Legend** or **Lines**
     shows **Curves**), until you pick one yourself; your pick stays, and this browser remembers
     it. **Fit** scales the figure to the space; **Real size** shows it at the style's width and
-    height in mm (at 100 % zoom), as it will be printed. From Python, `lp.preview("name",
+    height in mm, as it will be printed. The line under it says **100% (print size)** once this
+    screen is calibrated, then at any browser zoom, or **100% (approximate)** with **Calibrate this
+    screen** (see [Print size](index.md#print-size-calibrate-the-screen)). From Python, `lp.preview("name",
     sample="map")` draws the same samples (see
     [Check a preset from Python](../styles/consistent-figures.md#check-a-preset-from-python-lppreview)).
 

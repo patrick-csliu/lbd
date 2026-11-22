@@ -369,6 +369,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   computer shares it) and works out 100 % at any browser zoom or display scaling. The size the
   system reports for the screen is the bar's starting value (`GET /api/screen`), never saved without
   the check. Each screen is kept by its size in pixels; **Reset** forgets this screen's.
+- **The Styles page's Real size uses the calibration**: the style's mm are its real size on a
+  calibrated screen, at any browser zoom, and the line under the buttons says **100% (print
+  size)**; on a screen not calibrated it says **100% (approximate)** with **Calibrate this screen**.
 
 **Documentation**
 

@@ -111,3 +111,59 @@ def test_reset_forgets_this_screen_only(viewer, browser, cfg):
         assert cfg.settings()["display"]["screens"] == {"2560x1440": 6.0}
     finally:
         c.close()
+
+
+# ---- the Styles page's Real size
+
+def styles(page):
+    page.locator("nav.pages.secondary").get_by_role("button", name="Styles", exact=True).click()
+    expect(page.locator(".styles-page")).to_be_visible()
+    return page.locator(".styles-page")
+
+
+def real_size(page):
+    """The Styles page on the preset "wide" (120 × 70 mm) at Real size."""
+    s = styles(page)
+    s.locator(".style-list").get_by_role("button", name=re.compile("^wide")).click()
+    expect(s.locator(".style-editor h2")).to_contain_text("wide")
+    s.get_by_role("button", name="Real size").click()
+    expect(s.locator(".styles-preview img")).to_be_visible()
+    return s
+
+
+def test_after_a_calibration_real_size_is_the_same_at_every_pixel_ratio(viewer, browser, cfg):
+    """The picture's width in device pixels ÷ the screen's physical pixels per mm is the style's
+    width in mm, whatever the pixel ratio (a browser zoom, the system's display scaling)."""
+    cfg.store.save("wide", {"figure": {"width_mm": 120, "height_mm": 70}})
+    c, page = open_page(browser, viewer, 1)
+    try:
+        calibrate(page)
+    finally:
+        c.close()
+    for dpr in (1, 1.5, 2):
+        c, page = open_page(browser, viewer, dpr)
+        try:
+            s = real_size(page)
+            expect(s.locator(".print-scale")).to_contain_text("100% (print size)")
+            # the picture itself (its content box: the frame and padding around it are the page's)
+            mm = s.locator(".styles-preview img").evaluate("e => parseFloat(getComputedStyle(e).width)") * dpr / PHYSICAL
+            assert abs(mm - 120) < 0.5, f"at pixel ratio {dpr} the picture is {mm:.2f} mm wide, not 120"
+        finally:
+            c.close()
+
+
+def test_on_a_screen_without_a_calibration_real_size_is_approximate(viewer, browser, cfg):
+    cfg.store.save("wide", {"figure": {"width_mm": 120, "height_mm": 70}})
+    cfg.set_display({"screens": {"2560x1440": 6.0}})     # another screen's calibration
+    c, page = open_page(browser, viewer, 1)
+    try:
+        s = real_size(page)
+        note = s.locator(".print-scale")
+        expect(note).to_contain_text("100% (approximate)")
+        width = s.locator(".styles-preview img").evaluate("e => parseFloat(getComputedStyle(e).width)")
+        assert abs(width - 120 * 96 / 25.4) < 1                      # 96 pixels per inch
+        note.get_by_role("button", name="Calibrate this screen").click()
+        d = page.get_by_role("dialog", name="Settings")
+        expect(d.get_by_role("tab", name="Display")).to_have_attribute("aria-selected", "true")
+    finally:
+        c.close()
