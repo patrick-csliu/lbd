@@ -494,6 +494,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   scale"), instead of a red error. This happened when a log scale carried over from another plot
   type. On a map of points placed anywhere, the points at or below 0 of a log axis are left out
   with a note, as curves do.
+- **Explore's zoomed-out maps show the stored numbers.** Their max and min were rounded to 7
+  digits, so a map on a large offset (say 5 000 000 000 ± 2) turned one colour when zoomed out, a
+  read-out showed numbers that aren't in the file, and values above 3.4 × 10³⁸ became infinite.
+  They are kept exactly now; a large map's summary takes a little more memory (counted in the
+  Settings → Memory maximum).
 
 **Documentation**
 

@@ -140,9 +140,9 @@ def test_the_fast_reduction_equals_brute_force(seed, stat):
         px, py = pixels(x0, x1, int(rng.integers(5, 40))), pixels(y0, y1, int(rng.integers(5, 40)))
         r = pyr.raster(px, py, stat)
         expected = _brute(z, xe, ye, px, py, stat, r.level)
-        # max and min of the stored cells are exact; higher levels keep them as float32, and a
-        # mean is added up in another order: equal up to rounding.
-        exact = r.level == 0 and stat != "mean"
+        # max and min are exact at every level (float64, plan 23 F-201); a mean is added up in
+        # another order: equal up to rounding.
+        exact = stat != "mean"
         assert np.allclose(r.image, expected, equal_nan=True, rtol=0 if exact else 1e-6, atol=0 if exact else 1e-6)
 
 
@@ -575,3 +575,39 @@ def test_a_map_stored_upside_down_cant_grow():
     pyr = MapPyramid(np.zeros((3, 3)), np.arange(4.0), np.arange(4.0)[::-1])
     with pytest.raises(ReduceError, match="can't grow"):
         pyr.append_rows(np.zeros((1, 3)), np.arange(5.0)[::-1])
+
+
+# ---- plan 23, F-201: max and min stay the stored numbers at every level ----------------------------
+
+@pytest.mark.parametrize("make", [
+    lambda rng: 5e9 + rng.normal(size=(513, 257)) * 2,             # on a large offset: float32 made it one colour
+    lambda rng: rng.normal(size=(300, 200)),                       # plain numbers: float32 shows numbers not stored
+    lambda rng: rng.choice([-1e300, 1e300, 1.0], size=(130, 70)),  # beyond float32: inf
+])
+def test_every_level_keeps_stored_maxima_and_minima(make):
+    rng = np.random.default_rng(3)
+    z = make(rng)
+    z[17, 33] = z.max() + 1e-3 * abs(z.max())                      # a spike
+    pyr = MapPyramid(z, np.arange(z.shape[1] + 1.0), np.arange(z.shape[0] + 1.0), smallest=8)
+    stored = set(z.ravel().tolist())
+    for level in pyr.levels[1:]:
+        assert set(np.asarray(level.max).ravel().tolist()) <= stored
+        assert set(np.asarray(level.min).ravel().tolist()) <= stored
+    assert float(np.max(pyr.levels[-1].max)) == z.max() and float(np.min(pyr.levels[-1].min)) == z.min()
+
+
+def test_a_strip_built_pyramid_keeps_stored_maxima_too():
+    z = 5e9 + np.random.default_rng(4).normal(size=(200, 90))
+    kept = {}
+
+    def store(k, r0, vmax, vmin, vsum, count):
+        kept.setdefault(k, []).append((vmax, vmin))
+
+    def load(k, r0, r1):
+        raise AssertionError("one pass is enough for this budget")
+
+    map_levels(lambda r0, r1: z[r0:r1], z.shape, store, load, budget=1 << 30, smallest=8)
+    stored = set(z.ravel().tolist())
+    for parts in kept.values():
+        for vmax, vmin in parts:
+            assert set(vmax.ravel().tolist()) <= stored and set(vmin.ravel().tolist()) <= stored

@@ -48,8 +48,10 @@ from lbd.plot.reduce import CurvePyramid, MapPyramid, ReduceError, curve_levels,
 from . import memory
 
 # What a map, its drawn numbers and an in-memory pyramid take per cell: a map whose cells need more
-# than the memory available is summarised instead.
-BYTES_PER_CELL = 24
+# than the memory available is summarised instead. The map and its drawn numbers: 8 + 8; the
+# pyramid's levels (a third of the cells in all): max and min as float64 (plan 23, F-201), sum
+# 8, count 4, so 28 / 3 ≈ 9.3. 26 in all.
+BYTES_PER_CELL = 26
 MIN_BUDGET = 16 << 20         # the strips read while summarising take at least this
 
 

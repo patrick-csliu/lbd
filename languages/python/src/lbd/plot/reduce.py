@@ -161,8 +161,8 @@ class MapPyramid:
         vsum, count = np.nan_to_num(z), np.isfinite(z).astype(np.int32)
         while max(vmax.shape) > smallest:
             step = 2 ** len(self.levels)
-            vmax = _halve(vmax, np.nan, np.fmax).astype(np.float32)
-            vmin = _halve(vmin, np.nan, np.fmin).astype(np.float32)
+            vmax = _halve(vmax, np.nan, np.fmax)
+            vmin = _halve(vmin, np.nan, np.fmin)
             vsum = _halve(vsum, 0.0, np.add)
             count = _halve(count, 0, np.add)
             ny, nx = vmax.shape
@@ -232,7 +232,7 @@ class MapPyramid:
                 b = self.levels[k - 1]
                 vmax, vmin, vsum, count = b.max[2 * j0:], b.min[2 * j0:], b.sum[2 * j0:], b.count[2 * j0:]
             lv = self.levels[k]
-            made = (_halve(vmax, np.nan, np.fmax).astype(np.float32), _halve(vmin, np.nan, np.fmin).astype(np.float32),
+            made = (_halve(vmax, np.nan, np.fmax), _halve(vmin, np.nan, np.fmin),
                     _halve(vsum, 0.0, np.add), _halve(count, 0, np.add))
             arrays = [grown(old, j0, new) for old, new in zip((lv.max, lv.min, lv.sum, lv.count), made)]
             nyk = arrays[0].shape[0]
@@ -252,8 +252,8 @@ class MapPyramid:
                 vsum, count = np.nan_to_num(z), np.isfinite(z).astype(np.int32)
             else:
                 vmax, vmin, vsum, count = b.max, b.min, b.sum, b.count
-            vmax = _halve(vmax, np.nan, np.fmax).astype(np.float32)
-            vmin = _halve(vmin, np.nan, np.fmin).astype(np.float32)
+            vmax = _halve(vmax, np.nan, np.fmax)
+            vmin = _halve(vmin, np.nan, np.fmin)
             vsum, count = _halve(vsum, 0.0, np.add), _halve(count, 0, np.add)
             ny, nx = vmax.shape
             self.levels.append(_Level(vmax, vmin, vsum, count, xe[np.minimum(np.arange(nx + 1) * step, len(xe) - 1)],
@@ -396,8 +396,8 @@ def _map_levels(read_rows, shape, store, load, budget, smallest, progress, strip
             else:
                 vmax, vmin, vsum, count = load(done, r0, r1)
             for k in range(done + 1, last + 1):
-                vmax = _halve(vmax, np.nan, np.fmax).astype(np.float32)
-                vmin = _halve(vmin, np.nan, np.fmin).astype(np.float32)
+                vmax = _halve(vmax, np.nan, np.fmax)
+                vmin = _halve(vmin, np.nan, np.fmin)
                 vsum = _halve(vsum, 0.0, np.add)
                 count = _halve(count, 0, np.add)
                 store(k, r0 >> (k - done), vmax, vmin, vsum, count)
