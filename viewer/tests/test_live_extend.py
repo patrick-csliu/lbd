@@ -156,3 +156,73 @@ def test_a_variable_sweep_being_measured_is_prepared_again_and_drawn_the_same(tm
         fresh.close()
     finally:
         w.close()
+
+
+# -- F-600: a map with planned axes is filled in place, its rows never grow -----------------------------
+
+@pytest.mark.parametrize("spec", [{"kind": "heatmap", "values": ["v"], "x": "f", "y": "p", "complex": "db"},
+                                  {"kind": "curve", "values": ["v"], "x": "f", "series": "p", "complex": "db"}])
+def test_a_map_of_planned_size_filled_in_place_shows_the_new_rows(tmp_path, spec):
+    """F-600: the value is made at its full planned size (12 × 30) and its rows are filled one
+    after the other; only the time log grows. After `extend`, the data and the picture are those
+    of a session opened afresh: the rows written since are read again."""
+    w = lbd.Writer(tmp_path / "planned.lbd", title="planned")
+    w.add_axis("p", np.linspace(-60, 0, 12))
+    w.add_axis("f", np.linspace(0, 1, 30))
+    w.add_axis("time", grows=True)
+    w.add_value("v", axes=["p", "f"], dtype="complex128")
+    w.add_value("T", axes="time")
+    rng = np.random.default_rng(3)
+    try:
+        def row(i):
+            w.write(p=i, v=rng.normal(size=30) + 1j * rng.normal(size=30))
+            w.write(time=float(i), T=float(i))
+        for i in range(4):
+            row(i)
+        w.flush()
+        path = w.writing_path
+        s = ExploreSession(path, file_version(path), spec, Style(), 400, 300, 1)
+        pixels(s)
+        for i in range(4, 12):
+            row(i)
+            if i % 3 == 0:
+                w.flush()
+                assert s.extend(file_version(path))
+        w.flush()
+        assert s.extend(file_version(path))
+        fresh = ExploreSession(path, file_version(path), spec, Style(), 400, 300, 1)
+        held, read = s.flat_data.values["v"].data, fresh.flat_data.values["v"].data
+        assert np.isfinite(held).all() and np.array_equal(held, read)
+        a, meta_a = pixels(s)
+        b, meta_b = pixels(fresh)
+        assert meta_a["full"] == meta_b["full"] and np.array_equal(a, b)
+        s.close()
+        fresh.close()
+    finally:
+        w.close()
+
+
+def test_a_live_curve_opened_at_its_first_point_keeps_the_y_range_of_its_data(tmp_path):
+    """F-605: opened when it had a single point (shown ± 0.5 around it), a curve that grows gets
+    the y range of its data after each extend, as a session opened afresh shows it, not the
+    ± 0.5 of the first point kept for ever."""
+    w = lbd.Writer(tmp_path / "log.lbd", title="log")
+    w.add_axis("time", grows=True)
+    w.add_value("T", axes="time", unit="K")
+    try:
+        w.write(time=0.0, T=4.0)
+        w.flush()
+        path = w.writing_path
+        spec = {"kind": "curve", "values": ["T"]}
+        s = ExploreSession(path, file_version(path), spec, Style(), 400, 300, 1)
+        pixels(s)
+        for i in range(1, 12):
+            w.write(time=float(i), T=3.2 + 0.8 * np.exp(-i / 3))
+            w.flush()
+            assert s.extend(file_version(path))
+            fresh = ExploreSession(path, file_version(path), spec, Style(), 400, 300, 1)
+            assert np.allclose(s.full[1], fresh.full[1]), (i, s.full, fresh.full)
+            fresh.close()
+        s.close()
+    finally:
+        w.close()

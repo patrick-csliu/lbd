@@ -114,6 +114,29 @@ const DRAG_VALUE = "application/x-lbd-value";
 const DRAG_PANEL = "application/x-lbd-panel";
 
 const newId = () => Math.random().toString(36).slice(2, 10);
+
+// A measurement shown here finished (F-609): its tab moves to the finished file (App: a rename,
+// so the tab is made anew). What the tab showed as it closed is kept here a moment, and the tab
+// of the finished file takes it as it was (panels, zoom, cursors, Follow the data) once the
+// server says that file is this measurement's end (POST /api/changes, by the file's id), not
+// the parts Settings keep for a file opened again.
+const ENDED_KEEP_MS = 30_000;
+const endedLive = new Map<string, { rec: Remembered; at: number }>();
+const isWritingPath = (p: string) => p.toLowerCase().endsWith(".lbd.writing");
+
+/** The view a measurement's tab showed when it closed, if `path` is that measurement's finished file. */
+async function carriedFrom(path: string): Promise<Remembered | null> {
+  const now = Date.now();
+  for (const [old, e] of endedLive) if (now - e.at > ENDED_KEEP_MS) endedLive.delete(old);
+  const olds = [...endedLive.keys()].filter((old) => old !== path);
+  if (!olds.length || isWritingPath(path)) return null;
+  const r = await api.changes(olds, []).catch(() => null);
+  const old = olds.find((o) => r?.finished?.[o] === path);
+  if (!old) return null;
+  const rec = endedLive.get(old)!.rec;
+  endedLive.delete(old);
+  return rec;
+}
 // A new panel: a map with a slider takes its colours from every slice (plan 11); panels remembered
 // from before (no `crange`) keep their slice's range.
 const freshPanel = (spec: PlotSpec): PanelState => ({ id: newId(), spec, settings: { crange: "all" }, stat: "max", view: null, cursors: NO_CURSORS });
@@ -396,10 +419,15 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
     let live = true;
     (async () => {
       try {
-        const [i, r] = await Promise.all([api.file(path), api.remembered(path)]);
+        const [i, r, carried] = await Promise.all([api.file(path), api.remembered(path), carriedFrom(path)]);
         if (!live) return;
         setInfo(i);
         onTitle?.(i.title || i.name);
+        if (carried) {
+          // the measurement shown here finished: the same view, on the finished file (F-609)
+          setRec({ ...carried, file_version: i.version ?? carried.file_version });
+          return;
+        }
         if (r.note) onErrorRef.current(r.note);
         // a remembered view (upgraded by the server; panels may lack later keys), else a start from the file
         const st = r.state as unknown as Remembered | null;
@@ -481,7 +509,9 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
   }, [rec, path]);
   useEffect(
     () => () => {
-      if (recRef.current) api.remember(path, withVersion(recRef.current)).catch(() => undefined);
+      if (!recRef.current) return;
+      if (isWritingPath(path)) endedLive.set(path, { rec: recRef.current, at: Date.now() }); // F-609: may have finished
+      api.remember(path, withVersion(recRef.current)).catch(() => undefined);
     },
     [path],
   );

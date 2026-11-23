@@ -898,8 +898,10 @@ A file being measured (`name.lbd.writing`, a ● on its tab) has a status line u
 where it is measured and how far (*Measuring · power 23 of 90 · 26 % · about 12 min left*; on
 another computer *Measuring on LAB-PC*). Its numbers keep their place while they change. A map
 being measured is drawn at its full planned size, the rows not measured yet empty; a cursor
-there reads *not measured yet*. When the measurement finishes, the tab moves to the finished
-file with the same panels, zoom and cursors, and a message says so. See
+there reads *not measured yet*. Rows filled in since are read again with each update. When the
+measurement finishes, the tab moves to the finished file with the same panels, zoom, cursors and
+**Follow the data**, and a message says so; also when a measurement is made again under the name
+of an earlier one (whose finished file was moved or deleted). See
 [Writing while measuring](../getting-started/writing-while-measuring.md).
 
 A file being measured opens only in Explore, also when it has stopped or broken before

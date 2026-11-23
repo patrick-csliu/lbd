@@ -187,6 +187,26 @@ def test_the_finished_file_takes_over(client, data_dir):
     assert again["finished"] == {p: finished}                            # said again; followed once
 
 
+@pytest.mark.parametrize("seen_gone", [True, False])
+def test_a_measurement_made_again_under_the_same_name_finishes_too(client, data_dir, seen_gone):
+    """F-610: the first measurement finished (and its file was then deleted); a second one under
+    the same name is followed to its own finished file, not looked for by the first one's id.
+    `seen_gone` False: no page asked between the two measurements."""
+    p = str(data_dir / "live.lbd.writing")
+    finished = str(data_dir / "live.lbd")
+    for run in range(2):
+        w = measuring(data_dir)
+        client.get("/api/live", params={"path": p})                     # seen while measured (its id)
+        client.put("/api/explore/remembered", json={"path": p, "state": {"panels": [{"spec": {}}], "active": 0}})
+        w.close(stopped=True)
+        if seen_gone or run == 1:
+            out = client.post("/api/changes", json={"files": [p], "dirs": []}).json()
+            assert out["finished"] == {p: finished}, run
+            assert client.app.state.lbd.catalog.view(finished) is not None    # the view followed, each time
+            client.app.state.lbd.catalog.forget(finished)
+        os.remove(finished)                                              # moved away or deleted
+
+
 def test_recover_another_computers_file_makes_a_copy(client, data_dir):
     s = stopped(data_dir)
     beat = heartbeat(s)                                  # it says: measured on another computer

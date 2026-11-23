@@ -58,6 +58,8 @@ async function check(): Promise<void> {
     for (const e of entries) {
       const found = e.kind === "file" ? r.files : r.dirs;
       const state: DiskState = e.path in r.errors ? { error: r.errors[e.path] } : e.path in found ? { version: found[e.path] } : {};
+      // there again: a new measurement under the same name, whose end is told too (F-610)
+      if (typeof state.version === "string") told.delete(e.path);
       if (state.version === e.last.version && state.error === e.last.error) continue;
       e.last = state;
       e.listeners.forEach((l) => l(state));

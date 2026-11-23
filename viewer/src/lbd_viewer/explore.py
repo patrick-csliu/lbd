@@ -167,13 +167,20 @@ def _is_sorted(x: np.ndarray) -> bool:
     return bool(np.all(d >= 0) or np.all(d <= 0))
 
 
-def _finite_range(arrays) -> Tuple[float, float]:
+def _data_range(arrays) -> Tuple[float, float]:
+    """The lowest and highest finite number of `arrays`; (inf, -inf) when there is none."""
     lo, hi = np.inf, -np.inf
     for a in arrays:
         a = np.asarray(a, dtype=float)
         f = a[np.isfinite(a)]
         if f.size:
             lo, hi = min(lo, float(f.min())), max(hi, float(f.max()))
+    return lo, hi
+
+
+def _finite_range(arrays) -> Tuple[float, float]:
+    """`_data_range`, widened to show something: 0 … 1 without numbers, ± 0.5 around one."""
+    lo, hi = _data_range(arrays)
     if not np.isfinite(lo):
         return 0.0, 1.0
     return (lo - 0.5, hi + 0.5) if lo == hi else (lo, hi)
@@ -360,11 +367,26 @@ class ExploreSession:
             return False
         axis = grow.pop()
         start = len(d.axes[axis].data)
-        got = lbd.io._read_grown(self.path, axis, loaded, start)
+        # Rows not filled yet (F-600): a value made at its planned size is filled in place, its
+        # rows never grow; the rows from the first one not complete at the last read are read
+        # again with the new ones.
+        redo = self._first_unfilled(loaded, start)
+        got = lbd.io._read_grown(self.path, axis, loaded, redo)
         if got is None:
             return False
         rows, new = got
-        if len(rows):
+        k = start - redo
+        if not np.array_equal(rows[:k], np.asarray(d.axes[axis].data)[redo:start], equal_nan=True):
+            return False                                  # the axis changed: not rows filled in
+        refilled = {name: arr[:k] for name, arr in new.items()
+                    if not np.array_equal(arr[:k], loaded[name].data[redo:start], equal_nan=True)}
+        rows, new = rows[k:], {name: arr[k:] for name, arr in new.items()}
+        if refilled:
+            for name, part in refilled.items():           # a copy: a model may share the old array
+                whole = np.array(loaded[name].data)
+                whole[redo:start] = part
+                loaded[name] = dataclasses.replace(loaded[name], data=whole)
+        if len(rows) or refilled:
             n = start + len(rows)
 
             # (grown in place: the cost follows the new rows, not the file, 20.6)
@@ -377,12 +399,29 @@ class ExploreSession:
                         view.values[name] = dataclasses.replace(v, data=data.get(name, v.data), shape=(n, *tuple(v.shape)[1:]))
             settings = dict(self.settings or {})
             self.version = version
-            if not self._append(axis, start, rows, new):     # else everything prepared again
+            if refilled or not self._append(axis, start, rows, new):     # else everything prepared again
                 self.set_spec(self.asked)
                 if settings:
                     self.apply(settings)
+        self._filled_to = self._first_unfilled(
+            {name: v for name, v in self.flat_data.values.items() if name in loaded}, len(self.flat_data.axes[axis].data))
         self.version = version
         return True
+
+    def _first_unfilled(self, values: Dict[str, Any], n: int) -> int:
+        """The first row (along the axis that grows) in which one of `values` still has a point
+        not measured (NaN), or `n` when every row is complete. Only rows after the ones found
+        complete before are looked at (`_filled_to`), so the cost follows the new rows."""
+        first = n
+        since = min(getattr(self, "_filled_to", 0), n)
+        for v in values.values():
+            a = v.data
+            if not isinstance(a, np.ndarray) or a.dtype.kind not in "fc" or a.shape[0] <= since:
+                continue
+            bad = ~np.isfinite(a[since:first].reshape(min(first, a.shape[0]) - since, -1)).all(axis=1)
+            if bad.any():
+                first = since + int(np.argmax(bad))
+        return first
 
     def _append(self, axis: str, start: int, rows: np.ndarray, new: Dict[str, np.ndarray]) -> bool:
         """The rows just added (extend) added to the plot as drawn, without preparing all of it
@@ -440,14 +479,16 @@ class ExploreSession:
         lines = [(grown(np.asarray(y, dtype=float), n0, np.asarray(ny, dtype=float)), lab)
                  for (y, lab), (ny, _) in zip(m.lines, nm.lines)]
         whole = m.whole if nm.whole is None or m.whole is None else (min(m.whole[0], nm.whole[0]), max(m.whole[1], nm.whole[1]))
-        # the lowest and highest of the lines shown: worked out once, then from the new points
+        # the lowest and highest of the lines shown: worked out once, then from the new points;
+        # the data's own span is kept (F-605: not the ± 0.5 shown around a single point)
         shown = [k for k, v in enumerate(self.visible) if v] or list(range(len(m.lines)))
         span = getattr(self, "_live_span", None)
         if span is None or span[0] != shown:
-            span = (shown, _finite_range([m.lines[k][0] for k in shown]))
-        lo, hi = _finite_range([np.asarray(nm.lines[k][0], dtype=float) for k in shown])
-        y_span = (np.nanmin([span[1][0], lo]), np.nanmax([span[1][1], hi])) if np.isfinite(lo) else span[1]
-        self._live_span = (shown, y_span)
+            span = (shown, _data_range([m.lines[k][0] for k in shown]))
+        lo, hi = _data_range([np.asarray(nm.lines[k][0], dtype=float) for k in shown])
+        data_span = (min(span[1][0], lo), max(span[1][1], hi))
+        self._live_span = (shown, data_span)
+        y_span = _finite_range([np.asarray(data_span)]) if np.isfinite(data_span[0]) else (0.0, 1.0)
         pyr = self.pyramids.pop(id(m.xs[0]), None)
         if pyr is not None:
             pyr.extend(xn, np.stack([np.asarray(ny, dtype=float) for ny, _ in nm.lines]))

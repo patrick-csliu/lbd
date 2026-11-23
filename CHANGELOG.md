@@ -473,6 +473,18 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   axes and metadata entries, with numbers and units, for searching by field). Until it is done the
   list fills up as files are read; labels are kept.
 
+**Explore fixes** (plan 23)
+
+- **A map being measured with planned axes shows each new row**: rows filled in place after the
+  file was opened were never read again (the picture stopped growing, cursors there said *not
+  measured yet*).
+- **A live curve's range is its data's**: opened at its first point, the ± 0.5 shown around that
+  point was kept as the data grew, so the curve filled half the plot (Follow the data on).
+- **When a measurement finishes, the tab keeps its zoom, cursors and Follow the data** on the
+  finished file, as the docs say; before, it showed all of the data and the cursors were gone.
+- **A measurement made again under the same name finishes in the page** (the earlier result
+  moved or deleted): its tab kept ● and *Measuring* after the end.
+
 **Figure page fixes** (plan 23)
 
 - **The value used as the horizontal axis is no longer offered to draw as well**: ticking it gave

@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import glob
 import math
+import os
 import re
 import socket
 import threading
@@ -149,7 +150,9 @@ class LiveWatch:
         # path → (data file signature, when seen changed (clock), (wall), longest gap seen)
         self._data: Dict[str, Tuple[str, float, float, float]] = {}
         self._steady: Dict[str, _Steady] = {}
-        self._ids: Dict[str, str] = {}             # path → the measurement's id, seen while written
+        # path → (the measurement's id, seen while written; the file it was read from (device, inode))
+        self._ids: Dict[str, Tuple[str, Tuple[int, int]]] = {}
+        self._gone: set = set()                    # paths seen gone since their id was noted
         self._followed: set = set()
 
     def _seen(self, table: Dict[str, Tuple], path: str, sig: str, mtime: float) -> Tuple[float, float, float]:
@@ -184,6 +187,8 @@ class LiveWatch:
             try:
                 local = lbd.writing_status(p)
             except FileNotFoundError:
+                if str(p) in self._ids:
+                    self._gone.add(str(p))
                 return {"state": "gone"}
             beat, unreadable = None, None
             try:
@@ -225,15 +230,31 @@ class LiveWatch:
         with self._lock:
             for table in (self._beats, self._data, self._steady, self._ids):
                 table.pop(path, None)
+            self._gone.discard(path)
 
     def remember_id(self, path: str) -> None:
-        """Note the measurement's id while its file is being written, to find it once finished."""
-        if path in self._ids:
+        """Note the measurement's id while its file is being written, to find it once finished.
+        A measurement made again under the same name (F-610) is a new file: when the file was
+        seen gone since, or isn't the same file on disk, its id is read again and what was known
+        of the earlier measurement is let go (its LBD records may follow this one's end too)."""
+        try:
+            st = os.stat(path)
+        except OSError:
             return
+        sig = (st.st_dev, st.st_ino)
+        old = self._ids.get(path)
+        if old is not None and old[1] == sig and path not in self._gone:
+            return
+        if old is not None:                          # an earlier measurement under this name
+            for table in (self._beats, self._data, self._steady):
+                table.pop(path, None)
+            self._followed.discard(path)
+            self._ids.pop(path, None)
+        self._gone.discard(path)
         try:
             with warnings.catch_warnings():          # "still being written": known
                 warnings.simplefilter("ignore", lbd.LBDWarning)
-                self._ids[path] = lbd.info(path).id
+                self._ids[path] = (lbd.info(path).id, sig)
         except Exception:                            # being written: read again next time
             pass
 
@@ -242,9 +263,11 @@ class LiveWatch:
         `name (2).lbd` …, as the Writer names it when the name was taken) with the same id; None
         when there is none (yet), or the id wasn't seen while it was written."""
         p = Path(path)
-        ident = self._ids.get(str(p))
-        if p.exists() or not ident:
+        known = self._ids.get(str(p))
+        if p.exists() or not known:
             return None
+        self._gone.add(str(p))                       # a file there again is a new measurement
+        ident = known[0]
         base = p.name[: -len(".writing")]
         stem = base[: -len(".lbd")]
         for c in sorted(p.parent.glob(glob.escape(stem) + "*.lbd")):
