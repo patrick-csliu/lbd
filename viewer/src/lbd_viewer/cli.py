@@ -28,7 +28,7 @@ import platformdirs
 import lbd
 
 from . import VERSION, VERSION_SHOWN
-from . import scan, updates, workers
+from . import library, scan, updates, workers
 from .config import Config, ConfigError
 from .server import AppState, create_app
 
@@ -280,6 +280,7 @@ class Running:
                 except Exception as e:           # noqa: BLE001 - stopping anyway; said in the log
                     print(f"lbd-view: while stopping: {e}", file=sys.stderr)
                 workers.close_shared()           # the drawing processes (they only read files)
+                library.close_pattern_pool()     # the search's pattern processes (23, F-502)
             if self.lock:
                 try:
                     if json.loads(self.lock.read_text(encoding="utf-8")).get("pid") == os.getpid():

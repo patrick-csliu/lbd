@@ -675,6 +675,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   (`LBD_E2E_TEST_LIMIT`) prints where every thread is and ends its process, and the others go on. A
   suite's command still running after 90 minutes (`test_all.py --suite-limit MIN`) is stopped, with
   everything it started, and its output so far is shown.
+- A test that failed while the suites ran side by side runs again alone **by name**: with no cached
+  failures, `--lf` ran the whole browser suite again (half an hour).
 
 ## 2.0.0 (2026-11-16)
 

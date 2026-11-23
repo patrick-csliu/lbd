@@ -384,7 +384,7 @@ def main(argv=None) -> int:
                 results[title] = f.result()
                 print(f"    {title}: {results[title][0]} ({results[title][1]:.0f}s)", flush=True)
 
-    # timing-sensitive suites: their failed tests run again alone after the others (pytest --lf)
+    # timing-sensitive suites: their failed tests run again alone after the others, by name
     rerun = {"Viewer tests": ["viewer/tests", "--ignore=viewer/tests/e2e"],
              "Viewer in a browser (e2e)": ["--tb=short", "viewer/tests/e2e"]}
     notes: Dict[str, str] = {}
@@ -397,9 +397,11 @@ def main(argv=None) -> int:
                 continue
             print(f"... {title}: {len(failed_tests)} failed side by side; running them again alone", flush=True)
             t0 = time.time()
-            # without the shard: --lf already keeps only this run's failures (the shard, worked out
-            # again from those files only, would deselect them)
-            r = run([sys.executable, "-m", "pytest", "-q", "--lf", *where], REPO)
+            # the failed tests by name, without the shard (worked out again from those files only, it
+            # would deselect them). Not --lf: with no cached failures (a cache turned off, a worker
+            # that crashed) it runs the whole suite again, half an hour for the browser tests.
+            flags = [x for x in where if x.startswith("-") and not x.startswith("--ignore")]
+            r = run([sys.executable, "-m", "pytest", "-q", *flags, *dict.fromkeys(failed_tests)], REPO)
             secs = results[title][1] + time.time() - t0
             if r.returncode == 0:
                 results[title] = ("passed", secs, results[title][2])

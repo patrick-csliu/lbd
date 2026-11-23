@@ -560,9 +560,9 @@ def test_test_all_reruns_viewer_tests_that_failed_side_by_side(load_module, monk
 
     def run(cmd, cwd, env=None):
         calls.append(cmd)
-        if "--lf" in cmd:
+        if "viewer/tests/e2e/test_x.py::test_slow" in cmd:
             envs.append(env)
-            return R(0)                                    # alone: passes
+            return R(0)                                    # alone, by name: passes
         if "viewer/tests/e2e" in cmd:
             return R(1, "FAILED viewer/tests/e2e/test_x.py::test_slow - timeout\n")
         return R(0)
@@ -575,7 +575,8 @@ def test_test_all_reruns_viewer_tests_that_failed_side_by_side(load_module, monk
     assert ta.main(["--only", "e2e"]) == 0
     out = capsys.readouterr().out
     assert "test_slow failed side by side, passed alone" in out
-    assert any("--lf" in c for c in calls)
-    # a shard's failures run again without the shard (it would deselect them: --lf keeps fewer files)
+    alone = [c for c in calls if "viewer/tests/e2e/test_x.py::test_slow" in c]
+    assert alone and "--lf" not in alone[0] and "viewer/tests/e2e" not in alone[0]   # that test only, not the suite
+    # a shard's failures run again without the shard (it would deselect them)
     assert ta.main(["--only", "e2e", "--shard", "1/2"]) == 0
     assert envs[-1] is None or "LBD_SHARD" not in envs[-1]
