@@ -96,6 +96,7 @@ stores but not exactly as given (or a file with parts it can't read) gives a war
 |---|---|
 | `LBDError` | Invalid names, shapes or types; lossy conversions to a forced `dtype`; a file that isn't LBD or breaks the format rules; metadata that can't be stored. |
 | `LBDVersionError` | The file's major format version is newer than this module. |
+| `LBDFileError` | The file can't be read as HDF5: damaged or incomplete, or marked as open for writing (a measurement stopped while it was finished: recover it). Both an `LBDError` and an `OSError`. |
 | `TypeError` | An argument of the wrong type, e.g. a number as `unit`. |
 | `LBDWarning` | Long double stored as float64; an axis that isn't sorted; a file from a newer minor version; a saved view or metadata that is partly unreadable. |
 
@@ -109,6 +110,10 @@ warnings.filterwarnings("ignore", category=lbd.LBDWarning)
 ```
 
 ::: lbd.LBDError
+    options:
+      heading_level: 3
+
+::: lbd.LBDFileError
     options:
       heading_level: 3
 

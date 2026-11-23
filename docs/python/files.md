@@ -436,7 +436,7 @@ its subclass [`LBDVersionError`][lbd.LBDVersionError]. File-system problems rais
 `OSError`.
 
 - A **damaged** file says so: *"x.lbd is damaged or incomplete: it ends early … A copy or backup
-  of it may be whole"*, or that HDF5 can't read a part of it. Such an error (`LBDFileError`) is
+  of it may be whole"*, or that HDF5 can't read a part of it. Such an error ([`LBDFileError`][lbd.LBDFileError]) is
   both an `LBDError` and an `OSError`.
 - A file that breaks the format is refused with what is wrong and where (a missing `/values`,
   an axis that isn't 1-D real numbers, a boolean flag on a value that isn't stored as `uint8`, …).
