@@ -5,6 +5,8 @@ import { test } from "node:test";
 
 import {
   APPROX_PX_PER_MM,
+  calibration,
+  calibrationValue,
   CARD_MM,
   cssFromPhysical,
   cssPxPerMm,
@@ -47,14 +49,36 @@ test("without a calibration for this screen, 100 % is approximate (96 dpi)", () 
   globalThis.screen = { width: 1920, height: 1080 };
   globalThis.window = { devicePixelRatio: 2 };
   setCalibrations({});
-  assert.deepEqual(printScale(), { pxPerMm: APPROX_PX_PER_MM, calibrated: false, key: "1920x1080" });
+  assert.deepEqual(printScale(), { pxPerMm: APPROX_PX_PER_MM, calibrated: false, key: "1920x1080", physical: "3840x2160" });
   setCalibrations({ "2560x1440": 4 }); // another screen's
   assert.equal(printScale().calibrated, false);
   setCalibrations({ "1920x1080": 8 });
-  assert.deepEqual(printScale(), { pxPerMm: 4, calibrated: true, key: "1920x1080" });
+  assert.deepEqual(printScale(), { pxPerMm: 4, calibrated: true, key: "1920x1080", physical: "3840x2160" });
   close(cssPxPerMm(), 4);
   assert.equal(printLabel(true), "100% (print size)");
   assert.equal(printLabel(false), "100% (approximate)");
+  delete globalThis.screen;
+  delete globalThis.window;
+});
+
+test("after a display-scaling change the calibration of the same physical screen is used (F-705)", () => {
+  // calibrated at 100 %: 2560 × 1440 CSS px at ratio 1, 4 physical px per mm
+  setCalibrations({ "2560x1440": calibration(4, "2560x1440") });
+  // Windows scaling 125 %: the browser reports 2048 × 1152 at ratio 1.25 (the same 2560 × 1440 pixels)
+  globalThis.screen = { width: 2048, height: 1152 };
+  globalThis.window = { devicePixelRatio: 1.25 };
+  const s = printScale();
+  assert.equal(s.calibrated, true);
+  assert.equal(s.key, "2560x1440"); // the calibration found (Reset forgets that one)
+  close(s.pxPerMm, 4 / 1.25);
+  // another screen of that CSS size but other pixels: not this calibration
+  globalThis.window = { devicePixelRatio: 1 };
+  assert.equal(printScale().calibrated, false);
+  // a calibration in the old shape (a number) still works for its own screen
+  setCalibrations({ "2048x1152": 3.5 });
+  close(printScale().pxPerMm, 3.5);
+  assert.equal(calibrationValue({ px_per_mm: 4, physical: "1x1" }), 4);
+  assert.equal(calibrationValue(4.5), 4.5);
   delete globalThis.screen;
   delete globalThis.window;
 });

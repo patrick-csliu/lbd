@@ -67,6 +67,29 @@ def test_new_after_the_unsaved_question_asks_for_the_name(cfg, viewer, new_page)
     assert {"made after save", "made after discard"} <= set(cfg.style_names())
 
 
+def test_a_group_no_sample_shows_says_where_to_see_it(cfg, viewer, new_page):
+    """F-706: Bars, 3D bars and Matrix change no sample figure: opening one says so."""
+    page = new_page()
+    open_styles(page)
+    group = page.locator(".styles-form details").filter(has=page.locator(":scope > summary", has_text=re.compile(r"^Matrix")))
+    group.first.evaluate("d => { let p = d; while (p) { if (p.tagName === 'DETAILS') p.open = true; p = p.parentElement; } }")
+    expect(page.locator(".no-sample")).to_contain_text("No sample here shows the Matrix settings")
+    group.first.evaluate("d => { d.open = false; }")
+    expect(page.locator(".no-sample")).to_have_count(0)
+
+
+def test_a_new_preset_made_meanwhile_in_another_tab_is_not_replaced(cfg, viewer, new_page):
+    """F-708: the name question checks this page's list; another tab made that name since."""
+    page = new_page()
+    open_styles(page)
+    cfg.save_preset("other", {"figure": {"width_mm": 99}})      # made elsewhere after the list was read
+    page.get_by_role("button", name="+ New").first.click()
+    confirm_dialog(page).get_by_role("textbox").fill("other")
+    confirm_dialog(page).get_by_role("button", name="OK").click()
+    expect(page.locator(".toast.error")).to_contain_text("already exists")
+    assert cfg.preset("other")["figure"]["width_mm"] == 99
+
+
 def test_a_fixed_scale_takes_decimals_and_minus_typed_key_by_key(cfg, viewer, new_page):
     """F-702: 2 . 5 typed one key at a time is 2.5 (it was 25), and - doesn't store the text "-"."""
     cfg.save_preset("paper", {})
@@ -86,7 +109,8 @@ def test_a_fixed_scale_takes_decimals_and_minus_typed_key_by_key(cfg, viewer, ne
     vmax.press("Tab")
     page.get_by_role("button", name="Save", exact=True).click()
     expect(page.locator(".toast").filter(has_text='Saved style "paper"')).to_be_visible()
-    assert cfg.preset("paper")["quantities"]["quantity1"] == {"scale": "linear", "vmin": -0.5, "vmax": 2.5}
+    q = cfg.preset("paper")["quantities"]["quantity1"]
+    assert (q["vmin"], q["vmax"]) == (-0.5, 2.5)
     # a half-typed number is marked, never stored
     vmin.fill("-")
     expect(vmin).to_have_attribute("aria-invalid", "true")

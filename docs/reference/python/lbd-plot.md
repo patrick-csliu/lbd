@@ -136,14 +136,15 @@ style for a file. For plotting, pass the preset's name as `style=`.
 | remove a preset, or reset a built-in one | [`PresetStore.delete`][lbd.plot.PresetStore.delete] |
 | see what a preset changes (only the differences) | [`PresetStore.preset`][lbd.plot.PresetStore.preset] |
 | settings a newer LBD wrote into a preset (kept unchanged) | [`PresetStore.kept`][lbd.plot.PresetStore.kept] |
-| the exact style the viewer uses for a file | [`PresetStore.resolve`][lbd.plot.PresetStore.resolve] |
+| a preset with a file's own changes on top (a file without a saved style) | [`PresetStore.resolve`][lbd.plot.PresetStore.resolve] |
+| rename a preset (its old names remembered) | [`PresetStore.rename`][lbd.plot.PresetStore.rename] |
 | how a file's saved style differs from the preset here | [`style_differences`][lbd.plot.style_differences] |
 | save a preset into files whole, after changing it | [`restyle`][lbd.plot.restyle] |
 
 ::: lbd.plot.PresetStore
     options:
       heading_level: 3
-      members: [names, is_builtin, is_customized, preset, kept, style, save, rename, renamed_from, delete, import_file, resolve]
+      members: [names, is_builtin, is_customized, preset, kept, style, save, version, rename, renamed_from, delete, import_file, resolve]
 
 ::: lbd.plot.style_differences
     options:

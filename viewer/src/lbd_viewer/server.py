@@ -471,6 +471,8 @@ class PresetBody(_Body):
     # an outdated copy (another tab or program saved meanwhile) is refused with 409 (plan 20.21).
     # None: no check (a new preset, or "Overwrite" after that question).
     if_version: Optional[str] = None
+    # True: only if no style of that name exists (+ New, Duplicate: another tab may have just made it)
+    new: bool = False
 
 
 class ImportBody(_Body):
@@ -2351,10 +2353,13 @@ def create_app(state: AppState) -> FastAPI:
 
     @app.put("/api/styles/{name}")
     def put_style(name: str, body: PresetBody):
-        if body.if_version is not None and cfg.store.version(name) != body.if_version:
-            raise HTTPException(409, f"the style {name!r} was changed since this page loaded it (in another tab "
-                                     "or program); reload it to see those changes, or overwrite them")
-        cfg.save_preset(name, body.preset)
+        from lbd.plot.presets import StyleConflict
+
+        # both checked under the store's lock (plan 23, F-708): of two saves from one copy, one wins
+        try:
+            cfg.store.save(name, body.preset, if_version=body.if_version, new=body.new)
+        except StyleConflict as e:
+            raise HTTPException(409, str(e))
         state.pages.broadcast("styles_changed")
         return get_style(name)
 

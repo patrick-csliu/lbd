@@ -89,3 +89,33 @@ DP-2 disconnected (normal left inverted right x axis y axis)
     assert screen.parse_xrandr(text.replace(" primary", "")) == (527.0, 296.0)
     assert screen.parse_xrandr("Screen 0: minimum 320 x 200\nVirtual-1 connected 1024x768+0+0 0mm x 0mm\n") == (0.0, 0.0)
     assert screen.parse_xrandr("") is None
+
+
+# ---- plan 23: F-705 (a calibration kept with the screen's physical size), F-710 ------------------
+
+
+def test_a_calibration_keeps_the_physical_size_it_was_made_on(cfg):
+    """F-705: {px_per_mm, physical}; the old shape (a number) still works."""
+    cfg.set_display({"screens": {"2048x1152": {"px_per_mm": 4.3, "physical": "2560x1440"}, "1920x1080": 4.2}})
+    assert cfg.settings()["display"]["screens"] == {"2048x1152": {"px_per_mm": 4.3, "physical": "2560x1440"},
+                                                    "1920x1080": 4.2}
+
+
+@pytest.mark.parametrize("value", [{"px_per_mm": 4.3}, {"px_per_mm": 4.3, "physical": "wide"},
+                                   {"px_per_mm": 0, "physical": "2560x1440"},
+                                   {"px_per_mm": 4.3, "physical": "2560x1440", "zoom": 1}])
+def test_a_broken_calibration_with_its_size_is_refused(cfg, value):
+    with pytest.raises(ConfigError):
+        cfg.set_display({"screens": {"2048x1152": value}})
+
+
+def test_the_system_also_says_the_screens_pixels(monkeypatch):
+    """F-710: the page offers the system's size only for the screen it is about."""
+    monkeypatch.setattr(screen, "_query", lambda: lambda: (597.0, 336.0, 2560, 1440))
+    assert screen.screen_size() == {"width_mm": 597.0, "height_mm": 336.0, "source": "system",
+                                    "width_px": 2560, "height_px": 1440}
+
+
+def test_xrandr_gives_the_primary_screens_pixels_too():
+    text = "DP-1 connected primary 2560x1440+0+0 (normal left) 597mm x 336mm\n"
+    assert screen.parse_xrandr(text, pixels=True) == (597.0, 336.0, 2560, 1440)

@@ -58,7 +58,8 @@ def test_a_calibration_keeps_this_screens_physical_pixels_per_mm(viewer, browser
         calibrate(page)
     finally:
         c.close()
-    assert abs(cfg.settings()["display"]["screens"]["1920x1080"] - PHYSICAL) < 1e-4
+    kept = cfg.settings()["display"]["screens"]["1920x1080"]
+    assert abs(kept["px_per_mm"] - PHYSICAL) < 1e-4 and kept["physical"] == "2880x1620"   # 1920 × 1.5
     # the same screen at another zoom or display scaling: still calibrated, the bar a card's width
     c, page = open_page(browser, viewer, 2)
     try:
@@ -70,8 +71,42 @@ def test_a_calibration_keeps_this_screens_physical_pixels_per_mm(viewer, browser
         c.close()
 
 
+def test_after_a_display_scaling_change_the_calibration_is_found_again(viewer, browser, cfg):
+    """F-705: 2880 × 1620 pixels calibrated at 150 %, then the system set to 200 %: the browser
+    reports 1440 × 810, and the calibration of that physical screen is used."""
+    cfg.set_display({"screens": {"1920x1080": {"px_per_mm": PHYSICAL, "physical": "2880x1620"}}})
+    c, page = open_page(browser, viewer, 2, screen={"width": 1440, "height": 810})
+    try:
+        d = display_settings(page)
+        expect(d.locator("[data-setting='display.calibration']")).to_contain_text("100% (print size)")
+    finally:
+        c.close()
+
+
+def test_an_old_calibration_without_its_size_still_works(viewer, browser, cfg):
+    cfg.set_display({"screens": {"1920x1080": PHYSICAL}})
+    c, page = open_page(browser, viewer, 1)
+    try:
+        d = display_settings(page)
+        expect(d.locator("[data-setting='display.calibration']")).to_contain_text("100% (print size)")
+    finally:
+        c.close()
+
+
+def test_the_systems_size_of_another_monitor_is_not_offered(viewer, browser, cfg, system_says):
+    """F-710: the system says its primary monitor's size; this page is on a screen of other pixels."""
+    system_says["size"] = (597.0, 336.0, 2560, 1440)
+    c, page = open_page(browser, viewer, 1)
+    try:
+        d = display_settings(page)
+        expect(d.locator(".calibration-bar")).to_be_visible()
+        expect(d.get_by_text("Your screen says it is")).to_have_count(0)
+    finally:
+        c.close()
+
+
 def test_the_systems_size_is_the_bars_starting_length_never_saved_by_itself(viewer, browser, cfg, system_says):
-    system_says["size"] = (480.0, 270.0)                 # 1920 CSS px over 480 mm: 4 px per mm
+    system_says["size"] = (480.0, 270.0, 1920, 1080)     # 1920 CSS px over 480 mm: 4 px per mm
     c, page = open_page(browser, viewer, 1)
     try:
         d = display_settings(page)
@@ -111,6 +146,21 @@ def test_reset_forgets_this_screen_only(viewer, browser, cfg):
         assert cfg.settings()["display"]["screens"] == {"2560x1440": 6.0}
     finally:
         c.close()
+
+
+def test_resetting_the_display_section_says_every_screen_is_forgotten(viewer, browser, cfg):
+    """F-709: the section's reset forgets other monitors' calibrations too: the question says so."""
+    cfg.set_display({"screens": {"1920x1080": 5.0, "2560x1440": 6.0}})
+    c, page = open_page(browser, viewer, 1)
+    try:
+        d = display_settings(page)
+        d.get_by_role("button", name="Reset this section…").click()
+        ask = page.locator("dialog.confirm-dialog")
+        expect(ask).to_contain_text("calibration of every screen is forgotten")
+        ask.get_by_role("button", name="Cancel").click()
+    finally:
+        c.close()
+    assert len(cfg.settings()["display"]["screens"]) == 2
 
 
 # ---- the Styles page's Real size

@@ -126,6 +126,8 @@ const BIG_SETTINGS: [string, (to: unknown) => string][] = [
   ["library.read_headers", (to) => (to ? "Read each file's details: on (every file is read; in cloud storage, downloaded)" : "Read each file's details: off")],
   ["library.previews", (to) => (to === "all" ? "Previews of every file, drawn in the background" : `Previews: ${String(to)}`)],
   ["library.data_file_edits", (to) => `Edit data files: ${EDIT_TEXTS[to as DataFileEdits]?.name.toLowerCase() ?? String(to)}`],
+  // every screen's, other monitors' too, each measured with a card (plan 23, F-709)
+  ["display.screens", () => "The calibration of every screen is forgotten (other monitors' too): 100% is approximate until each is calibrated again"],
 ];
 
 export function SettingsDialog({

@@ -39,9 +39,10 @@ export interface AppState {
   defaults?: Record<string, Record<string, unknown>>;
 }
 
-/** "100% (print size)" (plan 22.11): physical pixels per mm of each calibrated screen, by its key ("1920x1080"). */
+/** "100% (print size)" (plan 22.11): physical pixels per mm of each calibrated screen, by its key ("1920x1080"),
+ * with the physical screen size it was made on (plan 23), or a plain number from before. */
 export interface DisplaySettings {
-  screens: Record<string, number>;
+  screens: Record<string, number | { px_per_mm: number; physical: string }>;
 }
 
 /** The primary screen's physical size as the system reports it (GET /api/screen), or null. */
@@ -49,6 +50,9 @@ export interface ScreenSize {
   width_mm: number;
   height_mm: number;
   source: "system";
+  /** the primary screen's physical pixels, when the system says (the page offers the size only on that screen) */
+  width_px?: number;
+  height_px?: number;
 }
 
 /** Files being measured (plan 9): show the progress, each of its parts; browser notifications. */
@@ -1309,8 +1313,9 @@ export const api = {
   style: (name: string) => call<StyleDetail>("GET", `/api/styles/${encodeURIComponent(name)}`),
   /** `ifVersion`: the preset's version when it was loaded; a save from an outdated copy (another
    * tab saved meanwhile) fails with 409. Leave it out for a new preset or to overwrite. */
-  saveStyle: (name: string, preset: JsonObject, ifVersion?: string | null) =>
-    call<StyleDetail>("PUT", `/api/styles/${encodeURIComponent(name)}`, { preset, if_version: ifVersion ?? null }),
+  saveStyle: (name: string, preset: JsonObject, ifVersion?: string | null, isNew = false) =>
+    // isNew: only if no style of that name exists (+ New, Duplicate), else 409 (plan 23, F-708)
+    call<StyleDetail>("PUT", `/api/styles/${encodeURIComponent(name)}`, { preset, if_version: ifVersion ?? null, new: isNew }),
   deleteStyle: (name: string) => call<StyleEntry[]>("DELETE", `/api/styles/${encodeURIComponent(name)}`),
   /** Download a preset as a .lbd.json style file ("lbd") or a matplotlib .mplstyle ("mpl"). */
   async exportStyle(name: string, format: "lbd" | "mpl") {
@@ -1463,7 +1468,7 @@ export const api = {
   live: (path: string, value?: string) => call<LiveStatus>("GET", "/api/live", undefined, value ? { path, value } : { path }),
   setMeasurements: (changes: Partial<MeasurementSettings>) => call<AppState>("PUT", "/api/settings", { measurements: changes }),
   /** Calibrations of screens: {key: physical px per mm}, or null to forget that screen (others stay). */
-  setDisplay: (changes: { screens: Record<string, number | null> }) => call<AppState>("PUT", "/api/settings", { display: changes }),
+  setDisplay: (changes: { screens: Record<string, number | { px_per_mm: number; physical: string } | null> }) => call<AppState>("PUT", "/api/settings", { display: changes }),
   screen: () => call<ScreenSize | null>("GET", "/api/screen"),
 
   /** Export a figure with the system's "Save as" dialog (data file's folder, name filled in).

@@ -8,9 +8,13 @@
 // zoom or another display scaling (both change devicePixelRatio) cancels out.
 //
 // A screen is known by its size as the browser reports it (`screen.width × screen.height`, in
-// CSS pixels at 100 % browser zoom in Chromium browsers). The calibrations live in the viewer's
-// settings (`display.screens`), so every browser tab and browser on this computer shares them;
-// App.tsx hands them over with setCalibrations().
+// CSS pixels at 100 % browser zoom in Chromium browsers). A browser zoom keeps that size, but the
+// system's display scaling changes it (2560 × 1440 pixels at 125 % report 2048 × 1152), so each
+// calibration also keeps the screen's physical size when it was made (CSS size × devicePixelRatio,
+// plan 23 F-705): when no calibration has this screen's key, the one of the same physical size is
+// used. The calibrations live in the viewer's settings (`display.screens`: {key: {px_per_mm,
+// physical}}, or a plain number from before), so every browser tab and browser on this computer
+// shares them; App.tsx hands them over with setCalibrations().
 //
 // For the Figure page's Zoom and the Styles page's Real size:
 //   cssPxPerMm()       CSS px per mm on this screen now (96 dpi when it isn't calibrated)
@@ -54,9 +58,32 @@ export function printLabel(calibrated: boolean): string {
   return calibrated ? "100% (print size)" : "100% (approximate)";
 }
 
+/** A stored calibration: physical px per mm and the physical screen size it was made on; a plain
+ *  number is the shape from before plan 23 (no physical size kept). */
+export type Calibration = number | { px_per_mm: number; physical: string };
+
+/** A calibration to store: `physical` px per mm, made on a screen of `physicalKey` physical pixels. */
+export function calibration(pxPerMm: number, physicalKey: string): Calibration {
+  return { px_per_mm: pxPerMm, physical: physicalKey };
+}
+
+/** Physical px per mm of a stored calibration (either shape), or NaN. */
+export function calibrationValue(c: unknown): number {
+  if (typeof c === "number") return c;
+  if (c && typeof c === "object" && typeof (c as { px_per_mm?: unknown }).px_per_mm === "number") return (c as { px_per_mm: number }).px_per_mm;
+  return NaN;
+}
+
+/** Whether two "WxH" keys are the same size within `slack` pixels (a scaled size rounds). */
+function sameSize(a: string, b: string, slack = 2): boolean {
+  const [aw, ah] = a.split("x").map(Number);
+  const [bw, bh] = b.split("x").map(Number);
+  return Math.abs(aw - bw) <= slack && Math.abs(ah - bh) <= slack;
+}
+
 // ---- the calibrations and this screen, kept here for every component
 
-let calibrations: Record<string, number> = {};
+let calibrations: Record<string, Calibration> = {};
 const listeners = new Set<() => void>();
 let snapshot: PrintScale | null = null;
 
@@ -65,8 +92,10 @@ export interface PrintScale {
   pxPerMm: number;
   /** this screen has a calibration (else pxPerMm is the 96 dpi approximation) */
   calibrated: boolean;
-  /** this screen's key ("2560x1440") */
+  /** the key of the calibration used ("2560x1440"), else this screen's key: what Save and Reset use */
   key: string;
+  /** this screen's physical size now (CSS size × devicePixelRatio), kept with a new calibration */
+  physical: string;
 }
 
 function changed(): void {
@@ -74,7 +103,7 @@ function changed(): void {
 }
 
 /** The calibrations from the viewer's settings (`display.screens`: {key: physical px per mm}). */
-export function setCalibrations(screens: Record<string, number> | null | undefined): void {
+export function setCalibrations(screens: Record<string, Calibration> | null | undefined): void {
   const next = screens ?? {};
   if (JSON.stringify(next) === JSON.stringify(calibrations)) return;
   calibrations = { ...next };
@@ -87,18 +116,29 @@ export function currentScreenKey(): string {
 }
 
 function compute(): PrintScale {
-  const key = currentScreenKey();
-  const stored = calibrations[key];
-  if (stored === undefined || !validPhysical(stored)) return { pxPerMm: APPROX_PX_PER_MM, calibrated: false, key };
+  const own = currentScreenKey();
   const dpr = typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
-  return { pxPerMm: cssFromPhysical(stored, dpr), calibrated: true, key };
+  const physical = typeof screen === "undefined" ? "0x0" : screenKey(screen.width * dpr, screen.height * dpr);
+  // this screen's own calibration; else (after a display-scaling change) the one made on a screen of
+  // the same physical size
+  let key = own;
+  if (!validPhysical(calibrationValue(calibrations[own]))) {
+    const same = Object.entries(calibrations).find(
+      ([, c]) => typeof c === "object" && c !== null && sameSize(c.physical, physical) && validPhysical(c.px_per_mm),
+    );
+    if (same) key = same[0];
+  }
+  const stored = calibrationValue(calibrations[key]);
+  if (!validPhysical(stored)) return { pxPerMm: APPROX_PX_PER_MM, calibrated: false, key: own, physical };
+  return { pxPerMm: cssFromPhysical(stored, dpr), calibrated: true, key, physical };
 }
 
 /** The print scale on this screen now (always worked out afresh; the same object while nothing
  *  changed, as React's useSyncExternalStore needs). */
 export function printScale(): PrintScale {
   const now = compute();
-  if (!snapshot || snapshot.key !== now.key || snapshot.pxPerMm !== now.pxPerMm || snapshot.calibrated !== now.calibrated) snapshot = now;
+  if (!snapshot || snapshot.key !== now.key || snapshot.physical !== now.physical || snapshot.pxPerMm !== now.pxPerMm || snapshot.calibrated !== now.calibrated)
+    snapshot = now;
   return snapshot;
 }
 

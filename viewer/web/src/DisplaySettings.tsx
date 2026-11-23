@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from "react";
 import { api, AppState, ScreenSize } from "./api";
-import { APPROX_PX_PER_MM, CARD_MM, physicalPxPerMm, printLabel, usePrintScale, validPhysical } from "./printScale";
+import { APPROX_PX_PER_MM, calibration, CARD_MM, currentScreenKey, physicalPxPerMm, printLabel, usePrintScale, validPhysical } from "./printScale";
 import { Setting, SettingsGroup } from "./settingsUi";
 import { useToast } from "./toast";
 
@@ -32,8 +32,12 @@ export function DisplaySettings({ onSettings }: { onSettings: (s: AppState) => v
     };
   }, []);
   // the system's size: the bar's starting length when this screen has no calibration and the bar
-  // wasn't moved (CSS px per mm = the screen's width in CSS px ÷ its width in mm)
-  const guess = system ? screen.width / system.width_mm : null;
+  // wasn't moved (CSS px per mm = the screen's width in CSS px ÷ its width in mm). The system says
+  // its primary monitor's size: offered only when its pixels are this screen's (F-710)
+  const dpr = window.devicePixelRatio || 1;
+  const isThisScreen =
+    !!system && typeof system.width_px === "number" && (Math.abs(screen.width * dpr - system.width_px) <= 2 || Math.abs(screen.width - system.width_px) <= 2);
+  const guess = system && isThisScreen ? screen.width / system.width_mm : null;
   useEffect(() => {
     if (touched) return;
     const perMm = scale.calibrated ? scale.pxPerMm : guess ?? APPROX_PX_PER_MM;
@@ -46,7 +50,8 @@ export function DisplaySettings({ onSettings }: { onSettings: (s: AppState) => v
   const physicalOk = validPhysical(physical);
   const save = async () => {
     try {
-      onSettings(await api.setDisplay({ screens: { [scale.key]: physical } }));
+      // kept under this screen's key with its physical size: found again after a display-scaling change (F-705)
+      onSettings(await api.setDisplay({ screens: { [currentScreenKey()]: calibration(physical, scale.physical) } }));
       setTouched(false);
       toast(`This screen is calibrated: ${printLabel(true)} is now its real size.`);
     } catch (e) {
@@ -69,7 +74,8 @@ export function DisplaySettings({ onSettings }: { onSettings: (s: AppState) => v
     <>
       <p className="settings-intro">
         A browser can't know how big its screen is, so 100 % of a figure (the Figure page's Zoom, the Styles page's Real size) is only approximate
-        until this screen is calibrated once. The browser's zoom and the system's display scaling are then taken into account by themselves.
+        until this screen is calibrated once. The browser's zoom and a change of the system's display scaling are then taken into account by
+        themselves (both changed at once need a new calibration).
       </p>
       <SettingsGroup title="Print size">
         <Setting
@@ -88,7 +94,7 @@ export function DisplaySettings({ onSettings }: { onSettings: (s: AppState) => v
             Hold a card (bank or ID card, {CARD_MM} mm wide) against the bar and make the bar as long as the card; or measure the bar with a ruler and
             type its length.
           </p>
-          {system && !scale.calibrated && (
+          {system && isThisScreen && !scale.calibrated && (
             <p className="small muted calibration-system">
               Your screen says it is {Math.round(system.width_mm)} mm wide; the bar starts from that. Check it with a card: some screens say a wrong size.
             </p>

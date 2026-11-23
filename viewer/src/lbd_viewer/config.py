@@ -636,14 +636,27 @@ def _check_display(d: Dict[str, Any]) -> Dict[str, Any]:
     if not isinstance(screens, dict):
         raise ConfigError(f"display setting 'screens' must be {{screen: pixels per mm}}, not {screens!r}")
     low, high = PHYSICAL_PX_PER_MM
+    out: Dict[str, Any] = {}
     for key, value in screens.items():
         if not (isinstance(key, str) and SCREEN_KEY.match(key)):
             raise ConfigError(f"display setting 'screens': {key!r} is no screen size (width x height, e.g. 1920x1080)")
+        # since plan 23 (F-705): {"px_per_mm", "physical": the screen's size in physical pixels when
+        # it was calibrated}, found again after a display-scaling change; a plain number (before) still works
+        physical = None
+        if isinstance(value, dict):
+            if set(value) != {"px_per_mm", "physical"}:
+                raise ConfigError(f"display setting 'screens': the screen {key} must be {{px_per_mm, physical}} or a "
+                                  f"number, not {value!r}; calibrate it again")
+            physical, value = value["physical"], value["px_per_mm"]
+            if not (isinstance(physical, str) and SCREEN_KEY.match(physical)):
+                raise ConfigError(f"display setting 'screens': the screen {key}'s physical size {physical!r} is no "
+                                  "screen size (width x height); calibrate it again")
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) \
                 or not low <= value <= high:
             raise ConfigError(f"display setting 'screens': the screen {key} must have {low:g} to {high:g} "
                               f"pixels per mm, not {value!r}; calibrate it again")
-    return {"screens": {k: float(v) for k, v in screens.items()}}
+        out[key] = float(value) if physical is None else {"px_per_mm": float(value), "physical": physical}
+    return {"screens": out}
 
 
 def _check_measurements(m: Dict[str, Any]) -> Dict[str, Any]:

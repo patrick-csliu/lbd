@@ -99,7 +99,8 @@ system's display scaling and the browser's zoom change it again. So **100 %** of
 Figure page's Zoom, the Styles page's **Real size**) is only approximate, 96 pixels per inch, and
 says **100% (approximate)**, until the screen is calibrated once:
 
-1. **⚙ → Display**. The bar starts at the width the computer reports for the screen, if it does.
+1. **⚙ → Display**. The bar starts at the width the computer reports for the screen, if it does
+   (the system reports its main monitor: on another monitor the bar starts at 96 pixels per inch).
 2. Hold a card against the bar (a bank or ID card is 85.6 mm wide) and make the bar as long as the
    card with the slider or **−** / **+**; or measure the bar with a ruler and type its length.
 3. **Save for this screen**. 100 % then says **100% (print size)** and is the real size.
@@ -107,9 +108,12 @@ says **100% (approximate)**, until the screen is calibrated once:
 Zooming the browser (Ctrl + / −) or changing the system's display scaling keeps 100 % at the real
 size: the calibration is kept as the screen's own pixels per mm, and the page works out the rest.
 It is kept in the viewer's settings, so every browser on this computer uses it. Each screen is
-kept by its size in pixels, so a second monitor of another size needs its own calibration (two
-monitors of the same size in pixels share one). **Reset** forgets this screen's calibration.
-In Firefox, whose screen size changes with its zoom, a zoomed page may say approximate again.
+kept by its size in pixels, with its physical size in pixels when it was calibrated (so it is
+found again after a display-scaling change); a second monitor of another size needs its own
+calibration (two monitors of the same size in pixels share one). A zoom and a new display scaling
+at the same time may say approximate until you calibrate again. **Reset** forgets this screen's
+calibration; **Reset this section…** forgets every screen's, and says so first. In Firefox,
+whose screen size changes with its zoom, a zoomed page may say approximate again.
 
 ## The viewer's pages
 

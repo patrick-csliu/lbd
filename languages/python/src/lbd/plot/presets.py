@@ -64,6 +64,10 @@ def check_name(name: Any) -> str:
     return name
 
 
+class StyleConflict(StyleError):
+    """A save refused because the preset changed, or was made, meanwhile (another tab or program)."""
+
+
 def _reconcile(partial: Mapping[str, Any], kept: Mapping[str, Any]) -> "tuple[Dict[str, Any], Dict[str, Any]]":
     """`partial` (settings sent to save) and `kept` (what the stored preset holds that this LBD
     can't use), made to agree: a kept value sent back unchanged is taken out of `partial` (it comes
@@ -100,14 +104,17 @@ class PresetStore:
     **When do you need this class?** For everyday plotting, no: pass a preset name to
     `lp.use("thesis")`, `lp.plot(..., style="thesis")` or `lp.load_style("thesis")`. Use a
     `PresetStore` to *manage* presets from code: create or update one (`save`), list them
-    (`names`), remove one (`delete`), add a style file as a preset (`import_file`), or compute the
-    exact style the viewer uses for a file (`resolve`).
+    (`names`), remove one (`delete`), rename one (`rename`), add a style file as a preset
+    (`import_file`), or put a preset and a file's own changes together (`resolve`).
 
     How a figure's style is put together (each layer overrides the one before):
 
     ```
     built-in defaults  <-  preset  <-  the file's own style  <-  unsaved changes
     ```
+
+    A file saved with its style whole (`style_base`) starts from that saved style instead of
+    the preset of that name here.
 
     Parameters
     ----------
@@ -255,7 +262,8 @@ class PresetStore:
 
     # -- changes
 
-    def save(self, name: str, data: Mapping[str, Any]) -> Dict[str, Any]:
+    def save(self, name: str, data: Mapping[str, Any], *, if_version: Optional[str] = None,
+             new: bool = False) -> Dict[str, Any]:
         """Create or update a preset, as the viewer's Styles page does.
 
         The preset is available at once in the viewer (after a refresh) and in every Python
@@ -271,6 +279,11 @@ class PresetStore:
             from the defaults are written. What the stored preset holds that this LBD can't use
             ([`kept`][lbd.plot.PresetStore.kept]) is written back unchanged; a value given here for
             such a setting replaces it.
+        if_version : str, optional
+            Save only if the preset is still at this [`version`][lbd.plot.PresetStore.version]
+            (checked under the store's lock, so of two saves from the same copy only one wins).
+        new : bool
+            Save only if no preset of that name exists (a new preset, a copy).
 
         Returns
         -------
@@ -282,6 +295,8 @@ class PresetStore:
         StyleError
             Invalid name, a name that differs from an existing one only in case, an unknown
             setting, or an invalid value (the message names it).
+        StyleConflict
+            `if_version` or `new` doesn't hold: changed or made meanwhile (another tab or program).
 
         Examples
         --------
@@ -290,11 +305,17 @@ class PresetStore:
         check_name(name)
         if not isinstance(data, Mapping):
             raise StyleError(f"a style must be a dict (JSON object), not {type(data).__name__}")
-        existing = self._canonical(name)
-        if existing is not None and existing != name:
-            raise StyleError(f"a style named {existing!r} already exists; names are not case-sensitive")
         partial = {k: v for k, v in data.items() if k not in ("name", RENAMED_FROM)}
         with self._lock:
+            existing = self._canonical(name)
+            if new and existing is not None:
+                raise StyleConflict(f"a style named {existing!r} already exists (just made in another tab or "
+                                    "program?); choose another name")
+            if existing is not None and existing != name:
+                raise StyleError(f"a style named {existing!r} already exists; names are not case-sensitive")
+            if if_version is not None and self.version(name) != if_version:
+                raise StyleConflict(f"the style {name!r} was changed since this page loaded it (in another tab or "
+                                    "program); reload it to see those changes, or overwrite them")
             # what the stored preset holds that this LBD can't use (a newer LBD, or another computer,
             # wrote it): kept, so saving here never removes it (plan 20.21 bug 2; plan 23 F-700).
             # Sent back unchanged, it is not checked again; a value set here replaces it.
@@ -483,22 +504,32 @@ class PresetStore:
 
     def resolve(self, name: str, file_style: Optional[Mapping[str, Any]] = None,
                 override: Optional[Mapping[str, Any]] = None) -> Style:
-        """The complete style for one figure, put together exactly as LBD Viewer does.
+        """The complete style of a preset with a file's own changes on top, as LBD Viewer puts
+        it together for a file that carries no saved style.
 
-        A figure's look comes from up to four layers; each overrides the one before:
+        The layers, each overriding the one before:
 
         ```
         built-in defaults  <-  preset `name`  <-  file_style  <-  override
         ```
 
-        **When to use it:** to reproduce in Python the exact style the viewer uses for a
-        file, e.g. to make a matching figure of your own. For a plain preset use
-        `lp.load_style(name)`; for plotting a file `lp.plot(path)` already does this for you.
+        A file saved with a style whole (`d.style_base`, written by Save view, `d.set_style` or
+        `lp.restyle`) is drawn by the viewer and by `lp.plot` from that saved style instead of
+        the preset of that name here, with `d.style` on top: so it looks the same on every
+        computer. `resolve` doesn't read `style_base`; for such a file use `lp.plot(d)`, or
+        build the style from `d.style_base` (`lp.style_differences(d)` lists how it differs
+        from the preset here).
+
+        **When to use it:** to put a preset and a file's own changes together in Python, e.g.
+        for a figure of your own that matches a file without a saved style, or to see what a
+        file would look like with this computer's preset. For a plain preset use
+        `lp.load_style(name)`; for plotting a file `lp.plot(path)` does the right thing for you.
 
         Parameters
         ----------
         name : str
-            The preset to start from (the file's `style_name`, or the default preset).
+            The preset to start from: e.g. the file's `style_name` (for a file without a saved
+            style, the viewer uses that preset if it exists here, else the default preset).
         file_style : dict, optional
             Style changes saved in an `.lbd` file (`d.style`). Settings this version doesn't
             know are ignored with a warning, because the file may come from a newer LBD.
@@ -522,10 +553,10 @@ class PresetStore:
 
         Examples
         --------
-        >>> d = lbd.load("sweep.lbd")
+        >>> d = lbd.load("sweep.lbd")            # a file without a saved style (no d.style_base)
         >>> store = lp.PresetStore()
         >>> s = store.resolve(d.style_name or "default", file_style=d.style)
-        >>> with lp.use(s):                      # your own figure, exactly the file's look
+        >>> with lp.use(s):                      # your own figure, with the file's look
         ...     fig, ax = plt.subplots()
         """
         try:

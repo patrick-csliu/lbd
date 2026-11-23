@@ -55,6 +55,9 @@ const SAMPLE_FOR_GROUP: Record<string, string> = {
   Lines: "curves",
 };
 
+/** Groups no sample figure shows (F-706): opening one says where to see them. */
+const NO_SAMPLE = ["Bars", "3D bars", "Matrix"];
+
 /** The remembered preview choice of this browser ({pick, real}); defaults when there is none. */
 function rememberedPreview(): { pick: PreviewPick; real: boolean } {
   try {
@@ -104,6 +107,8 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
   const [users, setUsers] = useState<{ name: string; count: number } | null>(null);
   const [usersOpen, setUsersOpen] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  // an open group of the form that no sample figure shows (Bars, 3D bars, Matrix)
+  const [noSample, setNoSample] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const listAsMenu = useMedia(LIST_AS_MENU_MEDIA);
 
@@ -212,8 +217,10 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
     if (!form) return;
     const onToggle = (e: Event) => {
       const group = e.target as HTMLDetailsElement;
-      if (!(group instanceof HTMLDetailsElement) || !group.open || handPicked.current) return;
+      if (!(group instanceof HTMLDetailsElement)) return;
       const title = group.querySelector(":scope > summary")?.firstChild?.textContent?.trim() ?? "";
+      if (NO_SAMPLE.includes(title)) setNoSample((t) => (group.open ? title : t === title ? null : t));
+      if (!group.open || handPicked.current) return;
       const sample = SAMPLE_FOR_GROUP[title];
       if (sample) choosePreviewRef.current(sample, false);
     };
@@ -301,9 +308,10 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
   /** Save the form as preset `name` (the server's answer is kept: bug 10). `overwrite`: even if it was
    * changed elsewhere since it was loaded. True when saved. */
   const save = async (name = selected, overwrite = false): Promise<boolean> => {
+    const sameName = name === selected;
     try {
-      const sameName = name === selected;
-      const s = await api.saveStyle(name, working, sameName && !overwrite ? version : null);
+      // another name (Duplicate): a new preset, never one another tab has just made (F-708)
+      const s = await api.saveStyle(name, working, sameName && !overwrite ? version : null, !sameName);
       await reloadList();
       if (!sameName) setSelected(name);
       else {
@@ -322,7 +330,7 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
         .catch(() => undefined);
       return true;
     } catch (e) {
-      if (e instanceof ApiError && e.status === 409) {
+      if (e instanceof ApiError && e.status === 409 && sameName) {
         setConfirm({
           title: "The style was changed elsewhere",
           text:
@@ -371,7 +379,7 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
     if (!whenLeft(() => createNew())) return;
     askName("New style", "my style", async (name) => {
       try {
-        await api.saveStyle(name, {});
+        await api.saveStyle(name, {}, null, true);
         await reloadList();
         setSelected(name);
         await onChanged();
@@ -680,6 +688,12 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
               </button>
             </div>
             {dirty && <p className="muted small">Unsaved changes shown</p>}
+            {noSample && shown !== FILE_PICK && (
+              <p className="muted small no-sample">
+                No sample here shows the {noSample} settings: open a file drawn with the plot type {noSample} on the Figure page, then choose its
+                button above.
+              </p>
+            )}
             {shown === FILE_PICK && fileStyle && Object.keys(fileStyle).length > 0 && (
               <label className="check small">
                 <input type="checkbox" checked={withFile} onChange={(e) => setWithFile(e.target.checked)} />

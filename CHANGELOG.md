@@ -651,6 +651,19 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   files saved with an old name too, and **Update** gives them the new name. An update skips a
   file that was saved with another preset since the list was shown, and says so.
 - **+ New after "Unsaved changes"** asks for the new name after Save or Discard (it did nothing).
+- **100% (print size) survives a display-scaling change**: each calibration is kept with the
+  screen's physical size in pixels (`display.screens`: `{key: {px_per_mm, physical}}`; the plain
+  numbers stored before still work), and after the system's scaling changed the calibration of
+  the same physical screen is used.
+- **The system's screen size is offered only on that screen**: `GET /api/screen` also answers
+  the main monitor's pixels (`width_px`, `height_px`), and Settings → Display offers its size as
+  the bar's start only when this page is on it.
+- **Display → Reset this section…** says that every screen's calibration is forgotten.
+- **+ New and Duplicate never replace a preset another tab has just made** (they say the name
+  exists), and of two saves sent at once from the same copy only one is saved (`PUT
+  /api/styles/{name}` takes `new`; the version check is under the store's lock).
+- **Bars, 3D bars and Matrix settings** (Styles page): no sample figure shows them; opening one of
+  these groups says so and how to see them (a file of that plot type).
 
 **Documentation**
 

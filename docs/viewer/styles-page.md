@@ -29,7 +29,9 @@ have their own look and never use them.
     group of settings shows the sample made for it (**Colorbar** or **Image** shows **Map**,
     **Right axis** shows **Two axes**, **Scatter** shows **Scatter**, **Legend** or **Lines**
     shows **Curves**), until you pick one yourself; your pick stays, and this browser remembers
-    it. **Fit** scales the figure to the space; **Real size** shows it at the style's width and
+    it. No sample shows the **Bars**, **3D bars** and **Matrix** settings: opening one of these
+    groups says so; to see them, open a file of that plot type on the Figure page and choose its
+    button. **Fit** scales the figure to the space; **Real size** shows it at the style's width and
     height in mm, as it will be printed. The line under it says **100% (print size)** once this
     screen is calibrated, then at any browser zoom, or **100% (approximate)** with **Calibrate this
     screen** (see [Print size](index.md#print-size-calibrate-the-screen)). From Python, `lp.preview("name",

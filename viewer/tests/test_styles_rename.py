@@ -41,6 +41,33 @@ def test_files_saved_with_an_old_name_are_listed_and_updated_to_the_new(client, 
     assert lbd.load(a).style_name == "slides"
 
 
+def test_a_new_preset_never_replaces_one_made_meanwhile(client):
+    """F-708: + New / Duplicate save with new=true; another tab made the name since: 409, nothing replaced."""
+    client.put("/api/styles/other", json={"preset": {"figure": {"width_mm": 99}}}).raise_for_status()
+    r = client.put("/api/styles/other", json={"preset": {"figure": {"width_mm": 55}}, "new": True})
+    assert r.status_code == 409 and "already exists" in r.json()["detail"]
+    assert client.get("/api/styles/other").json()["resolved"]["figure"]["width_mm"] == 99
+    assert client.put("/api/styles/fresh", json={"preset": {}, "new": True}).status_code == 200
+
+
+def test_two_saves_from_one_copy_one_wins(client):
+    """F-708: the version check is under the store's lock: of saves sent at once with one version,
+    exactly one is saved, the others answer 409."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    client.put("/api/styles/paper", json={"preset": {"figure": {"width_mm": 90}}}).raise_for_status()
+    v = client.get("/api/styles/paper").json()["version"]
+
+    def put(w):
+        return client.put("/api/styles/paper", json={"preset": {"figure": {"width_mm": w}}, "if_version": v}).status_code
+
+    for _ in range(5):
+        with ThreadPoolExecutor(4) as pool:
+            codes = list(pool.map(put, [101, 102, 103, 104]))
+        assert sorted(codes) == [200, 409, 409, 409], codes
+        v = client.get("/api/styles/paper").json()["version"]
+
+
 def test_a_file_saved_with_another_preset_since_is_not_updated(client, data_dir):
     """Decision 11 / I5: the page's list may be outdated; a file saved with another preset is skipped."""
     client.put("/api/styles/talk", json={"preset": {}}).raise_for_status()
