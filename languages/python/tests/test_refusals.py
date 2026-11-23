@@ -243,3 +243,33 @@ def test_an_empty_setting_is_no_setting(key, empty):
         warnings.simplefilter("error")
         fig = lp.plot(mock_values.assignment_matrix(True), "bars3d", "probability", **{key: empty})
     plt.close(fig)
+
+
+# ---- F-211 (polish): the notes are LBD's, in the page's units --------------------------------------
+
+def _notes(tmp_path, d, spec):
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        viewer(tmp_path, d, spec)
+    return [f"{w.category.__name__}: {w.message}" for w in caught]
+
+
+def test_a_log_axis_without_positive_values_gets_one_note_in_lbds_words(tmp_path):
+    d = lbd.Dataset()
+    d.add_axis("state", np.arange(3.0), elements=["a", "b", "c"])
+    d.add_value("v", [-1.0, -2.0, -3.0], axes="state")
+    notes = _notes(tmp_path, d, {"kind": "bars", "values": ["v"], "y_scale": "log"})
+    assert [n for n in notes if "log" in n], notes
+    assert not [n for n in notes if "UserWarning" in n or "Data has no positive values" in n], notes
+
+
+def test_a_layout_that_cannot_be_made_is_said_in_lbds_words(tmp_path):
+    spec = {"kind": "heatmap", "annotations": [{"mark": "text", "x": 1, "y": 1, "text": "x", "fontsize": 2000}]}
+    notes = _notes(tmp_path, mock_values.uneven_map(True), spec)
+    assert not [n for n in notes if "UserWarning" in n], notes
+    assert len([n for n in notes if "too small" in n]) == 1, notes
+
+
+def test_the_ticks_note_gives_the_range_with_its_unit(tmp_path):
+    notes = _notes(tmp_path, mock_values.one_value(True), {"kind": "curve", "x": "frequency", "ticks": {"x": [1, 2]}})
+    assert any("typed ticks are outside the range shown (6.99 … 7.01 GHz)" in n for n in notes), notes

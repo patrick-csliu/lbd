@@ -895,12 +895,13 @@ def _apply_positions(fig, ax, model, spec: Dict[str, Any]) -> None:
                 _warn("limits.color isn't used: this plot has no colours from a value", RenderWarning)
             for m in mappables:
                 m.set_clim(lo, hi)
+    units = getattr(model, "units", None) or {}          # as shown, for the notes
     for axis, t in ticks.items():
         f = factor.get(axis)
         if axis == "right":
             rax = _right_for(ax, model, "ticks")
             if rax is not None:
-                _ticks_keeping_range(rax.yaxis, rax.get_ylim, rax.set_ylim, [x * model.right["yf"] for x in t["at"]], t.get("labels"), "right")
+                _ticks_keeping_range(rax.yaxis, rax.get_ylim, rax.set_ylim, [x * model.right["yf"] for x in t["at"]], t.get("labels"), "right", units.get("right", ""))
             continue
         if f is None:
             _warn(f"ticks.{axis} isn't used by this plot type", RenderWarning)
@@ -915,9 +916,9 @@ def _apply_positions(fig, ax, model, spec: Dict[str, Any]) -> None:
                     cb.set_ticks(_minor_between(at, long_axis.axis_name), minor=True)
             continue
         if axis == "x":
-            _ticks_keeping_range(ax.xaxis, ax.get_xlim, ax.set_xlim, at, t.get("labels"), "x")
+            _ticks_keeping_range(ax.xaxis, ax.get_xlim, ax.set_xlim, at, t.get("labels"), "x", units.get("x", ""))
         else:
-            _ticks_keeping_range(ax.yaxis, ax.get_ylim, ax.set_ylim, at, t.get("labels"), "y")
+            _ticks_keeping_range(ax.yaxis, ax.get_ylim, ax.set_ylim, at, t.get("labels"), "y", units.get("y", ""))
 
 
 LIMIT_MOST = 1e200     # as shown: beyond it matplotlib's tick labels overflow (plan 23, F-214)
@@ -944,16 +945,18 @@ def _set_limits(ax, axis: str, typed: List[Optional[float]], lo: Optional[float]
 
 
 def _ticks_keeping_range(axis, get_lim, set_lim, at: List[float], labels: Optional[List[str]],
-                         name: str = "") -> None:
+                         name: str = "", unit: str = "") -> None:
     """Ticks at chosen positions without widening the range shown: matplotlib's set_ticks widens
     the view to show every tick; a tick outside the range (limits or automatic) is left out, with a
-    note. The minor ticks go only between the typed ticks (`_minor_between`)."""
+    note giving the range as shown, with its `unit`. The minor ticks go only between the typed
+    ticks (`_minor_between`)."""
     lo, hi = get_lim()
     low, high = min(lo, hi), max(lo, hi)
     keep = [i for i, x in enumerate(at) if low <= x <= high]
     if len(keep) < len(at):
+        shown = f"{low:.6g} … {high:.6g}" + (f" {unit}" if unit else "")
         _warn(f"ticks.{name or axis.axis_name}: {len(at) - len(keep)} of {len(at)} typed ticks are outside the "
-              f"range shown ({low:.6g} … {high:.6g}), so they are left out", RenderWarning)
+              f"range shown ({shown}), so they are left out", RenderWarning)
     if not keep:
         return                                          # the automatic ticks stay
     kept = [at[i] for i in keep]
@@ -2248,7 +2251,7 @@ def render_dataset(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], style: Styl
         spec = figure_spec(d, spec)
     resolved = resolve_spec(d, spec, warn_unused=warn_unused)
     meta = metadata(fmt, d, creator)
-    with RENDER_LOCK, _drawing(), _from_matplotlib_as_render_error():
+    with RENDER_LOCK, _drawing(), _matplotlib_notes(), _from_matplotlib_as_render_error():
         with matplotlib.rc_context(style.to_rcparams()):
             fig, ax = build_figure(d, resolved, style)
             shown = shown_axes(getattr(fig, "_lbd_model", None))
@@ -2265,6 +2268,47 @@ def render_dataset(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], style: Styl
                 if box:
                     resolved = {**resolved, "legend_box": box}
     return data, resolved
+
+
+# matplotlib's own warnings while LBD draws, said in LBD's words (plan 23, F-211): (the start of
+# matplotlib's message, LBD's note or None when LBD's own note already says it)
+MATPLOTLIB_NOTES = (
+    ("Data has no positive values, and therefore cannot be log-scaled",
+     "an axis uses a log scale but has no value above 0, so it shows nothing: use a linear scale"),
+    ("constrained_layout not applied",
+     "the figure is too small for what is in it (text, colour bar, legend), so its layout couldn't be made: "
+     "make the figure larger or the text smaller"),
+)
+
+
+class _matplotlib_notes:
+    """While a figure is drawn for LBD Viewer, the UserWarnings (matplotlib's) become RenderWarnings
+    in LBD's words (MATPLOTLIB_NOTES; others as "matplotlib: …"), each once, and none that repeats
+    a note of LBD's own (a log scale with values at or below 0). Other warnings pass unchanged."""
+
+    def __enter__(self):
+        self._catch = warnings.catch_warnings(record=True)
+        self.caught = self._catch.__enter__()
+        warnings.simplefilter("always")
+        return self
+
+    def __exit__(self, *exc):
+        self._catch.__exit__(*exc)
+        own = [str(w.message) for w in self.caught if issubclass(w.category, RenderWarning)]
+        said = set()
+        for w in self.caught:
+            text = str(w.message)
+            # matplotlib warns with a plain UserWarning, placed at the caller (outside matplotlib)
+            if w.category is not UserWarning:
+                warnings.warn_explicit(w.message, w.category, w.filename, w.lineno)
+                continue
+            note = next((n for start, n in MATPLOTLIB_NOTES if text.startswith(start)), f"matplotlib: {text}")
+            if note.startswith("an axis uses a log scale") and any("log scale" in o for o in own):
+                continue                                 # LBD's note said it, naming the axis
+            if note not in said:
+                said.add(note)
+                _warn(note, RenderWarning)
+        return False
 
 
 class _from_matplotlib_as_render_error:

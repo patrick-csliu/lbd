@@ -513,9 +513,18 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   figure without its background, set `figure.facecolor` to `none`.
 - **3D bars draw their letters without the note that annotations are ignored**, and an empty
   setting (`annotations=[]`, `limits={}`) is no setting, so it gets no note either.
+- **The notes under a figure are LBD's**: matplotlib's own warnings are said in LBD's words, once
+  ("the figure is too small for what is in it …"), and not at all when LBD's note already says it
+  (a log scale with values at or below 0); the note about typed ticks outside the range gives the
+  range with its unit ("6.99 … 7.01 GHz").
 
 **Documentation**
 
+- *Plot settings → Annotations* no longer gives `set_xlim` as an example call (`limits` does it, so
+  it is refused); the "one home for each setting" rule lists every refused call, limits and ticks
+  included; the Marks table no longer swallows the next sentence (tests check all three). The
+  example style file `thesis.lbd.json` (`examples/make_examples.py`) loads without a warning (a
+  test loads every example style).
 - A new example, **Statistics and other computed plots**: mean ± standard deviation with error bars
   and a histogram from a file, computed with numpy and drawn in LBD's style (figures draw the
   stored numbers).
