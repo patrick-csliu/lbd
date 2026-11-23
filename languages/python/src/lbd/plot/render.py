@@ -903,6 +903,9 @@ def _apply_positions(fig, ax, model, spec: Dict[str, Any]) -> None:
             bars = [a._colorbar for a in fig.axes if getattr(a, "_colorbar", None) is not None]
             for cb in bars:
                 cb.set_ticks(at, labels=t.get("labels"))
+                long_axis = cb.ax.yaxis if cb.orientation == "vertical" else cb.ax.xaxis
+                if long_axis.get_scale() != "log":          # minor ticks between the typed ones (F-204)
+                    cb.set_ticks(_minor_between(at, long_axis.axis_name), minor=True)
             continue
         if axis == "x":
             _ticks_keeping_range(ax.xaxis, ax.get_xlim, ax.set_xlim, at, t.get("labels"), "x")
@@ -914,10 +917,7 @@ def _ticks_keeping_range(axis, get_lim, set_lim, at: List[float], labels: Option
                          name: str = "") -> None:
     """Ticks at chosen positions without widening the range shown: matplotlib's set_ticks widens
     the view to show every tick; a tick outside the range (limits or automatic) is left out, with a
-    note. Fewer than two ticks in view leave no spacing for automatic minor ticks, which would then
-    be placed by the million (plan 22, F-019): those are switched off."""
-    from matplotlib.ticker import NullLocator
-
+    note. The minor ticks go only between the typed ticks (`_minor_between`)."""
     lo, hi = get_lim()
     low, high = min(lo, hi), max(lo, hi)
     keep = [i for i, x in enumerate(at) if low <= x <= high]
@@ -926,10 +926,58 @@ def _ticks_keeping_range(axis, get_lim, set_lim, at: List[float], labels: Option
               f"range shown ({low:.6g} … {high:.6g}), so they are left out", RenderWarning)
     if not keep:
         return                                          # the automatic ticks stay
-    axis.set_ticks([at[i] for i in keep], labels=[labels[i] for i in keep] if labels else None)
-    if len(keep) < 2:
-        axis.set_minor_locator(NullLocator())
+    kept = [at[i] for i in keep]
+    axis.set_ticks(kept, labels=[labels[i] for i in keep] if labels else None)
+    _set_minor_between(axis, kept)
     set_lim(lo, hi)
+
+
+def _bound_minor_ticks(fig) -> None:
+    """Every axis of the figure with ticks at chosen positions (a typed `ticks`, or an annotation
+    call such as `set_ticks`) and matplotlib's automatic minor ticks gets the minor ticks of
+    `_set_minor_between` instead, before anything is drawn (plan 23, F-204)."""
+    from matplotlib.ticker import AutoMinorLocator, FixedLocator
+
+    for a in fig.axes:
+        for axis in (a.xaxis, a.yaxis, *([a.zaxis] if hasattr(a, "zaxis") else [])):
+            major, minor = axis.get_major_locator(), axis.get_minor_locator()
+            if isinstance(major, FixedLocator) and isinstance(minor, AutoMinorLocator):
+                _set_minor_between(axis, list(major.locs))
+
+
+def _set_minor_between(axis, at: List[float]) -> None:
+    """Minor ticks for typed ticks, set before matplotlib places any. Its automatic minor ticks
+    fill the whole axis at the spacing of the first two typed ticks, so two close ticks on a wide
+    axis gave millions (refused) or billions of them, built before any check could stop them
+    (plan 22 F-019, plan 23 F-026 / F-204). A log axis keeps its own minor ticks (a few per
+    decade)."""
+    from matplotlib.ticker import FixedLocator
+
+    if axis.get_scale() == "log":
+        return
+    axis.set_minor_locator(FixedLocator(_minor_between(at, axis.axis_name)))
+
+
+def _minor_between(at: List[float], axis_name: str = "y") -> List[float]:
+    """Minor tick positions for typed ticks: between the first and the last typed tick, each step
+    divided as matplotlib divides an automatic one (`xtick.minor.ndivs` / `ytick.minor.ndivs`;
+    'auto': 5 parts for a step of 1, 2.5 or 5 × 10^n, else 4). Evenly typed ticks only: uneven ones
+    get none, since their minor ticks wouldn't be evenly spaced. At most (ticks − 1) × (parts − 1)."""
+    import matplotlib as mpl
+
+    ticks = sorted(set(float(x) for x in at))
+    if len(ticks) < 2:
+        return []
+    steps = np.diff(ticks)
+    step = float(steps[0])
+    if not np.allclose(steps, step, rtol=1e-6, atol=0):
+        return []
+    ndivs = mpl.rcParams["xtick.minor.ndivs" if axis_name == "x" else "ytick.minor.ndivs"]
+    if ndivs == "auto":
+        mantissa = 10 ** (np.log10(step) % 1)
+        ndivs = 5 if np.isclose(mantissa, [1, 2.5, 5, 10]).any() else 4
+    ndivs = max(int(ndivs), 1)
+    return [ticks[0] + step * k / ndivs for k in range(1, ndivs * (len(ticks) - 1)) if k % ndivs]
 
 
 def _right_for(ax, model, key: str):
@@ -1466,6 +1514,7 @@ def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
     # 2. the calls on the axes, axis, right axes, colour bar, in list order;
     factors = {"x": getattr(model, "xf", 1.0) or 1.0, "y": getattr(model, "yf", 1.0) or 1.0}
     _calls(fig, ax, d, [c for c in calls if c.get("on", "axes") != "legend"], auto, factors, style)
+    _bound_minor_ticks(fig)                              # also after a call's set_ticks (F-204)
     # 3. the legend, made from every labelled artist (also the calls' own: an axvline with a label);
     legend = ax.get_legend()
     if legend is not None and getattr(legend, "_lbd_standard", False):

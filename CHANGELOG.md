@@ -476,6 +476,13 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **A save that raises a file's major format version warns** (an old file with a data point of a
   shape becomes 3.0, which older LBD can't open).
 
+**Plotting fixes** (plan 23)
+
+- **Typed ticks on a wide axis draw at once.** Two close ticks (say 1 and 1.001 on an axis 200 000
+  wide) made the figure never finish and took all memory; a few ticks gave "an axis would get
+  5,501 ticks". The minor ticks now go only between evenly typed ticks (none between uneven ones),
+  in the viewer and in `lp.plot` alike.
+
 **Documentation**
 
 - A new example, **Statistics and other computed plots**: mean ± standard deviation with error bars

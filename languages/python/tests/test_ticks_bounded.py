@@ -40,3 +40,100 @@ def test_a_runaway_locator_stops_the_drawing_with_an_error():
     with rnd._drawing(), pytest.raises(rnd.RenderError, match="ticks"):
         mticker.MaxNLocator().raise_if_exceeds(np.zeros(mticker.Locator.MAXTICKS + 1))
     mticker.MaxNLocator().raise_if_exceeds(np.zeros(5))                    # outside LBD's drawing: as matplotlib
+
+
+# --- plan 23, F-204 / F-026: typed ticks on a wide axis. matplotlib's automatic minor ticks fill
+# the whole axis at the spacing of the typed ticks, so two close ticks gave millions (a refusal)
+# or billions (built before any check: the render never ended). Minor ticks now go only between
+# evenly typed ticks.
+
+def _mixed(tmp_path):
+    p = tmp_path / "mixed.lbd"
+    mock_values.mixed_axes(True).save(p)
+    return p
+
+
+def _minor_ticks(fig):
+    return list(fig.axes[0].yaxis.get_minorticklocs())
+
+
+def test_few_typed_ticks_on_a_wide_axis_draw_with_both_routes(tmp_path):
+    """F-026: ticks 1, 1.5 on an axis 200 000 wide: drawn (was: 'an axis would get 2,000,000 ticks')."""
+    import lbd
+    import matplotlib.pyplot as plt
+
+    p = _mixed(tmp_path)
+    spec = {"kind": "curve", "values": ["Q_i"], "ticks": {"y": [1, 1.5]}}
+    svg, _ = rnd.render_file(str(p), spec, lp.load_style(), fmt="svg", display=True, warn_unused=False, saved=False)
+    assert svg.startswith(b"<?xml")
+    fig = lp.plot(rnd.without_saved_view(lbd.load(p)), "curve", ["Q_i"], file_style=False, ticks={"y": [1, 1.5]})
+    try:
+        minor = fig.axes[0].yaxis.get_minor_locator()()      # (matplotlib hides those this close to a major tick)
+        assert np.allclose(minor, [1.1, 1.2, 1.3, 1.4])              # between the typed ticks only
+        lp.save(fig, tmp_path / "f.svg")
+    finally:
+        plt.close(fig)
+
+
+def test_evenly_typed_ticks_get_minor_ticks_between_them(tmp_path):
+    import lbd
+    import matplotlib.pyplot as plt
+
+    fig = lp.plot(rnd.without_saved_view(lbd.load(_mixed(tmp_path))), "curve", ["Q_i"], file_style=False,
+                  ticks={"y": [0, 50000, 100000, 150000]})
+    try:
+        minor = _minor_ticks(fig)
+        assert np.allclose(minor, [x for x in range(10000, 150000, 10000) if x % 50000])   # 5 parts a step
+    finally:
+        plt.close(fig)
+
+
+def test_unevenly_typed_ticks_get_no_minor_ticks(tmp_path):
+    import lbd
+    import matplotlib.pyplot as plt
+
+    fig = lp.plot(rnd.without_saved_view(lbd.load(_mixed(tmp_path))), "curve", ["Q_i"], file_style=False,
+                  ticks={"y": [0, 30000, 100000]})
+    try:
+        assert _minor_ticks(fig) == []
+    finally:
+        plt.close(fig)
+
+
+_CLOSE_TICKS = r"""
+import json, sys, time
+sys.path.insert(0, {tests!r})
+import mock_values, lbd, lbd.plot as lp
+from lbd.plot import render as rnd
+p = {path!r}
+mock_values.mixed_axes(True).save(p)
+spec = json.loads({spec!r})
+t = time.monotonic()
+rnd.render_file(p, dict(spec), lp.load_style(), fmt="svg", display=True, warn_unused=False, saved=False)
+kind, values = spec.pop("kind"), spec.pop("values")
+fig = lp.plot(rnd.without_saved_view(lbd.load(p)), kind, values, file_style=False, **spec)
+lp.save(fig, p + ".svg")
+print("DONE", round(time.monotonic() - t, 1))
+"""
+
+
+@pytest.mark.parametrize("spec", [
+    {"kind": "curve", "values": ["Q_i"], "ticks": {"y": [1, 1.001]}},
+    {"kind": "heatmap", "values": ["S21"], "ticks": {"color": [1, 1.001]}},
+    # the same through an annotation call (engine round: density matrix seed 344, one value seed 385)
+    {"kind": "curve", "values": ["Q_i"], "annotations": [{"method": "set_ticks", "args": [[1, 1.001]], "on": "yaxis"}]},
+    {"kind": "curve", "values": ["Q_i"], "annotations": [{"method": "set_ticks", "args": [[1, 1.001]], "on": "yaxis"},
+                                                       {"method": "minorticks_on"}]},
+])
+def test_two_close_typed_ticks_draw_at_once(tmp_path, spec):
+    """F-204: ticks 1, 1.001 on an axis 200 000 wide made matplotlib build ~10^9 minor ticks
+    (8 GB) before any check. Run in a child process so a regression ends with a timeout, not a
+    computer out of memory."""
+    import json
+    import subprocess
+
+    code = _CLOSE_TICKS.format(tests=str(Path(mock_values.__file__).parent), path=str(tmp_path / "m.lbd"),
+                               spec=json.dumps(spec))
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    assert "DONE" in out.stdout, out.stderr[-2000:]
+    assert float(out.stdout.split()[-1]) < 10
