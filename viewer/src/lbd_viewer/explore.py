@@ -1944,3 +1944,35 @@ def _without_prefix(key: str, factor: float, unit_only: bool = False) -> str:
         return key
     return key[:m.start(1)] + m.group(1)[len(prefix):] + key[m.end(1):]
 
+
+def within_axes(state: Dict[str, Any], lengths: Dict[str, int]) -> Tuple[Dict[str, Any], List[str]]:
+    """A remembered view (upgraded: panels) with every slider position and chosen trace or row
+    inside the file's axes as they are now (F-608: a file rewritten with a shorter axis): a
+    slider past the end goes to the last position, chosen positions past it are dropped. Returns
+    the view and a note per axis that changed."""
+    said: Dict[str, str] = {}
+    panels = []
+    for p in state.get("panels") or []:
+        spec, settings = dict(p.get("spec") or {}), dict(p.get("settings") or {})
+        index = dict(spec.get("index") or {})
+        for a, i in list(index.items()):
+            n = lengths.get(a)
+            if n and isinstance(i, int) and i >= n:
+                index[a] = n - 1
+                said[a] = f"'{a}' now has {n} point{'s' * (n != 1)}: its slider is at the last one"
+        if index != (spec.get("index") or {}):
+            spec["index"] = index
+        select = settings.get("select")
+        if isinstance(select, dict):
+            fitted = {}
+            for a, at in select.items():
+                n = lengths.get(a)
+                if n and isinstance(at, list) and any(isinstance(k, int) and k >= n for k in at):
+                    at = [k for k in at if not (isinstance(k, int) and k >= n)]
+                    said.setdefault(a, f"'{a}' now has {n} point{'s' * (n != 1)}: "
+                                       "the positions chosen past its end are left out")
+                fitted[a] = at
+            settings["select"] = fitted
+        panels.append({**p, "spec": spec, "settings": settings})
+    return {**state, "panels": panels}, list(said.values())
+

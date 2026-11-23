@@ -55,7 +55,7 @@ from .previews import PreviewCache, PreviewError, Previewer  # noqa: E402
 from . import live, memory, reading, screen, summaries, versions, workers  # noqa: E402
 from .updates import CheckError, Updates  # noqa: E402
 from . import export as csv_export  # noqa: E402
-from .explore import FIRST_VIEW_KEYS, KINDS as EXPLORE_KINDS, AskFirst, ExploreClosed, explore_style, ExploreError, ExploreSession, Sessions  # noqa: E402
+from .explore import FIRST_VIEW_KEYS, KINDS as EXPLORE_KINDS, AskFirst, ExploreClosed, explore_style, ExploreError, ExploreSession, Sessions, within_axes  # noqa: E402
 from .pages import PageError, Pages, UnknownPage  # noqa: E402
 from .config import (POINT_SIZES, Config, ConfigError, Style, StyleError, _same_path, from_dict,  # noqa: E402
                      previews_mode, section_defaults)
@@ -1915,6 +1915,10 @@ def create_app(state: AppState) -> FastAPI:
                                             f"({reason}), so it starts afresh."}
         note = (f"Some panels remembered for {p.name} no longer fit the file and were left out ({reason})."
                 if reason else None)
+        kept, moved = within_axes(kept, now["axes"])        # a shorter axis (F-608)
+        if moved:
+            note = " ".join(([note] if note else []) + [f"{p.name} changed since its Explore view was remembered: "
+                                                        + "; ".join(moved) + "."])
         return {"state": kept, "note": note}
 
     @app.put("/api/explore/remembered")

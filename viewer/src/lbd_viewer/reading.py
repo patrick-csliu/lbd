@@ -808,8 +808,12 @@ def _save_group_cut(s: "ExploreSession", group, path: Path) -> Path:
 
 
 def si_text(v: float, unit: str) -> str:
-    """A number with an SI prefix for its unit, e.g. 0.0003 A -> '300 µA' (file names, titles)."""
-    if unit and v != 0 and np.isfinite(v):
+    """A number with an SI prefix for its unit, e.g. 0.0003 A -> '300 µA' (file names, titles).
+    Only the units that get an automatic prefix on plots (lbd.plot.units.AUTO_UNITS) do; any
+    other ("mm", "GHz", "dB") is written as stored (F-312: never "125 mmm")."""
+    from lbd.plot.units import AUTO_UNITS
+
+    if unit in AUTO_UNITS and v != 0 and np.isfinite(v):
         for p, f in (("G", 1e9), ("M", 1e6), ("k", 1e3), ("", 1.0), ("m", 1e-3), ("µ", 1e-6), ("n", 1e-9), ("p", 1e-12)):
             if abs(v) >= f * 0.9999999:
                 return f"{v / f:.6g} {p}{unit}"

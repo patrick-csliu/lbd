@@ -517,8 +517,9 @@ type (or press **K**) and the same cursors come back.
   right-click menu write a new `.lbd` file instead, asking where with the system's Save dialog.
   It holds the stored data (complex values stay complex), its axis and units, and in its metadata
   where it came from: the source file, and the index and value of each fixed axis (`cut_from`,
-  `cut_index`, `cut_at`; the source's own metadata under `source_meta`). The source file is not
-  changed, and an existing `.lbd` file is never replaced.
+  `cut_index`, `cut_at`; the source's own metadata under `source_meta`). The name proposed says
+  where the cut is, e.g. `power_sweep – Power = -20 dBm.lbd`, with the unit as the plots write it.
+  The source file is not changed, and an existing `.lbd` file is never replaced.
 
 **Keys**, after clicking the plot:
 
@@ -875,7 +876,8 @@ ticked again later comes back. A kept zoom is not used once the file changed.
 - Without a remembered view, Explore starts from what the file's saved figure view plots.
 - **Reset all** (**⋯** at the top) starts afresh; **Undo** in the message brings the view back. If a file changed so that a panel no longer
   fits (a value or axis it used is gone), that panel is left out and a note names it; if none
-  fits, Explore starts afresh.
+  fits, Explore starts afresh. If an axis became shorter, a slider past its new end is put on
+  its last position and positions chosen past it are left out, with a note.
 - Views remembered by an earlier version (one plot, before panels) open as one panel.
 - Renaming a file in the viewer keeps its remembered view.
 - **Use as Library picture** (**⋯** at the top) makes the panels as they are now the file's picture in

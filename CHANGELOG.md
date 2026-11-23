@@ -495,6 +495,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   a plot is called an equation.
 - **Clicking a bar right after switching to 3D bars** no longer gives a red error: cursors kept
   from the plot type before are not asked for (3D bars have none).
+- **A file rewritten with a shorter axis opens with its remembered view**: a slider past the new
+  end goes to the last position, with a note (it said "This plot can't be shown").
+- **A saved cut's file name has its unit once**: a cut at 0.125 mm was named `… y = 125 mmm.lbd`
+  (and 0.5 dB `500 mdB`); only units the plots give a prefix get one.
 
 **Figure page fixes** (plan 23)
 

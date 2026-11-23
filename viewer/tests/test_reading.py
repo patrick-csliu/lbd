@@ -241,6 +241,22 @@ def test_a_row_is_saved_as_its_own_file(client, small_map):
     assert lbd.load(r.json()["path"]).values["z"].data.tolist() == [2, 12, 22, 32]
 
 
+@pytest.mark.parametrize("unit, at, name", [("mm", 0.125, "y = 0.125 mm"), ("m", 0.000125, "y = 125 µm"),
+                                            ("dB", 0.5, "y = 0.5 dB"), ("GHz", 7.25, "y = 7.25 GHz")])
+def test_a_cut_is_named_with_its_unit_prefixed_once(client, data_dir, unit, at, name):
+    """F-312 (seen by the docs audit: a cut at 0.125 mm was named "… y = 125 mmm.lbd"): a unit
+    that already has a prefix, or one that never gets one, is written as stored; units that take
+    an automatic prefix get one, as the plots and read-outs write them."""
+    d = lbd.Dataset(title="pos")
+    d.add_axis("y", np.array([0.0, at]), unit=unit)
+    d.add_axis("x", np.arange(3.0))
+    d.add_value("z", np.arange(6.0).reshape(2, 3), axes=["y", "x"])
+    d.save(data_dir / "pos.lbd")
+    o = open_view(client, data_dir / "pos.lbd", spec={"kind": "heatmap", "x": "x", "y": "y"})
+    r = client.post(f"/api/explore/{o['session']}/save-cut", json={"which": "row", "index": {"x": 0, "y": 1}})
+    assert r.json()["path"].endswith(f"pos – {name}.lbd"), r.json()
+
+
 def test_a_trace_of_complex_data_is_saved_as_stored(client, data_dir):
     s = np.exp(1j * np.linspace(0, 3, 50))[None, :] * np.array([[1.0], [2.0]])
     d = lbd.Dataset(title="vna")
