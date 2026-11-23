@@ -2,6 +2,7 @@
 
     uv run python scripts/test_all.py [--fast] [--changed [REF] | --only SUITE ...] [--jobs N]
                                       [--workers N] [--shard I/N] [--record-durations]
+                                      [--suite-limit MIN]
 
 The suites (names for --only in brackets):
   1. each language's unit tests ([test] in languages/<id>/language.toml) [python, matlab, julia …],
@@ -28,6 +29,9 @@ viewer/tests/e2e/durations.json), as each CI job does; --record-durations rewrit
 this run's times. --changed runs only the suites that the files changed
 since REF (default: the last commit, plus files not committed yet) can affect; --only names them.
 A suite whose required program (e.g. matlab, or Playwright's Chromium) is missing is reported as skipped.
+No suite can hang the run: each of its commands is stopped after --suite-limit minutes (default 90),
+with what it printed so far, and each browser test after LBD_E2E_TEST_LIMIT seconds (default 300,
+viewer/tests/e2e/conftest.py), which prints where every thread was.
 """
 
 import argparse
@@ -51,11 +55,56 @@ def _escape(text: str, title: bool = False) -> str:
     return text.replace(":", "%3A").replace(",", "%2C") if title else text
 
 
-def run(cmd, cwd: Path, env=None):
+# The longest one command of a suite may take (--suite-limit): a hung test run (a browser test
+# waiting for ever, F-109) stops with what it printed so far instead of holding the whole run.
+SUITE_LIMIT = 90 * 60
+
+
+def _kill_tree(pid: int) -> None:
+    """End a process and every process it started (pytest-xdist workers, Chromium, a viewer)."""
+    try:
+        import psutil
+
+        parent = psutil.Process(pid)
+        for p in [*parent.children(recursive=True), parent]:
+            try:
+                p.kill()
+            except psutil.Error:
+                pass
+        return
+    except ImportError:
+        pass
+    except Exception:
+        return                                         # already gone
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True)
+    else:
+        try:
+            os.killpg(pid, 9)
+        except OSError:
+            pass
+
+
+def run(cmd, cwd: Path, env=None, limit: Optional[float] = None):
+    """Run a command and collect its output. After `limit` seconds (default SUITE_LIMIT) it is
+    ended with everything it started, and its output so far is returned with a line saying so
+    (returncode -9)."""
     exe = shutil.which(cmd[0])
     if exe:
         cmd = [exe, *cmd[1:]]
-    return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
+    limit = SUITE_LIMIT if limit is None else limit
+    extra = {"start_new_session": True} if os.name != "nt" else {}
+    p = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                         encoding="utf-8", errors="replace", env=env, **extra)
+    try:
+        out, err = p.communicate(timeout=limit)
+        return subprocess.CompletedProcess(cmd, p.returncode, out, err)
+    except subprocess.TimeoutExpired:
+        _kill_tree(p.pid)
+        out, err = p.communicate()
+        note = (f"\n\ntest_all.py: stopped after {limit / 60:.0f} min (--suite-limit): it was still running "
+                f"with no end in sight. Above is everything it printed until then.\n")
+        return subprocess.CompletedProcess(cmd, -9, out or "", (err or "") + note)
 
 
 E2E_JUNIT = Path(tempfile.gettempdir()) / "lbd-e2e-times.xml"
@@ -190,6 +239,7 @@ def make_example_files() -> None:
 
 
 def main(argv=None) -> int:
+    global SUITE_LIMIT
     # Child programs print any character (e.g. Julia's ✓); never crash on a narrow console encoding.
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
@@ -206,7 +256,10 @@ def main(argv=None) -> int:
     ap.add_argument("--shard", metavar="I/N", help="only part I of N of the browser tests (CI runs the parts side by side)")
     ap.add_argument("--record-durations", action="store_true",
                     help="write each browser-test file's time to viewer/tests/e2e/durations.json (for --shard)")
+    ap.add_argument("--suite-limit", type=float, default=SUITE_LIMIT / 60, metavar="MIN",
+                    help=f"stop a suite's command after MIN minutes and show its output so far (default {SUITE_LIMIT // 60})")
     args = ap.parse_args(argv)
+    SUITE_LIMIT = max(1.0, args.suite_limit * 60)
     sys.path.insert(0, str(REPO / "viewer" / "tests" / "e2e"))
     import shards
 

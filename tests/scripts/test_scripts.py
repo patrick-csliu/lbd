@@ -321,6 +321,25 @@ def test_test_all_summary(load_module, monkeypatch, capsys):
     assert "SUITE(S) FAILED" in out and "::error" not in out
 
 
+def test_test_all_stops_a_command_that_hangs(load_module, tmp_path):
+    """F-109: a suite's command still running after the limit is ended with what it started, and
+    what it printed so far is kept, with a line saying why it stopped."""
+    import sys
+    import time
+
+    ta = load_module("scripts/test_all.py")
+    child = ("import subprocess, sys, time; print('started', flush=True); "
+             "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); time.sleep(60)")
+    t = time.monotonic()
+    r = ta.run([sys.executable, "-c", child], tmp_path, limit=3)
+    assert time.monotonic() - t < 30
+    assert r.returncode == -9
+    assert "started" in r.stdout
+    assert "stopped after" in r.stderr and "--suite-limit" in r.stderr
+    ok = ta.run([sys.executable, "-c", "print('fine')"], tmp_path, limit=30)
+    assert ok.returncode == 0 and ok.stdout.strip() == "fine"
+
+
 def test_test_all_annotates_failures_on_github(load_module, monkeypatch, capsys):
     ta = load_module("scripts/test_all.py")
 

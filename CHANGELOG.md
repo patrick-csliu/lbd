@@ -437,6 +437,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   The build scripts stamp the commit (`scripts/stamp_build.py`). *Releases* explains both.
 - Tests that failed under load wait for the event instead of a fixed time; the packaging tests also
   run from a PowerShell terminal (they took the WSL launcher for their shell).
+- **A hung test no longer holds the whole run.** A browser test still running after 5 minutes
+  (`LBD_E2E_TEST_LIMIT`) prints where every thread is and ends its process, and the others go on. A
+  suite's command still running after 90 minutes (`test_all.py --suite-limit MIN`) is stopped, with
+  everything it started, and its output so far is shown.
 
 ## 2.0.0 (2026-11-16)
 
