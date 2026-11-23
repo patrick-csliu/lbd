@@ -866,7 +866,8 @@ export class ApiError extends Error {
 }
 
 // "Try anyway" (20.7, 20.9): the next Explore request about this file (open) or session (spec,
-// render) may read more than the free memory; used up by that one request.
+// render), or the Figure page's next picture or export of a file (`figure:<path>`, plan 23 F-212),
+// may read more than the free memory; used up by that one request.
 const tryAnyway = new Set<string>();
 export function permitOnce(key: string) {
   tryAnyway.add(key);
@@ -1286,7 +1287,7 @@ export const api = {
    *  Figure page), not changes over the file's saved ones. `complete`: `style` is a complete style
    *  that replaces the preset and the file's own (the Styles page's preview). */
   render: async (path: string, spec: PlotSpec | null, preset: string | null, style: JsonObject | null, styleFile?: string | null, whole = false, complete = false, signal?: AbortSignal) =>
-    (await (await send("POST", "/api/render", { path, spec, preset, style, style_file: styleFile ?? null, whole, ...(complete ? { style_complete: true } : {}) }, undefined, signal)).json()) as RenderResult,
+    (await (await send("POST", "/api/render", { path, spec, preset, style, style_file: styleFile ?? null, whole, ...(complete ? { style_complete: true } : {}) }, undefined, signal, permitted(`figure:${path}`))).json()) as RenderResult,
   /** An axis' values in full, e.g. to jump to the point nearest a typed value. */
   axis: (path: string, name: string) => call<AxisValues>("GET", "/api/axis", undefined, { path, name }),
   imageInfo: (path: string) => call<ImageInfo>("GET", "/api/image/info", undefined, { path }),
@@ -1458,11 +1459,11 @@ export const api = {
   /** Export a figure with the system's "Save as" dialog (data file's folder, name filled in).
    *  `path` is null if the user cancelled. 501: no dialog on this system, use exportFigure. */
   saveFigure: (path: string, spec: PlotSpec | null, preset: string | null, style: JsonObject | null, format: string, whole = false) =>
-    call<{ path: string | null; warnings: string[] }>("POST", "/api/export/save", { path, spec, preset, style, format, whole }),
+    call<{ path: string | null; warnings: string[] }>("POST", "/api/export/save", { path, spec, preset, style, format, whole }, undefined, permitted(`figure:${path}`)),
 
   /** Export a figure and hand it to the browser as a download. */
   async exportFigure(path: string, spec: PlotSpec | null, preset: string | null, style: JsonObject | null, format: string, whole = false) {
-    return download("/api/export", "POST", { path, spec, preset, style, format, whole }, `figure.${format}`);
+    return download("/api/export", "POST", { path, spec, preset, style, format, whole }, `figure.${format}`, permitted(`figure:${path}`));
   },
 };
 
@@ -1500,13 +1501,17 @@ export async function figurePng(path: string, spec: PlotSpec | null, preset: str
   return r.blob();
 }
 
-async function download(url: string, method: string, body: unknown, fallbackName: string): Promise<string> {
+async function download(url: string, method: string, body: unknown, fallbackName: string, headers?: Record<string, string>): Promise<string> {
   const r = await fetch(url, {
     method,
-    headers: { "X-LBD-Token": token, ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
+    headers: { "X-LBD-Token": token, ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...headers },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  if (!r.ok) throw new ApiError(r.status, await errorText(r));
+  if (!r.ok) {
+    // as send(): a 409 with `ask` is the memory question (Try anyway / Cancel)
+    const j = await r.clone().json().catch(() => null);
+    throw new ApiError(r.status, await errorText(r), j && j.ask ? j.ask : undefined);
+  }
   lastDownloadWarnings = parseWarnings(r.headers.get("X-LBD-Warnings"));
   const blob = await r.blob();
   const cd = r.headers.get("Content-Disposition") ?? "";

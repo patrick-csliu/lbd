@@ -3,6 +3,7 @@ import { ADD, markFrom } from "./AnnotationsSection";
 import type { Annotation, Placing } from "./AnnotationsSection";
 import { FigureControls, ViewLine } from "./FigureControls";
 import { StyleDiffers } from "./StyleCommon";
+import { MemoryAsk, memoryAsk, MemoryQuestion } from "./MemoryQuestion";
 import { changesAnything, NO_CHANGES, redo, same, specWith, step, styleChanges, styleWith, undo } from "./figureState";
 import type { Changes, History } from "./figureState";
 import { setAt } from "./styleLayers";
@@ -251,6 +252,9 @@ export default function FileView(props: Props) {
   // Re-render whenever the view settings change (debounced; stale responses are dropped).
   // Single numbers (values without axes) aren't plotted; a file with nothing else shows a list.
   const onlyNumbers = !!info && info.values.every((v) => drawnAxesOf(v).length === 0);
+  // The memory question (F-212): the picture or an export needs more than the free memory.
+  const [memoryAsk_, setMemoryAsk] = useState<MemoryAsk | null>(null);
+  const [memoryTry, setMemoryTry] = useState(0);
 
   useEffect(() => {
     if (!plotted || !info || onlyNumbers) return;
@@ -269,10 +273,17 @@ export default function FileView(props: Props) {
           setDrawnFrom({ spec: wholeSpec, style: wholeStyle, preset: changes.preset });
           setResult(r);
           setRenderError(null);
+          setMemoryAsk(null);
         }
       } catch (e) {
         if (cancel.signal.aborted) return;
         if (seq === renderSeq.current) {
+          // more than the free memory (F-212): ask, as Explore does, instead of a red error
+          const q = memoryAsk(e, (permit) => {
+            if (permit) api.permitOnce(`figure:${path}`);
+            setMemoryTry((n) => n + 1);
+          });
+          if (q) return setMemoryAsk(q);
           refused.current = sent;
           setRefusedNow(sent);
           setRenderError((e as Error).message);
@@ -285,7 +296,7 @@ export default function FileView(props: Props) {
       window.clearTimeout(id);
       cancel.abort();
     };
-  }, [plotted, info, onlyNumbers, path, wholeSpec, wholeStyle, changes.preset, styleRevision]);
+  }, [plotted, info, onlyNumbers, path, wholeSpec, wholeStyle, changes.preset, styleRevision, memoryTry]);
 
   const imgUrl = useMemo(() => {
     if (!result) return null;
@@ -477,6 +488,11 @@ export default function FileView(props: Props) {
         warnings = r.warnings;
       } catch (e) {
         if (e instanceof ApiError && e.status === 409 && /dialog/.test(e.message)) return toast(DIALOG_OPEN, "warning");
+        const q = memoryAsk(e, (permit) => {
+          if (permit) api.permitOnce(`figure:${path}`);
+          void doExport(fmt);
+        });
+        if (q) return setMemoryAsk(q);
         if (!(e instanceof ApiError && e.status === 501)) throw e;
         toast(`${e.message}.`);
         saved = await api.exportFigure(path, wholeSpec, changes.preset, wholeStyle, fmt, true);
@@ -772,6 +788,17 @@ export default function FileView(props: Props) {
                   </button>
                 </span>
               </div>
+              {memoryAsk_ && (
+                <MemoryQuestion
+                  ask={memoryAsk_}
+                  onTry={() => {
+                    const q = memoryAsk_;
+                    setMemoryAsk(null);
+                    q.retry(true);
+                  }}
+                  onCancel={() => setMemoryAsk(null)}
+                />
+              )}
               {renderError && (
                 <div className="error-box" role="alert">
                   {history.past.length > 0 ? (

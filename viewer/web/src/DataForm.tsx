@@ -42,6 +42,9 @@ interface Props {
 
 type Side = "left" | "right";
 
+/** Bars in one chart, as lbd.plot's bars.MOST (plan 23, F-207); the server refuses more. */
+const BARS_MOST = 2000;
+
 export function DataForm({ page, info, kind, spec: r, update, kindProps, valueProps, afterControls, afterSlices, scales }: Props) {
   const row = kindOf(kind);
   const Controls = row.controls;
@@ -128,6 +131,11 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
       index: undefined,
       ...(r.complex === "iq" || r.complex === "re_im" ? { complex: undefined } : {}),
       ...(value ? { values: [value.name] } : {}),
+      // Bars group the values by the same axes: values on other axes go (D1 seed 39 was refused
+      // with "'S21' has no axis 'power', so it can't share the groups with 'Q'")
+      ...(!value && k === "bars" && first && values.length > 1
+        ? { values: values.filter((n) => { const v = byName.get(n); return !!v && axesOf(v).join() === axesOf(first).join(); }) }
+        : {}),
       ...kindOf(k).starting?.(info, value ?? first),
     });
   };
@@ -180,7 +188,13 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
                 : axesOf(v).join() !== axesOf(xValue).join()
                   ? `it isn't on the axes of ${xValue.label || xValue.name}, the horizontal axis: choose an axis as horizontal first`
                   : undefined;
-            const cant = on ? undefined : refusedBy[v.name] ? `Not in this plot type: ${refusedBy[v.name]}` : offX ? `Not with this horizontal axis: ${offX}` : undefined;
+            // Bars: one bar per group and value, at most BARS_MOST in a chart (lbd.plot bars.MOST,
+            // F-207); a value that would go over it isn't offered (D1 seed 28 was refused)
+            const groups = kind === "bars" ? lengthOf(r.x ?? along ?? "") : 0;
+            const overBars = kind === "bars" && !on && groups * (values.length + 1) > BARS_MOST
+              ? `Bars show at most ${BARS_MOST.toLocaleString("en")} bars; with it there would be ${(groups * (values.length + 1)).toLocaleString("en")} (${groups.toLocaleString("en")} groups × ${values.length + 1}). Use Curves, or choose a shorter axis for the groups.`
+              : undefined;
+            const cant = on ? undefined : refusedBy[v.name] ? `Not in this plot type: ${refusedBy[v.name]}` : offX ? `Not with this horizontal axis: ${offX}` : overBars;
             return (
               <div key={v.name} className="value-row">
                 <label className={"check" + (cant ? " cant" : "")} title={cant} {...valueProps?.(v, why)}>
