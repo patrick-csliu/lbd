@@ -11,6 +11,7 @@ import contextlib
 import copy
 import dataclasses
 import datetime as _dt
+import errno
 import json
 import os
 import re
@@ -2097,8 +2098,23 @@ def _open(path: Path, mode: str, swmr: bool = False) -> h5py.File:
         raise _cant_open(path, e) from e
 
 
+def _held(path: Path, e: BaseException) -> Optional[OSError]:
+    """A file another program holds (or this user may not read): not damaged, and it may pass.
+    The error keeps errno EACCES, so a caller can try again later (the Library does, F-503)."""
+    text = str(e)
+    if getattr(e, "errno", None) not in (errno.EACCES, errno.EPERM) and "errno = 13" not in text             and "permission denied" not in text.lower() and "used by another process" not in text.lower():
+        return None
+    out = LBDFileError(f"{path.name} can't be read now: another program holds it, or this user may not read it "
+                       f"(permission denied). Try again once it is released ({text})")
+    out.errno = errno.EACCES
+    return out
+
+
 def _cant_open(path: Path, e: BaseException) -> OSError:
     """What an HDF5 file that HDF5 can't open means, in words (spec §7, F-100 and F-110)."""
+    held = _held(path, e)
+    if held is not None:
+        return held
     text = str(e)
     flags = superblock_flags(path)
     if flags is not None and flags & SUPERBLOCK_WRITE and not flags & SUPERBLOCK_SWMR_WRITE:
@@ -2131,6 +2147,9 @@ def _cant_open(path: Path, e: BaseException) -> OSError:
 
 def _damaged(path: Path, e: BaseException) -> OSError:
     """A part of a file HDF5 opened but can't read (F-110)."""
+    held = _held(path, e)
+    if held is not None:
+        return held
     return LBDFileError(f"{path.name} is damaged: HDF5 can't read a part of it ({e}). A copy or backup of it "
                         "may be whole")
 
