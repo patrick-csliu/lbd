@@ -459,6 +459,15 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   as it). `lbd.open(..., mode="r+")` and `save()` keep `style_base` (it was dropped, so the figure
   was drawn with a preset of the same name instead). A save that can't copy them (the file they
   came from is gone) says what it left out.
+- **Broken files read the same in every language** (`tests/crosslang/broken.py`, a table of 60
+  broken and damaged files and what each reader must do; Python here, MATLAB and Julia follow):
+  a damaged file says "damaged or incomplete: it ends early" instead of HDF5's text; an axis with
+  `NaN` is read with a warning naming it (a save still refuses it and keeps everything in a
+  `.rescue` file); a measured mask of another shape is ignored with a warning (it was taken, cut,
+  also by `lbd.open`); a `created` that isn't a date and time is read with a warning and saved
+  unchanged (it was replaced by the time of the save); a metadata attribute without a value is
+  skipped with a warning (it was a `TypeError`). The spec says which of these a reader refuses,
+  and that a finished file uses at most HDF5 1.10's formats.
 - **A save that raises a file's major format version warns** (an old file with a data point of a
   shape becomes 3.0, which older LBD can't open).
 

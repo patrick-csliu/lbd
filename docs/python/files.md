@@ -435,6 +435,15 @@ that isn't LBD, data that can't be stored. A file written by a newer, incompatib
 its subclass [`LBDVersionError`][lbd.LBDVersionError]. File-system problems raise the usual
 `OSError`.
 
+- A **damaged** file says so: *"x.lbd is damaged or incomplete: it ends early … A copy or backup
+  of it may be whole"*, or that HDF5 can't read a part of it. Such an error (`LBDFileError`) is
+  both an `LBDError` and an `OSError`.
+- A file that breaks the format is refused with what is wrong and where (a missing `/values`,
+  an axis that isn't 1-D real numbers, a boolean flag on a value that isn't stored as `uint8`, …).
+  What can still be read correctly is read with a warning instead: an axis with `NaN` (it can't
+  be saved until the numbers are replaced), a measured mask of another shape (ignored), a
+  `created` that isn't a date and time (kept as that text, also by a save).
+
 [`lbd.version()`][lbd.version] tells you the package version and the format version it writes.
 See [Versions and compatibility](../getting-started/concepts.md#versions-and-compatibility).
 

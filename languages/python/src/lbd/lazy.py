@@ -31,6 +31,7 @@ from .io import (
     _attr_str,
     _check_style_name,
     _check_text,
+    _mask_fits,
     _matplotlib_version,
     _open,
     _plot_json,
@@ -283,11 +284,11 @@ def open(path: PathLike, mode: str = "r", *, hold: bool = True) -> Dataset:   # 
                 v = described[name]
                 v.data = OnDisk(source, f"values/{name}", v.shape, ds.dtype, v.dtype == "bool")
                 if masks is not None and name in masks:
-                    if tuple(masks[name].shape[:len(v.shape)]) >= tuple(v.shape):
+                    if _mask_fits(masks[name], v, writing):
                         v.measured = OnDisk(source, f"measured/{name}", v.shape, np.uint8, True)
                     else:
-                        _warn(f"{path.name}: the measured mask of '{name}' has shape {masks[name].shape}, "
-                              f"not {tuple(v.shape)}; it is ignored")
+                        _warn(f"{path.name}: the measured mask of '{name}' has shape "
+                              f"{getattr(masks[name], 'shape', None)}, not {tuple(v.shape)}; it is ignored")
                 d.values[name] = v
             return d
 

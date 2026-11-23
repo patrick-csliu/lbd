@@ -478,6 +478,7 @@ class Dataset:
         # attributes): written back by a save (plan 23, F-102; rule 4). None for a new dataset.
         self._kept: Optional[Dict[str, Any]] = None
         self._file_version: Optional[str] = None    # the format version of the file it was read from / saved to
+        self._created_read: Optional[str] = None    # `created` as the file had it (kept unchanged, spec §1.1)
 
     @property
     def id(self) -> Optional[str]:
@@ -1431,7 +1432,10 @@ class Dataset:
 
         out: Dict[str, Any] = {"title": text("title", self.title, ""),
                                "description": text("description", self.description, "")}
-        created = checked("created", self.created, _created_text)
+        if self.created is not None and self.created == self._created_read:
+            created = self.created                  # as the file had it, also a text that isn't ISO (spec §1.1)
+        else:
+            created = checked("created", self.created, _created_text)
         out["created"] = created or _dt.datetime.now().astimezone().isoformat(timespec="seconds")
         out["plot"] = checked("plot", self.plot, lambda v: _plot_json(v, "plot", self._plot_unknown))
         out["style"] = checked("style", self.style, lambda v: _style_json(v, "style"))
@@ -1746,6 +1750,16 @@ WRITING_READ_ATTEMPTS = 20     # tries to read a file being written that changes
 WRITING_READ_PAUSE = 0.05      # seconds between them
 
 
+def _mask_fits(mask: Any, v: Value, writing: bool) -> bool:
+    """A `/measured` mask has the value's shape (spec §1.7); in a file being written it may be
+    ahead of the value along a growing dimension (it is cut to the value's length)."""
+    if not isinstance(mask, h5py.Dataset) or mask.ndim != len(v.shape):
+        return False
+    if tuple(mask.shape) == tuple(v.shape):
+        return True
+    return writing and all(m >= n for m, n in zip(mask.shape, v.shape))
+
+
 def _load_stopped(path: Path) -> Dataset:
     """A stopped `.writing` file read without SWMR, once (lbd.recover, after clearing HDF5's
     "open for writing" mark): HDF5 reads a file whose metadata its program left half-written
@@ -1773,12 +1787,11 @@ def _load_once(path: Path, writing: bool, wanted: Optional[set], swmr: Optional[
                 if v.categories:
                     _check_read_categories(v, path)
                 if masks is not None and name in masks:
-                    m = np.asarray(masks[name][part] if masks[name].ndim == len(part) else masks[name][()]).astype(bool)
-                    if m.shape == tuple(v.shape):
-                        v.measured = m
+                    if _mask_fits(masks[name], v, writing):
+                        v.measured = np.asarray(masks[name][part] if part else masks[name][()]).astype(bool)
                     else:
-                        _warn(f"{path.name}: the measured mask of '{name}' has shape {m.shape}, not {tuple(v.shape)}; "
-                              "it is ignored")
+                        _warn(f"{path.name}: the measured mask of '{name}' has shape {getattr(masks[name], 'shape', None)}, "
+                              f"not {tuple(v.shape)}; it is ignored")
             d.values[name] = v
         if wanted is not None:
             missing = wanted - set(d.values)
@@ -2107,7 +2120,7 @@ def _cant_open(path: Path, e: BaseException) -> OSError:
             f"{path.name} is marked as open for writing by a program (HDF5's mark): it is open in another program "
             "now, or one stopped while writing it. Close it there; if no program has it open, HDF5's "
             "'h5clear -s' removes the mark")
-    if "lock" in text.lower():
+    if "unable to lock" in text.lower():
         return LBDFileError(f"{path.name} is open for writing in another program (HDF5's file lock); close it "
                             f"there, then try again ({text})")
     if "truncated" in text.lower():
@@ -2305,7 +2318,13 @@ def _read_header(f: h5py.File, path: Path) -> Dataset:
     ver = _attr_str(f, "lbd_version", "", path)
     _check_version(ver, path)
     d = Dataset(title=_attr_str(f, "title", "", path), description=_attr_str(f, "description", "", path))
-    d._created = _attr_str(f, "created", "", path) or None
+    d._created = d._created_read = _attr_str(f, "created", "", path) or None
+    if d._created is not None:
+        try:
+            _created_text(d._created)
+        except LBDError:
+            _warn(f"{path.name}: its created {d._created!r} isn't an ISO-8601 date and time; it is read as this "
+                  "text, and saving the file keeps it unchanged")
     d.writer = _attr_str(f, "writer", "", path) or None
     for attr in ("id", "parent_id"):
         text = _attr_str(f, attr, "", path)
@@ -2386,6 +2405,9 @@ def _read_axis(name: str, ds: Any, path: Path, where: Optional[str] = None, in_g
     if data.ndim != 1 or data.dtype.kind not in "iuf":
         raise LBDError(f"{path.name}: axis '{name}' must be 1-D real numbers, got {data.dtype} {data.shape}")
     axis = Axis(name, data, unit=_attr_str(ds, "unit", "", path), label=_attr_str(ds, "label", name, path))
+    if not in_group and data.dtype.kind == "f" and not np.all(np.isfinite(data)):
+        _warn(f"{path.name}: axis '{name}' holds NaN or infinite numbers, which the format doesn't allow (spec §1.2); "
+              "it is read as it is, but a save is refused until they are replaced by finite numbers")
     if in_group:
         if "elements" in ds.attrs or "role" in ds.attrs:
             _warn(f"{path.name}: axis '{name}' is in a group, where elements and role aren't used; they are ignored")
