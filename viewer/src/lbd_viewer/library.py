@@ -41,7 +41,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
-from . import library_watch, scan, search, versions
+from . import library_watch, scan, search, search_functions, versions, workers
 from .library_watch import is_inside
 
 SCHEMA_VERSION = 5     # 5: items and meta tables for the search's fields (plan 22); 4: file_labels (plan 17)
@@ -330,10 +330,15 @@ _DATE_TEXT = "m.text GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]*' AND "    # a metada
 class _Sql:
     """One search tree as an SQL condition on `files` (`__call__`) and its parameters (`args`).
     Every term is 1 or 0, never NULL (columns are COALESCEd), so NOT is exact; only a /pattern/
-    past the time limit is NULL: not checked, so neither found nor left out."""
+    past the time limit is NULL: not checked, so neither found nor left out.
 
-    def __init__(self) -> None:
+    `resolved`: the patterns already checked in a worker (LibraryIndex._patterns), by the term's
+    id(): (paths matched, paths not checked), or _ALL when none was checked. Without it a pattern
+    is SQL calling lbd_re (what the worker runs)."""
+
+    def __init__(self, resolved: Optional[Dict[int, Any]] = None) -> None:
         self.args: List[Any] = []
+        self.resolved = resolved
 
     def __call__(self, node: "search.Node") -> str:
         if isinstance(node, search.Term):
@@ -374,6 +379,8 @@ class _Sql:
     # -- terms
 
     def term(self, t: "search.Term") -> str:
+        if t.regex and self.resolved is not None:
+            return self.checked_pattern(self.resolved[id(t)])
         if t.field is None:
             return self.any_of(t, lambda v, q: self.word(v, q, t.regex))
         if t.key is not None:
@@ -404,6 +411,18 @@ class _Sql:
         if kind == "size":
             return self.size(t)
         return self.date(t, "files.day", "files.sort_time")
+
+    def checked_pattern(self, answer: Any) -> str:
+        """A pattern checked in a worker: the files it matched; NULL (neither found nor left out)
+        for the files it didn't check."""
+        if answer is _ALL:
+            return "NULL"
+        matched, unchecked = answer
+        # (parameters are added in the order they appear in the text)
+        head = "" if not unchecked else \
+            f"CASE WHEN files.path IN (SELECT value FROM json_each({self.arg(json.dumps(unchecked))})) THEN NULL ELSE "
+        found = f"files.path IN (SELECT value FROM json_each({self.arg(json.dumps(matched))}))"
+        return f"({head}{found}{' END' if unchecked else ''})"
 
     def word(self, value: str, quoted: bool, regex: bool) -> str:
         """A plain word, phrase or pattern: everything searchable (as before plan 22), or an id."""
@@ -609,58 +628,49 @@ def _has_pattern(node: "search.Node") -> bool:
     return any(_has_pattern(i) for i in node.items)
 
 
-class _SqlFunctions:
-    """The Python functions the search's SQL calls (registered on the connection): patterns with
-    a time limit per search, whole words, case-insensitive text beyond ASCII, dates in text."""
+_SqlFunctions = search_functions.SqlFunctions     # the functions the search's SQL calls
+_text_time = search_functions.text_time
 
-    def __init__(self) -> None:
-        self.deadline: Optional[float] = None
-        self.unchecked: set = set()
-        self._patterns: Dict[str, Any] = {}
-        self._words: Dict[str, Any] = {}
-
-    def start(self, seconds: Optional[float]) -> None:
-        """A new search: its patterns may take `seconds` (None: no limit)."""
-        self.deadline = None if seconds is None else time.monotonic() + seconds
-        self.unchecked = set()
-
-    def register(self, db: sqlite3.Connection) -> None:
-        db.create_function("lbd_re", 3, self.pattern)
-        db.create_function("lbd_words", 2, self.words, deterministic=True)
-        db.create_function("lbd_has", 2, lambda text, needle: int(needle.casefold() in (text or "").casefold()),
-                           deterministic=True)
-        db.create_function("lbd_time", 1, _text_time, deterministic=True)
-
-    def pattern(self, pattern: str, path: str, text: Optional[str]) -> Optional[int]:
-        """1 when a line of `text` matches; None when the search's time is up (not checked)."""
-        if self.deadline is not None and time.monotonic() > self.deadline:
-            self.unchecked.add(path)
-            return None
-        rx = self._patterns.get(pattern)
-        if rx is None:
-            rx = self._patterns[pattern] = search.compile_pattern(pattern)
-        return int(any(rx.search(line) for line in (text or "").split("\n")))
-
-    def words(self, phrase: str, text: Optional[str]) -> int:
-        """1 when `text` has the phrase's words, whole and in that order, on one line."""
-        rx = self._words.get(phrase)
-        if rx is None:
-            body = r"[ \t]+".join(re.escape(w) for w in phrase.split())
-            rx = self._words[phrase] = re.compile(r"(?<!\w)" + body + r"(?!\w)", re.IGNORECASE)
-        return int(bool(rx.search(text or "")))
+# The search's /patterns/ run in worker processes of their own (F-502, workers.py): Python's `re`
+# holds the interpreter for a whole match, so a slow pattern in the server would make every request
+# wait. Their own small pool, not the figures' one: a search never waits for a figure being drawn,
+# and its workers start in a moment (no matplotlib). A worker past the time limit is ended.
+PATTERN_WORKERS = 2
+PATTERN_GRACE = 1.0       # seconds past PATTERN_SECONDS before a worker in one long match is ended
+COLD_GRACE = 10.0         # the same while a worker may still be starting (first search, or one replaced)
+_pool: Dict[str, Any] = {}
+_warm: Dict[str, int] = {}   # the pool's `replaced` count at its last answer: workers have started
+_pool_lock = threading.Lock()
+_ALL = "all"              # a pattern term none of whose files were checked (its worker was ended)
 
 
-def _text_time(text: Optional[str]) -> Optional[float]:
-    """The UTC timestamp of an ISO date and time in a text (this computer's zone when it has
-    none), or None."""
-    if not text:
-        return None
-    t = text.strip()
-    try:
-        when = datetime.fromisoformat(t[:-1] + "+00:00" if t.endswith(("Z", "z")) else t)
-    except ValueError:
-        return None
-    return (when if when.tzinfo else when.astimezone()).timestamp()
+def _field_of(node: "search.Node") -> Optional[str]:
+    """The field of a term, or of a `-term` (None for anything else, and for a plain word)."""
+    t = node.item if isinstance(node, search.Not) else node
+    return t.field if isinstance(t, search.Term) else None
+
+
+def pattern_pool() -> "workers.Pool":
+    """The pool that runs the search's patterns (started when first needed)."""
+    with _pool_lock:
+        if "pool" not in _pool:
+            _pool["pool"] = workers.Pool(PATTERN_WORKERS, warm=False)
+            _pool["pool"].start()                 # every worker starts at once (they take a moment)
+        return _pool["pool"]
+
+
+def close_pattern_pool() -> None:
+    """End the pattern workers (the viewer is stopping; they also end themselves when it is gone)."""
+    with _pool_lock:
+        pool = _pool.pop("pool", None)
+    if pool is not None:
+        pool.close()
+
+
+def _not_checked(n: int, why: str = "the pattern took too long") -> Dict[str, Any]:
+    return {"start": 0, "end": 0, "as_text": False,
+            "message": f"{why}: {n} file{'s' if n != 1 else ''} not checked "
+                       "(the list shows what it found; narrow the search with other parts first)"}
 
 
 @dataclass
@@ -688,6 +698,7 @@ class LibraryIndex:
         self._db: Optional[sqlite3.Connection] = None
         self._functions = _SqlFunctions()
         self.pattern_seconds = PATTERN_SECONDS   # how long one search's /patterns/ may take
+        self.last_pattern_checks = 0             # pattern checks the last search's worker did (tests)
         self._lock = threading.RLock()           # the connection
         self._scanning = threading.Lock()        # one scan at a time
         self._recent: "deque[Tuple[int, ScanResult]]" = deque(maxlen=20)   # (scans done, result): for check()
@@ -1079,6 +1090,7 @@ class LibraryIndex:
         self._stop = False
         self._thread = threading.Thread(target=self._run, name="library-index", daemon=True)
         self._thread.start()
+        pattern_pool().start()                    # the search's pattern workers, ready before the first one
 
     def stop(self) -> None:
         self._stop = True
@@ -1137,22 +1149,60 @@ class LibraryIndex:
         return tree, query.problems
 
     @staticmethod
-    def _where(tree: Optional["search.Node"]) -> Tuple[str, List[Any]]:
-        """The search tree as an SQL WHERE clause with its parameters."""
+    def _where(tree: Optional["search.Node"], resolved: Optional[Dict[int, Any]] = None) -> Tuple[str, List[Any]]:
+        """The search tree as an SQL WHERE clause with its parameters (`resolved`: its patterns,
+        checked in a worker by `_patterns`)."""
         if tree is None:
             return "", []
-        sql = _Sql()
+        sql = _Sql(resolved)
         cond = sql(tree)
         return " WHERE " + cond, sql.args
 
-    def _unchecked(self) -> List[Dict[str, Any]]:
-        """The problem when the last search's patterns ran out of time."""
-        n = len(self._functions.unchecked)
-        if not n:
-            return []
-        return [{"start": 0, "end": 0, "as_text": False,
-                 "message": f"the pattern took too long: {n} file{'s' if n != 1 else ''} not checked "
-                            "(the list shows what it found; narrow the search with other parts first)"}]
+    def _patterns(self, tree: Optional["search.Node"], kept_out: Iterable[str] = (),
+                  among: Optional[List[str]] = None) -> Tuple[Optional[Dict[int, Any]], List[Dict[str, Any]]]:
+        """The search's /patterns/, checked in a worker (F-502), all within `pattern_seconds`; a
+        worker still in one match PATTERN_GRACE seconds later is ended, so the viewer never waits
+        on a pattern. Each is checked only on the files the search's other parts (joined by AND at
+        the top) leave, without those of the fields in `kept_out` (a left box leaves its own field
+        out of its counts) and among `among`. Returns {id(term): (matched, not checked) or _ALL}
+        for `_where`, and the note when files weren't checked."""
+        terms = [t for t in _terms(tree) if t.regex]
+        if not terms:
+            return None, []
+        parts = tree.items if isinstance(tree, search.And) else [tree]
+        out = set(kept_out)
+        narrow_sql = _Sql()
+        narrow = [narrow_sql(p) for p in parts if not _has_pattern(p) and _field_of(p) not in out]
+        if among is not None:
+            narrow.append(f"files.path IN (SELECT value FROM json_each({narrow_sql.arg(json.dumps(among))}))")
+        where = " AND ".join(f"({c})" for c in narrow) or "1"
+        conds = []
+        for t in terms:
+            one = _Sql()
+            conds.append((one.term(t), one.args))
+        self._connect()                               # the index exists (the worker opens it too)
+        pool = pattern_pool()
+        # the time limit inside the worker starts when it gets the task; the one here also covers a
+        # worker that is still starting, which only the first task after a (re)start may meet
+        grace = PATTERN_GRACE if _warm.get("replaced") == pool.replaced else COLD_GRACE
+        try:
+            answer = pool.run(
+                search_functions.match_patterns, str(self.path), where, narrow_sql.args, conds, self.pattern_seconds,
+                limit=max(self.pattern_seconds, 0.0) + grace, what="the search's pattern")
+            _warm["replaced"] = pool.replaced
+        except workers.TaskTimeout:
+            why = "the pattern took too long"
+        except workers.WorkerError as e:              # busy, crashed: said; the rest of the search answers
+            log.warning("Library: a search pattern couldn't be checked: %s", e)
+            why = f"the pattern couldn't be checked ({e})"
+        else:
+            self.last_pattern_checks = answer.value["checked"]
+            resolved = {id(t): (m, u) for t, (m, u) in zip(terms, answer.value["terms"])}
+            unchecked = set().union(*(set(u) for _, u in answer.value["terms"]))
+            return resolved, [_not_checked(len(unchecked))] if unchecked else []
+        with self._lock:
+            n = self._connect().execute(f"SELECT COUNT(*) FROM files WHERE {where}", narrow_sql.args).fetchone()[0]
+        return {id(t): _ALL for t in terms}, [_not_checked(n, why)]
 
     def list(self, folder: Optional[str] = None, q: str = "", date: str = "", sort: str = "date",
              order: str = "desc", offset: int = 0, limit: int = 200, project: str = "",
@@ -1169,18 +1219,17 @@ class LibraryIndex:
             raise ValueError(f"sort must be one of {', '.join(sorts)}, not {sort!r}")
         direction = "DESC" if order == "desc" else "ASC"
         tree, problems = self._search(folder, q, date, project, tags, users, starred, conflicts)
-        where, args = self._where(tree)
-        if paths is not None:
-            among = [str(Path(p).resolve()) for p in paths]
+        among = None if paths is None else [str(Path(p).resolve()) for p in paths]
+        resolved, unchecked = self._patterns(tree, among=among)      # in a worker, before the index is locked
+        where, args = self._where(tree, resolved)
+        if among is not None:
             where += f"{' AND' if where else ' WHERE'} files.path IN ({', '.join('?' * len(among)) or 'NULL'})"
             args = args + among
         labels = self.index_problems(q) if q.strip() else []
         with self._lock:
             db = self._connect()
             # the search runs once: the files it finds (their row ids), then the page among them
-            self._functions.start(self.pattern_seconds)
             ids = [i for (i,) in db.execute(f"SELECT rowid FROM files{where}", args)]
-            unchecked = self._unchecked()
             cur = db.execute(f"SELECT {', '.join(ROW_FIELDS)} FROM files WHERE rowid IN (SELECT value FROM json_each(?)) "
                              f"ORDER BY {sorts[sort]} {direction}, path LIMIT ? OFFSET ?",
                              [json.dumps(ids), max(1, min(limit, 1000)), max(0, offset)])
@@ -1259,29 +1308,28 @@ class LibraryIndex:
         gives."""
         self.last_request = time.monotonic()
         tree, _ = self._search(folder, q, date, project, tags, users, starred, conflicts)
+        # the patterns once for every box (in a worker), on the files the parts no box leaves out leave
+        resolved, _ = self._patterns(tree, kept_out=("date", "project", "user", "tag", "is"))
 
         def leaving_out(field: str, word: Optional[str] = None) -> Tuple[str, List[Any]]:
             return self._where(search.without(tree, lambda t: t.field == field and
-                                              (word is None or word in [v.lower() for v in t.values])))
+                                              (word is None or word in [v.lower() for v in t.values])), resolved)
 
         boxes = {"project": leaving_out("project"), "user": leaving_out("user"), "tag": leaving_out("tag"),
                  "starred": leaving_out("is", "starred")}
         with self._lock:
             db = self._connect()
             where, args = leaving_out("date")
-            self._functions.start(self.pattern_seconds)
             days = db.execute(f"SELECT day, COUNT(*) FROM files{where} GROUP BY day", args).fetchall()
             folders = db.execute("SELECT root, folder, COUNT(*) FROM files GROUP BY root, folder").fetchall()
             total = db.execute("SELECT COUNT(*) FROM files").fetchone()[0]
             where, args = leaving_out("is", "conflict")
-            self._functions.start(self.pattern_seconds)
             n_conflicts = db.execute(f"SELECT COUNT(*) FROM files{where}{' AND' if where else ' WHERE'} conflict = 1",
                                      args).fetchone()[0]
             labelled: Dict[str, list] = {}
             answers: Dict[Tuple[str, Tuple[Any, ...]], list] = {}    # boxes with the same search: one query
             for box, (where, args) in boxes.items():
                 if (where, tuple(args)) not in answers:
-                    self._functions.start(self.pattern_seconds)
                     answers[(where, tuple(args))] = db.execute(
                         f"SELECT project, users, tags, star FROM files{where}", args).fetchall()
                 labelled[box] = answers[(where, tuple(args))]

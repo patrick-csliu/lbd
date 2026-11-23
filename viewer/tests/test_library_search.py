@@ -287,15 +287,40 @@ def test_a_slow_pattern_stops_and_says_how_many_files_were_not_checked(lab):
 
 def test_patterns_run_after_the_other_parts(lab):
     p, ix, _ = lab
-    seen = []
-    real = ix._functions.pattern
-    ix._functions.pattern = lambda *a: seen.append(a[1]) or real(*a)
-    try:
-        ix._db.close()
-        ix._db = None                                   # connected again: the spy is registered
-        assert found(lab, "/a/ name:ramsey") == {"ramsey"}
-        assert set(seen) == {p["ramsey"]}
-    finally:
-        del ix._functions.pattern
-        ix._db.close()
-        ix._db = None
+    assert found(lab, "/a/ name:ramsey") == {"ramsey"}
+    assert ix.last_pattern_checks == 1                  # tried on ramsey only (one piece of SQL)
+    assert found(lab, "(/^ramsey$/ OR rabi) -tag:draft") == {"rabi"}
+    assert found(lab, "-/^ramsey$/") == ALL - {"ramsey"}
+
+
+def test_a_slow_pattern_is_stopped_and_the_viewer_answers_meanwhile(tmp_path):
+    """F-502: a pattern in one long match (catastrophic backtracking) is stopped at its time limit,
+    in a worker, and other searches answer while it runs."""
+    import threading
+    import time
+
+    root = tmp_path / "data"
+    _file(root / ("a" * 30 + ".lbd"), "slow name")
+    _file(root / "plain.lbd", "plain")
+    ix = index_of(tmp_path, [root])
+    ix.scan()
+    ix.list(q="/warm the worker up/")
+    out = {}
+
+    def slow():
+        t0 = time.monotonic()
+        out["slow"] = ix.list(q="name:/(a+)+b/")
+        out["slow_s"] = time.monotonic() - t0
+
+    th = threading.Thread(target=slow)
+    th.start()
+    time.sleep(0.5)
+    t0 = time.monotonic()
+    assert ix.list(q="plain")["total"] == 1 and ix.facets(q="plain")["total"] == 2
+    meanwhile = time.monotonic() - t0
+    th.join(30)
+    assert meanwhile < 1.0, meanwhile                   # not held up by the slow pattern
+    assert out["slow_s"] < library.PATTERN_SECONDS + library.PATTERN_GRACE + 1.5, out["slow_s"]
+    assert out["slow"]["total"] == 0
+    assert out["slow"]["problems"][-1]["message"].startswith("the pattern took too long: 2 files not checked")
+    assert ix.list(q="name:/^plain/")["total"] == 1      # the worker was replaced: patterns work again

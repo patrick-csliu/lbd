@@ -598,6 +598,12 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   label changes are shown as soon as the copy arrives (before, only after a label was changed in
   that folder); the next change there writes the merge and moves the copy to the Recycle Bin as
   before. Keys a newer LBD wrote into the copy's entries are kept (F-507).
+- **A slow search pattern no longer freezes the viewer**: `/patterns/` are checked in separate
+  worker processes. One stuck on a single long text (`name:/(a+)+b/`) is stopped about 3 s after
+  it started, with the note "the pattern took too long: N files not checked"; every other page,
+  search and check of the folders answers meanwhile. Before, the whole viewer waited, for minutes
+  with a long enough name. A pattern is tried on the first 10 000 characters of each piece of text
+  (F-502).
 
 **Documentation**
 

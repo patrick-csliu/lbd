@@ -65,6 +65,33 @@ def test_every_field_with_a_star_answers(client, data_dir):
         total(client, q="-meta.operator:*")
 
 
+def test_a_slow_pattern_doesnt_hold_up_other_requests(client, data_dir):
+    """F-502 over HTTP: while a pattern in one long match runs (in a worker), the viewer answers."""
+    import threading
+    import time
+
+    import lbd
+
+    for name in ("a" * 30, "plain"):
+        d = lbd.Dataset(title=name)
+        d.add_axis("x", [1.0, 2.0])
+        d.add_value("y", [1.0, 2.0], axes="x")
+        d.save(data_dir / f"{name}.lbd")
+    client.post("/api/library/check").raise_for_status()
+    client.get("/api/library/list", params={"q": "/warm up/"}).raise_for_status()
+    out = {}
+    th = threading.Thread(target=lambda: out.setdefault(
+        "slow", client.get("/api/library/list", params={"q": "name:/(a+)+b/"}).json()))
+    th.start()
+    time.sleep(0.5)
+    t0 = time.monotonic()
+    assert client.get("/api/library/status").status_code == 200
+    assert client.get("/api/library/list", params={"q": "plain"}).json()["total"] == 1
+    assert time.monotonic() - t0 < 1.0
+    th.join(30)
+    assert out["slow"]["problems"][-1]["message"].startswith("the pattern took too long")
+
+
 def test_list_with_each_kind_of_field(labelled):
     client, f = labelled
     assert total(client, q="tag:paper") == 3 and total(client, q="tag:paper,draft") == 5

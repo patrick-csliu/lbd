@@ -118,8 +118,11 @@ piece. A file name is tried with and without `.lbd` (or `.lbd.writing`), so `nam
 | names with a capital "True" only | `name:/(?-i)True/` |
 
 Patterns ignore case unless they start with `(?-i)`. Write `\/` for a slash inside one. They are
-checked after the rest of the search has narrowed the files; a pattern that takes more than 2
-seconds stops, and the note says how many files weren't checked (they aren't listed).
+checked after the rest of the search has narrowed the files, on the first 10 000 characters of
+each piece of text. A pattern that takes more than 2 seconds stops, and the note says how many
+files weren't checked (they aren't listed); one stuck on a single text (such as `(a+)+b` on a long
+name) is stopped a moment later. Patterns are checked apart from the rest of the viewer, so other
+pages and searches keep answering meanwhile.
 
 ## Examples by task
 
