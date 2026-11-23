@@ -160,8 +160,10 @@ class LiveWatch:
         now, wall = self.clock(), self.wall()
         old = table.get(path)
         if old is None:
-            # first look: the file's own time says how old it is, at most "now"
-            age = min(max(0.0, wall - mtime), 24 * 3600.0)
+            # first look: a heartbeat counts as seen now (F-115: its file time is the other
+            # computer's clock, kept by the sync tool, never compared with this one's); a data
+            # file without a heartbeat: its own time says how old it is, at most "now"
+            age = 0.0 if table is self._beats else min(max(0.0, wall - mtime), 24 * 3600.0)
             table[path] = (sig, now - age, wall - age, 0.0) if table is self._data else (sig, now - age, wall - age)
         elif old[0] != sig:
             gap = now - old[1]

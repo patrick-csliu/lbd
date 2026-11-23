@@ -73,6 +73,20 @@ def test_another_computers_heartbeat_elsewhere_then_silent_then_back(data_dir):
     assert watch.status(str(s))["state"] == "elsewhere"
 
 
+def test_a_heartbeat_with_an_old_file_time_is_judged_by_when_it_was_seen(data_dir):
+    """F-115 (e): the other computer's clock is 10 min behind and the sync tool keeps file times:
+    the heartbeat arrives with a time 10 min old. On first look it is measuring there (seen now,
+    by this computer), not "No sign since …"; silent only after 10 min without a change seen."""
+    s = stopped(data_dir)
+    clock, wall = Clock(), Clock(1_700_000_000.0)
+    watch = LiveWatch(clock=clock, wall=wall, computer="LAPTOP")
+    touch(heartbeat(s), wall.t - 600)
+    st = watch.status(str(s))
+    assert (st["state"], st["computer"]) == ("elsewhere", "OTHER-PC") and st["since"] == pytest.approx(wall.t)
+    clock.t += 601
+    assert watch.status(str(s))["state"] == "silent"
+
+
 def test_slow_steps_wait_longer_before_silent(data_dir):
     s = stopped(data_dir)
     clock, wall = Clock(), Clock(1_700_000_000.0)

@@ -484,6 +484,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   finished file, as the docs say; before, it showed all of the data and the cursors were gone.
 - **A measurement made again under the same name finishes in the page** (the earlier result
   moved or deleted): its tab kept ● and *Measuring* after the end.
+- **A heartbeat synced from a computer whose clock is behind** reads *Measuring on …* when first
+  seen, not *No sign since …* (its file time is the other computer's): it is judged by when this
+  computer saw it.
 - **Equations work out every number as a decimal**: `y * 10**-3` was refused with a misleading
   reason, and `2**70 * y` silently gave 0. A number too large (a long whole number,
   `round(y, 10**30)`) is refused at its field instead of a red "unexpected error"; limits typed
