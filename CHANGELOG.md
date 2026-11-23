@@ -484,6 +484,17 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   finished file, as the docs say; before, it showed all of the data and the cursors were gone.
 - **A measurement made again under the same name finishes in the page** (the earlier result
   moved or deleted): its tab kept ● and *Measuring* after the end.
+- **Equations work out every number as a decimal**: `y * 10**-3` was refused with a misleading
+  reason, and `2**70 * y` silently gave 0. A number too large (a long whole number,
+  `round(y, 10**30)`) is refused at its field instead of a red "unexpected error"; limits typed
+  beyond ±1e300 are refused with the reason.
+- **The FFT no longer doubles its last term** for an even number of points: a cosine of
+  amplitude 0.5 at the highest frequency shows 0.5, not 1.
+- **Data shown from a summary because of the maximum in Settings → Memory says so** (and to raise
+  it there), instead of "little free memory … close other programs"; an equation alone on such
+  a plot is called an equation.
+- **Clicking a bar right after switching to 3D bars** no longer gives a red error: cursors kept
+  from the plot type before are not asked for (3D bars have none).
 
 **Figure page fixes** (plan 23)
 

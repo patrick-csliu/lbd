@@ -790,7 +790,8 @@ export default function ExploreView({
   /** Ask for these cursor positions as seen in view `m`; the answer is what is drawn. */
   const askCursors = useCallback((at: CursorAsk[], m: Mapping): Promise<void> => {
     const sid = session.current, st = cursorsRef.current, gone = cursorsGone.current;
-    if (!sid || !at.length) return Promise.resolve();
+    // a plot type without cursors (3D bars: a click reads a bar, F-611): nothing to ask for
+    if (!sid || !at.length || !kindOf(kindRef.current).cursorTypes.length) return Promise.resolve();
     const cuts = st.cuts && !!kindOf(kindRef.current).strips;
     return onSession(sid, (id) =>
       api.exploreCursors(id, { cursors: at, type: st.type, xlim: m.view.xlim, ylim: m.view.ylim, width: m.plot[2], height: m.plot[3], cuts, every: st.every !== false, at_line: st.at_line ?? "interpolated", together: !!st.together }),

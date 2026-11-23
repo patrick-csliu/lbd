@@ -246,7 +246,8 @@ def std(g: Grid, along: str = "traces") -> Grid:
 
 
 def fft(g: Grid, along: str = "x") -> Grid:
-    """Amplitude spectrum of each row (positive frequencies): 2|rfft|/N, the DC term not doubled,
+    """Amplitude spectrum of each row (positive frequencies): 2|rfft|/N, the DC term (and for an
+    even N the Nyquist term) not doubled,
     so a sine of amplitude A shows a peak of height A. Needs evenly spaced points, no gaps."""
     rows, coord, flipped = _rows(g, along)
     if g.ragged:
@@ -261,6 +262,8 @@ def fft(g: Grid, along: str = "x") -> Grid:
     n = x.size
     spec = np.abs(np.fft.rfft(np.nan_to_num(rows), axis=1)) * 2 / n
     spec[:, 0] /= 2
+    if n % 2 == 0:                                   # the Nyquist term has no mirror either (F-604)
+        spec[:, -1] /= 2
     spec[~np.isfinite(rows).any(axis=1)] = np.nan                      # left-out traces stay empty
     freq = np.fft.rfftfreq(n, abs(d.mean()))
     fq = Quantity({"s": "Frequency", "Hz": "Time"}.get(q.unit, f"1/{q.label}"), "")   # another unit: none shown

@@ -78,6 +78,19 @@ def test_the_fft_finds_a_sine_and_its_amplitude():
     assert uneven.applied == 0 and "evenly spaced" in uneven.notes[0]
 
 
+@pytest.mark.parametrize("n", [8, 9, 1000])
+def test_the_fft_of_a_cosine_at_the_nyquist_frequency_shows_its_amplitude(n):
+    """F-604: for an even number of points the last term (Nyquist) is not doubled, as DC isn't:
+    a cosine of amplitude 0.5 at that frequency shows 0.5. An odd N has no such term."""
+    k = np.arange(n)
+    last = n // 2                                                 # the last term: Nyquist for an even N
+    f = run(grid([0.5 * np.cos(2 * np.pi * last * k / n)], x=k.astype(float)), ("fft",)).grid
+    assert f.a[0, -1] == pytest.approx(0.5) and f.x[-1] == pytest.approx(last / n)
+    t = np.arange(n) / n
+    s = run(grid([np.sin(2 * np.pi * 2 * t)], x=t), ("fft",)).grid      # a sine still peaks at its amplitude
+    assert s.a[0, 2] == pytest.approx(1.0)
+
+
 def test_the_histogram_counts_values():
     h = run(grid([[0, 0, 1, 2, 2, 2]]), ("histogram", {"bins": 3})).grid
     assert h.a.tolist() == [[2, 1, 3]] and h.xq == Quantity("v", "V") and h.value.label == "Counts"

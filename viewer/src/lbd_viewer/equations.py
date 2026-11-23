@@ -48,12 +48,20 @@ def _reduce(fn) -> Callable[[np.ndarray], np.ndarray]:
     return per_trace
 
 
+def _round(a, decimals=0):
+    """round(v) or round(v, n): n decimals, a whole number (numbers are decimals here, F-601)."""
+    d = np.asarray(decimals)
+    if d.size != 1 or not np.isfinite(d) or float(d) != int(d) or abs(int(d)) > 400:
+        raise EquationError("round(…, n): n is the number of decimals, a whole number from −400 to 400")
+    return np.round(a, int(d))
+
+
 FUNCTIONS: Dict[str, Callable[..., Any]] = {
     "sin": np.sin, "cos": np.cos, "tan": np.tan, "arcsin": np.arcsin, "arccos": np.arccos,
     "arctan": np.arctan, "arctan2": np.arctan2, "sinh": np.sinh, "cosh": np.cosh, "tanh": np.tanh,
     "exp": np.exp, "log": np.log, "log10": np.log10, "log2": np.log2, "sqrt": np.sqrt, "abs": np.abs,
     "real": np.real, "imag": np.imag, "angle": np.angle, "conj": np.conj, "floor": np.floor,
-    "ceil": np.ceil, "round": np.round, "clip": np.clip,
+    "ceil": np.ceil, "round": _round, "clip": np.clip,
     # per trace (along the points), e.g. y - mean(y)
     "mean": _reduce(np.nanmean), "median": _reduce(np.nanmedian), "std": _reduce(np.nanstd),
     "min": _reduce(np.nanmin), "max": _reduce(np.nanmax),
@@ -108,6 +116,14 @@ def _eval(node, names: Dict[str, Any]):
     if isinstance(node, ast.Expression):
         return _eval(node.body, names)
     if isinstance(node, ast.Constant):
+        # whole numbers are worked out as decimals (F-601): 10**-3 is 0.001, 2**70 doesn't overflow
+        if isinstance(node.value, int):
+            try:
+                return float(node.value)
+            except OverflowError:
+                digits = str(node.value)
+                raise EquationError(f"the number {digits[:6]}… ({len(digits)} digits) is too large; "
+                                    "numbers go up to about 1.8e308") from None
         return node.value
     if isinstance(node, ast.Name):
         if node.id in names:
@@ -141,6 +157,9 @@ def evaluate(text: str, names: Dict[str, Any], shape: Tuple[int, ...]) -> np.nda
             known = ", ".join(n for n in names if not n.startswith("_q"))
             raise EquationError(f"'{name}' isn't a value or axis of this plot; there are: {known}")
         scope[safe] = names[name]
+    for k, v in scope.items():                        # whole numbers and booleans as decimals (F-601)
+        if isinstance(v, np.ndarray) and v.dtype.kind in "iub":
+            scope[k] = v.astype(float)
     with np.errstate(all="ignore"):
         try:
             out = np.asarray(_eval(tree, scope))
@@ -148,6 +167,8 @@ def evaluate(text: str, names: Dict[str, Any], shape: Tuple[int, ...]) -> np.nda
             raise
         except ValueError as e:                       # shapes that don't fit together
             raise EquationError(f"the parts of this equation don't fit together ({e})") from None
+        except ArithmeticError as e:                  # e.g. a number too large for Python's own sums
+            raise EquationError(f"a number in this equation is too large to work with ({e})") from None
     if np.iscomplexobj(out):
         if np.any(np.imag(out[np.isfinite(out)]) != 0):
             raise EquationError("the result is complex: take abs(), real(), imag() or angle() of it")

@@ -86,6 +86,30 @@ def test_a_map_summarised_for_lack_of_memory_says_so(monkeypatch, tmp_path):
     assert info["names"] is None and "Equations need the full data" in info["names_note"]
 
 
+def test_a_map_summarised_because_of_the_maximum_set_names_the_setting(monkeypatch, tmp_path):
+    """F-606: plenty free, but a maximum set in Settings → Memory below what the map needs: the
+    note names that setting (closing programs wouldn't help), and an equation alone is called an
+    equation."""
+    d = lbd.Dataset(title="map")
+    d.add_axis("y", np.linspace(0, 1, 300))
+    d.add_axis("x", np.linspace(0, 1, 400))
+    d.add_value("z", np.random.default_rng(1).normal(size=(300, 400)), axes=["y", "x"])
+    d.save(tmp_path / "map.lbd")
+    monkeypatch.setattr(memory, "axes_bytes", lambda path: 0)
+    m = Memory(maximum=1 << 20, system=lambda: (16 * GB, 8 * GB), always_whole=0)
+    monkeypatch.setitem(memory._shared, "cache", PartCache(m))
+    monkeypatch.setitem(summaries._shared, "cache", summaries.SummaryCache(tmp_path / "summaries"))
+    s = open_quietly(tmp_path / "map.lbd", {"kind": "heatmap"})
+    assert s.summarised
+    notes = s.take_notes()
+    assert len(notes) == 1 and "maximum set for LBD in Settings → Memory (1 MB)" in notes[0], notes
+    assert "Close other programs" not in notes[0] and "every cell" in notes[0]
+    assert "Settings → Memory" in s.ops_info()["names_note"]
+    with pytest.raises(ExploreError) as e:
+        s.apply({"equations": {"z": "z * 2"}})
+    assert str(e.value).startswith("equations on data shown from a summary"), e.value
+
+
 def test_data_larger_than_the_computer_is_summarised_without_the_note(monkeypatch, tmp_path):
     d = lbd.Dataset(title="map")
     d.add_axis("y", np.linspace(0, 1, 300))

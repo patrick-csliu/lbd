@@ -570,7 +570,7 @@ top of the list:
 | **Smooth** | a **running mean** over N points; a **Gaussian** of width σ points (it reaches ±3σ); or the **median** of N points (N odd: a one-point spike goes, a step stays sharp). Missing points are skipped and stay missing | as before |
 | **Subtract the first trace** / **the previous trace** | across the traces (or a map's rows) | as before |
 | **Average** / **Std of the traces** | one curve from the shown traces | as before |
-| **FFT** | amplitude spectrum, positive frequencies (a sine of amplitude A peaks at A); needs evenly spaced points without gaps | as before; the new axis has none (its label says Frequency, Time, or 1/…) |
+| **FFT** | amplitude spectrum, positive frequencies (a sine of amplitude A peaks at A, also at the highest frequency); needs evenly spaced points without gaps | as before; the new axis has none (its label says Frequency, Time, or 1/…) |
 | **Histogram** | counts of the values, in N bins; the value becomes the horizontal axis | counts |
 
 - Each operation runs **along** an axis: the horizontal axis (within each trace, or each row of
@@ -626,8 +626,8 @@ Above the fields, **Names and functions** says what each name stands for, and in
 then the functions in groups (trigonometry, hyperbolic, powers and logs, complex, rounding, per
 trace, constants) and a few examples. **Click** a name, a function or an example to put it into
 the equation field you used last, at its text cursor. The numbers are in **stored units**: Hz,
-not GHz, so `x * 1e-9` gives GHz. A plot shown from a summary (data larger than the memory free)
-has no names: equations need the full data.
+not GHz, so `x * 1e-9` gives GHz. A plot shown from a summary (data larger than the memory free,
+or than the maximum set in **Settings → Memory**) has no names: equations need the full data.
 
 - `x`, `y` — the horizontal axis and the value as shown (after the complex mode and the
   operations); for a map `x`, `y` are its axes and `z` its value.
@@ -654,6 +654,10 @@ Examples: `y - 0.5 * power`, `abs(S21) / abs(S21_ref)`, `x * 1e-9`, `10 * log10(
   plot then leaves that field out.
 - Points without a value (`sqrt` of a negative number, `log` of 0, 0/0) become gaps, and a note
   under the field counts them.
+- Every number is worked out as a decimal, so `y * 10**-3` and `2**70 * y` give what they say
+  (also for whole-number values and axes). A number beyond about 1.8e308 is too large: a typed
+  one is refused with that reason; a result that large becomes a gap. `round(y, n)` takes a
+  whole number of decimals `n`.
 - `x =` may give each trace its own x, or an order that isn't sorted (curves are then drawn
   point after point). A map's axes must stay sorted.
 - Like the operations, equations are remembered with the view on this computer, never written

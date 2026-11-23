@@ -38,6 +38,16 @@ def test_a_session_opens_on_a_3d_axes_and_draws(tmp_path):
     assert meta["angle"] == {"elev": 35.0, "azim": -50.0, "zoom": 1.0}
 
 
+def test_cursors_asked_for_on_3d_bars_read_nothing_and_say_why(tmp_path):
+    """F-611: cursors kept from the plot type before, asked for on 3D bars (which have none: a
+    click reads a bar), answer no cursors with the reason instead of an IndexError (500)."""
+    from lbd_viewer import reading
+
+    s = session(tmp_path, mock.assignment_matrix, {})
+    a = reading.cursors(s, [{"x": 0.0, "y": 0.0}], "cross", {}, (400, 300))
+    assert a["cursors"] == [None] and a["note"] == "There are no cursors on 3D bars: click a bar to read it"
+
+
 def test_the_angle_is_drawn_and_reported(tmp_path):
     s = session(tmp_path, mock.assignment_matrix, {})
     before, _ = s.render(None, None)

@@ -79,6 +79,7 @@ WIDEST_TICK = "\u22128.888888"
 COLORBAR_TICK = "\u22128888"
 OVERHANG_TICK = "\u221288.88"
 MAX_DPR = 2.0
+MAX_LIMIT = 1e300          # view limits beyond this: matplotlib's transforms overflow (F-602)
 PICK_RADIUS_PX = 12.0
 FORMATS = ("raw", "png")
 # Colour maps offered in the Explore view: perceptually even ones, a diverging one for signed data,
@@ -550,10 +551,19 @@ class ExploreSession:
             return
         is_map = isinstance(big, summaries.BigMap)
         cells = int(np.prod(big.shape)) if is_map else big.traces * big.points
-        if cells * summaries.BYTES_PER_CELL > total - m.reserve():
+        need = cells * summaries.BYTES_PER_CELL
+        what, each = ("this map is", "cell") if is_map else ("these curves are", "point")
+        left = m.under_maximum()
+        if left is not None and need > left and need <= m.free():
+            # the user's own maximum is the cause, not the computer (F-606): closing programs won't help
+            self._memory_said = True
+            self._notes.append(f"{what[:1].upper()}{what[1:]} shown from a summary: it needs about {memory.size_text(need)}, "
+                               f"more than the maximum set for LBD in Settings → Memory ({memory.size_text(m.maximum or 0)}). "
+                               f"Set a larger maximum there and open the file again to see every {each}.")
+            return
+        if need > total - m.reserve():
             return                                      # larger than the computer: summarised anyway
         self._memory_said = True
-        what, each = ("this map is", "cell") if is_map else ("these curves are", "point")
         self._notes.append(f"This computer has little free memory ({available / memory.GB:.1f} GB free): {what} "
                            f"shown from a summary. Close other programs and open the file again to see every {each}.")
 
@@ -1165,8 +1175,9 @@ class ExploreSession:
                    else None)
             if big is not None:
                 cells = int(np.prod(big.shape)) if isinstance(big, summaries.BigMap) else big.traces * big.points
+                on = [w for w, used in (("operations", any(op["on"] for op in ops)), ("equations", bool(eqs))) if used]
                 memory.need(cells * summaries.BYTES_PER_CELL,
-                            f"operations on data shown from a summary read all of it ({cells:,} numbers), which")
+                            f"{' and '.join(on)} on data shown from a summary read all of it ({cells:,} numbers), which")
             base = ops_mod.grid_of(self, chosen)
             iq = next((op for op in ops if op["op"] == "iq_histogram" and op["on"]), None)
             start = base
@@ -1276,7 +1287,8 @@ class ExploreSession:
                                 "equations": getattr(self, "eq_state", {}), "names": self.eq_legend}
         if self.summarised:                              # no legend: equations aren't used on a summary
             info["names_note"] = ("Equations need the full data, and this plot is shown from a summary "
-                                  "(the data is larger than the memory free now).")
+                                  "(the data is larger than the memory LBD may use now: the free memory, "
+                                  "or the maximum set in Settings → Memory).")
         if r is not None and r.applied and self.ops_shown is not None:
             info["shows"] = r.grid.value.label
             info["unit"] = self.ops_shown.value_unit
@@ -1672,6 +1684,9 @@ class ExploreSession:
         for lim, name in ((xlim, "x"), (ylim, "y")):
             if not (np.isfinite(lim[0]) and np.isfinite(lim[1]) and lim[0] < lim[1]):
                 raise ExploreError(f"the {name} range {lim} is not valid: it needs two numbers, lowest first")
+            if max(abs(lim[0]), abs(lim[1])) > MAX_LIMIT:   # F-602: the drawing can't work with these
+                raise ExploreError(f"the {name} range {lim[0]:g} … {lim[1]:g} is too large to draw: "
+                                   f"type limits between −{MAX_LIMIT:g} and {MAX_LIMIT:g}")
         t0 = time.perf_counter()
         with rnd.RENDER_LOCK, matplotlib.rc_context(self.style.to_rcparams()):
             self._check_open()

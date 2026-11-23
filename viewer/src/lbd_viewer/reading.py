@@ -198,6 +198,9 @@ def cursors(s: "ExploreSession", items: List[Dict[str, Any]], kind: str, view: D
     if not xlim or not ylim:
         xlim, ylim = s.full
     w, h = (max(int(v), 1) for v in size)
+    if not s.view.cursor_types:                          # 3D bars (F-611): a click reads a bar (/pick)
+        return {"type": kind, "factors": {"x": 1.0, "y": 1.0, "z": 1.0}, "cursors": [None] * len(items),
+                "note": f"There are no cursors on {rnd.kinds.KINDS[s.kind].title}: click a bar to read it"}
     with rnd.RENDER_LOCK:
         s._check_open()
         scales = (s.ax.get_xscale(), s.ax.get_yscale())
