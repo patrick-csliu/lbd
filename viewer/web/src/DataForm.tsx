@@ -122,8 +122,12 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
       all: undefined,
       options: undefined,
       right: undefined,
+      // slider positions belong to the old type's axes (the docs: they start from the new type's
+      // defaults); kept, one could name an axis the new type doesn't have (F-027) or the axis it
+      // draws across (F-028)
+      index: undefined,
       ...(r.complex === "iq" || r.complex === "re_im" ? { complex: undefined } : {}),
-      ...(value ? { values: [value.name], index: {} } : {}),
+      ...(value ? { values: [value.name] } : {}),
       ...kindOf(k).starting?.(info, value ?? first),
     });
   };
@@ -168,9 +172,14 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
             const why = kind === "curve" && third ? "third" : kind === "curve" && !fits && !on ? "other-axes" : "";
             // a value used as the horizontal axis takes only values on its own axes (F-020)
             const xValue = r.x ? byName.get(r.x) : undefined;
-            const offX = xValue && !on && v.name !== xValue.name && axesOf(v).join() !== axesOf(xValue).join()
-              ? `it isn't on the axes of ${xValue.label || xValue.name}, the horizontal axis: choose an axis as horizontal first`
-              : undefined;
+            // ... and the value used as x isn't drawn as well (F-020: it was offered, and refused)
+            const offX = !xValue || on
+              ? undefined
+              : v.name === xValue.name
+                ? "it is the horizontal axis: choose an axis as horizontal to draw it"
+                : axesOf(v).join() !== axesOf(xValue).join()
+                  ? `it isn't on the axes of ${xValue.label || xValue.name}, the horizontal axis: choose an axis as horizontal first`
+                  : undefined;
             const cant = on ? undefined : refusedBy[v.name] ? `Not in this plot type: ${refusedBy[v.name]}` : offX ? `Not with this horizontal axis: ${offX}` : undefined;
             return (
               <div key={v.name} className="value-row">

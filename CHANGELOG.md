@@ -421,6 +421,18 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   axes and metadata entries, with numbers and units, for searching by field). Until it is done the
   list fills up as files are read; labels are kept.
 
+**Figure page fixes** (plan 23)
+
+- **The value used as the horizontal axis is no longer offered to draw as well**: ticking it gave
+  a red error. Its box is disabled, saying it is the horizontal axis; choose an axis as horizontal
+  to draw it.
+- **Another plot type starts its sliders afresh**, as the page describes: a slider position of the
+  old type could name an axis the new one doesn't have (Bars: *"index: no axis named …"*) or the
+  axis a scatter plot draws across, and every later change failed with it.
+- **Export while the Save dialog is open** (it may open behind the browser window) says so,
+  instead of a red error, and after a moment the page says the dialog is open.
+- Settings: the notification switch has the setting's name, "Notify me when a measurement ends".
+
 **Documentation**
 
 - A new example, **Statistics and other computed plots**: mean ± standard deviation with error bars

@@ -455,16 +455,28 @@ export default function FileView(props: Props) {
   });
 
   // Export: the system's "Save as" dialog; where there is none (501), a browser download.
+  // The system's dialog is a window of its own, which may open behind the browser (F-314): while
+  // it is open, say so; a second Export then points at it instead of a red error.
+  const dialogOpen = useRef(false);
+  const DIALOG_OPEN = "The Save dialog is open, maybe behind this browser window: finish or cancel it there first.";
   const doExport = async (fmt: string) => {
+    if (dialogOpen.current) return toast(DIALOG_OPEN, "warning");
+    let saying: ReturnType<typeof setTimeout> | undefined;
     try {
       let saved: string;
       let warnings: string[];
       try {
-        const r = await api.saveFigure(path, wholeSpec, changes.preset, wholeStyle, fmt, true);
+        dialogOpen.current = true;
+        saying = setTimeout(() => toast("The Save dialog is open (it may be behind this browser window).", "info"), 1500);
+        const r = await api.saveFigure(path, wholeSpec, changes.preset, wholeStyle, fmt, true).finally(() => {
+          dialogOpen.current = false;
+          clearTimeout(saying);
+        });
         if (r.path === null) return; // cancelled
         saved = r.path;
         warnings = r.warnings;
       } catch (e) {
+        if (e instanceof ApiError && e.status === 409 && /dialog/.test(e.message)) return toast(DIALOG_OPEN, "warning");
         if (!(e instanceof ApiError && e.status === 501)) throw e;
         toast(`${e.message}.`);
         saved = await api.exportFigure(path, wholeSpec, changes.preset, wholeStyle, fmt, true);
