@@ -1038,6 +1038,30 @@ o.close();
 checkExtras(tc, p);
 end
 
+function testSaveRefusesAnAxisWithNaNKeepingARescueFile(tc)
+% A fixed axis must be finite (spec 1.2, plan 23): a save refuses it and keeps everything in a
+% rescue file, which lbd.recover reads back
+d = lbd.Dataset("rescue me");
+d.addAxis("x", [0 NaN 2]);
+d.addValue("y", [1 2 3], "x", Unit="V");
+d.Meta.k = 4;
+p = fullfile(tc.TestData.dir, "nanaxis.lbd");
+try
+    d.save(p);
+    tc.verifyFail('an axis with NaN must not be saved');
+catch err
+    tc.verifyTrue(contains(err.message, 'axis "x"') && contains(err.message, ".rescue"));
+end
+tc.verifyFalse(isfile(p));
+s = lbd.recover(p + ".rescue");
+tc.verifyEqual(s.title, "rescue me");
+tc.verifyEqual(s.values.y.data, [1; 2; 3]);
+tc.verifyEqual(s.values.y.unit, "V");
+tc.verifyEqual(s.values.y.axes, "x");
+tc.verifyEqual(s.meta.k, 4);
+tc.verifyTrue(contains(s.error, "NaN"));
+end
+
 function testProgramHoldingAFileIsNamed(tc)
 % The messages about a file another program keeps open name that program; a folder on a network
 % share is noticed. The helpers are private: called from their folder.

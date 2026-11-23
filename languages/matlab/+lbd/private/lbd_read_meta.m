@@ -8,7 +8,16 @@ if nargin < 2, where = "/meta"; end
 s = struct();
 info = struct();
 for name = lbd_attr_names(gid)
-    [value, nd] = lbd_read_attr(gid, name);
+    try
+        [value, nd] = lbd_read_attr(gid, name);
+    catch err
+        warning('lbd:metaUnreadable', '%s/%s can''t be read (%s); it is skipped', where, name, err.message);
+        continue
+    end
+    if isempty(value)
+        warning('lbd:metaUnreadable', '%s/%s holds no value (an empty HDF5 attribute); it is skipped', where, name);
+        continue
+    end
     [s, info] = put(s, info, name, value, struct('Key', name, 'Value', value, 'Nd', nd, 'Sub', []), where);
 end
 for name = lbd_link_names(gid)

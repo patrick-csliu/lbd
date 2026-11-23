@@ -345,7 +345,8 @@ A save never loses the measurement:
   `d.meta["x"] = nothing`) is left out: everything else is saved, a warning names it, and its
   text is kept in the file's `/extra/not_saved`. `LBD.save(path, d; report=true)` returns
   `(path, left_out, problems)`.
-- Data that can't make a valid file (a value whose data no longer fits its axes) is written as
+- Data that can't make a valid file (a value whose data no longer fits its axes, a fixed axis with
+  NaN or Inf) is written as
   it is to `name.lbd.rescue`, and an `LBDError` names that file; `LBD.recover` reads it back as
   a Dict, to fix and save.
 

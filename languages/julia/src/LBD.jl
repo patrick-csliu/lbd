@@ -1223,8 +1223,9 @@ function write_file(f, d::Dataset, compression::Bool; meta=d.meta,
                     plot=d.plot === nothing ? nothing : JSON3.write(d.plot),
                     style=d.style === nothing ? nothing : JSON3.write(d.style))
     # when the data was created: kept as set (also as read by `load`); not set: this first save
-    d.created = d.created === nothing ? Dates.format(now(), dateformat"yyyy-mm-ddTHH:MM:SS") * utc_offset() :
-        created_text(d.created)
+    # a `created` read from a file that isn't ISO is kept as it was (spec §1.1); one set is checked when set
+    setfield!(d, :created, d.created === nothing ? Dates.format(now(), dateformat"yyyy-mm-ddTHH:MM:SS") * utc_offset() :
+        d.created isa AbstractString && !occursin(CREATED_RE, d.created) ? d.created : created_text(d.created))
     d.writer = "julia LBD $PACKAGE_VERSION"
     write_str_attr(f, "lbd_format", "LBD")
     d.lbd_version = version_needed(d)
@@ -1609,7 +1610,8 @@ function load(path::AbstractString; values=nothing, quiet::Bool=false)
             isfile(path) && being_finished(path) && throw(LBDError("$(basename(path)) was left open for writing by a " *
                 "program that stopped, so HDF5 refuses to read it; the data in it is likely whole. HDF5's " *
                 "h5clear -s (on a copy) makes it readable"))
-            rethrow()
+            damaged = damaged_text(path, e)
+            damaged === nothing ? rethrow() : throw(LBDError(damaged))
         end
     end
     # A file being written can be caught while its writer finishes it (the description and
@@ -1624,10 +1626,27 @@ function load(path::AbstractString; values=nothing, quiet::Bool=false)
             if being_finished(path) && (attempt == 20 || writing_status(path) == "stopped")
                 throw(LBDError(finishing_text(path)))
             end
-            attempt == 20 && rethrow()
+            if attempt == 20
+                damaged = damaged_text(path, e)
+                damaged === nothing ? rethrow() : throw(LBDError(damaged))
+            end
             sleep(0.05)
         end
     end
+end
+
+# What a reader says when HDF5 can't read a file: not an HDF5 file at all, or one that is damaged
+# (cut short, overwritten in part), instead of HDF5's own error stack. Nothing for LBD's own errors.
+function damaged_text(path, e)
+    (e isa LBDError || e isa LBDVersionError || e isa KeyError || !isfile(path)) && return nothing
+    name = basename(path)
+    head = Base.open(io -> read(io, 8), path)
+    head == HDF5_SIGNATURE ||
+        return "$name is not an LBD file: it isn't an HDF5 file$(isempty(head) ? " (it is empty)" : "")"
+    detail = first(split(sprint(showerror, e), '\n'))
+    length(detail) > 160 && (detail = detail[1:prevind(detail, 160)] * "…")
+    return "$name is damaged or incomplete (it may have been cut short or overwritten in part), so it can't be " *
+           "read; a copy or backup of it may be whole. HDF5 said: $detail"
 end
 
 # What a reader says about a `.writing` file flagged "open for writing" outside SWMR (spec §7).
@@ -1643,6 +1662,12 @@ function load_once(path, wanted, writing)
     d = open_for_reading(path, writing) do f
         d = read_header(f, path)
         d.extras = read_extras(f, path, wanted === nothing)
+        for g in ("axes", "values")
+            haskey(f, g) || throw(LBDError("$(basename(path)) has no /$g group, which every LBD file has; it is " *
+                                           "damaged, or not written by LBD"))
+            f[g] isa HDF5.Group || throw(LBDError("$(basename(path)): /$g is not a group; it breaks the LBD format"))
+        end
+        haskey(f, "meta") || @warn "$(basename(path)) has no /meta group (every LBD file has one); read with no metadata"
         old_point = Set{String}()      # axes of files 1.2 – 2.1 that are a data point's dimension
         new_form = Set{String}()       # values with point_shape (format 3.0)
         if haskey(f, "axes")
@@ -1657,7 +1682,10 @@ function load_once(path, wanted, writing)
         end
         if haskey(f, "values")
             for name in keys(f["values"])
+                occursin(NAME_RE, name) || throw(LBDError("$(basename(path)): the value \"$name\" has a name LBD " *
+                    "doesn't allow (a letter, then letters, digits or _); it breaks the LBD format"))
                 ds = f["values"][name]
+                ds isa HDF5.Dataset || throw(LBDError("$(basename(path)): /values/$name is not a dataset; it breaks the LBD format"))
                 v = describe_value(name, ds)
                 point = read_point(ds, name, v.shape, path)
                 if point !== nothing
@@ -1697,7 +1725,12 @@ function load_once(path, wanted, writing)
 end
 
 function read_axis(name, ds, path, old_point=Set{String}())
+    occursin(NAME_RE, name) || throw(LBDError("$(basename(path)): the axis \"$name\" has a name LBD doesn't allow " *
+        "(a letter, then letters, digits or _); it breaks the LBD format"))
+    check_axis_data(ds, name, path)
     data = vec(read(ds))
+    all(isfinite, data) || @warn "$(basename(path)): axis \"$name\" contains NaN or Inf; a fixed axis must be " *
+        "finite (spec §1.2). It is read as it is, but can't be saved so: give it finite coordinates"
     a = Axis(name, data, attr_str(ds, "unit"), attr_str(ds, "label", name))
     if haskey(attributes(ds), "elements")
         raw = read_attribute(ds, "elements")
@@ -1733,6 +1766,15 @@ function open_for_reading(f::Function, path, writing)
     return h5open(f, path, "r")
 end
 
+# An axis is a 1-D dataset of real numbers (spec §1.2).
+function check_axis_data(ds, name, path)
+    T = eltype(ds)
+    (T <: Real && !(T <: Bool)) || throw(LBDError("$(basename(path)): axis \"$name\" holds $T, not real numbers; " *
+                                                  "it breaks the LBD format"))
+    ndims(ds) == 1 || throw(LBDError("$(basename(path)): axis \"$name\" has $(ndims(ds)) dimensions, not 1; " *
+                                     "it breaks the LBD format"))
+end
+
 cut_to(x::AbstractArray, sz) = x[(1:min(size(x, k), sz[k]) for k in 1:length(sz))...]
 
 # An axis group (spec §1.8): its axes level by level, each point's parent (from 1 here).
@@ -1744,10 +1786,15 @@ function read_group!(d::Dataset, name, g, path)
         (haskey(d.axes, a) || haskey(d.groups, a)) && throw(LBDError("$(basename(path)): \"$a\" (in group \"$name\") is used twice"))
         haskey(g, a) || throw(LBDError("$(basename(path)): /axes/$name/$a is missing"))
         ds = g[a]
+        check_axis_data(ds, a, path)
         ax = Axis(a, vec(read(ds)), attr_str(ds, "unit"), attr_str(ds, "label", a), nothing, false, String(name), nothing)
         if k > 1
             haskey(g, a * "._parent") || throw(LBDError("$(basename(path)): axis \"$a\" of group \"$name\" has no \"$a._parent\"; it breaks the LBD format"))
-            ax.parent = Int.(vec(read(g[a*"._parent"]))) .+ 1
+            pds = g[a*"._parent"]
+            (eltype(pds) <: Integer && !(eltype(pds) <: Bool) && ndims(pds) == 1) ||
+                throw(LBDError("$(basename(path)): \"$a._parent\" of group \"$name\" must be 1-D whole numbers, " *
+                               "not $(eltype(pds)); it breaks the LBD format"))
+            ax.parent = Int.(vec(read(pds))) .+ 1
         end
         d.axes[a] = ax
     end
@@ -1861,6 +1908,8 @@ function read_header(f, path)
     check_version(ver, path)
     d = Dataset(attr_str(f, "title"); description=attr_str(f, "description"))
     c = attr_str(f, "created"); setfield!(d, :created, isempty(c) ? nothing : c)
+    isempty(c) || occursin(CREATED_RE, c) || @warn "$(basename(path)): created \"$c\" isn't an ISO 8601 time; it " *
+        "is kept as it is (a save writes it unchanged)"
     w = attr_str(f, "writer"); d.writer = isempty(w) ? nothing : w
     d.id = read_id(f, "id", path)
     d.parent_id = read_id(f, "parent_id", path)
@@ -1919,6 +1968,8 @@ const CATEGORIES_MINOR = Dict(1 => 4, 2 => 2, 3 => 0)   # the first minor versio
 function describe_value(name, ds)
     isbool = attr_int(ds, "lbd_bool") == 1
     T = eltype(ds)
+    isbool && T !== UInt8 && throw(LBDError("value \"$name\" is marked as booleans (lbd_bool) but stored as $T; " *
+        "booleans are stored as uint8 0/1. Reading it as booleans would change its data, so it is refused"))
     isbool || haskey(DTYPE_NAMES, T) ||
         throw(LBDError("value \"$name\" uses a type LBD does not support ($T)"))
     dtype = isbool ? "bool" : DTYPE_NAMES[T]
@@ -1995,7 +2046,16 @@ end
 function read_meta(g, where="/meta")
     out = OrderedDict{String,Any}()
     for k in keys(attributes(g))
-        val = read_attribute(g, k)
+        val = try
+            read_attribute(g, k)
+        catch e
+            @warn "$where/$k can't be read ($(first(split(sprint(showerror, e), '\n')))); it is skipped"
+            continue
+        end
+        if val isa HDF5.EmptyArray || (val isa AbstractArray && isempty(val))
+            @warn "$where/$k holds no value (an empty HDF5 attribute); it is skipped"
+            continue
+        end
         out[k] = val isa AbstractArray && !(eltype(val) <: AbstractString) ? from_file(val) : val
     end
     for k in keys(g)

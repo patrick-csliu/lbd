@@ -16,9 +16,19 @@ function path = recover(path, opts)
 %   A file stopped while its writer was finishing it has its HDF5 header marked "open for
 %   writing", which HDF5 refuses to read; recover clears that mark first (as HDF5's h5clear -s
 %   does; on a copy when the file is kept), so the data in it is recovered too.
+%
+%   s = lbd.recover("rabi.lbd.rescue")
+%   A rescue file is written by save when the data can't make a valid file (an axis with NaN):
+%   everything given, as it was. recover returns it as a struct (error, title, description,
+%   created, meta, plot, style, and axes and values as name -> struct(data, unit, axes)), to fix
+%   and save as a new dataset.
 arguments
     path (1,1) string
     opts.Keep (1,1) logical = false
+end
+if endsWith(lower(path), ".rescue")         % a save's rescue file: what it holds, as a struct
+    path = lbd_rescue("read", path);
+    return
 end
 src = lbd_writing_path(path);
 if lbd.writingStatus(src) == "measuring"

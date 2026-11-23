@@ -75,6 +75,8 @@ end
 function data_problem(d::Dataset)
     for a in values(d.axes)
         a.grows && isempty(a.data) && return "the growing axis \"$(a.name)\" has no points yet; write some before saving"
+        a.group === nothing && eltype(a.data) <: Number && !all(isfinite, a.data) &&
+            return "axis \"$(a.name)\" contains NaN or Inf; a fixed axis must be finite (spec §1.2)"
     end
     for v in values(d.values)
         v.data === nothing && return "value \"$(v.name)\" was not loaded; load the file without `values=` to re-save it"

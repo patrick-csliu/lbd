@@ -237,7 +237,13 @@ half-written file. If writing fails, an existing file at `path` is left untouche
 
 **Errors** with `lbd:invalid` if:
 - meta contains something that can't be stored,
-- a value was loaded without its data.
+- a value was loaded without its data,
+- the data can't make a valid file (a fixed axis with NaN or Inf: an axis must be finite).
+  Nothing is lost: everything is written as it is to `name.lbd.rescue`, the error names that
+  file, and `s = lbd.recover("name.lbd.rescue")` reads it back as a struct, to fix and save.
+
+A `Created` read from a file that isn't an ISO time is kept as it is (with the warning
+`lbd:created` when the file is read).
 
 ### `get`
 
@@ -432,6 +438,11 @@ v = lbd.version()      % struct: package = "X.Y.Z" (the module), lbd_version = "
 | `lbd:extension` | warning | Saving to a name that doesn't end in `.lbd`. |
 | `lbd:metaKey` | warning | A meta key from another language isn't a valid MATLAB field name: read under a field name of its own, saved back under its key. |
 | `lbd:metaCollision` | error | Two `Meta` fields would be saved under one key. |
+| `lbd:damaged` | error | The file is damaged or incomplete (cut short, overwritten in part); a copy or backup may be whole. |
+| `lbd:hdf5Version` | error | The file uses a newer HDF5 format than this MATLAB's HDF5 reads; save it again with LBD from Python or Julia. |
+| `lbd:stoppedWhileFinished` | error | A file being written was stopped while its writer finished it; `lbd.recover` repairs it. |
+| `lbd:elsewhere` | warning | `lbd.recover` kept the `.writing` file: its heartbeat names another computer and changed lately. |
+| `lbd:repaired` | warning | `lbd.recover` cleared a file's "open for writing" mark to read it. |
 | `lbd:json` | warning | Stored plot/style JSON can't be parsed; it is ignored. |
 
 ```matlab

@@ -412,6 +412,23 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   list, a 1-by-3 matrix a matrix, a one-item text list a list, and an axis group's integer axes
   integers (before: saved as one number, a vector, one text, float64).
 
+- **MATLAB and Julia read broken files as the other languages do** (plan 23, the shared cases in
+  `tests/crosslang/broken.py`): a float value marked as booleans, an axis of texts, complex
+  numbers or two dimensions, a file without `/axes` or `/values`, a `_parent` that isn't whole
+  numbers, a value or axis whose name LBD doesn't allow are refused, naming it (before, some were
+  read as wrong data without a word); a file without `/meta`, and a metadata entry without a
+  value, are read with a warning.
+- **MATLAB and Julia: damaged files are said in words** (plan 23): a file cut short or overwritten
+  in part says it is damaged or incomplete and that a copy or backup may be whole; one that isn't
+  an HDF5 file says it isn't an LBD file. MATLAB says when a file was written in a newer HDF5
+  format than its HDF5 reads, and to save it again with LBD from Python or Julia. Before: HDF5's
+  own error text.
+- **MATLAB and Julia: a fixed axis must be finite** (plan 23, as Python): a file whose axis holds
+  NaN or Inf is read with a warning naming it, and a save refuses it, keeping everything in
+  `name.lbd.rescue` (MATLAB now writes rescue files too; `lbd.recover` reads one back).
+- **MATLAB and Julia keep a `created` that isn't an ISO time** (plan 23): it is read with a
+  warning and saved unchanged, as the spec says, instead of the save being refused.
+
 **Library search, GitHub style** (plan 22)
 
 - **The search syntax is read by the viewer** (`GET /api/library/parse`): words, `"phrases"`,

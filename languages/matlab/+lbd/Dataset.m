@@ -152,7 +152,8 @@ classdef Dataset < handle
             obj.StyleName = v;
         end
         function set.Created(obj, v)
-            if ~isempty(v) && ~obj.LabelsFromFile && ~(isstring(v) && strlength(v) == 0) %#ok<MCSUP>
+            % checked when set; one read from a file is kept as it is, also when saved again
+            if ~isempty(v) && ~obj.LabelsFromFile && ~(isstring(v) && strlength(v) == 0) && ~isequal(v, obj.Created) %#ok<MCSUP>
                 lbd_created_text(v);
             end
             obj.Created = v;
@@ -695,6 +696,14 @@ classdef Dataset < handle
                 return
             end
             obj.checkComplete();
+            problem = obj.dataProblem();
+            if strlength(problem) > 0          % data that can't make a valid file: kept as it is, nothing lost
+                rescue = lbd_rescue("write", obj, path, problem);
+                [~, n, e] = fileparts(path);
+                [~, rn, re] = fileparts(rescue);
+                error('lbd:invalid', ['%s was not saved: %s. Everything given is kept in %s; lbd.recover("%s") ' ...
+                    'reads it back, to fix and save.'], n + e, problem, rn + re, rescue);
+            end
             % Check the saved view before anything is written.
             if ~isempty(obj.Plot), lbd_to_json(obj.Plot, "Plot"); end
             if ~isempty(obj.Style), lbd_to_json(obj.Style, "Style"); end
@@ -773,7 +782,13 @@ classdef Dataset < handle
             if isempty(obj.Created) || (isstring(obj.Created) && strlength(obj.Created) == 0)
                 created = string(datetime('now', 'TimeZone', 'local', 'Format', "yyyy-MM-dd'T'HH:mm:ssxxx"));
             else
-                created = lbd_created_text(obj.Created);
+                try
+                    created = lbd_created_text(obj.Created);
+                catch err
+                    % one read from a file that isn't ISO is kept as it was (spec 1.1); one set is checked when set
+                    if ~isstring(obj.Created), rethrow(err); end
+                    created = obj.Created;
+                end
             end
             v = lbd.version();
             writer = "matlab lbd " + v.package;
@@ -908,6 +923,30 @@ classdef Dataset < handle
             end
         end
 
+        function checkFileName(name, what, base)
+            %CHECKFILENAME  A value's or axis's name as the spec allows (and MATLAB can use).
+            if isempty(regexp(name, '^[A-Za-z][A-Za-z0-9_]{0,62}$', 'once'))
+                error('lbd:invalid', ['%s: the %s "%s" has a name LBD doesn''t allow (a letter, then letters, ' ...
+                    'digits or _); it breaks the LBD format'], base, what, name);
+            end
+        end
+
+        function checkAxisData(did, name, base)
+            %CHECKAXISDATA  An axis is a 1-D dataset of real numbers (spec section 1.2).
+            t = H5D.get_type(did);
+            cls = H5T.get_class(t);
+            H5T.close(t);
+            if ~any(cls == [H5ML.get_constant_value('H5T_INTEGER') H5ML.get_constant_value('H5T_FLOAT')])
+                error('lbd:invalid', '%s: axis "%s" doesn''t hold real numbers; it breaks the LBD format', base, name);
+            end
+            sp = H5D.get_space(did);
+            nd = H5S.get_simple_extent_dims(sp);
+            H5S.close(sp);
+            if nd ~= 1
+                error('lbd:invalid', '%s: axis "%s" has %d dimensions, not 1; it breaks the LBD format', base, name, nd);
+            end
+        end
+
         function same = samePath(a, b)
             %SAMEPATH  Whether two paths name the same file (full paths; case-insensitive on Windows).
             fa = string(java.io.File(char(a)).getCanonicalPath());
@@ -938,7 +977,7 @@ classdef Dataset < handle
                             'so HDF5 refuses to read it; the data in it is likely whole. HDF5''s h5clear -s ' ...
                             '(on a copy) makes it readable'], base);
                     end
-                    rethrow(err);
+                    lbd.Dataset.unreadable(err, path, base);
                 end
                 return
             end
@@ -966,10 +1005,35 @@ classdef Dataset < handle
                             error('lbd:held', '%s is being finished by its writer right now; read it again in a moment', base);
                         end
                     end
-                    if attempt == 20, rethrow(err); end
+                    if attempt == 20, lbd.Dataset.unreadable(err, path, base); end
                     pause(0.05);
                 end
             end
+        end
+
+        function unreadable(err, path, base)
+            %UNREADABLE  Rethrow ERR, said in words when HDF5 couldn't read the file: not an HDF5
+            %   file, one written with a newer HDF5 format than this MATLAB reads, or a damaged one;
+            %   LBD's own errors as they are.
+            if startsWith(string(err.identifier), "lbd:"), rethrow(err); end
+            fid = fopen(path, 'r');
+            head = uint8([]);
+            if fid >= 0, head = fread(fid, 8, '*uint8')'; fclose(fid); end
+            if ~isequal(head, uint8([137 72 68 70 13 10 26 10]))
+                extra = '';
+                if isempty(head), extra = ' (it is empty)'; end
+                error('lbd:invalid', '%s is not an LBD file: it isn''t an HDF5 file%s', base, extra);
+            end
+            detail = strtrim(regexprep(string(err.message), '\s+', ' '));
+            if contains(detail, "bad version number") || contains(detail, "version not supported")
+                [major, minor, release] = H5.get_libversion();
+                error('lbd:hdf5Version', ['%s was written with a newer HDF5 format than this MATLAB''s HDF5 (%s) reads. ' ...
+                    'Save it again with LBD from Python or Julia (LBD writes a format every HDF5 since 1.10 reads), ' ...
+                    'then open it here'], base, sprintf('%d.%d.%d', major, minor, release));
+            end
+            if strlength(detail) > 160, detail = extractBefore(detail, 160) + "…"; end
+            error('lbd:damaged', ['%s is damaged or incomplete (it may have been cut short or overwritten in part), ' ...
+                'so it can''t be read; a copy or backup of it may be whole. HDF5 said: %s'], base, detail);
         end
 
         function d = readFile(path, loadAll, names, writing, base)
@@ -994,6 +1058,22 @@ classdef Dataset < handle
             d = lbd.Dataset(lbd_attr_or(fid, 'title', ""), lbd_attr_or(fid, 'description', ""));
             d.LabelsFromFile = true;                % a file is read as it is
             d.Created = lbd_attr_or(fid, 'created', string.empty);
+            if ~isempty(d.Created) && strlength(d.Created) > 0
+                try
+                    lbd_created_text(d.Created);
+                catch
+                    warning('lbd:created', '%s: created "%s" isn''t an ISO 8601 time; it is kept as it is (a save writes it unchanged)', ...
+                        base, d.Created);
+                end
+            end
+            for g = ["axes" "values"]
+                if ~H5L.exists(fid, char(g), 'H5P_DEFAULT')
+                    error('lbd:invalid', '%s has no /%s group, which every LBD file has; it is damaged, or not written by LBD', base, g);
+                end
+            end
+            if ~H5L.exists(fid, 'meta', 'H5P_DEFAULT')
+                warning('lbd:noMeta', '%s has no /meta group (every LBD file has one); read with no metadata', base);
+            end
             d.Writer = lbd_attr_or(fid, 'writer', string.empty);
             d.LbdVersion = ver;
             d.Path = path;
@@ -1028,8 +1108,14 @@ classdef Dataset < handle
                         d.readGroup(gid, name, base);
                         continue
                     end
+                    lbd.Dataset.checkFileName(name, "axis", base);
                     did = H5D.open(gid, char(name));
+                    lbd.Dataset.checkAxisData(did, name, base);
                     data = lbd_read_dataset(did);
+                    if any(~isfinite(data))
+                        warning('lbd:axisNotFinite', ['%s: axis "%s" contains NaN or Inf; a fixed axis must be finite ' ...
+                            '(spec section 1.2). It is read as it is, but can''t be saved so: give it finite coordinates'], base, name);
+                    end
                     elements = lbd_attr_or(did, 'elements', string.empty);
                     if ~isempty(elements) && (~isstring(elements) || numel(elements) ~= numel(data))
                         warning('lbd:badElements', ['%s: axis "%s" has elements that aren''t one text per ' ...
@@ -1054,8 +1140,15 @@ classdef Dataset < handle
             if H5L.exists(fid, 'values', 'H5P_DEFAULT')
                 gid = H5G.open(fid, 'values');
                 for name = lbd_link_names(gid)
+                    lbd.Dataset.checkFileName(name, "value", base);
+                    oid = H5O.open(gid, char(name), 'H5P_DEFAULT');
+                    isData = H5I.get_type(oid) == H5ML.get_constant_value('H5I_DATASET');
+                    H5O.close(oid);
+                    if ~isData
+                        error('lbd:invalid', '%s: /values/%s is not a dataset; it breaks the LBD format', base, name);
+                    end
                     did = H5D.open(gid, char(name));
-                    [shape, dtype] = lbd_describe_dataset(did);
+                    [shape, dtype] = lbd_describe_dataset(did, name);
                     data = [];
                     if loadAll || any(names == name)
                         data = lbd_read_dataset(did);
@@ -1916,6 +2009,7 @@ classdef Dataset < handle
                     error('lbd:invalid', '%s: /axes/%s/%s is missing', base, name, a);
                 end
                 did = H5D.open(ggid, char(a));
+                lbd.Dataset.checkAxisData(did, a, base);
                 data = lbd_read_dataset(did);
                 obj.GroupAxisClass.(a) = class(data);
                 ax = lbd.Dataset.axisStruct(a, double(data(:)), lbd_attr_or(did, 'unit', ""), lbd_attr_or(did, 'label', a), ...
@@ -1926,6 +2020,13 @@ classdef Dataset < handle
                         error('lbd:invalid', '%s: axis "%s" of group "%s" has no "%s._parent"; it breaks the LBD format', base, a, name, a);
                     end
                     did = H5D.open(ggid, char(a + "._parent"));
+                    t = H5D.get_type(did);
+                    isInt = H5T.get_class(t) == H5ML.get_constant_value('H5T_INTEGER');
+                    H5T.close(t);
+                    if ~isInt
+                        H5D.close(did);
+                        error('lbd:invalid', '%s: "%s._parent" of group "%s" must be 1-D whole numbers; it breaks the LBD format', base, a, name);
+                    end
                     p = lbd_read_dataset(did);
                     H5D.close(did);
                     ax.Parent = int64(p(:)) + 1;                     % from 1 in MATLAB
@@ -1976,6 +2077,18 @@ classdef Dataset < handle
             obj.Source.run(@(fid) rewriteDescription(fid, obj));
             if lbd_labels_has(obj.Labels)
                 obj.LbdVersion = lbd_labels_version(obj.LbdVersion);
+            end
+        end
+
+        function problem = dataProblem(obj)
+            %DATAPROBLEM  What makes the data unable to make a valid file ("" if nothing).
+            problem = "";
+            for name = string(fieldnames(obj.Axes))'
+                a = obj.Axes.(name);
+                if strlength(a.Group) == 0 && isnumeric(a.Data) && any(~isfinite(a.Data))
+                    problem = sprintf('axis "%s" contains NaN or Inf; a fixed axis must be finite (spec section 1.2)', name);
+                    return
+                end
             end
         end
 
