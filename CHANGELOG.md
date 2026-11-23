@@ -377,58 +377,6 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   calibrated screen, at any browser zoom, and the line under the buttons says **100% (print
   size)**; on a screen not calibrated it says **100% (approximate)** with **Calibrate this screen**.
 
-- **MATLAB and Julia: the Writer replaces a file only when told** (plan 23): `lbd.Writer(path,
-  "Mode", "w")` / `LBD.Writer(path; mode="w")` replaces `name.lbd`, or a stopped
-  `name.lbd.writing` with its heartbeat `name.lbd.live`; the default `"x"` refuses, and its
-  message names `Mode="w"` / `mode="w"`. A file being measured now is never replaced: its writer
-  holds it here, or its heartbeat names another computer and changed in the last 10 minutes.
-- **MATLAB and Julia: `recover` can keep the file being written** (plan 23):
-  `lbd.recover(path, Keep=true)` / `recover(path; keep=true)` makes `name (recovered).lbd` and
-  leaves the `.writing` and `.live` files. `recover` keeps them by itself, saying why, when the
-  heartbeat names another computer and changed lately, so a synced measurement still running
-  there is never removed from here.
-- **MATLAB and Julia: a measurement stopped while its file was being finished is recovered**
-  (plan 23): such a file is marked "open for writing", which HDF5 refuses to read; `recover` now
-  clears that mark (as HDF5's `h5clear -s` does; on a copy when the file is kept) and recovers
-  everything measured. `load` says what happened and to use `recover` (or the viewer's Recover),
-  instead of HDF5's "file is not already open for SWMR writing".
-- **MATLAB keeps metadata keys as they are in the file** (plan 23): a key that isn't a MATLAB
-  name (`with space`, `a.b`, `1st`) is read under a field name of its own and saved back under its
-  own key, no longer renamed; two keys that would give one field name both stay (before, one was
-  lost). Two fields that would be saved under one key are refused, naming both.
-- **MATLAB reads a file with an unreadable label** (plan 23): a `users` or `tags` label that isn't
-  a JSON list is left out with a warning, as in the other languages, instead of the file failing
-  to open.
-- **Julia: `w.meta = Dict(...)` on a Writer** works as on a dataset (plan 23): a Writer's `meta`,
-  `plot`, `style`, `style_name` and `title` are set with the dataset's checks and conversions,
-  instead of a raw `TypeError` or a mistake found only at the end.
-
-- **MATLAB and Julia: a load → save keeps what LBD doesn't read** (plan 23): `/extra` (the
-  spec's place for other tools' data), other groups at the top of the file, and attributes LBD
-  doesn't know on the file, its axes, axis groups and values are written back as they were, also
-  by `lbd.open` + save. Before, a save dropped them without a word. What can't be kept (a file
-  read with `info`, an attribute of a type the language can't read) is said with a warning.
-- **MATLAB keeps metadata types and shapes** (plan 23): a load → save keeps a one-item list a
-  list, a 1-by-3 matrix a matrix, a one-item text list a list, and an axis group's integer axes
-  integers (before: saved as one number, a vector, one text, float64).
-
-- **MATLAB and Julia read broken files as the other languages do** (plan 23, the shared cases in
-  `tests/crosslang/broken.py`): a float value marked as booleans, an axis of texts, complex
-  numbers or two dimensions, a file without `/axes` or `/values`, a `_parent` that isn't whole
-  numbers, a value or axis whose name LBD doesn't allow are refused, naming it (before, some were
-  read as wrong data without a word); a file without `/meta`, and a metadata entry without a
-  value, are read with a warning.
-- **MATLAB and Julia: damaged files are said in words** (plan 23): a file cut short or overwritten
-  in part says it is damaged or incomplete and that a copy or backup may be whole; one that isn't
-  an HDF5 file says it isn't an LBD file. MATLAB says when a file was written in a newer HDF5
-  format than its HDF5 reads, and to save it again with LBD from Python or Julia. Before: HDF5's
-  own error text.
-- **MATLAB and Julia: a fixed axis must be finite** (plan 23, as Python): a file whose axis holds
-  NaN or Inf is read with a warning naming it, and a save refuses it, keeping everything in
-  `name.lbd.rescue` (MATLAB now writes rescue files too; `lbd.recover` reads one back).
-- **MATLAB and Julia keep a `created` that isn't an ISO time** (plan 23): it is read with a
-  warning and saved unchanged, as the spec says, instead of the save being refused.
-
 **Library search, GitHub style** (plan 22)
 
 - **The search syntax is read by the viewer** (`GET /api/library/parse`): words, `"phrases"`,
@@ -472,69 +420,6 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **The Library's index is built again once** after upgrading (it now also keeps each file's values,
   axes and metadata entries, with numbers and units, for searching by field). Until it is done the
   list fills up as files are read; labels are kept.
-
-**Explore fixes** (plan 23)
-
-- **Explore no longer draws a file's annotations, title or axis labels**: it takes only the data
-  choices of the saved view, as the docs say, so the band and lines of a figure stay on the Figure
-  page, and the note about an annotated axis's unit prefix no longer comes up in Explore.
-- **A map being measured with planned axes shows each new row**: rows filled in place after the
-  file was opened were never read again (the picture stopped growing, cursors there said *not
-  measured yet*).
-- **A live curve's range is its data's**: opened at its first point, the ± 0.5 shown around that
-  point was kept as the data grew, so the curve filled half the plot (Follow the data on).
-- **When a measurement finishes, the tab keeps its zoom, cursors and Follow the data** on the
-  finished file, as the docs say; before, it showed all of the data and the cursors were gone.
-- **A measurement made again under the same name finishes in the page** (the earlier result
-  moved or deleted): its tab kept ● and *Measuring* after the end.
-- **A heartbeat synced from a computer whose clock is behind** reads *Measuring on …* when first
-  seen, not *No sign since …* (its file time is the other computer's): it is judged by when this
-  computer saw it.
-- **Equations work out every number as a decimal**: `y * 10**-3` was refused with a misleading
-  reason, and `2**70 * y` silently gave 0. A number too large (a long whole number,
-  `round(y, 10**30)`) is refused at its field instead of a red "unexpected error"; limits typed
-  beyond ±1e300 are refused with the reason.
-- **The FFT no longer doubles its last term** for an even number of points: a cosine of
-  amplitude 0.5 at the highest frequency shows 0.5, not 1.
-- **Data shown from a summary because of the maximum in Settings → Memory says so** (and to raise
-  it there), instead of "little free memory … close other programs"; an equation alone on such
-  a plot is called an equation.
-- **Clicking a bar right after switching to 3D bars** no longer gives a red error: cursors kept
-  from the plot type before are not asked for (3D bars have none).
-- **A file rewritten with a shorter axis opens with its remembered view**: a slider past the new
-  end goes to the last position, with a note (it said "This plot can't be shown").
-- **A saved cut's file name has its unit once**: a cut at 0.125 mm was named `… y = 125 mmm.lbd`
-  (and 0.5 dB `500 mdB`); only units the plots give a prefix get one.
-- **`lbd-view --dev` writes every refused request (4xx) to the viewer's log** with its URL and
-  answer, to trace a page that repeats one.
-- Requests only a stale page could send (a slider or cut position outside its axis, −1 included,
-  which saved the last row; chosen positions that aren't whole numbers; a cursor step that isn't
-  two numbers; a pixel ratio that isn't a number) are refused with the reason, not answered as an
-  unexpected error or silently wrong.
-- Operations on a histogram without an All axis turn red with the reason, and the histogram is
-  drawn (it was refused whole); a rotation or delay kept for a real value says it applies to
-  complex values only.
-- Narrow windows: the panel bar's sync chips wrap onto a second line and **+ Panel ▾** stays on
-  one; two cursors on a matrix's Re and Im blocks no longer show a difference of the two, and two
-  axes with the same name say which is the row and which the column.
-
-**Figure page fixes** (plan 23)
-
-- **The value used as the horizontal axis is no longer offered to draw as well**: ticking it gave
-  a red error. Its box is disabled, saying it is the horizontal axis; choose an axis as horizontal
-  to draw it.
-- **Another plot type starts its sliders afresh**, as the page describes: a slider position of the
-  old type could name an axis the new one doesn't have (Bars: *"index: no axis named …"*) or the
-  axis a scatter plot draws across, and every later change failed with it.
-- **Export while the Save dialog is open** (it may open behind the browser window) says so,
-  instead of a red error, and after a moment the page says the dialog is open.
-- Settings: the notification switch has the setting's name, "Notify me when a measurement ends".
-- **A figure that needs more memory than is free asks first** (Try anyway / Cancel, as Explore
-  does), for the picture and for Export, instead of a red error.
-- Library: a wide Axes table of the selected file scrolls sideways at every width (at 960 px it
-  was cut off).
-- **Bars offer only what they can draw**: choosing Bars keeps the values that share the groups,
-  and a value that would make more than 2,000 bars isn't offered, saying why.
 
 **Files and the Writer** (plan 23)
 
@@ -580,6 +465,60 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   and that a finished file uses at most HDF5 1.10's formats.
 - **A save that raises a file's major format version warns** (an old file with a data point of a
   shape becomes 3.0, which older LBD can't open).
+
+MATLAB and Julia:
+
+- **MATLAB and Julia: the Writer replaces a file only when told**: `lbd.Writer(path,
+  "Mode", "w")` / `LBD.Writer(path; mode="w")` replaces `name.lbd`, or a stopped
+  `name.lbd.writing` with its heartbeat `name.lbd.live`; the default `"x"` refuses, and its
+  message names `Mode="w"` / `mode="w"`. A file being measured now is never replaced: its writer
+  holds it here, or its heartbeat names another computer and changed in the last 10 minutes.
+- **MATLAB and Julia: `recover` can keep the file being written**:
+  `lbd.recover(path, Keep=true)` / `recover(path; keep=true)` makes `name (recovered).lbd` and
+  leaves the `.writing` and `.live` files. `recover` keeps them by itself, saying why, when the
+  heartbeat names another computer and changed lately, so a synced measurement still running
+  there is never removed from here.
+- **MATLAB and Julia: a measurement stopped while its file was being finished is recovered**:
+  such a file is marked "open for writing", which HDF5 refuses to read; `recover` now
+  clears that mark (as HDF5's `h5clear -s` does; on a copy when the file is kept) and recovers
+  everything measured. `load` says what happened and to use `recover` (or the viewer's Recover),
+  instead of HDF5's "file is not already open for SWMR writing".
+- **MATLAB keeps metadata keys as they are in the file**: a key that isn't a MATLAB
+  name (`with space`, `a.b`, `1st`) is read under a field name of its own and saved back under its
+  own key, no longer renamed; two keys that would give one field name both stay (before, one was
+  lost). Two fields that would be saved under one key are refused, naming both.
+- **MATLAB reads a file with an unreadable label**: a `users` or `tags` label that isn't
+  a JSON list is left out with a warning, as in the other languages, instead of the file failing
+  to open.
+- **Julia: `w.meta = Dict(...)` on a Writer** works as on a dataset: a Writer's `meta`,
+  `plot`, `style`, `style_name` and `title` are set with the dataset's checks and conversions,
+  instead of a raw `TypeError` or a mistake found only at the end.
+
+- **MATLAB and Julia: a load → save keeps what LBD doesn't read**: `/extra` (the
+  spec's place for other tools' data), other groups at the top of the file, and attributes LBD
+  doesn't know on the file, its axes, axis groups and values are written back as they were, also
+  by `lbd.open` + save. Before, a save dropped them without a word. What can't be kept (a file
+  read with `info`, an attribute of a type the language can't read) is said with a warning.
+- **MATLAB keeps metadata types and shapes**: a load → save keeps a one-item list a
+  list, a 1-by-3 matrix a matrix, a one-item text list a list, and an axis group's integer axes
+  integers (before: saved as one number, a vector, one text, float64).
+
+- **MATLAB and Julia read broken files as the other languages do** (the shared cases in
+  `tests/crosslang/broken.py`): a float value marked as booleans, an axis of texts, complex
+  numbers or two dimensions, a file without `/axes` or `/values`, a `_parent` that isn't whole
+  numbers, a value or axis whose name LBD doesn't allow are refused, naming it (before, some were
+  read as wrong data without a word); a file without `/meta`, and a metadata entry without a
+  value, are read with a warning.
+- **MATLAB and Julia: damaged files are said in words**: a file cut short or overwritten
+  in part says it is damaged or incomplete and that a copy or backup may be whole; one that isn't
+  an HDF5 file says it isn't an LBD file. MATLAB says when a file was written in a newer HDF5
+  format than its HDF5 reads, and to save it again with LBD from Python or Julia. Before: HDF5's
+  own error text.
+- **MATLAB and Julia: a fixed axis must be finite** (as Python): a file whose axis holds
+  NaN or Inf is read with a warning naming it, and a save refuses it, keeping everything in
+  `name.lbd.rescue` (MATLAB now writes rescue files too; `lbd.recover` reads one back).
+- **MATLAB and Julia keep a `created` that isn't an ISO time**: it is read with a
+  warning and saved unchanged, as the spec says, instead of the save being refused.
 
 **Plotting fixes** (plan 23)
 
@@ -667,6 +606,69 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   replaced by one line.
 - **The system's Save and folder dialogs open in front of the browser** on Windows (Export, Save
   as CSV, Add folder); they could open behind it, unseen.
+
+**Figure page fixes** (plan 23)
+
+- **The value used as the horizontal axis is no longer offered to draw as well**: ticking it gave
+  a red error. Its box is disabled, saying it is the horizontal axis; choose an axis as horizontal
+  to draw it.
+- **Another plot type starts its sliders afresh**, as the page describes: a slider position of the
+  old type could name an axis the new one doesn't have (Bars: *"index: no axis named …"*) or the
+  axis a scatter plot draws across, and every later change failed with it.
+- **Export while the Save dialog is open** (it may open behind the browser window) says so,
+  instead of a red error, and after a moment the page says the dialog is open.
+- Settings: the notification switch has the setting's name, "Notify me when a measurement ends".
+- **A figure that needs more memory than is free asks first** (Try anyway / Cancel, as Explore
+  does), for the picture and for Export, instead of a red error.
+- Library: a wide Axes table of the selected file scrolls sideways at every width (at 960 px it
+  was cut off).
+- **Bars offer only what they can draw**: choosing Bars keeps the values that share the groups,
+  and a value that would make more than 2,000 bars isn't offered, saying why.
+
+**Explore fixes** (plan 23)
+
+- **Explore no longer draws a file's annotations, title or axis labels**: it takes only the data
+  choices of the saved view, as the docs say, so the band and lines of a figure stay on the Figure
+  page, and the note about an annotated axis's unit prefix no longer comes up in Explore.
+- **A map being measured with planned axes shows each new row**: rows filled in place after the
+  file was opened were never read again (the picture stopped growing, cursors there said *not
+  measured yet*).
+- **A live curve's range is its data's**: opened at its first point, the ± 0.5 shown around that
+  point was kept as the data grew, so the curve filled half the plot (Follow the data on).
+- **When a measurement finishes, the tab keeps its zoom, cursors and Follow the data** on the
+  finished file, as the docs say; before, it showed all of the data and the cursors were gone.
+- **A measurement made again under the same name finishes in the page** (the earlier result
+  moved or deleted): its tab kept ● and *Measuring* after the end.
+- **A heartbeat synced from a computer whose clock is behind** reads *Measuring on …* when first
+  seen, not *No sign since …* (its file time is the other computer's): it is judged by when this
+  computer saw it.
+- **Equations work out every number as a decimal**: `y * 10**-3` was refused with a misleading
+  reason, and `2**70 * y` silently gave 0. A number too large (a long whole number,
+  `round(y, 10**30)`) is refused at its field instead of a red "unexpected error"; limits typed
+  beyond ±1e300 are refused with the reason.
+- **The FFT no longer doubles its last term** for an even number of points: a cosine of
+  amplitude 0.5 at the highest frequency shows 0.5, not 1.
+- **Data shown from a summary because of the maximum in Settings → Memory says so** (and to raise
+  it there), instead of "little free memory … close other programs"; an equation alone on such
+  a plot is called an equation.
+- **Clicking a bar right after switching to 3D bars** no longer gives a red error: cursors kept
+  from the plot type before are not asked for (3D bars have none).
+- **A file rewritten with a shorter axis opens with its remembered view**: a slider past the new
+  end goes to the last position, with a note (it said "This plot can't be shown").
+- **A saved cut's file name has its unit once**: a cut at 0.125 mm was named `… y = 125 mmm.lbd`
+  (and 0.5 dB `500 mdB`); only units the plots give a prefix get one.
+- **`lbd-view --dev` writes every refused request (4xx) to the viewer's log** with its URL and
+  answer, to trace a page that repeats one.
+- Requests only a stale page could send (a slider or cut position outside its axis, −1 included,
+  which saved the last row; chosen positions that aren't whole numbers; a cursor step that isn't
+  two numbers; a pixel ratio that isn't a number) are refused with the reason, not answered as an
+  unexpected error or silently wrong.
+- Operations on a histogram without an All axis turn red with the reason, and the histogram is
+  drawn (it was refused whole); a rotation or delay kept for a real value says it applies to
+  complex values only.
+- Narrow windows: the panel bar's sync chips wrap onto a second line and **+ Panel ▾** stays on
+  one; two cursors on a matrix's Re and Im blocks no longer show a difference of the two, and two
+  axes with the same name say which is the row and which the column.
 
 **Library and search fixes** (plan 23)
 
