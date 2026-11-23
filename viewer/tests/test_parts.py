@@ -461,10 +461,10 @@ def test_cli_delivers_to_the_open_page_without_a_new_tab(tmp_path, running_viewe
 def test_cli_opens_tabs_for_files_no_page_took(tmp_path, running_viewer, capsys):
     f = tmp_path / "a.lbd"
     f.write_bytes(b"x")
-    running_viewer["deliver"] = {"delivered": False, "shown": [], "busy": ["b.lbd"], "unplaced": [str(f)]}
+    running_viewer["deliver"] = {"delivered": False, "shown": [], "busy": [], "unplaced": [str(f)]}
     assert cli.main([str(f)]) == 0
     assert len(running_viewer["tabs"]) == 1 and "open=" in running_viewer["tabs"][0]
-    assert "being moved" in capsys.readouterr().err
+    # files being moved between pages: test_at_once.py (F-411)
 
 
 def test_cli_setting_browser_tab_skips_delivery(tmp_path, running_viewer):

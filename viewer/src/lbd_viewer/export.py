@@ -4,6 +4,7 @@ cancel). Several panels go into one file when they share their axes, else one fi
 
 from __future__ import annotations
 
+import os
 import re
 import secrets
 import threading
@@ -374,6 +375,14 @@ class Exports:
         rec = {"job": job, "paths": [str(p) for _, p in work], "state": "writing", "error": None, "ended": None}
         with self._lock:
             self._forget_old()
+            # two tabs saving the same name at once (F-408): the second is refused, the first kept
+            writing = {os.path.normcase(p) for r in self._jobs.values() if r["state"] == "writing" for p in r["paths"]}
+            for _, p in work:
+                if os.path.normcase(str(p)) in writing:
+                    for t, _ in work:
+                        getattr(t, "close", lambda: None)()      # a whole-file table holds its file open
+                    raise ExploreError(f"'{Path(p).name}' is being saved already; choose another name, or wait "
+                                       "until that save has finished")
             self._jobs[job_id] = rec
 
         def run() -> None:

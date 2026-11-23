@@ -8,7 +8,7 @@ lbd-view [paths...] [--port N] [--no-browser] [--idle-exit SECONDS] [--new] [--d
 
 | Argument | Meaning |
 |---|---|
-| `paths` | `.lbd` files to open, and/or folders to add to the Library's folders. If a viewer is already running, files open as tabs in the viewer page you used last (or in new browser tabs, as set under **⚙**); without files, a new browser tab opens. |
+| `paths` | `.lbd` files to open, and/or folders to add to the Library's folders. If a viewer is already running, files open as tabs in the viewer page you used last (or in new browser tabs, as set under **⚙**); without files, a new browser tab opens. Several started at once (several files opened together from Explorer or Finder) give one viewer: the others wait for it and hand it their files. A file being moved between viewer pages at that moment opens once the move has ended. |
 | `--port N` | Use this port instead of a free one. |
 | `--no-browser` | Print the address instead of opening a browser. |
 | `--idle-exit SECONDS` | Stop this long after the last viewer tab closes (default 90). `0` keeps it running. |
@@ -29,7 +29,7 @@ On Windows, the installed program is `lbd-view.exe` in the install folder. On Li
 | Log of the installed app (`viewer.log`) | `%LOCALAPPDATA%\lbd\Logs\` | none; messages go to the terminal or the desktop session log | `~/Library/Logs/lbd/` (the app); with uv none, messages go to the terminal |
 | LBD's database: the remembered [Explore](explore.md#what-is-remembered-and-where) views (`catalog.sqlite`), the [Library](library.md#what-is-kept-and-where)'s index of your data files (`library.sqlite`, a cache: deleting it only means the files are read again), and the log of unexpected errors (`viewer.log`) | `%LOCALAPPDATA%\lbd\` | `~/.local/share/lbd/` | `~/Library/Application Support/lbd/` |
 | Summaries of maps and curves larger than memory (`summaries/`: temporary, while such a file is open; deleted when it closes) | `%LOCALAPPDATA%\lbd\summaries\` | `~/.local/share/lbd/summaries/` | `~/Library/Application Support/lbd/summaries/` |
-| Running-viewer lock (`server.json`) | `%LOCALAPPDATA%\Temp\lbd\` | `$XDG_RUNTIME_DIR/lbd/` | `~/Library/Caches/TemporaryItems/lbd/` |
+| Running-viewer record (`server.json`) and the start lock (`start.lock`) | `%LOCALAPPDATA%\Temp\lbd\` | `$XDG_RUNTIME_DIR/lbd/` | `~/Library/Caches/TemporaryItems/lbd/` |
 | Which folders are expanded in the Files sidebar's folder tree | the browser's site storage | the browser's site storage | the browser's site storage |
 
 Uninstalling the viewer asks whether to keep settings and presets (the default is to keep

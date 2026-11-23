@@ -925,6 +925,45 @@ def _mac_dialog(script: str, what: str, fallback: str) -> Optional[str]:
     raise HTTPException(501, f"no {what} dialog available ({r.stderr.strip()}); {fallback}")
 
 
+def _to_front(root: Any) -> None:
+    """Make the (hidden) owner of a tkinter dialog the foreground window, so the dialog opens in
+    front of the browser (F-314: on Windows, "topmost" alone left it behind the browser window).
+    The owner is shown as one transparent pixel in the middle of the screen (a dialog opens over
+    its owner, so never off-screen); Windows only lets the program the
+    user works in bring a window forward, so this thread joins that program's input for a moment
+    (AttachThreadInput), the documented way. Best effort: the dialog opens anyway."""
+    try:
+        root.attributes("-alpha", 0.0)
+    except Exception:                                  # noqa: BLE001 - not every system has it
+        pass
+    root.overrideredirect(True)
+    root.geometry(f"1x1+{root.winfo_screenwidth() // 2}+{root.winfo_screenheight() // 3}")
+    root.deiconify()
+    root.attributes("-topmost", True)
+    root.lift()
+    root.update()
+    root.focus_force()
+    if sys.platform == "win32":
+        try:
+            import ctypes
+
+            user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
+            hwnd = user32.GetParent(root.winfo_id()) or root.winfo_id()
+            front = user32.GetForegroundWindow()
+            theirs = user32.GetWindowThreadProcessId(front, None)
+            mine = kernel32.GetCurrentThreadId()
+            joined = theirs and theirs != mine and user32.AttachThreadInput(mine, theirs, True)
+            try:
+                user32.BringWindowToTop(hwnd)
+                user32.SetForegroundWindow(hwnd)
+            finally:
+                if joined:
+                    user32.AttachThreadInput(mine, theirs, False)
+        except Exception:                              # noqa: BLE001 - the dialog still opens, maybe behind
+            logging.getLogger("lbd_viewer").warning("couldn't bring the dialog to the front", exc_info=True)
+    root.update()
+
+
 def _tk_dialog(ask, what: str, fallback: str) -> Optional[str]:
     """Run one tkinter file dialog, on top of other windows. `ask(filedialog, root)` shows it.
 
@@ -941,7 +980,7 @@ def _tk_dialog(ask, what: str, fallback: str) -> Optional[str]:
     try:
         root = tkinter.Tk()
         root.withdraw()
-        root.attributes("-topmost", True)
+        _to_front(root)
         path = ask(filedialog, root)
         root.destroy()
         return path or None

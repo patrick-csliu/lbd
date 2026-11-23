@@ -8,6 +8,7 @@ Styles themselves (schema, presets, resolution) live in lbd.plot.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 import os
@@ -658,7 +659,7 @@ def _same_path(a: str, b: str) -> bool:
 
 def _read_json(path: Path) -> Any:
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(path.read_text(encoding="utf-8-sig"))     # a BOM, as some editors write, is fine
     except FileNotFoundError:
         return None
     except (json.JSONDecodeError, UnicodeDecodeError) as e:
@@ -667,6 +668,13 @@ def _read_json(path: Path) -> Any:
 
 def _write_json(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}")
-    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, path)
+    tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}-{threading.get_ident()}")
+    try:
+        tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError as e:
+        # F-404: a read-only or locked file: said as a save, and the temporary copy removed
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        raise ConfigError(f"couldn't save {path.name} ({e.strerror or e}): it may be read-only or open in "
+                          f"another program. Nothing was changed; make {path} writable and try again.") from None

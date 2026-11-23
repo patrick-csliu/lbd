@@ -543,6 +543,21 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **`lbd-view` starts a viewer when its "running viewer" record is unusable** (`server.json` of
   another shape: `null`, a list, a port that isn't a number). Before, every start ended with a
   traceback until the file was deleted, and from Explorer nothing happened at all.
+- **Several files opened together from Explorer give one viewer**: each started its own viewer
+  (one per file, each with its own Library index and pages). Now the starts wait for each other
+  (a start lock next to `server.json`), and the later ones hand their files to the first.
+- **A double-clicked file that is being moved between pages opens once the move has ended**;
+  before, nothing visible happened (a message went to a console Explorer doesn't show).
+- **Two edits of one data file at once wait for each other** (Save view, labels written into the
+  file, ids, updating files to a preset): in "copy and swap" mode one of them failed with "can't
+  read: … used by another process". Both changes now end in the file.
+- **Two saves to the same new CSV name at once**: the second says "'x.csv' is being saved already;
+  choose another name" instead of both succeeding with one lost.
+- **settings.json saved with a BOM** (Windows PowerShell 5, some editors) reads; a settings file
+  that can't be written (read-only, in use) says "couldn't save settings.json …: it may be
+  read-only or open in another program" and leaves no temporary file behind.
+- **The system's Save and folder dialogs open in front of the browser** on Windows (Export, Save
+  as CSV, Add folder); they could open behind it, unseen.
 
 **Documentation**
 

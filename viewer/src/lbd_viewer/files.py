@@ -12,9 +12,11 @@ retry for a few seconds (`IN_USE_WAIT`) before reporting that the file is in use
 from __future__ import annotations
 
 import os
+import secrets
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Callable
@@ -143,6 +145,18 @@ class DataEditError(ValueError):
     was changed."""
 
 
+_EDIT_LOCKS: "dict[str, threading.Lock]" = {}
+_EDIT_LOCKS_LOCK = threading.Lock()
+
+
+def _edit_lock(path: Path) -> threading.Lock:
+    """One lock per data file (F-410): edits of one file (Save view, the label writer, ids, updating
+    files to a preset) wait for each other instead of meeting in the middle of a copy and swap."""
+    key = os.path.normcase(str(Path(path).resolve()))
+    with _EDIT_LOCKS_LOCK:
+        return _EDIT_LOCKS.setdefault(key, threading.Lock())
+
+
 def edit_data_file(path: Path, change: Callable[["h5py.File"], None], method: str = "in_place",
                    expect: "str | None" = None, progress: "Callable[[float], None] | None" = None) -> None:
     """Change a finished data file: `change(f)` gets it open for writing (h5py).
@@ -161,6 +175,16 @@ def edit_data_file(path: Path, change: Callable[["h5py.File"], None], method: st
     path = Path(path)
     if path.name.lower().endswith(".writing"):
         raise DataEditError(f"{path.name} is being written; it can be changed when it is finished")
+    with _edit_lock(path):
+        _edit_data_file(path, change, method, expect, progress)
+
+
+def _edit_data_file(path: Path, change: Callable[["h5py.File"], None], method: str, expect: "str | None",
+                    progress: "Callable[[float], None] | None") -> None:
+    import h5py
+
+    from . import versions
+
     if method not in EDIT_METHODS:
         raise DataEditError(f"unknown way to edit data files {method!r}; use one of {', '.join(EDIT_METHODS)}")
     if not path.is_file():
@@ -185,7 +209,7 @@ def edit_data_file(path: Path, change: Callable[["h5py.File"], None], method: st
         raise DataEditError(
             f"{path.name} wasn't changed: copy and swap needs room for a copy ({_gb(size + COPY_MARGIN)}), but the "
             f"disk has {_gb(free)} free. Free some room, or choose Settings → Library → Edit data files: in place.")
-    tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}")
+    tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}-{secrets.token_hex(3)}")   # unique: never another's
     try:
         with open(path, "rb") as src, open(tmp, "xb") as out:
             done = 0
