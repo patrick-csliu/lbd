@@ -810,8 +810,9 @@ details.group fieldset > .group-fields { margin-top: -4px; }
 .library-labels-rows textarea:focus { min-height: 72px; resize: vertical; }
 /* the tables keep to their content on a very wide pane; the metadata fills the width in columns */
 .details.library table { width: auto; min-width: min(100%, 520px); max-width: 100%; }
-/* a table wider than the pane scrolls by itself (the rest of the pane doesn't move sideways) */
-@container detail (max-width: 649px) { .details.library table { display: block; overflow-x: auto; } }
+/* a table wider than the pane scrolls by itself (the rest of the pane doesn't move sideways): at
+   any width, as a pane of 650 px and more could cut a wide Axes table too (F-514, 960 px) */
+.details.library table { display: block; overflow-x: auto; }
 /* the plain entries (also a group's) flow through columns; the groups come below, full width */
 .details.library .meta-plain { columns: 220px; column-gap: 24px; }
 .details.library .file-written { margin-top: 14px; font-size: 13px; }
