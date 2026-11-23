@@ -113,5 +113,23 @@ def test_the_page_knows_the_bar_limit():
 
     import lbd.plot.bars as bars
 
-    src = (Path(__file__).resolve().parents[3] / "viewer/web/src/BarsControls.tsx").read_text(encoding="utf-8")
-    assert f"const BARS_MOST = {bars.MOST};" in src
+    for name in ("BarsControls.tsx", "DataForm.tsx"):
+        src = (Path(__file__).resolve().parents[3] / "viewer/web/src" / name).read_text(encoding="utf-8")
+        assert f"const BARS_MOST = {bars.MOST};" in src, name
+
+
+def test_bars_from_curves_keep_only_as_many_values_as_fit(viewer, new_page):
+    """D1 seed 14 (the final replays): four values of 2,000 points on Curves, then Plot type →
+    Bars: 8,000 bars, refused. Bars keep as many values as fit in 2,000 bars."""
+    import lbd.plot.bars as bars
+
+    t = np.arange(float(bars.MOST))
+    d = lbd.Dataset("four")
+    d.add_axis("t", t, unit="s", label="Time")
+    for i in range(4):
+        d.add_value(f"v{i}", np.sin(t + i), axes="t", label=f"Value {i}")
+    d.plot = {"kind": "curve", "values": ["v0", "v1", "v2", "v3"]}
+    page, fig = open_figure(viewer, new_page, d, "four.lbd")
+    answer = rendered(page, lambda: plot_type(page).select_option("bars"))
+    assert answer["spec"]["kind"] == "bars" and len(answer["spec"]["values"]) == 1
+    no_error(fig)

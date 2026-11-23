@@ -42,6 +42,9 @@ interface Props {
 
 type Side = "left" | "right";
 
+/** Bars in one chart, as lbd.plot's bars.MOST (plan 23, F-207); BarsControls holds the same. */
+const BARS_MOST = 2000;
+
 export function DataForm({ page, info, kind, spec: r, update, kindProps, valueProps, afterControls, afterSlices, scales }: Props) {
   const row = kindOf(kind);
   const Controls = row.controls;
@@ -110,6 +113,12 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
     update({ right: normalRight(values, right.map((v) => v.name)) });
   };
 
+  // the values that fit in one bar chart (the groups: the first value's shortest swept axis)
+  const barsValues = (names: string[]) => {
+    const swept = first ? axesOf(first).map(lengthOf).filter((n) => n > 1) : [];
+    const groups = swept.length ? Math.min(...swept) : 1;
+    return names.slice(0, Math.max(1, Math.floor(BARS_MOST / groups)));
+  };
   const chooseKind = (k: string, fit: string[] | null) => {
     // the plotted value stays when the type can show it, else the first one it can
     const value = fit?.length && first && !fit.includes(first.name) ? byName.get(fit[0]) : undefined;
@@ -129,9 +138,11 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
       ...(r.complex === "iq" || r.complex === "re_im" ? { complex: undefined } : {}),
       ...(value ? { values: [value.name] } : {}),
       // Bars group the values by the same axes: values on other axes go (D1 seed 39 was refused
-      // with "'S21' has no axis 'power', so it can't share the groups with 'Q'")
+      // with "'S21' has no axis 'power', so it can't share the groups with 'Q'"), and no more than
+      // fit in BARS_MOST bars along the groups Bars start with, the shortest axis (seed 14: 4 values
+      // of 2,000 points made 8,000 bars, refused)
       ...(!value && k === "bars" && first && values.length > 1
-        ? { values: values.filter((n) => { const v = byName.get(n); return !!v && axesOf(v).join() === axesOf(first).join(); }) }
+        ? { values: barsValues(values.filter((n) => { const v = byName.get(n); return !!v && axesOf(v).join() === axesOf(first).join(); })) }
         : {}),
       ...kindOf(k).starting?.(info, value ?? first),
     });
