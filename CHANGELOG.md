@@ -586,6 +586,13 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 
 **For developers**
 
+- **The HTTP API page describes every route** (15 were missing: the CSV saves and their progress,
+  the summaries, the live state, plot types, the label managing routes, the Save dialog, and
+  more), and the error list names 409 for memory asks and 503 for busy drawing. A test compares
+  the viewer's routes with the page, both ways.
+- **Figures are drawn in worker processes** (`viewer/src/lbd_viewer/workers.py`): a small pool of
+  long-lived processes with matplotlib already imported, each task with a time limit; a task past
+  it has its process ended and replaced.
 - **Nothing names the coming version before its release**: `bump_version.py --dev` starts the
   CHANGELOG with `## Unreleased`, and a text that must name the coming version says
   `{next version}`, written in at the release (`check_versions.py` refuses a release with one left).
