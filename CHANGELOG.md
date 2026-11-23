@@ -567,6 +567,16 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **The system's Save and folder dialogs open in front of the browser** on Windows (Export, Save
   as CSV, Add folder); they could open behind it, unseen.
 
+**Library and search fixes** (plan 23)
+
+- **Opening a file no longer hides its labels in the Library**: a file the Library had to read
+  again when it was clicked (a folder whose details aren't read, as for cloud storage, or a file a
+  script had just saved) showed no labels in the list, the search, the boxes and Explore's Labels
+  tab until another change. Its labels and copies now stay (F-500).
+- **Labels on identical copies match what a fresh look shows**: a copy saved in LBD (and so no
+  longer identical) stops showing the original's labels at once, and when a labelled file is moved
+  next to its own copy, its labels follow the moved file and both copies show them (F-506).
+
 **Documentation**
 
 - *Plot settings → Annotations* no longer gives `set_xlim` as an example call (`limits` does it, so

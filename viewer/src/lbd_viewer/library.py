@@ -58,6 +58,11 @@ SORTS = {
 ROW_FIELDS = ["path", "root", "folder", "name", "size", "mtime", "read", "title", "description", "created",
               "day", "date_from_file", "sweep", "points", "value_names", "error", "id", "parent_id",
               "copies", "conflict", "star", "project", "users", "tags", "comment"]
+# what a file's row holds that isn't read from the file, kept when it is read again (`_write`),
+# and its value for a file new to the index
+_KEPT_NEW = {"star": 0, "project": None, "users": "", "tags": "", "comment": "", "label_text": "",
+             "copies": 0, "conflict": 0}
+_KEPT = tuple(_KEPT_NEW)
 LABEL_SORTS = {"star": "star", "project": "project COLLATE NOCASE", "users": "users COLLATE NOCASE",
                "tags": "tags COLLATE NOCASE", "comment": "comment COLLATE NOCASE", "copies": "copies"}
 log = logging.getLogger("lbd_viewer")
@@ -748,15 +753,26 @@ class LibraryIndex:
             return row
 
     def _write(self, rows: List[Dict[str, Any]]) -> None:
-        """Rows into the index: each file's row, and its values, axes and metadata entries in
-        their tables (those of its earlier version replaced)."""
+        """Rows of files read (again) into the index: each file's row, and its values, axes and
+        metadata entries in their tables (those of its earlier version replaced). What isn't read
+        from the file stays as it was: the labels shown (worked out from the label files,
+        library_labels.apply), copies or conflict (`_compare_same_ids`), and the data hash while
+        the version is the same (F-500: a file read again when opened kept no labels)."""
         if not rows:
             return
         items = [i for r in rows for i in r.get("_items", [])]
         meta = [m for r in rows for m in r.get("_meta", [])]
-        cols = [c for c in rows[0] if not c.startswith("_")]
         with self._lock:
             db = self._connect()
+            before = {r[0]: r[1:] for r in db.execute(
+                f"SELECT path, version, hash, {', '.join(_KEPT)} FROM files WHERE path IN "
+                "(SELECT value FROM json_each(?))", [json.dumps([r["path"] for r in rows])])}
+            for r in rows:
+                old = before.get(r["path"])
+                r.update(zip(_KEPT, old[2:]) if old is not None else _KEPT_NEW)
+                if old is not None and old[0] == r["version"] and r.get("hash") is None:
+                    r["hash"] = old[1]
+            cols = [c for c in rows[0] if not c.startswith("_")]
             db.execute("BEGIN")
             paths = [(r["path"],) for r in rows]
             db.executemany("DELETE FROM items WHERE path = ?", paths)
@@ -906,26 +922,42 @@ class LibraryIndex:
         shown for it stay (they come from the label files, library_labels.apply)."""
         p = Path(path).resolve()
         st = p.stat()
-        kept = ("star", "project", "users", "tags", "comment", "label_text")
+        self._reread(self._read(p, self._root_of(p), st))
+
+    def _root_of(self, p: Path) -> str:
+        """The open folder a file is indexed under (as indexed; else the outermost holding it)."""
         with self._lock:
-            r = self._connect().execute(f"SELECT root, {', '.join(kept)} FROM files WHERE path = ?", (str(p),)).fetchone()
-        root = r[0] if r else next((o for o in outermost(self.roots())
+            r = self._connect().execute("SELECT root FROM files WHERE path = ?", (str(p),)).fetchone()
+        return r[0] if r else next((o for o in outermost(self.roots())
                                     if str(p).lower().startswith(o.lower().rstrip("\\/") + os.sep)), str(p.parent))
-        row = self._read(p, root, st)
-        if r:
-            row.update(zip(kept, r[1:]))
+
+    def _reread(self, row: Dict[str, Any]) -> None:
+        """One file read again outside a scan (`refresh`, `file`) into the index: its labels and
+        copies kept (`_write`), same ids compared again, and when that changes whether files are
+        copies or a conflict, the labels worked out again (copies share them, files in conflict
+        don't), as the next scan or a fresh index would (F-506)."""
         self._write([row])
-        self._compare_same_ids()
+        if self._compare_same_ids():
+            from . import library_labels
+
+            try:
+                self.notes += library_labels.apply(self)
+            except Exception as e:                   # labels must never stop the list
+                log.exception("Library: labels couldn't be worked out")
+                self.notes.append(f"The Library's labels couldn't be worked out ({e}); the details are in the log.")
         self.generation += 1
 
     def compare_same_ids(self) -> None:
         self._compare_same_ids()
         self.generation += 1
 
-    def _compare_same_ids(self) -> None:
-        """Copies or conflict, for every id that more than one file has (after a scan)."""
+    def _compare_same_ids(self) -> bool:
+        """Copies or conflict, for every id that more than one file has (after a scan). True when
+        that changed for any file."""
         with self._lock:
             db = self._connect()
+            earlier = {p: (c, k) for p, c, k in db.execute(
+                "SELECT path, copies, conflict FROM files WHERE copies != 0 OR conflict != 0")}
             groups: Dict[str, List[Tuple[str, str, int, Optional[str]]]] = {}
             for path, ident, version, size, h in db.execute(
                     "SELECT path, id, version, size, hash FROM files WHERE id IN "
@@ -952,6 +984,7 @@ class LibraryIndex:
             db.executemany("UPDATE files SET copies = ?, conflict = ? WHERE path = ?",
                            [(c, k, p) for p, (c, k) in verdicts.items()])
             db.execute("COMMIT")
+        return verdicts != {p: v for p, v in earlier.items() if v != (0, 0)}
 
     def _hash(self, member: Tuple[str, str, int, Optional[str]]) -> Optional[str]:
         """A file's data hash (data_hash), read once per version and kept in the index."""
@@ -1387,10 +1420,7 @@ class LibraryIndex:
         if r and r[0] == _version(st, p) and r[1]:
             return {**json.loads(r[1]), "writing": writing_status(str(p))}   # the status now, not when read
         summary = self._summary(p)                 # raises: the page shows why
-        root = r[2] if r else next((o for o in outermost(self.roots())
-                                    if str(p).lower().startswith(o.lower().rstrip("\\/") + os.sep)), str(p.parent))
-        self._write([row_from_summary(p, root, st, summary)])
-        self.generation += 1
+        self._reread(row_from_summary(p, r[2] if r else self._root_of(p), st, summary))
         return summary
 
 

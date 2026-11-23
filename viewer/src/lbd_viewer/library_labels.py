@@ -76,6 +76,15 @@ def apply(ix: "LibraryIndex", renames: Optional[Dict[str, str]] = None, _again: 
         shown[row["path"]] = labels.merge(old, e) if old else e
         labelled.add(row["path"])
 
+    def share(folder, e):
+        """An entry with an id, in `folder`: its files there, and identical copies elsewhere."""
+        here = [r for r in by_id.get(e["id"], []) if str(Path(r["path"]).parent) == folder]
+        for r in here:
+            give(r, e)
+        for r in by_id.get(e["id"], []):
+            if r not in here and not r["conflict"]:
+                give(r, e)
+
     for folder, doc in docs.items():
         for e in doc.get("files", []):
             if e.get("id"):
@@ -84,13 +93,11 @@ def apply(ix: "LibraryIndex", renames: Optional[Dict[str, str]] = None, _again: 
                 if e.get("accepted"):
                     accepted.setdefault(e["id"], []).extend(e["accepted"])
                 if here:
-                    for r in here:
-                        give(r, e)
-                    for r in everywhere:                   # identical copies elsewhere share it
-                        if r not in here and not r["conflict"]:
-                            give(r, e)
+                    share(folder, e)
                 elif everywhere:                           # moved to another open folder
-                    moves.append((folder, e, everywhere[0]))
+                    # the moved file itself (the file system's id) before another copy (F-506)
+                    moved = by_path.get(renames.get(str(Path(folder) / e.get("name", "")), ""))
+                    moves.append((folder, e, moved if moved in everywhere else everywhere[0]))
                 elif (same := by_path.get(str(Path(folder) / e.get("name", "")))) and not same["id"]:
                     give(same, e)                          # its id was lost (saved by an older program)
                 elif labels.has_labels(e):
@@ -111,7 +118,10 @@ def apply(ix: "LibraryIndex", renames: Optional[Dict[str, str]] = None, _again: 
                     moves.append((folder, e, r))
     for frm, e, row in moves:
         notes += _move(frm, e, row, ix)
-        give(row, e)
+        if row["id"] and row["id"] == e.get("id"):            # in its new folder, as the next look sees it
+            share(str(Path(row["path"]).parent), e)
+        else:
+            give(row, e)
     held = {r["path"]: json.loads(r["file_labels"]) for r in rows if r.get("file_labels")}
     if not _again and _take_from_files(ix, rows, shown, held, notes):
         return notes + apply(ix, renames, _again=True)        # the label files changed: once more
