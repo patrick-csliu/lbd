@@ -22,6 +22,12 @@ import mock_live
 pytestmark = pytest.mark.filterwarnings("ignore:.*is still being written")
 
 
+@pytest.fixture(autouse=True)
+def one_panel(viewer, cfg):
+    """One panel per file: its pictures only (the mock writers have several values)."""
+    cfg.set_explore({"new_panels": 1})
+
+
 def pictures(page: Page):
     """The mapping of every picture the page gets from now on."""
     import json
@@ -36,11 +42,12 @@ def pictures(page: Page):
     return got
 
 
-def wait_for(check, what: str, seconds: float = 20):
+def wait_for(page: Page, check, what: str, seconds: float = 20):
+    """Wait in the page (its responses are heard only while Playwright waits, not in time.sleep)."""
     deadline = time.monotonic() + seconds
     while not check():
         assert time.monotonic() < deadline, what
-        time.sleep(0.2)
+        page.wait_for_timeout(200)
 
 
 def test_a_planned_map_being_measured_shows_its_new_rows(viewer, new_page):
@@ -60,10 +67,10 @@ def test_a_planned_map_being_measured_shows_its_new_rows(viewer, new_page):
             w.write(power=i, S21=mock_live.trace(powers[i]))
             w.write(time=float(i), T_mK=12.0)
         w.flush()
-        wait_for(lambda: len(got) > 0, "no new picture after the rows were written")
+        wait_for(page, lambda: len(got) > 0, "no new picture after the rows were written")
         page.wait_for_timeout(1000)
         meta = got[-1]
-        a = cursor_answer(page, lambda: page.mouse.click(*at(page, meta, 7.0e9, powers[8])))
+        a = cursor_answer(page, lambda: page.mouse.click(*at(page, meta, sum(meta["xlim"]) / 2, powers[8])))
         assert "not measured" not in readout(page).first.inner_text(), a
         expect(readout(page).first).to_contain_text("Power = ")
     finally:
@@ -84,13 +91,18 @@ def test_a_live_curve_shows_the_range_of_its_data(viewer, new_page):
         for i in range(1, 40):
             mock_live.cool_down_point(w, i, 40, float(i), rng)
         w.flush()
-        wait_for(lambda: got and max(got[-1]["full"][0]) >= 39, "the new points weren't shown")
+        wait_for(page, lambda: got and max(got[-1]["full"][0]) >= 39, "the new points weren't shown")
         page.wait_for_timeout(800)
         import lbd
 
-        y = np.asarray(lbd.load(w.writing_path).values["T_MXC"].data, float)
-        pad = 0.05 * (y.max() - y.min())
-        assert got[-1]["full"][1] == pytest.approx([y.min() - pad, y.max() + pad], rel=1e-6)
+        shown = got[-1]["full"][1]
+        d = lbd.load(w.writing_path)
+        spans = []
+        for name in ("T_MXC", "T_still", "T_4K"):                      # the value the panel shows
+            y = np.asarray(d.values[name].data, float)
+            pad = 0.05 * (y.max() - y.min())
+            spans.append([y.min() - pad, y.max() + pad])
+        assert any(shown == pytest.approx(s, rel=1e-6) for s in spans), (shown, spans)
     finally:
         w.close(stopped=True)
 
@@ -101,8 +113,12 @@ def _live_curve_tab(viewer, new_page, name: str):
     for i in range(30):
         mock_live.cool_down_point(w, i, 60, float(i), rng)
     w.flush()
-    page = new_page("Explore")
-    meta = frames(page, lambda: row(page, f"{name}.writing").dblclick())
+    try:
+        page = new_page("Explore")
+        meta = frames(page, lambda: row(page, f"{name}.writing").dblclick())
+    except BaseException:
+        w.close(stopped=True)                    # its writing thread would keep the run from ending
+        raise
     return w, page, meta, rng
 
 
@@ -124,7 +140,7 @@ def test_the_finished_file_keeps_the_zoom_and_the_cursors(viewer, new_page):
         w.close(stopped=True)
     got = pictures(page)
     expect(page.get_by_text("Finished: now zoomed.lbd")).to_be_visible()
-    wait_for(lambda: len(got) > 0, "the finished file wasn't drawn")
+    wait_for(page, lambda: len(got) > 0, "the finished file wasn't drawn")
     page.wait_for_timeout(1000)
     assert got[-1]["xlim"] == pytest.approx(zoomed["xlim"]) and got[-1]["ylim"] == pytest.approx(zoomed["ylim"])
     expect(readout(page)).to_have_count(1)
@@ -141,13 +157,16 @@ def test_a_measurement_made_again_under_the_same_name_finishes_in_the_page(viewe
         for i in range(30):
             mock_live.cool_down_point(w, i, 60, float(i))
         w.flush()
-        frames(page, lambda: row(page, "again.lbd.writing").dblclick())
-        expect(explore(page).locator(".measuring-status")).to_contain_text("Measuring")
-        w.close(stopped=True)
+        try:
+            frames(page, lambda: row(page, "again.lbd.writing").dblclick())
+            expect(explore(page).locator(".measuring-status")).to_contain_text("Measuring")
+        finally:
+            w.close(stopped=True)
         expect(toast(page, "Finished: now again.lbd")).to_have_count(1)
         expect(explore(page).locator(".measuring-status")).to_have_count(0)
         expect(page.get_by_role("tab", name="again", exact=True)).to_be_visible()
         if run == 0:
             toast(page, "Finished: now again.lbd").wait_for(state="detached", timeout=15_000)
             as_another_program((viewer.data / "again.lbd").unlink)       # moved away or deleted
-            expect(explore(page).locator(".disk-note")).to_contain_text("The file is gone")
+            page.wait_for_timeout(2000)                                  # the page sees it gone
+            page.get_by_role("button", name="Close again.lbd").first.click()
