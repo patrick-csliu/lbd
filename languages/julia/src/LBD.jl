@@ -150,13 +150,14 @@ mutable struct Dataset
     lookups::Dict{String,Any}      # each group level's points by (parent, coordinate)
     source::Any                    # LBD.open: the file its values are read from (a LazySource), or nothing
     plot_extras::Vector{Pair{String,Any}}   # /plot attributes this LBD doesn't know, written back as read
+    extras::Any                    # what the file holds beyond what LBD reads (a FileExtras), or nothing
 end
 
 Dataset(title::AbstractString=""; description::AbstractString="", created=nothing) = Dataset(
     String(title), String(description), created === nothing ? nothing : created_text(created), nothing, GRID_VERSION,
     OrderedDict{String,Axis}(), OrderedDict{String,Group}(), OrderedDict{String,Value}(), OrderedDict{String,Any}(),
     nothing, nothing, nothing, nothing, nothing, Labels(), nothing, nothing, nothing, false, String[], Dict{String,Any}(), nothing,
-    Pair{String,Any}[],
+    Pair{String,Any}[], nothing,
 )
 
 # Settings are checked when they are set, so a mistake shows before measuring (plan 17):
@@ -1143,6 +1144,10 @@ function save(path::AbstractString, d::Dataset; compression::Bool=false, dry_run
         same_file(path, d.source.path) && return save_in_place(d)
         copy = Dataset((getfield(d, f) for f in fieldnames(Dataset))...)     # the copy changes, not d
         copy.source = nothing
+        ex = d.extras
+        if ex isa FileExtras && !isempty(ex.objects) && ex.store === nothing     # /extra and the like, from the file
+            copy.extras = FileExtras(ex.attrs, ex.objects, run_on(src -> extras_store(src, ex.objects), d.source))
+        end
         return save(path, copy; compression=compression)
     end
     endswith(lowercase(path), ".writing") &&
@@ -1174,9 +1179,12 @@ function save(path::AbstractString, d::Dataset; compression::Bool=false, dry_run
         h5open(tmp, "w") do f
             write_file(f, d, compression; meta=s.meta, plot=s.plot, style=s.style)
             if !isempty(s.left_out)                       # their text, so nothing is lost
-                g = create_group(create_group(f, "extra"), "not_saved")
+                extra = haskey(f, "extra") ? f["extra"] : create_group(f, "extra")
+                g = haskey(extra, "not_saved") ? extra["not_saved"] : create_group(extra, "not_saved")
                 for l in s.left_out
-                    write_str_attr(g, replace(l.where, "/" => "."), "$(l.value)  ($(l.reason))")
+                    key = replace(l.where, "/" => ".")
+                    haskey(attributes(g), key) && delete_attribute(g, key)
+                    write_str_attr(g, key, "$(l.value)  ($(l.reason))")
                 end
             end
         end
@@ -1295,6 +1303,7 @@ function write_file(f, d::Dataset, compression::Bool; meta=d.meta,
 
     write_plot(f, d, plot, style)
     write_labels(f, d.labels)
+    d.extras isa FileExtras && write_extras(f, d.extras)
 end
 
 # The /plot attributes this LBD reads; others are kept as they are (`plot_extras`).
@@ -1480,6 +1489,98 @@ function write_meta_attr(g, key, val, where)
     end
 end
 
+# ---- what a file holds beyond what LBD reads: kept, so a load → save loses nothing -------------
+#
+# /extra (the spec's place for other tools' data), other groups and datasets at the top, and
+# attributes LBD doesn't know on the root, the axes, the axis groups and the values (plan 23,
+# F-102). The attributes are read as values; the objects are copied whole into a file in memory
+# when the file is loaded, and copied into the file a save writes.
+
+const ROOT_ATTRS = ("lbd_format", "lbd_version", "title", "description", "created", "writer", "id", "parent_id")
+const ROOT_OBJECTS = ("axes", "values", "meta", "plot", "labels", "measured")
+const AXIS_ATTRS = ("unit", "label", "elements", "role")
+const VALUE_ATTRS = ("unit", "label", "axes", "point_shape", "point_elements", "point_labels", "categories", "lbd_bool")
+
+mutable struct FileExtras
+    attrs::Vector{Tuple{String,String,Any}}   # (object, name, value) of each unknown attribute
+    objects::Vector{String}                   # the unknown objects at the top of the file
+    store::Union{HDF5.File,Nothing}           # a file in memory holding a copy of them
+end
+FileExtras() = FileExtras(Tuple{String,String,Any}[], String[], nothing)
+
+function unknown_attrs!(list, obj, where, known, path)
+    for name in keys(attributes(obj))
+        name in known && continue
+        try
+            push!(list, (where, name, read_attribute(obj, name)))
+        catch e
+            @warn "$(basename(path)): the attribute \"$name\" of $where has a type this LBD can't read " *
+                  "($(sprint(showerror, e))); a save leaves it out"
+        end
+    end
+end
+
+# The parts of the open file `f` LBD doesn't read; `copy`: copy the unknown objects into memory
+# now (a load), so a save can write them without the file.
+function read_extras(f, path, copy::Bool)
+    ex = FileExtras()
+    unknown_attrs!(ex.attrs, f, "/", ROOT_ATTRS, path)
+    append!(ex.objects, String[k for k in keys(f) if !(k in ROOT_OBJECTS)])
+    if haskey(f, "axes")
+        for name in keys(f["axes"])
+            obj = f["axes"][name]
+            if obj isa HDF5.Group
+                unknown_attrs!(ex.attrs, obj, "/axes/$name", ("order",), path)
+                for a in keys(obj)
+                    endswith(a, "._parent") && continue
+                    unknown_attrs!(ex.attrs, obj[a], "/axes/$name/$a", ("unit", "label"), path)
+                end
+            else
+                unknown_attrs!(ex.attrs, obj, "/axes/$name", AXIS_ATTRS, path)
+            end
+        end
+    end
+    if haskey(f, "values")
+        for name in keys(f["values"])
+            unknown_attrs!(ex.attrs, f["values"][name], "/values/$name", VALUE_ATTRS, path)
+        end
+    end
+    copy && !isempty(ex.objects) && (ex.store = extras_store(f, ex.objects))
+    return ex
+end
+
+function extras_store(src, objects)
+    store = h5open(tempname() * ".h5", "w"; driver=HDF5.Drivers.Core(; backing_store=false))
+    for name in objects
+        HDF5.copy_object(src[name], store, name)
+    end
+    return store
+end
+
+# Write them into the file `f` a save makes: the objects copied in, the attributes put on their
+# objects (one the object already has, e.g. copied with it, stays as it is). What can't be kept
+# is said, never dropped silently.
+function write_extras(f, ex::FileExtras)
+    for name in ex.objects
+        haskey(f, name) && continue
+        if ex.store !== nothing && isopen(ex.store)
+            HDF5.copy_object(ex.store[name], f, name)
+        else
+            @warn "/$name isn't saved: this dataset was read without it (LBD.info, or LBD.load with values=); " *
+                  "load the file whole to keep it"
+        end
+    end
+    for (where, name, x) in ex.attrs
+        obj = where == "/" ? f : (haskey(f, where) ? f[where] : nothing)
+        if obj === nothing
+            @warn "the attribute \"$name\" of $where isn't saved: $where is no longer in the dataset"
+            continue
+        end
+        haskey(attributes(obj), name) && continue
+        x isa AbstractString ? write_str_attr(obj, name, x) : write_attribute(obj, name, x)
+    end
+end
+
 # ---- loading ----------------------------------------------------------------
 
 """
@@ -1501,24 +1602,47 @@ function load(path::AbstractString; values=nothing, quiet::Bool=false)
     writing = endswith(lowercase(path), ".writing")
     writing && !quiet && @warn "$(basename(path)) is still being written, or its writer stopped before finishing " *
         "(LBD.writing_status tells which); reading what was written so far"
-    writing || return load_once(path, wanted, false)
+    if !writing
+        try
+            return load_once(path, wanted, false)
+        catch e
+            isfile(path) && being_finished(path) && throw(LBDError("$(basename(path)) was left open for writing by a " *
+                "program that stopped, so HDF5 refuses to read it; the data in it is likely whole. HDF5's " *
+                "h5clear -s (on a copy) makes it readable"))
+            rethrow()
+        end
+    end
     # A file being written can be caught while its writer finishes it (the description and
     # metadata are rewritten then): read it again a moment later.
     for attempt in 1:20
         try
             return load_once(path, wanted, true)
         catch e
-            (attempt == 20 || e isa KeyError) && rethrow()
+            e isa KeyError && rethrow()
             isfile(path) || throw(LBDError("$(basename(path)) was finished while it was read: open " *
                                            "$(basename(path)[1:end-length(".writing")])"))
+            if being_finished(path) && (attempt == 20 || writing_status(path) == "stopped")
+                throw(LBDError(finishing_text(path)))
+            end
+            attempt == 20 && rethrow()
             sleep(0.05)
         end
     end
 end
 
+# What a reader says about a `.writing` file flagged "open for writing" outside SWMR (spec §7).
+function finishing_text(path)
+    name = basename(path)
+    writing_status(path) == "measuring" &&
+        return "$name is being finished by its writer right now; read it again in a moment"
+    return "$name was being finished when its program stopped, so HDF5 refuses to read it as it is; the data " *
+           "is in it: LBD.recover(\"$name\") (or the viewer's Recover) repairs it and makes it an .lbd file"
+end
+
 function load_once(path, wanted, writing)
     d = open_for_reading(path, writing) do f
         d = read_header(f, path)
+        d.extras = read_extras(f, path, wanted === nothing)
         old_point = Set{String}()      # axes of files 1.2 – 2.1 that are a data point's dimension
         new_form = Set{String}()       # values with point_shape (format 3.0)
         if haskey(f, "axes")

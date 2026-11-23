@@ -11,7 +11,7 @@ const GUARD_OFFSET = Int64(2)^40   # the guard's byte: far beyond any data, so n
 const FINISH_WAIT = 10.0           # seconds the finish waits for a program holding the file (Windows)
 
 """
-    LBD.Writer(path; title="", description="", created=nothing, flush_every=0.5, force_every=2.0)
+    LBD.Writer(path; title="", description="", created=nothing, flush_every=0.5, force_every=2.0, mode="x")
 
 Write a file while measuring: readers see the data as it comes, and a crash loses at most the
 last moments. Build it like a `Dataset` (`add_axis!`, `add_value!` without data, `w.meta`), then
@@ -29,6 +29,12 @@ LBD.Writer("sweep.lbd"; title="Resonator power sweep") do w
     end
 end
 ```
+
+`mode`, as for `open`: `"x"` (the default) refuses a name that exists (`name.lbd`, or a
+`name.lbd.writing` left by an earlier measurement); `"w"` replaces them: the finished file, or a
+stopped `.writing` file with its heartbeat `name.lbd.live`, removed when the new file is created.
+Even with `"w"`, a file being measured now is refused: its writer holds it on this computer, or
+its heartbeat names another computer and changed lately.
 
 Saving a whole dataset at the end with `LBD.save` stays the simple way when nobody needs to
 look while it is measured.
@@ -50,6 +56,7 @@ mutable struct Writer
     failure::Any                  # an exception from writing to the file
     state::Symbol                 # :new, :writing, :finished, :stopped
     lock::ReentrantLock
+    mode::String                  # "x": refuse an existing file; "w": replace it (not one being measured)
 end
 
 const OWN_WRITERS = Dict{String,Writer}()      # files written by this process
@@ -119,13 +126,13 @@ function on_network_share(folder::AbstractString)::Bool
 end
 
 function Writer(path::AbstractString; title::AbstractString="", description::AbstractString="",
-                created=nothing, flush_every::Real=0.5, force_every::Real=2.0)
+                created=nothing, flush_every::Real=0.5, force_every::Real=2.0, mode::AbstractString="x")
     lowercase(splitext(path)[2]) == ".lbd" ||
         throw(LBDError("$(basename(path)): LBD.Writer writes .lbd files; give a name ending in .lbd"))
+    mode in ("x", "w") || throw(LBDError("mode must be \"x\" (refuse a file that exists, the default) or " *
+                                         "\"w\" (replace it), not \"$mode\""))
     writing = path * ".writing"
-    for p in (path, writing)
-        ispath(p) && throw(LBDError("$p exists; LBD.Writer never replaces a file - choose another name"))
-    end
+    check_free(path, writing, mode)
     (flush_every > 0 && force_every > 0) || throw(LBDError("flush_every and force_every must be positive numbers of seconds"))
     folder = dirname(abspath(path))
     on_network_share(isdir(folder) ? folder : pwd()) &&
@@ -133,7 +140,49 @@ function Writer(path::AbstractString; title::AbstractString="", description::Abs
     d = Dataset(title; description=description, created=created)
     d.live = true
     return Writer(String(path), writing, d, flush_every, force_every, nothing, nothing, Any[], 0.0, 0.0,
-                  nothing, nothing, nothing, nothing, :new, ReentrantLock())
+                  nothing, nothing, nothing, nothing, :new, ReentrantLock(), String(mode))
+end
+
+# Whether the Writer may write `path`: with mode "x" neither `path` nor its `.writing` file may
+# exist; with "w" they may, unless the `.writing` file is being measured now (here, or on another
+# computer as its heartbeat says).
+function check_free(path, writing, mode)
+    if mode == "x"
+        for p in (path, writing)
+            ispath(p) && throw(LBDError("$(basename(p)) exists; use mode=\"w\" to replace it " *
+                                        "(LBD.Writer(path; mode=\"w\")), or choose another name"))
+        end
+        return
+    end
+    isfile(writing) || return
+    writing_status(writing) == "measuring" &&
+        throw(LBDError("$(basename(writing)) is being measured now (its writer holds it): mode=\"w\" never " *
+                       "replaces a measurement in progress. Choose another name, or stop that measurement first"))
+    there = measured_elsewhere(writing)
+    there === nothing || throw(LBDError("$(basename(writing)): $(there.text), so it may be measured there now: " *
+        "mode=\"w\" never replaces a measurement in progress. Choose another name, or wait until it has " *
+        "finished or stopped there"))
+end
+
+# Remove what mode "w" replaces: the finished file, a stopped `.writing` file and its heartbeat.
+function remove_replaced(w::Writer)
+    check_free(w.path, w.writing_path, "w")
+    for p in (w.path, w.writing_path, live_path(w.writing_path), live_path(w.writing_path) * ".tmp")
+        deadline = time() + REPLACE_WAIT
+        while ispath(p)
+            try
+                rm(p)
+            catch e
+                e isa Base.IOError || rethrow()
+                if time() > deadline
+                    who = who_has_open(p)
+                    throw(LBDError("can't replace $(basename(p)): $(isempty(who) ? "another program" : who) keeps it " *
+                                   "open. Close it there and start again"))
+                end
+                sleep(0.05)
+            end
+        end
+    end
 end
 
 function Base.getproperty(w::Writer, s::Symbol)
@@ -141,9 +190,11 @@ function Base.getproperty(w::Writer, s::Symbol)
         return getfield(getfield(w, :d), s)
     return getfield(w, s)
 end
+# The description is set with the Dataset's checks and conversions (`w.meta = Dict(...)` works as
+# `d.meta = Dict(...)` does).
 function Base.setproperty!(w::Writer, s::Symbol, x)
-    s in (:title, :description, :meta, :plot, :style, :style_name) && return setfield!(getfield(w, :d), s, x)
-    s in (:labels, :style_base) && return setproperty!(getfield(w, :d), s, x)
+    s in (:title, :description, :meta, :plot, :style, :style_name, :labels, :style_base) &&
+        return setproperty!(getfield(w, :d), s, x)
     return setfield!(w, s, x)
 end
 
@@ -223,7 +274,7 @@ function start!(w::Writer)
     w.state == :new || return w
     d = w.d
     isempty(d.values) && throw(LBDError("add at least one value before writing"))
-    (ispath(w.writing_path) || ispath(w.path)) && throw(LBDError("$(w.writing_path) exists; LBD.Writer never replaces a file"))
+    w.mode == "w" ? remove_replaced(w) : check_free(w.path, w.writing_path, "x")
     d.created = d.created === nothing ? Dates.format(now(), dateformat"yyyy-mm-ddTHH:MM:SS") * utc_offset() :
         created_text(d.created)
     d.writer = "julia LBD $PACKAGE_VERSION"
@@ -735,29 +786,63 @@ function writing_path_of(path)
 end
 
 """
-    recover(path) -> String
+    recover(path; keep=false) -> String
 
 Make a stopped `.writing` file into an `.lbd` file with everything it holds: copies what was
 written into `name.lbd` (or `name (2).lbd` … if that is taken), checks the copy, removes the
-`.writing` file, and returns the new file's path. Points never measured stay `NaN` (or masked).
-The file keeps its id. Refused while it is still measuring.
+`.writing` file and its heartbeat `name.lbd.live`, and returns the new file's path. Points never
+measured stay `NaN` (or masked). The file keeps its id. Refused while it is still measuring.
+
+`keep=true`: make a copy, `name (recovered).lbd`, and leave the `.writing` and `.live` files as
+they are. `recover` does this by itself, saying why, when the heartbeat names another computer and
+changed lately: the file may still be measured there (it was synced here), and removing it would
+travel back through the sync.
+
+A file stopped while its writer was finishing it has its HDF5 header marked "open for writing",
+which HDF5 refuses to read; `recover` clears that mark first (as HDF5's `h5clear -s` does; on a
+copy when the file is kept), so the data in it is recovered too.
 
 Given a rescue file (`name.lbd.rescue`, written by `LBD.save` when the data can't make a valid
 file), returns everything it holds as a Dict (`title`, `meta`, `error`, and `axes` and
 `values` as name => Dict("data", "unit", "axes")), to fix and save as a new dataset.
 """
-function recover(path::AbstractString)
+function recover(path::AbstractString; keep::Bool=false)
     endswith(lowercase(path), RESCUE_SUFFIX) && return read_rescue(path)   # a save's rescue file: as a Dict
     src = writing_path_of(path)
     writing_status(src) == "measuring" &&
         throw(LBDError("$(basename(src)) is still being written (its writer holds it); recover it only after the measurement stopped"))
-    d = load(src; quiet=true)
-    target = free_name(src[1:end-length(".writing")])
+    name = src[1:end-length(".writing")]
+    there = measured_elsewhere(src)
+    if there !== nothing && !keep
+        keep = true
+        @warn "$(basename(src)): $(there.text), so it may still be measured there. It is kept, with its heartbeat " *
+              "(removing it here would travel back through a sync); the recovered copy is named \"(recovered)\". " *
+              "Recover it again once it has finished or stopped there."
+    end
+    read_from, scratch = src, nothing
+    if being_finished(src)
+        if keep                                   # the file stays as it is: repair a copy
+            scratch = mktempdir()
+            read_from = joinpath(scratch, basename(src))
+            cp(src, read_from)
+        end
+        clear_write_flags!(read_from)
+        @warn "$(basename(src)) was being finished when its program stopped, so HDF5 marked it \"open for writing\" " *
+              "and refused to read it; that mark was cleared (as h5clear -s does) and the data is read as it is"
+    end
+    d = try
+        load(read_from; quiet=true)
+    finally
+        scratch === nothing || rm(scratch; recursive=true, force=true)
+    end
+    stem, ext = splitext(name)
+    target = free_name(keep ? "$stem (recovered)$ext" : name)
     d.path = target                        # the same measurement: keep its id
     save(target, d)
     check = info(target)
     (check.id == d.id && Set(keys(check.values)) == Set(keys(d.values))) ||
         throw(LBDError("recovering $(basename(src)): the copy $(basename(target)) doesn't match; $(basename(src)) is kept"))
+    keep && return target
     deadline = time() + FINISH_WAIT
     while true
         try
@@ -775,4 +860,115 @@ function recover(path::AbstractString)
     end
     rm(live_path(src); force=true)              # its heartbeat, left by the crash
     return target
+end
+
+# ---- a file being written on another computer (its heartbeat, spec §7) ------------------------
+
+const ALIVE_MIN = 600.0     # seconds: a heartbeat changed within this may still be measuring
+
+"""
+The heartbeat of the `.writing` file `src` when it names another computer and changed lately (as
+this computer's clock sees the file's time; a time in the future counts as lately): then the file
+may still be measured there. Returns `(computer, text)` or `nothing`. A heartbeat that can't be
+read but changed lately counts too: when in doubt, the file is kept.
+"""
+function measured_elsewhere(src::AbstractString)
+    beat = live_path(src)
+    isfile(beat) || return nothing
+    age = time() - mtime(beat)
+    parsed = try
+        JSON3.read(read(beat, String))
+    catch
+        nothing
+    end
+    if !(parsed isa JSON3.Object)
+        age < ALIVE_MIN || return nothing
+        return (computer="", text="its heartbeat $(basename(beat)) can't be read but changed $(ago_text(age))")
+    end
+    computer = strip(string(get(parsed, :computer, "")))
+    (isempty(computer) || lowercase(computer) == lowercase(strip(gethostname()))) && return nothing
+    number(k) = (x = get(parsed, k, nothing); x isa Real ? Float64(x) : 0.0)
+    every = number(:beat_every) > 0 ? number(:beat_every) : 30.0
+    alive = max(ALIVE_MIN, 3 * number(:longest_gap) + 2 * every)
+    age < alive || return nothing
+    return (computer=String(computer), text="its heartbeat says it is measured on $computer (changed $(ago_text(age)))")
+end
+
+ago_text(age) = age < 0 ? "with a time ahead of this computer's clock" :
+    age < 90 ? "$(round(Int, age)) s ago" : "$(round(Int, age / 60)) min ago"
+
+# ---- a file stopped while being finished: the superblock's "open for writing" flags ----------
+#
+# A Writer finishes by opening the file outside SWMR (to rewrite the description and metadata). A
+# program stopped right then leaves the superblock (version 2 or 3) flagged "open for writing"
+# without the SWMR flag, and HDF5 refuses to open the file in any mode. The data is all there:
+# clearing the flags (what HDF5's `h5clear -s` does) makes it readable again (spec §7).
+
+const HDF5_SIGNATURE = UInt8[0x89, 0x48, 0x44, 0x46, 0x0d, 0x0a, 0x1a, 0x0a]
+const SUPER_WRITE_ACCESS, SUPER_SWMR_WRITE_ACCESS = 0x01, 0x04
+
+# Bob Jenkins' lookup3 hash (hashlittle), which HDF5 uses for its metadata checksums.
+function lookup3(data::AbstractVector{UInt8}, initval::UInt32=UInt32(0))
+    rot(x::UInt32, k) = (x << k) | (x >> (32 - k))
+    word(v, j) = UInt32(v[j]) | UInt32(v[j+1]) << 8 | UInt32(v[j+2]) << 16 | UInt32(v[j+3]) << 24
+    n = length(data)
+    a = b = c = 0xdeadbeef + UInt32(n) + initval
+    i = 1
+    while n > 12
+        a += word(data, i); b += word(data, i + 4); c += word(data, i + 8)
+        a -= c; a ⊻= rot(c, 4); c += b
+        b -= a; b ⊻= rot(a, 6); a += c
+        c -= b; c ⊻= rot(b, 8); b += a
+        a -= c; a ⊻= rot(c, 16); c += b
+        b -= a; b ⊻= rot(a, 19); a += c
+        c -= b; c ⊻= rot(b, 4); b += a
+        n -= 12; i += 12
+    end
+    n == 0 && return c
+    tail = vcat(data[i:end], zeros(UInt8, 12))     # the missing bytes count as zero
+    a += word(tail, 1); b += word(tail, 5); c += word(tail, 9)
+    c ⊻= b; c -= rot(b, 14)
+    a ⊻= c; a -= rot(c, 11)
+    b ⊻= a; b -= rot(a, 25)
+    c ⊻= b; c -= rot(b, 16)
+    a ⊻= c; a -= rot(c, 4)
+    b ⊻= a; b -= rot(a, 14)
+    c ⊻= b; c -= rot(b, 24)
+    return c
+end
+
+# The superblock of an HDF5 file at offset 0 up to its checksum, or nothing (not HDF5, a version
+# without these flags, a checksum that doesn't fit: left alone).
+function superblock(path)
+    head = Base.open(io -> read(io, 64), path)
+    (length(head) >= 12 && head[1:8] == HDF5_SIGNATURE && head[9] in (2, 3)) || return nothing
+    n = 12 + 4 * Int(head[10])
+    length(head) >= n + 4 || return nothing
+    body = head[1:n]
+    lookup3(body) == ltoh(reinterpret(UInt32, head[n+1:n+4])[1]) || return nothing
+    return body
+end
+
+"Whether `path` was left open for writing outside SWMR (a writer stopped while finishing it)."
+function being_finished(path)
+    body = try
+        superblock(path)
+    catch
+        nothing
+    end
+    body === nothing && return false
+    flags = body[12]
+    return flags & SUPER_WRITE_ACCESS != 0 && flags & SUPER_SWMR_WRITE_ACCESS == 0
+end
+
+"Clear the superblock's write flags of `path` and fix its checksum (as `h5clear -s`)."
+function clear_write_flags!(path)
+    body = superblock(path)
+    body === nothing && throw(LBDError("$(basename(path)): its HDF5 header can't be repaired here"))
+    body[12] = 0x00
+    Base.open(path, "r+") do io
+        write(io, body)
+        write(io, htol(lookup3(body)))
+    end
+    return path
 end

@@ -377,6 +377,41 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   calibrated screen, at any browser zoom, and the line under the buttons says **100% (print
   size)**; on a screen not calibrated it says **100% (approximate)** with **Calibrate this screen**.
 
+- **MATLAB and Julia: the Writer replaces a file only when told** (plan 23): `lbd.Writer(path,
+  "Mode", "w")` / `LBD.Writer(path; mode="w")` replaces `name.lbd`, or a stopped
+  `name.lbd.writing` with its heartbeat `name.lbd.live`; the default `"x"` refuses, and its
+  message names `Mode="w"` / `mode="w"`. A file being measured now is never replaced: its writer
+  holds it here, or its heartbeat names another computer and changed in the last 10 minutes.
+- **MATLAB and Julia: `recover` can keep the file being written** (plan 23):
+  `lbd.recover(path, Keep=true)` / `recover(path; keep=true)` makes `name (recovered).lbd` and
+  leaves the `.writing` and `.live` files. `recover` keeps them by itself, saying why, when the
+  heartbeat names another computer and changed lately, so a synced measurement still running
+  there is never removed from here.
+- **MATLAB and Julia: a measurement stopped while its file was being finished is recovered**
+  (plan 23): such a file is marked "open for writing", which HDF5 refuses to read; `recover` now
+  clears that mark (as HDF5's `h5clear -s` does; on a copy when the file is kept) and recovers
+  everything measured. `load` says what happened and to use `recover` (or the viewer's Recover),
+  instead of HDF5's "file is not already open for SWMR writing".
+- **MATLAB keeps metadata keys as they are in the file** (plan 23): a key that isn't a MATLAB
+  name (`with space`, `a.b`, `1st`) is read under a field name of its own and saved back under its
+  own key, no longer renamed; two keys that would give one field name both stay (before, one was
+  lost). Two fields that would be saved under one key are refused, naming both.
+- **MATLAB reads a file with an unreadable label** (plan 23): a `users` or `tags` label that isn't
+  a JSON list is left out with a warning, as in the other languages, instead of the file failing
+  to open.
+- **Julia: `w.meta = Dict(...)` on a Writer** works as on a dataset (plan 23): a Writer's `meta`,
+  `plot`, `style`, `style_name` and `title` are set with the dataset's checks and conversions,
+  instead of a raw `TypeError` or a mistake found only at the end.
+
+- **MATLAB and Julia: a load → save keeps what LBD doesn't read** (plan 23): `/extra` (the
+  spec's place for other tools' data), other groups at the top of the file, and attributes LBD
+  doesn't know on the file, its axes, axis groups and values are written back as they were, also
+  by `lbd.open` + save. Before, a save dropped them without a word. What can't be kept (a file
+  read with `info`, an attribute of a type the language can't read) is said with a warning.
+- **MATLAB keeps metadata types and shapes** (plan 23): a load → save keeps a one-item list a
+  list, a 1-by-3 matrix a matrix, a one-item text list a list, and an axis group's integer axes
+  integers (before: saved as one number, a vector, one text, float64).
+
 **Library search, GitHub style** (plan 22)
 
 - **The search syntax is read by the viewer** (`GET /api/library/parse`): words, `"phrases"`,

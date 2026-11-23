@@ -25,6 +25,14 @@ classdef Writer < handle
     %       rethrow(err);
     %   end
     %
+    %   Mode, as for fopen: "x" (the default) refuses a name that exists ("sweep.lbd", or a
+    %   "sweep.lbd.writing" left by an earlier measurement); "w" replaces them: the finished
+    %   file, or a stopped .writing file with its heartbeat "sweep.lbd.live", removed when the
+    %   new file is created. Even with "w", a file being measured now is refused: its writer
+    %   holds it on this computer, or its heartbeat names another computer and changed lately.
+    %
+    %   w = lbd.Writer("sweep.lbd", "Mode", "w");     % or Mode="w"
+    %
     %   Saving a whole dataset at the end with Dataset.save stays the simple way when nobody
     %   needs to look while it is measured. Needs HDF5 1.10 or newer in MATLAB.
 
@@ -45,6 +53,7 @@ classdef Writer < handle
         FlushEvery (1,1) double = 0.5  % seconds between writes to the file
         ForceEvery (1,1) double = 2    % seconds between forcing the data to the disk
         State (1,1) string = "new"     % new, writing, finished, stopped
+        Mode (1,1) string = "x"        % "x": refuse an existing file; "w": replace it (not one being measured)
     end
 
     properties (Access = private)
@@ -75,18 +84,19 @@ classdef Writer < handle
                 opts.Created = string.empty
                 opts.FlushEvery (1,1) double {mustBePositive} = 0.5
                 opts.ForceEvery (1,1) double {mustBePositive} = 2
+                opts.Mode (1,1) string = "x"
             end
             [~, ~, ext] = fileparts(path);
             if lower(ext) ~= ".lbd"
                 error('lbd:invalid', '%s: lbd.Writer writes .lbd files; give a name ending in .lbd', path);
             end
+            if ~any(opts.Mode == ["x" "w"])
+                error('lbd:invalid', 'Mode must be "x" (refuse a file that exists, the default) or "w" (replace it), not "%s"', opts.Mode);
+            end
             obj.Path = path;
             obj.WritingPath = path + ".writing";
-            for p = [obj.Path obj.WritingPath]
-                if isfile(p)
-                    error('lbd:exists', '%s exists; lbd.Writer never replaces a file - choose another name', p);
-                end
-            end
+            obj.Mode = opts.Mode;
+            obj.checkFree(opts.Mode);
             if lbd_on_network_share(path)
                 warning('lbd:networkShare', ['the folder of %s is on a network share; writing while measuring is ' ...
                     'not tested there yet. Measure into a local folder if you see problems.'], path);
@@ -162,8 +172,10 @@ classdef Writer < handle
             if isempty(fieldnames(obj.D.Values))
                 error('lbd:invalid', 'add at least one value before writing');
             end
-            if isfile(obj.WritingPath) || isfile(obj.Path)
-                error('lbd:exists', '%s exists; lbd.Writer never replaces a file', obj.WritingPath);
+            if obj.Mode == "w"
+                obj.removeReplaced();
+            else
+                obj.checkFree("x");
             end
             created = obj.D.Created;
             if isempty(created) || (isstring(created) && strlength(created) == 0)
@@ -382,6 +394,59 @@ classdef Writer < handle
     end
 
     methods (Access = private)
+        function checkFree(obj, mode)
+            % Whether the Writer may write Path: with "x" neither Path nor its .writing file may
+            % exist; with "w" they may, unless the .writing file is being measured now (here, or
+            % on another computer as its heartbeat says).
+            if mode == "x"
+                for p = [obj.Path obj.WritingPath]
+                    if isfile(p)
+                        [~, n, e] = fileparts(p);
+                        error('lbd:exists', ['%s exists; use Mode="w" to replace it (lbd.Writer(path, "Mode", "w")), ' ...
+                            'or choose another name'], n + e);
+                    end
+                end
+                return
+            end
+            if ~isfile(obj.WritingPath), return; end
+            [~, n, e] = fileparts(obj.WritingPath);
+            if lbd.writingStatus(obj.WritingPath) == "measuring"
+                error('lbd:held', ['%s is being measured now (its writer holds it): Mode="w" never replaces a ' ...
+                    'measurement in progress. Choose another name, or stop that measurement first'], n + e);
+            end
+            there = lbd_measured_elsewhere(obj.WritingPath);
+            if strlength(there) > 0
+                error('lbd:held', ['%s: %s, so it may be measured there now: Mode="w" never replaces a measurement ' ...
+                    'in progress. Choose another name, or wait until it has finished or stopped there'], n + e, there);
+            end
+        end
+
+        function removeReplaced(obj)
+            % Remove what Mode "w" replaces: the finished file, a stopped .writing file, its heartbeat.
+            obj.checkFree("w");
+            beat = obj.Path + ".live";
+            for p = [obj.Path obj.WritingPath beat beat + ".tmp"]
+                started = tic;
+                while isfile(p)
+                    state = warning('off', 'MATLAB:DELETE:Permission');
+                    try
+                        delete(p);
+                    catch
+                    end
+                    warning(state);
+                    if isfile(p)
+                        if toc(started) > 3
+                            who = lbd_who_has_open(p);
+                            if who == "", who = "another program"; end
+                            [~, n, e] = fileparts(p);
+                            error('lbd:held', 'can''t replace %s: %s keeps it open. Close it there and start again', n + e, who);
+                        end
+                        pause(0.05);
+                    end
+                end
+            end
+        end
+
         function beforeStart(obj, what)
             if obj.State ~= "new"
                 error('lbd:invalid', '%s: give every axis and value before the first write (a file being written can''t get new ones)', what);

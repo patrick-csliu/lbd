@@ -95,6 +95,15 @@ classdef Dataset < handle
         % this LBD doesn't know, written back as they were
         PlotFromFile (1,1) struct = struct('spec', [], 'style', [], 'style_base', [])
         PlotExtras = struct('Name', {}, 'Value', {}, 'AsArray', {})
+        % the metadata as read from a file (lbd_read_meta): each field's key and how it was
+        % stored, so a save writes the same keys back (also ones that aren't MATLAB names)
+        MetaFromFile (1,1) struct = struct()
+        % what the file holds beyond what LBD reads (lbd_extras): /extra, other groups, unknown
+        % attributes; written back by save, so a load -> save loses nothing
+        FileExtras = struct('Attrs', struct('Where', {}, 'Name', {}, 'Value', {}, 'Nd', {}), ...
+            'Objects', strings(1, 0), 'Store', [])
+        % the class each axis of an axis group is stored with (read as double), written back so
+        GroupAxisClass (1,1) struct = struct()
     end
 
     methods
@@ -109,6 +118,10 @@ classdef Dataset < handle
             if ~isempty(opts.Created)
                 obj.Created = lbd_created_text(opts.Created);
             end
+        end
+
+        function delete(obj)
+            lbd_extras("close", obj.FileExtras);       % the copy of the file's unknown parts
         end
 
         function set.Labels(obj, v)
@@ -797,7 +810,17 @@ classdef Dataset < handle
                 lbd_write_attr(ggid, 'order', strjoin(g.Order, ","));
                 for k = 1:numel(g.Order)
                     a = obj.Axes.(g.Order(k));
-                    did = lbd_write_dataset(ggid, a.Name, a.Data, 1, compression);
+                    data = a.Data;
+                    if isfield(obj.GroupAxisClass, a.Name)      % as the file stored it, when it still fits
+                        cls = obj.GroupAxisClass.(a.Name);
+                        if startsWith(cls, ["int" "uint"]) && all(data == round(data)) && ...
+                                all(data >= double(intmin(cls)) & data <= double(intmax(cls)))
+                            data = cast(data, cls);
+                        elseif strcmp(cls, 'single') && isequal(double(single(data)), data)
+                            data = single(data);
+                        end
+                    end
+                    did = lbd_write_dataset(ggid, a.Name, data, 1, compression);
                     lbd_write_attr(did, 'unit', a.Unit);
                     lbd_write_attr(did, 'label', a.Label);
                     H5D.close(did);
@@ -853,11 +876,12 @@ classdef Dataset < handle
             end
 
             gid = H5G.create(fid, 'meta', 'H5P_DEFAULT', 'H5P_DEFAULT', 'H5P_DEFAULT');
-            lbd_write_meta(gid, obj.Meta, "meta");
+            lbd_write_meta(gid, obj.Meta, "meta", obj.MetaFromFile);
             H5G.close(gid);
 
             lbd_plot_write(fid, obj);
             lbd_labels_write(fid, obj.Labels);
+            lbd_extras("write", fid, obj.FileExtras, obj.Source);
             obj.Created = created;
             obj.Writer = writer;
             obj.LbdVersion = ver;
@@ -906,7 +930,16 @@ classdef Dataset < handle
             base = fname + fext;
             writing = lower(fext) == ".writing";
             if ~writing
-                d = lbd.Dataset.readFile(path, loadAll, names, false, base);
+                try
+                    d = lbd.Dataset.readFile(path, loadAll, names, false, base);
+                catch err
+                    if lbd_superblock("finishing", path)
+                        error('lbd:stoppedWhileFinished', ['%s was left open for writing by a program that stopped, ' ...
+                            'so HDF5 refuses to read it; the data in it is likely whole. HDF5''s h5clear -s ' ...
+                            '(on a copy) makes it readable'], base);
+                    end
+                    rethrow(err);
+                end
                 return
             end
             warning('lbd:writing', ['%s is still being written, or its writer stopped before finishing ' ...
@@ -918,11 +951,22 @@ classdef Dataset < handle
                     d = lbd.Dataset.readFile(path, loadAll, names, true, base);
                     return
                 catch err
-                    if attempt == 20 || err.identifier == "lbd:notFound", rethrow(err); end
+                    if err.identifier == "lbd:notFound", rethrow(err); end
                     if ~isfile(path)
                         error('lbd:notFound', '%s was finished while it was read: open %s', base, ...
                             extractBefore(base, strlength(base) - strlength(".writing") + 1));
                     end
+                    if lbd_superblock("finishing", path)    % flagged "open for writing" outside SWMR
+                        status = lbd.writingStatus(path);
+                        if status == "stopped"
+                            error('lbd:stoppedWhileFinished', ['%s was being finished when its program stopped, so ' ...
+                                'HDF5 refuses to read it as it is; the data is in it: lbd.recover("%s") (or the ' ...
+                                'viewer''s Recover) repairs it and makes it an .lbd file'], base, base);
+                        elseif attempt == 20
+                            error('lbd:held', '%s is being finished by its writer right now; read it again in a moment', base);
+                        end
+                    end
+                    if attempt == 20, rethrow(err); end
                     pause(0.05);
                 end
             end
@@ -958,7 +1002,9 @@ classdef Dataset < handle
 
             if H5L.exists(fid, 'meta', 'H5P_DEFAULT')
                 gid = H5G.open(fid, 'meta');
-                d.Meta = lbd_read_meta(gid);
+                [meta, metaInfo] = lbd_read_meta(gid);
+                d.Meta = meta;
+                d.MetaFromFile = metaInfo;
                 H5G.close(gid);
             end
             if H5L.exists(fid, 'plot', 'H5P_DEFAULT')
@@ -968,6 +1014,7 @@ classdef Dataset < handle
             end
             d.Labels = lbd_labels_read(fid, base);
             d.LabelsFromFile = false;
+            d.FileExtras = lbd_extras("read", fid, base, loadAll || ~isempty(names));
 
             oldPoint = strings(1, 0);          % axes of files 1.2 - 2.1 that are a data point's dimension
             fromAttr = strings(1, 0);          % values with point_shape (format 3.0)
@@ -1870,6 +1917,7 @@ classdef Dataset < handle
                 end
                 did = H5D.open(ggid, char(a));
                 data = lbd_read_dataset(did);
+                obj.GroupAxisClass.(a) = class(data);
                 ax = lbd.Dataset.axisStruct(a, double(data(:)), lbd_attr_or(did, 'unit', ""), lbd_attr_or(did, 'label', a), ...
                     string.empty, name, []);
                 H5D.close(did);
@@ -1916,7 +1964,7 @@ classdef Dataset < handle
             cfid = H5F.create(check, 'H5F_ACC_TRUNC', 'H5P_DEFAULT', 'H5P_DEFAULT');
             try
                 gid = H5G.create(cfid, 'meta', 'H5P_DEFAULT', 'H5P_DEFAULT', 'H5P_DEFAULT');
-                lbd_write_meta(gid, obj.Meta, "meta");
+                lbd_write_meta(gid, obj.Meta, "meta", obj.MetaFromFile);
                 H5G.close(gid);
                 H5F.close(cfid);
                 delete(check);
@@ -2134,7 +2182,7 @@ lbd_write_attr(fid, 'title', d.Title);
 lbd_write_attr(fid, 'description', d.Description);
 if H5L.exists(fid, 'meta', 'H5P_DEFAULT'), H5L.delete(fid, 'meta', 'H5P_DEFAULT'); end
 gid = H5G.create(fid, 'meta', 'H5P_DEFAULT', 'H5P_DEFAULT', 'H5P_DEFAULT');
-lbd_write_meta(gid, d.Meta, "meta");
+lbd_write_meta(gid, d.Meta, "meta", d.MetaFromFile);
 H5G.close(gid);
 if H5L.exists(fid, 'plot', 'H5P_DEFAULT'), H5L.delete(fid, 'plot', 'H5P_DEFAULT'); end
 lbd_plot_write(fid, d);

@@ -1,28 +1,77 @@
-function path = recover(path)
+function path = recover(path, opts)
 %LBD.RECOVER  Make a stopped .writing file into an .lbd file with everything it holds.
 %   lbd.recover("rabi.lbd.writing")   % returns "rabi.lbd"
 %   A Writer that stopped before finishing (a crash, an error, a script ended without close)
 %   leaves "name.lbd.writing"; this copies what was written into "name.lbd" (or "name (2).lbd"
-%   ... if that is taken), checks the copy, and removes the .writing file. Points never
-%   measured stay NaN (or masked). The file keeps its Id. Refused while it is still measuring.
+%   ... if that is taken), checks the copy, and removes the .writing file and its heartbeat
+%   "name.lbd.live". Points never measured stay NaN (or masked). The file keeps its Id. Refused
+%   while it is still measuring.
+%
+%   lbd.recover("rabi.lbd.writing", Keep=true)   % returns "rabi (recovered).lbd"
+%   Makes the copy and leaves the .writing and .live files as they are. recover does this by
+%   itself, saying why, when the heartbeat names another computer and changed lately: the file
+%   may still be measured there (it was synced here), and removing it would travel back
+%   through the sync.
+%
+%   A file stopped while its writer was finishing it has its HDF5 header marked "open for
+%   writing", which HDF5 refuses to read; recover clears that mark first (as HDF5's h5clear -s
+%   does; on a copy when the file is kept), so the data in it is recovered too.
 arguments
     path (1,1) string
+    opts.Keep (1,1) logical = false
 end
 src = lbd_writing_path(path);
 if lbd.writingStatus(src) == "measuring"
     error('lbd:held', '%s is still being written (its writer holds it); recover it only after the measurement stopped', src);
 end
+keep = opts.Keep;
+[~, n, e] = fileparts(src);
+srcName = n + e;
+there = lbd_measured_elsewhere(src);
+if strlength(there) > 0 && ~keep
+    keep = true;
+    warning('lbd:elsewhere', ['%s: %s, so it may still be measured there. It is kept, with its heartbeat ' ...
+        '(removing it here would travel back through a sync); the recovered copy is named "(recovered)". ' ...
+        'Recover it again once it has finished or stopped there.'], srcName, there);
+end
+readFrom = src;
+scratch = "";
+if lbd_superblock("finishing", src)
+    if keep                                      % the file stays as it is: repair a copy
+        scratch = string(tempname);
+        mkdir(scratch);
+        readFrom = fullfile(scratch, srcName);
+        copyfile(src, readFrom);
+    end
+    lbd_superblock("clear", readFrom);
+    warning('lbd:repaired', ['%s was being finished when its program stopped, so HDF5 marked it "open for ' ...
+        'writing" and refused to read it; that mark was cleared (as h5clear -s does) and the data is read as it is'], srcName);
+end
 state = warning('off', 'lbd:writing');
 restore = onCleanup(@() warning(state));
-d = lbd.load(src);
+try
+    d = lbd.load(readFrom);
+catch err
+    if strlength(scratch) > 0, rmdir(scratch, 's'); end
+    rethrow(err);
+end
+if strlength(scratch) > 0, rmdir(scratch, 's'); end
 clear restore
-target = lbd_free_name(extractBefore(src, strlength(src) - strlength(".writing") + 1));
+name = extractBefore(src, strlength(src) - strlength(".writing") + 1);
+if keep
+    [folder, stem, ext] = fileparts(name);
+    target = lbd_free_name(fullfile(folder, stem + " (recovered)" + ext));
+else
+    target = lbd_free_name(name);
+end
 d.keepIdentityAt(target);
 d.save(target);
 check = lbd.info(target);
 if check.Id ~= d.Id || ~isequal(sort(string(fieldnames(check.Values))), sort(string(fieldnames(d.Values))))
     error('lbd:invalid', 'recovering %s: the copy %s doesn''t match; %s is kept', src, target, src);
 end
+path = target;
+if keep, return; end
 started = tic;
 while isfile(src)
     try
@@ -39,7 +88,6 @@ while isfile(src)
         pause(0.1);
     end
 end
-beat = extractBefore(src, strlength(src) - strlength(".writing") + 1) + ".live";   % its heartbeat, left by the crash
+beat = name + ".live";                   % its heartbeat, left by the crash
 if isfile(beat), delete(beat); end
-path = target;
 end

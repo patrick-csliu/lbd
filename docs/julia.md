@@ -304,6 +304,37 @@ LBD.info(path) -> Dataset
 
 Reads everything except value data. It is the same as `LBD.load(path; values=String[])`.
 
+## Writing while measuring: replacing a file, recovering
+
+`LBD.Writer` refuses a name that exists, as `open(path, "x")` would: `name.lbd`, or a
+`name.lbd.writing` left by an earlier measurement. `mode="w"` replaces them instead: the
+finished file, or a stopped `.writing` file with its heartbeat `name.lbd.live`, removed when the
+new file is created (at the first `write!`). Even with `mode="w"` a file being measured now is
+refused, with an `LBDError` saying so: its writer holds it on this computer, or its heartbeat
+names another computer and changed in the last 10 minutes.
+
+`recover(path)` makes a stopped `.writing` file into `name.lbd` and removes the `.writing` file
+and its heartbeat. With `keep=true` it makes a copy, `name (recovered).lbd`, and leaves both as
+they are. It keeps them by itself, with a warning saying why, when the heartbeat names another
+computer and changed lately: the file may still be measured there (it was synced here), and
+removing it would travel back through the sync.
+
+A program stopped while its Writer was finishing the file leaves it marked "open for writing",
+which HDF5 refuses to read. `LBD.load` then says so, and `recover` clears that mark first (as
+HDF5's `h5clear -s` does; on a copy when the file is kept), with a warning: the data in it is
+recovered too.
+
+The Writer's description is set like a dataset's, with the same checks: `w.meta = Dict(...)`,
+`w.plot = ...`, `w.style_name = ...`.
+
+<!-- no-check -->
+```julia
+LBD.Writer("sweep.lbd"; mode="w") do w        # replace an earlier sweep.lbd
+    # ... add_axis!, add_value!, write! ...
+end
+recover("sweep.lbd.writing"; keep=true)        # sweep (recovered).lbd; the .writing file stays
+```
+
 ## If a save goes wrong
 
 A save never loses the measurement:

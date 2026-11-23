@@ -426,7 +426,8 @@ for name = ["a b", "aB"]   % makeValidName("a b") is "aB"
 end
 H5G.close(gid); H5F.close(fid);
 tc.verifyWarning(@() lbd.load(p), 'lbd:metaDataset');
-tc.verifyWarning(@() lbd.load(p), 'lbd:metaCollision');
+r = tc.verifyWarning(@() lbd.load(p), 'lbd:metaKey');      % both kept, each under a field of its own
+tc.verifyEqual(numel(fieldnames(r.Meta)), 2);
 end
 
 function testInvalidSavedJsonWarns(tc)
@@ -737,6 +738,304 @@ tc.verifyError(@() setMetaBad(w, {1}), 'lbd:invalid');           % at once, stil
 tc.verifyEqual(lbd.writingStatus(fullfile(tc.TestData.dir, "meta.lbd")), "measuring");
 w.write(x=2, y=2);
 tc.verifyEqual(lbd.load(w.close()).Values.y.Data, [1; 2]);
+end
+
+function w = stoppedWriter(path)
+w = lbd.Writer(path, FlushEvery=60);
+w.addAxis("x", 1:3);
+w.addValue("y", [], "x");
+w.write(x=1, y=1.5);
+w.abort();
+end
+
+function fakeHeartbeat(path, computer)
+fid = fopen(path + ".live", 'w');
+fprintf(fid, '{"lbd_live": 1, "computer": "%s", "beat_every": 30, "longest_gap": 1.0}', computer);
+fclose(fid);
+end
+
+function w = stoppedWhileFinishing(tc, path)
+% a writer stopped while finishing: the file is left flagged "open for writing" outside SWMR
+[~, n, e] = fileparts(path);
+w = stoppedWriter(fullfile(tc.TestData.dir, "src-" + n + e));
+fid = H5F.open(w.WritingPath, 'H5F_ACC_RDWR', 'H5P_DEFAULT');
+copyfile(w.WritingPath, path + ".writing");          % the file as a crash right now leaves it
+H5F.close(fid);
+delete(w.WritingPath);
+end
+
+function testRecoverKeepAndAnotherComputer(tc)
+% Keep=true leaves the .writing file and its heartbeat; a heartbeat of another computer,
+% changed lately, keeps them too, and says why (plan 23, F-108)
+p = fullfile(tc.TestData.dir, "kept.lbd");
+w = stoppedWriter(p);
+tc.verifyTrue(isfile(p + ".live"));
+out = lbd.recover(p + ".writing", Keep=true);
+tc.verifyEqual(out, fullfile(tc.TestData.dir, "kept (recovered).lbd"));
+tc.verifyTrue(isfile(p + ".writing") && isfile(p + ".live") && ~isfile(p));
+r = lbd.load(out);
+tc.verifyEqual(r.Values.y.Data(1), 1.5);
+tc.verifyEqual(r.Id, w.id());
+p = fullfile(tc.TestData.dir, "elsewhere.lbd");
+stoppedWriter(p);
+fakeHeartbeat(p, "OTHER-PC");
+out = tc.verifyWarning(@() lbd.recover(p + ".writing"), 'lbd:elsewhere');
+tc.verifyEqual(out, fullfile(tc.TestData.dir, "elsewhere (recovered).lbd"));
+tc.verifyTrue(isfile(p + ".writing") && isfile(p + ".live"));
+fakeHeartbeat(p, string(java.net.InetAddress.getLocalHost().getHostName()));   % this computer's: a crash here
+tc.verifyEqual(lbd.recover(p + ".writing"), p);
+tc.verifyFalse(isfile(p + ".writing") || isfile(p + ".live"));
+end
+
+function testRecoverAFileStoppedWhileFinished(tc)
+% F-100: readers say what happened; recover clears the "open for writing" mark and recovers it
+p = fullfile(tc.TestData.dir, "finishing.lbd");
+w = stoppedWhileFinishing(tc, p);
+here = fullfile(fileparts(mfilename('fullpath')), '..', '+lbd', 'private');
+old = cd(here);
+back = onCleanup(@() cd(old));
+tc.verifyTrue(lbd_superblock("finishing", p + ".writing"));
+tc.verifyEqual(lbd_superblock("hash", uint8([])), uint32(hex2dec('deadbeef')));   % lookup3's known values
+tc.verifyEqual(lbd_superblock("hash", uint8('Four score and seven years ago')), uint32(hex2dec('17770551')));
+clear back
+state = warning('off', 'lbd:writing');
+restore = onCleanup(@() warning(state));
+try
+    lbd.load(p + ".writing");
+    tc.verifyFail('a file stopped while finished must be refused with what to do');
+catch err
+    tc.verifyEqual(string(err.identifier), "lbd:stoppedWhileFinished");
+    tc.verifyTrue(contains(err.message, "was being finished when its program stopped") && contains(err.message, "lbd.recover"));
+end
+clear restore
+kept = tc.verifyWarning(@() lbd.recover(p + ".writing", Keep=true), 'lbd:repaired');
+old = cd(here);
+tc.verifyTrue(lbd_superblock("finishing", p + ".writing"));     % kept as it was: a copy was repaired
+cd(old);
+tc.verifyEqual(lbd.load(kept).Values.y.Data(1), 1.5);
+out = tc.verifyWarning(@() lbd.recover(p + ".writing"), 'lbd:repaired');
+tc.verifyEqual(out, p);
+tc.verifyFalse(isfile(p + ".writing"));
+r = lbd.load(p);
+tc.verifyEqual(r.Values.y.Data(1), 1.5);
+tc.verifyTrue(isnan(r.Values.y.Data(3)));
+tc.verifyEqual(r.Id, w.id());
+end
+
+function testWriterMode(tc)
+% R-1: Mode "x" (the default) refuses an existing file and names the way out; "w" replaces a
+% finished file, or a stopped .writing file with its heartbeat; never one being measured
+p = fullfile(tc.TestData.dir, "again.lbd");
+stoppedWriter(p);
+lbd.recover(p + ".writing");
+try
+    lbd.Writer(p);
+    tc.verifyFail('Mode "x" must refuse an existing file');
+catch err
+    tc.verifyEqual(string(err.identifier), "lbd:exists");
+    tc.verifyTrue(contains(err.message, 'exists; use Mode="w" to replace it'));
+end
+tc.verifyError(@() lbd.Writer(p, "Mode", "a"), 'lbd:invalid');
+w = lbd.Writer(p, "Mode", "w", "FlushEvery", 60);
+w.addAxis("x", 1:2);
+w.addValue("z", [], "x");
+tc.verifyTrue(isfile(p));                          % replaced only when the new file is made
+w.write(x=1, z=7);
+tc.verifyFalse(isfile(p));
+w.write(x=2, z=8);
+tc.verifyEqual(w.close(), p);
+r = lbd.load(p);
+tc.verifyEqual(r.Values.z.Data, [7; 8]);
+tc.verifyFalse(isfield(r.Values, "y"));
+q = fullfile(tc.TestData.dir, "stoppedmode.lbd");
+stoppedWriter(q);
+tc.verifyTrue(isfile(q + ".writing") && isfile(q + ".live"));
+w = lbd.Writer(q, Mode="w", FlushEvery=60);
+w.addAxis("x", 1);
+w.addValue("z", [], "x");
+w.write(x=1, z=3);
+tc.verifyEqual(w.close(), q);
+tc.verifyEqual(lbd.load(q).Values.z.Data, 3);
+tc.verifyFalse(isfile(q + ".writing") || isfile(q + ".live"));
+m = fullfile(tc.TestData.dir, "measuring.lbd");
+running = lbd.Writer(m, FlushEvery=60);
+running.addAxis("x", 1:2);
+running.addValue("y", [], "x");
+running.write(x=1, y=1);
+try
+    lbd.Writer(m, Mode="w");
+    tc.verifyFail('Mode "w" must refuse a file being measured');
+catch err
+    tc.verifyTrue(contains(err.message, "being measured now") && contains(err.message, 'Mode="w"'));
+end
+running.close(Stopped=true);
+o = fullfile(tc.TestData.dir, "othermode.lbd");
+stoppedWriter(o);
+fakeHeartbeat(o, "OTHER-PC");
+try
+    lbd.Writer(o, Mode="w");
+    tc.verifyFail('Mode "w" must refuse a file another computer measures');
+catch err
+    tc.verifyTrue(contains(err.message, "measured on OTHER-PC") && contains(err.message, 'Mode="w"'));
+end
+tc.verifyTrue(isfile(o + ".writing") && isfile(o + ".live"));
+end
+
+function testMetaKeysKeptAsInTheFile(tc)
+% F-103: keys that aren't MATLAB names are read under a field name of their own and saved back
+% under their own key; two keys that would give one field name both stay
+p = fullfile(tc.TestData.dir, "oddkeys.lbd");
+d = makeSweep();
+d.save(p);
+fid = H5F.open(p, 'H5F_ACC_RDWR', 'H5P_DEFAULT');
+gid = H5G.open(fid, '/meta');
+keys = ["with space" "ünï" "a.b" "1st" "aB" "a b"];
+for k = 1:numel(keys)
+    sid = H5S.create('H5S_SCALAR');
+    aid = H5A.create(gid, char(keys(k)), 'H5T_NATIVE_DOUBLE', sid, 'H5P_DEFAULT');
+    H5A.write(aid, 'H5ML_DEFAULT', k);
+    H5A.close(aid); H5S.close(sid);
+end
+sub = H5G.create(gid, 'my group', 'H5P_DEFAULT', 'H5P_DEFAULT', 'H5P_DEFAULT');
+sid = H5S.create('H5S_SCALAR');
+aid = H5A.create(sub, 'x y', 'H5T_NATIVE_DOUBLE', sid, 'H5P_DEFAULT');
+H5A.write(aid, 'H5ML_DEFAULT', 9);
+H5A.close(aid); H5S.close(sid); H5G.close(sub);
+H5G.close(gid); H5F.close(fid);
+state = warning('off', 'lbd:metaKey');
+r = lbd.load(p);
+warning(state);
+f = string(fieldnames(r.Meta));
+f = f(~cellfun(@(x) isstruct(r.Meta.(x)), cellstr(f)));
+values = cellfun(@(x) r.Meta.(x), cellstr(f));
+tc.verifyEqual(sort(values(:))', 1:6);                          % none lost
+r.Meta.T_new = 5;
+q = fullfile(tc.TestData.dir, "oddkeys2.lbd");
+r.save(q);
+info = h5info(q, '/meta');
+tc.verifyEqual(numel(info.Attributes), numel(keys) + 1);        % each key once, none renamed
+tc.verifyEqual(h5readatt(q, '/meta', 'T_new'), 5);
+for k = 1:numel(keys)
+    tc.verifyEqual(h5readatt(q, '/meta', char(keys(k))), k);
+end
+tc.verifyEqual(string({info.Groups.Name}), "/meta/my group");
+tc.verifyEqual(h5readatt(q, '/meta/my group', 'x y'), 9);
+% a field added under another field's key is refused, naming both
+f = string(fieldnames(r.Meta));
+odd = f(cellfun(@(x) isequal(r.Meta.(x), 2), cellstr(f)));        % the field read from "ünï"
+r.Meta = setfield(r.Meta, 'renamed', 0); %#ok<SFLD>
+r.MetaFromFile.renamed = r.MetaFromFile.(odd);
+tc.verifyError(@() r.save(fullfile(tc.TestData.dir, "oddkeys3.lbd")), 'lbd:metaCollision');
+end
+
+function testUnreadableLabelSkipped(tc)
+% F-106: a label that isn't a JSON list is left out with a warning; the file opens
+p = fullfile(tc.TestData.dir, "badlabel.lbd");
+d = makeSweep();
+d.Labels.Tags = "a";
+d.save(p);
+fid = H5F.open(p, 'H5F_ACC_RDWR', 'H5P_DEFAULT');
+gid = H5G.open(fid, '/labels');
+try, H5A.delete(gid, 'users'); catch, end
+H5G.close(gid); H5F.close(fid);
+h5writeatt(p, '/labels', 'users', 'Ana, Bo');
+r = tc.verifyWarning(@() lbd.load(p), 'lbd:badLabel');
+tc.verifyEqual(r.Labels.Users, strings(1, 0));
+tc.verifyEqual(r.Labels.Tags, "a");
+end
+
+function p = fileWithExtras(tc, name)
+% A file with what LBD doesn't read (/extra, another group, unknown attributes), typed metadata
+% and an axis group whose axis is stored as int32, as another program may write it.
+p = fullfile(tc.TestData.dir, name);
+d = lbd.Dataset("extras");
+d.addGroup("scan");
+d.addAxis("A", [], Group="scan");
+d.addAxis("x", [1 2 3]);
+d.addValue("y", [1 2 3], "x");
+d.addValue("f", [], "A");
+d.write(A=[1 2], f=[5 6]);
+d.Meta.k = 1;
+d.save(p);
+here = fullfile(fileparts(mfilename('fullpath')), '..', '+lbd', 'private');
+old = cd(here);
+back = onCleanup(@() cd(old));
+fid = H5F.open(p, 'H5F_ACC_RDWR', 'H5P_DEFAULT');
+closer = onCleanup(@() H5F.close(fid));
+ex = H5G.create(fid, 'extra', 'H5P_DEFAULT', 'H5P_DEFAULT', 'H5P_DEFAULT');
+lbd_write_attr(ex, 'note', "tool data");
+H5G.close(H5G.create(ex, 'deeper', 'H5P_DEFAULT', 'H5P_DEFAULT', 'H5P_DEFAULT'));
+H5G.close(ex);
+g = H5G.create(fid, 'zz_unknown_group', 'H5P_DEFAULT', 'H5P_DEFAULT', 'H5P_DEFAULT');
+lbd_write_attr(g, 'k', int64(1));
+H5G.close(g);
+lbd_write_attr(fid, 'zz_root', 1.5);
+did = H5D.open(fid, '/axes/x');  lbd_write_attr(did, 'zz_axis', int32(7));  H5D.close(did);
+did = H5D.open(fid, '/values/y'); lbd_write_attr(did, 'zz_value', "kept?"); H5D.close(did);
+gid = H5G.open(fid, '/axes/scan'); lbd_write_attr(gid, 'zz_group', uint8(1)); H5G.close(gid);
+gid = H5G.open(fid, '/meta');
+lbd_write_attr(gid, 'i8', int8(-3));
+lbd_write_attr(gid, 'f32', single(0.25));
+lbd_write_attr(gid, 'serial', intmax('uint64'));
+lbd_write_attr(gid, 'one', 5, false, 1);              % a list of one number
+lbd_write_attr(gid, 'row', [0 1 2], false, 2);        % a 1-by-3 matrix
+lbd_write_attr(gid, 'names', "a", true);              % a list of one text
+H5G.close(gid);
+H5L.delete(fid, '/axes/scan/A', 'H5P_DEFAULT');      % the group's axis as int32
+gid = H5G.open(fid, '/axes/scan');
+did = lbd_write_dataset(gid, "A", int32([1; 2]), 1, false);
+lbd_write_attr(did, 'unit', ""); lbd_write_attr(did, 'label', "A"); lbd_write_attr(did, 'zz_group_axis', [1 2]);
+H5D.close(did); H5G.close(gid);
+clear closer back
+h5create(p, '/extra/table', [2 2]);
+h5write(p, '/extra/table', [1 2; 3 4]);
+end
+
+function checkExtras(tc, q)
+tc.verifyEqual(h5read(q, '/extra/table'), [1 2; 3 4]);
+tc.verifyEqual(string(h5readatt(q, '/extra', 'note')), "tool data");
+tc.verifyEqual(h5readatt(q, '/zz_unknown_group', 'k'), int64(1));
+tc.verifyEqual(h5readatt(q, '/', 'zz_root'), 1.5);
+tc.verifyEqual(h5readatt(q, '/axes/x', 'zz_axis'), int32(7));
+tc.verifyEqual(string(h5readatt(q, '/values/y', 'zz_value')), "kept?");
+tc.verifyEqual(h5readatt(q, '/axes/scan', 'zz_group'), uint8(1));
+tc.verifyEqual(h5readatt(q, '/axes/scan/A', 'zz_group_axis'), [1; 2]);
+tc.verifyClass(h5read(q, '/axes/scan/A'), 'int32');
+info = h5info(q, '/meta');
+for a = info.Attributes'
+    switch a.Name
+        case 'i8', tc.verifyEqual(a.Value, int8(-3));
+        case 'f32', tc.verifyEqual(a.Value, single(0.25));
+        case 'serial', tc.verifyEqual(a.Value, intmax('uint64'));
+        case 'one', tc.verifyEqual(a.Dataspace.Size, 1);              % still a list
+        case 'row', tc.verifyEqual(a.Dataspace.Size, [3 1]);         % still 1-by-3 (MATLAB order)
+        case 'names', tc.verifyEqual(a.Dataspace.Type, 'simple');    % still a list
+    end
+end
+end
+
+function testLoadSaveKeepsWhatLbdDoesntRead(tc)
+% F-102 and F-104: /extra, other groups, unknown attributes and the stored types and shapes of
+% metadata survive a load -> save, also when one entry is changed
+p = fileWithExtras(tc, "extras.lbd");
+r = lbd.load(p);
+tc.verifyClass(r.Meta.i8, 'int8');
+r.Meta.k = 2;
+q = fullfile(tc.TestData.dir, "extras2.lbd");
+r.save(q);
+checkExtras(tc, q);
+tc.verifyEqual(lbd.load(q).Meta.k, 2);
+lbd.load(p).save(p);                                % saved in its own place
+checkExtras(tc, p);
+o = lbd.open(p, Mode="r+");                         % opened, saved as a copy
+o.save(fullfile(tc.TestData.dir, "extras3.lbd"));
+o.close();
+checkExtras(tc, fullfile(tc.TestData.dir, "extras3.lbd"));
+o = lbd.open(p, Mode="r+");                         % opened, saved in place
+o.Meta.k = 3;
+o.save();
+o.close();
+checkExtras(tc, p);
 end
 
 function testProgramHoldingAFileIsNamed(tc)

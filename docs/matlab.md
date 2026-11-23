@@ -295,7 +295,9 @@ Reads an `.lbd` file and returns an `lbd.Dataset`.
 
 **Warnings**:
 - `lbd:newerVersion` if the minor format version is newer.
-- `lbd:metaKey` if a meta key isn't a valid field name (it is renamed with `matlab.lang.makeValidName`).
+- `lbd:metaKey` if a meta key isn't a valid field name: it is read under a field name of its own
+  (`matlab.lang.makeValidName`, made unique when two keys would give one), and a save writes it
+  back under its own key.
 - `lbd:json` if the stored plot JSON is invalid.
 
 ```matlab
@@ -343,6 +345,32 @@ for k = 1:numel(files)
     i = lbd.info(fullfile(files(k).folder, files(k).name));
     fprintf("%s: %s\n", files(k).name, i.Title);
 end
+```
+
+## Writing while measuring: replacing a file, recovering
+
+`lbd.Writer` refuses a name that exists, as `fopen(path, "x")` would: `name.lbd`, or a
+`name.lbd.writing` left by an earlier measurement. `Mode="w"` replaces them instead: the
+finished file, or a stopped `.writing` file with its heartbeat `name.lbd.live`, removed when the
+new file is created (at the first `write`). Even with `Mode="w"` a file being measured now is
+refused, with a message saying so: its writer holds it on this computer, or its heartbeat names
+another computer and changed in the last 10 minutes.
+
+`lbd.recover(path)` makes a stopped `.writing` file into `name.lbd` and removes the `.writing`
+file and its heartbeat. With `Keep=true` it makes a copy, `name (recovered).lbd`, and leaves
+both as they are. It keeps them by itself, with the warning `lbd:elsewhere` saying why, when the
+heartbeat names another computer and changed lately: the file may still be measured there (it
+was synced here), and removing it would travel back through the sync.
+
+A program stopped while its Writer was finishing the file leaves it marked "open for writing",
+which HDF5 refuses to read. `lbd.load` then says so (`lbd:stoppedWhileFinished`), and
+`lbd.recover` clears that mark first (as HDF5's `h5clear -s` does; on a copy when the file is
+kept), with the warning `lbd:repaired`: the data in it is recovered too.
+
+<!-- no-check -->
+```matlab
+w = lbd.Writer("sweep.lbd", "Mode", "w");      % replace an earlier sweep.lbd (or Mode="w")
+lbd.recover("sweep.lbd.writing", Keep=true);    % sweep (recovered).lbd; the .writing file stays
 ```
 
 ## Checking before measuring
@@ -402,7 +430,8 @@ v = lbd.version()      % struct: package = "X.Y.Z" (the module), lbd_version = "
 | `lbd:version` | error | File's major format version is newer than supported. |
 | `lbd:newerVersion` | warning | File's minor format version is newer; some content may be ignored. |
 | `lbd:extension` | warning | Saving to a name that doesn't end in `.lbd`. |
-| `lbd:metaKey` | warning | A meta key from another language isn't a valid MATLAB field name. |
+| `lbd:metaKey` | warning | A meta key from another language isn't a valid MATLAB field name: read under a field name of its own, saved back under its key. |
+| `lbd:metaCollision` | error | Two `Meta` fields would be saved under one key. |
 | `lbd:json` | warning | Stored plot/style JSON can't be parsed; it is ignored. |
 
 ```matlab
@@ -447,6 +476,11 @@ arrives as a column vector.
 | `datetime` | ISO-8601 text | string |
 | nested struct | sub-group | struct |
 | `[]`, struct arrays, cells, objects | refused at `save` | — |
+
+**Saving a loaded file again keeps its metadata as stored**: each key (also one that isn't a
+MATLAB name), and the shape of an entry whose class and size you didn't change (a list of one
+number stays a list, a 1-by-3 matrix stays a matrix). What LBD doesn't read (`/extra`, other
+groups, unknown attributes) is written back as it was.
 
 **Integers from other languages:** Python and Julia write whole numbers as 64-bit integers, so
 `averages = 4` written in Python is `int64(4)` in MATLAB. Arithmetic with `double` then gives

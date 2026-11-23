@@ -842,6 +842,181 @@ end
     end
 end
 
+@testset "recover and replace: keep, another computer's heartbeat, a file stopped while finished (plan 23)" begin
+    mktempdir() do dir
+        function stopped(path)
+            w = LBD.Writer(path; flush_every=60)
+            add_axis!(w, "x", 1:3)
+            add_value!(w, "y"; axes="x")
+            write!(w; x=1, y=1.5)
+            LBD.abort!(w)
+            return w
+        end
+        function heartbeat(path, computer)
+            write(path * ".live", """{"lbd_live": 1, "computer": "$computer", "beat_every": 30, "longest_gap": 1.0}""")
+        end
+        # a writer stopped while finishing: the file is left flagged "open for writing" outside SWMR
+        function stopped_while_finishing(path)
+            w = stopped(joinpath(dir, "src-" * basename(path)))
+            h5open(w.writing_path, "r+") do f
+                cp(w.writing_path, path * ".writing")           # the file as a crash right now leaves it
+            end
+            rm(w.writing_path)
+            return w
+        end
+
+        # F-107: the Writer's description is set with the Dataset's checks and conversions
+        w = LBD.Writer(joinpath(dir, "props.lbd"))
+        w.meta = Dict{String,Any}("k" => 1.0)
+        @test w.meta isa LBD.OrderedDict{String,Any} && w.meta["k"] == 1.0
+        w.plot = Dict("kind" => "curve")
+        @test w.plot["kind"] == "curve"
+        @test_throws LBDError (w.style_name = "")
+        @test_throws LBDError (w.plot = 5)
+        @test_throws LBDError (w.meta = 5)
+
+        # F-108: keep=true leaves the .writing file and its heartbeat, the copy is "(recovered)"
+        p = joinpath(dir, "kept.lbd")
+        w = stopped(p)
+        @test isfile(p * ".live")
+        out = recover(p * ".writing"; keep=true)
+        @test out == joinpath(dir, "kept (recovered).lbd")
+        @test isfile(p * ".writing") && isfile(p * ".live") && !isfile(p)
+        @test LBD.load(out)["y"].data[1] == 1.5 && LBD.load(out).id == w.id
+
+        # a heartbeat of another computer, changed lately: kept, and said why
+        p = joinpath(dir, "elsewhere.lbd")
+        stopped(p)
+        heartbeat(p, "OTHER-PC")
+        out = @test_logs (:warn, r"measured on OTHER-PC.*kept") recover(p * ".writing")
+        @test out == joinpath(dir, "elsewhere (recovered).lbd") && isfile(p * ".writing") && isfile(p * ".live")
+        # this computer's own heartbeat: a crash here, removed as before
+        heartbeat(p, gethostname())
+        @test recover(p * ".writing") == p && !isfile(p * ".writing") && !isfile(p * ".live")
+
+        # F-100: stopped while being finished: readers say so, recover repairs it
+        p = joinpath(dir, "finishing.lbd")
+        w = stopped_while_finishing(p)
+        @test LBD.being_finished(p * ".writing")
+        e = try LBD.load(p * ".writing"; quiet=true); nothing catch x; x end
+        @test e isa LBDError && occursin("was being finished when its program stopped", e.msg) &&
+              occursin("LBD.recover", e.msg)
+        kept = @test_logs (:warn, r"open for writing") recover(p * ".writing"; keep=true)
+        @test LBD.being_finished(p * ".writing")              # kept as it was: a copy was repaired
+        @test LBD.load(kept)["y"].data[1] == 1.5
+        out = @test_logs (:warn, r"open for writing") recover(p * ".writing")
+        @test out == p && !isfile(p * ".writing")
+        r = LBD.load(p)
+        @test r["y"].data[1] == 1.5 && isnan(r["y"].data[3]) && r.id == w.id
+        @test LBD.lookup3(UInt8[]) == 0xdeadbeef                # the hash HDF5 uses, checked on known values
+        @test LBD.lookup3(Vector{UInt8}("Four score and seven years ago")) == 0x17770551
+
+        # R-1: mode "x" (the default) refuses an existing file and names the way out
+        p = joinpath(dir, "again.lbd")
+        stopped(p)
+        recover(p * ".writing")
+        e = try LBD.Writer(p); nothing catch x; x end
+        @test e isa LBDError && occursin("exists; use mode=\"w\" to replace it", e.msg)
+        @test_throws LBDError LBD.Writer(p; mode="a")
+        # "w" over a finished file
+        w = LBD.Writer(p; mode="w", flush_every=60)
+        add_axis!(w, "x", 1:2)
+        add_value!(w, "z"; axes="x")
+        @test isfile(p)                                  # replaced only when the new file is made
+        write!(w; x=1, z=7.0)
+        @test !isfile(p)
+        write!(w; x=2, z=8.0)
+        @test close(w) == p && LBD.load(p)["z"].data == [7.0, 8.0] && !haskey(LBD.load(p).values, "y")
+        # "w" over a stopped .writing file with its heartbeat
+        q = joinpath(dir, "stopped.lbd")
+        stopped(q)
+        @test isfile(q * ".writing") && isfile(q * ".live")
+        w = LBD.Writer(q; mode="w", flush_every=60)
+        add_axis!(w, "x", 1:1)
+        add_value!(w, "z"; axes="x")
+        write!(w; x=1, z=3.0)
+        @test close(w) == q && LBD.load(q)["z"].data == [3.0] && !isfile(q * ".writing") && !isfile(q * ".live")
+        # "w" refused for a file being measured: here (its writer holds it), or elsewhere (a fresh heartbeat)
+        m = joinpath(dir, "measuring.lbd")
+        running = LBD.Writer(m; flush_every=60)
+        add_axis!(running, "x", 1:2)
+        add_value!(running, "y"; axes="x")
+        write!(running; x=1, y=1.0)
+        e = try LBD.Writer(m; mode="w"); nothing catch x; x end
+        @test e isa LBDError && occursin("being measured now", e.msg) && occursin("mode=\"w\"", e.msg)
+        close(running; stopped=true)
+        o = joinpath(dir, "other.lbd")
+        stopped(o)
+        heartbeat(o, "OTHER-PC")
+        e = try LBD.Writer(o; mode="w"); nothing catch x; x end
+        @test e isa LBDError && occursin("measured on OTHER-PC", e.msg) && occursin("mode=\"w\"", e.msg)
+        @test isfile(o * ".writing") && isfile(o * ".live")
+    end
+end
+
+@testset "load → save keeps what LBD doesn't read: /extra, other groups, unknown attributes (plan 23)" begin
+    mktempdir() do dir
+        p = joinpath(dir, "extras.lbd")
+        d = LBD.Dataset("extras")
+        add_group!(d, "scan")
+        add_axis!(d, "A"; group="scan")
+        add_axis!(d, "x", [1.0, 2.0, 3.0])
+        add_value!(d, "y", [1.0, 2.0, 3.0], "x")
+        add_value!(d, "f"; axes=["A"])
+        write!(d; A=[1.0, 2.0], f=[5.0, 6.0])
+        d.meta["k"] = 1
+        LBD.save(p, d)
+        h5open(p, "r+") do f
+            ex = create_group(f, "extra")
+            LBD.write_str_attr(ex, "note", "tool data")
+            write_dataset(ex, "table", [1.0 2.0; 3.0 4.0])
+            create_group(ex, "deeper")["n"] = Int32[7, 8]
+            attributes(create_group(f, "zz_unknown_group"))["k"] = 1
+            attributes(f)["zz_root"] = 1.5
+            attributes(f["axes/x"])["zz_axis"] = Int32(7)
+            LBD.write_str_attr(f["values/y"], "zz_value", "kept?")
+            attributes(f["axes/scan"])["zz_group"] = UInt8(1)
+            attributes(f["axes/scan/A"])["zz_group_axis"] = [1.0, 2.0]
+        end
+        function check(q)
+            h5open(q, "r") do f
+                @test read(f["extra/table"]) == [1.0 2.0; 3.0 4.0]
+                @test read(f["extra/deeper/n"]) == Int32[7, 8]
+                @test read_attribute(f["extra"], "note") == "tool data"
+                @test read_attribute(f["zz_unknown_group"], "k") == 1
+                @test read_attribute(f, "zz_root") === 1.5
+                @test read_attribute(f["axes/x"], "zz_axis") === Int32(7)
+                @test read_attribute(f["values/y"], "zz_value") == "kept?"
+                @test read_attribute(f["axes/scan"], "zz_group") === UInt8(1)
+                @test read_attribute(f["axes/scan/A"], "zz_group_axis") == [1.0, 2.0]
+            end
+        end
+        r = LBD.load(p)
+        r.meta["k"] = 2                                   # a change of one entry keeps the rest
+        q = joinpath(dir, "extras2.lbd")
+        LBD.save(q, r)
+        check(q)
+        @test LBD.load(q).meta["k"] == 2
+        LBD.save(p, LBD.load(p))                          # saved in its own place
+        check(p)
+        o = LBD.open(p; mode="r+")                        # opened, saved as a copy
+        LBD.save(joinpath(dir, "extras3.lbd"), o)
+        close(o)
+        check(joinpath(dir, "extras3.lbd"))
+        LBD.open(p; mode="r+") do o2                      # opened, saved in place
+            o2.meta["k"] = 3
+            LBD.save(o2)
+        end
+        check(p)
+        # read without it (LBD.info): a save says what it leaves out
+        i = LBD.info(p)
+        for v in values(i.values)
+            v.data = zeros(v.shape...)
+        end
+        @test_logs (:warn, r"/extra isn't saved") match_mode=:any LBD.save(joinpath(dir, "extras4.lbd"), i)
+    end
+end
+
 @testset "LBD.open: read only what is needed" begin
     dir = mktempdir()
     function big()

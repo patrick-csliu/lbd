@@ -1,5 +1,6 @@
-function val = lbd_read_attr(loc, name)
-% Read one attribute. Strings become MATLAB strings; arrays use logical order.
+function [val, nd] = lbd_read_attr(loc, name)
+% Read one attribute. Strings become MATLAB strings; arrays use logical order. ND: the number of
+% dimensions it is stored with (0 for a scalar), so it can be written back the same way.
 a = H5A.open(loc, char(name));
 c = onCleanup(@() H5A.close(a));
 t = H5A.get_type(a);
