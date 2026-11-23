@@ -531,6 +531,18 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   drawn as before. Before, a 1 GB map with a 0.5 GB maximum took 2 minutes and 5.7 GB.
 - **Parts of other files kept in memory no longer block a read**: they are a cache, so they are
   dropped first, and a message about the maximum counts only memory that can't be freed.
+- **Odd requests are answered with their reason, never "This is a bug"** (every route walked with
+  odd input, in a test): a session token with other than ASCII characters is a wrong token (403);
+  a path or name with a NUL character is refused saying so (400); a label kind that isn't
+  project, users or tags, and a missing-labels entry without its folder, name the field; a
+  recover or trash that fails for a known reason (no trash on that drive, the folder read-only)
+  says it and that nothing changed (409, was 500).
+- **A settings file with a section that isn't an object** (`"library": [1]`, from editing by hand)
+  says "settings.json: 'library' must be an object …; fix or delete the file", as other mistakes
+  there do; before, every request answered "This is a bug".
+- **`lbd-view` starts a viewer when its "running viewer" record is unusable** (`server.json` of
+  another shape: `null`, a list, a port that isn't a number). Before, every start ended with a
+  traceback until the file was deleted, and from Explorer nothing happened at all.
 
 **Documentation**
 

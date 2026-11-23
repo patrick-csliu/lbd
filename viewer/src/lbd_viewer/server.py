@@ -23,7 +23,7 @@ import threading
 import time
 import warnings
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
+from typing import Any, Dict, Iterator, List, Literal, Optional, Set, Tuple
 
 import matplotlib
 
@@ -34,7 +34,7 @@ from fastapi import Body, FastAPI, HTTPException, Query, Request  # noqa: E402
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 from starlette.concurrency import run_in_threadpool  # noqa: E402
-from pydantic import BaseModel, ConfigDict  # noqa: E402
+from pydantic import BaseModel, ConfigDict, model_validator  # noqa: E402
 
 import lbd  # noqa: E402
 from lbd.plot import render as rnd  # noqa: E402
@@ -108,6 +108,22 @@ class _DocsApp:
         if d != self._dir:
             self._dir, self._static = d, StaticFiles(directory=d, html=True)
         await self._static(scope, receive, send)
+
+
+# A path or name with a NUL character (F-401): no file system has one, and Python refuses it with
+# a ValueError deep inside. Refused up front, saying so.
+NUL_TEXT = ("a NUL character (code 0) isn't allowed in a path or name: no file can have it; check where the text "
+            "came from")
+
+
+def _has_nul(x: Any) -> bool:
+    if isinstance(x, str):
+        return "\x00" in x
+    if isinstance(x, dict):
+        return any(_has_nul(k) or _has_nul(v) for k, v in x.items())
+    if isinstance(x, (list, tuple)):
+        return any(_has_nul(v) for v in x)
+    return False
 
 
 class AppState:
@@ -230,6 +246,8 @@ class AppState:
             self._library.wake()
 
     def open_file(self, path: str) -> str:
+        if "\x00" in path:
+            raise HTTPException(400, NUL_TEXT)
         p = Path(path).expanduser().resolve()
         if not p.is_file():
             raise FileNotFoundError(path)
@@ -240,6 +258,8 @@ class AppState:
         """Resolve `path` and make sure it is inside a root folder or was opened explicitly."""
         if not path:
             raise HTTPException(400, "missing path")
+        if "\x00" in path:
+            raise HTTPException(400, NUL_TEXT)
         p = Path(path).expanduser().resolve()
         if _key(p) in self.opened:
             return p
@@ -317,6 +337,13 @@ class _Body(BaseModel):
     # An unknown field is a client bug (e.g. a typo); reject it instead of ignoring it.
     model_config = ConfigDict(extra="forbid")
 
+    @model_validator(mode="before")
+    @classmethod
+    def _no_nul(cls, data: Any) -> Any:
+        if _has_nul(data):
+            raise ValueError(NUL_TEXT)
+        return data
+
 
 class PathBody(_Body):
     path: str
@@ -328,7 +355,7 @@ class RenameBody(_Body):
 
 
 class LabelKindBody(_Body):
-    kind: str                                # "project", "users" or "tags"
+    kind: Literal["project", "users", "tags"]
 
 
 class LabelCreateBody(LabelKindBody):
@@ -404,8 +431,16 @@ class ChooseBody(_Body):
     preset: Optional[str] = None
 
 
+class MissingEntry(BaseModel):
+    """A label entry whose file is missing, as GET /api/library/missing lists it (its other keys kept)."""
+    model_config = ConfigDict(extra="allow")
+    folder: str
+    id: Optional[str] = None
+    name: Optional[str] = None
+
+
 class MissingBody(_Body):
-    entry: Dict[str, Any]
+    entry: MissingEntry
     path: Optional[str] = None               # None: discard the labels
 
 
@@ -641,6 +676,8 @@ def viewer_log(settings_dir: Path) -> Path:
 
 def canonical(path: str) -> str:
     """One spelling per file, so the page rules never see one file as two."""
+    if "\x00" in path:
+        raise HTTPException(400, NUL_TEXT)
     return str(Path(path).expanduser().resolve())
 
 
@@ -1072,8 +1109,12 @@ def create_app(state: AppState) -> FastAPI:
             if host not in ("127.0.0.1", "localhost"):
                 return JSONResponse({"detail": "bad host"}, status_code=403)
         if request.url.path.startswith("/api/"):
-            if not secrets.compare_digest(request.headers.get("x-lbd-token", ""), state.token):
+            # compared as bytes: a header with other than ASCII is just a wrong token (F-400)
+            given = request.headers.get("x-lbd-token", "").encode("utf-8", "surrogateescape")
+            if not secrets.compare_digest(given, state.token.encode("utf-8")):
                 return JSONResponse({"detail": "missing or wrong session token; reopen the viewer"}, status_code=403)
+            if "\x00" in request.url.path or b"%00" in request.scope.get("query_string", b""):
+                return JSONResponse({"detail": NUL_TEXT}, status_code=400)
         if request.headers.get("x-lbd-try-anyway") == "1":
             # "Try anyway" (20.7, 20.9): this request may read more than the free memory
             with memory.permitted():
@@ -1461,9 +1502,9 @@ def create_app(state: AppState) -> FastAPI:
     def library_missing_resolve(body: MissingBody):
         """Point missing labels to a file (`path`), or discard them (no path)."""
         path = str(state.check_allowed(body.path)) if body.path else None
-        if body.entry.get("folder"):
-            state.check_allowed(body.entry["folder"])
-        return {"notes": _labels_call(lambda: library_labels.resolve_missing(state.library, body.entry, path))}
+        entry = body.entry.model_dump()
+        state.check_allowed(entry["folder"])
+        return {"notes": _labels_call(lambda: library_labels.resolve_missing(state.library, entry, path))}
 
     @app.get("/api/library/same")
     def library_same(path: str = Query(...)):
@@ -2434,7 +2475,10 @@ def create_app(state: AppState) -> FastAPI:
         except lbd.LBDError as e:
             raise HTTPException(409, str(e))
         except OSError as e:
-            raise HTTPException(500, f"{p.name} couldn't be recovered: {e}")
+            # a known, explainable failure (the disk, permissions, the file in use): not a bug (F-401)
+            raise HTTPException(409, f"{p.name} couldn't be recovered ({e.strerror or e}); nothing was changed. "
+                                     "Check that the folder can be written and the file isn't open elsewhere, "
+                                     "then try again.")
         if copy:
             if _key(p) in state.opened:
                 state.opened.add(_key(new))
@@ -2473,8 +2517,8 @@ def create_app(state: AppState) -> FastAPI:
             raise HTTPException(400, str(e))
         except FileNotFoundError as e:
             raise HTTPException(404, str(e))
-        except OSError as e:
-            raise HTTPException(500, str(e))
+        except OSError as e:                          # no trash for it, or in use: the file stays (F-401)
+            raise HTTPException(409, str(e))
         state.pages.broadcast("trashed", path=str(p))
         state.catalog.forget_preview([f"path:{p}"] + ([f"id:{ident}"] if ident and others == 0 else []))
         if state._previews is not None:

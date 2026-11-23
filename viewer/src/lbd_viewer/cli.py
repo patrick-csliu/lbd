@@ -53,14 +53,22 @@ def _api(port: int, token: str, method: str, path: str, body: Optional[dict] = N
 
 
 def _running_server() -> Optional[dict]:
-    """The lock file of a viewer that is running and answering, else None."""
+    """The lock file of a viewer that is running and answering, else None. A record that can't be
+    used (missing, damaged, of another shape: F-406) means no viewer is running: a new one starts
+    and writes a good record."""
     try:
         info = json.loads(lock_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not (isinstance(info, dict) and isinstance(info.get("port"), int) and not isinstance(info["port"], bool)
+            and 0 < info["port"] <= 65535 and isinstance(info.get("token"), str) and info["token"].isascii()):
+        return None
+    try:
         pong = _api(info["port"], info["token"], "GET", "/api/ping", timeout=1.5)
-        if pong.get("app") == "lbd-viewer":
-            return info
-    except (OSError, ValueError, KeyError):
-        pass
+    except Exception:                                  # noqa: BLE001 - whatever answers there (or not), it isn't ours
+        return None
+    if isinstance(pong, dict) and pong.get("app") == "lbd-viewer":
+        return info
     return None
 
 

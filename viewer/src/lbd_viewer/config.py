@@ -191,29 +191,40 @@ class Config:
         if theme not in THEMES:
             raise ConfigError(f"{self.settings_path}: 'theme' must be one of {', '.join(THEMES)}, "
                               f"not {theme!r}; fix or delete the file")
-        library = {**LIBRARY_DEFAULTS, **(data.get("library") or {})}
+        def section(name: str) -> Dict[str, Any]:
+            """A section of settings: an object, or absent (F-403: a list or text there is said)."""
+            value = data.get(name)
+            if value is None:
+                return {}
+            if not isinstance(value, dict):
+                raise ConfigError(f"{self.settings_path}: '{name}' must be an object ({{...}}), not "
+                                  f"{type(value).__name__ if not isinstance(value, str) else 'text'}; "
+                                  "fix or delete the file")
+            return value
+
+        library = {**LIBRARY_DEFAULTS, **section("library")}
         try:
             library = _check_library(library)
         except ConfigError as e:
             raise ConfigError(f"{self.settings_path}: {e}; fix or delete the file") from None
         try:
-            memory = _check_memory({**MEMORY_DEFAULTS, **(data.get("memory") or {})})
+            memory = _check_memory({**MEMORY_DEFAULTS, **section("memory")})
         except ConfigError as e:
             raise ConfigError(f"{self.settings_path}: {e}; fix or delete the file") from None
         try:
-            measurements = _check_measurements({**MEASUREMENTS_DEFAULTS, **(data.get("measurements") or {})})
+            measurements = _check_measurements({**MEASUREMENTS_DEFAULTS, **section("measurements")})
         except ConfigError as e:
             raise ConfigError(f"{self.settings_path}: {e}; fix or delete the file") from None
         try:
-            explore = _check_explore({**EXPLORE_DEFAULTS, **(data.get("explore") or {})})
+            explore = _check_explore({**EXPLORE_DEFAULTS, **section("explore")})
         except ConfigError as e:
             raise ConfigError(f"{self.settings_path}: {e}; fix or delete the file") from None
         try:
-            updates = _check_updates({**UPDATES_DEFAULTS, **(data.get("updates") or {})})
+            updates = _check_updates({**UPDATES_DEFAULTS, **section("updates")})
         except ConfigError as e:
             raise ConfigError(f"{self.settings_path}: {e}; fix or delete the file") from None
         try:
-            display = _check_display({"screens": {}, **(data.get("display") or {})})
+            display = _check_display({"screens": {}, **section("display")})
         except ConfigError as e:
             raise ConfigError(f"{self.settings_path}: {e}; fix or delete the file") from None
         # The first start's questions (18.8): asked until answered. Settings from before them with

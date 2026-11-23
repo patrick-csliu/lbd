@@ -442,7 +442,7 @@ def test_trash_failure_keeps_the_file(client, data_dir, monkeypatch):
         raise OSError("no recycle bin on this drive")
     monkeypatch.setattr(server.files.send2trash, "send2trash", no_trash)
     r = client.post("/api/file/trash", json={"path": str(data_dir / "curve.lbd")})
-    assert r.status_code == 500 and "not deleted" in r.json()["detail"]
+    assert r.status_code == 409 and "not deleted" in r.json()["detail"]      # said, not "a bug" (F-401)
     assert (data_dir / "curve.lbd").is_file()
 
 

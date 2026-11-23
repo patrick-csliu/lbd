@@ -20,14 +20,21 @@ one, it answers 404 with a page that explains how to build it.
 
 **Errors** are returned as `{"detail": "<message>"}` with status:
 - 400: invalid input, a file that isn't LBD, a render problem, an invalid style (including an
-  unknown setting), a broken settings file;
-- 403: missing token, wrong host, or a path outside the allowed folders;
+  unknown setting), a broken settings file (also a section of it that isn't an object), a path or
+  name with a NUL character; a figure that took longer than 60 s to draw (stopped: "This took too
+  long to draw …"); a read over the maximum set in Settings → Memory;
+- 403: missing or wrong token (any header that isn't the session's, also one with other than
+  ASCII), wrong host, or a path outside the allowed folders;
 - 404: not found (also: a folder that isn't in the list, a path that isn't a file or folder);
 - 409: a dialog is already open; a file that is being moved between pages; a view saved over a
   file that changed since the page loaded it; a page rule refused (see [Pages](#pages)); a file
   being measured (`name.lbd.writing`) asked for the Figure page (acquire, render, export, moving
   tabs) or for a change LBD doesn't make to it (rename, trash, save a view, …);
+- 409 also: a read needing more than the free memory, with `ask: {need, free}` (the page asks
+  Try anyway and sends the request again with `X-LBD-Try-Anyway: 1`); a recover or trash that
+  failed for a known reason (the disk, permissions, no trash there; the file stays as it was);
 - 501: no system dialog here;
+- 503: every drawing process busy with other figures for 60 s (try again);
 - 422: a request body with a missing field, a wrong type or an **unknown field** (bodies are
   strict, so a typo in a field name is an error instead of being ignored).
 
@@ -74,8 +81,8 @@ Every page gets `settings_changed` for these. 400 if none is given or a value is
 | `GET /api/search` | `?root=&q=` | `{root, query, results: [{path, rel, type, size, mtime}], truncated, errors: [{path, error}]}`: recursive, case-insensitive substring of the relative path, up to 500 results; folders or files that couldn't be read are in `errors`. 404 if `root` isn't a folder. |
 | `POST /api/reveal` | `{path}` | `{ok}`. Opens the system file manager with the file selected (a folder: opens it). |
 | `POST /api/file/rename` | `{path, name}` | `{path}`: the new path, in the same folder. Only data, style and image files. 400 for a folder, another kind of file, a name with `/` or `\`, or a changed extension; 409 if the name exists or the file is being moved between pages; 404 if the file is missing. Every page gets a `renamed` event. |
-| `POST /api/file/recover` | `{path}` | `{path}`: the `.lbd` file made (`lbd.recover`) from a file whose measurement stopped before finishing (`name.lbd.writing`). 400 for another file; 409 while it is still being written. Every page gets a `renamed` event. |
-| `POST /api/file/trash` | `{path}` | `{ok}`. Moves the file to the Recycle Bin / Trash (`send2trash`); never deletes permanently. 400, 404 and 409 as rename; 500 if the system has no trash for it (the file stays). Every page gets a `trashed` event. |
+| `POST /api/file/recover` | `{path}` | `{path}`: the `.lbd` file made (`lbd.recover`) from a file whose measurement stopped before finishing (`name.lbd.writing`). 400 for another file; 409 while it is still being written, or when it couldn't be done (the reason; nothing changed). Every page gets a `renamed` event. |
+| `POST /api/file/trash` | `{path}` | `{ok}`. Moves the file to the Recycle Bin / Trash (`send2trash`); never deletes permanently. 400, 404 and 409 as rename; 409 also if the system has no trash for it (the file stays). Every page gets a `trashed` event. |
 
 ## Library
 
