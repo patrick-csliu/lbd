@@ -2,6 +2,11 @@ function read_live(path)
 % Read a measurement while it is written (tests/crosslang/README.md, "Reading while measuring").
 path = string(path);
 writing = path + ".writing";
+% Warm up before saying "ready": MATLAB's first lbd.load (classes, HDF5) can take longer than the
+% whole measurement on a busy computer, and then no read would see it grow.
+warmup = tempname + ".lbd";
+w = lbd.Dataset("warm-up"); w.addAxis("t", [1 2 3]); w.addValue("v", [1 2 3], "t"); w.save(warmup);
+lbd.load(warmup); delete(warmup);
 fclose(fopen(fullfile(fileparts(path), "ready-matlab"), 'w'));
 started = tic;
 while ~isfile(writing) && ~isfile(path)
@@ -14,11 +19,13 @@ state = warning('off', 'lbd:writing');
 restore = onCleanup(@() warning(state));
 rows = [];
 failures = 0;
+lastError = "";                            % said when no read succeeded, so a refusal isn't hidden
 while isfile(writing)
     try
         d = lbd.load(writing);
     catch err                              % opened before SWMR started, or renamed meanwhile
         failures = failures + 1;
+        lastError = string(err.identifier) + ": " + string(err.message);
         if failures > 50 && isfile(writing), rethrow(err); end
         pause(0.05);
         continue
@@ -30,7 +37,8 @@ end
 n = check(lbd.load(path), true);
 growing = rows(rows > 0 & rows < n);
 if numel(growing) < 2
-    error('crosslang:live', 'only %d live reads; the measurement wasn''t seen while it grew', numel(rows));
+    error('crosslang:live', 'only %d live reads; the measurement wasn''t seen while it grew (last refusal: %s)', ...
+        numel(rows), lastError);
 end
 fprintf('  matlab read a Python measurement live: %d reads, %d ... %d rows, then %d: OK\n', ...
     numel(rows), min(growing), max(growing), n);
