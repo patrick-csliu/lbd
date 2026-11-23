@@ -83,6 +83,8 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
   // the preset as stored (only what differs from the built-in values) and as being edited
   const [saved, setSaved] = useState<JsonObject | null>(null);
   const [working, setWorking] = useState<JsonObject | null>(null);
+  // what a newer LBD wrote into the preset that this one can't use: shown, never edited, kept on save
+  const [kept, setKept] = useState<JsonObject>({});
   const [version, setVersion] = useState<string | null>(null);
   const [elsewhere, setElsewhere] = useState<"changed" | "deleted" | null>(null);
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
@@ -125,11 +127,13 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
   const load = useCallback(
     async (name: string) => {
       const s = await api.style(name);
-      setSaved(s.preset);
-      setWorking(s.preset);
+      setSaved(s.known);
+      setWorking(s.known);
+      setKept(s.kept);
       setVersion(s.version);
       setElsewhere(null);
-      s.warnings.forEach((w) => toast(w, "warning"));     // e.g. a preset from a newer LBD (bug 11)
+      // a preset from a newer LBD (bug 11): its settings this LBD can't use are shown below the form
+      s.warnings.forEach((w) => toast(w, "warning"));
     },
     [toast],
   );
@@ -153,8 +157,9 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
       .then((s) => {
         if (s.version === version) return;
         if (!dirtyRef.current) {
-          setSaved(s.preset);
-          setWorking(s.preset);
+          setSaved(s.known);
+          setWorking(s.known);
+          setKept(s.kept);
           setVersion(s.version);
           setElsewhere(null);
         } else setElsewhere("changed");
@@ -298,8 +303,9 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
       await reloadList();
       if (!sameName) setSelected(name);
       else {
-        setSaved(s.preset);
-        setWorking(s.preset);
+        setSaved(s.known);
+        setWorking(s.known);
+        setKept(s.kept);
         setVersion(s.version);
         setElsewhere(null);
         dirtyRef.current = false;
@@ -605,6 +611,16 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
             <p className="muted small">
               {n ? `${n} setting${n === 1 ? " differs" : "s differ"} from LBD's built-in values.` : "All settings are LBD's built-in values."}
             </p>
+            {Object.keys(kept).length > 0 && (
+              <section className="kept-settings" aria-label="Settings kept from a newer LBD">
+                <h3>Kept from a newer LBD</h3>
+                <p className="muted small">
+                  This preset has settings this version of LBD doesn't know or can't use (a newer LBD wrote them). They aren't
+                  drawn here, and Save, Export and Import keep them unchanged.
+                </p>
+                <pre className="kept-json">{JSON.stringify(kept, null, 2)}</pre>
+              </section>
+            )}
           </div>
 
           <div className="styles-preview sticky-preview">

@@ -790,7 +790,12 @@ export interface StyleEntry {
 
 export interface StyleDetail {
   name: string;
+  /** the preset as stored */
   preset: JsonObject;
+  /** the part of it this LBD can use: what the Styles page edits */
+  known: JsonObject;
+  /** what a newer LBD wrote that this one can't use: shown read-only, kept by Save and Export */
+  kept: JsonObject;
   resolved: JsonObject;
   /** Changes whenever the preset's file changes; null when not stored (an unchanged built-in). */
   version: string | null;

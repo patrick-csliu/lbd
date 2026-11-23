@@ -1407,6 +1407,11 @@ button.link.warn-link { color: #9a6700; font-size: 12px; }
 /* The Styles page's form (StylesPage.tsx): the shared StyleForm, flowing with the page */
 .styles-form .style-form-body { overflow: visible; padding: 6px 0 12px; }
 .styles-form .style-form-bar { padding: 8px 0; position: sticky; top: 0; background: var(--bg); z-index: 2; }
+/* settings a newer LBD wrote that this one can't use: shown read-only (plan 23, F-700) */
+.kept-settings { margin: 8px 0 12px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--warn-soft); }
+.kept-settings h3 { margin: 0 0 4px; font-size: 13px; }
+.kept-settings p { margin: 0 0 6px; }
+.kept-json { margin: 0; padding: 6px 8px; font-family: var(--mono); font-size: 12px; background: var(--panel); border-radius: 4px; overflow-x: auto; max-height: 240px; }
 
 /* Files saved with a preset (StyleUsers.tsx) */
 .style-users { padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }

@@ -163,6 +163,16 @@ def test_the_writer_saves_the_style_whole(tmp_path):
 
 def test_an_unreadable_saved_style_falls_back_with_a_warning(tmp_path):
     p = saved(tmp_path)
-    lbd.set_plot(p, style_base={"figure": {"width_mm": -5}})
+    # values that don't fit together (no one setting to leave out): the whole saved style
+    lbd.set_plot(p, style_base={"figure": {"width_mm": 70}, "quantities": {"v": {"vmin": 2, "vmax": 1}}})
     with pytest.warns(StyleWarning, match="the style saved in the file can't be used"):
         assert width(lp.plot(p)) == 91              # the preset named by the file
+
+
+def test_a_value_this_version_cant_take_is_left_out_of_the_saved_style(tmp_path):
+    """F-203: one value a newer LBD may write is left out, naming it; the rest of the saved style stays."""
+    p = saved(tmp_path)
+    lbd.set_plot(p, style_base={"figure": {"width_mm": 70, "axes": {"legend": {"location": "outside left"}}}})
+    with pytest.warns(StyleWarning) as rec:
+        assert width(lp.plot(p)) == 70
+    assert any("figure.axes.legend.location" in str(w.message) for w in rec)

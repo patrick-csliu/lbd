@@ -220,3 +220,89 @@ def test_version_changes_when_the_preset_changes(store):
     v1 = store.version("paper")
     store.save("paper", {"figure": {"width_mm": 91, "height_mm": 50}})
     assert v1 and store.version("paper") != v1
+
+
+# ---- settings from a newer LBD: kept, never dropped (plan 23, F-202, F-203, F-700, F-701) -------
+
+NEWER = {"lbd_style": 2, "figure": {"width_mm": 90, "future_knob": 3,
+                                    "axes": {"legend": {"location": "outside left"}}},
+         "future_section": {"a": 1},
+         "rcparams": {"xtick.major.pad": 2, "axes.newer_mpl_key": 5}}
+NEWER_KEPT = {"figure": {"future_knob": 3, "axes": {"legend": {"location": "outside left"}}},
+              "future_section": {"a": 1}, "rcparams": {"axes.newer_mpl_key": 5}}
+
+
+def _write_newer(store, name="newer"):
+    store.dir.mkdir(parents=True, exist_ok=True)
+    (store.dir / f"{name}.lbd.json").write_text(json.dumps(NEWER), encoding="utf-8")
+
+
+def test_a_newer_value_of_a_known_setting_is_left_out_with_a_warning(store):
+    """F-203: a value this version can't take (a newer LBD's choice) doesn't make the preset unusable."""
+    _write_newer(store)
+    with pytest.warns(StyleWarning) as rec:
+        s = store.style("newer")
+    text = " ".join(str(w.message) for w in rec)
+    assert "figure.axes.legend.location" in text and "future_section" in text
+    assert "rcparams.axes.newer_mpl_key" in text
+    assert s.figure.width_mm == 90 and s.figure.axes.legend.location == "best"
+    assert s.rcparams == {"xtick.major.pad": 2}
+
+
+def test_typed_input_still_refuses_a_value_it_cant_take(store):
+    with pytest.raises(StyleError, match="location"):
+        store.save("x", {"figure": {"axes": {"legend": {"location": "outside left"}}}})
+
+
+def test_kept_names_what_this_lbd_cant_use(store):
+    _write_newer(store)
+    assert store.kept("newer") == NEWER_KEPT
+    assert store.kept("default") == {}
+
+
+def test_saving_keeps_newer_values_and_rcparams(store):
+    """F-202 and F-203: a save here writes back every part this LBD can't use."""
+    _write_newer(store)
+    stored = store.save("newer", {"figure": {"width_mm": 120}, "rcparams": {"xtick.major.pad": 2}})
+    assert stored["figure"]["width_mm"] == 120
+    assert stored["figure"]["future_knob"] == 3
+    assert stored["figure"]["axes"]["legend"]["location"] == "outside left"
+    assert stored["future_section"] == {"a": 1}
+    assert stored["rcparams"] == {"xtick.major.pad": 2, "axes.newer_mpl_key": 5}
+
+
+def test_saving_the_preset_as_stored_works(store):
+    """F-700: a client that sends the stored preset back whole (unknown parts included) can save."""
+    _write_newer(store)
+    sent = json.loads(json.dumps(NEWER))
+    sent["figure"]["width_mm"] = 100
+    stored = store.save("newer", sent)
+    assert stored["figure"]["width_mm"] == 100 and stored["future_section"] == {"a": 1}
+    assert stored["figure"]["axes"]["legend"]["location"] == "outside left"
+
+
+def test_a_value_set_here_replaces_the_kept_one(store):
+    _write_newer(store)
+    stored = store.save("newer", {"figure": {"axes": {"legend": {"location": "upper left"}}}})
+    assert stored["figure"]["axes"]["legend"]["location"] == "upper left"
+    assert stored["figure"]["future_knob"] == 3
+
+
+def test_a_new_unknown_setting_is_still_refused(store):
+    _write_newer(store)
+    with pytest.raises(StyleError, match="future_knob"):
+        store.save("newer", {"figure": {"future_knob": 4}})     # not what the file holds: a typo here
+
+
+def test_import_keeps_what_this_lbd_cant_use_with_a_warning(store):
+    """F-701: a style file from a newer LBD imports; what this version can't use is kept."""
+    with pytest.warns(StyleWarning, match="future_section"):
+        store.import_file("imported", NEWER)
+    assert store.kept("imported") == NEWER_KEPT
+    assert store.preset("imported")["figure"]["width_mm"] == 90
+
+
+def test_import_with_overwrite_replaces_the_old_kept_part(store):
+    _write_newer(store)
+    store.import_file("newer", {"figure": {"width_mm": 70}}, overwrite=True)
+    assert store.kept("newer") == {}

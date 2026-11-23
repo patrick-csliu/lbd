@@ -272,8 +272,10 @@ def test_style_export_import_roundtrip(client, data_dir, tmp_path):
     # refuses to overwrite silently, and refuses bad files
     assert client.post("/api/styles/import", json={"name": "thesis", "content": full}).status_code == 400
     assert client.post("/api/styles/import", json={"name": "x", "content": "{not json"}).status_code == 400
-    assert client.post("/api/styles/import", json={"name": "x", "content": {"figure": {"dpi": -5}}}) \
-        .status_code == 400
+    # a value this version can't take (a newer LBD's?) is left out with a warning and kept (F-701)
+    r = client.post("/api/styles/import", json={"name": "x", "content": {"figure": {"dpi": -5}}})
+    assert r.status_code == 200 and any("figure.dpi" in w for w in r.json()["warnings"])
+    assert r.json()["kept"] == {"figure": {"dpi": -5}} and r.json()["resolved"]["figure"]["dpi"] == 600
 
 
 def test_style_export_mplstyle(client):

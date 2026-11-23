@@ -633,6 +633,16 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   `d.lbd` first and the measurement's stale `d.lbd.writing` later, the `.writing` says it was
   finished as `d.lbd` and that Recover isn't needed (F-115).
 
+**Styles page and settings: fixes** (plan 23)
+
+- **Settings from a newer LBD are never lost** (styles and presets): a preset with settings this
+  version doesn't know can be previewed and saved on the Styles page again, which shows them under
+  **Kept from a newer LBD**; **Export .lbd.json** carries them and **Import…** takes such a file,
+  with a warning naming them. A value this version can't take (e.g. a newer legend place) no
+  longer makes the whole style unusable: it is left out with a warning naming it, and kept. So
+  are `rcparams` entries this computer's matplotlib doesn't have. `PresetStore.kept(name)` lists
+  them; `PresetStore.import_file(..., overwrite=True)` now replaces the preset whole.
+
 **Documentation**
 
 - *Plot settings → Annotations* no longer gives `set_xlim` as an example call (`limits` does it, so

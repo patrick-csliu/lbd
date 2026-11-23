@@ -25,6 +25,18 @@ A style file is the complete style as JSON, named `<name>.lbd.json`:
 Keep the style file of a paper next to its data, so anyone can make the figures again exactly.
 Files may also be partial (only some keys); missing keys use the defaults.
 
+### Settings from a newer LBD
+
+A style file or preset written by a newer LBD may hold settings this version doesn't know, a value
+of a known setting it can't take (a new legend place, say), or a matplotlib setting
+(`rcparams`) this computer's matplotlib doesn't have. They are **never lost**:
+
+- Drawing leaves each of them out with a warning naming it; the rest of the style is used.
+- The Styles page shows them under **Kept from a newer LBD** (read-only). **Save**, **Export
+  .lbd.json** and **Import…** keep them unchanged, so the newer LBD finds them again.
+- A setting you type yourself (in a form, a JSON window or a Python dict) that this LBD doesn't
+  know or can't take is refused with what is wrong: there it is a typo.
+
 ## The style inside a data file
 
 Saving a view (**Save view** on the Figure page, `d.set_style("thesis")` in Python, `w.set_style`

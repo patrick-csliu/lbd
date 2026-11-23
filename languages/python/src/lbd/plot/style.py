@@ -821,9 +821,23 @@ def _strip_unknown(data: Any, model: type) -> Any:
     return out
 
 
+def _rcparam_newer(key: Any, value: Any) -> bool:
+    """Whether an `rcparams` entry is refused only because this computer's matplotlib doesn't know
+    it (a newer matplotlib has the key, or takes the value): kept for the computer that has it.
+    Entries refused on purpose (settings a style may never set) are not kept."""
+    import matplotlib
+
+    if not isinstance(key, str):
+        return False
+    if key not in matplotlib.rcParams:
+        return True
+    return rcparam_problem(key) is None and _rcparam_value_problem(key, value) is not None
+
+
 def _only_unknown(data: Any, model: type) -> Any:
     """The part of `data` that `model` doesn't know (the opposite of _strip_unknown): e.g. the
-    settings a newer LBD wrote into a preset. Empty dict when there is none."""
+    settings a newer LBD wrote into a preset, and the `rcparams` entries a newer matplotlib has
+    (F-202). Empty dict when there is none."""
     if not isinstance(data, Mapping):
         return {}
     fields = model.model_fields
@@ -834,6 +848,8 @@ def _only_unknown(data: Any, model: type) -> Any:
             continue
         if model is AxesStyle and key in ("xaxis", "yaxis"):
             sub_part = _only_unknown(val, AxisStyle)
+        elif model is Style and key == "rcparams" and isinstance(val, Mapping):
+            sub_part = {k: v for k, v in val.items() if _rcparam_newer(k, v)}
         else:
             sub, is_dict = _submodel(fields[key].annotation)
             if sub is not None and is_dict and isinstance(val, Mapping):
@@ -898,12 +914,88 @@ def renamed_settings(data: Mapping[str, Any], where: str = "", warn: bool = True
     return out
 
 
+def _get_path(data: Any, path: Tuple[str, ...]) -> Any:
+    for key in path:
+        data = data[key]
+    return data
+
+
+def _set_path(data: Dict[str, Any], path: Tuple[str, ...], value: Any) -> None:
+    for key in path[:-1]:
+        data = data.setdefault(key, {})
+    data[path[-1]] = copy.deepcopy(value)
+
+
+def _pop_path(data: Dict[str, Any], path: Tuple[str, ...]) -> None:
+    """Remove `path` from `data`, and the mappings it leaves empty."""
+    parents = [data]
+    for key in path[:-1]:
+        parents.append(parents[-1][key])
+    del parents[-1][path[-1]]
+    for i in range(len(path) - 2, -1, -1):
+        if parents[i + 1]:
+            break
+        del parents[i][path[i]]
+
+
+def _given_leaf(data: Mapping[str, Any], loc: Tuple[Any, ...]) -> Optional[Tuple[str, ...]]:
+    """The path of the setting in `data` a validation error at `loc` is about, or None when the
+    error isn't about one value `data` gives (e.g. about a whole section, or about the base)."""
+    path: List[str] = []
+    node: Any = data
+    for part in loc:
+        if not (isinstance(node, Mapping) and isinstance(part, str) and part in node):
+            break
+        path.append(part)
+        node = node[part]
+    if not path or isinstance(node, Mapping):
+        return None
+    return tuple(path)
+
+
+def split_unusable(data: Mapping[str, Any], base: Optional[Dict[str, Any]] = None
+                   ) -> Tuple[Style, Dict[str, Any], List[str]]:
+    """Split a style read from a file or preset into what this LBD can use and what it can't.
+
+    Returns (style, kept, problems): the complete Style made of the usable part merged over `base`
+    (or the defaults); `kept`, the part this version can't use (settings it doesn't know, values
+    of known settings it can't take, `rcparams` entries this matplotlib doesn't have: a newer LBD
+    or matplotlib wrote them), in the shape of `data`, so a save can write it back unchanged (rule
+    4); and one text per problem, naming the setting. `data` is taken as given: rename old
+    settings first (`renamed_settings`). A problem that isn't about one value `data` gives (values
+    that don't fit together, e.g. a fixed scale's vmin above its vmax) still raises StyleError.
+    """
+    problems = list(_unknown_keys(data, Style))
+    kept = _only_unknown(data, Style)
+    usable = _strip_unknown(data, Style)
+    start = base or Style().model_dump()
+    for _ in range(100):           # each round leaves out at least one value
+        try:
+            return Style.model_validate(deep_merge(start, usable)), kept, problems
+        except ValidationError as e:
+            paths = []
+            for err in e.errors():
+                path = _given_leaf(usable, tuple(err["loc"]))
+                if path is None:
+                    raise StyleError(f"invalid style: {_problems(e)}") from None
+                if path not in paths:
+                    paths.append(path)
+                    msg = err["msg"][len("Value error, "):] if err["msg"].startswith("Value error, ") else err["msg"]
+                    problems.append(f"'{'.'.join(path)}' ({_get_path(usable, path)!r}: {msg})")
+            for path in paths:
+                _set_path(kept, path, _get_path(usable, path))
+                _pop_path(usable, path)
+    raise StyleError("invalid style: too many settings this version can't use")  # pragma: no cover
+
+
 def from_dict(data: Optional[Mapping[str, Any]], base: Optional[Dict[str, Any]] = None,
               unknown: str = "error", where: str = "") -> Style:
     """A complete Style from a (partial) dict, merged over `base` or the defaults.
 
-    unknown="error": a setting that doesn't exist raises StyleError (direct input: a typo).
-    unknown="warn": it is left out with a StyleWarning (styles read from files).
+    unknown="error": a setting that doesn't exist, or a value it can't take, raises StyleError
+    (direct input: a typo).
+    unknown="warn": such a setting is left out with a StyleWarning naming it (styles read from files
+    and presets, which a newer LBD may have written); the value underneath is used (F-203).
     """
     if unknown not in ("error", "warn"):
         raise ValueError("unknown must be 'error' or 'warn'")
@@ -912,16 +1004,18 @@ def from_dict(data: Optional[Mapping[str, Any]], base: Optional[Dict[str, Any]] 
     if not isinstance(data, Mapping):
         raise StyleError(f"a style must be a JSON object (dict), not {type(data).__name__}")
     data = renamed_settings(data, where=where)
+    if unknown == "warn":
+        style, _, problems = split_unusable(data, base)
+        if problems:
+            _warn(f"{where + ': ' if where else ''}unknown style setting(s) or values this version of LBD can't use "
+                  f"(a newer LBD may have written them), ignored: {', '.join(problems)}", StyleWarning)
+        return style
     problems = _unknown_keys(data, Style)
     if problems:
-        text = f"unknown style setting(s) {', '.join(problems)}"
-        if unknown == "error":
-            err = StyleError(text)
-            # each problem's path ('figure.font.sise_pt' …) for an editor to mark its place (20a §11.12)
-            err.problems = [{"path": p.split("'")[1] if "'" in p else p, "message": p} for p in problems]
-            raise err
-        _warn(f"{where + ': ' if where else ''}{text} ignored", StyleWarning)
-        data = _strip_unknown(data, Style)
+        err = StyleError(f"unknown style setting(s) {', '.join(problems)}")
+        # each problem's path ('figure.font.sise_pt' …) for an editor to mark its place (20a §11.12)
+        err.problems = [{"path": p.split("'")[1] if "'" in p else p, "message": p} for p in problems]
+        raise err
     merged = deep_merge(base or Style().model_dump(), data)
     return validate(merged)
 

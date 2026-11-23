@@ -19,7 +19,7 @@ from typing import Any, Dict, List, Mapping, Optional, Union
 from lbd.io import _warn
 
 from .style import (STYLE_SUFFIX, STYLE_VERSION, Style, StyleError, StyleWarning, _only_unknown, deep_merge, from_dict,
-                    renamed_settings)
+                    renamed_settings, split_unusable)
 
 BUILTIN_PRESETS: Dict[str, Dict[str, Any]] = {
     "default": {
@@ -59,6 +59,31 @@ def check_name(name: Any) -> str:
     if name.split(".")[0].strip().lower() in _RESERVED:
         raise StyleError(f"{name!r} can't be a style name (it is a reserved file name on Windows)")
     return name
+
+
+def _reconcile(partial: Mapping[str, Any], kept: Mapping[str, Any]) -> "tuple[Dict[str, Any], Dict[str, Any]]":
+    """`partial` (settings sent to save) and `kept` (what the stored preset holds that this LBD
+    can't use), made to agree: a kept value sent back unchanged is taken out of `partial` (it comes
+    back from `kept`, unchecked); a value sent for a kept setting replaces it (and is checked)."""
+    partial, kept = copy.deepcopy(dict(partial)), copy.deepcopy(dict(kept))
+
+    def walk(p: Dict[str, Any], k: Dict[str, Any]) -> None:
+        for key in list(k):
+            if key not in p:
+                continue
+            if isinstance(k[key], dict) and isinstance(p[key], dict):
+                walk(p[key], k[key])
+                if not p[key]:
+                    del p[key]
+                if not k[key]:
+                    del k[key]
+            elif p[key] == k[key]:
+                del p[key]
+            else:
+                del k[key]
+
+    walk(partial, kept)
+    return partial, kept
 
 
 class PresetStore:
@@ -239,7 +264,9 @@ class PresetStore:
             saving `Paper` when `paper` exists is refused.
         data : dict
             Settings, partial is fine. Only the differences
-            from the defaults are written.
+            from the defaults are written. What the stored preset holds that this LBD can't use
+            ([`kept`][lbd.plot.PresetStore.kept]) is written back unchanged; a value given here for
+            such a setting replaces it.
 
         Returns
         -------
@@ -263,19 +290,23 @@ class PresetStore:
         if existing is not None and existing != name:
             raise StyleError(f"a style named {existing!r} already exists; names are not case-sensitive")
         partial = {k: v for k, v in data.items() if k != "name"}
-        full = from_dict(partial)   # raises on unknown keys and bad values
-        stored = {"lbd_style": STYLE_VERSION, "name": name, **full.diff()}
         with self._lock:
-            # settings of the stored preset this LBD doesn't know (a newer LBD, or another computer,
-            # wrote them): kept, so saving here never removes them (plan 20.21, bug 2)
-            kept = self._unknown_stored(name)
+            # what the stored preset holds that this LBD can't use (a newer LBD, or another computer,
+            # wrote it): kept, so saving here never removes it (plan 20.21 bug 2; plan 23 F-700).
+            # Sent back unchanged, it is not checked again; a value set here replaces it.
+            partial, kept = _reconcile(partial, self.kept(name))
+            full = from_dict(partial)   # raises on unknown keys and bad values
+            stored = {"lbd_style": STYLE_VERSION, "name": name, **full.diff()}
             if kept:
                 stored = deep_merge(kept, stored)
-            self.dir.mkdir(parents=True, exist_ok=True)
-            tmp = self._path(name).with_name(f"{name}{STYLE_SUFFIX}.tmp-{os.getpid()}")
-            tmp.write_text(json.dumps(stored, indent=2, ensure_ascii=False), encoding="utf-8")
-            os.replace(tmp, self._path(name))
+            self._write(name, stored)
         return stored
+
+    def _write(self, name: str, stored: Dict[str, Any]) -> None:
+        self.dir.mkdir(parents=True, exist_ok=True)
+        tmp = self._path(name).with_name(f"{name}{STYLE_SUFFIX}.tmp-{os.getpid()}-{threading.get_ident()}")
+        tmp.write_text(json.dumps(stored, indent=2, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, self._path(name))
 
     def version(self, name: str) -> Optional[str]:
         """A text that changes whenever the preset's file changes (None: not stored, e.g. an
@@ -290,7 +321,16 @@ class PresetStore:
             return None
         return f"{st.st_mtime_ns}-{st.st_size}"
 
-    def _unknown_stored(self, name: str) -> Dict[str, Any]:
+    def kept(self, name: str) -> Dict[str, Any]:
+        """What the stored preset holds that this version of LBD can't use: settings it doesn't
+        know, values of known settings it can't take, `rcparams` entries this computer's
+        matplotlib doesn't have (a newer LBD or matplotlib, maybe on another computer, wrote them).
+
+        They are left out of the preset's `style` (with a warning), and kept unchanged by `save`;
+        LBD Viewer shows them read-only and puts them into an export. `{}` when there are none, or
+        for a preset that isn't stored.
+        """
+        check_name(name)
         path = self._existing(name)
         if path is None:
             return {}
@@ -302,7 +342,11 @@ class PresetStore:
             return {}
         data.pop("name", None)
         data.pop("lbd_style", None)
-        return _only_unknown(renamed_settings(data, warn=False), Style)   # an old name is known, not kept
+        try:
+            # an old name is known, not kept
+            return split_unusable(renamed_settings(data, warn=False))[1]
+        except StyleError:
+            return _only_unknown(data, Style)   # values that don't fit together: the style itself says so
 
     def delete(self, name: str) -> None:
         """Delete a user preset, or reset a changed built-in preset to its original settings.
@@ -327,13 +371,20 @@ class PresetStore:
         """Add a style (e.g. the content of a `.lbd.json` file) as a preset.
 
         Like [`save`][lbd.plot.PresetStore.save], but refuses to replace an existing preset
-        unless `overwrite=True`. This is the viewer's *Import…* button.
+        unless `overwrite=True`, and the replaced preset is replaced whole. This is the viewer's
+        *Import…* button. A style file from a newer LBD imports: what this version can't use is
+        kept in the preset unchanged (see [`kept`][lbd.plot.PresetStore.kept]), with a warning.
 
         Raises
         ------
         StyleError
             A preset with that name exists (ignoring case) and `overwrite` is false, or the
             settings are invalid.
+
+        Warns
+        -----
+        StyleWarning
+            Settings this version doesn't know or can't use (kept in the preset).
 
         Examples
         --------
@@ -343,10 +394,21 @@ class PresetStore:
         check_name(name)
         if not isinstance(overwrite, bool):
             raise TypeError("overwrite must be True or False")
-        existing = self._canonical(name)
-        if existing is not None and not overwrite:
-            raise StyleError(f"a style named {existing!r} already exists")
-        return self.save(existing or name, data)
+        if not isinstance(data, Mapping):
+            raise StyleError(f"a style must be a dict (JSON object), not {type(data).__name__}")
+        with self._lock:
+            existing = self._canonical(name)
+            if existing is not None and not overwrite:
+                raise StyleError(f"a style named {existing!r} already exists")
+            name = existing or name
+            partial = {k: v for k, v in data.items() if k != "name"}
+            full = from_dict(partial, unknown="warn", where="the imported style")
+            stored = {"lbd_style": STYLE_VERSION, "name": name, **full.diff()}
+            kept = split_unusable(renamed_settings(partial, warn=False))[1]
+            if kept:
+                stored = deep_merge(kept, stored)
+            self._write(name, stored)
+        return stored
 
     # -- resolution
 

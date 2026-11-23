@@ -2304,8 +2304,25 @@ def create_app(state: AppState) -> FastAPI:
             except KeyError:
                 raise HTTPException(404, f"no style named {name!r}")
             resolved = cfg.resolve(preset=name).model_dump()
-        return {"name": name, "preset": preset, "resolved": resolved, "version": cfg.store.version(name),
-                "builtin": cfg.is_builtin(name), "customized": cfg.is_customized(name), "warnings": warns}
+            # `preset` as stored; `known`, the part this LBD can edit; `kept`, what a newer LBD wrote
+            # that this one can't use: shown read-only, kept by save and export (plan 23, F-700)
+            kept = cfg.store.kept(name)
+            known = _without(preset, kept)
+        return {"name": name, "preset": preset, "known": known, "kept": kept, "resolved": resolved,
+                "version": cfg.store.version(name), "builtin": cfg.is_builtin(name),
+                "customized": cfg.is_customized(name), "warnings": warns}
+
+    def _without(data: Dict[str, Any], part: Dict[str, Any]) -> Dict[str, Any]:
+        """`data` without the settings in `part` (and the sections that leaves empty)."""
+        out: Dict[str, Any] = {}
+        for k, v in data.items():
+            if k not in part:
+                out[k] = v
+            elif isinstance(v, dict) and isinstance(part[k], dict):
+                rest = _without(v, part[k])
+                if rest:
+                    out[k] = rest
+        return out
 
     @app.put("/api/styles/{name}")
     def put_style(name: str, body: PresetBody):
@@ -2318,10 +2335,12 @@ def create_app(state: AppState) -> FastAPI:
 
     @app.get("/api/styles/{name}/export")
     def export_style(name: str, format: str = Query("lbd")):
-        """The complete style as a .lbd.json file, or matplotlib's .mplstyle."""
+        """The complete style as a .lbd.json file, or matplotlib's .mplstyle. The .lbd.json file
+        also carries what a newer LBD wrote into the preset that this one can't use (F-701)."""
         if name not in cfg.style_names():
             raise HTTPException(404, f"no style named {name!r}")
-        s = cfg.resolve(preset=name)
+        with collect_warnings():      # told when the preset is opened; the export carries them
+            s = cfg.resolve(preset=name)
         s.name = name
         fname = rnd.safe_filename(name)
         if format == "mpl":
@@ -2329,7 +2348,10 @@ def create_app(state: AppState) -> FastAPI:
                             headers={"Content-Disposition": f'attachment; filename="{fname}.mplstyle"'})
         if format != "lbd":
             raise HTTPException(400, "format must be 'lbd' or 'mpl'")
-        return Response(json.dumps(s.model_dump(), indent=2, ensure_ascii=False),
+        from lbd.plot.style import deep_merge
+
+        content = deep_merge(s.model_dump(), cfg.store.kept(name))
+        return Response(json.dumps(content, indent=2, ensure_ascii=False),
                         media_type="application/json",
                         headers={"Content-Disposition": f'attachment; filename="{fname}{STYLE_SUFFIX}"'})
 
@@ -2343,12 +2365,12 @@ def create_app(state: AppState) -> FastAPI:
                 raise HTTPException(400, f"not a valid style file (JSON): {e}")
         if not isinstance(content, dict):
             raise HTTPException(400, "a style file must contain a JSON object")
-        if body.overwrite:
-            cfg.save_preset(body.name, content)
-        else:
-            cfg.import_preset(body.name, content)
+        # a style file from a newer LBD imports: what this one can't use is kept, and said (F-701)
+        with collect_warnings() as warns:
+            cfg.store.import_file(body.name, content, overwrite=body.overwrite)
         state.pages.broadcast("styles_changed")
-        return get_style(body.name)
+        out = get_style(body.name)
+        return {**out, "warnings": warns + [w for w in out["warnings"] if w not in warns]}
 
     @app.get("/api/stylefile")
     def get_style_file(path: str = Query(...)):
