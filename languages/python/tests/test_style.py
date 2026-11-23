@@ -97,7 +97,7 @@ def test_every_legend_location_is_valid(loc):
 
 def test_good_values():
     s = from_dict({"figure": {"facecolor": "none", "axes": {"lines": {"marker": ""}, "scatter": {"edgecolor": "none"},
-                                                             "colors": ["#000", "C1", "tab:red"]}},
+                                                             "colors": ["#000", "tab:red"]}},   # "C1": F-214
                    "quantities": {"f": {"prefix": "u"}, "g": {"prefix": ""}, "S21.db": {"vmin": -30, "vmax": 0}}})
     assert s.quantities["f"].prefix == "µ" and s.quantities["g"].prefix == ""
 

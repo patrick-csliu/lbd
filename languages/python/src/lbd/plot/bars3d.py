@@ -415,4 +415,5 @@ def draw(fig, ax, m: Bars3dModel, d, spec, style: Style):
 
 
 KIND = Kind("bars3d", "3D bars", fits, resolve, prepare, draw,
-            frozenset({"x", "y", "index", "x_label", "y_label", "z_label", "re_im", "abs_phase"}), make_axes=make_axes)
+            frozenset({"x", "y", "index", "x_label", "y_label", "z_label", "re_im", "abs_phase", "annotations"}),
+            make_axes=make_axes)

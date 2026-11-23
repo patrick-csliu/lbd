@@ -23,7 +23,7 @@ set win over the ones saved in the file.
 | `x_label` | text | the axis/value label | Replaces the horizontal axis label; the unit is still added. |
 | `y_label` | text | the value's label | Replaces the vertical axis label. With several values, the default is `Value`, since the legend names them. |
 | `z_label` | text | the label | Replaces the colour bar label (heat maps, coloured scatter). |
-| `limits` | object | automatic | The range shown: `{"x": [from, to], "y": [...], "color": [...]}` (`right` with the right-hand axis), `null` for automatic at one end. **In the plotted base unit**: after the complex mode, before the unit prefix (Hz, V, dB, rad), so a saved range means the same whatever prefix the data or the style gives the axis. Wins over a quantity's fixed scale (automatic < the quantity's fixed scale < `limits`). Saved for another complex mode: its `y`, `right`, `color` are not used (with a warning). |
+| `limits` | object | automatic | The range shown: `{"x": [from, to], "y": [...], "color": [...]}` (`right` with the right-hand axis), `null` for automatic at one end. **In the plotted base unit**: after the complex mode, before the unit prefix (Hz, V, dB, rad), so a saved range means the same whatever prefix the data or the style gives the axis. Wins over a quantity's fixed scale (automatic < the quantity's fixed scale < `limits`). Saved for another complex mode: its `y`, `right`, `color` are not used (with a warning). On a log axis a limit must be above 0; at most 10²⁰⁰ as shown. |
 | `ticks` | object | automatic | Ticks at chosen positions, in the base unit: `{"y": [0, 0.5, 1]}`, or with your own texts `{"x": {"at": [0, 9], "labels": ["start", "end"]}}`; for `x`, `y`, `right` (the right-hand axis), `color` (the colour bar). How tick numbers are written and how many there are: the style. A tick outside the range shown is left out, with a note. Minor ticks go only between the typed ticks, and only when they are evenly spaced (a log axis keeps its own). |
 | `curves` | list | none | Curves: each curve's look, by matplotlib's Line2D properties: `[{"value": "S21", "index": 1, "color": "#D55E00", "marker": "o", "linestyle": "--", "label": "at −20 dBm"}]`. `value` and, with one curve per point of an axis, `index` (its position on that axis) say which curve; any Line2D property by its name (`color`, `linewidth`, `linestyle`, `marker`, `markersize`, `alpha`, `zorder`, `label` …; `c`, `lw`, `ls` are written in full). Not: what would replace the data or need a Python object (`xdata`, `transform`, `path_effects` …). A record that matches no curve is not used, with a warning. |
 | `annotations` | list | none | Extra drawing on the plot: lines, text, arrows, shapes. See [Annotations](#annotations). |
@@ -114,6 +114,8 @@ Rules:
   from everything with a label; then the calls on the legend. So nothing you set is overwritten:
   `tick_params` really changes the ticks.
 - **Legend**: an entry with a `"label"` joins the legend.
+- **On 3D bars** only text goes (the marks `letter` and `text`, calls such as `text` and `annotate`): lines,
+  bands and shapes are flat, so they are refused, naming the entry.
 - **One home for each setting**: a call that does what a plot setting does is refused and names
   it: `set_title` (use `title`), `set_xlabel` / `set_ylabel` (`x_label`, `y_label`), `set_xscale` /
   `set_yscale` (`x_scale`, `y_scale`), `legend` (the style's legend), `set_bbox_to_anchor` and
@@ -136,7 +138,8 @@ Rules:
   choices: an unknown key (`xscale` instead of `x_scale`), a value or axis that doesn't exist,
   an unknown `kind` or `complex` mode, `iq` for a plot that isn't a scatter plot, an `index`
   that is out of range or not a whole number, an annotation matplotlib doesn't have or can't
-  draw.
+  draw. Text with math matplotlib can't read (between `$` signs) is refused naming the setting (`title`,
+  `x_label`, `annotations[0].text`); in a label from the file it is shown as typed, with a note.
 - **Warnings.** A setting that is valid but has no effect is ignored with a warning that names
   it: `color` on a curve, `series` when several values are plotted, an `index` for an axis that
   is drawn, a heat map of several values (only the first is shown).

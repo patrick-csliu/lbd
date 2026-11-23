@@ -436,8 +436,8 @@ def test_unknown_format_is_rejected_before_drawing():
         rnd.check_format(5)
 
 
-def test_bad_math_in_a_label_is_a_render_error():
-    with pytest.raises(RenderError, match="matplotlib couldn't draw"):
+def test_bad_math_in_a_title_is_refused_naming_it():
+    with pytest.raises(RenderError, match=r"^title: .*isn.t valid math text"):
         rnd.render_dataset(sweep(), {"title": r"$\frac{$"}, Style(), fmt="png")
 
 

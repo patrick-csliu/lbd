@@ -499,6 +499,20 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   read-out showed numbers that aren't in the file, and values above 3.4 × 10³⁸ became infinite.
   They are kept exactly now; a large map's summary takes a little more memory (counted in the
   Settings → Memory maximum).
+- **What can't be drawn is refused naming the setting**, instead of "An unexpected error … This is
+  a bug" or matplotlib's own message: math text matplotlib can't read in a typed title, axis label
+  or annotation text ("title: '$\frac{1$' isn't valid math text …"; one from the file is shown as
+  typed, with a note); a limit at or below 0 on a log axis, or beyond 10²⁰⁰; `C3`-style colours in
+  the colour cycle; `legend.numpoints` or `legend.scatterpoints` below 1; the marks span, vline and
+  hline (and calls such as `axvspan`) on 3D bars, which have no flat plot to draw them on. Any other
+  error inside matplotlib says "matplotlib couldn't draw this plot: …". A phase unwrapped at one
+  point is drawn.
+- **Style numbers are finite**: NaN and infinity are refused in every number setting (a 3D bars'
+  azimuth took them, and a preset then held `NaN`, which isn't JSON), also in `rcparams`.
+- **`rcparams.figure.frameon` is refused** (the export and `lp.save` drew it differently); for a
+  figure without its background, set `figure.facecolor` to `none`.
+- **3D bars draw their letters without the note that annotations are ignored**, and an empty
+  setting (`annotations=[]`, `limits={}`) is no setting, so it gets no note either.
 
 **Documentation**
 

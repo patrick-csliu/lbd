@@ -396,7 +396,13 @@ def resolve_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], warn_unused: 
                 raise RenderError(f"{key} must be text, not {type(val).__name__}")
             _warn(f"{_where(d)}saved view: {key} is not text; ignored", RenderWarning)
             continue
+        if key in spec:                                  # typed: say which (a saved one: see _plain_bad_math)
+            _refuse_bad_math(val, key)
         out[key] = val
+    if explicit("annotations"):
+        for k, a in enumerate(annotations):
+            if "mark" in a and isinstance(a.get("text"), str):
+                _refuse_bad_math(a["text"], f"annotations[{k}].text")
 
     def check_index(v: Any) -> Dict[str, int]:
         if not isinstance(v, dict):
@@ -429,7 +435,8 @@ def resolve_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], warn_unused: 
         out["options"] = options
 
     if warn_unused:
-        unused = sorted(k for k in spec if explicit(k) and k not in {"kind", "values", "complex", "title", "all", "options", "limits", "ticks"}
+        unused = sorted(k for k in spec if explicit(k) and not _empty(spec[k])           # [] / {}: nothing set (F-210)
+                        and k not in {"kind", "values", "complex", "title", "all", "options", "limits", "ticks"}
                         and k not in kinds.KINDS[kind].applies)
         if unused:
             _warn(f"{unused} {'is' if len(unused) == 1 else 'are'} not used by a {kind} plot; ignored", RenderWarning)
@@ -874,16 +881,14 @@ def _apply_positions(fig, ax, model, spec: Dict[str, Any]) -> None:
         if axis == "right":
             rax = _right_for(ax, model, "limits")
             if rax is not None:
-                rax.set_ylim(*(None if x is None else x * model.right["yf"] for x in lim))
+                _set_limits(rax, "y", lim, *(None if x is None else x * model.right["yf"] for x in lim), key="limits.right")
             continue
         if f is None:
             _warn(f"limits.{axis} isn't used by this plot type", RenderWarning)
             continue
         lo, hi = (None if x is None else x * f for x in lim)
-        if axis == "x":
-            ax.set_xlim(lo, hi)
-        elif axis == "y":
-            ax.set_ylim(lo, hi)
+        if axis in ("x", "y"):
+            _set_limits(ax, axis, lim, lo, hi)
         else:
             mappables = [m for m in ax.collections + ax.images if getattr(m, "get_array", lambda: None)() is not None]
             if not mappables:
@@ -913,6 +918,29 @@ def _apply_positions(fig, ax, model, spec: Dict[str, Any]) -> None:
             _ticks_keeping_range(ax.xaxis, ax.get_xlim, ax.set_xlim, at, t.get("labels"), "x")
         else:
             _ticks_keeping_range(ax.yaxis, ax.get_ylim, ax.set_ylim, at, t.get("labels"), "y")
+
+
+LIMIT_MOST = 1e200     # as shown: beyond it matplotlib's tick labels overflow (plan 23, F-214)
+
+
+def _set_limits(ax, axis: str, typed: List[Optional[float]], lo: Optional[float], hi: Optional[float],
+                key: str = "") -> None:
+    """limits.x / limits.y (`key`: limits.right) on the plot, or a RenderError naming the setting
+    (plan 23, F-214, F-215): a log axis shows numbers above 0 only; a limit larger than LIMIT_MOST
+    as shown can't be labelled; matplotlib's own refusals (from ≥ to on a log axis once the
+    automatic end is placed) say which limit."""
+    key = key or f"limits.{axis}"
+    log = (ax.get_xscale() if axis == "x" else ax.get_yscale()) == "log"
+    if log and any(v is not None and v <= 0 for v in typed):
+        raise RenderError(f"{key}: a log axis shows only numbers above 0, not {typed}; change the limit, "
+                          "or use a linear scale")
+    if any(v is not None and abs(v) > LIMIT_MOST for v in (lo, hi)):
+        raise RenderError(f"{key}: {typed} is beyond what an axis can label (at most {LIMIT_MOST:g} as shown); "
+                          "change the limit")
+    try:
+        (ax.set_xlim if axis == "x" else ax.set_ylim)(lo, hi)
+    except ValueError as e:
+        raise RenderError(f"{key} {typed}: {e}; change the limit") from None
 
 
 def _ticks_keeping_range(axis, get_lim, set_lim, at: List[float], labels: Optional[List[str]],
@@ -1327,6 +1355,11 @@ def _pick(requested: Any, choices: List[str], role: str) -> str:
     return requested
 
 
+def _empty(v: Any) -> bool:
+    """An empty list or object: no setting given (e.g. annotations=[])."""
+    return isinstance(v, (list, tuple, dict)) and not v
+
+
 def _where(d) -> str:
     return f"{d.path.name}: " if getattr(d, "path", None) else ""
 
@@ -1367,7 +1400,9 @@ def _take(v: "lbd.Value", keep: List[str], index: Dict[str, int]) -> np.ndarray:
 
 def _unwrap(phase: np.ndarray, axis: int) -> np.ndarray:
     """np.unwrap along `axis`, skipping missing points (np.unwrap would make everything after a
-    NaN missing too)."""
+    NaN missing too). One number has nothing to unwrap (plan 23, F-214)."""
+    if np.ndim(phase) == 0:
+        return np.array(phase, dtype=float)
     p = np.moveaxis(np.array(phase, dtype=float), axis, -1)
     flat = p.reshape(-1, p.shape[-1]) if p.ndim else p.reshape(1, 1)
     for row in flat:
@@ -1542,8 +1577,48 @@ def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
         _legend(ax, style.figure.axes)
     # 4. the calls on the legend.
     _calls(fig, ax, d, [c for c in calls if c.get("on", "axes") == "legend"], [])
+    _plain_bad_math(fig)
     _check_title_width(fig, ax)
     return fig, ax
+
+
+def math_problem(text: str) -> Optional[str]:
+    """Why matplotlib can't read the math text (between $ signs) in `text`, or None. Read with the
+    current rcParams' math fonts, as drawing does."""
+    from matplotlib import cbook
+    from matplotlib.font_manager import FontProperties
+    from matplotlib.mathtext import MathTextParser
+
+    if not cbook.is_math_text(text):
+        return None
+    try:
+        MathTextParser("path").parse(text, 72, FontProperties())
+    except ValueError as e:
+        lines = [ln.strip() for ln in str(e).splitlines() if ln.strip()]
+        return lines[-1] if lines else "it can't be read"
+    return None
+
+
+def _refuse_bad_math(text: str, key: str) -> None:
+    """A typed text whose math matplotlib can't read: refused, naming the setting (plan 23, F-215)."""
+    why = math_problem(mathsafe(text))
+    if why:
+        raise RenderError(f"{key}: {text!r} isn't valid math text ({why}); correct what is between the $ signs, "
+                          r"or write \$ for a dollar sign")
+
+
+def _plain_bad_math(fig) -> None:
+    """Any other text in the figure whose math matplotlib can't read (a label from the file, a
+    saved view's title, an annotation call's text) is shown as typed, with a note, instead of
+    stopping the figure (plan 23, F-215)."""
+    from matplotlib.text import Text
+
+    for t in fig.findobj(Text):
+        text = t.get_text()
+        why = "$" in text and math_problem(text)
+        if why:
+            t.set_text(re.sub(r"(?<!\\)\$", r"\\$", text))
+            _warn(f"{text!r} isn't valid math text ({why}), so it is shown as typed", RenderWarning)
 
 
 def _check_title_width(fig: Figure, ax) -> None:
@@ -1626,32 +1701,47 @@ def _calls(fig, ax, d, items: List[Dict[str, Any]], auto_axes: List[Tuple[str, s
     saved = getattr(d, "matplotlib", None)
     for item in items:
         i = item.get("_index", 0)
-        if "mark" in item:
-            try:
-                _draw_mark(ax, item, factors or {"x": 1.0, "y": 1.0}, style or Style())
-            except Exception as e:
-                raise RenderError(f"annotations[{i}] ({item['mark']}): {type(e).__name__}: {e}") from e
-            continue
-        name = item.get("method") or item.get("patch")
-        where = f"annotations[{i}]"
-        try:
-            target = _target(fig, ax, item.get("on", "axes"))
-        except RenderError as e:
-            raise RenderError(f"{where} ({name}): {e}") from None
-        args, kwargs = list(item.get("args", [])), dict(item.get("kwargs", {}))
-        try:
-            if "patch" in item:
-                import matplotlib.patches as mpatches
+        before = set(ax.patches) | set(ax.collections) | set(ax.lines)
+        _call_one(fig, ax, item, i, factors, style, saved)
+        flat = [a for a in (set(ax.patches) | set(ax.collections) | set(ax.lines)) - before
+                if not hasattr(a, "do_3d_projection")]
+        if ax.name == "3d" and flat:                     # matplotlib fails on them, or draws them flat (F-214)
+            for a in flat:
+                a.remove()
+            what = f"the mark {item['mark']}" if "mark" in item else item.get("method") or item.get("patch")
+            raise RenderError(f"annotations[{i}] ({what}): a flat shape ({type(flat[0]).__name__}) can't be drawn on "
+                              "3D bars; on them use the marks letter and text")
 
-                target.add_patch(getattr(mpatches, name)(*args, **kwargs))
-            else:
-                getattr(target, name)(*args, **kwargs)
+
+def _call_one(fig, ax, item: Dict[str, Any], i: int, factors: Optional[Dict[str, float]],
+              style: Optional["Style"], saved: Optional[str]) -> None:
+    """One annotation: a mark, or a call on its target (see _calls)."""
+    if "mark" in item:
+        try:
+            _draw_mark(ax, item, factors or {"x": 1.0, "y": 1.0}, style or Style())
         except Exception as e:
-            versions = (f" (the view was saved with matplotlib {saved}; this is {matplotlib.__version__})"
-                        if saved and saved != matplotlib.__version__ else "")
-            err = RenderError(f"{where} ({name}): {type(e).__name__}: {e}{versions}")
-            err.problems = [{"path": where, "message": str(err)}]
-            raise err from e
+            raise RenderError(f"annotations[{i}] ({item['mark']}): {type(e).__name__}: {e}") from e
+        return
+    name = item.get("method") or item.get("patch")
+    where = f"annotations[{i}]"
+    try:
+        target = _target(fig, ax, item.get("on", "axes"))
+    except RenderError as e:
+        raise RenderError(f"{where} ({name}): {e}") from None
+    args, kwargs = list(item.get("args", [])), dict(item.get("kwargs", {}))
+    try:
+        if "patch" in item:
+            import matplotlib.patches as mpatches
+
+            target.add_patch(getattr(mpatches, name)(*args, **kwargs))
+        else:
+            getattr(target, name)(*args, **kwargs)
+    except Exception as e:
+        versions = (f" (the view was saved with matplotlib {saved}; this is {matplotlib.__version__})"
+                    if saved and saved != matplotlib.__version__ else "")
+        err = RenderError(f"{where} ({name}): {type(e).__name__}: {e}{versions}")
+        err.problems = [{"path": where, "message": str(err)}]
+        raise err from e
 
 
 def apply_axis_text(ax, style: Style) -> None:
@@ -2158,8 +2248,8 @@ def render_dataset(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], style: Styl
         spec = figure_spec(d, spec)
     resolved = resolve_spec(d, spec, warn_unused=warn_unused)
     meta = metadata(fmt, d, creator)
-    with RENDER_LOCK, matplotlib.rc_context(style.to_rcparams()), _drawing():
-        try:
+    with RENDER_LOCK, _drawing(), _from_matplotlib_as_render_error():
+        with matplotlib.rc_context(style.to_rcparams()):
             fig, ax = build_figure(d, resolved, style)
             shown = shown_axes(getattr(fig, "_lbd_model", None))
             if shown:
@@ -2174,12 +2264,24 @@ def render_dataset(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], style: Styl
                 box = legend_box(fig, ax, style)
                 if box:
                     resolved = {**resolved, "legend_box": box}
-        except ValueError as e:
-            if isinstance(e, RenderError) or not _from_matplotlib(e):
-                raise
-            # e.g. a label with invalid $math$, or data matplotlib can't draw
-            raise RenderError(f"matplotlib couldn't draw this plot: {e}") from e
     return data, resolved
+
+
+class _from_matplotlib_as_render_error:
+    """An error raised inside matplotlib while LBD draws (data it can't draw, a setting its checks
+    took but its drawing can't) becomes a RenderError saying so, also from the style's
+    rc_context: never a Python error the viewer can only call a bug (plan 23, F-214). Running out
+    of memory stays a MemoryError, which the viewer reports as such."""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, kind, e, tb):
+        if e is None or isinstance(e, (RenderError, MemoryError)) or not isinstance(e, Exception) \
+                or not _from_matplotlib(e):
+            return False
+        what = str(e) if isinstance(e, ValueError) else f"{type(e).__name__}: {e}"
+        raise RenderError(f"matplotlib couldn't draw this plot: {what}") from e
 
 
 def without_saved_view(d: "lbd.Dataset") -> "lbd.Dataset":

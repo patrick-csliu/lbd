@@ -25,6 +25,7 @@ import difflib
 import functools
 import json
 import math
+import re
 import typing
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Mapping, Optional, Tuple, Union
@@ -112,8 +113,9 @@ Marker = Annotated[str, AfterValidator(_marker), Field(json_schema_extra={"x-cho
 
 
 class _Model(BaseModel):
-    # Unknown keys are errors (a typo must not vanish), and assignments are checked too.
-    model_config = ConfigDict(extra="forbid", validate_assignment=True)
+    # Unknown keys are errors (a typo must not vanish), and assignments are checked too. Numbers are
+    # finite: NaN and infinity draw nothing sensible and aren't JSON (plan 23, F-218).
+    model_config = ConfigDict(extra="forbid", validate_assignment=True, allow_inf_nan=False)
 
     def __setattr__(self, name: str, value: Any) -> None:
         try:
@@ -328,6 +330,16 @@ class AxesStyle(_Model):
     bars: BarsStyle = Field(default_factory=BarsStyle, description="Bars")
     bars3d: Bars3dStyle = Field(default_factory=Bars3dStyle, description="3D bars")
     image: ImageStyle = Field(default_factory=ImageStyle, description="Heat maps and colour scales")
+
+    @field_validator("colors")
+    @classmethod
+    def _cycle_colours(cls, v: List[str]) -> List[str]:
+        """'C3' means "the cycle's 4th colour", which the cycle itself can't hold (plan 23, F-214)."""
+        refs = [c for c in v if re.fullmatch(r"C\d+", c)]
+        if refs:
+            raise ValueError(f"{', '.join(repr(c) for c in refs)} refers to the colour cycle itself, so it can't be "
+                             "one of its colours; give the colour ('black', '#0072B2')")
+        return v
 
     @field_validator("xaxis", "yaxis")
     @classmethod
@@ -704,6 +716,11 @@ RCPARAM_REFUSED = ("text.usetex", "text.latex.preamble", "pgf.", "backend", "sav
 RCPARAM_SET_BY_DRAWING = ("xtick.color", "ytick.color", "xtick.labelcolor", "ytick.labelcolor",
                           "figure.constrained_layout.use", "axes.unicode_minus", "mathtext.fontset",
                           "figure.facecolor", "axes.facecolor")
+# matplotlib settings that would make LBD Viewer's export and lp.save differ (plan 23, F-216), with
+# what to use instead
+RCPARAM_INSTEAD = {"figure.frameon": "a figure without its background, set figure.facecolor to 'none'"}
+# values matplotlib's own check takes but its drawing can't (plan 23, F-214): the smallest allowed
+RCPARAM_AT_LEAST = {"legend.numpoints": 1, "legend.scatterpoints": 1}
 
 
 @functools.lru_cache(maxsize=1)
@@ -724,6 +741,9 @@ def rcparam_problem(key: Any) -> Optional[str]:
         return f"matplotlib has no setting '{key}'" + (f"; did you mean '{close[0]}'?" if close else "")
     if key.startswith(RCPARAM_REFUSED) or key == "backend":
         return f"'{key}' can't be set by a style (it could run programs or change how files are saved)"
+    if key in RCPARAM_INSTEAD:
+        return (f"'{key}' can't be set by a style: LBD Viewer and lp.save would draw it differently; for "
+                f"{RCPARAM_INSTEAD[key]}")
     if key in _rc_from_style() or key in RCPARAM_SET_BY_DRAWING:
         return f"'{key}' is set by LBD from its own style settings: change it there (see Style settings)"
     if not key.startswith(RCPARAM_GROUPS):
@@ -734,10 +754,15 @@ def rcparam_problem(key: Any) -> Optional[str]:
 def _rcparam_value_problem(key: str, value: Any) -> Optional[str]:
     import matplotlib
 
+    if isinstance(value, float) and not math.isfinite(value):
+        return f"rcparams.{key}: {value} isn't a number that can be drawn (or saved as JSON)"
     try:
-        matplotlib.rcParams.validate[key](value)
+        checked = matplotlib.rcParams.validate[key](value)
     except (ValueError, TypeError, KeyError) as e:
         return f"rcparams.{key}: {e}"
+    least = RCPARAM_AT_LEAST.get(key)
+    if least is not None and checked < least:
+        return f"rcparams.{key}: must be at least {least}, not {value!r}"
     return None
 
 
