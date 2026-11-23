@@ -2,7 +2,7 @@ import { FirstStart, firstStartNeeded } from "./FirstStart";
 import { setDateZone } from "./libraryColumns";
 import { setAutoUnits } from "./units";
 import { onOpenCalibration, setCalibrations } from "./printScale";
-import { CSSProperties, KeyboardEvent, MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ClipboardEvent, CSSProperties, DragEvent, FormEvent, KeyboardEvent, MouseEvent, SyntheticEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_MEASUREMENTS, MeasurementsContext, notifyInBackground } from "./MeasuringStatus";
 import { onFinished } from "./watch";
 import { OpenInFigureDialog } from "./OpenInFigure";
@@ -159,6 +159,9 @@ function Shell() {
   if (state) setKeepParts(state.explore.keep); // what a file opened again brings back (16.44)
   if (state) setFollowDefault(state.explore.when_data_changes !== "keep"); // a new panel follows its data (19.13)
   const [fatal, setFatal] = useState<string | null>(null);
+  // The viewer stopped while this page was open (F-409, plan 23 decision 13): the page stays as it
+  // was, read-only, under a banner, so nothing shown is lost (unsaved settings can be copied).
+  const [stopped, setStopped] = useState<string | null>(null);
   const [page, setPageNow] = useState<Page>(loadPage);
   // A page that may be holding unsaved work (the Styles page) can hold up leaving it: it asks, and
   // goes on with `go` once the user chose (plan 20.21, bug 1). Returns true when leaving is fine now.
@@ -296,10 +299,11 @@ function Shell() {
         .catch((e) => {
           failures += 1;
           if (failures >= 3) {
-            setFatal(
+            window.clearInterval(id); // nothing more to say to it
+            setStopped(
               e instanceof ApiError && e.status === 403
-                ? "This page has no valid session. Open the viewer again from its shortcut or by opening an .lbd file."
-                : `The viewer stopped answering (${(e as Error).message}). Open it again from its shortcut.`,
+                ? "The viewer was started again since this page opened, so this page can't reach it any more."
+                : "The viewer has stopped.",
             );
           }
         });
@@ -1009,7 +1013,8 @@ function Shell() {
 
   return (
     <MeasurementsContext.Provider value={state?.measurements ?? DEFAULT_MEASUREMENTS}>
-    <div className="app">
+    <div className={stopped ? "app viewer-stopped" : "app"} {...(stopped ? READ_ONLY : {})}>
+      {stopped && <StoppedBanner text={stopped} />}
       <header className="topbar">
         <div className="brand">
           <span className="logo" aria-hidden>
@@ -1403,4 +1408,64 @@ function measuredMark(path: string) {
       ●{" "}
     </span>
   ) : null;
+}
+
+
+// ---- the viewer stopped under this page (F-409) ------------------------------------------------
+
+const STOPPED_CSS = `
+.viewer-stopped button, .viewer-stopped select, .viewer-stopped input[type="checkbox"],
+.viewer-stopped input[type="radio"], .viewer-stopped input[type="range"], .viewer-stopped [role="tab"],
+.viewer-stopped [role="button"], .viewer-stopped a { pointer-events: none; }
+.viewer-stopped .stopped-banner, .viewer-stopped .stopped-banner * { pointer-events: auto; }
+.stopped-banner { flex: none; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap;
+  padding: 8px 12px; background: var(--danger-soft); color: var(--text); border-bottom: 1px solid var(--danger);
+  font-size: 13px; line-height: 1.45; }
+.stopped-banner strong { color: var(--danger); }
+`;
+
+/** Keys that change nothing: copying, selecting, moving around. Everything else is stopped. */
+function readOnlyKey(e: KeyboardEvent): boolean {
+  const k = e.key.toLowerCase();
+  if ((e.ctrlKey || e.metaKey) && (k === "c" || k === "a" || k === "f")) return true;
+  return ["arrowleft", "arrowright", "arrowup", "arrowdown", "home", "end", "pageup", "pagedown", "shift", "control",
+    "meta", "alt", "tab"].includes(k);
+}
+
+function inBanner(e: SyntheticEvent): boolean {
+  return (e.target as HTMLElement | null)?.closest?.(".stopped-banner") != null;
+}
+
+/** Handlers on the page while the viewer is stopped: it can be read and copied from, not changed. */
+const READ_ONLY = {
+  onClickCapture: (e: MouseEvent) => {
+    if (!inBanner(e)) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  },
+  onKeyDownCapture: (e: KeyboardEvent) => {
+    if (!readOnlyKey(e)) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  },
+  onBeforeInputCapture: (e: FormEvent) => e.preventDefault(),
+  onPasteCapture: (e: ClipboardEvent) => e.preventDefault(),
+  onCutCapture: (e: ClipboardEvent) => e.preventDefault(),
+  onDropCapture: (e: DragEvent) => e.preventDefault(),
+  onContextMenuCapture: (e: MouseEvent) => e.stopPropagation(), // the browser's own menu (Copy), not the page's
+};
+
+function StoppedBanner({ text }: { text: string }) {
+  return (
+    <div className="stopped-banner" role="alert">
+      <style>{STOPPED_CSS}</style>
+      <strong>{text}</strong>
+      <span>
+        Start it again (open a file, or run <code>lbd-view</code>): it opens in a new browser tab. This page stays as it
+        was, read-only, so you can still read and copy from it; nothing on disk was at risk.
+      </span>
+    </div>
+  );
 }

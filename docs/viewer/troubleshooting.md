@@ -3,6 +3,7 @@
 | Problem | Cause and fix |
 |---|---|
 | "This page has no valid session" | The tab belongs to a viewer that has stopped, or it was opened from a bookmark. Start the viewer again from the menu or by opening a file. |
+| A red line at the top: "The viewer has stopped" | The viewer stopped while the page was open: it was closed, crashed, or stopped by itself because the page sent no sign for a while (a browser can put a tab to sleep: Edge's sleeping tabs, Chrome's Memory Saver). The page stays as it was, read-only, so you can still read and copy from it (unsaved Figure settings included). Start the viewer again by opening a file or running `lbd-view`; it opens in a new browser tab. |
 | "Can't reach the viewer" | The viewer stopped, for example after all tabs were closed or after sleep. Start it again. |
 | "This path is not inside one of your folders" | Add the folder containing the file with **+ Add folder**, or open the file by double-clicking it. |
 | A figure shows an error box | The message says what's wrong, e.g. a heat map of a 1-D value, an axis the value doesn't have, or invalid math in a label. Change the setting or press **Reset**. |

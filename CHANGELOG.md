@@ -556,6 +556,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **settings.json saved with a BOM** (Windows PowerShell 5, some editors) reads; a settings file
   that can't be written (read-only, in use) says "couldn't save settings.json …: it may be
   read-only or open in another program" and leaves no temporary file behind.
+- **When the viewer stops under an open page, the page stays**: a red line at the top says "The
+  viewer has stopped" and how to start it again, and the page stays as it was, read-only, so its
+  tabs and unsaved Figure settings can still be read and copied. Before, the whole page was
+  replaced by one line.
 - **The system's Save and folder dialogs open in front of the browser** on Windows (Export, Save
   as CSV, Add folder); they could open behind it, unseen.
 
