@@ -211,3 +211,42 @@ def test_version_kept_when_matplotlib_is_missing(tmp_path, monkeypatch):
     monkeypatch.setattr(lbd.io, "_matplotlib_version", lambda: None)
     d.save(p)
     assert lbd.load(p).matplotlib == "3.0.0"
+
+
+def _docs_page():
+    from pathlib import Path
+
+    return (Path(__file__).parents[3] / "docs" / "styles" / "plot-settings.md").read_text(encoding="utf-8")
+
+
+def test_the_methods_the_docs_name_as_annotation_examples_are_taken():
+    """plot-settings.md's examples of annotation calls pass check_annotations (plan 23, F-200:
+    it named set_xlim, which `limits` does)."""
+    import re
+
+    row = next(line for line in _docs_page().splitlines() if line.startswith('| `{"method": "<name>"'))
+    names = re.findall(r"`(\w+)`", row.split(" | ")[2])
+    assert "axvline" in names
+    for name in names:
+        check_annotations([{"method": name}])
+
+
+def test_the_docs_name_every_call_that_a_plot_setting_does():
+    """The 'One home for each setting' rule lists every refused method (render.FIELD_METHODS)."""
+    from lbd.plot.render import FIELD_METHODS
+
+    page = _docs_page()
+    rule = page[page.index("**One home for each setting**"):]
+    rule = rule[:rule.index("\n- **", 5)]
+    for _field, (_target, methods) in FIELD_METHODS.items():
+        for m in methods:
+            assert f"`{m}`" in rule, m
+
+
+def test_the_marks_table_has_one_row_per_mark():
+    from lbd.plot.render import MARKS
+
+    page = _docs_page()
+    table = page[page.index("| Mark | Needs | May have |"):].split("\n\n")[0].splitlines()[2:]
+    assert len(table) == len(MARKS)
+    assert all(row.count(" | ") == 2 for row in table), "a row has a cell too many (the next paragraph ran into it)"

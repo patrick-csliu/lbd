@@ -290,3 +290,21 @@ def test_the_schema_says_what_a_form_needs():
     assert axes["xaxis"]["x-partial-of"] == "AxisStyle" and axes["yaxis"]["x-partial-of"] == "AxisStyle"
     assert axes["colors"]["x-list-of"] == "color"
     assert schema["properties"]["rcparams"]["x-map-of"] == "rcparam"
+
+
+def test_every_example_style_file_loads_without_a_warning(example_files):
+    """The shipped example styles (examples/make_examples.py, used by the docs' MATLAB and Julia
+    pages) hold only settings LBD knows (plan 23, F-209)."""
+    import warnings
+
+    from lbd.plot import load_style
+
+    files = sorted(example_files.rglob("*.lbd.json"))
+    assert files
+    for f in files:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            load_style(f)
+        data = json.loads(f.read_text(encoding="utf-8"))
+        data.pop("lbd_style", None)
+        from_dict(data)                                 # as a dict too: unknown settings would be refused

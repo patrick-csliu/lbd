@@ -59,13 +59,13 @@ calls it after the data is drawn; everything else is matplotlib's. Two complete 
 
 | Entry | Calls | Use for |
 |---|---|---|
-| `{"method": "<name>", "args": [...], "kwargs": {...}}` | `ax.<name>(*args, **kwargs)`, any [Axes method](https://matplotlib.org/stable/api/axes_api.html) | `axvline`, `axhline`, `axvspan`, `axhspan`, `text`, `annotate`, `plot`, `fill_between`, `errorbar`, `tick_params`, `set_xlim`, … |
+| `{"method": "<name>", "args": [...], "kwargs": {...}}` | `ax.<name>(*args, **kwargs)`, any [Axes method](https://matplotlib.org/stable/api/axes_api.html) | `axvline`, `axhline`, `axvspan`, `axhspan`, `text`, `annotate`, `plot`, `fill_between`, `errorbar`, `tick_params`, … |
 | `{"patch": "<name>", "args": [...], "kwargs": {...}}` | `ax.add_patch(matplotlib.patches.<name>(*args, **kwargs))` | `Rectangle`, `Circle`, `Ellipse`, `Polygon`, `FancyArrowPatch`, … |
 | `{"on": "<target>", "method": "<name>", …}` | the method of another of the plot's objects | `"on": "xaxis"` / `"yaxis"`: `set_label_position`, `set_major_formatter` with a format text such as `"{x:.2f}"`; `"colorbar"`: the colour bar; `"legend"`: `set_title`; `"right_axes"`: the right-hand axis |
-
 | `{"mark": "<kind>", …}` | a mark LBD draws, its positions **in the data's own unit** | see below |
 
-`args`, `kwargs` and `on` (default `axes`) are optional.
+`args`, `kwargs` and `on` (default `axes`) are optional. A target the plot doesn't have is an error
+that says so ("this plot has no colour bar").
 
 **Marks** are what the Figure page places when you click on the figure. Their positions are in the
 plotted base unit (after the complex mode, before the unit prefix: Hz, V, dB), so a mark stays on
@@ -79,8 +79,9 @@ axes.
 | `{"mark": "span", "x": [4.9e9, 4.92e9]}` | `x` or `y`: [from, to] | `color`, `alpha`, `label` |
 | `{"mark": "text", "x": …, "y": …, "text": "dip"}` | `x`, `y`, `text` | `color`, `fontsize` |
 | `{"mark": "arrow", "x": …, "y": …, "text": "peak", "text_x": …, "text_y": …}` | the point, the text and where the text goes | `color`, `fontsize` |
-| `{"mark": "letter", "text": "(a)"}` | `text` (top left, inside the plot) | `fontsize` | A target the plot doesn't have is an error
-that says so ("this plot has no colour bar"). An example that marks a resonance:
+| `{"mark": "letter", "text": "(a)"}` | `text` (top left, inside the plot) | `fontsize` |
+
+An example that marks a resonance:
 
 ```json
 "annotations": [
@@ -120,7 +121,10 @@ Rules:
   it: `set_title` (use `title`), `set_xlabel` / `set_ylabel` (`x_label`, `y_label`), `set_xscale` /
   `set_yscale` (`x_scale`, `y_scale`), `legend` (the style's legend), `set_bbox_to_anchor` and
   `set_loc` on the legend (the style's legend position, `figure.axes.legend.anchor` and
-  `location`), `twinx` and the like (the right-hand axis). In a file's saved view such an entry is left out with a warning; the others are
+  `location`), `twinx`, `twiny`, `secondary_xaxis`, `secondary_yaxis` (the right-hand axis),
+  `set_xlim`, `set_ylim`, `set_xbound`, `set_ybound` (`limits`), `set_xticks`, `set_yticks`,
+  `set_xticklabels`, `set_yticklabels` (`ticks`). In a file's saved view such an entry is left out
+  with a warning; the others are
   drawn.
 - **Not allowed**: `clear`, `cla`, `remove`, `draw`, `draw_artist`, `redraw_in_frame` and the
   `get_…` methods, which would remove the plot or do nothing (on the axis objects also `set_visible`,
