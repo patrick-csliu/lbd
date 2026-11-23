@@ -25,6 +25,7 @@ from .units import axis_label, mathsafe
 
 LAYOUTS = ("grouped", "stacked")
 SERIES_AT_MOST = 12        # a second axis longer than this starts as a slider, not as bars in a group
+MOST = 2000                # bars in one chart: more take minutes to draw and can't be told apart (plan 23, F-207)
 MARGIN = 0.05              # of the vertical range, as matplotlib's default
 
 # With All of an axis one bar stands for many numbers: what it shows of them (16.48). The
@@ -80,8 +81,22 @@ class BarSet:
     spread_raw: Optional[np.ndarray] = None    # the same in stored units (read-outs, tables)
 
 
+def too_many(count: int, what: str) -> Optional[str]:
+    """Why `count` bars are too many for one chart, or None."""
+    if count <= MOST:
+        return None
+    return (f"Bars show at most {MOST:,} bars; this has {count:,} ({what}), which would take minutes to draw. "
+            "Use Curves, or choose a shorter axis for the groups.")
+
+
 def fits(d, name: str) -> Optional[str]:
-    return None                # any numbers can be bars: a size limit isn't needed (plan 15, Limits)
+    """None, or why Bars aren't offered: every axis of the value is longer than MOST, so no choice
+    of the groups gives few enough bars (plan 23, F-207)."""
+    v = d.values[name]
+    long = [n for n in v.shape if n > 1]
+    if long and min(long) > MOST:
+        return too_many(min(long), f"its shortest axis has {min(long):,} points")
+    return None
 
 
 def starting_x(d, value) -> str:
@@ -133,7 +148,14 @@ def resolve(d, out, values, pick, spec, index_in, warn_unused, file_spec) -> Dic
                 keep.append(series)
     elif spec.get("series") not in (None, "", "none") and warn_unused:
         _warn(f"series={spec['series']!r} is ignored: several values are plotted", r.RenderWarning)
-    drawn = [a for a in out.get("all", []) if a in keep]
+    size = dict(zip(first.axes, first.shape))
+    in_group = size[out["series"]] if out.get("series") else len(values)
+    if out.get("complex") == "re_im" and any(d.values[n].dtype.startswith("complex") for n in values):
+        in_group *= 2
+    why = too_many(size[x] * in_group, f"{size[x]:,} groups × {in_group:,} in a group")
+    if why:
+        raise r.RenderError(why)
+    drawn =[a for a in out.get("all", []) if a in keep]
     if drawn and warn_unused and spec.get("all") is not None:
         roles = {x: "the groups", out.get("series"): "the bars in a group"}
         _warn(f"all: {', '.join(f'{a!r} gives {roles[a]}' for a in drawn)}, so it can't be All too; ignored",

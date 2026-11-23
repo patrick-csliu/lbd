@@ -41,6 +41,8 @@ SCALES = ("linear", "log")
 FORMATS = {"svg": "image/svg+xml", "pdf": "application/pdf", "png": "image/png", "jpg": "image/jpeg"}
 DISPLAY_RASTER_DPI = 200  # raster layers (heat-map pixels, dense scatter) in the on-screen SVG
 SCATTER_RASTER_ABOVE = 5000  # rasterize scatter plots with more points than this (vector files stay small)
+EXPORT_MOST_SIDE = 20_000          # px: the largest export (check_export_size, plan 23 F-206)
+EXPORT_MOST_PIXELS = 200 * 10**6   # px in all (200 Mpx: about 800 MB while it is made)
 SPEC_KEYS = PLOT_SPEC_KEYS
 # Saved-view settings that mean the same for every plot type: kept when another type is chosen
 # (resolve_spec). Axes, series, colours, slices, axis labels and annotations belong to the plot
@@ -1463,6 +1465,22 @@ def _label_of(d, name: str) -> str:
     return (getattr(item, "label", None) or name) if item is not None else name
 
 
+def map_axis_scale(scale: str, raw: np.ndarray, key: str, axis) -> str:
+    """The scale a map's axis is drawn with. A log scale (often carried over from another plot
+    type, plan 23 F-016) on an axis with no place above 0 can't show anything: it is drawn linear,
+    with a note naming the setting; one with some places at or below 0 leaves those out, with a
+    note (`_check_log`)."""
+    if scale != "log":
+        return scale
+    finite = raw[np.isfinite(raw)]
+    if finite.size and not np.any(finite > 0):
+        _warn(f"{key}: every place of the axis {axis.label or axis.name} is at or below 0, so it is drawn on a "
+              "linear scale", RenderWarning)
+        return "linear"
+    _check_log(raw, f"the axis {axis.label or axis.name}")
+    return scale
+
+
 def _check_log(values: np.ndarray, what: str) -> None:
     finite = values[np.isfinite(values)] if values.size else values
     if finite.size and np.any(finite <= 0):
@@ -1989,15 +2007,14 @@ def prepare_map(d, spec, style: Style, big: Optional[Any] = None,
     zf, zunit = _unit_scale(span, unit, q, ys.label.auto_prefix and q.vmin is None and q.vmax is None)
     if q.scale == "log":
         _check_log(np.asarray(span, dtype=float), f"the colour scale of {_label_of(d, name)}")
-    for scale, raw, axis in ((spec["x_scale"], x_raw, xa), (spec["y_scale"], y_raw, ya)):
-        if scale == "log":
-            _check_log(raw, f"the axis {axis.label or axis.name}")
+    x_scale = map_axis_scale(spec["x_scale"], x_raw, "x_scale", xa)
+    y_scale = map_axis_scale(spec["y_scale"], y_raw, "y_scale", ya)
     return MapModel(
         x=x_raw * xf, y=y_raw * yf, z=z * zf, xf=xf, yf=yf, zf=zf, norm=_norm(q, zf), cmap=q.cmap or a.image.cmap,
         x_label=axis_label(spec.get("x_label") or xa.label, xunit, xs.label.unit_format),
         y_label=axis_label(spec.get("y_label") or ya.label, yunit, ys.label.unit_format),
         z_label=axis_label(spec.get("z_label") or label, zunit, ys.label.unit_format),
-        x_scale=spec["x_scale"], y_scale=spec["y_scale"], auto_axes=auto_axes,
+        x_scale=x_scale, y_scale=y_scale, auto_axes=auto_axes,
         x_ticks=_element_ticks(xa, xf), y_ticks=_element_ticks(ya, yf), z_ticks=_category_ticks(d, spec, zf),
         units={"x": xunit, "y": yunit, "color": zunit},
         fixed={"color": (q.vmin, q.vmax)} if (q.vmin, q.vmax) != (None, None) else {})
@@ -2041,11 +2058,23 @@ def check_format(fmt: Any) -> str:
     return fmt.lower()
 
 
+def check_export_size(width_in: float, height_in: float, dpi: float) -> None:
+    """Refuse a picture larger than EXPORT_MOST_SIDE pixels a side or EXPORT_MOST_PIXELS in all
+    (plan 23, F-206): a PNG of it never finishes and a PDF's colour layer runs out of memory. The
+    same for every format, since vector files draw their maps and dense scatter plots at the dpi."""
+    w, h = round(width_in * dpi), round(height_in * dpi)
+    if max(w, h) > EXPORT_MOST_SIDE or w * h > EXPORT_MOST_PIXELS:
+        raise RenderError(f"this export would be {w:,} × {h:,} px ({w * h / 1e6:,.0f} Mpx) at {dpi:g} dpi, more than "
+                          f"can be made (at most {EXPORT_MOST_SIDE:,} px a side and {EXPORT_MOST_PIXELS // 10**6} Mpx): "
+                          "make the figure smaller (figure.width_mm, figure.height_mm) or lower figure.dpi")
+
+
 def figure_bytes(fig: Figure, style: Style, fmt: str, display: bool, metadata: Dict[str, Any]) -> bytes:
     """Save a figure built with build_figure. `display` lowers the raster dpi for on-screen SVG."""
     fmt = check_format(fmt)
     buf = io.BytesIO()
     dpi = DISPLAY_RASTER_DPI if display and fmt == "svg" else style.figure.dpi
+    check_export_size(*fig.get_size_inches(), dpi)
     if fmt == "jpg":          # JPEG has no room for matplotlib's metadata; high quality keeps text readable
         fig.savefig(buf, format=fmt, dpi=dpi, pil_kwargs={"quality": 95})
     else:

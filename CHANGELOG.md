@@ -482,6 +482,18 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   wide) made the figure never finish and took all memory; a few ticks gave "an axis would get
   5,501 ticks". The minor ticks now go only between evenly typed ticks (none between uneven ones),
   in the viewer and in `lp.plot` alike.
+- **Bars: at most 2,000 in one chart.** More took half a minute or longer to draw and held up
+  every other figure; such a chart is now refused with the count and "Use Curves", and the Figure
+  page doesn't offer Bars for a value whose every axis is longer than that.
+- **Exports: at most 20,000 px a side and 200 Mpx.** The largest size a style allows at 2400 dpi
+  made a PNG that never finished and a PDF that ran out of memory; such an export (also
+  `lp.save`) is now refused at once with its size in pixels and what to lower (the figure's size
+  or `figure.dpi`). *Plot settings → Limits* lists these limits.
+- **A log scale on a heat map axis with nothing above 0 draws that axis linear**, with a note
+  naming it ("y_scale: every place of the axis Power is at or below 0, so it is drawn on a linear
+  scale"), instead of a red error. This happened when a log scale carried over from another plot
+  type. On a map of points placed anywhere, the points at or below 0 of a log axis are left out
+  with a note, as curves do.
 
 **Documentation**
 

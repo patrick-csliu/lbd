@@ -14,7 +14,7 @@ set win over the ones saved in the file.
 | `color` | name or `"none"` | a new scatter plot: an axis with names for its points (at most 32) | Scatter: colour the points by an axis (its coordinates) or by a value with the same axes. A short axis (e.g. the prepared state) gets one colour per point and a legend; a longer axis or a value gets a colour bar. |
 | `index` | object `{axis: index}` | `0` for each | Curves and heat maps: for every dimension not shown, which point to show (0-based, whole numbers; `-1` is the last point; sliders in the viewer). Scatter: by default **all** points are drawn; an axis listed here is fixed at that index. |
 | `all` | list of axis names | none | Scatter, histogram and bars: axes whose points all go in, instead of a slider (`index`). Bars: each bar then stands for all its numbers, shown as `options.stat`. |
-| `x_scale` | text | `"linear"` | `linear` or `log`. |
+| `x_scale` | text | `"linear"` | `linear` or `log`. On a log axis, places at or below 0 are left out, with a note; a heat map axis with no place above 0 is drawn linear, with a note. |
 | `y_scale` | text | `"linear"` | `linear` or `log`. A quantity with `"scale": "log"` also makes it log. |
 | `right` | list of names | the values of a second unit | Curves: the values drawn on a **right-hand axis**, a second matplotlib Axes with its own numbers, unit prefix and scale. Missing (or an empty list): automatic, by unit (the first value's unit on the left, another unit on the right, as in Explore); a third unit is an error (plot it in another figure). Chosen, it also puts values of one unit on two axes (very different ranges). Each side shows one unit; at least one value stays on the left. Its curves are dashed and, alone, it takes its curve's colour (style `figure.axes.right_axis`); one legend shows both sides; the grid is the left axis'. In Python, [`lp.right_axis(ax)`][lbd.plot.right_axis] gives that Axes. Explore uses its own rule (by unit) and doesn't read this. |
 | `right_label` | text | the right values' label | Replaces the right-hand axis label; the unit is still added. |
@@ -148,3 +148,14 @@ LBD Viewer shows warnings as notes under the figure. It doesn't report settings 
 to the chosen plot type, because it keeps them while you switch between types.
 
 
+## Limits
+
+A few things would take minutes to draw, or more memory than a computer has, so they are refused
+at once with the reason and what to change:
+
+| What | At most | Instead |
+|---|---|---|
+| Bars | 2,000 bars in one chart (groups × bars in a group) | Curves; or a shorter axis for the groups. LBD Viewer doesn't offer Bars for a value whose every axis is longer. |
+| 3D bars | 64 × 64 cells | Matrix |
+| An export | 20,000 px a side and 200 Mpx in all (the figure's size × its dpi, for every format: PDF and SVG draw their maps and dense scatter plots at that dpi too) | A smaller figure or a lower `figure.dpi` |
+| Histogram | 10,000 bins | Fewer bins |

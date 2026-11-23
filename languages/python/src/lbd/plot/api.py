@@ -502,7 +502,8 @@ def save(fig, path: Union[str, Path], style: StyleLike = None, title: Optional[s
     Raises
     ------
     ValueError
-        No or an unsupported extension, or `dpi` not a positive whole number.
+        No or an unsupported extension, `dpi` not a positive whole number, or a picture too large
+        to make (more than 20 000 px a side or 200 Mpx: a RenderError, which is a ValueError).
     TypeError
         `fig` is not a matplotlib Figure.
 
@@ -536,6 +537,7 @@ def save(fig, path: Union[str, Path], style: StyleLike = None, title: Optional[s
     if fmt in ("jpg", "jpeg"):
         _warn(f"{path.name}: {JPG_NOTE}")
     s = load_style(style)
+    _r.check_export_size(*fig.get_size_inches(), dpi or s.figure.dpi)
     creator = f"LBD {lbd.__version__} (matplotlib {matplotlib.__version__})"
     title = title or ""
     meta: Optional[Dict[str, Any]] = {

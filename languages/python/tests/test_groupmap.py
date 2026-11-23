@@ -183,10 +183,32 @@ def test_a_curved_grid_on_a_log_axis_leaves_out_rows_at_zero_with_a_note():
     assert 0 < y0 < y1
 
 
-def test_a_grid_entirely_at_or_below_zero_on_a_log_axis_is_refused_with_what_to_do():
+def test_an_axis_entirely_at_or_below_zero_on_a_log_scale_is_drawn_linear_with_a_note():
+    """Plan 23, F-016 (reopened 2026-11-22): a log scale carried over from another plot type (or
+    asked for by a script) on an axis with no place above 0 draws that axis linear and says so."""
     d = group({0.0: [-2, -1], -1.0: [-2, -1]})
-    with pytest.warns(render.RenderWarning), pytest.raises(render.RenderError, match="use a linear scale"):
-        lp.plot(d, "heatmap", y_scale="log", x_scale="log")
+    with pytest.warns(render.RenderWarning) as caught:
+        fig = lp.plot(d, "heatmap", y_scale="log", x_scale="log")
+    notes = [str(w.message) for w in caught]
+    assert "x_scale: every place of the axis b is at or below 0, so it is drawn on a linear scale" in notes
+    assert "y_scale: every place of the axis a is at or below 0, so it is drawn on a linear scale" in notes
+    assert fig.axes[0].get_xscale() == fig.axes[0].get_yscale() == "linear"
+
+
+@pytest.mark.parametrize("make, spec", [
+    # Figure round D1 seeds 26 and 39: Scatter with Log x and Log y, then Heat map (power in dBm: all ≤ 0)
+    (mock_values.variable_sweep, {"values": ["S21"], "x_scale": "log", "y_scale": "log"}),
+    # seeds 24 and 80: Log x on a curved grid and on an adaptive map (places on both sides of 0)
+    (mock_values.curved_grid, {"x_scale": "log"}),
+    (mock_values.adaptive_map, {"x_scale": "log"}),
+])
+def test_log_scales_carried_over_to_a_heat_map_draw(tmp_path, make, spec):
+    p = tmp_path / "f.lbd"
+    make(True).save(p)
+    with pytest.warns(render.RenderWarning):
+        svg, resolved = render.render_file(str(p), {"kind": "heatmap", **spec}, lp.load_style(), fmt="svg",
+                                           display=True, warn_unused=False, saved=False)
+    assert svg.startswith(b"<?xml")
 
 
 def test_log_x_on_a_curved_grid_draws_the_cells_above_zero():

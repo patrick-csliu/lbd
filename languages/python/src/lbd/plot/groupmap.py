@@ -156,9 +156,14 @@ def prepare(d, spec, style, zspan: Optional[Tuple[float, float]] = None) -> Grou
     zf, zunit = rnd._unit_scale(span, unit, q, ys.label.auto_prefix and q.vmin is None and q.vmax is None)
     if q.scale == "log":
         rnd._check_log(span, f"the colour scale of {rnd._label_of(d, name)}")
-    for scale, raw, axis in ((spec["x_scale"], x_raw, xa), (spec["y_scale"], y_raw, ya)):
+    x_scale = rnd.map_axis_scale(spec["x_scale"], x_raw, "x_scale", xa)
+    y_scale = rnd.map_axis_scale(spec["y_scale"], y_raw, "y_scale", ya)
+    shown = np.ones(z.shape, dtype=bool)                     # a log axis can't place points at or below 0:
+    for scale, raw in ((x_scale, x_raw), (y_scale, y_raw)):  # left out (map_axis_scale's note said so)
         if scale == "log":
-            rnd._check_log(raw, f"the axis {axis.label or axis.name}")
+            shown &= np.isfinite(raw) & (raw > 0)
+    if not shown.all():
+        x_raw, y_raw, z, keep, row = x_raw[shown], y_raw[shown], np.asarray(z)[shown], keep[shown], row[shown]
     chosen = _option(spec)
     model = GroupMapModel(
         x=x_raw * xf, y=y_raw * yf, z=np.asarray(z, dtype=float) * zf, point=keep, row=row,
@@ -168,7 +173,7 @@ def prepare(d, spec, style, zspan: Optional[Tuple[float, float]] = None) -> Grou
         x_label=axis_label(spec.get("x_label") or xa.label, xunit, xs.label.unit_format),
         y_label=axis_label(spec.get("y_label") or ya.label, yunit, ys.label.unit_format),
         z_label=axis_label(spec.get("z_label") or label, zunit, ys.label.unit_format),
-        x_scale=spec["x_scale"], y_scale=spec["y_scale"], auto_axes=auto_axes)
+        x_scale=x_scale, y_scale=y_scale, auto_axes=auto_axes)
     if model.cells != "rows" and _triangles(model) is None:
         model.cells = "rows"                                 # on one line: no outline to fill
     if model.cells == "rows" and not model.z.size:

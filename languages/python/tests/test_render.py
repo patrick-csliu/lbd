@@ -937,3 +937,21 @@ def test_a_title_that_fits_and_no_title_give_no_note():
         lp.plot(_volts(1.0), "curve", title="Fits")
         lp.plot(_volts(1.0), "curve")
         lp.plot(_volts(1.0), "curve", title=LONG_TITLE, style=from_dict({"figure": {"width_mm": 400}}))
+
+
+def test_a_heat_map_axis_entirely_at_or_below_zero_on_a_log_scale_is_drawn_linear_with_a_note():
+    """Plan 23, F-016: a log scale kept from another plot type (or asked for by a script) on an
+    axis that has no place above 0: drawn linear, with a note naming the setting."""
+    import matplotlib.pyplot as plt
+
+    d = lbd.Dataset()
+    d.add_axis("power", np.linspace(-60, 0, 4), unit="dBm", label="Power")
+    d.add_axis("f", np.linspace(1, 2, 5))
+    d.add_value("s", np.ones((4, 5)), axes=["power", "f"])
+    with pytest.warns(RenderWarning, match="y_scale: every place of the axis Power is at or below 0, so it is "
+                                                  "drawn on a linear scale"):
+        fig = lp.plot(d, "heatmap", "s", y_scale="log", x_scale="log")
+    try:
+        assert fig.axes[0].get_yscale() == "linear" and fig.axes[0].get_xscale() == "log"
+    finally:
+        plt.close(fig)
