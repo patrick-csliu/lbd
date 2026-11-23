@@ -173,7 +173,7 @@ def test_refusals(tmp_path):
     with pytest.raises(LBDError, match="ending in .lbd"):
         lbd.Writer(tmp_path / "a.h5")
     (tmp_path / "taken.lbd").write_bytes(b"")
-    with pytest.raises(FileExistsError, match="never replaces"):
+    with pytest.raises(FileExistsError, match="doesn.t replace a file unless asked"):
         lbd.Writer(tmp_path / "taken.lbd")
     w = lbd.Writer(tmp_path / "a.lbd")
     w.add_axis("x", [1, 2])

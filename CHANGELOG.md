@@ -450,6 +450,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **`lbd.recover` keeps a file another computer may still measure** (its heartbeat names another
   computer and changed lately): it makes `name (recovered).lbd` and leaves the `.writing` file,
   with a warning saying why, as LBD Viewer does.
+- **The Writer can measure again under the same name**: `lbd.Writer(path, mode="w")` (Python; MATLAB
+  `"Mode", "w"`, Julia `mode="w"`) replaces `name.lbd` when the new measurement finishes (it stays
+  until then) and a stopped `name.lbd.writing` with its heartbeat when it starts; a measurement
+  that runs, here or on another computer, is never replaced. The default `mode="x"` refuses as
+  before, and its message now says how to replace the file.
 - **`close()` again after a Writer couldn't rename its finished file** says to use
   `lbd.recover`, instead of an `AttributeError`.
 - **The docs say what a crash keeps**: everything written except at most the last half second.

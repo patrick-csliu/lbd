@@ -316,8 +316,16 @@ changed in the last 10 minutes or so (judged by the heartbeat file's time on thi
 
 ## Good to know
 
-- The Writer never replaces a file: it refuses at once if `power_sweep.lbd` or `power_sweep.lbd.writing`
-  exists, and if `power_sweep.lbd` appears while measuring, it saves as `power_sweep (2).lbd` with a warning.
+- The Writer doesn't replace a file unless asked: it refuses at once if `power_sweep.lbd` or
+  `power_sweep.lbd.writing` exists, and if `power_sweep.lbd` appears while measuring, it saves as
+  `power_sweep (2).lbd` with a warning.
+- **To measure again under the same name**, give the mode `"w"`, as for opening a file to write:
+  `lbd.Writer("power_sweep.lbd", mode="w")` in Python, `lbd.Writer("power_sweep.lbd", "Mode", "w")`
+  in MATLAB, `LBD.Writer("power_sweep.lbd"; mode="w")` in Julia (the default is `"x"`: refuse).
+  A stopped `power_sweep.lbd.writing` (and its heartbeat) is removed when the new measurement
+  starts; `power_sweep.lbd` stays as it was until the new measurement finishes, and is then
+  replaced. A measurement that runs (on this computer, or on another one whose heartbeat changed
+  lately) is never replaced: the Writer refuses, saying so.
 - If another program still has the file open when the measurement ends, the Writer waits up to
   10 seconds, then says which program holds it; the complete file stays as `.writing`
   (Recover, or rename it).

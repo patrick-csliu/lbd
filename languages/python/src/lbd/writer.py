@@ -431,7 +431,14 @@ class Writer:
     Parameters
     ----------
     path : str or path-like
-        The finished file's name, ending in `.lbd`. Neither it nor `path.writing` may exist.
+        The finished file's name, ending in `.lbd`. With `mode="x"`, neither it nor
+        `path.writing` may exist.
+    mode : {"x", "w"}, optional
+        As Python's `open`: `"x"` (the default) refuses a file that exists; `"w"` replaces it:
+        a stopped `path.writing` (and its heartbeat) is removed when the measurement starts, and
+        `path` is replaced when the new measurement finishes (until then it stays as it was).
+        A `.writing` file being measured now, here or (its heartbeat says) on another computer,
+        is never replaced.
     title, description : str, optional
         As for `Dataset`; may be changed until the finish.
     created : str or datetime, optional
@@ -453,9 +460,10 @@ class Writer:
     Raises
     ------
     LBDError
-        `path` doesn't end in `.lbd`.
+        `path` doesn't end in `.lbd`; an unknown `mode`; with `"w"`, `path.writing` is being
+        measured now.
     FileExistsError
-        `path` or its `.writing` file exists.
+        With `mode="x"`: `path` or its `.writing` file exists.
 
     Warns
     -----
@@ -473,15 +481,23 @@ class Writer:
     """
 
     def __init__(self, path: PathLike, title: str = "", description: str = "", created: Any = None,
-                 flush_every: float = 0.5, force_every: float = 2.0):
+                 flush_every: float = 0.5, force_every: float = 2.0, mode: str = "x"):
         path = Path(path)
         if path.suffix.lower() != ".lbd":
             raise LBDError(f"{path.name}: lbd.Writer writes .lbd files; give a name ending in .lbd")
+        if mode not in ("x", "w"):
+            raise LBDError(f"mode must be 'x' (refuse a file that exists, the default) or 'w' (replace it), "
+                           f"not {mode!r}")
         self.path = path
         self.writing_path = path.with_name(path.name + WRITING_SUFFIX)
-        for p in (path, self.writing_path):
-            if p.exists():
-                raise FileExistsError(f"{p} exists; lbd.Writer never replaces a file — choose another name")
+        self.mode = mode
+        if mode == "x":
+            for p in (path, self.writing_path):
+                if p.exists():
+                    raise FileExistsError(f"{p} exists; lbd.Writer doesn't replace a file unless asked: choose "
+                                          'another name, or use mode="w" to replace it')
+        else:
+            self._check_replaceable()
         if not (flush_every > 0 and force_every > 0):
             raise LBDError("flush_every and force_every must be positive numbers of seconds")
         if _on_network_share(path.parent if path.parent.exists() else Path.cwd()):
@@ -567,6 +583,19 @@ class Writer:
                                  shape=shape, elements=elements, point_labels=point_labels,
                                  categories=categories)
 
+    def _check_replaceable(self) -> None:
+        """mode="w": a `.writing` file may be replaced only when its measurement stopped."""
+        p = self.writing_path
+        if not p.exists():
+            return
+        if writing_status(p) == "measuring":
+            raise LBDError(f"{p.name} is being measured now on this computer (its writer holds it); "
+                           'mode="w" never replaces a measurement that runs. Choose another name, or stop it first')
+        beat = beat_from_elsewhere(p)
+        if beat is not None:
+            raise LBDError(f"{p.name} may be measured now on {beat['computer']} (its heartbeat {live_path(p).name} "
+                           'changed lately); mode="w" never replaces a measurement that runs. Choose another name')
+
     def _before_start(self, what: str) -> None:
         if self._state != "new":
             raise LBDError(f"{what}: give every axis and value before the first write "
@@ -586,12 +615,19 @@ class Writer:
             d.created = _dt.datetime.now().astimezone().isoformat(timespec="seconds")
         d.new_id()
         d.writer = f"python lbd {__version__}"
+        if self.mode == "w" and self.writing_path.exists():
+            self._check_replaceable()
+            _remove(self.writing_path)               # a stopped measurement, replaced as asked
+            beat = live_path(self.writing_path)
+            if beat.exists():
+                _remove(beat)
         try:
             # the HDF5 1.10 format (SWMR needs it): readable by every HDF5 since, unlike "latest";
             # HDF5's own locking off: the guard locks it
             f = h5py.File(self.writing_path, "w-", libver=("v110", "v110"), locking=False)
         except FileExistsError:
-            raise FileExistsError(f"{self.writing_path} exists; lbd.Writer never replaces a file") from None
+            raise FileExistsError(f"{self.writing_path} exists (made meanwhile by another program); "
+                                  "lbd.Writer doesn't replace it") from None
         try:
             self._guard = _take_guard(self.writing_path)   # at once: from now on it reads "measuring"
             self._create(f)
@@ -859,14 +895,14 @@ class Writer:
         if missing and not stopped:
             _warn(f"{self.path.name}: {', '.join(missing)} not measured everywhere; the points not measured are "
                   "marked in the file (close(stopped=True) says the measurement was stopped on purpose)")
-        target = _free_name(self.path)
+        target = self.path if self.mode == "w" else _free_name(self.path)
         if target != self.path:
             _warn(f"{self.path.name} was made by someone else while measuring; the measurement is saved as "
                   f"{target.name}")
         deadline = time.monotonic() + FINISH_WAIT
         while True:
             try:
-                os.rename(self.writing_path, target)
+                (os.replace if self.mode == "w" else os.rename)(self.writing_path, target)
                 break
             except PermissionError as e:
                 if time.monotonic() > deadline:
