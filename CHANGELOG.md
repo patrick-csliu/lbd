@@ -499,6 +499,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   end goes to the last position, with a note (it said "This plot can't be shown").
 - **A saved cut's file name has its unit once**: a cut at 0.125 mm was named `… y = 125 mmm.lbd`
   (and 0.5 dB `500 mdB`); only units the plots give a prefix get one.
+- **`lbd-view --dev` writes every refused request (4xx) to the viewer's log** with its URL and
+  answer, to trace a page that repeats one.
 
 **Figure page fixes** (plan 23)
 

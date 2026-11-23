@@ -146,6 +146,30 @@ def test_a_log_axis_says_what_it_hides_or_stays_linear(client, matrix_file):
     assert meta["yscale"] == "linear" and any("stays linear" in h for h in meta["hidden"])
 
 
+@pytest.mark.parametrize("dev", [True, False])
+def test_dev_logs_every_refused_request_with_its_url(cfg, data_dir, dev):
+    """F-614 (a page sent thousands of requests answered 422, their URL unknown): with --dev (the
+    token "dev") each refused request is in the viewer's log with its URL and answer; the answer
+    itself is unchanged. Without --dev nothing is logged."""
+    from lbd_viewer.server import viewer_log
+
+    token = "dev" if dev else "t"
+    client = TestClient(create_app(AppState(cfg, token=token)), base_url="http://127.0.0.1:8000")
+    client.headers["X-LBD-Token"] = token
+    client.post("/api/roots", json={"path": str(data_dir)}).raise_for_status()
+    r = client.post("/api/explore", json={"path": str(data_dir / "curve.lbd"), "width": "wide"})
+    assert r.status_code == 422 and r.json()["detail"]
+    r2 = client.get("/api/file", params={"path": str(data_dir / "nothing here.lbd")})
+    assert r2.status_code >= 400
+    log = viewer_log(cfg.dir)
+    text = log.read_text(encoding="utf-8") if log.exists() else ""
+    if dev:
+        assert "refused POST /api/explore: 422" in text and "width" in text
+        assert f"refused GET /api/file?path=" in text
+    else:
+        assert "refused" not in text
+
+
 def test_an_unexpected_error_says_it_is_a_bug_and_where_the_details_are(cfg, data_dir, matrix_file, monkeypatch):
     from lbd_viewer import explore
 

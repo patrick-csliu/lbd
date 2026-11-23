@@ -132,6 +132,9 @@ class AppState:
         self.config = config
         self.pages = pages or Pages()       # the browser tabs showing the viewer (pages.py)
         self.token = token or secrets.token_urlsafe(24)
+        # `--dev` (its token is "dev"): every refused request (4xx) is written to the viewer's log
+        # with its URL and answer, so a page that sends one in a loop can be traced (F-614)
+        self.log_refused = token == "dev"
         self.port = port
         self.check_host = check_host
         self.opened: Set[str] = set()
@@ -1159,8 +1162,23 @@ def create_app(state: AppState) -> FastAPI:
         if request.headers.get("x-lbd-try-anyway") == "1":
             # "Try anyway" (20.7, 20.9): this request may read more than the free memory
             with memory.permitted():
-                return await call_next(request)
-        return await call_next(request)
+                response = await call_next(request)
+        else:
+            response = await call_next(request)
+        if state.log_refused and 400 <= response.status_code < 500:
+            response = await _log_refused(request, response)
+        return response
+
+    async def _log_refused(request: Request, response):
+        """`--dev`: a refused request in the viewer's log, with its URL and the answer's text (the
+        body is read and given back unchanged)."""
+        body = b"".join([chunk async for chunk in response.body_iterator])
+        viewer_log(state.config.dir)
+        logging.getLogger("lbd_viewer").warning("refused %s %s: %d %s", request.method, request.url.path
+                                                + (f"?{request.url.query}" if request.url.query else ""),
+                                                response.status_code, body[:500].decode("utf-8", "replace"))
+        return Response(content=body, status_code=response.status_code, headers=dict(response.headers),
+                        media_type=response.media_type)
 
     @app.exception_handler(lbd.LBDError)
     async def _lbd_error(request: Request, exc: lbd.LBDError):
