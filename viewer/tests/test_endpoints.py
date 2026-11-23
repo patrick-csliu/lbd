@@ -352,6 +352,8 @@ def test_style_file_preview_warns_about_unknown_keys(client, data_dir):
     p.write_text(json.dumps({"figure": {"width_mm": 99, "hologram": True}}))
     body = client.get("/api/stylefile", params={"path": str(p)}).json()
     assert body["resolved"]["figure"]["width_mm"] == 99 and any("hologram" in w for w in body["warnings"])
+    # Import as preset sends the file as written, so a newer LBD's setting is kept (rule 4)
+    assert body["content"]["figure"]["hologram"] is True
     (data_dir / "bad.lbd.json").write_text("{nope")
     assert client.get("/api/stylefile", params={"path": str(data_dir / "bad.lbd.json")}).status_code == 400
 

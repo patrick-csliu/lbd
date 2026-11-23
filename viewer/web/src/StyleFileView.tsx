@@ -51,7 +51,7 @@ export default function StyleFileView({ path, previewPath, onImported, onError }
     const name = window.prompt("Import as a style preset named:", info.name)?.trim();
     if (!name) return;
     try {
-      await api.importStyle(name, info.resolved);
+      await api.importStyle(name, info.content ?? info.resolved); // as written: newer settings are kept
       toast(`Imported "${name}". It is now on the Styles page and in every Preset list.`);
       await onImported();
     } catch (e) {

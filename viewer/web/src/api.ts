@@ -678,6 +678,8 @@ export interface StyleFileInfo {
   name: string;
   description: string;
   resolved: JsonObject;
+  /** the file as written (with settings this LBD doesn't know), for Import as preset */
+  content: JsonObject;
   size: number;
   warnings: string[];
 }

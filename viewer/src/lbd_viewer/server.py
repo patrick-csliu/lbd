@@ -2427,11 +2427,14 @@ def create_app(state: AppState) -> FastAPI:
     def get_style_file(path: str = Query(...)):
         """A .lbd.json style file from one of the folders, fully resolved (for previewing it)."""
         p = state.check_allowed(path)
+        content = read_style_file(p)
         with collect_warnings() as warns:
-            s = from_dict(read_style_file(p), unknown="warn", where=p.name)
+            s = from_dict(content, unknown="warn", where=p.name)
         stem = p.name[: -len(STYLE_SUFFIX)] if p.name.endswith(STYLE_SUFFIX) else p.stem
+        # `content`: the file as written, for Import as preset, so settings from a newer LBD are
+        # kept (rule 4; the import keeps them, plan 23 F-701), not only what `resolved` holds
         return {"path": str(p), "name": s.name or stem, "description": s.description,
-                "resolved": s.model_dump(), "size": p.stat().st_size, "warnings": warns}
+                "resolved": s.model_dump(), "content": content, "size": p.stat().st_size, "warnings": warns}
 
     # -- images (view only)
 
