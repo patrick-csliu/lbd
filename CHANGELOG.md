@@ -590,6 +590,14 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   end of an id (8 characters or more). The start of an id is the time it was made, so files saved
   in the same minute share it; such a start is now said ("4 files have an id starting with …: type
   more of it") (F-505).
+- **A file that couldn't be read for a moment is read again**: one held by another program or a
+  cloud client, or on a drive that didn't answer, stayed "can't be read" until it changed; it is
+  now tried again at the next check. A damaged file or one that isn't LBD still waits for a change
+  (F-503).
+- **A sync tool's conflict copy of a folder's label file shows at once**: the other computer's
+  label changes are shown as soon as the copy arrives (before, only after a label was changed in
+  that folder); the next change there writes the merge and moves the copy to the Recycle Bin as
+  before. Keys a newer LBD wrote into the copy's entries are kept (F-507).
 
 **Documentation**
 

@@ -241,6 +241,9 @@ def merge(a: Dict[str, Any], b: Dict[str, Any], notes: Optional[List[str]] = Non
     accepted = sorted(set(a.get("accepted") or []) | set(b.get("accepted") or []))
     if accepted:                                       # "the same measurement", decided on either side
         out["accepted"] = accepted
+    for key, value in b.items():                       # what only `b` has (a newer LBD's keys): kept
+        if key not in out:
+            out[key] = copy.deepcopy(value)
     return out
 
 

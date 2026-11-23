@@ -63,8 +63,9 @@ def apply(ix: "LibraryIndex", renames: Optional[Dict[str, str]] = None, _again: 
             by_id.setdefault(r["id"], []).append(r)
     docs: Dict[str, Dict[str, Any]] = {}
     for folder in _folders(ix, rows):
-        if (Path(folder) / labels.SIDECAR).exists():
-            docs[folder] = labels.read(Path(folder), notes)
+        copies = labels.conflict_copies(Path(folder))
+        if (Path(folder) / labels.SIDECAR).exists() or copies:
+            docs[folder] = _with_copies(ix, labels.read(Path(folder), notes), copies, notes)
     shown: Dict[str, Dict[str, Any]] = {}                  # path -> the labels shown for it
     accepted: Dict[str, List[str]] = {}                    # id -> versions the user said are the same
     missing: List[Dict[str, Any]] = []
@@ -143,6 +144,23 @@ def apply(ix: "LibraryIndex", renames: Optional[Dict[str, str]] = None, _again: 
     for hook in ix.after_apply:                                # the label writer looks what is out of date
         hook()
     return notes
+
+
+def _with_copies(ix: "LibraryIndex", doc: Dict[str, Any], copies: List[Path], notes: List[str]) -> Dict[str, Any]:
+    """A folder's labels with a sync tool's conflict copies merged in, for showing (F-507): the other
+    computer's edits show at once. Nothing is written: the next label change in that folder writes
+    the merge and moves the copies to the Recycle Bin (labels.update). A copy that can't be read is
+    said once."""
+    for c in copies:
+        try:
+            doc = labels.merge_docs(doc, json.loads(c.read_text(encoding="utf-8")))
+        except (OSError, ValueError, TypeError, AttributeError) as e:
+            told = (str(c), labels._version(c))
+            if told not in ix.told_copies:
+                ix.told_copies.add(told)
+                notes.append(f"{c.name} looks like a copy of the labels made by a sync tool but can't be read "
+                             f"({e}); its labels aren't shown. Open it to see what it holds, or remove it.")
+    return doc
 
 
 def _take_from_files(ix: "LibraryIndex", rows, shown, held, notes: List[str]) -> bool:

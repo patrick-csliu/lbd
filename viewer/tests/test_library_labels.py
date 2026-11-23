@@ -269,6 +269,50 @@ def test_the_folder_summary_api(client, data_dir, library_files):
     assert client.get("/api/roots/summary", params={"path": str(data_dir / "nowhere")}).status_code == 404
 
 
+# ---- a sync tool's conflict copy of the label file (F-507) -------------------------------------
+
+def test_a_conflict_copy_of_the_label_file_is_shown_at_once_and_its_unknown_keys_kept(lib, tmp_path):
+    """The other computer's edits show at once (merged in memory, written at the next edit in that
+    folder); the copy's unknown keys in an entry are kept by the merge."""
+    ix, a, b = lib
+    binned = tmp_path / "bin"
+    binned.mkdir()
+    ix.trash = lambda p: shutil.move(str(p), binned / p.name)
+    ll.set_labels(ix, [str(a / "one.lbd"), str(a / "two.lbd")], {"add_tags": ["base"]})
+    side = a / labels.SIDECAR
+    other = json.loads(side.read_text("utf-8"))
+    later = "2099-01-01T00:00:00.000Z"
+    for e in other["files"]:
+        if e["name"] == "one.lbd":
+            e["tags"].append("from laptop")
+            e["changed"]["tags"]["from laptop"] = [later, "LAPTOP", True]
+        else:
+            e["tags"].remove("base")
+            e["changed"]["tags"]["base"] = [later, "LAPTOP", False]
+            e["entry_from_laptop"] = 42
+    copy = a / ".lbd-library (LAPTOP's conflicted copy 2026-11-23).json"
+    copy.write_text(json.dumps(other), "utf-8")
+    ix.scan()
+    assert sorted(row(ix, "one.lbd")["tags"]) == ["base", "from laptop"] and row(ix, "two.lbd")["tags"] == []
+    assert ix.list(q='tag:"from laptop"')["total"] == 1
+    assert copy.exists()                                              # nothing written yet
+    ll.set_labels(ix, [str(b / "three.lbd")], {"star": True})         # an edit elsewhere: still shown
+    assert sorted(row(ix, "one.lbd")["tags"]) == ["base", "from laptop"]
+    ll.set_labels(ix, [str(a / "one.lbd")], {"add_users": ["bob"]})   # an edit here: merged and written
+    assert not copy.exists() and [p.name for p in binned.iterdir()] == [copy.name]
+    entries = {e["name"]: e for e in json.loads(side.read_text("utf-8"))["files"]}
+    assert sorted(entries["one.lbd"]["tags"]) == ["base", "from laptop"] and entries["two.lbd"]["tags"] == []
+    assert entries["two.lbd"]["entry_from_laptop"] == 42                # an unknown key of the copy's entry
+
+
+def test_merge_keeps_both_sides_unknown_keys():
+    a = labels.new_entry("i", "f.lbd", None)
+    b = dict(labels.new_entry("i", "f.lbd", None), only_b={"x": 1})
+    a["only_a"] = 1
+    merged = labels.merge(a, b)
+    assert merged["only_a"] == 1 and merged["only_b"] == {"x": 1}
+
+
 # ---- a file read again keeps its labels (F-500) and copies share them (F-506) ----------------
 
 @pytest.mark.parametrize("details", [True, False])

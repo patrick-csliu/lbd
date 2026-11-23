@@ -25,6 +25,7 @@ what the Library lists, filters and searches by, kept on this computer.
 from __future__ import annotations
 
 import difflib
+import errno
 import hashlib
 import json
 import logging
@@ -245,6 +246,19 @@ def _stat_row(path: Path, root: str, st: os.stat_result, error: Optional[str] = 
         "id": None, "parent_id": None, "fsid": f"{st.st_dev}:{st.st_ino}", "hash": None, "copies": 0, "conflict": 0,
         "pieces": path.name, "view": 0, "_items": [], "_meta": [],
     }
+
+
+# Reading errors that may pass without the file changing: access denied or the file in use by
+# another program (or a cloud client), busy, an I/O error, a time-out; on Windows also the sharing
+# and lock violations and the cloud provider's errors (362: not running, 380-399: a cloud file
+# that couldn't be fetched). A file that isn't HDF5 or LBD, or is damaged, raises something else.
+_PASSING_ERRNO = {errno.EACCES, errno.EPERM, errno.EBUSY, errno.EIO, errno.EAGAIN, errno.ETIMEDOUT, errno.EINTR}
+_PASSING_WINERROR = {5, 21, 32, 33, 362, *range(380, 400)}
+
+
+def may_pass(e: BaseException) -> bool:
+    """Whether a reading error may pass with time (the file is tried again at the next check)."""
+    return isinstance(e, OSError) and (e.errno in _PASSING_ERRNO or getattr(e, "winerror", None) in _PASSING_WINERROR)
 
 
 def outermost(roots: Iterable[str]) -> List[str]:
@@ -690,6 +704,7 @@ class LibraryIndex:
         self.missing: List[Dict[str, Any]] = []          # labels whose file can't be found
         self.kept: Dict[str, Dict[str, List[str]]] = {}  # kind -> label -> folders keeping it without a file
         self.notes: List[str] = []                       # about labels, for the page (told once)
+        self.told_copies: set = set()                    # (path, version) of unreadable conflict copies said
         self._sidecar_state: Optional[Dict[str, Optional[str]]] = None
         # how finished data files are changed (Settings: edit in place or copy and swap; files.edit_data_file)
         self.edit_method: Callable[[], str] = lambda: "in_place"
@@ -783,7 +798,9 @@ class LibraryIndex:
             return row_from_summary(path, root, st, self._summary(path))
         except Exception as e:                     # damaged, not LBD, newer format, …: listed, with why
             row = _stat_row(path, root, st, error=str(e) or type(e).__name__)
-            row["read"] = 1                        # tried: read again only when the file changes
+            # tried: read again only when the file changes; but an error that may pass (held by
+            # another program, a cloud file not downloaded, an I/O error) at the next check (F-503)
+            row["read"] = 0 if may_pass(e) else 1
             return row
 
     def _write(self, rows: List[Dict[str, Any]]) -> None:

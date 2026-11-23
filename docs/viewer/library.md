@@ -146,7 +146,9 @@ The list keeps itself up to date: a new data file appears, a removed one disappe
 one is read again, usually within a second or two (see [How the Library notices new
 files](#how-the-library-notices-new-files)), while your selection stays. A file that can't be read
 (damaged, not an LBD file, or from a newer LBD) stays in the list, greyed and marked ⚠; select it
-to see why in plain words (the technical message is under **Details**).
+to see why in plain words (the technical message is under **Details**). One that couldn't be
+read for a moment (held by another program, a cloud file not downloaded, a drive not answering)
+is tried again at the next check, though it didn't change.
 
 **Check folders now** (next to the search box) looks through every open folder at once, for a
 file that should be there but isn't listed yet. It says **Checking the folders…**, then what it
@@ -333,8 +335,9 @@ everything under `Qubit A/…`.
   label file is described in [The Library's label file](../developers/library-sidecar.md).
 - **Two computers** (a folder synced with Synology Drive, OneDrive, Dropbox …) can label the same
   folder: changes are merged, label by label, and nothing is lost. If both changed it while
-  apart, the sync tool keeps a "conflict" copy of the label file; LBD merges it and moves it to
-  the Recycle Bin, and tells you.
+  apart, the sync tool keeps a "conflict" copy of the label file. The Library shows both
+  computers' labels at once; at the next label change in that folder, LBD writes the merge into
+  the label file, moves the copy to the Recycle Bin, and tells you.
 - **The file's description** (written by the program that measured) is shown above, unchanged:
   the comment is for notes added later.
 
