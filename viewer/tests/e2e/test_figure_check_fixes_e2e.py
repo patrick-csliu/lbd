@@ -113,5 +113,5 @@ def test_the_page_knows_the_bar_limit():
 
     import lbd.plot.bars as bars
 
-    src = (Path(__file__).resolve().parents[3] / "viewer/web/src/DataForm.tsx").read_text(encoding="utf-8")
+    src = (Path(__file__).resolve().parents[3] / "viewer/web/src/BarsControls.tsx").read_text(encoding="utf-8")
     assert f"const BARS_MOST = {bars.MOST};" in src

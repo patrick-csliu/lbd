@@ -8,6 +8,9 @@ import { useRefused } from "./useRefused";
  * other axis, and with All what a bar shows of its numbers (16.48). */
 
 /** With All of an axis one bar stands for many numbers: what it shows of them (as `bars.STATS`). */
+/** Bars in one chart, as lbd.plot's bars.MOST (plan 23, F-207); the server refuses more. */
+const BARS_MOST = 2000;
+
 const STATS: [string, string][] = [
   ["mean", "Mean"],
   ["median", "Median"],
@@ -42,13 +45,21 @@ function BarsControls({ info, resolved: r, update, page }: KindControlsProps) {
   const setGroups = (a: string) => update(a === r.series ? { x: a, series: r.x } : { x: a, series: undefined, ...without(a) });
   const setAll = (a: string, on: boolean) => update({ all: on ? [...all, a] : all.filter((x) => x !== a) });
   const stat = String((r.options ?? {}).stat ?? "mean");
+  // one bar per group, per value and per series point: a value that would go over BARS_MOST isn't
+  // offered (D1 seed 28 was refused: "Bars show at most 2,000 bars; this has 4,000")
+  const lengthOf = (a: string | undefined) => drawnAxes(info).find((x) => x.name === a)?.length ?? 1;
+  const barsWith = (extra: number) => lengthOf(r.x) * (values.length + extra) * (r.series ? lengthOf(r.series) : 1);
+  const tooMany = (v: ValueInfo) =>
+    joins(v) && !third(v) && barsWith(1) > BARS_MOST
+      ? `Bars show at most ${BARS_MOST.toLocaleString("en")} bars; with it there would be ${barsWith(1).toLocaleString("en")}. Use Curves, or choose a shorter axis for the groups.`
+      : undefined;
   return (
     <>
       <fieldset className="field">
         <legend>Values</legend>
         {info.values.map((v) => {
           const on = values.includes(v.name);
-          const cant = on ? undefined : refused[v.name];
+          const cant = on ? undefined : refused[v.name] ?? tooMany(v);
           const instead = !on && (!joins(v) || third(v)) ? (third(v) ? "A third unit: shown instead of what is shown now" : "On other axes: shown instead of what is shown now") : undefined;
           return (
           <label key={v.name} className={"check" + (cant ? " cant" : "")} title={cant ? `Not in this plot type: ${cant}` : instead}>
