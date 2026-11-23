@@ -159,6 +159,12 @@ needs (the number of stored numbers × their size) and:
 | it needs more than the maximum set (**Use at most**, below) | refused, with a message naming the setting |
 | it runs out of memory anyway | a message saying so and what to do |
 
+The Figure page follows the same rule for the data a figure draws (its picture, Export and the
+check when a view is saved): data that fits is read whole; else it is read by part, and a part
+it needs (one slice of a cube, or a whole map for a heat map) is asked about as above. A figure
+is never drawn from a summary, since it shows the stored numbers. Parts of other files kept in
+memory are dropped first, so they never block a read.
+
 It asks because running out of memory often gives no error: the computer moves programs to disk
 and slows down (a measurement running on it too), or the system stops the viewer.
 

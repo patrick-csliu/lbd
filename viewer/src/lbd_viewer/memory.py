@@ -107,6 +107,11 @@ def permitted(on: bool = True) -> Iterator[None]:
         _permitted.reset(token)
 
 
+def is_permitted() -> bool:
+    """Whether this request may read more than the free memory (the user chose Try anyway)."""
+    return _permitted.get()
+
+
 def size_text(nbytes: float) -> str:
     """Bytes as a short size for messages: "12 GB", "1.5 GB", "300 MB"."""
     if nbytes >= GB:
@@ -125,6 +130,8 @@ def need(nbytes: int, what: str, mem: Optional[Memory] = None) -> None:
     nbytes = int(nbytes)
     if nbytes <= m.always_whole:
         return
+    if m.cache is not None:
+        m.cache.make_room(nbytes)                     # kept parts are a cache: dropped first (F-213)
     left = m.under_maximum()
     if left is not None and nbytes > left:
         raise ExploreError(
@@ -217,6 +224,15 @@ class PartCache:
                 _, old = self._parts.popitem(last=False)
                 self.bytes -= old.nbytes
 
+    def make_room(self, nbytes: int) -> None:
+        """Drop the oldest parts kept until `nbytes` more fit under the maximum set (F-213): they
+        are only a cache, so a new read is never refused for them. Nothing is dropped when there
+        is no maximum or it already fits."""
+        with self.lock:
+            while self._parts and self.memory.maximum is not None and                     int(self.memory.maximum) - self.bytes < nbytes:
+                _, old = self._parts.popitem(last=False)
+                self.bytes -= old.nbytes
+
     def clear(self) -> None:
         with self.lock:
             self._parts.clear()
@@ -227,8 +243,11 @@ class Cached:
     """A large value's data seen through the part cache: `x[key]` is read from the file once,
     then from memory while it is kept. `shape` and `dtype` as the value's."""
 
-    def __init__(self, data: Any, cache: PartCache, ident: Tuple[str, str]):
-        self._data, self._cache, self._ident = data, cache, ident
+    def __init__(self, data: Any, cache: PartCache, ident: Tuple[str, str],
+                 check: Optional[Callable[[int], None]] = None):
+        """`check(nbytes)`: called before a part not kept is read (a figure drawn in a worker asks
+        the memory rule there, workers.draw_figure); it raises to refuse the read."""
+        self._data, self._cache, self._ident, self._check = data, cache, ident, check
         self.shape, self.dtype = data.shape, data.dtype
         self._source = data._source                   # still "on disk" for lbd (Value._read)
         self._last: Optional[tuple] = None
@@ -250,6 +269,8 @@ class Cached:
         k = self._ident + (self._data._where, _key_text(key))
         arr = self._cache.get(k)
         if arr is None:
+            if self._check is not None:
+                self._check(_part_bytes(self, key))
             arr = self._data[key]
             self._cache.put(k, arr)
         return arr
@@ -303,22 +324,29 @@ def _part_bytes(x: Any, key: Any) -> int:
     return n * x.dtype.itemsize
 
 
-def load_values(path: Any, names: Sequence[str], version: str, cache: Optional[PartCache] = None) -> Any:
+def values_bytes(header: Any, names: Sequence[str]) -> int:
+    """The bytes of the values `names` of a file, whole, from its header (nothing is read)."""
+    return sum(int(np.prod(header.values[n].shape, dtype=np.int64)) * np.dtype(header.values[n].dtype).itemsize
+               for n in names)
+
+
+def load_values(path: Any, names: Sequence[str], version: str, cache: Optional[PartCache] = None,
+                whole: Optional[bool] = None, check: Optional[Callable[[int], None]] = None) -> Any:
     """The file with values `names` ready to draw: loaded whole when they fit in the memory
     available now (as `lbd.load(path, values=names)`), else opened (`lbd.open`, the file opened
-    for each read, never held) with their data read by part through the part cache."""
+    for each read, never held) with their data read by part through the part cache. `whole`:
+    decided already (True / False) instead of asked here; `check`: see `Cached`."""
     import lbd
 
     cache = cache or shared()
-    header = lbd.info(path)
-    need = sum(int(np.prod(header.values[n].shape, dtype=np.int64)) * np.dtype(header.values[n].dtype).itemsize
-               for n in names)
-    if cache.memory.fits(need):
+    if whole is None:
+        whole = cache.memory.fits(values_bytes(lbd.info(path), names))
+    if whole:
         return lbd.load(path, values=list(names))
     d = lbd.open(path, hold=False)
     for name, v in d.values.items():
         if name in names:
-            v.data = Cached(v.data, cache, (str(path), version))
+            v.data = Cached(v.data, cache, (str(path), version), check)
         else:
             v.data = v.measured = None                 # as lbd.load(values=names)
     return d

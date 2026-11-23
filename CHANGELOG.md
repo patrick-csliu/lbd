@@ -518,6 +518,20 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   (a log scale with values at or below 0); the note about typed ticks outside the range gives the
   range with its unit ("6.99 … 7.01 GHz").
 
+**The viewer stays usable** (plan 23, the whole-project check)
+
+- **A figure that draws for too long is stopped** (Figure page: the picture, Export, Save view's
+  check): after 60 s it ends with "This took too long to draw (more than 60 s): the figure of
+  a.lbd …", naming what to change back. Figures are drawn in two drawing processes beside the
+  viewer, so one slow figure no longer holds up the other tabs' figures, Explore or the pages'
+  connection to the viewer. Explore draws as before.
+- **The Figure page follows the memory rule** (Settings → Memory), as Explore does: a figure whose
+  data is more than the maximum set is refused, naming the setting; more than the free memory, and
+  the page asks first (Try anyway). A part of large data (one slice of a cube) is read by part and
+  drawn as before. Before, a 1 GB map with a 0.5 GB maximum took 2 minutes and 5.7 GB.
+- **Parts of other files kept in memory no longer block a read**: they are a cache, so they are
+  dropped first, and a message about the maximum counts only memory that can't be freed.
+
 **Documentation**
 
 - *Plot settings → Annotations* no longer gives `set_xlim` as an example call (`limits` does it, so

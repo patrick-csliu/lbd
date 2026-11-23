@@ -279,6 +279,59 @@ class Pool:
             w.end()
 
 
+# ---- tasks ---------------------------------------------------------------------------------
+
+class MemoryRefused(Exception):
+    """The memory rule refused a read in a worker (memory.need): `ask` True when it is more than
+    the free memory and the page may ask "Try anyway", False when it is more than the maximum
+    set. The viewer turns it back into AskFirst / ExploreError (those don't travel: their
+    arguments aren't all in `args`)."""
+
+    def __init__(self, message: str, need: int = 0, free: int = 0, ask: bool = False):
+        super().__init__(message, need, free, ask)
+        self.need, self.free, self.ask = need, free, ask
+
+    def __str__(self) -> str:
+        return str(self.args[0])
+
+
+def draw_figure(path: str, spec: Any, style: Any, fmt: str, display: bool, creator: str, saved: bool,
+                whole: bool, budget: dict) -> Tuple[bytes, dict]:
+    """A Figure-page picture or export, drawn in a worker (F-208): the worker reads the file
+    itself. `whole`: the values fit in memory (the viewer decided, memory.fits), so they are
+    loaded whole; else they are read by part, and each part read asks the memory rule first
+    with the viewer's `budget` ({"maximum": bytes unused under the maximum set or None, "free":
+    bytes free, "always_whole", "permitted": the user chose Try anyway}) (F-212)."""
+    from lbd.plot import render as rnd
+
+    from . import memory
+
+    load = None
+    if not whole:
+        free = int(budget["free"])
+        m = memory.Memory(maximum=budget["maximum"], system=lambda: (free, free),
+                          always_whole=int(budget["always_whole"]))
+        cache = memory.PartCache(m)
+        what = f"drawing the figure of {os.path.basename(path)}"
+
+        def check(nbytes: int) -> None:
+            from .explore import AskFirst, ExploreError
+
+            try:
+                with memory.permitted(bool(budget["permitted"])):
+                    memory.need(nbytes, what, m)
+            except AskFirst as e:
+                raise MemoryRefused(str(e), e.need, e.free, ask=True) from None
+            except ExploreError as e:
+                raise MemoryRefused(str(e)) from None
+
+        def load(p: str, names: Any) -> Any:
+            return memory.load_values(p, names, "", cache, whole=False, check=check)
+
+    return rnd.render_file(path, spec, style, fmt=fmt, display=display, creator=creator, warn_unused=False,
+                           load=load, saved=saved)
+
+
 _shared: dict = {}
 _shared_lock = threading.Lock()
 

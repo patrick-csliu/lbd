@@ -28,7 +28,7 @@ import platformdirs
 import lbd
 
 from . import VERSION, VERSION_SHOWN
-from . import scan, updates
+from . import scan, updates, workers
 from .config import Config, ConfigError
 from .server import AppState, create_app
 
@@ -198,6 +198,7 @@ class Running:
                     self.state.close()           # labels still waiting are written into their files
                 except Exception as e:           # noqa: BLE001 - stopping anyway; said in the log
                     print(f"lbd-view: while stopping: {e}", file=sys.stderr)
+                workers.close_shared()           # the drawing processes (they only read files)
             if self.lock:
                 try:
                     if json.loads(self.lock.read_text(encoding="utf-8")).get("pid") == os.getpid():
@@ -363,6 +364,7 @@ def start(args: argparse.Namespace, files: List[str], dirs: List[str],
             print(f"lbd-view: not found: {f}", file=sys.stderr)
             files.remove(f)
     app = create_app(state)
+    workers.shared().start()                     # the drawing processes warm up while the page loads
 
     import uvicorn  # imported late: it is slow to import and not needed when reusing a server
 

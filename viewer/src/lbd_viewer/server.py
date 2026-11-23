@@ -52,7 +52,7 @@ from . import search as search_syntax  # noqa: E402  (the Library's search text;
 from .label_writer import LabelWriter  # noqa: E402
 from .library import LibraryIndex, writing_status  # noqa: E402
 from .previews import PreviewCache, PreviewError, Previewer  # noqa: E402
-from . import live, memory, reading, screen, summaries, versions  # noqa: E402
+from . import live, memory, reading, screen, summaries, versions, workers  # noqa: E402
 from .updates import CheckError, Updates  # noqa: E402
 from . import export as csv_export  # noqa: E402
 from .explore import FIRST_VIEW_KEYS, KINDS as EXPLORE_KINDS, AskFirst, ExploreClosed, explore_style, ExploreError, ExploreSession, Sessions  # noqa: E402
@@ -764,9 +764,71 @@ def file_summary(d: "lbd.Dataset") -> Dict[str, Any]:
     }
 
 
-def _load_for_view(path: str, names: List[str]) -> "lbd.Dataset":
-    """The values a figure needs: whole if they fit in memory, else read by part (memory.py)."""
-    return memory.load_values(path, names, file_version(Path(path)))
+RENDER_LIMIT = 60.0     # seconds a Figure-page picture or export may take to draw (plan 23, decision 7)
+
+
+class _Values(Exception):
+    """Raised by `_figure_values`' probe once the plot is resolved: the values it would read."""
+
+    def __init__(self, names: List[str]):
+        super().__init__(names)
+        self.names = names
+
+
+def _figure_values(p: Path, spec: Any, style: Style, saved: bool) -> List[str]:
+    """The values a figure reads, found as `render_file` finds them (the header only: nothing is
+    read or drawn). A plot that can't be made is refused here, before a worker is asked."""
+    def probe(_path: str, names: List[str]) -> Any:
+        raise _Values(list(names))
+
+    try:
+        rnd.render_file(str(p), spec, style, fmt="svg", display=True, creator=CREATOR, warn_unused=False,
+                        load=probe, saved=saved)
+    except _Values as v:
+        return v.names
+    return []                                          # (render_file always reads its values first)
+
+
+def draw_figure(p: Path, spec: Any, style: Style, fmt: str, display: bool, saved: bool
+                ) -> Tuple[bytes, Dict[str, Any], List[str]]:
+    """A Figure-page picture or export (F-208, F-212): (bytes, resolved spec, LBD's warnings).
+
+    - Drawn in a worker process (workers.py) with a time limit, RENDER_LIMIT: one figure that
+      takes very long never holds up the others, nor the viewer; it is stopped with a message.
+    - The memory rule as in Explore: values that fit are loaded whole; else they are read by part,
+      each part asking the rule first (more than the maximum set: refused, naming the setting;
+      more than the free memory: the page asks Try anyway). Kept parts of other files are
+      dropped first (F-213).
+    Call it outside `collect_warnings` (that holds a lock every request shares)."""
+    with collect_warnings() as early:                  # the header's notes (said again by the worker)
+        names = _figure_values(p, spec, style, saved)
+        nbytes = memory.values_bytes(lbd.info(p), names)
+    m = memory.shared().memory
+    whole = m.fits(nbytes)
+    if not whole and m.cache is not None:
+        m.cache.make_room(nbytes)
+    budget = {"maximum": m.under_maximum(), "free": m.free(), "always_whole": m.always_whole,
+              "permitted": memory.is_permitted()}
+    try:
+        r = workers.shared().run(workers.draw_figure, str(p), spec, style, fmt, display, CREATOR, saved, whole,
+                                 budget, limit=RENDER_LIMIT, what=f"the figure of {p.name}")
+    except workers.MemoryRefused as e:
+        if e.ask:
+            raise AskFirst(str(e), e.need, e.free) from None
+        raise ExploreError(str(e)) from None
+    data, resolved = r.value
+    said: List[str] = list(early)
+    for category, text in r.warnings:
+        if issubclass(category, lbd.LBDWarning) and "is still being written" not in text and text not in said:
+            said.append(text)
+    return data, resolved, said
+
+
+def _merged(*lists: List[str]) -> List[str]:
+    out: List[str] = []
+    for each in lists:
+        out += [w for w in each if w not in out]
+    return out
 
 
 def _single_numbers(d: "lbd.Dataset") -> Dict[str, str]:
@@ -1073,6 +1135,31 @@ def create_app(state: AppState) -> FastAPI:
         body = {"detail": str(exc), **({"again": True} if getattr(exc, "again", False) else {})}
         return JSONResponse(body, status_code=404 if isinstance(exc, ExploreClosed) else 400)
 
+    @app.exception_handler(workers.TaskTimeout)
+    async def _too_long(request: Request, exc: workers.TaskTimeout):
+        # a figure stopped after RENDER_LIMIT (F-208): the viewer stays usable, the page says why
+        return JSONResponse({"detail": f"This took too long to draw (more than {exc.limit:g} s): {exc.what}. A setting "
+                                       "may ask for a great deal of drawing (very many ticks, bins or points): change "
+                                       "it back, or choose a smaller part, and try again."}, status_code=400)
+
+    @app.exception_handler(workers.PoolBusy)
+    async def _busy(request: Request, exc: workers.PoolBusy):
+        return JSONResponse({"detail": f"The viewer was busy drawing other figures for more than {exc.limit:g} s, so "
+                                       f"{exc.what} wasn't drawn; try again in a moment."}, status_code=503)
+
+    @app.exception_handler(workers.WorkerError)
+    async def _worker_stopped(request: Request, exc: workers.WorkerError):
+        # the drawing process ended by itself (out of memory, a crash in a library), or the viewer stops
+        log_file = viewer_log(state.config.dir)
+        logging.getLogger("lbd_viewer").error("worker error on %s %s", request.method, request.url.path, exc_info=exc)
+        if isinstance(exc, workers.WorkerCrashed):
+            text = (f"Drawing {exc.what} stopped unexpectedly: its process ended (exit code {exc.exitcode}). With "
+                    "large data it may have run out of memory: choose a smaller part or close other programs, and "
+                    f"try again. If it happens again, it is a bug; the details are in {log_file}.")
+        else:
+            text = f"Couldn't draw: {exc}. Try again; the details are in {log_file}."
+        return JSONResponse({"detail": text}, status_code=500)
+
     @app.exception_handler(images.ImageError)
     async def _image_error(request: Request, exc: images.ImageError):
         return JSONResponse({"detail": str(exc)}, status_code=400)
@@ -1087,12 +1174,14 @@ def create_app(state: AppState) -> FastAPI:
 
     # -- app state
 
+    # ping and heartbeat run on the event loop, not in a worker thread: busy threads (many slow
+    # requests at once) never hold up a page saying it is there (F-208)
     @app.get("/api/ping")
-    def ping():
+    async def ping():
         return {"app": "lbd-viewer", "version": VERSION, "pid": os.getpid()}
 
     @app.post("/api/heartbeat")
-    def heartbeat():
+    async def heartbeat():
         state.last_heartbeat = time.monotonic()
         return {"ok": True}
 
@@ -1588,8 +1677,7 @@ def create_app(state: AppState) -> FastAPI:
             else:
                 preset = cfg.preset_for(None, changes.get("style_name", header.style_name), [])
                 style = cfg.resolve(preset=preset, file_style=own)
-            rnd.render_file(str(p), spec if spec is not None else (header.plot or {}), style, fmt="svg",
-                            display=True, creator=CREATOR, warn_unused=False, load=_load_for_view, saved=False)
+            draw_figure(p, spec if spec is not None else (header.plot or {}), style, "svg", True, saved=False)
 
     def _with_style_base(p: Path, changes: Dict[str, Any], style_from: Optional[str]) -> None:
         """Save view saves the look as shown, whole (20a §11.11): `style_name` the preset in use (the
@@ -1643,10 +1731,10 @@ def create_app(state: AppState) -> FastAPI:
         notes: List[str] = []
         with collect_warnings() as warns:
             style, preset = _style_for(body, p, notes)
-            # The UI only shows the controls that apply, so settings left over from another plot
-            # type are expected here and not reported.
-            svg, spec = rnd.render_file(str(p), body.spec, style, fmt="svg", display=True, creator=CREATOR,
-                                        warn_unused=False, load=_load_for_view, saved=not body.whole)
+        # The UI only shows the controls that apply, so settings left over from another plot
+        # type are expected here and not reported (warn_unused=False in the worker).
+        svg, spec, drawn = draw_figure(p, body.spec, style, "svg", True, saved=not body.whole)
+        warns = _merged(warns, drawn)
         spec = {**spec, "style_grid": style.figure.axes.grid.visible}   # where the Grid tick starts (16.32)
         # drawn with the style saved in the file, and how it differs from the preset of that name here
         header = lbd.info(p)
@@ -1985,8 +2073,8 @@ def create_app(state: AppState) -> FastAPI:
         notes: List[str] = []
         with collect_warnings() as warns:
             style, _ = _style_for(body, p, notes)
-            data, spec = rnd.render_file(str(p), body.spec, style, fmt=fmt, display=False, creator=CREATOR,
-                                         warn_unused=False, load=_load_for_view, saved=not body.whole)
+        data, spec, drawn = draw_figure(p, body.spec, style, fmt, False, saved=not body.whole)
+        warns = _merged(warns, drawn)
         name = rnd.safe_filename(f"{p.stem}_{'_'.join(spec['values'])}") + f".{fmt}"
         return p, fmt, data, name, notes + warns
 
