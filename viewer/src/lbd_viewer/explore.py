@@ -237,7 +237,7 @@ class ExploreSession:
     def __init__(self, path: Path, version: str, spec: Dict[str, Any], style: Style,
                  width: int, height: int, dpr: float, saved_view: bool = True, summarise: bool = True,
                  bare: bool = False, looks: Optional[Callable[[], Dict[str, Dict[str, bool]]]] = None,
-                 point_px: Optional[Callable[[], int]] = None):
+                 point_px: Optional[Callable[[], int]] = None, view_keys: Optional[Tuple[str, ...]] = None):
         """`saved_view` False: the file's saved figure view (/plot) is not used at all (the
         Library's automatic previews, plan 8c, depend on the data only). `summarise` False: a
         map bigger than memory is refused instead of summarised (previews, drawn in the
@@ -250,6 +250,9 @@ class ExploreSession:
         self.id = secrets.token_urlsafe(9)
         self.path, self.version, self.style = path, version, style
         self.saved_view = saved_view
+        # Explore takes only these of the file's saved view (FIRST_VIEW_KEYS: the data choices):
+        # never its title, labels, annotations or looks (F-615). None: all of it (previews)
+        self.view_keys = view_keys
         self.summarise = summarise
         self.looks = looks                            # Settings → Explore: look options a plot starts with (18.2)
         self.point_px = point_px                      # Settings → Explore: Size of points, CSS pixels (19, 3c)
@@ -646,6 +649,8 @@ class ExploreSession:
         d = rnd.flat(d)                     # one axis per dimension, a data point's too
         if not self.saved_view:
             d.plot = None
+        elif self.view_keys is not None and isinstance(d.plot, dict):
+            d.plot = {k: v for k, v in d.plot.items() if k in self.view_keys}
         return d
 
     def _build(self) -> None:

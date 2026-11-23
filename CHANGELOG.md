@@ -475,6 +475,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 
 **Explore fixes** (plan 23)
 
+- **Explore no longer draws a file's annotations, title or axis labels**: it takes only the data
+  choices of the saved view, as the docs say, so the band and lines of a figure stay on the Figure
+  page, and the note about an annotated axis's unit prefix no longer comes up in Explore.
 - **A map being measured with planned axes shows each new row**: rows filled in place after the
   file was opened were never read again (the picture stopped growing, cursors there said *not
   measured yet*).

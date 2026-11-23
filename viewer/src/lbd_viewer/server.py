@@ -1892,7 +1892,8 @@ def create_app(state: AppState) -> FastAPI:
             preset, style = "", explore_style()
             s = ExploreSession(p, file_version(p), body.spec or {}, style, body.width, body.height, body.dpr,
                                looks=lambda: cfg.settings()["explore"]["looks"],
-                               point_px=lambda: POINT_SIZES[cfg.settings()["explore"]["point_size"]])
+                               point_px=lambda: POINT_SIZES[cfg.settings()["explore"]["point_size"]],
+                               view_keys=FIRST_VIEW_KEYS)
         state.explore.add(s)
         return {"session": s.id, "spec": {**s.spec, "style_grid": s.style.figure.axes.grid.visible}, "kind": s.kind, "cells": getattr(s.model, "cells", None), "preset": preset,
                 "full": [list(s.full[0]), list(s.full[1])], "warnings": notes + warns + s.take_notes()}
