@@ -387,16 +387,21 @@ def test_operations_in_the_background_equal_at_once(iq, monkeypatch):
 
 
 def test_operations_need_an_axis_all(iq):
+    """F-607: without an All axis the picture is still drawn, from the stored numbers; the
+    operation's row (and an equation's field) says why it isn't applied."""
     s = session(iq, {**ONE, "all": [], "color": "none", "index": {"readout_power": 0, "state": 0, "shot": 3}})
-    with pytest.raises(ExploreError, match="make one of the axes All"):
-        s.apply({"ops": [{"op": "normalize"}]})
+    plain = counts(s)
+    meta = picture(s, {"ops": [{"op": "normalize"}], "equations": {"y": "y * 2"}})
+    assert "make one of the axes All" in meta["ops"]["notes"][0] and meta["ops"]["applied"] == 0
+    assert "make one of the axes All" in meta["ops"]["equations"]["y"]["error"]
+    assert [c.tolist() for c in counts(s)] == [c.tolist() for c in plain]
 
 
-def test_too_many_drawings_are_refused_with_a_reason(iq, monkeypatch):
+def test_too_many_drawings_are_said_at_the_operation(iq, monkeypatch):
     monkeypatch.setattr(kind, "MOST_DRAWS", 1)
     s = session(iq, {**ONE, "all": ["shot", "state", "readout_power"], "index": {}})
-    with pytest.raises(ExploreError, match="would take very long"):
-        s.apply({"ops": [{"op": "normalize"}]})
+    meta = picture(s, {"ops": [{"op": "normalize"}, {"op": "smooth", "on": False}]})
+    assert "would take very long" in meta["ops"]["notes"][0] and meta["ops"]["notes"][1] == "off"
 
 
 def test_an_operation_that_fails_says_why(iq, monkeypatch):

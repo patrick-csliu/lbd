@@ -580,8 +580,9 @@ top of the list:
 - **▲ ▼** move an operation, **×** removes it, its box turns it off; **on** at the top turns
   them all off, to compare with the stored data.
 - An operation that can't apply where it is (an FFT on uneven steps, "subtract the previous
-  trace" after averaging) turns **red** with the reason; the plot then shows the result of the
-  operations above it.
+  trace" after averaging, operations on a histogram without an All axis) turns **red** with the
+  reason; the plot then shows the result of the operations above it. Electrical delay, Rotation
+  and Auto-rotate kept from a complex value say *on complex values only* on a real one.
 - Under the list: what the plot shows now, and in which unit. Units aren't worked out: an
   operation that keeps the unit keeps it, one that changes it shows none.
 - **Nothing is hidden silently.** Points a log scale can't show (values ≤ 0) are counted in a

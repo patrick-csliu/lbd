@@ -1068,6 +1068,13 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
 .panels .panel-bar { gap: 6px; flex-wrap: nowrap; min-height: 28px; overflow: hidden; }
 .panels .panel-bar .spacer { flex: 1; }
 .panels .panel-sync { gap: 4px; }
+/* narrow windows (F-612): "+ Panel ▾" on one line; the sync chips wrap onto a second line instead
+   of running off the edge */
+.panels .panel-bar > button { white-space: nowrap; flex: none; }
+@media (max-width: 599px) {
+  .panels .panel-bar { flex-wrap: wrap; overflow: visible; row-gap: 4px; }
+  .panels .panel-sync { flex-wrap: wrap; }
+}
 .stack-note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .explore-tab .panel-grid { flex: 1; min-height: 0; overflow: auto; display: grid; gap: 8px; }
 .explore-tab .panel { min-width: 0; min-height: 0; display: flex; flex-direction: column; container-type: inline-size; container-name: panel; }

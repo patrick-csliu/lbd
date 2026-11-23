@@ -504,6 +504,16 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   (and 0.5 dB `500 mdB`); only units the plots give a prefix get one.
 - **`lbd-view --dev` writes every refused request (4xx) to the viewer's log** with its URL and
   answer, to trace a page that repeats one.
+- Requests only a stale page could send (a slider or cut position outside its axis, −1 included,
+  which saved the last row; chosen positions that aren't whole numbers; a cursor step that isn't
+  two numbers; a pixel ratio that isn't a number) are refused with the reason, not answered as an
+  unexpected error or silently wrong.
+- Operations on a histogram without an All axis turn red with the reason, and the histogram is
+  drawn (it was refused whole); a rotation or delay kept for a real value says it applies to
+  complex values only.
+- Narrow windows: the panel bar's sync chips wrap onto a second line and **+ Panel ▾** stays on
+  one; two cursors on a matrix's Re and Im blocks no longer show a difference of the two, and two
+  axes with the same name say which is the row and which the column.
 
 **Figure page fixes** (plan 23)
 

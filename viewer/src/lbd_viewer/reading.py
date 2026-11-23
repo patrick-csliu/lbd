@@ -256,8 +256,9 @@ def _same_steps(s: "ExploreSession", items: List[Dict[str, Any]]) -> List[Dict[s
     step = items[0].get("step")
     if not step or not all(c.get("step") == step for c in items):
         return items
+    step = _step(items[0])
     rooms = [_room(s, c) for c in items]
-    done = [int(np.clip(int(step[a]), max(r[a][0] for r in rooms), min(r[a][1] for r in rooms))) for a in (0, 1)]
+    done = [int(np.clip(step[a], max(r[a][0] for r in rooms), min(r[a][1] for r in rooms))) for a in (0, 1)]
     return [{**c, "step": done} for c in items]
 
 
@@ -289,6 +290,15 @@ def _not_measured_yet(found: Any) -> None:
             _not_measured_yet(v)
 
 
+def _step(c: Dict[str, Any]) -> List[int]:
+    """A cursor's move in stored points, [along x, along y or traces] (F-603: checked)."""
+    step = c.get("step") or [0, 0]
+    if not isinstance(step, list) or len(step) != 2 or any(
+            isinstance(k, bool) or not isinstance(k, (int, float)) or not np.isfinite(k) for k in step):
+        raise ExploreError("a cursor's step is two whole numbers: [along x, along y]")
+    return [int(np.clip(k, -2 ** 62, 2 ** 62)) for k in step]
+
+
 def _check_point(c: Dict[str, Any]) -> Tuple[float, float]:
     try:
         x, y = float(c["x"]), float(c["y"])
@@ -304,7 +314,7 @@ def _map_cursor(s: "ExploreSession", c: Dict[str, Any], kind: str) -> Optional[D
     x, y = _check_point(c)
     i = _clip_cell(m.x, x)
     j = _clip_cell(m.y, y)
-    step = c.get("step") or [0, 0]
+    step = _step(c)
     i = int(np.clip(i + int(step[0]), 0, len(m.x) - 1))
     j = int(np.clip(j + int(step[1]), 0, len(m.y) - 1))
     free = bool(c.get("free")) and not any(step)
@@ -352,7 +362,7 @@ def _curve_cursor(s: "ExploreSession", c: Dict[str, Any], kind: str, geo, every:
     shown = _visible(s)
     if not shown:
         return None
-    step = c.get("step") or [0, 0]
+    step = _step(c)
     k = c.get("trace")
     if not isinstance(k, int) or k not in shown:
         k = None
@@ -758,11 +768,22 @@ def cut_plan(s: "ExploreSession", which: str, index: Dict[str, int], trace: Opti
                            "off to save the stored data of a cut")
     spec = s.spec
     fixed = dict(spec.get("index") or {})
+
+    def place(axis: str) -> int:
+        """Cursor 1's stored position along `axis` (F-603: checked; −1 is not the last row)."""
+        n = len(s.data.axes[axis].data)
+        i = index.get(axis) if isinstance(index, dict) else None
+        if i is None:
+            raise ExploreError(f"place cursor 1 on the plot first: the cut needs its position along '{axis}'")
+        if isinstance(i, bool) or not isinstance(i, int) or not 0 <= i < n:
+            raise ExploreError(f"the position {i!r} is outside the axis '{axis}' (0 … {n - 1}); place cursor 1 again")
+        return i
+
     if s.kind == "heatmap":
         if which == "row":
-            keep, fixed[spec["y"]] = spec["x"], int(index[spec["y"]])
+            keep, fixed[spec["y"]] = spec["x"], place(spec["y"])
         elif which == "column":
-            keep, fixed[spec["x"]] = spec["y"], int(index[spec["x"]])
+            keep, fixed[spec["x"]] = spec["y"], place(spec["x"])
         else:
             raise ExploreError("a map's cut is a 'row' or a 'column'")
         return keep, fixed, [spec["values"][0]]

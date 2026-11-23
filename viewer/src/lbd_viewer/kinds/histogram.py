@@ -178,16 +178,24 @@ def get(s: Any, settings: Dict[str, Any]) -> Tuple[Optional[hist.Counted], Optio
     return counted, None
 
 
+def cant_operate(d: Any, spec: Dict[str, Any]) -> Optional[str]:
+    """Why the operations and equations can't be done on this histogram's numbers, or None."""
+    for name in spec["values"]:
+        if not _whole(d.values[name], spec):
+            return "operations work along an axis: make one of the axes All, or turn the operations off"
+    n = draws_in(d, spec)
+    if n > MOST_DRAWS:
+        return (f"operations here would need {n:,} drawings, which would take very long: make some axes "
+                "sliders, or turn the operations off")
+    return None
+
+
 def _check_operated(d: Any, spec: Dict[str, Any]) -> None:
     from ..explore import ExploreError
 
-    for name in spec["values"]:
-        if not _whole(d.values[name], spec):
-            raise ExploreError("operations work along an axis: make one of the axes All, or turn the operations off")
-    n = draws_in(d, spec)
-    if n > MOST_DRAWS:
-        raise ExploreError(f"operations here would need {n:,} drawings, which would take very long: make some axes "
-                           "sliders, or turn the operations off")
+    why = cant_operate(d, spec)
+    if why:
+        raise ExploreError(why)
 
 
 def _op_blocks(job: Job, path: Any, version: str, spec: Dict[str, Any], style: Any,
@@ -401,9 +409,18 @@ class Histogram(Interaction):
         why = refusal(settings)
         if why:
             raise ExploreError(why)
-        counted, job = get(s, settings)
+        wanted = changes(settings)
+        cant = cant_operate(s.data, s.spec) if wanted else None
+        if cant:
+            # F-607: the picture is drawn without them; each row on says why (as on other plot types)
+            counted, job = get(s, {})
+            s.hist_ops = {"notes": [cant if op["on"] else "off" for op in s.ops_list], "applied": 0,
+                          "equations": {f: {"error": cant} for f in wanted.get("equations", {})},
+                          "names": names_for_equations(s)}
+        else:
+            counted, job = get(s, settings)
+            s.hist_ops = getattr(counted, "ops", None) or (job.ops if job else None)
         s.crange_info = job.info() if job else None
-        s.hist_ops = getattr(counted, "ops", None) or (job.ops if job else None)
         if counted is not None and counted is s.hist_counted:
             return
         s.hist_counted = counted

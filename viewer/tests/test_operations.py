@@ -309,6 +309,15 @@ def test_complex_operations_come_first(client, vna):
     assert r.status_code == 400 and "before the operations on the values as shown" in r.json()["detail"]
 
 
+def test_a_rotation_kept_for_a_real_value_says_it_does_nothing(client, sweep):
+    """F-607: a rotation or delay kept from a complex value, on a real one: its row says so
+    instead of counting as applied."""
+    o = open_view(client, sweep)
+    meta = render(client, o, {"ops": [{"op": "rotation", "phi": 0.5}, {"op": "subtract_mean"}]})
+    assert meta["ops"]["notes"][0] == "on complex values only: this value is real"
+    assert meta["ops"]["notes"][1] is None and meta["ops"]["applied"] == 1
+
+
 def test_a_gaussian_smooths_symmetrically_and_skips_gaps():
     step = grid([[0.0] * 10 + [1.0] * 10])
     out = run(step, ("smooth", {"method": "gaussian", "sigma": 2.0})).grid.a[0]

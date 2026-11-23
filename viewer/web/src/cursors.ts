@@ -85,17 +85,22 @@ export const item = (c: CursorRead | null | undefined, role: ReadItem["role"]) =
 
 /** Differences and means between two cursors, per number they share (same name and unit). */
 export function between(a: CursorRead, b: CursorRead): { role: string; label: string; unit: string; delta: number; mean: number }[] {
-  const out = [];
+  const out: { role: string; label: string; unit: string; delta: number; mean: number }[] = [];
+  // a matrix's blocks (Re and Im): the value of one block is not compared with another's (F-613)
+  const blockOf = (c: CursorRead) => (c as { block?: string }).block ?? null;
   for (const ia of a.items) {
     if (ia.role === "series") continue;
     const ib = b.items.find((i) => i.role === ia.role);
     if (!ib || ib.name !== ia.name || ib.unit !== ia.unit || ia.value === null || ib.value === null) continue;
+    if (ia.role === "z" && (blockOf(a) !== blockOf(b) || ia.label !== ib.label)) continue;
     // zero up to rounding (−0.175 and 0.175 give 2.8e−17): shown as 0
     const tiny = 1e-12 * Math.max(Math.abs(ia.value), Math.abs(ib.value));
     const zero = (v: number) => (Math.abs(v) < tiny ? 0 : v);
     out.push({ role: ia.role, label: ia.label, unit: ia.unit, delta: zero(ib.value - ia.value), mean: zero((ia.value + ib.value) / 2) });
   }
-  return out;
+  // two axes with the same label (a matrix's "State" and "State"): said which is which
+  const twice = (label: string) => out.filter((o) => o.label === label).length > 1;
+  return out.map((o) => (twice(o.label) && (o.role === "x" || o.role === "y") ? { ...o, label: `${o.label} (${o.role === "x" ? "column" : "row"})` } : o));
 }
 
 /** The mouse and keys of the Explore view, for the "?" list. */

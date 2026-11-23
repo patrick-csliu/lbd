@@ -159,6 +159,30 @@ def _paint_dots(out: np.ndarray, dots: Sequence[Tuple[np.ndarray, np.ndarray]], 
     out[painted] = colors[owner[painted]]
 
 
+def _checked_dpr(dpr: Any) -> float:
+    """The screen's device pixel ratio, from 1 to MAX_DPR (F-603: not a number is refused)."""
+    try:
+        v = float(dpr)
+    except (TypeError, ValueError):
+        v = float("nan")
+    if not np.isfinite(v):
+        raise ExploreError(f"the screen's pixel ratio must be a number, not {dpr!r}")
+    return float(min(max(v, 1.0), MAX_DPR))
+
+
+def _checked_index(header: Any, spec: Dict[str, Any]) -> None:
+    """Every slider position of `spec` is on its axis (F-603: past the end, or −1, was a 500)."""
+    index = spec.get("index") or {}
+    if not isinstance(index, dict):
+        raise ExploreError("the slider positions are given as {axis: position}")
+    for a, i in index.items():
+        if a not in header.axes:
+            continue                                  # not this file's: resolve_spec says so
+        n = len(header.axes[a].data)
+        if isinstance(i, bool) or not isinstance(i, int) or not 0 <= i < n:
+            raise ExploreError(f"the slider position {i!r} is outside the axis '{a}' (0 … {n - 1})")
+
+
 def _is_sorted(x: np.ndarray) -> bool:
     """Increasing or decreasing (missing points aside): what curve_minmax needs."""
     f = x[np.isfinite(x)]
@@ -247,7 +271,7 @@ class ExploreSession:
             raise ExploreError(f"the axes of this file need about {memory.size_text(e.need)}, too much for a preview; "
                                "open it in Explore") from None
         self.data = self.flat_data
-        self.dpr = float(min(max(dpr, 1.0), MAX_DPR))
+        self.dpr = _checked_dpr(dpr)
         dpi = 96 * self.dpr                           # 1 CSS pixel = 1/96 inch, as in browsers
         self.fig = Figure(figsize=(width / 96, height / 96), dpi=dpi)
         FigureCanvasAgg(self.fig)
@@ -257,6 +281,7 @@ class ExploreSession:
     def set_spec(self, spec: Dict[str, Any]) -> None:
         """Show other plot settings (values, kind, axes, slices, complex mode). The data already
         read is kept; values not read yet are read now."""
+        _checked_index(self.header, spec)
         self.asked = dict(spec)                       # as asked (a resolved spec leaves out e.g. series "none")
         held = self._summaries()                      # let go once the new plot is set up (20.19)
         with warnings.catch_warnings():               # the same checks run again on the loaded data
@@ -982,13 +1007,17 @@ class ExploreSession:
         notes: List[str] = []
         axis = self.spec.get("series") if self.base_kind == "curve" else self.spec.get("y")
         select = settings.get("select") or {}
+        if not isinstance(select, dict) or not all(isinstance(p, list) for p in select.values()):
+            raise ExploreError("the chosen traces are given as {axis: [positions]}")
         chosen: Optional[set] = None
         for name, positions in select.items():
             if name != axis:
                 where = "the series axis" if self.base_kind == "curve" else "the map's vertical axis"
                 raise ExploreError(f"traces can be chosen along {where} ('{axis}') only, not '{name}'")
+            if any(isinstance(i, bool) or not isinstance(i, int) for i in positions):
+                raise ExploreError(f"the chosen positions of '{name}' are whole numbers (0, 1, 2 …)")
             n = len(self.data.axes[name].data)
-            kept = [i for i in positions if isinstance(i, int) and 0 <= i < n]
+            kept = [i for i in positions if 0 <= i < n]
             if len(kept) < len(positions):
                 notes.append(f"{len(positions) - len(kept)} chosen positions of '{name}' no longer exist; left out")
             chosen = set(kept)
@@ -1188,6 +1217,12 @@ class ExploreSession:
                     result = ops_mod.Result(base, [str(e) if o is iq else None for o in ops], 0)
             if result is None:
                 result = ops_mod.run(start, ops, iq_done=start is not base)
+            if not any(np.dtype(self.data.values[n].dtype).kind == "c" for n in self.spec["values"]):
+                # F-607: kept from a complex value; on a real one they change nothing, and say so
+                result = ops_mod.Result(result.grid, [
+                    "on complex values only: this value is real" if note is None and op["on"]
+                    and op["op"] in ("delay", "rotation", "auto_rotate") else note
+                    for op, note in zip(ops, result.notes)], result.applied)
             before = result.grid if result.applied else base
             self.eq_legend = equations.names_of(self, before, arrays=False)[1]
             if eqs:
@@ -1594,7 +1629,7 @@ class ExploreSession:
         """Draw for a panel of a new size from now on (the data and its reductions are kept)."""
         if width < 50 or height < 50:
             raise ExploreError(f"the plot area is too small ({width}×{height} px); make the window larger")
-        dpr = float(min(max(dpr, 1.0), MAX_DPR))
+        dpr = _checked_dpr(dpr)
         self._check_open()
         w, h = self.fig.get_size_inches()
         if (round(w * 96), round(h * 96), self.dpr) == (width, height, dpr):
@@ -1975,4 +2010,3 @@ def within_axes(state: Dict[str, Any], lengths: Dict[str, int]) -> Tuple[Dict[st
             settings["select"] = fitted
         panels.append({**p, "spec": spec, "settings": settings})
     return {**state, "panels": panels}, list(said.values())
-
