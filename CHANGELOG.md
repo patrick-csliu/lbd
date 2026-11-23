@@ -642,6 +642,15 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   longer makes the whole style unusable: it is left out with a warning naming it, and kept. So
   are `rcparams` entries this computer's matplotlib doesn't have. `PresetStore.kept(name)` lists
   them; `PresetStore.import_file(..., overwrite=True)` now replaces the preset whole.
+- **Fixed scales take decimals and minus signs typed key by key** (Styles page, and All style
+  settings on the Figure page): typing `2.5` gave 25. Their numbers apply on Enter or when you
+  leave the field, as every other number field; a number not finished is marked, never stored.
+- **Renaming the default preset keeps it the default** (it used to make `default` the default).
+  Rename is one step on the server (`POST /api/styles/{name}/rename`, `PresetStore.rename`); the
+  preset remembers its old names (`PresetStore.renamed_from`), so **Files using it…** lists the
+  files saved with an old name too, and **Update** gives them the new name. An update skips a
+  file that was saved with another preset since the list was shown, and says so.
+- **+ New after "Unsaved changes"** asks for the new name after Save or Discard (it did nothing).
 
 **Documentation**
 

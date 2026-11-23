@@ -152,8 +152,9 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
   useEffect(() => {
     if (styleRevision === firstRevision.current || !selected) return;
     reloadList().catch(() => undefined);
+    const asked = selected;
     api
-      .style(selected)
+      .style(asked)
       .then((s) => {
         if (s.version === version) return;
         if (!dirtyRef.current) {
@@ -166,8 +167,9 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
       })
       .catch((e) => {
         if (e instanceof ApiError && e.status === 404) {
+          // only if it is still the one open (a rename here has opened the new name meanwhile)
           if (dirtyRef.current) setElsewhere("deleted");
-          else setSelected("default");
+          else setSelected((s) => (s === asked ? "default" : s));
         }
       });
     // only when a style changed somewhere
@@ -275,19 +277,21 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
   /** Do `go` now if nothing is unsaved (true), else ask first: Save, Discard (then go) or Cancel. */
   const whenLeft = (go: () => void): boolean => {
     if (!dirtyRef.current) return true;
+    // `go` runs once this question has closed: a question it asks (+ New's name) isn't closed with it (F-704)
+    const goAfter = () => window.setTimeout(go, 0);
     setConfirm({
       title: "Unsaved changes",
       text: `The style "${selected}" has changes that aren't saved.`,
       action: "Save",
       onConfirm: async () => {
-        if (await save()) go();
+        if (await save()) goAfter();
       },
       secondary: {
         label: "Discard",
         onClick: () => {
           setWorking(saved);
           dirtyRef.current = false;
-          go();
+          goAfter();
         },
       },
     });
@@ -379,23 +383,29 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
 
   const duplicate = () => askName("Duplicate", `${selected} copy`, (name) => void save(name));
 
-  // Rename (bug 13): saved under the new name, then the old one deleted. Files keep the look they were
-  // saved with (they carry it whole); the Library lists them under the old name.
-  const rename = () =>
-    askName(`Rename "${selected}"`, selected, async (name) => {
+  // Rename (bug 13; plan 23 decision 11): the server writes the new name, moves the default to it
+  // and removes the old one; unsaved changes are asked about first. Files keep the look they were
+  // saved with (they carry it whole); the preset remembers its old names, so Files using it… lists
+  // the files saved with them, and the bar offers to give them the new name.
+  const rename = () => {
+    if (!whenLeft(() => rename())) return;
+    const old = selected;
+    askName(`Rename "${old}"`, old, async (name) => {
       try {
-        const old = selected;
-        await api.saveStyle(name, working);
-        // the new name is open before the old one goes: the page never sees its open preset deleted
+        await api.renameStyle(old, name);
         setSelected(name);
-        await api.deleteStyle(old);
         await reloadList();
         await onChanged();
-        toast(`Renamed "${selected}" to "${name}"`);
+        toast(`Renamed "${old}" to "${name}"`);
+        api
+          .styleFiles(name)
+          .then((r) => setUsers(r.files.length ? { name, count: r.files.length } : null))
+          .catch(() => undefined);
       } catch (e) {
         toast((e as Error).message, "error");
       }
     });
+  };
 
   const remove = () => {
     setConfirm({

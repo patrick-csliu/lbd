@@ -14,7 +14,7 @@ import os
 import re
 import threading
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Union
+from typing import Any, Callable, Dict, List, Mapping, Optional, Union
 
 from lbd.io import _warn
 
@@ -28,6 +28,9 @@ BUILTIN_PRESETS: Dict[str, Dict[str, Any]] = {
                        "stay apart in greyscale. For a two-column figure set the width to 170 mm.",
     },
 }
+
+# A preset file's list of the names the preset had before (Rename), beside "name": not a style setting.
+RENAMED_FROM = "renamed_from"
 
 _NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$")
 # File names Windows reserves (also with an extension), so no preset may be called that.
@@ -222,6 +225,7 @@ class PresetStore:
             if not isinstance(data, dict):
                 raise StyleError(f"preset file {path} must contain a JSON object, not {type(data).__name__}")
             data.pop("name", None)
+            data.pop(RENAMED_FROM, None)        # the preset's old names: about the preset, not a setting
             return data
         if name in BUILTIN_PRESETS:
             return {"lbd_style": STYLE_VERSION, **copy.deepcopy(BUILTIN_PRESETS[name])}
@@ -289,7 +293,7 @@ class PresetStore:
         existing = self._canonical(name)
         if existing is not None and existing != name:
             raise StyleError(f"a style named {existing!r} already exists; names are not case-sensitive")
-        partial = {k: v for k, v in data.items() if k != "name"}
+        partial = {k: v for k, v in data.items() if k not in ("name", RENAMED_FROM)}
         with self._lock:
             # what the stored preset holds that this LBD can't use (a newer LBD, or another computer,
             # wrote it): kept, so saving here never removes it (plan 20.21 bug 2; plan 23 F-700).
@@ -299,8 +303,72 @@ class PresetStore:
             stored = {"lbd_style": STYLE_VERSION, "name": name, **full.diff()}
             if kept:
                 stored = deep_merge(kept, stored)
+            old_names = self.renamed_from(name)
+            if old_names:
+                stored[RENAMED_FROM] = old_names
             self._write(name, stored)
         return stored
+
+    def renamed_from(self, name: str) -> List[str]:
+        """The names this preset had before (oldest first), from **Rename…** or
+        [`rename`][lbd.plot.PresetStore.rename]: files saved with an old name are its users too."""
+        path = self._existing(check_name(name))
+        if path is None:
+            return []
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        old = data.get(RENAMED_FROM) if isinstance(data, dict) else None
+        return [n for n in old if isinstance(n, str)] if isinstance(old, list) else []
+
+    def rename(self, old: str, new: str, on_written: Optional[Callable[[], None]] = None) -> None:
+        """Give a preset another name: the preset is written under `new` whole (settings this LBD
+        can't use included), then `old` is removed. The preset remembers its old names
+        ([`renamed_from`][lbd.plot.PresetStore.renamed_from]).
+
+        `on_written` is called after the new file is written and before the old one is removed
+        (LBD Viewer moves its default style there). Built-in presets can't be renamed.
+
+        Raises
+        ------
+        KeyError
+            No preset named `old`.
+        StyleError
+            Invalid name, `old` is built in, or a preset named `new` exists (ignoring case).
+        """
+        check_name(old)
+        check_name(new)
+        if old in BUILTIN_PRESETS:
+            raise StyleError(f"'{old}' is built in and can't be renamed; duplicate it instead")
+        with self._lock:
+            path = self._existing(old)
+            if path is None:
+                raise KeyError(f"no style preset named {old!r}")
+            existing = self._canonical(new)
+            if existing is not None and existing.lower() != old.lower():
+                raise StyleError(f"a style named {existing!r} already exists")
+            if new in BUILTIN_PRESETS:
+                raise StyleError(f"{new!r} is a built-in preset's name")
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as e:
+                raise StyleError(f"can't read the preset file {path}: {e}") from None
+            if not isinstance(data, dict):
+                raise StyleError(f"preset file {path} must contain a JSON object")
+            names = [n for n in self.renamed_from(old) + [old] if n != new]
+            data["name"] = new
+            data[RENAMED_FROM] = list(dict.fromkeys(names))
+            if old.lower() == new.lower():           # only the case: one file, renamed
+                self._write(old, data)
+                os.replace(path, self._path(new))
+                if on_written:
+                    on_written()
+                return
+            self._write(new, data)
+            if on_written:
+                on_written()
+            path.unlink()
 
     def _write(self, name: str, stored: Dict[str, Any]) -> None:
         self.dir.mkdir(parents=True, exist_ok=True)
@@ -342,6 +410,7 @@ class PresetStore:
             return {}
         data.pop("name", None)
         data.pop("lbd_style", None)
+        data.pop(RENAMED_FROM, None)
         try:
             # an old name is known, not kept
             return split_unusable(renamed_settings(data, warn=False))[1]

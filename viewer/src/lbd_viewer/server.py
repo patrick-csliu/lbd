@@ -2234,21 +2234,38 @@ def create_app(state: AppState) -> FastAPI:
         rnd.check_annotations(body.get("annotations"))
         return {"ok": True}
 
+    def _saved_style_name(p: Path) -> Optional[str]:
+        """The preset name a data file was saved with (`/plot` `style_name`), or None."""
+        import h5py
+
+        with h5py.File(p, "r") as f:
+            v = f["plot"].attrs.get("style_name") if "plot" in f else None
+        return v.decode() if isinstance(v, bytes) else (str(v) if v is not None else None)
+
     @app.get("/api/styles/{name}/files")
     def style_files(name: str):
-        """The Library's files saved with this preset (plan 20a §11.11): after the preset changes,
-        they may be updated to it (POST)."""
-        return {"files": state.library.style_users(name)}
+        """The Library's files saved with this preset (plan 20a §11.11), or with one of its old
+        names (Rename, plan 23 F-707), each with the `style_name` it was saved with: after the
+        preset changes, they may be updated to it (POST)."""
+        names = [name] + (cfg.store.renamed_from(name) if name in cfg.style_names() else [])
+        found = []
+        for n in names:
+            found += [{**f, "style_name": n} for f in state.library.style_users(n)]
+        found.sort(key=lambda f: f.get("mtime") or 0, reverse=True)
+        return {"files": found}
 
     @app.post("/api/styles/{name}/files")
     def style_files_update(name: str, body: Dict[str, Any] = Body(...)):
         """Save this computer's preset `name` whole into the chosen files (their `style_base`, and
         `style_name`): their data, saved view and own style are not touched. A file being measured
-        or that can't be written is left as it is and listed with why."""
+        or that can't be written is left as it is and listed with why, and so is a file saved
+        with another preset than this one or its old names (the page's list may be outdated:
+        re-saved on the Figure page since, plan 23 decision 11)."""
         from lbd.io import _apply_plot, _check_editable, _plot_changes
 
         if name not in cfg.style_names():
             raise HTTPException(404, f"no style named {name!r}")
+        users = {name, *cfg.store.renamed_from(name)}
         base = cfg.resolve(preset=name).model_dump(mode="json", exclude={"name"})
         texts = _plot_changes(style_name=name, style_base=base)
         updated, skipped = [], []
@@ -2263,6 +2280,13 @@ def create_app(state: AppState) -> FastAPI:
                 continue
             try:
                 state.pages.check_unlocked(str(p))
+
+                saved_as = _saved_style_name(p)
+                if saved_as not in users:
+                    skipped.append({"path": str(p), "reason": f"saved with {saved_as!r} since, not {name!r}: open it on "
+                                    "the Figure page to change its style" if saved_as else
+                                    f"saved with no preset, not {name!r}: open it on the Figure page to change its style"})
+                    continue
 
                 def change(f) -> None:
                     _check_editable(f, p)
@@ -2309,6 +2333,7 @@ def create_app(state: AppState) -> FastAPI:
             kept = cfg.store.kept(name)
             known = _without(preset, kept)
         return {"name": name, "preset": preset, "known": known, "kept": kept, "resolved": resolved,
+                "renamed_from": cfg.store.renamed_from(name),
                 "version": cfg.store.version(name), "builtin": cfg.is_builtin(name),
                 "customized": cfg.is_customized(name), "warnings": warns}
 
@@ -2332,6 +2357,27 @@ def create_app(state: AppState) -> FastAPI:
         cfg.save_preset(name, body.preset)
         state.pages.broadcast("styles_changed")
         return get_style(name)
+
+    @app.post("/api/styles/{name}/rename")
+    def rename_style(name: str, body: Dict[str, Any] = Body(...)):
+        """Rename a preset (plan 23 decision 11): written under the new name, the default style moved
+        to it if it was this one, then the old name removed. The preset remembers its old names, so
+        Files using it… lists the files saved with them (F-703, F-707). Answers the styles list."""
+        new = body.get("name")
+        if not isinstance(new, str):
+            raise HTTPException(400, "send the new name: {\"name\": \"…\"}")
+        was_default = cfg.settings()["default_style"] == name
+
+        def move_default() -> None:
+            if was_default:
+                cfg.set_default_style(new)
+
+        try:
+            cfg.store.rename(name, new.strip(), on_written=move_default)
+        except KeyError:
+            raise HTTPException(404, f"no style named {name!r}")
+        state.pages.broadcast("styles_changed")
+        return list_styles()
 
     @app.get("/api/styles/{name}/export")
     def export_style(name: str, format: str = Query("lbd")):

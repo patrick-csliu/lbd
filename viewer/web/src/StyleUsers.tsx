@@ -15,6 +15,8 @@ export interface StyleUser {
   name: string;
   mtime: number;
   writing: string | null;
+  /** the name it was saved with: this preset's, or one of its old names (Rename, plan 23) */
+  style_name: string;
 }
 
 export function StyleUsersWindow({ name, onClose, onDone }: { name: string; onClose: () => void; onDone: (n: number) => void }) {
@@ -58,8 +60,9 @@ export function StyleUsersWindow({ name, onClose, onDone }: { name: string; onCl
         ) : (
           <>
             <p className="small">
-              These files carry '{name}' as it was when they were saved. Update the ticked ones to '{name}' on this computer:
-              only their saved style changes (not their data, plot settings or own style changes).
+              These files carry '{name}' as it was when they were saved (some maybe under an old name of it). Update the ticked ones to
+              '{name}' on this computer: only their saved style changes (not their data, plot settings or own style changes), and
+              they are then saved with the name '{name}'.
             </p>
             <table className="style-users-table">
               <thead>
@@ -97,7 +100,10 @@ export function StyleUsersWindow({ name, onClose, onDone }: { name: string; onCl
                         }
                       />
                     </td>
-                    <td>{f.name}</td>
+                    <td>
+                      {f.name}
+                      {f.style_name !== name && <span className="muted small"> (saved as '{f.style_name}', its old name)</span>}
+                    </td>
                     <td className="muted">{f.folder || "."}</td>
                     <td className="muted">{new Date(f.mtime * 1000).toLocaleDateString()}</td>
                   </tr>

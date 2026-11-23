@@ -402,12 +402,18 @@ function ListField({ item, ctx }: { item: Extract<Item, { kind: "list" }>; ctx: 
         {value.map((x, i) => (
           <span key={i} className="style-values-item">
             {colours && <span className="swatch" style={{ background: swatch(String(x), value as string[]) ?? "transparent" }} />}
-            <input
-              aria-label={`${item.title} ${i + 1}`}
-              value={String(x ?? "")}
-              size={colours ? 9 : 6}
-              onChange={(e) => set(value.map((y, j) => (j === i ? (numbers && e.target.value !== "" && Number.isFinite(Number(e.target.value)) ? Number(e.target.value) : e.target.value) : y)))}
-            />
+            {numbers ? (
+              // applied on Enter or leaving, as every number field (F-702); emptied: the number stays (× removes it)
+              <NumberInput
+                title={`${item.title} ${i + 1}`}
+                node={itemNode}
+                value={typeof x === "number" ? x : undefined}
+                placeholder=""
+                onChange={(n) => n !== undefined && set(value.map((y, j) => (j === i ? n : y)))}
+              />
+            ) : (
+              <input aria-label={`${item.title} ${i + 1}`} value={String(x ?? "")} size={colours ? 9 : 6} onChange={(e) => set(value.map((y, j) => (j === i ? e.target.value : y)))} />
+            )}
             <button className="icon subtle" aria-label={`Remove ${item.title} ${i + 1}`} disabled={value.length <= ((item.node.minItems as number | undefined) ?? 0)} onClick={() => set(value.filter((_, j) => j !== i))}>
               ×
             </button>
@@ -504,6 +510,14 @@ function QuantitiesField({ item, ctx }: { item: Extract<Item, { kind: "quantitie
                         </td>
                       );
                     }
+                    if (base.type === "number" || base.type === "integer") {
+                      // the number typed is the number kept: 2.5 and -0.5 key by key (F-702)
+                      return (
+                        <td key={k}>
+                          <NumberInput title={label} node={base} value={typeof v === "number" ? v : undefined} placeholder={shownValue(under) || "automatic"} onChange={(x) => setCell(name, k, x)} />
+                        </td>
+                      );
+                    }
                     return (
                       <td key={k}>
                         <input
@@ -511,11 +525,7 @@ function QuantitiesField({ item, ctx }: { item: Extract<Item, { kind: "quantitie
                           list={base["x-choices"] === "cmap" ? "style-form-cmap" : undefined}
                           value={v === undefined || v === null ? "" : String(v)}
                           placeholder={shownValue(under) || "automatic"}
-                          onChange={(e) => {
-                            const t = e.target.value;
-                            const num = base.type === "number" || base.type === "integer";
-                            setCell(name, k, t === "" ? undefined : num && Number.isFinite(Number(t)) ? Number(t) : t);
-                          }}
+                          onChange={(e) => setCell(name, k, e.target.value === "" ? undefined : e.target.value)}
                         />
                       </td>
                     );

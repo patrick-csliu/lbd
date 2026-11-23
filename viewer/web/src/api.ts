@@ -1331,7 +1331,9 @@ export const api = {
     call<{ svg: string; size_mm: [number, number]; warnings: string[] }>("POST", "/api/style-preview", { sample, style }),
   /** The Library's files saved with a preset, and updating them to it (plan 20a §11.11). */
   styleFiles: (name: string) =>
-    call<{ files: { path: string; folder: string; name: string; mtime: number; writing: string | null }[] }>("GET", `/api/styles/${encodeURIComponent(name)}/files`),
+    call<{ files: { path: string; folder: string; name: string; mtime: number; writing: string | null; style_name: string }[] }>("GET", `/api/styles/${encodeURIComponent(name)}/files`),
+  /** Rename a preset on the server: the default moves with it, the old name is remembered (plan 23). */
+  renameStyle: (name: string, to: string) => call<StyleEntry[]>("POST", `/api/styles/${encodeURIComponent(name)}/rename`, { name: to }),
   updateStyleFiles: (name: string, paths: string[]) =>
     call<{ updated: string[]; skipped: { path: string; reason: string }[] }>("POST", `/api/styles/${encodeURIComponent(name)}/files`, { paths }),
   /** What the JSON editor suggests (plan 20a §7.4). */

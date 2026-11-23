@@ -302,6 +302,36 @@ def test_import_keeps_what_this_lbd_cant_use_with_a_warning(store):
     assert store.preset("imported")["figure"]["width_mm"] == 90
 
 
+def test_rename_moves_the_preset_and_remembers_the_old_name(store):
+    """Plan 23 decision 11 (F-703, F-707)."""
+    _write_newer(store, "paper")
+    order = []
+    store.rename("paper", "paper2", on_written=lambda: order.append(store.names()))
+    assert order == [["default", "paper", "paper2"]]         # the new one is written before the old goes
+    assert store.names() == ["default", "paper2"]
+    assert store.renamed_from("paper2") == ["paper"]
+    assert store.kept("paper2") == NEWER_KEPT                 # moved whole, as stored
+    assert "renamed_from" not in store.preset("paper2")       # not a style setting
+    store.save("paper2", {"figure": {"width_mm": 70}})        # a save keeps the old names
+    store.rename("paper2", "paper3")
+    assert store.renamed_from("paper3") == ["paper", "paper2"]
+    store.rename("paper3", "paper")                           # back to an old name: not its own old name
+    assert store.renamed_from("paper") == ["paper2", "paper3"]
+
+
+def test_rename_refusals(store):
+    store.save("a", {})
+    store.save("b", {})
+    with pytest.raises(StyleError, match="already exists"):
+        store.rename("a", "B")
+    with pytest.raises(StyleError, match="built in"):
+        store.rename("default", "mine")
+    with pytest.raises(KeyError):
+        store.rename("nope", "c")
+    store.rename("a", "A")                                    # only the case: allowed
+    assert "A" in store.names() and "a" not in store.names()
+
+
 def test_import_with_overwrite_replaces_the_old_kept_part(store):
     _write_newer(store)
     store.import_file("newer", {"figure": {"width_mm": 70}}, overwrite=True)

@@ -143,7 +143,7 @@ style for a file. For plotting, pass the preset's name as `style=`.
 ::: lbd.plot.PresetStore
     options:
       heading_level: 3
-      members: [names, is_builtin, is_customized, preset, kept, style, save, delete, import_file, resolve]
+      members: [names, is_builtin, is_customized, preset, kept, style, save, rename, renamed_from, delete, import_file, resolve]
 
 ::: lbd.plot.style_differences
     options:
