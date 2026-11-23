@@ -158,3 +158,11 @@ When the format gains a feature, extend these tables and every language's `write
 script together.
 
 <!-- --8<-- [end:fixture] -->
+
+## Broken files (L2)
+
+`broken.py` makes valid files broken one way at a time (and damaged files, and a file being
+written whose writer stopped while finishing it), with a table of what every language's reader
+must do with each: read, read with a warning, or refuse, and the words its message names.
+`python tests/crosslang/broken.py OUTDIR` writes the files and `OUTDIR/cases.json`; each
+language's tests run the table (see the module's docstring).
