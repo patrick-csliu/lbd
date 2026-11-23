@@ -265,7 +265,9 @@ that blocks for longer than about ten minutes shows as *no sign* on other comput
 ## When it stops before finishing
 
 A crash, an error in your script, or a script that ended without closing the Writer leaves
-`power_sweep.lbd.writing` with everything written until then. In Python and Julia an error inside the
+`power_sweep.lbd.writing` with everything that reached the file: all that was written except, at
+most, the last half second (`flush_every`). A crash in the first half second of a measurement
+can leave nothing measured in it. In Python and Julia an error inside the
 `with` / `do` block does this by itself (the error goes on); in MATLAB call `w.abort()` in your
 `catch`, as above.
 
@@ -296,10 +298,21 @@ Recover copies what was written into an `.lbd` file (the same measurement: it ke
 checks the copy and removes the `.writing` file (and its heartbeat). It refuses while the
 measurement is still running.
 
+- **Stopped while it was being finished.** A program stopped in the moment its Writer finishes
+  the file leaves HDF5's "open for writing" mark in it, and every program refuses to open it:
+  `lbd.load` says *"was being finished when its program stopped … lbd.recover … repairs that
+  mark"*. The data is all there: Recover (in LBD Viewer or from code) clears the mark, as HDF5's
+  `h5clear -s` does, and recovers everything. Rarely, HDF5 had written only part of the file's
+  description in that moment: Recover then says so and keeps the file as it was.
+- **Nothing measured yet.** A measurement on a growing axis stopped before its first point holds
+  nothing: Recover says so, makes no file, and the `.writing` file can be deleted.
+
 A file measured **on another computer** and synced here can't be known to have stopped (it may
 still run there). LBD Viewer then offers **Recover a copy…**: `power_sweep (recovered).lbd`, with
 everything it holds now, and the file being written is left as it is (removing it would travel
-back through the sync). In Python: `lbd.recover(path, keep=True)`.
+back through the sync). In Python: `lbd.recover(path, keep=True)`. `lbd.recover(path)` does the
+same by itself, with a warning saying why, when the heartbeat names another computer and has
+changed in the last 10 minutes or so (judged by the heartbeat file's time on this computer).
 
 ## Good to know
 

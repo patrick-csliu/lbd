@@ -78,6 +78,11 @@ class LBDVersionError(LBDError):
     """
 
 
+class LBDFileError(OSError, LBDError):
+    """The file can't be read as HDF5: it is damaged or incomplete, or HDF5 marks it as open
+    for writing. Both an `OSError` and an `LBDError`, so either `except` catches it."""
+
+
 class LBDWarning(UserWarning):
     """Something was stored or read, but not exactly as given.
 
@@ -1724,7 +1729,15 @@ def load(path: PathLike, values: Union[None, str, Iterable[str]] = None) -> Data
             # a file being written can be caught while its writer finishes it (the description
             # and metadata are rewritten then, outside SWMR): read it again in a moment
             if not writing or isinstance(e, FileNotFoundError) or attempt == WRITING_READ_ATTEMPTS - 1:
+                if isinstance(e, (OSError, RuntimeError)) and not isinstance(e, (LBDError, FileNotFoundError)):
+                    raise _damaged(path, e) from e      # opened, but a part can't be read
                 raise
+        except KeyError as e:                   # h5py: an object it can't open ("Unable to …")
+            if "unable to" not in str(e).lower():
+                raise                                   # a value asked for that isn't there
+            if not writing or attempt == WRITING_READ_ATTEMPTS - 1:
+                raise _damaged(path, e) from e
+            time.sleep(WRITING_READ_PAUSE)
             if not path.exists():
                 raise FileNotFoundError(f"{path.name} was finished while it was read: open "
                                         f"{path.name[:-len(WRITING_SUFFIX)]}") from None
@@ -1737,9 +1750,23 @@ WRITING_READ_ATTEMPTS = 20     # tries to read a file being written that changes
 WRITING_READ_PAUSE = 0.05      # seconds between them
 
 
-def _load_once(path: Path, writing: bool, wanted: Optional[set]) -> Dataset:
+def _load_stopped(path: Path) -> Dataset:
+    """A stopped `.writing` file read without SWMR, once (lbd.recover, after clearing HDF5's
+    "open for writing" mark): HDF5 reads a file whose metadata its program left half-written
+    in SWMR mode again and again for a long time; read so, it fails at once."""
+    try:
+        d = _load_once(path, True, None, swmr=False)
+    except (OSError, RuntimeError, KeyError) as e:      # h5py: KeyError for an object it can't open
+        if isinstance(e, (LBDError, FileNotFoundError)):
+            raise
+        raise _damaged(path, e) from e
+    _validate_loaded(d, path)
+    return d
+
+
+def _load_once(path: Path, writing: bool, wanted: Optional[set], swmr: Optional[bool] = None) -> Dataset:
     """One reading of the file (see load)."""
-    with _reading(path, writing) as f:
+    with _reading(path, writing, swmr) as f:
         d, described = _read_structure(f, path, writing)
         masks = f["measured"] if isinstance(f.get("measured"), h5py.Group) else None
         for name, ds in f["values"].items():
@@ -2025,9 +2052,10 @@ def remove_labels(path: PathLike, *, tags: Iterable[str] = (), users: Iterable[s
 
 
 @contextlib.contextmanager
-def _reading(path: Path, writing: bool) -> Iterator[h5py.File]:
+def _reading(path: Path, writing: bool, swmr: Optional[bool] = None) -> Iterator[h5py.File]:
     """The open file to read; a file this process is writing is read through its Writer (HDF5
-    shares one handle per file within a process)."""
+    shares one handle per file within a process). `swmr`: open it in SWMR mode (default: when
+    it is being written)."""
     if writing:
         from .writer import _own_writer
 
@@ -2037,7 +2065,7 @@ def _reading(path: Path, writing: bool) -> Iterator[h5py.File]:
                 if f is not None:
                     yield f
                     return
-    with _open(path, "r", swmr=writing) as f:
+    with _open(path, "r", swmr=writing if swmr is None else swmr) as f:
         yield f
 
 
@@ -2049,11 +2077,134 @@ def _open(path: Path, mode: str, swmr: bool = False) -> h5py.File:
     try:
         if swmr:                        # a file being written (spec §7): never lock it
             return h5py.File(path, "r", libver="latest", swmr=True, locking=False)
+        if path.name.lower().endswith(WRITING_SUFFIX):     # a stopped one, read without SWMR: never lock it
+            return h5py.File(path, mode, locking=False)
         return h5py.File(path, mode)
     except OSError as e:
+        if isinstance(e, FileNotFoundError) or not path.exists():
+            raise
         if not h5py.is_hdf5(path):
-            raise LBDError(f"{path.name} is not an LBD file (not an HDF5 file)") from None
-        raise OSError(f"can't open {path}: {e}") from e
+            raise LBDError(f"{path.name} is not an LBD file ({'an empty file' if path.stat().st_size == 0 else 'not an HDF5 file'})") from None
+        raise _cant_open(path, e) from e
+
+
+def _cant_open(path: Path, e: BaseException) -> OSError:
+    """What an HDF5 file that HDF5 can't open means, in words (spec §7, F-100 and F-110)."""
+    text = str(e)
+    flags = superblock_flags(path)
+    if flags is not None and flags & SUPERBLOCK_WRITE and not flags & SUPERBLOCK_SWMR_WRITE:
+        if path.name.lower().endswith(WRITING_SUFFIX):
+            from .writer import writing_status
+
+            try:
+                finishing = writing_status(path) == "measuring"
+            except OSError:
+                finishing = False
+            if finishing:
+                return LBDFileError(f"{path.name} is being finished by its program right now; read it again in a "
+                                    "moment (it is then renamed to the .lbd name)")
+            return LBDFileError(
+                f"{path.name} was being finished when its program stopped, so HDF5 still marks it as open for "
+                f"writing. Its data is most likely intact: lbd.recover({str(path)!r}) (or Recover in LBD Viewer) "
+                "clears that mark and makes it an .lbd file")
+        return LBDFileError(
+            f"{path.name} is marked as open for writing by a program (HDF5's mark): it is open in another program "
+            "now, or one stopped while writing it. Close it there; if no program has it open, HDF5's "
+            "'h5clear -s' removes the mark")
+    if "lock" in text.lower():
+        return LBDFileError(f"{path.name} is open for writing in another program (HDF5's file lock); close it "
+                            f"there, then try again ({text})")
+    if "truncated" in text.lower():
+        return LBDFileError(f"{path.name} is damaged or incomplete: it ends early (it was cut off while copied, "
+                            "downloaded or synced?). A copy or backup of it may be whole")
+    return LBDFileError(f"{path.name} is damaged: HDF5 can't open it ({text}). A copy or backup of it may be whole")
+
+
+def _damaged(path: Path, e: BaseException) -> OSError:
+    """A part of a file HDF5 opened but can't read (F-110)."""
+    return LBDFileError(f"{path.name} is damaged: HDF5 can't read a part of it ({e}). A copy or backup of it "
+                        "may be whole")
+
+
+# ---- the HDF5 superblock's "open for writing" flags (spec §7) --------------------------------
+
+SUPERBLOCK_WRITE = 0x01          # file-consistency flags of a version 2 / 3 superblock
+SUPERBLOCK_SWMR_WRITE = 0x04
+_HDF5_SIGNATURE = b"\x89HDF\r\n\x1a\n"
+
+
+def superblock_flags(path: PathLike) -> Optional[int]:
+    """The file-consistency flags of an HDF5 file's superblock (version 2 or 3, at the start of
+    the file), or None (another version, or not readable so). HDF5 sets them while a program
+    has the file open for writing and clears them when it closes it; a program that stops in
+    between leaves them set, and HDF5 then refuses to open the file."""
+    try:
+        with open(path, "rb") as fh:
+            head = fh.read(12)
+    except OSError:
+        return None
+    if len(head) < 12 or head[:8] != _HDF5_SIGNATURE or head[8] not in (2, 3):
+        return None
+    return head[11]
+
+
+def clear_superblock_flags(path: PathLike) -> None:
+    """Clear the "open for writing" flags of an HDF5 file's superblock (version 2 or 3), as
+    HDF5's `h5clear -s` does, and write the superblock's checksum again. Only for a file no
+    program has open: a stopped `.writing` file whose guard isn't held (spec §7)."""
+    with open(path, "r+b") as fh:
+        head = fh.read(64)
+        if head[:8] != _HDF5_SIGNATURE or head[8] not in (2, 3):
+            raise LBDError(f"{Path(path).name}: not an HDF5 file with a version 2 or 3 superblock")
+        n = 12 + 4 * head[9]               # signature … flags, then 4 addresses of `size of offsets` bytes
+        body = bytearray(head[:n])
+        if _lookup3(bytes(body)) != int.from_bytes(head[n:n + 4], "little"):
+            raise LBDFileError(f"{Path(path).name} is damaged: its HDF5 superblock's checksum doesn't match")
+        body[11] = 0
+        fh.seek(0)
+        fh.write(bytes(body) + _lookup3(bytes(body)).to_bytes(4, "little"))
+        fh.flush()
+        os.fsync(fh.fileno())
+
+
+def _lookup3(data: bytes) -> int:
+    """Bob Jenkins' lookup3 hash (hashlittle, initial value 0): HDF5's metadata checksum."""
+    M = 0xFFFFFFFF
+
+    def rot(x: int, k: int) -> int:
+        return ((x << k) | (x >> (32 - k))) & M
+
+    def word(j: int) -> int:
+        return int.from_bytes(data[j:j + 4].ljust(4, b"\0"), "little")
+
+    length = len(data)
+    a = b = c = (0xDEADBEEF + length) & M
+    i = 0
+    while length > 12:
+        a, b, c = (a + word(i)) & M, (b + word(i + 4)) & M, (c + word(i + 8)) & M
+        a = (a - c) & M; a ^= rot(c, 4); c = (c + b) & M                     # noqa: E702
+        b = (b - a) & M; b ^= rot(a, 6); a = (a + c) & M                     # noqa: E702
+        c = (c - b) & M; c ^= rot(b, 8); b = (b + a) & M                     # noqa: E702
+        a = (a - c) & M; a ^= rot(c, 16); c = (c + b) & M                    # noqa: E702
+        b = (b - a) & M; b ^= rot(a, 19); a = (a + c) & M                    # noqa: E702
+        c = (c - b) & M; c ^= rot(b, 4); b = (b + a) & M                     # noqa: E702
+        length -= 12
+        i += 12
+    if length == 0:
+        return c
+    a = (a + word(i)) & M                  # the last 1 … 12 bytes, padded with zeros
+    if length > 4:
+        b = (b + word(i + 4)) & M
+    if length > 8:
+        c = (c + word(i + 8)) & M
+    c ^= b; c = (c - rot(b, 14)) & M                                          # noqa: E702
+    a ^= c; a = (a - rot(c, 11)) & M                                          # noqa: E702
+    b ^= a; b = (b - rot(a, 25)) & M                                          # noqa: E702
+    c ^= b; c = (c - rot(b, 16)) & M                                          # noqa: E702
+    a ^= c; a = (a - rot(c, 4)) & M                                           # noqa: E702
+    b ^= a; b = (b - rot(a, 14)) & M                                          # noqa: E702
+    c ^= b; c = (c - rot(b, 24)) & M                                          # noqa: E702
+    return c
 
 
 def _read_structure(f: h5py.File, path: Path, writing: bool) -> tuple:

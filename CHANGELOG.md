@@ -433,6 +433,27 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   instead of a red error, and after a moment the page says the dialog is open.
 - Settings: the notification switch has the setting's name, "Notify me when a measurement ends".
 
+**Files and the Writer** (plan 23)
+
+- **A measurement stopped while its Writer finished it is recovered whole** (Python): such a
+  file keeps HDF5's "open for writing" mark, which made every program refuse it. `lbd.load` now
+  says what happened and to recover it, and `lbd.recover` (also LBD Viewer's Recover) clears the
+  mark, as HDF5's `h5clear -s` does, and recovers every measured point and all metadata. With
+  `keep=True` a copy is repaired and the file kept is left unchanged. The spec (§7) describes the
+  repair. Rarely HDF5 had written only part of the file then: Recover says so at once and keeps
+  the file as it was (before, a repaired file of that kind made HDF5 read it again and again for
+  minutes).
+- **A crash while data is written never marks an integer or boolean point as measured whose
+  number didn't reach the file** (Python Writer: the mask is written after the data).
+- **Recovering a measurement stopped before its growing axis got a point** says "nothing was
+  measured yet … the file can be deleted" instead of failing and leaving a `.rescue` file.
+- **`lbd.recover` keeps a file another computer may still measure** (its heartbeat names another
+  computer and changed lately): it makes `name (recovered).lbd` and leaves the `.writing` file,
+  with a warning saying why, as LBD Viewer does.
+- **`close()` again after a Writer couldn't rename its finished file** says to use
+  `lbd.recover`, instead of an `AttributeError`.
+- **The docs say what a crash keeps**: everything written except at most the last half second.
+
 **Documentation**
 
 - A new example, **Statistics and other computed plots**: mean ± standard deviation with error bars

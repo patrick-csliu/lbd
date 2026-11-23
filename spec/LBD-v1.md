@@ -4,6 +4,11 @@ LBD ("Lab Data", extension `.lbd`) is a file format for measurement and simulati
 
 An `.lbd` file **is a plain HDF5 file**. Every HDF5 tool (HDFView, `h5dump`, h5py, MATLAB `h5info`, HDF5.jl) can open it. LBD only adds a fixed layout and a few conventions on top.
 
+A finished file uses at most the object formats of **HDF5 1.10** (HDF5's library version bounds
+from the earliest up to 1.10, never "latest"), so that every HDF5 since 1.10 reads it, MATLAB's
+included. A reader whose HDF5 can't read a file written with newer formats says so ("written with
+a newer HDF5 than this one reads"), and that saving it again with an LBD writer fixes it.
+
 Keywords **must**, **should** and **may** follow RFC 2119.
 
 For a plain-language introduction, see [Concepts](../docs/getting-started/concepts.md). For the APIs
@@ -41,7 +46,7 @@ that implement this spec, see [Python](../docs/python/files.md), [MATLAB](../doc
 | `lbd_version` | string, `"<major>.<minor>"` | must | Format version: `"3.0"` for a file with a data point of a shape (§1.3); otherwise `"1.2"` for a file without an axis group (§1.8) or labels (§1.9), `"1.3"` with labels, `"2.0"` with an axis group, `"2.1"` with both, `"1.4"` / `"2.2"` with a value's `categories` (`"1.0"` and `"1.1"` files are valid 1.2 files without the content added since). See §6. |
 | `title` | string | must (may be `""`) | Short human-readable title. |
 | `description` | string | must (may be `""`) | Free text. |
-| `created` | string, ISO-8601 with UTC offset | must | When the data was created (measured), e.g. `2026-10-13T16:09:00+08:00`. Given by the user when known; otherwise writers fill in the time of the first save. A writer saving a dataset that already has a `created` (set by the user, or read from a file) writes it unchanged. |
+| `created` | string, ISO-8601 with UTC offset | must | When the data was created (measured), e.g. `2026-10-13T16:09:00+08:00`. Given by the user when known; otherwise writers fill in the time of the first save. A writer saving a dataset that already has a `created` (set by the user, or read from a file) writes it unchanged. A reader that finds a `created` that isn't such a text reads it as the text it is, with a warning, and a writer saving the dataset again writes that text unchanged (a `created` given by the user must be a date and time). |
 | `writer` | string | must | Writer and its version, e.g. `"python lbd 1.0.0"`, `"matlab lbd 1.0.0"`, `"julia LBD 1.0.0"`. |
 | `id` | string, a UUID version 7 (RFC 9562), lower case, e.g. `0192d4e2-7b3a-7c1e-9f2a-1c2b3d4e5f60` | should (since 1.1) | The measurement's identity: lets programs recognise the same measurement in two places (a copy, a backup, a synced folder). Rules below. |
 | `parent_id` | string, a UUID | may (since 1.1) | The `id` of the file this one was made from. |
@@ -67,7 +72,10 @@ with a warning.
 A dataset in `/axes` is a **fixed axis**: one dimension of a grid, the same points for every
 point of the other axes. (A group in `/axes` is an axis group, §1.8.)
 
-- 1-D numeric dataset (real; integer or floating point).
+- 1-D numeric dataset (real; integer or floating point), whose numbers are finite (not `NaN`
+  or infinite). A reader refuses an axis of another shape or type, naming it; one with `NaN` or
+  infinite numbers is read with a warning naming it, and writers refuse to save it (an LBD
+  writer keeps everything given in a rescue file).
 - Attributes:
   - `unit`: string, must; `""` for dimensionless.
   - `label`: string, must; a human-readable name used on plot axes, e.g. `"Frequency"`. Defaults to the axis name.
@@ -164,7 +172,8 @@ piece and not completely (a measurement stopped early). Floating-point and compl
 `NaN` for "not measured" instead and have no mask.
 
 - A `uint8` dataset with the same shape as `/values/<value name>`: `1` where the point was
-  measured, `0` where it was not (the value holds `0` there, which means nothing).
+  measured, `0` where it was not (the value holds `0` there, which means nothing). A reader
+  ignores a mask of another shape, with a warning naming the value.
 - Writers omit the mask when every point was measured.
 - Readers that don't know masks read the value as usual; LBD readers should hide the points
   whose mask is `0`.
@@ -248,7 +257,7 @@ implementations that count from 1 convert them when reading and writing.
 | float32 / float64 | IEEE little-endian float |
 | int8 … int64, uint8 … uint64 | little-endian integers |
 | complex64 / complex128 | compound `{ r: float32, i: float32 }` / `{ r: float64, i: float64 }`, members in that order. This is the native convention of h5py and HDF5.jl. |
-| bool | `uint8` with values 0/1, and attribute `lbd_bool = 1` on the dataset. Readers convert back to boolean. |
+| bool | `uint8` with values 0/1, and attribute `lbd_bool = 1` on the dataset. Readers convert back to boolean, and refuse `lbd_bool` on a dataset that isn't `uint8` (reading `0, 1, 2` as `false, true, true` would be wrong data). |
 | string | variable-length UTF-8. Readers must also accept fixed-length or ASCII strings. |
 
 - Missing numeric values are `NaN` (floating point and complex); for integers and booleans, the
@@ -282,7 +291,15 @@ Writers may store datasets chunked and gzip-compressed. Readers must handle this
 - `lbd_version` is `"<major>.<minor>"`.
 - A **minor** bump only adds optional content. A reader for `1.x` must read any `1.y` file, ignoring what it does not understand, and should warn when `y > x`.
 - A **major** bump may break compatibility. A reader must refuse a file whose major version is newer than it supports, with an error telling the user to update.
-- Readers must ignore unknown attributes, groups and datasets anywhere in the file.
+- Readers must ignore unknown attributes, groups and datasets anywhere in the file. Writers
+  that save a dataset read from a file keep them: `/extra`, groups and attributes they don't
+  know, copied back as they were (also when saving to another file).
+- **Broken files.** A reader refuses a file it can't read correctly, with a message naming the
+  file and the part (`/axes` or `/values` missing, an axis or `_parent` of the wrong type or
+  shape, a value that isn't a dataset, an invalid name), and says what a damaged file is
+  ("damaged or incomplete: it ends early") rather than the HDF5 library's text alone. It never
+  returns wrong data without a word. `tests/crosslang/broken.py` in LBD's repository lists such
+  files and what every reader does with each.
 - **Writers write the lowest version their content needs**: `"3.0"` for a file with a data point
   of a shape (§1.3); otherwise `"1.2"` for a file without an axis group or labels, `"1.3"` with
   labels, `"2.0"` with an axis group, `"2.1"` with both, and `"1.4"` / `"2.2"` with a value's
@@ -323,7 +340,7 @@ when complete.
   The lock disappears with the writing process, so it tells the two cases apart:
   held → **measuring**; not held → **stopped** (the writer crashed or was stopped before
   finishing). A stopped file holds everything written before the last flush and is made into
-  an LBD file by copying its content into `<name>.lbd`.
+  an LBD file by copying its content into `<name>.lbd` (**recovering** it, below).
 - Readers open a `.lbd.writing` file in SWMR read mode with HDF5 file locking turned off, read
   what they need and close it again; they must not keep it open or write to it. When the writer
   finishes, it rewrites the description and metadata outside SWMR, just before the rename: a
@@ -331,6 +348,24 @@ when complete.
   finished, renamed to `<name>.lbd`). Other programs
   opening it in the ordinary way are refused by HDF5 while it is written; this does not
   disturb the writer.
+- **Recovering a stopped file.** A program recovering it reads it as a reader does and saves
+  everything into `<name>.lbd` (or another free name), keeping the file's `id`, then removes
+  the `.writing` file and its heartbeat. Two cases need more:
+  - *Stopped while it was finished.* While the writer rewrites the description outside SWMR,
+    HDF5 marks the file as open for writing in its superblock (version 3: the file-consistency
+    flags, byte 11, hold `0x01` without `0x04`). A writer stopped then leaves the mark, and HDF5
+    refuses to open the file, also in SWMR read mode; the data is intact. A program recovering
+    a stopped file clears the mark first, as HDF5's `h5clear -s` does: byte 11 set to `0`, and
+    the superblock's checksum (the 4 bytes after it: Jenkins' lookup3 `hashlittle`, initial
+    value 0, over the superblock's bytes before the checksum) written again. It repairs a copy
+    when it keeps the `.writing` file. Readers that meet such a file say that it was being
+    finished when its program stopped, and how to recover it.
+  - *Measured on another computer.* When the heartbeat (below) names another computer and has
+    changed lately, the measurement may still run there: the program keeps the `.writing` file
+    (and its heartbeat) and makes a copy, `<name> (recovered).lbd`, saying why. Removing it
+    would travel back through a sync tool.
+  - A stopped file with a growing axis that has no point yet holds nothing measured: there is
+    nothing to recover, and the program says so (the file can be deleted).
 - **The heartbeat** (optional; LBD's writers write it). The guard is seen only on the writer's
   computer. So that other computers (e.g. through a sync tool) can tell a running measurement
   from a stopped one, the writer keeps a small UTF-8 JSON file `<name>.lbd.live` beside the

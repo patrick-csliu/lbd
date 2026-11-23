@@ -20,9 +20,11 @@ import atexit
 import contextlib
 import datetime as _dt
 import os
+import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import weakref
@@ -34,7 +36,10 @@ import numpy as np
 
 from .io import (
     RESCUE_SUFFIX,
+    SUPERBLOCK_SWMR_WRITE,
+    SUPERBLOCK_WRITE,
     WRITING_SUFFIX,
+    _load_stopped,
     _read_rescue,
     Axis,
     Dataset,
@@ -58,11 +63,13 @@ from .io import (
     _raise_version_for_labels,
     _warn,
     _write_meta,
+    clear_superblock_flags,
     load,
     new_uuid7,
+    superblock_flags,
 )
 from . import _labels
-from .live import Heartbeat, live_path
+from .live import Heartbeat, beat_from_elsewhere, live_path
 
 PathLike = Union[str, os.PathLike]
 
@@ -276,6 +283,10 @@ def recover(path: PathLike, keep: bool = False) -> Any:
     `name.lbd.live`. Points never measured stay `NaN` (or masked, for integers and booleans).
     The file keeps its id.
 
+    A measurement stopped while its Writer finished the file leaves HDF5's "open for writing"
+    mark in it, and HDF5 refuses to open it: `recover` clears the mark first (as HDF5's
+    `h5clear -s`; in a temporary copy with `keep`), spec §7.
+
     Parameters
     ----------
     path : str or path-like
@@ -284,6 +295,8 @@ def recover(path: PathLike, keep: bool = False) -> Any:
         Make a copy, `name (recovered).lbd`, and leave the `.writing` and `.live` files as they
         are. For a file measured on another computer and synced here: whether it still
         measures there can't be known here, and removing it would travel back through the sync.
+        Without it, `recover` does the same, with a warning, when the heartbeat names another
+        computer and changed lately (`lbd.live.beat_from_elsewhere`).
 
     Returns
     -------
@@ -293,9 +306,16 @@ def recover(path: PathLike, keep: bool = False) -> Any:
     Raises
     ------
     LBDError
-        Its writer is still measuring.
+        Its writer is still measuring; nothing was measured yet (a growing axis without a
+        point: the file can be deleted); HDF5 had written only part of the file when its
+        program stopped, so it can't be read back (the file is kept as it was).
     FileNotFoundError
         There is no such file.
+
+    Warns
+    -----
+    LBDWarning
+        The measurement may still run on another computer: a copy was made instead.
 
     Examples
     --------
@@ -312,9 +332,38 @@ def recover(path: PathLike, keep: bool = False) -> Any:
     if writing_status(src) == "measuring":
         raise LBDError(f"{src.name} is still being written (its writer holds it); recover it only after "
                        "the measurement stopped")
-    with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", message=".*still being written", category=LBDWarning)
-        d = load(src)
+    beat = beat_from_elsewhere(src)
+    if beat is not None and not keep:          # it may still be measured there: keep both (rule 4)
+        _warn(f"{src.name} may still be measured on {beat['computer']} (its heartbeat {live_path(src).name} "
+              "changed lately), so it is left as it is and a copy is made; removing it would travel back "
+              "through the sync. Recover it again once that measurement has stopped")
+        keep = True
+    with contextlib.ExitStack() as stack:
+        readable, mark = _repaired(src, keep, stack)
+        if mark is None:
+            with warnings.catch_warnings():
+                warnings.filterwarnings("ignore", message=".*still being written", category=LBDWarning)
+                d = load(readable)
+        else:
+            try:
+                d = _load_stopped(readable)
+            except Exception as e:             # noqa: BLE001 - said below, with the file kept as it was
+                if readable == src:              # as it was: readers refuse it at once, saying why
+                    with open(src, "r+b") as fh:
+                        fh.write(mark)
+                if not live_path(src).exists():      # the heartbeat comes with the first write
+                    raise LBDError(
+                        f"{src.name}: its program stopped while the file was being made, before anything was "
+                        f"measured into it, and HDF5 had written only part of it (HDF5: {e.__cause__ or e}). There "
+                        "is nothing to recover; the file can be deleted") from e
+                raise LBDError(
+                    f"{src.name} was being finished when its program stopped, and HDF5 had written only part of "
+                    f"the file's description then, so it can't be read back (HDF5: {e.__cause__ or e}). The file is "
+                    "kept as it is; a copy or backup of the folder may hold it whole") from e
+    empty = [a.name for a in d.axes.values() if a.group is None and len(a.data) == 0]
+    if empty:
+        raise LBDError(f"{src.name}: nothing was measured yet ({', '.join(repr(a) for a in empty)} has no points), "
+                       "so there is nothing to recover. The file can be deleted")
     name = src.with_name(src.name[: -len(WRITING_SUFFIX)])
     target = _free_name(name.with_name(f"{name.stem} (recovered){name.suffix}") if keep else name)
     d.path = target                          # the same measurement: keep its id
@@ -328,6 +377,27 @@ def recover(path: PathLike, keep: bool = False) -> Any:
         if beat.exists():
             _remove(beat)
     return target
+
+
+def _repaired(src: Path, keep: bool, stack: contextlib.ExitStack) -> tuple:
+    """(`src` made readable, the superblock's bytes before the repair or None). A measurement
+    stopped while its writer finished it leaves HDF5's "open for writing" mark in the
+    superblock (spec §7), and HDF5 then refuses the file. The mark is cleared (as `h5clear -s`):
+    in `src` itself when it is removed afterwards, else (`keep`) in a temporary copy, so the file
+    kept is never changed."""
+    flags = superblock_flags(src)
+    if flags is None or not flags & SUPERBLOCK_WRITE or flags & SUPERBLOCK_SWMR_WRITE:
+        return src, None                     # readable as it is (a SWMR writer's mark is fine)
+    with open(src, "rb") as fh:
+        mark = fh.read(64)
+    if not keep:
+        clear_superblock_flags(src)
+        return src, mark
+    folder = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="lbd-recover-")))
+    copy = folder / src.name
+    shutil.copyfile(src, copy)
+    clear_superblock_flags(copy)
+    return copy, mark
 
 
 def _remove(path: Path) -> None:
@@ -685,17 +755,24 @@ class Writer:
                 items, self._pending = self._pending, []
             try:
                 if items:
-                    self._apply(items)
+                    marks = self._apply(items)
                     self._file.flush()
+                    if marks:                   # after the data is in the file: a mask never says
+                        for name, index in marks:    # "measured" for a point a crash left unwritten
+                            self._file["measured"][name][index] = 1
+                        self._file.flush()
                 if time.monotonic() - self._last_force >= self.force_every and self._guard is not None:
                     os.fsync(self._guard)
                     self._last_force = time.monotonic()
             except BaseException as e:      # raised in the user's thread at the next call
                 self._error = e
 
-    def _apply(self, items: List[tuple]) -> None:
+    def _apply(self, items: List[tuple]) -> List[tuple]:
+        """Write the collected items; returns the (value, index) whose measured mask is set
+        once they are flushed."""
         f = self._file
         d = self._d
+        marks: List[tuple] = []
         for item in items:
             if item[0] in ("grow", "level"):
                 g, coords, n = item[1], item[2], item[-1]
@@ -719,7 +796,8 @@ class Writer:
                 ds = f["values"][name]
                 ds[index] = arr
                 if "measured" in f and name in f["measured"]:
-                    f["measured"][name][index] = 1
+                    marks.append((name, index))
+        return marks
 
     def _raise_error(self) -> None:
         if self._error is not None:
@@ -755,6 +833,10 @@ class Writer:
         """
         if self._state == "new":
             self.start()
+        if self._state == "stopped":
+            raise LBDError(f"{self.writing_path.name}: this Writer stopped before the measurement was finished; "
+                           f"what was measured is in {self.writing_path}: lbd.recover({str(self.writing_path)!r}) "
+                           "makes it an .lbd file")
         if self._state != "writing":
             return self.path
         description = self._finished_description()      # bad metadata: still writing, nothing lost
@@ -787,6 +869,7 @@ class Writer:
             except PermissionError as e:
                 if time.monotonic() > deadline:
                     who = _who_has_open(self.writing_path)
+                    self._state = "stopped"          # complete, but not renamed: lbd.recover finishes it
                     raise PermissionError(
                         f"the measurement is complete, but {who or 'another program'} kept {self.writing_path.name} "
                         f"open for {FINISH_WAIT:g} s, so it couldn't be renamed to {target.name}. Close it there, "

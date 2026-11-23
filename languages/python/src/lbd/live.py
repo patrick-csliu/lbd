@@ -91,6 +91,37 @@ def writing_progress(path: PathLike) -> Optional[Dict[str, Any]]:
     return data
 
 
+ALIVE_MIN = 600.0            # seconds: a heartbeat from another computer that changed within this is alive
+
+
+def beat_from_elsewhere(path: PathLike) -> Optional[Dict[str, Any]]:
+    """The heartbeat of a file being written, when it says the measurement may still run on
+    another computer (the file synced here): it names another computer (or can't be read) and
+    changed within `max(ALIVE_MIN, 3 × longest_gap + 2 × beat_every)` seconds. None otherwise
+    (no heartbeat, this computer's, or silent for longer).
+
+    A program asked once can only judge by the heartbeat file's time, as this computer sees it
+    (a sync tool keeps the time of the computer that wrote it); LBD Viewer watches the file
+    change instead (spec §7). When in doubt it says "alive": that keeps the file."""
+    p = live_path(path)
+    try:
+        st = p.stat()
+    except OSError:
+        return None
+    try:
+        beat = writing_progress(path) or {}
+    except LBDError:
+        beat = {}                                  # being synced right now: in doubt
+    computer = beat.get("computer")
+    if isinstance(computer, str) and computer.strip().lower() == (socket.gethostname() or "").strip().lower():
+        return None
+    try:
+        alive = max(ALIVE_MIN, 3 * float(beat.get("longest_gap") or 0) + 2 * float(beat.get("beat_every") or BEAT_EVERY))
+    except (TypeError, ValueError):
+        alive = ALIVE_MIN
+    return {**beat, "computer": computer or "another computer"} if _now() - st.st_mtime < alive else None
+
+
 def _iso(t: float) -> str:
     return _dt.datetime.fromtimestamp(t).astimezone().isoformat(timespec="seconds")
 
