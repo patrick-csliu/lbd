@@ -363,8 +363,14 @@ def judge(file: str, entry: dict, error: Optional[str], warnings: List[str],
           language: str = "python") -> Optional[str]:
     """What is wrong with a reader's outcome (None: right). `file`: the case's file name (taken
     out of the messages, so that it never counts as naming a word); `error`: the message the
-    reader raised (None if it read the file); `warnings`: the messages it warned."""
-    entry = {**entry, **entry["instead"][language]} if language in entry.get("instead", {}) else entry
+    reader raised (None if it read the file); `warnings`: the messages it warned.
+
+    A language listed in the case's `instead` *may* do that instead: either outcome is right (a
+    MATLAB whose HDF5 reads the newest format reads the file; an older one refuses it, saying so)."""
+    if language in entry.get("instead", {}):
+        plain = {k: v for k, v in entry.items() if k != "instead"}
+        first = judge(file, plain, error, warnings, language)
+        return None if first is None else judge(file, {**plain, **entry["instead"][language]}, error, warnings, language)
     expect, words = entry["expect"], entry["words"]
     stem = file.split(".")[0]
 
