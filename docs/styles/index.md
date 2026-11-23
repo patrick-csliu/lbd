@@ -47,16 +47,25 @@ or percent (`_pct`). An empty value (`null`) means "automatic", as described per
 
 ## How a style is put together
 
-Exactly one preset applies to a figure. It is chosen in this order:
+Exactly one style applies to a figure. It is chosen in this order:
 
-1. the preset picked in the viewer's **Preset** box (or passed as `style=` in Python);
-2. otherwise the file's `style_name`, if a preset with that name exists on this computer;
-3. otherwise the **default** preset (set on the Styles page).
+1. the preset or style file picked in the viewer's **Preset or the file's style** box (or passed
+   as `style=` in Python);
+2. otherwise the style saved in the file: **Save view** stores the style whole (`style_base`,
+   with its name in `style_name`), so the file draws the same figure on any computer, whatever
+   the presets there;
+3. otherwise, for a file without a saved style, the preset its `style_name` names, if it exists
+   on this computer;
+4. otherwise the **default** preset (set on the Styles page).
+
+Files never follow a preset by themselves: after you change a preset, the Styles page offers to
+update the files saved with it (**Choose files…**, then **Update N files**; in Python
+[`lp.restyle`][lbd.plot.restyle]).
 
 The final style is built by layering, where later layers win, key by key:
 
 ```
-built-in defaults  ←  the preset  ←  the file's own style  ←  unsaved changes in the viewer
+built-in defaults  ←  the style chosen above  ←  the file's own style  ←  unsaved changes in the viewer
 ```
 
 So `{"figure": {"width_mm": 120}}` changes only the width. Presets store only what differs

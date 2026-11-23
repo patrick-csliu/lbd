@@ -12,8 +12,8 @@ use it in every place a figure is made:
 
 | Where the figure is made | How it gets the style |
 |---|---|
-| LBD Viewer | Choose the preset in the plot controls, or make it the default on the Styles page. |
-| `lbd.plot.plot(...)` | `style="paper"`; without it, the file's own preset or the default preset. |
+| LBD Viewer | Choose the preset in the plot controls, or make it the default on the Styles page. A file you saved a view in keeps its saved style until you update it (Styles page, **Choose files…**). |
+| `lbd.plot.plot(...)` | `style="paper"`; without it, as the viewer: the style saved in the file, else the preset it names, else the default preset. |
 | Your own matplotlib code | `with lbd.plot.use("paper"): ...` |
 | A colleague's matplotlib, without LBD | `plt.style.use("paper.mplstyle")`, exported from the style. |
 

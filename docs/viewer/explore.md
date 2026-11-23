@@ -433,7 +433,7 @@ over a strip gives the bin's range and how many points are in it. They need no c
 3. **Cursor 1** (red) on a cell, **cursor 2** (blue), and the range between them.
 
 Under the plot are their values, as stored, and the differences and means between them. The
-**Cursors** section of the side panel (below the colours) has the same and more: the cursor
+inspector's **Cursors** tab has the same and more: the cursor
 type, typed positions, Max · Min · Peak, the cuts, and taking a cut out.
 
 The numbers get a unit prefix by the same rule as the plot's axes: only units on the plots' list
@@ -544,7 +544,7 @@ type (or press **K**) and the same cursors come back.
    column, which removes the background and leaves what changes with power.
 2. **The plot** shows the result; its colour bar says what: |S21| − mean, in dB.
 
-The **Operations** section (in the side panel, above Scales) works on the data as shown: add
+The **Operations** (in the controls' **Processing** section) work on the data as shown: add
 operations with **+ Add operation**, in any order and as many as you like. Each runs on the
 result of the ones above it. Explore only: they are remembered with the view on this computer,
 never written into the file; **Figure** always shows the stored data.
@@ -864,7 +864,7 @@ ticked in **Settings → Explore → Kept when a file is opened again**:
 Cursor positions always start afresh. All of it is remembered either way: a part unticked and
 ticked again later comes back. A kept zoom is not used once the file changed.
 
-- This is kept **on this computer**, in the viewer's own database (in its settings folder, see
+- This is kept **on this computer**, in the viewer's own database (in LBD's local data folder, not the settings folder, see
   [Command line and settings](command-line.md)). **Nothing is written into the data file.** The
   file holds the data, its description and the figure's saved view (see
   [Saving views](saving-and-exporting.md)).

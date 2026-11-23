@@ -388,7 +388,7 @@ file from the start, labels set while measuring are written when it finishes.
 ## `lbd.version`
 
 ```matlab
-v = lbd.version()      % struct with fields package = "1.0.0", lbd_version = "1.0"
+v = lbd.version()      % struct: package = "X.Y.Z" (the module), lbd_version = "3.0" (the newest format it writes)
 ```
 
 ---

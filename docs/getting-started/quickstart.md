@@ -78,14 +78,15 @@ temperature. See [Concepts](concepts.md) for types, names and units.
 
 ## 2. Open it
 
-**Double-click `sweep.lbd`.** LBD Viewer opens it in your browser, in **Explore**, where you can
-zoom in and read values ([Explore](../viewer/explore.md)). To make a figure, press **Open in
+**Double-click `sweep.lbd`.** The very first time, the viewer asks a few questions
+([The first start](install.md#the-first-start)); add the folder that holds `sweep.lbd`. Then
+LBD Viewer opens it in your browser, in **Explore**, where you can zoom in and read values ([Explore](../viewer/explore.md)). To make a figure, press **Open in
 Figure** at the top:
 
 ![sweep.lbd open in LBD Viewer](img/quickstart-open.png)
 
 1. **The file**, in the Files sidebar. To see all the files of a project, add their folder in the
-   Library (**Filters → + Add folder**; see [Library](../viewer/library.md) and
+   Library (**Folders → + Add folder**; see [Library](../viewer/library.md) and
    [The Files sidebar](../viewer/folders-and-files.md#the-files-sidebar)).
 2. **The plot controls:** what to plot and how.
 3. **The figure:** `S21` has two swept axes, so the viewer starts with a heat map, |S21| over
@@ -102,7 +103,7 @@ Units are scaled for you: the frequency axis reads *Frequency (GHz)*.
    (yellow) power.
 3. **Complex values** → *Magnitude (dB)*.
 
-To look at one power only, choose **One curve per** → *— (single curve)*. A slider then picks
+To look at one power only, choose **One curve per** → *(one curve)*. A slider then picks
 the power, or you type it, e.g. `-20`. Every control is explained in
 [Plotting](../viewer/plotting.md).
 
@@ -121,7 +122,10 @@ More in [Saving views and exporting](../viewer/saving-and-exporting.md).
 
 The size, fonts, frame, ticks and colours come from a **style preset**. To change them for all
 your figures, open **Styles** in the viewer's top bar, create a preset (for example *thesis*)
-and click **Make default**. Every figure in the viewer, and in Python, then uses it
+and click **Make default**. New figures in the viewer, and in Python, then use it. A file you
+saved a view in (like `sweep.lbd` in step 4) keeps its saved look. To give it the new one, open
+it, choose *thesis* in **Preset or the file's style**, and **Save view**. Later changes to
+*thesis* reach the files saved with it in one step (the Styles page offers **Choose files…**)
 ([Styles page](../viewer/styles-page.md), [How styles work](../styles/index.md)).
 
 ## 6. The same figure from Python

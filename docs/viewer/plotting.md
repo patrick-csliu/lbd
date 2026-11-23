@@ -35,7 +35,7 @@ The sections fold; a folded one says what it holds. Each is described below.
 | Control | Meaning |
 |---|---|
 | **Plot** | **Curves** draws lines. **Scatter** draws markers (see [below](#common-tasks)). **Heat map** draws a colour map of a value with at least two axes that have more than one point. **Matrix** draws cells with their numbers, **Bars** bars with labels, and **3D bars** a bar per cell; see [Plot types](explore.md#plot-types) for what each one is for. A **histogram** counts values: it is Explore's ([Histogram](explore.md#histogram)), since figures draw the stored numbers. |
-| **Value**, **Columns**, **Rows** (Matrix) | Which value and which of its axes; complex values show **Re and Im** side by side, or the usual choices. **Numbers**, **Significant digits**, **Row sums** (each row's sum beside it) and **Colour range** (0 to 1, −1 to 1, Auto) set what the cells show. |
+| **Value**, **Columns**, **Rows** (Matrix) | Which value and which of its axes; complex values show **Re and Im** side by side, or the usual choices. **Numbers**, **Significant digits** and **Colour range** (**From the data**: 0 to 1 or −1 to 1 when the numbers have no unit and fit, otherwise Auto; or **0 to 1**, **−1 to 1**, **Auto**) set what the cells show. **Row sums** is in Explore only. |
 | **Elevation**, **Azimuth** (3D bars) | The angle of the picture, in degrees; **Default angle** brings the style's back. A figure is a picture: there is no dragging here. |
 | **Values**, **Groups**, **Bars in a group** (Bars) | What the bars are. **Bars** chooses Grouped or Stacked, **Values on the bars** writes each number at its bar. |
 | **Values** | The values to draw (a heat map shows one). Tick several to draw them together; they share the horizontal axis. A value measured over other axes, or of a third unit on curves or bars, replaces the plot when you click it. A value the plot type can't draw (e.g. a matrix as bars, a single row as a heat map) is greyed out; point at it for why and which types can show it. With a value as the horizontal axis, only values on its axes can join. **Numbers** lists the file's single numbers with their value. A file with only single numbers shows the list instead of a figure. The same list, with the same rules, as in Explore. |
@@ -162,7 +162,7 @@ workspace, but not its open tabs or their unsaved changes.
 |---|---|
 | Data and its fit together | Curves; tick both values under **Values**. |
 | One curve per power | Curves; **One curve per** → Power. |
-| A single power from a sweep | Curves; **One curve per** → — (single curve); then the slider or type the power. |
+| A single power from a sweep | Curves; **One curve per** → *(one curve)*; then the slider or type the power. |
 | A 2-D sweep as a map | Heat map; choose the horizontal and vertical axes. |
 | Another value from the same file | Click it in **Values**: a value measured over other axes replaces the plot. |
 | A decay over many decades of time | **Log x**. A noise spectrum: **Log x** and **Log y**. |

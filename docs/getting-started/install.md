@@ -207,11 +207,12 @@ install Python: uv downloads the version the viewer is tested with.
 ## The first start
 
 The first time LBD Viewer starts, it asks a few questions, only those whose answer matters for your
-data. Each question starts with its first answer chosen, and a folder added by mistake can be removed
-(**×**). Nothing is saved, and no folder is read, until **Start**. It asks until the questions are
+data. The first needs at least one folder before **Next**; the others start with their first
+answer chosen. A folder added by mistake can be removed (**×**). Nothing is saved, and no folder is read, until **Start**. It asks until the questions are
 answered (closing the page asks again next time); each can be changed later in Settings.
 
-1. **Your data folders**: the Library lists the data files in them. More can be added later.
+1. **Your data folders**: the Library lists the data files in them. Add at least one, for example
+   the folder of the file you want to look at; more can be added later.
 2. **Where each folder is kept**: on this computer only; synced with other computers by a sync tool
    (Synology Drive, OneDrive, Dropbox, …); or in the cloud with files kept online only. For a
    folder kept online only, LBD doesn't read each file's details (that would download every
@@ -365,8 +366,9 @@ repository:
 
 ## Versions
 
-The viewer and the three modules of one release share one version number. Files record their
-format version (`1.0`), and the modules handle files from other versions like this:
+The viewer and every language module of one release share one version number. Each file records
+the format version it needs (the lowest that holds its content, see [Concepts](concepts.md#versions-and-compatibility)), and the
+modules handle files from other versions like this:
 
 - Files from older module versions are always readable.
 - Files with a newer **minor** format version are read, with a warning.

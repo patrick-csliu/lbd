@@ -1,6 +1,8 @@
 """MkDocs hooks for the LBD documentation.
 
 - Shows the release version in the site name (from scripts/check_versions.py).
+- Links the GitHub repository only in the published site (LBD_DOCS_PUBLISH=1): the Help inside
+  the viewer asks nothing online.
 - Replaces {{ style_table("FigureStyle") }} in a page with a table of that style group's
   settings (type, default, allowed values, description), generated from lbd.plot.style, so the
   documentation can never disagree with the code.
@@ -8,6 +10,7 @@
 
 import importlib.util
 import logging
+import os
 import re
 import sys
 import typing
@@ -36,6 +39,11 @@ def on_config(config, **kwargs):
     version = _release_version()
     config["site_name"] = f"LBD {version}"
     config["extra"]["version"] = version
+    if os.environ.get("LBD_DOCS_PUBLISH") != "1":
+        # The Help inside the viewer (and a site opened from disk) never goes online: the theme's
+        # repository widget would ask api.github.com on every page, also after "No, never go
+        # online". Only the published site (docs.yml sets LBD_DOCS_PUBLISH=1) links the repository.
+        config["repo_url"] = config["repo_name"] = config["edit_uri"] = None
     return config
 
 

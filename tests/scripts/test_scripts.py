@@ -197,6 +197,38 @@ def test_on_config_sets_the_version(hooks):
     assert re.fullmatch(r"LBD \d+\.\d+\.\d+(-dev)?", config["site_name"]) and config["extra"]["version"]
 
 
+def test_only_the_published_site_links_the_repository(hooks, monkeypatch):
+    """F-308: the theme's repository widget asks api.github.com on every page; the Help inside the
+    viewer must never go online, so only the published build (LBD_DOCS_PUBLISH=1) keeps it."""
+    def built(publish):
+        if publish:
+            monkeypatch.setenv("LBD_DOCS_PUBLISH", "1")
+        else:
+            monkeypatch.delenv("LBD_DOCS_PUBLISH", raising=False)
+        config = {"site_name": "LBD", "extra": {}, "repo_url": "https://github.com/x/y",
+                  "repo_name": "x/y", "edit_uri": "edit/main/docs/"}
+        return hooks.on_config(config)
+
+    assert built(False)["repo_url"] is None and built(False)["edit_uri"] is None
+    assert built(True)["repo_url"] == "https://github.com/x/y"
+
+
+def test_the_viewers_help_has_no_repository_widget(tmp_path, monkeypatch):
+    """F-308: the site as the viewer ships it has no repository widget (the part of a page that
+    asks api.github.com) and no edit links."""
+    import os
+    import sys
+
+    repo = Path(__file__).resolve().parents[2]
+    env = {k: v for k, v in os.environ.items() if k != "LBD_DOCS_PUBLISH"}
+    env["NO_MKDOCS_2_WARNING"] = "1"
+    r = subprocess.run([sys.executable, "-m", "mkdocs", "build", "-q", "-d", str(tmp_path / "site")],
+                       cwd=repo, env=env, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    page = (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
+    assert 'data-md-component="source"' not in page and "github.com/patrick-csliu" not in page
+
+
 def test_release_version_mismatch_warns_and_shows_dev(hooks, monkeypatch, caplog):
     import importlib.util
 

@@ -93,7 +93,7 @@ Other files are not shown. In Explore the tree lists data files only.
 
 | To | Do this |
 |---|---|
-| Add or remove a folder | In the [Library](library.md): **Filters → + Add folder**, then **Browse…** to pick one, or paste a path (for example copied from the Explorer address bar) and press **Add**; the **×** next to a folder removes it from the list (no files are deleted). |
+| Add or remove a folder | In the [Library](library.md): **Folders → + Add folder**, then **Browse…** to pick one, or paste a path (for example copied from the Explorer address bar) and press **Add**; the **×** next to a folder removes it from the list (no files are deleted). |
 | Open or close a folder | Click it, or select it and press Enter. Open folders are remembered in this browser. |
 | Close all folders | **⋯ → Fold all folders**. |
 | Find a file | Type in **Filter files in all folders…**. It searches every subfolder of every listed folder for file paths containing the text, ignoring case. At most 500 matches are shown per folder. |

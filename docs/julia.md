@@ -358,7 +358,7 @@ the file from the start, labels set while measuring are written when it finishes
 ## `LBD.version`
 
 ```julia
-LBD.version()    # (package = "1.0.0", lbd_version = "1.0")
+LBD.version()    # (package = "X.Y.Z", lbd_version = "3.0"): the module and the newest format it writes
 ```
 
 ## `Axis` and `Value`

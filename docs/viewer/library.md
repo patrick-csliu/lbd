@@ -325,10 +325,12 @@ everything under `Qubit A/…`.
   remembers it; a label chosen in a folded section still shows under its heading). A level
   shows its 12 most used labels, then **Show N more…**; with more than 15 labels, **Find a
   label…** narrows all three lists. A label no file has yet is shown in italic, with 0.
-- Labels are kept in a small file in each folder, `.lbd-library.json`, next to the data files:
-  **data files are never changed for a label**, and labels travel with the folder (copied,
-  synced, backed up). Its format is described in
-  [The Library's label file](../developers/library-sidecar.md).
+- Labels are kept in two places. At once in a small file in each folder, `.lbd-library.json`,
+  next to the data files, which travels with the folder (copied, synced, backed up). And about
+  2 s later in the data file itself (its `/labels`; the data is never touched), so a file keeps
+  its labels wherever it goes. The data file's modification time changes then, and a sync tool
+  uploads it again. How the file is edited is set in **Settings → Library → Edit data files**. The
+  label file is described in [The Library's label file](../developers/library-sidecar.md).
 - **Two computers** (a folder synced with Synology Drive, OneDrive, Dropbox …) can label the same
   folder: changes are merged, label by label, and nothing is lost. If both changed it while
   apart, the sync tool keeps a "conflict" copy of the label file; LBD merges it and moves it to
@@ -372,7 +374,8 @@ under another name.
 
 The list comes from an index on this computer (`library.sqlite`, in LBD's local data folder, see
 [Command line and settings](command-line.md)). It holds only what is in the files, so deleting it
-is safe: the files are read again. **The Library never writes into data files.** The automatic
+is safe: the files are read again. The Library writes into a data file only its labels (see
+[Labels](#labels-star-project-users-tags-comment)) and what you ask for (ids, a new measurement, a saved view). The automatic
 previews are a cache next to it (`previews.sqlite`), safe to delete in the same way; pictures
 chosen in Explore are kept with the remembered Explore views (`catalog.sqlite`).
 

@@ -428,6 +428,18 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   stored numbers).
 - The format has no order of values and axes: readers list them by name, so the default plot is the
   first value by name (the spec and the `values` plot setting say so; tests in every language).
+- **How a figure gets its style, described as it works**: a file you saved a view in keeps the
+  style saved in it, until you update it on the Styles page; only files without a saved style
+  follow their preset or the default (How LBD works, How styles work, Consistent figures, the
+  Quick start's step 5, Which function).
+- **Labels are written into the data file too**, about 2 s after an edit (the data is never
+  touched): the Library page and Several computers said data files never change for a label.
+- **The Help inside the viewer never goes online**: its pages no longer ask GitHub for the
+  repository's stars and latest version (only the published site links the repository).
+- Smaller corrections: format and `version()` numbers, the style file's `lbd_style` number,
+  *(one curve)*, Matrix's Row sums (Explore only) and its **From the data** colour range,
+  Explore's **Cursors** tab and **Processing** section, where Explore's remembered views are kept,
+  the first start's folder question, and **Folders → + Add folder** in the Library.
 
 **For developers**
 

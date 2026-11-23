@@ -6,7 +6,7 @@ A style file is the complete style as JSON, named `<name>.lbd.json`:
 
 ```json
 {
-  "lbd_style": 2,
+  "lbd_style": 3,
   "name": "thesis",
   "description": "Thesis figures, serif text, 120 mm wide",
   "figure": {"width_mm": 120, "height_mm": 80, "dpi": 300, "font": {"family": "DejaVu Serif"}, "axes": {"...": "..."}},

@@ -9,9 +9,12 @@ in doubt, it keeps both and says so.
 
 ## Safe to sync
 
-- **Finished data files** (`.lbd`). A file is written once and only changed afterwards when you
-  ask for it (Save view, give ids, rename, recycle). Copies of one measurement are recognised by
-  their id.
+- **Finished data files** (`.lbd`). A file is written once. Afterwards it changes when you ask
+  for it (Save view, give ids, rename, recycle) and about 2 s after a label edit, which writes the
+  labels into the file too (never its data). Copies of one measurement are recognised by their id.
+  If two computers label the same file while the sync is paused, each writes it, and the sync tool
+  may keep a "conflict" copy of the data file. Both copies hold the same data, and the labels of
+  both are in the label file. The Library shows them as copies of one measurement.
 - **Labels** (`.lbd-library.json` in each folder: stars, projects, users, tags, comments). Two
   computers can label the same files: their changes are merged item by item, and a sync tool's
   "conflict" copy of the label file is merged in too. Nothing is lost.

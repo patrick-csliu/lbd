@@ -76,7 +76,8 @@ LBD keeps two things separate, and puts them together only when a figure is draw
   units and labels.
 - Metadata: anything else worth keeping, such as the temperature or instrument settings.
 - Optionally, a saved **view**: *what* to plot by default (which value, curves or heat map, in
-  dB or not). It says nothing about how the figure looks.
+  dB or not), and the complete style it was saved with, so the file draws the same figure on any
+  computer.
 - Your program writes it with the small LBD module for its programming language
   ([supported languages](install.md#language-modules)). The same file reads back the same in
   every language. Inside it is plain HDF5.
@@ -100,23 +101,25 @@ same figure, on screen and exported to PDF, SVG or PNG at its real size.
   compare.
 - **Comparable colours and scales.** With fixed scales per quantity, the same colour means
   the same value in every heat map, and the same quantity always gets the same unit.
-- **Change the look once.** Edit the preset, for example a larger font for slides, and every
-  figure follows. No plotting scripts to rerun.
+- **Change the look once.** Edit the preset, for example a larger font for slides: new figures
+  use it, and the Styles page then offers to bring the files saved with it up
+  to date (**Choose files…**, then **Update N files**). No plotting scripts to rerun.
 - **One look everywhere.** The viewer and `lbd.plot` draw identically, and your own matplotlib
   figures can use the same style (`lbd.plot.use`, see
   [Consistent figures in your own code](../styles/consistent-figures.md)).
 - **Ready for print.** Figures export at their real size with fonts embedded. The built-in
   `default` style follows the figure rules of APS and AIP journals.
 - **The data stays untouched.** A style never changes data. Saving a view only adds the plot
-  settings to the file.
+  settings and the style to the file.
 - **Easy to share.** Send the data files and the style file; the receiver sees the same figures.
 
 ### How the pieces combine
 
 When a figure is drawn, the settings are applied in this order; a later one wins:
 
-1. **The style:** the preset the data file names (if it exists on this computer), otherwise
-   your default preset, or a style file you chose.
+1. **The style:** the style saved in the data file, when it has one (Save view stores it whole);
+   otherwise the preset the file names, if it exists on this computer; otherwise your default
+   preset. A style file or preset you choose replaces it.
 2. **The data file's own style changes**, if it has any, e.g. "this figure is 120 mm wide".
 3. **What you changed in the viewer** and haven't saved yet.
 

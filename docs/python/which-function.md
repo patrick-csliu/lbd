@@ -51,7 +51,7 @@ import lbd.plot as lp     # figures (pip install "lbd[plot]")
 | keep a style next to a paper's data | [`Style.save`][lbd.plot.style.Style.save] | `lp.load_style("thesis").save("thesis.lbd.json")` |
 | give a style to someone without LBD | [`Style.to_mplstyle`][lbd.plot.style.Style.to_mplstyle] | [mplstyle recipe](plotting.md#a-style-for-matplotlib-users-without-lbd) |
 | create, change or delete a preset | [`PresetStore`][lbd.plot.PresetStore] | `lp.PresetStore().save("paper", {...})` |
-| the exact style the viewer uses for a file | [`PresetStore.resolve`][lbd.plot.PresetStore.resolve] | see its example |
+| the exact style the viewer uses for a file | [`lp.plot`][lbd.plot.plot] without `style=` (the style saved in the file, else [`PresetStore.resolve`][lbd.plot.PresetStore.resolve]) | `lp.plot(d)` |
 
 ## When something goes wrong
 
