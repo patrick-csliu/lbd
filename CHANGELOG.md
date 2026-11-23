@@ -576,6 +576,20 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **Labels on identical copies match what a fresh look shows**: a copy saved in LBD (and so no
   longer identical) stops showing the original's labels at once, and when a labelled file is moved
   next to its own copy, its labels follow the moved file and both copies show them (F-506).
+- **`meta.<key>:*` finds the files that have the entry** (it answered with an error, also inside
+  `x,*`) (F-501).
+- **A quote left open inside a word is said** (`abc" tag:x`): the quote is read as a plain
+  character and the words after it stay words; it used to take the rest of the search into the
+  word without a note (F-504).
+- **A name pattern ending in `$` works without `.lbd`**: `name:/shot$/` finds `big_shot.lbd` (a
+  file name is tried with and without `.lbd` / `.lbd.writing`; plain patterns too) (F-024).
+- **A unit that no entry has is said**: `meta.T:<20mK` that finds nothing says "no entry has a unit
+  (as the file states it): leave out mK to compare plain numbers", or which unit the entries are in
+  (F-025).
+- **A file by the end of its id**: `id:`, `from:` and an id pasted into the search also match the
+  end of an id (8 characters or more). The start of an id is the time it was made, so files saved
+  in the same minute share it; such a start is now said ("4 files have an id starting with …: type
+  more of it") (F-505).
 
 **Documentation**
 

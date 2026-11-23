@@ -1425,10 +1425,11 @@ def create_app(state: AppState) -> FastAPI:
     def library_parse(q: str = Query("")):
         """The search text read by the Library's rules (search.py): every part with its place and
         chip text, and the mistakes, each with its place and whether that part is searched as text;
-        a label that no file has is one too (it matches nothing)."""
+        what the index tells is one too: a label that no file has (it matches nothing), a unit no
+        metadata entry has, an id start several files share."""
         out = search_syntax.answer(q)
         if q.strip():
-            out["problems"] = sorted(out["problems"] + state.library.label_problems(q),
+            out["problems"] = sorted(out["problems"] + state.library.index_problems(q),
                                      key=lambda p: (p["start"], p["end"]))
         return out
 

@@ -41,7 +41,7 @@ Case never matters: `Rabi`, `rabi` and `RABI` find the same files.
 | `meta.<key>:` | one metadata entry (see [Metadata](#metadata)) | `meta.sample:A12` |
 | `project:`, `user:`, `tag:` | labels (see [Labels](#labels)) | `tag:paper -user:alex` |
 | `comment:` | the comment label | `comment:check` |
-| `id:` / `from:` | the file's id (its start) / the files made from that id | `from:0192d4e2` |
+| `id:` / `from:` | the file's id / the files made from that id: the whole id, its start, or its end (the last 8 characters or more) | `from:9348c47b47da` |
 | `date:` | the file's date, as the Library shows it | `date:2026-03`, `date:>=2026-01-15` |
 | `points:` | the sweep's number of points | `points:>1000` |
 | `size:` | the file's size, with B, KB, MB, GB or TB (1 KB = 1024 bytes, as the list shows sizes) | `size:>100MB` |
@@ -50,6 +50,11 @@ Case never matters: `Rabi`, `rabi` and `RABI` find the same files.
 
 A file whose details aren't read (the setting for cloud folders) is known only by its name, size
 and dates: fields like `value:` or `meta.` don't find it, and `is:unread` lists those files.
+
+**Ids**: the start of an id is the time the file was first saved, so files saved within the same
+minute or so share their first 8 characters; the end of the id tells them apart. Write the whole
+id or its last part (`9348c47b47da`); a start that several files share is said under the box
+("4 files have an id starting with …: type more of it").
 
 **Dates** are written `2026`, `2026-03`, `2026-03-14`, or with a time `2026-03-14T09:30`
 (seconds and a zone may follow: `2026-03-14T09:30:00+01:00`; without a zone, this computer's).
@@ -71,7 +76,8 @@ holds for `project:` and `user:`. Quotes are needed for a label with a space: `t
 the group `fridge` is `meta.fridge.T_mxc`. A part of a key with a `.`, `:`, a space or `"` is
 written in quotes: `meta."run id":42`, `meta.fridge."T mxc":<20mK`.
 
-- `meta.sample:A12` finds entries whose text contains A12; `meta.sample:"A12"` the whole word.
+- `meta.sample:A12` finds entries whose text contains A12; `meta.sample:"A12"` the whole word;
+  `meta.sample:*` every file that has the entry.
 - A number compares with the entry's number: `meta.averages:>2`, `meta.run_id:42`.
 - A date compares with an entry written as a date (`2026-01-15`, in ISO form):
   `meta.calibrated:>2026-01-01`. (A year alone, `2026`, is a number there.)
@@ -89,6 +95,9 @@ unit written on one side of a range is the other side's too).
 - An entry in another unit, or without a number (`"about 50 mK"`), isn't found by a comparison.
 - A number without a unit compares with the entries' numbers as they are stored, whatever unit
   they have; the note under the box says so ("compared as plain numbers").
+- A comparison with a unit that finds nothing says why when that is the unit: no entry of the key
+  has a unit ("leave out mK to compare plain numbers"), or they are in another one ("no entry is
+  in dBm (they are in K)").
 
 ## Patterns
 
@@ -96,11 +105,12 @@ A pattern between slashes is a regular expression (Python's), as a word or as th
 text field: `name:`, `title:`, `description:`, `folder:`, `value:`, `axis:`, `unit:`, `meta:`,
 `meta.<key>:`, the labels and `comment:`. It is tried against each piece of text on its own (a
 file name, each value name, each metadata entry), so `^` and `$` are the start and end of that
-piece.
+piece. A file name is tried with and without `.lbd` (or `.lbd.writing`), so `name:/shot$/` finds
+`big_shot.lbd`.
 
 | To find … | Write |
 |---|---|
-| names ending in "shot" (before `.lbd`) | `name:/shot\.lbd$/` |
+| names ending in "shot" | `name:/shot$/` |
 | names starting with "run_" | `name:/^run_/` |
 | run 3 to 5 | `name:/^run_0[3-5]/` |
 | a value named shot_ and a number | `value:/^shot_\d+$/` |
@@ -119,10 +129,10 @@ seconds stops, and the note says how many files weren't checked (they aren't lis
 | this month's runs with more than 1000 points | `date:2026-03 points:>1000` |
 | files tagged paper or draft | `tag:paper,draft` |
 | tagged paper and draft | `tag:paper tag:draft` |
-| names ending in shot | `name:/shot\.lbd$/` |
+| names ending in shot | `name:/shot$/` |
 | starred, but not being measured | `is:starred -is:measuring` |
 | files nobody labelled yet | `no:labels` |
-| the files made from a file | `from:0192d4e2` |
+| the files made from a file | `from:9348c47b47da` (the end of its id) |
 | one of two samples, in one folder | `in:"D:/Data/2026" (meta.sample:A12 OR meta.sample:A13)` |
 | colder than 20 mK | `meta.fridge.T_mxc:<20mK` |
 
@@ -131,7 +141,8 @@ seconds stops, and the note says how many files weren't checked (they aren't lis
 A mistake is never ignored quietly: a note under the box says what is wrong and where, and that
 part is searched as plain text, so the list still answers. For example:
 
-- an unclosed quote, bracket or pattern;
+- an unclosed quote, bracket or pattern (a quote inside a word, as in `abc"`, is read as a plain
+  character; the words after it stay words);
 - a field that doesn't exist: `valu:power` → "no field 'valu' — did you mean value:?";
 - text where a number or date belongs: `points:many`, `date:yesterday`;
 - a pattern Python can't read: `/run_0[3-/` (the note gives Python's reason);

@@ -256,6 +256,21 @@ def test_mistakes_are_said_where_they_are(q, where, says):
     assert (p.start, p.end) == where and p.message.startswith(says), (p, q)
 
 
+@pytest.mark.parametrize("q, where, words", [
+    ('a" b c', (1, 2), ['a"', "b", "c"]),
+    ('abc" tag:x', (3, 4), ['abc"', "tag:x"]),
+    ('(x OR y" z)', (7, 8), ["x", 'y"', "z"]),
+    ('name:ab"c d', (7, 9), ['name:ab"c', "d"]),
+])
+def test_an_unclosed_quote_inside_a_word_is_said_and_the_rest_read_as_words(q, where, words):
+    """F-504: the quote is read as a plain character; the words after it stay words (and a ')'
+    after it closes its bracket)."""
+    found = [p for p in parse(q).problems]
+    assert [(p.start, p.end) for p in found] == [where], found
+    assert found[0].message == "a quote isn't closed: it is read as a plain character" and not found[0].as_text
+    assert [p["text"] for p in search.parts(parse(q))] == words
+
+
 def test_a_mistake_is_searched_as_text():
     t = term("valu:power")
     assert t.field is None and t.values == ["valu:power"]

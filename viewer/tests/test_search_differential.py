@@ -13,7 +13,7 @@ import pytest
 
 import mock_library
 from lbd_viewer import library_labels, search
-from lbd_viewer.library import LibraryIndex, _ID_START, _WHOLE_ID, _around, _is_date, _text_time, meta_entries
+from lbd_viewer.library import ID_END_LENGTH, LibraryIndex, _ID_START, _WHOLE_ID, _around, _is_date, _text_time, meta_entries
 
 
 # ---- the reference: one file's facts, and the rules on them ----------------------------------
@@ -68,8 +68,21 @@ def text_match(text, value, quoted, regex):
     return has(text, value) and (not quoted or words(value, text))
 
 
+def stem(name):
+    """The name without .lbd / .lbd.writing (a name pattern is tried on both)."""
+    low = name.lower()
+    return name[:-12] if low.endswith(".lbd.writing") else name[:-4] if low.endswith(".lbd") else name
+
+
 def all_lines(f):
-    return (f["pieces"] or f["name"]) + "\n" + f["project"] + f["users"] + f["tags"] + "\n" + f["comment"]
+    return ((f["pieces"] or f["name"]) + "\n" + f["project"] + f["users"] + f["tags"] + "\n" + f["comment"] + "\n"
+            + stem(f["name"]))
+
+
+def id_part(ident, v):
+    """An id's start, or its end from ID_END_LENGTH characters on."""
+    v = v.lower()
+    return bool(ident) and (ident.startswith(v) or (len(v) >= ID_END_LENGTH and ident.endswith(v)))
 
 
 def compare(x, op, numbers):
@@ -131,10 +144,12 @@ def one(t, f, v, q):
         if _WHOLE_ID.fullmatch(w):
             return found or f["id"] == w or f["parent_id"] == w
         if _ID_START.fullmatch(w):
-            return found or f["id"].startswith(w) or f["parent_id"].startswith(w)
+            return found or id_part(f["id"], w) or id_part(f["parent_id"], w)
         return found
     if t.key is not None:
         return meta_entry(t, f)
+    if field == "name" and t.regex:
+        return text_match(f["name"] + "\n" + stem(f["name"]), v, q, t.regex)
     if field in ("name", "title", "description", "comment"):
         return text_match(f[field], v, q, t.regex)
     if field == "folder":
@@ -159,7 +174,7 @@ def one(t, f, v, q):
             str(Path(v).resolve()).rstrip("/") + "/"
         return f["path"].lower().startswith(prefix.lower())
     if field in ("id", "from"):
-        return f["id" if field == "id" else "parent_id"].startswith(v.lower())
+        return id_part(f["id" if field == "id" else "parent_id"], v)
     if field == "is":
         return {"starred": f["star"] == 1, "measuring": f["name"].lower().endswith(".lbd.writing"),
                 "copy": f["copies"] > 0, "conflict": f["conflict"] == 1, "damaged": f["error"] is not None,
@@ -189,7 +204,8 @@ def meta_entry(t, f):
     numbers = search.term_numbers(t)
     for e in entries:
         if t.op != ":":
-            if all(_is_date(v) for v in t.values):
+            ends = [v for v in t.values if v != "*"]
+            if ends and all(_is_date(v) for v in ends):
                 if date_match(t, e["text"] if is_date_text(e["text"]) else None, _text_time(e["text"])):
                     return True
                 continue
@@ -205,6 +221,8 @@ def meta_entry(t, f):
                 return True
             continue
         for v, q, n in zip(t.values, t.quoted, numbers):
+            if v == "*" and not q:                       # the file has this entry
+                return True
             if q or (n is None and not _is_date(v)):
                 if text_match(e["text"], v, q, False):
                     return True
@@ -258,9 +276,10 @@ TEXT_FIELDS = {"name": ["rabi", "log", "sweep 1", ".lbd", "T1 "], "title": ["Res
 LABELS = {"tag": ["paper", "draft", "to check", "pap", "paper/figure 2", "news"], "user": ["Alice", "ali", "Bob"],
           "project": ["Qubit A", "Qubit A/fit", "qubit", "fit"]}
 PATTERNS = {None: ["^rabi", r"\d{2}$", "sweep [0-9]+", "(?-i)^Rabi", "^(T1|Fridge) "],
-            "name": [r"^T1 \d+\.lbd$", r"log \d+", r"_\d"], "value": ["^[IQ]$", "^S"], "meta": ["^A1", "Bob|Alice"]}
-META = [(["fridge", "T_mK"], ["10", "12", "15", "<12", ">=12", "10..12", "11..*", "<0.012K", "12mK", "<=15mK", "x"]),
-        (["vna", "power_dBm"], ["-30", "<-20", "-30dBm", ">-40dBm"]), (["operator"], ["Bob", "ali", '"Alice"', "/^B/"]),
+            "name": [r"^T1 \d+\.lbd$", r"log \d+", r"_\d", r"\d$", r"^rabi.*1$"], "value": ["^[IQ]$", "^S"], "meta": ["^A1", "Bob|Alice"]}
+META = [(["fridge", "T_mK"], ["10", "12", "15", "<12", ">=12", "10..12", "11..*", "<0.012K", "12mK", "<=15mK", "x",
+                              "*", "x,*", "*..*"]),
+        (["vna", "power_dBm"], ["-30", "<-20", "-30dBm", ">-40dBm"]), (["operator"], ["Bob", "ali", '"Alice"', "/^B/", "*"]),
         (["vna", "averages"], ["4", ">3", "1..4"]), (["project_hint"], ["Fridge", "Qubit"])]
 
 

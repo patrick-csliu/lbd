@@ -173,8 +173,14 @@ ALL = {"rabi", "ramsey", "warm", "shot"}
     ("date:>2026-03-14T09:30:00+01:00", set()),
     ("points:5", ALL), ("points:>5", set()), ("points:1..5", ALL), ("points:*..4", set()),
     ("size:>1GB", set()), ("size:<1GB", ALL),
-    (r"name:/^r.*_0[3-4]\.lbd$/", {"rabi", "ramsey"}), ("name:/shot$/", set()), (r"name:/shot\.lbd$/", {"warm", "shot"}),
+    (r"name:/^r.*_0[3-4]\.lbd$/", {"rabi", "ramsey"}), (r"name:/shot\.lbd$/", {"warm", "shot"}),
     (r"name:/_shot\.lbd$/", {"shot"}),
+    # F-024: a name pattern is also tried on the name without .lbd
+    ("name:/shot$/", {"warm", "shot"}), ("name:/^big_shot$/", {"shot"}), ("/_04$/", {"ramsey"}),
+    ("-name:/3$/", {"ramsey", "warm", "shot"}),
+    # F-501: * alone: the file has this entry
+    ("meta.sample:*", {"rabi", "ramsey"}), ("meta.note:zzz,*", {"shot"}), ("-meta.when:*", {"rabi", "warm", "shot"}),
+    ("meta.plain:*..*", {"warm"}), ("meta.when:2026-01..*", {"ramsey"}),
     ("-name:/snapshot/", {"rabi", "ramsey", "shot"}), ("/^ramsey$/", {"ramsey"}), ("/(?-i)^Ramsey$/", {"ramsey"}),
     ("/(?-i)^ramsey$/", set()), ("value:/^[IQ]$/", {"rabi"}), ("meta.sample:/^A1[0-2]$/", {"rabi"}),
     ("rabi OR /^warm/", {"rabi", "warm"}), ("tag:/^to /", {"rabi"}),
@@ -206,6 +212,39 @@ def test_a_mistake_is_searched_as_text_and_said(lab):
     assert out["total"] == 0 and out["problems"][0]["message"].startswith("no field 'valu'")
     assert ix.list(q="points:many")["problems"][0]["as_text"]
     assert ix.list(q="rabi")["problems"] == []
+
+
+def notes(lab, q):
+    _, ix, _ = lab
+    return [p["message"] for p in ix.list(q=q)["problems"]]
+
+
+def test_a_unit_no_entry_has_is_said(lab):
+    """F-025: a comparison with a unit that finds nothing says why when the key's entries have no
+    unit, or other units; not when the entries simply don't match."""
+    assert notes(lab, "meta.plain:<50mK") == [
+        "meta.plain: no entry has a unit (as the file states it): leave out mK to compare plain numbers"]
+    assert notes(lab, "meta.fridge.T_mxc:<50dBm") == [
+        "meta.fridge.T_mxc: no entry is in dBm (they are in K): use a unit that compares with K"]
+    assert notes(lab, "meta.nothing:<5mK") == ["meta.nothing: no file has this entry"]
+    assert notes(lab, "meta.fridge.T_mxc:<1mK") == []                  # in K, none that small: no note
+    assert notes(lab, "meta.fridge.T_mxc:<50mK") == []
+    _, ix, _ = lab
+    assert ix.index_problems("meta.plain:<50mK")[0]["as_text"] is False   # /parse says it too
+
+
+def test_an_id_by_its_whole_its_end_or_a_start_shared_by_several(lab):
+    """F-505: ids are UUID v7, whose first 12 digits are the time: a start of 8 often names
+    several files; the end names one. A start shared by several ids says so."""
+    p, ix, _ = lab
+    ident = ix.row(p["rabi"])["id"]
+    assert found(lab, f"id:{ident}") == {"rabi"} and found(lab, ident) == {"rabi"}
+    assert found(lab, f"id:{ident[-12:]}") == {"rabi"} and found(lab, ident[-12:]) == {"rabi"}
+    start = ident[:8]
+    assert found(lab, f"id:{start}") == ALL                             # written within a minute
+    assert notes(lab, f"id:{start}") == [f"4 files have an id starting with {start}: type more of it, "
+                                         "or the id's end (its last 12 characters)"]
+    assert notes(lab, ident) == [] and notes(lab, f"id:{ident[-12:]}") == []
 
 
 def test_the_old_parameters_still_work_and_join_the_text(lab):

@@ -258,9 +258,10 @@ def outermost(roots: Iterable[str]) -> List[str]:
     return out
 
 
-# A file's id in a search (format 1.1): a whole UUID, or its first 8 characters or more.
+# A file's id in a search (format 1.1): a whole UUID, or its first or last 8 characters or more.
 _WHOLE_ID = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b")
 _ID_START = re.compile(r"[0-9a-f]{8}[0-9a-f-]*")
+ID_END_LENGTH = 8         # `id:` / `from:` also match an id's end from this many characters on
 
 
 def _like(word: str) -> str:
@@ -286,9 +287,15 @@ _TEXT_COLUMNS = {         # each text field's text
 }
 _LABEL_COLUMNS = {"project": "COALESCE(files.project, '')", "user": "COALESCE(files.users, '')",
                   "tag": "COALESCE(files.tags, '')"}
+# the file name without .lbd / .lbd.writing: a name pattern is tried on it too, so `/shot$/` finds
+# "big_shot.lbd" (F-024)
+_STEM = ("CASE WHEN lower(files.name) LIKE '%.lbd.writing' THEN substr(files.name, 1, length(files.name) - 12) "
+         "WHEN lower(files.name) LIKE '%.lbd' THEN substr(files.name, 1, length(files.name) - 4) ELSE files.name END")
+_NAME_LINES = f"(files.name || char(10) || {_STEM})"
 # everything a plain word searches, one piece per line as written (for patterns and phrases)
 _ALL_LINES = ("(COALESCE(files.pieces, files.name) || char(10) || COALESCE(files.project, '') || "
-              "COALESCE(files.users, '') || COALESCE(files.tags, '') || char(10) || COALESCE(files.comment, ''))")
+              "COALESCE(files.users, '') || COALESCE(files.tags, '') || char(10) || COALESCE(files.comment, '') || "
+              f"char(10) || {_STEM})")
 _HAS = {
     "project": "COALESCE(files.project, '') != ''",
     "user": "replace(COALESCE(files.users, ''), char(10), '') != ''",
@@ -359,7 +366,7 @@ class _Sql:
             return self.meta(t)
         kind = search.FIELDS[t.field]
         if t.field in _TEXT_COLUMNS:
-            column = _TEXT_COLUMNS[t.field]
+            column = _NAME_LINES if t.field == "name" and t.regex else _TEXT_COLUMNS[t.field]
             fix = (lambda v: v.replace("\\", "/")) if t.field == "folder" and not t.regex else (lambda v: v)
             return self.any_of(t, lambda v, q: self.text(column, fix(v), q, t.regex))
         if t.field in ("value", "axis", "unit"):
@@ -372,7 +379,7 @@ class _Sql:
             return self.any_of(t, lambda v, q: self.folder(v))
         if kind == "id":
             column = "COALESCE(files.id, '')" if t.field == "id" else "COALESCE(files.parent_id, '')"
-            return self.any_of(t, lambda v, q: f"{column} LIKE {self.arg(_escape_like(v.lower()) + '%')} ESCAPE '\\'")
+            return self.any_of(t, lambda v, q: self.id_part(column, v))
         if kind == "state":
             if t.field == "is":
                 return self.any_of(t, lambda v, q: _IS[v.lower()])
@@ -394,10 +401,19 @@ class _Sql:
         word = value.lower()
         if _WHOLE_ID.fullmatch(word):              # the file, its copies and the files made from it
             return f"({text} OR files.id = {self.arg(word)} OR files.parent_id = {self.arg(word)})"
-        if _ID_START.fullmatch(word):               # the start of an id, or a plain word
-            return (f"({text} OR COALESCE(files.id, '') LIKE {self.arg(word + '%')} "
-                    f"OR COALESCE(files.parent_id, '') LIKE {self.arg(word + '%')})")
+        if _ID_START.fullmatch(word):               # the start or end of an id, or a plain word
+            return (f"({text} OR {self.id_part('COALESCE(files.id, char(0))', word)} "
+                    f"OR {self.id_part('COALESCE(files.parent_id, char(0))', word)})")
         return text
+
+    def id_part(self, column: str, value: str) -> str:
+        """An id's start, or its end when 8 characters or more are given (F-505: ids are UUID v7,
+        whose start is the time it was made, so the end tells files made in the same minute apart)."""
+        v = _escape_like(value.lower())
+        start = f"{column} LIKE {self.arg(v + '%')} ESCAPE '\\'"
+        if len(value) < ID_END_LENGTH:
+            return start
+        return f"({start} OR {column} LIKE {self.arg('%' + v)} ESCAPE '\\')"
 
     def items(self, t: "search.Term") -> str:
         """value: / axis: (a name or label) and unit: (any value's or axis's unit), in `items`."""
@@ -495,7 +511,8 @@ class _Sql:
             return f"EXISTS (SELECT 1 FROM meta m WHERE m.path = files.path AND {key} AND {cond})"
         numbers = search.term_numbers(t)
         if t.op != ":":
-            if all(_is_date(v) for v in t.values):
+            ends = [v for v in t.values if v != "*"]       # a range's open ends say nothing
+            if ends and all(_is_date(v) for v in ends):
                 cond = self.date(t, "m.text", "lbd_time(m.text)", guard=_DATE_TEXT)
             else:
                 cond = self.meta_numbers(t, numbers)
@@ -506,7 +523,10 @@ class _Sql:
 
     def meta_value(self, t: "search.Term", v: str, quoted: bool, n: Optional[Tuple[float, str]]) -> str:
         """meta.<key>:v: a number equal to it, a date in it, or text containing it. (The SQL is
-        built in the order it reads: each part adds its parameters as it is written.)"""
+        built in the order it reads: each part adds its parameters as it is written.) `*` alone:
+        the file has this entry (F-501)."""
+        if v == "*" and not quoted:
+            return "1"
         if quoted or (n is None and not _is_date(v)):
             return self.text("COALESCE(m.text, '')", v, quoted)
         if n is not None:
@@ -543,14 +563,28 @@ def _problem(p: "search.Problem") -> Dict[str, Any]:
 
 
 def _is_date(value: str) -> bool:
-    """A metadata date in the search: `2026-01-15` (a bare year is a number there)."""
-    return value == "*" or ("-" in value and search.parse_date(value) is not None)
+    """A metadata date in the search: `2026-01-15` (a bare year is a number there). Not `*`: a
+    range's open end is left out before asking (F-501)."""
+    return "-" in value and search.parse_date(value) is not None
 
 
 def _around(x: float) -> Tuple[float, float]:
     """x give or take what floats can't tell apart (12 mK typed and 0.012 K stored are equal)."""
     d = abs(x) * 1e-9
     return x - d, x + d
+
+
+def _terms(node: Optional["search.Node"]) -> Iterable["search.Term"]:
+    """Every term of a search tree, in and out of NOT, OR and brackets."""
+    if node is None:
+        return
+    if isinstance(node, search.Term):
+        yield node
+    elif isinstance(node, search.Not):
+        yield from _terms(node.item)
+    else:
+        for i in node.items:
+            yield from _terms(i)
 
 
 def _has_pattern(node: "search.Node") -> bool:
@@ -1123,7 +1157,7 @@ class LibraryIndex:
             among = [str(Path(p).resolve()) for p in paths]
             where += f"{' AND' if where else ' WHERE'} files.path IN ({', '.join('?' * len(among)) or 'NULL'})"
             args = args + among
-        labels = self.label_problems(q) if q.strip() else []
+        labels = self.index_problems(q) if q.strip() else []
         with self._lock:
             db = self._connect()
             # the search runs once: the files it finds (their row ids), then the page among them
@@ -1301,6 +1335,71 @@ class LibraryIndex:
                                     "message": f"no {node.field} '{v}'{hint} (no file has it)"})
 
         walk(search.parse(text).tree)
+        return out
+
+    def index_problems(self, text: str) -> List[Dict[str, Any]]:
+        """What the index can tell about a search's parts (said under the box, `GET
+        /api/library/parse` and the list): a label no file has (`label_problems`), a metadata
+        comparison whose unit no entry has (F-025), and an id start that several files share
+        (F-505)."""
+        out = self.label_problems(text)
+        for t in _terms(search.parse(text).tree):
+            if t.key is not None and not t.regex and not any(t.quoted):
+                out += self._unit_problems(t)
+            elif not t.regex and (t.field in ("id", "from") or (t.field is None and not t.quoted[0])):
+                out += self._id_problems(t)
+        return out
+
+    def _unit_problems(self, t: "search.Term") -> List[Dict[str, Any]]:
+        """`meta.<key>:<50mK` that finds no file: why, when no entry of that key has a unit or the
+        unit asked for (a unit is only ever what the file states)."""
+        units = [n[1] for n in search.term_numbers(t) if n is not None and n[1]]
+        if not units:
+            return []
+        sql = _Sql()
+        cond = sql.meta(t)
+        key = ".".join(t.key or [])
+        with self._lock:
+            db = self._connect()
+            if db.execute(f"SELECT 1 FROM files WHERE {cond} LIMIT 1", sql.args).fetchone():
+                return []                                   # it finds files: nothing to say
+            entries = db.execute("SELECT COUNT(*) FROM meta WHERE key = ? COLLATE NOCASE", [key]).fetchone()[0]
+            bases = {b for (b,) in db.execute("SELECT DISTINCT COALESCE(base, '') FROM meta WHERE key = ? "
+                                              "COLLATE NOCASE AND number IS NOT NULL", [key])}
+        label = search._field_text("meta", t.key)
+        asked = {search.unit_base(u)[1] for u in units}
+        theirs = sorted(b for b in bases if b)
+        if not entries:
+            message = f"{label}: no file has this entry"
+        elif len(asked) > 1:
+            message = f"{label}: a range in two units ({', '.join(units)}) finds nothing: use one unit"
+        elif not theirs:
+            message = f"{label}: no entry has a unit (as the file states it): leave out {units[0]} to compare plain numbers"
+        elif asked.isdisjoint(theirs):
+            message = (f"{label}: no entry is in {units[0]} (they are in {', '.join(theirs)}): use a unit that "
+                       f"compares with {theirs[0]}")
+        else:
+            return []                                       # the unit is right; no entry is in range
+        return [{"start": t.start, "end": t.end, "as_text": False, "message": message}]
+
+    def _id_problems(self, t: "search.Term") -> List[Dict[str, Any]]:
+        """An id start that several files' ids share (`id:01a204bb`): ids made in the same minute
+        start alike, so more of it is needed, or its end."""
+        column = "parent_id" if t.field == "from" else "id"
+        out = []
+        for v in t.values:
+            w = v.lower()
+            if _WHOLE_ID.fullmatch(w) or (t.field is None and not _ID_START.fullmatch(w)):
+                continue
+            with self._lock:
+                files, ids = self._connect().execute(
+                    f"SELECT COUNT(*), COUNT(DISTINCT {column}) FROM files WHERE {column} LIKE ? ESCAPE '\\'",
+                    [_escape_like(w) + "%"]).fetchone()
+            if ids > 1:
+                what = (f"{files} files have an id starting with {w}" if column == "id" else
+                        f"files made from {ids} different ids starting with {w}")
+                out.append({"start": t.start, "end": t.end, "as_text": False,
+                            "message": f"{what}: type more of it, or the id's end (its last 12 characters)"})
         return out
 
     def suggest(self, q: str, at: int, limit: int = 20) -> Dict[str, Any]:

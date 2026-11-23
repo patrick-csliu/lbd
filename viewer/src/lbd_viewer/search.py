@@ -59,7 +59,7 @@ FIELD_HELP: Dict[str, str] = {
     "value": "value names and labels", "axis": "axis names and labels", "unit": "a value's or axis's unit",
     "meta": "metadata keys and values as text", "meta.": "one metadata entry (meta.<key>:)",
     "project": "project label", "user": "user label", "tag": "tag label", "comment": "the comment label",
-    "id": "the file's id (its start)", "from": "files made from that id", "date": "the file's date",
+    "id": "the file's id (whole, its start or its end)", "from": "files made from that id", "date": "the file's date",
     "points": "the sweep's number of points", "size": "file size (KB, MB, GB)",
     "is": "starred, measuring, copy, conflict, damaged, unread", "has": "a label or part the file has",
     "no": "a label or part the file doesn't have",
@@ -284,6 +284,7 @@ class _Parser:
         self.i = 0
         self.depth = 0
         self.problems: List[Problem] = []
+        self._open_quotes: set = set()        # quotes inside words already said to be unclosed
 
     # -- helpers
 
@@ -339,17 +340,31 @@ class _Parser:
 
     def _read_bare(self, j: int, stop: str = "") -> int:
         """The end of a bare chunk from j: up to a space or ')' (and the characters in `stop`),
-        quoted parts included."""
+        quoted parts included. A quote inside the chunk that isn't closed is a plain character,
+        said once (F-504: it used to take the rest of the search into the word, silently)."""
         k = j
         while k < len(self.s):
             c = self.s[k]
             if c.isspace() or c == ")" or c in stop:
                 break
             if c == '"':
-                _, k, _ = self._read_quoted(k)
-                continue
+                _, end, closed = self._read_quoted(k)
+                if closed:
+                    k = end
+                    continue
+                self._open_quote(k)
             k += 1
         return k
+
+    def _open_quote(self, at: int) -> None:
+        """A quote at s[at] without its closing one, inside a word: read as a plain character."""
+        if at in self._open_quotes:                 # a chunk may be read twice (after a mistake)
+            return
+        self._open_quotes.add(at)
+        end = at + 1
+        while end < len(self.s) and not self.s[end].isspace() and self.s[end] != ")":
+            end += 1
+        self._problem(at, end, "a quote isn't closed: it is read as a plain character", as_text=False)
 
     # -- the grammar
 

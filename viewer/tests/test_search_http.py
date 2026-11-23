@@ -50,6 +50,21 @@ def total(client, **params):
     return client.get("/api/library/list", params=params).json()["total"]
 
 
+def test_every_field_with_a_star_answers(client, data_dir):
+    """F-501 (I17): `*`, `x,*` and `*..*` in every field answer (never a 500)."""
+    from lbd_viewer import search
+
+    mock_library.write_library(data_dir, 10, healthy=True)
+    client.post("/api/library/check").raise_for_status()
+    for name in [*search.FIELDS, "meta.operator", "meta.fridge.T_mK"]:
+        for value in ("*", "x,*", "*..*", "*,x"):
+            for path in ("/api/library/list", "/api/library/facets", "/api/library/parse"):
+                r = client.get(path, params={"q": f"{name}:{value}"})
+                assert r.status_code == 200, (name, value, path, r.text)
+    assert total(client, q="meta.operator:*") == total(client, q="has:labels OR -has:labels") - \
+        total(client, q="-meta.operator:*")
+
+
 def test_list_with_each_kind_of_field(labelled):
     client, f = labelled
     assert total(client, q="tag:paper") == 3 and total(client, q="tag:paper,draft") == 5

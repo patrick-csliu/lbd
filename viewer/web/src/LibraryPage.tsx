@@ -120,7 +120,7 @@ function findFolder(trees: LibraryFolder[], path: string): LibraryFolder | null 
   return null;
 }
 
-/** The id in a search (a whole one, also inside a pasted line, or its start), lower case, or null. */
+/** The id in a search (a whole one, also inside a pasted line, or its start or end), lower case, or null. */
 function idInSearch(q: string): string | null {
   const text = q.toLowerCase();
   const whole = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/.exec(text);
@@ -128,10 +128,15 @@ function idInSearch(q: string): string | null {
   return /^[0-9a-f]{8}[0-9a-f-]*$/.test(text.trim()) ? text.trim() : null;
 }
 
+/** Whether an id is the one searched for (its start or end: the server's rule). */
+function idIs(id: string | null | undefined, searched: string): boolean {
+  return !!id && (id.startsWith(searched) || id.endsWith(searched));
+}
+
 /** Found through its parent's id: the file searched for is the one it was made from. */
 function madeFromSearched(r: LibraryRow, q: string): boolean {
   const id = idInSearch(q);
-  return !!id && !!r.parent_id?.startsWith(id) && !r.id?.startsWith(id);
+  return !!id && idIs(r.parent_id, id) && !idIs(r.id, id);
 }
 
 export default function LibraryPage(props: Props) {
