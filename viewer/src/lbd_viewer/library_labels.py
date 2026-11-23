@@ -34,10 +34,19 @@ LABEL_KEYS = ("star", "project", "users", "tags", "comment")
 
 
 def _rows(ix: "LibraryIndex") -> List[Dict[str, Any]]:
+    """The indexed files, without those in an open folder that can't be reached now: they keep
+    the labels they were shown with until it is back (F-513)."""
     keys = ("path", "name", "id", "created", "conflict", "version", "fsid", "file_labels")
     with ix._lock:
         cur = ix._connect().execute(f"SELECT {', '.join(keys)} FROM files")
-        return [dict(zip(keys, r)) for r in cur]
+        rows = [dict(zip(keys, r)) for r in cur]
+    away = getattr(ix, "unreachable", [])
+    return [r for r in rows if not any(_inside(r["path"], f) for f in away)]
+
+
+def _inside(path: str, folder: str) -> bool:
+    p, f = os.path.normcase(path), os.path.normcase(folder).rstrip("\\/")
+    return p == f or p.startswith(f + os.sep)
 
 
 def _folders(ix: "LibraryIndex", rows: List[Dict[str, Any]]) -> List[str]:
@@ -46,7 +55,8 @@ def _folders(ix: "LibraryIndex", rows: List[Dict[str, Any]]) -> List[str]:
     out = {str(Path(r["path"]).parent) for r in rows} | {str(Path(root).resolve()) for root in ix.roots()}
     with ix._lock:
         out |= {f for (f,) in ix._connect().execute("SELECT folder FROM sidecars")}
-    return sorted(out)
+    away = getattr(ix, "unreachable", [])
+    return sorted(f for f in out if not any(_inside(f, a) for a in away))
 
 
 def apply(ix: "LibraryIndex", renames: Optional[Dict[str, str]] = None, _again: bool = False) -> List[str]:

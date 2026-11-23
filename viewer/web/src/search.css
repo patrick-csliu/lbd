@@ -39,8 +39,10 @@
 .search-example { font-family: var(--mono); font-size: 12px; padding: 0 6px; margin: 1px 4px 1px 0; }
 @media (max-width: 600px) { .search-rules th { display: block; padding-top: 6px; } .search-rules tr { display: block; } }
 
-/* the Library's search row: the buttons beside the box stay at its line when a note shows under it */
-.library-middle .library-search-row { align-items: flex-start; }
+/* the Library's search row: the buttons beside the box stay at its line when a note shows under it;
+   in a narrow window the box keeps room to read a search, and the buttons go under it (F-514) */
+.library-middle .library-search-row { align-items: flex-start; flex-wrap: wrap; }
+.library-middle .library-search-row .library-search { flex: 1 1 16em; }
 
 .search-chip.without .chip-text { color: var(--danger); }
 .search-chip.inside { border-style: dashed; }

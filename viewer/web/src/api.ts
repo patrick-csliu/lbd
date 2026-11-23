@@ -261,7 +261,7 @@ export type PreviewMode = "all" | "nearby" | "off";
 
 /** A file's preview (GET /api/library/preview): the picture, or why there is none yet. */
 export type Preview =
-  | { picture: Blob; source: "automatic"; drawn_at: number }
+  | { picture: Blob; source: "automatic"; drawn_at: number; changed_since: boolean }
   | { picture: Blob; source: "chosen"; chosen_at: number; changed_since: boolean }
   | { picture: null; state: "drawing" | "off" | "error" | "writing"; reason: string | null };
 
@@ -302,6 +302,9 @@ export interface LibraryRow {
   comment: string;
   /** a file being written (name.lbd.writing): "measuring", or "stopped" before finishing; else null */
   writing: Writing;
+  /** for a file being written: the finished file of the same measurement in the Library (a synced
+   *  folder got it first), or null */
+  finished_as?: string | null;
   /** its labels are still to be written into the data file (a moment after an edit, plan 17) */
   labels_pending?: boolean;
   /** why its labels couldn't be written into the data file yet (tried again later), or null */

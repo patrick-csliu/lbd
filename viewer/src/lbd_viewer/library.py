@@ -44,7 +44,9 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 from . import library_watch, scan, search, search_functions, versions, workers
 from .library_watch import is_inside
 
-SCHEMA_VERSION = 5     # 5: items and meta tables for the search's fields (plan 22); 4: file_labels (plan 17)
+# 6: nested metadata keys searchable as written (F-511); 5: items and meta tables for the search's
+# fields (plan 22); 4: file_labels (plan 17)
+SCHEMA_VERSION = 6
 LIBRARY_FILE = "library.sqlite"
 SORTS = {
     "name": "COALESCE(NULLIF(title, ''), name) COLLATE NOCASE",
@@ -208,6 +210,7 @@ def row_from_summary(path: Path, root: str, st: os.stat_result, summary: Dict[st
         words += [item["name"], item.get("label") or "", item.get("unit") or ""]
     words += list(_flatten(summary.get("meta") or {}))
     entries = list(meta_entries(summary.get("meta") or {}))
+    words += [key for key, *_ in entries if "." in key]   # nested keys as written: "fridge.T_mK" (F-511)
     # each piece of text on its own line, as written: what a /pattern/ is tried against (^ and $
     # are the start and end of a name, a title, one metadata entry …)
     pieces = [summary.get("title") or "", path.name, summary.get("description") or ""]
@@ -373,7 +376,8 @@ class _Sql:
         return like
 
     def any_of(self, t: "search.Term", one: Callable[[str, bool], str]) -> str:
-        parts = [one(v, q) for v, q in zip(t.values, t.quoted)]
+        # a phrase's spaces at its ends say nothing: `" Qubit"` finds a title starting with Qubit (F-511)
+        parts = [one((v.strip() or v) if q else v, q) for v, q in zip(t.values, t.quoted)]
         return parts[0] if len(parts) == 1 else "(" + " OR ".join(parts) + ")"
 
     # -- terms
@@ -550,7 +554,7 @@ class _Sql:
             else:
                 cond = self.meta_numbers(t, numbers)
         else:
-            ors = [self.meta_value(t, v, q, n) for v, q, n in zip(t.values, t.quoted, numbers)]
+            ors = [self.meta_value(t, (v.strip() or v) if q else v, q, n) for v, q, n in zip(t.values, t.quoted, numbers)]
             cond = ors[0] if len(ors) == 1 else "(" + " OR ".join(ors) + ")"
         return f"files.path IN (SELECT m.path FROM meta m WHERE {key} AND {cond})"
 
@@ -716,6 +720,7 @@ class LibraryIndex:
         self.kept: Dict[str, Dict[str, List[str]]] = {}  # kind -> label -> folders keeping it without a file
         self.notes: List[str] = []                       # about labels, for the page (told once)
         self.told_copies: set = set()                    # (path, version) of unreadable conflict copies said
+        self.unreachable: List[str] = []                 # open folders that can't be reached now (F-513)
         self._sidecar_state: Optional[Dict[str, Optional[str]]] = None
         # how finished data files are changed (Settings: edit in place or copy and swap; files.edit_data_file)
         self.edit_method: Callable[[], str] = lambda: "in_place"
@@ -902,6 +907,16 @@ class LibraryIndex:
                     found.append((p, root, p.stat()))
                 except OSError as e:
                     errors.append({"path": str(p), "error": e.strerror or str(e)})
+        # an open folder that can't be reached now (a network drive offline, renamed for a moment):
+        # its files stay listed as they were, not gone, so nothing is read again when it is back (F-513)
+        lost = [r for r in roots if scope.has_folder(r) and not os.path.isdir(r)]
+        self.unreachable = [r for r in self.unreachable if not scope.has_folder(r) and r in roots] + lost
+        for r in lost:
+            if not any(os.path.normcase(e["path"]) == os.path.normcase(r) for e in errors):
+                errors.append({"path": r, "error": "can't be reached"})
+            for e in errors:
+                if os.path.normcase(e["path"]) == os.path.normcase(r) and "stay listed" not in e["error"]:
+                    e["error"] += "; its files stay listed as they were until it is back"
         with self._lock:
             known = {r[0]: (r[1], r[2], r[3], r[4]) for r in
                      self._connect().execute("SELECT path, version, read, root, fsid FROM files")
@@ -921,7 +936,7 @@ class LibraryIndex:
                 self.generation += 1
             self.status["done"] = i + 1
         self._write(batch)
-        gone = set(known) - {str(p) for p, _, _ in found}
+        gone = {g for g in set(known) - {str(p) for p, _, _ in found} if not any(is_inside(g, r) for r in lost)}
         # renamed or moved on the same drive: the file system's id is the same
         new_by_fsid = {f"{st.st_dev}:{st.st_ino}": str(p) for p, _, st in found if str(p) not in known}
         renames = {g: new_by_fsid[known[g][3]] for g in gone if known[g][3] in new_by_fsid}
@@ -1236,10 +1251,7 @@ class LibraryIndex:
             total = len(ids)
             rows = [dict(zip(ROW_FIELDS, r)) for r in cur]
         for r in rows:
-            r["writing"] = writing_status(r["path"])
-            r["users"] = [u for u in (r["users"] or "").split("\n") if u]
-            r["tags"] = [t for t in (r["tags"] or "").split("\n") if t]
-            r["star"] = bool(r["star"])
+            self._shown(r)
         return {"rows": rows, "total": total, "generation": self.generation,
                 "problems": sorted([_problem(p) for p in problems] + labels, key=lambda p: (p["start"], p["end"]))
                 + unchecked}
@@ -1256,11 +1268,23 @@ class LibraryIndex:
                                             [str(p)]).fetchone()
         if found is None:
             return None
-        r = dict(zip(ROW_FIELDS, found))
+        return self._shown(dict(zip(ROW_FIELDS, found)))
+
+    def _shown(self, r: Dict[str, Any]) -> Dict[str, Any]:
+        """A row as the page gets it: the writing state now, labels as lists, and for a file being
+        written whose measurement is also here finished (the same id: a synced folder got the
+        finished file first, F-115), that file's path as `finished_as`."""
         r["writing"] = writing_status(r["path"])
         r["users"] = [u for u in (r["users"] or "").split("\n") if u]
         r["tags"] = [t for t in (r["tags"] or "").split("\n") if t]
         r["star"] = bool(r["star"])
+        r["finished_as"] = None
+        if r["writing"] and r["id"]:
+            with self._lock:
+                done = self._connect().execute(
+                    "SELECT path FROM files WHERE id = ? AND lower(name) NOT LIKE '%.lbd.writing' ORDER BY path LIMIT 1",
+                    [r["id"]]).fetchone()
+            r["finished_as"] = done[0] if done else None
         return r
 
     def style_users(self, name: str) -> List[Dict[str, Any]]:
@@ -1339,9 +1363,16 @@ class LibraryIndex:
                 y, m, d = day.split("-")
                 dates.setdefault(y, {}).setdefault(m, {})[d] = n
         trees = {"projects": {}, "users": {}, "tags": {}}
-        for kind, tree in (("project", "projects"), ("users", "users"), ("tags", "tags")):
+        for kind, name in (("project", "projects"), ("users", "users"), ("tags", "tags")):
             for label in self.kept.get(kind, {}):                # kept without a file: shown, with 0
-                _count(trees[tree], label, 0)
+                _count(trees[name], label, 0)
+        # a label the search names (as a tick writes it) is shown in its box though no file listed has
+        # it, with 0, so it can be unticked there (F-508)
+        for t in _terms(tree):
+            if t.field in ("project", "user", "tag") and not t.regex:
+                for v, q in zip(t.values, t.quoted):
+                    if q and v.strip():
+                        _count(trees[{"project": "projects", "user": "users", "tag": "tags"}[t.field]], v, 0)
         n_starred = sum(1 for *_, star in labelled["starred"] if star)
         for p, *_ in labelled["project"]:
             if p:
@@ -1405,14 +1436,18 @@ class LibraryIndex:
     def index_problems(self, text: str) -> List[Dict[str, Any]]:
         """What the index can tell about a search's parts (said under the box, `GET
         /api/library/parse` and the list): a label no file has (`label_problems`), a metadata
-        comparison whose unit no entry has (F-025), and an id start that several files share
-        (F-505)."""
+        comparison whose unit no entry has (F-025), an id start that several files share (F-505),
+        and `in:` with a path that isn't a full one (F-515)."""
         out = self.label_problems(text)
         for t in _terms(search.parse(text).tree):
             if t.key is not None and not t.regex and not any(t.quoted):
                 out += self._unit_problems(t)
             elif not t.regex and (t.field in ("id", "from") or (t.field is None and not t.quoted[0])):
                 out += self._id_problems(t)
+            elif t.field == "in" and not Path(t.values[0]).is_absolute():   # F-515
+                out.append({"start": t.start, "end": t.end, "as_text": False,
+                            "message": "in: takes a full path (a click on a folder in Folders writes it); "
+                                       "folder: finds any part of a folder's path"})
         return out
 
     def _unit_problems(self, t: "search.Term") -> List[Dict[str, Any]]:

@@ -898,7 +898,9 @@ def filters_text(folder: Optional[str] = None, date: str = "", project: str = ""
     same meaning: `in:"<folder>"`, `date:`, `project:"…"`, `tag:"a","b"` (any), `user:"…"`,
     `is:starred`, `is:conflict`, then the words typed. Labels are quoted: a quoted label means
     that label and those under it, as a tick in a box (unquoted, it would also find labels that
-    only contain the text)."""
+    only contain the text). The words were plain text then, all of them required: a word that
+    is syntax now (`OR`, `-draft`, `name:x`, a quote, a bracket, a slash) is quoted, so it stays
+    a word (F-510; the page's searchText.ts `filtersText` does the same)."""
     out = []
     if folder:
         out.append("in:" + _quoted(folder))
@@ -914,11 +916,13 @@ def filters_text(folder: Optional[str] = None, date: str = "", project: str = ""
         out.append("is:starred")
     if conflicts:
         out.append("is:conflict")
-    if q.strip():
-        query = parse(q)
-        # an OR at the top level would bind with the filters' AND: keep it in brackets
-        out.append(f"({q.strip()})" if isinstance(query.tree, Or) and not query.tree.brackets else q.strip())
+    out += [_quoted(w) if _OLD_SYNTAX.search(w) else w for w in q.split()]
     return " ".join(out)
+
+
+# a word of an old search that would be syntax now (an operator, a field, a quote, a bracket, a
+# pattern's slash, a leading '-')
+_OLD_SYNTAX = re.compile(r'^(OR|AND|NOT)$|[:"()\\/]|^-')
 
 
 def _quoted(value: str) -> str:

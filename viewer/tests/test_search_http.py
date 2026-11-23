@@ -170,6 +170,6 @@ def test_text_converts_stored_filters_once(client, data_dir):
         "folder": "D:/Data/2026", "date": "2026-03", "project": "Qubit A", "tags": ["paper", "to check"],
         "users": [], "starred": True, "conflicts": False, "q": "rabi OR ramsey", "sort": "date", "order": "desc"}).json()
     assert out == {"q": 'in:"D:/Data/2026" date:2026-03 project:"Qubit A" tag:"paper","to check" is:starred '
-                        "(rabi OR ramsey)"}
+                        'rabi "OR" ramsey'}
     assert client.post("/api/library/text", json={}).json() == {"q": ""}
     assert client.post("/api/library/text", json={"colour": 1}).status_code == 422

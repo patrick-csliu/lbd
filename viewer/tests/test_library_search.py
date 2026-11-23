@@ -37,7 +37,7 @@ def test_values_axes_and_metadata_have_their_own_tables(tmp_path):
     ix = index_of(tmp_path, [root])
     ix.scan()
     db = ix._connect()
-    assert db.execute("PRAGMA user_version").fetchone()[0] == 5
+    assert db.execute("PRAGMA user_version").fetchone()[0] == library.SCHEMA_VERSION == 6
     items = db.execute("SELECT kind, name, label, unit FROM items WHERE path = ? ORDER BY kind", (str(f),)).fetchall()
     assert items == [("axis", "time", "Time", "s"), ("value", "signal", "Signal", "V")]
     meta = {r[0]: r[1:] for r in db.execute("SELECT key, text, number, unit, base, scaled FROM meta WHERE path = ?",
@@ -181,6 +181,8 @@ ALL = {"rabi", "ramsey", "warm", "shot"}
     # F-501: * alone: the file has this entry
     ("meta.sample:*", {"rabi", "ramsey"}), ("meta.note:zzz,*", {"shot"}), ("-meta.when:*", {"rabi", "warm", "shot"}),
     ("meta.plain:*..*", {"warm"}), ("meta.when:2026-01..*", {"ramsey"}),
+    # F-511: nested keys as written, and a phrase's spaces at its ends
+    ("fridge.t_mxc", ALL), ('"fridge.T_mxc"', ALL), ('" Ramsey"', {"ramsey"}), ('title:"Ramsey "', {"ramsey"}),
     ("-name:/snapshot/", {"rabi", "ramsey", "shot"}), ("/^ramsey$/", {"ramsey"}), ("/(?-i)^Ramsey$/", {"ramsey"}),
     ("/(?-i)^ramsey$/", set()), ("value:/^[IQ]$/", {"rabi"}), ("meta.sample:/^A1[0-2]$/", {"rabi"}),
     ("rabi OR /^warm/", {"rabi", "warm"}), ("tag:/^to /", {"rabi"}),
@@ -269,6 +271,28 @@ def test_facet_counts_leave_out_their_own_field(lab):
     assert ix.facets(q="-tag:paper")["tags"] == ix.facets()["tags"]      # a part of its own box: left out too
     # inside OR it isn't the box's own part: it narrows every box
     assert sum(t["count"] for t in ix.facets(q="(tag:draft OR rabi)")["tags"]) == 3
+
+
+def test_in_with_a_relative_path_is_said(lab):
+    """F-515: in: takes a full path; a relative one finds nothing, with a note."""
+    _, ix, root = lab
+    assert found(lab, "in:2025") == set()
+    assert notes(lab, "in:2025") == ["in: takes a full path (a click on a folder in Folders writes it); "
+                                     "folder: finds any part of a folder's path"]
+    assert notes(lab, f'in:"{(root / "2025").as_posix()}"') == []
+
+
+def test_a_label_the_search_names_stays_in_its_box(lab):
+    """F-508: tag:"paper" with a part that finds no file: paper is still in the Tags box (0), so
+    it can be unticked there; crossed out too."""
+    _, ix, _ = lab
+    for q in ('tag:"paper" title:nothing', '-tag:"paper" title:nothing', 'project:"Qubit A" user:"alex" title:nothing'):
+        f = ix.facets(q=q)
+        names = {k: {t["label"]: t["count"] for t in f[k]} for k in ("tags", "projects", "users")}
+        if "tag" in q:
+            assert names["tags"] == {"paper": 0}, q
+        else:
+            assert names["projects"] == {"Qubit A": 0} and names["users"] == {"alex": 0}
 
 
 def test_a_slow_pattern_stops_and_says_how_many_files_were_not_checked(lab):

@@ -142,6 +142,10 @@ export interface OldFilters {
   q?: string;
 }
 
+/** A word of an old search that is syntax now (an operator, a field, a quote, a bracket, a
+ *  pattern's slash, a leading `-`): the old words were plain text, all of them required. */
+const OLD_SYNTAX = /^(OR|AND|NOT)$|[:"()\\/]|^-/;
+
 export function filtersText(old: OldFilters): string {
   const out: string[] = [];
   if (old.folder) out.push("in:" + quoted(old.folder));
@@ -151,7 +155,7 @@ export function filtersText(old: OldFilters): string {
   if (old.users?.length) out.push("user:" + old.users.map(quoted).join(","));
   if (old.starred) out.push("is:starred");
   if (old.conflicts) out.push("is:conflict");
-  if (old.q?.trim()) out.push(old.q.trim());
+  for (const word of (old.q ?? "").split(/\s+/).filter(Boolean)) out.push(OLD_SYNTAX.test(word) ? quoted(word) : word);
   return out.join(" ");
 }
 

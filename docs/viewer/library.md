@@ -148,7 +148,9 @@ files](#how-the-library-notices-new-files)), while your selection stays. A file 
 (damaged, not an LBD file, or from a newer LBD) stays in the list, greyed and marked ⚠; select it
 to see why in plain words (the technical message is under **Details**). One that couldn't be
 read for a moment (held by another program, a cloud file not downloaded, a drive not answering)
-is tried again at the next check, though it didn't change.
+is tried again at the next check, though it didn't change. An open folder that can't be reached
+(a network drive offline) keeps its files listed, with their labels, and is named as not
+reachable until it is back.
 
 **Check folders now** (next to the search box) looks through every open folder at once, for a
 file that should be there but isn't listed yet. It says **Checking the folders…**, then what it
@@ -233,7 +235,8 @@ the list with ↑ ↓ and the pictures follow at once: the files near the select
   **Chosen in Explore 20 Nov · Reset** (with *file changed since* when the file changed after it
   was chosen). Point at the line or its **ⓘ** for the full date and what follows below.
 - **A preview stays.** Once a file has a picture, it keeps it when the file changes (data added,
-  a plot saved later). It changes only when you ask:
+  a plot saved later); the line under it then says *file changed since*. It changes only when you
+  ask:
     - **Update** on that line, or **Update preview** (right-click the file; several selected
       files: **Update N previews**)
       draws it again from the file as it is now, by the rule above, so it picks up a plot saved

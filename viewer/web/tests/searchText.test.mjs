@@ -83,6 +83,8 @@ test("the old separate filters as one text, with the same meaning", () => {
     filtersText({ folder: "C:\\Data", date: "2026-03", project: "Qubit A", tags: ["a", "b c"], users: ["alex"], starred: true, conflicts: true, q: "rabi" }),
     'in:"C:\\Data" date:2026-03 project:"Qubit A" tag:"a","b c" user:"alex" is:starred is:conflict rabi',
   );
+  // the old words were plain text, all required: one that is syntax now is quoted, as the server does
+  assert.equal(filtersText({ tags: ["paper"], q: "a OR b -draft name:x (y)" }), 'tag:"paper" a "OR" b "-draft" "name:x" "(y)"');
 });
 
 test("a box shows the parts that mean exactly what its clicks write", () => {

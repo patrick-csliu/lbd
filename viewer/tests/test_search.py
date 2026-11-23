@@ -452,8 +452,11 @@ def _random_tree(rng, depth):
 def test_today_s_filters_as_text():
     text = search.filters_text(folder="D:/Data/2026", date="2026-03", project="Qubit A", tags=["paper", "to check"],
                                users=["alex"], starred=True, conflicts=True, q="rabi OR ramsey")
+    # the old words were plain text, all required: one that is syntax now is quoted (F-510)
     assert text == 'in:"D:/Data/2026" date:2026-03 project:"Qubit A" tag:"paper","to check" user:"alex" is:starred ' \
-                   "is:conflict (rabi OR ramsey)"
+                   'is:conflict rabi "OR" ramsey'
     q = parse(text)
-    assert not q.problems and all(p["top"] for p in search.parts(q)[:7])
+    assert not q.problems and all(p["top"] for p in search.parts(q))
     assert search.filters_text() == "" and search.filters_text(q="res") == "res"
+    assert search.filters_text(tags=["paper"], q="a OR b -draft name:x (y)") == \
+        'tag:"paper" a "OR" b "-draft" "name:x" "(y)"'

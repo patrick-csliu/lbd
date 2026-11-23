@@ -407,7 +407,9 @@ class Previewer:
             return {"error": "The file is gone (moved, renamed or deleted)."}
         row = self.cache.get(path)
         if row is not None and current(row, version):
-            return {"picture": row["picture"], "error": row["error"], "drawn_at": row["drawn_at"]}
+            # a picture stays when the file changes (until Update): `changed_since` says so (F-512)
+            return {"picture": row["picture"], "error": row["error"], "drawn_at": row["drawn_at"],
+                    "changed_since": row["version"] != version}
         with self._cond:
             busy = path in self._drawing or path in self._queue
         if busy:

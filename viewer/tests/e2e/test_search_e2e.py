@@ -218,6 +218,8 @@ def test_suggestions_while_typing_and_the_rules_with_examples(viewer, new_page):
     expect(options.nth(1)).to_have_attribute("aria-selected", "true")
     box(page).press("Escape")
     expect(options).to_have_count(0)
+    box(page).press("Escape")                                          # a second Esc keeps the search (F-509)
+    expect(box(page)).to_have_value("is:")
     # ⓘ: the rules, an example click puts it in the box
     box(page).fill("")
     page.locator(".library-middle").get_by_role("button", name="Search rules").click()

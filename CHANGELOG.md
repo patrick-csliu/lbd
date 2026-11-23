@@ -604,6 +604,32 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   search and check of the folders answers meanwhile. Before, the whole viewer waited, for minutes
   with a long enough name. A pattern is tried on the first 10 000 characters of each piece of text
   (F-502).
+- **Two Library texts say what is true**: the missing-files view no longer says "Data files are
+  never changed here" (a file you point labels to gets them in the file too, about 2 s later, as
+  for any label; its data is never changed), and an empty Library says to add a folder under
+  **Folders** (there is no Filters heading).
+- **A label in the search stays in its box** when the rest of the search finds no file: it is
+  shown with 0, so it can be unticked there (F-508).
+- **Esc keeps the search**: a second Esc in the search box no longer empties it (the browser's
+  own clearing); the box's × does (F-509).
+- **Filters kept from before the new search mean the same**: their words were plain text, so a word
+  that is syntax now (`OR`, `-draft`, `name:x`, a quote or bracket) is quoted when they are read,
+  by the page and by `POST /api/library/text` alike (F-510).
+- **Nested metadata keys as plain words, and phrases with spaces at an end**: `fridge.T_mK` (as
+  the suggestions write keys) and `" Qubit"` now find what they name. The Library's index is
+  built once more after this update (F-511).
+- **An automatic preview says when the file changed since it was drawn** (*file changed since*,
+  as for a chosen one), with Update beside it (F-512).
+- **An open folder that can't be reached for a moment keeps its files listed** (a network drive
+  offline, a folder renamed and back): they stay with their labels, the folder is named as not
+  reachable, and nothing is read again when it is back (F-513).
+- **The search box keeps its width in a narrow window**: the buttons beside it go under it
+  (F-514).
+- **`in:` with a path that isn't a full one says so** ("in: takes a full path …; folder: finds any
+  part of a folder's path") instead of finding nothing silently (F-515).
+- **A leftover `.writing` names its finished file**: when a synced folder brings the finished
+  `d.lbd` first and the measurement's stale `d.lbd.writing` later, the `.writing` says it was
+  finished as `d.lbd` and that Recover isn't needed (F-115).
 
 **Documentation**
 

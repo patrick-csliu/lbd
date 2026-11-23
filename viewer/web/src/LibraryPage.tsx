@@ -1033,7 +1033,7 @@ export default function LibraryPage(props: Props) {
           {total === 0 && (
             <div className="library-empty muted">
               {state.roots.length === 0
-                ? "No folders yet: add one under Filters (+ Add folder)."
+                ? "No folders yet: add one under Folders (+ Add folder)."
                 : filtered
                   ? (
                       <>
@@ -1485,11 +1485,24 @@ function WritingMark({ writing }: { writing: Exclude<LibraryRow["writing"], null
   );
 }
 
+/** The folder a file is in, as written in its path. */
+function folderOf(path: string): string {
+  return path.slice(0, path.length - baseName(path).length).replace(/[\\/]+$/, "");
+}
+
 /** What a file being written is: its status line (MeasuringStatus: progress, Recover). */
 function WritingBox({ row, onRecovered }: { row: LibraryRow; onRecovered: (path: string) => void }) {
   return (
     <div className={`writing-box ${row.writing}`}>
       <MeasuringStatus path={row.path} onRecovered={(p, copy) => !copy && onRecovered(p)} />
+      {row.finished_as && (
+        <p className="small">
+          This measurement is also here finished, as <code>{baseName(row.finished_as)}</code>
+          {folderOf(row.finished_as) === folderOf(row.path) ? "" : ` (in ${folderOf(row.finished_as)})`}: this
+          file is probably what was left of it while it was measured (a synced folder can bring it late). Recover isn't needed; once you
+          have checked the finished file, this one can go.
+        </p>
+      )}
       <p className="small muted">
         {row.writing === "stopped" ? (
           <>
@@ -1757,6 +1770,7 @@ function PreviewNote({ preview, onUpdate, onReset }: { preview: Preview & { pict
       ]
     : [
         `Drawn on ${dateTime(preview.drawn_at)}.`,
+        preview.changed_since ? "The file changed after it was drawn." : "",
         "It stays when the file changes; Update draws it again (right-click → Update preview does the same).",
         "To show another view here: Explore → ⋯ → Use as Library picture.",
       ];
@@ -1764,7 +1778,7 @@ function PreviewNote({ preview, onUpdate, onReset }: { preview: Preview & { pict
   return (
     <div className="preview-about small muted" title={title} data-drawn-at={chosen ? undefined : preview.drawn_at}>
       <span className="preview-about-when">{chosen ? `Chosen in Explore ${shortDate(preview.chosen_at, false)}` : `Drawn ${shortDate(preview.drawn_at, true)}`}</span>
-      {chosen && preview.changed_since && <span className="warn">file changed since</span>}
+      {preview.changed_since && <span className="warn">file changed since</span>}
       <span aria-hidden="true">·</span>
       {chosen ? (
         <button className="link" onClick={onReset}>
@@ -2418,7 +2432,8 @@ function MissingPanel({
       </div>
       <p className="small">
         These files were probably renamed, moved or deleted outside LBD. Point each to its file (it may have a new name or folder), or discard its
-        labels. Data files are never changed here.
+        labels. A file you point to gets these labels, in its folder's label file at once and in the file itself about 2 s later, as for any
+        label; its data is never changed.
       </p>
       {error && <div className="error-box">{error}</div>}
       {missing && missing.length === 0 && <p className="muted">None: every labelled file was found.</p>}

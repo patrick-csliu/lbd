@@ -121,6 +121,11 @@ def is_date_text(text):
     return bool(re.match(r"^\d{4}-\d{2}", text))
 
 
+def trim(v, quoted):
+    """A phrase without the spaces at its ends (unless it is only spaces)."""
+    return (v.strip() or v) if quoted else v
+
+
 def matches(node, f):
     if isinstance(node, search.Not):
         return not matches(node.item, f)
@@ -128,7 +133,7 @@ def matches(node, f):
         return all(matches(i, f) for i in node.items)
     if isinstance(node, search.Or):
         return any(matches(i, f) for i in node.items)
-    return any(one(node, f, v, q) for v, q in zip(node.values, node.quoted)) if node.op == ":" or node.key \
+    return any(one(node, f, trim(v, q), q) for v, q in zip(node.values, node.quoted)) if node.op == ":" or node.key \
         or node.field is None else one(node, f, None, False)
 
 
@@ -220,7 +225,7 @@ def meta_entry(t, f):
                     e["scaled"], t.op, [None if n is None else search.scaled(n[0], s[0]) for n, s in zip(numbers, split)]):
                 return True
             continue
-        for v, q, n in zip(t.values, t.quoted, numbers):
+        for v, q, n in zip([trim(v, q) for v, q in zip(t.values, t.quoted)], t.quoted, numbers):
             if v == "*" and not q:                       # the file has this entry
                 return True
             if q or (n is None and not _is_date(v)):

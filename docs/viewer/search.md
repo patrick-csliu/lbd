@@ -149,7 +149,10 @@ part is searched as plain text, so the list still answers. For example:
 - a field that doesn't exist: `valu:power` → "no field 'valu' — did you mean value:?";
 - text where a number or date belongs: `points:many`, `date:yesterday`;
 - a pattern Python can't read: `/run_0[3-/` (the note gives Python's reason);
-- `OR` or `NOT` with nothing on one side, more than 5 levels of brackets.
+- `OR` or `NOT` with nothing on one side, more than 5 levels of brackets;
+- `in:` with a path that isn't a full one (`folder:` finds any part of a path).
+
+Esc closes the suggestions; it never empties the box (its × does).
 
 A colon after something that isn't a field name, as in `12:30`, is plain text without a note.
 

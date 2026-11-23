@@ -1574,7 +1574,8 @@ def create_app(state: AppState) -> FastAPI:
     @app.get("/api/library/preview")
     def library_preview(path: str = Query(...), now: bool = Query(True)):
         """A file's preview: the picture (WebP) with what it is in the X-LBD-Preview header
-        ({source: "chosen" | "automatic", chosen_at, changed_since}); or, without a picture, JSON
+        ({source: "chosen", chosen_at | "automatic", drawn_at; changed_since: the file changed
+        after it was chosen or drawn}); or, without a picture, JSON
         {state: "drawing" | "off" | "error", reason}. Not drawn yet: asked for (`now`: the selected
         file; else after it, as a picture in view)."""
         p = str(state.check_allowed(path))
@@ -1589,7 +1590,7 @@ def create_app(state: AppState) -> FastAPI:
                             headers={"X-LBD-Preview": json.dumps(about), "Cache-Control": "no-store"})
         answer = state.previews.answer(p, now)
         if answer.get("picture"):
-            about = {"source": "automatic", "drawn_at": answer["drawn_at"]}
+            about = {"source": "automatic", "drawn_at": answer["drawn_at"], "changed_since": answer["changed_since"]}
             return Response(content=answer["picture"], media_type="image/webp",
                             headers={"X-LBD-Preview": json.dumps(about), "Cache-Control": "no-store"})
         if answer.get("error"):

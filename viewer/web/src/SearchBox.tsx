@@ -91,7 +91,12 @@ export function SearchBox(props: {
   };
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
     const items = sug?.items ?? [];
-    if (e.key === "Escape" && (sug || sugError)) close();
+    if (e.key === "Escape" && !(sug || sugError)) {
+      // the browser's own Escape empties a search box: a long search is kept (the box's × empties it)
+      e.preventDefault();
+      return;
+    }
+    if (e.key === "Escape") close();
     else if (e.key === "ArrowDown" && !items.length) ask(value, e.currentTarget.selectionStart ?? value.length, 0);
     else if (!items.length) return;
     else if (e.key === "ArrowDown") setActive((a) => (a + 1) % items.length);
