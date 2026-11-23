@@ -346,6 +346,14 @@ existing file is replaced.
   program never sees a half-written file, and a failed save leaves the old file untouched.
 - `compression="gzip"` compresses arrays of 1024 elements or more. It is lossless, and every
   language reads it transparently.
+- **What LBD doesn't know is kept.** A file read and saved again (to the same file or another,
+  also `lbd.open(..., mode="r+")` and `save()`) keeps its `/extra`, groups and datasets other
+  programs put in it, attributes LBD doesn't use, and every saved-view setting (`style_base`
+  included). They are copied from the file the dataset was read from; if that file is gone or
+  changed by then, the save says what it left out.
+- A save that needs a newer **major** format version than the file had (an old file whose data
+  point has a shape becomes 3.0) says so with a warning: programs that read only the old one can
+  no longer open the file.
 
 ### If a save goes wrong
 
@@ -453,7 +461,7 @@ See [Versions and compatibility](../getting-started/concepts.md#versions-and-com
 | `float` | float64 | `float` |
 | `complex` | complex | `complex` |
 | `bool` | int64 0/1 | `int` |
-| NumPy scalar | its type | Python number |
+| NumPy scalar | its type | int64, float64, complex128: a Python number; any other type (`np.int32`, `np.uint64`, `np.float32` …): that NumPy scalar, so saving again keeps the type |
 | list/tuple/array of numbers | array (any number of dimensions) | `numpy.ndarray` |
 | list of `str` | text array | `list[str]` |
 | `dict` | sub-group | `dict` |

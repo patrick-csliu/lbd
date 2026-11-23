@@ -453,6 +453,14 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **`close()` again after a Writer couldn't rename its finished file** says to use
   `lbd.recover`, instead of an `AttributeError`.
 - **The docs say what a crash keeps**: everything written except at most the last half second.
+- **A load and a save keep everything the file had** (Python): `/extra`, groups and datasets other
+  programs put in a file (also in `/meta`), attributes LBD doesn't use, and each metadata entry's
+  type (an int32, a uint64 serial number, a float32 setting: read as that numpy type, written back
+  as it). `lbd.open(..., mode="r+")` and `save()` keep `style_base` (it was dropped, so the figure
+  was drawn with a preset of the same name instead). A save that can't copy them (the file they
+  came from is gone) says what it left out.
+- **A save that raises a file's major format version warns** (an old file with a data point of a
+  shape becomes 3.0, which older LBD can't open).
 
 **Documentation**
 

@@ -209,7 +209,8 @@ def test_files_of_the_old_form_read_to_the_same_model(path):
         assert np.array_equal(a.data, b.data)
     assert _flat_view(old).values["cov"].axes == ["amp", "cov_dim1", "cov_dim2"]    # saved views name these
     assert _flat_view(new).values["cov"].axes == ["amp", "cov[1]", "cov[2]"]
-    old.save(path)                                                   # written again: the new form
+    with pytest.warns(lbd.LBDWarning, match=r"saved as LBD format 3\.0 \(it was 2\.1\)"):
+        old.save(path)                                               # written again: the new form
     with h5py.File(path, "r") as f:
         assert f.attrs["lbd_version"] == "3.0" and list(f["axes"]) == ["amp"]
 

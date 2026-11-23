@@ -63,6 +63,8 @@ from .io import (
     _raise_version_for_labels,
     _warn,
     _write_meta,
+    _rewrite_meta,
+    _write_plot,
     clear_superblock_flags,
     load,
     new_uuid7,
@@ -899,21 +901,14 @@ class Writer:
         masks of values measured completely. Returns the values not measured everywhere."""
         d = self._d
         missing: List[str] = []
+        base_json = None if d.style_base is None else _style_json(d.style_base, "style_base")
+        viewed = any(x is not None for x in (plot_json, style_json, style_name, base_json))
         with h5py.File(self.writing_path, "r+", locking=False) as f:
             f.attrs["title"] = d.title
             f.attrs["description"] = d.description
-            del f["meta"]
-            _write_meta(f.create_group("meta"), d.meta, "meta")
-            base_json = None if d.style_base is None else _style_json(d.style_base, "style_base")
-            if plot_json is not None or style_json is not None or style_name is not None or base_json is not None:
-                g = f.create_group("plot")
-                for key, val in (("spec", plot_json), ("style", style_json), ("style_name", style_name),
-                                 ("style_base", base_json)):
-                    if val is not None:
-                        g.attrs[key] = val
-                mpl = _matplotlib_version()
-                if mpl:
-                    g.attrs["matplotlib"] = mpl
+            _rewrite_meta(f, d.meta)
+            _write_plot(f, plot_json, style_json, style_name, base_json, _matplotlib_version() if viewed else None,
+                        d._plot_extras)
             if _has_labels(d.labels):          # labels set while measuring: written with their own time
                 _raise_version_for_labels(f, self.writing_path)
                 d.lbd_version = _attr_str(f, "lbd_version", "", self.writing_path)

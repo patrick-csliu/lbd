@@ -34,7 +34,8 @@ from .io import (
     _matplotlib_version,
     _open,
     _plot_json,
-    _write_plot_extras,
+    _rewrite_meta,
+    _write_plot,
     _read_structure,
     _reading,
     _same_target,
@@ -308,26 +309,17 @@ def save_in_place(d: Dataset) -> Path:
     plot_json = None if d.plot is None else _plot_json(d.plot, "plot", d._plot_unknown)
     style_json = None if d.style is None else _style_json(d.style, "style")
     style_name = None if d.style_name is None else _check_style_name(d.style_name)
+    base_json = None if d.style_base is None else _style_json(d.style_base, "style_base")
     with h5py.File(f"lbd-meta-check-{id(d)}", "w", driver="core", backing_store=False) as scratch:
         _write_meta(scratch.create_group("meta"), d.meta, "meta")      # refused before anything changes
+    viewed = any(x is not None for x in (plot_json, style_json, style_name, base_json))
+    mpl = (_matplotlib_version() or d.matplotlib) if viewed else None
 
     def rewrite(f: h5py.File) -> None:
         f.attrs["title"] = d.title
         f.attrs["description"] = d.description
-        if "meta" in f:
-            del f["meta"]
-        _write_meta(f.create_group("meta"), d.meta, "meta")
-        if "plot" in f:
-            del f["plot"]
-        if plot_json is not None or style_json is not None or style_name is not None:
-            g = f.create_group("plot")
-            for key, val in (("spec", plot_json), ("style", style_json), ("style_name", style_name)):
-                if val is not None:
-                    g.attrs[key] = val
-            mpl = _matplotlib_version() or d.matplotlib
-            if mpl:
-                g.attrs["matplotlib"] = mpl
-            _write_plot_extras(g, d._plot_extras)
+        _rewrite_meta(f, d.meta)                    # datasets another program put in /meta stay
+        _write_plot(f, plot_json, style_json, style_name, base_json, mpl, d._plot_extras)
         if _has_labels(d.labels):
             _raise_version_for_labels(f, source.path)
             d.lbd_version = _attr_str(f, "lbd_version", "", source.path)

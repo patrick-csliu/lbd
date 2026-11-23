@@ -474,6 +474,10 @@ class Dataset:
         self._room: Dict[Any, np.ndarray] = {}     # buffers with room for arrays that grow (groups.grown)
         self._lookups: Dict[str, Any] = {}         # each group level's points by coordinate (groups.lookup)
         self._source: Any = None                    # lbd.open: the file its values are read from (lazy._Source)
+        # The parts of the file it was read from that this LBD doesn't know (/extra, other groups,
+        # attributes): written back by a save (plan 23, F-102; rule 4). None for a new dataset.
+        self._kept: Optional[Dict[str, Any]] = None
+        self._file_version: Optional[str] = None    # the format version of the file it was read from / saved to
 
     @property
     def id(self) -> Optional[str]:
@@ -1334,8 +1338,9 @@ class Dataset:
                 f.attrs["id"] = ident
                 if parent is not None:
                     f.attrs["parent_id"] = parent
+                _write_kept(f, self, path)
                 if left:                                   # their text, so nothing is lost
-                    g = f.require_group("extra").create_group("not_saved")
+                    g = f.require_group("extra").require_group("not_saved")
                     for item in left:
                         g.attrs[item.where.replace("/", ".")] = f"{item.value}  ({item.reason})"
             _replace(tmp, path)
@@ -1346,6 +1351,7 @@ class Dataset:
             _warn(f"{path.name} was saved without {', '.join(i.where for i in left)}: "
                   + "; ".join(i.reason if i.reason.startswith(i.where) else f"{i.where}: {i.reason}" for i in left)
                   + ". What they held is in the file's /extra/not_saved; fix them and save again.")
+        _warn_major_raised(self, path)
         report = SaveReport(path)
         report.left_out = left
         if self._source is not None:               # a copy of an opened file: this one stays as it is
@@ -1610,19 +1616,9 @@ class Dataset:
 
         _write_meta(f.create_group("meta"), self.meta if meta is None else meta, "meta")
 
-        if plot_json is not None or style_json is not None or style_name is not None or self.style_base is not None:
-            g_plot = f.create_group("plot")
-            if plot_json is not None:
-                g_plot.attrs["spec"] = plot_json
-            if style_json is not None:
-                g_plot.attrs["style"] = style_json
-            if style_name is not None:
-                g_plot.attrs["style_name"] = style_name
-            if self.style_base is not None:
-                g_plot.attrs["style_base"] = _style_json(self.style_base, "style_base")
-            if mpl:
-                g_plot.attrs["matplotlib"] = mpl
-            _write_plot_extras(g_plot, self._plot_extras)
+        _write_plot(f, plot_json, style_json, style_name,
+                    None if self.style_base is None else _style_json(self.style_base, "style_base"), mpl,
+                    self._plot_extras)
 
         _labels.write(f, self._labels)
 
@@ -2226,6 +2222,7 @@ def _read_structure(f: h5py.File, path: Path, writing: bool) -> tuple:
     _resolve_dims(d, described, path)
     if writing:                     # a growing axis, a group's levels and their values may be caught mid-write
         _same_lengths(d, described)
+    d._kept = _read_kept(f, path, writing)
     return d, described
 
 
@@ -2316,7 +2313,7 @@ def _read_header(f: h5py.File, path: Path) -> Dataset:
             _warn(f"{path.name}: its {attr} {text!r} is not a UUID; reading it without one")
             text = ""
         setattr(d, "_" + attr, text.lower() or None)
-    d.lbd_version = ver
+    d.lbd_version = d._file_version = ver
     d.path = path
     if "meta" in f:
         d._meta = Meta._unchecked(_read_meta(f["meta"], path, "/meta"))
@@ -3236,7 +3233,11 @@ def _meta_array(arr: np.ndarray, where: str) -> np.ndarray:
 def _read_meta(group: h5py.Group, path: Path, where: str) -> Dict[str, Any]:
     out: Dict[str, Any] = {}
     for key, val in group.attrs.items():
-        out[key] = _attr_to_python(val, path)
+        if isinstance(val, h5py.Empty):
+            _warn(f"{path.name}: {where}/{key} has no value (an empty HDF5 attribute); it is skipped (and kept in "
+                  "the file by a save)")
+            continue
+        out[key] = _meta_value(val, path)
     for key, sub in group.items():
         if isinstance(sub, h5py.Group):
             if key in out:
@@ -3245,6 +3246,20 @@ def _read_meta(group: h5py.Group, path: Path, where: str) -> Dict[str, Any]:
         else:
             _warn(f"{path.name}: {where}/{key} is a dataset; LBD metadata are attributes, so it is skipped")
     return out
+
+
+_PLAIN_NUMBERS = (np.dtype(np.int64), np.dtype(np.float64), np.dtype(np.complex128))
+
+
+def _meta_value(val: Any, path: Path) -> Any:
+    """A metadata entry as read: text as `str`, numbers stored as int64, float64 or complex128 as
+    Python numbers, and numbers of every other type as that numpy type (`np.int32(5)`,
+    `np.uint64(…)`, `np.float32(0.1)`), so a save writes back the type it had (F-104)."""
+    if isinstance(val, np.ndarray) and val.ndim == 0 and val.dtype.kind in "iufc":
+        val = val[()]
+    if isinstance(val, np.generic) and val.dtype.kind in "iufc" and val.dtype not in _PLAIN_NUMBERS:
+        return val
+    return _attr_to_python(val, path)
 
 
 def _decode(b: bytes, path: Optional[Path]) -> str:
@@ -3305,6 +3320,187 @@ def _attr_json(obj: h5py.Group, key: str, path: Path) -> Optional[Dict[str, Any]
 
 
 PLOT_ATTRS = ("spec", "style", "style_name", "style_base", "matplotlib")   # the /plot attributes this LBD knows
+
+
+def _write_plot(f: h5py.File, plot_json: Optional[str], style_json: Optional[str], style_name: Optional[str],
+                base_json: Optional[str], mpl: Optional[str], extras: Mapping[str, Any]) -> None:
+    """The saved view (`/plot`, spec §1.5) as checked JSON texts, replacing one the file has: every
+    attribute it knows, and those it doesn't (`extras`, as read). Nothing to write: no /plot. One
+    function for every writer (`save`, a save in place, the Writer's finish): F-101."""
+    if "plot" in f:
+        del f["plot"]
+    if plot_json is None and style_json is None and style_name is None and base_json is None and not extras:
+        return
+    g = f.create_group("plot")
+    for key, val in (("spec", plot_json), ("style", style_json), ("style_name", style_name), ("style_base", base_json)):
+        if val is not None:
+            g.attrs[key] = val
+    if mpl:
+        g.attrs["matplotlib"] = mpl
+    _write_plot_extras(g, extras)
+
+
+def _rewrite_meta(f: h5py.File, meta: Mapping[str, Any]) -> None:
+    """`/meta` of an existing file written again from `meta`, keeping the datasets in it (not LBD
+    metadata, which are attributes; another program's, F-102) and its attributes without a
+    value. Used by a save in place and the Writer's finish."""
+    old = f.get("meta")
+    datasets: List[str] = []
+    empty: List[Tuple[str, str]] = []
+    if isinstance(old, h5py.Group):
+        def look(name: str, obj: Any) -> None:
+            if isinstance(obj, h5py.Dataset):
+                datasets.append(name)
+        old.visititems(look)
+        for where, grp in [("", old)] + [(n, old[n]) for n in _subgroups(old)]:
+            empty += [(where, k) for k in grp.attrs if isinstance(grp.attrs[k], h5py.Empty)]
+        if "meta.lbd-old" in f:                     # left by a program that stopped here
+            del f["meta.lbd-old"]
+        f.move("meta", "meta.lbd-old")              # a '.' is in no LBD name
+    elif old is not None:
+        del f["meta"]
+    _write_meta(f.create_group("meta"), meta, "meta")
+    if isinstance(old, h5py.Group):
+        for name in datasets:
+            parent = name.rpartition("/")[0]
+            if not parent or f"meta/{parent}" in f:    # else its metadata group was removed
+                f.move(f"meta.lbd-old/{name}", f"meta/{name}")
+        for where, key in empty:
+            grp = f["meta"] if not where else f.get(f"meta/{where}")
+            if grp is not None and key not in grp.attrs:
+                src = f["meta.lbd-old"] if not where else f[f"meta.lbd-old/{where}"]
+                grp.attrs.create(key, h5py.Empty(src.attrs.get_id(key).dtype))
+        del f["meta.lbd-old"]
+
+
+def _subgroups(g: h5py.Group) -> List[str]:
+    out: List[str] = []
+    g.visititems(lambda n, o: out.append(n) if isinstance(o, h5py.Group) else None)
+    return out
+
+
+# What LBD knows in a file (spec §1): a save keeps everything else as it was (F-102, rule 4).
+_KNOWN_ROOT_ATTRS = frozenset({"lbd_format", "lbd_version", "title", "description", "created", "writer", "id",
+                               "parent_id"})
+_KNOWN_ROOT_PARTS = frozenset({"axes", "values", "meta", "measured", "plot", "labels"})
+_KNOWN_AXIS_ATTRS = frozenset({"unit", "label", "elements", "role"})
+_KNOWN_VALUE_ATTRS = frozenset({"unit", "label", "axes", "lbd_bool", "categories", "point_shape", "point_elements",
+                                "point_labels"})
+
+
+def _read_kept(f: h5py.File, path: Path, writing: bool) -> Dict[str, Any]:
+    """The parts of a file this LBD doesn't know, for a save to write back: attributes it doesn't
+    know (read: they are small), and the paths of groups and datasets (`/extra`, another
+    program's group, datasets in `/meta`), copied from the file when it is saved."""
+    attrs: Dict[str, Dict[str, Any]] = {}
+
+    def take(obj: Any, where: str, known: Any) -> None:
+        got = {}
+        for k in obj.attrs:
+            if known(k, obj):
+                continue
+            try:
+                got[k] = (obj.attrs[k], obj.attrs.get_id(k).dtype)
+            except (OSError, TypeError, ValueError) as e:
+                _warn(f"{path.name}: the attribute '{k}' of {obj.name} can't be read ({e}); a save leaves it out")
+        if got:
+            attrs[where] = got
+
+    take(f, "/", lambda k, o: k in _KNOWN_ROOT_ATTRS)
+    for name, obj in f["axes"].items():
+        if isinstance(obj, h5py.Group):
+            take(obj, f"axes/{name}", lambda k, o: k == "order")
+            for a, sub in obj.items():
+                if isinstance(sub, h5py.Dataset):
+                    take(sub, f"axes/{name}/{a}", lambda k, o: a.endswith("._parent") is False and k in _KNOWN_AXIS_ATTRS)
+        elif isinstance(obj, h5py.Dataset):
+            take(obj, f"axes/{name}", lambda k, o: k in _KNOWN_AXIS_ATTRS)
+    for name, obj in f["values"].items():
+        if isinstance(obj, h5py.Dataset):
+            take(obj, f"values/{name}", lambda k, o: k in _KNOWN_VALUE_ATTRS)
+    objects = [name for name in f if name not in _KNOWN_ROOT_PARTS]
+    meta = f.get("meta")
+    if isinstance(meta, h5py.Group):
+        meta.visititems(lambda n, o: objects.append(f"meta/{n}") if isinstance(o, h5py.Dataset) else None)
+        for where, grp in [("meta", meta)] + [(f"meta/{n}", meta[n]) for n in _subgroups(meta)]:
+            take(grp, where, lambda k, o: not isinstance(o.attrs[k], h5py.Empty))
+    raw = f.attrs.get("id")
+    return {"attrs": attrs, "objects": objects, "source": path, "writing": writing,
+            "id": raw.decode("utf-8", "replace") if isinstance(raw, bytes) else None if raw is None else str(raw)}
+
+
+def _write_kept(f: h5py.File, d: "Dataset", target: Path) -> None:
+    """Write back what `_read_kept` found: each attribute on its object, if the object is still
+    there and LBD didn't write that attribute; each group or dataset copied from the file it was
+    read from. What can't be copied (that file is gone or changed) is said, never dropped
+    silently."""
+    kept = d._kept
+    if not kept:
+        return
+    for where, items in kept["attrs"].items():
+        obj = f if where == "/" else f.get(where)
+        if obj is None:                             # the value, axis or metadata group was removed
+            continue
+        for k, (val, dtype) in items.items():
+            if k not in obj.attrs:
+                obj.attrs.create(k, val, dtype=dtype)
+    wanted = [o for o in kept["objects"] if o not in f and (o.count("/") == 0 or o.rpartition("/")[0] in f)]
+    if not wanted:
+        return
+    source = Path(kept["source"])
+
+    def copy(src: h5py.File) -> List[str]:
+        raw = src.attrs.get("id")
+        now = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else None if raw is None else str(raw)
+        if now != kept["id"]:
+            raise _Changed()
+        lost = []
+        for o in wanted:
+            if o not in src:
+                lost.append(o)
+                continue
+            parent, _, name = o.rpartition("/")
+            src.copy(src[o], f[parent] if parent else f, name=name)
+        return lost
+
+    why = "changed since it was read"
+    try:
+        if d._source is not None and not d._source.closed:
+            lost = d._source.run(copy)
+        elif not source.exists():
+            lost, why = wanted, "is gone"
+        else:
+            with _open(source, "r", swmr=kept["writing"]) as src:
+                lost = copy(src)
+    except _Changed:
+        lost = wanted
+    except (OSError, RuntimeError, LBDError) as e:
+        lost, why = wanted, f"can't be read ({e})"
+    if lost:
+        _warn(f"{target.name} was saved without {_listing(['/' + o for o in lost])}: the file they were read from "
+              f"({source}) {why}. Save from a dataset read from that file again to keep them")
+
+
+class _Changed(Exception):
+    """The file a dataset was read from is now another file (another id)."""
+
+
+def _listing(items: List[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def _warn_major_raised(d: "Dataset", path: Path) -> None:
+    """A save that raises the file's major format version says so once (F-116): programs that
+    read only the old major version can no longer open the file."""
+    old, new = d._file_version, d.lbd_version
+    try:
+        raised = old is not None and int(new.split(".")[0]) > int(old.split(".")[0])
+    except ValueError:
+        raised = False
+    if raised:
+        _warn(f"{path.name} is saved as LBD format {new} (it was {old}), which its content now needs; programs that "
+              f"read only format {old.split('.')[0]}.x (older LBD versions among them) can no longer open it")
+    d._file_version = new
 
 
 def _write_plot_extras(g: h5py.Group, extras: Mapping[str, Any]) -> None:
