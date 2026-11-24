@@ -721,10 +721,19 @@ classdef Dataset < handle
                 parent = id;
                 id = lbd_uuid7();
             end
+            why = lbd_cant_write(path, 0, []);       % a read-only file: refused before anything is written
+            if ~isempty(why), throw(why); end
             tmp = path + ".tmp-" + string(feature('getpid'));
             try
                 obj.writeFile(tmp, opts.Compression, id, parent);
                 lbd_force_to_disk(tmp);         % on the disk before it replaces the old file (spec 7.1)
+            catch err
+                if isfile(tmp), delete(tmp); end
+                why = lbd_cant_write(path, obj.dataBytes(), err);    % a full disk, a read-only folder
+                if isempty(why), rethrow(err); end
+                throw(why.addCause(err));
+            end
+            try
                 % On Windows the file can't be replaced while another program has it open, even
                 % for a moment (LBD Viewer reading the new version, a sync client, an antivirus
                 % scan): try again for up to 3 s.
@@ -733,8 +742,12 @@ classdef Dataset < handle
                     [ok, msg] = movefile(tmp, path, 'f');
                     if ok, break; end
                     if ~ispc || toc(started) > 3
-                        error('lbd:write', ['can''t write %s: %s. If another program has it open ' ...
-                            '(e.g. LBD Viewer or a sync client), close it there and save again.'], path, msg);
+                        why = lbd_cant_write(path, 0, MException('lbd:write', '%s', msg), false);
+                        if isempty(why)
+                            [~, n, e] = fileparts(path);
+                            why = MException('lbd:write', '%s', sprintf('couldn''t write %s: %s. Nothing was replaced.', n + e, msg));
+                        end
+                        throw(why);
                     end
                     pause(0.05);
                 end
@@ -2109,6 +2122,18 @@ classdef Dataset < handle
             for i = 1:numel(vnames)
                 if isempty(obj.Values.(vnames{i}).Data) && prod(obj.Values.(vnames{i}).Shape) > 0
                     error('lbd:invalid', 'value "%s" was not loaded; load the file fully to re-save it', vnames{i});
+                end
+            end
+        end
+
+        function n = dataBytes(obj)
+            %DATABYTES  The bytes of the data in memory: about what a save needs on the disk.
+            n = 0;
+            for kind = ["Axes" "Values"]
+                for name = string(fieldnames(obj.(kind)))'
+                    x = obj.(kind).(name).Data; %#ok<NASGU>
+                    w = whos('x');
+                    n = n + w.bytes;
                 end
             end
         end

@@ -99,8 +99,10 @@ classdef Writer < handle
             obj.Mode = opts.Mode;
             obj.checkFree(opts.Mode);
             if lbd_on_network_share(path)
-                warning('lbd:networkShare', ['the folder of %s is on a network share; writing while measuring is ' ...
-                    'not tested there yet. Measure into a local folder if you see problems.'], path);
+                folder = fileparts(path);
+                if strlength(folder) == 0, folder = string(pwd); end
+                warning('lbd:networkShare', '%s', folder + " is on a network share: measuring there is not tested and " + ...
+                    "a dropped connection can damage the file; measure into a local folder and copy it afterwards.");
             end
             obj.D = lbd.Dataset(opts.Title, opts.Description, Created=opts.Created);
             obj.D.LiveWriting = true;
@@ -188,7 +190,14 @@ classdef Writer < handle
             obj.D.setIdentity(lbd_uuid7(), created, "matlab lbd " + v.package);
             fapl = H5P.create('H5P_FILE_ACCESS');
             H5P.set_libver_bounds(fapl, 'H5F_LIBVER_V110', 'H5F_LIBVER_V110');   % the 1.10 format: SWMR needs it, every HDF5 since reads it
-            fid = H5F.create(obj.WritingPath, 'H5F_ACC_EXCL', 'H5P_DEFAULT', fapl);
+            try
+                fid = H5F.create(obj.WritingPath, 'H5F_ACC_EXCL', 'H5P_DEFAULT', fapl);
+            catch err
+                H5P.close(fapl);
+                why = lbd_cant_write(obj.WritingPath, obj.neededBytes(), err);   % a read-only folder, a full disk
+                if isempty(why), rethrow(err); end
+                throw(why.addCause(err));
+            end
             H5P.close(fapl);
             try
                 obj.takeGuard();                % at once: from now on it reads "measuring"
@@ -297,7 +306,11 @@ classdef Writer < handle
             catch err
                 obj.releaseGuard();
                 obj.State = "stopped";
-                rethrow(err);
+                why = lbd_cant_write(obj.WritingPath, 1024^2, err);   % a full disk
+                if isempty(why), rethrow(err); end
+                why = MException(why.identifier, '%s', why.message + " The measurement is in " + ...
+                    obj.WritingPath + "; lbd.recover makes it an .lbd file.");
+                throw(why.addCause(err));
             end
             obj.releaseGuard();
             if ~isempty(missing) && ~opts.Stopped
@@ -618,11 +631,29 @@ classdef Writer < handle
 
         function raiseFailure(obj)
             if isempty(obj.Failure), return; end
-            err = MException('lbd:write', ['writing %s failed: %s. What was written before is in %s; ' ...
-                'lbd.recover makes it an .lbd file once this Writer is closed'], ...
-                obj.WritingPath, obj.Failure.message, obj.WritingPath);
+            why = lbd_cant_write(obj.WritingPath, obj.neededBytes(), obj.Failure);   % a full disk
+            if isempty(why)
+                err = MException('lbd:write', ['writing %s failed: %s. What was written before is in %s; ' ...
+                    'lbd.recover makes it an .lbd file once this Writer is closed'], ...
+                    obj.WritingPath, obj.Failure.message, obj.WritingPath);
+            else
+                err = MException(why.identifier, '%s', why.message + " What was written before is in " + ...
+                    obj.WritingPath + "; lbd.recover makes it an .lbd file once this Writer is closed.");
+            end
             err = err.addCause(obj.Failure);
             throw(err);
+        end
+
+        function n = neededBytes(obj)
+            % About the bytes the whole file needs: every value at its full size (a growing axis
+            % counts as it is now), and at least 1 MiB.
+            n = 1024^2;
+            bytes = struct('float64', 8, 'float32', 4, 'complex128', 16, 'complex64', 8, 'int64', 8, 'uint64', 8, ...
+                'int32', 4, 'uint32', 4, 'int16', 2, 'uint16', 2, 'int8', 1, 'uint8', 1, 'bool', 1);
+            for name = string(fieldnames(obj.D.Values))'
+                v = obj.D.Values.(name);
+                if isfield(bytes, v.Dtype), n = n + prod(v.Shape) * bytes.(v.Dtype); end
+            end
         end
 
         function takeGuard(obj)

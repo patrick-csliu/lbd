@@ -120,5 +120,58 @@ end
             @test writing_status(p) == "stopped"
             @test LBD.load(p * ".writing"; quiet=true)["y"].data[1] == 4.5
         end
+
+        @testset "B7: a full disk, a read-only or held file, a network share: the words of every LBD" begin
+            p = joinpath(dir, "ro.lbd")
+            d = safety_sweep()
+            LBD.save(p, d)
+            before = read(p)
+            chmod(p, 0o444)
+            try
+                d.title = "changed"
+                e = try LBD.save(p, d); nothing catch x; x end
+                @test e isa LBDError && e.msg == "couldn't write ro.lbd: it is read-only. Nothing was replaced."
+                @test read(p) == before && isempty(filter(startswith("ro.lbd.tmp-"), readdir(dir)))
+            finally
+                chmod(p, 0o644)
+            end
+            full = LBD.cant_write(joinpath(dir, "full.lbd"), 1e18, ErrorException("HDF5 said no"))
+            @test full isa LBDError && startswith(full.msg, "couldn't write full.lbd: the disk is full (") &&
+                  endswith(full.msg, " free; 1000000 TB needed). Nothing was replaced.")
+            @test LBD.cant_write(joinpath(dir, "fine.lbd"), 10, ErrorException("other")) === nothing
+            @test LBD.bytes_text(1.234e9) == "1.2 GB" && LBD.bytes_text(512) == "512 bytes"
+            if !Sys.iswindows()                         # a read-only folder (Windows doesn't keep folders read-only)
+                ro = joinpath(dir, "rofolder")
+                mkdir(ro)
+                chmod(ro, 0o555)
+                try
+                    e = try LBD.save(joinpath(ro, "a.lbd"), d); nothing catch x; x end
+                    @test e isa LBDError && e.msg == "couldn't write a.lbd: the folder $ro is read-only. Nothing was replaced."
+                finally
+                    chmod(ro, 0o755)
+                end
+            end
+            if Sys.iswindows()                          # held: Windows refuses to replace a file another program has open
+                h = joinpath(dir, "held.lbd")
+                LBD.save(h, d)
+                script = "\$f = [IO.File]::Open('$h', 'Open', 'Read', 'None'); [Console]::Out.WriteLine('held'); Start-Sleep 60"
+                holder = open(`powershell -NoProfile -Command $script`)
+                try
+                    @test readline(holder) == "held"
+                    e = try LBD.save(h, d); nothing catch x; x end
+                    @test e isa LBDError && startswith(e.msg, "couldn't write held.lbd: it is open in ") &&
+                          endswith(e.msg, "; close it there and save again.")
+                finally
+                    kill(holder)
+                end
+            end
+            # a network share on every system: the mount table given here (the file systems LBD Viewer knows)
+            mounts = ["/" => "ext4", "/mnt/nas" => "nfs4", "/Volumes/share" => "smbfs", "/home" => "ext4"]
+            @test LBD.on_network_share("/mnt/nas/data", mounts)
+            @test LBD.on_network_share("/Volumes/share", mounts)
+            @test !LBD.on_network_share("/home/me", mounts)
+            @test !LBD.on_network_share("/mnt/nasty", mounts)
+            @test !LBD.on_network_share(dir)
+        end
     end
 end

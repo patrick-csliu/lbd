@@ -1128,7 +1128,9 @@ save; kept when `d` is saved again to the same file (also after `load`); a new o
 saved to another file, with the old one kept as `d.parent_id` ("made from"). A file copied by
 the file system keeps its id, so LBD Viewer recognises the same measurement in two places.
 On Windows a file another program keeps open (e.g. LBD Viewer reading it, a sync client) can't
-be replaced: `save` waits up to $(REPLACE_WAIT) s for it, then throws an `IOError` naming the file.
+be replaced: `save` waits up to $(REPLACE_WAIT) s for it, then throws an `LBDError` naming the
+program ("couldn't write sweep.lbd: it is open in …"). A read-only file, a read-only folder and a
+full disk are said as such (`LBDError`), and nothing is replaced.
 """
 # `LBD.save(d)`: a dataset opened with `LBD.open(path; mode="r+")`: its description, metadata
 # and saved view rewritten in the file (the data is already there).
@@ -1174,6 +1176,8 @@ function save(path::AbstractString, d::Dataset; compression::Bool=false, dry_run
     elseif d.path !== nothing && !same_file(d.path, path)
         new_id!(d)                       # saved as another file: a new measurement made from this one
     end
+    why = cant_write(path, 0, nothing)            # a read-only file: refused before anything is written
+    why === nothing || throw(why)
     tmp = "$path.tmp-$(getpid())"
     try
         h5open(tmp, "w") do f
@@ -1189,9 +1193,12 @@ function save(path::AbstractString, d::Dataset; compression::Bool=false, dry_run
             end
         end
         replace_file(tmp, path)
-    catch
+    catch e
         d.id, d.parent_id = before       # not saved: the dataset stays as it was
-        rethrow()
+        e isa LBDError && rethrow()      # LBD's own words (the data, the rename) as they are
+        isfile(tmp) && rm(tmp)
+        why = cant_write(path, data_bytes(d), e)     # a full disk, a read-only folder
+        why === nothing ? rethrow() : throw(why)
     finally
         isfile(tmp) && rm(tmp)
     end
@@ -1213,12 +1220,24 @@ function replace_file(tmp::AbstractString, path::AbstractString)
             force_folder(path)
             return
         catch e
-            (e isa Base.IOError && Sys.iswindows()) || rethrow()
-            time() > deadline && throw(Base.IOError("can't write $path: another program kept it open " *
-                "for $(REPLACE_WAIT) s (e.g. LBD Viewer or a sync client). Close it there and save again", e.code))
+            e isa Base.IOError || rethrow()
+            if !Sys.iswindows() || time() > deadline
+                why = cant_write(path, 0, e; folder_also=false)       # read-only, or held open
+                throw(why === nothing ? LBDError("couldn't write $(basename(path)): $(sprint(showerror, e)). " *
+                                                 "Nothing was replaced.") : why)
+            end
             sleep(0.05)
         end
     end
+end
+
+"The bytes of the data in memory: about what a save needs on the disk."
+function data_bytes(d::Dataset)
+    n = 0
+    for x in Iterators.flatten((values(d.axes), values(d.values)))
+        x.data isa AbstractArray && isbitstype(eltype(x.data)) && (n += length(x.data) * sizeof(eltype(x.data)))
+    end
+    return n
 end
 
 function write_file(f, d::Dataset, compression::Bool; meta=d.meta,

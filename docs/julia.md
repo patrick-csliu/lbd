@@ -230,6 +230,11 @@ measurement on purpose.
 - A path not ending in `.lbd` logs a warning.
 - An existing file is replaced. The file is written under a temporary name and renamed, so a
   failed save leaves an existing file untouched.
+- When the file can't be written, the `LBDError` says why in plain words: the file (or its
+  folder) is read-only ("couldn't write sweep.lbd: it is read-only. Nothing was replaced."), the
+  disk is full (with how much is free and needed), or another program has it open (Windows:
+  `save` waits a moment first, then names the program). A read-only file is refused before
+  anything is written.
 
 **Throws** `LBDError` if:
 - meta contains something that can't be stored,
@@ -322,6 +327,10 @@ computer, or none: the file may still be measured there (it was synced here), an
 would travel back through the sync. Only the computer that measured removes it. LBD never judges
 this by the heartbeat file's time (a sync tool may deliver it late, and clocks differ), so remove
 such a file by hand once you know its measurement stopped.
+
+`recover` checks first that the disk has room for a whole copy, and says so when it hasn't.
+The Writer warns when its folder is on a network share (on every system): measure into a local
+folder and copy it afterwards.
 
 A program stopped while its Writer was finishing the file leaves it marked "open for writing",
 which HDF5 refuses to read. `LBD.load` then says so, and `recover` clears that mark first (as

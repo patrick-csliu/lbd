@@ -395,6 +395,15 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   the old `name.lbd` is no longer removed at the start; the finished measurement replaces it in
   one step, as in Python. A crash or a kill while measuring leaves the old file as it was, beside
   the `.writing` file.
+- **MATLAB and Julia say why a file couldn't be written** (the same words in every language):
+  "couldn't write sweep.lbd: the disk is full (… free; … needed)", "… it is read-only" (or "the
+  folder … is read-only"), "… it is open in <program>; close it there and save again", each ending
+  "Nothing was replaced." (MATLAB `lbd:diskFull`, `lbd:readOnly`, `lbd:held`; Julia `LBDError`,
+  where `save` threw an `IOError` for a held file before). A read-only file is refused before
+  anything is written, on every system. `recover` says first when the disk has no room for a whole
+  copy.
+- **MATLAB and Julia warn about a network share on every system** (Linux and macOS too: an NFS,
+  SMB, … mount), with the new words: measure into a local folder and copy it afterwards.
 
 **Library search, GitHub style** (plan 22)
 

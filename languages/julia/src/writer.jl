@@ -117,13 +117,123 @@ function restart_manager(path::AbstractString)::String
     end
 end
 
-"""Whether `folder` is on a network share (Windows: a UNC path or a remote drive)."""
-function on_network_share(folder::AbstractString)::Bool
-    Sys.iswindows() || return false
-    p = abspath(folder)
-    startswith(p, "\\\\") && return true
-    root = vcat(transcode(UInt16, p[1:3]), UInt16(0))
-    return ccall((:GetDriveTypeW, "kernel32"), stdcall, UInt32, (Ptr{UInt16},), root) == 4    # DRIVE_REMOTE
+# As LBD Viewer's library_watch.NETWORK_FILE_SYSTEMS.
+const NETWORK_FILE_SYSTEMS = Set(["nfs", "nfs4", "cifs", "smb3", "smbfs", "afpfs", "webdav", "davfs", "fuse.davfs2",
+    "sshfs", "fuse.sshfs", "afs", "9p", "ncpfs", "ceph", "fuse.ceph", "glusterfs", "fuse.glusterfs", "lustre",
+    "fuse.rclone"])
+
+"""
+Whether `folder` is on a network share: on Windows a UNC path or a remote drive; on Linux and
+macOS a mount of a network file system (NFS, SMB, …; the list LBD Viewer uses). Only for a
+warning: never fails (unknown: false). `mounts`: the mount table (mount point => file system),
+given by the tests.
+"""
+function on_network_share(folder::AbstractString, mounts=nothing)::Bool
+    try
+        if Sys.iswindows() && mounts === nothing
+            p = abspath(folder)
+            startswith(p, "\\\\") && return true
+            root = vcat(transcode(UInt16, p[1:3]), UInt16(0))
+            return ccall((:GetDriveTypeW, "kernel32"), stdcall, UInt32, (Ptr{UInt16},), root) == 4    # DRIVE_REMOTE
+        end
+        p = startswith(folder, "/") ? String(folder) : abspath(folder)
+        best, fs = "", ""
+        for (point, kind) in (mounts === nothing ? mount_table() : mounts)
+            inside = point == "/" || p == point || startswith(p, rstrip(point, '/') * "/")
+            if inside && length(point) > length(best)
+                best, fs = point, lowercase(kind)
+            end
+        end
+        return fs in NETWORK_FILE_SYSTEMS
+    catch
+        return false
+    end
+end
+
+# (mount point, file system) of every mount: /proc/mounts on Linux, `mount` on macOS.
+function mount_table()
+    mounts = Pair{String,String}[]
+    if Sys.isapple()
+        for line in eachline(`/sbin/mount`)       # "//user@nas/share on /Volumes/share (smbfs, …)"
+            (occursin(" on ", line) && occursin(" (", line)) || continue
+            rest = split(line, " on "; limit=2)[2]
+            at = findlast(" (", rest)
+            kind = strip(split(rest[last(at)+1:end], ",")[1], [' ', ')'])
+            push!(mounts, String(rest[1:first(at)-1]) => String(kind))
+        end
+    else
+        for line in eachline("/proc/mounts")
+            parts = split(line)
+            length(parts) >= 3 && push!(mounts, replace(parts[2], "\\040" => " ") => String(parts[3]))
+        end
+    end
+    return mounts
+end
+
+"`n` bytes as text, e.g. \"1.2 GB\"."
+function bytes_text(n::Real)
+    units = ("bytes", "kB", "MB", "GB", "TB")
+    k, x = 1, Float64(n)
+    while x >= 1000 && k < length(units)
+        x /= 1000
+        k += 1
+    end
+    k == 1 && return "$(round(Int, x)) bytes"
+    return x < 10 ? "$(round(x; digits=1)) $(units[k])" : "$(round(Int, x)) $(units[k])"
+end
+
+"Whether a file can be made in `folder` (an empty one, removed at once)."
+function can_make_file_in(folder)
+    try
+        p, io = mktemp(folder)
+        close(io)
+        rm(p)
+        return true
+    catch
+        return false
+    end
+end
+
+"""
+Why `path` couldn't be written, in the words every LBD uses (tests/crosslang/README.md, "File
+safety"): the disk is full, the file or its folder is read-only, or another program has it open.
+An `LBDError` to throw, or `nothing` when none of these is why. `needed`: the bytes the write
+needs, as far as known. `cause`: the error met, or `nothing` when asked before anything is
+written (then only a read-only file is looked for). `folder_also=false` after a rename failed
+(the new file was written, so the folder isn't why): then a file that isn't read-only is held by
+another program (Windows; elsewhere `nothing`).
+"""
+function cant_write(path::AbstractString, needed::Real, cause; folder_also::Bool=true)
+    name = basename(path)
+    folder = dirname(abspath(path))
+    isfile(path) && uperm(path) & 0x02 == 0 &&
+        return LBDError("couldn't write $name: it is read-only. Nothing was replaced.")
+    cause === nothing && return nothing
+    if folder_also
+        isdir(folder) || return nothing
+        can_make_file_in(folder) ||
+            return LBDError("couldn't write $name: the folder $folder is read-only. Nothing was replaced.")
+        free = diskstat(folder).available
+        need = max(needed, 1024^2)                   # less than needed, or less than 1 MiB left
+        free < need && return LBDError("couldn't write $name: the disk is full ($(bytes_text(free)) free; " *
+                                       "$(bytes_text(need)) needed). Nothing was replaced.")
+        return nothing
+    end
+    Sys.iswindows() || return nothing             # elsewhere a rename isn't refused for a file held open
+    who = who_has_open(path)
+    return LBDError("couldn't write $name: it is open in $(isempty(who) ? "another program" : who); close it there " *
+                    "and save again.")
+end
+
+# About the bytes a Writer's whole file needs: every value at its full size (a growing axis counts
+# as it is now), and at least 1 MiB.
+function needed_bytes(d)
+    n = 1024^2
+    for v in values(d.values)
+        T = get(JULIA_TYPES, v.dtype, nothing)
+        T === nothing || (n += prod(v.shape; init=1) * (T === Bool ? 1 : sizeof(T)))
+    end
+    return n
 end
 
 function Writer(path::AbstractString; title::AbstractString="", description::AbstractString="",
@@ -137,7 +247,8 @@ function Writer(path::AbstractString; title::AbstractString="", description::Abs
     (flush_every > 0 && force_every > 0) || throw(LBDError("flush_every and force_every must be positive numbers of seconds"))
     folder = dirname(abspath(path))
     on_network_share(isdir(folder) ? folder : pwd()) &&
-        @warn "$folder is on a network share; writing while measuring is not tested there yet. Measure into a local folder if you see problems."
+        @warn "$folder is on a network share: measuring there is not tested and a dropped connection can damage the " *
+              "file; measure into a local folder and copy it afterwards."
     d = Dataset(title; description=description, created=created)
     d.live = true
     return Writer(String(path), writing, d, flush_every, force_every, nothing, nothing, Any[], 0.0, 0.0,
@@ -281,7 +392,12 @@ function start!(w::Writer)
     d.writer = "julia LBD $PACKAGE_VERSION"
     d.id = uuid7()
     # the HDF5 1.10 format (SWMR needs it): readable by every HDF5 since, unlike :latest
-    f = h5open(w.writing_path, "w"; libver_bounds=(v"1.10", v"1.10"))
+    f = try
+        h5open(w.writing_path, "w"; libver_bounds=(v"1.10", v"1.10"))
+    catch e
+        why = cant_write(w.writing_path, needed_bytes(d), e)    # a read-only folder, a full disk
+        why === nothing ? rethrow() : throw(why)
+    end
     try
         w.guard = take_guard(w.writing_path)    # at once: from now on it reads "measuring"
         create_live!(f, d)
@@ -531,6 +647,9 @@ end
 
 function raise_failure(w::Writer)
     w.failure === nothing && return
+    why = cant_write(w.writing_path, needed_bytes(w.d), w.failure)     # a full disk
+    why === nothing || throw(LBDError("$(why.msg) What was written before is in $(w.writing_path); LBD.recover " *
+                                      "makes it an .lbd file once this Writer is closed."))
     throw(LBDError("writing $(basename(w.writing_path)) failed: $(sprint(showerror, w.failure)). What was written " *
                    "before is in $(w.writing_path); LBD.recover makes it an .lbd file once this Writer is closed"))
 end
@@ -558,10 +677,12 @@ function Base.close(w::Writer; stopped::Bool=false)
         m = finish_description(w)
         force_file(w.writing_path)          # on the disk before it is renamed (spec §7.1)
         m
-    catch
+    catch e
         release_guard!(w)
         w.state = :stopped
-        rethrow()
+        why = cant_write(w.writing_path, 1024^2, e)                    # a full disk
+        why === nothing && rethrow()
+        throw(LBDError("$(why.msg) The measurement is in $(w.writing_path); LBD.recover makes it an .lbd file."))
     end
     release_guard!(w)
     if !isempty(missing_masks) && !stopped
@@ -866,6 +987,9 @@ function recover(path::AbstractString; keep::Bool=false)
               "would travel back through a sync. Recover it again on $there once it has stopped there, or remove it " *
               "by hand once you know it stopped."
     end
+    needed, free = filesize(src), diskstat(dirname(abspath(src))).available    # the copy is made beside it
+    free < needed && throw(LBDError("recovering $(basename(src)) needs room for a whole copy ($(bytes_text(needed))); " *
+                                    "the disk has $(bytes_text(free)) free."))
     read_from, scratch = src, nothing
     if being_finished(src)
         if keep                                   # the file stays as it is: repair a copy

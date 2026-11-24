@@ -445,6 +445,10 @@ v = lbd.version()      % struct: package = "X.Y.Z" (the module), lbd_version = "
 | `lbd:damaged` | error | The file is damaged or incomplete (cut short, overwritten in part); a copy or backup may be whole. |
 | `lbd:hdf5Version` | error | The file uses a newer HDF5 format than this MATLAB's HDF5 reads; save it again with LBD from Python or Julia. |
 | `lbd:stoppedWhileFinished` | error | A file being written was stopped while its writer finished it; `lbd.recover` repairs it. |
+| `lbd:readOnly` | error | The file (or its folder) is read-only: `save` refuses before anything is written ("couldn't write sweep.lbd: it is read-only. Nothing was replaced."); also a change to a file opened with `Mode="r"`. |
+| `lbd:diskFull` | error | The disk is full: `save` and the Writer say how much is free and needed; `lbd.recover` says it needs room for a whole copy, before it starts. Nothing was replaced. |
+| `lbd:held` | error | Another program has the file open, so it can't be replaced (Windows: `save` and the Writer's finish wait a moment first, then name the program); or a `.writing` file that may still be measured is refused. |
+| `lbd:networkShare` | warning | The Writer's folder is on a network share (any system): measure into a local folder and copy it afterwards. |
 | `lbd:elsewhere` | warning | `lbd.recover` kept the `.writing` file: its heartbeat names another computer, or none. |
 | `lbd:repaired` | warning | `lbd.recover` cleared a file's "open for writing" mark to read it. |
 | `lbd:json` | warning | Stored plot/style JSON can't be parsed; it is ignored. |

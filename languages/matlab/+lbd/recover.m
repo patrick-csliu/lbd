@@ -46,6 +46,14 @@ if strlength(there) > 0 && ~keep
         'back through a sync. Recover it again on %s once it has stopped there, or remove it by hand once ' ...
         'you know it stopped.'], srcName, there, n + ".live", there);
 end
+folder = fileparts(src);                 % the copy is made beside it: room for all of it
+if strlength(folder) == 0, folder = string(pwd); end
+listing = dir(src);
+free = java.io.File(char(folder)).getUsableSpace();
+if free < listing.bytes
+    error('lbd:diskFull', '%s', sprintf('recovering %s needs room for a whole copy (%s); the disk has %s free.', ...
+        srcName, lbd_cant_write("bytes", listing.bytes), lbd_cant_write("bytes", free)));
+end
 readFrom = src;
 scratch = "";
 if lbd_superblock("finishing", src)

@@ -1609,3 +1609,81 @@ if ~proc.waitFor(600, java.util.concurrent.TimeUnit.SECONDS)
 end
 exitCode = proc.exitValue();
 end
+
+function out = callPrivate(fn, varargin)
+% A private helper of lbd, called from its folder.
+back = cd(fullfile(fileparts(which('lbd.load')), 'private'));
+restore = onCleanup(@() cd(back));
+out = feval(fn, varargin{:});
+end
+
+function testWordsForAFullDiskAReadOnlyAndAHeldFile(tc)
+% B7 (plan 24, decision 13): the real reason, in the words of every LBD (crosslang README)
+p = fullfile(tc.TestData.dir, "ro.lbd");
+d = makeSweep();
+d.save(p);
+before = fileBytes(p);
+fileattrib(char(p), '-w');
+cleanup = onCleanup(@() fileattrib(char(p), '+w'));
+d.Title = "changed";
+try
+    d.save(p);
+    tc.verifyFail('a read-only file must be refused');
+catch err
+    tc.verifyEqual(string(err.identifier), "lbd:readOnly");
+    tc.verifyEqual(string(err.message), "couldn't write ro.lbd: it is read-only. Nothing was replaced.");
+end
+tc.verifyEqual(fileBytes(p), before);
+tc.verifyEmpty(dir(fullfile(tc.TestData.dir, "ro.lbd.tmp-*")));
+clear cleanup
+full = callPrivate('lbd_cant_write', fullfile(tc.TestData.dir, "full.lbd"), 1e18, MException('x:y', 'HDF5 said no'));
+tc.verifyEqual(string(full.identifier), "lbd:diskFull");
+tc.verifyTrue(startsWith(full.message, "couldn't write full.lbd: the disk is full (") && ...
+    endsWith(full.message, " free; 1000000 TB needed). Nothing was replaced."), full.message);
+tc.verifyEmpty(callPrivate('lbd_cant_write', fullfile(tc.TestData.dir, "fine.lbd"), 10, MException('x:y', 'other')));
+tc.verifyEqual(callPrivate('lbd_cant_write', "bytes", 1.234e9), "1.2 GB");
+tc.verifyEqual(callPrivate('lbd_cant_write', "bytes", 512), "512 bytes");
+if ~ispc                                             % a read-only folder (Windows doesn't keep folders read-only)
+    ro = fullfile(tc.TestData.dir, "rofolder");
+    mkdir(ro);
+    fileattrib(char(ro), '-w');
+    back = onCleanup(@() fileattrib(char(ro), '+w'));
+    try
+        d.save(fullfile(ro, "a.lbd"));
+        tc.verifyFail('a read-only folder must be refused');
+    catch err
+        tc.verifyEqual(string(err.identifier), "lbd:readOnly");
+        tc.verifyEqual(string(err.message), "couldn't write a.lbd: the folder " + ro + " is read-only. Nothing was replaced.");
+    end
+end
+if ispc                                              % held: Windows refuses to replace a file another program has open
+    h = fullfile(tc.TestData.dir, "held.lbd");
+    d.save(h);
+    holder = java.lang.ProcessBuilder({'powershell', '-NoProfile', '-Command', ...
+        sprintf('$f = [IO.File]::Open(''%s'', ''Open'', ''Read'', ''None''); [Console]::Out.WriteLine(''held''); Start-Sleep 60', h)});
+    proc = holder.start();
+    stop = onCleanup(@() proc.destroy());
+    reader = java.io.BufferedReader(java.io.InputStreamReader(proc.getInputStream()));
+    tc.assertEqual(string(reader.readLine()), "held");
+    try
+        d.save(h);
+        tc.verifyFail('a file held open must be refused');
+    catch err
+        tc.verifyEqual(string(err.identifier), "lbd:held");
+        tc.verifyTrue(startsWith(err.message, "couldn't write held.lbd: it is open in ") && ...
+            endsWith(err.message, "; close it there and save again."), err.message);
+    end
+    tc.verifyEmpty(dir(fullfile(tc.TestData.dir, "held.lbd.tmp-*")));
+end
+end
+
+function testNetworkShareOnEverySystem(tc)
+% B7 (plan 24, decision 12): a mount of a network file system is a network share on Linux and
+% macOS too (the mount table given here; the file systems LBD Viewer knows)
+mounts = ["/" "ext4"; "/mnt/nas" "nfs4"; "/Volumes/share" "smbfs"; "/home" "ext4"];
+tc.verifyTrue(callPrivate('lbd_on_network_share', "/mnt/nas/data/x.lbd", mounts));
+tc.verifyTrue(callPrivate('lbd_on_network_share', "/Volumes/share/x.lbd", mounts));
+tc.verifyFalse(callPrivate('lbd_on_network_share', "/home/me/x.lbd", mounts));
+tc.verifyFalse(callPrivate('lbd_on_network_share', "/mnt/nasty/x.lbd", mounts));
+tc.verifyFalse(callPrivate('lbd_on_network_share', tc.TestData.dir));
+end
