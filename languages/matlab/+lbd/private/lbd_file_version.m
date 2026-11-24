@@ -15,7 +15,11 @@ if f.length() ~= before.Size
 elseif f.lastModified() == before.Time
     out = false;
 else
-    out = checksum(path) ~= before.Hash;
+    try
+        out = checksum(path) ~= before.Hash;
+    catch
+        out = true;                 % can't be read now: when in doubt, both kept
+    end
 end
 end
 

@@ -184,13 +184,17 @@ function edit_labels(change, path::AbstractString, what)
         "(w.labels) are written when it finishes; or change the finished file"))
     lowercase(splitext(path)[2]) == ".lbd" || @warn "$(basename(path)): LBD files should use the .lbd extension"
     isfile(path) || throw(LBDError("no such file: $path"))
+    why = marked_error(path)                   # skipped, naming the repair (spec §7.1)
+    why === nothing || throw(why)
     l = h5open(path, "r+") do f
+        crash_point("edit.opened")
         attr_str(f, "lbd_format") == "LBD" || throw(LBDError("$(basename(path)) is not an LBD file (missing lbd_format=\"LBD\")"))
         check_version(attr_str(f, "lbd_version"), path)
         l = read_labels(f, path)
         change(l)
         setfield!(l, :written, label_time())
         write_labels_in_place(f, l)
+        crash_point("edit.changed", f)
         return l
     end
     force_file(path)                         # closed, then forced to the disk (spec §7.1)
@@ -204,6 +208,8 @@ The labels stored in a file, or `nothing` if it has none. Reads only the file's 
 """
 function labels(path::AbstractString)
     isfile(path) || throw(LBDError("no such file: $path"))
+    why = marked_error(path)                   # HDF5's "open for writing" mark (spec §7.1)
+    why === nothing || throw(why)
     h5open(path, "r") do f
         attr_str(f, "lbd_format") == "LBD" || throw(LBDError("$(basename(path)) is not an LBD file (missing lbd_format=\"LBD\")"))
         check_version(attr_str(f, "lbd_version"), path)

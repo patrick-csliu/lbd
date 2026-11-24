@@ -11,7 +11,13 @@ base = name + ext;
 if ~isfile(path)
     error('lbd:notFound', 'no such file: %s', path);
 end
-fid = H5F.open(path, 'H5F_ACC_RDONLY', 'H5P_DEFAULT');
+try
+    fid = H5F.open(path, 'H5F_ACC_RDONLY', 'H5P_DEFAULT');
+catch err
+    marked = lbd_marked_error(path);          % HDF5's "open for writing" mark (spec 7.1)
+    if isempty(marked), rethrow(err); end
+    throw(marked.addCause(err));
+end
 closer = onCleanup(@() H5F.close(fid));
 if lbd_attr_or(fid, 'lbd_format', "") ~= "LBD"
     error('lbd:invalid', '%s is not an LBD file (missing lbd_format="LBD")', base);

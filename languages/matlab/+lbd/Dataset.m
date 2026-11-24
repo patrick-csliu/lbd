@@ -750,6 +750,7 @@ classdef Dataset < handle
             try
                 obj.writeFile(tmp, opts.Compression, id, parent);
                 lbd_force_to_disk(tmp);         % on the disk before it replaces the old file (spec 7.1)
+                lbd_crash_point("save.tmp_written");
             catch err
                 if isfile(tmp), delete(tmp); end
                 why = lbd_cant_write(path, obj.dataBytes(), err);    % a full disk, a read-only folder
@@ -774,6 +775,7 @@ classdef Dataset < handle
                     end
                     pause(0.05);
                 end
+                lbd_crash_point("save.renamed");
                 lbd_force_to_disk(path, "folder");
             catch err
                 if isfile(tmp), delete(tmp); end
@@ -789,7 +791,11 @@ classdef Dataset < handle
             end
             if ~isempty(obj.Source), return; end     % a copy of an opened file: this one stays as it is
             obj.Path = path;
-            obj.Version = lbd_file_version(path);
+            try
+                obj.Version = lbd_file_version(path);
+            catch
+                obj.Version = [];       % can't be read now (held by another program): no check next time
+            end
             obj.Id = id;
             obj.ParentId = parent;
         end
@@ -1019,11 +1025,8 @@ classdef Dataset < handle
                 try
                     d = lbd.Dataset.readFile(path, loadAll, names, false, base);
                 catch err
-                    if lbd_superblock("finishing", path)
-                        error('lbd:stoppedWhileFinished', ['%s was left open for writing by a program that stopped, ' ...
-                            'so HDF5 refuses to read it; the data in it is likely whole. HDF5''s h5clear -s ' ...
-                            '(on a copy) makes it readable'], base);
-                    end
+                    marked = lbd_marked_error(path);    % HDF5's "open for writing" mark (spec 7.1)
+                    if ~isempty(marked), throw(marked.addCause(err)); end
                     lbd.Dataset.unreadable(err, path, base);
                 end
                 return
@@ -1231,6 +1234,7 @@ classdef Dataset < handle
                         m = lbd.Dataset.cutTo(m, size(v.Data));
                     end
                     if isequal(size(m), size(v.Data))
+                        if ~writing && all(m(:)), continue; end     % measured everywhere: no mask (spec 1.7)
                         v.Measured = m;
                         d.Values.(name) = v;
                     else
@@ -2122,6 +2126,7 @@ classdef Dataset < handle
                 rethrow(err);
             end
             obj.Source.run(@(fid) rewriteDescription(fid, obj));
+            obj.Source.run(@(fid) lbd_crash_point("edit.changed", fid));
             obj.Source.run(@(fid) H5F.flush(fid, 'H5F_SCOPE_GLOBAL'));
             lbd_force_to_disk(obj.Source.Path);      % a change in place: on the disk (spec 7.1)
             if lbd_labels_has(obj.Labels)

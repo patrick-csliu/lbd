@@ -408,6 +408,18 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   (MATLAB `lbd:changed`) and returns that path; later saves to the name go there. Before, the
   other change was replaced without a word. A file whose time alone was touched, and the
   dataset's own repeated saves, are no change.
+- **MATLAB and Julia repair a finished file left with HDF5's mark** (spec §7.1): a program stopped
+  while it changed a finished file in place leaves it marked "open for writing", and every reader
+  now says so and names the repair (MATLAB `lbd:marked`): `recover("name.lbd")` repairs a copy,
+  checks it, and puts it in place (refused while the file is open, or when it changed meanwhile;
+  `keep=true` makes `name (repaired).lbd`). Label edits skip such a file, naming the repair.
+  `recover` of a `.writing` file puts the mark back when its data can't be read after all.
+- **MATLAB and Julia: the Writer's finish can't break a file given everything at the start**:
+  what is given before the first write (now also the saved view) is in the file from the start,
+  and when nothing changed after it the finish only renames the file (complete masks stay; every
+  LBD reads them as no mask). **`FinishOnCopy` / `finish_on_copy`** (off by default) finishes a
+  copy, `name.lbd.finishing`, so a kill at any moment leaves a readable file; it costs one copy
+  of the file, and is refused with the numbers when the disk has too little room.
 - **MATLAB and Julia warn about a network share on every system** (Linux and macOS too: an NFS,
   SMB, … mount), with the new words: measure into a local folder and copy it afterwards.
 

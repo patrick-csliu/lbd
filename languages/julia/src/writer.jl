@@ -37,6 +37,15 @@ is replaced only when the new one is finished (until then it stays as it was).
 Even with `"w"`, a file that may be measured now is refused: its writer holds it on this
 computer, or its heartbeat names another computer (or none).
 
+The finish. What is given before the first `write!` (title, description, meta, the saved view,
+labels) goes into the file at the start; then `close` only renames it, and nothing at the finish
+can break the file. What is set after the first `write!` is written when the Writer finishes,
+outside SWMR: HDF5 has no journal, so a kill in that moment (about 0.2 s) can leave the file
+unreadable. `finish_on_copy=true` does that step on a copy (`name.lbd.finishing`), checked and
+forced to the disk before it becomes `name.lbd`, so a kill at any moment leaves a readable file;
+it costs one copy of the file (and the room for it: refused, with the numbers, when the disk has
+too little).
+
 Saving a whole dataset at the end with `LBD.save` stays the simple way when nobody needs to
 look while it is measured.
 """
@@ -58,6 +67,8 @@ mutable struct Writer
     state::Symbol                 # :new, :writing, :finished, :stopped
     lock::ReentrantLock
     mode::String                  # "x": refuse an existing file; "w": replace it (not one being measured)
+    finish_on_copy::Bool          # finish a copy, name.lbd.finishing (see the docstring)
+    at_start::String              # the description as written at the start (`described`)
 end
 
 const OWN_WRITERS = Dict{String,Writer}()      # files written by this process
@@ -237,7 +248,8 @@ function needed_bytes(d)
 end
 
 function Writer(path::AbstractString; title::AbstractString="", description::AbstractString="",
-                created=nothing, flush_every::Real=0.5, force_every::Real=2.0, mode::AbstractString="x")
+                created=nothing, flush_every::Real=0.5, force_every::Real=2.0, mode::AbstractString="x",
+                finish_on_copy::Bool=false)
     lowercase(splitext(path)[2]) == ".lbd" ||
         throw(LBDError("$(basename(path)): LBD.Writer writes .lbd files; give a name ending in .lbd"))
     mode in ("x", "w") || throw(LBDError("mode must be \"x\" (refuse a file that exists, the default) or " *
@@ -252,8 +264,12 @@ function Writer(path::AbstractString; title::AbstractString="", description::Abs
     d = Dataset(title; description=description, created=created)
     d.live = true
     return Writer(String(path), writing, d, flush_every, force_every, nothing, nothing, Any[], 0.0, 0.0,
-                  nothing, nothing, nothing, nothing, :new, ReentrantLock(), String(mode))
+                  nothing, nothing, nothing, nothing, :new, ReentrantLock(), String(mode), finish_on_copy, "")
 end
+
+# What the start writes and the finish rewrites when it changed, as text to compare.
+described(d::Dataset) = repr((d.title, d.description, d.meta, d.plot, d.style, d.style_name, d.style_base,
+                              [getfield(d.labels, f) for f in fieldnames(Labels)]))
 
 # Whether the Writer may write `path`: with mode "x" neither `path` nor its `.writing` file may
 # exist; with "w" they may, unless the `.writing` file is being measured now (here, or on another
@@ -401,6 +417,7 @@ function start!(w::Writer)
     try
         w.guard = take_guard(w.writing_path)    # at once: from now on it reads "measuring"
         create_live!(f, d)
+        crash_point("writer.started", f)
         HDF5.start_swmr_write(f)
     catch
         close(f)
@@ -409,6 +426,7 @@ function start!(w::Writer)
         rethrow()
     end
     w.file = f
+    w.at_start = described(d)
     w.state = :writing
     w.last_flush = w.last_force = time()
     OWN_WRITERS[own_key(w.writing_path)] = w
@@ -471,6 +489,8 @@ function create_live!(f, d::Dataset)
         end
     end
     write_meta(create_group(f, "meta"), d.meta, "meta")
+    write_plot(f, d, d.plot === nothing ? nothing : JSON3.write(d.plot),     # the saved view too: nothing
+               d.style === nothing ? nothing : JSON3.write(d.style))         # left for the finish
     write_labels(f, d.labels)
 end
 
@@ -673,18 +693,30 @@ function Base.close(w::Writer; stopped::Bool=false)
     end
     close(w.file)
     w.file = nothing
-    missing_masks = try
-        m = finish_description(w)
-        force_file(w.writing_path)          # on the disk before it is renamed (spec §7.1)
-        m
+    finishing = w.path * ".finishing"
+    finished, missing_masks = try
+        if described(w.d) == w.at_start
+            # Nothing set since the start: the file is complete as it is (complete masks stay,
+            # read as no mask: spec §1.7), and it is never opened outside SWMR.
+            done, m = w.writing_path, missing_in(w.writing_path)
+        elseif w.finish_on_copy
+            copy_to_finish(w, finishing)
+            done, m = finishing, finish_description(w, finishing)
+            Base.CoreLogging.with_logger(() -> info(finishing), Base.CoreLogging.NullLogger())   # the copy reads
+        else
+            done, m = w.writing_path, finish_description(w, w.writing_path)
+        end
+        force_file(done)                    # on the disk before it is renamed (spec §7.1)
+        done, m
     catch e
         release_guard!(w)
         w.state = :stopped
-        why = cant_write(w.writing_path, 1024^2, e)                    # a full disk
+        rm(finishing; force=true)           # the .writing file keeps the measurement
+        why = e isa LBDError ? nothing : cant_write(w.writing_path, 1024^2, e)   # a full disk
         why === nothing && rethrow()
         throw(LBDError("$(why.msg) The measurement is in $(w.writing_path); LBD.recover makes it an .lbd file."))
     end
-    release_guard!(w)
+    finished == w.writing_path && release_guard!(w)      # Windows renames no file held open
     if !isempty(missing_masks) && !stopped
         @warn "$(basename(w.path)): $(join(missing_masks, ", ")) not measured everywhere; the points not measured are " *
               "marked in the file (close(w; stopped=true) says the measurement was stopped on purpose)"
@@ -695,14 +727,16 @@ function Base.close(w::Writer; stopped::Bool=false)
     while true
         try
             # in one step: mv(...; force=true) would remove the old file first
-            w.mode == "w" ? Base.Filesystem.rename(w.writing_path, target) : mv(w.writing_path, target)
+            w.mode == "w" ? Base.Filesystem.rename(finished, target) : mv(finished, target)
             break
         catch e
             e isa Base.IOError || rethrow()
             if time() > deadline
                 w.state = :stopped
-                who = who_has_open(w.writing_path)
-                throw(LBDError("the measurement is complete, but $(isempty(who) ? "another program" : who) kept $(w.writing_path) open for " *
+                release_guard!(w)
+                rm(finishing; force=true)
+                who = who_has_open(finished)
+                throw(LBDError("the measurement is complete, but $(isempty(who) ? "another program" : who) kept $finished open for " *
                                "$(FINISH_WAIT) s, so it couldn't be renamed to $(basename(target)). Close it there, then " *
                                "rename it yourself or use LBD.recover"))
             end
@@ -710,6 +744,11 @@ function Base.close(w::Writer; stopped::Bool=false)
         end
     end
     force_folder(target)
+    crash_point("writer.finish.renamed")
+    if finished != w.writing_path           # finished on a copy: the measurement is in name.lbd now
+        release_guard!(w)
+        remove_when_free(w.writing_path)
+    end
     w.state = :finished
     w.path = target
     w.beat === nothing || remove_beat(w.beat)
@@ -753,10 +792,50 @@ end
 
 # What SWMR can't change while writing: the description, metadata, saved view; and the masks of
 # values measured completely. Returns the values not measured everywhere.
-function finish_description(w::Writer)
+# FinishOnCopy: the `.writing` file copied to `finishing`, after checking the room for it.
+function copy_to_finish(w::Writer, finishing)
+    needed, free = filesize(w.writing_path), diskstat(dirname(abspath(w.writing_path))).available
+    free < needed && throw(LBDError("$(basename(w.path)) couldn't be finished on a copy: it needs $(bytes_text(needed)), " *
+        "the disk has $(bytes_text(free)) free. Free some room, or finish without finish_on_copy. The measurement is " *
+        "in $(w.writing_path); LBD.recover makes it an .lbd file."))
+    cp(w.writing_path, finishing; force=true)
+    crash_point("writer.finish.copied")
+end
+
+# The values not measured everywhere, from their masks, read as a reader does (SWMR).
+function missing_in(path)
+    fapl = HDF5.FileAccessProperties()
+    fapl.file_locking = (false, true)
+    h5open(path, "r"; swmr=true, fapl=fapl) do f
+        haskey(f, "measured") || return String[]
+        return [name for name in keys(f["measured"]) if any(==(0), read(f["measured"][name]))]
+    end
+end
+
+# Remove `path`, waiting a moment for a program (a reader, a scan) that has it open.
+function remove_when_free(path)
+    deadline = time() + FINISH_WAIT
+    while isfile(path)
+        try
+            rm(path)
+        catch e
+            e isa Base.IOError || rethrow()
+            if time() > deadline
+                @warn "$(basename(path)) couldn't be removed (another program keeps it open); the finished file is complete, remove it by hand"
+                return
+            end
+            sleep(0.1)
+        end
+    end
+end
+
+# What SWMR can't change while writing, rewritten in `file` (the `.writing` file, or its copy):
+# the description, metadata, saved view; and the masks of values measured completely.
+function finish_description(w::Writer, file)
     d = w.d
     missing_masks = String[]
-    h5open(w.writing_path, "r+") do f
+    h5open(file, "r+") do f
+        crash_point("writer.finish.reopened")
         for key in ("title", "description")
             delete_attribute(f, key)
         end
@@ -764,6 +843,7 @@ function finish_description(w::Writer)
         write_str_attr(f, "description", d.description)
         delete_object(f, "meta")
         write_meta(create_group(f, "meta"), d.meta, "meta")
+        haskey(f, "plot") && delete_object(f, "plot")
         write_plot(f, d, d.plot === nothing ? nothing : JSON3.write(d.plot),
                    d.style === nothing ? nothing : JSON3.write(d.style))
         write_labels_in_place(f, d.labels)   # also labels set while measuring, with their time
@@ -778,6 +858,7 @@ function finish_description(w::Writer)
             end
             isempty(keys(gm)) && delete_object(f, "measured")
         end
+        crash_point("writer.finish.rewritten", f)
     end
     return missing_masks
 end
@@ -969,12 +1050,24 @@ A file stopped while its writer was finishing it has its HDF5 header marked "ope
 which HDF5 refuses to read; `recover` clears that mark first (as HDF5's `h5clear -s` does; on a
 copy when the file is kept), so the data in it is recovered too.
 
+A finished `name.lbd` left with HDF5's mark (a program stopped while it changed the file in
+place: a label, the saved view, `LBD.open(...; mode="r+")`) is refused by every reader; its data
+is most likely intact. `recover` of it copies it beside it (`name.lbd.tmp-<pid>`), clears the
+mark on the copy, checks that the copy reads, and puts it in the file's place, forced to the disk
+(spec §7.1). It refuses while a program has the file open, when the file changed during the
+repair (nothing is replaced), and a file without the mark (nothing to repair). `keep=true`: the
+repaired copy is `name (repaired).lbd`, and the file stays as it is. A `name.lbd` without the
+mark whose `name.lbd.writing` exists means that file being written.
+
 Given a rescue file (`name.lbd.rescue`, written by `LBD.save` when the data can't make a valid
 file), returns everything it holds as a Dict (`title`, `meta`, `error`, and `axes` and
 `values` as name => Dict("data", "unit", "axes")), to fix and save as a new dataset.
 """
 function recover(path::AbstractString; keep::Bool=false)
     endswith(lowercase(path), RESCUE_SUFFIX) && return read_rescue(path)   # a save's rescue file: as a Dict
+    if lowercase(splitext(path)[2]) == ".lbd" && isfile(path) && (marked(path) || !isfile(path * ".writing"))
+        return repair(path, keep)          # a finished file with HDF5's mark (spec §7.1)
+    end
     src = writing_path_of(path)
     writing_status(src) == "measuring" &&
         throw(LBDError("$(basename(src)) is still being written (its writer holds it); recover it only after the measurement stopped"))
@@ -990,12 +1083,14 @@ function recover(path::AbstractString; keep::Bool=false)
     needed, free = filesize(src), diskstat(dirname(abspath(src))).available    # the copy is made beside it
     free < needed && throw(LBDError("recovering $(basename(src)) needs room for a whole copy ($(bytes_text(needed))); " *
                                     "the disk has $(bytes_text(free)) free."))
-    read_from, scratch = src, nothing
+    read_from, scratch, mark = src, nothing, nothing
     if being_finished(src)
         if keep                                   # the file stays as it is: repair a copy
             scratch = mktempdir()
             read_from = joinpath(scratch, basename(src))
             cp(src, read_from)
+        else                                      # the superblock's bytes, to put the mark back
+            mark = Base.open(io -> read(io, 64), src)
         end
         clear_write_flags!(read_from)
         @warn "$(basename(src)) was being finished when its program stopped, so HDF5 marked it \"open for writing\" " *
@@ -1003,9 +1098,20 @@ function recover(path::AbstractString; keep::Bool=false)
     end
     d = try
         load(read_from; quiet=true)
+    catch e
+        mark === nothing && rethrow()
+        Base.open(io -> write(io, mark), src, "r+")   # as it was: readers refuse it at once, saying why
+        detail = sprint(showerror, e)
+        isfile(live_path(src)) || throw(LBDError("$(basename(src)): its program stopped while the file was being " *
+            "made, before anything was measured into it, and HDF5 had written only part of it (HDF5: $detail). " *
+            "There is nothing to recover; the file can be deleted"))
+        throw(LBDError("$(basename(src)) was being finished when its program stopped, and HDF5 had written only part " *
+                       "of the file's description then, so it can't be read back (HDF5: $detail). The file is kept " *
+                       "as it is; a copy or backup of the folder may hold it whole"))
     finally
         scratch === nothing || rm(scratch; recursive=true, force=true)
     end
+    crash_point("recover.copied")
     stem, ext = splitext(name)
     target = free_name(keep ? "$stem (recovered)$ext" : name)
     d.path = target                        # the same measurement: keep its id
@@ -1013,6 +1119,7 @@ function recover(path::AbstractString; keep::Bool=false)
     check = info(target)
     (check.id == d.id && Set(keys(check.values)) == Set(keys(d.values))) ||
         throw(LBDError("recovering $(basename(src)): the copy $(basename(target)) doesn't match; $(basename(src)) is kept"))
+    crash_point("recover.saved")
     keep && return target
     deadline = time() + FINISH_WAIT
     while true
@@ -1126,6 +1233,129 @@ function being_finished(path)
     body === nothing && return false
     flags = body[12]
     return flags & SUPER_WRITE_ACCESS != 0 && flags & SUPER_SWMR_WRITE_ACCESS == 0
+end
+
+"""
+Whether HDF5's "open for writing" mark makes HDF5 refuse this finished file (spec §7.1): its
+superblock (version 2 or 3) has a write flag set. A program has it open to write, or one stopped
+while it had.
+"""
+function marked(path)
+    body = try
+        superblock(path)
+    catch
+        nothing
+    end
+    return body !== nothing && body[12] & (SUPER_WRITE_ACCESS | SUPER_SWMR_WRITE_ACCESS) != 0
+end
+
+"""
+What a reader says about a finished file HDF5 refuses because of its mark (the words of
+tests/crosslang/README.md), or `nothing` when it has no mark: a program that has it open to write
+now, or one that stopped while it had (naming the repair).
+"""
+function marked_error(path)
+    marked(path) || return nothing
+    who = held_by(path; wait=0)
+    who === nothing || return LBDError("$(basename(path)) is open for writing in $who; close it there, then read it again")
+    return LBDError("$(basename(path)) was being changed when its program stopped, so HDF5 still marks it as open " *
+                    "for writing. Its data is most likely intact: LBD.recover(\"$path\") (or Repair in LBD Viewer) " *
+                    "repairs it.")
+end
+
+"""
+Whether a program (also this one) has `path` open now: `nothing` if none does, else who (its name,
+or "another program"). A program that has it open only for a moment is waited for up to `wait`
+seconds. Windows: the file can't be opened without sharing it; elsewhere `lsof` lists a program.
+"""
+function held_by(path; wait::Real=1.0)
+    deadline = time() + wait
+    while true
+        file_busy(path) || return nothing
+        if time() >= deadline
+            who = who_has_open(path)
+            return isempty(who) ? "another program" : who
+        end
+        sleep(0.05)
+    end
+end
+
+function file_busy(path)
+    isfile(path) || return false
+    if Sys.iswindows()
+        wide = vcat(transcode(UInt16, abspath(path)), UInt16(0))
+        h = ccall((:CreateFileW, "kernel32"), stdcall, Ptr{Cvoid},
+                  (Ptr{UInt16}, UInt32, UInt32, Ptr{Cvoid}, UInt32, UInt32, Ptr{Cvoid}),
+                  wide, 0x80000000, 0, C_NULL, 3, 0x80, C_NULL)       # GENERIC_READ, no sharing, OPEN_EXISTING
+        h == Ptr{Cvoid}(typemax(UInt)) && return true                 # INVALID_HANDLE_VALUE: someone has it open
+        ccall((:CloseHandle, "kernel32"), stdcall, Cint, (Ptr{Cvoid},), h)
+        return false
+    end
+    return !isempty(who_has_open(path))
+end
+
+"""
+For the tests (plan 24): end this process at the step `name`, as a kill does, when the
+environment variable `LBD_CRASH_AT` names it; otherwise nothing. The names are the same in every
+language (tests/crosslang/README.md, "File safety"). `files`: open HDF5 files to flush first, so
+the step's changes are in the file as a kill right after them would leave them. The process is
+killed, not exited (an exit lets HDF5 close its files cleanly, clearing the mark a kill leaves).
+"""
+function crash_point(name::AbstractString, files...)
+    get(ENV, "LBD_CRASH_AT", "") == name || return
+    foreach(flush, files)
+    if Sys.iswindows()
+        process = ccall((:GetCurrentProcess, "kernel32"), stdcall, Ptr{Cvoid}, ())
+        ccall((:TerminateProcess, "kernel32"), stdcall, Cint, (Ptr{Cvoid}, UInt32), process, 3)
+    end
+    ccall(:_exit, Cvoid, (Cint,), 3)
+end
+
+# Repair a finished file left with HDF5's mark (spec §7.1): a copy beside it, the mark cleared on
+# the copy, the copy read back, then put in the file's place (`keep`: beside it, "(repaired)").
+function repair(path::AbstractString, keep::Bool)
+    name = basename(path)
+    refuse_held(path)                  # first: a program holding it may keep others from reading it
+    marked(path) || throw(LBDError("$name has no HDF5 \"open for writing\" mark: HDF5 opens it as it is, so there is " *
+                                   "nothing to repair"))
+    before = (filesize(path), mtime(path))
+    tmp = "$path.tmp-$(getpid())"
+    try
+        cp(path, tmp; force=true)
+        crash_point("repair.copied")
+        clear_write_flags!(tmp)
+        crash_point("repair.cleared")
+        try
+            Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do    # only "does it read"
+                info(tmp)
+                h5open(tmp, "r") do f            # every object's header, not only the description's
+                    visit(g) = for k in keys(g)
+                        obj = g[k]
+                        obj isa HDF5.Group ? visit(obj) : close(obj)
+                    end
+                    visit(f)
+                end
+            end
+        catch e
+            throw(LBDError("$name was being changed when its program stopped, and HDF5 had written only part of it " *
+                           "then, so it can't be read back even without the mark ($(sprint(showerror, e))). The file " *
+                           "is kept as it is; a copy or backup of it may hold it whole"))
+        end
+        refuse_held(path)
+        (filesize(path), mtime(path)) == before ||
+            throw(LBDError("$name changed while it was repaired; nothing was replaced. Try again."))
+        stem, ext = splitext(path)
+        target = keep ? free_name("$stem (repaired)$ext") : String(path)
+        replace_file(tmp, target)
+        return target
+    finally
+        isfile(tmp) && rm(tmp; force=true)
+    end
+end
+
+function refuse_held(path)
+    who = held_by(path)
+    who === nothing || throw(LBDError("$(basename(path)) is open in $who; close it there, then repair it."))
 end
 
 "Clear the superblock's write flags of `path` and fix its checksum (as `h5clear -s`)."

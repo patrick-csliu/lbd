@@ -1,8 +1,12 @@
-function out = lbd_superblock(action, path)
+function out = lbd_superblock(action, path, bytes)
 %LBD_SUPERBLOCK  A file stopped while being finished (spec section 7).
 %   tf = lbd_superblock("finishing", path)   flagged "open for writing" outside SWMR?
 %   lbd_superblock("clear", path)            clear those flags and fix the checksum (h5clear -s)
 %   h = lbd_superblock("hash", bytes)        the lookup3 hash HDF5 uses for its checksums
+%   tf = lbd_superblock("marked", path)      any write flag set (a finished file a program has
+%                                            open to write, or stopped while it had: spec 7.1)
+%   b = lbd_superblock("head", path)         the file's first 64 bytes (to put a mark back)
+%   lbd_superblock("restore", path, b)       write them back (recover: reading failed after all)
 %
 %   A Writer finishes by opening the file outside SWMR (to rewrite the description and
 %   metadata). A program stopped right then leaves the superblock (version 2 or 3) flagged
@@ -23,6 +27,26 @@ switch action
         if isempty(body), return; end
         flags = double(body(12));
         out = bitand(flags, WRITE_ACCESS) ~= 0 && bitand(flags, SWMR_WRITE_ACCESS) == 0;
+    case "marked"
+        out = false;
+        try
+            body = superblock(path);
+        catch
+            return
+        end
+        if isempty(body), return; end
+        out = bitand(double(body(12)), WRITE_ACCESS + SWMR_WRITE_ACCESS) ~= 0;
+    case "head"
+        fid = fopen(path, 'r');
+        if fid < 0, error('lbd:notFound', 'no such file: %s', path); end
+        out = fread(fid, 64, '*uint8')';
+        fclose(fid);
+    case "restore"
+        fid = fopen(path, 'r+');
+        if fid < 0, error('lbd:write', 'can''t open %s to put its mark back', path); end
+        closer = onCleanup(@() fclose(fid));
+        fwrite(fid, bytes, 'uint8');
+        out = [];
     case "clear"
         body = superblock(path);
         if isempty(body)

@@ -243,13 +243,9 @@ STUCK_WRITING = {"expect": "refuse", "words": ["finished", "recover"],
 # A finished file with the same mark (spec §7.1, plan 24 decision 5): a program stopped while it
 # changed the file in place (a label, the saved view). Reading says so and names the repair
 # (tests/crosslang/README.md, "File safety"); `recover` repairs it in place and keeps every value
-# (`repair_values`: `recover` of the file itself, then a load of it).
-# Until MATLAB's and Julia's repair is built (plan 24, B2), they may say it in their words of
-# before ("open for writing") and aren't asked to repair it: B2 removes their `instead`.
+# (`repair_values`: `recover` of the file itself, then a load of it). Every language does this.
 MARKED_FINISHED = {"expect": "refuse", "words": ["was being changed when its program stopped", "recover"],
-                   "repair_values": STUCK_WRITING["recover_values"],
-                   "instead": {lang: {"expect": "refuse", "words": ["open for writing"], "needs": "B2"}
-                               for lang in ("matlab", "julia")}}
+                   "repair_values": STUCK_WRITING["recover_values"]}
 
 
 # ---- HDF5 superblock flags (what h5clear -s clears) -----------------------------------------

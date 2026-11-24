@@ -341,7 +341,27 @@ folder and copy it afterwards.
 A program stopped while its Writer was finishing the file leaves it marked "open for writing",
 which HDF5 refuses to read. `LBD.load` then says so, and `recover` clears that mark first (as
 HDF5's `h5clear -s` does; on a copy when the file is kept), with a warning: the data in it is
-recovered too.
+recovered too. When the data still can't be read after that, the mark is put back and `recover`
+says what happened.
+
+**Repairing a finished file.** A program stopped while it changed a finished `name.lbd` in place
+(a label, the saved view, `LBD.open(...; mode="r+")`) leaves the same mark, and every reader
+refuses the file with an `LBDError`: "… was being changed when its program stopped, so HDF5
+still marks it as open for writing. Its data is most likely intact: LBD.recover(…) (or Repair in
+LBD Viewer) repairs it." `recover("name.lbd")` copies it beside it, clears the mark on the copy,
+checks that the copy reads and puts it in the file's place, forced to the disk. It refuses while
+a program has the file open and when the file changed meanwhile (nothing is replaced); with
+`keep=true` the repaired copy is `name (repaired).lbd`. A file made by `save` never has the mark.
+
+**The finish, and `finish_on_copy`.** What you give before the first `write!` (title,
+description, `meta`, the saved view, labels) goes into the file at the start; the finish then
+only renames it, and nothing at the finish can break the file. What you set after the first
+`write!` is written when the Writer finishes, outside SWMR: HDF5 has no journal, so a kill in
+that moment (about 0.2 s) can leave the file unreadable. `LBD.Writer(path; finish_on_copy=true)`
+does that step on a copy (`name.lbd.finishing`), checked and forced to the disk before it becomes
+`name.lbd`, so a kill at any moment leaves a readable file. It costs one copy of the file and the
+room for it (refused, with the numbers, when the disk has too little; the `.writing` file keeps
+the measurement).
 
 The Writer's description is set like a dataset's, with the same checks: `w.meta = Dict(...)`,
 `w.plot = ...`, `w.style_name = ...`.

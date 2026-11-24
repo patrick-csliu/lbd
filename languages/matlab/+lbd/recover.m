@@ -18,6 +18,17 @@ function path = recover(path, opts)
 %   writing", which HDF5 refuses to read; recover clears that mark first (as HDF5's h5clear -s
 %   does; on a copy when the file is kept), so the data in it is recovered too.
 %
+%   lbd.recover("rabi.lbd")   % a finished file left with HDF5's mark: repaired in place
+%   A program stopped while it changed a finished file in place (a label, the saved view,
+%   lbd.open(..., Mode="r+")) leaves HDF5's "open for writing" mark in it, and every reader
+%   refuses it (lbd:marked); its data is most likely intact. recover copies it beside it
+%   ("name.lbd.tmp-<pid>"), clears the mark on the copy, checks that the copy reads, and puts it
+%   in the file's place, forced to the disk (spec 7.1). It refuses while a program has the file
+%   open (lbd:held), when the file changed during the repair (lbd:changed: nothing is replaced),
+%   and a file without the mark (nothing to repair). Keep=true: the repaired copy is
+%   "name (repaired).lbd", and the file stays as it is. A "name.lbd" without the mark whose
+%   "name.lbd.writing" exists means that file being written.
+%
 %   s = lbd.recover("rabi.lbd.rescue")
 %   A rescue file is written by save when the data can't make a valid file (an axis with NaN):
 %   everything given, as it was. recover returns it as a struct (error, title, description,
@@ -29,6 +40,11 @@ arguments
 end
 if endsWith(lower(path), ".rescue")         % a save's rescue file: what it holds, as a struct
     path = lbd_rescue("read", path);
+    return
+end
+[~, ~, ext] = fileparts(path);
+if lower(ext) == ".lbd" && isfile(path) && (lbd_superblock("marked", path) || ~isfile(path + ".writing"))
+    path = repair(path, opts.Keep);          % a finished file with HDF5's mark (spec 7.1)
     return
 end
 src = lbd_writing_path(path);
@@ -56,12 +72,15 @@ if free < listing.bytes
 end
 readFrom = src;
 scratch = "";
+mark = [];                                      % the superblock's bytes before the mark was cleared in src
 if lbd_superblock("finishing", src)
     if keep                                      % the file stays as it is: repair a copy
         scratch = string(tempname);
         mkdir(scratch);
         readFrom = fullfile(scratch, srcName);
         copyfile(src, readFrom);
+    else
+        mark = lbd_superblock("head", src);
     end
     lbd_superblock("clear", readFrom);
     warning('lbd:repaired', ['%s was being finished when its program stopped, so HDF5 marked it "open for ' ...
@@ -73,8 +92,20 @@ try
     d = lbd.load(readFrom);
 catch err
     if strlength(scratch) > 0, rmdir(scratch, 's'); end
-    rethrow(err);
+    if isempty(mark), rethrow(err); end
+    lbd_superblock("restore", src, mark);        % as it was: readers refuse it at once, saying why
+    if ~isfile(extractBefore(src, strlength(src) - strlength(".writing") + 1) + ".live")   % it comes with the first write
+        why = MException('lbd:invalid', '%s', sprintf(['%s: its program stopped while the file was being made, ' ...
+            'before anything was measured into it, and HDF5 had written only part of it (HDF5: %s). There is ' ...
+            'nothing to recover; the file can be deleted'], srcName, err.message));
+    else
+        why = MException('lbd:damaged', '%s', sprintf(['%s was being finished when its program stopped, and HDF5 ' ...
+            'had written only part of the file''s description then, so it can''t be read back (HDF5: %s). The ' ...
+            'file is kept as it is; a copy or backup of the folder may hold it whole'], srcName, err.message));
+    end
+    throw(why.addCause(err));
 end
+lbd_crash_point("recover.copied");
 if strlength(scratch) > 0, rmdir(scratch, 's'); end
 clear restore
 name = extractBefore(src, strlength(src) - strlength(".writing") + 1);
@@ -90,6 +121,7 @@ check = lbd.info(target);
 if check.Id ~= d.Id || ~isequal(sort(string(fieldnames(check.Values))), sort(string(fieldnames(d.Values))))
     error('lbd:invalid', 'recovering %s: the copy %s doesn''t match; %s is kept', src, target, src);
 end
+lbd_crash_point("recover.saved");
 path = target;
 if keep, return; end
 started = tic;
@@ -110,4 +142,70 @@ while isfile(src)
 end
 beat = name + ".live";                   % its heartbeat, left by the crash
 if isfile(beat), delete(beat); end
+end
+
+function target = repair(path, keep)
+% A finished file left with HDF5's mark (spec 7.1): a copy beside it, the mark cleared on the
+% copy, the copy read back, then put in the file's place (KEEP: beside it, "(repaired)").
+[folder, n, e] = fileparts(path);
+name = n + e;
+refuseHeld(path, name);                  % first: a program holding it may keep others from reading it
+if ~lbd_superblock("marked", path)
+    error('lbd:invalid', '%s has no HDF5 "open for writing" mark: HDF5 opens it as it is, so there is nothing to repair', name);
+end
+before = version(path);
+tmp = path + ".tmp-" + string(feature('getpid'));
+cleanup = onCleanup(@() deleteIfThere(tmp));
+copyfile(path, tmp, 'f');
+lbd_crash_point("repair.copied");
+lbd_superblock("clear", tmp);
+lbd_crash_point("repair.cleared");
+try
+    state = warning('off', 'all');       % only "does it read": its warnings come when it is read
+    restore = onCleanup(@() warning(state));
+    lbd.info(tmp);
+    h5info(tmp);                         % every object's header, not only the description's
+    clear restore
+catch err
+    why = MException('lbd:damaged', '%s', sprintf(['%s was being changed when its program stopped, and HDF5 had ' ...
+        'written only part of it then, so it can''t be read back even without the mark (%s). The file is kept ' ...
+        'as it is; a copy or backup of it may hold it whole'], name, err.message));
+    throw(why.addCause(err));
+end
+refuseHeld(path, name);
+if ~isequal(version(path), before)
+    error('lbd:changed', '%s changed while it was repaired; nothing was replaced. Try again.', name);
+end
+if keep
+    target = lbd_free_name(fullfile(folder, n + " (repaired)" + e));
+else
+    target = path;
+end
+lbd_force_to_disk(tmp);                  % on the disk before it replaces the file (spec 7.1)
+started = tic;
+while true
+    [ok, msg] = movefile(tmp, target, 'f');
+    if ok, break; end
+    if ~ispc || toc(started) > 3
+        error('lbd:held', '%s', sprintf('couldn''t repair %s: %s. Nothing was replaced.', name, msg));
+    end
+    pause(0.05);
+end
+lbd_force_to_disk(target, "folder");
+end
+
+function refuseHeld(path, name)
+who = lbd_held_by(path);
+if who ~= ""
+    error('lbd:held', '%s is open in %s; close it there, then repair it.', name, who);
+end
+end
+
+function v = version(path)
+f = java.io.File(char(path));
+v = [f.length() f.lastModified()];
+end
+
+function deleteIfThere(p)
+if isfile(p), delete(p); end
 end

@@ -90,13 +90,16 @@ end
                     end
                 end
             end
-            if haskey(entry, "recover_values")
+            # recover_values: a file being written, recovered; repair_values: a finished file with
+            # HDF5's mark, repaired in place by recover; then the values it holds
+            values = get(entry, "recover_values", get(entry, "repair_values", nothing))
+            if values !== nothing
                 out, rerr, _ = outcome(() -> recover(path))
                 if rerr !== nothing
                     push!(problems, "$file: recover failed: $rerr")
                 else
                     r = LBD.load(out)
-                    for (name, want) in entry["recover_values"]
+                    for (name, want) in values
                         data = r[name].data
                         got = ndims(data) == 1 ? Any[collect(data)...] :
                               Any[collect(data[i, :]) for i in axes(data, 1)]

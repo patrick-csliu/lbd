@@ -1213,7 +1213,9 @@ function save(path::AbstractString, d::Dataset; compression::Bool=false, dry_run
                 end
             end
         end
+        crash_point("save.tmp_written")
         replace_file(tmp, target)
+        crash_point("save.renamed")
     catch e
         d.id, d.parent_id = before       # not saved: the dataset stays as it was
         e isa LBDError && rethrow()      # LBD's own words (the data, the rename) as they are
@@ -1230,7 +1232,7 @@ function save(path::AbstractString, d::Dataset; compression::Bool=false, dry_run
     end
     path = target
     d.path = String(path)
-    d.version = file_version(path)
+    d.version = try_file_version(path)
     isempty(s.left_out) || @warn "$(basename(path)) was saved without $(join((l.where for l in s.left_out), ", ")): " *
         join((l.reason for l in s.left_out), "; ") * ". What they held is in the file's /extra/not_saved; fix them and save again."
     return report ? (path=String(path), left_out=s.left_out, problems=Problem[]) : path
@@ -1268,6 +1270,16 @@ function file_version(path::AbstractString)
     return (size=st.size, mtime=st.mtime, hash=Base.open(crc32c, path))
 end
 
+"`file_version(path)`, or `nothing` when the file can't be read now (e.g. another program holds it)."
+function try_file_version(path::AbstractString)
+    try
+        return file_version(path)
+    catch e
+        (e isa SystemError || e isa Base.IOError) || rethrow()
+        return nothing
+    end
+end
+
 """
 Whether the file `path` changed since `before` (`file_version`): its size differs, or its time
 differs and so does its content (a program that only touched its time didn't change it).
@@ -1276,7 +1288,8 @@ function changed_since(path::AbstractString, before)
     st = stat(path)
     st.size == before.size || return true
     st.mtime == before.mtime && return false
-    return Base.open(crc32c, path) != before.hash
+    now = try_file_version(path)
+    return now === nothing || now.hash != before.hash     # can't be read now: when in doubt, both kept
 end
 
 "The bytes of the data in memory: about what a save needs on the disk."
@@ -1675,15 +1688,16 @@ function load(path::AbstractString; values=nothing, quiet::Bool=false)
     if !writing
         try
             # the file's version before it is read (a change while reading counts as a change): a
-            # save of the whole dataset back to this file compares it (`save`)
-            version = wanted === nothing && isfile(path) ? file_version(path) : nothing
+            # save of the whole dataset back to this file compares it (`save`). It never makes a
+            # load fail: a file this can't open (held by another program) is read, or refused,
+            # by HDF5 as before, and then has no version (no check at its save).
+            version = wanted === nothing && isfile(path) ? try_file_version(path) : nothing
             d = load_once(path, wanted, false)
             setfield!(d, :version, version)
             return d
         catch e
-            isfile(path) && being_finished(path) && throw(LBDError("$(basename(path)) was left open for writing by a " *
-                "program that stopped, so HDF5 refuses to read it; the data in it is likely whole. HDF5's " *
-                "h5clear -s (on a copy) makes it readable"))
+            why = isfile(path) ? marked_error(path) : nothing    # HDF5's "open for writing" mark (spec §7.1)
+            why === nothing || throw(why)
             damaged = damaged_text(path, e)
             damaged === nothing ? rethrow() : throw(LBDError(damaged))
         end
@@ -1780,6 +1794,7 @@ function load_once(path, wanted, writing)
                 m isa AbstractArray || (m = fill(m))
                 writing && (m = cut_to(m, size(v.data)))
                 if size(m) == size(v.data) || (v.data isa Number && length(m) == 1)
+                    !writing && all(m) && continue      # measured everywhere: no mask (spec §1.7)
                     v.measured = v.data isa Number ? m[] : m
                 else
                     @warn "$(basename(path)): the measured mask of \"$name\" has size $(size(m)), not $(size(v.data)); it is ignored"

@@ -61,14 +61,19 @@ for k = 1:numel(names)
             end
         end
     end
-    if isfield(entry, 'recover_values')
+    % recover_values: a file being written, recovered; repair_values: a finished file with HDF5's
+    % mark, repaired in place by recover; then the values it holds
+    values = [];
+    if isfield(entry, 'recover_values'), values = entry.recover_values; end
+    if isfield(entry, 'repair_values'), values = entry.repair_values; end
+    if ~isempty(values)
         [out, rerr] = outcome(@() lbd.recover(path));
         if strlength(rerr) > 0
             problems(end+1) = file + ": recover failed: " + rerr; %#ok<AGROW>
         else
             r = lbd.load(out);
-            for name = string(fieldnames(entry.recover_values))'
-                want = double(entry.recover_values.(name));
+            for name = string(fieldnames(values))'
+                want = double(values.(name));
                 got = double(r.Values.(name).Data);
                 if isvector(got), got = got(:); want = want(:); end
                 if ~isequal(got, want)

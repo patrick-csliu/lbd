@@ -1659,6 +1659,9 @@ if ispc                                              % held: Windows refuses to 
     stop = onCleanup(@() proc.destroy());
     reader = java.io.BufferedReader(java.io.InputStreamReader(proc.getInputStream()));
     tc.assertEqual(string(reader.readLine()), "held");
+    % reading a held file: the version a load takes never makes it fail (it reads, or HDF5
+    % refuses it with the same words as a load without the version)
+    tc.verifyEqual(said(@() lbd.load(h)), said(@() lbd.load(h, Values=string.empty)));
     try
         d.save(h);
         tc.verifyFail('a file held open must be refused');
@@ -1713,4 +1716,229 @@ e = lbd.load(q);
 java.io.File(char(q)).setLastModified(java.lang.System.currentTimeMillis() + 5000);   % only its time
 tc.verifyEqual(tc.verifyWarningFree(@() e.save(q)), q);
 tc.verifyEqual(tc.verifyWarningFree(@() makeSweep().save(q)), q);   % an unrelated dataset replaces it
+end
+
+function p = writerFile(path)
+% A finished file as the Writer makes it (HDF5 1.10's format: its superblock holds HDF5's mark)
+% with y = [1.5 2.5 3.5].
+w = lbd.Writer(path, FlushEvery=60);
+w.addAxis("x", 1:3);
+w.addValue("y", [], "x");
+for i = 1:3
+    w.write(x=i, y=i + 0.5);
+end
+p = w.close();
+end
+
+function markedCopy(src, dst)
+% DST: SRC as a kill leaves it while a program has it open to write (HDF5's mark set).
+fid = H5F.open(src, 'H5F_ACC_RDWR', 'H5P_DEFAULT');
+copyfile(src, dst, 'f');
+H5F.close(fid);
+end
+
+function testRepairAFinishedFileWithTheMark(tc)
+% B2 (plan 24, decision 5): readers name the repair; recover repairs a copy and puts it in
+% place; refused while held, and when there is no mark; Keep=true makes "(repaired)"
+src = writerFile(fullfile(tc.TestData.dir, "repair-src.lbd"));
+p = fullfile(tc.TestData.dir, "marked.lbd");
+markedCopy(src, p);
+id = lbd.info(src).Id;
+words = "marked.lbd was being changed when its program stopped, so HDF5 still marks it as open for writing. " + ...
+    "Its data is most likely intact: lbd.recover(""" + p + """) (or Repair in LBD Viewer) repairs it.";
+for f = {@() lbd.load(p), @() lbd.info(p), @() lbd.labels(p), @() lbd.setLabels(p, Star=true), @() lbd.open(p)}
+    try
+        f{1}();
+        tc.verifyFail('a marked file must be refused, naming the repair');
+    catch err
+        tc.verifyEqual(string(err.identifier), "lbd:marked");
+        tc.verifyEqual(string(err.message), words);
+    end
+end
+kept = lbd.recover(p, Keep=true);
+tc.verifyEqual(kept, fullfile(tc.TestData.dir, "marked (repaired).lbd"));
+tc.verifyTrue(callPrivate('lbd_superblock', "marked", p));       % kept as it was
+tc.verifyEqual(lbd.load(kept).Values.y.Data, [1.5; 2.5; 3.5]);
+tc.verifyEqual(lbd.recover(p), p);
+tc.verifyFalse(callPrivate('lbd_superblock', "marked", p));
+r = lbd.load(p);
+tc.verifyEqual(r.Values.y.Data, [1.5; 2.5; 3.5]);
+tc.verifyEqual(r.Id, id);
+tc.verifyEmpty(dir(fullfile(tc.TestData.dir, "marked.lbd.tmp-*")));
+try
+    lbd.recover(p);
+    tc.verifyFail('a file without the mark has nothing to repair');
+catch err
+    tc.verifyEqual(string(err.identifier), "lbd:invalid");
+    tc.verifyTrue(contains(err.message, "nothing to repair"), err.message);
+end
+h = fullfile(tc.TestData.dir, "held-marked.lbd");
+copyfile(src, h);
+fid = H5F.open(h, 'H5F_ACC_RDWR', 'H5P_DEFAULT');            % this MATLAB has it open to write
+closer = onCleanup(@() H5F.close(fid));
+try
+    lbd.recover(h);
+    tc.verifyFail('a file held open must not be repaired');
+catch err
+    tc.verifyEqual(string(err.identifier), "lbd:held");
+    tc.verifyTrue(startsWith(err.message, "held-marked.lbd is open in ") && ...
+        endsWith(err.message, "; close it there, then repair it."), err.message);
+end
+end
+
+function testRecoverPutsTheMarkBackWhenReadingFails(tc)
+% B2, G20: a .writing file stopped while finished whose data can't be read after all: the mark
+% goes back (readers refuse it at once, saying why) and recover says what happened
+p = fullfile(tc.TestData.dir, "cut.lbd");
+stoppedWhileFinishing(tc, p);
+fakeHeartbeat(p, string(java.net.InetAddress.getLocalHost().getHostName()));   % it measured something
+b = fileBytes(p + ".writing");
+fid = fopen(p + ".writing", 'w');
+fwrite(fid, b(1:floor(numel(b) / 2)), 'uint8');                 % cut short as well
+fclose(fid);
+tc.verifyTrue(callPrivate('lbd_superblock', "finishing", p + ".writing"));
+tc.verifyError(@() lbd.recover(p + ".writing"), 'lbd:damaged');
+tc.verifyTrue(callPrivate('lbd_superblock', "finishing", p + ".writing"));   % the mark is back
+tc.verifyTrue(isfile(p + ".writing"));
+end
+
+function testFinishWithNothingChangedAndOnACopy(tc)
+% B3 (plan 24, decision 4): everything given at the start is in the file from the start; the
+% finish then only renames it (complete masks stay, read as no mask). FinishOnCopy finishes a
+% copy and leaves nothing behind.
+p = fullfile(tc.TestData.dir, "atstart.lbd");
+w = lbd.Writer(p, Title="all at the start", FlushEvery=60);
+w.Meta.sample = "R7";
+w.Plot = struct('kind', 'curve');
+w.Labels.Star = true;
+w.addAxis("x", 1:3);
+w.addValue("n", [], "x", Dtype="int64");
+for i = 1:3
+    w.write(x=i, n=i);
+end
+tc.verifyEqual(tc.verifyWarningFree(@() w.close()), p);
+info = h5info(p, '/measured');
+tc.verifyEqual(string({info.Datasets.Name}), "n");              % the complete mask stayed
+r = lbd.load(p);
+tc.verifyEmpty(r.Values.n.Measured);                            % ... and reads as no mask
+tc.verifyEqual(r.Values.n.Data, int64([1; 2; 3]));
+tc.verifyEqual(string(r.Plot.kind), "curve");
+tc.verifyEqual(r.Meta.sample, "R7");
+tc.verifyTrue(r.Labels.Star);
+q = fullfile(tc.TestData.dir, "oncopy.lbd");
+w = lbd.Writer(q, FlushEvery=60, FinishOnCopy=true);
+w.addAxis("x", 1:2);
+w.addValue("y", [], "x");
+w.write(x=1, y=1);
+w.Description = "set after the start";
+tc.verifyEqual(w.close(), q);
+tc.verifyFalse(isfile(q + ".writing") || isfile(q + ".finishing") || isfile(q + ".live"));
+tc.verifyEqual(lbd.load(q).Description, "set after the start");
+end
+
+function testKilledAtEveryCrashPoint(tc)
+% B3 (plan 24, E3 for MATLAB): a child MATLAB killed at each named step (LBD_CRASH_AT) leaves
+% every file readable, or repairable by lbd.recover, with its data; nothing changed since the
+% start means the finish never opens the file outside SWMR (not killed at the reopen).
+cases = {
+    % kind       point                       copy change  killed
+    "writer",    "writer.started",           "0", "1",    true
+    "writer",    "writer.finish.reopened",   "0", "1",    true
+    "writer",    "writer.finish.rewritten",  "0", "1",    true
+    "writer",    "writer.finish.renamed",    "0", "1",    true
+    "writer",    "writer.finish.copied",     "1", "1",    true
+    "writer",    "writer.finish.rewritten",  "1", "1",    true
+    "writer",    "writer.finish.renamed",    "1", "1",    true
+    "writer",    "writer.finish.reopened",   "0", "0",    false
+    "save",      "save.tmp_written",         "0", "0",    true
+    "save",      "save.renamed",             "0", "0",    true
+    "edit",      "edit.opened",              "0", "0",    true
+    "edit",      "edit.changed",             "0", "0",    true
+    "edit_open", "edit.changed",             "0", "0",    true
+    "recover",   "recover.copied",           "0", "0",    true
+    "recover",   "recover.saved",            "0", "0",    true
+    "repair",    "repair.copied",            "0", "0",    true
+    "repair",    "repair.cleared",           "0", "0",    true};
+here = fileparts(mfilename('fullpath'));
+for k = 1:size(cases, 1)
+    [kind, point, copy, change, killed] = cases{k, :};
+    folder = fullfile(tc.TestData.dir, "crash" + k);
+    mkdir(folder);
+    p = fullfile(folder, "f.lbd");
+    switch kind
+        case "save"
+            d = lbd.Dataset();
+            d.addAxis("x", 1:3);
+            d.addValue("y", [1.5; 2.5; 3.5], "x");
+            d.save(p);
+        case {"edit", "edit_open"}
+            writerFile(p);
+        case "recover"
+            w = lbd.Writer(p, FlushEvery=60);
+            w.addAxis("x", 1:3);
+            w.addValue("y", [], "x");
+            for i = 1:3, w.write(x=i, y=i + 0.5); end
+            w.abort();
+        case "repair"
+            markedCopy(writerFile(fullfile(folder, "src.lbd")), p);
+            delete(fullfile(folder, "src.lbd"));
+    end
+    code = ['addpath(getenv(''LBD_TEST_LANG'')); addpath(getenv(''LBD_TEST_HERE'')); ' ...
+        'lbd_crash_scenario(getenv(''LBD_TEST_KIND''), getenv(''LBD_TEST_DIR''));'];
+    exitCode = runMatlab(tc, code, struct('LBD_TEST_LANG', fullfile(here, '..'), 'LBD_TEST_HERE', here, ...
+        'LBD_TEST_KIND', kind, 'LBD_TEST_DIR', folder, 'LBD_CRASH_AT', point, 'LBD_TEST_COPY', copy, ...
+        'LBD_TEST_CHANGE', change));
+    what = kind + " at " + point + " (FinishOnCopy " + copy + ")";
+    tc.verifyEqual(exitCode ~= 0, killed, what + ": exit code " + exitCode);
+    checkAfterCrash(tc, folder, what, point == "writer.started");
+end
+end
+
+function checkAfterCrash(tc, folder, what, maybeEmpty)
+% Every file is readable, or repairable by lbd.recover, and holds y = [1.5 2.5 3.5] (a Writer
+% killed as it started may hold nothing yet: recover then says so).
+state = warning('off', 'all');
+restore = onCleanup(@() warning(state));
+found = 0;
+for f = dir(fullfile(folder, "*.lbd*"))'
+    path = string(fullfile(f.folder, f.name));
+    if ~(endsWith(path, ".lbd") || endsWith(path, ".lbd.writing")) || contains(f.name, "(repaired)") ...
+            || contains(f.name, "(recovered)")
+        continue                                     % a heartbeat, a temporary file: shown, not data
+    end
+    try
+        if endsWith(path, ".writing")
+            path = lbd.recover(path);
+        else
+            try
+                lbd.info(path);
+            catch err
+                tc.verifyEqual(string(err.identifier), "lbd:marked", what + ": " + f.name + ": " + err.message);
+                lbd.recover(path);
+            end
+        end
+        d = lbd.load(path);
+    catch err
+        if maybeEmpty && contains(err.message, "nothing to recover"), continue; end
+        tc.verifyFail(what + ": " + f.name + " is neither readable nor repairable: " + err.message);
+        continue
+    end
+    y = d.Values.y.Data;
+    if maybeEmpty && all(isnan(y)), continue; end
+    tc.verifyEqual(y(:), [1.5; 2.5; 3.5], what + ": " + f.name);
+    found = found + 1;
+end
+if ~maybeEmpty
+    tc.verifyGreaterThan(found, 0, what + ": no file holds the data");
+end
+end
+
+function t = said(f)
+% "read", or the error F met (identifier: message).
+try
+    f();
+    t = "read";
+catch err
+    t = string(err.identifier) + ": " + err.message;
+end
 end

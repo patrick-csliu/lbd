@@ -18,7 +18,13 @@ end
 
 function LazySource(path::AbstractString, mode::AbstractString)
     writing = endswith(lowercase(path), ".writing")
-    file = writing ? nothing : h5open(path, mode == "r+" ? "r+" : "r")
+    file = writing ? nothing : try
+        h5open(path, mode == "r+" ? "r+" : "r")
+    catch
+        why = marked_error(path)               # HDF5's "open for writing" mark (spec §7.1)
+        why === nothing ? rethrow() : throw(why)
+    end
+    writing || mode != "r+" || crash_point("edit.opened")
     return LazySource(String(path), String(mode), writing, file, false, ReentrantLock())
 end
 
@@ -192,6 +198,7 @@ function save_in_place(d::Dataset)
         write_plot(f, d, d.plot === nothing ? nothing : JSON3.write(d.plot),
                    d.style === nothing ? nothing : JSON3.write(d.style))
         write_labels_in_place(f, d.labels)
+        crash_point("edit.changed", f)
         flush(f)
     end
     force_file(s.path)                           # a change in place: on the disk (spec §7.1)

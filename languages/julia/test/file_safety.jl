@@ -19,6 +19,37 @@ function set_mtime(path, t)
     end
 end
 
+# Every file in `folder` is readable, or repairable by LBD.recover, and holds y = [1.5, 2.5, 3.5]
+# (a Writer killed as it started may hold nothing yet: recover then says so).
+function check_after_crash(folder, what, maybe_empty)
+    found = 0
+    Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
+        for name in readdir(folder)
+            (endswith(name, ".lbd") || endswith(name, ".lbd.writing")) || continue     # heartbeats, temporary files
+            (occursin("(repaired)", name) || occursin("(recovered)", name)) && continue
+            path = joinpath(folder, name)
+            d = try
+                if endswith(path, ".writing")
+                    path = recover(path)
+                elseif LBD.marked(path)
+                    recover(path)
+                end
+                LBD.load(path)
+            catch e
+                maybe_empty && e isa LBDError && occursin("nothing to recover", e.msg) && continue
+                @error "$what: $name is neither readable nor repairable" exception = e
+                @test false
+                continue
+            end
+            y = d["y"].data
+            maybe_empty && all(isnan, y) && continue
+            @test y == [1.5, 2.5, 3.5] || error("$what: $name holds $y")
+            found += 1
+        end
+    end
+    maybe_empty || @test found > 0 || error("$what: no file holds the data")
+end
+
 @testset "file safety (plan 24)" begin
     mktempdir() do dir
         @testset "B1: every rename's new file is forced to the disk first; a change in place after it" begin
@@ -158,6 +189,10 @@ end
                 holder = open(`powershell -NoProfile -Command $script`)
                 try
                     @test readline(holder) == "held"
+                    # reading a held file: the version a load takes never makes it fail (it reads, or
+                    # HDF5 refuses it with the same words as a load without the version)
+                    said(f) = try f(); "read" catch x; sprint(showerror, x) end
+                    @test said(() -> LBD.load(h)) == said(() -> LBD.load(h; values=String[]))
                     e = try LBD.save(h, d); nothing catch x; x end
                     @test e isa LBDError && startswith(e.msg, "couldn't write held.lbd: it is open in ") &&
                           endswith(e.msg, "; close it there and save again.")
@@ -201,5 +236,145 @@ end
             @test (@test_logs LBD.save(q, e)) == q
             @test (@test_logs LBD.save(q, safety_sweep())) == q    # an unrelated dataset replaces it
         end
+
+        # a finished file as the Writer makes it (HDF5 1.10's format: its superblock holds the mark)
+        function writer_file(path)
+            w = LBD.Writer(path; flush_every=60)
+            add_axis!(w, "x", 1:3)
+            add_value!(w, "y"; axes="x")
+            for i in 1:3
+                write!(w; x=i, y=i + 0.5)
+            end
+            return close(w)
+        end
+        # `dst`: `src` as a kill leaves it while a program has it open to write (HDF5's mark set)
+        marked_copy(src, dst) = h5open(_ -> cp(src, dst; force=true), src, "r+")
+
+        @testset "B2: a finished file with HDF5's mark: readers name the repair, recover repairs it" begin
+            src = writer_file(joinpath(dir, "repair-src.lbd"))
+            p = joinpath(dir, "marked.lbd")
+            marked_copy(src, p)
+            id = LBD.info(src).id
+            words = "marked.lbd was being changed when its program stopped, so HDF5 still marks it as open for " *
+                    "writing. Its data is most likely intact: LBD.recover(\"$p\") (or Repair in LBD Viewer) repairs it."
+            for f in (() -> LBD.load(p), () -> LBD.info(p), () -> LBD.labels(p), () -> LBD.set_labels(p; star=true),
+                      () -> LBD.open(p))
+                e = try f(); nothing catch x; x end
+                @test e isa LBDError && e.msg == words
+            end
+            kept = recover(p; keep=true)
+            @test kept == joinpath(dir, "marked (repaired).lbd") && LBD.marked(p)      # kept as it was
+            @test LBD.load(kept)["y"].data == [1.5, 2.5, 3.5]
+            @test recover(p) == p && !LBD.marked(p)
+            r = LBD.load(p)
+            @test r["y"].data == [1.5, 2.5, 3.5] && r.id == id
+            @test isempty(filter(startswith("marked.lbd.tmp-"), readdir(dir)))
+            e = try recover(p); nothing catch x; x end
+            @test e isa LBDError && occursin("nothing to repair", e.msg)
+            h = joinpath(dir, "held-marked.lbd")
+            cp(src, h)
+            h5open(h, "r+") do _                                  # this Julia has it open to write
+                e = try recover(h); nothing catch x; x end
+                @test e isa LBDError && startswith(e.msg, "held-marked.lbd is open in ") &&
+                      endswith(e.msg, "; close it there, then repair it.")
+            end
+        end
+
+        @testset "B2, G20: recover puts the mark back when reading fails after all" begin
+            q = joinpath(dir, "cut-src.lbd")
+            w = LBD.Writer(q; flush_every=60)
+            add_axis!(w, "x", 1:3)
+            add_value!(w, "y"; axes="x")
+            write!(w; x=1, y=1.5)
+            LBD.abort!(w)
+            p = joinpath(dir, "cut.lbd")
+            h5open(f -> cp(q * ".writing", p * ".writing"), q * ".writing", "r+")      # stopped while finished
+            cp(q * ".live", p * ".live")
+            bytes = read(p * ".writing")
+            bytes[65:end] .= 0x00                       # and everything after the superblock lost
+            write(p * ".writing", bytes)
+            @test LBD.being_finished(p * ".writing")
+            e = try recover(p * ".writing"); nothing catch x; x end
+            @test e isa LBDError && occursin("only part of the file's description", e.msg)
+            @test LBD.being_finished(p * ".writing")                                     # the mark is back
+        end
+
+        @testset "B3: nothing changed after the start: only a rename; finish_on_copy" begin
+            p = joinpath(dir, "atstart.lbd")
+            w = LBD.Writer(p; title="all at the start", flush_every=60)
+            w.meta = Dict("sample" => "R7")
+            w.plot = Dict("kind" => "curve")
+            w.labels = (star=true,)
+            add_axis!(w, "x", 1:3)
+            add_value!(w, "n"; axes="x", dtype=Int64)
+            for i in 1:3
+                write!(w; x=i, n=i)
+            end
+            @test (@test_logs close(w)) == p
+            @test h5open(f -> haskey(f, "measured/n"), p)          # the complete mask stayed
+            r = LBD.load(p)
+            @test r["n"].measured === nothing && r["n"].data == [1, 2, 3]   # ... and reads as no mask
+            @test r.plot["kind"] == "curve" && r.meta["sample"] == "R7" && r.labels.star
+            q = joinpath(dir, "oncopy.lbd")
+            w = LBD.Writer(q; flush_every=60, finish_on_copy=true)
+            add_axis!(w, "x", 1:2)
+            add_value!(w, "y"; axes="x")
+            write!(w; x=1, y=1.0)
+            w.description = "set after the start"
+            @test close(w) == q
+            @test !isfile(q * ".writing") && !isfile(q * ".finishing") && !isfile(q * ".live")
+            @test LBD.load(q).description == "set after the start"
+        end
+
+        @testset "B3: killed at every crash point: every file readable, or repairable" begin
+            scenario = joinpath(@__DIR__, "crash_scenario.jl")
+            cases = [("writer", "writer.started", "0", "1", true),
+                     ("writer", "writer.finish.reopened", "0", "1", true),
+                     ("writer", "writer.finish.rewritten", "0", "1", true),
+                     ("writer", "writer.finish.renamed", "0", "1", true),
+                     ("writer", "writer.finish.copied", "1", "1", true),
+                     ("writer", "writer.finish.rewritten", "1", "1", true),
+                     ("writer", "writer.finish.renamed", "1", "1", true),
+                     ("writer", "writer.finish.reopened", "0", "0", false),   # nothing changed: never reopened
+                     ("save", "save.tmp_written", "0", "0", true),
+                     ("save", "save.renamed", "0", "0", true),
+                     ("edit", "edit.opened", "0", "0", true),
+                     ("edit", "edit.changed", "0", "0", true),
+                     ("edit_open", "edit.changed", "0", "0", true),
+                     ("recover", "recover.copied", "0", "0", true),
+                     ("recover", "recover.saved", "0", "0", true),
+                     ("repair", "repair.copied", "0", "0", true),
+                     ("repair", "repair.cleared", "0", "0", true)]
+            for (k, (kind, point, copy, change, killed)) in enumerate(cases)
+                folder = mkpath(joinpath(dir, "crash$k"))
+                p = joinpath(folder, "f.lbd")
+                if kind == "save"
+                    d = LBD.Dataset()
+                    add_axis!(d, "x", [1.0, 2, 3])
+                    add_value!(d, "y", [1.5, 2.5, 3.5], "x")
+                    LBD.save(p, d)
+                elseif kind in ("edit", "edit_open")
+                    writer_file(p)
+                elseif kind == "recover"
+                    w = LBD.Writer(p; flush_every=60)
+                    add_axis!(w, "x", 1:3)
+                    add_value!(w, "y"; axes="x")
+                    for i in 1:3
+                        write!(w; x=i, y=i + 0.5)
+                    end
+                    LBD.abort!(w)
+                elseif kind == "repair"
+                    marked_copy(writer_file(joinpath(folder, "src.lbd")), p)
+                    rm(joinpath(folder, "src.lbd"))
+                end
+                cmd = addenv(`$(Base.julia_cmd()) --startup-file=no --project=$(Base.active_project()) $scenario $kind $folder`,
+                             "LBD_CRASH_AT" => point, "LBD_TEST_COPY" => copy, "LBD_TEST_CHANGE" => change)
+                child = run(pipeline(ignorestatus(cmd); stdout=devnull, stderr=devnull))
+                what = "$kind at $point (finish_on_copy $copy)"
+                @test (child.exitcode != 0) == killed || error("$what: exit code $(child.exitcode)")
+                check_after_crash(folder, what, point == "writer.started")
+            end
+        end
     end
 end
+

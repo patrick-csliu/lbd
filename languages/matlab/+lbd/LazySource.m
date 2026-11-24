@@ -19,10 +19,17 @@ classdef (Hidden) LazySource < handle
             obj.Mode = string(mode);
             obj.Writing = endsWith(lower(obj.Path), ".writing");
             if ~obj.Writing
-                if obj.Mode == "r+"
-                    obj.Fid = H5F.open(obj.Path, 'H5F_ACC_RDWR', 'H5P_DEFAULT');
-                else
-                    obj.Fid = H5F.open(obj.Path, 'H5F_ACC_RDONLY', 'H5P_DEFAULT');
+                try
+                    if obj.Mode == "r+"
+                        obj.Fid = H5F.open(obj.Path, 'H5F_ACC_RDWR', 'H5P_DEFAULT');
+                        lbd_crash_point("edit.opened");
+                    else
+                        obj.Fid = H5F.open(obj.Path, 'H5F_ACC_RDONLY', 'H5P_DEFAULT');
+                    end
+                catch err
+                    marked = lbd_marked_error(obj.Path);     % HDF5's "open for writing" mark (spec 7.1)
+                    if isempty(marked), rethrow(err); end
+                    throw(marked.addCause(err));
                 end
             end
         end
