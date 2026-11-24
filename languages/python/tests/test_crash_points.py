@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import textwrap
+import time
 from pathlib import Path
 
 import numpy as np
@@ -132,6 +133,20 @@ def test_each_named_step_is_reached(tmp_path, name):
     code = next(v for k, v in STEPS.items() if name.startswith(k))
     r = child(code, path, name)
     assert r.returncode == _crash.EXIT_CODE and "done" not in r.stdout, (r.returncode, r.stdout, r.stderr)
+
+
+def test_a_crash_point_ends_the_process_as_a_kill_does(tmp_path):
+    """HDF5 doesn't close the file: a Writer-made file open for writing keeps HDF5's mark, as
+    after a real kill (on Windows `os._exit` would let HDF5 close it cleanly)."""
+    path = writer_made(tmp_path / "m.lbd")
+    r = child(EDITS["set_labels"], path, "edit.opened")
+    assert r.returncode == _crash.EXIT_CODE, r.stderr
+    from lbd import io
+
+    end = time.monotonic() + 10                      # Windows releases a killed process's files a moment later
+    while io.superblock_flags(path) is None and time.monotonic() < end:
+        time.sleep(0.05)
+    assert io.superblock_flags(path) & io.SUPERBLOCK_WRITE
 
 
 @pytest.mark.parametrize("edit", sorted(EDITS))

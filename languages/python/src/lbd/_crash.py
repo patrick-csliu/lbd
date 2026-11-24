@@ -25,6 +25,7 @@ Reaching a point costs one look at the environment.
 from __future__ import annotations
 
 import os
+import sys
 from typing import Any
 
 ENV = "LBD_CRASH_AT"
@@ -39,4 +40,18 @@ def point(name: str, *files: Any) -> None:
         return
     for f in files:
         f.flush()
+    _kill_self()
+
+
+def _kill_self() -> None:
+    """End this process as a kill does. On Windows `os._exit` still lets every DLL say goodbye,
+    and HDF5's then closes its files cleanly (clearing the "open for writing" mark a kill
+    leaves), so the process is terminated instead, as Task Manager or `Popen.kill` do."""
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32")
+        kernel32.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+        kernel32.TerminateProcess(wintypes.HANDLE(-1), EXIT_CODE)      # -1: this process
     os._exit(EXIT_CODE)
