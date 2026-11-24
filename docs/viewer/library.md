@@ -289,7 +289,10 @@ OneDrive Files On-Demand, Dropbox online-only …), opening a file downloads all
 folders, switch off **⚙ → Library → Read each data file's details**. The list then shows only
 what the disk tells (file name, size, file dates), search looks at names only, and a file's
 details are read when you select it. The first start asks where each folder is kept, and
-switches it off for a folder whose files are kept online only.
+switches it off for a folder whose files are kept online only. It also says which sync tools are
+safe for LBD's files: one that keeps both copies of a file changed on two computers (Synology
+Drive, OneDrive, Dropbox, Syncthing), not one that keeps only the newest (see
+[Several computers](../getting-started/several-computers.md)).
 
 ## Labels: star, project, users, tags, comment
 

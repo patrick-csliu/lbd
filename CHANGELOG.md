@@ -888,6 +888,9 @@ MATLAB and Julia:
   hour old: "Left after a program stopped: 2 files, 1.2 GB. Move them to the Recycle Bin?". A
   question lists them first; they are never removed by themselves (`left_behind` in `GET
   /api/library/status`, `POST /api/library/left-behind/trash`).
+- **The first start's "Where is each folder kept?"** says which sync tools are safe: one that
+  keeps both copies (Synology Drive, OneDrive, Dropbox, Syncthing), not one that keeps only the
+  newest, with a link to Help → Several computers.
 
 **Documentation**
 

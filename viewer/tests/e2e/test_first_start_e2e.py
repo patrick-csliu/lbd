@@ -33,6 +33,11 @@ def test_a_first_start_asks_until_answered(viewer, cfg, context):
     # where each folder is kept: synced
     for box in dialog.get_by_role("radio", name="Synced with other computers").all():
         box.check()
+    # what a sync tool must do (plan 24, reminder R1), with the Help page
+    expect(dialog).to_contain_text("Use a sync tool that keeps both copies")
+    expect(dialog).to_contain_text("one that keeps only the newest can lose another computer's change")
+    link = dialog.get_by_role("link", name="Help → Several computers")
+    expect(link).to_have_attribute("href", "/docs/getting-started/several-computers.html")
     dialog.get_by_role("button", name="Next").click()
     # a synced folder: the edit choice, both explained, the first one chosen
     expect(dialog).to_contain_text("power cut")
