@@ -47,7 +47,7 @@ from .io import (
     _warn,
     _write_meta,
 )
-from . import _crash, _labels
+from . import _crash, _durable, _labels
 
 MODES = ("r", "r+")
 
@@ -327,8 +327,10 @@ def save_in_place(d: Dataset) -> Path:
             d.lbd_version = _attr_str(f, "lbd_version", "", source.path)
         _labels.write(f, d.labels)
         _crash.point("edit.changed", f)
+        f.flush()                                   # held open: HDF5's part to the file, then to the disk
 
     source.run(rewrite)
+    _durable.force(source.path)
     return source.path
 
 

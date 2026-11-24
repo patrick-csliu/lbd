@@ -1,0 +1,207 @@
+"""Files on the disk, safely (plan 24, decision 6; spec §7.1).
+
+A file written under a temporary name and renamed over another must be on the disk *before* the
+rename: otherwise a power cut soon after can leave the new name pointing at a file whose content
+never reached the disk (the old file gone, the new one empty or half). So:
+
+- `force(path)`: the file's content to the disk now (`fsync`; on macOS `F_FULLFSYNC`, because
+  macOS's `fsync` leaves it in the drive's cache);
+- `force_folder(folder)`: the folder's entries (a rename is a change of the folder) on macOS and
+  Linux; Windows has no such step (NTFS journals its folders);
+- `replace(tmp, path)`: force `tmp`, rename it over `path` (on Windows trying again for a moment
+  while another program has `path` open), then force the folder.
+
+Also here, because the viewer asks them too: who has a file open (`who_has_open`) and whether a
+folder is on a network share (`on_network_share`).
+
+LBD Viewer uses these for its own files (the label file, settings) as `lbd._durable`.
+"""
+
+from __future__ import annotations
+
+import errno
+import os
+import stat
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Optional, Union
+
+from .io import LBDFileError
+
+PathLike = Union[str, os.PathLike]
+
+REPLACE_WAIT = 3.0       # seconds `replace` waits for a file another program has open (Windows)
+
+# fsync of a folder: what file systems that can't do it answer (the rename is done either way)
+_FOLDER_SYNC_UNSUPPORTED = {errno.EINVAL, errno.EBADF, errno.EACCES, errno.EPERM, errno.EISDIR,
+                            getattr(errno, "ENOTSUP", errno.EINVAL), getattr(errno, "EOPNOTSUPP", errno.EINVAL)}
+
+
+class FileHeld(LBDFileError, PermissionError):
+    """A file another program has open, so it can't be replaced (Windows): an `LBDFileError`
+    and a `PermissionError` (as before plan 24)."""
+
+
+def _sync(fd: int) -> None:
+    if sys.platform == "darwin":
+        import fcntl
+
+        try:
+            fcntl.fcntl(fd, fcntl.F_FULLFSYNC)      # past the drive's own cache
+            return
+        except OSError:                              # a file system without it (e.g. some network ones)
+            pass
+    os.fsync(fd)
+
+
+def force(path_or_fd: Union[PathLike, int]) -> None:
+    """Put a file's content on the disk now. `path_or_fd`: its path, or an open handle (a file
+    descriptor opened for writing). A file this user can't open for writing (read-only) has
+    nothing of ours waiting to be written, and is left as it is."""
+    if isinstance(path_or_fd, int):
+        _sync(path_or_fd)
+        return
+    try:
+        fd = os.open(path_or_fd, os.O_RDWR | getattr(os, "O_BINARY", 0))
+    except PermissionError:
+        if sys.platform == "win32":     # Windows flushes only through a handle that may write
+            return
+        fd = os.open(path_or_fd, os.O_RDONLY)
+    try:
+        _sync(fd)
+    finally:
+        os.close(fd)
+
+
+def force_folder(folder: PathLike) -> None:
+    """Put a folder's entries (a file just renamed or made in it) on the disk now: macOS and
+    Linux; nothing to do on Windows. A file system that can't do it (some network ones) is left
+    to do what it does: the rename itself has happened."""
+    if sys.platform == "win32":
+        return
+    try:
+        fd = os.open(folder, os.O_RDONLY)
+    except OSError as e:
+        if e.errno in _FOLDER_SYNC_UNSUPPORTED:
+            return
+        raise
+    try:
+        _sync(fd)
+    except OSError as e:
+        if e.errno not in _FOLDER_SYNC_UNSUPPORTED:
+            raise
+    finally:
+        os.close(fd)
+
+
+def replace(tmp: PathLike, path: PathLike, wait: Optional[float] = None) -> None:
+    """Put the finished temporary file `tmp` in place of `path`, durably: `tmp` forced to the
+    disk, renamed over `path`, then the folder forced. On Windows a rename fails while another
+    program has `path` open, even for a moment (LBD Viewer reading the last version, a sync
+    client, an antivirus scan), so it tries again for up to `wait` seconds (default
+    `REPLACE_WAIT`).
+
+    Raises
+    ------
+    FileHeld
+        (an `LBDFileError` and a `PermissionError`) another program kept `path` open: "couldn't
+        write <name>: it is open in <program>; close it there and save again."
+    LBDFileError
+        `path` or its folder is read-only (said at once): "couldn't write <name>: it is
+        read-only. Nothing was replaced."
+    """
+    tmp, path = Path(tmp), Path(path)
+    force(tmp)
+    deadline = time.monotonic() + (REPLACE_WAIT if wait is None else wait)
+    while True:
+        try:
+            os.replace(tmp, path)
+            break
+        except PermissionError as e:
+            read_only = _read_only(path)
+            if read_only is not None:
+                raise read_only from e
+            if time.monotonic() > deadline:
+                raise held(path) from e
+            time.sleep(0.05)
+    force_folder(path.parent)
+
+
+def held(path: PathLike) -> FileHeld:
+    """The error for a file another program keeps open (the README's words, "Held")."""
+    path = Path(path)
+    who = who_has_open(path) or "another program"
+    out = FileHeld(f"couldn't write {path.name}: it is open in {who}; close it there and save again.")
+    out.errno = errno.EACCES
+    return out
+
+
+def _read_only(path: Path) -> Optional[LBDFileError]:
+    """The error when `path` (or, for a new file, its folder) is read-only; None otherwise."""
+    try:
+        if path.exists():
+            if not path.stat().st_mode & stat.S_IWRITE:
+                return _read_only_error(f"couldn't write {path.name}: it is read-only. Nothing was replaced.")
+        elif not os.access(path.parent, os.W_OK):
+            return _read_only_error(f"couldn't write {path.name}: the folder {path.parent} is read-only. "
+                                    "Nothing was replaced.")
+    except OSError:
+        pass
+    return None
+
+
+def _read_only_error(text: str) -> LBDFileError:
+    out = LBDFileError(text)
+    out.errno = errno.EACCES
+    return out
+
+
+# ---- who has a file open --------------------------------------------------------------------
+
+
+def who_has_open(path: PathLike) -> str:
+    """The programs that have `path` open, as text ("" if unknown). Only for a better message:
+    it never fails."""
+    try:
+        if sys.platform == "win32":
+            return _restart_manager(Path(path))
+        out = subprocess.run(["lsof", "-Fc", str(path)], capture_output=True, text=True, timeout=5).stdout
+        return ", ".join(sorted({line[1:] for line in out.splitlines() if line.startswith("c")}))
+    except Exception:          # noqa: BLE001 - only for a better message; never fails the caller
+        return ""
+
+
+def _restart_manager(path: Path) -> str:
+    """Windows Restart Manager: what Explorer uses for "the file is open in …"."""
+    import ctypes
+    from ctypes import wintypes
+
+    rm = ctypes.WinDLL("rstrtmgr")
+
+    class UniqueProcess(ctypes.Structure):
+        _fields_ = [("dwProcessId", wintypes.DWORD), ("ProcessStartTime", wintypes.FILETIME)]
+
+    class ProcessInfo(ctypes.Structure):
+        _fields_ = [("Process", UniqueProcess), ("strAppName", ctypes.c_wchar * 256),
+                    ("strServiceShortName", ctypes.c_wchar * 64), ("ApplicationType", ctypes.c_int),
+                    ("AppStatus", wintypes.ULONG), ("TSSessionId", wintypes.DWORD),
+                    ("bRestartable", wintypes.BOOL)]
+
+    session, key = wintypes.DWORD(), ctypes.create_unicode_buffer(64)
+    if rm.RmStartSession(ctypes.byref(session), 0, key):
+        return ""
+    try:
+        files = (ctypes.c_wchar_p * 1)(str(path))
+        rm.RmRegisterResources(session, 1, files, 0, None, 0, None)
+        needed, count, reason = wintypes.UINT(), wintypes.UINT(0), wintypes.DWORD()
+        rm.RmGetList(session, ctypes.byref(needed), ctypes.byref(count), None, ctypes.byref(reason))
+        infos = (ProcessInfo * max(needed.value, 1))()
+        count = wintypes.UINT(needed.value)
+        if rm.RmGetList(session, ctypes.byref(needed), ctypes.byref(count), infos, ctypes.byref(reason)):
+            return ""
+        return ", ".join(f"{infos[i].strAppName} (process {infos[i].Process.dwProcessId})"
+                         for i in range(count.value) if infos[i].Process.dwProcessId != os.getpid())
+    finally:
+        rm.RmEndSession(session)

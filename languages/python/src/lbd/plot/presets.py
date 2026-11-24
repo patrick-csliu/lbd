@@ -16,6 +16,7 @@ import threading
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Union
 
+from lbd import _durable
 from lbd.io import _warn
 
 from .style import (STYLE_SUFFIX, STYLE_VERSION, Style, StyleError, StyleWarning, _only_unknown, deep_merge, from_dict,
@@ -382,7 +383,7 @@ class PresetStore:
             data[RENAMED_FROM] = list(dict.fromkeys(names))
             if old.lower() == new.lower():           # only the case: one file, renamed
                 self._write(old, data)
-                os.replace(path, self._path(new))
+                _durable.replace(path, self._path(new))
                 if on_written:
                     on_written()
                 return
@@ -395,7 +396,7 @@ class PresetStore:
         self.dir.mkdir(parents=True, exist_ok=True)
         tmp = self._path(name).with_name(f"{name}{STYLE_SUFFIX}.tmp-{os.getpid()}-{threading.get_ident()}")
         tmp.write_text(json.dumps(stored, indent=2, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, self._path(name))
+        _durable.replace(tmp, self._path(name))
 
     def version(self, name: str) -> Optional[str]:
         """A text that changes whenever the preset's file changes (None: not stored, e.g. an

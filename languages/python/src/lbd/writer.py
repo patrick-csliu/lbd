@@ -22,7 +22,6 @@ import datetime as _dt
 import os
 import shutil
 import struct
-import subprocess
 import sys
 import tempfile
 import threading
@@ -70,7 +69,7 @@ from .io import (
     new_uuid7,
     superblock_flags,
 )
-from . import _crash, _labels
+from . import _crash, _durable, _labels
 from .live import Heartbeat, beat_from_elsewhere, live_path
 
 PathLike = Union[str, os.PathLike]
@@ -158,49 +157,7 @@ def _own_writer(path: Path) -> Optional["Writer"]:
         return None
 
 
-def _who_has_open(path: Path) -> str:
-    """The programs that have `path` open, as text ("" if unknown)."""
-    try:
-        if sys.platform == "win32":
-            return _restart_manager(path)
-        out = subprocess.run(["lsof", "-Fc", str(path)], capture_output=True, text=True, timeout=5).stdout
-        return ", ".join(sorted({line[1:] for line in out.splitlines() if line.startswith("c")}))
-    except Exception:          # only for a better message; never fails the caller
-        return ""
-
-
-def _restart_manager(path: Path) -> str:
-    """Windows Restart Manager: what Explorer uses for "the file is open in …"."""
-    import ctypes
-    from ctypes import wintypes
-
-    rm = ctypes.WinDLL("rstrtmgr")
-
-    class UniqueProcess(ctypes.Structure):
-        _fields_ = [("dwProcessId", wintypes.DWORD), ("ProcessStartTime", wintypes.FILETIME)]
-
-    class ProcessInfo(ctypes.Structure):
-        _fields_ = [("Process", UniqueProcess), ("strAppName", ctypes.c_wchar * 256),
-                    ("strServiceShortName", ctypes.c_wchar * 64), ("ApplicationType", ctypes.c_int),
-                    ("AppStatus", wintypes.ULONG), ("TSSessionId", wintypes.DWORD),
-                    ("bRestartable", wintypes.BOOL)]
-
-    session, key = wintypes.DWORD(), ctypes.create_unicode_buffer(64)
-    if rm.RmStartSession(ctypes.byref(session), 0, key):
-        return ""
-    try:
-        files = (ctypes.c_wchar_p * 1)(str(path))
-        rm.RmRegisterResources(session, 1, files, 0, None, 0, None)
-        needed, count, reason = wintypes.UINT(), wintypes.UINT(0), wintypes.DWORD()
-        rm.RmGetList(session, ctypes.byref(needed), ctypes.byref(count), None, ctypes.byref(reason))
-        infos = (ProcessInfo * max(needed.value, 1))()
-        count = wintypes.UINT(needed.value)
-        if rm.RmGetList(session, ctypes.byref(needed), ctypes.byref(count), infos, ctypes.byref(reason)):
-            return ""
-        return ", ".join(f"{infos[i].strAppName} (process {infos[i].Process.dwProcessId})"
-                         for i in range(count.value) if infos[i].Process.dwProcessId != os.getpid())
-    finally:
-        rm.RmEndSession(session)
+_who_has_open = _durable.who_has_open      # lbd._durable: the viewer asks it too
 
 
 def _on_network_share(path: Path) -> bool:
@@ -902,6 +859,7 @@ class Writer:
         if target != self.path:
             _warn(f"{self.path.name} was made by someone else while measuring; the measurement is saved as "
                   f"{target.name}")
+        _durable.force(self.writing_path)           # on the disk before its new name is (spec §7.1)
         deadline = time.monotonic() + FINISH_WAIT
         while True:
             try:
@@ -916,6 +874,7 @@ class Writer:
                         f"open for {FINISH_WAIT:g} s, so it couldn't be renamed to {target.name}. Close it there, "
                         f"then rename it yourself or use lbd.recover({str(self.writing_path)!r})") from e
                 time.sleep(0.1)
+        _durable.force_folder(target.parent)
         _crash.point("writer.finish.renamed")
         self._state = "finished"
         self.path = target

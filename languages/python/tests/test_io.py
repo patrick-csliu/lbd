@@ -69,7 +69,7 @@ def test_save_waits_for_a_file_another_program_has_open(tmp_path, monkeypatch):
     assert not list(tmp_path.glob("*.tmp-*"))  # no leftover temporary file
 
     monkeypatch.setattr(lbd.io, "REPLACE_WAIT", 0.3)
-    with open(p, "rb"), pytest.raises(PermissionError, match="another program kept it open"):
+    with open(p, "rb"), pytest.raises(PermissionError, match="couldn.t write sweep.lbd: it is open in .*close it there and save again"):
         make_sweep().save(p)
     assert not list(tmp_path.glob("*.tmp-*"))
 

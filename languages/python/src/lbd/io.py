@@ -1240,8 +1240,9 @@ class Dataset:
 
         Everything is checked again first, also axes, values and attributes changed by hand
         after `add_axis` / `add_value`. The file is written under a temporary name
-        (`<name>.lbd.tmp-<pid>`) and then renamed, so LBD Viewer or another program never sees a
-        half-written file. If writing fails, the temporary file is removed and an existing file
+        (`<name>.lbd.tmp-<pid>`), forced to the disk and then renamed, so LBD Viewer or another
+        program never sees a half-written file, and a crash or a power cut leaves the old file or
+        the new one, never half of one. If writing fails, the temporary file is removed and an existing file
         at `path` is left untouched. Sets `writer` and `path`, and `created` if it wasn't set
         (the time of this first save); a `created` that is set, also one read by `load`, is
         written unchanged. Gives the dataset its `id` at the first save; saving to another
@@ -1281,7 +1282,8 @@ class Dataset:
         OSError
             File-system problems. On Windows, a file another program keeps open (e.g. LBD Viewer
             reading it, a sync client) can't be replaced: `save` waits up to 3 s for it, then
-            raises `PermissionError` naming the file.
+            raises `PermissionError` (also an `LBDFileError`) naming the program. A read-only
+            file or folder: `LBDFileError` saying so, at once. Nothing was replaced then.
 
         Warns
         -----
@@ -1635,20 +1637,20 @@ REPLACE_WAIT = 3.0   # seconds `save` waits for a file another program has open 
 
 
 def _replace(tmp: Path, path: Path) -> None:
-    """Put the finished temporary file in place of `path`. On Windows this fails while another
-    program has `path` open, even for a moment (LBD Viewer reading the new version, a sync
-    client, an antivirus scan), so it tries again for up to REPLACE_WAIT seconds."""
-    deadline = time.monotonic() + REPLACE_WAIT
-    while True:
-        try:
-            os.replace(tmp, path)
-            return
-        except PermissionError as e:
-            if time.monotonic() > deadline:
-                raise PermissionError(
-                    f"can't write {path}: another program kept it open for {REPLACE_WAIT:g} s "
-                    "(e.g. LBD Viewer or a sync client). Close it there and save again.") from e
-            time.sleep(0.05)
+    """Put the finished temporary file in place of `path`, durably (`lbd._durable.replace`:
+    forced to the disk first, spec §7.1). On Windows this fails while another program has
+    `path` open, even for a moment (LBD Viewer reading the new version, a sync client, an
+    antivirus scan), so it tries again for up to REPLACE_WAIT seconds."""
+    from . import _durable
+
+    _durable.replace(tmp, path, wait=REPLACE_WAIT)
+
+
+def _forced(path: Path) -> None:
+    """An in-place edit's file to the disk, after HDF5 closed it (spec §7.1)."""
+    from . import _durable
+
+    _durable.force(path)
 
 
 def _matplotlib_version() -> Optional[str]:
@@ -1889,6 +1891,7 @@ def set_plot(path: PathLike, *, spec: Any = _UNSET, style: Any = _UNSET, style_n
         _check_editable(f, path)
         _apply_plot(f, changes)
         _crash.point("edit.changed", f)
+    _forced(path)
 
 
 def _edit_path(path: PathLike, what: str) -> Path:
@@ -2041,6 +2044,7 @@ def set_labels(path: PathLike, *, star: Any = _UNSET, project: Any = _UNSET, use
         out.written = _labels.now()
         _apply_labels(f, out, path)
         _crash.point("edit.changed", f)
+    _forced(path)
     return out
 
 
@@ -2066,6 +2070,7 @@ def remove_labels(path: PathLike, *, tags: Iterable[str] = (), users: Iterable[s
         out.written = _labels.now()
         _apply_labels(f, out, path)
         _crash.point("edit.changed", f)
+    _forced(path)
     return out
 
 

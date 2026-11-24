@@ -26,6 +26,7 @@ from typing import Any, Deque, Dict, List, Optional, Tuple, Union
 
 import numpy as np
 
+from . import _durable
 from .io import WRITING_SUFFIX, LBDError, _warn
 
 LIVE_SUFFIX = ".live"        # name.lbd.live
@@ -259,14 +260,7 @@ class Heartbeat:
         tmp = self.path.with_name(self.path.name + ".tmp")
         try:
             tmp.write_text(json.dumps(content, indent=1), encoding="utf-8")
-            for attempt in range(20):                  # a reader may have it open (Windows)
-                try:
-                    os.replace(tmp, self.path)
-                    break
-                except PermissionError:
-                    if attempt == 19:
-                        raise
-                    time.sleep(0.05)
+            _durable.replace(tmp, self.path, wait=1.0)     # a reader may have it open (Windows)
         except OSError as e:
             if not self.failed:
                 self.failed = True

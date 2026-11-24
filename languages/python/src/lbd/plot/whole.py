@@ -28,6 +28,7 @@ from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tupl
 import numpy as np
 
 import lbd
+from lbd import _durable
 from lbd import groups as _groups
 
 from . import tables as _t
@@ -225,7 +226,7 @@ class FileTable:
                     for line in self.header_lines():
                         f.write("# " + line.replace("\n", " ") + "\n")
                     self._write_rows(f, progress)
-                os.replace(part, path)
+                _durable.replace(part, path)
             except BaseException:
                 try:
                     part.unlink()

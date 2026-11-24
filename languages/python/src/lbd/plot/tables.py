@@ -25,6 +25,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 import lbd
+from lbd import _durable
 
 from . import render as _r
 from .units import PREFIXES
@@ -263,7 +264,7 @@ class Table:
                     self._write_matrix(f, rows_are, progress)
                 else:
                     self._write_rows(f, progress)
-            os.replace(part, path)
+            _durable.replace(part, path)
         except BaseException:
             try:
                 part.unlink()

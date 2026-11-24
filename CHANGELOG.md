@@ -766,6 +766,19 @@ MATLAB and Julia:
 - **Bars, 3D bars and Matrix settings** (Styles page): no sample figure shows them; opening one of
   these groups says so and how to see them (a file of that plot type).
 
+**File safety on one computer** (plan 24)
+
+- **A new file is on the disk before it replaces the old one** (Python): `save`, the Writer's
+  finish, `recover`, the measurement's heartbeat, style presets and CSV saves force the new file
+  to the disk (`fsync`; on macOS `F_FULLFSYNC`) before renaming it over the old one, and the folder
+  after the rename on macOS and Linux; `set_labels`, `set_plot`, `remove_labels` and `save()` of a
+  file opened with `mode="r+"` force the file after changing it. A power cut then leaves the old
+  file or the new one, both whole (spec §7.1).
+- **A save that can't replace a file says why** (Python): a file another program keeps open says
+  "couldn't write sweep.lbd: it is open in <program>; close it there and save again" (still a
+  `PermissionError`, now also an `LBDFileError`), and a read-only file or folder says it is
+  read-only, at once, instead of "another program kept it open" after 3 s.
+
 **Documentation**
 
 - *Plot settings → Annotations* no longer gives `set_xlim` as an example call (`limits` does it, so

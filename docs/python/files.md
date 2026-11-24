@@ -342,8 +342,11 @@ existing file is replaced.
   id** (a new measurement made from this one). A file copied by the file system keeps its id. `d.parent_id` gives it; `d.new_id()` makes a loaded
   dataset a new measurement on purpose (to save it over the same file as something new).
 
-- The file is written under a temporary name and renamed at the end, so the viewer or another
-  program never sees a half-written file, and a failed save leaves the old file untouched.
+- The file is written under a temporary name, forced to the disk and renamed at the end, so the
+  viewer or another program never sees a half-written file, a failed save leaves the old file
+  untouched, and a crash or a power cut leaves the old file or the new one. A file another
+  program keeps open (Windows) is waited for 3 s, then the error names that program; a read-only
+  file or folder is said at once.
 - `compression="gzip"` compresses arrays of 1024 elements or more. It is lossless, and every
   language reads it transparently.
 - **What LBD doesn't know is kept.** A file read and saved again (to the same file or another,
