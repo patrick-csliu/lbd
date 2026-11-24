@@ -2,8 +2,11 @@
  * for a file that should be there but isn't listed yet. Nothing silent: it says "Checking…", then
  * how many files are new (or that nothing is new), and names every folder it couldn't read.
  * Also how the folders are watched (WatchingNote), so a slow file can be explained. */
-import { useCallback, useState } from "react";
-import { api, FolderWatch, LibraryCheck } from "./api";
+import { Dispatch, SetStateAction, useCallback, useState } from "react";
+import { api, FolderWatch, formatBytes, LeftBehind, LibraryCheck } from "./api";
+import { networkTrashText } from "./fileActions";
+import { ConfirmRequest, systemNames } from "./menu";
+import { useToast } from "./toast";
 
 type Outcome = { state: "checking" } | { state: "done"; found: LibraryCheck } | { state: "failed"; message: string };
 
@@ -45,6 +48,68 @@ export function WatchingNote({ watching }: { watching: FolderWatch[] | undefined
   return (
     <span className="library-watching muted" title={tip}>
       {text}
+    </span>
+  );
+}
+
+/**
+ * Files left after a program stopped (plan 24 decision 14), for the status line: temporary files
+ * of a save, a finish or the label file, over an hour old. Only shown: they are moved to the
+ * Recycle Bin when the user says so, after a question that lists them, never by themselves.
+ */
+export function LeftBehindNote({
+  left,
+  watching,
+  platform,
+  setConfirm,
+  onMoved,
+}: {
+  left: LeftBehind | undefined;
+  watching: FolderWatch[] | undefined;
+  platform: string;
+  setConfirm: Dispatch<SetStateAction<ConfirmRequest | null>>;
+  onMoved: () => void;
+}) {
+  const toast = useToast();
+  if (!left || left.count === 0) return null;
+  const { trash } = systemNames(platform);
+  const files = `${plural(left.count, "file")}, ${formatBytes(left.bytes)}`;
+  const network = left.folders.some((f) => watching?.some((w) => w.path === f.folder && w.network));
+  const many = left.count > 1;
+  const ask = () =>
+    setConfirm({
+      title: `Move ${many ? `these ${left.count} files` : "this file"} to the ${trash}?`,
+      text:
+        `Temporary ${many ? "files" : "file"} of a save or a finish that stopped (${files}); the data is in the .lbd and ` +
+        `.lbd.writing files beside ${many ? "them" : "it"}. ` +
+        (network ? networkTrashText(trash, many) : `You can restore ${many ? "them" : "it"} from the ${trash}.`),
+      body: (
+        <ul className="library-left-behind-list">
+          {left.files.map((f) => (
+            <li key={f.path}>
+              {f.path} <span className="muted">{formatBytes(f.size)}</span>
+            </li>
+          ))}
+        </ul>
+      ),
+      action: `Move to ${trash}`,
+      danger: true,
+      onConfirm: async () => {
+        try {
+          const r = await api.libraryTrashLeftBehind(left.files.map((f) => f.path));
+          if (r.trashed.length) toast(`Moved ${plural(r.trashed.length, "file")} to the ${trash}`);
+          for (const s of r.skipped) toast(s.reason, "error");
+        } finally {
+          onMoved();
+        }
+      },
+    });
+  return (
+    <span className="library-left-behind warn" title={left.files.map((f) => `${f.path} (${formatBytes(f.size)})`).join("\n")}>
+      Left after a program stopped: {files}.{" "}
+      <button className="link" onClick={ask}>
+        Move {many ? "them" : "it"} to the {trash}?
+      </button>
     </span>
   );
 }

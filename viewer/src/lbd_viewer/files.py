@@ -171,6 +171,12 @@ def rename(path: Path, name: str) -> Path:
 def trash(path: Path) -> None:
     """Move a file to the Recycle Bin (Windows) or Trash. Never deletes it permanently."""
     check_shown_file(path)
+    send_to_trash(path)
+
+
+def send_to_trash(path: Path) -> None:
+    """Move any file to the Recycle Bin (`trash`: those the panel shows; the Library: files left
+    behind by a stopped program). Never deletes it permanently."""
     try:
         _while_in_use(lambda: send2trash.send2trash(str(path)))
     except Exception as e:  # send2trash raises OSError or its TrashPermissionError

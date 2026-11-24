@@ -721,6 +721,9 @@ class LibraryIndex:
         self.notes: List[str] = []                       # about labels, for the page (told once)
         self.told_copies: set = set()                    # (path, version) of unreadable conflict copies said
         self.unreachable: List[str] = []                 # open folders that can't be reached now (F-513)
+        # temporary files the scans saw (left_behind_name): path -> (open folder, size, modification
+        # time, not a heartbeat of a file being written); only listed (left_behind), never removed here
+        self._left: Dict[str, Tuple[str, int, float, bool]] = {}
         self._sidecar_state: Optional[Dict[str, Optional[str]]] = None
         # how finished data files are changed (Settings: edit in place or copy and swap; files.edit_data_file)
         self.edit_method: Callable[[], str] = lambda: "in_place"
@@ -728,6 +731,41 @@ class LibraryIndex:
         # (library_labels.apply); called after each such look: the label writer (label_writer.py)
         self.label_state: Dict[str, Dict[str, Any]] = {}
         self.after_apply: List[Callable[[], None]] = []
+
+    def left_behind(self) -> Dict[str, Any]:
+        """The files left after a program stopped in the open folders, as the last scans saw them
+        (plan 24 decision 14): {count, bytes, files: [{path, folder, size}], folders: [{folder,
+        count, bytes}]}. Only listed: they are moved to the Recycle Bin when the user says so."""
+        cutoff = time.time() - LEFT_BEHIND_AGE
+        roots = {os.path.normcase(r): r for r in outermost(self.roots())}
+        found = sorted((p, roots[os.path.normcase(root)], size) for p, (root, size, mtime, alone) in self._left.items()
+                       if mtime <= cutoff and alone and os.path.normcase(root) in roots)
+        folders: Dict[str, Dict[str, Any]] = {}
+        for p, root, size in found:
+            f = folders.setdefault(root, {"folder": root, "count": 0, "bytes": 0})
+            f["count"] += 1
+            f["bytes"] += size
+        return {"count": len(found), "bytes": sum(size for _, _, size in found),
+                "files": [{"path": p, "folder": root, "size": size} for p, root, size in found],
+                "folders": list(folders.values())}
+
+    def trash_left_behind(self, path: Path) -> None:
+        """Move one file left behind to the Recycle Bin, checked again now: in an open folder, its
+        name, over an hour old, not a heartbeat of a file being written. FileActionError if it
+        isn't one, OSError if it can't be moved."""
+        from .files import FileActionError, send_to_trash
+
+        path = Path(path)
+        try:
+            old = path.is_file() and path.stat().st_mtime <= time.time() - LEFT_BEHIND_AGE
+        except OSError:
+            old = False
+        if (not old or not left_behind_name(path.name) or not _alone(path)
+                or not any(is_inside(str(path), r) for r in outermost(self.roots()))):
+            raise FileActionError(f"{path.name} is not a file left behind by a stopped program (in an open "
+                                  "folder, over an hour old); nothing was done")
+        send_to_trash(path)
+        self._left.pop(str(path), None)
 
     def trash(self, path: Path) -> None:
         """Move a file (a merged sync conflict copy) to the Recycle Bin."""
@@ -889,6 +927,7 @@ class LibraryIndex:
         read = bool(self.read_headers())
         errors: List[Dict[str, str]] = []
         found: List[Tuple[Path, str, os.stat_result]] = []
+        left: Dict[str, Tuple[str, int, float, bool]] = {}
         # where to look: (folder, its open folder, also its subfolders)
         if folders is None:
             places = [(root, root, True) for root in roots]
@@ -899,14 +938,21 @@ class LibraryIndex:
         for folder, root, deep in places:
             if folders is not None and not os.path.isdir(folder):
                 continue                             # removed since: what was in it is gone
-            files = scan.walk_files(Path(folder), errors) if deep else _files_in(folder, errors)
+            files = scan.walk_files(Path(folder), errors, also=left_behind_name) if deep else _files_in(folder, errors)
             for p in files:
                 if not scan.is_lbd(p.name):
+                    if left_behind_name(p.name):
+                        try:
+                            st = p.stat()
+                            left[str(p)] = (root, st.st_size, st.st_mtime, _alone(p))
+                        except OSError:
+                            pass                     # gone meanwhile: nothing left behind
                     continue
                 try:
                     found.append((p, root, p.stat()))
                 except OSError as e:
                     errors.append({"path": str(p), "error": e.strerror or str(e)})
+        self._left = {**{k: v for k, v in self._left.items() if not scope.has_file(k)}, **left}
         # an open folder that can't be reached now (a network drive offline, renamed for a moment):
         # its files stay listed as they were, not gone, so nothing is read again when it is back (F-513)
         lost = [r for r in roots if scope.has_folder(r) and not os.path.isdir(r)]
@@ -1621,6 +1667,30 @@ class LibraryIndex:
         summary = self._summary(p)                 # raises: the page shows why
         self._reread(row_from_summary(p, r[2] if r else self._root_of(p), st, summary))
         return summary
+
+
+# ---- files left behind after a program stopped (plan 24 decision 14) ---------------------------
+
+LEFT_BEHIND_AGE = 3600.0          # seconds: younger temporary files may belong to a program working now
+
+
+def left_behind_name(name: str) -> bool:
+    """A temporary file of LBD's that a stopped program may leave: a save's or copy and swap's
+    `name.lbd.tmp-…`, a finish's `name.lbd.finishing`, the label file's `.lbd-library.json.tmp-…`,
+    a heartbeat `name.lbd.live` (left behind only without its `name.lbd.writing`)."""
+    low = name.lower()
+    return (low.find(".lbd.tmp-") > 0 or low.startswith(".lbd-library.json.tmp-")
+            or (low.endswith((".lbd.finishing", ".lbd.live")) and not low.startswith(".lbd.")))
+
+
+def _writing_of(path: Path) -> Path:
+    """`name.lbd.writing` beside a heartbeat `name.lbd.live`."""
+    return path.with_name(path.name[: -len(".live")] + ".writing")
+
+
+def _alone(path: Path) -> bool:
+    """Not a heartbeat whose file is still being written (or stopped and kept)."""
+    return not (path.name.lower().endswith(".live") and _writing_of(path).exists())
 
 
 def writing_status(path: str) -> Optional[str]:

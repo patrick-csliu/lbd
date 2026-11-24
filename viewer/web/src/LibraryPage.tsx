@@ -32,7 +32,7 @@ import { SearchBox, SearchChips, TypedFilters } from "./SearchBox";
 import { docsUrl } from "./help";
 import { FileDetails, FileFacts } from "./FileView";
 import { SortButtons } from "./SortButtons";
-import { useFolderCheck, WatchingNote } from "./LibraryCheck";
+import { LeftBehindNote, useFolderCheck, WatchingNote } from "./LibraryCheck";
 import { LabelsEditor } from "./LabelsEditor";
 import { ConfirmDialog, ConfirmRequest, ContextMenu, isMenuKey, MenuAt, menuAt, MenuEntry } from "./menu";
 import { fileEntries } from "./fileActions";
@@ -843,6 +843,7 @@ export default function LibraryPage(props: Props) {
           </span>
           </span>
           <WatchingNote watching={status?.watching} />
+          <LeftBehindNote left={status?.left_behind} watching={status?.watching} platform={state.platform} setConfirm={setConfirm} onMoved={refresh} />
           {status && status.errors.length > 0 && (
             <span className="warn" title={status.errors.map((e) => `${e.path}: ${e.error}`).join("\n")}>
               {status.errors.length} folder(s) or file(s) couldn't be read (point here for which)

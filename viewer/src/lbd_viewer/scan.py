@@ -7,7 +7,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional
+from typing import Any, Callable, Dict, Iterator, List, Optional
 
 from lbd.plot.style import STYLE_SUFFIX
 
@@ -83,8 +83,10 @@ def signature(listing: Dict[str, Any]) -> str:
     return hashlib.sha1(text.encode("utf-8")).hexdigest()[:16]
 
 
-def walk_files(root: Path, errors: Optional[List[Dict[str, str]]] = None) -> Iterator[Path]:
-    """All shown files under `root`, recursively, skipping SKIP_DIRS.
+def walk_files(root: Path, errors: Optional[List[Dict[str, str]]] = None,
+               also: Optional[Callable[[str], bool]] = None) -> Iterator[Path]:
+    """All shown files under `root`, recursively, skipping SKIP_DIRS; with `also`, the files whose
+    name it accepts too (the Library: files left behind, library.left_behind_name).
 
     Folders that can't be read are added to `errors` (if given) instead of being skipped silently.
     """
@@ -95,7 +97,7 @@ def walk_files(root: Path, errors: Optional[List[Dict[str, str]]] = None) -> Ite
     for dirpath, dirnames, filenames in os.walk(root, onerror=onerror):
         dirnames[:] = sorted((d for d in dirnames if not _skip_dir(d)), key=str.lower)
         for f in sorted(filenames, key=str.lower):
-            if file_type(f):
+            if file_type(f) or (also is not None and also(f)):
                 yield Path(dirpath) / f
 
 

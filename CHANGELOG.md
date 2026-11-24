@@ -882,6 +882,12 @@ MATLAB and Julia:
   "This folder is on a network drive. There may be no Recycle Bin there (the NAS may have its
   own), so the file may be deleted for good. Delete it?" (`GET /api/file/network`; each open
   folder's `network` in the Library status).
+- **Files left after a program stopped are shown** beside the Library's status line: temporary
+  files of a save, copy and swap, a finish on a copy or the label file (`*.lbd.tmp-*`,
+  `*.lbd.finishing`, `.lbd-library.json.tmp-*`, a `*.lbd.live` without its `.lbd.writing`) over an
+  hour old: "Left after a program stopped: 2 files, 1.2 GB. Move them to the Recycle Bin?". A
+  question lists them first; they are never removed by themselves (`left_behind` in `GET
+  /api/library/status`, `POST /api/library/left-behind/trash`).
 
 **Documentation**
 

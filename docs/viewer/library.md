@@ -178,6 +178,14 @@ once**, or how many are checked every 60 or 10 seconds; point at it for each fol
 file you see in the [Files sidebar](folders-and-files.md#the-files-sidebar) or an open tab is
 checked on its own every 2 seconds, whatever the Library does.
 
+**Files left after a program stopped.** A program stopped while saving (a kill, a crash, a power
+cut) can leave a temporary file beside the data: `name.lbd.tmp-…` (a save, or copy and swap),
+`name.lbd.finishing` (a measurement finished on a copy), `.lbd-library.json.tmp-…` (the label
+file), or a heartbeat `name.lbd.live` without its `name.lbd.writing`. Once such a file is over an
+hour old, the status line says so: **Left after a program stopped: 2 files, 1.2 GB. Move them to
+the Recycle Bin?** (point at it for which). Clicking it lists them and asks first; they are never
+removed by themselves. The data itself is in the `.lbd` and `.lbd.writing` files beside them.
+
 ## Narrow windows
 
 In a window narrower than about 1280 pixels (half a screen, a laptop), the filters slide over the

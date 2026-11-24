@@ -412,6 +412,16 @@ export interface LibraryStatus {
   notes?: string[]; // about labels (merged sync copies, …): told once
   /** automatic previews: drawn (current) of total files, how many are waiting or being drawn, the mode in effect */
   previews: { drawn: number; total: number; drawing: number; mode: PreviewMode };
+  /** files left after a program stopped (temporary files over an hour old), per open folder: only
+   * shown, moved to the Recycle Bin when the user says so (plan 24) */
+  left_behind: LeftBehind;
+}
+
+export interface LeftBehind {
+  count: number;
+  bytes: number;
+  files: { path: string; folder: string; size: number }[];
+  folders: { folder: string; count: number; bytes: number }[];
 }
 
 export interface FolderWatch {
@@ -1401,6 +1411,9 @@ export const api = {
   libraryStatus: () => call<LibraryStatus>("GET", "/api/library/status"),
   /** Check the open folders now (waits for a check that is running): what it found. */
   libraryCheck: () => call<LibraryCheck>("POST", "/api/library/check"),
+  /** Move files left behind by a stopped program to the Recycle Bin, each checked again first. */
+  libraryTrashLeftBehind: (paths: string[]) =>
+    call<{ trashed: string[]; skipped: { path: string; reason: string }[] }>("POST", "/api/library/left-behind/trash", { paths }),
   // ---- Library search (search.py): the text read by the rules, never re-implemented here
   /** The parts of a search text (chips, the left boxes) and its mistakes. */
   libraryParse: async (q: string, signal?: AbortSignal): Promise<SearchParse> =>

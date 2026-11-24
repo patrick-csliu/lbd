@@ -1589,7 +1589,25 @@ def create_app(state: AppState) -> FastAPI:
         lib.last_request = time.monotonic()
         notes, lib.notes = lib.notes, []                  # told once
         previews = {**state.previews.status, "mode": previews_mode(cfg.settings()["library"])}
-        return {**lib.status, "generation": lib.generation, "notes": notes, "previews": previews}
+        return {**lib.status, "generation": lib.generation, "notes": notes, "previews": previews,
+                "left_behind": lib.left_behind()}
+
+    @app.post("/api/library/left-behind/trash")
+    def library_left_behind_trash(body: PathsBody):
+        """Move files left behind by a stopped program (the status' `left_behind`) to the Recycle
+        Bin, each checked again now: {trashed: [path], skipped: [{path, reason}]}. Nothing else is
+        ever moved: a file that isn't (or no longer is) one is skipped with why."""
+        trashed, skipped = [], []
+        for raw in body.paths:
+            try:
+                p = state.check_allowed(raw)
+                state.library.trash_left_behind(p)
+                trashed.append(str(p))
+            except HTTPException as e:
+                skipped.append({"path": raw, "reason": str(e.detail)})
+            except (files.FileActionError, OSError) as e:    # not one, or no Recycle Bin for it
+                skipped.append({"path": raw, "reason": str(e)})
+        return {"trashed": trashed, "skipped": skipped}
 
     # -- previews (plan 8c, previews.py)
 
