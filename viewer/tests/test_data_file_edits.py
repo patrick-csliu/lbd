@@ -91,6 +91,7 @@ def test_the_setting_is_used_by_save_view(client, data_dir, monkeypatch):
 
 
 def test_a_label_write_by_lbd_is_not_a_change_of_the_file(client, data_dir):
+    client.put("/api/styles/talk", json={"preset": {}}).raise_for_status()
     p = data_dir / "curve.lbd"
     shown = client.get("/api/file", params={"path": str(p)}).json()["version"]
     before = versions.raw(os.stat(p))
@@ -104,3 +105,37 @@ def test_a_label_write_by_lbd_is_not_a_change_of_the_file(client, data_dir):
     assert file_version(p) != shown                                          # a real change counts again
     with h5py.File(p, "r") as f:
         assert f["labels"].attrs["star"] == 1
+
+
+def test_save_view_and_update_to_the_preset_pass_the_version_they_checked(client, data_dir, monkeypatch):
+    """Plan 24 decision 7: the edit itself checks the version, so a change between the route's
+    check and the edit is refused too, not written over."""
+    expected = []
+    real = files.edit_data_file
+    monkeypatch.setattr(files, "edit_data_file", lambda *a, **k: expected.append(k.get("expect")) or real(*a, **k))
+    client.put("/api/styles/talk", json={"preset": {}}).raise_for_status()
+    p = data_dir / "curve.lbd"
+    shown = client.get("/api/file", params={"path": str(p)}).json()["version"]
+    client.put("/api/file/plot", json={"path": str(p), "spec": {"kind": "curve"}, "style_name": "talk",
+                                       "if_version": shown}).raise_for_status()
+    assert expected == [shown]
+    client.put("/api/styles/talk", json={"preset": {"figure": {"width_mm": 120}}}).raise_for_status()
+    before = file_version(p)
+    r = client.post("/api/styles/talk/files", json={"paths": [str(p)]}).json()
+    assert r["updated"] == [str(p)]
+    assert expected == [shown, before]
+
+
+def test_update_to_the_preset_refuses_a_file_changed_after_it_was_checked(client, data_dir, monkeypatch):
+    client.put("/api/styles/talk", json={"preset": {}}).raise_for_status()
+    p = data_dir / "curve.lbd"
+    client.put("/api/file/plot", json={"path": str(p), "spec": {"kind": "curve"}, "style_name": "talk"}).raise_for_status()
+    real = files.edit_data_file
+
+    def a_script_first(path, *a, **k):                 # another program changes the file just now
+        lbd.set_labels(path, tags=["script"])
+        return real(path, *a, **k)
+    monkeypatch.setattr(files, "edit_data_file", a_script_first)
+    r = client.post("/api/styles/talk/files", json={"paths": [str(p)]}).json()
+    assert r["updated"] == [] and "changed since it was shown" in r["skipped"][0]["reason"]
+    assert "script" in lbd.info(p).labels.tags

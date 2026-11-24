@@ -862,6 +862,15 @@ MATLAB and Julia:
   1.2 GB, the disk has 800 MB free. Free some room, or finish without finish_on_copy." (the
   `.writing` file keeps the measurement).
 
+**LBD Viewer: file safety on one computer** (plan 24)
+
+- **Copy and swap keeps another program's change** (Settings → Library → Edit data files): if a
+  script changes the file while the viewer makes its copy, the copy is dropped and the edit made
+  once more on the new version, so both changes end in the file; if it changes again, nothing is
+  written and the viewer says so ("… was changed by another program while this was saved;
+  nothing was written. Try again."). Save view and Update files to the preset check the version
+  they read in the edit itself, so a change just before the edit is refused, never written over.
+
 **Documentation**
 
 - *Plot settings → Annotations* no longer gives `set_xlim` as an example call (`limits` does it, so

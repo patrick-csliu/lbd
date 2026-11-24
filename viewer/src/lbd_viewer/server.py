@@ -1756,7 +1756,8 @@ def create_app(state: AppState) -> FastAPI:
             _apply_plot(f, texts)
         with collect_warnings() as warns:
             try:
-                files.edit_data_file(p, change, cfg.settings()["library"]["data_file_edits"])
+                files.edit_data_file(p, change, cfg.settings()["library"]["data_file_edits"],
+                                     expect=body.if_version)
             except files.DataEditError as e:
                 raise HTTPException(409, str(e))
             summary = file_summary(lbd.info(p))
@@ -2306,6 +2307,7 @@ def create_app(state: AppState) -> FastAPI:
             try:
                 state.pages.check_unlocked(str(p))
 
+                version = file_version(p)             # the version checked here is the one changed (plan 24)
                 saved_as = _saved_style_name(p)
                 if saved_as not in users:
                     skipped.append({"path": str(p), "reason": f"saved with {saved_as!r} since, not {name!r}: open it on "
@@ -2316,7 +2318,7 @@ def create_app(state: AppState) -> FastAPI:
                 def change(f) -> None:
                     _check_editable(f, p)
                     _apply_plot(f, texts)
-                files.edit_data_file(p, change, cfg.settings()["library"]["data_file_edits"])
+                files.edit_data_file(p, change, cfg.settings()["library"]["data_file_edits"], expect=version)
                 updated.append(str(p))
             except (PageError, files.DataEditError, OSError, lbd.LBDError) as e:
                 skipped.append({"path": str(p), "reason": str(e)})

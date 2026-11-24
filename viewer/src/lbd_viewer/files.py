@@ -209,6 +209,26 @@ def _edit_data_file(path: Path, change: Callable[["h5py.File"], None], method: s
         raise DataEditError(
             f"{path.name} wasn't changed: copy and swap needs room for a copy ({_gb(size + COPY_MARGIN)}), but the "
             f"disk has {_gb(free)} free. Free some room, or choose Settings → Library → Edit data files: in place.")
+    # Copy and swap. Just before the swap the original must still be the version that was copied
+    # (plan 24 decision 7): a script that changed it meanwhile would lose its change to the rename.
+    # Then the copy is dropped and the edit made once more on the new version; if the file changed
+    # again, the edit is refused.
+    for _ in range(2):
+        copied = versions.content(path)
+        if _change_a_copy_and_swap(path, change, size, progress, lambda: versions.content(path) == copied):
+            return
+        size = path.stat().st_size
+    raise DataEditError(f"{path.name} was changed by another program while this was saved; nothing was written. "
+                        "Try again.")
+
+
+def _change_a_copy_and_swap(path: Path, change: Callable[["h5py.File"], None], size: int,
+                            progress: "Callable[[float], None] | None", unchanged: Callable[[], bool]) -> bool:
+    """Copy `path`, `change` the copy, and put it in the file's place if `unchanged()` still holds
+    just before; returns False (the copy dropped, nothing written) if not."""
+    import h5py
+    import lbd
+
     tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}-{secrets.token_hex(3)}")   # unique: never another's
     try:
         with open(path, "rb") as src, open(tmp, "xb") as out:
@@ -222,14 +242,15 @@ def _edit_data_file(path: Path, change: Callable[["h5py.File"], None], method: s
             os.fsync(out.fileno())
         with h5py.File(tmp, "r+") as f:
             change(f)
-        import lbd
-
         lbd.info(tmp)                          # the copy is a readable LBD file before it replaces the original
+        if not unchanged():
+            return False
         try:
             _while_in_use(lambda: os.replace(tmp, path))
         except OSError as e:
             raise DataEditError(f"{path.name} couldn't be replaced by its changed copy ({e}); it may be open in "
                                 "another program. Close it there and try again. Nothing was changed.") from None
+        return True
     finally:
         if tmp.exists():
             tmp.unlink()
