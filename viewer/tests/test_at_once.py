@@ -162,7 +162,7 @@ def test_a_read_only_settings_file_says_so_and_leaves_no_temp(tmp_path):
     cfg.add_root(str(tmp_path))
     os.chmod(cfg.settings_path, 0o444)
     try:
-        with pytest.raises(ConfigError, match=r"couldn't save settings.json .*read-only or open in another program"):
+        with pytest.raises(ConfigError, match=r"couldn't write settings.json: it is read-only\. Nothing was replaced\. The settings weren't saved"):
             cfg.add_root(str(tmp_path / "cfg"))
         assert sorted(p.name for p in cfg.settings_path.parent.iterdir() if "settings" in p.name) == ["settings.json"]
     finally:

@@ -351,7 +351,10 @@ everything under `Qubit A/…`.
   the file's place, so a power cut leaves the old file or the new one, both whole. With
   copy and swap, a change another program makes to the file while the copy is made is never
   lost: the edit is made once more on the new version, and if the file changes yet again,
-  nothing is written and the viewer says so. The
+  nothing is written and the viewer says so. Either way the changed file is on the disk (forced)
+  before the viewer goes on, and so are the label file and the viewer's settings before they
+  replace the old ones. A file HDF5 still marks as open for writing (a program stopped while
+  changing it) isn't edited: the viewer says so and names **Repair**. The
   label file is described in [The Library's label file](../developers/library-sidecar.md).
 - **Two computers** (a folder synced with Synology Drive, OneDrive, Dropbox …) can label the same
   folder: changes are merged, label by label, and nothing is lost. If both changed it while

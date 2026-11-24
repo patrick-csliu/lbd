@@ -42,6 +42,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 import h5py
 import numpy as np
 
+from lbd import _durable
 from lbd.plot import render as rnd
 from lbd.plot.reduce import CurvePyramid, MapPyramid, ReduceError, curve_levels, map_levels
 
@@ -597,7 +598,7 @@ class SummaryCache:
                 warnings.simplefilter("always", rnd.RenderWarning)
                 big.build(f, max(memory.shared().memory.room() // 2, MIN_BUDGET), job.step)
                 said = sorted({str(w.message) for w in caught if issubclass(w.category, rnd.RenderWarning)})
-            os.replace(part, self.folder / f"{key}.h5")
+            _durable.replace(part, self.folder / f"{key}.h5")   # on the disk before it is used (plan 24)
         except Cancelled:
             self._remove(part)
             e = _explore_error("not drawn: preparing it for drawing was cancelled")

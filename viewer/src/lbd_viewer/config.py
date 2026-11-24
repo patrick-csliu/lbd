@@ -17,6 +17,7 @@ import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from lbd import LBDFileError, _durable
 from lbd.plot.presets import BUILTIN_PRESETS, PresetStore, config_dir
 from lbd.plot.style import QuantityStyle, Style, StyleError, deep_merge, from_dict, validate
 
@@ -684,7 +685,12 @@ def _write_json(path: Path, data: Any) -> None:
     tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}-{threading.get_ident()}")
     try:
         tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, path)
+        _durable.replace(tmp, path)          # forced to the disk, renamed, the folder forced (plan 24)
+    except LBDFileError as e:                # read-only, or held by another program: lbd's words
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        raise ConfigError(f"{e} The settings weren't saved; make {path} writable (or close the other program) "
+                          "and try again.") from None
     except OSError as e:
         # F-404: a read-only or locked file: said as a save, and the temporary copy removed
         with contextlib.suppress(OSError):

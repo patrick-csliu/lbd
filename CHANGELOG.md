@@ -891,6 +891,12 @@ MATLAB and Julia:
 - **The first start's "Where is each folder kept?"** says which sync tools are safe: one that
   keeps both copies (Synology Drive, OneDrive, Dropbox, Syncthing), not one that keeps only the
   newest, with a link to Help → Several computers.
+- **The viewer's writes are on the disk before they replace anything**: copy and swap forces its
+  copy before the swap and the folder after it, an in-place edit forces the file once closed, and
+  the label file, the settings, the summaries of large data and Duplicate's copy go through
+  `lbd._durable` the same way. A finished file HDF5 still marks as open for writing is never
+  edited (Save view, labels, ids, Update files to the preset): the viewer says what lbd says,
+  naming Repair.
 
 **Documentation**
 

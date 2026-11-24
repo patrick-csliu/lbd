@@ -34,6 +34,8 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 # (here, not inside the lock: a first import takes seconds on a busy computer, and other writers
 # would wait for it, 16.3)
+from lbd import LBDFileError, _durable
+
 from .files import _while_in_use, disk_full, disk_full_words
 
 SIDECAR = ".lbd-library.json"
@@ -524,7 +526,9 @@ def _write(p: Path, doc: Dict[str, Any]) -> None:
     text = json.dumps(doc, indent=1, ensure_ascii=False)
     try:
         tmp.write_text(text, encoding="utf-8")
-        _while_in_use(lambda: os.replace(tmp, p))
+        _durable.replace(tmp, p)                   # forced to the disk, renamed, the folder forced (plan 24)
+    except LBDFileError as e:                      # held by another program, or read-only: lbd's words
+        raise LabelsError(f"The labels in {p.parent} were not changed: {e}") from None
     except PermissionError:
         raise LabelsError(f"The labels in {p.parent} were not changed: the folder is read-only (or not yours "
                           "to change); copy the files to a folder you can write to.") from None

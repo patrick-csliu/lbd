@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Callable
 
 import send2trash
+from lbd import _durable
 from lbd.plot.style import STYLE_SUFFIX
 
 from . import scan
@@ -255,10 +256,14 @@ def _edit_data_file(path: Path, change: Callable[["h5py.File"], None], method: s
     read_only = _read_only_words(path, method == "copy_and_swap")
     if read_only:                              # said as read-only, not blamed on another program
         raise DataEditError(read_only)
+    marked = _marked_words(path)
+    if marked:                                 # HDF5's mark: lbd's words, naming Repair (plan 24)
+        raise DataEditError(marked)
     if method == "in_place":
         def write() -> None:
             with h5py.File(path, "r+") as f:
                 change(f)
+            _durable.force(path)               # on the disk once closed (plan 24 decision 6)
         try:
             _while_in_use(write)
         except OSError as e:
@@ -303,15 +308,15 @@ def _change_a_copy_and_swap(path: Path, change: Callable[["h5py.File"], None], s
                 done += len(block)
                 if progress is not None:
                     progress(done / max(size, 1))
-            out.flush()
-            os.fsync(out.fileno())
         with h5py.File(tmp, "r+") as f:
             change(f)
         lbd.info(tmp)                          # the copy is a readable LBD file before it replaces the original
         if not unchanged():
             return False
         try:
-            _while_in_use(lambda: os.replace(tmp, path))
+            _durable.replace(tmp, path)        # the copy forced to the disk, renamed, the folder forced
+        except lbd.LBDFileError as e:          # read-only, or held by another program: lbd's words
+            raise DataEditError(str(e)) from None
         except OSError as e:
             read_only = _read_only_words(path, True)
             raise DataEditError(read_only or f"{path.name} couldn't be replaced by its changed copy ({e}); it may be "
@@ -320,6 +325,20 @@ def _change_a_copy_and_swap(path: Path, change: Callable[["h5py.File"], None], s
     finally:
         if tmp.exists():
             tmp.unlink()
+
+
+def _marked_words(path: Path) -> "str | None":
+    """If a finished file has HDF5's "open for writing" mark, what lbd says about it: another
+    program has it open now, or one stopped while changing it (then Repair clears the mark)."""
+    from lbd.io import _marked_words as words
+    from lbd.writer import marked
+
+    if not marked(path):
+        return None
+    who = _durable.held_by(path, wait=0)
+    if who is not None:
+        return f"couldn't write {path.name}: it is open in {who}; close it there and save again."
+    return str(words(path))
 
 
 def _gb(n: int) -> str:

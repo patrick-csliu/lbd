@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 import h5py
+from lbd import _durable
 
 from . import files, labels, versions
 
@@ -411,6 +412,8 @@ def duplicate(ix: "LibraryIndex", path: str, with_labels: bool = True) -> Tuple[
         f.attrs["id"] = new
         if r["id"]:
             f.attrs["parent_id"] = r["id"]
+    _durable.force(target)                   # the copy on the disk, and its name in the folder (plan 24)
+    _durable.force_folder(target.parent)
     notes: List[str] = []
     if with_labels:
         def change(doc):
