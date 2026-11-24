@@ -916,6 +916,10 @@ MATLAB and Julia:
   (`set_labels`, `set_plot`, `remove_labels`, `save()` of `lbd.open(..., "r+")`), `recover` and
   the repair; nothing happens without it. The names, the same in every language, are in
   `tests/crosslang/README.md`; the crash tests use them instead of patching the module.
+- **The shared broken-file table has a finished file left with HDF5's mark** (`marked.lbd`, plan 24):
+  every reader must name the repair, and Python's `recover` must repair it; MATLAB and Julia may
+  still say it their earlier way until their repair is built. Python's live fixture in the
+  cross-language matrix is finished with `finish_on_copy=True`, so every language reads such a file.
 
 ## 2.0.0 (2026-11-16)
 
