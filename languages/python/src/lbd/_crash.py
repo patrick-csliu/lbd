@@ -1,0 +1,42 @@
+"""Crash points for tests (plan 24, A0): end the process at a named step.
+
+With the environment variable `LBD_CRASH_AT=<name>`, the process ends at once (exit code 3, no
+cleanup, like a kill or a power cut for the files) when it reaches the step of that name; without
+it, `point` does nothing. The names are the same in every language (tests/crosslang/README.md,
+"File safety"):
+
+    writer.started            the .writing file made, before SWMR is on
+    writer.finish.reopened    the finish opened the file outside SWMR
+    writer.finish.rewritten   the finish rewrote the description, file still open
+    writer.finish.copied      finish_on_copy: the copy made, not yet finished
+    writer.finish.renamed     the finished file renamed to name.lbd, heartbeat not yet removed
+    save.tmp_written          save: the temporary file written, not yet renamed
+    save.renamed              save: renamed into place
+    edit.opened               an in-place edit opened the file
+    edit.changed              an in-place edit changed it, file still open
+    recover.copied            recover read what the .writing file holds, nothing saved yet
+    recover.saved             recover saved the .lbd file, the .writing file not yet removed
+    repair.copied             repair made its temporary copy
+    repair.cleared            repair cleared the mark on the copy, not yet put in place
+
+Reaching a point costs one look at the environment.
+"""
+
+from __future__ import annotations
+
+import os
+from typing import Any
+
+ENV = "LBD_CRASH_AT"
+EXIT_CODE = 3
+
+
+def point(name: str, *files: Any) -> None:
+    """End the process here when `LBD_CRASH_AT` is `name`. `files`: open HDF5 files to flush
+    first, so the step's changes are in the file as a kill right after them would leave them
+    (HDF5 keeps changes in memory until it flushes)."""
+    if os.environ.get(ENV) != name:
+        return
+    for f in files:
+        f.flush()
+    os._exit(EXIT_CODE)

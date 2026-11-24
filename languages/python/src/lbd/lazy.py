@@ -47,7 +47,7 @@ from .io import (
     _warn,
     _write_meta,
 )
-from . import _labels
+from . import _crash, _labels
 
 MODES = ("r", "r+")
 
@@ -317,6 +317,7 @@ def save_in_place(d: Dataset) -> Path:
     mpl = (_matplotlib_version() or d.matplotlib) if viewed else None
 
     def rewrite(f: h5py.File) -> None:
+        _crash.point("edit.opened")
         f.attrs["title"] = d.title
         f.attrs["description"] = d.description
         _rewrite_meta(f, d.meta)                    # datasets another program put in /meta stay
@@ -325,6 +326,7 @@ def save_in_place(d: Dataset) -> Path:
             _raise_version_for_labels(f, source.path)
             d.lbd_version = _attr_str(f, "lbd_version", "", source.path)
         _labels.write(f, d.labels)
+        _crash.point("edit.changed", f)
 
     source.run(rewrite)
     return source.path

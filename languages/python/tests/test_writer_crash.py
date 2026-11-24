@@ -3,6 +3,7 @@ recovered whole, or `recover` says why not. The kills are real processes (`os._e
 `TerminateProcess`), which never close the HDF5 file."""
 
 import json
+import os
 import random
 import socket
 import subprocess
@@ -167,32 +168,24 @@ def test_the_superblock_repair_matches_hdf5s_checksum(tmp_path):
 
 
 KILL_IN = """
-    import os, sys, numpy as np, lbd, lbd.writer as W
-    path, where, meta = sys.argv[1], sys.argv[2], int(sys.argv[3])
-    if where == "finish":                  # inside _finish_description, the file open outside SWMR
-        calls, labels_write = [], W._labels.write
-        def die(f, labels):
-            labels_write(f, labels)
-            calls.append(1)
-            if len(calls) == 2:            # the first is at the start
-                f.file.flush()
-                os._exit(3)
-        W._labels.write = die
-    if where == "start":                   # after the file is made, before SWMR is on
-        create = W.Writer._create
-        def die(self, f):
-            create(self, f)
-            os._exit(3)
-        W.Writer._create = die
+    import sys, numpy as np, lbd
+    path, meta = sys.argv[1], int(sys.argv[2])
     w = lbd.Writer(path, title="killed")
-    w.meta = {f"k{i}": float(i) for i in range(meta)}
     w.add_axis("power", np.arange(4.0))
     w.add_value("y", axes="power")
     w.add_value("n", axes="power", dtype="int32")
     for k in range(4):
         w.write(power=k, y=k * 1.5, n=k)
+    w.meta = {f"k{i}": float(i) for i in range(meta)}       # after the start: rewritten at the finish
     w.close()
 """
+
+
+def killed_at(step, path, meta):
+    """Run KILL_IN in a child that ends at the crash point `step` (LBD_CRASH_AT, lbd._crash)."""
+    env = {**os.environ, "LBD_CRASH_AT": step}
+    return subprocess.run([sys.executable, "-c", textwrap.dedent(KILL_IN), str(path), str(meta)],
+                          capture_output=True, text=True, env=env)
 
 
 @pytest.mark.parametrize("mark", [None, 0x01])
@@ -200,8 +193,7 @@ def test_killed_inside_the_finish_then_recovered_whole(tmp_path, mark):
     """F-100: killed while the finish rewrites the description; `mark` 0x01: as a kill during
     HDF5's close leaves the superblock (the round's failing seeds)."""
     path = tmp_path / "m.lbd"
-    r = subprocess.run([sys.executable, "-c", textwrap.dedent(KILL_IN), str(path), "finish", "2000"],
-                       capture_output=True, text=True)
+    r = killed_at("writer.finish.rewritten", path, 2000)
     assert r.returncode == 3, r.stderr
     writing = tmp_path / "m.lbd.writing"
     if mark is not None:
@@ -216,8 +208,7 @@ def test_killed_in_start_then_recovered(tmp_path):
     """Seed 143: killed after the file was made, before anything was written: an .lbd with
     nothing measured (NaN, and the integer value masked)."""
     path = tmp_path / "m.lbd"
-    r = subprocess.run([sys.executable, "-c", textwrap.dedent(KILL_IN), str(path), "start", "5"],
-                       capture_output=True, text=True)
+    r = killed_at("writer.started", path, 5)
     assert r.returncode == 3, r.stderr
     d = lbd.load(recover_after_the_kill(tmp_path / "m.lbd.writing"))
     assert np.isnan(d.values["y"].data).all() and not d.values["n"].measured.any()

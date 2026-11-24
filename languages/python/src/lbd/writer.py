@@ -70,7 +70,7 @@ from .io import (
     new_uuid7,
     superblock_flags,
 )
-from . import _labels
+from . import _crash, _labels
 from .live import Heartbeat, beat_from_elsewhere, live_path
 
 PathLike = Union[str, os.PathLike]
@@ -362,6 +362,7 @@ def recover(path: PathLike, keep: bool = False) -> Any:
                     f"{src.name} was being finished when its program stopped, and HDF5 had written only part of "
                     f"the file's description then, so it can't be read back (HDF5: {e.__cause__ or e}). The file is "
                     "kept as it is; a copy or backup of the folder may hold it whole") from e
+    _crash.point("recover.copied")
     empty = [a.name for a in d.axes.values() if a.group is None and len(a.data) == 0]
     if empty:
         raise LBDError(f"{src.name}: nothing was measured yet ({', '.join(repr(a) for a in empty)} has no points), "
@@ -373,6 +374,7 @@ def recover(path: PathLike, keep: bool = False) -> Any:
     check = load(target)
     if check.id != d.id or {k: v.shape for k, v in check.values.items()} != {k: v.shape for k, v in d.values.items()}:
         raise LBDError(f"recovering {src.name}: the copy {target.name} doesn't match; {src.name} is kept")
+    _crash.point("recover.saved")
     if not keep:
         _remove(src)
         beat = live_path(src)
@@ -631,6 +633,7 @@ class Writer:
         try:
             self._guard = _take_guard(self.writing_path)   # at once: from now on it reads "measuring"
             self._create(f)
+            _crash.point("writer.started", f)
             f.swmr_mode = True
         except BaseException:
             f.close()
@@ -913,6 +916,7 @@ class Writer:
                         f"open for {FINISH_WAIT:g} s, so it couldn't be renamed to {target.name}. Close it there, "
                         f"then rename it yourself or use lbd.recover({str(self.writing_path)!r})") from e
                 time.sleep(0.1)
+        _crash.point("writer.finish.renamed")
         self._state = "finished"
         self.path = target
         if self._beat is not None:
@@ -940,6 +944,7 @@ class Writer:
         base_json = None if d.style_base is None else _style_json(d.style_base, "style_base")
         viewed = any(x is not None for x in (plot_json, style_json, style_name, base_json))
         with h5py.File(self.writing_path, "r+", locking=False) as f:
+            _crash.point("writer.finish.reopened")
             f.attrs["title"] = d.title
             f.attrs["description"] = d.description
             _rewrite_meta(f, d.meta)
@@ -957,6 +962,7 @@ class Writer:
                         missing.append(name)
                 if not len(f["measured"]):
                     del f["measured"]
+            _crash.point("writer.finish.rewritten", f)
         return missing
 
     def _end_thread(self) -> None:

@@ -815,6 +815,11 @@ MATLAB and Julia:
   refusal.
 - A test that failed while the suites ran side by side runs again alone **by name**: with no cached
   failures, `--lf` ran the whole browser suite again (half an hour).
+- **Crash points** (plan 24): with `LBD_CRASH_AT=<name>` the Python module ends its process (exit
+  code 3, as a kill) at that named step of the Writer's start and finish, `save`, an in-place edit
+  (`set_labels`, `set_plot`, `remove_labels`, `save()` of `lbd.open(..., "r+")`), `recover` and
+  the repair; nothing happens without it. The names, the same in every language, are in
+  `tests/crosslang/README.md`; the crash tests use them instead of patching the module.
 
 ## 2.0.0 (2026-11-16)
 

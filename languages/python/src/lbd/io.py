@@ -26,7 +26,7 @@ from typing import Any, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Opt
 import h5py
 import numpy as np
 
-from . import _labels
+from . import _crash, _labels
 from ._labels import Labels
 
 __version__ = "2.1.0.dev0"
@@ -1345,7 +1345,9 @@ class Dataset:
                     g = f.require_group("extra").require_group("not_saved")
                     for item in left:
                         g.attrs[item.where.replace("/", ".")] = f"{item.value}  ({item.reason})"
+            _crash.point("save.tmp_written")
             _replace(tmp, path)
+            _crash.point("save.renamed")
         finally:
             if tmp.exists():
                 tmp.unlink()
@@ -1883,8 +1885,10 @@ def set_plot(path: PathLike, *, spec: Any = _UNSET, style: Any = _UNSET, style_n
     path = _edit_path(path, "set_plot")
     changes = _plot_changes(spec, style, style_name, style_base)
     with _open(path, "r+") as f:
+        _crash.point("edit.opened")
         _check_editable(f, path)
         _apply_plot(f, changes)
+        _crash.point("edit.changed", f)
 
 
 def _edit_path(path: PathLike, what: str) -> Path:
@@ -2026,6 +2030,7 @@ def set_labels(path: PathLike, *, star: Any = _UNSET, project: Any = _UNSET, use
     Labels.of(given, "set_labels")                    # every argument checked before the file is opened
     path = _edit_path(path, "set_labels")
     with _open(path, "r+") as f:
+        _crash.point("edit.opened")
         _check_editable(f, path)
         out = _file_labels(f, path)
         for key, value in given.items():
@@ -2035,6 +2040,7 @@ def set_labels(path: PathLike, *, star: Any = _UNSET, project: Any = _UNSET, use
                 setattr(out, key, value)
         out.written = _labels.now()
         _apply_labels(f, out, path)
+        _crash.point("edit.changed", f)
     return out
 
 
@@ -2050,6 +2056,7 @@ def remove_labels(path: PathLike, *, tags: Iterable[str] = (), users: Iterable[s
     probe = Labels(tags=tags, users=users)           # checked before the file is opened
     path = _edit_path(path, "remove_labels")
     with _open(path, "r+") as f:
+        _crash.point("edit.opened")
         _check_editable(f, path)
         out = _file_labels(f, path)
         for t in probe.tags:
@@ -2058,6 +2065,7 @@ def remove_labels(path: PathLike, *, tags: Iterable[str] = (), users: Iterable[s
             out.users.discard(u)
         out.written = _labels.now()
         _apply_labels(f, out, path)
+        _crash.point("edit.changed", f)
     return out
 
 
