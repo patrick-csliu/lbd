@@ -39,8 +39,9 @@ d.plot = {"kind": "heatmap", "values": ["M"]}
 d.style_name = "thesis"
 d.save(out / "fixture.lbd")
 
-# The live fixture: written while "measuring" with lbd.Writer, stopped early.
-with lbd.Writer(out / "live.lbd", title="Live – ü") as w:
+# The live fixture: written while "measuring" with lbd.Writer, stopped early. Python's is finished
+# on a copy (plan 24, decision 4: the star is set while measuring), so every language reads such a file.
+with lbd.Writer(out / "live.lbd", title="Live – ü", finish_on_copy=True) as w:
     w.add_axis("power", [1.0, 2.0, 3.0], unit="dBm")
     w.add_axis("freq", [0.0, 0.5, 1.0], unit="Hz")
     w.add_axis("state", elements=["ground", "excited"])

@@ -38,11 +38,11 @@ def outcome(path):
 
 def test_the_table_has_every_case(cases):
     out, table = cases
-    assert len(table) == len(broken.CASES) + len(broken.DAMAGED) + 3
+    assert len(table) == len(broken.CASES) + len(broken.DAMAGED) + 4
     assert json.loads((out / "cases.json").read_text(encoding="utf-8")) == json.loads(json.dumps(table))
 
 
-@pytest.mark.parametrize("name", ["valid.lbd", "newest_format.lbd", "stuck.lbd.writing"]
+@pytest.mark.parametrize("name", ["valid.lbd", "newest_format.lbd", "stuck.lbd.writing", "marked.lbd"]
                          + [f"{c}.lbd" for c in broken.CASES] + [f"damaged_{c}.lbd" for c in broken.DAMAGED])
 def test_python_reads_each_broken_file_as_the_table_says(cases, name):
     out, table = cases
@@ -90,4 +90,14 @@ def test_a_stopped_writing_recovers_as_the_table_says(cases, tmp_path):
     copy.write_bytes((out / "stuck.lbd.writing").read_bytes())
     d = lbd.load(lbd.recover(copy))
     for name, data in table["stuck.lbd.writing"]["recover_values"].items():
+        assert d.values[name].data.tolist() == data
+
+
+def test_a_marked_finished_file_is_repaired_as_the_table_says(cases, tmp_path):
+    out, table = cases
+    copy = tmp_path / "marked.lbd"
+    copy.write_bytes((out / "marked.lbd").read_bytes())
+    assert lbd.recover(copy) == copy
+    d = lbd.load(copy)
+    for name, data in table["marked.lbd"]["repair_values"].items():
         assert d.values[name].data.tolist() == data

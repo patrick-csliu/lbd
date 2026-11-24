@@ -21,6 +21,8 @@ written) and OUTDIR/cases.json:
   - "keep-created": the saved file's `created` is the same text as the broken file's.
 - `recover` (files being written): `recover` must make a complete `.lbd` holding `recover_values`
   (value name → its data, row-major, as in the file).
+- `repair_values` (a finished file with HDF5's mark): `recover` of the file repairs it in place;
+  it then holds these values.
 - `instead` (rare): a language whose HDF5 can't do better may do this instead, e.g. an HDF5
   library too old for the file's object format.
 
@@ -240,10 +242,14 @@ STUCK_WRITING = {"expect": "refuse", "words": ["finished", "recover"],
 
 # A finished file with the same mark (spec §7.1, plan 24 decision 5): a program stopped while it
 # changed the file in place (a label, the saved view). Reading says so and names the repair
-# (tests/crosslang/README.md, "File safety"); `recover` repairs it in place and keeps every value.
-# Not yet in `make_all`'s table: each language's reader adds the words first (plan 24, A9).
+# (tests/crosslang/README.md, "File safety"); `recover` repairs it in place and keeps every value
+# (`repair_values`: `recover` of the file itself, then a load of it).
+# Until MATLAB's and Julia's repair is built (plan 24, B2), they may say it in their words of
+# before ("open for writing") and aren't asked to repair it: B2 removes their `instead`.
 MARKED_FINISHED = {"expect": "refuse", "words": ["was being changed when its program stopped", "recover"],
-                   "recover_values": STUCK_WRITING["recover_values"]}
+                   "repair_values": STUCK_WRITING["recover_values"],
+                   "instead": {lang: {"expect": "refuse", "words": ["open for writing"], "needs": "B2"}
+                               for lang in ("matlab", "julia")}}
 
 
 # ---- HDF5 superblock flags (what h5clear -s clears) -----------------------------------------
@@ -361,6 +367,8 @@ def make_all(out: Path) -> Dict[str, dict]:
         table[p.name] = {"expect": "refuse", "words": words, "why": "F-110"}
     p = stuck_writing(out / "stuck.lbd.writing")
     table[p.name] = {**STUCK_WRITING, "why": "F-100"}
+    p = marked_finished(out / "marked.lbd")
+    table[p.name] = {**MARKED_FINISHED, "why": "plan 24, decision 5"}
     (out / "cases.json").write_text(json.dumps(table, indent=1, ensure_ascii=False), encoding="utf-8")
     return table
 

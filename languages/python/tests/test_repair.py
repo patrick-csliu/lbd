@@ -197,5 +197,5 @@ def test_the_shared_helper_makes_a_marked_finished_file(tmp_path):
     assert broken.judge(p.name, broken.MARKED_FINISHED, str(e.value), []) is None
     lbd.recover(p)
     d = lbd.load(p)
-    for name, data in broken.MARKED_FINISHED["recover_values"].items():
+    for name, data in broken.MARKED_FINISHED["repair_values"].items():
         assert d.values[name].data.tolist() == data
