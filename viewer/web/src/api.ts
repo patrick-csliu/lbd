@@ -1484,6 +1484,8 @@ export const api = {
   /** a file whose measurement stopped before finishing (name.lbd.writing) becomes an .lbd file */
   /** `copy`: made as "name (recovered).lbd" and the file being written left (another computer's) */
   recoverFile: (path: string) => call<{ path: string; copy: boolean }>("POST", "/api/file/recover", { path }),
+  /** a finished file HDF5 still marks as open for writing (its program stopped) repaired in its place (lbd.recover) */
+  repairFile: (path: string) => call<{ path: string }>("POST", "/api/file/repair", { path }),
   live: (path: string, value?: string) => call<LiveStatus>("GET", "/api/live", undefined, value ? { path, value } : { path }),
   setMeasurements: (changes: Partial<MeasurementSettings>) => call<AppState>("PUT", "/api/settings", { measurements: changes }),
   /** Calibrations of screens: {key: physical px per mm}, or null to forget that screen (others stay). */

@@ -2606,6 +2606,33 @@ def create_app(state: AppState) -> FastAPI:
         _follow_rename(p, new)
         return {"path": str(new)}
 
+    @app.post("/api/file/repair")
+    def repair_file(body: PathBody):
+        """Repair a finished file HDF5 still marks as open for writing (a program stopped while it
+        changed the file; plan 24 decision 5, spec §7.1) with lbd.recover: a copy beside it, the
+        mark cleared on the copy, the copy checked, then put in the file's place (forced to the
+        disk). A refusal (a program has it open, it changed meanwhile, nothing to repair, not
+        enough room) is 409 with lbd's words, and nothing is replaced."""
+        p = state.check_allowed(body.path)
+        refuse_writing(p, "repair")                  # (Recover is for those)
+        if p.suffix.lower() != ".lbd":
+            raise HTTPException(400, f"{p.name} is not a data file (.lbd)")
+        if not p.is_file():
+            raise HTTPException(404, f"not a file: {p}")
+        try:
+            new = lbd.recover(p)
+        except lbd.LBDError as e:                     # lbd.LBDFileError too: its words, as they are
+            raise HTTPException(409, str(e))
+        except OSError as e:
+            raise HTTPException(409, f"{p.name} couldn't be repaired ({e.strerror or e}); nothing was replaced.")
+        if state._library is not None:
+            try:
+                state._library.refresh(str(p))           # the Library reads it again now
+            except Exception:                          # noqa: BLE001 - its next check reads it
+                logging.getLogger("lbd_viewer").info("the Library couldn't read %s again after its repair", p,
+                                                     exc_info=True)
+        return {"path": str(new)}
+
     def _follow_rename(p: Path, new: Path) -> None:
         """Everything LBD keeps about a file follows it to its new name: the double-click
         permission, the remembered Explore view and chosen preview, the automatic preview, the

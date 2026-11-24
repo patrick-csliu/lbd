@@ -5,6 +5,7 @@ import NumberRange from "./NumberRange";
 import { kept, KEEP_DEFAULTS, KeepParts } from "./keep";
 import { LabelsEditor } from "./LabelsEditor";
 import type { LabelChanges, LibraryFacets, LibraryRow } from "./api";
+import { needsRepair, RepairButton } from "./repair";
 import { api, CursorRead, isLive, LIVE_FIGURE_TIP, CursorsAnswer, ExploreFrameMeta, ExploreOpen, FileInfo, OpsInfo, PlotSpec, ReduceStat, SyncKeys } from "./api";
 import Operations, { notApplied } from "./Operations";
 import Contrast from "./Contrast";
@@ -323,6 +324,7 @@ function grewOnly(before: FileInfo, now: FileInfo): boolean {
 export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTitle }: Props) {
   const [info, setInfo] = useState<FileInfo | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [readAgain, setReadAgain] = useState(0); // after Repair: open it again
   const [choosing, setChoosing] = useState(false); // drawing the Library preview
   const toast = useToast();
   const [updating, setUpdating] = useState<string | null>(null);
@@ -447,7 +449,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
     return () => {
       live = false;
     };
-  }, [path]);
+  }, [path, readAgain]);
 
   // Live updates paced (plan 19, 19.15): a new version is applied only once a panel has shown the
   // last one (or it failed; at most 30 s), and at most every max(2 s, 2 × that update's time, from
@@ -857,8 +859,24 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
     return (
       <div className="file-view explore-tab explore-failed">
         <div className="error-box">
-          <strong>{damaged ? "This file is damaged or incomplete (it may end early)." : "Explore can't open this file."}</strong>
+          <strong>
+            {needsRepair(loadError)
+              ? "A program stopped while changing this file, so HDF5 still marks it as open for writing. Its data is most likely intact: Repair puts it right."
+              : damaged
+                ? "This file is damaged or incomplete (it may end early)."
+                : "Explore can't open this file."}
+          </strong>
           <div className="error-actions">
+            {needsRepair(loadError) && (
+              <RepairButton
+                path={path}
+                onRepaired={() => {
+                  setLoadError(null);
+                  setReadAgain((n) => n + 1);
+                }}
+                onError={onError}
+              />
+            )}
             <button onClick={() => api.reveal(path).catch((e) => onError(e.message))}>Show in folder</button>
           </div>
           <details>

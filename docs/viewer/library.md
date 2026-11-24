@@ -146,7 +146,14 @@ The list keeps itself up to date: a new data file appears, a removed one disappe
 one is read again, usually within a second or two (see [How the Library notices new
 files](#how-the-library-notices-new-files)), while your selection stays. A file that can't be read
 (damaged, not an LBD file, or from a newer LBD) stays in the list, greyed and marked ⚠; select it
-to see why in plain words (the technical message is under **Details**). One that couldn't be
+to see why in plain words (the technical message is under **Details**). A file a program
+stopped while changing it (a kill during a label write, a crash in a script's `lbd.open(…, "r+")`)
+is still marked by HDF5 as open for writing, and every program refuses it, though its data is
+most likely intact: its box then has **Repair**, which copies the file, clears the mark on the
+copy, checks that the copy reads, and puts it in the file's place (as `lbd.recover`). If a
+program still has the file open, or the file changes meanwhile, nothing is replaced and the
+message says why. Explore and Figure offer the same **Repair** when they can't open such a
+file. Viewing a file never repairs it: only the button does. One that couldn't be
 read for a moment (held by another program, a cloud file not downloaded, a drive not answering)
 is tried again at the next check, though it didn't change. An open folder that can't be reached
 (a network drive offline) keeps its files listed, with their labels, and is named as not

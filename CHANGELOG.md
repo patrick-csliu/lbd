@@ -897,6 +897,12 @@ MATLAB and Julia:
   `lbd._durable` the same way. A finished file HDF5 still marks as open for writing is never
   edited (Save view, labels, ids, Update files to the preset): the viewer says what lbd says,
   naming Repair.
+- **Repair** a file a program stopped while changing it (HDF5 still marks it as open for
+  writing, and every program refuses it): the Library's box for an unreadable file, Explore and
+  Figure say so in plain words and offer **Repair**, which copies the file, clears the mark on the
+  copy, checks it and puts it in the file's place (`lbd.recover`, `POST /api/file/repair`). If a
+  program still has it open or it changes meanwhile, nothing is replaced and lbd's words say why.
+  The label writer leaves such a file alone and names Repair.
 
 **Documentation**
 

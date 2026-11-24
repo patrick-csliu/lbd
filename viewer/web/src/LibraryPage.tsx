@@ -33,6 +33,7 @@ import { docsUrl } from "./help";
 import { FileDetails, FileFacts } from "./FileView";
 import { SortButtons } from "./SortButtons";
 import { LeftBehindNote, useFolderCheck, WatchingNote } from "./LibraryCheck";
+import { needsRepair, RepairButton } from "./repair";
 import { LabelsEditor } from "./LabelsEditor";
 import { ConfirmDialog, ConfirmRequest, ContextMenu, isMenuKey, MenuAt, menuAt, MenuEntry } from "./menu";
 import { fileEntries } from "./fileActions";
@@ -1549,6 +1550,8 @@ function SelectedFile({
 }) {
   const [info, setInfo] = useState<FileInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const toast = useToast();
+  const [readAgain, setReadAgain] = useState(0); // after Repair: read it again now
   // gone from its place (a measurement finished and was renamed, or the file was moved): not a
   // bad file; the next list says where it is (16.54)
   const [gone, setGone] = useState(false);
@@ -1577,7 +1580,7 @@ function SelectedFile({
       live = false;
     };
     // `generation`: a file read here (headers off) fills its row; asking again is cheap (indexed)
-  }, [path, version, row === null ? generation : 0]);
+  }, [path, version, row === null ? generation : 0, readAgain]);
   const shown = info && info.path === path ? info : null;
   const date = row ? writtenText(row, true) : shown?.created ?? "";
   return (
@@ -1610,6 +1613,18 @@ function SelectedFile({
       {(error || row?.error) && (
         <div className="error-box">
           <strong>This file can't be read.</strong> {plainReadError(error ?? row?.error ?? "")}
+          {needsRepair(error ?? row?.error) && (
+            <div className="error-actions">
+              <RepairButton
+                path={path}
+                onRepaired={() => {
+                  toast(`Repaired ${baseName(path)}`);
+                  setReadAgain((n) => n + 1);
+                }}
+                onError={(m) => toast(m, "error")}
+              />
+            </div>
+          )}
           <details className="small">
             <summary>Details</summary>
             <code className="path">{error ?? row?.error}</code>
@@ -1634,6 +1649,8 @@ function SelectedFile({
 
 /** What a read error means, in plain words (the technical message stays under Details). */
 function plainReadError(e: string): string {
+  if (needsRepair(e)) return "A program stopped while changing it, so HDF5 still marks it as open for writing. Its data is most likely intact: Repair puts it right.";
+  if (/is open for writing in/i.test(e)) return "Another program has it open for writing; close it there, then look again.";
   if (/truncated|eof|end of file|unable to (synchronously )?open file/i.test(e)) return "It is damaged or incomplete (it ends early, e.g. a copy that didn't finish).";
   if (/not inside one of your folders/i.test(e)) return "It is no longer inside one of your folders.";
   if (/no such file|not found|not a file|doesn't exist/i.test(e)) return "It isn't there any more.";

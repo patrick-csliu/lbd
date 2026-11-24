@@ -1,4 +1,5 @@
 import { drawnAxesOf } from "./api";
+import { needsRepair, RepairButton } from "./repair";
 import { ADD, markFrom } from "./AnnotationsSection";
 import type { Annotation, Placing } from "./AnnotationsSection";
 import { FigureControls, ViewLine } from "./FigureControls";
@@ -595,6 +596,11 @@ export default function FileView(props: Props) {
       <div className="file-view">
         <div className="error-box">
           <strong>Can't open this file.</strong> {loadError}
+          {needsRepair(loadError) && (
+            <div className="error-actions">
+              <RepairButton path={path} onRepaired={loadInfo} onError={onError} />
+            </div>
+          )}
         </div>
       </div>
     );

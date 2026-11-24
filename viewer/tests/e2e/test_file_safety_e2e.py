@@ -80,3 +80,30 @@ def test_move_to_recycle_bin_on_a_network_drive_says_it_may_be_deleted_for_good(
     dialog.get_by_role("button", name=re.compile(r"^Move to")).click()
     expect(row(figure, "share.lbd")).to_have_count(0)
     assert not p.exists()
+
+
+def test_a_marked_file_is_repaired_and_then_opens_in_explore(viewer, new_page):
+    """Decision 5: a file a program stopped while changing it keeps HDF5's mark; the Library and
+    Explore say so and offer Repair; after it, the file opens."""
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tests" / "crosslang"))
+    import broken
+
+    p = broken.marked_finished(viewer.data / "marked.lbd")
+    library = new_page("Library")
+    lib_row(library, "marked.lbd").click()
+    box = library.locator(".library-file .error-box")
+    expect(box).to_contain_text("HDF5 still marks it as open for writing")
+    expect(box.get_by_role("button", name="Repair")).to_be_visible()
+
+    page = new_page("Explore")
+    row(page, "marked.lbd").dblclick()
+    failed = page.locator(".explore-failed")
+    expect(failed).to_contain_text("Repair puts it right")
+    failed.get_by_role("button", name="Repair").click()
+    expect(page.locator(".explore-failed")).to_have_count(0)
+    expect(page.locator("main:not([hidden]) .explore-tab")).to_be_visible()
+    assert sorted(lbd.load(p).values) == ["S", "n"]
+    expect(box).to_have_count(0)                                         # the Library reads it again too

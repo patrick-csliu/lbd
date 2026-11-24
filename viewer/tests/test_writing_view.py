@@ -84,6 +84,7 @@ def test_no_preview_while_written(client, writing):
     lambda c, p: c.post("/api/file/trash", json={"path": p}),
     lambda c, p: c.post("/api/library/duplicate", json={"path": p}),
     lambda c, p: c.post("/api/library/give-ids", json={"paths": [p]}),
+    lambda c, p: c.post("/api/file/repair", json={"path": p}),
 ])
 def test_actions_refused(client, writing, call):
     for p in (str(writing[0].writing_path), str(writing[1])):
