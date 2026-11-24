@@ -17,12 +17,13 @@ export const EDIT_TEXTS: Record<DataFileEdits, { name: string; text: string }> =
     name: "In place",
     text:
       "LBD changes only what changes, inside the file: about 10 ms at any size, and a sync tool sends only " +
-      "a little. But a write cut half-way (a power cut, a dropped network) can damage the file.",
+      "a little. If LBD is stopped in those 10 ms, Repair puts the file right; a power cut or a dropped " +
+      "network at that moment can still damage it.",
   },
   copy_and_swap: {
     name: "Copy and swap",
     text:
-      "LBD writes a complete copy of the file and puts it in the file's place: even a power cut can't damage " +
-      "the file. It needs room for the copy, takes about 1 s per GB, and a sync tool sends the whole file each time.",
+      "LBD writes a complete copy of the file and puts it in the file's place: a power cut leaves the old " +
+      "file or the new one, both whole. It needs room for the copy, takes about 1 s per GB, and a sync tool sends the whole file each time.",
   },
 };

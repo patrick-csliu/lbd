@@ -1270,6 +1270,8 @@ def create_app(state: AppState) -> FastAPI:
 
     @app.exception_handler(OSError)
     async def _os_error(request: Request, exc: OSError):
+        if isinstance(exc, lbd.LBDError):      # lbd.LBDFileError: its words say what happened (plan 24)
+            return JSONResponse({"detail": str(exc)}, status_code=400)
         return JSONResponse({"detail": f"can't read: {exc}"}, status_code=400)
 
     # -- app state

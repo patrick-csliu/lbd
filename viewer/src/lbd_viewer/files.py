@@ -11,6 +11,7 @@ retry for a few seconds (`IN_USE_WAIT`) before reporting that the file is in use
 
 from __future__ import annotations
 
+import errno
 import os
 import secrets
 import shutil
@@ -43,6 +44,57 @@ def _in_use(e: BaseException) -> bool:
     """Windows' "the file is open in another program" (sharing violation, or access denied while
     it is being read)."""
     return isinstance(e, PermissionError) or getattr(e, "winerror", None) in (5, 32)
+
+
+def _read_only(path: Path) -> bool:
+    """The file itself is marked read-only (Windows: its read-only attribute; elsewhere: no
+    write permission)."""
+    try:
+        return path.exists() and not os.access(path, os.W_OK)
+    except OSError:
+        return False
+
+
+def _folder_read_only(folder: Path) -> bool:
+    """No file can be added, renamed or removed in `folder`. On Windows a folder's read-only
+    attribute doesn't stop that (Explorer uses it for its own purposes), so it counts only on
+    macOS and Linux (the folder's permissions)."""
+    return os.name != "nt" and folder.is_dir() and not os.access(folder, os.W_OK)
+
+
+def disk_full(e: BaseException) -> bool:
+    """The disk (or the user's quota on it) is full."""
+    return isinstance(e, OSError) and (getattr(e, "errno", None) in (errno.ENOSPC, getattr(errno, "EDQUOT", -1))
+                                       or getattr(e, "winerror", None) in (39, 112))
+
+
+def disk_full_words(path: Path, needed: int) -> str:
+    """The shared words for a full disk (tests/crosslang/README.md, "File safety")."""
+    try:
+        free = _gb(shutil.disk_usage(path.parent).free)
+    except OSError:
+        free = "unknown"
+    return f"couldn't write {path.name}: the disk is full ({free} free; {_gb(needed)} needed). Nothing was replaced."
+
+
+def _why_not_moved(path: Path, e: BaseException) -> str:
+    """Why `path` couldn't be renamed or moved to the trash: a read-only folder is said as such
+    (plan 24 decision 13), before blaming another program."""
+    if _folder_read_only(path.parent):
+        return f"the folder {path.parent} is read-only"
+    if _in_use(e):
+        return "it is open in another program; close it there and try again"
+    return getattr(e, "strerror", None) or str(e)
+
+
+def _read_only_words(path: Path, swap: bool) -> "str | None":
+    """The shared words if `path` can't be edited because it, or (copy and swap) its folder, is
+    read-only; None if not."""
+    if _read_only(path):
+        return f"couldn't write {path.name}: it is read-only. Nothing was replaced."
+    if swap and _folder_read_only(path.parent):
+        return f"couldn't write {path.name}: the folder {path.parent} is read-only. Nothing was replaced."
+    return None
 
 
 def _while_in_use(action: Callable[[], None], wait: float = None) -> None:
@@ -111,7 +163,7 @@ def rename(path: Path, name: str) -> Path:
     try:
         _while_in_use(lambda: path.rename(target))
     except OSError as e:
-        why = "it is open in another program; close it there and try again" if _in_use(e) else (e.strerror or e)
+        why = _why_not_moved(path, e)
         raise FileActionError(f"couldn't rename {path.name} to {name}: {why}") from e
     return target
 
@@ -122,7 +174,7 @@ def trash(path: Path) -> None:
     try:
         _while_in_use(lambda: send2trash.send2trash(str(path)))
     except Exception as e:  # send2trash raises OSError or its TrashPermissionError
-        why = "it is open in another program; close it there and try again" if _in_use(e) else e
+        why = _why_not_moved(path, e)
         raise OSError(f"couldn't move {path.name} to the trash, so it was not deleted: {why}") from e
 
 
@@ -162,10 +214,12 @@ def edit_data_file(path: Path, change: Callable[["h5py.File"], None], method: st
     """Change a finished data file: `change(f)` gets it open for writing (h5py).
 
     `method` is the Settings choice for every edit of a finished data file (ids, Save view,
-    labels): "in_place" writes into the file (about 10 ms at any size; a hard kill at that moment
-    was harmless in tests, a power cut isn't covered), "copy_and_swap" writes a complete copy and
-    puts it in the file's place (survives a power cut; needs room for the copy; about 1 s per GB,
-    reported to `progress` as 0 … 1). `expect`: the version the user saw (versions.content); a
+    labels): "in_place" writes into the file (about 10 ms at any size; a kill at that moment can
+    leave HDF5's mark, which Repair clears; a power cut at that moment can still damage it),
+    "copy_and_swap" writes a complete copy and puts it in the file's place (a power cut leaves the
+    old file or the new one, both whole; needs room for the copy; about 1 s per GB, reported to
+    `progress` as 0 … 1; a file changed by another program meanwhile is edited once more, then
+    refused). `expect`: the version the user saw (versions.content); a
     file changed since is refused. A file being written is refused.
     """
     import h5py
@@ -192,6 +246,9 @@ def _edit_data_file(path: Path, change: Callable[["h5py.File"], None], method: s
     if expect is not None and versions.content(path) != expect:
         raise DataEditError(f"{path.name} changed since it was shown; nothing was written. Look at it again "
                             "and repeat if still wanted.")
+    read_only = _read_only_words(path, method == "copy_and_swap")
+    if read_only:                              # said as read-only, not blamed on another program
+        raise DataEditError(read_only)
     if method == "in_place":
         def write() -> None:
             with h5py.File(path, "r+") as f:
@@ -199,6 +256,8 @@ def _edit_data_file(path: Path, change: Callable[["h5py.File"], None], method: s
         try:
             _while_in_use(write)
         except OSError as e:
+            if disk_full(e):
+                raise DataEditError(disk_full_words(path, 0)) from None
             raise DataEditError(f"{path.name} couldn't be changed ({e}); it may be open in another program. "
                                 "Close it there and try again. Nothing was written.") from None
         return
@@ -248,8 +307,9 @@ def _change_a_copy_and_swap(path: Path, change: Callable[["h5py.File"], None], s
         try:
             _while_in_use(lambda: os.replace(tmp, path))
         except OSError as e:
-            raise DataEditError(f"{path.name} couldn't be replaced by its changed copy ({e}); it may be open in "
-                                "another program. Close it there and try again. Nothing was changed.") from None
+            read_only = _read_only_words(path, True)
+            raise DataEditError(read_only or f"{path.name} couldn't be replaced by its changed copy ({e}); it may be "
+                                "open in another program. Close it there and try again. Nothing was changed.") from None
         return True
     finally:
         if tmp.exists():

@@ -334,7 +334,10 @@ everything under `Qubit A/…`.
   next to the data files, which travels with the folder (copied, synced, backed up). And about
   2 s later in the data file itself (its `/labels`; the data is never touched), so a file keeps
   its labels wherever it goes. The data file's modification time changes then, and a sync tool
-  uploads it again. How the file is edited is set in **Settings → Library → Edit data files**. With
+  uploads it again. How the file is edited is set in **Settings → Library → Edit data files**: in
+  place takes about 10 ms at any size (if LBD is stopped meanwhile, Repair puts the file right; a
+  power cut at that moment can still damage it); copy and swap writes a whole copy and puts it in
+  the file's place, so a power cut leaves the old file or the new one, both whole. With
   copy and swap, a change another program makes to the file while the copy is made is never
   lost: the edit is made once more on the new version, and if the file changes yet again,
   nothing is written and the viewer says so. The

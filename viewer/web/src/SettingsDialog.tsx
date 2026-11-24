@@ -384,7 +384,7 @@ function DataFileEditsSetting({ value, onSettings }: { value: DataFileEdits; onS
     <Setting
       id="library.data_file_edits"
       name="Edit data files"
-      help="How LBD changes a finished data file: its id, a saved view, its labels. In place takes about 10 ms at any size. Copy and swap writes a complete copy and puts it in the file's place, so even a power cut can't damage the file; it needs room on the disk for the copy and takes about 1 s per GB."
+      help="How LBD changes a finished data file: its id, a saved view, its labels. In place takes about 10 ms at any size; if LBD is stopped meanwhile, Repair puts the file right, but a power cut at that moment can still damage it. Copy and swap writes a complete copy and puts it in the file's place, so a power cut leaves the old file or the new one, both whole; it needs room on the disk for the copy and takes about 1 s per GB."
     >
       <Segmented<DataFileEdits> name="data-file-edits" label="Edit data files" value={value} onChange={choose} options={[["in_place", "In place"], ["copy_and_swap", "Copy and swap"]]} />
     </Setting>

@@ -34,7 +34,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 # (here, not inside the lock: a first import takes seconds on a busy computer, and other writers
 # would wait for it, 16.3)
-from .files import _while_in_use
+from .files import _while_in_use, disk_full, disk_full_words
 
 SIDECAR = ".lbd-library.json"
 LOCK = ".lbd-library.lock"
@@ -521,12 +521,18 @@ def _write(p: Path, doc: Dict[str, Any]) -> None:
             _while_in_use(lambda: p.unlink())
         return
     tmp = p.with_name(f"{p.name}.tmp-{os.getpid()}")
+    text = json.dumps(doc, indent=1, ensure_ascii=False)
     try:
-        tmp.write_text(json.dumps(doc, indent=1, ensure_ascii=False), encoding="utf-8")
+        tmp.write_text(text, encoding="utf-8")
         _while_in_use(lambda: os.replace(tmp, p))
     except PermissionError:
         raise LabelsError(f"The labels in {p.parent} were not changed: the folder is read-only (or not yours "
                           "to change); copy the files to a folder you can write to.") from None
+    except OSError as e:
+        if not disk_full(e):
+            raise
+        raise LabelsError(f"The labels in {p.parent} were not changed: {disk_full_words(p, len(text.encode('utf-8')))} "
+                          "Free some room, then change them again.") from None
     finally:
         if tmp.exists():
             tmp.unlink()

@@ -126,6 +126,9 @@ On macOS the menu says Finder and Trash, on Linux file manager and Trash.
 - **Move to Recycle Bin…** asks first, then moves the file to the Recycle Bin (Trash), where
   you can restore it. If the drive has no Recycle Bin (some network drives), the file is not
   deleted and you get a message. An open tab of the file is closed, with a note.
+- When a file can't be renamed, moved or changed, the message says why: a read-only file or
+  folder is said to be read-only, a full disk as full (with how much is free and needed), and
+  only a file another program holds is said to be open in another program.
 
 Folders can't be renamed or deleted from the viewer.
 

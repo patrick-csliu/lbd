@@ -870,6 +870,14 @@ MATLAB and Julia:
   written and the viewer says so ("… was changed by another program while this was saved;
   nothing was written. Try again."). Save view and Update files to the preset check the version
   they read in the edit itself, so a change just before the edit is refused, never written over.
+- **The messages say the real reason**: a read-only data file (or, on macOS and Linux, a read-only
+  folder) is said to be read-only, no longer "may be open in another program", and is refused
+  before anything is copied; a full disk when writing the label file says the disk is full, with
+  how much is free and needed; an error of an LBD module about a file (`lbd.LBDFileError`) is
+  shown with its own words, not after "can't read:".
+- **Settings → Library → Edit data files says what each way survives**: in place, a stop in its
+  10 ms is put right by Repair, a power cut then can still damage the file; copy and swap, a power
+  cut leaves the old file or the new one.
 
 **Documentation**
 
