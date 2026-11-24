@@ -27,6 +27,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import zlib
 from pathlib import Path
 from typing import List, Optional, Tuple, Union
 
@@ -222,6 +223,34 @@ def room_for_copy(src: PathLike, what: str) -> None:
     if free < needed:
         raise _file_error(f"{what} {src.name} needs room for a whole copy ({bytes_text(needed)}); the disk has "
                           f"{bytes_text(free)} free.", errno.ENOSPC)
+
+
+def file_version(path: PathLike) -> Tuple[int, int, int]:
+    """A file's version, as a save back to it compares it (spec §7.1): its size, modification
+    time (ns) and a CRC-32 of its whole content (a change anywhere counts)."""
+    st = os.stat(path)
+    return st.st_size, st.st_mtime_ns, _crc(path)
+
+
+def changed_since(path: PathLike, before: Tuple[int, int, int]) -> bool:
+    """Whether the file changed since `before` (`file_version`): its size differs, or its time
+    differs and so does its content (a program that only touched its time didn't change it)."""
+    st = os.stat(path)
+    if st.st_size != before[0]:
+        return True
+    if st.st_mtime_ns == before[1]:
+        return False
+    return _crc(path) != before[2]
+
+
+def _crc(path: PathLike) -> int:
+    crc = 0
+    with open(path, "rb") as fh:
+        while True:
+            block = fh.read(1 << 22)
+            if not block:
+                return crc
+            crc = zlib.crc32(block, crc)
 
 
 def bytes_text(n: float) -> str:

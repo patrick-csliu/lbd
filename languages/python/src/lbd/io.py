@@ -480,6 +480,12 @@ class Dataset:
         self._kept: Optional[Dict[str, Any]] = None
         self._file_version: Optional[str] = None    # the format version of the file it was read from / saved to
         self._created_read: Optional[str] = None    # `created` as the file had it (kept unchanged, spec §1.1)
+        # The version of `path` as loaded or last saved (`_durable.file_version`): a save back to `path`
+        # compares it, so a change made meanwhile is never replaced (spec §7.1, plan 24 decision 8).
+        self._seen: Optional[tuple] = None
+        # (asked, saved): a save to `asked` went to `saved` ("name (2).lbd") because `asked` had
+        # changed; later saves to `asked` go to `saved`, the dataset's own file now.
+        self._saved_as: Optional[Tuple[Path, Path]] = None
 
     @property
     def id(self) -> Optional[str]:
@@ -1253,7 +1259,10 @@ class Dataset:
         ----------
         path : str or path-like
             File to write. Use the `.lbd` extension (other extensions give a warning). An
-            existing file is replaced.
+            existing file is replaced, except the file this dataset was loaded from (or last
+            saved to) when another program or LBD Viewer changed it since (its size, or its
+            time and content): then both are kept, this one saved as `name (2).lbd` (the next
+            free number) with a warning, and later saves to `path` go there too.
         compression : {None, "gzip"}, optional
             `"gzip"` compresses arrays of 1024 elements or more (lossless, level 4). All readers
             decompress transparently.
@@ -1292,7 +1301,8 @@ class Dataset:
         Warns
         -----
         LBDWarning
-            The extension isn't `.lbd`.
+            The extension isn't `.lbd`; the file changed since it was loaded, so this was saved
+            as `name (2).lbd` (the report's path says where).
 
         Examples
         --------
@@ -1333,13 +1343,22 @@ class Dataset:
 
         created = s["created"]
         writer = f"python lbd {__version__}"
+        from . import _durable
+
+        asked = path
+        if self._saved_as is not None and _same_target(path, self._saved_as[0]):
+            path = self._saved_as[1]                   # a save that went to "name (2).lbd": its own file now
+        own = path
         ident, parent = self._id, self._parent_id
         if ident is None:
             ident = new_uuid7()
         elif self.path is not None and not _same_target(self.path, path):
             ident, parent = new_uuid7(), ident        # another file: a new measurement made from this one
-        from . import _durable
+        if (self._source is None and self._seen is not None and self.path is not None
+                and _same_target(self.path, path) and path.is_file() and _durable.changed_since(path, self._seen)):
+            from .writer import _free_name           # changed by another program or LBD Viewer: both kept
 
+            path = _free_name(path)
         why = _durable.cant_write(path)                # a read-only file: refused before anything is written
         if why is not None:
             raise why
@@ -1378,8 +1397,13 @@ class Dataset:
         report.left_out = left
         if self._source is not None:               # a copy of an opened file: this one stays as it is
             return report
+        if not _same_target(path, own):
+            _warn(f"{own.name} changed since it was loaded (by another program, or LBD Viewer), so this was saved "
+                  f"as {path.name}. Both are kept; compare them, then delete the one you don't need.")
+            self._saved_as = (asked, path)
         self._created, self.writer, self.path = created, writer, path
         self._id, self._parent_id = ident, parent
+        self._seen = _durable.file_version(path)
         return report
 
     def check(self) -> List["Problem"]:
@@ -1747,9 +1771,18 @@ def load(path: PathLike, values: Union[None, str, Iterable[str]] = None) -> Data
     if writing:
         _warn(f"{path.name} is still being written, or its writer stopped before finishing "
               "(lbd.writing_status tells which); reading what was written so far")
+    seen = None
+    if not writing and wanted is None:
+        from . import _durable
+
+        try:                                    # before it is read: a change while reading counts too
+            seen = _durable.file_version(path)
+        except OSError:
+            seen = None                         # said by the read below
     for attempt in range(WRITING_READ_ATTEMPTS if writing else 1):
         try:
             d = _load_once(path, writing, wanted)
+            d._seen = seen
             break
         except (OSError, RuntimeError, LBDError) as e:
             # a file being written can be caught while its writer finishes it (the description

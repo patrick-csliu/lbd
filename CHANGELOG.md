@@ -840,6 +840,14 @@ MATLAB and Julia:
   <program>; close it there and save again." A read-only file is refused before anything is
   written (also by `Writer(mode="w")`), and `recover` checks that there is room for a whole copy
   first ("recovering … needs room for a whole copy (…); the disk has … free.").
+- **Python: a save over a file changed since it was loaded keeps both**: saving a dataset back to
+  the file it was loaded from (or last saved to), when another program or LBD Viewer changed that
+  file since (a view saved, a label written, another script's save), writes `name (2).lbd` with
+  the warning "… changed since it was loaded (by another program, or LBD Viewer), so this was saved
+  as … (2).lbd. Both are kept; compare them, then delete the one you don't need." and returns that
+  path; later saves to the name go there. Before, the other change was gone without a word. A file
+  whose time alone was touched, and the dataset's own repeated saves, are no change; saving over
+  another existing file replaces it as before (spec §7.1).
 
 **Documentation**
 

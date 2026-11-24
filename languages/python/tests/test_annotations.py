@@ -197,7 +197,8 @@ def test_version_written_with_the_saved_view(tmp_path):
     with h5py.File(p) as f:
         assert "plot" not in f
     d.style_name = "thesis"
-    d.save(p)
+    with pytest.warns(lbd.LBDWarning, match="changed since it was loaded"):   # set_plot changed it (plan 24)
+        p = d.save(p)
     assert lbd.load(p).matplotlib == matplotlib.__version__
 
 

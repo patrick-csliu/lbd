@@ -342,6 +342,14 @@ existing file is replaced.
   id** (a new measurement made from this one). A file copied by the file system keeps its id. `d.parent_id` gives it; `d.new_id()` makes a loaded
   dataset a new measurement on purpose (to save it over the same file as something new).
 
+- **A file changed since it was loaded is never replaced.** When another program or LBD Viewer
+  changed the file a dataset was loaded from (or last saved to), a save back to it keeps both:
+  the dataset is saved as `name (2).lbd`, with a warning (*"sweep.lbd changed since it was loaded
+  (by another program, or LBD Viewer), so this was saved as sweep (2).lbd. Both are kept; compare
+  them, then delete the one you don't need."*), and `save` returns that path; later saves to the
+  name go there. "Changed" is its size, or its time and its content; a program that only touched
+  its time changed nothing, and the dataset's own saves are no change. Saving over any other
+  existing file replaces it.
 - The file is written under a temporary name, forced to the disk and renamed at the end, so the
   viewer or another program never sees a half-written file, a failed save leaves the old file
   untouched, and a crash or a power cut leaves the old file or the new one. A file another
