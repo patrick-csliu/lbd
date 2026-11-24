@@ -274,6 +274,7 @@ ELSEWHERE = {   # write only beside the file (the labels file), into LBD's datab
     "/api/library/preview/clear", "/api/file/recover", "/api/file-csv",
     "/api/library/check",   # only reads the folders, into the index
     "/api/library/text",    # changes nothing: turns stored filters into a search text
+    "/api/library/left-behind/trash",   # only temporary files beside the data (never a .lbd or .lbd.writing)
 }
 
 
