@@ -64,9 +64,23 @@ def measurement_after(tmp_path):
     while writing.exists() and lbd.writing_status(writing) == "measuring" and time.monotonic() < end:
         time.sleep(0.05)                          # the killed writer's lock goes a moment later (Windows)
     if done.exists():
-        return lbd.load(done)
+        return load_once_released(done)
     assert writing.exists(), sorted(x.name for x in tmp_path.iterdir())
     return lbd.load(lbd.recover(writing))
+
+
+def load_once_released(path):
+    """Load a file another program may hold for a moment right after the kill: on a busy Windows
+    computer the virus scanner opens a freshly renamed file, and the read says "another program
+    holds it ... Try again". Held is not damaged: wait up to 10 s, then read for real."""
+    end = time.monotonic() + 10
+    while True:
+        try:
+            return lbd.load(path)
+        except lbd.LBDFileError as e:
+            if "another program holds it" not in str(e) or time.monotonic() > end:
+                raise
+            time.sleep(0.2)
 
 
 @pytest.mark.parametrize("case", ["on_copy", "nothing_after_start"])
