@@ -1687,3 +1687,36 @@ tc.verifyFalse(callPrivate('lbd_on_network_share', "/home/me/x.lbd", mounts));
 tc.verifyFalse(callPrivate('lbd_on_network_share', "/mnt/nasty/x.lbd", mounts));
 tc.verifyFalse(callPrivate('lbd_on_network_share', tc.TestData.dir));
 end
+
+function testSaveOverAFileChangedSinceItWasLoaded(tc)
+% B6 (plan 24, decision 8): a save back to the file a dataset was loaded from, when another
+% program (or LBD Viewer) changed it since, keeps both: "name (2).lbd", with a warning, and the
+% returned path says so. Its own repeated saves, and a file whose time alone was touched, are no
+% change; saving over an unrelated file replaces it, as before.
+p = fullfile(tc.TestData.dir, "changed.lbd");
+makeSweep().save(p);
+d = lbd.load(p);
+d.Title = "mine";
+tc.verifyEqual(tc.verifyWarningFree(@() d.save(p)), p);
+tc.verifyEqual(tc.verifyWarningFree(@() d.save(p)), p);       % its own saves: no change
+other = lbd.load(p);
+other.Title = "theirs, a longer title";
+other.save(p);                                                  % another program's change
+lastwarn('');
+out = tc.verifyWarning(@() d.save(p), 'lbd:changed');
+tc.verifyEqual(out, fullfile(tc.TestData.dir, "changed (2).lbd"));
+tc.verifyEqual(string(lastwarn()), "changed.lbd changed since it was loaded (by another program, or LBD Viewer), " + ...
+    "so this was saved as changed (2).lbd. Both are kept; compare them, then delete the one you don't need.");
+tc.verifyEqual(lbd.load(p).Title, "theirs, a longer title");
+tc.verifyEqual(lbd.load(out).Title, "mine");
+tc.verifyEqual(lbd.load(out).Id, lbd.load(p).Id);              % the same measurement, both kept
+d.Title = "mine again";
+tc.verifyEqual(tc.verifyWarningFree(@() d.save(p)), out);      % later saves go to its own file
+tc.verifyEqual(lbd.load(p).Title, "theirs, a longer title");
+q = fullfile(tc.TestData.dir, "touched.lbd");
+makeSweep().save(q);
+e = lbd.load(q);
+java.io.File(char(q)).setLastModified(java.lang.System.currentTimeMillis() + 5000);   % only its time
+tc.verifyEqual(tc.verifyWarningFree(@() e.save(q)), q);
+tc.verifyEqual(tc.verifyWarningFree(@() makeSweep().save(q)), q);   % an unrelated dataset replaces it
+end

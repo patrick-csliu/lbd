@@ -402,6 +402,12 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   where `save` threw an `IOError` for a held file before). A read-only file is refused before
   anything is written, on every system. `recover` says first when the disk has no room for a whole
   copy.
+- **MATLAB and Julia: a save over a file changed since it was loaded keeps both**: saving a
+  loaded dataset back to its file, when another program or LBD Viewer (a saved view, a label)
+  changed that file since it was loaded or last saved, writes `name (2).lbd` with a warning
+  (MATLAB `lbd:changed`) and returns that path; later saves to the name go there. Before, the
+  other change was replaced without a word. A file whose time alone was touched, and the
+  dataset's own repeated saves, are no change.
 - **MATLAB and Julia warn about a network share on every system** (Linux and macOS too: an NFS,
   SMB, … mount), with the new words: measure into a local folder and copy it afterwards.
 

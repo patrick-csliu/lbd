@@ -173,5 +173,33 @@ end
             @test !LBD.on_network_share("/mnt/nasty", mounts)
             @test !LBD.on_network_share(dir)
         end
+
+        @testset "B6: a save over a file changed since it was loaded keeps both" begin
+            p = joinpath(dir, "changed.lbd")
+            LBD.save(p, safety_sweep())
+            d = LBD.load(p)
+            d.title = "mine"
+            @test (@test_logs LBD.save(p, d)) == p
+            @test (@test_logs LBD.save(p, d)) == p                  # its own saves: no change
+            other = LBD.load(p)
+            other.title = "theirs, a longer title"
+            LBD.save(p, other)                                      # another program's change
+            two = joinpath(dir, "changed (2).lbd")
+            out = @test_logs (:warn, "changed.lbd changed since it was loaded (by another program, or LBD Viewer), so " *
+                "this was saved as changed (2).lbd. Both are kept; compare them, then delete the one you don't need.") LBD.save(p, d)
+            @test out == two
+            @test LBD.load(p).title == "theirs, a longer title" && LBD.load(two).title == "mine"
+            @test LBD.load(two).id == LBD.load(p).id                # the same measurement, both kept
+            d.title = "mine again"
+            @test (@test_logs LBD.save(p, d)) == two                # later saves go to its own file
+            @test LBD.load(p).title == "theirs, a longer title"
+            # only the time touched: no change
+            q = joinpath(dir, "touched.lbd")
+            LBD.save(q, safety_sweep())
+            e = LBD.load(q)
+            set_mtime(q, time() + 5)
+            @test (@test_logs LBD.save(q, e)) == q
+            @test (@test_logs LBD.save(q, safety_sweep())) == q    # an unrelated dataset replaces it
+        end
     end
 end

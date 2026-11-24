@@ -230,6 +230,12 @@ measurement on purpose.
 - A path not ending in `.lbd` logs a warning.
 - An existing file is replaced. The file is written under a temporary name and renamed, so a
   failed save leaves an existing file untouched.
+- Saving a loaded dataset back to its file when another program (or LBD Viewer: a saved view,
+  a label) changed that file since it was loaded or last saved keeps both: `save` writes
+  `name (2).lbd` (the next free number) instead, with a warning, and returns that path; later
+  saves of the dataset to the name go there. Compare the two, then delete the one you don't
+  need. A file whose time alone was touched is not a change, and the dataset's own repeated
+  saves never are.
 - When the file can't be written, the `LBDError` says why in plain words: the file (or its
   folder) is read-only ("couldn't write sweep.lbd: it is read-only. Nothing was replaced."), the
   disk is full (with how much is free and needed), or another program has it open (Windows:

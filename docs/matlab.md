@@ -235,6 +235,13 @@ measurement on purpose.
 The file is written under a temporary name and then renamed, so other programs never see a
 half-written file. If writing fails, an existing file at `path` is left untouched.
 
+**Saving back to a file that changed meanwhile keeps both.** When you save a loaded dataset back
+to its file and another program (or LBD Viewer: a saved view, a label) changed that file since
+it was loaded or last saved, `save` writes `name (2).lbd` (the next free number) instead, with
+the warning `lbd:changed`, and returns that path; later saves of the dataset to the name go
+there. Compare the two, then delete the one you don't need. A file whose time alone was touched
+is not a change, and the dataset's own repeated saves never are.
+
 **Errors** with `lbd:invalid` if:
 - meta contains something that can't be stored,
 - a value was loaded without its data,
@@ -449,6 +456,7 @@ v = lbd.version()      % struct: package = "X.Y.Z" (the module), lbd_version = "
 | `lbd:diskFull` | error | The disk is full: `save` and the Writer say how much is free and needed; `lbd.recover` says it needs room for a whole copy, before it starts. Nothing was replaced. |
 | `lbd:held` | error | Another program has the file open, so it can't be replaced (Windows: `save` and the Writer's finish wait a moment first, then name the program); or a `.writing` file that may still be measured is refused. |
 | `lbd:networkShare` | warning | The Writer's folder is on a network share (any system): measure into a local folder and copy it afterwards. |
+| `lbd:changed` | warning | `save` kept both: the file changed since the dataset was loaded, so it was saved as `name (2).lbd`. |
 | `lbd:elsewhere` | warning | `lbd.recover` kept the `.writing` file: its heartbeat names another computer, or none. |
 | `lbd:repaired` | warning | `lbd.recover` cleared a file's "open for writing" mark to read it. |
 | `lbd:json` | warning | Stored plot/style JSON can't be parsed; it is ignored. |

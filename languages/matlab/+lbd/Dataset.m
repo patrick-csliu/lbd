@@ -104,6 +104,12 @@ classdef Dataset < handle
             'Objects', strings(1, 0), 'Store', [])
         % the class each axis of an axis group is stored with (read as double), written back so
         GroupAxisClass (1,1) struct = struct()
+        % the version of Path as loaded or last saved (lbd_file_version), or []: a save back to
+        % Path compares it, so a change made meanwhile is never replaced (spec 7.1)
+        Version = []
+        % [asked, saved]: a save to ASKED went to SAVED because ASKED had changed; later saves
+        % to ASKED go to SAVED, the dataset's own file now
+        SavedAs string = strings(1, 0)
     end
 
     methods
@@ -656,7 +662,11 @@ classdef Dataset < handle
         function [path, report] = save(obj, path, opts)
             %SAVE  Write the dataset to PATH (.lbd). Compression=true gzips large arrays.
             %   The file is written under a temporary name and then renamed, so a viewer
-            %   never sees a half-written file. A dataset opened with lbd.open(..., Mode="r+"):
+            %   never sees a half-written file. A save back to the file the dataset was loaded
+            %   from (or last saved to), when another program or LBD Viewer changed that file
+            %   since, keeps both: the dataset is saved as "name (2).lbd", with the warning
+            %   lbd:changed, and the returned path says so (later saves to the name go there).
+            %   A dataset opened with lbd.open(..., Mode="r+"):
             %   d.save() rewrites its description, metadata and saved view in the file;
             %   d.save("copy.lbd") copies it piece by piece.
             arguments
@@ -711,6 +721,17 @@ classdef Dataset < handle
             if ~isempty(obj.StyleName) && (~isscalar(obj.StyleName) || strlength(obj.StyleName) == 0)
                 error('lbd:invalid', 'StyleName must be one non-empty name (or empty to remove it)');
             end
+            % A save back to the file this dataset was loaded from (or last saved to) that changed
+            % since, by another program or LBD Viewer: saved as "name (2).lbd" instead, both kept.
+            requested = path;
+            if numel(obj.SavedAs) == 2 && lbd.Dataset.samePath(path, obj.SavedAs(1))
+                path = obj.SavedAs(2);
+            end
+            target = path;
+            if ~isempty(obj.Version) && ~isempty(obj.Path) && lbd.Dataset.samePath(obj.Path, path) && ...
+                    isfile(path) && lbd_file_version(path, obj.Version)
+                target = lbd_free_name(path);
+            end
             % The identity: kept when saved again to the same file; new (the old one as ParentId)
             % when saved to another file; made now for a dataset never saved.
             id = obj.Id;
@@ -721,6 +742,8 @@ classdef Dataset < handle
                 parent = id;
                 id = lbd_uuid7();
             end
+            asked = path;
+            path = target;
             why = lbd_cant_write(path, 0, []);       % a read-only file: refused before anything is written
             if ~isempty(why), throw(why); end
             tmp = path + ".tmp-" + string(feature('getpid'));
@@ -756,8 +779,17 @@ classdef Dataset < handle
                 if isfile(tmp), delete(tmp); end
                 rethrow(err);
             end
+            if path ~= asked
+                [~, n, e] = fileparts(asked);
+                [~, tn, te] = fileparts(path);
+                warning('lbd:changed', '%s', sprintf(['%s changed since it was loaded (by another program, or LBD ' ...
+                    'Viewer), so this was saved as %s. Both are kept; compare them, then delete the one you ' ...
+                    'don''t need.'], n + e, tn + te));
+                obj.SavedAs = [requested path];
+            end
             if ~isempty(obj.Source), return; end     % a copy of an opened file: this one stays as it is
             obj.Path = path;
+            obj.Version = lbd_file_version(path);
             obj.Id = id;
             obj.ParentId = parent;
         end

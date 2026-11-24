@@ -30,6 +30,7 @@ using HDF5
 using JSON3
 using OrderedCollections: OrderedDict
 using Random: RandomDevice
+using CRC32c: crc32c
 
 export Dataset, Axis, Value, Group, add_axis!, add_value!, add_group!, write!, new_id!, LBDError, LBDVersionError
 export coords, rows, to_dense
@@ -151,13 +152,19 @@ mutable struct Dataset
     source::Any                    # LBD.open: the file its values are read from (a LazySource), or nothing
     plot_extras::Vector{Pair{String,Any}}   # /plot attributes this LBD doesn't know, written back as read
     extras::Any                    # what the file holds beyond what LBD reads (a FileExtras), or nothing
+    # The version of `path` as loaded or last saved (`file_version`), or nothing: a save back to
+    # `path` compares it, so a change made meanwhile is never replaced (spec §7.1).
+    version::Any
+    # asked => saved: a save to `asked` went to `saved` because `asked` had changed; later saves to
+    # `asked` go to `saved`, the dataset's own file now.
+    saved_as::Union{Pair{String,String},Nothing}
 end
 
 Dataset(title::AbstractString=""; description::AbstractString="", created=nothing) = Dataset(
     String(title), String(description), created === nothing ? nothing : created_text(created), nothing, GRID_VERSION,
     OrderedDict{String,Axis}(), OrderedDict{String,Group}(), OrderedDict{String,Value}(), OrderedDict{String,Any}(),
     nothing, nothing, nothing, nothing, nothing, Labels(), nothing, nothing, nothing, false, String[], Dict{String,Any}(), nothing,
-    Pair{String,Any}[], nothing,
+    Pair{String,Any}[], nothing, nothing, nothing,
 )
 
 # Settings are checked when they are set, so a mistake shows before measuring (plan 17):
@@ -1122,6 +1129,11 @@ from_file(x) = x
 
 Write `d` to `path`. With `compression=true`, large arrays are gzip-compressed. The file is
 written under a temporary name and then renamed, so a viewer never sees a half-written file.
+Returns the path written.
+
+A save back to the file `d` was loaded from (or last saved to), when another program or LBD
+Viewer changed that file since, keeps both: `d` is saved as `name (2).lbd` (the next free
+number), with a warning, and that path is returned; later saves of `d` to the name go there.
 
 The file gets the measurement's identity, `d.id` (a UUID version 7): a new one at the first
 save; kept when `d` is saved again to the same file (also after `load`); a new one when `d` is
@@ -1170,15 +1182,24 @@ function save(path::AbstractString, d::Dataset; compression::Bool=false, dry_run
                        "LBD.recover(\"$rescue\") reads it back, to fix and save."))
     end
     s = storable_settings(d)
+    requested = String(path)
+    if d.saved_as !== nothing && same_file(path, first(d.saved_as))
+        path = last(d.saved_as)               # a save that went to "name (2).lbd": its own file now
+    end
     before = (d.id, d.parent_id)
     if d.id === nothing
         d.id = uuid7()
     elseif d.path !== nothing && !same_file(d.path, path)
         new_id!(d)                       # saved as another file: a new measurement made from this one
     end
-    why = cant_write(path, 0, nothing)            # a read-only file: refused before anything is written
+    target = path
+    if d.version !== nothing && d.path !== nothing && same_file(d.path, path) && isfile(path) &&
+       changed_since(path, d.version)          # changed by another program or LBD Viewer: both kept
+        target = free_name(path)
+    end
+    why = cant_write(target, 0, nothing)          # a read-only file: refused before anything is written
     why === nothing || throw(why)
-    tmp = "$path.tmp-$(getpid())"
+    tmp = "$target.tmp-$(getpid())"
     try
         h5open(tmp, "w") do f
             write_file(f, d, compression; meta=s.meta, plot=s.plot, style=s.style)
@@ -1192,17 +1213,24 @@ function save(path::AbstractString, d::Dataset; compression::Bool=false, dry_run
                 end
             end
         end
-        replace_file(tmp, path)
+        replace_file(tmp, target)
     catch e
         d.id, d.parent_id = before       # not saved: the dataset stays as it was
         e isa LBDError && rethrow()      # LBD's own words (the data, the rename) as they are
         isfile(tmp) && rm(tmp)
-        why = cant_write(path, data_bytes(d), e)     # a full disk, a read-only folder
+        why = cant_write(target, data_bytes(d), e)   # a full disk, a read-only folder
         why === nothing ? rethrow() : throw(why)
     finally
         isfile(tmp) && rm(tmp)
     end
+    if target != path
+        @warn "$(basename(path)) changed since it was loaded (by another program, or LBD Viewer), so this was " *
+              "saved as $(basename(target)). Both are kept; compare them, then delete the one you don't need."
+        d.saved_as = requested => target
+    end
+    path = target
     d.path = String(path)
+    d.version = file_version(path)
     isempty(s.left_out) || @warn "$(basename(path)) was saved without $(join((l.where for l in s.left_out), ", ")): " *
         join((l.reason for l in s.left_out), "; ") * ". What they held is in the file's /extra/not_saved; fix them and save again."
     return report ? (path=String(path), left_out=s.left_out, problems=Problem[]) : path
@@ -1229,6 +1257,26 @@ function replace_file(tmp::AbstractString, path::AbstractString)
             sleep(0.05)
         end
     end
+end
+
+"""
+A file's version, as a save back to it compares it (spec §7.1): its size, modification time and a
+CRC-32C of its content.
+"""
+function file_version(path::AbstractString)
+    st = stat(path)
+    return (size=st.size, mtime=st.mtime, hash=Base.open(crc32c, path))
+end
+
+"""
+Whether the file `path` changed since `before` (`file_version`): its size differs, or its time
+differs and so does its content (a program that only touched its time didn't change it).
+"""
+function changed_since(path::AbstractString, before)
+    st = stat(path)
+    st.size == before.size || return true
+    st.mtime == before.mtime && return false
+    return Base.open(crc32c, path) != before.hash
 end
 
 "The bytes of the data in memory: about what a save needs on the disk."
@@ -1626,7 +1674,12 @@ function load(path::AbstractString; values=nothing, quiet::Bool=false)
         "(LBD.writing_status tells which); reading what was written so far"
     if !writing
         try
-            return load_once(path, wanted, false)
+            # the file's version before it is read (a change while reading counts as a change): a
+            # save of the whole dataset back to this file compares it (`save`)
+            version = wanted === nothing && isfile(path) ? file_version(path) : nothing
+            d = load_once(path, wanted, false)
+            setfield!(d, :version, version)
+            return d
         catch e
             isfile(path) && being_finished(path) && throw(LBDError("$(basename(path)) was left open for writing by a " *
                 "program that stopped, so HDF5 refuses to read it; the data in it is likely whole. HDF5's " *
