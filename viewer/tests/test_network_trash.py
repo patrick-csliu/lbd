@@ -33,3 +33,13 @@ def test_each_watched_folder_says_whether_it_is_on_a_network_drive(monkeypatch, 
         assert w2.describe()[0]["network"] is False
     finally:
         w2.update([])
+
+
+def test_the_viewer_asks_lbd_whether_a_folder_is_on_a_network_share(monkeypatch, tmp_path):
+    """One answer for the Writer's warning and the viewer (plan 24 decision 12): lbd._durable."""
+    from lbd import _durable
+
+    asked = []
+    monkeypatch.setattr(_durable, "on_network_share", lambda path: asked.append(path) or True)
+    assert library_watch.on_network_drive(str(tmp_path)) is True
+    assert asked == [str(tmp_path)]

@@ -21,8 +21,6 @@ from __future__ import annotations
 
 import logging
 import os
-import subprocess
-import sys
 import threading
 import time
 from typing import Any, Callable, Dict, List, Optional
@@ -35,10 +33,6 @@ FALLBACK_EVERY = 10.0     # a local folder without notifications: timed checks (
 DEBOUNCE = 1.0            # notices are gathered this long, then their folders are checked
 LOOK_EVERY = 5.0          # how often the observers are looked at (one that stopped: timed checks)
 LABEL_FILES = ".lbd-library"   # the folders' label files (labels.py) and their sync conflict copies
-# file systems reached over the network (Linux /proc/mounts, macOS `mount`)
-NETWORK_FILE_SYSTEMS = {"nfs", "nfs4", "cifs", "smb3", "smbfs", "afpfs", "webdav", "davfs", "fuse.davfs2",
-                        "sshfs", "fuse.sshfs", "afs", "9p", "ncpfs", "ceph", "fuse.ceph", "glusterfs",
-                        "fuse.glusterfs", "lustre", "fuse.rclone"}
 log = logging.getLogger("lbd_viewer")
 
 
@@ -53,34 +47,12 @@ def is_inside(path: str, folder: str) -> bool:
 
 
 def on_network_drive(path: str) -> bool:
-    """The folder is on a network drive (a mapped drive or \\\\server\\share on Windows; an NFS,
-    SMB, … mount on macOS and Linux). False when it can't be told."""
-    try:
-        if sys.platform == "win32":
-            if path.startswith(("\\\\", "//")):
-                return True
-            import ctypes
+    r"""The folder is on a network drive (a mapped drive or \\server\share on Windows; an NFS,
+    SMB, … mount on macOS and Linux). False when it can't be told. The one answer of lbd
+    (`lbd._durable.on_network_share`, also behind the Writer's warning about a network share)."""
+    from lbd import _durable
 
-            drive = os.path.splitdrive(path)[0]
-            return bool(drive) and ctypes.windll.kernel32.GetDriveTypeW(drive + "\\") == 4   # DRIVE_REMOTE
-        mounts: List[tuple] = []                          # (mount point, file system)
-        if sys.platform.startswith("linux"):
-            with open("/proc/mounts", encoding="utf-8") as f:
-                for line in f:
-                    parts = line.split()
-                    if len(parts) >= 3:
-                        mounts.append((parts[1].replace("\\040", " "), parts[2]))
-        elif sys.platform == "darwin":
-            out = subprocess.run(["/sbin/mount"], capture_output=True, text=True, timeout=5).stdout
-            for line in out.splitlines():                 # "//user@nas/share on /Volumes/share (smbfs, …)"
-                if " on " in line and " (" in line:
-                    point = line.split(" on ", 1)[1].rsplit(" (", 1)
-                    mounts.append((point[0], point[1].split(",")[0].strip(" )")))
-        best = max((m for m in mounts if is_inside(path, m[0]) or m[0] == "/"), key=lambda m: len(m[0]), default=None)
-        return best is not None and best[1].lower() in NETWORK_FILE_SYSTEMS
-    except Exception:                                     # noqa: BLE001 - unknown: treated as a local folder
-        log.debug("couldn't tell whether %s is on a network drive", path, exc_info=True)
-        return False
+    return _durable.on_network_share(path)
 
 
 def _default_observer() -> Any:
