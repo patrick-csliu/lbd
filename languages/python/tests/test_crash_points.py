@@ -63,9 +63,8 @@ STEPS = {
     "repair.": REPAIR,
 }
 
-NOT_YET = {
-    "writer.finish.copied": "needs A3 (finish_on_copy)",
-}
+NOT_YET = {}
+ON_COPY = {"writer.finish.copied"}             # steps only a Writer with finish_on_copy=True takes
 
 
 def child(code, path, crash_at):
@@ -129,6 +128,8 @@ def test_each_named_step_is_reached(tmp_path, name):
         pytest.xfail(NOT_YET[name])
     path = prepare(name, tmp_path)
     code = next(v for k, v in STEPS.items() if name.startswith(k))
+    if name in ON_COPY:
+        code = code.replace('title="killed"', 'title="killed", finish_on_copy=True')
     r = child(code, path, name)
     assert r.returncode == _crash.EXIT_CODE and "done" not in r.stdout, (r.returncode, r.stdout, r.stderr)
 

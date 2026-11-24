@@ -75,6 +75,7 @@ from .live import Heartbeat, beat_from_elsewhere, live_path
 
 PathLike = Union[str, os.PathLike]
 
+FINISHING_SUFFIX = ".finishing"     # name.lbd.finishing: finish_on_copy's copy (spec §7)
 GUARD_OFFSET = 2 ** 40      # the guard's byte: far beyond any data, so no read is ever blocked
 FINISH_WAIT = 10.0          # seconds the finish waits for a program holding the file (Windows)
 
@@ -483,6 +484,17 @@ class Writer:
         Seconds between writes to the file (readers see new data this often). Default 0.5.
     force_every : float, optional
         Seconds between forcing the written data to the disk (for a power cut). Default 2.
+    finish_on_copy : bool, optional
+        What was set or changed after the first `write` (an end temperature, a note, labels
+        while measuring) is written when the measurement finishes, outside SWMR. HDF5 has no
+        journal: a kill in the moment of that rewrite (about 0.2 s) can leave a file no program
+        reads. With `True`, the finish does it on a copy, `name.lbd.finishing`, checks that the
+        copy reads, forces it to the disk and renames it: a kill at any moment leaves a readable
+        file (the `.writing` file, which `lbd.recover` makes an `.lbd` file, or the finished
+        one). It costs one copy of the file (about 1 s per GB on a local disk, more on a network
+        drive) and room for it (refused, with the numbers, when there isn't). Default `False`.
+        When nothing was set or changed after the first `write`, the finish rewrites nothing,
+        with or without it.
 
     Attributes
     ----------
@@ -491,7 +503,8 @@ class Writer:
     writing_path : pathlib.Path
         The file while written: `path` + `.writing`.
     title, description, meta, plot, style, style_name
-        As for `Dataset`; written at the finish.
+        As for `Dataset`. Given before the first `write`, they are in the file from the start;
+        set or changed later, they are written at the finish (see `finish_on_copy`).
 
     Raises
     ------
@@ -523,8 +536,11 @@ class Writer:
     """
 
     def __init__(self, path: PathLike, title: str = "", description: str = "", created: Any = None,
-                 flush_every: float = 0.5, force_every: float = 2.0, mode: str = "x"):
+                 flush_every: float = 0.5, force_every: float = 2.0, mode: str = "x", finish_on_copy: bool = False):
         path = Path(path)
+        if not isinstance(finish_on_copy, bool):
+            raise TypeError(f"finish_on_copy must be True or False, not {finish_on_copy!r}")
+        self.finish_on_copy = finish_on_copy
         if path.suffix.lower() != ".lbd":
             raise LBDError(f"{path.name}: lbd.Writer writes .lbd files; give a name ending in .lbd")
         if mode not in ("x", "w"):
@@ -564,6 +580,7 @@ class Writer:
         self._last_force = 0.0
         self._beat: Optional[Heartbeat] = None   # name.lbd.live, from the start
         self._state = "new"                  # new → writing → finished | stopped
+        self._at_start: Any = None           # what was in the file at the start (`_described`)
 
     # ---- description, as Dataset ---------------------------------------
 
@@ -662,6 +679,7 @@ class Writer:
             d.created = _dt.datetime.now().astimezone().isoformat(timespec="seconds")
         d.new_id()
         d.writer = f"python lbd {__version__}"
+        description = self._finished_description()     # bad metadata or view: refused before the file is made
         if self.mode == "w" and self.writing_path.exists():
             self._check_replaceable()
             _remove(self.writing_path)               # a stopped measurement, replaced as asked
@@ -682,7 +700,8 @@ class Writer:
             raise why from e
         try:
             self._guard = _take_guard(self.writing_path)   # at once: from now on it reads "measuring"
-            self._create(f)
+            self._create(f, description)
+            self._at_start = self._described(description)
             _crash.point("writer.started", f)
             f.swmr_mode = True
         except BaseException:
@@ -701,7 +720,7 @@ class Writer:
         self._thread = threading.Thread(target=self._run, name=f"lbd.Writer {self.path.name}", daemon=True)
         self._thread.start()
 
-    def _create(self, f: h5py.File) -> None:
+    def _create(self, f: h5py.File, description: tuple) -> None:
         d = self._d
         f.attrs["lbd_format"] = "LBD"
         d.lbd_version = _version_needed(d)
@@ -770,6 +789,11 @@ class Writer:
                 v.measured = None                # given whole: everything measured
         _write_meta(f.create_group("meta"), d.meta, "meta")
         _labels.write(f, d.labels)
+        plot_json, style_json, style_name = description
+        base_json = None if d.style_base is None else _style_json(d.style_base, "style_base")
+        viewed = any(x is not None for x in (plot_json, style_json, style_name, base_json))
+        _write_plot(f, plot_json, style_json, style_name, base_json, _matplotlib_version() if viewed else None,
+                    d._plot_extras)
 
     def write(self, names: Optional[Mapping[str, Any]] = None, *, parent: Any = None, **more: Any) -> Any:
         """Put measured data in its place: as [`Dataset.write`][lbd.Dataset.write], with the
@@ -935,6 +959,7 @@ class Writer:
         if self._state != "writing":
             return self.path
         description = self._finished_description()      # bad metadata: still writing, nothing lost
+        changed = self._described(description) != self._at_start
         self._end_thread()
         self._write_pending()
         if self._error is not None:
@@ -942,13 +967,21 @@ class Writer:
             self._raise_error()
         self._file.close()
         self._file = None
+        source = self.writing_path
         try:
-            missing = self._finish_description(*description)
+            if not changed:                  # everything is in the file already: no rewrite, no window
+                missing = self._not_measured_everywhere()
+            elif self.finish_on_copy:
+                source = self.path.with_name(self.path.name + FINISHING_SUFFIX)
+                missing = self._finish_copy(source, description)
+            else:
+                missing = self._finish_description(self.writing_path, *description)
         except BaseException:
             self._release()
             self._state = "stopped"
             raise
-        self._release()
+        if source == self.writing_path:
+            self._release()
         if missing and not stopped:
             _warn(f"{self.path.name}: {', '.join(missing)} not measured everywhere; the points not measured are "
                   "marked in the file (close(stopped=True) says the measurement was stopped on purpose)")
@@ -956,28 +989,86 @@ class Writer:
         if target != self.path:
             _warn(f"{self.path.name} was made by someone else while measuring; the measurement is saved as "
                   f"{target.name}")
-        _durable.force(self.writing_path)           # on the disk before its new name is (spec §7.1)
+        _durable.force(source)                      # on the disk before its new name is (spec §7.1)
         deadline = time.monotonic() + FINISH_WAIT
         while True:
             try:
-                (os.replace if self.mode == "w" else os.rename)(self.writing_path, target)
+                (os.replace if self.mode == "w" else os.rename)(source, target)
                 break
             except PermissionError as e:
                 if time.monotonic() > deadline:
-                    who = _who_has_open(self.writing_path)
+                    who = _who_has_open(source)
+                    self._release()
                     self._state = "stopped"          # complete, but not renamed: lbd.recover finishes it
+                    copy = (f"; the finished copy is {source.name}" if source != self.writing_path else "")
                     raise _durable.FileHeld(
-                        f"the measurement is complete, but {who or 'another program'} kept {self.writing_path.name} "
-                        f"open for {FINISH_WAIT:g} s, so it couldn't be renamed to {target.name}. Close it there, "
+                        f"the measurement is complete, but {who or 'another program'} kept {source.name} "
+                        f"open for {FINISH_WAIT:g} s, so it couldn't be renamed to {target.name}{copy}. Close it there, "
                         f"then rename it yourself or use lbd.recover({str(self.writing_path)!r})") from e
                 time.sleep(0.1)
         _durable.force_folder(target.parent)
         _crash.point("writer.finish.renamed")
+        if source != self.writing_path:              # finished on a copy: the measured file isn't needed now
+            self._release()
+            _remove(self.writing_path)
         self._state = "finished"
         self.path = target
         if self._beat is not None:
             self._beat.remove()
         return target
+
+    def _described(self, description: tuple) -> Any:
+        """What the finish would write (description, metadata, saved view, labels), to compare
+        with what was in the file at the start: None when it can't be compared (then it is
+        written, as if changed)."""
+        import pickle
+
+        d = self._d
+        labels = d.labels.as_dict()
+        try:
+            return (d.title, d.description, description,
+                    None if d.style_base is None else _style_json(d.style_base, "style_base"),
+                    pickle.dumps(dict(d.meta)), pickle.dumps(dict(d._plot_extras)),
+                    tuple((k, tuple(sorted(v)) if isinstance(v, list) else v) for k, v in sorted(labels.items())),
+                    getattr(d.labels, "written", None))
+        except Exception:                            # noqa: BLE001 - not comparable: rewritten
+            return object()
+
+    def _not_measured_everywhere(self) -> List[str]:
+        """The values whose `measured` mask isn't complete, read from the closed file."""
+        with h5py.File(self.writing_path, "r", locking=False) as f:
+            masks = f.get("measured")
+            if not isinstance(masks, h5py.Group):
+                return []
+            return [name for name in masks if not np.all(masks[name][()])]
+
+    def _finish_copy(self, copy: Path, description: tuple) -> List[str]:
+        """finish_on_copy: the `.writing` file copied to `copy`, the copy finished and checked;
+        the `.writing` file is never changed (spec §7, "Finishing on a copy")."""
+        import warnings
+
+        from .io import LBDWarning, info
+
+        need = self.writing_path.stat().st_size
+        free = shutil.disk_usage(self.writing_path.absolute().parent).free
+        if free < need:
+            raise LBDFileError(
+                f"{self.path.name} couldn't be finished on a copy: it needs {_durable.bytes_text(need)}, the disk has "
+                f"{_durable.bytes_text(free)} free. Free some room, or finish without finish_on_copy. The "
+                f"measurement is in {self.writing_path.name}: lbd.recover({str(self.writing_path)!r}) makes it an "
+                ".lbd file")
+        try:
+            shutil.copyfile(self.writing_path, copy)
+            _crash.point("writer.finish.copied")
+            missing = self._finish_description(copy, *description)
+            with warnings.catch_warnings():          # only "does it read": its warnings come when it is read
+                warnings.simplefilter("ignore", LBDWarning)
+                info(copy)
+        except BaseException:
+            if copy.exists():
+                copy.unlink()
+            raise
+        return missing
 
     def _finished_description(self) -> tuple:
         """The saved view as text, after checking it and the metadata (raises if they can't be
@@ -991,15 +1082,17 @@ class Writer:
                 None if d.style is None else _style_json(d.style, "style"),
                 None if d.style_name is None else _check_style_name(d.style_name))
 
-    def _finish_description(self, plot_json: Optional[str], style_json: Optional[str],
+    def _finish_description(self, where: Path, plot_json: Optional[str], style_json: Optional[str],
                             style_name: Optional[str]) -> List[str]:
-        """What SWMR can't change while writing: the description, metadata, saved view; and the
-        masks of values measured completely. Returns the values not measured everywhere."""
+        """What SWMR can't change while writing, set or changed after the start: the
+        description, metadata, saved view, labels; and the masks of values measured completely
+        removed. In `where`: the `.writing` file, or its copy. Returns the values not measured
+        everywhere."""
         d = self._d
         missing: List[str] = []
         base_json = None if d.style_base is None else _style_json(d.style_base, "style_base")
         viewed = any(x is not None for x in (plot_json, style_json, style_name, base_json))
-        with h5py.File(self.writing_path, "r+", locking=False) as f:
+        with h5py.File(where, "r+", locking=False) as f:
             _crash.point("writer.finish.reopened")
             f.attrs["title"] = d.title
             f.attrs["description"] = d.description
@@ -1007,8 +1100,8 @@ class Writer:
             _write_plot(f, plot_json, style_json, style_name, base_json, _matplotlib_version() if viewed else None,
                         d._plot_extras)
             if _has_labels(d.labels):          # labels set while measuring: written with their own time
-                _raise_version_for_labels(f, self.writing_path)
-                d.lbd_version = _attr_str(f, "lbd_version", "", self.writing_path)
+                _raise_version_for_labels(f, where)
+                d.lbd_version = _attr_str(f, "lbd_version", "", where)
             _labels.write(f, d.labels)
             if "measured" in f:
                 for name in list(f["measured"]):

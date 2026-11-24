@@ -89,7 +89,12 @@ def test_a_held_file(tmp_path, monkeypatch):
 
 
 def test_a_writer_that_cant_start_on_a_full_disk(tmp_path, monkeypatch, full_disk):
-    monkeypatch.setattr(lbd.writer.h5py, "File", full_disk)
+    real = lbd.writer.h5py.File
+
+    def create(name, *a, **k):
+        return full_disk() if str(name).endswith(".writing") else real(name, *a, **k)
+
+    monkeypatch.setattr(lbd.writer.h5py, "File", create)
     w = lbd.Writer(tmp_path / "m.lbd")
     w.add_axis("x", np.arange(3.0))
     w.add_value("y", axes="x")

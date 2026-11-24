@@ -1848,6 +1848,8 @@ def _load_once(path: Path, writing: bool, wanted: Optional[set], swmr: Optional[
                 if masks is not None and name in masks:
                     if _mask_fits(masks[name], v, writing):
                         v.measured = np.asarray(masks[name][part] if part else masks[name][()]).astype(bool)
+                        if v.measured.all():         # complete: as no mask (spec §1.7)
+                            v.measured = None
                     else:
                         _warn(f"{path.name}: the measured mask of '{name}' has shape {getattr(masks[name], 'shape', None)}, "
                               f"not {tuple(v.shape)}; it is ignored")

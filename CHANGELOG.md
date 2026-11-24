@@ -848,6 +848,19 @@ MATLAB and Julia:
   path; later saves to the name go there. Before, the other change was gone without a word. A file
   whose time alone was touched, and the dataset's own repeated saves, are no change; saving over
   another existing file replaces it as before (spec §7.1).
+- **The Writer's finish has no risky moment when everything was given at the start** (Python): the
+  title, description, metadata, labels and now also the saved view and style given before the
+  first `write` are in the file from the start, and when nothing was set or changed after it the
+  finish doesn't open the file outside SWMR at all (complete `measured` masks stay in the file,
+  and read as no mask, spec §1.7). Before, the finish always rewrote them, and a kill in that
+  moment could leave a file no program reads.
+- **`lbd.Writer(..., finish_on_copy=True)`** (off by default): what was set after the start (an end
+  temperature, a note, labels while measuring) is written on a copy, `name.lbd.finishing`, which
+  is checked, forced to the disk and renamed; a kill at any moment of the finish leaves a readable
+  file (the `.writing` file, or the finished one). It costs one copy of the file and room for it:
+  without room it is refused before the copy, "m.lbd couldn't be finished on a copy: it needs
+  1.2 GB, the disk has 800 MB free. Free some room, or finish without finish_on_copy." (the
+  `.writing` file keeps the measurement).
 
 **Documentation**
 
