@@ -2145,10 +2145,12 @@ def _cant_open(path: Path, e: BaseException) -> OSError:
                 f"{path.name} was being finished when its program stopped, so HDF5 still marks it as open for "
                 f"writing. Its data is most likely intact: lbd.recover({str(path)!r}) (or Recover in LBD Viewer) "
                 "clears that mark and makes it an .lbd file")
-        return LBDFileError(
-            f"{path.name} is marked as open for writing by a program (HDF5's mark): it is open in another program "
-            "now, or one stopped while writing it. Close it there; if no program has it open, HDF5's "
-            "'h5clear -s' removes the mark")
+        from . import _durable
+
+        who = _durable.held_by(path, wait=0)
+        if who is not None:
+            return LBDFileError(f"{path.name} is open for writing in {who}; close it there, then read it again")
+        return _marked_words(path)
     if "unable to lock" in text.lower():
         return LBDFileError(f"{path.name} is open for writing in another program (HDF5's file lock); close it "
                             f"there, then try again ({text})")
@@ -2156,6 +2158,13 @@ def _cant_open(path: Path, e: BaseException) -> OSError:
         return LBDFileError(f"{path.name} is damaged or incomplete: it ends early (it was cut off while copied, "
                             "downloaded or synced?). A copy or backup of it may be whole")
     return LBDFileError(f"{path.name} is damaged: HDF5 can't open it ({text}). A copy or backup of it may be whole")
+
+
+def _marked_words(path: Path) -> OSError:
+    """A finished file a program stopped while changing in place (spec §7.1; the README's words)."""
+    return LBDFileError(
+        f"{path.name} was being changed when its program stopped, so HDF5 still marks it as open for writing. "
+        f"Its data is most likely intact: lbd.recover({str(path)!r}) (or Repair in LBD Viewer) repairs it.")
 
 
 def _damaged(path: Path, e: BaseException) -> OSError:

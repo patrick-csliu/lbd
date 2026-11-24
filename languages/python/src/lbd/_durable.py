@@ -161,6 +161,59 @@ def _read_only_error(text: str) -> LBDFileError:
 # ---- who has a file open --------------------------------------------------------------------
 
 
+def held_by(path: PathLike, wait: float = 1.0) -> Optional[str]:
+    """Whether a program (also this one) has `path` open now: None if none does, else who (the
+    program's name, or "another program"). A program that has it open only for a moment (an
+    antivirus scan, a reader) is waited for up to `wait` seconds.
+
+    Windows: the file can't be opened without sharing it (any other open handle refuses that).
+    macOS and Linux: HDF5's lock on the file (`flock`) is held, or `lsof` lists a program."""
+    path = Path(path)
+    deadline = time.monotonic() + wait
+    while True:
+        busy = _busy_windows(path) if sys.platform == "win32" else _busy_posix(path)
+        if not busy:
+            return None
+        if time.monotonic() >= deadline:
+            return who_has_open(path) or "another program"
+        time.sleep(0.05)
+
+
+def _busy_windows(path: Path) -> bool:
+    import ctypes
+    from ctypes import wintypes
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateFileW.restype = wintypes.HANDLE
+    k32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                                wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    generic_read, no_sharing, open_existing, normal = 0x80000000, 0, 3, 0x80
+    handle = k32.CreateFileW(str(path), generic_read, no_sharing, None, open_existing, normal, None)
+    if handle in (None, wintypes.HANDLE(-1).value):
+        error = ctypes.get_last_error()
+        if error == 32:                          # ERROR_SHARING_VIOLATION: someone has it open
+            return True
+        raise OSError(f"{path.name} can't be opened (Windows error {error})")
+    k32.CloseHandle(handle)
+    return False
+
+
+def _busy_posix(path: Path) -> bool:
+    import fcntl
+
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)      # HDF5 locks the files it opens
+        except BlockingIOError:
+            return True
+        fcntl.flock(fd, fcntl.LOCK_UN)
+    finally:
+        os.close(fd)
+    return bool(who_has_open(path))             # a program that opened it without HDF5's lock
+
+
 def who_has_open(path: PathLike) -> str:
     """The programs that have `path` open, as text ("" if unknown). Only for a better message:
     it never fails."""

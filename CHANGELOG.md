@@ -778,6 +778,16 @@ MATLAB and Julia:
   "couldn't write sweep.lbd: it is open in <program>; close it there and save again" (still a
   `PermissionError`, now also an `LBDFileError`), and a read-only file or folder says it is
   read-only, at once, instead of "another program kept it open" after 3 s.
+- **`lbd.recover` repairs a finished file left with HDF5's "open for writing" mark** (Python): a
+  program killed while it changed a file made by the Writer in place (`set_labels`, `set_plot`,
+  `lbd.open(..., "r+")`, LBD Viewer writing a label) leaves that mark, and every program refused
+  the file. Reading it now says "… was being changed when its program stopped, so HDF5 still marks
+  it as open for writing. Its data is most likely intact: lbd.recover(…) (or Repair in LBD Viewer)
+  repairs it." `lbd.recover("name.lbd")` repairs a copy beside it, checks that it reads, and puts
+  it in the file's place (with `keep=True`: `name (repaired).lbd` beside it). It refuses while a
+  program has the file open ("… is open in <program>; close it there, then repair it.") or when
+  the file changed meanwhile; a file without the mark has nothing to repair. A file made by
+  `save` is never marked (spec §7.1).
 
 **Documentation**
 

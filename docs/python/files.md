@@ -441,6 +441,14 @@ its subclass [`LBDVersionError`][lbd.LBDVersionError]. File-system problems rais
 - A **damaged** file says so: *"x.lbd is damaged or incomplete: it ends early … A copy or backup
   of it may be whole"*, or that HDF5 can't read a part of it. Such an error ([`LBDFileError`][lbd.LBDFileError]) is
   both an `LBDError` and an `OSError`.
+- A file whose program **stopped while it changed the file in place** (a label, the saved view,
+  `lbd.open(..., mode="r+")`, killed or crashed meanwhile) can keep HDF5's "open for writing"
+  mark, and HDF5 then refuses it: *"x.lbd was being changed when its program stopped, so HDF5
+  still marks it as open for writing. Its data is most likely intact: lbd.recover(…) (or Repair
+  in LBD Viewer) repairs it."* `lbd.recover("x.lbd")` repairs a copy beside it (the mark
+  cleared, the copy read back) and puts it in the file's place; it refuses while a program
+  still has the file open, or when the file changed meanwhile. Only files in HDF5 1.10's format
+  (made by `lbd.Writer`) can be marked; a file made by `save` never is.
 - A file that breaks the format is refused with what is wrong and where (a missing `/values`,
   an axis that isn't 1-D real numbers, a boolean flag on a value that isn't stored as `uint8`, …).
   What can still be read correctly is read with a warning instead: an axis with `NaN` (it can't

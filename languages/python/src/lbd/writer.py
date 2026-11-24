@@ -246,28 +246,43 @@ def recover(path: PathLike, keep: bool = False) -> Any:
     mark in it, and HDF5 refuses to open it: `recover` clears the mark first (as HDF5's
     `h5clear -s`; in a temporary copy with `keep`), spec §7.
 
+    **Repairing a finished file** (spec §7.1). A program stopped while it changed a finished
+    `name.lbd` in place (a label, the saved view, `lbd.open(..., "r+")`) leaves the same mark,
+    and every reader refuses the file, saying so; its data is most likely intact. `recover` of
+    such a file copies it (`name.lbd.tmp-<pid>` beside it), clears the mark on the copy, checks
+    that the copy reads, and puts it in the file's place, forced to the disk. It refuses while a
+    program still has the file open, and when the file changed during the repair (nothing is
+    replaced then). A file made by `Dataset.save` is never marked (HDF5's earliest format).
+
     Parameters
     ----------
     path : str or path-like
-        The `name.lbd.writing` file.
+        The `name.lbd.writing` file; or a finished `name.lbd` with HDF5's mark, to repair it
+        (a `name.lbd` without the mark means its `.writing` file, if there is one).
     keep : bool, optional
         Make a copy, `name (recovered).lbd`, and leave the `.writing` and `.live` files as they
         are. For a file measured on another computer and synced here: whether it still
         measures there can't be known here, and removing it would travel back through the sync.
         Without it, `recover` does the same, with a warning, when the heartbeat names another
-        computer and changed lately (`lbd.live.beat_from_elsewhere`).
+        computer and changed lately (`lbd.live.beat_from_elsewhere`). For a finished file: the
+        repaired copy is `name (repaired).lbd`, and the file is left as it is.
 
     Returns
     -------
     pathlib.Path
-        The `.lbd` file made.
+        The `.lbd` file made (for a repair in place: `path`).
 
     Raises
     ------
     LBDError
         Its writer is still measuring; nothing was measured yet (a growing axis without a
         point: the file can be deleted); HDF5 had written only part of the file when its
-        program stopped, so it can't be read back (the file is kept as it was).
+        program stopped, so it can't be read back (the file is kept as it was); a finished
+        file without the mark (nothing to repair).
+    LBDFileError
+        Repair refused: a program has the file open ("… is open in <program>; close it there,
+        then repair it."), or it changed during the repair ("… changed while it was repaired;
+        nothing was replaced. Try again.").
     FileNotFoundError
         There is no such file.
 
@@ -283,6 +298,10 @@ def recover(path: PathLike, keep: bool = False) -> Any:
     """
     if str(path).lower().endswith(RESCUE_SUFFIX):
         return _read_rescue(Path(path))
+    finished = Path(path)
+    if finished.suffix.lower() == ".lbd" and finished.is_file() and (
+            marked(finished) or not finished.with_name(finished.name + WRITING_SUFFIX).exists()):
+        return _repair(finished, keep)
     import warnings
 
     from .io import LBDWarning
@@ -338,6 +357,67 @@ def recover(path: PathLike, keep: bool = False) -> Any:
         if beat.exists():
             _remove(beat)
     return target
+
+
+def marked(path: PathLike) -> bool:
+    """Does HDF5's "open for writing" mark make HDF5 refuse this finished file (spec §7.1)? Its
+    superblock (version 2 or 3) has a write flag set: a program has it open to write, or one
+    stopped while it had."""
+    flags = superblock_flags(path)
+    return flags is not None and bool(flags & (SUPERBLOCK_WRITE | SUPERBLOCK_SWMR_WRITE))
+
+
+def _repair(path: Path, keep: bool) -> Path:
+    """Repair a finished file left with HDF5's mark (spec §7.1): a copy beside it, the mark
+    cleared on the copy, the copy read back, then put in the file's place (`keep`: beside it)."""
+    import warnings
+
+    from .io import LBDFileError, LBDWarning, info
+
+    _refuse_held(path)                       # first: a program holding it may keep others from reading it
+    if not marked(path):
+        raise LBDError(f'{path.name} has no HDF5 "open for writing" mark: HDF5 opens it as it is, so there is '
+                       "nothing to repair")
+    before = _version(path)
+    tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}")
+    try:
+        shutil.copyfile(path, tmp)
+        _crash.point("repair.copied")
+        clear_superblock_flags(tmp)
+        _crash.point("repair.cleared")
+        try:
+            with warnings.catch_warnings():      # only "does it read": its warnings come when it is read
+                warnings.simplefilter("ignore", LBDWarning)
+                info(tmp)
+                with h5py.File(tmp, "r") as f:   # every object's header, not only the description's
+                    f.visititems(lambda name, obj: None)
+        except Exception as e:                   # noqa: BLE001 - said below, with the file kept as it was
+            raise LBDError(
+                f"{path.name} was being changed when its program stopped, and HDF5 had written only part of it "
+                f"then, so it can't be read back even without the mark ({e}). The file is kept as it is; a copy "
+                "or backup of it may hold it whole") from e
+        _refuse_held(path)
+        if _version(path) != before:
+            raise LBDFileError(f"{path.name} changed while it was repaired; nothing was replaced. Try again.")
+        target = _free_name(path.with_name(f"{path.stem} (repaired){path.suffix}")) if keep else path
+        _durable.replace(tmp, target)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+    return target
+
+
+def _refuse_held(path: Path) -> None:
+    from .io import LBDFileError
+
+    who = _durable.held_by(path)
+    if who is not None:
+        raise LBDFileError(f"{path.name} is open in {who}; close it there, then repair it.")
+
+
+def _version(path: Path) -> tuple:
+    st = path.stat()
+    return st.st_size, st.st_mtime_ns
 
 
 def _repaired(src: Path, keep: bool, stack: contextlib.ExitStack) -> tuple:

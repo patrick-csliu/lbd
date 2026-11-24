@@ -238,6 +238,13 @@ DAMAGED = {
 STUCK_WRITING = {"expect": "refuse", "words": ["finished", "recover"],
                  "recover_values": {"S": np.arange(12.0).reshape(3, 4).tolist(), "n": [1, 0, 1]}}
 
+# A finished file with the same mark (spec §7.1, plan 24 decision 5): a program stopped while it
+# changed the file in place (a label, the saved view). Reading says so and names the repair
+# (tests/crosslang/README.md, "File safety"); `recover` repairs it in place and keeps every value.
+# Not yet in `make_all`'s table: each language's reader adds the words first (plan 24, A9).
+MARKED_FINISHED = {"expect": "refuse", "words": ["was being changed when its program stopped", "recover"],
+                   "recover_values": STUCK_WRITING["recover_values"]}
+
 
 # ---- HDF5 superblock flags (what h5clear -s clears) -----------------------------------------
 
@@ -305,6 +312,17 @@ def set_superblock_flags(path: Path, flags: int) -> int:
 def stuck_writing(path: Path) -> Path:
     """`path` (`name.lbd.writing`): a measurement killed while its writer finished it. A file
     in HDF5 1.10's format (as every Writer makes) whose superblock says "open for writing"."""
+    return _marked(path)
+
+
+def marked_finished(path: Path) -> Path:
+    """`path` (`name.lbd`): a finished file (as a Writer makes it, HDF5 1.10's format) whose
+    program was killed while it changed the file in place: its superblock says "open for
+    writing" (MARKED_FINISHED)."""
+    return _marked(path)
+
+
+def _marked(path: Path) -> Path:
     with h5py.File(path, "w", libver=("v110", "v110")) as f:
         _root(f, "1.2")
         ax = f.create_group("axes")

@@ -65,8 +65,6 @@ STEPS = {
 
 NOT_YET = {
     "writer.finish.copied": "needs A3 (finish_on_copy)",
-    "repair.copied": "needs A2 (repair)",
-    "repair.cleared": "needs A2 (repair)",
 }
 
 
