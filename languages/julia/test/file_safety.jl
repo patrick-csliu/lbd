@@ -281,18 +281,13 @@ end
         end
 
         @testset "B2, G20: recover puts the mark back when reading fails after all" begin
-            q = joinpath(dir, "cut-src.lbd")
-            w = LBD.Writer(q; flush_every=60)
-            add_axis!(w, "x", 1:3)
-            add_value!(w, "y"; axes="x")
-            write!(w; x=1, y=1.5)
-            LBD.abort!(w)
+            # a stopped .writing file with HDF5's mark whose content isn't LBD's (it can't be read
+            # back even without the mark), and a heartbeat (it measured something)
             p = joinpath(dir, "cut.lbd")
-            h5open(f -> cp(q * ".writing", p * ".writing"), q * ".writing", "r+")      # stopped while finished
-            cp(q * ".live", p * ".live")
-            bytes = read(p * ".writing")
-            bytes[65:end] .= 0x00                       # and everything after the superblock lost
-            write(p * ".writing", bytes)
+            q = joinpath(dir, "cut-src.lbd.writing")
+            h5open(f -> (f["x"] = [1.0, 2.0]), q, "w"; libver_bounds=(v"1.10", v"1.10"))
+            h5open(f -> cp(q, p * ".writing"), q, "r+")                 # copied while open to write: marked
+            write(p * ".live", """{"lbd_live": 1, "computer": "$(gethostname())"}""")
             @test LBD.being_finished(p * ".writing")
             e = try recover(p * ".writing"); nothing catch x; x end
             @test e isa LBDError && occursin("only part of the file's description", e.msg)
