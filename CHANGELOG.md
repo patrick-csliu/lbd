@@ -9,6 +9,14 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 
 **Changes to how things behave** (read these when upgrading)
 
+- **If your data is in a synced folder: use a sync tool that keeps both copies** (Synology Drive,
+  OneDrive, Dropbox, Syncthing). A tool that keeps only the newest copy (a mirror script,
+  `robocopy /MIR`, a mirror task) can drop another computer's change to a file, with no message;
+  LBD writes labels into a data file by itself, about 2 s after a label edit. See *Several
+  computers → Before you sync*.
+- **Use the same LBD version on every computer**: an older version can drop what it doesn't know
+  when it saves a file. Update every computer to this version.
+
 - **The legend shows automatic, on or off** (style `figure.axes.legend.show`, replacing `visible`):
   automatic is the rule so far (2 entries up to Max entries); **on** shows it also for one curve
   and above Max entries; **off** never. A style or file with the old `visible` draws the same:
@@ -918,6 +926,18 @@ MATLAB and Julia:
 
 **Documentation**
 
+- *Writing while measuring* has two new sections: **One save, or the Writer?** (one-time writing
+  against live writing, and when to use which) and **Values known only at the end** (what is
+  written at the start and what at the finish, `finish_on_copy`), each with examples in every
+  language, run by the doc checks. The page also says how to repair a finished file HDF5 still
+  marks as open, that a heartbeat from another computer is never judged by its time, and that the
+  network warning holds on every system.
+- *Several computers* starts with **Before you sync**: six things LBD can't do for you (a sync tool
+  that keeps both copies, one LBD version, clocks from the network, the set-aside label file,
+  what is uploaded again, measuring locally). "Both copies hold the same data" and "nothing is
+  lost" now say when they hold.
+- Troubleshooting: the read-only, full-disk and "(2)" save messages; the API reference's
+  `LBDFileError` row covers files that can't be written.
 - *Plot settings → Annotations* no longer gives `set_xlim` as an example call (`limits` does it, so
   it is refused); the "one home for each setting" rule lists every refused call, limits and ticks
   included; the Marks table no longer swallows the next sentence (tests check all three). The

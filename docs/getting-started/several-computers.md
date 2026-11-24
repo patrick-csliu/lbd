@@ -5,24 +5,51 @@ sync tool (Synology Drive, OneDrive, Dropbox …) copies between computers, or o
 share. **LBD has no sync of its own**: what happens when two computers change the same file is
 decided by the sync tool or the share, not by LBD. This page says what is safe and what to
 watch out for. LBD's own rule is never to lose or mix up data because of another computer: when
-in doubt, it keeps both and says so.
+in doubt, it keeps both and says so. What LBD can't control, the sync tool and the computers'
+setup, is in [Before you sync](#before-you-sync).
+
+## Before you sync
+
+1. **Use a sync tool that keeps both copies** of a file two computers changed (Synology Drive,
+   OneDrive, Dropbox and Syncthing do). A tool that keeps only the newest copy (a mirror script,
+   `robocopy /MIR`, a mirror task) can drop another computer's change to a file, with no message.
+   LBD writes labels into a data file by itself, about 2 s after a label edit, so a label edit
+   on one computer can be the newer copy that wins. Conflict copies show in the Library as
+   "copies" or "copies that differ": keep both until you have looked.
+2. **Use the same LBD version on every computer.** An older version can drop what it doesn't
+   know when it saves a file.
+3. **Set every computer's clock from the network** (Windows, macOS and Linux do by default).
+   Labels from two computers are merged by the time they were set: a clock that is ahead makes
+   that computer's labels win.
+4. **If the Library says the label file couldn't be read and was set aside**, don't delete the
+   `.lbd-library.broken-<time>.json` file: it holds the folder's labels. A sync tool that was
+   still writing the label file can cause this.
+5. **In a synced folder, every edited data file is uploaded again whole**: a label, Save view,
+   Give ids, Update files to the preset, and identical copies too. Files kept online only are
+   downloaded first. The other computer then reads the file again.
+6. **Measure into a local folder**, not onto a network share or into a synced folder that is
+   still uploading. A stopped measurement from another computer is recovered as a copy, never
+   removed.
 
 ## Safe to sync
 
 - **Finished data files** (`.lbd`). A file is written once. Afterwards it changes when you ask
   for it (Save view, give ids, rename, recycle) and about 2 s after a label edit, which writes the
   labels into the file too (never its data). Copies of one measurement are recognised by their id.
-  If two computers label the same file while the sync is paused, each writes it, and the sync tool
-  may keep a "conflict" copy of the data file. Both copies hold the same data, and the labels of
-  both are in the label file. The Library shows them as copies of one measurement.
+  If two computers label the same file while the sync is paused, each writes it, and a sync tool
+  that keeps both makes a "conflict" copy of the data file. Both copies hold the same measured
+  data; their labels or saved views may differ. The Library shows them as copies of one
+  measurement, and says how they differ.
 - **Labels** (`.lbd-library.json` in each folder: stars, projects, users, tags, comments). Two
   computers can label the same files: their changes are merged item by item, and a sync tool's
-  "conflict" copy of the label file is merged in too. Nothing is lost.
+  "conflict" copy of the label file is merged in too, as long as the tool keeps both copies
+  (point 1 above).
 - **Files being measured** (`name.lbd.writing`). Only the measuring computer writes them; the
   others watch. The heartbeat file `name.lbd.live` tells them *Measuring on LAB-PC*, or *No sign
   from LAB-PC since 10:06* when it stopped changing (it probably stopped, or the sync is paused:
   this computer can't tell which). Recover on such a computer makes a copy and leaves the
-  original alone. See [Writing while measuring](writing-while-measuring.md).
+  original alone, however old the heartbeat looks. See
+  [Writing while measuring](writing-while-measuring.md).
 
 ## Kept on each computer, on purpose
 
@@ -38,10 +65,12 @@ tool while it is in use gets damaged.
 ## Watch out
 
 - **Two computers changing the same file** before the sync has passed the first change on (for
-  example both save a view of `rabi.lbd` within a minute): the sync tool decides. Most keep both,
-  with a "conflict" name (`rabi_LAPTOP_…_Conflict.lbd`, `rabi (conflicted copy).lbd`); some keep
-  only the newest. Both copies hold the same data; keep the one with the view you want and
-  recycle the other.
+  example both save a view of `rabi.lbd` within a minute): the sync tool decides. A tool that
+  keeps both gives one a "conflict" name (`rabi_LAPTOP_…_Conflict.lbd`,
+  `rabi (conflicted copy).lbd`); both copies hold the same measured data. Keep the one with the
+  view you want and recycle the other. A tool that keeps only the newest drops the other change.
 - **A network share** (the folder opened over the network, not synced): there is only one file,
   so the last save wins. Measure into a folder on the measuring computer (or a synced one), not
-  over a share: writing while measuring there isn't tested yet.
+  over a share: writing while measuring there isn't tested, and a dropped connection can damage
+  the file. **Move to Recycle Bin** on a network drive may delete the file for good (many shares
+  have no Recycle Bin), so LBD Viewer asks first.

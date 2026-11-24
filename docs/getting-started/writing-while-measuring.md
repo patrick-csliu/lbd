@@ -5,6 +5,24 @@ may want more: to look at the data while it is measured (in LBD Viewer, or anoth
 to keep what was measured when the script crashes or the computer loses power. The **Writer**
 does that, from every language, with the same calls you use to build a dataset.
 
+## One save, or the Writer?
+
+**One save** (one-time writing): the script fills an `lbd.Dataset` in memory and calls `save`
+once at the end. `save` writes a temporary file beside the real one and renames it into place
+only when it is complete and on the disk, so a crash leaves the old file, or no file: never half
+a file. **The Writer** (live writing) puts each point into the file as it is measured.
+
+| | One save | The Writer |
+|---|---|---|
+| Watch the data while measuring | no | yes, in LBD Viewer or a script |
+| A crash halfway | everything measured is lost | all but the last ~0.5 s is kept (Recover) |
+| Values known only at the end | easy: set them before `save` | written when the Writer finishes ([below](#values-known-only-at-the-end)) |
+| Memory | the whole measurement | only what is being written |
+| Simplest for | short measurements | long ones, or to watch them |
+
+The rule: if a crash costs only a quick rerun, save once; if it costs hours, or you want to watch,
+use the Writer.
+
 ## A measurement written as it goes
 
 === "Python"
@@ -75,6 +93,130 @@ does that, from every language, with the same calls you use to build a dataset.
 
 Give every axis and value first, then `write` the data as it is measured. While the script
 runs, the file is called `power_sweep.lbd.writing`; when it ends, it becomes `power_sweep.lbd`.
+
+## Values known only at the end
+
+While the Writer measures, HDF5 lets it only add data to the file (SWMR mode: that is how other
+programs can read it at the same time). So:
+
+- What you give **before the first `write`** (title, description, metadata, labels, the saved
+  view and style) goes into the file at the start.
+- What you set **after it** (an end temperature, how long it took, a note, a label added while
+  measuring) is written when the Writer finishes, in a short step outside SWMR.
+
+When you can, give everything at the start. Then the finish only renames the file, and nothing
+in it can break:
+
+=== "Python"
+
+    ```python
+    import numpy as np
+    import lbd
+
+    with lbd.Writer("at_start.lbd", title="Field ramp", description="Sample A, 10 mK") as w:
+        w.add_axis("B", np.linspace(0, 1, 11), unit="T")
+        w.add_value("R", axes="B", unit="Ohm")
+        w.meta["T_mK"] = 10                          # before the first write: in the file at once
+        for i in range(11):
+            w.write(B=i, R=100 + i)
+    print(lbd.load("at_start.lbd").meta["T_mK"])     # 10
+    ```
+
+=== "MATLAB"
+
+    ```matlab
+    w = lbd.Writer("at_start.lbd", Title="Field ramp", Description="Sample A, 10 mK");
+    w.addAxis("B", linspace(0, 1, 11), Unit="T");
+    w.addValue("R", [], "B", Unit="Ohm");
+    w.Meta.T_mK = 10;                                % before the first write: in the file at once
+    for i = 1:11
+        w.write(B=i, R=100 + i);
+    end
+    w.close();
+    disp(lbd.load("at_start.lbd").Meta.T_mK)         % 10
+    ```
+
+=== "Julia"
+
+    ```julia
+    using LBD
+
+    LBD.Writer("at_start.lbd"; title="Field ramp", description="Sample A, 10 mK") do w
+        add_axis!(w, "B", collect(range(0.0, 1, 11)); unit="T")
+        add_value!(w, "R"; axes="B", unit="Ohm")
+        w.meta["T_mK"] = 10                          # before the first write: in the file at once
+        for i in 1:11
+            write!(w; B=i, R=100 + i)
+        end
+    end
+    println(LBD.load("at_start.lbd").meta["T_mK"])   # 10
+    ```
+
+A value known only at the end is set after the loop. To make the finish safe as well, give the
+option **`finish_on_copy`**:
+
+=== "Python"
+
+    ```python
+    import time
+    import numpy as np
+    import lbd
+
+    with lbd.Writer("end_values.lbd", title="Field ramp", finish_on_copy=True) as w:
+        w.add_axis("B", np.linspace(0, 1, 11), unit="T")
+        w.add_value("R", axes="B", unit="Ohm")
+        start = time.time()
+        for i in range(11):
+            w.write(B=i, R=100 + i)
+        w.meta["duration_s"] = time.time() - start   # known only now: written at the finish
+        w.description = "Ramp ended without a quench."
+    print(lbd.load("end_values.lbd").description)    # Ramp ended without a quench.
+    ```
+
+=== "MATLAB"
+
+    ```matlab
+    w = lbd.Writer("end_values.lbd", Title="Field ramp", FinishOnCopy=true);
+    w.addAxis("B", linspace(0, 1, 11), Unit="T");
+    w.addValue("R", [], "B", Unit="Ohm");
+    t = tic;
+    for i = 1:11
+        w.write(B=i, R=100 + i);
+    end
+    w.Meta.duration_s = toc(t);                      % known only now: written at the finish
+    w.Description = "Ramp ended without a quench.";
+    w.close();
+    disp(lbd.load("end_values.lbd").Description)     % Ramp ended without a quench.
+    ```
+
+=== "Julia"
+
+    ```julia
+    using LBD
+
+    LBD.Writer("end_values.lbd"; title="Field ramp", finish_on_copy=true) do w
+        add_axis!(w, "B", collect(range(0.0, 1, 11)); unit="T")
+        add_value!(w, "R"; axes="B", unit="Ohm")
+        start = time()
+        for i in 1:11
+            write!(w; B=i, R=100 + i)
+        end
+        w.meta["duration_s"] = time() - start        # known only now: written at the finish
+        w.description = "Ramp ended without a quench."
+    end
+    println(LBD.load("end_values.lbd").description)  # Ramp ended without a quench.
+    ```
+
+Why the option exists: HDF5 keeps no journal, so a program killed (or a power cut) in the moment
+the finish rewrites the file can leave a file no program reads. Without the option that moment
+lasts about 0.2 s, at the very end. With `finish_on_copy`, the finish works on a copy,
+`end_values.lbd.finishing`, checks that it reads, and only then puts it in place: a kill at any
+moment leaves a readable file (the `.writing` file to Recover, or the finished one). It costs one
+copy of the file (about 1 s per GB on a local disk, more on a network drive) and room for that
+copy. Without the room, the finish says so with the numbers, and the measurement stays whole in
+the `.writing` file (Recover makes it an `.lbd` file).
+It is off by default: most measurements don't need it, and with everything given at the start
+there is nothing to protect.
 
 ## What `write` takes
 
@@ -310,9 +452,25 @@ measurement is still running.
 A file measured **on another computer** and synced here can't be known to have stopped (it may
 still run there). LBD Viewer then offers **Recover a copy…**: `power_sweep (recovered).lbd`, with
 everything it holds now, and the file being written is left as it is (removing it would travel
-back through the sync). In Python: `lbd.recover(path, keep=True)`. `lbd.recover(path)` does the
-same by itself, with a warning saying why, when the heartbeat names another computer and has
-changed in the last 10 minutes or so (judged by the heartbeat file's time on this computer).
+back through the sync). From code: `lbd.recover(path, keep=True)` (MATLAB `Keep=true`, Julia
+`keep=true`). `recover(path)` does the same by itself, with a warning saying why, whenever the
+heartbeat names another computer, names none, or can't be read: however old it looks. A sync
+tool may deliver a heartbeat late and clocks differ, so its time never decides. Recover it on the
+computer that measured, or delete it by hand once you know it stopped.
+
+### A finished file that HDF5 still marks as open
+
+A finished file can get HDF5's "open for writing" mark too: when a program is killed while it
+changes the file in place (a label written by LBD Viewer or `set_labels`, a saved view, a file
+opened with `lbd.open(path, "r+")`). Every program then refuses it; LBD says *"… was being changed
+when its program stopped, so HDF5 still marks it as open for writing. Its data is most likely
+intact: lbd.recover(…) (or Repair in LBD Viewer) repairs it."*
+
+**Repair** (LBD Viewer: in the Library, Explore or Figure) or `recover("power_sweep.lbd")` from
+any language repairs a copy beside the file, checks that it reads, and puts it in the file's
+place (`keep=True` / `Keep=true`: as `power_sweep (repaired).lbd` beside it). It refuses while a
+program still has the file open ("… close it there, then repair it"), or when the file changed
+meanwhile. A file made by one `save` never gets the mark.
 
 ## Good to know
 
@@ -324,14 +482,20 @@ changed in the last 10 minutes or so (judged by the heartbeat file's time on thi
   in MATLAB, `LBD.Writer("power_sweep.lbd"; mode="w")` in Julia (the default is `"x"`: refuse).
   A stopped `power_sweep.lbd.writing` (and its heartbeat) is removed when the new measurement
   starts; `power_sweep.lbd` stays as it was until the new measurement finishes, and is then
-  replaced. A measurement that runs (on this computer, or on another one whose heartbeat changed
-  lately) is never replaced: the Writer refuses, saying so.
+  replaced, in every language: a crash before the finish leaves the old file. A measurement that
+  may still run (on this computer, or one whose heartbeat names another computer or none) is
+  never replaced: the Writer refuses, saying so.
 - If another program still has the file open when the measurement ends, the Writer waits up to
   10 seconds, then says which program holds it; the complete file stays as `.writing`
   (Recover, or rename it).
 - **Measure into a folder on this computer** (or a synced folder: the sync tool copies it).
-  Writing while measuring onto a network share (NAS) isn't tested yet; every language warns
-  when the folder is on one (Windows).
+  Writing while measuring onto a network share (NAS) isn't tested, and a dropped connection can
+  damage the file; every language warns when the folder is on one (a mapped drive or
+  `\\server\share` on Windows, an NFS or SMB mount on macOS and Linux). Measure locally and copy
+  the file afterwards.
+- **A full disk, a read-only file or a file another program holds** are said as such, in the
+  same words in every language ("couldn't write sweep.lbd: the disk is full (200 kB free; 1.0 MB
+  needed). Nothing was replaced."), and nothing is replaced.
 - Tested on Windows; macOS and Linux are checked by the automatic tests.
 - Files being written use the HDF5 1.10 format, readable by every HDF5 since 1.10 (MATLAB needs
   HDF5 1.10 or newer to write them).
