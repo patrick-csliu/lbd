@@ -160,17 +160,6 @@ def _own_writer(path: Path) -> Optional["Writer"]:
 _who_has_open = _durable.who_has_open      # lbd._durable: the viewer asks it too
 
 
-def _on_network_share(path: Path) -> bool:
-    if sys.platform != "win32":
-        return False
-    text = str(path.resolve())
-    if text.startswith("\\\\"):
-        return True
-    import ctypes
-
-    return ctypes.windll.kernel32.GetDriveTypeW(text[:3]) == 4      # DRIVE_REMOTE
-
-
 def _free_name(path: Path) -> Path:
     """`path`, or `name (2).lbd`, `name (3).lbd` … if it is taken."""
     if not path.exists():
@@ -507,7 +496,9 @@ class Writer:
     Warns
     -----
     LBDWarning
-        The folder is on a network share: live writing there is not tested yet.
+        The folder is on a network share (any system: a mapped drive or a server's share, an
+        NFS or SMB mount, …): measuring there is not tested and a dropped connection can damage
+        the file.
 
     Examples
     --------
@@ -539,9 +530,10 @@ class Writer:
             self._check_replaceable()
         if not (flush_every > 0 and force_every > 0):
             raise LBDError("flush_every and force_every must be positive numbers of seconds")
-        if _on_network_share(path.parent if path.parent.exists() else Path.cwd()):
-            _warn(f"{path.parent} is on a network share; writing while measuring is not tested there yet. "
-                  "Measure into a local folder if you see problems.")
+        folder = path.parent if path.parent.exists() else Path.cwd()
+        if _durable.on_network_share(folder):
+            _warn(f"{folder} is on a network share: measuring there is not tested and a dropped connection can "
+                  "damage the file; measure into a local folder and copy it afterwards.")
         self._d = Dataset(title, description, created)
         self._d._placeholders = set()
         self.flush_every = float(flush_every)

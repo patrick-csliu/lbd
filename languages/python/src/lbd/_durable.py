@@ -26,7 +26,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Optional, Union
+from typing import List, Optional, Tuple, Union
 
 from .io import LBDFileError
 
@@ -156,6 +156,49 @@ def _read_only_error(text: str) -> LBDFileError:
     out = LBDFileError(text)
     out.errno = errno.EACCES
     return out
+
+
+# ---- network shares -------------------------------------------------------------------------
+
+# file systems reached over the network (Linux /proc/mounts, macOS `mount`)
+NETWORK_FILE_SYSTEMS = {"nfs", "nfs4", "cifs", "smb3", "smbfs", "afpfs", "webdav", "davfs", "fuse.davfs2",
+                        "sshfs", "fuse.sshfs", "afs", "9p", "ncpfs", "ceph", "fuse.ceph", "glusterfs",
+                        "fuse.glusterfs", "lustre", "fuse.rclone"}
+
+
+def on_network_share(path: PathLike) -> bool:
+    r"""Is the folder (or file) on a network share? Windows: a `\\server\share` path or a
+    mapped network drive; macOS and Linux: the mount it is on has a network file system (NFS,
+    SMB, …). False when it can't be told (treated as a local folder)."""
+    try:
+        text = os.fspath(path)
+        if sys.platform == "win32":
+            if text.startswith(("\\\\", "//")):
+                return True
+            import ctypes
+
+            drive = os.path.splitdrive(os.path.abspath(text))[0]
+            return bool(drive) and ctypes.windll.kernel32.GetDriveTypeW(drive + "\\") == 4   # DRIVE_REMOTE
+        if os.sep == "/":                    # links resolved to where the data is
+            text = os.path.realpath(text)
+        mounts: List[Tuple[str, str]] = []   # (mount point, file system)
+        if sys.platform.startswith("linux"):
+            with open("/proc/mounts", encoding="utf-8") as f:
+                for line in f:
+                    parts = line.split()
+                    if len(parts) >= 3:
+                        mounts.append((parts[1].replace("\\040", " "), parts[2]))
+        elif sys.platform == "darwin":
+            out = subprocess.run(["/sbin/mount"], capture_output=True, text=True, timeout=5).stdout
+            for line in out.splitlines():    # "//user@nas/share on /Volumes/share (smbfs, …)"
+                if " on " in line and " (" in line:
+                    point = line.split(" on ", 1)[1].rsplit(" (", 1)
+                    mounts.append((point[0], point[1].split(",")[0].strip(" )")))
+        inside = [m for m in mounts if m[0] == "/" or text == m[0] or text.startswith(m[0].rstrip("/") + "/")]
+        best = max(inside, key=lambda m: len(m[0]), default=None)
+        return best is not None and best[1].lower() in NETWORK_FILE_SYSTEMS
+    except Exception:                        # noqa: BLE001 - unknown: treated as a local folder
+        return False
 
 
 # ---- who has a file open --------------------------------------------------------------------

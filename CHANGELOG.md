@@ -788,6 +788,10 @@ MATLAB and Julia:
   program has the file open ("… is open in <program>; close it there, then repair it.") or when
   the file changed meanwhile; a file without the mark has nothing to repair. A file made by
   `save` is never marked (spec §7.1).
+- **The Writer warns about a network share on every system** (Python): on macOS and Linux too (an
+  NFS, SMB, … mount, read from the system's mount table), not only a mapped drive or
+  `\\server\share` on Windows: "<folder> is on a network share: measuring there is not tested and
+  a dropped connection can damage the file; measure into a local folder and copy it afterwards."
 
 **Documentation**
 

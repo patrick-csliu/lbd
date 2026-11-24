@@ -85,6 +85,7 @@ def test_killed_while_holding_the_file_open_for_writing_then_repaired(tmp_path):
     finally:
         child.kill()
         child.wait()
+        child.stdout.close()
     until_released(path)
     with pytest.raises(LBDFileError) as e:
         lbd.load(path)
@@ -123,6 +124,7 @@ def test_a_file_made_by_save_is_never_marked(tmp_path):
     child = hold(path)
     child.kill()
     child.wait()
+    child.stdout.close()
     until_released(path)
     assert lbd.load(path).values["y"].data.tolist() == [0.0, 1.0, 2.0, 3.0]
     with pytest.raises(LBDError, match=r"s\.lbd has no HDF5 .open for writing. mark.*nothing to repair"):
