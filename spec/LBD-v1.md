@@ -174,7 +174,9 @@ piece and not completely (a measurement stopped early). Floating-point and compl
 - A `uint8` dataset with the same shape as `/values/<value name>`: `1` where the point was
   measured, `0` where it was not (the value holds `0` there, which means nothing). A reader
   ignores a mask of another shape, with a warning naming the value.
-- Writers omit the mask when every point was measured.
+- Writers usually omit the mask when every point was measured. A writer may also keep a mask that
+  is `1` everywhere (a file written while measuring and finished without rewriting it, §7);
+  readers treat it as no mask.
 - Readers that don't know masks read the value as usual; LBD readers should hide the points
   whose mask is `0`.
 
@@ -327,7 +329,7 @@ when complete.
   (SWMR) mode, which needs the HDF5 1.10 file format. Writers use exactly that format (HDF5's
   library version bounds 1.10 to 1.10), not the newest their HDF5 knows, so every HDF5 since
   1.10 can read the file. When complete, the writer closes it and renames it to `<name>.lbd`;
-  the content is not copied.
+  the content is not copied (unless it finishes on a copy, below).
 - While written: values may hold `NaN` (or a `0` mask, §1.7) where nothing was measured yet, and
   an axis whose length isn't known in advance (a log, "until stopped") may be shorter than it
   will be, together with the values on it. Every value on such an axis has it as its first axis.
@@ -342,10 +344,20 @@ when complete.
   finishing). A stopped file holds everything written before the last flush and is made into
   an LBD file by copying its content into `<name>.lbd` (**recovering** it, below).
 - Readers open a `.lbd.writing` file in SWMR read mode with HDF5 file locking turned off, read
-  what they need and close it again; they must not keep it open or write to it. When the writer
-  finishes, it rewrites the description and metadata outside SWMR, just before the rename: a
-  reader that fails to read the file then should read it again a moment later (or find it
-  finished, renamed to `<name>.lbd`). Other programs
+  what they need and close it again; they must not keep it open or write to it. SWMR lets a
+  writer add data to datasets that exist, nothing else: so the writer writes the description,
+  metadata, `/plot` and labels at the start, and a writer whose program changed one of them
+  after the start rewrites it when it finishes, outside SWMR, just before the rename. A writer
+  with nothing changed since the start skips that step (and keeps complete masks, §1.7). A
+  reader that fails to read the file during that step should read it again a moment later (or
+  find it finished, renamed to `<name>.lbd`).
+- **Finishing on a copy** (optional, the writer's choice; LBD's writers: `finish_on_copy`,
+  off by default). HDF5 has no journal: a writer killed while HDF5 rewrites the file's
+  structure outside SWMR can leave a file no HDF5 can read. To rule that out, the writer copies
+  `<name>.lbd.writing` to `<name>.lbd.finishing`, rewrites the copy, checks that it reads,
+  makes it durable (§7.1), renames it to `<name>.lbd`, then removes the `.writing` file and its
+  heartbeat. A `.finishing` file left behind is not an LBD file; the `.writing` file beside it is
+  the measurement. Other programs
   opening it in the ordinary way are refused by HDF5 while it is written; this does not
   disturb the writer.
 - **Recovering a stopped file.** A program recovering it reads it as a reader does and saves
@@ -360,10 +372,13 @@ when complete.
     value 0, over the superblock's bytes before the checksum) written again. It repairs a copy
     when it keeps the `.writing` file. Readers that meet such a file say that it was being
     finished when its program stopped, and how to recover it.
-  - *Measured on another computer.* When the heartbeat (below) names another computer and has
-    changed lately, the measurement may still run there: the program keeps the `.writing` file
-    (and its heartbeat) and makes a copy, `<name> (recovered).lbd`, saying why. Removing it
-    would travel back through a sync tool.
+  - *Measured on another computer.* When the heartbeat (below) names another computer, or names
+    no computer, the measurement may still run there: a program can't tell from here, because a
+    sync tool may deliver the heartbeat late and clocks differ. The program keeps the `.writing`
+    file (and its heartbeat) and makes a copy, `<name> (recovered).lbd`, saying why; a writer
+    asked to replace it refuses. Only the computer that measured (the heartbeat names it, and the
+    guard isn't held) removes it. Code never judges this by the heartbeat file's modification
+    time.
   - A stopped file with a growing axis that has no point yet holds nothing measured: there is
     nothing to recover, and the program says so (the file can be deleted).
 - **The heartbeat** (optional; LBD's writers write it). The guard is seen only on the writer's
@@ -388,6 +403,28 @@ when complete.
   reader judges whether the writer is alive by when **it** saw the file change, never by
   comparing `updated` with its own clock (two computers' clocks differ). The file is not part
   of the LBD file; readers that don't know it ignore it.
+
+### 7.1 Changing a finished file
+
+- **A new file is durable before it replaces another.** A program that writes a file under a
+  temporary name and renames it over an existing one (saving, recovering, finishing on a copy,
+  changing a copy and swapping it in) forces the new file to the disk first (`fsync`; on macOS
+  `F_FULLFSYNC`), and on macOS and Linux forces the folder after the rename. A power cut then
+  leaves the old file or the new one, both whole. A program that changes a file in place forces
+  it to the disk after closing it.
+- **Nothing that changed meanwhile is replaced.** A program that replaces a file with a changed
+  copy checks, just before the rename, that the file is still the version it copied; if not, it
+  doesn't replace it. A program that saves a whole dataset back to the file it was read from,
+  when that file changed since (its size, or its modification time and its content), saves to
+  the next free name instead (`<name> (2).lbd`) and says why: both are kept.
+- **Repairing a finished file.** HDF5 marks a file in the newer superblock formats (2 and 3) as
+  open for writing while any program has it open to write (the mark of §7). A program stopped
+  then leaves the mark on a finished `<name>.lbd`, and HDF5 refuses the file; the data is most
+  likely intact. Readers that meet such a file say so and name the repair. A program repairing
+  it copies the file, clears the mark on the copy (as for a stopped `.writing` file), checks
+  that the copy reads, and puts it in the file's place (durably, as above). It refuses while a
+  program still has the file open, or when the file changed during the repair. Viewing a file
+  never repairs it: only an explicit action does.
 
 ---
 

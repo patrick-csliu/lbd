@@ -166,3 +166,35 @@ written whose writer stopped while finishing it), with a table of what every lan
 must do with each: read, read with a warning, or refuse, and the words its message names.
 `python tests/crosslang/broken.py OUTDIR` writes the files and `OUTDIR/cases.json`; each
 language's tests run the table (see the module's docstring).
+
+## File safety: the same words in every language (plan 24, spec §7, §7.1)
+
+Every language module and the viewer say these cases with the same words (`<…>` filled in), so
+a test can look for the phrase in bold. Each message goes on with what to do.
+
+| Case | Words |
+|---|---|
+| A finished file with HDF5's mark | `<name> was being changed when its program stopped, so HDF5 still marks it as open for writing. Its data is most likely intact:` **`lbd.recover`**`(…) (or Repair in LBD Viewer) repairs it.` |
+| Repair refused: held | `<name> is open in <program>; close it there, then repair it.` |
+| Repair refused: changed | `<name> changed while it was repaired; nothing was replaced. Try again.` |
+| Disk full | `couldn't write <name>:` **`the disk is full`** `(<free> free; <needed> needed). Nothing was replaced.` |
+| Read-only | `couldn't write <name>: it is` **`read-only`**`. Nothing was replaced.` (a read-only folder: `the folder <folder> is read-only`) |
+| Held | `couldn't write <name>: it is` **`open in`** `<program or "another program">; close it there and save again.` |
+| Save over a changed file | `<name>` **`changed since it was loaded`** `(by another program, or LBD Viewer), so this was saved as <name> (2).lbd. Both are kept; compare them, then delete the one you don't need.` (a warning; `save` returns the new path) |
+| Changed during copy and swap | `<name> was changed by another program while this was saved;` **`nothing was written`**`. Try again.` |
+| Finish on a copy without room | `<name> couldn't be finished on a copy: it needs <needed>, the disk has <free> free. Free some room, or finish without finish_on_copy.` (the `.writing` file keeps the measurement) |
+| Replace refused (heartbeat) | `<name>.writing` **`may be measured now on`** `<computer, or "another computer">; it is never replaced from here. Remove it on <computer>, or by hand once you know it stopped.` |
+| Recover from another computer | as today: a copy `<name> (recovered).lbd`, and a warning naming the computer (or "another computer") |
+| Recover without room | `recovering <name> needs room for a whole copy (<needed>); the disk has <free> free.` |
+| A network share (Writer) | `<folder> is on a network share: measuring there is not tested and a dropped connection can damage the file; measure into a local folder and copy it afterwards.` (a warning) |
+
+MATLAB error identifiers keep their family (`lbd:held`, `lbd:write`, …); new ones: `lbd:marked`,
+`lbd:diskFull`, `lbd:readOnly`, `lbd:changed`. Julia raises `LBDError` (and `LBDFileError` where
+Python does, when it has one) with these words.
+
+Crash points (plan 24, A0/B3): with the environment variable `LBD_CRASH_AT=<name>` a module
+ends its process (exit code 3) when it reaches the step of that name, and does nothing otherwise.
+The names, the same in every language: `writer.started`, `writer.finish.reopened`,
+`writer.finish.rewritten`, `writer.finish.copied`, `writer.finish.renamed`, `save.tmp_written`,
+`save.renamed`, `edit.opened`, `edit.changed`, `recover.copied`, `recover.saved`,
+`repair.copied`, `repair.cleared`.

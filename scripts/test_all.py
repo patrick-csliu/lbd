@@ -9,8 +9,10 @@ The suites (names for --only in brackets):
   2. the viewer's Python tests [viewer], the tests of scripts/ and packaging/ [tools], and the web UI
      type check [web],
   3. the documentation: strict site build [docs] and every code example [examples],
-  4. the cross-language round-trip matrix [crosslang] and the viewer's end-to-end tests in a real
-     browser [e2e] (viewer/tests/e2e/, Playwright with Chromium), both skipped with --fast,
+  4. the cross-language round-trip matrix [crosslang], file safety in every language (kills at
+     each step, races on one computer, full disk; tests/file_safety/) [safety] and the viewer's
+     end-to-end tests in a real browser [e2e] (viewer/tests/e2e/, Playwright with Chromium), all
+     three skipped with --fast,
   5. the Explore benchmark [benchmark] (scripts/benchmark_explore.py), only when the drawing code
      changed since its last run on this computer, or always with --perf; never with --fast or on
      GitHub. It runs alone, after the others: it measures time.
@@ -180,13 +182,13 @@ def _e2e_missing() -> str:
 # folder is handled in `affected`). A path that matches nothing runs everything.
 AFFECTS = [
     ("planning/", set()), ("CLAUDE.md", set()), (".claude/", set()), (".gitignore", set()),
-    ("viewer/tests/e2e/", {"e2e"}), ("viewer/tests/", {"viewer"}), ("viewer/src/", {"viewer", "e2e"}),
+    ("viewer/tests/e2e/", {"e2e"}), ("viewer/tests/", {"viewer"}), ("viewer/src/", {"viewer", "e2e", "safety"}),
     ("viewer/web/", {"web", "e2e"}),
     ("docs/", {"docs", "examples"}), ("mkdocs.yml", {"docs"}), ("spec/", {"docs"}),
     ("CHANGELOG.md", {"docs"}), ("README.md", {"docs"}),
     ("tests/crosslang/README.md", {"crosslang", "docs"}), ("tests/crosslang/", {"crosslang"}), ("scripts/languages.py", {"tools", "crosslang"}),
     ("scripts/check_doc_examples.py", {"tools", "examples"}), ("scripts/", {"tools"}),
-    ("packaging/", {"tools"}), ("tests/", {"tools"}), ("examples/", {"tools", "viewer"}),
+    ("packaging/", {"tools"}), ("tests/file_safety/", {"safety"}), ("tests/", {"tools"}), ("examples/", {"tools", "viewer"}),
 ]
 
 
@@ -214,7 +216,7 @@ def affected(paths: List[str], every: Set[str], languages: List[str]) -> Dict[st
             else:
                 # a language module: its tests, the files every language reads, its doc examples;
                 # the viewer and the tools are built on the Python one
-                add({parts[1], "crosslang", "examples"}, p)
+                add({parts[1], "crosslang", "examples", "safety"}, p)
                 if parts[1] == "python":
                     add({"viewer", "e2e", "tools", "docs"}, p)
             continue
@@ -339,6 +341,8 @@ def main(argv=None) -> int:
     ]
     if not args.fast:
         suites += [("crosslang", "Cross-language matrix", crosslang),
+                   ("safety", "File safety: kills, races, full disk (every language)",
+                    pytest_suite("tests/file_safety")),
                    ("e2e", "Viewer in a browser (e2e)", viewer_e2e)]
 
     names = {name for name, _, _ in suites}
