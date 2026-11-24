@@ -184,7 +184,7 @@ function edit_labels(change, path::AbstractString, what)
         "(w.labels) are written when it finishes; or change the finished file"))
     lowercase(splitext(path)[2]) == ".lbd" || @warn "$(basename(path)): LBD files should use the .lbd extension"
     isfile(path) || throw(LBDError("no such file: $path"))
-    h5open(path, "r+") do f
+    l = h5open(path, "r+") do f
         attr_str(f, "lbd_format") == "LBD" || throw(LBDError("$(basename(path)) is not an LBD file (missing lbd_format=\"LBD\")"))
         check_version(attr_str(f, "lbd_version"), path)
         l = read_labels(f, path)
@@ -193,6 +193,8 @@ function edit_labels(change, path::AbstractString, what)
         write_labels_in_place(f, l)
         return l
     end
+    force_file(path)                         # closed, then forced to the disk (spec §7.1)
+    return l
 end
 
 """

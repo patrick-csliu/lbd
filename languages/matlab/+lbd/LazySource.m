@@ -68,6 +68,7 @@ classdef (Hidden) LazySource < handle
             if ~isempty(obj.Fid)
                 H5F.close(obj.Fid);
                 obj.Fid = [];
+                if obj.Mode == "r+", lbd_force_to_disk(obj.Path); end   % changed in place: on the disk (spec 7.1)
             end
             obj.Closed = true;
         end

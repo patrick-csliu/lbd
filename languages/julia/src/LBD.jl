@@ -1205,10 +1205,12 @@ end
 # program has `path` open, even for a moment (LBD Viewer reading the new version, a sync client,
 # an antivirus scan), so it tries again for up to REPLACE_WAIT seconds.
 function replace_file(tmp::AbstractString, path::AbstractString)
+    force_file(tmp)                       # on the disk before it replaces the old file (spec §7.1)
     deadline = time() + REPLACE_WAIT
     while true
         try
-            mv(tmp, path; force=true)
+            Base.Filesystem.rename(tmp, path)    # one step (mv(...; force=true) removes `path` first)
+            force_folder(path)
             return
         catch e
             (e isa Base.IOError && Sys.iswindows()) || rethrow()

@@ -554,7 +554,9 @@ function Base.close(w::Writer; stopped::Bool=false)
     close(w.file)
     w.file = nothing
     missing_masks = try
-        finish_description(w)
+        m = finish_description(w)
+        force_file(w.writing_path)          # on the disk before it is renamed (spec §7.1)
+        m
     catch
         release_guard!(w)
         w.state = :stopped
@@ -584,6 +586,7 @@ function Base.close(w::Writer; stopped::Bool=false)
             sleep(0.1)
         end
     end
+    force_folder(target)
     w.state = :finished
     w.path = target
     w.beat === nothing || remove_beat(w.beat)
@@ -734,14 +737,54 @@ function release_guard!(w::Writer)
     delete!(OWN_WRITERS, own_key(w.writing_path))
 end
 
+const F_FULLFSYNC = Cint(51)     # macOS: to the disk itself, past its own cache (fsync stops there)
+
 function force_to_disk(io::IOStream)
     if Sys.iswindows()
         h = Libc._get_osfhandle(RawFD(fd(io)))
         ccall((:FlushFileBuffers, "kernel32"), stdcall, Cint, (Ptr{Cvoid},), h) != 0 ||
             throw(Base.IOError("forcing the data to disk failed", Int(Libc.GetLastError())))
-    else
+    elseif Sys.isapple() && @ccall(fcntl(fd(io)::Cint, F_FULLFSYNC::Cint)::Cint) == 0
+        return
+    else                             # (a file system without F_FULLFSYNC: fsync)
         ccall(:fsync, Cint, (Cint,), fd(io)) == 0 || throw(Base.SystemError("fsync"))
     end
+end
+
+# What force_file and force_folder forced, for the tests (the last 100: "file: <path>",
+# "folder: <path>").
+const FORCED = String[]
+function note_forced(what)
+    push!(FORCED, what)
+    length(FORCED) > 100 && deleteat!(FORCED, 1:length(FORCED)-100)
+end
+
+"""
+Make the file `path` durable before it replaces another, or after it was changed in place
+(spec §7.1): a power cut afterwards leaves the old file or the new one, whole.
+"""
+function force_file(path::AbstractString)
+    isfile(path) || throw(LBDError("no such file: $path"))
+    Base.open(force_to_disk, path, "r+")
+    note_forced("file: $path")
+end
+
+"""
+Make a rename into the folder of `path` durable (macOS and Linux; on Windows a rename is durable
+with the file). A folder that can't be opened (some network file systems) is left as it is.
+"""
+function force_folder(path::AbstractString)
+    Sys.iswindows() && return
+    folder = dirname(abspath(path))
+    h = ccall(:open, Cint, (Cstring, Cint), folder, 0)          # O_RDONLY
+    h < 0 && return
+    try
+        ok = Sys.isapple() ? @ccall(fcntl(h::Cint, F_FULLFSYNC::Cint)::Cint) == 0 : false
+        ok || ccall(:fsync, Cint, (Cint,), h)
+    finally
+        ccall(:close, Cint, (Cint,), h)
+    end
+    note_forced("folder: $folder")
 end
 
 """

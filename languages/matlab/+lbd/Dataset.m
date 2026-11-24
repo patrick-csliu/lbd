@@ -724,6 +724,7 @@ classdef Dataset < handle
             tmp = path + ".tmp-" + string(feature('getpid'));
             try
                 obj.writeFile(tmp, opts.Compression, id, parent);
+                lbd_force_to_disk(tmp);         % on the disk before it replaces the old file (spec 7.1)
                 % On Windows the file can't be replaced while another program has it open, even
                 % for a moment (LBD Viewer reading the new version, a sync client, an antivirus
                 % scan): try again for up to 3 s.
@@ -737,6 +738,7 @@ classdef Dataset < handle
                     end
                     pause(0.05);
                 end
+                lbd_force_to_disk(path, "folder");
             catch err
                 if isfile(tmp), delete(tmp); end
                 rethrow(err);
@@ -2075,6 +2077,8 @@ classdef Dataset < handle
                 rethrow(err);
             end
             obj.Source.run(@(fid) rewriteDescription(fid, obj));
+            obj.Source.run(@(fid) H5F.flush(fid, 'H5F_SCOPE_GLOBAL'));
+            lbd_force_to_disk(obj.Source.Path);      % a change in place: on the disk (spec 7.1)
             if lbd_labels_has(obj.Labels)
                 obj.LbdVersion = lbd_labels_version(obj.LbdVersion);
             end

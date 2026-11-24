@@ -292,6 +292,7 @@ classdef Writer < handle
             obj.Fid = [];
             try
                 missing = obj.finishDescription();
+                lbd_force_to_disk(obj.WritingPath);  % on the disk before it is renamed (spec 7.1)
             catch err
                 obj.releaseGuard();
                 obj.State = "stopped";
@@ -320,6 +321,7 @@ classdef Writer < handle
                 end
                 pause(0.1);
             end
+            lbd_force_to_disk(target, "folder");
             obj.State = "finished";
             obj.Path = target;
             path = target;

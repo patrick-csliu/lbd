@@ -377,6 +377,14 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   calibrated screen, at any browser zoom, and the line under the buttons says **100% (print
   size)**; on a screen not calibrated it says **100% (approximate)** with **Calibrate this screen**.
 
+**File safety on one computer: MATLAB and Julia** (plan 24)
+
+- **MATLAB and Julia: a new file is on the disk before it replaces the old one** (spec §7.1):
+  `save`, the Writer's finish and `recover` force the new file to the disk before the rename (and,
+  on macOS and Linux, the folder after it; Julia on macOS with `F_FULLFSYNC`), and label edits and
+  changes in place force the file after closing it, so a power cut leaves the old file or the new
+  one, whole. Julia's `save` replaces the old file in one step (it removed it first before).
+
 **Library search, GitHub style** (plan 22)
 
 - **The search syntax is read by the viewer** (`GET /api/library/parse`): words, `"phrases"`,

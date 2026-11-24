@@ -24,4 +24,6 @@ old = lbd_labels_read(fid, base);
 L = change(old);
 L.Written = string(datetime('now', 'TimeZone', 'UTC', 'Format', "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"));
 lbd_labels_write(fid, L, true);
+clear closer                        % closed: then forced to the disk (spec 7.1)
+lbd_force_to_disk(path);
 end

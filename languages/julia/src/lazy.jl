@@ -38,7 +38,10 @@ end
 
 function Base.close(s::LazySource)
     lock(s.lock) do
-        s.file === nothing || close(s.file)
+        if s.file !== nothing
+            close(s.file)
+            s.mode == "r+" && force_file(s.path)     # changed in place: on the disk (spec §7.1)
+        end
         s.file = nothing
         s.closed = true
     end
@@ -189,7 +192,9 @@ function save_in_place(d::Dataset)
         write_plot(f, d, d.plot === nothing ? nothing : JSON3.write(d.plot),
                    d.style === nothing ? nothing : JSON3.write(d.style))
         write_labels_in_place(f, d.labels)
+        flush(f)
     end
+    force_file(s.path)                           # a change in place: on the disk (spec §7.1)
     has_labels(d.labels) && (d.lbd_version = labels_version(d.lbd_version))
     return s.path
 end

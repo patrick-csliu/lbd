@@ -1467,3 +1467,44 @@ end
 function setMetaBad(d, value)
 d.Meta.bad = value;
 end
+
+% ---- file safety on one computer (plan 24, spec 7 and 7.1) ---------------------------------------
+
+function out = forcedLog()
+% What lbd_force_to_disk forced since the last call (a private helper: called from its folder).
+back = cd(fullfile(fileparts(which('lbd.load')), 'private'));
+restore = onCleanup(@() cd(back));
+out = lbd_force_to_disk("log");
+end
+
+function testEveryRenameIsForcedFirst(tc)
+% B1: a new file is on the disk before it replaces the old one; a file changed in place is
+% forced after it is closed. A forced temporary file can only have been forced before its rename.
+forcedLog();
+p = fullfile(tc.TestData.dir, "durable.lbd");
+d = makeSweep();
+d.save(p);
+d.Title = "again";
+d.save(p);                                         % over the old one
+forced = forcedLog();
+tc.verifyEqual(sum(forced == "file: " + p + ".tmp-" + string(feature('getpid'))), 2);
+if ~ispc
+    tc.verifyEqual(sum(startsWith(forced, "folder: ")), 2);
+end
+lbd.setLabels(p, Star=true);
+tc.verifyEqual(forcedLog(), "file: " + p);
+o = lbd.open(p, Mode="r+");
+o.Title = "in place";
+o.save();
+o.close();
+tc.verifyEqual(unique(forcedLog()), "file: " + p);
+q = fullfile(tc.TestData.dir, "durable_live.lbd");
+w = makeWriter(q);
+w.write(power=1, n=1);
+forcedLog();
+w.Description = "set after the start";
+tc.verifyEqual(w.close(Stopped=true), q);
+forced = forcedLog();
+tc.verifyEqual(forced(1), "file: " + q + ".writing");
+tc.verifyEqual(lbd.load(q).Description, "set after the start");
+end
