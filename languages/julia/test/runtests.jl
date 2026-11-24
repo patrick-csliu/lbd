@@ -888,7 +888,7 @@ end
         p = joinpath(dir, "elsewhere.lbd")
         stopped(p)
         heartbeat(p, "OTHER-PC")
-        out = @test_logs (:warn, r"measured on OTHER-PC.*kept") recover(p * ".writing")
+        out = @test_logs (:warn, r"may still be measured on OTHER-PC.*kept") recover(p * ".writing")
         @test out == joinpath(dir, "elsewhere (recovered).lbd") && isfile(p * ".writing") && isfile(p * ".live")
         # this computer's own heartbeat: a crash here, removed as before
         heartbeat(p, gethostname())
@@ -949,7 +949,7 @@ end
         stopped(o)
         heartbeat(o, "OTHER-PC")
         e = try LBD.Writer(o; mode="w"); nothing catch x; x end
-        @test e isa LBDError && occursin("measured on OTHER-PC", e.msg) && occursin("mode=\"w\"", e.msg)
+        @test e isa LBDError && occursin("may be measured now on OTHER-PC; it is never replaced from here", e.msg)
         @test isfile(o * ".writing") && isfile(o * ".live")
     end
 end

@@ -28,8 +28,8 @@ classdef Writer < handle
     %   Mode, as for fopen: "x" (the default) refuses a name that exists ("sweep.lbd", or a
     %   "sweep.lbd.writing" left by an earlier measurement); "w" replaces them: the finished
     %   file, or a stopped .writing file with its heartbeat "sweep.lbd.live", removed when the
-    %   new file is created. Even with "w", a file being measured now is refused: its writer
-    %   holds it on this computer, or its heartbeat names another computer and changed lately.
+    %   new file is created. Even with "w", a file that may be measured now is refused: its
+    %   writer holds it on this computer, or its heartbeat names another computer (or none).
     %
     %   w = lbd.Writer("sweep.lbd", "Mode", "w");     % or Mode="w"
     %
@@ -418,8 +418,8 @@ classdef Writer < handle
             end
             there = lbd_measured_elsewhere(obj.WritingPath);
             if strlength(there) > 0
-                error('lbd:held', ['%s: %s, so it may be measured there now: Mode="w" never replaces a measurement ' ...
-                    'in progress. Choose another name, or wait until it has finished or stopped there'], n + e, there);
+                error('lbd:held', ['%s may be measured now on %s; it is never replaced from here. ' ...
+                    'Remove it on %s, or by hand once you know it stopped.'], n + e, there, there);
             end
         end
 

@@ -309,15 +309,18 @@ Reads everything except value data. It is the same as `LBD.load(path; values=Str
 `LBD.Writer` refuses a name that exists, as `open(path, "x")` would: `name.lbd`, or a
 `name.lbd.writing` left by an earlier measurement. `mode="w"` replaces them instead: the
 finished file, or a stopped `.writing` file with its heartbeat `name.lbd.live`, removed when the
-new file is created (at the first `write!`). Even with `mode="w"` a file being measured now is
-refused, with an `LBDError` saying so: its writer holds it on this computer, or its heartbeat
-names another computer and changed in the last 10 minutes.
+new file is created (at the first `write!`). Even with `mode="w"` a file that may be measured
+now is refused, with an `LBDError` saying so: its writer holds it on this computer, or its
+heartbeat names another computer, or none ("… may be measured now on LAB-PC; it is never
+replaced from here").
 
 `recover(path)` makes a stopped `.writing` file into `name.lbd` and removes the `.writing` file
 and its heartbeat. With `keep=true` it makes a copy, `name (recovered).lbd`, and leaves both as
 they are. It keeps them by itself, with a warning saying why, when the heartbeat names another
-computer and changed lately: the file may still be measured there (it was synced here), and
-removing it would travel back through the sync.
+computer, or none: the file may still be measured there (it was synced here), and removing it
+would travel back through the sync. Only the computer that measured removes it. LBD never judges
+this by the heartbeat file's time (a sync tool may deliver it late, and clocks differ), so remove
+such a file by hand once you know its measurement stopped.
 
 A program stopped while its Writer was finishing the file leaves it marked "open for writing",
 which HDF5 refuses to read. `LBD.load` then says so, and `recover` clears that mark first (as

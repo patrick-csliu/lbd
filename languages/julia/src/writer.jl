@@ -33,8 +33,8 @@ end
 `mode`, as for `open`: `"x"` (the default) refuses a name that exists (`name.lbd`, or a
 `name.lbd.writing` left by an earlier measurement); `"w"` replaces them: the finished file, or a
 stopped `.writing` file with its heartbeat `name.lbd.live`, removed when the new file is created.
-Even with `"w"`, a file being measured now is refused: its writer holds it on this computer, or
-its heartbeat names another computer and changed lately.
+Even with `"w"`, a file that may be measured now is refused: its writer holds it on this
+computer, or its heartbeat names another computer (or none).
 
 Saving a whole dataset at the end with `LBD.save` stays the simple way when nobody needs to
 look while it is measured.
@@ -159,9 +159,8 @@ function check_free(path, writing, mode)
         throw(LBDError("$(basename(writing)) is being measured now (its writer holds it): mode=\"w\" never " *
                        "replaces a measurement in progress. Choose another name, or stop that measurement first"))
     there = measured_elsewhere(writing)
-    there === nothing || throw(LBDError("$(basename(writing)): $(there.text), so it may be measured there now: " *
-        "mode=\"w\" never replaces a measurement in progress. Choose another name, or wait until it has " *
-        "finished or stopped there"))
+    there === nothing || throw(LBDError("$(basename(writing)) may be measured now on $there; it is never replaced " *
+        "from here. Remove it on $there, or by hand once you know it stopped."))
 end
 
 # Remove what mode "w" replaces: the finished file, a stopped `.writing` file and its heartbeat.
@@ -837,9 +836,10 @@ written into `name.lbd` (or `name (2).lbd` … if that is taken), checks the cop
 measured stay `NaN` (or masked). The file keeps its id. Refused while it is still measuring.
 
 `keep=true`: make a copy, `name (recovered).lbd`, and leave the `.writing` and `.live` files as
-they are. `recover` does this by itself, saying why, when the heartbeat names another computer and
-changed lately: the file may still be measured there (it was synced here), and removing it would
-travel back through the sync.
+they are. `recover` does this by itself, saying why, when the heartbeat names another computer,
+or none: the file may still be measured there (it was synced here), and removing it would travel
+back through the sync. This is never judged by the heartbeat file's time (spec §7); only this
+computer's own heartbeat lets `recover` remove the file.
 
 A file stopped while its writer was finishing it has its HDF5 header marked "open for writing",
 which HDF5 refuses to read; `recover` clears that mark first (as HDF5's `h5clear -s` does; on a
@@ -858,9 +858,10 @@ function recover(path::AbstractString; keep::Bool=false)
     there = measured_elsewhere(src)
     if there !== nothing && !keep
         keep = true
-        @warn "$(basename(src)): $(there.text), so it may still be measured there. It is kept, with its heartbeat " *
-              "(removing it here would travel back through a sync); the recovered copy is named \"(recovered)\". " *
-              "Recover it again once it has finished or stopped there."
+        @warn "$(basename(src)) may still be measured on $there (its heartbeat $(basename(live_path(src))) says so), " *
+              "so it is kept, with its heartbeat, and the recovered copy is named \"(recovered)\"; removing it here " *
+              "would travel back through a sync. Recover it again on $there once it has stopped there, or remove it " *
+              "by hand once you know it stopped."
     end
     read_from, scratch = src, nothing
     if being_finished(src)
@@ -907,38 +908,34 @@ end
 
 # ---- a file being written on another computer (its heartbeat, spec §7) ------------------------
 
-const ALIVE_MIN = 600.0     # seconds: a heartbeat changed within this may still be measuring
-
 """
-The heartbeat of the `.writing` file `src` when it names another computer and changed lately (as
-this computer's clock sees the file's time; a time in the future counts as lately): then the file
-may still be measured there. Returns `(computer, text)` or `nothing`. A heartbeat that can't be
-read but changed lately counts too: when in doubt, the file is kept.
+The computer that may still be measuring the `.writing` file `src` (spec §7): its heartbeat
+names another computer, or names none, or can't be read ("another computer" when it doesn't
+name one). `nothing` when there is no heartbeat or it is this computer's (then the guard tells).
+Never judged by the heartbeat file's time: a sync tool may deliver it late, and the computers'
+clocks differ. When in doubt, the file is kept.
 """
 function measured_elsewhere(src::AbstractString)
     beat = live_path(src)
     isfile(beat) || return nothing
-    age = time() - mtime(beat)
     parsed = try
         JSON3.read(read(beat, String))
     catch
         nothing
     end
-    if !(parsed isa JSON3.Object)
-        age < ALIVE_MIN || return nothing
-        return (computer="", text="its heartbeat $(basename(beat)) can't be read but changed $(ago_text(age))")
-    end
-    computer = strip(string(get(parsed, :computer, "")))
-    (isempty(computer) || lowercase(computer) == lowercase(strip(gethostname()))) && return nothing
-    number(k) = (x = get(parsed, k, nothing); x isa Real ? Float64(x) : 0.0)
-    every = number(:beat_every) > 0 ? number(:beat_every) : 30.0
-    alive = max(ALIVE_MIN, 3 * number(:longest_gap) + 2 * every)
-    age < alive || return nothing
-    return (computer=String(computer), text="its heartbeat says it is measured on $computer (changed $(ago_text(age)))")
+    named = parsed isa JSON3.Object ? get(parsed, :computer, nothing) : nothing
+    named = named isa AbstractString ? strip(named) : ""
+    isempty(named) && return "another computer"
+    return is_this_computer(named) ? nothing : String(named)
 end
 
-ago_text(age) = age < 0 ? "with a time ahead of this computer's clock" :
-    age < 90 ? "$(round(Int, age)) s ago" : "$(round(Int, age / 60)) min ago"
+# `name` is this computer's: as the heartbeat writes it (`gethostname()`), or as other programs
+# do ("LAB-PC" and "lab-pc.local" are one computer).
+function is_this_computer(name::AbstractString)
+    short(n) = lowercase(first(split(strip(n), "."; limit=2)))
+    mine = filter(!isempty, [gethostname(), get(ENV, "COMPUTERNAME", ""), get(ENV, "HOSTNAME", "")])
+    return any(m -> short(m) == short(name), mine)
+end
 
 # ---- a file stopped while being finished: the superblock's "open for writing" flags ----------
 #

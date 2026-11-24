@@ -9,9 +9,10 @@ function path = recover(path, opts)
 %
 %   lbd.recover("rabi.lbd.writing", Keep=true)   % returns "rabi (recovered).lbd"
 %   Makes the copy and leaves the .writing and .live files as they are. recover does this by
-%   itself, saying why, when the heartbeat names another computer and changed lately: the file
-%   may still be measured there (it was synced here), and removing it would travel back
-%   through the sync.
+%   itself, saying why, when the heartbeat names another computer, or none: the file may still
+%   be measured there (it was synced here), and removing it would travel back through the sync.
+%   This is never judged by the heartbeat file's time (spec section 7). Only this computer's
+%   own heartbeat lets recover remove the file.
 %
 %   A file stopped while its writer was finishing it has its HDF5 header marked "open for
 %   writing", which HDF5 refuses to read; recover clears that mark first (as HDF5's h5clear -s
@@ -40,9 +41,10 @@ srcName = n + e;
 there = lbd_measured_elsewhere(src);
 if strlength(there) > 0 && ~keep
     keep = true;
-    warning('lbd:elsewhere', ['%s: %s, so it may still be measured there. It is kept, with its heartbeat ' ...
-        '(removing it here would travel back through a sync); the recovered copy is named "(recovered)". ' ...
-        'Recover it again once it has finished or stopped there.'], srcName, there);
+    warning('lbd:elsewhere', ['%s may still be measured on %s (its heartbeat %s says so), so it is kept, ' ...
+        'with its heartbeat, and the recovered copy is named "(recovered)"; removing it here would travel ' ...
+        'back through a sync. Recover it again on %s once it has stopped there, or remove it by hand once ' ...
+        'you know it stopped.'], srcName, there, n + ".live", there);
 end
 readFrom = src;
 scratch = "";

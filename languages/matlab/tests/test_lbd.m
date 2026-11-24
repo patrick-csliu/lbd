@@ -876,7 +876,7 @@ try
     lbd.Writer(o, Mode="w");
     tc.verifyFail('Mode "w" must refuse a file another computer measures');
 catch err
-    tc.verifyTrue(contains(err.message, "measured on OTHER-PC") && contains(err.message, 'Mode="w"'));
+    tc.verifyTrue(contains(err.message, "may be measured now on OTHER-PC") && contains(err.message, "never replaced from here"));
 end
 tc.verifyTrue(isfile(o + ".writing") && isfile(o + ".live"));
 end
@@ -1507,4 +1507,57 @@ tc.verifyEqual(w.close(Stopped=true), q);
 forced = forcedLog();
 tc.verifyEqual(forced(1), "file: " + q + ".writing");
 tc.verifyEqual(lbd.load(q).Description, "set after the start");
+end
+
+function fakeOldHeartbeat(path, text)
+% a heartbeat file holding TEXT, last changed a day ago (as this computer's clock sees it)
+fid = fopen(path + ".live", 'w');
+fprintf(fid, '%s', text);
+fclose(fid);
+java.io.File(char(path + ".live")).setLastModified(java.lang.System.currentTimeMillis() - 86400e3);
+end
+
+function testHeartbeatOfAnotherComputerIsNeverJudgedByItsTime(tc)
+% B4 (spec 7): a heartbeat naming another computer, or none, or that can't be read, means the
+% measurement may still run there, however old the file's time: recover makes a copy and keeps
+% it, Mode="w" refuses. This computer's own stopped heartbeat: removed as before.
+cases = { ...
+    '{"lbd_live": 1, "computer": "OTHER-PC", "beat_every": 30, "longest_gap": 1.0}', "OTHER-PC"; ...
+    '{"lbd_live": 1, "beat_every": 30}', "another computer"; ...
+    '{"lbd_live": 1, "computer": "", "beat_every": 30}', "another computer"; ...
+    'not json', "another computer"};
+for k = 1:size(cases, 1)
+    p = fullfile(tc.TestData.dir, "oldbeat" + k + ".lbd");
+    stoppedWriter(p);
+    fakeOldHeartbeat(p, cases{k, 1});
+    try
+        lbd.Writer(p, Mode="w");
+        tc.verifyFail('Mode "w" must refuse a file that may be measured elsewhere');
+    catch err
+        tc.verifyEqual(string(err.identifier), "lbd:held");
+        tc.verifyTrue(contains(err.message, "oldbeat" + k + ".lbd.writing may be measured now on " + cases{k, 2} + ...
+            "; it is never replaced from here. Remove it on " + cases{k, 2} + ", or by hand once you know it stopped."), err.message);
+    end
+    lastwarn("");
+    state = warning('off', 'lbd:elsewhere');
+    out = lbd.recover(p + ".writing");
+    warning(state);
+    [msg, id] = lastwarn();
+    tc.verifyEqual(id, 'lbd:elsewhere');
+    tc.verifyTrue(contains(msg, "may still be measured on " + cases{k, 2}), msg);
+    tc.verifyEqual(out, fullfile(tc.TestData.dir, "oldbeat" + k + " (recovered).lbd"));
+    tc.verifyTrue(isfile(p + ".writing") && isfile(p + ".live"));
+end
+p = fullfile(tc.TestData.dir, "oldbeat_here.lbd");
+stoppedWriter(p);                                       % this computer's own heartbeat, a day old
+java.io.File(char(p + ".live")).setLastModified(java.lang.System.currentTimeMillis() - 86400e3);
+tc.verifyEqual(lbd.recover(p + ".writing"), p);
+tc.verifyFalse(isfile(p + ".writing") || isfile(p + ".live"));
+q = fullfile(tc.TestData.dir, "oldbeat_here_w.lbd");
+stoppedWriter(q);
+w = lbd.Writer(q, Mode="w", FlushEvery=60);
+w.addAxis("x", 1);
+w.addValue("z", [], "x");
+w.write(x=1, z=3);
+tc.verifyEqual(w.close(), q);
 end

@@ -1,56 +1,38 @@
-function text = lbd_measured_elsewhere(src)
+function computer = lbd_measured_elsewhere(src)
 %LBD_MEASURED_ELSEWHERE  Whether the .writing file SRC may still be measured on another computer
-%   (spec section 7): its heartbeat name.lbd.live names another computer and changed lately (as
-%   this computer's clock sees the file's time; a time ahead of it counts as lately). Returns what
-%   to say about it, or "" when it may not. A heartbeat that can't be read but changed lately
-%   counts too: when in doubt, the file is kept.
-ALIVE_MIN = 600;      % seconds: a heartbeat changed within this may still be measuring
-text = "";
+%   (spec section 7): its heartbeat name.lbd.live names another computer, or names none, or
+%   can't be read. Returns that computer ("another computer" when the heartbeat doesn't name
+%   one), or "" when there is no heartbeat or it is this computer's (then the guard tells).
+%   Never judged by the heartbeat file's time: a sync tool may deliver it late, and the
+%   computers' clocks differ. When in doubt, the file is kept.
+computer = "";
 beat = extractBefore(src, strlength(src) - strlength(".writing") + 1) + ".live";
 if ~isfile(beat), return; end
-listing = dir(beat);
-age = (now - listing.datenum) * 86400;
+named = "";
 try
     s = jsondecode(fileread(beat));
-    if ~isstruct(s), error('lbd:live', 'not an object'); end
-catch
-    if age < ALIVE_MIN
-        [~, n, e] = fileparts(beat);
-        text = sprintf('its heartbeat %s can''t be read but changed %s', n + e, agoText(age));
+    if isstruct(s) && isfield(s, 'computer') && (ischar(s.computer) || isstring(s.computer)) && isscalar(string(s.computer))
+        named = strtrim(string(s.computer));
     end
-    return
-end
-computer = "";
-if isfield(s, 'computer') && (ischar(s.computer) || isstring(s.computer)), computer = strtrim(string(s.computer)); end
-if strlength(computer) == 0 || strcmpi(computer, strtrim(thisComputer())), return; end
-every = number(s, 'beat_every');
-if every <= 0, every = 30; end
-alive = max(ALIVE_MIN, 3 * number(s, 'longest_gap') + 2 * every);
-if age < alive
-    text = sprintf('its heartbeat says it is measured on %s (changed %s)', computer, agoText(age));
-end
-end
-
-function x = number(s, key)
-x = 0;
-if isfield(s, key) && isnumeric(s.(key)) && isscalar(s.(key)) && isfinite(s.(key)), x = double(s.(key)); end
-end
-
-function name = thisComputer()
-% As the heartbeat writes it (lbd_live_beat).
-try
-    name = string(java.net.InetAddress.getLocalHost().getHostName());
 catch
-    name = string(getenv('COMPUTERNAME'));
+end
+if strlength(named) == 0
+    computer = "another computer";
+elseif ~isThisComputer(named)
+    computer = named;
 end
 end
 
-function t = agoText(age)
-if age < 0
-    t = 'with a time ahead of this computer''s clock';
-elseif age < 90
-    t = sprintf('%d s ago', round(age));
-else
-    t = sprintf('%d min ago', round(age / 60));
+function tf = isThisComputer(name)
+% NAME is this computer's: as the heartbeat writes it (lbd_live_beat), or as other programs do
+% (the system's name; "LAB-PC" and "lab-pc.local" are one computer).
+mine = strings(1, 0);
+try
+    mine(end+1) = string(java.net.InetAddress.getLocalHost().getHostName());
+catch
 end
+mine = [mine string(getenv('COMPUTERNAME')) string(getenv('HOSTNAME'))];
+mine = mine(strlength(mine) > 0);
+short = @(n) lower(extractBefore(n + ".", "."));
+tf = any(short(strtrim(mine)) == short(name));
 end

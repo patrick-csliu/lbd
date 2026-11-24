@@ -9,6 +9,16 @@ function safety_sweep()
     return d
 end
 
+# The file's modification time set to `t` (seconds since 1970), as a sync tool may leave it.
+function set_mtime(path, t)
+    f = Base.Filesystem.open(path, Base.Filesystem.JL_O_RDWR)
+    try
+        Base.Filesystem.futime(f, t, t)
+    finally
+        close(f)
+    end
+end
+
 @testset "file safety (plan 24)" begin
     mktempdir() do dir
         @testset "B1: every rename's new file is forced to the disk first; a change in place after it" begin
@@ -40,6 +50,40 @@ end
             @test close(w; stopped=true) == q
             @test LBD.FORCED[1] == "file: $q.writing"
             @test LBD.load(q).description == "set after the start"
+        end
+
+        @testset "B4: a heartbeat of another computer, or of none, is never judged by its time" begin
+            function stopped(path)
+                w = LBD.Writer(path; flush_every=60)
+                add_axis!(w, "x", 1:3)
+                add_value!(w, "y"; axes="x")
+                write!(w; x=1, y=1.5)
+                LBD.abort!(w)
+                return w
+            end
+            day_ago = time() - 86400
+            cases = [("""{"lbd_live": 1, "computer": "OTHER-PC", "beat_every": 30}""", "OTHER-PC"),
+                     ("""{"lbd_live": 1, "beat_every": 30}""", "another computer"),
+                     ("""{"lbd_live": 1, "computer": "", "beat_every": 30}""", "another computer"),
+                     ("not json", "another computer")]
+            for (k, (text, who)) in enumerate(cases)
+                p = joinpath(dir, "oldbeat$k.lbd")
+                stopped(p)
+                write(p * ".live", text)
+                set_mtime(p * ".live", day_ago)     # a day old: still may run there
+                e = try LBD.Writer(p; mode="w"); nothing catch x; x end
+                @test e isa LBDError && occursin("oldbeat$k.lbd.writing may be measured now on $who; it is never " *
+                    "replaced from here. Remove it on $who, or by hand once you know it stopped.", e.msg)
+                out = @test_logs (:warn, Regex("may still be measured on $who")) recover(p * ".writing")
+                @test out == joinpath(dir, "oldbeat$k (recovered).lbd")
+                @test isfile(p * ".writing") && isfile(p * ".live")
+            end
+            # this computer's own stopped heartbeat, a day old: removed as before
+            p = joinpath(dir, "oldbeat_here.lbd")
+            stopped(p)
+            set_mtime(p * ".live", day_ago)
+            @test recover(p * ".writing") == p && !isfile(p * ".writing") && !isfile(p * ".live")
+            @test LBD.is_this_computer(uppercase(gethostname()) * ".local")
         end
     end
 end

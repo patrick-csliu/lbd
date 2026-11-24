@@ -358,15 +358,18 @@ end
 `lbd.Writer` refuses a name that exists, as `fopen(path, "x")` would: `name.lbd`, or a
 `name.lbd.writing` left by an earlier measurement. `Mode="w"` replaces them instead: the
 finished file, or a stopped `.writing` file with its heartbeat `name.lbd.live`, removed when the
-new file is created (at the first `write`). Even with `Mode="w"` a file being measured now is
-refused, with a message saying so: its writer holds it on this computer, or its heartbeat names
-another computer and changed in the last 10 minutes.
+new file is created (at the first `write`). Even with `Mode="w"` a file that may be measured
+now is refused (`lbd:held`), with a message saying so: its writer holds it on this computer, or
+its heartbeat names another computer, or none ("… may be measured now on LAB-PC; it is never
+replaced from here").
 
 `lbd.recover(path)` makes a stopped `.writing` file into `name.lbd` and removes the `.writing`
 file and its heartbeat. With `Keep=true` it makes a copy, `name (recovered).lbd`, and leaves
 both as they are. It keeps them by itself, with the warning `lbd:elsewhere` saying why, when the
-heartbeat names another computer and changed lately: the file may still be measured there (it
-was synced here), and removing it would travel back through the sync.
+heartbeat names another computer, or none: the file may still be measured there (it was synced
+here), and removing it would travel back through the sync. Only the computer that measured
+removes it. LBD never judges this by the heartbeat file's time (a sync tool may deliver it late,
+and clocks differ), so remove such a file by hand once you know its measurement stopped.
 
 A program stopped while its Writer was finishing the file leaves it marked "open for writing",
 which HDF5 refuses to read. `lbd.load` then says so (`lbd:stoppedWhileFinished`), and
@@ -441,7 +444,7 @@ v = lbd.version()      % struct: package = "X.Y.Z" (the module), lbd_version = "
 | `lbd:damaged` | error | The file is damaged or incomplete (cut short, overwritten in part); a copy or backup may be whole. |
 | `lbd:hdf5Version` | error | The file uses a newer HDF5 format than this MATLAB's HDF5 reads; save it again with LBD from Python or Julia. |
 | `lbd:stoppedWhileFinished` | error | A file being written was stopped while its writer finished it; `lbd.recover` repairs it. |
-| `lbd:elsewhere` | warning | `lbd.recover` kept the `.writing` file: its heartbeat names another computer and changed lately. |
+| `lbd:elsewhere` | warning | `lbd.recover` kept the `.writing` file: its heartbeat names another computer, or none. |
 | `lbd:repaired` | warning | `lbd.recover` cleared a file's "open for writing" mark to read it. |
 | `lbd:json` | warning | Stored plot/style JSON can't be parsed; it is ignored. |
 

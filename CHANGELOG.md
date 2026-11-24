@@ -384,6 +384,13 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   on macOS and Linux, the folder after it; Julia on macOS with `F_FULLFSYNC`), and label edits and
   changes in place force the file after closing it, so a power cut leaves the old file or the new
   one, whole. Julia's `save` replaces the old file in one step (it removed it first before).
+- **MATLAB and Julia never remove a measurement that may still run on another computer**
+  (spec §7): `recover` and `Writer(..., mode="w")` judge a heartbeat (`name.lbd.live`) by the
+  computer it names, never by the file's time. One that names another computer, or **none** (it
+  counted as this computer's before), or can't be read, means "may still run there": `recover`
+  makes `name (recovered).lbd` and keeps the `.writing` file, saying why; `mode="w"` refuses
+  ("… may be measured now on LAB-PC; it is never replaced from here"). Only this computer's own
+  stopped heartbeat lets them remove it, as before.
 
 **Library search, GitHub style** (plan 22)
 
