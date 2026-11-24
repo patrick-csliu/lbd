@@ -9,6 +9,7 @@ The user's routine: a simulation writes the same file again and again while the 
 - A tab moved to another page while its file changed drops the settings it brought.
 """
 
+import os
 import re
 import shutil
 
@@ -83,7 +84,10 @@ def test_a_half_written_file_is_read_again_once_complete(viewer, new_page):
     expect(note(one)).to_contain_text("reading the new version")
     expect(title(one)).to_have_text("curve")
     d.title = "complete"
-    d.save(viewer.path("a.lbd"))
+    # the program finishes it: written elsewhere and put in place (a save over a file changed
+    # since it was loaded would keep both, plan 24)
+    done = d.save(viewer.data.parent / "complete.lbd")
+    os.replace(done, viewer.path("a.lbd"))
     expect(title(one)).to_have_text("complete")
     expect(note(one)).to_contain_text("Updated")
 

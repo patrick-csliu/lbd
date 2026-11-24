@@ -130,7 +130,9 @@ def test_copies_share_labels_and_copies_that_differ_are_explained(viewer, librar
     box.get_by_role("button", name="They are the same measurement").click()
     expect(page.locator(".library-row.conflict")).to_have_count(0, timeout=10_000)
 
-    # changed again: asked again; this time it becomes a separate measurement
+    # changed again: asked again; this time it becomes a separate measurement (loaded again: the
+    # viewer wrote labels into it meanwhile, and a save over a changed file keeps both, plan 24)
+    d = lbd.load(second)
     d.description = "edited once more"
     d.save(second)
     expect(page.locator(".library-row.conflict")).to_have_count(2, timeout=15_000)
