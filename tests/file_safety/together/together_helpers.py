@@ -13,9 +13,12 @@ The KINDs, the same in every child (`together <kind> <folder>`; the file is `<fo
 
     writer      a Writer measures y = 1.5, 2.5, 3.5 on x = 1, 2, 3, tagged "together"
                 (LBD_TEST_COPY=1: finish_on_copy; LBD_TEST_CHANGE=1: the description set after
-                the start, so the finish rewrites it)
+                the start, so the finish rewrites it; LBD_TEST_MODE=w: mode "w", replacing)
     save        load f.lbd, change the title, save it back
+    save_after  load f.lbd, make the file <folder>/loaded, wait for a file <folder>/go, change
+                the title, save it back; prints "saved as <name>"
     edit        set_labels(f.lbd, star) in place
+    tag         set_labels(f.lbd, tags=[LBD_TEST_TAG]) in place
     edit_open   open(f.lbd, "r+"), change the title, save in place
     recover     recover(f.lbd.writing)
     repair      recover(f.lbd), a finished file with HDF5's mark

@@ -46,7 +46,8 @@ function check(root)
 end
 
 if kind == "writer"
-    w = LBD.Writer(p; finish_on_copy=get(ENV, "LBD_TEST_COPY", "") == "1")
+    w = LBD.Writer(p; finish_on_copy=get(ENV, "LBD_TEST_COPY", "") == "1",
+                   mode=isempty(get(ENV, "LBD_TEST_MODE", "")) ? "x" : ENV["LBD_TEST_MODE"])
     add_axis!(w, "x", [1.0, 2.0, 3.0])
     add_value!(w, "y"; axes="x")
     add_tags!(w, "together")
@@ -61,6 +62,17 @@ elseif kind == "save"
     LBD.save(p, d)
 elseif kind == "edit"
     LBD.set_labels(p; star=true)
+elseif kind == "tag"
+    LBD.set_labels(p; tags=[ENV["LBD_TEST_TAG"]])
+elseif kind == "save_after"
+    d = LBD.load(p)
+    touch(joinpath(folder, "loaded"))
+    t = time()
+    while !isfile(joinpath(folder, "go")) && time() - t < 300
+        sleep(0.05)
+    end
+    d.title = "saved by the script"
+    println("saved as ", basename(LBD.save(p, d)))
 elseif kind == "edit_open"
     LBD.open(p; mode="r+") do o
         o.title = "in place"

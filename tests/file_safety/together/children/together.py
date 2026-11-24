@@ -20,8 +20,8 @@ kind, folder = sys.argv[1], Path(sys.argv[2])
 p = folder / "f.lbd"
 
 
-def writer(copy, change):
-    w = lbd.Writer(p, finish_on_copy=copy)
+def writer(copy, change, mode):
+    w = lbd.Writer(p, finish_on_copy=copy, mode=mode)
     w.add_axis("x", np.array([1.0, 2.0, 3.0]))
     w.add_value("y", axes="x")
     w.labels.tags.add("together")
@@ -71,13 +71,26 @@ def check(root):
 
 if kind == "writer":
     import os
-    writer(os.environ.get("LBD_TEST_COPY") == "1", os.environ.get("LBD_TEST_CHANGE") == "1")
+    writer(os.environ.get("LBD_TEST_COPY") == "1", os.environ.get("LBD_TEST_CHANGE") == "1",
+           os.environ.get("LBD_TEST_MODE") or "x")
 elif kind == "save":
     d = lbd.load(p)
     d.title = "saved again"
     d.save(p)
 elif kind == "edit":
     lbd.set_labels(p, star=True)
+elif kind == "tag":
+    import os
+    lbd.set_labels(p, tags=[os.environ["LBD_TEST_TAG"]])
+elif kind == "save_after":
+    import time
+    d = lbd.load(p)
+    (folder / "loaded").write_text("")
+    end = time.monotonic() + 300
+    while not (folder / "go").exists() and time.monotonic() < end:
+        time.sleep(0.05)
+    d.title = "saved by the script"
+    print("saved as", Path(d.save(p)).name, flush=True)
 elif kind == "edit_open":
     o = lbd.open(p, mode="r+")
     o.title = "in place"

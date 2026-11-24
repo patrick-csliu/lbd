@@ -7,7 +7,9 @@ folder = string(folder);
 p = fullfile(folder, "f.lbd");
 switch string(kind)
     case "writer"
-        w = lbd.Writer(p, FinishOnCopy=getenv('LBD_TEST_COPY') == "1");
+        mode = string(getenv('LBD_TEST_MODE'));
+        if mode == "", mode = "x"; end
+        w = lbd.Writer(p, FinishOnCopy=getenv('LBD_TEST_COPY') == "1", Mode=mode);
         w.addAxis("x", [1 2 3]);
         w.addValue("y", [], "x");
         L = w.Labels;
@@ -26,6 +28,18 @@ switch string(kind)
         d.save(p);
     case "edit"
         lbd.setLabels(p, Star=true);
+    case "tag"
+        lbd.setLabels(p, Tags=string(getenv('LBD_TEST_TAG')));
+    case "save_after"
+        d = lbd.load(p);
+        fclose(fopen(fullfile(folder, "loaded"), 'w'));
+        t = tic;
+        while ~isfile(fullfile(folder, "go")) && toc(t) < 300
+            pause(0.05);
+        end
+        d.Title = "saved by the script";
+        [~, n, e] = fileparts(d.save(p));
+        disp("saved as " + n + e);
     case "edit_open"
         o = lbd.open(p, Mode="r+");
         o.Title = "in place";
