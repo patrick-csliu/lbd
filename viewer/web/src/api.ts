@@ -419,6 +419,8 @@ export interface FolderWatch {
   how: "notifications" | "timed";
   every: number | null;
   reason: string;
+  /** on a network drive: there may be no Recycle Bin there */
+  network: boolean;
 }
 
 /** What "Check folders now" found (POST /api/library/check): data files new, changed, gone and
@@ -1464,6 +1466,8 @@ export const api = {
   renameFile: (path: string, name: string) => call<{ path: string }>("POST", "/api/file/rename", { path, name }),
   /** Move a data, style or image file to the Recycle Bin / Trash (never deleted permanently). */
   trashFile: (path: string) => call<{ ok: boolean }>("POST", "/api/file/trash", { path }),
+  /** Whether the file's folder is on a network drive (there may be no Recycle Bin there). */
+  fileNetwork: (path: string) => call<{ network: boolean }>("GET", "/api/file/network", undefined, { path }),
   /** a file whose measurement stopped before finishing (name.lbd.writing) becomes an .lbd file */
   /** `copy`: made as "name (recovered).lbd" and the file being written left (another computer's) */
   recoverFile: (path: string) => call<{ path: string; copy: boolean }>("POST", "/api/file/recover", { path }),

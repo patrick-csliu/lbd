@@ -125,7 +125,9 @@ On macOS the menu says Finder and Trash, on Linux file manager and Trash.
   unsaved settings.
 - **Move to Recycle Bin…** asks first, then moves the file to the Recycle Bin (Trash), where
   you can restore it. If the drive has no Recycle Bin (some network drives), the file is not
-  deleted and you get a message. An open tab of the file is closed, with a note.
+  deleted and you get a message. An open tab of the file is closed, with a note. For a file on a
+  network drive the question says so first: there may be no Recycle Bin there (a NAS may have
+  its own), so the file may be deleted for good. The same in the Library.
 - When a file can't be renamed, moved or changed, the message says why: a read-only file or
   folder is said to be read-only, a full disk as full (with how much is free and needed), and
   only a file another program holds is said to be open in another program.

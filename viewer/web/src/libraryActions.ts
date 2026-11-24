@@ -1,7 +1,7 @@
 import { Dispatch, SetStateAction, useState } from "react";
 import { api, baseName, isLive, LabelChanges, LibraryRow, LIVE_FIGURE_TIP } from "./api";
 import { ConfirmRequest, MenuEntry, systemNames } from "./menu";
-import { fileEntries, renameRequest } from "./fileActions";
+import { fileEntries, renameRequest, trashRequest } from "./fileActions";
 import { useToast } from "./toast";
 
 /**
@@ -61,19 +61,15 @@ export function useFileActions(ctx: FileActionsContext) {
   const label = (paths: string[], changes: LabelChanges) => runLabels(api.librarySetLabels(paths, changes));
   const toggleStar = (rows: LibraryRow[]) => rows.length && label(rows.map((r) => r.path), { star: !rows.every((r) => r.star) });
 
-  const askTrash = (path: string) => {
+  const askTrash = async (path: string) => {
     const name = baseName(path);
-    setConfirm({
-      title: `Move to the ${names.trash}?`,
-      text: `Move "${name}" to the ${names.trash}? You can restore it from there.`,
-      action: `Move to ${names.trash}`,
-      danger: true,
-      onConfirm: async () => {
+    setConfirm(
+      await trashRequest(path, ctx.platform, async () => {
         await api.trashFile(path);
         ctx.onDeleted(path);
         toast(`Moved ${name} to the ${names.trash}`);
-      },
-    });
+      }),
+    );
   };
 
   const askText = (title: string, action: string, value: string, what: string, apply: (v: string) => Promise<void>) =>

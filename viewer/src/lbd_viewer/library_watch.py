@@ -102,7 +102,7 @@ class _Watch:
 
     def describe(self) -> Dict[str, Any]:
         how = "notifications" if self.observer is not None else "timed"
-        return {"path": self.path, "how": how, "every": self.every, "reason": self.reason}
+        return {"path": self.path, "how": how, "every": self.every, "reason": self.reason, "network": self.network}
 
 
 class Watcher:
@@ -182,7 +182,8 @@ class Watcher:
         self._watches.clear()
 
     def describe(self) -> List[Dict[str, Any]]:
-        """How each open folder is watched: {path, how: "notifications" | "timed", every, reason}."""
+        """How each open folder is watched: {path, how: "notifications" | "timed", every, reason,
+        network: on a network drive (the page's Recycle Bin question says so, plan 24)}."""
         return [w.describe() for w in self._watches.values()]
 
     # -- notices

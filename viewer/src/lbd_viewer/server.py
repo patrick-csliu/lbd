@@ -2640,6 +2640,16 @@ def create_app(state: AppState) -> FastAPI:
             raise HTTPException(400, f"{p.name} is not a file being measured (name.lbd.writing)")
         return state.live.status(str(p), value)
 
+    @app.get("/api/file/network")
+    def file_network(path: str = Query(...)):
+        """Whether the file's folder is on a network drive (library_watch.on_network_drive): there
+        may be no Recycle Bin there, so the page's question before Move to Recycle Bin says that
+        the file may be deleted for good (plan 24 decision 11)."""
+        from . import library_watch
+
+        p = state.check_allowed(path)
+        return {"network": library_watch.on_network_drive(str(p.parent))}
+
     @app.post("/api/file/trash")
     def trash_file(body: PathBody):
         p = state.check_allowed(body.path)

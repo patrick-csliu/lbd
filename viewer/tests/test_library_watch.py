@@ -68,7 +68,8 @@ def test_a_new_file_appears_by_notification(running, folder, monkeypatch):
     About a second here."""
     monkeypatch.setattr(library_watch, "FULL_EVERY", 3600.0)      # no full check meanwhile
     ix = running()
-    assert ix.status["watching"] == [{"path": str(folder.resolve()), "how": "notifications", "every": None, "reason": ""}]
+    assert ix.status["watching"] == [{"path": str(folder.resolve()), "how": "notifications", "every": None, "reason": "",
+                                      "network": False}]
     scans = ix.status["scans"]
     t0 = time.monotonic()
     _small_file(folder / "sub" / "new.lbd", "Noticed")

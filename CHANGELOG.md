@@ -878,6 +878,10 @@ MATLAB and Julia:
 - **Settings → Library → Edit data files says what each way survives**: in place, a stop in its
   10 ms is put right by Repair, a power cut then can still damage the file; copy and swap, a power
   cut leaves the old file or the new one.
+- **Move to Recycle Bin on a network drive says what may happen** (Library and Folders panel):
+  "This folder is on a network drive. There may be no Recycle Bin there (the NAS may have its
+  own), so the file may be deleted for good. Delete it?" (`GET /api/file/network`; each open
+  folder's `network` in the Library status).
 
 **Documentation**
 

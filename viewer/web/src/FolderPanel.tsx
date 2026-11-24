@@ -3,7 +3,7 @@ import { api, baseName, DirListing, FileKind, fileKind, isLive, joinPath, LIVE_F
 import { ConfirmDialog, ConfirmRequest, ContextMenu, isMenuKey, MenuAt, menuAt, MenuEntry, systemNames } from "./menu";
 import { useToast } from "./toast";
 import { useDiskVersion } from "./watch";
-import { fileEntries, renameRequest } from "./fileActions";
+import { fileEntries, renameRequest, trashRequest } from "./fileActions";
 
 interface Props {
   roots: string[];
@@ -105,20 +105,16 @@ export default function FolderPanel(props: Props) {
       ),
     );
 
-  const askTrash = (path: string) => {
+  const askTrash = async (path: string) => {
     const name = baseName(path);
-    setConfirm({
-      title: `Move to the ${names.trash}?`,
-      text: `Move "${name}" to the ${names.trash}? You can restore it from there.`,
-      action: `Move to ${names.trash}`,
-      danger: true,
-      onConfirm: async () => {
+    setConfirm(
+      await trashRequest(path, platform, async () => {
         await api.trashFile(path);
         onDeleted(path);
         refresh();
         toast(`Moved ${name} to the ${names.trash}`);
-      },
-    });
+      }),
+    );
   };
 
   const openMenu: OnMenu = (e, path, kind) => {

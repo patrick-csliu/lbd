@@ -6,6 +6,33 @@ import { ConfirmRequest, MenuEntry, systemNames } from "./menu";
 
 type Toast = (message: string, kind?: "info" | "warning" | "error") => void;
 
+/** What the Recycle Bin question adds for a folder on a network drive (plan 24 decision 11). */
+export function networkTrashText(trash: string, many = false): string {
+  return (
+    `This folder is on a network drive. There may be no ${trash} there (the NAS may have its own), so ` +
+    (many ? "the files may be deleted for good. Delete them?" : "the file may be deleted for good. Delete it?")
+  );
+}
+
+/**
+ * The question before Move to Recycle Bin, the same in the Library and the Folders panel. For a
+ * file on a network drive it says that there may be no Recycle Bin there, so the file may be
+ * deleted for good.
+ */
+export async function trashRequest(path: string, platform: string, onConfirm: () => Promise<void>): Promise<ConfirmRequest> {
+  const { trash } = systemNames(platform);
+  const name = baseName(path);
+  let network = false;
+  try {
+    network = (await api.fileNetwork(path)).network;
+  } catch {
+    // the server couldn't look (the file is gone, or no longer in an open folder): asked as for a
+    // local folder; moving it then fails with the server's reason, shown in the dialog
+  }
+  const text = network ? networkTrashText(trash) : `Move "${name}" to the ${trash}? You can restore it from there.`;
+  return { title: network ? `Move "${name}" to the ${trash}?` : `Move to the ${trash}?`, text, action: `Move to ${trash}`, danger: true, onConfirm };
+}
+
 /** The part of a name that rename keeps (same rule as the server): ".lbd.json", else the last suffix. */
 export function extension(name: string): string {
   if (name.toLowerCase().endsWith(".lbd.json")) return name.slice(-".lbd.json".length);
