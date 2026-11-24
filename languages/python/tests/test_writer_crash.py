@@ -273,8 +273,11 @@ def test_recover_keeps_a_file_another_computer_may_still_measure(tmp_path):
     assert got.name == "m (recovered).lbd" and p.exists() and beat.exists()
 
 
-def test_recover_removes_a_file_whose_other_computer_went_silent(tmp_path, monkeypatch):
+def test_recover_never_judges_another_computers_heartbeat_by_its_time(tmp_path, monkeypatch):
+    """Plan 24, decision 10: silent for an hour, it may still run there: a copy, the file kept."""
     p = stopped_writing(tmp_path / "m.lbd")
     _beat_from(p, "OTHER-PC-THAT-IS-NOT-THIS-ONE")
     monkeypatch.setattr(lbd.live, "_now", lambda: time.time() + 3600)      # an hour later
-    assert lbd.recover(p).name == "m.lbd" and not p.exists()
+    with pytest.warns(LBDWarning, match="may still be measured on OTHER-PC"):
+        assert lbd.recover(p).name == "m (recovered).lbd"
+    assert p.exists()

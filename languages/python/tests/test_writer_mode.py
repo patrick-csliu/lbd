@@ -94,20 +94,22 @@ def test_mode_w_never_replaces_a_measurement_another_computer_may_run(tmp_path):
     beat = tmp_path / "m.lbd.live"
     data = json.loads(beat.read_text(encoding="utf-8"))
     beat.write_text(json.dumps({**data, "computer": "OTHER-PC-THAT-IS-NOT-THIS-ONE"}), encoding="utf-8")
-    with pytest.raises(LBDError, match="may be measured now on OTHER-PC.*never replaces"):
+    with pytest.raises(LBDError, match="may be measured now on OTHER-PC.*never replaced from here"):
         lbd.Writer(p, mode="w")
     assert writing.exists() and beat.exists()
 
 
-def test_mode_w_replaces_a_heartbeat_gone_silent(tmp_path, monkeypatch):
+def test_mode_w_never_judges_another_computers_heartbeat_by_its_time(tmp_path, monkeypatch):
+    """Plan 24, decision 10: an hour of silence doesn't mean it stopped there (a sync tool may be
+    late, clocks differ): still refused."""
     p = tmp_path / "m.lbd"
     stopped(p)
     beat = tmp_path / "m.lbd.live"
     beat.write_text(json.dumps({"lbd_live": 1, "computer": "OTHER-PC-THAT-IS-NOT-THIS-ONE", "values": {}}),
                     encoding="utf-8")
     monkeypatch.setattr(lbd.live, "_now", lambda: time.time() + 3600)
-    measure(p, mode="w")
-    assert lbd.load(p).values["y"].data.tolist() == [1.0, 2.0]
+    with pytest.raises(LBDError, match="may be measured now on OTHER-PC.*by hand once you know it stopped"):
+        measure(p, mode="w")
 
 
 def test_an_unknown_mode_is_refused(tmp_path):

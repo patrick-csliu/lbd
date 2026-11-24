@@ -826,6 +826,13 @@ MATLAB and Julia:
   NFS, SMB, … mount, read from the system's mount table), not only a mapped drive or
   `\\server\share` on Windows: "<folder> is on a network share: measuring there is not tested and
   a dropped connection can damage the file; measure into a local folder and copy it afterwards."
+- **Python never removes a measurement that may still run on another computer**: `lbd.recover`
+  and `Writer(mode="w")` judge a heartbeat by the computer it names, never by its file's time (a
+  sync tool may deliver it late, clocks differ). A heartbeat naming another computer, none, or one
+  that can't be read: `recover` makes `name (recovered).lbd` and keeps the `.writing` file, with a
+  warning; `mode="w"` refuses: "… may be measured now on LAB-PC; it is never replaced from here.
+  Remove it on LAB-PC, or by hand once you know it stopped." Before, an hour of silence counted
+  as stopped. "LAB-PC" and "lab-pc.local" are one computer.
 
 **Documentation**
 

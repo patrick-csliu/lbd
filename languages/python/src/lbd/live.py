@@ -92,35 +92,36 @@ def writing_progress(path: PathLike) -> Optional[Dict[str, Any]]:
     return data
 
 
-ALIVE_MIN = 600.0            # seconds: a heartbeat from another computer that changed within this is alive
-
-
 def beat_from_elsewhere(path: PathLike) -> Optional[Dict[str, Any]]:
-    """The heartbeat of a file being written, when it says the measurement may still run on
-    another computer (the file synced here): it names another computer (or can't be read) and
-    changed within `max(ALIVE_MIN, 3 × longest_gap + 2 × beat_every)` seconds. None otherwise
-    (no heartbeat, this computer's, or silent for longer).
+    """The heartbeat of a file being written, when the measurement may still run on another
+    computer (spec §7): it names another computer, or names none, or can't be read. Its
+    `computer` is then that name, or "another computer". None when there is no heartbeat or it
+    is this computer's (`is_this_computer`; the guard tells then).
 
-    A program asked once can only judge by the heartbeat file's time, as this computer sees it
-    (a sync tool keeps the time of the computer that wrote it); LBD Viewer watches the file
-    change instead (spec §7). When in doubt it says "alive": that keeps the file."""
-    p = live_path(path)
-    try:
-        st = p.stat()
-    except OSError:
+    Never judged by the heartbeat file's time: a sync tool may deliver it late, and the
+    computers' clocks differ. When in doubt, the file is kept."""
+    if not live_path(path).is_file():
         return None
     try:
         beat = writing_progress(path) or {}
     except LBDError:
-        beat = {}                                  # being synced right now: in doubt
+        beat = {}                                  # being synced right now, or not a heartbeat: in doubt
     computer = beat.get("computer")
-    if isinstance(computer, str) and computer.strip().lower() == (socket.gethostname() or "").strip().lower():
+    computer = computer.strip() if isinstance(computer, str) else ""
+    if computer and is_this_computer(computer):
         return None
-    try:
-        alive = max(ALIVE_MIN, 3 * float(beat.get("longest_gap") or 0) + 2 * float(beat.get("beat_every") or BEAT_EVERY))
-    except (TypeError, ValueError):
-        alive = ALIVE_MIN
-    return {**beat, "computer": computer or "another computer"} if _now() - st.st_mtime < alive else None
+    return {**beat, "computer": computer or "another computer"}
+
+
+def is_this_computer(name: str) -> bool:
+    """`name` is this computer's: as a heartbeat writes it (`socket.gethostname()`) or as other
+    programs do (the COMPUTERNAME or HOSTNAME variable); without case and without a domain
+    ("LAB-PC" and "lab-pc.local" are one computer)."""
+    def short(n: str) -> str:
+        return n.strip().split(".", 1)[0].lower()
+
+    mine = [socket.gethostname() or "", os.environ.get("COMPUTERNAME", ""), os.environ.get("HOSTNAME", "")]
+    return bool(short(name)) and any(short(m) == short(name) for m in mine if m.strip())
 
 
 def _iso(t: float) -> str:

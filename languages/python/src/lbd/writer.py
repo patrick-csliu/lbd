@@ -253,7 +253,8 @@ def recover(path: PathLike, keep: bool = False) -> Any:
         are. For a file measured on another computer and synced here: whether it still
         measures there can't be known here, and removing it would travel back through the sync.
         Without it, `recover` does the same, with a warning, when the heartbeat names another
-        computer and changed lately (`lbd.live.beat_from_elsewhere`). For a finished file: the
+        computer, or none, or can't be read (`lbd.live.beat_from_elsewhere`; never judged by the
+        heartbeat file's time, spec §7). For a finished file: the
         repaired copy is `name (repaired).lbd`, and the file is left as it is.
 
     Returns
@@ -301,9 +302,10 @@ def recover(path: PathLike, keep: bool = False) -> Any:
                        "the measurement stopped")
     beat = beat_from_elsewhere(src)
     if beat is not None and not keep:          # it may still be measured there: keep both (rule 4)
-        _warn(f"{src.name} may still be measured on {beat['computer']} (its heartbeat {live_path(src).name} "
-              "changed lately), so it is left as it is and a copy is made; removing it would travel back "
-              "through the sync. Recover it again once that measurement has stopped")
+        _warn(f"{src.name} may still be measured on {beat['computer']} (its heartbeat {live_path(src).name} says "
+              "so), so it is left as it is and a copy is made; removing it would travel back through the sync. "
+              f"Recover it again on {beat['computer']} once that measurement has stopped, or remove it by hand once "
+              "you know it stopped")
         keep = True
     with contextlib.ExitStack() as stack:
         readable, mark = _repaired(src, keep, stack)
@@ -465,8 +467,8 @@ class Writer:
         As Python's `open`: `"x"` (the default) refuses a file that exists; `"w"` replaces it:
         a stopped `path.writing` (and its heartbeat) is removed when the measurement starts, and
         `path` is replaced when the new measurement finishes (until then it stays as it was).
-        A `.writing` file being measured now, here or (its heartbeat says) on another computer,
-        is never replaced.
+        A `.writing` file being measured now here, or whose heartbeat names another computer
+        (or none, or can't be read: it may be measured there), is never replaced.
     title, description : str, optional
         As for `Dataset`; may be changed until the finish.
     created : str or datetime, optional
@@ -624,8 +626,9 @@ class Writer:
                            'mode="w" never replaces a measurement that runs. Choose another name, or stop it first')
         beat = beat_from_elsewhere(p)
         if beat is not None:
-            raise LBDError(f"{p.name} may be measured now on {beat['computer']} (its heartbeat {live_path(p).name} "
-                           'changed lately); mode="w" never replaces a measurement that runs. Choose another name')
+            who = beat["computer"]
+            raise LBDError(f"{p.name} may be measured now on {who}; it is never replaced from here. Remove it on "
+                           f"{who}, or by hand once you know it stopped.")
 
     def _before_start(self, what: str) -> None:
         if self._state != "new":
