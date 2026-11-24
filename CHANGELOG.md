@@ -833,6 +833,13 @@ MATLAB and Julia:
   warning; `mode="w"` refuses: "… may be measured now on LAB-PC; it is never replaced from here.
   Remove it on LAB-PC, or by hand once you know it stopped." Before, an hour of silence counted
   as stopped. "LAB-PC" and "lab-pc.local" are one computer.
+- **Python says why a file couldn't be written, in the words every language uses**: `save`, the
+  Writer (its start, a failed write, its finish) and `recover` raise `LBDFileError` (an `OSError`
+  and an `LBDError`): "couldn't write sweep.lbd: the disk is full (200 kB free; 1.0 MB needed).
+  Nothing was replaced.", "… it is read-only.", "… the folder … is read-only.", "… it is open in
+  <program>; close it there and save again." A read-only file is refused before anything is
+  written (also by `Writer(mode="w")`), and `recover` checks that there is room for a whole copy
+  first ("recovering … needs room for a whole copy (…); the disk has … free.").
 
 **Documentation**
 

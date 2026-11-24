@@ -21,9 +21,11 @@ from __future__ import annotations
 
 import errno
 import os
+import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import List, Optional, Tuple, Union
@@ -143,19 +145,95 @@ def _read_only(path: Path) -> Optional[LBDFileError]:
     try:
         if path.exists():
             if not path.stat().st_mode & stat.S_IWRITE:
-                return _read_only_error(f"couldn't write {path.name}: it is read-only. Nothing was replaced.")
-        elif not os.access(path.parent, os.W_OK):
-            return _read_only_error(f"couldn't write {path.name}: the folder {path.parent} is read-only. "
-                                    "Nothing was replaced.")
+                return _file_error(f"couldn't write {path.name}: it is read-only. Nothing was replaced.")
+        elif not folder_writable(path.parent):
+            return _file_error(f"couldn't write {path.name}: the folder {path.parent} is read-only. "
+                               "Nothing was replaced.")
     except OSError:
         pass
     return None
 
 
-def _read_only_error(text: str) -> LBDFileError:
+def _file_error(text: str, code: int = errno.EACCES) -> LBDFileError:
     out = LBDFileError(text)
-    out.errno = errno.EACCES
+    out.errno = code
     return out
+
+
+# ---- why a file couldn't be written (plan 24, decision 13) -----------------------------------
+
+MIN_FREE = 2 ** 20       # bytes: less than this left on the disk counts as full
+
+
+def cant_write(path: PathLike, needed: float = 0, cause: Optional[BaseException] = None) -> Optional[LBDFileError]:
+    """Why `path` can't be (or couldn't be) written, in the README's words (tests/crosslang/
+    README.md, "File safety"), or None when it isn't one of these:
+
+    - `path` exists and is read-only: "couldn't write <name>: it is read-only. Nothing was
+      replaced." (asked before anything is written, `cause` None);
+    - after a failure (`cause`): its folder is read-only; the disk is full (less free than
+      `needed` bytes, or than 1 MiB): "couldn't write <name>: the disk is full (<free> free;
+      <needed> needed). Nothing was replaced."; a file another program holds (`held`)."""
+    path = Path(path)
+    name = path.name
+    try:
+        if path.exists() and not path.stat().st_mode & stat.S_IWRITE:
+            return _file_error(f"couldn't write {name}: it is read-only. Nothing was replaced.")
+        if cause is None:
+            return None
+        folder = path.absolute().parent
+        if folder.is_dir():
+            if not folder_writable(folder):
+                return _file_error(f"couldn't write {name}: the folder {folder} is read-only. Nothing was replaced.")
+            free, need = shutil.disk_usage(folder).free, max(float(needed), MIN_FREE)
+            if free < need:
+                return _file_error(f"couldn't write {name}: the disk is full ({bytes_text(free)} free; "
+                                   f"{bytes_text(need)} needed). Nothing was replaced.", errno.ENOSPC)
+    except OSError:                          # only for a better message
+        return None
+    if isinstance(cause, PermissionError) and path.exists():
+        return held(path)
+    return None
+
+
+def folder_writable(folder: PathLike) -> bool:
+    """Can a file be made in `folder`? (Asked by making one: on Windows a folder's permissions
+    aren't in its mode.)"""
+    try:
+        fd, probe = tempfile.mkstemp(dir=folder, prefix=".lbd-check-")
+    except PermissionError:
+        return False
+    except OSError:                          # not "read-only" (e.g. full): say it otherwise
+        return True
+    os.close(fd)
+    try:
+        os.unlink(probe)
+    except OSError:
+        pass
+    return True
+
+
+def room_for_copy(src: PathLike, what: str) -> None:
+    """Refuse (LBDFileError) when the disk beside `src` hasn't room for a whole copy of it:
+    "recovering <name> needs room for a whole copy (<needed>); the disk has <free> free."."""
+    src = Path(src)
+    needed = src.stat().st_size
+    free = shutil.disk_usage(src.absolute().parent).free
+    if free < needed:
+        raise _file_error(f"{what} {src.name} needs room for a whole copy ({bytes_text(needed)}); the disk has "
+                          f"{bytes_text(free)} free.", errno.ENOSPC)
+
+
+def bytes_text(n: float) -> str:
+    """A size in words: "999 bytes", "1.0 kB", "200 kB", "5.5 GB" (powers of 1000)."""
+    units = ("bytes", "kB", "MB", "GB", "TB")
+    k, x = 0, float(n)
+    while x >= 1000 and k < len(units) - 1:
+        x /= 1000
+        k += 1
+    if k == 0:
+        return f"{round(x)} bytes"
+    return f"{x:.1f} {units[k]}" if x < 10 else f"{round(x)} {units[k]}"
 
 
 # ---- network shares -------------------------------------------------------------------------

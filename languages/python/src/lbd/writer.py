@@ -44,6 +44,7 @@ from .io import (
     Dataset,
     Group,
     LBDError,
+    LBDFileError,
     Value,
     __version__,
     _chunk_shape,
@@ -270,7 +271,9 @@ def recover(path: PathLike, keep: bool = False) -> Any:
         program stopped, so it can't be read back (the file is kept as it was); a finished
         file without the mark (nothing to repair).
     LBDFileError
-        Repair refused: a program has the file open ("… is open in <program>; close it there,
+        Not enough room beside the file for a whole copy ("recovering … needs room for a whole
+        copy (…); the disk has … free.", checked before anything is written); the copy couldn't
+        be saved (as `Dataset.save`); repair refused: a program has the file open ("… is open in <program>; close it there,
         then repair it."), or it changed during the repair ("… changed while it was repaired;
         nothing was replaced. Try again.").
     FileNotFoundError
@@ -297,6 +300,8 @@ def recover(path: PathLike, keep: bool = False) -> Any:
     from .io import LBDWarning
 
     src = _writing_path(path)
+    if src.exists():
+        _durable.room_for_copy(src, "recovering")      # before anything is written
     if writing_status(src) == "measuring":
         raise LBDError(f"{src.name} is still being written (its writer holds it); recover it only after "
                        "the measurement stopped")
@@ -369,6 +374,7 @@ def _repair(path: Path, keep: bool) -> Path:
     if not marked(path):
         raise LBDError(f'{path.name} has no HDF5 "open for writing" mark: HDF5 opens it as it is, so there is '
                        "nothing to repair")
+    _durable.room_for_copy(path, "recovering")
     before = _version(path)
     tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}")
     try:
@@ -492,6 +498,10 @@ class Writer:
     LBDError
         `path` doesn't end in `.lbd`; an unknown `mode`; with `"w"`, `path.writing` is being
         measured now.
+    LBDFileError
+        With `"w"`, `path` is read-only (said before the measurement); the `.writing` file
+        can't be made or written: the disk is full, the folder is read-only (the README's
+        words, also from `write`, `flush` and `close`).
     FileExistsError
         With `mode="x"`: `path` or its `.writing` file exists.
 
@@ -530,6 +540,9 @@ class Writer:
                                           'another name, or use mode="w" to replace it')
         else:
             self._check_replaceable()
+            why = _durable.cant_write(path)          # a read-only file: refused before the measurement
+            if why is not None:
+                raise why
         if not (flush_every > 0 and force_every > 0):
             raise LBDError("flush_every and force_every must be positive numbers of seconds")
         folder = path.parent if path.parent.exists() else Path.cwd()
@@ -662,6 +675,11 @@ class Writer:
         except FileExistsError:
             raise FileExistsError(f"{self.writing_path} exists (made meanwhile by another program); "
                                   "lbd.Writer doesn't replace it") from None
+        except OSError as e:                     # a full disk, a read-only folder: in words
+            why = _durable.cant_write(self.writing_path, _needed_bytes(d), e)
+            if why is None:
+                raise
+            raise why from e
         try:
             self._guard = _take_guard(self.writing_path)   # at once: from now on it reads "measuring"
             self._create(f)
@@ -875,8 +893,12 @@ class Writer:
     def _raise_error(self) -> None:
         if self._error is not None:
             e = self._error
-            raise LBDError(f"writing {self.writing_path.name} failed: {e}. What was written before is in "
-                           f"{self.writing_path}; lbd.recover makes it an .lbd file once this Writer is closed") from e
+            then = (f"What was written before is in {self.writing_path}; lbd.recover makes it an .lbd file once this "
+                    "Writer is closed")
+            why = _durable.cant_write(self.writing_path, 0, e) if isinstance(e, OSError) else None
+            if why is not None:                  # a full disk, a read-only folder: in words
+                raise LBDFileError(f"{why} {then}") from e
+            raise LBDError(f"writing {self.writing_path.name} failed: {e}. {then}") from e
 
     # ---- the finish ---------------------------------------------------
 
@@ -944,7 +966,7 @@ class Writer:
                 if time.monotonic() > deadline:
                     who = _who_has_open(self.writing_path)
                     self._state = "stopped"          # complete, but not renamed: lbd.recover finishes it
-                    raise PermissionError(
+                    raise _durable.FileHeld(
                         f"the measurement is complete, but {who or 'another program'} kept {self.writing_path.name} "
                         f"open for {FINISH_WAIT:g} s, so it couldn't be renamed to {target.name}. Close it there, "
                         f"then rename it yourself or use lbd.recover({str(self.writing_path)!r})") from e
@@ -1046,6 +1068,15 @@ class Writer:
 
 
 LIVE_CHUNK_BYTES = 1 << 16     # chunks of a file being written: about 64 kB (it is flushed often)
+
+
+def _needed_bytes(d: Dataset) -> int:
+    """About the bytes a Writer's whole file needs: every value at its full size (a growing axis
+    as it is now), and at least 1 MiB."""
+    n = 2 ** 20
+    for v in d.values.values():
+        n += int(np.prod(v.data.shape, dtype=np.int64)) * np.dtype("uint8" if v.dtype == "bool" else v.dtype).itemsize
+    return n
 
 
 def _growing_dims(d: Dataset, v: Value) -> tuple:

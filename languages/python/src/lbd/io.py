@@ -1279,11 +1279,15 @@ class Dataset:
         LBDError
             Data that can't make a valid file (kept in `name.lbd.rescue`), a value read
             without its data, an invalid `compression`.
+        LBDFileError
+            (an `OSError` and an `LBDError`) the file couldn't be written, in words: "the disk is
+            full (… free; … needed)", the file or its folder "is read-only" (a read-only file is
+            refused before anything is written), or, on Windows, it "is open in <program>"
+            (another program keeps it open, e.g. LBD Viewer reading it, a sync client: `save`
+            waits up to 3 s for it; this one is also a `PermissionError`). Nothing was replaced
+            then.
         OSError
-            File-system problems. On Windows, a file another program keeps open (e.g. LBD Viewer
-            reading it, a sync client) can't be replaced: `save` waits up to 3 s for it, then
-            raises `PermissionError` (also an `LBDFileError`) naming the program. A read-only
-            file or folder: `LBDFileError` saying so, at once. Nothing was replaced then.
+            Other file-system problems.
 
         Warns
         -----
@@ -1334,6 +1338,11 @@ class Dataset:
             ident = new_uuid7()
         elif self.path is not None and not _same_target(self.path, path):
             ident, parent = new_uuid7(), ident        # another file: a new measurement made from this one
+        from . import _durable
+
+        why = _durable.cant_write(path)                # a read-only file: refused before anything is written
+        if why is not None:
+            raise why
         tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}")
         try:
             with h5py.File(tmp, "w") as f:
@@ -1350,6 +1359,13 @@ class Dataset:
             _crash.point("save.tmp_written")
             _replace(tmp, path)
             _crash.point("save.renamed")
+        except OSError as e:
+            if isinstance(e, LBDError):                # LBD's own words (the rename) as they are
+                raise
+            why = _durable.cant_write(path, _data_bytes(self), e)     # a full disk, a read-only folder
+            if why is None:
+                raise
+            raise why from e
         finally:
             if tmp.exists():
                 tmp.unlink()
@@ -1644,6 +1660,11 @@ def _replace(tmp: Path, path: Path) -> None:
     from . import _durable
 
     _durable.replace(tmp, path, wait=REPLACE_WAIT)
+
+
+def _data_bytes(d: "Dataset") -> int:
+    """About the bytes a save of `d` needs on the disk: its values' and axes' data."""
+    return sum(int(getattr(x.data, "nbytes", 0) or 0) for x in [*d.values.values(), *d.axes.values()])
 
 
 def _forced(path: Path) -> None:
