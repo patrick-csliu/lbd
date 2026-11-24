@@ -85,5 +85,40 @@ end
             @test recover(p * ".writing") == p && !isfile(p * ".writing") && !isfile(p * ".live")
             @test LBD.is_this_computer(uppercase(gethostname()) * ".local")
         end
+
+        @testset "B5: mode=\"w\" killed before the finish keeps the old file" begin
+            p = joinpath(dir, "killed.lbd")
+            d = safety_sweep()
+            LBD.save(p, d)
+            before = read(p)
+            ready = p * ".ready"
+            script = """
+                using LBD
+                w = LBD.Writer(ARGS[1]; mode="w", flush_every=60)
+                add_axis!(w, "x", 1:3)
+                add_value!(w, "y"; axes="x")
+                write!(w; x=1, y=4.5)
+                flush(w)
+                write(ARGS[2], "ready")
+                sleep(600)
+                """
+            cmd = `$(Base.julia_cmd()) --startup-file=no --project=$(Base.active_project()) -e $script $p $ready`
+            child = run(pipeline(cmd; stdout=devnull, stderr=devnull); wait=false)
+            try
+                for _ in 1:3000                                   # starting Julia and loading LBD takes a while
+                    (isfile(ready) || !process_running(child)) && break
+                    sleep(0.1)
+                end
+                @test isfile(ready)
+            finally
+                kill(child)
+                wait(child)
+            end
+            @test isfile(p * ".writing")
+            @test read(p) == before                                 # the old file, unchanged
+            @test LBD.load(p)["y"].data == d["y"].data
+            @test writing_status(p) == "stopped"
+            @test LBD.load(p * ".writing"; quiet=true)["y"].data[1] == 4.5
+        end
     end
 end

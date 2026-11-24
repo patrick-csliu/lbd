@@ -31,8 +31,9 @@ end
 ```
 
 `mode`, as for `open`: `"x"` (the default) refuses a name that exists (`name.lbd`, or a
-`name.lbd.writing` left by an earlier measurement); `"w"` replaces them: the finished file, or a
-stopped `.writing` file with its heartbeat `name.lbd.live`, removed when the new file is created.
+`name.lbd.writing` left by an earlier measurement); `"w"` replaces them: a stopped `.writing`
+file with its heartbeat `name.lbd.live` is removed when the new file is created, the finished file
+is replaced only when the new one is finished (until then it stays as it was).
 Even with `"w"`, a file that may be measured now is refused: its writer holds it on this
 computer, or its heartbeat names another computer (or none).
 
@@ -163,10 +164,11 @@ function check_free(path, writing, mode)
         "from here. Remove it on $there, or by hand once you know it stopped."))
 end
 
-# Remove what mode "w" replaces: the finished file, a stopped `.writing` file and its heartbeat.
+# Remove what mode "w" replaces at the start: a stopped `.writing` file and its heartbeat. The
+# finished file stays until the new one replaces it at the finish.
 function remove_replaced(w::Writer)
     check_free(w.path, w.writing_path, "w")
-    for p in (w.path, w.writing_path, live_path(w.writing_path), live_path(w.writing_path) * ".tmp")
+    for p in (w.writing_path, live_path(w.writing_path), live_path(w.writing_path) * ".tmp")
         deadline = time() + REPLACE_WAIT
         while ispath(p)
             try
@@ -566,12 +568,13 @@ function Base.close(w::Writer; stopped::Bool=false)
         @warn "$(basename(w.path)): $(join(missing_masks, ", ")) not measured everywhere; the points not measured are " *
               "marked in the file (close(w; stopped=true) says the measurement was stopped on purpose)"
     end
-    target = free_name(w.path)
+    target = w.mode == "w" ? w.path : free_name(w.path)     # "w": replaced now; the old file stayed until here
     target == w.path || @warn "$(basename(w.path)) was made by someone else while measuring; the measurement is saved as $(basename(target))"
     deadline = time() + FINISH_WAIT
     while true
         try
-            mv(w.writing_path, target)
+            # in one step: mv(...; force=true) would remove the old file first
+            w.mode == "w" ? Base.Filesystem.rename(w.writing_path, target) : mv(w.writing_path, target)
             break
         catch e
             e isa Base.IOError || rethrow()

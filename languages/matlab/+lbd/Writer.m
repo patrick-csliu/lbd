@@ -26,9 +26,10 @@ classdef Writer < handle
     %   end
     %
     %   Mode, as for fopen: "x" (the default) refuses a name that exists ("sweep.lbd", or a
-    %   "sweep.lbd.writing" left by an earlier measurement); "w" replaces them: the finished
-    %   file, or a stopped .writing file with its heartbeat "sweep.lbd.live", removed when the
-    %   new file is created. Even with "w", a file that may be measured now is refused: its
+    %   "sweep.lbd.writing" left by an earlier measurement); "w" replaces them: a stopped
+    %   .writing file with its heartbeat "sweep.lbd.live" is removed when the new file is
+    %   created, the finished file is replaced only when the new one is finished (until then it
+    %   stays as it was). Even with "w", a file that may be measured now is refused: its
     %   writer holds it on this computer, or its heartbeat names another computer (or none).
     %
     %   w = lbd.Writer("sweep.lbd", "Mode", "w");     % or Mode="w"
@@ -304,13 +305,17 @@ classdef Writer < handle
                     'in the file (close(Stopped=true) says the measurement was stopped on purpose)'], ...
                     obj.Path, strjoin(missing, ", "));
             end
-            target = lbd_free_name(obj.Path);
-            if target ~= obj.Path
-                warning('lbd:exists', '%s was made by someone else while measuring; the measurement is saved as %s', ...
-                    obj.Path, target);
+            if obj.Mode == "w"
+                target = obj.Path;              % replaced now, in one step: the old file stayed until here
+            else
+                target = lbd_free_name(obj.Path);
+                if target ~= obj.Path
+                    warning('lbd:exists', '%s was made by someone else while measuring; the measurement is saved as %s', ...
+                        obj.Path, target);
+                end
             end
             started = tic;
-            while ~java.io.File(char(obj.WritingPath)).renameTo(java.io.File(char(target)))
+            while ~obj.renameTo(target)
                 if toc(started) > obj.FinishWait
                     obj.State = "stopped";
                     who = lbd_who_has_open(obj.WritingPath);
@@ -424,10 +429,11 @@ classdef Writer < handle
         end
 
         function removeReplaced(obj)
-            % Remove what Mode "w" replaces: the finished file, a stopped .writing file, its heartbeat.
+            % Remove what Mode "w" replaces at the start: a stopped .writing file and its
+            % heartbeat. The finished file stays until the new one replaces it at the finish.
             obj.checkFree("w");
             beat = obj.Path + ".live";
-            for p = [obj.Path obj.WritingPath beat beat + ".tmp"]
+            for p = [obj.WritingPath beat beat + ".tmp"]
                 started = tic;
                 while isfile(p)
                     state = warning('off', 'MATLAB:DELETE:Permission');
@@ -446,6 +452,15 @@ classdef Writer < handle
                         pause(0.05);
                     end
                 end
+            end
+        end
+
+        function ok = renameTo(obj, target)
+            % The finished .writing file renamed to TARGET: Mode "w" replaces a file there.
+            if obj.Mode == "w"
+                ok = movefile(obj.WritingPath, target, 'f');
+            else
+                ok = java.io.File(char(obj.WritingPath)).renameTo(java.io.File(char(target)));
             end
         end
 

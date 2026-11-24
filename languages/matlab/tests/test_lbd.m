@@ -839,9 +839,10 @@ tc.verifyError(@() lbd.Writer(p, "Mode", "a"), 'lbd:invalid');
 w = lbd.Writer(p, "Mode", "w", "FlushEvery", 60);
 w.addAxis("x", 1:2);
 w.addValue("z", [], "x");
-tc.verifyTrue(isfile(p));                          % replaced only when the new file is made
+tc.verifyTrue(isfile(p));
 w.write(x=1, z=7);
-tc.verifyFalse(isfile(p));
+tc.verifyTrue(isfile(p) && isfile(p + ".writing"));   % replaced only at the finish (plan 24, B5)
+tc.verifyEqual(lbd.load(p).Values.y.Data(1), 1.5);
 w.write(x=2, z=8);
 tc.verifyEqual(w.close(), p);
 r = lbd.load(p);
@@ -1560,4 +1561,51 @@ w.addAxis("x", 1);
 w.addValue("z", [], "x");
 w.write(x=1, z=3);
 tc.verifyEqual(w.close(), q);
+end
+
+function testModeWKilledBeforeTheFinishKeepsTheOldFile(tc)
+% B5 (plan 24, decision 9): Mode="w" keeps the old name.lbd until the finish replaces it. A
+% MATLAB stopped dead while measuring (its process halted, as by a kill) leaves it as it was,
+% beside the new .writing file.
+p = fullfile(tc.TestData.dir, "killed.lbd");
+d = makeSweep();
+d.save(p);
+before = fileBytes(p);
+child = ['addpath(getenv(''LBD_TEST_LANG'')); ' ...
+    'w = lbd.Writer(getenv(''LBD_TEST_FILE''), Mode=''w'', FlushEvery=60); ' ...
+    'w.addAxis(''x'', 1:3); w.addValue(''y'', [], ''x''); w.write(x=1, y=4.5); w.flush(); ' ...
+    'java.lang.Runtime.getRuntime().halt(3);'];
+exitCode = runMatlab(tc, child, struct('LBD_TEST_LANG', fullfile(fileparts(mfilename('fullpath')), '..'), ...
+    'LBD_TEST_FILE', p));
+tc.verifyNotEqual(exitCode, 0);                     % halted, not finished
+tc.verifyTrue(isfile(p + ".writing"));
+tc.verifyEqual(fileBytes(p), before);                % the old file, unchanged
+tc.verifyEqual(lbd.load(p).Values.S21.Data, d.Values.S21.Data);
+tc.verifyEqual(lbd.writingStatus(p), "stopped");
+r = tc.verifyWarning(@() lbd.load(p + ".writing"), 'lbd:writing');
+tc.verifyEqual(r.Values.y.Data(1), 4.5);
+end
+
+function b = fileBytes(path)
+fid = fopen(path, 'r');
+b = fread(fid, Inf, '*uint8');
+fclose(fid);
+end
+
+function exitCode = runMatlab(tc, code, env)
+% Run CODE in another MATLAB (matlab -batch) with the environment variables ENV; its exit code.
+% Its output goes to a log in the test folder, shown when it fails to end.
+pb = java.lang.ProcessBuilder({fullfile(matlabroot, 'bin', 'matlab'), '-batch', code});
+for name = string(fieldnames(env))'
+    pb.environment().put(char(name), char(env.(name)));
+end
+log = fullfile(tc.TestData.dir, "child-" + string(feature('getpid')) + ".log");
+pb.redirectErrorStream(true);
+pb.redirectOutput(java.io.File(char(log)));
+proc = pb.start();
+stop = onCleanup(@() proc.destroy());
+if ~proc.waitFor(600, java.util.concurrent.TimeUnit.SECONDS)
+    tc.assertFail("the other MATLAB didn't end in 10 minutes: " + fileread(log));
+end
+exitCode = proc.exitValue();
 end

@@ -307,9 +307,10 @@ Reads everything except value data. It is the same as `LBD.load(path; values=Str
 ## Writing while measuring: replacing a file, recovering
 
 `LBD.Writer` refuses a name that exists, as `open(path, "x")` would: `name.lbd`, or a
-`name.lbd.writing` left by an earlier measurement. `mode="w"` replaces them instead: the
-finished file, or a stopped `.writing` file with its heartbeat `name.lbd.live`, removed when the
-new file is created (at the first `write!`). Even with `mode="w"` a file that may be measured
+`name.lbd.writing` left by an earlier measurement. `mode="w"` replaces them instead: a stopped
+`.writing` file with its heartbeat `name.lbd.live` is removed when the new file is created (at
+the first `write!`); the finished `name.lbd` stays as it was until the new measurement finishes and
+replaces it, so a crash or a kill before that leaves the old file whole. Even with `mode="w"` a file that may be measured
 now is refused, with an `LBDError` saying so: its writer holds it on this computer, or its
 heartbeat names another computer, or none ("… may be measured now on LAB-PC; it is never
 replaced from here").

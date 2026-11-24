@@ -391,6 +391,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   makes `name (recovered).lbd` and keeps the `.writing` file, saying why; `mode="w"` refuses
   ("… may be measured now on LAB-PC; it is never replaced from here"). Only this computer's own
   stopped heartbeat lets them remove it, as before.
+- **MATLAB and Julia: `mode="w"` keeps the old file until the finish** (MATLAB `"Mode", "w"`):
+  the old `name.lbd` is no longer removed at the start; the finished measurement replaces it in
+  one step, as in Python. A crash or a kill while measuring leaves the old file as it was, beside
+  the `.writing` file.
 
 **Library search, GitHub style** (plan 22)
 

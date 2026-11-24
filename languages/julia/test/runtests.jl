@@ -922,9 +922,10 @@ end
         w = LBD.Writer(p; mode="w", flush_every=60)
         add_axis!(w, "x", 1:2)
         add_value!(w, "z"; axes="x")
-        @test isfile(p)                                  # replaced only when the new file is made
+        @test isfile(p)
         write!(w; x=1, z=7.0)
-        @test !isfile(p)
+        @test isfile(p) && isfile(p * ".writing")         # replaced only at the finish (plan 24, B5)
+        @test LBD.load(p)["y"].data[1] == 1.5
         write!(w; x=2, z=8.0)
         @test close(w) == p && LBD.load(p)["z"].data == [7.0, 8.0] && !haskey(LBD.load(p).values, "y")
         # "w" over a stopped .writing file with its heartbeat
