@@ -2153,6 +2153,11 @@ def _open(path: Path, mode: str, swmr: bool = False) -> h5py.File:
         raise FileNotFoundError(f"no such file: {path}")
     if path.is_dir():
         raise LBDError(f"{path} is a folder, not an LBD file")
+    if mode != "r":                     # a change in place: a read-only file says so, before HDF5 is asked
+        from . import _durable
+        why = _durable.cant_write(path)
+        if why is not None:
+            raise why
     try:
         if swmr:                        # a file being written (spec §7): never lock it
             return h5py.File(path, "r", libver="latest", swmr=True, locking=False)

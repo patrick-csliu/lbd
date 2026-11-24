@@ -25,16 +25,6 @@ import pytest
 from together_helpers import ALL, Y, need, output, ran, run, writer_file
 
 WORDS = "couldn't write f.lbd: it is read-only. Nothing was replaced."
-# Product bug (plan 24, found by lane E): an in-place change of a read-only file (set_labels,
-# open "r+") doesn't say "read-only" in any language. Python says "another program holds it, or
-# this user may not read it (permission denied). Try again once it is released" (wrong: nobody
-# holds it, and trying again never helps); MATLAB and Julia pass on HDF5's own "unable to
-# open/access" error. The file itself is kept whole. A save over it says the words.
-IN_PLACE_BUG = pytest.mark.xfail(strict=True, reason="an in-place change of a read-only file doesn't say "
-                                 "'it is read-only' (Python: 'another program holds it'; MATLAB, Julia: HDF5's error)")
-STEPS = ["save", pytest.param("edit", marks=IN_PLACE_BUG), pytest.param("edit_open", marks=IN_PLACE_BUG)]
-
-
 STEP_IDS = ["save", "edit", "edit_open"]
 
 
@@ -74,7 +64,7 @@ def test_a_read_only_file_is_kept_whole(refused, lang, step):
     assert after == ["f.lbd"]                                      # no copy, no temporary file left
 
 
-@pytest.mark.parametrize("step", STEPS)
+@pytest.mark.parametrize("step", STEP_IDS)
 @pytest.mark.parametrize("lang", ALL)
 def test_a_read_only_file_is_refused_with_the_words(refused, lang, step):
     need(lang)

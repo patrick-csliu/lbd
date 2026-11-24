@@ -186,6 +186,8 @@ function edit_labels(change, path::AbstractString, what)
     isfile(path) || throw(LBDError("no such file: $path"))
     why = marked_error(path)                   # skipped, naming the repair (spec §7.1)
     why === nothing || throw(why)
+    read_only = cant_write(path, 0, nothing)   # a read-only file says so, before HDF5 is asked
+    read_only === nothing || throw(read_only)
     l = h5open(path, "r+") do f
         crash_point("edit.opened")
         attr_str(f, "lbd_format") == "LBD" || throw(LBDError("$(basename(path)) is not an LBD file (missing lbd_format=\"LBD\")"))

@@ -21,6 +21,8 @@ classdef (Hidden) LazySource < handle
             if ~obj.Writing
                 try
                     if obj.Mode == "r+"
+                        readOnly = lbd_cant_write(obj.Path, 0, []);   % said before HDF5 is asked
+                        if ~isempty(readOnly), throw(readOnly); end
                         obj.Fid = H5F.open(obj.Path, 'H5F_ACC_RDWR', 'H5P_DEFAULT');
                         lbd_crash_point("edit.opened");
                     else

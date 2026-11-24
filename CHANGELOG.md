@@ -822,6 +822,11 @@ MATLAB and Julia:
 
 **File safety on one computer** (plan 24)
 
+- **Changing a read-only file in place says it is read-only** (every language): `set_labels`
+  and saving a file opened with `open(..., "r+")` say "couldn't write f.lbd: it is read-only.
+  Nothing was replaced." before the file is opened. Before, Python said another program held the
+  file and to try again, and MATLAB and Julia passed on HDF5's own error. The file was always
+  kept whole.
 - **A new file is on the disk before it replaces the old one** (Python): `save`, the Writer's
   finish, `recover`, the measurement's heartbeat, style presets and CSV saves force the new file
   to the disk (`fsync`; on macOS `F_FULLFSYNC`) before renaming it over the old one, and the folder

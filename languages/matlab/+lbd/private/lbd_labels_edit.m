@@ -17,6 +17,8 @@ end
 if lbd_superblock("marked", path)       % skipped, naming the repair (spec 7.1)
     throw(lbd_marked_error(path));
 end
+readOnly = lbd_cant_write(path, 0, []);     % a read-only file says so, before HDF5 is asked
+if ~isempty(readOnly), throw(readOnly); end
 fid = H5F.open(path, 'H5F_ACC_RDWR', 'H5P_DEFAULT');
 closer = onCleanup(@() H5F.close(fid));
 lbd_crash_point("edit.opened");

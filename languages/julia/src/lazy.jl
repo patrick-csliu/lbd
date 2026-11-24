@@ -18,6 +18,10 @@ end
 
 function LazySource(path::AbstractString, mode::AbstractString)
     writing = endswith(lowercase(path), ".writing")
+    if !writing && mode == "r+"                   # a read-only file says so, before HDF5 is asked
+        read_only = cant_write(path, 0, nothing)
+        read_only === nothing || throw(read_only)
+    end
     file = writing ? nothing : try
         h5open(path, mode == "r+" ? "r+" : "r")
     catch
