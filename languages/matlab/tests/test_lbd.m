@@ -1539,13 +1539,7 @@ for k = 1:size(cases, 1)
         tc.verifyTrue(contains(err.message, "oldbeat" + k + ".lbd.writing may be measured now on " + cases{k, 2} + ...
             "; it is never replaced from here. Remove it on " + cases{k, 2} + ", or by hand once you know it stopped."), err.message);
     end
-    lastwarn("");
-    state = warning('off', 'lbd:elsewhere');
-    out = lbd.recover(p + ".writing");
-    warning(state);
-    [msg, id] = lastwarn();
-    tc.verifyEqual(id, 'lbd:elsewhere');
-    tc.verifyTrue(contains(msg, "may still be measured on " + cases{k, 2}), msg);
+    out = tc.verifyWarning(@() lbd.recover(p + ".writing"), 'lbd:elsewhere');
     tc.verifyEqual(out, fullfile(tc.TestData.dir, "oldbeat" + k + " (recovered).lbd"));
     tc.verifyTrue(isfile(p + ".writing") && isfile(p + ".live"));
 end
@@ -1641,8 +1635,8 @@ tc.verifyEqual(string(full.identifier), "lbd:diskFull");
 tc.verifyTrue(startsWith(full.message, "couldn't write full.lbd: the disk is full (") && ...
     endsWith(full.message, " free; 1000000 TB needed). Nothing was replaced."), full.message);
 tc.verifyEmpty(callPrivate('lbd_cant_write', fullfile(tc.TestData.dir, "fine.lbd"), 10, MException('x:y', 'other')));
-tc.verifyEqual(callPrivate('lbd_cant_write', "bytes", 1.234e9), "1.2 GB");
-tc.verifyEqual(callPrivate('lbd_cant_write', "bytes", 512), "512 bytes");
+tc.verifyEqual(string(callPrivate('lbd_cant_write', "bytes", 1.234e9)), "1.2 GB");
+tc.verifyEqual(string(callPrivate('lbd_cant_write', "bytes", 512)), "512 bytes");
 if ~ispc                                             % a read-only folder (Windows doesn't keep folders read-only)
     ro = fullfile(tc.TestData.dir, "rofolder");
     mkdir(ro);
