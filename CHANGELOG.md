@@ -667,6 +667,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   different, so at a border a PNG or PDF export (and `lp.save`) could show 0, −2.5 … −12.5 where the
   Figure page showed 0, −2 … −14. Now the ticks are worked out once, as on the screen, and every
   format uses them.
+- **A long annotation text no longer squeezes the plot; corner tick labels don't collide**
+  (F-1226): the layout made room for annotation texts, so a long arrow text running off the
+  right turned a map into a thin strip. Now annotation texts take no room: a text that runs off
+  the figure is cut there, and a note names it. Where the first tick labels of the two axes run
+  into each other in the corner, the vertical axis' one is left out.
 - **A legend at best over the data gets a background** (F-1420): a legend without a frame at
   location best had the curves running through its texts when no free place was left. Now, when
   more than 5 % of the curves' points are under it, it gets a background in the plot's colour (no

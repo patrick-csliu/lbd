@@ -26,6 +26,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 import matplotlib
 import matplotlib.colors as mcolors
 import numpy as np
+from matplotlib.artist import Artist
 from matplotlib.cm import ScalarMappable
 from matplotlib.figure import Figure
 
@@ -1896,7 +1897,48 @@ def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
     _calls(fig, ax, d, [c for c in calls if c.get("on", "axes") == "legend"], [])
     _plain_bad_math(fig)
     _check_title_width(fig, ax)
+    if getattr(ax, "name", "") != "3d":
+        _TextsInTheFigure(ax, getattr(fig, "_lbd_call_texts", []))
     return fig, ax
+
+
+class _TextsInTheFigure(Artist):
+    """At each drawing, once the layout is made and before the axes draw their ticks (F-1226):
+    the first tick label of the vertical axis is hidden where it runs into the first one of the
+    horizontal axis in the corner they share, and an annotation text that runs off the figure
+    (annotation texts take no room in the layout, so a long one can't squeeze the plot) is noted
+    once: it is cut off there."""
+
+    def __init__(self, ax, texts: List[Tuple[int, str, Any]]):
+        super().__init__()
+        self.texts, self.hidden, self.said = texts, None, set()
+        self.set_zorder(-3)
+        self.set_in_layout(False)
+        ax.add_artist(self)
+
+    def draw(self, renderer) -> None:
+        ax = self.axes
+        if self.hidden is not None:
+            self.hidden.set_visible(True)
+            self.hidden = None
+        firsts = []
+        for axis in (ax.xaxis, ax.yaxis):
+            shown = [t for t in axis._update_ticks() if t.label1.get_visible() and t.label1.get_text()]
+            firsts.append(min(shown, key=lambda t: t.get_loc()) if shown else None)
+        if all(firsts):
+            xbox, ybox = (t.label1.get_window_extent(renderer) for t in firsts)
+            if xbox.overlaps(ybox):
+                firsts[1].label1.set_visible(False)
+                self.hidden = firsts[1].label1
+        page = self.get_figure(root=True).bbox
+        for i, name, t in self.texts:
+            if i in self.said or not t.get_visible() or not t.get_text():
+                continue
+            box = t.get_window_extent(renderer)
+            if box.x0 < page.x0 - 0.5 or box.x1 > page.x1 + 0.5 or box.y0 < page.y0 - 0.5 or box.y1 > page.y1 + 0.5:
+                self.said.add(i)
+                _warn(f"annotations[{i}] ({name}): its text runs off the figure, so it is cut off there: shorten it, "
+                      "or place it further inside", RenderWarning)
 
 
 def math_problem(text: str) -> Optional[str]:
@@ -2016,7 +2058,13 @@ def _calls(fig, ax, d, items: List[Dict[str, Any]], auto_axes: List[Tuple[str, s
     for item in items:
         i = item.get("_index", 0)
         before = set(ax.patches) | set(ax.collections) | set(ax.lines)
+        texts_before = set(ax.texts)
         _call_one(fig, ax, item, i, factors, style, saved)
+        for t in ax.texts:                                # a long text doesn't squeeze the plot (F-1226)
+            if t not in texts_before:
+                t.set_in_layout(False)
+                if fig is not None:
+                    fig.__dict__.setdefault("_lbd_call_texts", []).append((i, _call_name(item), t))
         flat = [a for a in (set(ax.patches) | set(ax.collections) | set(ax.lines)) - before
                 if not hasattr(a, "do_3d_projection")]
         if ax.name == "3d" and flat:                     # matplotlib fails on them, or draws them flat (F-214)

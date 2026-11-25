@@ -264,7 +264,9 @@ def test_a_log_axis_without_positive_values_gets_one_note_in_lbds_words(tmp_path
 
 
 def test_a_layout_that_cannot_be_made_is_said_in_lbds_words(tmp_path):
-    spec = {"kind": "heatmap", "annotations": [{"mark": "text", "x": 1, "y": 1, "text": "x", "fontsize": 2000}]}
+    # (an annotation's text takes no room in the layout since plan 26, F-1226: an axis label does)
+    spec = {"kind": "heatmap", "annotations": [{"on": "xaxis", "method": "set_tick_params",
+                                                "kwargs": {"labelsize": 2000}}]}
     notes = _notes(tmp_path, mock_values.uneven_map(True), spec)
     assert not [n for n in notes if "UserWarning" in n], notes
     assert len([n for n in notes if "too small" in n]) == 1, notes

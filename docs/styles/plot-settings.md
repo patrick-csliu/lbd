@@ -116,6 +116,8 @@ Rules:
   another prefix. Marks (above) don't have this problem: they are in the data's own unit.
 - **Text in a corner**, independent of the data: use `annotate` with
   `"xycoords": "axes fraction"` (0–1 across the plot), as in the last entry above.
+- **Texts take no room in the layout**: the plot keeps its size whatever an annotation's text is.
+  A text that runs off the figure is cut off there, and a note names the annotation.
 - **Only JSON values** can be passed: numbers, text, lists, objects, `true`/`false`/`null`.
   Python objects such as `transform=ax.transAxes` can't; use the `…coords` options of
   `annotate` instead.

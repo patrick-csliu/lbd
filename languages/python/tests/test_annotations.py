@@ -257,6 +257,48 @@ def test_the_docs_name_every_call_that_a_plot_setting_does():
             assert f"`{m}`" in rule, m
 
 
+def a_map():
+    d = lbd.Dataset("map")
+    d.add_axis("flux", np.linspace(-1, 1, 21), label="Flux")
+    d.add_axis("freq", np.linspace(4e9, 6e9, 31), unit="Hz", label="Frequency")
+    d.add_value("amp", np.random.default_rng(5).uniform(size=(21, 31)) * 1e-3, axes=["flux", "freq"], unit="V")
+    return d
+
+
+def plot_width(fig, tmp_path):
+    lp.save(fig, tmp_path / "f.svg", style=lp.Style())
+    return fig.axes[0].get_position().width
+
+
+def test_a_long_annotation_text_doesnt_squeeze_the_plot_and_is_noted(tmp_path):
+    """Plan 26, F-1226: constrained layout made room for text running off the right, so the map
+    became a thin strip; now the text takes no room, and a note says it is cut off."""
+    spec = dict(x="freq", y="flux", style=lp.Style())
+    plain = plot_width(lp.plot(a_map(), "heatmap", "amp", **spec), tmp_path)
+    arrow = [{"mark": "arrow", "x": 5e9, "y": 0.0, "text_x": 5.9e9, "text_y": 0.5,
+              "text": "peak 500 mV (5 GHz, flux -0.5) and a long remark"}]
+    fig = lp.plot(a_map(), "heatmap", "amp", annotations=arrow, **spec)
+    with pytest.warns(RenderWarning, match=r"annotations\[0\] \(arrow\): its text runs off the figure"):
+        width = plot_width(fig, tmp_path)
+    assert width == pytest.approx(plain, rel=1e-6)
+
+
+def test_the_corner_tick_labels_dont_run_into_each_other(tmp_path):
+    d = lbd.Dataset("corner")
+    f = np.linspace(4.99e9, 5.01e9, 101)
+    d.add_axis("freq", f, unit="Hz", label="Frequency")
+    d.add_value("p", np.linspace(-60, 0, 101), axes="freq", unit="dBm", label="Power")
+    fig = lp.plot(d, "curve", "p", limits={"y": [-60, 0]}, style={"figure": {"font": {"size_pt": 14}}})
+    lp.save(fig, tmp_path / "f.svg", style={"figure": {"font": {"size_pt": 14}}})
+    renderer = fig.canvas.get_renderer()
+    ax = fig.axes[0]
+    labels = [t for t in ax.get_xticklabels() + ax.get_yticklabels() if t.get_visible() and t.get_text()]
+    boxes = [t.get_window_extent(renderer) for t in labels]
+    for i, a in enumerate(boxes):
+        for b in boxes[i + 1:]:
+            assert not a.overlaps(b)
+
+
 def test_the_marks_table_has_one_row_per_mark():
     from lbd.plot.render import MARKS
 
