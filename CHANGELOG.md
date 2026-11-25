@@ -12,6 +12,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **Save trace as .lbd on one curve without a slider** proposes "… – a.lbd" (the value's name),
   not "… – .lbd", and titles the new file the same way (F-1306); **Save cut on a scatter** (only
   scripts can ask) is refused with a plain message instead of a 500 (F-1307).
+- **Contrast's Auto leaves out exactly 0.5 % of the cells at each end, by count** (F-1504): with
+  exactly 0.5 % outliers it kept the last one, and the main cloud got a quarter of the colours.
 
 **Changes to how things behave** (read these when upgrading)
 

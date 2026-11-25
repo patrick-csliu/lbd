@@ -421,6 +421,26 @@ def test_a_trace_without_a_slider_is_named_after_its_value(client, data_dir):
     assert lbd.load(suggested).title == "curve – a"
 
 
+def test_contrast_auto_leaves_out_exactly_half_a_percent(client, data_dir):
+    """F-1504: with exactly 0.5 % outliers, Auto started at the last outlier's fine bin (−23.5 for
+    a cloud from −3.7): leaving out 0.5 % by count starts at the 51st of 10 000 cells."""
+    rng = np.random.default_rng(3)
+    z = rng.normal(size=10_000)
+    z = np.clip(z, -3.5, 3.5)
+    z[:50] = np.linspace(-30, -6, 50)                            # exactly 50 cells far below
+    d = lbd.Dataset()
+    d.add_axis("y", np.arange(100.0))
+    d.add_axis("x", np.arange(100.0))
+    d.add_value("z", z.reshape(100, 100), axes=["y", "x"])
+    d.save(data_dir / "outliers.lbd")
+    o = open_view(client, data_dir / "outliers.lbd", spec={"kind": "heatmap", "x": "x", "y": "y"})
+    h = client.post(f"/api/explore/{o['session']}/histogram", json={"settings": {}}).json()
+    ordered = np.sort(z)
+    assert h["auto"][0] == pytest.approx(ordered[50], abs=0.01)   # the 51st cell: the outliers left out
+    assert h["auto"][1] == pytest.approx(ordered[-51], abs=0.01)
+    assert h["lowest"] == pytest.approx(-30)
+
+
 def test_save_cut_on_a_scatter_is_refused_plainly(client, data_dir):
     """F-1307: a 500 ("'ScatterModel' object has no attribute 'lines'") on a scatter."""
     o = open_view(client, data_dir / "curve.lbd", spec={"kind": "scatter", "values": ["a", "b"]})

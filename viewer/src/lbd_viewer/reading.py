@@ -742,10 +742,12 @@ def histogram(s: "ExploreSession", bins: int = HIST_BINS) -> Dict[str, Any]:
         lo, hi = lo - 0.5, hi + 0.5
     fine = 64 * bins                                  # percentiles from a fine histogram: one pass
     counts, _ = np.histogram(t, bins=fine, range=(lo, hi))
-    cum = np.cumsum(counts) / counts.sum()
-    step = (hi - lo) / fine
-    auto = [lo + step * int(np.searchsorted(cum, q / 100)) for q in AUTO_RANGE]
-    auto[1] = min(auto[1] + step, hi)
+    # Auto: 0.5 % of the cells left out at each end, by count (F-1504: a fine bin's edge kept the
+    # last outlier when exactly 0.5 % were outliers): the cell after the ceil(0.005 n)-th from each end
+    n = t.size
+    k = min(int(np.ceil(AUTO_RANGE[0] / 100 * n)), (n - 1) // 2)
+    ends = np.partition(t, (k, n - 1 - k))
+    auto = [float(ends[k]), float(ends[n - 1 - k])]
     back = (lambda a: 10 ** np.asarray(a)) if log else (lambda a: np.asarray(a))
     out = {"edges": [float(e) for e in back(np.linspace(lo, hi, bins + 1))],
            "counts": [int(c) for c in counts.reshape(bins, 64).sum(axis=1)],
