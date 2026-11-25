@@ -193,3 +193,26 @@ def test_question_mark_on_a_3d_plot(viewer, cfg, new_page):
     frames(page, lambda: explore(page).get_by_label("Plot type").select_option("bars3d"))
     plot(page).press("?")
     expect(page.get_by_role("dialog", name="Mouse and keys").or_(explore(page).locator(".explore-help"))).to_be_visible()
+
+
+def test_a_refused_panel_keeps_the_controls_that_fix_it(viewer, cfg, new_page):
+    """F-1516: three values of three units as curves (refused: a panel shows two units): the side
+    panel had only "can't be shown here", so the third value couldn't be unticked."""
+    cfg.set_explore({"new_panels": 1})
+    d = lbd.Dataset(title="Three units")
+    d.add_axis("t", np.linspace(0, 1, 30), unit="s")
+    for name, unit in (("f", "Hz"), ("d", "mm"), ("q", "V*s")):
+        d.add_value(name, np.linspace(1, 2, 30), axes="t", unit=unit)
+    d.save(viewer.data / "three.lbd")
+    r = httpx.put(f"http://127.0.0.1:{viewer.port}/api/explore/remembered", headers={"X-LBD-Token": viewer.state.token},
+                  json={"path": str(viewer.data / "three.lbd"), "state": {"version": 2, "panels": [{"spec": {"kind": "curve", "values": ["f", "d", "q"]}}], "active": 0}},
+                  timeout=15)
+    r.raise_for_status()
+    page = new_page("Explore")
+    row(page, "three.lbd").dblclick()
+    controls = explore(page).locator(".explore-controls")
+    expect(controls.get_by_role("alert")).to_contain_text("This plot can't be shown")
+    expect(controls.get_by_role("alert")).to_contain_text("unit")
+    frames(page, lambda: controls.get_by_role("checkbox", name=re.compile("^q")).click())
+    expect(explore(page).locator(".explore-error")).to_have_count(0)
+    expect(controls.get_by_role("alert")).to_have_count(0)

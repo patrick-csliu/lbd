@@ -8,6 +8,7 @@ import { onLabelsChanged } from "./labelEvents";
 import type { LabelChanges, LibraryFacets, LibraryRow } from "./api";
 import { needsRepair, RepairButton } from "./repair";
 import { api, CursorRead, isLive, LIVE_FIGURE_TIP, CursorsAnswer, ExploreFrameMeta, ExploreOpen, FileInfo, OpsInfo, PlotSpec, ReduceStat, SyncKeys } from "./api";
+import { PlotKindSelect } from "./PlotKindSelect";
 import Operations, { notApplied, numberSettings, OP_NAMES } from "./Operations";
 import Contrast from "./Contrast";
 import CursorPanel, { OtherPanel } from "./CursorPanel";
@@ -1165,6 +1166,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
               heading={several ? `Panel ${rec.active + 1}: ${titleOf(act)}` : null}
               info={info}
               resolved={resolved}
+              asked={act.spec}
               settings={act.settings}
               stat={act.stat}
               onStat={actApi.onStat}
@@ -1398,6 +1400,8 @@ interface ControlsProps {
   crange?: ExploreFrameMeta["crange"];
   info: FileInfo;
   resolved: ExploreOpen | null;
+  /** What the panel asks for (its own plot settings): what the controls show when it was refused. */
+  asked: PlotSpec;
   settings: ViewSettings;
   updateSpec: (patch: PlotSpec) => void;
   updateSettings: (patch: ViewSettings) => void;
@@ -1500,13 +1504,41 @@ function Section({ name, title, badge, open, onToggle, children }: { name: strin
   );
 }
 
-function ExploreControls({ heading, info, resolved, settings, updateSpec, updateSettings, children, contrast, listOpen, onListOpen, opsInfo, calculate, onValueMenu, stat, onStat, failed, onOpenInFigure, crange, angle, setAngle, sidesOn }: ControlsProps) {
+function ExploreControls({ heading, info, resolved, asked, settings, updateSpec, updateSettings, children, contrast, listOpen, onListOpen, opsInfo, calculate, onValueMenu, stat, onStat, failed, onOpenInFigure, crange, angle, setAngle, sidesOn }: ControlsProps) {
   const [sections, setSection] = useSections();
   if (!resolved)
     return failed ? (
+      // the controls that can fix it stay (F-1516): the reason in view, the values and the plot
+      // type of what was asked; the rest comes back once a plot is shown
       <div className="controls">
         {heading && <h2 className="panel-heading">{heading}</h2>}
-        <p className="small">This plot can't be shown here: see the panel.</p>
+        <div className="error-box small" role="alert">
+          <strong>This plot can't be shown:</strong> {failed.charAt(0).toUpperCase() + failed.slice(1)}
+        </div>
+        <label className="field">
+          <span>Plot type</span>
+          <PlotKindSelect path={info.path} value={asked.kind ?? ""} first={asked.values?.[0]} page="explore" onChoose={(k) => updateSpec({ kind: k })} />
+        </label>
+        <fieldset className="field">
+          <legend>Values</legend>
+          {info.values
+            .filter((v) => v.shape.length > 0)
+            .map((v) => {
+              const on = (asked.values ?? []).includes(v.name);
+              return (
+                <label key={v.name} className="check">
+                  <input
+                    type="checkbox"
+                    checked={on}
+                    disabled={on && (asked.values ?? []).length === 1}
+                    onChange={(e) => updateSpec({ values: e.target.checked ? [...(asked.values ?? []), v.name] : (asked.values ?? []).filter((n) => n !== v.name) })}
+                  />
+                  {v.label || v.name}
+                  {v.unit ? ` (${unitText(v.unit)})` : ""}
+                </label>
+              );
+            })}
+        </fieldset>
         <button onClick={onOpenInFigure} disabled={isLive(info.path)} title={isLive(info.path) ? LIVE_FIGURE_TIP : undefined}>
           Open in Figure
         </button>

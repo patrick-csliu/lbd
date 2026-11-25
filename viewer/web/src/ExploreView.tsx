@@ -1097,6 +1097,7 @@ export default function ExploreView({
   const [opens, setOpens] = useState(0); // a session opened: plot settings changed meanwhile are sent then
   const [openKey, setOpenKey] = useState(0); // open the file again (a new version the session can't add itself)
   const openedVersion = useRef<string | null>(null); // the file's version the session holds
+  const openFailed = useRef(false); // the last opening was refused: other plot settings open it again
   const haveSize = !!size && size.w >= 50 && size.h >= 50;
   const tooSmall = !!size && !haveSize; // measured, and less than a plot needs: said, not "Opening…" for ever (F-1510)
   useEffect(() => {
@@ -1160,6 +1161,7 @@ export default function ExploreView({
             if (q) setAsk(q);
             else setError(msg);
             setStatus("");
+            openFailed.current = !q;
             if (!q) onFailedRef.current?.(msg);
             onShownRef.current?.(versionRef.current); // nothing to wait for
           }
@@ -1214,6 +1216,13 @@ export default function ExploreView({
   // while the session was being opened are sent once it is open.
   useEffect(() => {
     const sid = session.current;
+    if (!sid && openFailed.current && openedSpecKey.current !== specKey) {
+      // the file couldn't be opened with the settings before: opened again with these (F-1516)
+      openFailed.current = false;
+      setError(null);
+      setOpenKey((k) => k + 1);
+      return;
+    }
     if (!sid || openedSpecKey.current === specKey) return;
     const before = JSON.parse(openedSpecKey.current ?? "{}") as PlotSpec;
     openedSpecKey.current = specKey;

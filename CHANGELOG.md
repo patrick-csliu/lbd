@@ -97,6 +97,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   the page shell).
 - **Duplicate panel is offered on a single panel too** (F-1513), in its ⋯ menu; the copy keeps a
   zoom made after an operation.
+- **A panel the server refuses keeps the controls that fix it** (F-1516): the reason in view, its
+  **Plot type** and **Values**; a change there opens the plot again. It showed only "This plot
+  can't be shown here", also after opening the file again.
 
 **Changes to how things behave** (read these when upgrading)
 
