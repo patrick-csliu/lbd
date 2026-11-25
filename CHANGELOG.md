@@ -420,6 +420,12 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   a label picker, search suggestions or the Limits box opened under such a window was partly
   hidden by it. A message shown before a dialog opened lay under the dialog's shade, and its ✕ and
   Undo couldn't be clicked; it now stays on top and usable.
+- **Closing a menu, window, dialog or drawer gives the focus back to what opened it** (F-1903):
+  Esc (or a choice) in a right-click or ⋯ menu, a JSON or style window, Settings, Save as CSV,
+  Open in Figure, a question, the Files drawer or the Library's filters and one-pane file put the
+  focus back on the button, row or tab you opened it from (or the nearest thing still there), so
+  the next Tab goes on from there; before, it went to the top of the page. One Esc closes one
+  thing: Esc in a menu inside the Files drawer closes the menu, not the drawer too.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

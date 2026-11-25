@@ -7,6 +7,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
+import { useFocusReturn } from "./overlay";
+
 interface Rect {
   x: number;
   y: number;
@@ -91,7 +93,8 @@ export function FloatingWindow({ id, title, onClose, children, width = 560, heig
     return () => window.removeEventListener("resize", fit);
   }, []);
 
-  // focus inside when opened, so Esc and typing go here
+  // focus inside when opened, so Esc and typing go here; back to what opened it when it closes
+  useFocusReturn(box);
   useLayoutEffect(() => {
     const first = box.current?.querySelector<HTMLElement>("[data-autofocus], .cm-content, input, textarea, button");
     first?.focus();

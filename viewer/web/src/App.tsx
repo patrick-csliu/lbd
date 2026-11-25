@@ -12,6 +12,7 @@ import FilesSidebar from "./FilesSidebar";
 import { lastSection, SECTIONS, SettingsDialog, SettingsSection } from "./SettingsDialog";
 import { UpdateReminder } from "./Updates";
 import { DRAWER_MEDIA, NARROW_BAR_MEDIA, useMedia } from "./useMedia";
+import { useFocusReturn } from "./overlay";
 import { useResizable, widestContent } from "./resizable";
 import { SidebarToggle } from "./SidebarToggle";
 import { loadLibraryQuery, saveLibraryQuery } from "./libraryQuery";
@@ -860,11 +861,13 @@ function Shell() {
   }, [drawerMode, page]);
   useEffect(() => {
     if (!drawerOpen) return;
-    const onKey = (e: globalThis.KeyboardEvent) => e.key === "Escape" && setDrawerOpen(false);
+    // an Esc a menu in the drawer already used doesn't close the drawer too (F-1903)
+    const onKey = (e: globalThis.KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && setDrawerOpen(false);
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [drawerOpen]);
   const sidebarShown = drawerMode ? drawerOpen : foldersShown;
+  useFocusReturn(sidebarRef, drawerMode && drawerOpen);       // the drawer closed: back to its opener
 
   /** Go to a page; Explore or Figure with no file open there shows the Files bar, to choose one
    * (16.15). Hiding it again works until the next switch. */

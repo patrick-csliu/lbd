@@ -3,7 +3,7 @@ import type { LabelNode } from "./api";
 import { LabelPathInput } from "./labelPath";
 import { FormEvent, KeyboardEvent, MouseEvent, RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { overlayRoot } from "./overlay";
+import { focusNow, giveFocusBack, overlayRoot, useFocusReturn } from "./overlay";
 
 /** One entry of a right-click menu; "-" is a separator line. */
 export type MenuEntry = { label: string; onClick: () => void; danger?: boolean; disabled?: boolean; title?: string } | "-";
@@ -33,7 +33,7 @@ export function useOutsideClose(ref: RefObject<HTMLElement | null>, onClose: () 
   const close = useRef(onClose);
   close.current = onClose;
   useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
+    const before = focusNow().filter((el) => !ref.current?.contains(el));
     const away = (e: Event) => {
       const t = e.target as Node;
       if (ref.current?.contains(t) || opener?.current?.contains(t)) return;
@@ -44,8 +44,7 @@ export function useOutsideClose(ref: RefObject<HTMLElement | null>, onClose: () 
       document.removeEventListener("mousedown", away, true);
       // back to the opener when the focus was inside (or nowhere); not when the user clicked elsewhere
       const now = document.activeElement;
-      const target = opener?.current ?? before;
-      if (target?.isConnected && (!now || now === document.body)) target.focus();
+      if (!now || now === document.body) giveFocusBack(opener?.current ? [opener.current, ...before] : before);
     };
   }, [ref, opener]);
   return (e: KeyboardEvent) => {
@@ -72,6 +71,7 @@ export function ContextMenu({ menu, onClose }: { menu: MenuAt; onClose: () => vo
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: menu.x, top: menu.y });
   const [root] = useState(overlayRoot);
+  useFocusReturn(ref);                     // closed: the focus goes back to what opened it
 
   // Keep the menu inside the window, and put the focus on its first item.
   useLayoutEffect(() => {
@@ -111,6 +111,7 @@ export function ContextMenu({ menu, onClose }: { menu: MenuAt; onClose: () => vo
     else if (e.key === "Tab") onClose();
     else return;
     e.preventDefault();
+    e.stopPropagation();                   // one Esc closes one thing: not also a drawer under it
   };
 
   // on the page's body (or in the open modal dialog): above floating windows, whatever opened it
@@ -164,6 +165,7 @@ export interface ConfirmRequest {
 /** A modal dialog that asks before a change is applied. Cancel is the default button. */
 export function ConfirmDialog({ request, onClose }: { request: ConfirmRequest; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
+  useFocusReturn(ref);
   const inputRef = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState(request.input?.value ?? "");
   const [chosen, setChosen] = useState<string[]>(() => (request.choices ?? []).map((c) => c.value));

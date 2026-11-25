@@ -3,6 +3,8 @@
 // appears on the first start of a day when a newer version is known; the server hands it to one
 // page only. LBD never downloads or installs anything itself.
 import { useCallback, useEffect, useRef, useState } from "react";
+
+import { useFocusReturn } from "./overlay";
 import { api, AppState, RemindChoice, UpdatesState } from "./api";
 import { localTime } from "./libraryColumns";
 import { Setting, Switch } from "./settingsUi";
@@ -115,6 +117,7 @@ export function UpdateSettings({ checkUpdates, onSettings }: { checkUpdates: boo
 export function UpdateReminder({ onOpenAbout }: { onOpenAbout: () => void }) {
   const [state, setState] = useState<UpdatesState | null>(null);
   const ref = useRef<HTMLDialogElement>(null);
+  useFocusReturn(ref, state !== null);
   useEffect(() => {
     let stop = false;
     const ask = async (again: boolean) => {

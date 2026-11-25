@@ -129,6 +129,13 @@ whose screen size changes with its zoom, a zoomed page may say approximate again
 Small **?** buttons next to the plot controls, on the Styles page and on the Language modules
 page open the matching page of this documentation.
 
+## Menus, windows and keys
+
+Everything in the viewer can be reached with the keyboard: **Tab** moves between the controls,
+the **Menu** key or **Shift+F10** opens the menu of the focused row or tab, and the arrow keys
+move in a menu. **Esc** closes the menu, pop-up, window, dialog or drawer on top, only that one,
+and the focus goes back to what opened it, so the next Tab goes on from where you were.
+
 ## How it runs
 
 - The viewer is a small web server on your computer. It only accepts connections from this

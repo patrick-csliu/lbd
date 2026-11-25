@@ -48,6 +48,7 @@ import { whereItGoes } from "./labelPath";
 import { cellText, chosenColumns as chosenColumnsOf, COLUMNS, createdTip, dateZoneName, DEFAULT_COLUMNS, writtenText, fittingColumns, gridTemplate, localTime, Widths } from "./libraryColumns";
 import { reorder, startResize, useColumnMove } from "./columnDrag";
 import { DRAWER_MEDIA, ONE_PANE_MEDIA, useMedia } from "./useMedia";
+import { useFocusReturn } from "./overlay";
 import { useResizable, widestContent } from "./resizable";
 import { SidebarToggle } from "./SidebarToggle";
 import { NO_FILTERS, useSearchParse } from "./libraryQuery";
@@ -158,6 +159,7 @@ export default function LibraryPage(props: Props) {
   const [filtersOpen, setFiltersOpen] = useState(false); // the drawer
   useEffect(() => setFiltersOpen(false), [drawerMode]);
   const filtersShown = drawerMode ? filtersOpen : filtersDocked;
+  const detailPane = useRef<HTMLElement>(null);
   // the widths of the filters and of the selected file: dragged at their edges, remembered
   const pageRef = useRef<HTMLDivElement>(null);
   const filtersPane = useRef<HTMLElement>(null);
@@ -191,10 +193,14 @@ export default function LibraryPage(props: Props) {
   };
   // one pane at a time: the selected file shows over the list until ← Back (or Esc)
   const [detailOpen, setDetailOpen] = useState(false);
+  // closed (Esc, a click beside it, ← Back): the focus goes back to what opened it (F-1903)
+  useFocusReturn(filtersPane, drawerMode && filtersOpen);
+  useFocusReturn(detailPane, onePane && detailOpen);
   useEffect(() => {
     if (!filtersOpen && !(onePane && detailOpen)) return;
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      // an Esc a menu or pop-up inside already used closes only that (F-1903)
+      if (e.key !== "Escape" || e.defaultPrevented) return;
       if (filtersOpen) setFiltersOpen(false);
       else setDetailOpen(false);
     };
@@ -1053,7 +1059,7 @@ export default function LibraryPage(props: Props) {
         </div>
       </section>
 
-      <section className="library-detail" aria-label="The selected file">
+      <section className="library-detail" ref={detailPane} aria-label="The selected file">
         {onePane && (
           <button className="link back" onClick={() => setDetailOpen(false)}>
             ← Back to the list

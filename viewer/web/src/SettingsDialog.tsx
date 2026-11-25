@@ -7,6 +7,7 @@ import { AskFirst, EDIT_TEXTS, useAskFirst } from "./askFirst";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, AppState, DataFileEdits, OpenDataIn, OpenFilesIn, Theme } from "./api";
 import { ConfirmDialog, ConfirmRequest } from "./menu";
+import { useFocusReturn } from "./overlay";
 import { ExploreSettings } from "./ExploreSettings";
 import { MemorySettings } from "./MemorySettings";
 import { MeasurementSettings } from "./MeasurementSettings";
@@ -153,6 +154,7 @@ export function SettingsDialog({
 }) {
   const toast = useToast();
   const ref = useRef<HTMLDialogElement>(null);
+  useFocusReturn(ref);
   const body = useRef<HTMLDivElement>(null);
   const [find, setFind] = useState("");
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);

@@ -4,6 +4,8 @@
 // (server: export.py, lbd.plot.tables).
 
 import { FormEvent, useEffect, useRef, useState } from "react";
+
+import { useFocusReturn } from "./overlay";
 import { api, ApiError, ExportChoice, ExportCut, ExportJob, ExportPlan } from "./api";
 import { HelpLink } from "./help";
 
@@ -65,6 +67,7 @@ export function size(bytes: number): string {
 
 export default function ExportDialog({ sources, file, onClose, onSaved }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
+  useFocusReturn(ref);
   const [choice, setChoice] = useState<ExportChoice>(remembered);
   const [all, setAll] = useState(false);
   const [plan, setPlan] = useState<ExportPlan | null>(null);

@@ -3,6 +3,7 @@ messages: which one is on top, where the focus goes when one closes, what Esc cl
 each can be used by keys."""
 
 import json
+import re
 
 import numpy as np
 from playwright.sync_api import expect
@@ -73,3 +74,90 @@ def test_a_message_shown_before_a_dialog_opens_can_still_be_closed(viewer, new_p
     toast.get_by_role("button", name="Close").click()
     expect(page.locator(".toast")).to_have_count(0)
     expect(settings).to_be_visible()                                      # the dialog stays
+
+
+# ---- F-1903: Esc gives the focus back to what opened the overlay ------------------------------
+
+def mark_focus(page):
+    """Mark what has the focus now (the opener)."""
+    assert page.evaluate("(() => { const a = document.activeElement; if (!a || a === document.body) return false;"
+                         " document.querySelectorAll('[data-opener]').forEach(e => e.removeAttribute('data-opener'));"
+                         " a.setAttribute('data-opener', ''); return true; })()")
+
+
+def focus_is_back(page):
+    try:
+        page.wait_for_function("document.activeElement && document.activeElement.hasAttribute('data-opener')", timeout=3000)
+    except Exception:
+        now = page.evaluate("document.activeElement ? document.activeElement.outerHTML.slice(0, 200) : null")
+        opener = page.evaluate("(document.querySelector('[data-opener]') || {outerHTML: 'gone'}).outerHTML.slice(0, 200)")
+        raise AssertionError(f"the focus is on {now}, not on the opener {opener}") from None
+
+
+def test_esc_in_a_menu_gives_the_focus_back(viewer, new_page):
+    page, figure = open_figure(viewer, new_page)
+    tab(page, "ramp.lbd").focus()
+    mark_focus(page)
+    page.keyboard.press("Shift+F10")
+    expect(page.locator(".context-menu")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.locator(".context-menu")).to_have_count(0)
+    focus_is_back(page)
+
+
+def test_esc_in_a_floating_window_gives_the_focus_back(viewer, new_page):
+    from pageui import section
+
+    page, figure = open_figure(viewer, new_page)
+    button = section(figure, "Annotations").get_by_role("button", name="Edit as JSON…")
+    button.focus()
+    mark_focus(page)
+    page.keyboard.press("Enter")
+    w = page.get_by_role("dialog", name="Annotations")
+    expect(w).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(w).to_be_hidden()
+    focus_is_back(page)
+
+
+def test_esc_in_dialogs_gives_the_focus_back(viewer, new_page):
+    page, figure = open_figure(viewer, new_page)
+    page.locator("button[aria-label=Settings]").focus()                  # ⚙
+    mark_focus(page)
+    page.keyboard.press("Enter")
+    settings = page.get_by_role("dialog", name="Settings")
+    expect(settings).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(settings).to_be_hidden()
+    focus_is_back(page)
+    # a question opened from a menu: back to what opened the menu
+    tab(page, "ramp.lbd").focus()
+    mark_focus(page)
+    page.keyboard.press("Shift+F10")
+    page.get_by_role("menuitem", name="Rename…").press("Enter")
+    question = page.locator("dialog.confirm-dialog[open]")
+    expect(question).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(question).to_have_count(0)
+    focus_is_back(page)
+
+
+def test_esc_closes_the_files_drawer_and_a_menu_in_it_one_at_a_time(viewer, new_page):
+    page, figure = open_figure(viewer, new_page)
+    page.set_viewport_size({"width": 1000, "height": 760})               # the Files bar is a drawer now
+    toggle = page.get_by_role("button", name="Show the sidebar").first
+    toggle.focus()
+    mark_focus(page)
+    page.keyboard.press("Enter")
+    drawer = page.locator("aside.sidebar")
+    expect(drawer).to_be_visible()
+    row(page, "ramp.lbd").focus()                                         # a file in the drawer
+    page.keyboard.press("Shift+F10")
+    expect(page.locator(".context-menu")).to_be_visible()
+    page.keyboard.press("Escape")                                         # the menu only
+    expect(page.locator(".context-menu")).to_have_count(0)
+    expect(drawer).to_be_visible()
+    page.keyboard.press("Escape")                                         # then the drawer
+    expect(drawer).to_be_hidden()
+    # back on the button that opens it (a new one: the open drawer has its own Hide button)
+    expect(page.get_by_role("button", name="Show the sidebar").first).to_be_focused()

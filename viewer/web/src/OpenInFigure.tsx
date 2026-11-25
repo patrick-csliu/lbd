@@ -6,6 +6,8 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { useFocusReturn } from "./overlay";
+
 import type { PlotSpec } from "./api";
 
 /** What an Explore panel hands over (ExploreTab builds it). */
@@ -62,6 +64,7 @@ export function OpenInFigureDialog({ handover: h, unsaved, onOpen, onCancel }: P
     return Object.fromEntries(h.optional.map((o) => [o.id, !!r[o.id]]));
   });
   const ref = useRef<HTMLDialogElement>(null);
+  useFocusReturn(ref);
   useEffect(() => {
     ref.current?.showModal();
   }, []);
