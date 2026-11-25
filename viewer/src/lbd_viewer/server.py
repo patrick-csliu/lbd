@@ -606,8 +606,8 @@ class CursorsBody(_Body):
     type: str = "cross"                   # cross, vertical or horizontal
     xlim: List[float]                     # the view the page shows, and its plot area in CSS pixels
     ylim: List[float]
-    width: int
-    height: int
+    width: float                          # (fractional at a display scaling of 125 %: F-1204)
+    height: float
     cuts: bool = True                     # maps: the rows and columns through the cursors
     lines: bool = True                    # curves: each cursor's trace as drawn (to highlight it)
     every: bool = True                    # a vertical or horizontal cursor reads every trace at its line

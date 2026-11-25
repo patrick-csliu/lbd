@@ -867,7 +867,8 @@ export default function ExploreView({
         cursorBusy.current = true;
         askCursors(next, m)
           .then(() => paintOverlay())
-          .catch((e) => setError(e instanceof Error ? e.message : String(e)))
+          // the plot is still shown: the cursor's own trouble, said where its numbers go (F-1204)
+          .catch((e) => setNote(`The cursor couldn't be placed: ${e instanceof Error ? e.message : String(e)}`))
           .finally(() => {
             cursorBusy.current = false;
             pump();

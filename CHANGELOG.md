@@ -46,6 +46,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **Explore opens a file whose saved view has a slider at −1** (F-1002): a negative position
   counts from the end, as on the Figure page and in `lp.plot` (−1 is the last point); it was
   refused ("outside the axis").
+- **A click on an Explore plot places a cursor at a display scaling or browser zoom of 125 %**
+  (F-1204): the plot area is then fractional in CSS pixels, and the cursor request was refused
+  with no message. A cursor that can't be placed now says why under the plot.
 
 **Changes to how things behave** (read these when upgrading)
 

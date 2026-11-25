@@ -81,3 +81,14 @@ def test_a_slider_at_minus_one_is_the_last_point(client, data_dir):
     r = client.post("/api/explore", json={"path": str(data_dir / "sweep.lbd"), "spec": {"index": {"power": -4}},
                                           "width": 640, "height": 420, "dpr": 1})
     assert r.status_code == 400 and "outside the axis" in r.json()["detail"]
+
+
+def test_a_cursor_in_fractional_css_pixels(client, data_dir):
+    """F-1204: at 125 % the plot area is 203.2 CSS pixels high; the cursor answered 422."""
+    o = open_view(client, data_dir / "curve.lbd")
+    _, meta = render(client, o["session"], xlim=None, ylim=None)
+    (x0, x1), (y0, y1) = meta["xlim"], meta["ylim"]
+    r = client.post(f"/api/explore/{o['session']}/cursors",
+                    json={"cursors": [{"x": (x0 + x1) / 2, "y": (y0 + y1) / 2}], "type": "cross",
+                          "xlim": [x0, x1], "ylim": [y0, y1], "width": 401.6, "height": 203.2})
+    assert r.status_code == 200 and r.json()["cursors"][0] is not None
