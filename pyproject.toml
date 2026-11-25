@@ -25,7 +25,7 @@ docs = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["languages/python/tests", "viewer/tests", "tests/scripts", "tests/packaging"]
+testpaths = ["languages/python/tests", "viewer/tests", "tests/oracles", "tests/scripts", "tests/packaging"]
 # An LBD warning nobody expects is a bug (something was ignored or changed): fail the test.
 # Tests that expect one use pytest.warns(...).
 filterwarnings = ["error::lbd.LBDWarning"]

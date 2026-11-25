@@ -6,8 +6,9 @@
 
 The suites (names for --only in brackets):
   1. each language's unit tests ([test] in languages/<id>/language.toml) [python, matlab, julia …],
-  2. the viewer's Python tests [viewer], the tests of scripts/ and packaging/ [tools], and the web UI
-     type check [web],
+  2. the viewer's Python tests [viewer], the check-2 oracles over generated files, no browser
+     (tests/oracles/) [oracles], the tests of scripts/ and packaging/ [tools], and the web UI type
+     check [web],
   3. the documentation: strict site build [docs] and every code example [examples],
   4. the cross-language round-trip matrix [crosslang], file safety in every language (kills at
      each step, races on one computer, full disk; tests/file_safety/) [safety] and the viewer's
@@ -182,13 +183,14 @@ def _e2e_missing() -> str:
 # folder is handled in `affected`). A path that matches nothing runs everything.
 AFFECTS = [
     ("planning/", set()), ("CLAUDE.md", set()), (".claude/", set()), (".gitignore", set()),
-    ("viewer/tests/e2e/", {"e2e"}), ("viewer/tests/", {"viewer"}), ("viewer/src/", {"viewer", "e2e", "safety"}),
+    ("viewer/tests/e2e/", {"e2e"}), ("viewer/tests/", {"viewer"}), ("viewer/src/", {"viewer", "e2e", "safety", "oracles"}),
     ("viewer/web/", {"web", "e2e"}),
     ("docs/", {"docs", "examples"}), ("mkdocs.yml", {"docs"}), ("spec/", {"docs"}),
     ("CHANGELOG.md", {"docs"}), ("README.md", {"docs"}),
     ("tests/crosslang/README.md", {"crosslang", "docs"}), ("tests/crosslang/", {"crosslang"}), ("scripts/languages.py", {"tools", "crosslang"}),
     ("scripts/check_doc_examples.py", {"tools", "examples"}), ("scripts/", {"tools"}),
-    ("packaging/", {"tools"}), ("tests/file_safety/", {"safety"}), ("tests/", {"tools"}), ("examples/", {"tools", "viewer"}),
+    ("packaging/", {"tools"}), ("tests/file_safety/", {"safety"}), ("tests/oracles/", {"oracles"}),
+    ("tests/", {"tools"}), ("examples/", {"tools", "viewer"}),
 ]
 
 
@@ -218,7 +220,7 @@ def affected(paths: List[str], every: Set[str], languages: List[str]) -> Dict[st
                 # the viewer and the tools are built on the Python one
                 add({parts[1], "crosslang", "examples", "safety"}, p)
                 if parts[1] == "python":
-                    add({"viewer", "e2e", "tools", "docs"}, p)
+                    add({"viewer", "e2e", "tools", "docs", "oracles"}, p)
             continue
         if p == "examples/make_examples.py":
             add(set(languages), p)            # every language's tests read the files it writes
@@ -334,6 +336,7 @@ def main(argv=None) -> int:
 
     suites += [
         ("viewer", "Viewer tests", pytest_suite("viewer/tests", "--ignore=viewer/tests/e2e", workers=viewer_workers)),
+        ("oracles", "Check-2 oracles (fast)", pytest_suite("tests/oracles", workers=viewer_workers)),
         ("tools", "Script and packaging tests", pytest_suite("tests/scripts", "tests/packaging")),
         ("web", "Web UI type check and tests", web_typecheck),
         ("docs", "Docs build (strict)", docs_build),
@@ -355,7 +358,8 @@ def main(argv=None) -> int:
     elif args.changed:
         paths = changed_files(args.changed)
         why = affected(paths, names, [n for n, _, _ in suites if n not in
-                                      ("viewer", "tools", "web", "docs", "examples", "crosslang", "e2e")])
+                                      ("viewer", "oracles", "tools", "web", "docs", "examples", "crosslang",
+                                       "safety", "e2e")])
         chosen = set(why)
         print(f"{len(paths)} file(s) changed since {args.changed}; running: "
               + (", ".join(f"{n} ({sorted(why[n])[0]}{' …' if len(why[n]) > 1 else ''})" for n in sorted(why))
@@ -373,8 +377,8 @@ def main(argv=None) -> int:
         return status, time.time() - t0, out
 
     # the longest suites first, so the whole run takes about as long as the longest one
-    longest_first = sorted(run_now, key=lambda s: ["e2e", "viewer", "julia", "crosslang"].index(s[0])
-                           if s[0] in ("e2e", "viewer", "julia", "crosslang") else 9)
+    longest = ["e2e", "viewer", "julia", "crosslang"]
+    longest_first = sorted(run_now, key=lambda s: longest.index(s[0]) if s[0] in longest else 9)
     if args.jobs <= 1:
         for _, title, fn in run_now:
             print(f"... {title}", flush=True)
