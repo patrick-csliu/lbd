@@ -224,6 +224,8 @@ class MatrixModel:
     yf: float = 1.0
     lines: Tuple = ()
     artists: Dict[str, Any] = field(default_factory=dict)    # what `draw` made
+    # x and y are the cells' positions (no unit), for the Figure page (shown_axes; F-2200)
+    units: Dict[str, str] = field(default_factory=lambda: {"x": "", "y": ""})
 
 
 def starting_range(raw: np.ndarray, unit: str) -> str:

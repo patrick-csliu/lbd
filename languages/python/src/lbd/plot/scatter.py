@@ -7,7 +7,7 @@ points (a figure saved before there was a choice); with `all`, every axis not li
 giving the colours is a slider.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 import matplotlib
@@ -66,6 +66,8 @@ class ScatterModel:
     # x and y at every slider position (plot units), when asked for (`whole_span`): one prefix
     # and one range while a slider moves (16.49)
     whole: Optional[Tuple[Tuple[float, float], Tuple[float, float]]] = None
+    # each axis' unit as shown (with its prefix), for the Figure page (shown_axes; F-2200)
+    units: Dict[str, str] = field(default_factory=dict)
 
 
 def _numbers(v: Any, points: Points, mode: str) -> Tuple[np.ndarray, str, str]:
@@ -273,6 +275,7 @@ def prepare_scatter(d: Any, spec: Dict[str, Any], style: Style, big: Optional[Sp
         y_label=axis_label(spec.get("y_label") or ylab, yunit, ys.label.unit_format), c_label=clabel,
         x_scale=spec["x_scale"], y_scale=y_scale, equal=bool((spec.get("options") or {}).get("equal", False)),
         auto_axes=auto_axes, ylim=ylim, x_text=(xlab, stored_x), y_text=(ylab, stored_y), c_text=c_text, cf=cf,
+        units={"x": xunit, "y": yunit},
         whole=None if whole is None else ((whole[0][0] * xf, whole[0][1] * xf), (whole[1][0] * yf, whole[1][1] * yf)))
 
 

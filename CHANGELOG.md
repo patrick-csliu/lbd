@@ -651,6 +651,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   Now every legend place shows each curve as it is drawn, on the Figure page, in every export and
   in `lp.plot`. A curve that keeps the colour cycle's colour no longer shares a colour with a
   curve you gave that colour: it gets the next colour of the cycle that no curve uses.
+- **Marks can be placed by clicking on every plot type of the Figure page** (F-2200): on a
+  Scatter plot (and on bars, group maps and matrices) a click after **│ line** or another mark
+  did nothing, because the figure didn't say what its axes show. Now it does, so the click places
+  the mark in the data's own unit, and the Limits rows show for these plot types too.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

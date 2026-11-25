@@ -316,6 +316,8 @@ class BarsModel:
     errors: Optional[np.ndarray] = None    # error bars: one standard deviation each way, plot units
     lines: Tuple = ()
     artists: Dict[str, Any] = field(default_factory=dict)    # what `draw` made
+    # each axis' unit as shown (x: the groups' positions, no unit), for the Figure page (shown_axes; F-2200)
+    units: Dict[str, str] = field(default_factory=dict)
 
 
 def _stacked(heights: np.ndarray) -> np.ndarray:
@@ -379,7 +381,7 @@ def prepare(d, spec, style: Style, **kw) -> BarsModel:
         y_label=axis_label(spec.get("y_label") or bars.labels[0], bars.shown_units[0], ys.label.unit_format),
         right_label=(axis_label(bars.labels[1], bars.shown_units[1], ys.label.unit_format)
                      if len(bars.units) == 2 else ""),
-        y_scale=y_scale, numbers=numbers, stacked=stacked, errors=errors)
+        y_scale=y_scale, numbers=numbers, stacked=stacked, errors=errors, units={"x": "", "y": bars.shown_units[0]})
 
 
 def operated(m: BarsModel, raw: np.ndarray, factor: float, unit: str, label: str, y_label: str, style: Style) -> BarsModel:
@@ -391,7 +393,8 @@ def operated(m: BarsModel, raw: np.ndarray, factor: float, unit: str, label: str
                                bar_labels=np.full(raw.shape, label, dtype=object), spread=None, spread_raw=None)
     ylim = _vertical_limits(heights, bottom, r.QuantityStyle(), factor, False, m.numbers)
     return dataclasses.replace(m, bars=bars, bottom=bottom, y=np.ravel(heights), z=heights, yf=factor, zf=factor,
-                               limits=(m.limits[0], ylim), y_label=y_label, errors=None, artists={})
+                               limits=(m.limits[0], ylim), y_label=y_label, errors=None, artists={},
+                               units={**m.units, "y": unit})
 
 
 def _colours(m: BarsModel, style: Style) -> np.ndarray:

@@ -56,6 +56,8 @@ class GroupMapModel:
     x_ticks: Any = None
     y_ticks: Any = None
     tri: Dict[str, Any] = field(default_factory=dict, repr=False)   # the triangulation, once made
+    # each axis' unit as shown (with its prefix), for the Figure page (shown_axes; F-2200)
+    units: Dict[str, str] = field(default_factory=dict)
 
 
 def _source(d: Any) -> Any:
@@ -173,7 +175,7 @@ def prepare(d, spec, style, zspan: Optional[Tuple[float, float]] = None) -> Grou
         x_label=axis_label(spec.get("x_label") or xa.label, xunit, xs.label.unit_format),
         y_label=axis_label(spec.get("y_label") or ya.label, yunit, ys.label.unit_format),
         z_label=axis_label(spec.get("z_label") or label, zunit, ys.label.unit_format),
-        x_scale=x_scale, y_scale=y_scale, auto_axes=auto_axes)
+        x_scale=x_scale, y_scale=y_scale, auto_axes=auto_axes, units={"x": xunit, "y": yunit, "color": zunit})
     if model.cells != "rows" and _triangles(model) is None:
         model.cells = "rows"                                 # on one line: no outline to fill
     if model.cells == "rows" and not model.z.size:

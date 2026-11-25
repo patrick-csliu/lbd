@@ -114,6 +114,8 @@ class HistModel:
     notes: List[str] = field(default_factory=list)
     label: str = ""                             # what is counted, and its stored unit
     unit: str = ""
+    # each axis' unit as shown (with its prefix), for the Figure page (shown_axes; F-2200)
+    units: Dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -294,7 +296,7 @@ def prepare(d: Any, spec: Dict[str, Any], style: Style, big: Optional[Counted] =
         x_unit=xunit, y_label=axis_label(spec.get("y_label") or y_mode.capitalize(), y_unit, ys.label.unit_format),
         y_mode=y_mode, y_scale=spec["y_scale"], style="outline" if len(series) > 1 else options["hist_style"],
         left_out=counted.left_out, auto_axes=auto_axes, notes=notes,
-        label=shown[0][0] if len(labels) == 1 else "Value", unit=unit)
+        label=shown[0][0] if len(labels) == 1 else "Value", unit=unit, units={"x": xunit, "y": y_unit})
 
 
 def heights(model: HistModel, series: HistSeries) -> np.ndarray:
