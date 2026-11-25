@@ -55,6 +55,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **A map's held colour range goes with an operation or equation** (F-1206): with Follow the data
   off (a zoom, a live map) a new operation kept the stored numbers' range, and the map was one
   flat colour; other numbers now get their own range, the view stays.
+- **Save row / column / trace as CSV with operations on starts on "stored"** (F-1214): it started
+  on "as shown", which a cut with operations on can't hold; the choice remembered is kept for
+  next time.
 
 **Changes to how things behave** (read these when upgrading)
 

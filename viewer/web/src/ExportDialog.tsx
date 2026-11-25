@@ -101,6 +101,11 @@ export default function ExportDialog({ sources, file, onClose, onSaved }: Props)
           if (!live) return;
           setPlan(p);
           setError(null);
+          // the choice remembered can't be made here (a cut with operations on holds the stored
+          // numbers only, F-1214): the first one that can, for this time (the remembered one stays)
+          const options = p.options as unknown as Record<string, string | null | undefined>;
+          const usable = (["shown", "both", "stored"] as const).find((k) => !options[k]);
+          if (options[choice.numbers] && usable) setChoice((c) => ({ ...c, numbers: usable }));
           if (name === null || !noDialog) {
             const cut = Math.max(p.path.lastIndexOf("/"), p.path.lastIndexOf("\\")) + 1;
             setFolder(p.path.slice(0, cut));
