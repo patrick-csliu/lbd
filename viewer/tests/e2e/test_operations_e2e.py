@@ -126,8 +126,8 @@ def test_equations_with_their_legend_and_messages(sweep, cfg, new_page):
 
 def test_a_new_equation_follows_the_switch_and_removes_the_cursors(sweep, new_page):
     """Plans 11 and 20.14: following the data, an equation shows all of its new numbers; with
-    Follow off (a zoom turns it off) the view stays exactly as it is, also across an operation.
-    The cursors (at the old numbers) go either way."""
+    Follow off (a zoom turns it off) the new equation's axis is shown whole too, the other keeps
+    its zoom (F-1505), and an operation keeps the view. The cursors (at the old numbers) go either way."""
     page = new_page("Explore")
     meta = frames(page, lambda: row(page, "sweep.lbd").dblclick())
     page.mouse.click(*at(page, meta, 20, 2))                           # a cursor, at the old numbers
@@ -144,9 +144,10 @@ def test_a_new_equation_follows_the_switch_and_removes_the_cursors(sweep, new_pa
     box = ops(page).get_by_label("Equation for y")
     box.fill("y * 100")
     after_y = frames(page, lambda: box.press("Enter"))
-    assert after_y["xlim"] == pytest.approx(zoomed["xlim"]) and after_y["ylim"] == pytest.approx(zoomed["ylim"])
-    smooth = add(page, "Smooth")                                       # an operation: kept too
-    assert smooth["xlim"] == pytest.approx(zoomed["xlim"]) and smooth["ylim"] == pytest.approx(zoomed["ylim"])
+    assert after_y["xlim"] == pytest.approx(zoomed["xlim"])           # the other axis's zoom kept …
+    assert after_y["ylim"][0] <= 0 and after_y["ylim"][1] >= 400      # … y whole, also with Follow off (F-1505)
+    smooth = add(page, "Smooth")                                       # an operation: the view kept
+    assert smooth["xlim"] == pytest.approx(after_y["xlim"]) and smooth["ylim"] == pytest.approx(after_y["ylim"])
 
 
 def test_an_fft_follows_the_switch(sweep, new_page):

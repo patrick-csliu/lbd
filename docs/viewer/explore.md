@@ -95,14 +95,22 @@ What follows the switch and what doesn't:
 | Change | The view |
 |---|---|
 | Log / linear scale, ⇅ Swap the axes, another plot type | always shows all of the new data |
-| Everything else: another value or one more, the horizontal or vertical axis, sliders, traces, All, how complex data is shown, a plot type's own choices (groups, bins …), every operation and equation, new data in a file being measured | **Follow the data** decides: on, all of the new data; off, the view stays exactly as it is |
+| A new `x =` or `y =` equation | always shows that axis whole (its old limits were in the old numbers); the other axis keeps its zoom |
+| Everything else: another value or one more, the horizontal or vertical axis, sliders, traces, All, how complex data is shown, a plot type's own choices (groups, bins, Equal axes …), every operation, new data in a file being measured | **Follow the data** decides: on, all of the new data; off, the view stays exactly as it is |
 | Look only: colour map, Show points, Grid, values on the bars, digits | never moves the view |
 
+"All of the data" is always the data **as shown**: after the panel's operations and equations
+(Subtract the mean around 2 V shows its ±5 mV, not the stored 2 V).
+
 With the switch off, a change of only an axis's unit prefix (Subtract the mean: 5 V becomes
-5000 mV) converts the view, so the same data stays in view. After an operation that gives an axis
-another quantity (an FFT turns time into frequency), the old numbers stay: press ⟲ to see the new
-axis. Cursors at old numbers go when an axis shows another quantity. How a new panel starts:
-Settings → Explore → **When the data changes**.
+5000 mV; a slider step or another value whose numbers get another prefix) converts the view, so
+the same data stays in view. After a change that gives an axis another quantity (an FFT turns
+time into frequency), the old numbers stay: press ⟲ to see the new axis.
+
+Cursors follow one rule, whatever the switch says: when an axis shows another quantity (FFT on or
+off, Normalize, another value in another unit) they are removed, and the line under the plot says
+why; when only its unit prefix changes they stay on the same data, their numbers converted. How a
+new panel starts: Settings → Explore → **When the data changes**.
 
 ## Choosing traces
 

@@ -29,6 +29,20 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   plot part kept too.
 - **Leaving a Limits box without typing changes nothing** (F-1905): it set the rounded limits
   shown and turned Follow the data off.
+- **Every reset to all of the data shows the data as it is shown** (plan 26 item 4, F-1500): with
+  an operation or equation on, Equal axes on or off, another plot type and back, another value or
+  a slider step (Follow the data on) showed the stored data's range, often an empty plot. A zoom
+  remembered or copied (Duplicate panel) with operations on is checked against the data as shown.
+- **A new `x =` or `y =` equation shows that axis whole** also with Follow the data off, and keeps
+  the other axis's zoom (F-1505); before, the old numbers stayed and the plot was empty.
+- **A change of only an axis's unit prefix converts the view after any change** (a slider step,
+  another value, a complex mode; F-1503), not only after an operation; **cursors follow one rule**
+  (F-1502): another quantity on an axis removes them, with the reason under the plot; only another
+  prefix keeps them on the same data.
+- **A refused picture is asked for once** (F-1506): a refusal (an operation on a large map shown
+  from its summary, numbers near 1e300, a zoom on a log axis reaching 0) made the page ask again
+  hundreds of times a second. Numbers too large to draw are said in the data's words, not as
+  limits to type; a margin past ±1e300 is cut.
 
 **Changes to how things behave** (read these when upgrading)
 

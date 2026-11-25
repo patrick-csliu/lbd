@@ -1,0 +1,65 @@
+"""Plan 26 lane E, the server side: all of the data as shown (F-1500), numbers too large to draw
+(F-1506), a slider position counted from the end (F-1002), a cursor asked for at a display
+scaling of 125 % (F-1204)."""
+
+import json
+
+import lbd
+import numpy as np
+
+
+def open_view(client, path, spec=None):
+    r = client.post("/api/explore", json={"path": str(path), "spec": spec, "width": 640, "height": 420, "dpr": 1})
+    r.raise_for_status()
+    return r.json()
+
+
+def render(client, sid, **body):
+    r = client.post(f"/api/explore/{sid}/render", json={"format": "raw", **body})
+    return r, (json.loads(r.headers["X-LBD-Frame"]) if r.status_code == 200 else None)
+
+
+def test_all_of_the_data_after_a_plot_change_is_the_data_as_shown(client, data_dir):
+    """F-1500: the /spec answer's `full` is the stored data's range (the session draws operations
+    with each picture); a picture asked with no limits shows the data after the operations."""
+    d = lbd.Dataset()
+    d.add_axis("power", [0.0, 1.0, 2.0])
+    d.add_axis("t", np.linspace(0, 1, 50))
+    d.add_value("v", 2 + 5e-3 * np.sin(np.outer([1.0, 2.0, 3.0], np.linspace(0, 6, 50))), axes=["power", "t"], unit="V")
+    d.save(data_dir / "wiggle.lbd")
+    o = open_view(client, data_dir / "wiggle.lbd", {"kind": "curve", "x": "t", "series": "power"})
+    settings = {"ops": [{"op": "subtract_mean", "along": "x"}]}
+    r = client.post(f"/api/explore/{o['session']}/spec", json={"spec": {"kind": "heatmap"}})
+    r.raise_for_status()
+    r = client.post(f"/api/explore/{o['session']}/spec", json={"spec": {"kind": "curve", "x": "t", "series": "power"}})
+    r.raise_for_status()
+    stored = r.json()["full"]
+    assert stored[1][0] > 1.9                                       # the stored 2 V
+    _, meta = render(client, o["session"], xlim=None, ylim=None, settings=settings)
+    lo, hi = meta["ylim"]
+    assert lo < 0 < hi and hi - lo < 0.1 * (stored[1][1] - stored[1][0]) + 20   # about ±5 mV, in mV
+    assert meta["ylim"] == meta["full"][1]
+
+
+def test_numbers_too_large_to_draw_are_said_in_the_datas_words(client, data_dir):
+    """F-1506: the automatic range was checked as typed limits ("type limits between …")."""
+    d = lbd.Dataset()
+    d.add_axis("x", np.arange(10.0), unit="mm")
+    d.add_value("h", np.linspace(1.0e300, 1.5e300, 10), axes="x", unit="mm")
+    d.save(data_dir / "huge.lbd")
+    o = open_view(client, data_dir / "huge.lbd")
+    r, _ = render(client, o["session"], xlim=None, ylim=None)
+    assert r.status_code == 400
+    text = r.json()["detail"]
+    assert "too large to draw" in text and "reach about 1.5e+300" in text and "type limits" not in text
+
+
+def test_a_margin_past_the_largest_drawable_number_is_cut(client, data_dir):
+    d = lbd.Dataset()
+    d.add_axis("x", np.arange(10.0), unit="mm")
+    d.add_value("h", np.linspace(0.2e300, 0.99e300, 10), axes="x", unit="mm")
+    d.save(data_dir / "near.lbd")
+    o = open_view(client, data_dir / "near.lbd")
+    r, meta = render(client, o["session"], xlim=None, ylim=None)
+    assert r.status_code == 200
+    assert max(abs(v) for v in meta["ylim"]) <= 1e300 and meta["ylim"][1] >= 0.99e300

@@ -1725,12 +1725,13 @@ class ExploreSession:
             raise ExploreError(f"unknown reduction {stat!r}; use one of {', '.join(STATS)}")
         if fmt not in FORMATS:
             raise ExploreError(f"unknown picture format {fmt!r}; use one of {', '.join(FORMATS)}")
-        xlim = tuple(xlim) if xlim else self.full[0]
-        ylim = tuple(ylim) if ylim else self.full[1]
+        typed = {"x": bool(xlim), "y": bool(ylim)}
+        xlim = tuple(xlim) if xlim else self._drawable(self.full[0], "x")
+        ylim = tuple(ylim) if ylim else self._drawable(self.full[1], "y")
         for lim, name in ((xlim, "x"), (ylim, "y")):
             if not (np.isfinite(lim[0]) and np.isfinite(lim[1]) and lim[0] < lim[1]):
                 raise ExploreError(f"the {name} range {lim} is not valid: it needs two numbers, lowest first")
-            if max(abs(lim[0]), abs(lim[1])) > MAX_LIMIT:   # F-602: the drawing can't work with these
+            if typed[name] and max(abs(lim[0]), abs(lim[1])) > MAX_LIMIT:   # F-602: the drawing can't work with these
                 raise ExploreError(f"the {name} range {lim[0]:g} … {lim[1]:g} is too large to draw: "
                                    f"type limits between −{MAX_LIMIT:g} and {MAX_LIMIT:g}")
         t0 = time.perf_counter()
@@ -1764,7 +1765,7 @@ class ExploreSession:
             "format": fmt, "width": width, "height": height, "dpr": self.dpr,
             "plot": [left, top, w, h], "xlim": list(xlim), "ylim": list(ylim), "asked": asked,
             "xscale": self.ax.get_xscale(), "yscale": self.ax.get_yscale(),
-            "full": [list(self.full[0]), list(self.full[1])],
+            "full": [list(self._drawable(self.full[0], "x")), list(self._drawable(self.full[1], "y"))],
             "note": note, "reduced": reduced, "stat": stat, "draft": draft, "ops": self.ops_info(),
             "hidden": hidden, "empty": empty, "sync": self.sync_keys(),
             # plot units per stored unit (the axes' unit prefixes) and what each axis shows without its
@@ -1776,6 +1777,21 @@ class ExploreSession:
                    "draw": round((t3 - t2) * 1000, 1), "encode": round((t4 - t3) * 1000, 1)},
         }
         return body, meta
+
+    @staticmethod
+    def _drawable(lim: Tuple[float, float], name: str) -> Tuple[float, float]:
+        """All of an axis, as far as it can be drawn (F-1506): the margin around numbers near
+        ±MAX_LIMIT is cut at it. Numbers beyond it can't be drawn: said in the data's words (the
+        typed-limits check is for limits the user typed)."""
+        if not (np.isfinite(lim[0]) and np.isfinite(lim[1])):
+            return lim                                   # (said by the range check)
+        lo, hi = max(lim[0], -MAX_LIMIT), min(lim[1], MAX_LIMIT)
+        if lo < hi and (lo - lim[0]) + (lim[1] - hi) <= 0.1 * (lim[1] / 2 - lim[0] / 2) * 2:
+            return lo, hi                                # at most the margin cut
+        reach = lim[1] if abs(lim[1]) >= abs(lim[0]) else lim[0]
+        raise ExploreError(f"the numbers along {name} reach about {reach:.2g}, too large to draw (at most "
+                           f"±{MAX_LIMIT:g}): show them scaled by an equation in Processing, for example "
+                           f"{name} = {name} / 1e10")
 
     @_locked
     def factors(self) -> Dict[str, float]:

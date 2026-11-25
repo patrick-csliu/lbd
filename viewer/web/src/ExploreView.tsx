@@ -41,7 +41,7 @@ import type { ExportSource } from "./ExportDialog";
 import type { PictureWhat } from "./clipboard";
 import { SummaryProgress } from "./SummaryProgress";
 import { cancelledText, MemoryAsk, memoryAsk, MemoryQuestion } from "./MemoryQuestion";
-import { notApplied } from "./Operations";
+import { changesNumbers, notApplied } from "./Operations";
 import { OPEN_SECTION_EVENT } from "./ExploreTab";
 import { Icon } from "./icons";
 import { useToast } from "./toast";
@@ -163,6 +163,8 @@ const onData = (a: Lim, b: readonly number[]) => {
   return hi > lo && (hi - lo) / Math.abs(a[1] - a[0]) >= 0.1;
 };
 const moreOf = (v: View) => Object.fromEntries(Object.entries(v).filter(([k]) => k !== "xlim" && k !== "ylim"));
+/** A range that can be drawn: two finite numbers, lowest first. */
+const usableLim = (l: readonly number[] | undefined | null) => !!l && Number.isFinite(l[0]) && Number.isFinite(l[1]) && l[0] < l[1];
 const same = (a: View | null, b: View | null) =>
   !!a && !!b && JSON.stringify(moreOf(a)) === JSON.stringify(moreOf(b)) && a.xlim[0] === b.xlim[0] && a.xlim[1] === b.xlim[1] && a.ylim[0] === b.ylim[0] && a.ylim[1] === b.ylim[1];
 
@@ -352,7 +354,14 @@ export default function ExploreView({
   // An axis that now measures something else (its equation changed, or an operation changed its
   // label or unit): the next picture shows all of it; the other axis keeps its zoom.
   const resetAxes = useRef({ x: false, y: false });
-  const checkAxes = useRef(false); // view settings changed: compare the next picture's axes with the last
+  // What the axes of the last picture handled showed (F-1502, F-1503): every new picture is
+  // compared with it, whatever changed. The same quantity in another unit prefix (V → mV): the view
+  // and the cursors are converted, so the same data stays in view; another quantity (FFT: time →
+  // frequency): the cursors go, and the view follows the switch.
+  const axesSeen = useRef<Pick<ExploreFrameMeta, "sync" | "factors" | "quantities"> | null>(null);
+  // A zoom remembered from before, shown with operations or equations on: whether it lies on the
+  // data is known only from the first picture (the session opens on the stored data, F-1513).
+  const checkOnData = useRef(false);
   const clearCursorsRef = useRef<() => void>(() => {});
   const host = useRef<HTMLDivElement>(null);
   const picture = useRef<HTMLCanvasElement>(null);
@@ -650,11 +659,12 @@ export default function ExploreView({
     dirty.current = false;
     const all = showAll.current;
     const reset = { ...resetAxes.current };
-    const check = checkAxes.current;
-    checkAxes.current = false;
     const sizeNow = sz ? { width: sz.w, height: sz.h, dpr: window.devicePixelRatio || 1 } : {};
-    // null: all of that axis (the server's whole range)
-    const view = all || !v ? { xlim: null, ylim: null } : { xlim: reset.x ? null : v.xlim, ylim: reset.y ? null : v.ylim };
+    // null: all of that axis (the server's whole range); so is a range that isn't two numbers (a
+    // zoom on a log axis whose view reached 0: F-1506), never sent as it is
+    const view = all || !v ? { xlim: null, ylim: null } : { xlim: reset.x || !usableLim(v.xlim) ? null : v.xlim, ylim: reset.y || !usableLim(v.ylim) ? null : v.ylim };
+    const askedSize = sz;
+    let refused = false; // the server refused this picture: not asked again until something changes (F-1506)
     api
       .exploreRender(sid, {
         ...view,
@@ -667,36 +677,62 @@ export default function ExploreView({
       })
       .then(async (f) => {
         if (session.current !== sid) return;
-        // an operation changed what an axis measures (FFT: time → frequency, d/dx, normalize) or
-        // its unit prefix: following the data, show all of that axis; keeping the view (Follow
-        // off, 19.13), keep it: the same numbers stay in view, converted when only the prefix
-        // changed (V → mV). The cursors (at the old numbers) go either way.
-        const was = frame.current?.meta.sync, now = f.meta.sync;
-        if (check && !all && was && now && (was.x !== now.x || was.y !== now.y)) {
-          if (cursorsRef.current.at.length) clearCursorsRef.current();
-          if (followDataRef.current) {
-            resetAxes.current = { x: resetAxes.current.x || was.x !== now.x, y: resetAxes.current.y || was.y !== now.y };
+        // A zoom remembered from before, with operations on: on the data as it is drawn now?
+        if (checkOnData.current) {
+          checkOnData.current = false;
+          const w = wanted.current;
+          if (!all && w && !(onData(w.xlim, f.meta.full[0]) && onData(w.ylim, f.meta.full[1]))) {
+            showAll.current = true;
             dirty.current = true;
-            return; // asked again (finally), with that axis whole
-          }
-          // only the unit prefix changed (the server's quantity without the prefix is the same: exact,
-          // 20.14): the same data stays in view, its numbers converted; another unit or quantity
-          // (normalize, FFT): the numbers kept as they are
-          const fw = frame.current?.meta.factors, fn = f.meta.factors, w = wanted.current;
-          const qw = frame.current?.meta.quantities, qn = f.meta.quantities;
-          const rx = fw && fn && qw && qn && was.x !== now.x && qw.x === qn.x ? fn.x / fw.x : 1;
-          const ry = fw && fn && qw && qn && was.y !== now.y && qw.y === qn.y ? fn.y / fw.y : 1;
-          if (w && (rx !== 1 || ry !== 1)) {
-            const scaled = (lim: [number, number], r: number) => [lim[0] * r, lim[1] * r] as [number, number];
-            wanted.current = { ...moreOf(w), xlim: scaled(w.xlim, rx), ylim: scaled(w.ylim, ry) };
-            dirty.current = true;
-            return; // asked again with the same numbers in the new prefix
+            return; // asked again: all of it
           }
         }
-        if (reset.x || reset.y) {
+        // What the axes show, compared with the last picture whatever changed (an operation, an
+        // equation, another value, a slider step, a complex mode: F-1502, F-1503). One rule, decided
+        // on the server's quantities (the axis without its unit prefix), whatever Follow says:
+        // - only the prefix changed (V → mV, exact, 20.14): the same data stays in view and the
+        //   cursors stay on it, their numbers converted;
+        // - another quantity (FFT: time → frequency, normalize): the cursors (at the old numbers)
+        //   go; following the data, that axis is shown whole; keeping the view (Follow off,
+        //   19.13), its numbers stay as they are.
+        const seen = axesSeen.current;
+        axesSeen.current = { sync: f.meta.sync, factors: f.meta.factors, quantities: f.meta.quantities };
+        const was = seen?.sync, now = f.meta.sync, qw = seen?.quantities, qn = f.meta.quantities;
+        if (was && now && qw && qn && was.x !== undefined && now.x !== undefined && (was.x !== now.x || was.y !== now.y)) {
+          const other = { x: qw.x !== qn.x, y: qw.y !== qn.y };
+          const fw = seen?.factors, fn = f.meta.factors;
+          const ratio = (a: "x" | "y") => (fw && fn && was[a] !== now[a] && !other[a] && fw[a] ? fn[a] / fw[a] : 1);
+          const rx = ratio("x"), ry = ratio("y");
+          const at = cursorsRef.current.at;
+          if (at.length && (other.x || other.y)) {
+            clearCursorsRef.current();
+            setNote(`Cursors removed: the ${other.x ? "horizontal" : "vertical"} axis shows another quantity now.`);
+          } else if (at.length && (rx !== 1 || ry !== 1)) {
+            const moved = at.map((c) => ({ ...c, x: c.x * rx, y: c.y * ry }));
+            const st = (cursorsRef.current = { ...cursorsRef.current, at: moved });
+            answered.current = cursorsKey(st.type, moved, st.cuts, st.on, st.every, st.at_line); // asked with this picture, below
+            onCursorsRef.current(st);
+          }
+          if (!all) {
+            if (followDataRef.current && ((other.x && !reset.x) || (other.y && !reset.y))) {
+              resetAxes.current = { x: resetAxes.current.x || other.x, y: resetAxes.current.y || other.y };
+              dirty.current = true;
+              return; // asked again (finally), with that axis whole
+            }
+            const w = wanted.current, kx = reset.x ? 1 : rx, ky = reset.y ? 1 : ry;
+            if (w && (kx !== 1 || ky !== 1)) {
+              const scaled = (lim: [number, number], r: number) => [lim[0] * r, lim[1] * r] as [number, number];
+              wanted.current = { ...moreOf(w), xlim: scaled(w.xlim, kx), ylim: scaled(w.ylim, ky) };
+              dirty.current = true;
+              return; // asked again with the same numbers in the new prefix
+            }
+          }
+        }
+        const whole = { x: !all && view.xlim === null, y: !all && view.ylim === null }; // an axis asked whole
+        if (whole.x || whole.y) {
           resetAxes.current = { x: resetAxes.current.x && !reset.x, y: resetAxes.current.y && !reset.y };
           const w = wanted.current;
-          wanted.current = { ...(w ? moreOf(w) : {}), xlim: reset.x || !w ? f.meta.xlim : w.xlim, ylim: reset.y || !w ? f.meta.ylim : w.ylim };
+          wanted.current = { ...(w ? moreOf(w) : {}), xlim: whole.x || !w ? f.meta.xlim : w.xlim, ylim: whole.y || !w ? f.meta.ylim : w.ylim };
         }
         const at = cursorsRef.current.at;
         if (at.length && cursorsRef.current.on) {
@@ -765,6 +801,14 @@ export default function ExploreView({
           reopenOnce(); // the picture is asked for again once it is open
           return;
         }
+        // refused: the message stays and nothing is asked again by itself (asked again, the same
+        // view and settings were refused again, hundreds of times a second: F-1506); the next
+        // change the user makes asks anew. The view kept is what was last shown.
+        refused = true;
+        if (wanted.current) {
+          showAll.current = false;
+          resetAxes.current = { x: false, y: false };
+        }
         const q = memoryAsk(e, (permit) => {
           if (permit) api.permitOnce(sid);
           dirty.current = true;
@@ -772,9 +816,11 @@ export default function ExploreView({
         });
         if (q) setAsk(q);
         else setError(e instanceof Error ? e.message : String(e));
+        setStatus("");
       })
       .finally(() => {
         inflight.current = false;
+        if (refused && wanted.current === v && sizeRef.current === askedSize && !dirty.current) return;
         const f = frame.current, sz = sizeRef.current, w = wanted.current;
         const stale =
           f &&
@@ -839,7 +885,9 @@ export default function ExploreView({
     answered.current = cursorsKey(cursorsRef.current.type, [], cursorsRef.current.cuts, cursorsRef.current.on, cursorsRef.current.every, cursorsRef.current.at_line);
     setReading(null);
     onReadingRef.current(null);
-    onCursorsRef.current({ ...cursorsRef.current, at: [], active: 0 });
+    // at once, not at the next render: a picture on its way asks for the cursors it finds here
+    cursorsRef.current = { ...cursorsRef.current, at: [], active: 0 };
+    onCursorsRef.current(cursorsRef.current);
     paintOverlay();
   }, [paintOverlay]);
   clearCursorsRef.current = clearCursors;
@@ -1057,7 +1105,11 @@ export default function ExploreView({
           // kept as it is when the user keeps the view (Follow off, a new version: 19.13); a zoom
           // remembered from before that misses the data shows all of it
           const exact = byVersion && !followDataRef.current;
-          const usable = keepNow && (exact || (onData(keepNow.xlim, o.full[0]) && onData(keepNow.ylim, o.full[1]))) ? keepNow : null;
+          // `o.full` is the stored data's range: with operations or equations on, the first
+          // picture says where the data shown is (F-1513: a zoom made after an operation)
+          const later = !exact && changesNumbers(settingsRef.current);
+          const usable = keepNow && (exact || later || (onData(keepNow.xlim, o.full[0]) && onData(keepNow.ylim, o.full[1]))) ? keepNow : null;
+          checkOnData.current = !!usable && later;
           wanted.current = usable;
           showAll.current = !usable;
           request();
@@ -1151,7 +1203,14 @@ export default function ExploreView({
         resolvedRef.current = { ...now, kind: o.kind };
         const keep = !forced && !followDataRef.current && wanted.current;
         const more = wanted.current && kindOf(o.kind).axes === "3d" ? moreOf(wanted.current) : {};       // a 3D plot's angle stays
-        wanted.current = keep || { ...more, xlim: o.full[0], ylim: o.full[1] };
+        if (keep) wanted.current = keep;
+        else {
+          // all of the data as shown: the server's range after this panel's operations, equations
+          // and scales (asked with no limits), never `o.full`, the stored data's range (F-1500)
+          wanted.current = { ...more, xlim: o.full[0], ylim: o.full[1] };
+          showAll.current = true;
+          resetAxes.current = { x: false, y: false };
+        }
         dirty.current = true; // the last picture shows the old settings, even where the view is the same
         request();
       })
@@ -1187,11 +1246,11 @@ export default function ExploreView({
     const eb = before.equations ?? {}, ea = settings.equations ?? {};
     const ex = (eb.x ?? "") !== (ea.x ?? ""), ey = (eb.y ?? "") !== (ea.y ?? "");
     if (ex || ey) {
-      // following the data: that axis whole; keeping the view (Follow off): kept (19.13)
-      if (followDataRef.current) resetAxes.current = { x: resetAxes.current.x || ex, y: resetAxes.current.y || ey };
+      // that axis shown whole, whatever Follow says (its old limits were in the old numbers, which
+      // are almost never right for the new ones: F-1505); the other axis keeps its zoom
+      resetAxes.current = { x: resetAxes.current.x || ex, y: resetAxes.current.y || ey };
       if (cursorsRef.current.at.length) clearCursorsRef.current();
     }
-    checkAxes.current = true;
     dirty.current = true;
     if (session.current) request();
   }, [settingsKey, settings, request]);
