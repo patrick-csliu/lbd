@@ -8,7 +8,7 @@ import { onLabelsChanged } from "./labelEvents";
 import type { LabelChanges, LibraryFacets, LibraryRow } from "./api";
 import { needsRepair, RepairButton } from "./repair";
 import { api, CursorRead, isLive, LIVE_FIGURE_TIP, CursorsAnswer, ExploreFrameMeta, ExploreOpen, FileInfo, OpsInfo, PlotSpec, ReduceStat, SyncKeys } from "./api";
-import Operations, { notApplied } from "./Operations";
+import Operations, { notApplied, numberSettings } from "./Operations";
 import Contrast from "./Contrast";
 import CursorPanel, { OtherPanel } from "./CursorPanel";
 import { kindOf } from "./plotKinds";
@@ -1127,7 +1127,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
                 resolved?.kind === "heatmap" ? (
                   <Contrast
                     load={() => actActions.current?.histogram(act.settings) ?? Promise.resolve(null)}
-                    loadKey={JSON.stringify([resolved.session, resolved.spec, act.settings.select ?? null, act.settings.cscale ?? null, info.version, act.settings.crange ?? null, live[act.id]?.crange?.state ?? null])}
+                    loadKey={JSON.stringify([resolved.session, resolved.spec, act.settings.select ?? null, act.settings.cscale ?? null, info.version, act.settings.crange ?? null, live[act.id]?.crange?.state ?? null, numberSettings(act.settings)])}
                     clim={act.settings.clim ?? [null, null]}
                     onClim={(c) => actApi.updateSettings({ clim: c })}
                   />

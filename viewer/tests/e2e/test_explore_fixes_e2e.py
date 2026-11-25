@@ -39,3 +39,26 @@ def test_a_click_places_a_cursor_at_125_percent(one, viewer, browser):
         expect(explore(page).locator(".explore-pick").first).to_contain_text("t = ")
     finally:
         c.close()
+
+
+def test_the_colour_histogram_follows_processing(viewer, cfg, new_page):
+    """F-1205: after an operation the contrast histogram wasn't asked again (Full and Auto used the
+    stored numbers)."""
+    from test_explore_shown_range_e2e import add_operation
+
+    cfg.set_explore({"new_panels": 1})
+    d = lbd.Dataset(title="Map")
+    d.add_axis("y", np.arange(6.0))
+    d.add_axis("x", np.arange(8.0))
+    d.add_value("z", 100 + np.arange(48.0).reshape(6, 8), axes=["y", "x"], unit="V")
+    d.save(viewer.data / "map.lbd")
+    page = new_page("Explore")
+    hist = []
+    page.on("response", lambda r: hist.append(r) if r.url.endswith("/histogram") and r.ok else None)
+    frames(page, lambda: row(page, "map.lbd").dblclick())
+    expect(explore(page).locator(".contrast-hist")).to_be_visible()
+    before = len(hist)
+    add_operation(page, "Subtract the mean")
+    page.wait_for_timeout(800)
+    assert len(hist) > before
+    assert hist[-1].json()["highest"] < 50                     # the numbers shown, not the stored 100 … 147

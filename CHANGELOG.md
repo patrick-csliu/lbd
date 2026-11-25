@@ -49,6 +49,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **A click on an Explore plot places a cursor at a display scaling or browser zoom of 125 %**
   (F-1204): the plot area is then fractional in CSS pixels, and the cursor request was refused
   with no message. A cursor that can't be placed now says why under the plot.
+- **Explore's colour-range histogram follows Processing** (F-1205, F-1501): after an operation
+  or equation it is counted again, so Contrast's **Full** and **Auto** use the numbers shown, not
+  the stored ones.
 
 **Changes to how things behave** (read these when upgrading)
 
