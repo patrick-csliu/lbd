@@ -546,6 +546,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   normal and a save said only "Failed to fetch". A request that doesn't reach the viewer now
   checks at once and shows the red line *The viewer has stopped*; its own message says *The viewer
   doesn't answer (stopped?). Your changes here are not saved …*.
+- **A killed or crashed browser leaves the other pages' menus within seconds** (F-2008), as the
+  docs say, not after 40–65 s: the viewer didn't notice a long poll's connection drop (its
+  request guard hid it). A tab of the same browser that crashes is said goodbye for by the page
+  that polls for the browser.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

@@ -16,6 +16,7 @@ import json
 import logging
 import math
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -1110,6 +1111,62 @@ def add_update_routes(app: FastAPI, state: AppState) -> None:
             raise HTTPException(400, str(e)) from None
 
 
+_LONG_POLL = re.compile(r"^/api/pages/(poll|[^/]+/next)$")
+
+
+class _LongPollDisconnect:
+    """The long polls learn at once that their connection dropped (F-2008: a killed or crashed
+    browser stayed a live page for 40–65 s). The `guard` middleware is a BaseHTTPMiddleware, and
+    under one `request.is_disconnected()` never sees the client go. This plain ASGI layer sits
+    outside it: for a long poll it reads the request, then watches the connection and sets
+    `scope["lbd.dropped"]` (an asyncio.Event) when it drops; `_dropped` reads that."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or not _LONG_POLL.match(scope.get("path", "")):
+            return await self.app(scope, receive, send)
+        dropped = asyncio.Event()
+        scope["lbd.dropped"] = dropped
+        body, more = [], True
+        while more:                                   # the request (a poll's body is small)
+            message = await receive()
+            if message["type"] != "http.request":
+                dropped.set()
+                break
+            body.append(message.get("body", b""))
+            more = message.get("more_body", False)
+
+        async def watch():
+            while (await receive())["type"] != "http.disconnect":
+                pass
+            dropped.set()
+
+        watcher = None if dropped.is_set() else asyncio.ensure_future(watch())
+        given = False
+
+        async def receive_after():
+            nonlocal given
+            if not given:
+                given = True
+                return {"type": "http.request", "body": b"".join(body), "more_body": False}
+            await dropped.wait()
+            return {"type": "http.disconnect"}
+
+        try:
+            await self.app(scope, receive_after, send)
+        finally:
+            if watcher is not None:
+                watcher.cancel()
+
+
+async def _dropped(request: Request) -> bool:
+    """Whether a long poll's connection dropped (see _LongPollDisconnect)."""
+    event = request.scope.get("lbd.dropped")
+    return event.is_set() if event is not None else await request.is_disconnected()
+
+
 class _UiFiles(StaticFiles):
     """The built web UI. Its page (index.html) is checked again on every load, so a browser never
     keeps showing an older viewer after an update; the scripts it names have a content hash in
@@ -1175,6 +1232,8 @@ def create_app(state: AppState) -> FastAPI:
         if state.log_refused and 400 <= response.status_code < 500:
             response = await _log_refused(request, response)
         return response
+
+    app.add_middleware(_LongPollDisconnect)          # outside the guard: it sees the real connection
 
     async def _log_refused(request: Request, response):
         """`--dev`: a refused request in the viewer's log, with its URL and the answer's text (the
@@ -2835,7 +2894,7 @@ def create_app(state: AppState) -> FastAPI:
         waiting = asyncio.ensure_future(run_in_threadpool(page_call, state.pages.wait_for_command, page_id, poll, wait))
         while not waiting.done():
             await asyncio.wait({waiting}, timeout=0.5)
-            if not waiting.done() and await request.is_disconnected():
+            if not waiting.done() and await _dropped(request):
                 state.pages.connection_lost(page_id, poll)     # ends the wait at once
         command = await waiting
         if command is None:
@@ -2854,7 +2913,7 @@ def create_app(state: AppState) -> FastAPI:
         waiting = asyncio.ensure_future(run_in_threadpool(state.pages.wait_for_commands, polls, body.wait))
         while not waiting.done():
             await asyncio.wait({waiting}, timeout=0.5)
-            if not waiting.done() and await request.is_disconnected():
+            if not waiting.done() and await _dropped(request):
                 for page_id, poll in polls.items():
                     state.pages.connection_lost(page_id, poll)     # ends the wait at once
         commands, more = await waiting

@@ -232,6 +232,56 @@ def test_open_data_in_setting(api):
     assert r.status_code == 400 and "explore, figure" in r.json()["detail"]
 
 
+@pytest.mark.parametrize("how", ["closed", "reset"])
+@pytest.mark.parametrize("poll", ["next", "poll"])
+def test_a_dropped_long_poll_takes_the_page_offline_at_once(cfg, how, poll):
+    """F-2008: a killed browser stayed a live page for 40-65 s: under the guard middleware
+    (BaseHTTPMiddleware) `request.is_disconnected()` never saw a dropped connection. With a real
+    server and a raw socket: closed (FIN) or reset (RST), the page leaves within seconds."""
+    import socket
+    import struct
+    import time
+
+    import httpx
+    import uvicorn
+
+    state = AppState(cfg, token="t0k", pages=Pages(offline_grace=0.5))
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(create_app(state), log_level="warning"))
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+    thread.start()
+    try:
+        while not server.started:
+            time.sleep(0.02)
+        h = {"X-LBD-Token": "t0k"}
+        base = f"http://127.0.0.1:{port}"
+        page = httpx.post(f"{base}/api/pages", headers=h).json()["page"]
+        first = httpx.get(f"{base}/api/pages/{page}/next", params={"wait": 0}, headers=h).json()   # the page list
+        raw = socket.create_connection(("127.0.0.1", port))
+        if poll == "next":
+            raw.sendall(f"GET /api/pages/{page}/next?wait=25&after={first['id']} HTTP/1.1\r\n"
+                        f"Host: 127.0.0.1\r\nX-LBD-Token: t0k\r\n\r\n".encode())
+        else:
+            body = ('{"pages": {"%s": %d}, "wait": 25}' % (page, first["id"])).encode()
+            raw.sendall(f"POST /api/pages/poll HTTP/1.1\r\nHost: 127.0.0.1\r\nX-LBD-Token: t0k\r\n"
+                        f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n".encode() + body)
+        time.sleep(1.0)                                    # its long poll is waiting
+        assert [p["page"] for p in httpx.get(f"{base}/api/pages", headers=h).json()["pages"]] == [page]
+        if how == "reset":
+            raw.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+        raw.close()
+        dropped = time.monotonic()
+        while httpx.get(f"{base}/api/pages", headers=h).json()["pages"]:
+            assert time.monotonic() - dropped < 5, "the dropped page is still listed"
+            time.sleep(0.1)
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+        state.close()
+
+
 def test_one_poll_for_all_the_pages_of_a_browser(api, data_dir):
     """F-1800: a browser opens at most six connections to the viewer; its pages share one poll."""
     one, _ = new_page(api)
