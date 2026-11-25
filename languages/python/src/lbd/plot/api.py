@@ -639,7 +639,9 @@ def plot(data, kind: Optional[str] = None, values: Union[None, str, Sequence[str
         with warnings.catch_warnings():  # checked again below, on the loaded data
             warnings.simplefilter("ignore", _r.RenderWarning)
             resolved = _r.resolve_spec(header, full_spec)
-        d = lbd.load(data, values=_r.needed_values(header, resolved))
+        names = _r.needed_values(header, resolved)
+        names += [n for n in _r.reference_values(header, header.plot) if n not in names]
+        d = lbd.load(data, values=names)
     elif isinstance(data, lbd.Dataset):
         d = data
     else:
@@ -657,13 +659,13 @@ def plot(data, kind: Optional[str] = None, values: Union[None, str, Sequence[str
             import matplotlib.pyplot as plt
 
             fig = plt.figure(figsize=(s.figure.width_mm * MM, s.figure.height_mm * MM), layout="constrained")
-            _r.build_figure(d, resolved, s, fig=fig)
+            _r.build_figure(d, resolved, s, fig=fig, saved_view=d.plot)
             return fig
         from matplotlib.axes import Axes
 
         if not isinstance(ax, Axes):
             raise TypeError(f"ax must be a matplotlib Axes, not {type(ax).__name__}")
-        _r.build_figure(d, resolved, s, ax=ax)
+        _r.build_figure(d, resolved, s, ax=ax, saved_view=d.plot)
         return ax
 
 
@@ -841,22 +843,49 @@ def restyle(paths: Union[str, os.PathLike, Sequence[Union[str, os.PathLike]]], s
     -------
     list of Path
         The files updated. A file that can't be (being measured, read-only, not an LBD file) is
-        left as it is, with a warning naming it and why.
+        left as it is, with a warning naming it and why; so is a file whose annotation calls
+        (written in the numbers an axis shows) would be somewhere else in the data because the
+        new style shows that axis with another prefix (e.g. a fixed MHz instead of GHz).
 
     Examples
     --------
     >>> lp.restyle(sorted(Path("run7").glob("*.lbd")), "thesis")
     """
     name, base = complete_style(style)
+    new = load_style(style)
     items = [paths] if isinstance(paths, (str, os.PathLike)) else list(paths)
     done: List[Path] = []
     for p in items:
         try:
+            why = restyle_problem(p, new)
+            if why:
+                _warn(f"{Path(p).name}: not restyled: {why}", StyleWarning)
+                continue
             lbd.set_plot(p, style_name=name, style_base=base)
             done.append(Path(p))
         except (lbd.LBDError, OSError) as e:
             _warn(f"{Path(p).name}: not restyled: {e}", StyleWarning)
     return done
+
+
+def restyle_problem(path: Union[str, os.PathLike], style: Style) -> Optional[str]:
+    """Why the file at `path` shouldn't be given the complete style `style` (plan 26, F-1700): its
+    saved view's annotation calls are written in the numbers an axis shows, and with `style` that
+    axis would show another prefix, so they would be somewhere else in the data. None: nothing in
+    the way (no calls, or the same units). Reads the header, and the saved view's values only when
+    it has calls."""
+    import warnings
+
+    header = lbd.info(path)
+    names = _r.reference_values(header, header.plot)
+    if not names:
+        return None
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")              # the file's own notes: said when it is drawn
+        d = lbd.load(path, values=names)
+        old = _style_for(d, None, True)
+        new = _style_for(d, style, True)
+    return _r.calls_moved(d, old, new)
 
 
 def _style_for(d: "lbd.Dataset", style: StyleLike, file_style: bool) -> Style:

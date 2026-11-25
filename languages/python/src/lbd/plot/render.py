@@ -1209,6 +1209,175 @@ def _annotate(ax, d, spec, auto_axes: List[Tuple[str, str]]) -> None:
             raise RenderError(f"annotations[{i}] ({name}): {type(e).__name__}: {e}{versions}") from e
 
 
+# ---- calls and the units their numbers are in (plan 26, F-1408, F-1409, F-1700) --------------------
+
+# Axes methods whose numbers are on one axis only; any other call on the axes: both x and y.
+ONE_AXIS_METHODS = {"axvline": ("x",), "axvspan": ("x",), "axhline": ("y",), "axhspan": ("y",)}
+AXIS_NAMES = {"x": "horizontal axis", "y": "vertical axis", "right": "right-hand axis", "color": "colour bar"}
+# Plot settings that never change what an axis shows (its unit and prefix).
+_LOOK_KEYS = frozenset({"annotations", "title", "x_label", "y_label", "z_label", "curves", "limits", "ticks"})
+
+
+def call_axes(item: Dict[str, Any]) -> Tuple[str, ...]:
+    """The axes (x, y, right, color) whose shown numbers a call's numbers are in: `axhline(1.5)`
+    is 1.5 of what the vertical axis shows. A mark (its numbers are in the data's own unit), a
+    call on the legend, and an `annotate` placed in fractions of the axes or figure: none."""
+    if "mark" in item:
+        return ()
+    on = item.get("on", "axes")
+    if on in ("xaxis", "yaxis"):
+        return (on[0],)
+    if on == "colorbar":
+        return ("color",)
+    if on not in ("axes", "right_axes"):
+        return ()
+    name = item.get("method") or ""
+    kwargs = item.get("kwargs") or {}
+    if name == "annotate":
+        where = kwargs.get("xycoords", "data")
+        text = kwargs.get("textcoords", where)
+        if where != "data" and text != "data":
+            return ()
+    axes = ONE_AXIS_METHODS.get(name, ("x", "y"))
+    return tuple("right" if a == "y" else a for a in axes) if on == "right_axes" else axes
+
+
+def _call_name(item: Dict[str, Any]) -> str:
+    return item.get("method") or item.get("patch") or item.get("mark") or "?"
+
+
+def _numbered(items: List[Tuple[int, Dict[str, Any]]]) -> str:
+    """annotations[0] (axhspan) and [1] (axhline)"""
+    parts = [f"[{i}] ({_call_name(c)})" for i, c in items]
+    joined = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
+    return "annotations" + joined
+
+
+def _bare(item: Dict[str, Any]) -> Dict[str, Any]:
+    return {k: v for k, v in item.items() if k != "_index"}
+
+
+def view_units(d: "lbd.Dataset", view: Any, style: Style) -> Optional[Dict[str, str]]:
+    """What each axis shows (unit with its prefix) when the view `view` (a saved plot spec) is
+    drawn from `d` with `style`; None when it can't be worked out (the view can't be drawn, or
+    the data of one of its values isn't loaded)."""
+    if not isinstance(view, dict):
+        return None
+    base = without_saved_view(flat(d))
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            resolved = resolve_spec(base, figure_spec(base, dict(view)), warn_unused=False)
+            if any(base.values[n].data is None for n in needed_values(base, resolved)):
+                return None
+            with matplotlib.rc_context(style.to_rcparams()):
+                model = kinds.KINDS[resolved["kind"]].prepare(base, resolved, style)
+    except (RenderError, KeyError, ValueError, TypeError):
+        return None
+    return dict(getattr(model, "units", None) or {})
+
+
+def _view_calls(view: Any) -> List[Dict[str, Any]]:
+    """A saved view's annotation calls (not marks) that are on an axis, as checked."""
+    items = (view or {}).get("annotations") if isinstance(view, dict) else None
+    if not isinstance(items, list):
+        return []
+    try:
+        checked = check_annotations(items)
+    except RenderError:
+        return []
+    return [c for c in checked if call_axes(c)]
+
+
+def _moved(calls: List[Tuple[int, Dict[str, Any]]], before: Dict[str, str], after: Dict[str, str]):
+    """{(axis, unit before, unit after): [(index, call)]} for the calls on an axis whose shown
+    unit differs between `before` and `after`."""
+    out: Dict[Tuple[str, str, str], List[Tuple[int, Dict[str, Any]]]] = {}
+    for i, c in calls:
+        for axis in call_axes(c):
+            if axis in before and axis in after and before[axis] != after[axis]:
+                out.setdefault((axis, before[axis], after[axis]), []).append((i, c))
+                break
+    return out
+
+
+def _unit_words(unit: str) -> str:
+    return unit or "no unit"
+
+
+def _calls_for_shown_units(d, spec: Dict[str, Any], calls: List[Dict[str, Any]], model, style: Style,
+                           saved_view: Any) -> List[Dict[str, Any]]:
+    """The calls to draw: a call of the saved view whose axis now shows another unit or prefix
+    than the saved view does (a value left out: V becomes mV) is left out, with a note naming it
+    (F-1409): its numbers would be somewhere else in the data. A call that isn't the saved view's
+    (added or changed since) is written for the axes as shown now and is drawn."""
+    saved = [_bare(c) for c in _view_calls(saved_view)]
+    from_view = [(c["_index"], c) for c in calls if "mark" not in c and call_axes(c) and _bare(c) in saved]
+    if not from_view:
+        return calls
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        try:
+            view = resolve_spec(without_saved_view(flat(d)), figure_spec(d, dict(saved_view)), warn_unused=False)
+        except RenderError:
+            return calls
+    if {k: v for k, v in view.items() if k not in _LOOK_KEYS} == {k: v for k, v in spec.items() if k not in _LOOK_KEYS}:
+        return calls                                     # drawn as saved: the same units
+    before = view_units(d, saved_view, style)
+    now = dict(getattr(model, "units", None) or {})
+    if before is None:
+        return calls
+    moved = _moved(from_view, before, now)
+    left_out = set()
+    for (axis, old, new), items in moved.items():
+        one = len(items) == 1
+        _warn(f"{_numbered(items)} {'is' if one else 'are'} left out: {'it was' if one else 'they were'} written for "
+              f"the {AXIS_NAMES[axis]} in {_unit_words(old)}, which now shows {_unit_words(new)}, so "
+              f"{'its numbers' if one else 'their numbers'} would be somewhere else in the data. Fix that axis' "
+              f"prefix (style quantities) to show {_unit_words(old)}, or change {'it' if one else 'them'} for "
+              f"{_unit_words(new)}", RenderWarning)
+        left_out |= {i for i, _ in items}
+    return [c for c in calls if c.get("_index") not in left_out]
+
+
+def calls_moved(d: "lbd.Dataset", old: Style, new: Style) -> Optional[str]:
+    """Why the saved view's calls would be somewhere else in the data if `d` were drawn with the
+    style `new` instead of `old` (an axis they are on shows another prefix), or None (F-1700).
+    `d` needs the data of the saved view's values."""
+    calls = list(enumerate(check_annotations((d.plot or {}).get("annotations") or []))) \
+        if isinstance(d.plot, dict) and isinstance(d.plot.get("annotations"), list) else []
+    calls = [(i, c) for i, c in calls if call_axes(c)]
+    if not calls:
+        return None
+    before, after = view_units(d, d.plot, old), view_units(d, d.plot, new)
+    if before is None or after is None:
+        return None
+    moved = _moved(calls, before, after)
+    if not moved:
+        return None
+    parts = []
+    for (axis, was, will), items in moved.items():
+        parts.append(f"{_numbered(items)} {'is' if len(items) == 1 else 'are'} written for the {AXIS_NAMES[axis]} in "
+                     f"{_unit_words(was)}; with this style it shows {_unit_words(will)}")
+    many = sum(len(v) for v in moved.values()) > 1
+    return (f"its {'; '.join(parts)}, so the call{'s' if many else ''} would be somewhere else in the data: open the "
+            "file on the Figure page to change the call or the style")
+
+
+def reference_values(header: "lbd.Dataset", view: Any) -> List[str]:
+    """The values a saved view with calls reads, so that the units its calls were written for can
+    be worked out while another view is drawn (F-1409); [] for a view without calls."""
+    if not _view_calls(view):
+        return []
+    base = without_saved_view(flat(header))
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return needed_values(base, resolve_spec(base, figure_spec(base, dict(view)), warn_unused=False))
+    except (RenderError, KeyError, ValueError, TypeError):
+        return []
+
+
 LEGEND_DOT_PT = 6.0        # a legend's dots are at least this wide, whatever the plotted points' size (16.11)
 
 
@@ -1597,11 +1766,13 @@ def new_figure(style: Style) -> Figure:
 
 
 def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
-                 fig: Optional[Figure] = None, ax=None):
+                 fig: Optional[Figure] = None, ax=None, saved_view: Any = None):
     """Draw a resolved spec. Call inside `matplotlib.rc_context(style.to_rcparams())`.
 
     `d` must have the data of the plotted values loaded (and of `x`/`color` if they are values).
-    Returns (figure, axes).
+    `saved_view`: the file's saved view, whose calls were written for the axes as it shows them
+    (a call whose axis now shows another prefix is left out, with a note; F-1409); its values'
+    data is needed too. Returns (figure, axes).
     """
     d = flat(d)
     if ax is None:
@@ -1617,6 +1788,8 @@ def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
     # The order by target (plan 20a §12), so nothing the user sets is overwritten by LBD:
     # 1. LBD draws (without the calls), then the title and the tick setup;
     calls = [{**c, "_index": i} for i, c in enumerate(spec.get("annotations") or [])]
+    if saved_view is not None:
+        calls = _calls_for_shown_units(d, spec, calls, model, style, saved_view)
     drawn = kind.draw(fig, ax, model, d, {**spec, "annotations": []}, style)
     if kind.name == "curve" and isinstance(drawn, list):
         _apply_curves(ax, model, drawn, spec)              # each curve's look, before the legend is made
@@ -2304,10 +2477,14 @@ def shown_axes(model: Any) -> Dict[str, Dict[str, Any]]:
 
 def render_dataset(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], style: Style, fmt: str = "svg",
                    display: bool = False, creator: Optional[str] = None,
-                   warn_unused: bool = True, figure: bool = True) -> Tuple[bytes, Dict[str, Any]]:
+                   warn_unused: bool = True, figure: bool = True,
+                   saved_view: Any = "file") -> Tuple[bytes, Dict[str, Any]]:
     """Render an in-memory (fully loaded) dataset. Returns (image bytes, resolved spec).
-    `figure`: computed plots are refused (figure_spec); False only for Explore's own pictures."""
+    `figure`: computed plots are refused (figure_spec); False only for Explore's own pictures.
+    `saved_view`: the view the annotation calls were written for (build_figure); "file": `d`'s."""
     d = flat(d)
+    if saved_view == "file":
+        saved_view = d.plot if figure else None
     fmt = check_format(fmt)
     if figure:
         spec = figure_spec(d, spec)
@@ -2315,7 +2492,7 @@ def render_dataset(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], style: Styl
     meta = metadata(fmt, d, creator)
     with RENDER_LOCK, _drawing(), _matplotlib_notes(), _from_matplotlib_as_render_error():
         with matplotlib.rc_context(style.to_rcparams()):
-            fig, ax = build_figure(d, resolved, style)
+            fig, ax = build_figure(d, resolved, style, saved_view=saved_view)
             shown = shown_axes(getattr(fig, "_lbd_model", None))
             if shown:
                 resolved = {**resolved, "shown": shown}
@@ -2410,6 +2587,7 @@ def render_file(path, spec: Optional[Dict[str, Any]], style: Style, fmt: str = "
     the saved view itself, so a setting it removes is gone)."""
     fmt = check_format(fmt)
     header = lbd.info(path)
+    file_view = header.plot if isinstance(header.plot, dict) else None
     if not saved:
         if figure:                                         # the saved view's refused settings: a note
             spec = figure_spec(header, spec, saved_view=header.plot if isinstance(header.plot, dict) else {})
@@ -2420,10 +2598,13 @@ def render_file(path, spec: Optional[Dict[str, Any]], style: Style, fmt: str = "
         _w.simplefilter("ignore", RenderWarning)
         resolved = resolve_spec(header, figure_spec(header, spec) if figure else spec, warn_unused=warn_unused)
     names = needed_values(header, resolved)
+    view = file_view if figure else None
+    names += [n for n in reference_values(header, view) if n not in names]    # what the calls were written for
     d = load(path, names) if load else lbd.load(path, values=names)
     if not saved:
         d = without_saved_view(d)
-    return render_dataset(d, spec, style, fmt, display, creator, warn_unused=warn_unused, figure=figure)
+    return render_dataset(d, spec, style, fmt, display, creator, warn_unused=warn_unused, figure=figure,
+                          saved_view=view)
 
 
 def needed_values(d: "lbd.Dataset", resolved: Dict[str, Any]) -> List[str]:

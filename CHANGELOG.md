@@ -655,6 +655,13 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   Scatter plot (and on bars, group maps and matrices) a click after **│ line** or another mark
   did nothing, because the figure didn't say what its axes show. Now it does, so the click places
   the mark in the data's own unit, and the Limits rows show for these plot types too.
+- **A matplotlib call of the saved view is no longer drawn 1000× off** (F-1409, F-1700): calls such
+  as `axhline(1.5)` are in the numbers an axis shows. When a value is left out and the axis turns
+  from V to mV, such a call of the saved view would have been drawn at 1.5 mV; now it is left out
+  with a note naming it ("written for the vertical axis in V, which now shows mV"), on the Figure
+  page, in every export and in `lp.plot`. A call added or changed since is drawn as written.
+  **Styles → Update files** and `lp.restyle` leave a file as it is, saying why, when the preset
+  would show an axis with such a call with another prefix (a fixed MHz instead of GHz).
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

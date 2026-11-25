@@ -103,6 +103,14 @@ Rules:
   or the style, and the annotations would land in the wrong place, so LBD warns. Fix the
   prefix for that quantity in the style, e.g. `{"quantities": {"freq": {"prefix": "M"}}}`
   (see [unit prefixes](scales-and-units.md)).
+- **A call of the saved view is left out when its axis shows another prefix.** The saved view's
+  calls were written for its axes as it shows them. When the figure shows one of those axes
+  differently (you leave out a value, and the vertical axis turns from V to mV), such a call
+  would be somewhere else in the data, so it isn't drawn and a note names it ("written for the
+  vertical axis in V, which now shows mV"); a call you add or change is written for the axes as
+  they are now and is drawn. Updating files to a preset (Styles → Update files, `lp.restyle`)
+  leaves a file as it is, saying why, when the preset would show an axis with a call on it with
+  another prefix. Marks (above) don't have this problem: they are in the data's own unit.
 - **Text in a corner**, independent of the data: use `annotate` with
   `"xycoords": "axes fraction"` (0–1 across the plot), as in the last entry above.
 - **Only JSON values** can be passed: numbers, text, lists, objects, `true`/`false`/`null`.
