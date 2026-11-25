@@ -568,6 +568,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   came with before it first listened to the viewer, so on a slow or busy computer it counted as
   gone and its tab said 🔒 *this viewer page is no longer connected … Close this tab*, until it
   joined again by itself. It now listens first.
+- **Ctrl+, (⌘, on macOS) opens the settings** (F-1217), as in most programs; the ⚙ button's tip
+  says so.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

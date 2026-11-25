@@ -65,8 +65,8 @@ Only one copy of the viewer runs at a time. Opening more files adds them to the 
 
 ![The ⚙ settings](img/settings.png){ width="620" }
 
-**⚙** at the top right opens the settings, in sections (1). They are saved, and apply to every
-viewer tab and to the next start. **Find a setting…** (2) finds one in any section by a word
+**⚙** at the top right (or **Ctrl+,**, **⌘,** on macOS) opens the settings, in sections (1). They
+are saved, and apply to every viewer tab and to the next start. **Find a setting…** (2) finds one in any section by a word
 ("cloud", "dark", "GB"); a dot marks a section where something isn't as LBD starts, and **Reset
 this section…** puts it back. Each setting has its name, a line about it, and its control (3).
 Esc, **×** or a click beside the dialog closes it. A link can open a section:

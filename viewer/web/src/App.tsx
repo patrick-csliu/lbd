@@ -225,6 +225,17 @@ function Shell() {
     return m ? (SECTIONS.some((x) => x.id === m[1]) ? (m[1] as SettingsSection) : lastSection()) : null;
   });
   const openSettings = useCallback((section?: SettingsSection) => setSettingsSection(section ?? lastSection()), []);
+  // Ctrl+, (⌘, on macOS) opens the settings, as in most programs (F-1217)
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === ",") {
+        e.preventDefault();
+        openSettings();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [openSettings]);
   // "100% (print size)" (printScale.ts): the screens' calibrations, and "Calibrate this screen" links
   useEffect(() => setCalibrations(state?.display?.screens), [state?.display]);
   useEffect(() => onOpenCalibration(() => openSettings("display")), [openSettings]);
@@ -1131,7 +1142,7 @@ function Shell() {
         {topMenu && <ContextMenu menu={topMenu} onClose={() => setTopMenu(null)} />}
         {state && (
           <div className="settings">
-            <button className="icon" title="Settings" aria-label="Settings" aria-haspopup="dialog" aria-expanded={settingsSection !== null} onClick={() => openSettings()}>
+            <button className="icon" title={`Settings (${state.platform === "darwin" ? "⌘," : "Ctrl+,"})`} aria-label="Settings" aria-haspopup="dialog" aria-expanded={settingsSection !== null} onClick={() => openSettings()}>
               ⚙
             </button>
             {settingsSection && (

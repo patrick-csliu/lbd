@@ -145,6 +145,13 @@ def test_a_new_page_slow_to_open_its_file_stays_connected(viewer, context, monke
     assert [[f.replace("\\", "/").rsplit("/", 1)[-1] for f in p["files"]] for p in pages] == [["a.lbd"]]
 
 
+def test_ctrl_comma_opens_the_settings(viewer, new_page):
+    """F-1217: no key opened the settings."""
+    page = new_page("Library")
+    page.keyboard.press("ControlOrMeta+Comma")
+    expect(page.get_by_role("dialog", name="Settings")).to_be_visible()
+
+
 def add_tag(viewer, name: str, tag: str, seconds: float = 20):
     """Tag a file as another page does (the Library may still be reading the folder: 409)."""
     deadline = time.monotonic() + seconds
