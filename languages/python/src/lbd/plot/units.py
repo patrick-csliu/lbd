@@ -24,6 +24,9 @@ PREFIXES = {
 PREFIX_ALIASES = {"u": "µ", "μ": "µ"}
 # The automatic choice uses steps of 1000 only (never c, d, da, h).
 _AUTO_EXPONENTS = {exp: p for p, exp in PREFIXES.items() if exp % 3 == 0}
+# A number this close below a step (999.99999…, a rounded 1000) takes the larger prefix, as on
+# LBD Viewer's page (viewer/web/src/units.ts): one rule for the axes, the page and names (F-1305).
+_TOLERANCE = 0.9999999
 # Units that get an automatic prefix. Any other unit only gets one when it is asked for
 # explicitly (`to="m"`), because a prefix would be wrong or confusing for it (dB, %, GHz, a.u.).
 AUTO_UNITS = frozenset({"Hz", "s", "V", "A", "W", "Ω", "Ohm", "F", "H", "T", "K", "m", "g", "J",
@@ -79,11 +82,52 @@ def prefix_scale(values, unit: str, to: str = "auto", warn: bool = True) -> Tupl
     finite = mag[np.isfinite(mag)]
     if finite.size == 0 or float(finite.max()) == 0.0:
         return 1.0, unit
-    exp = int(math.floor(math.log10(float(finite.max())) / 3) * 3)
+    exp = int(math.floor(math.log10(float(finite.max()) / _TOLERANCE) / 3) * 3)
     exp = min(max(exp, min(_AUTO_EXPONENTS)), max(_AUTO_EXPONENTS))
     if exp == 0:
         return 1.0, unit
     return 10.0 ** -exp, _AUTO_EXPONENTS[exp] + unit
+
+
+# The prefixes a number with its unit is written with, in steps of 1000 (Q, 10³⁰, to q), and the
+# tolerance that keeps a rounded 1000 (999.99999…) in the larger prefix: the rule of LBD Viewer's
+# page (viewer/web/src/units.ts), so a number reads the same everywhere (plan 26, F-1305).
+_STEPS = [(p, 10.0 ** e) for e, p in sorted(_AUTO_EXPONENTS.items(), reverse=True)]
+_SCI_BELOW, _SCI_FROM = 1e-3, 1e6
+
+
+def _js_number(x: float) -> str:
+    """A number as JavaScript's Number#toString writes it, for the numbers si_number writes."""
+    if x == int(x) and abs(x) < 1e21:
+        return str(int(x))
+    text = repr(x)
+    if "e" in text:
+        mantissa, exponent = text.split("e")
+        return f"{mantissa}e{int(exponent):+d}" if int(exponent) > 0 else f"{mantissa}e{int(exponent)}"
+    return text
+
+
+def si_number(v: float, unit: str, digits: int = 7) -> str:
+    """A number with its unit, as LBD writes it everywhere: 5120310000 Hz → "5.12031 GHz",
+    0.75 mm → "0.75 mm", 2e-7 V/cm → "2e−7 V/cm".
+
+    Units on the plots' list (AUTO_UNITS) get the prefix of steps of 1000 that fits the number
+    (999.99999… counts as 1000); every other unit is written as stored, its very large or small
+    numbers in scientific notation. `digits` significant digits, trailing zeros dropped; a minus
+    sign, not a hyphen. Not finite: "empty"."""
+    if v is None or not math.isfinite(v):
+        return "empty"
+    top = abs(float(v))
+    prefix, factor = "", 1.0
+    if unit and unit in AUTO_UNITS and top != 0:
+        prefix, factor = next(((p, f) for p, f in _STEPS if top >= f * _TOLERANCE), _STEPS[-1])
+    if unit and factor == 1.0 and top != 0 and (top < _SCI_BELOW or top >= _SCI_FROM):
+        mantissa, exponent = f"{v:.{digits - 1}e}".split("e")
+        text = f"{_js_number(float(mantissa))}e{int(exponent)}"
+    else:
+        text = _js_number(float(f"{v / factor:.{digits}g}"))
+    text = text.replace("-", "−")
+    return f"{text} {prefix}{unit}" if unit else text
 
 
 def mathsafe(s: str) -> str:

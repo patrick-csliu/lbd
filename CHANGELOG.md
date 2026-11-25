@@ -693,6 +693,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   missing, in which text, and what to do: "The font Arial has no '₀' (in the text 'f₀'), so it is
   drawn as an empty box: write it as math text between $ signs (e.g. $f_0$), or choose a font
   that has it".
+- **One rule for a number's unit prefix** (F-1305): an axis took "999.9999 s" where the page wrote
+  "0.9999999 ks"; now the axes, like the page, count a number within 1e-7 below a step of 1000 as
+  that step (the larger prefix). `lbd.plot.units.si_number` writes a number with its unit by the
+  page's rule (every prefix from q to Q; units off the plots' list as stored, very large or small
+  numbers in scientific notation), checked against the page's own code.
 - **`lp.plot` of a file gives its notes once** (F-1004): a file from a newer LBD (a newer format,
   saved settings this LBD doesn't know) gave each of these warnings twice.
 - **Matrix: a note when the numbers don't fit their cells, and the title above Re / Im**
