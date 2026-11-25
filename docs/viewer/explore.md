@@ -240,7 +240,9 @@ values (without a unit), so with them the panel has one axis.
 ## Plot types
 
 **Plot** in the Data section chooses how the data is drawn. A type that can't draw the chosen value is
-greyed, and says why.
+greyed, and says why. A panel whose plot can't be shown (three values of three units as curves,
+say) keeps its **Plot type** and **Values** in the controls, under the reason, so you can change
+what made it fail.
 
 ### Map
 
@@ -955,7 +957,8 @@ being measured is drawn at its full planned size, the rows not measured yet empt
 there reads *not measured yet*. Rows filled in since are read again with each update. When the
 measurement finishes, the tab moves to the finished file with the same panels, zoom, cursors and
 **Follow the data**, and a message says so; also when a measurement is made again under the name
-of an earlier one (whose finished file was moved or deleted). See
+of an earlier one (whose finished file was moved or deleted), and after **Recover** of a stopped
+one. See
 [Writing while measuring](../getting-started/writing-while-measuring.md).
 
 A file being measured opens only in Explore, also when it has stopped or broken before
