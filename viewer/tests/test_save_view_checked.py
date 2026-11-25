@@ -47,3 +47,21 @@ def test_a_value_as_the_horizontal_axis_is_saved(client, data_dir):
     assert r.status_code == 200, r.json()
     saved = lbd.load(p).plot
     assert saved["x"] == "a" and "along" not in saved
+
+
+def test_a_style_setting_from_a_newer_lbd_is_kept_by_save_view(client, data_dir):
+    """F-1003: the figure draws it with a note; Save view kept refusing the whole view."""
+    import h5py
+    import json
+
+    p = two_values(data_dir)
+    with h5py.File(p, "r+") as f:                       # as a newer LBD could write it
+        f["plot"].attrs["style"] = json.dumps({"figure": {"width_mm": 90}, "future_section": {"a": 1}})
+    page_style = {"figure": {"width_mm": 90}, "future_section": {"a": 1}}   # the page sends the style as shown
+    r = client.put("/api/file/plot", json={"path": str(p), "spec": {"kind": "curve", "values": ["a"], "title": "New"},
+                                           "style": page_style})
+    assert r.status_code == 200, r.json()
+    with h5py.File(p, "r") as f:
+        style = json.loads(f["plot"].attrs["style"])
+        spec = json.loads(f["plot"].attrs["spec"])
+    assert style["future_section"] == {"a": 1} and spec["title"] == "New"

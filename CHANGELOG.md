@@ -593,6 +593,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **Save view on another plot names what the file loses** ("The saved vertical label, annotations
   will be removed from the file"); saving other values asks nothing and keeps them (F-1405). A mark
   added with a value unticked joins the saved ones (F-1407).
+- **Save view works on a file whose style has a setting from a newer LBD** (F-1003): it was refused
+  ("unknown style setting(s) 'future_section'") although the figure drew it with a note. Such a
+  setting is now saved again as it is (and ignored, as the figure does); any other unknown setting
+  is still refused.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

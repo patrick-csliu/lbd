@@ -41,6 +41,7 @@ import lbd  # noqa: E402
 from lbd.plot import render as rnd  # noqa: E402
 from lbd.plot.api import saved_differences, saved_style  # noqa: E402
 from lbd.plot.style import STYLE_SUFFIX, Style, from_dict as style_from_dict, read_style_file  # noqa: E402
+from lbd.plot.style import _only_unknown, _strip_unknown  # noqa: E402
 from lbd.plot import samples  # noqa: E402
 from lbd.plot import whole as whole_file  # noqa: E402
 from lbd.plot.units import AUTO_UNITS, prefix_scale  # noqa: E402
@@ -1869,8 +1870,12 @@ def create_app(state: AppState) -> FastAPI:
             header = lbd.info(p)
             base = changes.get("style_base", header.style_base if "style_base" not in changes else None)
             own = changes.get("style", header.style)
+            # settings a newer LBD wrote into the file's own style: saved again as they are and
+            # ignored, as the figure does (F-1003); any other unknown setting is refused
+            if isinstance(own, dict) and _only_unknown(own, Style) and _only_unknown(own, Style) == _only_unknown(header.style or {}, Style):
+                own = _strip_unknown(own, Style)
             if base:
-                style = style_from_dict(own, base=style_from_dict(base).model_dump(), where="the file's own style")
+                style = style_from_dict(own, base=style_from_dict(base, unknown="warn").model_dump(), where="the file's own style")
             else:
                 preset = cfg.preset_for(None, changes.get("style_name", header.style_name), [])
                 style = cfg.resolve(preset=preset, file_style=own)
