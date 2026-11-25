@@ -271,8 +271,10 @@ export default function FileView(props: Props) {
   const wholeStyle = useMemo(() => styleWith(savedStyle, changes.override), [info, changes.override]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Re-render whenever the view settings change (debounced; stale responses are dropped).
-  // Single numbers (values without axes) aren't plotted; a file with nothing else shows a list.
-  const onlyNumbers = !!info && info.values.every((v) => drawnAxesOf(v).length === 0);
+  // Single numbers (values without axes) aren't plotted; a file with nothing else shows a list,
+  // unless its saved view draws them (bars of single numbers, as lbd.plot draws it: F-1417). Its
+  // numbers are listed in Data then.
+  const onlyNumbers = !!info && info.values.every((v) => drawnAxesOf(v).length === 0) && !(info.plot?.kind === "bars" && (info.plot.values ?? []).length > 0);
   // The memory question (F-212): the picture or an export needs more than the free memory.
   const [memoryAsk_, setMemoryAsk] = useState<MemoryAsk | null>(null);
   const [memoryTry, setMemoryTry] = useState(0);

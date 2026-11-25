@@ -626,6 +626,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **A matrix data point as curves offers what the figure draws** (F-1413): One curve per and the
   Horizontal axis offered the matrix's row and column one by one, and the figure refused them. They
   now offer its entries together ("Covariance: row × column"), as the curves are drawn.
+- **A saved view of single numbers as bars is drawn on the Figure page** (F-1417), as `lbd.plot`
+  draws it; before, a file of single numbers always showed only the list.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 
