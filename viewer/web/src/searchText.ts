@@ -91,15 +91,19 @@ export function withPartReplaced(text: string, part: SearchPart, written: string
   return text.slice(0, part.start) + written + text.slice(part.end);
 }
 
-/** The text without a part: the spaces around it, an `OR` it leaves alone, brackets it leaves empty
- *  and a `-` / `NOT` before those brackets go with it, so the rest reads as before. */
+/** The text without a part: the spaces around it, the `AND` or `OR` that joined it to the rest,
+ *  brackets it leaves empty and a `-` / `NOT` before those brackets go with it, so the rest reads as
+ *  before. With an operator on both sides, an `AND` goes before an `OR` (AND binds first: `x OR y AND
+ *  z` without y is `x OR z`). An operator is never left at a start, an end or next to a bracket
+ *  (F-1301: it would be read as a word, or as a mistake). */
 export function withoutPart(text: string, part: SearchPart): string {
   let before = text.slice(0, part.start);
   let after = text.slice(part.end);
-  const orBefore = /(^|[\s(])OR\s*$/.exec(before);
-  const orAfter = /^\s*OR(?=[\s)]|$)/.exec(after);
-  if (orBefore) before = before.slice(0, orBefore.index + orBefore[1].length);
-  else if (orAfter) after = after.slice(orAfter[0].length);
+  const opBefore = /(^|[\s(])(AND|OR)\s*$/.exec(before);
+  const opAfter = /^\s*(AND|OR)(?=[\s()]|$)/.exec(after);
+  // the operator that joined the part to the rest goes with it
+  if (opBefore && (!opAfter || !(opAfter[1] === "AND" && opBefore[2] === "OR"))) before = before.slice(0, opBefore.index + opBefore[1].length);
+  else if (opAfter) after = after.slice(opAfter[0].length);
   for (;;) {
     const b = before.trimEnd(), a = after.trimStart();
     if (!(b.endsWith("(") && a.startsWith(")"))) break;

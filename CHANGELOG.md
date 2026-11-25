@@ -739,6 +739,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **A Library preview takes only the data choices of a saved view**, as Explore does: never its
   title, notes, marks or a plot type's options. A file whose saved view has a mark got no preview
   ("Cannot access local variable 'name' …"); it now gets one, the chosen picture too.
+- **Unticking a box in the Library's left column no longer leaves a lone AND** in the search
+  (`tag:"paper" AND date:2026-03` without the tag was `AND date:2026-03`, read as a word "AND" and
+  a mistake): the AND or OR that joined the part goes with it.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

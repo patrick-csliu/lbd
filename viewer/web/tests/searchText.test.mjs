@@ -52,6 +52,24 @@ test("a part replaced or added; added after a text with OR, the text is put in b
   assert.equal(withPart("(alpha OR beta) gamma", 'tag:"x"'), '(alpha OR beta) gamma tag:"x"');
 });
 
+test("a part removed: an AND it leaves at a start, an end or next to a bracket goes with it (F-1301)", () => {
+  const t = 'tag:"paper" AND date:2026-03';
+  assert.equal(withoutPart(t, part(t, 'tag:"paper"', { field: "tag", values: ["paper"] })), "date:2026-03");
+  assert.equal(withoutPart(t, part(t, "date:2026-03", { field: "date", values: ["2026-03"] })), 'tag:"paper"');
+  const n = 'points:1000 AND -"flux"';
+  assert.equal(withoutPart(n, part(n, "points:1000", { field: "points", values: ["1000"] })), '-"flux"');
+  const m = "alpha AND beta AND gamma";
+  assert.equal(withoutPart(m, part(m, "beta")), "alpha AND gamma");
+  const b = "(alpha AND beta) gamma";
+  assert.equal(withoutPart(b, part(b, "alpha", { top: false })), "(beta) gamma");
+  assert.equal(withoutPart(b, part(b, "beta", { top: false })), "(alpha) gamma");
+  // next to an OR: the AND goes (AND binds first, so the rest keeps its meaning)
+  const o = "x OR y AND z";
+  assert.equal(withoutPart(o, part(o, "y", { top: false })), "x OR z");
+  const p = "x AND y OR z";
+  assert.equal(withoutPart(p, part(p, "y", { top: false })), "x OR z");
+});
+
 test("a part's values changed keep its field and its 'without'; none left removes it", () => {
   const t = 'alpha NOT tag:"a","b" beta';
   const p = part(t, 'NOT tag:"a","b"', { field: "tag", values: ["a", "b"], negated: true });
