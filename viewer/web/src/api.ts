@@ -740,7 +740,8 @@ export interface PlotSpec {
   /** The range shown, per axis (x, y, right, color), in the plotted base unit; null: automatic. */
   limits?: Record<string, [number | null, number | null]>;
   /** Ticks at chosen positions (base unit), with optional texts. */
-  ticks?: Record<string, { at: number[]; labels?: string[] }>;
+  /** Per axis: the positions with their own texts, or (as a script may write it) the positions alone. */
+  ticks?: Record<string, { at: number[]; labels?: string[] } | number[]>;
   /** Each curve's look: Line2D properties for a value (and its position on the series axis). */
   curves?: CurveLook[];
   /** answer: per axis shown, its unit as shown, shown numbers per base-unit number, a fixed range. */

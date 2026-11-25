@@ -24,6 +24,7 @@ import { forAnotherComplexMode, forAnotherPlot, inPageWords } from "./pageWords"
 import { openCalibration, printLabel, usePrintScale } from "./printScale";
 import { useSteps } from "./SliceSteps";
 import { PathLine } from "./PathLine";
+import { TabBoundary } from "./TabBoundary";
 
 interface Props {
   path: string;
@@ -772,6 +773,7 @@ export default function FileView(props: Props) {
           <div className="plot-area figure-page">
             {/* only this column scrolls (plan 22.12): the head, the View line and the figure stay put */}
             <div className="controls-col">
+            <TabBoundary what="These controls" resetKey={changes} onBack={history.past.length ? { label: "Undo the last change", run: () => setHistory(undo) } : undefined}>
             <FigureControls
               info={info}
               resolved={resolved}
@@ -787,6 +789,7 @@ export default function FileView(props: Props) {
               placing={placing}
               onPlace={setPlacing}
             />
+            </TabBoundary>
             {fileContents}
             </div>
             <div className="figure-col sticky-preview">

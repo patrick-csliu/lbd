@@ -600,6 +600,12 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **A change made while Save view is still writing is kept** (F-1400): when the save answered, the
   page showed the saved view again and dropped the newer change without a word. It now stays, over
   the view just saved, and the View line says *changed*.
+- **Saved ticks in the list form no longer blank the Figure page** (F-1406): a file whose saved view
+  had `"ticks": {"x": [...]}` (as `lbd.set_plot` takes it) took the whole viewer page down, with every
+  tab's unsaved work, at the first change. The Ticks fields read both forms, and a control that
+  hits an error shows it in its place (with Undo) instead of blanking the page.
+- **Retyping the tick positions keeps the ticks' own texts** (F-1410): the Ticks field now shows
+  them beside it (*written "−5 MHz", "f₀", …*); they stay while the positions are the same.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

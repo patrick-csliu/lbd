@@ -24,6 +24,15 @@ export function toBase(text: string, factor: number): number | null {
   return Number.isFinite(n) ? Number((n / factor).toPrecision(12)) : NaN;
 }
 
+type Ticks = NonNullable<PlotSpec["ticks"]>[string] | undefined;
+/** A ticks setting's positions: `{at, labels}`, or the positions alone (F-1406: both are valid). */
+export function tickAt(t: Ticks): number[] {
+  return Array.isArray(t) ? t : t?.at ?? [];
+}
+function tickLabels(t: Ticks): string[] | undefined {
+  return Array.isArray(t) ? undefined : t?.labels;
+}
+
 function Chip({ kind }: { kind: "this plot" | "fixed scale" | "automatic" }) {
   return <span className={`src-chip${kind === "this plot" ? " changed" : kind === "fixed scale" ? " fixed" : ""}`}>{kind}</span>;
 }
@@ -82,8 +91,11 @@ export function AxesRanges({ spec, update }: { spec: PlotSpec; update: (p: PlotS
     const at = parts.map((p) => toBase(p, s.factor));
     if (at.some((v) => v === null || Number.isNaN(v))) return false;
     const next = { ...ticks };
+    // the ticks' own texts stay while the positions are the same (F-1410)
+    const labels = tickLabels(ticks[axis]);
+    const same = labels && at.length === tickAt(ticks[axis]).length && at.every((v, i) => v === tickAt(ticks[axis])[i]);
     if (!at.length) delete next[axis];
-    else next[axis] = { at: at as number[] };
+    else next[axis] = same ? { at: at as number[], labels } : { at: at as number[] };
     update({ ticks: Object.keys(next).length ? next : undefined });
     return true;
   };
@@ -120,11 +132,17 @@ export function AxesRanges({ spec, update }: { spec: PlotSpec; update: (p: PlotS
       {axes.map((a) => {
         const s = shown[a];
         const t = ticks[a];
+        const texts = tickLabels(t);
         return (
           <div key={a} className="range-row ticks" role="group" aria-label={`Ticks ${NAMES[a]}`}>
             <span className="range-name">{NAMES[a]} at</span>
-            <TicksInput label={`${NAMES[a]} ticks`} value={t ? t.at.map((v) => toShown(v, s.factor)).join(", ") : ""} onSet={(text) => setTicks(a, text)} />
+            <TicksInput label={`${NAMES[a]} ticks`} value={t ? tickAt(t).map((v) => toShown(v, s.factor)).join(", ") : ""} onSet={(text) => setTicks(a, text)} />
             <Chip kind={t ? "this plot" : "automatic"} />
+            {texts && (
+              <span className="muted small tick-texts" title="The ticks' own texts: they stay while the positions are the same; typing other positions drops them">
+                written {texts.map((x) => `“${x}”`).join(", ")}
+              </span>
+            )}
           </div>
         );
       })}
