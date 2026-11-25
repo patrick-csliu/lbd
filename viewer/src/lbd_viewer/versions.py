@@ -10,7 +10,8 @@ are unchanged, so nothing of that should be read or drawn again. `label_written`
 new version as the same content as the one before, and `content` gives the version before the
 label write as long as the file stays as LBD left it. Any other change (a script's
 `lbd.set_labels`, a new measurement) gives a new version as before. The records live in memory
-only: after a restart every cache starts fresh anyway.
+only: after a restart every cache starts fresh anyway. A file LBD renames keeps its record under
+the new name (`renamed`); a file LBD recycles loses it (`forget`).
 """
 
 from __future__ import annotations
@@ -52,3 +53,13 @@ def label_written(path: "os.PathLike[str] | str", before: str, after: str) -> No
 def forget(path: "os.PathLike[str] | str") -> None:
     with _lock:
         _same.pop(_key(path), None)
+
+
+def renamed(old: "os.PathLike[str] | str", new: "os.PathLike[str] | str") -> None:
+    """LBD renamed the file: the record of its label writes goes with it (F-2005). A rename keeps
+    the modification time and size, so the renamed file still has the content version it had; an
+    open Figure tab of it then doesn't think it changed and keeps its unsaved settings."""
+    with _lock:
+        same = _same.pop(_key(old), None)
+        if same is not None:
+            _same[_key(new)] = same

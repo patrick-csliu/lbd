@@ -532,6 +532,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   request waited up to 25 s and a seventh page didn't load. The pages of a browser now share one
   (`POST /api/pages/poll`); a request that still waits for a free connection says *Too many viewer
   pages are open in this browser*.
+- **A rename after a label change keeps a Figure tab's unsaved settings** (F-2005): LBD's record
+  that it wrote only labels into a file stayed under the old name, so the renamed file looked
+  changed and the open tab dropped its unsaved settings with a wrong message ("changed on disk
+  while this tab was being moved"). The record now follows the rename, and goes with a recycle.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

@@ -107,6 +107,25 @@ def test_a_label_write_by_lbd_is_not_a_change_of_the_file(client, data_dir):
         assert f["labels"].attrs["star"] == 1
 
 
+def test_a_label_write_then_a_rename_keeps_the_version(client, data_dir, monkeypatch):
+    """F-2005: the record of LBD's own label write follows a rename (and goes with a recycle), so
+    an open Figure tab doesn't think the renamed file changed and drop its unsaved settings."""
+    p = data_dir / "curve.lbd"
+    shown = client.get("/api/file", params={"path": str(p)}).json()["version"]
+    before = versions.raw(os.stat(p))
+    edit_data_file(p, lambda f: _apply_labels(f, lbd.Labels(star=True), p))
+    versions.label_written(p, before, versions.raw(os.stat(p)))
+    r = client.post("/api/file/rename", json={"path": str(p), "name": "renamed.lbd"})
+    r.raise_for_status()
+    new = Path(r.json()["path"])
+    assert file_version(new) == shown == client.get("/api/file", params={"path": str(new)}).json()["version"]
+    assert versions.content(new) == shown
+    assert versions._key(p) not in versions._same                    # nothing left under the old name
+    monkeypatch.setattr(files.send2trash, "send2trash", lambda q: Path(q).unlink())   # never the real trash
+    client.post("/api/file/trash", json={"path": str(new)}).raise_for_status()
+    assert versions._key(new) not in versions._same                  # a recycled file's record goes too
+
+
 def test_save_view_and_update_to_the_preset_pass_the_version_they_checked(client, data_dir, monkeypatch):
     """Plan 24 decision 7: the edit itself checks the version, so a change between the route's
     check and the edit is refused too, not written over."""

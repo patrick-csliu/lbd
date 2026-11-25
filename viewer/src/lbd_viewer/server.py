@@ -2704,6 +2704,7 @@ def create_app(state: AppState) -> FastAPI:
         labels; and every page's tabs (the "renamed" event)."""
         if _key(p) in state.opened:  # a file opened by double-click stays readable
             state.opened.add(_key(new))
+        versions.renamed(p, new)     # its content version too: open tabs keep their unsaved settings (F-2005)
         state.catalog.renamed(str(p), str(new))
         if state._previews is not None:
             state._previews.renamed(str(p), str(new))
@@ -2784,6 +2785,7 @@ def create_app(state: AppState) -> FastAPI:
         except OSError as e:                          # no trash for it, or in use: the file stays (F-401)
             raise HTTPException(409, str(e))
         state.pages.broadcast("trashed", path=str(p))
+        versions.forget(p)
         state.catalog.forget_preview([f"path:{p}"] + ([f"id:{ident}"] if ident and others == 0 else []))
         if state._previews is not None:
             state._previews.forget(str(p))
