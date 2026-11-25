@@ -266,7 +266,9 @@ def fft(g: Grid, along: str = "x") -> Grid:
         spec[:, -1] /= 2
     spec[~np.isfinite(rows).any(axis=1)] = np.nan                      # left-out traces stay empty
     freq = np.fft.rfftfreq(n, abs(d.mean()))
-    fq = Quantity({"s": "Frequency", "Hz": "Time"}.get(q.unit, f"1/{q.label}"), "")   # another unit: none shown
+    # the unit it has (F-1509): Hz from s, s from Hz, so the usual prefix applies ("Time (µs)");
+    # another unit: none (its label says 1/…)
+    fq = Quantity({"s": "Frequency", "Hz": "Time"}.get(q.unit, f"1/{q.label}"), {"s": "Hz", "Hz": "s"}.get(q.unit, ""))
     out = replace(g, a=_back(g, spec, flipped), one_to_one=False,
                   value=Quantity(f"FFT of {g.value.label}", g.value.unit))
     return replace(out, x=freq, xq=fq) if along == "x" else replace(out, t=freq, tq=fq)

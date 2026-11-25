@@ -600,7 +600,7 @@ top of the list:
 | **Smooth** | a **running mean** over N points; a **Gaussian** of width σ points (it reaches ±3σ); or the **median** of N points (N odd: a one-point spike goes, a step stays sharp). Missing points are skipped and stay missing | as before |
 | **Subtract the first trace** / **the previous trace** | across the traces (or a map's rows) | as before |
 | **Average** / **Std of the traces** | one curve from the shown traces | as before |
-| **FFT** | amplitude spectrum, positive frequencies (a sine of amplitude A peaks at A, also at the highest frequency); needs evenly spaced points without gaps | as before; the new axis has none (its label says Frequency, Time, or 1/…) |
+| **FFT** | amplitude spectrum, positive frequencies (a sine of amplitude A peaks at A, also at the highest frequency); needs evenly spaced points without gaps | as before; the new axis: Frequency in Hz from a time in s, Time in s from a frequency in Hz (with the usual prefix: MHz, µs); from any other unit none (its label says 1/…) |
 | **Histogram** | counts of the values, in N bins; the value becomes the horizontal axis | counts |
 
 - Each operation runs **along** an axis: the horizontal axis (within each trace, or each row of

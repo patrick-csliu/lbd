@@ -42,6 +42,9 @@ test("very large or small numbers of a unit without a prefix use scientific nota
   assert.equal(si(0.001, "rad"), "0.001 rad");
   // numbers without a unit (point numbers) stay written in full
   assert.equal(si(1234567, ""), "1234567");
+  // other numbers without a unit follow the rule (F-1509)
+  assert.equal(si(0.000002487562, ""), "2.487562e−6");
+  assert.equal(si(250000000.5, ""), "2.5e8");
 });
 
 test("a table column has one prefix, from its largest number", () => {

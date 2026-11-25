@@ -61,6 +61,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **The cursor's trace is marked in its own colour** (F-1216), thicker and on a halo; it was drawn
   near-black over its colour, looked like another trace, and hid the one under it on the dark
   theme.
+- **After an FFT the new axis has its unit** (F-1509): "Time (µs)" from a frequency in Hz,
+  "Frequency (MHz)" from a time in s, with the usual prefix; it read 0…5 with its "×1e−6" under
+  the position text, which now sits at the plot's top right. Read-outs of other numbers without a
+  unit follow the number rule (2.487562e−6, not 0.000002487562); whole numbers stay in full.
 
 **Changes to how things behave** (read these when upgrading)
 

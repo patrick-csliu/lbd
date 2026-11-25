@@ -73,7 +73,7 @@ def test_the_fft_finds_a_sine_and_its_amplitude():
     f = run(g, ("fft",)).grid
     peak = int(np.argmax(f.a[0, 1:])) + 1
     assert f.x[peak] == pytest.approx(50e3) and f.a[0, peak] == pytest.approx(2, rel=1e-3)
-    assert f.a[0, 0] == pytest.approx(0.5) and f.xq == Quantity("Frequency", "") and not f.one_to_one
+    assert f.a[0, 0] == pytest.approx(0.5) and f.xq == Quantity("Frequency", "Hz") and not f.one_to_one
     uneven = run(grid([[1, 2, 3, 4, 5]], x=[0, 1, 2, 4, 5]), ("fft",))
     assert uneven.applied == 0 and "evenly spaced" in uneven.notes[0]
 
@@ -204,7 +204,7 @@ def test_a_maps_background_is_removed_along_its_vertical_axis(client, data_dir):
     sess = client.app.state.lbd.explore.get(o["session"])
     assert sess.kind == "heatmap" and sess.model.z / sess.model.zf == pytest.approx(np.tile([-2.0, -1, 0, 1, 2], (4, 1)))
     render(client, o, {"ops": [{"op": "fft", "along": "x"}]})
-    assert sess.ax.get_xlabel() == "Time" and sess.ops_shown.x_changed               # FFT of Hz: time, no unit
+    assert sess.ax.get_xlabel().startswith("Time (") and sess.ops_shown.x_changed     # FFT of Hz: time, in s (F-1509)
 
 
 # ---- complex values: delay, rotation, auto-rotate, Calculate; the I/Q histogram ---------------------

@@ -70,9 +70,11 @@ export function shownUnit(values: (number | null | undefined)[], unit: string): 
 export function columnSi(values: (number | null | undefined)[], unit: string, digits = 7): { unit: string; show: (v: number | null | undefined) => string } {
   const top = Math.max(0, ...values.map((v) => (v !== null && v !== undefined && Number.isFinite(v) ? Math.abs(v) : 0)));
   const [prefix, factor] = unit && takesPrefix(unit) ? prefixFor(top) : ["", 1];
-  // a unit without a prefix: very large or small numbers in scientific notation (numbers
-  // without any unit, such as point numbers, are written in full as before)
-  const write = unit && factor === 1 && needsSci(top) ? sci : plain;
+  // a unit without a prefix: very large or small numbers in scientific notation; numbers without
+  // any unit too (F-1509: 0.000002487562 after an operation), except whole numbers such as point
+  // numbers, which are written in full
+  const whole = values.every((v) => v === null || v === undefined || !Number.isFinite(v) || Number.isInteger(v));
+  const write = factor === 1 && needsSci(top) && (unit || !whole) ? sci : plain;
   return {
     unit: prefix + unit,
     show: (v) => (v === null || v === undefined || !Number.isFinite(v) ? "empty" : write(v / factor, digits)),

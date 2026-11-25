@@ -1155,7 +1155,7 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
 .explore-tab .readout-row > .explore-pick:first-child { flex: 0 0 auto; max-width: 100%; }
 .explore-tab .readout-row > .delta { flex: 0 1 auto; }
 .explore-tab .explore-readout .explore-pick { font-size: 12.5px; }
-.explore-tab .mouse-at { position: absolute; right: 4px; bottom: 2px; z-index: 2; pointer-events: none; padding: 0 5px; border-radius: 3px;
+.explore-tab .mouse-at { position: absolute; right: 4px; top: 2px; /* not over the x axis multiplier (F-1509) */ z-index: 2; pointer-events: none; padding: 0 5px; border-radius: 3px;
   background: color-mix(in srgb, var(--panel) 85%, transparent); color: var(--muted); font-variant-numeric: tabular-nums; }
 .explore-error .error-actions, .explore-failed .error-actions { display: flex; gap: 6px; margin: 8px 0 4px; }
 .explore-failed { padding: 18px; }
