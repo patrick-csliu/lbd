@@ -191,6 +191,7 @@ a test can look for the phrase in bold. Each message goes on with what to do.
 | A finished file with HDF5's mark | `<name> was being changed when its program stopped, so HDF5 still marks it as open for writing. Its data is most likely intact:` **`lbd.recover`**`(…) (or Repair in LBD Viewer) repairs it.` |
 | Repair refused: held | `<name> is open in <program>; close it there, then repair it.` |
 | Repair refused: changed | `<name> changed while it was repaired; nothing was replaced. Try again.` |
+| Missing folder | `couldn't write <name>: the folder <folder>` **`doesn't exist`**`; make it first, or save elsewhere.` (said before anything is written; Python: also a `FileNotFoundError`; MATLAB `lbd:noFolder`) |
 | Disk full | `couldn't write <name>:` **`the disk is full`** `(<free> free; <needed> needed). Nothing was replaced.` |
 | Read-only | `couldn't write <name>: it is` **`read-only`**`. Nothing was replaced.` (a read-only folder: `the folder <folder> is read-only`) |
 | Held | `couldn't write <name>: it is` **`open in`** `<program or "another program">; close it there and save again.` |
@@ -203,7 +204,7 @@ a test can look for the phrase in bold. Each message goes on with what to do.
 | A network share (Writer) | `<folder> is on a network share: measuring there is not tested and a dropped connection can damage the file; measure into a local folder and copy it afterwards.` (a warning) |
 
 MATLAB error identifiers keep their family (`lbd:held`, `lbd:write`, …); new ones: `lbd:marked`,
-`lbd:diskFull`, `lbd:readOnly`, `lbd:changed`. Julia raises `LBDError` (and `LBDFileError` where
+`lbd:diskFull`, `lbd:readOnly`, `lbd:changed`, `lbd:noFolder`. Julia raises `LBDError` (and `LBDFileError` where
 Python does, when it has one) with these words.
 
 Crash points (plan 24, A0/B3): with the environment variable `LBD_CRASH_AT=<name>` a module

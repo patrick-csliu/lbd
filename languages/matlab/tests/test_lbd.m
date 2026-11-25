@@ -1689,6 +1689,16 @@ tc.verifyTrue(startsWith(full.message, "couldn't write full.lbd: the disk is ful
 tc.verifyEmpty(callPrivate('lbd_cant_write', fullfile(tc.TestData.dir, "fine.lbd"), 10, MException('x:y', 'other')));
 tc.verifyEqual(string(callPrivate('lbd_cant_write', "bytes", 1.234e9)), "1.2 GB");
 tc.verifyEqual(string(callPrivate('lbd_cant_write', "bytes", 512)), "512 bytes");
+missingFolder = string(fullfile(tc.TestData.dir, "cooldown7", "2026-10-10"));   % F-1006: the folder, not a temporary file
+try
+    d.save(fullfile(missingFolder, "power sweep 000.lbd"));
+    tc.verifyFail('a missing folder must be said');
+catch err
+    tc.verifyEqual(string(err.identifier), "lbd:noFolder");
+    tc.verifyEqual(string(err.message), "couldn't write power sweep 000.lbd: the folder " + missingFolder + ...
+        " doesn't exist; make it first, or save elsewhere.");
+end
+tc.verifyFalse(isfolder(fullfile(tc.TestData.dir, "cooldown7")));
 if ~ispc                                             % a read-only folder (Windows doesn't keep folders read-only)
     ro = fullfile(tc.TestData.dir, "rofolder");
     mkdir(ro);

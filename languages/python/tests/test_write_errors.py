@@ -78,6 +78,20 @@ def test_a_read_only_folder(tmp_path, monkeypatch):
     assert str(e.value) == f"couldn't write s.lbd: the folder {tmp_path} is read-only. Nothing was replaced."
 
 
+def test_a_missing_folder_is_named_not_a_temporary_file(tmp_path):
+    folder = tmp_path / "cooldown7" / "2026-10-10"
+    with pytest.raises(LBDFileError) as e:
+        sweep().save(folder / "power sweep 000.lbd")
+    assert str(e.value) == (f"couldn't write power sweep 000.lbd: the folder {folder} doesn't exist; make it "
+                            "first, or save elsewhere.")
+    caught_both_ways(e.value)
+    assert isinstance(e.value, FileNotFoundError) and e.value.errno == errno.ENOENT
+    with pytest.raises(LBDFileError) as e:                 # the Writer: before the measurement
+        lbd.Writer(folder / "w.lbd")
+    assert str(e.value) == f"couldn't write w.lbd: the folder {folder} doesn't exist; make it first, or save elsewhere."
+    assert not (tmp_path / "cooldown7").exists()
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="only Windows refuses to replace an open file")
 def test_a_held_file(tmp_path, monkeypatch):
     p = sweep().save(tmp_path / "s.lbd")

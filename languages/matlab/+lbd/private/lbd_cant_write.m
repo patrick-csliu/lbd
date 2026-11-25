@@ -1,11 +1,12 @@
 function err = lbd_cant_write(path, needed, cause, folderAlso)
 %LBD_CANT_WRITE  Why PATH couldn't be written, in the words every LBD uses (tests/crosslang/
-%   README.md, "File safety"): the disk is full, the file or its folder is read-only, or
-%   another program has it open. Returns an MException to throw (lbd:diskFull, lbd:readOnly,
-%   lbd:held), or [] when none of these is why.
+%   README.md, "File safety"): its folder doesn't exist, the disk is full, the file or its
+%   folder is read-only, or another program has it open. Returns an MException to throw
+%   (lbd:noFolder, lbd:diskFull, lbd:readOnly, lbd:held), or [] when none of these is why.
 %   NEEDED  the bytes the write needs, as far as known (0: unknown)
 %   CAUSE   the error met (an MException), or [] when asked before anything is written: then
-%           only a read-only file is looked for (nothing is created to find out more)
+%           only a missing folder and a read-only file are looked for (nothing is created to
+%           find out more)
 %   FOLDERALSO  (default true) also look at the folder: read-only, full. False after a rename
 %           failed: the new file was written, so the folder isn't why; then a file that isn't
 %           read-only is held by another program (Windows; elsewhere [] is returned).
@@ -20,6 +21,11 @@ path = string(path);
 [folder, n, e] = fileparts(path);
 name = n + e;
 if strlength(folder) == 0, folder = string(pwd); end
+if ~isfolder(folder)
+    err = MException('lbd:noFolder', '%s', sprintf('couldn''t write %s: the folder %s doesn''t exist; make it first, or save elsewhere.', ...
+        name, folder));
+    return
+end
 if isfile(path) && ~java.io.File(char(path)).canWrite()
     err = MException('lbd:readOnly', '%s', sprintf('couldn''t write %s: it is read-only. Nothing was replaced.', name));
     return

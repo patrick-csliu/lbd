@@ -512,7 +512,8 @@ class Writer:
         `path` doesn't end in `.lbd`; an unknown `mode`; with `"w"`, `path.writing` is being
         measured now.
     LBDFileError
-        With `"w"`, `path` is read-only (said before the measurement); the `.writing` file
+        `path`'s folder doesn't exist, or with `"w"` `path` is read-only (both said before the
+        measurement, also a `FileNotFoundError` for the folder); the `.writing` file
         can't be made or written: the disk is full, the folder is read-only (the README's
         words, also from `write`, `flush` and `close`).
     FileExistsError
@@ -556,9 +557,9 @@ class Writer:
                                           'another name, or use mode="w" to replace it')
         else:
             self._check_replaceable()
-            why = _durable.cant_write(path)          # a read-only file: refused before the measurement
-            if why is not None:
-                raise why
+        why = _durable.cant_write(path)              # a missing folder, a read-only file: before the measurement
+        if why is not None:
+            raise why
         if not (flush_every > 0 and force_every > 0):
             raise LBDError("flush_every and force_every must be positive numbers of seconds")
         folder = path.parent if path.parent.exists() else Path.cwd()

@@ -47,6 +47,11 @@ class FileHeld(LBDFileError, PermissionError):
     and a `PermissionError` (as before plan 24)."""
 
 
+class FolderMissing(LBDFileError, FileNotFoundError):
+    """The folder a file is to be written into doesn't exist: an `LBDFileError` and a
+    `FileNotFoundError` (as before, when HDF5 said so naming a temporary file; F-1006)."""
+
+
 def _sync(fd: int) -> None:
     if sys.platform == "darwin":
         import fcntl
@@ -170,6 +175,8 @@ def cant_write(path: PathLike, needed: float = 0, cause: Optional[BaseException]
     """Why `path` can't be (or couldn't be) written, in the README's words (tests/crosslang/
     README.md, "File safety"), or None when it isn't one of these:
 
+    - its folder doesn't exist: "couldn't write <name>: the folder <folder> doesn't exist; make it
+      first, or save elsewhere." (also asked before anything is written);
     - `path` exists and is read-only: "couldn't write <name>: it is read-only. Nothing was
       replaced." (asked before anything is written, `cause` None);
     - after a failure (`cause`): its folder is read-only; the disk is full (less free than
@@ -178,6 +185,12 @@ def cant_write(path: PathLike, needed: float = 0, cause: Optional[BaseException]
     path = Path(path)
     name = path.name
     try:
+        folder = path.absolute().parent
+        if not folder.is_dir():
+            out = FolderMissing(f"couldn't write {name}: the folder {folder} doesn't exist; make it first, or save "
+                                "elsewhere.")
+            out.errno = errno.ENOENT
+            return out
         if path.exists() and not path.stat().st_mode & stat.S_IWRITE:
             return _file_error(f"couldn't write {name}: it is read-only. Nothing was replaced.")
         if cause is None:

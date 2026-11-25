@@ -96,7 +96,7 @@ stores but not exactly as given (or a file with parts it can't read) gives a war
 |---|---|
 | `LBDError` | Invalid names, shapes or types; lossy conversions to a forced `dtype`; a file that isn't LBD or breaks the format rules; metadata that can't be stored. |
 | `LBDVersionError` | The file's major format version is newer than this module. |
-| `LBDFileError` | The file can't be read as HDF5: damaged or incomplete, or marked as open for writing (a program stopped while it finished or changed the file: `lbd.recover` repairs it). Or it can't be written: the disk is full, it or its folder is read-only, or another program holds it (the message says which, and nothing was replaced). Both an `LBDError` and an `OSError`. |
+| `LBDFileError` | The file can't be read as HDF5: damaged or incomplete, or marked as open for writing (a program stopped while it finished or changed the file: `lbd.recover` repairs it). Or it can't be written: its folder doesn't exist, the disk is full, it or its folder is read-only, or another program holds it (the message says which, and nothing was replaced). Both an `LBDError` and an `OSError`. |
 | `TypeError` | An argument of the wrong type, e.g. a number as `unit`. |
 | `LBDWarning` | Long double stored as float64; an axis that isn't sorted; a file from a newer minor version; a saved view or metadata that is partly unreadable. |
 

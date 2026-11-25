@@ -476,6 +476,7 @@ v = lbd.version()      % struct: package = "X.Y.Z" (the module), lbd_version = "
 | `lbd:changed` | error | `lbd.recover` refused a repair: the file changed meanwhile; nothing was replaced. |
 | `lbd:stoppedWhileFinished` | error | A file being written was stopped while its writer finished it; `lbd.recover` repairs it. |
 | `lbd:readOnly` | error | The file (or its folder) is read-only: `save` refuses before anything is written ("couldn't write sweep.lbd: it is read-only. Nothing was replaced."); also a change to a file opened with `Mode="r"`. |
+| `lbd:noFolder` | error | The folder to save into doesn't exist: `save` and the Writer say so before anything is written ("couldn't write sweep.lbd: the folder … doesn't exist; make it first, or save elsewhere."). |
 | `lbd:diskFull` | error | The disk is full: `save` and the Writer say how much is free and needed; `lbd.recover` says it needs room for a whole copy, before it starts. Nothing was replaced. |
 | `lbd:held` | error | Another program has the file open, so it can't be replaced (Windows: `save` and the Writer's finish wait a moment first, then name the program); or a `.writing` file that may still be measured is refused. |
 | `lbd:networkShare` | warning | The Writer's folder is on a network share (any system): measure into a local folder and copy it afterwards. |

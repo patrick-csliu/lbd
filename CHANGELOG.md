@@ -392,6 +392,14 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   calibrated screen, at any browser zoom, and the line under the buttons says **100% (print
   size)**; on a screen not calibrated it says **100% (approximate)** with **Calibrate this screen**.
 
+**Language modules: fixes** (plan 26)
+
+- **Saving into a folder that doesn't exist names the folder** (every language): "couldn't write
+  sweep.lbd: the folder … doesn't exist; make it first, or save elsewhere.", before anything is
+  written (Python: an `LBDFileError` that is also a `FileNotFoundError`, also from `lbd.Writer`
+  at once; MATLAB `lbd:noFolder`). Before, HDF5's text named a temporary file
+  (`sweep.lbd.tmp-<pid>`) the user never asked for.
+
 **File safety on one computer: MATLAB and Julia** (plan 24)
 
 - **MATLAB and Julia: a new file is on the disk before it replaces the old one** (spec §7.1):

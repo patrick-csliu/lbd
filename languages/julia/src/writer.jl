@@ -207,16 +207,18 @@ end
 
 """
 Why `path` couldn't be written, in the words every LBD uses (tests/crosslang/README.md, "File
-safety"): the disk is full, the file or its folder is read-only, or another program has it open.
-An `LBDError` to throw, or `nothing` when none of these is why. `needed`: the bytes the write
-needs, as far as known. `cause`: the error met, or `nothing` when asked before anything is
-written (then only a read-only file is looked for). `folder_also=false` after a rename failed
+safety"): its folder doesn't exist, the disk is full, the file or its folder is read-only, or
+another program has it open. An `LBDError` to throw, or `nothing` when none of these is why.
+`needed`: the bytes the write needs, as far as known. `cause`: the error met, or `nothing` when
+asked before anything is written (then only a missing folder and a read-only file are looked for). `folder_also=false` after a rename failed
 (the new file was written, so the folder isn't why): then a file that isn't read-only is held by
 another program (Windows; elsewhere `nothing`).
 """
 function cant_write(path::AbstractString, needed::Real, cause; folder_also::Bool=true)
     name = basename(path)
     folder = dirname(abspath(path))
+    isdir(folder) ||
+        return LBDError("couldn't write $name: the folder $folder doesn't exist; make it first, or save elsewhere.")
     isfile(path) && uperm(path) & 0x02 == 0 &&
         return LBDError("couldn't write $name: it is read-only. Nothing was replaced.")
     cause === nothing && return nothing

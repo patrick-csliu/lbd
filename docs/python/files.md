@@ -379,7 +379,9 @@ A save never loses the measurement:
 - **Data that can't make a valid file** (a value whose data no longer fits its axes) is
   written as it is to `name.lbd.rescue`, and `LBDError` names that file. `lbd.recover` reads it
   back, to fix and save.
-- A full disk or a folder that can't be written raises the usual `OSError`; the old file is
+- A missing folder ("couldn't write sweep.lbd: the folder … doesn't exist; make it first, or save
+  elsewhere.", also a `FileNotFoundError`), a full disk or a folder that can't be written raises
+  an `LBDFileError` (an `OSError`) saying so; the old file is
   untouched.
 
 Before a long measurement, `d.check()` lists what a save would refuse or leave out, and

@@ -1294,7 +1294,8 @@ class Dataset:
             refused before anything is written), or, on Windows, it "is open in <program>"
             (another program keeps it open, e.g. LBD Viewer reading it, a sync client: `save`
             waits up to 3 s for it; this one is also a `PermissionError`). Nothing was replaced
-            then.
+            then. The folder "doesn't exist" (also a `FileNotFoundError`): said before anything
+            is written.
         OSError
             Other file-system problems.
 

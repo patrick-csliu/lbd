@@ -171,6 +171,11 @@ end
                   endswith(full.msg, " free; 1000000 TB needed). Nothing was replaced.")
             @test LBD.cant_write(joinpath(dir, "fine.lbd"), 10, ErrorException("other")) === nothing
             @test LBD.bytes_text(1.234e9) == "1.2 GB" && LBD.bytes_text(512) == "512 bytes"
+            missing_folder = joinpath(dir, "cooldown7", "2026-10-10")     # F-1006: the folder, not a temporary file
+            e = try LBD.save(joinpath(missing_folder, "power sweep 000.lbd"), d); nothing catch x; x end
+            @test e isa LBDError && e.msg == "couldn't write power sweep 000.lbd: the folder $missing_folder doesn't " *
+                                             "exist; make it first, or save elsewhere."
+            @test !isdir(joinpath(dir, "cooldown7"))
             if !Sys.iswindows()                         # a read-only folder (Windows doesn't keep folders read-only)
                 ro = joinpath(dir, "rofolder")
                 mkdir(ro)
