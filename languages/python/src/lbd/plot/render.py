@@ -1497,8 +1497,39 @@ def _legend(ax, a) -> None:
         legend = (fig if on == "figure" else ax).legend(handles, labels, **keywords)
         if on == "figure" and a.legend.location == "outside top":
             legend = _fit_width(fig, legend, handles, labels, keywords)
+        if on == "axes" and keywords.get("loc") == "best" and "bbox_to_anchor" not in keywords and not a.legend.frame:
+            _background_where_crowded(legend, ax)
         legend._lbd_standard = True                    # made by this rule: build_figure makes it again (20a §12)
         readable_dots(legend)
+
+
+LEGEND_COVERS_AT_MOST = 0.05     # of the curves' points: more under a legend without a frame, it gets a background
+
+
+def _background_where_crowded(legend, ax) -> None:
+    """A legend at best, without a frame, gets a background (the plot's colour) when even the best
+    place has more than LEGEND_COVERS_AT_MOST of the curves' points under it: the curves no longer
+    run through its texts (F-1420). Decided at each drawing, once matplotlib has placed it."""
+    draw = legend.draw
+
+    def draw_with_room(renderer):
+        legend.set_frame_on(False)
+        box = legend.get_window_extent(renderer)
+        right = right_axis(ax)
+        lines = ax.get_lines() + (right.get_lines() if right is not None else [])
+        points = [line.get_transform().transform(line.get_xydata()) for line in lines if line.get_visible()]
+        xy = np.concatenate(points) if points else np.empty((0, 2))
+        xy = xy[np.isfinite(xy).all(axis=1)]
+        inside = ((xy[:, 0] >= box.x0) & (xy[:, 0] <= box.x1) & (xy[:, 1] >= box.y0) & (xy[:, 1] <= box.y1)).sum()
+        if xy.size and inside > LEGEND_COVERS_AT_MOST * len(xy):
+            legend.set_frame_on(True)
+            frame = legend.get_frame()
+            frame.set_facecolor(ax.get_facecolor() if ax.patch.get_visible() else ax.figure.get_facecolor())
+            frame.set_edgecolor("none")
+            frame.set_alpha(None)
+        return draw(renderer)
+
+    legend.draw = draw_with_room
 
 
 def _fit_width(fig, legend, handles, labels, keywords):

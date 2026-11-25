@@ -348,6 +348,35 @@ def test_the_legend_follows_the_looks_on_screen_in_the_export_and_in_lp_plot(whe
         assert "Power = −30 dBm" not in svg
 
 
+# ---- A legend at best over the data gets a background (plan 26, F-1420) ----------------------------
+
+def crowded() -> lbd.Dataset:
+    """Four curves that fill the whole plot: best finds no free place."""
+    d = lbd.Dataset(title="t")
+    t = np.linspace(0, 1, 400)
+    d.add_axis("t", t)
+    rng = np.random.default_rng(4)
+    for k in range(4):
+        d.add_value(f"v{k}", rng.uniform(0, 1, 400), axes="t", label=f"−3 dB below the passband maximum {k}")
+    return d
+
+
+@pytest.mark.parametrize("suffix", [".svg", ".png", ".pdf"])
+def test_a_legend_at_best_over_the_data_gets_a_background(tmp_path, suffix):
+    fig = lp.plot(crowded(), "curve", [f"v{k}" for k in range(4)])
+    lp.save(fig, tmp_path / f"f{suffix}")
+    legend = fig.axes[0].get_legend()
+    assert legend.get_frame_on()
+    frame = legend.get_frame()
+    assert frame.get_facecolor()[:3] == pytest.approx(fig.axes[0].get_facecolor()[:3])
+
+
+def test_a_legend_at_best_in_a_free_place_stays_without_a_frame(tmp_path):
+    fig = lp.plot(curves(2), "curve", ["v0", "v1"])
+    lp.save(fig, tmp_path / "f.svg")
+    assert not fig.axes[0].get_legend().get_frame_on()
+
+
 # ---- A legend above the plot fits the figure's width (plan 26, F-1419) -----------------------------
 
 NARROW = {"width_mm": 85, "height_mm": 64, "font": {"family": "Arial", "size_pt": 10}}

@@ -667,6 +667,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   different, so at a border a PNG or PDF export (and `lp.save`) could show 0, −2.5 … −12.5 where the
   Figure page showed 0, −2 … −14. Now the ticks are worked out once, as on the screen, and every
   format uses them.
+- **A legend at best over the data gets a background** (F-1420): a legend without a frame at
+  location best had the curves running through its texts when no free place was left. Now, when
+  more than 5 % of the curves' points are under it, it gets a background in the plot's colour (no
+  frame line); to keep the data visible, choose another Where or put it beside the plot.
 - **A legend above the plot fits the figure's width** (F-1419): with legend location outside top,
   up to four entries stood side by side whatever their length, and a legend wider than the figure
   was cut at both edges. Now it has as many entries side by side as fit, in more rows; when even
