@@ -82,6 +82,12 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   cursor 2). **Shift + F10** or the **Menu** key opens the plot's menu at cursor 1, with Save row /
   column / trace as .lbd (F-1907). On 3D plots **?** opens the keys list and **Esc** lets go of
   the bar read (F-1908).
+- **Explore on a short window or with six panels** (F-1510, F-1215, F-1813): a plot takes the room
+  its panel has (it was at least 120 px and ran under the next panel); a panel too short for its
+  cuts or side histograms leaves them out and says so (a map with cuts said "Opening…" for ever);
+  below about 480 px for Explore's area the inspector's strip folds to its tab row, so the plots
+  keep their room (a tab or ▴ opens it anyway); the **⇔ Limits** box and the **?** list are
+  placed on the window, under their button, never cut by a short panel.
 
 **Changes to how things behave** (read these when upgrading)
 

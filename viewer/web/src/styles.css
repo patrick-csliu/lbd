@@ -589,6 +589,9 @@ details.group fieldset > .group-fields { margin-top: -4px; }
 .explore-help { position: absolute; right: 12px; top: 12px; max-width: 460px; max-height: calc(100% - 24px); overflow: auto; background: var(--panel); border: 1px solid var(--border);
   border-radius: var(--radius); padding: 8px 12px; font-size: 13px; box-shadow: 0 4px 16px rgba(0,0,0,0.15); z-index: 2; }
 .explore-help > button { position: absolute; right: 6px; top: 2px; font-size: 18px; }
+/* a box placed on the window (ExploreView floatUnder / floatOver): never cut by a panel (F-1813) */
+.explore-float { position: fixed; z-index: 60; display: flex; flex-direction: column; min-height: 0; }
+.explore-float > .explore-limits, .explore-float > .explore-help, .explore-tab .explore-float > .explore-limits { position: static; max-height: inherit; max-width: min(460px, calc(100vw - 16px)); overflow: auto; }
 .explore-help th { text-align: left; padding-right: 12px; white-space: nowrap; font-weight: 600; }
 .explore-help td, .explore-help th { padding-top: 2px; padding-bottom: 2px; vertical-align: top; }
 .cursor-tag { display: inline-block; min-width: 1.2em; font-weight: 700; text-align: center; }
@@ -1129,7 +1132,8 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
 .explore-tab .explore-stage { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .explore-tab .explore-stage.with-cuts { display: grid; grid-template-columns: minmax(0, 1fr) min(96px, 22%); grid-template-rows: clamp(36px, 22%, 96px) minmax(0, 1fr); }
 .explore-tab .explore-cut { min-height: 0; min-width: 0; overflow: hidden; }
-.explore-tab .explore-host, .explore-tab .panel-grid.several .explore-host { height: auto; flex: 1; min-height: 120px; }
+/* the plot takes the room its panel has, however little (F-1510: 120 px at least ran under the next panel) */
+.explore-tab .explore-host, .explore-tab .panel-grid.several .explore-host { height: auto; flex: 1; min-height: 0; }
 .explore-tab .explore-stage.with-cuts .explore-host { min-height: 0; }
 /* the panel's toolbar: its name, then icons, on one row */
 .explore-tab .explore-toolbar { position: relative; flex-wrap: nowrap; gap: 2px; min-width: 0; min-height: 28px; }
@@ -1244,6 +1248,19 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
 }
 @media (max-height: 820px) {
   @container ex (min-width: 1100px) and (max-width: 1499px) { .explore-inspector { grid-template-rows: var(--insp-h, 160px); } }
+}
+/* a short window (ExploreTab SQUEEZED_BELOW_PX, F-1215): the strip under the panels folds to its
+   tab row (as below 1100 px), so the plots keep their room; ▴ or a tab opens it */
+@container ex (max-width: 1499px) {
+  .explore-tab.inspector-squeezed .explore-inspector { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
+  .explore-tab.inspector-squeezed.inspector-open .explore-inspector { grid-template-rows: auto var(--insp-h, 160px); }
+  .explore-tab.inspector-squeezed:not(.inspector-open) .inspector-body,
+  .explore-tab.inspector-squeezed:not(.inspector-open) .insp-h-handle { display: none; }
+  .explore-tab.inspector-squeezed .inspector-tabs { flex-direction: row; border-right: none; border-bottom: none; }
+  .explore-tab.inspector-squeezed .inspector-tabs [role=tab] { flex: 1; text-align: center; border-left: none; border-bottom: 2px solid transparent; padding: 4px 8px; }
+  .explore-tab.inspector-squeezed .inspector-tabs [role=tab].on { border-bottom-color: var(--accent); }
+  .explore-tab.inspector-squeezed:not(.inspector-open) .inspector-tabs [role=tab].on { color: var(--muted); background: none; border-bottom-color: transparent; font-weight: 400; }
+  .explore-tab.inspector-squeezed .inspector-fold { display: inline-flex !important; }
 }
 .tab.preview { background: color-mix(in srgb, var(--accent-soft) 55%, transparent); }
 .equations > summary, .eq-names > summary { cursor: pointer; }

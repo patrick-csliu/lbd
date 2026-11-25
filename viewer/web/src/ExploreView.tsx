@@ -267,6 +267,7 @@ export interface ExploreActions {
 }
 
 const CURSOR_COLORS = ["#e0001b", "#0057d9"];
+const STRIPS_NEED_PX = 200; // the plot's height below which the cuts or side histograms are left out (F-1510)
 const GRAB_PX = 7; // how near a cursor the mouse must be to drag it
 
 const askOf = (c: CursorRead): CursorAsk => ({ x: c.x, y: c.y, ...(c.trace !== undefined ? { trace: c.trace } : {}), ...(c.free ? { free: true } : {}) });
@@ -1031,7 +1032,19 @@ export default function ExploreView({
   const firstValueNow = info.values.find((v) => v.name === (spec.values ?? [])[0]) ?? info.values.find((v) => v.shape.length > 0);
   const kindOfPanel = opened?.kind ?? spec.kind ?? (firstValueNow && firstValueNow.shape.filter((n) => n > 1).length >= 2 ? "heatmap" : "curve");
   const stripsNow = meta?.strips !== undefined && opened?.kind === kindOfPanel ? meta.strips : kindOf(kindOfPanel).strips;
-  const wantCuts = !!stripsNow && cursors.cuts && (cursors.on || stripsNow === "histograms"); // histograms need no cursor
+  // a short panel (six panels at 960 × 800: F-1510): the strips would leave the plot no room, so
+  // they are left out, and the line under the toolbar says so
+  const [stageH, setStageH] = useState(0);
+  useEffect(() => {
+    const el = stage.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setStageH(el.clientHeight));
+    ro.observe(el);
+    setStageH(el.clientHeight);
+    return () => ro.disconnect();
+  }, []);
+  const noRoomForStrips = stageH > 0 && stageH < STRIPS_NEED_PX;
+  const wantCuts = !!stripsNow && cursors.cuts && (cursors.on || stripsNow === "histograms") && !noRoomForStrips; // histograms need no cursor
   const [shownCuts, setShownCuts] = useState(wantCuts);
   const cutsChange = useRef<{ want: boolean; w: number; h: number; timer: number } | null>(null);
   const cutsKind = useRef(kindOfPanel);
@@ -1072,6 +1085,7 @@ export default function ExploreView({
   const [openKey, setOpenKey] = useState(0); // open the file again (a new version the session can't add itself)
   const openedVersion = useRef<string | null>(null); // the file's version the session holds
   const haveSize = !!size && size.w >= 50 && size.h >= 50;
+  const tooSmall = !!size && !haveSize; // measured, and less than a plot needs: said, not "Opening…" for ever (F-1510)
   useEffect(() => {
     const size = sizeRef.current;
     if (!haveSize || !size) return;
@@ -1843,6 +1857,9 @@ export default function ExploreView({
           <Icon name="more" />
         </button>
         {meta && limitsOpen && (
+          // placed on the window, under its button (above it when there's no room): never cut by
+          // a short panel's edge (F-1813)
+          <div className="explore-float" style={floatUnder(limitsButton.current, 150)}>
           <Popover className="explore-limits" label="Limits" onClose={() => setLimitsOpen(false)} opener={limitsButton}>
             <NumberRange
               label="Horizontal"
@@ -1857,6 +1874,7 @@ export default function ExploreView({
               onChange={(v) => setView({ xlim: wanted.current?.xlim ?? meta.xlim, ylim: [v[0] ?? meta.full[1][0], v[1] ?? meta.full[1][1]] })}
             />
           </Popover>
+          </div>
         )}
       </div>
       {/* the cursors' numbers: a row per cursor, the panel's full width (the height changes only
@@ -1871,6 +1889,11 @@ export default function ExploreView({
             <span className="muted small">No cursor type chosen: a click does nothing (choose one in the Cursors tab, or press K).</span>
           )}
           {cutHover && <span className="small">{cutHover}</span>}
+          {noRoomForStrips && !!stripsNow && cursors.cuts && (
+            <span className="muted small" role="status" title="Make the panel taller (a larger window, or fewer panels) to see them">
+              {stripsNow === "histograms" ? "Histograms" : "Cuts"} left out: too little room
+            </span>
+          )}
           {note && (
             <span className="small" role="status" title={note}>
               {note}{" "}
@@ -1946,7 +1969,8 @@ export default function ExploreView({
         )}
         {showCuts && <div className="explore-cut-corner" />}
       <div className="explore-host" ref={host}>
-        {status && <div className="explore-status muted">{status}</div>}
+        {tooSmall && !meta && <div className="explore-status muted">Too little room for this plot: make the window larger, or show fewer panels.</div>}
+        {status && !tooSmall && <div className="explore-status muted">{status}</div>}
         {status && <SummaryProgress path={info.path} />}
         {meta?.empty && !status && (
           <div className="explore-empty" role="status">
@@ -1971,6 +1995,9 @@ export default function ExploreView({
           aria-label="Plot: click for a cursor, drag to zoom, ? for all mouse actions and keys"
         />
         {help && (
+          // on the window, from the plot's top right, as tall as the window allows (F-1813, F-1215:
+          // a short panel showed five rows)
+          <div className="explore-float" style={floatOver(host.current)}>
           <Popover className="explore-help" label="Mouse and keys" onClose={() => setHelp(false)}>
             <button className="link" onClick={() => setHelp(false)} aria-label="Close">
               ×
@@ -1986,6 +2013,7 @@ export default function ExploreView({
               </tbody>
             </table>
           </Popover>
+          </div>
         )}
       </div>
         {showCuts && (
@@ -2004,6 +2032,25 @@ export default function ExploreView({
       {confirm && <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />}
     </div>
   );
+}
+
+/** Where a box opened by a button goes on the window: under the button, its right edge at the
+ *  button's (above it when less than `room` px are left below). */
+function floatUnder(button: HTMLElement | null, room: number): CSSProperties {
+  const r = button?.getBoundingClientRect();
+  if (!r) return {};
+  const right = Math.max(4, window.innerWidth - r.right);
+  return window.innerHeight - r.bottom < room && r.top > window.innerHeight - r.bottom
+    ? { right, bottom: window.innerHeight - r.top + 2, maxHeight: r.top - 6 }
+    : { right, top: r.bottom + 2, maxHeight: window.innerHeight - r.bottom - 6 };
+}
+
+/** A box over an element, from its top right, as tall as the window allows below that. */
+function floatOver(el: HTMLElement | null): CSSProperties {
+  const r = el?.getBoundingClientRect();
+  if (!r) return {};
+  const top = Math.max(4, Math.min(r.top + 12, window.innerHeight - 220));
+  return { right: Math.max(4, window.innerWidth - r.right + 12), top, maxHeight: window.innerHeight - top - 8 };
 }
 
 /** "1 operation not applied"; with an equation among them "2 operations or equations not

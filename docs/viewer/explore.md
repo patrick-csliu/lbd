@@ -52,6 +52,13 @@ inside it.
 Panels side by side that would be narrower than 450 px are stacked instead, for that size only
 (the panel bar says "stacked: too narrow side by side"); a wider window puts them back.
 
+**A short window** (a laptop at 125 % or 150 %): below about 480 px for Explore's area, the
+inspector's strip folds to its tab row by itself, so the plots keep their room; click a tab or
+**▴** to open it anyway. A panel too short for its cuts or side histograms leaves them out and
+says so under its toolbar ("Cuts left out: too little room"); a plot with less room than it needs
+says that instead of "Opening…". The **?** list and the **⇔ Limits** box are placed on the window,
+never cut by a short panel.
+
 **Resizing:** drag the inner edge of the controls column, or of the inspector (its left edge when
 it is on the right, its top edge when it is a strip below), to make it wider or taller; the
 panels take the rest. **Double-click** the edge to go back to the default size. The sizes are

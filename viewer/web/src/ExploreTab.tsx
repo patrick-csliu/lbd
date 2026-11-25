@@ -104,6 +104,8 @@ export function setNewPanels(n: number) {
 }
 /** Whether a new panel follows its data (Settings → Explore → When the data changes, 19.13). */
 let followDefault = true;
+/** Below this height of the Explore area the inspector's strip folds by itself (F-1215). */
+const SQUEEZED_BELOW_PX = 480;
 export function setFollowDefault(on: boolean) {
   followDefault = on;
 }
@@ -782,6 +784,25 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
       }
       return next;
     });
+  // A short window (a laptop at 125 %: F-1215): the inspector's strip under the panels folds to
+  // its tab row, so the plots keep their room; a tab or ▴ opens it all the same, until the window
+  // is tall enough again. Decided on the whole Explore area, which folding doesn't change.
+  const [bodyBox, setBodyBox] = useState({ w: 0, h: 0 });
+  useEffect(() => {
+    const el = bodyRef.current;
+    if (!el) return;
+    const measure = () => setBodyBox((b) => (b.w === el.clientWidth && b.h === el.clientHeight ? b : { w: el.clientWidth, h: el.clientHeight }));
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    measure();
+    return () => ro.disconnect();
+  });
+  const squeezed = bodyBox.h > 0 && bodyBox.h < SQUEEZED_BELOW_PX && bodyBox.w < 1500;
+  const [openAnyway, setOpenAnyway] = useState(false);
+  useEffect(() => {
+    if (!squeezed) setOpenAnyway(false);
+  }, [squeezed]);
+  const inspShown = inspOpen && (!squeezed || openAnyway);
   // the panels' width: side by side panels narrower than 450 px are stacked instead
   const gridRef = useRef<HTMLDivElement>(null);
   const [gridWidth, setGridWidth] = useState(0);
@@ -1050,10 +1071,17 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
   const showInspector = (t: InspectorTab) => {
     setInspTab(t);
     setInspOpen(true);
+    if (squeezed) setOpenAnyway(true);
+  };
+  const foldInspector = () => {
+    if (inspShown) {
+      if (squeezed) setOpenAnyway(false);
+      else setInspOpen(false);
+    } else showInspector(inspTab);
   };
 
   return (
-    <div className={"explore-tab" + (ctlOpen ? " controls-open" : "") + (inspOpen ? " inspector-open" : "")} onKeyDown={onKeyDown}>
+    <div className={"explore-tab" + (ctlOpen ? " controls-open" : "") + (inspShown ? " inspector-open" : "") + (squeezed ? " inspector-squeezed" : "")} onKeyDown={onKeyDown}>
       <div className="explore-head" onContextMenu={onMenu}>
         <h1 title={info.title || info.name}>{info.title || info.name}</h1>
         <span className="explore-path mono" title={info.path}>
@@ -1272,13 +1300,19 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
                   role="tab"
                   aria-selected={inspTab === t}
                   className={inspTab === t ? "on" : ""}
-                  onClick={() => (inspTab === t && inspOpen ? setInspOpen(false) : showInspector(t))}
+                  onClick={() => (inspTab === t && inspShown ? foldInspector() : showInspector(t))}
                 >
                   {label}
                 </button>
               ))}
-              <button className="ib inspector-fold" aria-label={inspOpen ? "Fold the inspector" : "Unfold the inspector"} aria-expanded={inspOpen} onClick={() => setInspOpen((o) => !o)}>
-                {inspOpen ? "▾" : "▴"}
+              <button
+                className="ib inspector-fold"
+                aria-label={inspShown ? "Fold the inspector" : "Unfold the inspector"}
+                aria-expanded={inspShown}
+                title={squeezed && !inspShown ? "Folded: the window is short, so the plots keep their room. Click to open it anyway" : undefined}
+                onClick={foldInspector}
+              >
+                {inspShown ? "▾" : "▴"}
               </button>
             </div>
             <div className="inspector-body" role="tabpanel" aria-label={INSPECTOR_TABS.find(([t]) => t === inspTab)![1]}>
