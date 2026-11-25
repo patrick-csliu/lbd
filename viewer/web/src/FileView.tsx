@@ -280,6 +280,8 @@ export default function FileView(props: Props) {
   // same rule as lbd.plot's resolve_spec). The horizontal axis a saved view draws by itself:
   // from a figure of the saved view's plot type and axis.
   const savedX = useRef<string | null>(null);
+  // the saved view as drawn (its settings with what it leaves automatic filled in), for F-1225
+  const savedDrawn = useRef<PlotSpec | null>(null);
   const out = leftOut(savedSpec, changes.spec, savedX.current);
   const otherPlot = !!info?.plot && out.otherPlot;
   const forThatPlot = PLOT_OWN_KEYS.filter((k) => out.keys.includes(k));
@@ -308,6 +310,7 @@ export default function FileView(props: Props) {
         const r = await api.render(path, wholeSpec, changes.preset, wholeStyle, null, true, false, cancel.signal);
         if (seq === renderSeq.current) {
           if (!("kind" in sent.spec) && !("x" in sent.spec) && !("values" in sent.spec) && typeof r.spec.x === "string") savedX.current = r.spec.x;
+          if (!Object.keys(sent.spec).length && sent.preset === null && isEmptyObject(sent.override)) savedDrawn.current = r.spec;
           lastGood.current = sent;
           refused.current = null;
           setRefusedNow(null);
@@ -755,7 +758,15 @@ export default function FileView(props: Props) {
   );
   // names → labels as the page shows them, for refusals and notes in the page's words (F-010)
   const labels = Object.fromEntries([...info.values, ...info.axes].map((v) => [v.name, v.label || v.name]));
-  const changed = changesAnything(changes, savedSpec, savedStyle);
+  // changed: the settings differ from the saved view's, and so does the figure they draw (a figure
+  // from Explore that names what the saved view leaves automatic is the saved view: F-1225)
+  const sameAsSaved =
+    !!savedDrawn.current && upToDate && changes.preset === null && isEmptyObject(changes.override) && same(drawnSettings(result!.spec), drawnSettings(savedDrawn.current));
+  const changed = changesAnything(changes, savedSpec, savedStyle) && !sameAsSaved;
+  // "from Explore" while the handed settings are in the history up to now (Undo past the hand-over
+  // takes it back, F-1414) and differ from the saved view (equal: the saved view, F-1225)
+  const handedIn = !!from.current && (history.now === from.current.changes || history.past.includes(from.current.changes));
+  const fromShown = handedIn && changed ? from.current!.label : null;
   const look = changes.preset
     ? `'${changes.preset}'`
     : result?.style_saved
@@ -819,9 +830,9 @@ export default function FileView(props: Props) {
           <ViewLine
             saving={savingNow}
             base={info.plot ? "saved" : "automatic"}
-            from={from.current?.label ?? null}
+            from={fromShown}
             changed={changed}
-            changedSinceFrom={!!from.current && !same(from.current.changes, changes)}
+            changedSinceFrom={!!fromShown && !!from.current && !same(from.current.changes, changes)}
             look={look}
             canUndo={history.past.length > 0}
             canRedo={history.future.length > 0}
@@ -996,7 +1007,12 @@ const PLOT_OWN_NAMES: Record<string, string> = {
   title: "title", x_label: "horizontal label", y_label: "vertical label", z_label: "colour bar label", right_label: "right label",
   annotations: "annotations", limits: "limits", ticks: "ticks", curves: "curve looks",
 };
-const PART_NAMES: Record<string, string> = { y: "vertical", right: "right", color: "colour" };
+/** A drawn figure's settings, without what the drawing found (frame, axes shown …). */
+const DRAWN_ANSWERS = ["frame", "shown", "legend_box", "drawn_curves", "slices", "style_grid", "along", "real_axes", "levels"];
+function drawnSettings(spec: PlotSpec): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(spec).filter(([k]) => !DRAWN_ANSWERS.includes(k)));
+}
+const PART_NAMES: Record<string, string> ={ y: "vertical", right: "right", color: "colour" };
 /** {limits: ["y", "color"]} → ["vertical and colour limits"]. */
 function partNames(parts: Record<string, string[]>): string[] {
   return Object.entries(parts).map(([key, axes]) => `${axes.map((a) => PART_NAMES[a] ?? a).join(" and ")} ${key}`);

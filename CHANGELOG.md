@@ -630,6 +630,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   draws it; before, a file of single numbers always showed only the list.
 - **Zoom: Fit shows the whole figure** (F-1215): it fitted the width only, so on a laptop screen
   the bottom of a tall figure was out of view. It now fits the width and the height.
+- **The View line tells what is shown** (F-1225, F-1414): a figure from Explore that draws the saved
+  view says *saved in the file* (not *from Explore · not saved*); Undo of Open in Figure takes *from
+  Explore* back with it; **Back to saved view** is offered only when the file has a saved view.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

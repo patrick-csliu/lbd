@@ -123,3 +123,31 @@ def test_replacing_the_figures_changes_can_be_undone(viewer, new_page, cfg):
     answer = rendered(page, lambda: fig.get_by_role("group", name="View").get_by_role("button", name="Undo").click())
     assert answer["spec"]["title"] == "Mine"
     expect(fig.get_by_label("Title")).to_have_value("Mine")
+
+
+def test_undo_of_open_in_figure_takes_back_from_explore(viewer, new_page, cfg):
+    """F-1414: Undo past the hand-over: the View line no longer says "from Explore"; Redo: again."""
+    page, _ = open_explore(viewer, new_page, cfg)
+    frames(page, lambda: explore(page).get_by_label("One curve per").select_option("none"))
+    explore(page).get_by_role("button", name="Open in Figure").first.click()
+    rendered(page, lambda: dialog(page).get_by_role("button", name="Open in Figure").click())
+    fig = page.locator("main:not([hidden]) .tab-body:not([hidden])")
+    view = fig.get_by_role("group", name="View")
+    expect(view).to_contain_text("from Explore")
+    rendered(page, lambda: view.get_by_role("button", name="Undo").click())
+    expect(view).to_contain_text("View: saved in the file")
+    expect(view).not_to_contain_text("changed")
+    rendered(page, lambda: view.get_by_role("button", name="Redo").click())
+    expect(view).to_contain_text("from Explore")
+
+
+def test_a_figure_from_explore_equal_to_the_saved_view_says_saved(viewer, new_page, cfg):
+    """F-1225: nothing differs from the saved view: the View line says so, Save view has nothing to do."""
+    page, _ = open_explore(viewer, new_page, cfg)
+    explore(page).get_by_role("button", name="Open in Figure").first.click()
+    rendered(page, lambda: dialog(page).get_by_role("button", name="Open in Figure").click())
+    fig = page.locator("main:not([hidden]) .tab-body:not([hidden])")
+    view = fig.get_by_role("group", name="View")
+    expect(view).to_contain_text("View: saved in the file")
+    expect(view).not_to_contain_text("from Explore")
+    expect(view.get_by_role("button", name="Save view")).to_be_disabled()

@@ -84,6 +84,11 @@ def test_no_saved_view_is_automatic(viewer, new_page):
     page, fig, _, _ = open_figure(viewer, new_page, saved=False)
     expect(view_line(fig)).to_contain_text("View: automatic · nothing saved in the file")
     expect(view_line(fig).get_by_role("button", name="Save view")).to_be_visible()
+    title = section(fig, "Axes").get_by_label("Title")
+    rendered(page, lambda: (title.fill("A title"), title.press("Enter")))
+    expect(view_line(fig)).to_contain_text("automatic · changed")
+    # F-1225: nothing saved to go back to (Undo takes the change back)
+    expect(view_line(fig).get_by_role("button", name="Back to saved view")).to_have_count(0)
 
 
 def test_undo_and_redo_over_the_whole_figure(viewer, new_page):

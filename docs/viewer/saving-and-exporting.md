@@ -35,8 +35,8 @@ The **View line** above the controls says what is shown and offers what fits:
 |---|---|
 | View: saved in the file | **Save view** greyed out (nothing to save); **Remove saved view**: deletes the saved plot settings and style from the file, after asking |
 | View: saved in the file · changed | **Save view**, **Back to saved view** |
-| View: from Explore · not saved (or · changed) | **Save view**, **Back to saved view** (Open in Figure from Explore) |
-| View: automatic · nothing saved in the file | **Save view** |
+| View: from Explore · not saved (or · changed) | **Save view**, **Back to saved view** (Open in Figure from Explore; a figure from Explore that draws the saved view says *saved in the file*, and Undo of the hand-over takes *from Explore* back) |
+| View: automatic · nothing saved in the file (or · changed) | **Save view** (there is no saved view to go back to: **↶** takes changes back) |
 
 **↶ / ↷** (or Ctrl+Z / Ctrl+Y outside a text field) undo and redo any change of the figure: data
 choices, labels, style, Back to saved view. Beside it, **Look:** names the style drawn.

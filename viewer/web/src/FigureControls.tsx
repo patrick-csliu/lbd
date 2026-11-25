@@ -269,8 +269,9 @@ export function ViewLine(p: ViewLineProps) {
       <button className="icon subtle" title="Redo (Ctrl+Y)" aria-label="Redo" disabled={!p.canRedo} onClick={p.onRedo}>
         ↷
       </button>
-      {(p.changed || p.from) && (
-        <button onClick={p.onBack} title="Drop the unsaved changes and show the saved view (or the automatic plot) again">
+      {/* only when there is a saved view to go back to (F-1225); Undo takes back changes otherwise */}
+      {(p.changed || p.from) && p.base === "saved" && (
+        <button onClick={p.onBack} title="Drop the unsaved changes and show the saved view again">
           Back to saved view
         </button>
       )}
