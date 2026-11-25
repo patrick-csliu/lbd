@@ -270,6 +270,20 @@ def test_a_layout_that_cannot_be_made_is_said_in_lbds_words(tmp_path):
     assert len([n for n in notes if "too small" in n]) == 1, notes
 
 
+def test_a_fixed_scale_at_or_below_0_on_a_log_axis_gets_lbds_note_only(tmp_path):
+    """Plan 26, F-1415: matplotlib's "non-positive ylim" said again what LBD's note says."""
+    d = lbd.Dataset()
+    d.add_axis("f", np.linspace(1, 2, 20))
+    d.add_value("v", np.linspace(-14, 0.5, 20), axes="f", unit="dB")
+    style = lp.load_style({"quantities": {"v": {"vmin": -15, "vmax": 1}}})
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        viewer(tmp_path, d, {"kind": "curve", "values": ["v"], "y_scale": "log"}, style)
+    notes = [f"{w.category.__name__}: {w.message}" for w in caught]
+    assert [n for n in notes if "log scale" in n], notes
+    assert not [n for n in notes if "non-positive" in n or "matplotlib:" in n], notes
+
+
 def test_the_ticks_note_gives_the_range_with_its_unit(tmp_path):
     notes = _notes(tmp_path, mock_values.one_value(True), {"kind": "curve", "x": "frequency", "ticks": {"x": [1, 2]}})
     assert any("typed ticks are outside the range shown (6.99 … 7.01 GHz)" in n for n in notes), notes

@@ -676,6 +676,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   changes nothing for. Now the note names only the axes with calls on them (none for an
   `annotate` in axes fractions), and the prefix they are written for ("quantities.freq.prefix:
   "G""), since fixing another prefix moves them.
+- **A log axis with a fixed range at or below 0 gives LBD's note only** (F-1415): matplotlib's own
+  "Attempt to set non-positive ylim on a log-scaled axis" came beside LBD's note about the values at
+  or below 0; it is left out where LBD's note says it, and said in LBD's words elsewhere.
 - **`lp.plot` of a file gives its notes once** (F-1004): a file from a newer LBD (a newer format,
   saved settings this LBD doesn't know) gave each of these warnings twice.
 - **Matrix: a note when the numbers don't fit their cells, and the title above Re / Im**

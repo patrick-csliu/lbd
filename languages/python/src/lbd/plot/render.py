@@ -2610,6 +2610,12 @@ def render_dataset(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], style: Styl
 MATPLOTLIB_NOTES = (
     ("Data has no positive values, and therefore cannot be log-scaled",
      "an axis uses a log scale but has no value above 0, so it shows nothing: use a linear scale"),
+    ("Attempt to set non-positive xlim on a log-scaled axis",
+     "an axis uses a log scale, which shows only numbers above 0, so its range from a number at or below 0 "
+     "isn't used: set the range above 0, or use a linear scale"),
+    ("Attempt to set non-positive ylim on a log-scaled axis",
+     "an axis uses a log scale, which shows only numbers above 0, so its range from a number at or below 0 "
+     "isn't used: set the range above 0, or use a linear scale"),
     ("constrained_layout not applied",
      "the figure is too small for what is in it (text, colour bar, legend), so its layout couldn't be made: "
      "make the figure larger or the text smaller"),
@@ -2639,7 +2645,7 @@ class _matplotlib_notes:
                 continue
             note = next((n for start, n in MATPLOTLIB_NOTES if text.startswith(start)), f"matplotlib: {text}")
             if note.startswith("an axis uses a log scale") and any("log scale" in o for o in own):
-                continue                                 # LBD's note said it, naming the axis
+                continue                                 # LBD's note said it, naming the axis (F-211, F-1415)
             if note not in said:
                 said.add(note)
                 _warn(note, RenderWarning)
