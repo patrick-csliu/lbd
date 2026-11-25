@@ -301,7 +301,11 @@ def test_a_closed_session_answers_closed_not_a_crash(client, traces):
 def test_only_one_of_several_traces_is_highlighted(client, traces, data_dir):
     o = open_view(client, traces, spec=SPEC)
     client.post(f"/api/explore/{o['session']}/render", json={}).raise_for_status()
-    assert "line" in cursors(client, o, [{"x": 0.5, "y": 10}])["cursors"][0]
+    c = cursors(client, o, [{"x": 0.5, "y": 10}])["cursors"][0]
+    assert "line" in c
+    # F-1216: the page marks it in its own colour (it was drawn near-black)
+    dot = next(p for p in c.get("points") or [] if p["trace"] == c["trace"]) if c.get("points") else None
+    assert c["line_color"].startswith("#") and (dot is None or dot["color"] == c["line_color"])
     d = lbd.Dataset(title="one")
     d.add_axis("t", np.linspace(0, 1, 50))
     d.add_value("v", np.sin(np.linspace(0, 3, 50)), axes="t")

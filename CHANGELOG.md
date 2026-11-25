@@ -58,6 +58,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **Save row / column / trace as CSV with operations on starts on "stored"** (F-1214): it started
   on "as shown", which a cut with operations on can't hold; the choice remembered is kept for
   next time.
+- **The cursor's trace is marked in its own colour** (F-1216), thicker and on a halo; it was drawn
+  near-black over its colour, looked like another trace, and hid the one under it on the dark
+  theme.
 
 **Changes to how things behave** (read these when upgrading)
 

@@ -229,6 +229,8 @@ def cursors(s: "ExploreSession", items: List[Dict[str, Any]], kind: str, view: D
                 if drawn is not None:
                     c["line"] = [[float(a), float(b)] if np.isfinite(a) and np.isfinite(b) else None
                                  for a, b in zip(*drawn)]
+                    # its own colour: the page marks it with a halo, never in another colour (F-1216)
+                    c["line_color"] = _dot(s, int(c["trace"]), 0.0, 0.0)["color"]
     if s.path.name.lower().endswith(".lbd.writing"):
         _not_measured_yet(out["cursors"])
     return out

@@ -1199,6 +1199,7 @@ export interface CursorRead {
   points?: { x: number; y: number; trace: number; label: string; color: string }[]; // where the line meets the traces (plot units)
   line_note?: string; // why the traces aren't marked at the line
   line?: ([number, number] | null)[]; // the trace as drawn (plot units), to highlight it
+  line_color?: string; // that trace's colour
   stored?: { label: string; unit: string; value: number | null }; // with operations on: the stored value behind it
   cell?: [number, number, number, number]; // maps: the cell, x0 y0 x1 y1 (plot units)
   /** a variable sweep's map drawn as rows (16.10): the curve settings that show its row or column */

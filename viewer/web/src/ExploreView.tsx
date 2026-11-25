@@ -499,10 +499,16 @@ export default function ExploreView({
     ctx.clip();
     const r = readingRef.current;
     const [cl, ct] = [l, t];
-    r?.cursors.forEach((c, i) => {
+    // every mark twice: a wider edge first, then its colour, so a cursor shows on any background
+    // (a blue cursor on a blue map); the edge is solid under a dashed line. On a picture the dark
+    // theme turns dark (curves, scatter, histogram, bars: `darkInverted`) the edge is dark too: a
+    // white one hid the cursor's colour (18.3)
+    const darkPicture = document.documentElement.dataset.theme === "dark" && kindOf(kindRef.current).darkInverted;
+    const edge = darkPicture ? "rgba(24,24,24,0.85)" : "rgba(255,255,255,0.85)";
+    // the cursors' traces: in their own colour, thicker, on a halo (F-1216: drawn near-black, they
+    // looked like another trace and hid the one under them on the dark theme)
+    r?.cursors.forEach((c) => {
       if (!c?.line) return;
-      ctx.strokeStyle = i === 0 ? "rgba(0,0,0,0.7)" : "rgba(0,40,120,0.55)";
-      ctx.lineWidth = 3;
       ctx.beginPath();
       let pen = false;
       for (const pt of c.line) {
@@ -515,6 +521,12 @@ export default function ExploreView({
         else ctx.moveTo(x, y);
         pen = true;
       }
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = edge;
+      ctx.lineWidth = 6;
+      ctx.stroke();
+      ctx.strokeStyle = c.line_color ?? (darkPicture ? "#ddd" : "#333");
+      ctx.lineWidth = 2.5;
       ctx.stroke();
     });
     // a chosen cell or bar is marked by its box, not by lines through it
@@ -529,12 +541,6 @@ export default function ExploreView({
       else if (r!.type === "horizontal") ctx.fillRect(cl, Math.min(ay, by), w, Math.abs(by - ay));
       else ctx.fillRect(Math.min(ax, bx), Math.min(ay, by), Math.abs(bx - ax), Math.abs(by - ay));
     }
-    // every mark twice: a wider edge first, then its colour, so a cursor shows on any background
-    // (a blue cursor on a blue map); the edge is solid under a dashed line. On a picture the dark
-    // theme turns dark (curves, scatter, histogram, bars: `darkInverted`) the edge is dark too: a
-    // white one hid the cursor's colour (18.3)
-    const darkPicture = document.documentElement.dataset.theme === "dark" && kindOf(kindRef.current).darkInverted;
-    const edge = darkPicture ? "rgba(24,24,24,0.85)" : "rgba(255,255,255,0.85)";
     const edged = (color: string, width: number, path: () => void, dash: number[] = []) => {
       ctx.beginPath();
       path();
