@@ -5,7 +5,7 @@ import re
 import time
 
 import httpx
-from pageui import open_file, tab, toast
+from pageui import open_file, section, tab, toast, type_json
 from playwright.sync_api import expect
 
 
@@ -59,3 +59,21 @@ def test_a_rename_after_a_label_change_keeps_the_unsaved_settings(viewer, new_pa
     time.sleep(2.5)                                        # its check for changed files has run
     expect(shown(one).get_by_label("Title")).to_have_value("Kept title")
     expect(toast(one, "unsaved plot settings were dropped")).to_have_count(0)
+
+
+def test_a_rename_from_another_page_keeps_the_open_json_window_and_undo(viewer, new_page):
+    """F-2001: the tab's view was made anew under the new name: the Annotations JSON window closed
+    with its typed text, and Undo started again."""
+    one, two = new_page(), new_page()
+    open_file(two, "a.lbd")
+    set_title(two, "First")
+    set_title(two, "Second")
+    section(shown(two), "Annotations").get_by_role("button", name="Edit as JSON…").click()
+    window = two.get_by_role("dialog", name="Annotations")
+    type_json(window.locator(".cm-content"), '[{"on": "axes", "method": "text"')
+    call(viewer, "POST", "/api/file/rename", json={"path": viewer.path("a.lbd"), "name": "renamed.lbd"})
+    expect(tab(two, "renamed.lbd")).to_be_visible()
+    expect(window).to_be_visible()
+    expect(window.locator(".cm-content")).to_contain_text('"method": "text"')
+    shown(two).get_by_role("button", name="Undo", exact=True).click()   # Undo still knows the first title
+    expect(shown(two).get_by_label("Title")).to_have_value("First")

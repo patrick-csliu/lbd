@@ -106,7 +106,13 @@ function loadFoldersShown(): boolean {
 interface Tab {
   path: string;
   pinned: boolean; // false = preview tab, replaced by the next single-click
+  /** stays the same when the file is renamed: the tab's view stays as it is, with its open
+   *  windows and its Undo (F-2001) */
+  id: number;
 }
+
+let tabIds = 0;
+const newTab = (path: string, pinned: boolean): Tab => ({ path, pinned, id: ++tabIds });
 
 /** Why a tab can't be used right now: being moved to another page, or open there. */
 interface Lock {
@@ -333,7 +339,7 @@ function Shell() {
       for (const path of data) {
         next = next.some((t) => t.path === path)
           ? next.map((t) => (t.path === path ? { ...t, pinned: t.pinned || pinned } : t))
-          : [...next, { path, pinned }];
+          : [...next, newTab(path, pinned)];
       }
       return next;
     });
@@ -367,7 +373,7 @@ function Shell() {
       for (const path of paths) {
         const i = next.findIndex((t) => t.path === path);
         if (i >= 0) next = next.map((t) => (t.path === path ? { ...t, pinned: t.pinned || pinned } : t));
-        else next = [...next, { path, pinned }];
+        else next = [...next, newTab(path, pinned)];
       }
       return next;
     });
@@ -544,7 +550,15 @@ function Shell() {
     setActive((a) => (a === oldPath ? newPath : a));
     setSelected((prev) => new Set([...prev].map((p) => (p === oldPath ? newPath : p))));
     setLocks((prev) => new Map([...prev].map(([p, l]) => [p === oldPath ? newPath : p, l])));
-    // The tab's view is made anew for the new name: it starts from the unsaved state it had.
+    // A Figure tab stays as it is (its key is the tab's id, F-2001): its open windows and Undo
+    // stay. Its records here follow the new name.
+    const moveKey = <T,>(old: Record<string, T>): Record<string, T> => {
+      if (!(oldPath in old)) return old;
+      const { [oldPath]: value, ...rest } = old;
+      return { ...rest, [newPath]: value };
+    };
+    setFigureStarts(moveKey);
+    setHanded(moveKey);
     const state = tabStates.current.get(oldPath) ?? initialStates.current.get(oldPath);
     tabStates.current.delete(oldPath);
     initialStates.current.delete(oldPath);
@@ -1309,7 +1323,7 @@ function Shell() {
           {tabs.length === 0 && <EmptyMain hasRoots={!!state?.roots.length} where="figure" onShowFiles={sidebarShown ? undefined : toggleFolders} />}
           {state &&
             tabs.map((t) => (
-              <div key={t.path} className="tab-body" hidden={t.path !== active}>
+              <div key={t.id} className="tab-body" hidden={t.path !== active}>
                 {fileKind(t.path) === "image" ? (
                   <ImageView path={t.path} onError={(m) => toast(m, "error")} />
                 ) : fileKind(t.path) === "style" ? (

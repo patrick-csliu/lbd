@@ -536,6 +536,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   that it wrote only labels into a file stayed under the old name, so the renamed file looked
   changed and the open tab dropped its unsaved settings with a wrong message ("changed on disk
   while this tab was being moved"). The record now follows the rename, and goes with a recycle.
+- **A renamed file's Figure tab stays as it is** (F-2001): a rename (from any page) made the tab
+  anew under the new name, which closed its open JSON window with the text typed in it, and
+  started its Undo again. The tab now keeps everything; only its name changes.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 
