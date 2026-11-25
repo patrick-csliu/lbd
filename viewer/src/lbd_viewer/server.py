@@ -2038,7 +2038,7 @@ def create_app(state: AppState) -> FastAPI:
                                view_keys=FIRST_VIEW_KEYS)
         state.explore.add(s)
         return {"session": s.id, "spec": {**s.spec, "style_grid": s.style.figure.axes.grid.visible}, "kind": s.kind, "cells": getattr(s.model, "cells", None), "preset": preset,
-                "full": [list(s.full[0]), list(s.full[1])], "warnings": notes + warns + s.take_notes()}
+                "full": [list(s.full[0]), list(s.full[1])], "data_labels": s.data_labels(), "warnings": notes + warns + s.take_notes()}
 
     @app.post("/api/explore/{session_id}/render")
     def explore_render(session_id: str, body: ExploreRenderBody):
@@ -2102,7 +2102,7 @@ def create_app(state: AppState) -> FastAPI:
         with collect_warnings() as warns:
             s.set_spec(body.spec)
         return {"session": s.id, "spec": {**s.spec, "style_grid": s.style.figure.axes.grid.visible}, "kind": s.kind, "cells": getattr(s.model, "cells", None),
-                "full": [list(s.full[0]), list(s.full[1])], "warnings": warns + s.take_notes()}
+                "full": [list(s.full[0]), list(s.full[1])], "data_labels": s.data_labels(), "warnings": warns + s.take_notes()}
 
     @app.post("/api/explore/{session_id}/extend")
     def explore_extend(session_id: str, body: ExploreExtendBody):
@@ -2111,7 +2111,7 @@ def create_app(state: AppState) -> FastAPI:
         s = _session(session_id)
         with quiet_writing(), collect_warnings() as warns:
             done = s.extend(body.version)
-        return {"extended": done, "full": [list(s.full[0]), list(s.full[1])], "warnings": warns + s.take_notes()}
+        return {"extended": done, "full": [list(s.full[0]), list(s.full[1])], "data_labels": s.data_labels(), "warnings": warns + s.take_notes()}
 
     @app.post("/api/explore/{session_id}/pick")
     def explore_pick(session_id: str, body: ExplorePickBody):

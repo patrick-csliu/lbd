@@ -85,6 +85,12 @@ export function OpenInFigureDialog({ handover: h, unsaved, onOpen, onCancel }: P
         e.preventDefault();
         onCancel();
       }}
+      // Enter anywhere but on a button presses the main button (F-1217: it ticked the first box)
+      onKeyDown={(e) => {
+        if (e.key !== "Enter" || e.ctrlKey || e.altKey || e.metaKey || (e.target as HTMLElement).tagName === "BUTTON") return;
+        e.preventDefault();
+        open();
+      }}
     >
         <h3>Open {h.panel || "this plot"} in the Figure page</h3>
         <section>
@@ -117,7 +123,7 @@ export function OpenInFigureDialog({ handover: h, unsaved, onOpen, onCancel }: P
         )}
         <div className="dialog-buttons">
           <button onClick={onCancel}>Cancel</button>
-          <button className="primary" onClick={open}>
+          <button className="primary" onClick={open} autoFocus>
             Open in Figure
           </button>
         </div>

@@ -92,3 +92,11 @@ def test_a_cursor_in_fractional_css_pixels(client, data_dir):
                     json={"cursors": [{"x": (x0 + x1) / 2, "y": (y0 + y1) / 2}], "type": "cross",
                           "xlim": [x0, x1], "ylim": [y0, y1], "width": 401.6, "height": 203.2})
     assert r.status_code == 200 and r.json()["cursors"][0] is not None
+
+
+def test_the_data_is_named_as_the_plot_names_it(client, data_dir):
+    """F-1223: Open in Figure's dialog said "S21 (db)" where the plot says "|S21| (dB)"."""
+    o = open_view(client, data_dir / "sub" / "sweep.lbd")
+    assert o["data_labels"] == ["|S21| (dB)"]
+    r = client.post(f"/api/explore/{o['session']}/spec", json={"spec": {"complex": "phase_deg"}})
+    assert r.json()["data_labels"] == ["arg S21 (°)"]

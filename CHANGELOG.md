@@ -70,6 +70,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **Two cursors on nearly the same number are told apart** (F-1514): 5 GHz ± 3 Hz read "5 GHz" at
   both; the numbers now get as many digits as show their difference (under the plot and in the
   Cursors tab).
+- **Open in Figure's dialog says what the plot says** (F-1223, F-1512): the data as the axis
+  names it ("|S21| (dB)", not "S21 (db)"), the operations by their names in Processing ("Subtract
+  the mean", not "subtract mean"); **Equal axes** goes to the figure (it draws it), no longer listed
+  among the looks not taken; the ⚠ line says "operations or equations not applied" when an
+  equation is among them. **Enter** in the dialog presses Open in Figure (F-1217).
 
 **Changes to how things behave** (read these when upgrading)
 

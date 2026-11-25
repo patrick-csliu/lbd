@@ -69,6 +69,8 @@ const KINDS: { op: OpName; name: string; tip: string; along: ("x" | "traces")[];
   { op: "histogram", name: "Histogram", tip: "Counts of the values; the value becomes the horizontal axis", along: ["x", "traces"], bins: 50 },
 ];
 const byOp = new Map(KINDS.map((k) => [k.op, k]));
+/** Each operation's name as the Processing list shows it (the dialogs name them the same way). */
+export const OP_NAMES: Record<string, string> = Object.fromEntries([...COMPLEX, ...KINDS].map((k) => [k.op, k.name]));
 
 /** How many operations and equations that are on don't run on this plot type (20.15): shown in the
  * panel's note line and in the Processing section's title, so it is seen without opening it. */

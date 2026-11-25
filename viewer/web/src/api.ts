@@ -1036,6 +1036,8 @@ export interface ExploreOpen {
   kind: string;
   preset: string;
   full: [[number, number], [number, number]]; // the whole data: x and y limits
+  /** each value drawn, named as the plot names it (`|S21| (dB)`) */
+  data_labels?: string[];
   warnings: string[];
 }
 

@@ -8,7 +8,7 @@ import { onLabelsChanged } from "./labelEvents";
 import type { LabelChanges, LibraryFacets, LibraryRow } from "./api";
 import { needsRepair, RepairButton } from "./repair";
 import { api, CursorRead, isLive, LIVE_FIGURE_TIP, CursorsAnswer, ExploreFrameMeta, ExploreOpen, FileInfo, OpsInfo, PlotSpec, ReduceStat, SyncKeys } from "./api";
-import Operations, { notApplied, numberSettings } from "./Operations";
+import Operations, { notApplied, numberSettings, OP_NAMES } from "./Operations";
 import Contrast from "./Contrast";
 import CursorPanel, { OtherPanel } from "./CursorPanel";
 import { kindOf } from "./plotKinds";
@@ -235,7 +235,8 @@ function startView(info: FileInfo): { spec: PlotSpec; settings: ViewSettings; no
 }
 
 // Options that are looks (the figure's style decides) and their names; options a figure can't draw.
-const LOOK_NAMES: Record<string, string> = { points: "Show points", grid: "Grid", equal: "Equal axes", layout: "bars' layout", numbers: "numbers on the plot", digits: "digits", cells: "cells" };
+// (Equal axes is taken: a figure draws `options.equal` too, F-1512)
+const LOOK_NAMES: Record<string, string> = { points: "Show points", grid: "Grid", layout: "bars' layout", numbers: "numbers on the plot", digits: "digits", cells: "cells" };
 const COMPUTED: Record<string, string> = { stat: "a statistic over All", errors: "error bars", row_sums: "row sums", sides: "side histograms" };
 const rounded = (v: number) => Number(v.toPrecision(12));
 const short = (v: number) => String(Number(v.toPrecision(4)));
@@ -270,10 +271,12 @@ function handoverOf(info: FileInfo, r: ExploreOpen, panel: PanelState, live: Liv
     cannot.push("a histogram (it counts the values: the figure shows the file's plot)");
   }
   const opts = (s.options ?? {}) as Record<string, unknown>;
+  if (opts.equal) spec.options = { equal: true };                 // one unit as long both ways: the figure draws it too
   for (const [k, name] of Object.entries(COMPUTED)) if (opts[k]) cannot.push(name);
   const opsOn = settings.ops_on !== false;
   const ops = opsOn ? (settings.ops ?? []) : [];
-  if (ops.length) cannot.push(`operations: ${ops.map((o) => o.op.replace(/_/g, " ")).join(", ")}`);
+  // named as the Processing list names them (F-1512), not by their ids
+  if (ops.length) cannot.push(`operations: ${ops.map((o) => OP_NAMES[o.op] ?? o.op).join(", ")}`);
   const eqs = opsOn ? Object.entries(settings.equations ?? {}).filter(([, v]) => v) : [];
   if (eqs.length) cannot.push(`equations (${eqs.map(([k]) => k).join(", ")})`);
   const hidden = Object.entries(settings.select ?? {}).filter(([, v]) => Array.isArray(v));
@@ -312,7 +315,8 @@ function handoverOf(info: FileInfo, r: ExploreOpen, panel: PanelState, live: Liv
 
   // the data in words
   const name = (n: string) => info.values.find((v) => v.name === n)?.label || info.axes.find((a) => a.name === n)?.label || n;
-  const parts = [`${((s.values as string[] | undefined) ?? []).map(name).join(", ")}${s.complex && s.complex !== "abs" ? ` (${s.complex})` : ""}`];
+  // the values named as the plot names them (`|S21| (dB)`, from the server's own label function: F-1223)
+  const parts = [r.data_labels?.length ? r.data_labels.join(", ") : `${((s.values as string[] | undefined) ?? []).map(name).join(", ")}${s.complex && s.complex !== "abs" ? ` (${s.complex})` : ""}`];
   if (s.x) parts.push(`against ${name(String(s.x))}`);
   if (s.series && s.series !== "none") parts.push(`one curve per ${name(String(s.series))}`);
   if (s.y && r.kind !== "curve") parts.push(`vertical ${name(String(s.y))}`);

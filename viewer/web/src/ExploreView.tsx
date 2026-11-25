@@ -1723,7 +1723,7 @@ export default function ExploreView({
               title="Some operations or equations don't run on this plot type: see Processing"
               onClick={() => window.dispatchEvent(new CustomEvent(OPEN_SECTION_EVENT, { detail: "processing" }))}
             >
-              ⚠ {notApplied(settings.ops, settings.ops_on, meta.ops)} {notApplied(settings.ops, settings.ops_on, meta.ops) === 1 ? "operation" : "operations"} not applied
+              ⚠ {notAppliedText(notApplied(settings.ops, settings.ops_on, meta.ops), Object.values(meta.ops?.equations ?? {}).some((q) => q.error))}
             </button>
         )}
         {meta && (
@@ -1963,6 +1963,12 @@ export default function ExploreView({
       {confirm && <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />}
     </div>
   );
+}
+
+/** "1 operation not applied"; with an equation among them "2 operations or equations not
+ *  applied" (F-1512: an equation was counted as an operation). */
+function notAppliedText(n: number, equation: boolean): string {
+  return `${n} ${n === 1 ? (equation ? "equation" : "operation") : equation ? "operations or equations" : "operations"} not applied`;
 }
 
 function fmt(v: number | null | undefined): string {

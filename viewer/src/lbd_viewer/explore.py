@@ -1784,6 +1784,21 @@ class ExploreSession:
         }
         return body, meta
 
+    def data_labels(self) -> List[str]:
+        """Each value drawn, named as its axis or colour bar names it: the complex mode's label
+        and unit from the plot's own function (`|S21| (dB)`, F-1223), so Open in Figure's dialog
+        says what the plot says."""
+        out = []
+        for name in self.spec.get("values") or []:
+            v = self.data.values.get(name)
+            if v is None:
+                continue
+            label, unit = v.label or name, v.unit or ""
+            if str(getattr(v, "dtype", "")).startswith("complex") and self.spec.get("complex"):
+                _, label, unit = rnd.apply_complex(np.array([1 + 1j]), label, unit, self.spec["complex"])
+            out.append(f"{label} ({unit})" if unit else label)
+        return out
+
     @staticmethod
     def _drawable(lim: Tuple[float, float], name: str) -> Tuple[float, float]:
         """All of an axis, as far as it can be drawn (F-1506): the margin around numbers near

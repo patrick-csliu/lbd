@@ -90,7 +90,7 @@ def test_operations_are_named_and_keeping_the_figure_cancels(viewer, new_page, c
     explore(page).get_by_role("button", name="Open in Figure").first.click()
     d = dialog(page)
     expect(d).to_contain_text("Can't be drawn in a figure")
-    expect(d).to_contain_text("subtract mean")
+    expect(d).to_contain_text("operations: Subtract the mean")              # the page's name (F-1512)
     expect(d.get_by_role("checkbox", name=re.compile("Zoom"))).to_have_count(0)    # other numbers than stored
     d.get_by_role("button", name="Open in Figure").click()
     fig = page.locator("main:not([hidden]) .tab-body:not([hidden])")
@@ -155,3 +155,26 @@ def test_a_figure_from_explore_equal_to_the_saved_view_says_saved(viewer, new_pa
     expect(view).to_contain_text("View: saved in the file")
     expect(view).not_to_contain_text("from Explore")
     expect(view.get_by_role("button", name="Save view")).to_be_disabled()
+
+
+def test_the_data_is_named_as_the_axis_names_it_and_enter_opens(viewer, new_page, cfg):
+    """F-1223: "Data: S21 (db)" while the axis says "|S21| (dB)"; F-1512: Equal axes is taken (a
+    figure draws it), not listed among the looks; F-1217: Enter presses Open in Figure."""
+    cfg.set_explore({"new_panels": 1})
+    d = lbd.Dataset("complex")
+    f = np.linspace(6.99e9, 7.01e9, 101)
+    d.add_axis("f", f, unit="Hz", label="Frequency")
+    d.add_value("S21", 1 - 0.5 / (1 + 2j * (f - 7e9) / 1e6), axes=["f"], label="S21")
+    d.plot = {"kind": "curve", "complex": "db"}
+    d.save(viewer.data / "complex.lbd")
+    page = new_page("Explore")
+    frames(page, lambda: row(page, "complex.lbd").dblclick())
+    frames(page, lambda: explore(page).get_by_role("checkbox", name="Equal axes").click())
+    explore(page).get_by_role("button", name="Open in Figure").first.click()
+    dlg = dialog(page)
+    expect(dlg).to_contain_text("Data: |S21| (dB)")
+    expect(dlg).not_to_contain_text("Equal axes")
+    with page.expect_response(lambda r: r.url.endswith("/api/render")) as answer:
+        page.keyboard.press("Enter")
+    assert answer.value.json()["spec"].get("options", {}).get("equal") is True
+    expect(page.get_by_role("tab", name="Figure", exact=True)).to_have_attribute("aria-selected", "true")
