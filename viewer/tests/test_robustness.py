@@ -184,7 +184,7 @@ def test_malformed_explore_requests_are_refused_with_the_reason(cfg, data_dir):
         "cut at -1": ("save-cut", {"which": "row", "index": {"b": -1, "f": 0}}),
         "cut without its place": ("save-cut", {"which": "row", "index": {}}),
         "slider past the end": ("spec", {"spec": {"kind": "curve", "values": ["V"], "x": "f", "index": {"b": 99}}}),
-        "slider at -1": ("spec", {"spec": {"kind": "curve", "values": ["V"], "x": "f", "index": {"b": -1}}}),
+        "slider before the start": ("spec", {"spec": {"kind": "curve", "values": ["V"], "x": "f", "index": {"b": -99}}}),   # (-1 is the last: F-1002)
     }
     for what, (end, body) in asks.items():
         r = post(f"/api/explore/{sid}/{end}", body)
