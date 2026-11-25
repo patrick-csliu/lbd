@@ -91,6 +91,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **A file renamed or deleted outside LBD: Explore says it is gone** (F-1609, Explore part), with
   the Figure page's words, keeps showing it as it was and asks nothing of it until it is back;
   it showed "This plot can't be shown".
+- **Settings → Explore → When the data changes no longer flips open panels** (F-1712): a panel
+  takes Follow the data from the setting when it is made, as the setting says ("how a new panel
+  starts"); open panels can draw again when **Size of points** changes (`setPointSize`, called by
+  the page shell).
 
 **Changes to how things behave** (read these when upgrading)
 

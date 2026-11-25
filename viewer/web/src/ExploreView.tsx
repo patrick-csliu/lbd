@@ -185,6 +185,8 @@ interface Props {
   settings: ViewSettings;
   /** How a pixel shows several map cells. */
   stat: ReduceStat;
+  /** A new number: draw the same view again (a setting the server reads changed: Size of points). */
+  redraw?: number;
   /** The zoom to start with (remembered), or null: all the data. */
   initialView: View | null;
   /** The view now (each new picture), to be remembered. */
@@ -291,6 +293,7 @@ export default function ExploreView({
   onError,
   settings,
   stat,
+  redraw = 0,
   initialView,
   onView,
   cursors,
@@ -1303,7 +1306,7 @@ export default function ExploreView({
   useEffect(() => {
     dirty.current = true;
     if (session.current) request();
-  }, [stat, format, request]);
+  }, [stat, format, redraw, request]);
 
   // ---- mouse
 

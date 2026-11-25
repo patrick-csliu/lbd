@@ -77,6 +77,24 @@ def test_the_colour_histogram_follows_processing(viewer, cfg, new_page):
     assert hist[-1].json()["highest"] < 50                     # the numbers shown, not the stored 100 … 147
 
 
+def test_the_setting_doesnt_flip_an_open_panels_follow(one, viewer, new_page):
+    """F-1712: "When the data changes → Keep the view" switched every open panel's Follow the data
+    off at once; the setting is for new panels."""
+    page = new_page("Explore")
+    frames(page, lambda: row(page, "one.lbd").dblclick())
+    follow = explore(page).get_by_role("button", name="Follow the data")
+    expect(follow).to_have_attribute("aria-pressed", "true")
+    r = httpx.put(f"http://127.0.0.1:{viewer.port}/api/settings", headers={"X-LBD-Token": viewer.state.token},
+                  json={"explore": {"when_data_changes": "keep"}}, timeout=15)
+    r.raise_for_status()
+    page.wait_for_timeout(2500)                                # the page hears of it
+    expect(follow).to_have_attribute("aria-pressed", "true")
+    explore(page).get_by_role("button", name="+ Panel ▾").click()
+    page.get_by_role("menuitem", name="v (V)").click()
+    expect(explore(page).get_by_role("button", name="Follow the data")).to_have_count(2)
+    expect(explore(page).get_by_role("button", name="Follow the data").nth(1)).to_have_attribute("aria-pressed", "false")
+
+
 @pytest.fixture()
 def two_traces(viewer, cfg):
     cfg.set_explore({"new_panels": 1})

@@ -109,6 +109,17 @@ const SQUEEZED_BELOW_PX = 480;
 export function setFollowDefault(on: boolean) {
   followDefault = on;
 }
+/** Settings → Explore → Size of points: open panels draw again when it changes (F-1712; the server
+ *  reads it at each picture). App calls this with the setting, as the setters above. */
+let pointSize: string | null = null;
+const pointSizeListeners = new Set<() => void>();
+export function setPointSize(size: string) {
+  if (pointSize !== null && pointSize !== size) {
+    pointSize = size;
+    pointSizeListeners.forEach((f) => f());
+  }
+  pointSize = size;
+}
 /** The parts of a file's view brought back when it is opened again (Settings → Explore, 16.44). */
 let keepParts: KeepParts = KEEP_DEFAULTS;
 export function setKeepParts(k: KeepParts) {
@@ -144,7 +155,9 @@ async function carriedFrom(path: string): Promise<Remembered | null> {
 }
 // A new panel: a map with a slider takes its colours from every slice (plan 11); panels remembered
 // from before (no `crange`) keep their slice's range.
-const freshPanel = (spec: PlotSpec): PanelState => ({ id: newId(), spec, settings: { crange: "all" }, stat: "max", view: null, cursors: NO_CURSORS });
+// It takes Follow the data from the setting now (F-1712): a later change of the setting is for new
+// panels only, as the setting says, and never flips an open panel's switch.
+const freshPanel = (spec: PlotSpec): PanelState => ({ id: newId(), spec, settings: { crange: "all" }, stat: "max", view: null, cursors: NO_CURSORS, follow: followDefault });
 
 /** A file opened for the first time: panel 1 from the file's saved figure view, then one panel
  * per other value with axes, up to the setting's number (Settings → Explore: 1 by default). */
@@ -356,6 +369,12 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
   const [viewKey, setViewKey] = useState(0); // a new one starts every panel's view afresh
   const [panelKeys, setPanelKeys] = useState<Record<string, number>>({}); // … or one panel's
   const restart = useCallback((id: string) => setPanelKeys((k) => ({ ...k, [id]: (k[id] ?? 0) + 1 })), []);
+  const [looks, setLooks] = useState(0); // Size of points changed: every panel draws again (F-1712)
+  useEffect(() => {
+    const again = () => setLooks((k) => k + 1);
+    pointSizeListeners.add(again);
+    return () => void pointSizeListeners.delete(again);
+  }, []);
   const actionRefs = useRef<Record<string, MutableRefObject<ExploreActions | null>>>({});
   const actionsOf = (id: string) => (actionRefs.current[id] ??= { current: null });
   const [exporting, setExporting] = useState<ExportSource[] | null>(null); // Save as CSV open: panel asked, then the others
@@ -449,12 +468,12 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
         // a remembered view (upgraded by the server; panels may lack later keys), else a start from the file
         const st = r.state as unknown as Remembered | null;
         // only the parts the settings keep (16.44); the saved view itself is left as it is
-        setRec(
-          st?.panels?.length
-            ? kept({ ...st, panels: st.panels.map(filledPanel), active: Math.min(st.active ?? 0, st.panels.length - 1) },
-                   fresh(i), keepParts, i.version ?? null)
-            : fresh(i),
-        );
+        const view = st?.panels?.length
+          ? kept({ ...st, panels: st.panels.map(filledPanel), active: Math.min(st.active ?? 0, st.panels.length - 1) },
+                 fresh(i), keepParts, i.version ?? null)
+          : fresh(i);
+        // a panel whose switch isn't kept takes the setting as it opens (F-1712)
+        setRec({ ...view, panels: view.panels.map((p) => (p.follow === undefined ? { ...p, follow: followDefault } : p)) });
         // the first time: what of the saved figure view Explore couldn't use says so (20.2)
         if (!st?.panels?.length) startView(i).notes.forEach((n) => onErrorRef.current(n));
       } catch (e) {
@@ -1253,6 +1272,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
                       onError={(m) => (several ? onError(`Panel ${i + 1}: ${m}`) : onError(m))}
                       settings={p.settings}
                       stat={p.stat}
+                      redraw={looks}
                       initialView={p.view}
                       onView={pa.onView}
                       followData={p.follow ?? followDefault}
