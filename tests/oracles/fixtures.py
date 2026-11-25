@@ -7,8 +7,10 @@ units, metadata groups, single numbers, newer-LBD keys and the "loud" files of c
 view that is easy to see where it must not be). The ids keep the corpus's names, so a finding's
 "R04" is the file `R04-heatmap-db.lbd` here too.
 
-`write_all(folder)` writes them and returns {id: path}. `FILES` describes each one (`Fixture`):
-what its saved view holds, so an oracle can pick the files it is about without opening them.
+`write_all(folder, only=())` writes them (or those of `only`) and returns {id: path}; the seeded
+random browser runs use them too (`viewer/tests/e2e/random_walk.py`). `FILES` describes each one
+(`Fixture`): what its saved view holds, so an oracle can pick the files it is about without
+opening them (`ids(*tags)`).
 Fixed seeds: the same numbers every run (ids and `created` are new on every save).
 """
 

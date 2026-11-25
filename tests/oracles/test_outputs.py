@@ -15,7 +15,7 @@ from matplotlib.colors import to_hex
 
 import fixtures
 import lbd.plot as lp
-from helpers import cases, first_difference, lp_output, same_picture, svg_norm
+from helpers import cases, copy_to, first_difference, lp_output, same_picture, svg_norm
 
 SAVED = fixtures.ids("saved_view", without=("numbers",))
 
@@ -64,21 +64,42 @@ def tick_texts(fig):
     return [[t.get_text() for t in (*ax.get_xticklabels(), *ax.get_yticklabels())] for ax in fig.axes]
 
 
-@pytest.mark.parametrize("fid", cases(["R01", "R01p", "R04", "R08", "R14"], {"R01p": "F-1203"}))
-def test_ticks_are_the_same_in_every_format(files, fid):
-    """C11.2: one figure has the same tick labels in SVG, PNG and PDF. Caught F-1203: P1's R01 at
-    8 pt with the legend outside right had y ticks 0, −2 … −14 on screen and 0.0, −2.5 … −12.5 in
-    the PNG and PDF (the automatic tick count is a floor of the axes' height, which differs by a
-    fraction of a pixel between renderers)."""
-    fig = lp.plot(str(files[fid]))
+def ticks_per_format(path):
+    """{format: the tick labels of every axes} of `lp.plot(path)`, laid out by each renderer."""
+    fig = lp.plot(str(path))
     try:
         seen = {}
         for fmt in ("svg", "png", "pdf"):
             fig.savefig(io.BytesIO(), format=fmt)          # each renderer lays the figure out again
             seen[fmt] = tick_texts(fig)
+        return seen
     finally:
         plt.close(fig)
-    assert seen["png"] == seen["svg"] and seen["pdf"] == seen["svg"], f"tick labels per format: {seen}"
+
+
+@pytest.mark.parametrize("fid", cases(["R01", "R01p", "R04", "R08", "R14"], {"R01p": "F-1203"}))
+def test_ticks_are_the_same_in_every_format(files, scratch, fid):
+    """C11.2: one figure has the same tick labels in SVG, PNG and PDF. Caught F-1203: P1's R01 at
+    8 pt with the legend outside right had y ticks 0, −2 … −14 on screen and 0.0, −2.5 … −12.5 in
+    the PNG and PDF (the automatic tick count is a floor of the axes' height, which differs by a
+    fraction of a pixel between renderers). Where that border falls depends on the font's
+    measures, which differ a little between systems, so R01p is tried at every half point from 6
+    to 12 pt (here 8 pt meets it), so that some size meets it on any system."""
+    import lbd
+
+    paths = {None: files[fid]}
+    if fid == "R01p":
+        paths = {}
+        for size in [6 + k / 2 for k in range(13)]:            # 6, 6.5 … 12 pt
+            paths[size] = copy_to(files[fid], scratch, f"R01p-{size}pt.lbd")
+            lbd.set_plot(paths[size], style={"figure": {"font": {"size_pt": size},
+                                                        "axes": {"legend": {"location": "outside right"}}}})
+    differ = {}
+    for size, path in paths.items():
+        seen = ticks_per_format(path)
+        if not seen["png"] == seen["svg"] == seen["pdf"]:
+            differ[size] = seen
+    assert not differ, f"tick labels per format differ (font size: labels): {differ}"
 
 
 def legends(fig):

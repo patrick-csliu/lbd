@@ -31,4 +31,7 @@ testpaths = ["languages/python/tests", "viewer/tests", "tests/oracles", "tests/s
 filterwarnings = ["error::lbd.LBDWarning"]
 # serial: a test that needs the computer to itself (timing); scripts/test_all.py runs these after
 # the parallel part, one at a time.
-markers = ["serial: run alone, after the tests that run in parallel (timing-sensitive)"]
+# slow: the seeded random browser runs (viewer/tests/e2e/test_random_*_e2e.py, 10–15 min); left
+# out of the browser tests unless asked for (-m slow, scripts/test_all.py --perf or --only random).
+markers = ["serial: run alone, after the tests that run in parallel (timing-sensitive)",
+           "slow: a seeded random browser run; only with -m slow (test_all.py --perf)"]
