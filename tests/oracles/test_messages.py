@@ -29,7 +29,7 @@ SAVE_CUT_500 = {"R06": "F-1307", "R07": "F-1307", "poison-scatter": "F-1307"}
 # Save as CSV of a panel whose horizontal axis is a value (R09, a phase against a magnitude): 500
 # "IndexError: list index out of range" (export.one_table: `_same` answers False for a list, so the
 # first panel isn't found to share its own axes). Not a check-2 finding: found by this oracle.
-CSV_500 = {"R09": "new, not yet filed"}
+CSV_500 = {"R09": "F-2201"}
 # The preview's reason for a saved view with a mark: "Cannot access local variable 'name' …" (F-1001).
 PREVIEW_TEXT = {fid: "F-1001" for fid in ("R02", "R02c", "R04", "R05", "R13", "R14")}
 
