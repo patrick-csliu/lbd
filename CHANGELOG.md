@@ -14,6 +14,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   scripts can ask) is refused with a plain message instead of a 500 (F-1307).
 - **Contrast's Auto leaves out exactly 0.5 % of the cells at each end, by count** (F-1504): with
   exactly 0.5 % outliers it kept the last one, and the main cloud got a quarter of the colours.
+- **Bars after Normalize read a number without a unit** (F-1508), as curves and maps do; before,
+  the stored unit ("s", "W") was written on it.
 
 **Changes to how things behave** (read these when upgrading)
 

@@ -206,6 +206,24 @@ def test_a_click_reads_the_bar(tmp_path):
     assert read(s, c["x"], c["y"])["at"] == c["at"]         # asked again at its own place: the same bar
 
 
+def test_bars_after_normalize_read_a_number_without_a_unit(tmp_path):
+    """F-1508: "(Value − mean)/σ = −1.29 s": the stored unit on a normalized number."""
+    s = session(tmp_path, mock.bars, {"kind": "bars", "values": ["lifetime"]})
+    stored = items(read(s, 1.1, 0.0))["z"]["unit"]
+    assert stored                                             # the stored value has a unit
+    s.apply({"ops": [{"op": "normalize", "along": "x"}]})
+    s.render(None, None)
+    m = s.model
+    c = read(s, float(m.left[0, 1] + m.width / 2), float(m.bottom[0, 1] + m.z[0, 1] / 2))
+    assert items(c)["z"]["unit"] == ""
+    assert c["stored"]["unit"] == stored                      # the stored number keeps its own
+    s.apply({"ops": [{"op": "subtract_mean", "along": "x"}]})
+    s.render(None, None)
+    m = s.model
+    c = read(s, float(m.left[0, 1] + m.width / 2), float(m.bottom[0, 1] + m.z[0, 1] / 2))
+    assert items(c)["z"]["unit"] == stored                    # Subtract the mean keeps the unit
+
+
 def test_a_grouped_bar(tmp_path):
     s = session(tmp_path, mock.bars, {"kind": "bars", "values": ["population", "error"]})
     m = s.model

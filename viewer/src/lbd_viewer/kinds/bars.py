@@ -72,7 +72,9 @@ class Bars(ShapeOps):
             items[0]["text"] = b.groups[g]
         if b.names[k]:
             items.append({"role": "series", "name": b.columns[k], "label": "Bar", "unit": "", "value": None, "text": b.names[k]})
-        items.append({"role": "z", "name": b.columns[k], "label": str(b.bar_labels[k, g]), "unit": str(b.bar_units[k, g]),
+        # after operations, the unit the result has (Normalize: none, F-1508), as for curves and maps
+        unit = str(s.ops_result.grid.value.unit) if reading._operated(s) else str(b.bar_units[k, g])
+        items.append({"role": "z", "name": b.columns[k], "label": str(b.bar_labels[k, g]), "unit": unit,
                       "value": reading._num(b.raw[k, g])})
         errors = bars.errors_of(s.spec.get("options"))
         if m.errors is not None and errors and b.spread_raw is not None:      # the error bar's size (19.11)
