@@ -43,6 +43,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   from its summary, numbers near 1e300, a zoom on a log axis reaching 0) made the page ask again
   hundreds of times a second. Numbers too large to draw are said in the data's words, not as
   limits to type; a margin past ±1e300 is cut.
+- **Explore opens a file whose saved view has a slider at −1** (F-1002): a negative position
+  counts from the end, as on the Figure page and in `lp.plot` (−1 is the last point); it was
+  refused ("outside the axis").
 
 **Changes to how things behave** (read these when upgrading)
 

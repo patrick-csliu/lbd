@@ -171,17 +171,23 @@ def _checked_dpr(dpr: Any) -> float:
     return float(min(max(v, 1.0), MAX_DPR))
 
 
-def _checked_index(header: Any, spec: Dict[str, Any]) -> None:
-    """Every slider position of `spec` is on its axis (F-603: past the end, or −1, was a 500)."""
+def _checked_index(header: Any, spec: Dict[str, Any]) -> Dict[str, Any]:
+    """`spec` with every slider position on its axis (F-603: past the end was a 500). A negative
+    position counts from the end, as everywhere else (`-1` is the last point: F-1002); it is
+    given back as the position it means."""
     index = spec.get("index") or {}
     if not isinstance(index, dict):
         raise ExploreError("the slider positions are given as {axis: position}")
+    out = {}
     for a, i in index.items():
         if a not in header.axes:
+            out[a] = i
             continue                                  # not this file's: resolve_spec says so
         n = len(header.axes[a].data)
-        if isinstance(i, bool) or not isinstance(i, int) or not 0 <= i < n:
-            raise ExploreError(f"the slider position {i!r} is outside the axis '{a}' (0 … {n - 1})")
+        if isinstance(i, bool) or not isinstance(i, int) or not -n <= i < n:
+            raise ExploreError(f"the slider position {i!r} is outside the axis '{a}' (0 … {n - 1}, or −1 for the last)")
+        out[a] = i % n
+    return {**spec, "index": out} if "index" in spec and spec["index"] is not None else spec
 
 
 def _is_sorted(x: np.ndarray) -> bool:
@@ -285,8 +291,8 @@ class ExploreSession:
     def set_spec(self, spec: Dict[str, Any]) -> None:
         """Show other plot settings (values, kind, axes, slices, complex mode). The data already
         read is kept; values not read yet are read now."""
-        _checked_index(self.header, spec)
-        self.asked = dict(spec)                       # as asked (a resolved spec leaves out e.g. series "none")
+        spec = _checked_index(self.header, spec)
+        self.asked = dict(spec)                      # as asked (a resolved spec leaves out e.g. series "none")
         held = self._summaries()                      # let go once the new plot is set up (20.19)
         with warnings.catch_warnings():               # the same checks run again on the loaded data
             warnings.simplefilter("ignore", rnd.RenderWarning)

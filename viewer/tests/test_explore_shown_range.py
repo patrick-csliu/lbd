@@ -63,3 +63,21 @@ def test_a_margin_past_the_largest_drawable_number_is_cut(client, data_dir):
     r, meta = render(client, o["session"], xlim=None, ylim=None)
     assert r.status_code == 200
     assert max(abs(v) for v in meta["ylim"]) <= 1e300 and meta["ylim"][1] >= 0.99e300
+
+
+def test_a_slider_at_minus_one_is_the_last_point(client, data_dir):
+    """F-1002: a saved view with `index: {power: -1}` (the docs: −1 is the last point)."""
+    d = lbd.Dataset()
+    d.add_axis("power", [-20.0, -10.0, 0.0], unit="dBm")
+    d.add_axis("f", np.linspace(0, 1, 20), unit="GHz")
+    d.add_value("s", np.outer([1.0, 2.0, 3.0], np.ones(20)), axes=["power", "f"])
+    d.save(data_dir / "sweep.lbd")
+    o = open_view(client, data_dir / "sweep.lbd", {"kind": "curve", "x": "f", "series": "none", "index": {"power": -1}})
+    assert o["spec"]["index"]["power"] == 2
+    last = open_view(client, data_dir / "sweep.lbd", {"kind": "curve", "x": "f", "series": "none", "index": {"power": 2}})
+    _, a = render(client, o["session"], xlim=None, ylim=None)
+    _, b = render(client, last["session"], xlim=None, ylim=None)
+    assert a["ylim"] == b["ylim"]
+    r = client.post("/api/explore", json={"path": str(data_dir / "sweep.lbd"), "spec": {"index": {"power": -4}},
+                                          "width": 640, "height": 420, "dpr": 1})
+    assert r.status_code == 400 and "outside the axis" in r.json()["detail"]

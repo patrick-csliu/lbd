@@ -220,6 +220,12 @@ function startView(info: FileInfo): { spec: PlotSpec; settings: ViewSettings; no
     delete out.kind;
   }
   if (out.complex === "iq" && out.kind !== "scatter") delete out.complex;
+  // a slider position counted from the end (-1: the last point, as the file's saved view may say:
+  // F-1002) as the position it means
+  if (out.index) {
+    const lengthOf = (a: string) => info.axes.find((x) => x.name === a)?.length ?? 0;
+    out.index = Object.fromEntries(Object.entries(out.index).map(([a, i]) => [a, typeof i === "number" && i < 0 && i >= -lengthOf(a) ? lengthOf(a) + i : i]));
+  }
   const scales = out as Record<string, unknown>;
   if (scales.x_scale === "log") settings.xscale = "log";
   if (scales.y_scale === "log") settings.yscale = "log";
