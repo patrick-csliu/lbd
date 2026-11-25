@@ -123,6 +123,28 @@ def test_a_file_opened_from_outside_closes_the_files_slide_over(viewer, context)
     expect(page.locator(".drawer-backdrop")).to_have_count(0)
 
 
+def test_a_new_page_slow_to_open_its_file_stays_connected(viewer, context, monkeypatch):
+    """F-2007: a new page opened its files before it first listened; when that took longer than
+    the viewer waits for a new page's first poll (a slow or busy computer), the page was dropped
+    and its tab said 🔒 "this viewer page is no longer connected … Close this tab"."""
+    from urllib.parse import quote
+
+    acquire = viewer.state.pages.acquire
+
+    def slow(*args):
+        time.sleep(viewer.state.pages.offline_grace + 1.5)   # longer than a new page may stay silent
+        return acquire(*args)
+
+    monkeypatch.setattr(viewer.state.pages, "acquire", slow)
+    page = context.new_page()
+    page.goto(f"{viewer.url}&open={quote(viewer.path('a.lbd'))}&in=figure")
+    expect(tab(page, "a.lbd")).to_be_visible(timeout=15_000)
+    expect(tab(page, "a.lbd")).not_to_have_class(re.compile(r"\blocked\b"))
+    expect(page.locator(".tab-label", has_text="🔒")).to_have_count(0)
+    pages = call(viewer, "GET", "/api/pages")["pages"]
+    assert [[f.replace("\\", "/").rsplit("/", 1)[-1] for f in p["files"]] for p in pages] == [["a.lbd"]]
+
+
 def add_tag(viewer, name: str, tag: str, seconds: float = 20):
     """Tag a file as another page does (the Library may still be reading the folder: 409)."""
     deadline = time.monotonic() + seconds

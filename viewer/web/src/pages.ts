@@ -282,7 +282,12 @@ export function usePage(handlers: PageHandlers): PageInfo | null {
     let unlisten: (() => void) | null = null;
     const poll = browserPoll();
 
-    const register = async (again: boolean) => {
+    // Until onRegistered is done (it opens the files the address asks for, which takes requests),
+    // commands wait; but the page listens at once (F-2007: a page counts as gone when its first
+    // poll is late, so on a slow connection a new page's tabs showed 🔒 "no longer connected").
+    let ready: Promise<void> = Promise.resolve();
+
+    const register = async (again: boolean, listen: () => void) => {
       unlisten?.();
       unlisten = null;
       const r = await api.registerPage();
@@ -291,7 +296,15 @@ export function usePage(handlers: PageHandlers): PageInfo | null {
       queue = [];
       setPage(current);
       document.title = `LBD Viewer · Page ${current.number}`;
-      await handlersRef.current.onRegistered(current, again);
+      const page = current;
+      let done!: () => void;
+      ready = new Promise<void>((resolve) => (done = resolve));
+      listen();
+      try {
+        await handlersRef.current.onRegistered(page, again);
+      } finally {
+        done();
+      }
     };
 
     /** A command arrived (from the browser's poll, or this page's own): handle it in its turn. */
@@ -304,6 +317,7 @@ export function usePage(handlers: PageHandlers): PageInfo | null {
     const work = async () => {
       if (working) return;
       working = true;
+      await ready;
       while (queue.length && !stopped && !leaving && current) {
         const command = queue.shift()!;
         try {
@@ -335,17 +349,19 @@ export function usePage(handlers: PageHandlers): PageInfo | null {
 
     /** Register, then listen: through the browser's poll, or by polling itself. */
     const join = async (again: boolean) => {
+      const listen = () => {
+        if (stopped || leaving || !current) return;
+        if (poll) {
+          poll.start();
+          listenShared();
+        } else void pollAlone();
+      };
       try {
-        await register(again);
+        await register(again, listen);
         focus();
       } catch {
         return; // no session: the App shows why (its state request fails the same way)
       }
-      if (stopped || leaving || !current) return;
-      if (poll) {
-        poll.start();
-        listenShared();
-      } else void pollAlone();
     };
 
     const listenShared = () => {
@@ -358,7 +374,7 @@ export function usePage(handlers: PageHandlers): PageInfo | null {
         gone: () => {
           // dropped while asleep: back as a new page, unless closing
           if (current !== me || stopped || leaving) return;
-          register(true).then(listenShared, () => undefined);
+          register(true, listenShared).catch(() => undefined);
         },
       });
     };
@@ -373,7 +389,7 @@ export function usePage(handlers: PageHandlers): PageInfo | null {
         } catch (e) {
           if (stopped || leaving) return;
           if (e instanceof ApiError && e.status === 404) {
-            await register(true).catch(() => undefined); // dropped while asleep: back as a new page
+            await register(true, () => undefined).catch(() => undefined); // dropped while asleep: back as a new page
             continue;
           }
           if (e instanceof ApiError && e.status === 403) return; // session gone: the App says so
