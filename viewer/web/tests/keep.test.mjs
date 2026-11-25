@@ -105,3 +105,17 @@ test("a colour range is kept with the operations it was made for, or without any
   const off = { ...saved, panels: [panel({ values: ["Q"] }, { clim: [0, 1], ops: [{ op: "normalize" }], ops_on: false })] };
   assert.deepEqual(kept(off, start, KEEP_DEFAULTS, "v1").panels[0].settings.clim, [0, 1]);
 });
+
+test("without the panels part the first panel keeps the parts ticked (F-1507)", () => {
+  const r = kept(saved, start, { ...KEEP_DEFAULTS, panels: false }, "v1");
+  assert.equal(r.panels.length, start.panels.length);
+  assert.equal(r.layout, start.layout);
+  assert.equal(r.active, 0);
+  const p = r.panels[0];
+  assert.deepEqual(p.spec.values, ["Q"]);               // plot type, values and axes: kept
+  assert.equal(p.settings.yscale, "log");               // colours and scales: kept
+  assert.equal(p.settings.ops, undefined);              // operations: not kept by default
+  const none = kept(saved, start, { ...KEEP_DEFAULTS, panels: false, plot: false, colours: false }, "v1").panels[0];
+  assert.deepEqual(none.spec.values, ["I"]);
+  assert.equal(none.settings.yscale, undefined);
+});

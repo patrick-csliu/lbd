@@ -888,7 +888,11 @@ ticked in **Settings → Explore → Kept when a file is opened again**:
 | panels and layout; plot type, values and axes; traces; colours and scales; colour limits; slider positions | operations and equations; zoom (a 3D plot's angle too); sync; cursor options |
 
 Cursor positions always start afresh. All of it is remembered either way: a part unticked and
-ticked again later comes back. A kept zoom is not used once the file changed.
+ticked again later comes back. A kept zoom is not used once the file changed, and needs **plot
+type, values and axes** kept too (a zoom belongs to its axes). With **panels and layout**
+unticked, the panels start as for a new file, and the first one keeps the other parts ticked
+(its plot, traces, colours, limits, sliders …). A colour range typed for operations that aren't
+kept is left out.
 
 - This is kept **on this computer**, in the viewer's own database (in LBD's local data folder, not the settings folder, see
   [Command line and settings](command-line.md)). **Nothing is written into the data file.** The

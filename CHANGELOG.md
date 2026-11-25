@@ -23,6 +23,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   measurement does (F-1207): the server says the recovered file is that measurement's end. A
   colour range kept when a file is opened again is dropped when the operations it was made for
   aren't kept (a plain map was one colour).
+- **Settings → Explore → Kept: with "panels and layout" unticked, the other parts still come
+  back** on the first panel (its values, log scales, colours …), while the panels start as for a
+  new file (F-1507); before, everything started afresh. The docs say that a kept zoom needs the
+  plot part kept too.
 
 **Changes to how things behave** (read these when upgrading)
 

@@ -37,7 +37,12 @@ export const KEEP_DEFAULTS: KeepParts = {
  * for the first time gets). Cursor positions always start afresh. A kept zoom is dropped when the
  * file changed since it was remembered (`version` differs). */
 export function kept(saved: Remembered, start: Remembered, keep: KeepParts, version: string | null): Remembered {
-  if (!keep.panels) return { ...start, sync: keep.sync ? saved.sync : start.sync };
+  if (!keep.panels) {
+    // the panels as for a new file; the first keeps the parts ticked (F-1507: everything started
+    // afresh, values and log scales too, though they were ticked)
+    const first = saved.panels.length ? kept({ ...saved, panels: saved.panels.slice(0, 1) }, start, { ...keep, panels: true }, version).panels[0] : null;
+    return { ...start, panels: first ? [first, ...start.panels.slice(1)] : start.panels, sync: keep.sync ? saved.sync : start.sync };
+  }
   const fileChanged = !!saved.file_version && !!version && saved.file_version !== version;
   const panels = saved.panels.map((p, i): PanelState => {
     const base = start.panels[i] ?? start.panels[0];
