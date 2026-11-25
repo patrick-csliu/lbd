@@ -84,7 +84,8 @@ An operation, a slider, other traces or new data from a measurement change what 
   it. Without this, the result of *Std of the traces* or of another slider position could be
   outside the view.
 - **Off**: the view stays exactly as it is, and a map keeps its colours (a colour means the same
-  number as before), so you can compare before and after.
+  number as before), so you can compare before and after. Another operation or equation makes
+  other numbers: they get their own colour range.
 
 Zooming, panning or typing **Limits** turns it off: your view stays. **⟲ Reset view** or **0**
 show all the data and leave the switch as it is; a double-click on **⟲** shows all the data and

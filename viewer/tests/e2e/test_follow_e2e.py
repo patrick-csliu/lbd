@@ -140,7 +140,8 @@ def test_a_bars_slider_shows_all_of_the_new_bars_or_keeps_the_view(states, new_p
 
 def test_off_a_map_keeps_its_colour_range(viewer, new_page):
     """A map's automatic colour range follows the data while following; off, it is held, so a
-    colour means the same number before and after (an operation moves the numbers here)."""
+    colour means the same number before and after (a slider step moves the numbers). An operation
+    makes other numbers: they get their own range (F-1206: a zoomed map stayed one colour)."""
     d = lbd.Dataset(title="Map")
     d.add_axis("y", np.arange(4.0))
     d.add_axis("x", np.arange(5.0))
@@ -152,10 +153,9 @@ def test_off_a_map_keeps_its_colour_range(viewer, new_page):
     held = first["clim_shown"]
     assert held is not None and held[0] >= 99
     switch(page).click()
-    kept = add_operation(page, "Subtract the mean")                     # the numbers move to about −2 … 2
-    assert kept["clim_shown"] == pytest.approx(held)                   # the colours mean the same
-    on = frames(page, lambda: switch(page).click())
-    assert on["clim_shown"][1] < 10                                     # following again: the new range
+    other = add_operation(page, "Subtract the mean")                    # the numbers move to about −2 … 2
+    assert other["clim_shown"][1] < 10                                  # their own range (F-1206)
+    assert other["xlim"] == pytest.approx(first["xlim"])                # the view stays
 
 
 def test_the_setting_chooses_how_a_new_panel_starts(viewer, traces, new_page):

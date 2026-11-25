@@ -41,7 +41,7 @@ import type { ExportSource } from "./ExportDialog";
 import type { PictureWhat } from "./clipboard";
 import { SummaryProgress } from "./SummaryProgress";
 import { cancelledText, MemoryAsk, memoryAsk, MemoryQuestion } from "./MemoryQuestion";
-import { changesNumbers, notApplied } from "./Operations";
+import { changesNumbers, notApplied, numberSettings } from "./Operations";
 import { OPEN_SECTION_EVENT } from "./ExploreTab";
 import { Icon } from "./icons";
 import { useToast } from "./toast";
@@ -1244,6 +1244,9 @@ export default function ExploreView({
     // following the data: every change (operations, equations, traces …) shows all of the new data (19.13)
     if (followDataRef.current) showAll.current = true;
     // a new equation for x or y: that axis measures something else now
+    // other operations or equations: other numbers, so the colour range held for the old ones
+    // goes (F-1206: a zoomed map kept the stored numbers' range: one flat colour)
+    if (JSON.stringify(numberSettings(before)) !== JSON.stringify(numberSettings(settings))) heldClim.current = null;
     const eb = before.equations ?? {}, ea = settings.equations ?? {};
     const ex = (eb.x ?? "") !== (ea.x ?? ""), ey = (eb.y ?? "") !== (ea.y ?? "");
     if (ex || ey) {

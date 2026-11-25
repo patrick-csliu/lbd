@@ -52,6 +52,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **Explore's colour-range histogram follows Processing** (F-1205, F-1501): after an operation
   or equation it is counted again, so Contrast's **Full** and **Auto** use the numbers shown, not
   the stored ones.
+- **A map's held colour range goes with an operation or equation** (F-1206): with Follow the data
+  off (a zoom, a live map) a new operation kept the stored numbers' range, and the map was one
+  flat colour; other numbers now get their own range, the view stays.
 
 **Changes to how things behave** (read these when upgrading)
 
