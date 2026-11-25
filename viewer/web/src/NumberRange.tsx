@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { applyOnEnter } from "./overlay";
+import { rangeFromText, shownLimit as shown } from "./rangeText";
 
 /** Two number boxes, "from" and "to"; empty means automatic. A wrong entry is said at the box and
  *  the last good value is kept. */
@@ -14,13 +15,12 @@ export default function NumberRange({
   log: boolean;
   onChange: (v: [number | null, number | null]) => void;
 }) {
-  const shown = (v: number | null) => (v === null ? "" : String(Number(v.toPrecision(7))));
   const [text, setText] = useState<[string, string]>([shown(value[0]), shown(value[1])]);
   const [note, setNote] = useState<string | null>(null);
   useEffect(() => setText([shown(value[0]), shown(value[1])]), [value[0], value[1]]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const commit = () => {
-    const parsed = text.map((t) => (t.trim() === "" ? null : Number(t.trim()))) as [number | null, number | null];
+    const parsed = rangeFromText(text, value);
     if (parsed.some((v) => v !== null && !Number.isFinite(v))) return fail("Type numbers, or leave a box empty for automatic");
     if (parsed[0] !== null && parsed[1] !== null && parsed[0] >= parsed[1]) return fail("'from' must be lower than 'to'");
     if (log && parsed.some((v) => v !== null && v <= 0)) return fail("A log scale needs numbers above 0");

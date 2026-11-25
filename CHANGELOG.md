@@ -27,6 +27,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   back** on the first panel (its values, log scales, colours …), while the panels start as for a
   new file (F-1507); before, everything started afresh. The docs say that a kept zoom needs the
   plot part kept too.
+- **Leaving a Limits box without typing changes nothing** (F-1905): it set the rounded limits
+  shown and turned Follow the data off.
 
 **Changes to how things behave** (read these when upgrading)
 
