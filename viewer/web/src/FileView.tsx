@@ -578,19 +578,28 @@ export default function FileView(props: Props) {
     }
   };
 
-  const clearSaved = async () => {
-    if (saving.current) return;
-    saving.current = true;
-    try {
-      setInfo(await api.saveFilePlot(path, { spec: null, style: null, style_name: null }));
-      restart();
-      toast("Removed the saved view from the file.");
-    } catch (e) {
-      onError((e as Error).message);
-    } finally {
-      saving.current = false;
-    }
-  };
+  // Removing the saved view deletes the file's saved plot settings and style: it asks first
+  // (F-1200), with Cancel the default button.
+  const clearSaved = () =>
+    setConfirm({
+      title: "Remove the saved view?",
+      text:
+        `${baseName(path)} then opens with the automatic plot, here and everywhere: its saved plot settings ` +
+        "(title, labels, annotations …) and its style are deleted from the file. The data stays.",
+      action: "Remove",
+      danger: true,
+      onConfirm: async () => {
+        if (saving.current) return;
+        saving.current = true;
+        try {
+          setInfo(await api.saveFilePlot(path, { spec: null, style: null, style_name: null }));
+          restart();
+          toast("Removed the saved view from the file.");
+        } finally {
+          saving.current = false;
+        }
+      },
+    });
 
   if (loadError) {
     return (

@@ -571,6 +571,13 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   joined again by itself. It now listens first.
 - **Ctrl+, (⌘, on macOS) opens the settings** (F-1217), as in most programs; the ⚙ button's tip
   says so.
+**Figure page fixes** (plan 26)
+
+- **Remove saved view asks first, and never sits where Save view was** (F-1200): right after Save
+  view, one more Enter or a second click at the same place removed the file's saved view and style
+  without a word. Save view now stays in its place, greyed out ("Nothing to save"), and **Remove
+  saved view** is a button of its own beside it that asks before it deletes anything (Cancel is the
+  default).
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

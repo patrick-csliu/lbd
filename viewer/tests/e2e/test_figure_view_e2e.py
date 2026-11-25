@@ -51,6 +51,35 @@ def test_the_view_line_says_what_is_shown(viewer, new_page):
     expect(section(fig, "Axes").get_by_label("Title")).to_have_value("")
 
 
+def test_enter_or_a_click_right_after_save_view_keeps_the_saved_view(viewer, new_page):
+    """F-1200: Remove saved view never takes Save view's place and focus, and asks first."""
+    page, fig, path, _ = open_figure(viewer, new_page)
+    title = section(fig, "Axes").get_by_label("Title")
+    rendered(page, lambda: (title.fill("Mine"), title.press("Enter")))
+    save = view_line(fig).get_by_role("button", name="Save view")
+    box = save.bounding_box()
+    save.click()
+    expect(toast(page, "Saved this view into the file")).to_be_visible()
+    expect(view_line(fig)).not_to_contain_text("changed")
+    page.keyboard.press("Enter")                                          # once more, out of habit
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)   # a second click there
+    page.wait_for_timeout(600)
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    d = lbd.load(path)
+    assert d.plot["title"] == "Mine" and d.style is not None
+    remove = view_line(fig).get_by_role("button", name="Remove saved view")
+    remove.click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_contain_text("Remove the saved view")
+    page.keyboard.press("Enter")                                          # Cancel is the default
+    expect(dialog).to_be_hidden()
+    assert lbd.load(path).plot["title"] == "Mine"
+    remove.click()
+    page.get_by_role("dialog").get_by_role("button", name="Remove", exact=True).click()
+    expect(toast(page, "Removed the saved view")).to_be_visible()
+    assert lbd.load(path).plot is None
+
+
 def test_no_saved_view_is_automatic(viewer, new_page):
     page, fig, _, _ = open_figure(viewer, new_page, saved=False)
     expect(view_line(fig)).to_contain_text("View: automatic · nothing saved in the file")

@@ -249,6 +249,7 @@ export function ViewLine(p: ViewLineProps) {
   const state = p.saving
     ? "saving…"
     : p.from ? (p.changedSinceFrom ? "changed" : "not saved") : p.changed ? "changed" : p.base === "automatic" ? "nothing saved in the file" : "";
+  const somethingToSave = p.changed || !!p.from || p.base === "automatic";
   return (
     <div className="view-line" role="group" aria-label="View">
       <span className="view-what">
@@ -273,15 +274,22 @@ export function ViewLine(p: ViewLineProps) {
           Back to saved view
         </button>
       )}
-      {p.changed || p.from || p.base === "automatic" ? (
-        <button className="primary" onClick={p.onSave} disabled={!!p.saveDisabled} title={p.saveDisabled ?? "Store what is shown in the .lbd file: it opens like this everywhere"}>
-          Save view
-        </button>
-      ) : (
-        <button className="subtle" onClick={p.onRemove} title="Remove the saved view from the file: it opens with the automatic plot">
+      {/* Remove saved view never takes Save view's place (F-1200): a second click or Enter right
+          after a save lands on Save view, greyed out, not on Remove; Remove asks first. */}
+      {!somethingToSave && p.base === "saved" && (
+        <button key="remove" className="subtle" onClick={p.onRemove} title="Remove the saved view from the file: it opens with the automatic plot (asks first)">
           Remove saved view
         </button>
       )}
+      <button
+        key="save"
+        className="primary"
+        onClick={p.onSave}
+        disabled={!somethingToSave || !!p.saveDisabled}
+        title={!somethingToSave ? "Nothing to save: this is the view saved in the file" : p.saveDisabled ?? "Store what is shown in the .lbd file: it opens like this everywhere"}
+      >
+        Save view
+      </button>
     </div>
   );
 }

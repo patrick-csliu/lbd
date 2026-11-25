@@ -31,7 +31,7 @@ The **View line** above the controls says what is shown and offers what fits:
 
 | View line | Buttons |
 |---|---|
-| View: saved in the file | **Remove saved view**: deletes the saved plot settings and style from the file |
+| View: saved in the file | **Save view** greyed out (nothing to save); **Remove saved view**: deletes the saved plot settings and style from the file, after asking |
 | View: saved in the file · changed | **Save view**, **Back to saved view** |
 | View: from Explore · not saved (or · changed) | **Save view**, **Back to saved view** (Open in Figure from Explore) |
 | View: automatic · nothing saved in the file | **Save view** |
