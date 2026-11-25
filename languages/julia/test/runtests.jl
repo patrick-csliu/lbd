@@ -1186,6 +1186,17 @@ end
     @test rescued["axes"]["power"]["unit"] == "dBm" && rescued["values"]["S21"]["axes"] == ["power", "freq"]
 end
 
+@testset "numbers metadata can't hold are refused in plain words (F-1005)" begin
+    d = make_sweep()
+    for (val, T) in ((big(2)^70, "BigInt"), (BigInt[1, 2], "Vector{BigInt}"), (1//3, "Rational{Int64}"),
+                     ([1//3, 2//3], "Vector{Rational{Int64}}"))
+        err = try d.meta = Dict("n" => val); nothing catch x; x end
+        @test err isa LBDError && err.msg == "meta/n: can't store value of type $T in meta"
+    end
+    d.meta = Dict("f" => big(1.5))                                 # a BigFloat is stored as a Float64
+    @test LBD.load(LBD.save(joinpath(mktempdir(), "b.lbd"), d)).meta["f"] == 1.5
+end
+
 @testset "a metadata entry holds at most 64 KB (spec 1.4, F-1000)" begin
     dir = mktempdir()
     big = collect(0.0:99999.0)

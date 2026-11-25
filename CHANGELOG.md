@@ -399,6 +399,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   written (Python: an `LBDFileError` that is also a `FileNotFoundError`, also from `lbd.Writer`
   at once; MATLAB `lbd:noFolder`). Before, HDF5's text named a temporary file
   (`sweep.lbd.tmp-<pid>`) the user never asked for.
+- **Julia: a `BigInt`, `Rational` or `π` in metadata is refused in plain words** ("meta/n: can't
+  store value of type BigInt in meta"), as other types are; before, a raw `MethodError` about
+  `hdf5_type_id`.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

@@ -1603,6 +1603,11 @@ function as_read!(list, meta::AbstractDict, where::String)
     return list
 end
 
+# The numbers HDF5 stores (spec §3; a complex of integers too, as HDF5.jl writes it): a BigInt, a
+# Rational or an Irrational such as π is refused in plain words (F-1005), not with a MethodError.
+const META_NUMBER = Union{Int8,Int16,Int32,Int64,UInt8,UInt16,UInt32,UInt64,Float32,Float64}
+storable_number(T::Type) = T <: META_NUMBER || T <: Complex{<:META_NUMBER}
+
 function write_meta_attr(g, key, val, where; as_read::Bool=false)
     as_read || val === nothing || val === missing || check_meta_size(val, where)
     if val === nothing || val === missing
@@ -1612,14 +1617,18 @@ function write_meta_attr(g, key, val, where; as_read::Bool=false)
     elseif val isa Bool
         write_attribute(g, key, Int64(val))
     elseif val isa Union{Real,Complex}
-        write_attribute(g, key, normalize_eltype([val])[1])
+        x = normalize_eltype([val])[1]
+        storable_number(typeof(x)) || throw(LBDError("$where: can't store value of type $(typeof(val)) in meta"))
+        write_attribute(g, key, x)
     elseif val isa AbstractArray{<:AbstractString} || val isa AbstractArray{Symbol}
         ndims(val) == 1 || throw(LBDError("$where: string arrays in meta must be 1-D"))
         write_attribute(g, key, String[String(x) for x in val])
     elseif val isa AbstractArray{Bool}
         write_attribute(g, key, to_file(Int64.(val)))
     elseif val isa AbstractArray{<:Union{Real,Complex}}
-        write_attribute(g, key, to_file(normalize_eltype(collect(val))))
+        arr = normalize_eltype(collect(val))
+        storable_number(eltype(arr)) || throw(LBDError("$where: can't store value of type $(typeof(val)) in meta"))
+        write_attribute(g, key, to_file(arr))
     elseif val isa Tuple
         write_meta_attr(g, key, collect(val), where)
     else

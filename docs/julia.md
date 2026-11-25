@@ -486,6 +486,8 @@ to `permutedims` yourself.
 | `Vector{String}` | text array | `Vector{String}` |
 | `Tuple` | array | `Vector` |
 | `AbstractDict`, `NamedTuple` | sub-group | `OrderedDict{String,Any}` |
+| `BigFloat` | Float64 | `Float64` |
+| `BigInt`, `Rational`, `Irrational` (`π`) | refused ("can't store value of type BigInt in meta"): convert it first, e.g. `Float64(x)` or `string(x)` | — |
 | `nothing`, `missing` | refused at `save` | — |
 
 **One entry holds at most 64 KB** (about 8 000 numbers; [spec §1.4](format.md#14-meta-meta)): a
