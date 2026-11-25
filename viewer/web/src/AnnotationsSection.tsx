@@ -181,7 +181,7 @@ export function AnnotationsSection({ spec, update, placing, onPlace, onJson, can
             <button
               key={a.mark}
               disabled={a.clicks > 0 && !canPlace}
-              title={a.clicks > 0 && !canPlace ? "Not on this plot type: use Edit as JSON" : a.hint || "A panel letter, top left"}
+              title={a.clicks > 0 && !canPlace ? "Marks can't be placed by clicking on this plot type: add them with Edit as JSON…" : a.hint || "A panel letter, top left"}
               onClick={() => (a.clicks === 0 ? set([...items, markFrom({ mark: a.mark, points: [] })]) : onPlace({ mark: a.mark, points: [] }))}
             >
               {a.text}

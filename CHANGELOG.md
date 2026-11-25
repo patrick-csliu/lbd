@@ -614,6 +614,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   (resizable, **›** closes it), or in a narrower window from a **▴ File contents** bar as a bottom
   panel, with room for the Values and Axes tables. Closed by default; open or closed and its size
   are remembered in this browser; Esc closes it. The controls column is only controls.
+- **Marks that can't be placed by clicking say so** (F-2200): on a plot type whose figure doesn't
+  give its axes (a scatter plot, before its axes are reported), the Annotations' Add buttons were
+  offered, and a click on the figure did nothing. They are now greyed out with the reason (*add
+  them with Edit as JSON…*), and a click that can't be placed says why.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

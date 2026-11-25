@@ -148,7 +148,7 @@ export function FigureControls({ info, resolved, update, styles, defaultStyle, p
       )}
 
       <Section name="annotations" title="Annotations" badge={annotations.length || undefined} open={!!open.annotations || !!placing} onToggle={setOpen}>
-        <AnnotationsSection spec={resolved} update={update} placing={placing} onPlace={onPlace} onJson={() => setJsonAnn(true)} canPlace={!!resolved.frame} />
+        <AnnotationsSection spec={resolved} update={update} placing={placing} onPlace={onPlace} onJson={() => setJsonAnn(true)} canPlace={!!resolved.frame && !!resolved.shown?.x && !!resolved.shown?.y} />
       </Section>
 
       <Section name="style" title={<>Style <HelpLink page="styles/settings.html" topic="style settings" /></>} badge={look} open={!!open.style} onToggle={setOpen}>

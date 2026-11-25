@@ -465,7 +465,13 @@ export default function FileView(props: Props) {
   const figureClick = (e: MouseEvent<HTMLImageElement>) => {
     const frame = result?.spec.frame;
     const shown = result?.spec.shown;
-    if (!placing || !frame || !shown?.x || !shown?.y) return;
+    if (!placing) return;
+    if (!frame || !shown?.x || !shown?.y) {
+      // nothing fails silently (F-2200): the figure doesn't say where its axes are
+      setPlacing(null);
+      toast("Marks can't be placed by clicking on this plot type: add them with Edit as JSON… (Annotations).", "warning");
+      return;
+    }
     const r = e.currentTarget.getBoundingClientRect();
     const fx = (e.clientX - r.left) / r.width;
     const fy = (e.clientY - r.top) / r.height;
