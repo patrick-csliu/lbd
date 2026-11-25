@@ -475,7 +475,9 @@ full rule and more examples: [which units get a prefix](../styles/scales-and-uni
 Cursors sit **on the stored data**: a click puts cursor 1 on the nearest point of the nearest
 trace (curves) or on the cell (maps), and every number shown is the value stored in the file,
 with its index ("stored at freq[4031], trace[12]"). Values are as plotted, for example |S21| in
-dB for a complex value shown in dB.
+dB for a complex value shown in dB. Two cursors on nearly the same number (5 GHz ± 3 Hz) are
+written with as many digits as tell them apart ("5.000000002 GHz", "5.000000007 GHz"). The
+difference of two levels (dBm, dBV …) is in dB: −10 dBm and −12.8 dBm differ by 2.8 dB.
 
 | Do | What happens |
 |---|---|

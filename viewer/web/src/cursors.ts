@@ -1,8 +1,8 @@
 import { AtLine, CursorAsk, CursorRead, CursorType, ReadItem } from "./api";
-import { differenceUnit, si } from "./units";
+import { apartDigits, differenceUnit, si } from "./units";
 
 // How a number is written with its unit: one rule with the plots, in units.ts.
-export { columnSi, differenceUnit, si } from "./units";
+export { apartDigits, columnSi, differenceUnit, si } from "./units";
 
 /**
  * The Explore view's cursors: what is remembered for a file (positions on the data, type, cuts)
@@ -77,11 +77,18 @@ function spots([x, y]: [number, number], [l, t, w]: [number, number, number, num
 }
 
 /** One read-out number: "Frequency = 5.12031 GHz". */
-export function readText(i: ReadItem): string {
-  return `${i.label} = ${i.text ?? si(i.value, i.unit)}`;
+export function readText(i: ReadItem, other?: CursorRead | null): string {
+  return `${i.label} = ${i.text ?? si(i.value, i.unit, digitsOf(i, other))}`;
 }
 
 export const item = (c: CursorRead | null | undefined, role: ReadItem["role"]) => c?.items.find((i) => i.role === role);
+
+/** The digits a cursor's number is written with: as many as tell it from the other cursor's same
+ *  number (F-1514), at least 7. */
+export function digitsOf(i: ReadItem, other?: CursorRead | null): number {
+  const o = other?.items.find((j) => j.role === i.role && j.name === i.name && j.unit === i.unit);
+  return apartDigits(i.value, o?.value, i.unit);
+}
 
 /** Differences and means between two cursors, per number they share (same name and unit). */
 export function between(a: CursorRead, b: CursorRead): { role: string; label: string; unit: string; deltaUnit: string; delta: number; mean: number }[] {

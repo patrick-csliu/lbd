@@ -1823,7 +1823,7 @@ export default function ExploreView({
       <div className={"explore-readout" + (c2 ? " two" : "")} aria-live="polite">
         <div className="readout-row">
           {c1 ? (
-            <CursorLine n={1} c={c1} />
+            <CursorLine n={1} c={c1} other={c2} />
           ) : cursors.on ? (
             active && <span className="muted small">Click the plot to read a stored value.</span>
           ) : (
@@ -1841,7 +1841,7 @@ export default function ExploreView({
         </div>
         {c2 && (
           <div className="readout-row">
-            <CursorLine n={2} c={c2} />
+            <CursorLine n={2} c={c2} other={c1} />
             {c1 && (
               <span className="explore-pick small delta" title={between(c1, c2).map((d) => `Δ${d.label} = ${si(d.delta, d.deltaUnit)}, mean ${si(d.mean, d.unit)}`).join(" · ")}>
                 {between(c1, c2).map((d) => (
@@ -1971,16 +1971,17 @@ function fmt(v: number | null | undefined): string {
 }
 
 /** One cursor's numbers under the plot: its value first, then where it is. */
-function CursorLine({ n, c }: { n: number; c: CursorRead }) {
+function CursorLine({ n, c, other }: { n: number; c: CursorRead; other?: CursorRead | null }) {
   const z = item(c, "z") ?? item(c, "y");
   const rest = c.items.filter((i) => i !== z);
-  const full = `${z ? readText(z) : ""} at ${rest.map(readText).join(", ")}`;
+  const text = (i: typeof z & object) => readText(i, other); // as many digits as tell the two cursors apart (F-1514)
+  const full = `${z ? text(z) : ""} at ${rest.map(text).join(", ")}`;
   return (
     <div className="explore-pick" title={full}>
       <span className="cursor-tag" style={{ color: CURSOR_COLORS[n - 1] }}>
         {n}
       </span>{" "}
-      {z && <strong>{readText(z)}</strong>} at {rest.map(readText).join(", ")}
+      {z && <strong>{text(z)}</strong>} at {rest.map(text).join(", ")}
       {c.free && <span className="muted small"> (free position; the nearest stored value)</span>}
       {c.stored && (
         <span className="muted small">

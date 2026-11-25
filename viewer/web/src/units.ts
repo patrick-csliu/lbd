@@ -88,3 +88,13 @@ const LEVELS = new Set(["dBm", "dBW", "dBV", "dBu", "dBmV", "dBµV", "dBuV", "dB
 export function differenceUnit(unit: string): string {
   return LEVELS.has(unit) ? "dB" : unit;
 }
+
+/** Significant digits for two readings of one number so that they don't look the same when they
+ *  differ (F-1514: 5 000 000 002.37 Hz and 5 000 000 006.9 Hz both read "5 GHz"): 7, or more, up
+ *  to 15, until their texts differ. */
+export function apartDigits(a: number | null | undefined, b: number | null | undefined, unit: string, from = 7): number {
+  if (a === null || a === undefined || b === null || b === undefined || !Number.isFinite(a) || !Number.isFinite(b) || a === b) return from;
+  // (one digit more than where they first differ: the first may still end in zeros, "5 GHz")
+  for (let d = from; d < 15; d++) if (si(a, unit, d) !== si(b, unit, d)) return d === from ? from : Math.min(d + 1, 15);
+  return 15;
+}

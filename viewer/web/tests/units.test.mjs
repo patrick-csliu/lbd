@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { columnSi, differenceUnit, setAutoUnits, si } from "../src/units.ts";
+import { apartDigits, columnSi, differenceUnit, setAutoUnits, si } from "../src/units.ts";
 
 // The plots' list (lbd.plot.units.AUTO_UNITS); the page gets it from /api/state, and
 // viewer/tests/test_endpoints.py checks that the server sends exactly that list.
@@ -73,4 +73,15 @@ test("a difference of two levels is in dB (F-1218)", () => {
   assert.equal(differenceUnit("dBV"), "dB");
   assert.equal(differenceUnit("dB"), "dB");
   assert.equal(differenceUnit("V"), "V");
+});
+
+test("two readings that differ are written with the digits that tell them apart (F-1514)", () => {
+  setAutoUnits(["Hz"]);
+  const a = 5000000002.37, b = 5000000006.9;
+  assert.equal(si(a, "Hz"), si(b, "Hz"));                           // 7 digits: "5 GHz" both
+  const d = apartDigits(a, b, "Hz");
+  assert.notEqual(si(a, "Hz", d), si(b, "Hz", d));
+  assert.equal(si(a, "Hz", d), "5.000000002 GHz");
+  assert.equal(apartDigits(1, 2, "Hz"), 7);                          // already apart
+  assert.equal(apartDigits(1, null, "Hz"), 7);
 });

@@ -67,6 +67,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   unit follow the number rule (2.487562e−6, not 0.000002487562); whole numbers stay in full.
 - **The difference of two level readings is in dB** (F-1218): "ΔPower = 2.761506 dB", not dBm
   (dBm, dBW, dBV, dBu … from one table, in every Δ the cursors show).
+- **Two cursors on nearly the same number are told apart** (F-1514): 5 GHz ± 3 Hz read "5 GHz" at
+  both; the numbers now get as many digits as show their difference (under the plot and in the
+  Cursors tab).
 
 **Changes to how things behave** (read these when upgrading)
 

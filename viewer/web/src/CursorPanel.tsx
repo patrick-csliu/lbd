@@ -1,6 +1,6 @@
 import { KeyboardEvent, MutableRefObject, useEffect, useState } from "react";
 import { api, ApiError, BinRow, CursorRead, CursorsAnswer, CursorType, ReadItem, TraceStep } from "./api";
-import { between, columnSi, CursorsState, differenceUnit, item, si } from "./cursors";
+import { between, columnSi, CursorsState, differenceUnit, digitsOf, item, si } from "./cursors";
 import { ExploreActions } from "./ExploreView";
 import { kindOf } from "./plotKinds";
 import { Segmented } from "./settingsUi";
@@ -336,7 +336,7 @@ function PositionBox({ it, onSet }: { it: ReadItem; onSet: (v: number) => void }
 }
 
 /** A chosen cell or bar: what it is and its number, nothing to type. */
-function CellNumbers({ n, c, actions }: { n: number; c: CursorRead; actions: MutableRefObject<ExploreActions | null> }) {
+function CellNumbers({ n, c, other, actions }: { n: number; c: CursorRead; other?: CursorRead | null; actions: MutableRefObject<ExploreActions | null> }) {
   return (
     <div className="cursor-numbers">
       <div className="cursor-head">
@@ -349,7 +349,7 @@ function CellNumbers({ n, c, actions }: { n: number; c: CursorRead; actions: Mut
       </div>
       {c.items.map((it) => (
         <div key={it.role} className="cursor-value">
-          {it.label} = <strong>{it.text ?? si(it.value, it.unit)}</strong>
+          {it.label} = <strong>{it.text ?? si(it.value, it.unit, digitsOf(it, other))}</strong>
         </div>
       ))}
       {c.stored && (
@@ -361,8 +361,8 @@ function CellNumbers({ n, c, actions }: { n: number; c: CursorRead; actions: Mut
   );
 }
 
-function CursorNumbers({ n, c, kind, type, actions }: { n: number; c: CursorRead; kind: string; type: CursorType; actions: MutableRefObject<ExploreActions | null> }) {
-  if (kindOf(kind).cursorMark === "cell" && type === "cross") return <CellNumbers n={n} c={c} actions={actions} />;
+function CursorNumbers({ n, c, other, kind, type, actions }: { n: number; c: CursorRead; other?: CursorRead | null; kind: string; type: CursorType; actions: MutableRefObject<ExploreActions | null> }) {
+  if (kindOf(kind).cursorMark === "cell" && type === "cross") return <CellNumbers n={n} c={c} other={other} actions={actions} />;
   const x = item(c, "x"), y = item(c, "y"), z = item(c, "z"), series = item(c, "series");
   // what can be typed: x always; y on maps and for a horizontal line; on curves y is the trace's value
   const yEditable = kind === "heatmap" || kind === "scatter" || type === "horizontal";
@@ -383,12 +383,12 @@ function CursorNumbers({ n, c, kind, type, actions }: { n: number; c: CursorRead
       {y && yEditable && <PositionBox it={y} onSet={(v) => actions.current?.typed(n - 1, "y", v)} />}
       {y && !yEditable && !inTable && (
         <div className="cursor-value">
-          {y.label} = <strong>{y.text ?? si(y.value, y.unit)}</strong>
+          {y.label} = <strong>{y.text ?? si(y.value, y.unit, digitsOf(y, other))}</strong>
         </div>
       )}
       {z && (
         <div className="cursor-value">
-          {z.label} = <strong>{z.text ?? si(z.value, z.unit)}</strong>
+          {z.label} = <strong>{z.text ?? si(z.value, z.unit, digitsOf(z, other))}</strong>
         </div>
       )}
       {series && !inTable && (
@@ -470,8 +470,8 @@ export default function CursorPanel({ kind, cursors, onCursors, reading, actions
           {kindOf(kind).axes === "3d" ? "Click a bar to read it." : kindOf(kind).cursorMark === "cell" ? "Click a cell or bar to read it; Shift+click for a second." : "Click the plot for cursor 1, Shift+click for cursor 2."}
         </p>
       )}
-      {c1 && <CursorNumbers n={1} c={c1} kind={kind} type={reading?.type ?? cursors.type} actions={actions} />}
-      {c2 && <CursorNumbers n={2} c={c2} kind={kind} type={reading?.type ?? cursors.type} actions={actions} />}
+      {c1 && <CursorNumbers n={1} c={c1} other={c2} kind={kind} type={reading?.type ?? cursors.type} actions={actions} />}
+      {c2 && <CursorNumbers n={2} c={c2} other={c1} kind={kind} type={reading?.type ?? cursors.type} actions={actions} />}
       {c1 && c2 && kindOf(kind).cursorMark === "lines" && (
         <label className="check" title="Dragging either cursor, or the arrow keys, moves both by the same amount; each stays on its own trace">
           <input type="checkbox" checked={!!cursors.together} onChange={(e) => onCursors({ ...cursors, together: e.target.checked })} />
