@@ -62,7 +62,8 @@ to a new browser tab**) starts with the same Library search; after that each tab
 **Move to Page N** leaves that page's filters as they are.
 
 In a window narrower than about 1280 pixels the sidebar slides over the plot when you click
-**◧›**, and closes when you keep a file open (double-click), press Esc or click beside it.
+**◧›**, and closes when you keep a file open (double-click), a file arrives from Explorer / Finder
+or another page, or you press Esc or click beside it.
 
 ## Folders
 

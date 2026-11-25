@@ -558,6 +558,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   finishing*); a stopped measurement says how many points it wrote ("230 points written"), never
   "100 %"; every place showing a file being measured reads one answer of the viewer, so the
   header and the Library never give two counts.
+- **A file opened from outside closes the Files slide-over** (F-1811): below 1280 px a file
+  opened from Explorer / Finder or sent from another page showed under the slide-over, which
+  covered its controls. It closes as it does for a file kept open from it.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

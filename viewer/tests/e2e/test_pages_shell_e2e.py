@@ -5,7 +5,7 @@ import re
 import time
 
 import httpx
-from pageui import open_file, row, section, tab, toast, type_json
+from pageui import deliver, open_file, row, section, tab, toast, type_json
 from playwright.sync_api import expect
 
 
@@ -105,6 +105,22 @@ def test_a_stopped_measurements_tab_dot_and_words_agree(viewer, new_page):
     expect(dot).to_have_class(re.compile(r"\bstopped\b"))
     expect(line).to_contain_text("4 points written")
     expect(line).not_to_contain_text("%")
+
+
+def test_a_file_opened_from_outside_closes_the_files_slide_over(viewer, context):
+    """F-1811: below 1280 px a switch to Figure with no file opens the Files slide-over; a file
+    then opened from Explorer (or another page) showed under it."""
+    page = context.new_page()
+    page.set_viewport_size({"width": 960, "height": 800})
+    page.goto(viewer.url)
+    expect(page).to_have_title(re.compile(r"Page \d+$"))
+    page.get_by_role("tab", name="Figure", exact=True).click()
+    sidebar = page.locator("aside.sidebar")
+    expect(sidebar).to_be_visible()                        # the slide-over, to choose a file
+    assert deliver(viewer, "a.lbd")["delivered"]
+    expect(tab(page, "a.lbd")).to_be_visible()
+    expect(sidebar).to_be_hidden()                         # the controls are free
+    expect(page.locator(".drawer-backdrop")).to_have_count(0)
 
 
 def add_tag(viewer, name: str, tag: str, seconds: float = 20):

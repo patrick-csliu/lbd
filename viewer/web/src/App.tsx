@@ -717,16 +717,23 @@ function Shell() {
           for (const [p, n] of Object.entries(result.elsewhere)) toast(`${baseName(p)} is already open in Page ${n}.`);
           for (const p of result.busy) toast(`${baseName(p)} is being moved between pages; try again in a moment.`, "error");
           const opened = result.granted.length + live.length;
-          if (opened) attention(`${plural(opened, "file")} opened`);
+          if (opened) {
+            setDrawerOpen(false); // a file kept open: the Files slide-over has done its job (F-1811)
+            attention(`${plural(opened, "file")} opened`);
+          }
           return;
         }
         case "show": {
           const path = data.path as string | null;
-          if (path) addTabs([path], true);
+          if (path) {
+            addTabs([path], true);
+            setDrawerOpen(false);
+          }
           attention(path ? `${baseName(path)}` : "LBD Viewer");
           return;
         }
         case "transfer":
+          setDrawerOpen(false);
           return receiveTransfer(page, data.id as string);
         case "pages_changed":
           // The open pages changed (one came, went, or opened files): the Move menu follows.
