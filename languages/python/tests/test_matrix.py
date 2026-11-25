@@ -151,13 +151,15 @@ def test_33_positions_have_no_numbers_and_a_note():
     with pytest.warns(render.RenderWarning, match="up to 32 × 32; this has 33 × 4 cells"):
         _, _, numbers = drawn(square(33, 4), values="v", y="a", x="b")
     assert numbers is None
-    assert len(drawn(square(32, 32), values="v")[2].texts) == 32 * 32
+    with pytest.warns(render.RenderWarning, match="The numbers don't fit the cells"):    # 32 × 32 in 85 mm
+        assert len(drawn(square(32, 32), values="v")[2].texts) == 32 * 32
 
 
 def test_numbers_are_left_out_when_a_cell_is_too_small():
     d = square(30, 30)
     d.values["v"].data[0, 0] = 0.1234567
-    _, _, numbers = drawn(d, values="v", options={"digits": 6})
+    with pytest.warns(render.RenderWarning, match="The numbers don't fit the cells, so they aren't shown"):
+        _, _, numbers = drawn(d, values="v", options={"digits": 6})
     assert not numbers.fit()
 
 
@@ -246,6 +248,39 @@ def test_a_saved_view_keeps_the_matrix(tmp_path):
     d.save(tmp_path / "m.lbd")
     spec = render.resolve_spec(lbd.load(tmp_path / "m.lbd"), {})
     assert spec["kind"] == "matrix" and spec["options"] == {"digits": 2, "range": "auto"} and spec["x"] == "prepared"
+
+
+def density_matrix() -> lbd.Dataset:
+    """Eight by eight, complex: Re and Im side by side (R10, plan 26 F-1421)."""
+    d = lbd.Dataset(title="t")
+    d.add_axis("row", np.arange(8.0))
+    d.add_axis("col", np.arange(8.0))
+    rng = np.random.default_rng(2)
+    d.add_value("rho", (rng.normal(size=(8, 8)) + 1j * rng.normal(size=(8, 8))) * 0.1, axes=["row", "col"])
+    return d
+
+
+def test_numbers_that_dont_fit_their_cells_are_noted_and_the_title_clears_re_and_im(tmp_path):
+    fig = lp.plot(density_matrix(), "matrix", "rho", complex="re_im", title="Density matrix at t = 0",
+                  options={"numbers": True, "digits": 2, "range": "signed"}, style=lp.Style())
+    with pytest.warns(render.RenderWarning, match="The numbers don't fit the cells"):
+        lp.save(fig, tmp_path / "m.svg", style=lp.Style())
+    renderer = fig.canvas.get_renderer()
+    ax = fig.axes[0]
+    title = ax.title.get_window_extent(renderer)
+    captions = [t for t in ax.texts if t.get_text() in ("Re", "Im")]
+    assert len(captions) == 2
+    for t in captions:
+        assert not title.overlaps(t.get_window_extent(renderer))
+
+
+def test_numbers_that_fit_give_no_note(tmp_path):
+    import warnings
+
+    fig = lp.plot(two_axes(), "matrix", style=lp.Style())
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        lp.save(fig, tmp_path / "m.svg", style=lp.Style())
 
 
 def _explore_plot(data, kind=None, values=None, style=None, **spec):

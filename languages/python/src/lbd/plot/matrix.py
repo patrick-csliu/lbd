@@ -187,7 +187,13 @@ class CellNumbers(Artist):
         return wide and (not self.cell[1] or box.height / abs(yb - ya) * self.cell[1] >= 1.2 * size)
 
     def draw(self, renderer) -> None:
-        if not self.get_visible() or not self.fit():
+        if not self.get_visible():
+            return
+        if not self.fit():
+            if not getattr(self, "_said", False):        # asked for and not drawn: said once (F-1421)
+                self._said = True
+                _warn("The numbers don't fit the cells, so they aren't shown: make the figure wider, "
+                      "or show fewer digits", r.RenderWarning)
             return
         (xa, xb), (ya, yb) = sorted(self.axes.get_xlim()), sorted(self.axes.get_ylim())
         for t in self.texts:
@@ -335,6 +341,8 @@ def draw(fig, ax, m: MatrixModel, d, spec, style: Style):
     m.artists["titles"] = [ax.text(s + (block_columns - 1) / 2, 1.01, b.title, ha="center", va="bottom",
                                    transform=ax.get_xaxis_transform())
                            for s, b in zip(m.starts, m.grid.blocks) if b.title]
+    if m.artists["titles"]:                              # the plot's title above Re / Im, not over them (F-1421)
+        ax._lbd_title_room_pt = 1.4 * m.artists["titles"][0].get_fontsize()
     if m.numbers:
         m.artists["numbers"] = _numbers(ax, m, style)
     if m.sums is not None:

@@ -1813,7 +1813,8 @@ def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
         if fig is not None:                                # the curves as drawn: the Figure page's Curves rows
             fig._lbd_curves = _drawn_curves(model, drawn)
     if spec.get("title"):
-        ax.set_title(mathsafe(spec["title"]))
+        room = getattr(ax, "_lbd_title_room_pt", 0.0)     # captions above the plot (a matrix's Re / Im)
+        ax.set_title(mathsafe(spec["title"]), **({"pad": matplotlib.rcParams["axes.titlepad"] + room} if room else {}))
     apply_axis_text(ax, style)
     _right_look(ax, style)
     _apply_positions(fig, ax, model, spec)
