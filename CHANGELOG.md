@@ -416,6 +416,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   wrapped. Windows open at the new size once, then where you leave them again.
 - **The page no longer grows while a JSON window is open**: with the annotations or a style's JSON
   open, the page was twice the window's height, and scrolling showed an empty area.
+- **Menus and messages are drawn over JSON and style windows** (F-1802): a right-click menu,
+  a label picker, search suggestions or the Limits box opened under such a window was partly
+  hidden by it. A message shown before a dialog opened lay under the dialog's shade, and its ✕ and
+  Undo couldn't be clicked; it now stays on top and usable.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

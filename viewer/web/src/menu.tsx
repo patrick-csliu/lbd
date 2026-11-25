@@ -2,6 +2,8 @@ import type React from "react";
 import type { LabelNode } from "./api";
 import { LabelPathInput } from "./labelPath";
 import { FormEvent, KeyboardEvent, MouseEvent, RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { overlayRoot } from "./overlay";
 
 /** One entry of a right-click menu; "-" is a separator line. */
 export type MenuEntry = { label: string; onClick: () => void; danger?: boolean; disabled?: boolean; title?: string } | "-";
@@ -69,6 +71,7 @@ export function Popover({ onClose, opener, className, label, children }: { onClo
 export function ContextMenu({ menu, onClose }: { menu: MenuAt; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: menu.x, top: menu.y });
+  const [root] = useState(overlayRoot);
 
   // Keep the menu inside the window, and put the focus on its first item.
   useLayoutEffect(() => {
@@ -110,7 +113,8 @@ export function ContextMenu({ menu, onClose }: { menu: MenuAt; onClose: () => vo
     e.preventDefault();
   };
 
-  return (
+  // on the page's body (or in the open modal dialog): above floating windows, whatever opened it
+  return createPortal(
     <div ref={ref} className="context-menu" role="menu" style={pos} onKeyDown={onKeyDown} onContextMenu={(e) => e.preventDefault()}>
       {menu.items.map((item, i) =>
         item === "-" ? (
@@ -131,7 +135,8 @@ export function ContextMenu({ menu, onClose }: { menu: MenuAt; onClose: () => vo
           </button>
         ),
       )}
-    </div>
+    </div>,
+    root,
   );
 }
 

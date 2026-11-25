@@ -1,4 +1,7 @@
 import { createContext, ReactNode, useCallback, useContext, useState } from "react";
+import { createPortal } from "react-dom";
+
+import { useOverlayRoot } from "./overlay";
 
 type Kind = "info" | "warning" | "error";
 /** A button in the toast, e.g. "Undo"; the toast closes when it is clicked. */
@@ -31,10 +34,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     const ms = action ? 8000 : { info: 3500, warning: 10000, error: 8000 }[kind];
     window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), ms);
   }, []);
+  // on top of everything: inside a modal dialog while one is open (overlay.ts)
+  const root = useOverlayRoot(toasts.length > 0);
   return (
     <ToastContext.Provider value={show}>
       {children}
-      <div className="toasts" role="status" aria-live="polite">
+      {createPortal(<div className="toasts" role="status" aria-live="polite">
         {toasts.map((t) => (
           <div key={t.id} className={`toast ${t.kind}`}>
             <span>{t.text}</span>
@@ -53,7 +58,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                     onClick={() => setToasts((x) => x.filter((y) => y.id !== t.id))}>×</button>
           </div>
         ))}
-      </div>
+      </div>, root)}
     </ToastContext.Provider>
   );
 }

@@ -17,7 +17,7 @@
 .search-help-button { flex: none; }
 
 .search-suggestions {
-  position: absolute; top: calc(100% + 2px); left: 0; right: 0; z-index: 30; margin: 0; padding: 4px 0; list-style: none;
+  position: absolute; top: calc(100% + 2px); left: 0; right: 0; z-index: var(--z-popup); margin: 0; padding: 4px 0; list-style: none;
   max-height: 300px; overflow: auto; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
   box-shadow: 0 6px 18px rgb(0 0 0 / 0.16); font-size: 13px;
 }

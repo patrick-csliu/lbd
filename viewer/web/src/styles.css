@@ -24,6 +24,10 @@
   --radius: 6px;
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
   --mono: ui-monospace, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace;
+  /* one stacking order for overlays (overlay.ts): floating windows count up from 1000; menus,
+     pickers and suggestions above them; messages above all (a modal dialog is in the top layer) */
+  --z-popup: 100000;
+  --z-toast: 100010;
   color-scheme: light;
 }
 
@@ -193,7 +197,7 @@ textarea { font-family: var(--mono); font-size: 12.5px; width: 100%; resize: ver
 body.resizing { cursor: col-resize; user-select: none; }
 
 /* right-click menu and confirmation dialog */
-.context-menu { position: fixed; z-index: 20; min-width: 180px; padding: 4px 0; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 6px 20px rgb(0 0 0 / 0.18); display: flex; flex-direction: column; }
+.context-menu { position: fixed; z-index: var(--z-popup); min-width: 180px; padding: 4px 0; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 6px 20px rgb(0 0 0 / 0.18); display: flex; flex-direction: column; }
 .context-menu button { border: none; border-radius: 0; background: none; text-align: left; padding: 6px 14px; }
 .context-menu button:hover, .context-menu button:focus-visible { background: var(--accent-soft); outline: none; }
 .context-menu button.danger { color: var(--danger); background: none; border: none; }
@@ -375,7 +379,7 @@ td.num { font-variant-numeric: tabular-nums; }
 .code .copy { position: absolute; top: 6px; right: 6px; font-size: 12px; padding: 2px 8px; }
 
 /* ---- toasts ---- */
-.toasts { position: fixed; bottom: 16px; right: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 10; max-width: min(420px, calc(100vw - 32px)); }
+.toasts { position: fixed; bottom: 16px; right: 16px; display: flex; flex-direction: column; gap: 8px; z-index: var(--z-toast); max-width: min(420px, calc(100vw - 32px)); }
 .toast { display: flex; gap: 10px; align-items: flex-start; background: var(--text); color: var(--bg); padding: 8px 8px 8px 12px; border-radius: var(--radius); box-shadow: 0 4px 14px rgb(0 0 0 / 0.2); }
 .toast > span { flex: 1; }
 .toast.error { background: var(--danger); color: #fff; }
@@ -675,7 +679,7 @@ details.group fieldset > .group-fields { margin-top: -4px; }
 .label-name { color: var(--muted); padding-top: 2px; }
 .label-chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; position: relative; }
 .label-row textarea { width: 100%; box-sizing: border-box; font: inherit; resize: vertical; }
-.label-picker { position: absolute; top: 100%; left: 0; z-index: 20; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+.label-picker { position: absolute; top: 100%; left: 0; z-index: var(--z-popup); background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
   box-shadow: 0 4px 16px rgba(0,0,0,0.15); padding: 6px; min-width: 260px; max-height: 300px; overflow: auto; }
 .label-picker input:not([type=checkbox]):not([type=radio]) { width: 100%; box-sizing: border-box; }
 .label-picker ul { list-style: none; margin: 4px 0; padding: 0; }
@@ -1098,7 +1102,7 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
 .explore-tab .explore-toolbar > .spacer { flex: 0 0 4px; }
 .explore-tab .explore-note { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: 4px; }
 @container panel (max-width: 560px) { .explore-tab .explore-note, .explore-tab .panel-title .panel-note { display: none; } }
-.explore-tab .explore-limits { position: absolute; right: 0; top: calc(100% + 2px); z-index: 25; display: grid; gap: 6px; padding: 8px 10px; width: max-content; max-width: 100%;
+.explore-tab .explore-limits { position: absolute; right: 0; top: calc(100% + 2px); z-index: var(--z-popup); display: grid; gap: 6px; padding: 8px 10px; width: max-content; max-width: 100%;
   background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 6px 18px rgb(0 0 0 / 0.15); }
 /* the read-out line under the panel's toolbar: the cursors' values, always beside their plot */
 /* one line, always the same height (nothing under it moves); the whole numbers are in the inspector */
@@ -1262,7 +1266,7 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
 .json-editor-bar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--border); flex-wrap: wrap; }
 .json-editor-status { flex: 1; min-width: 12em; font-size: 12px; }
 .json-editor-status.bad { color: var(--danger); }
-.cm-tooltip { z-index: 100000 !important; }   /* the editor's suggestions, above any floating window */
+.cm-tooltip { z-index: var(--z-popup) !important; }   /* the editor's suggestions, above any floating window */
 .cm-tooltip.cm-tooltip-autocomplete, .cm-tooltip { background: var(--panel); color: var(--text); border: 1px solid var(--border);
   border-radius: 4px; box-shadow: 0 6px 18px rgb(0 0 0 / 0.22); }
 .cm-tooltip-autocomplete > ul { font-family: var(--mono); font-size: 12.5px; max-height: 16em; }
