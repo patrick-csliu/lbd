@@ -1569,7 +1569,9 @@ def create_app(state: AppState) -> FastAPI:
         changes: Dict[str, Any] = {k: v for k, v in body.model_dump().items() if k != "paths" and v not in (None, [])}
         if "project" in changes and changes["project"] == "":
             changes["project"] = None
-        return {"notes": _labels_call(lambda: library_labels.set_labels(state.library, paths, changes))}
+        notes = _labels_call(lambda: library_labels.set_labels(state.library, paths, changes))
+        state.pages.broadcast("labels_changed", paths=paths)   # every page's Labels tab follows (F-2009)
+        return {"notes": notes}
 
     @app.post("/api/library/labels/create")
     def library_label_create(body: LabelCreateBody):
@@ -1580,12 +1582,18 @@ def create_app(state: AppState) -> FastAPI:
     @app.post("/api/library/labels/rename")
     def library_label_rename(body: LabelRenameBody):
         """Rename a label, or move it into another group, on every file (`dry`: only count them)."""
-        return _labels_call(lambda: library_labels.rename_label(state.library, body.kind, body.old, body.new, body.dry))
+        answer = _labels_call(lambda: library_labels.rename_label(state.library, body.kind, body.old, body.new, body.dry))
+        if not body.dry:
+            state.pages.broadcast("labels_changed", paths=None)   # on many files (F-2009)
+        return answer
 
     @app.post("/api/library/labels/remove")
     def library_label_remove(body: LabelRemoveBody):
         """Take a label (and the ones under it) off every file (`dry`: only count them)."""
-        return _labels_call(lambda: library_labels.remove_label(state.library, body.kind, body.label, body.dry))
+        answer = _labels_call(lambda: library_labels.remove_label(state.library, body.kind, body.label, body.dry))
+        if not body.dry:
+            state.pages.broadcast("labels_changed", paths=None)   # on many files (F-2009)
+        return answer
 
     @app.post("/api/library/resolve")
     def library_resolve(body: ResolveBody):

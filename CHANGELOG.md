@@ -550,6 +550,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   docs say, not after 40–65 s: the viewer didn't notice a long poll's connection drop (its
   request guard hid it). A tab of the same browser that crashes is said goodbye for by the page
   that polls for the browser.
+- **Explore's Labels tab follows label changes from another page** (F-2009): it read the labels
+  once, so a tag added elsewhere didn't show, and a comment typed there then replaced the other
+  page's without a word. Every label change now reaches every page (event `labels_changed`).
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

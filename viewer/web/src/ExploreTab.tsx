@@ -4,6 +4,7 @@ import { useResizable } from "./resizable";
 import NumberRange from "./NumberRange";
 import { kept, KEEP_DEFAULTS, KeepParts } from "./keep";
 import { LabelsEditor } from "./LabelsEditor";
+import { onLabelsChanged } from "./labelEvents";
 import type { LabelChanges, LibraryFacets, LibraryRow } from "./api";
 import { needsRepair, RepairButton } from "./repair";
 import { api, CursorRead, isLive, LIVE_FIGURE_TIP, CursorsAnswer, ExploreFrameMeta, ExploreOpen, FileInfo, OpsInfo, PlotSpec, ReduceStat, SyncKeys } from "./api";
@@ -1598,6 +1599,7 @@ function FileLabels({ path }: { path: string }) {
     load();
     api.state().then((s) => setLogin(s.login)).catch(() => undefined);
   }, [load]);
+  useEffect(() => onLabelsChanged(() => load()), [load]); // changed in another page too (F-2009)
   if (row === undefined) return <p className="muted small">Reading the labels…</p>;
   if (row === null)
     return <p className="small">This file isn't in the Library's folders; its labels are shown once its folder is added.</p>;

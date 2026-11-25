@@ -26,6 +26,7 @@ import SdkPage from "./SdkPage";
 import { ToastProvider, useToast } from "./toast";
 import { ConfirmDialog, ConfirmRequest, ContextMenu, isMenuKey, MenuAt, menuAt, MenuEntry } from "./menu";
 import { attention, PageInfo, usePage } from "./pages";
+import { labelsChanged } from "./labelEvents";
 import { docsUrl } from "./help";
 import { applyTheme } from "./theme";
 import { fileEntries, renameRequest } from "./fileActions";
@@ -754,7 +755,8 @@ function Shell() {
             closeExplore([path]);
             dropTabs([path]);
             if (open) toast(`${baseName(path)} was moved to the Recycle Bin / Trash; its tab was closed.`);
-          } else if (data.event === "roots_changed" || data.event === "settings_changed") await refreshState();
+          } else if (data.event === "labels_changed") labelsChanged((data.paths as string[] | null) ?? null);
+          else if (data.event === "roots_changed" || data.event === "settings_changed") await refreshState();
           else if (data.event === "styles_changed") {
             await refreshState();
             setStyleRevision((n) => n + 1);

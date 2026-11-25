@@ -195,6 +195,24 @@ def test_events_reach_every_page(api, data_dir):
         assert {"event": "styles_changed"} in events
 
 
+def test_a_label_change_reaches_every_page(api, data_dir, monkeypatch):
+    """F-2009: Explore's Labels tab in another page didn't follow label changes. (The labels
+    themselves: test_library_labels.py.)"""
+    from lbd_viewer import server
+
+    monkeypatch.setattr(server.library_labels, "set_labels", lambda ix, paths, changes: [])
+    monkeypatch.setattr(server.library_labels, "remove_label", lambda ix, kind, label, dry: {"files": 0})
+    one, _ = new_page(api)
+    two, _ = new_page(api)
+    path = str(data_dir / "curve.lbd")
+    api.post("/api/library/labels", json={"paths": [path], "add_tags": ["seen"]}).raise_for_status()
+    for page in (one, two):
+        events = [c["data"] for c in drain(api, page) if c["kind"] == "event"]
+        assert events == [{"event": "labels_changed", "paths": [path]}]
+    api.post("/api/library/labels/remove", json={"kind": "tags", "label": "seen", "dry": True}).raise_for_status()
+    assert drain(api, one) == []                              # only counted: nothing changed
+
+
 def test_save_refuses_a_file_changed_since_it_was_opened(api, data_dir):
     path = str(data_dir / "curve.lbd")
     version = api.get("/api/file", params={"path": path}).json()["version"]

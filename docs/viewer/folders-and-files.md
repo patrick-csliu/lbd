@@ -215,8 +215,9 @@ grey and says *Page 2 was closed*.
 If your browser blocks the new tab, allow pop-ups for the viewer's address
 (`http://127.0.0.1:…`).
 
-Changes reach every page: a renamed or deleted file updates the page that has it open, and
-added or removed folders and changed style presets show in every page.
+Changes reach every page: a renamed or deleted file updates the page that has it open (its
+Figure and Explore tabs), and added or removed folders, label changes and changed style presets
+show in every page.
 
 **How many pages.** A browser opens at most six connections to the viewer, shared by all its
 tabs. The pages of one browser share a single connection to hear the viewer's news, so many pages

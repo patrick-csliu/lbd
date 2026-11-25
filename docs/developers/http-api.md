@@ -166,7 +166,7 @@ Commands a page receives (`kind`, `data`):
 | `transfer_done` | `{id, paths, to}` | this page's tabs arrived in page `to`; close them |
 | `transfer_cancelled` | `{id, paths, reason}` | this page's move was cancelled; unlock the tabs |
 | `pages_changed` | `{pages: [{page, number, files}]}` | the live pages changed: one opened, closed or lost its connection, or opened, closed or took files. The whole list; an older one still queued is replaced |
-| `event` | `{event: "renamed", old, new}`, `{event: "trashed", path}`, `{event: "roots_changed"}`, `{event: "styles_changed"}`, `{event: "settings_changed"}` | a file was renamed or moved to the trash, or the folder list, the presets or the ⚙ settings (`open_files_in`, `open_data_in`, `theme`) changed |
+| `event` | `{event: "renamed", old, new}`, `{event: "trashed", path}`, `{event: "roots_changed"}`, `{event: "styles_changed"}`, `{event: "settings_changed"}`, `{event: "labels_changed", paths}` | a file was renamed or moved to the trash, or the folder list, the presets or the ⚙ settings (`open_files_in`, `open_data_in`, `theme`) changed, or labels changed (`paths`: the files given, or `null` for a label renamed or removed on every file) |
 
 ## Images (view only)
 

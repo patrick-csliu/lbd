@@ -55,7 +55,7 @@ def test_a_rename_after_a_label_change_keeps_the_unsaved_settings(viewer, new_pa
     one = new_page()
     open_file(one, "a.lbd")
     set_title(one, "Kept title")
-    call(viewer, "POST", "/api/library/labels", json={"paths": [viewer.path("a.lbd")], "add_tags": ["tagged"]})
+    add_tag(viewer, "a.lbd", "tagged")
     written_into_the_file(viewer, "a.lbd")
     time.sleep(2.5)                                        # the tab has seen the file since
     call(viewer, "POST", "/api/file/rename", json={"path": viewer.path("a.lbd"), "name": "renamed.lbd"})
@@ -77,6 +77,32 @@ def test_a_save_after_the_viewer_stopped_shows_the_stopped_banner_at_once(viewer
     expect(one.locator(".stopped-banner")).to_contain_text("The viewer has stopped.", timeout=3_000)
     expect(one.locator(".toast", has_text="Failed to fetch")).to_have_count(0)
     expect(title_box(one)).to_have_value("Not saved")   # still there to copy
+
+
+def add_tag(viewer, name: str, tag: str, seconds: float = 20):
+    """Tag a file as another page does (the Library may still be reading the folder: 409)."""
+    deadline = time.monotonic() + seconds
+    while True:
+        r = httpx.post(f"http://127.0.0.1:{viewer.port}/api/library/labels", headers={"X-LBD-Token": viewer.state.token},
+                       json={"paths": [viewer.path(name)], "add_tags": [tag]}, timeout=15)
+        if r.status_code != 409 or time.monotonic() > deadline:
+            r.raise_for_status()
+            return
+        time.sleep(0.3)
+
+
+def test_explores_labels_tab_follows_a_tag_added_in_another_page(viewer, new_page):
+    """F-2009: the Labels tab read the labels once; a tag added in another page didn't show (and
+    a comment typed there then overwrote the other page's)."""
+    new_page()
+    two = new_page("Explore")
+    row(two, "c.lbd").dblclick()
+    main = two.locator("main:not([hidden])")
+    main.get_by_role("button", name="Labels", exact=True).first.click()
+    body = main.locator(".inspector-body")
+    expect(body.get_by_role("button", name="Add a tag")).to_be_visible()
+    add_tag(viewer, "c.lbd", "from-page-one")
+    expect(body.get_by_label("Tags", exact=True)).to_contain_text("from-page-one", timeout=2_000)
 
 
 def test_a_file_recycled_from_another_page_closes_its_explore_tab_here(viewer, new_page):
