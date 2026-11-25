@@ -57,7 +57,11 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
   const real = r.real_axes;
   const axesOf = (v: ValueInfo) => real?.values[v.name] ?? drawnAxesOf(v);
   const label = (name: string) => {
-    const a = real?.axes.find((x) => x.name === name) ?? drawnAxes(info).find((x) => x.name === name) ?? byName.get(name);
+    if (matrix && name === entries) {
+      const dims = matrix.point?.labels.filter(Boolean).join(" × ") || "row × column";
+      return `${matrix.label || matrix.name}: ${dims}`;
+    }
+    const a =real?.axes.find((x) => x.name === name) ?? drawnAxes(info).find((x) => x.name === name) ?? byName.get(name);
     return a ? (a.label || a.name).replace(/ \(point number\)$/, r.levels || real ? "" : " (point number)") : name;
   };
   const plottable = info.values.filter((v) => v.shape.length > 0);
@@ -67,7 +71,14 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
   const unitOf = (v: ValueInfo) => (v.complex ? `${r.complex ?? "abs"} of ${v.unit}` : v.unit);
   const units = new Set(values.map((n) => byName.get(n)).filter((v): v is ValueInfo => !!v).map(unitOf));
   const inStep = (a: string) => !!real?.axes.find((x) => x.name === a)?.in_step;
-  const firstAxes = first ? (r.levels?.slice(-2) ?? axesOf(first)) : [];
+  // curves of a matrix data point draw its entries together, one axis `<value>[1·2]` (lbd.plot's
+  // matrix_entries): offered so, never its row and column one by one, which the figure refuses (F-1413)
+  const matrix = kind === "curve" && !real && first?.point?.shape.length === 2 ? first : undefined;
+  const entries = matrix ? `${matrix.name}[1·2]` : null;
+  const firstAxes = first
+    ? r.levels?.slice(-2) ??
+      (matrix && entries ? [...axesOf(matrix).filter((a) => !(matrix.point?.dims ?? []).some((d) => d.name === a)), entries] : axesOf(first))
+    : [];
   // x: an axis of the plotted value, or (curves, scatter) a real value with the same axes
   const xChoices = first
     ? [
@@ -83,7 +94,7 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
   const along = (r as PlotSpec & { along?: string }).along ?? r.x;
   const others = firstAxes.filter((a) => a !== along);
   // an axis with one point is a fixed parameter: one curve per point of it would be one curve
-  const lengthOf = (axis: string) => (real?.axes.find((a) => a.name === axis) ?? drawnAxes(info).find((a) => a.name === axis))?.length ?? 0;
+  const lengthOf = (axis: string) => matrix && axis === entries ? (matrix.point?.shape ?? []).reduce((a, b) => a * b, 1) : (real?.axes.find((a) => a.name === axis) ?? drawnAxes(info).find((a) => a.name === axis))?.length ?? 0;
   const seriesChoices = others.filter((a) => lengthOf(a) > 1);
   const logScales = row.scales ?? ["x", "y"];
 
