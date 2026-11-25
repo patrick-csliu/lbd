@@ -133,6 +133,23 @@ export default function FileView(props: Props) {
   const [showInfo, setShowInfo] = useState(true);
   // the File contents panel (plan 26 item 7): its state is this browser's; the room it has
   const [panel, setPanel] = useContentsPanel();
+  // Zoom: Fit shows the whole figure, its width and height (F-1215): the room in the figure's box
+  const [figEl, setFigEl] = useState<HTMLDivElement | null>(null);
+  const [figBox, setFigBox] = useState({ w: 0, h: 0 });
+  useEffect(() => {
+    if (!figEl) return;
+    const measure = () => {
+      if (!figEl.clientWidth) return; // a hidden tab: keep the last size
+      const cs = getComputedStyle(figEl);
+      const w = figEl.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 2;
+      const h = figEl.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - 2;
+      setFigBox((b) => (b.w === w && b.h === h ? b : { w, h }));
+    };
+    const ro = new ResizeObserver(measure);
+    ro.observe(figEl);
+    measure();
+    return () => ro.disconnect();
+  }, [figEl]);
   const [bodyEl, setBodyEl] = useState<HTMLDivElement | null>(null);
   const [room, setRoom] = useState({ w: 0, h: 0, beside: 0 });
   useEffect(() => {
@@ -718,6 +735,11 @@ export default function FileView(props: Props) {
   // The figure page: the page doesn't scroll, only the controls (and the File contents panel) do;
   // the head line, the View line and the figure stay put (plan 22.12).
   const figureMode = plotted && !onlyNumbers;
+  // at Fit: as wide as the box allows, and no taller than it (at most 900 px wide, as before)
+  const fitWidth =
+    result && figBox.w > 0
+      ? Math.max(80, Math.floor(Math.min(900, figBox.w, figBox.h > 40 ? (figBox.h * result.size_mm[0]) / result.size_mm[1] : Infinity)))
+      : undefined;
   // the File contents panel is a sidebar while the figure keeps about FIGURE_ROOM beside it
   // (with the controls column, when that is beside the figure), else it is at the bottom
   const side = room.w > 0 && room.w - room.beside - Math.max(280, Math.min(panel.width, window.innerWidth / 2)) - 16 >= FIGURE_ROOM;
@@ -914,7 +936,7 @@ export default function FileView(props: Props) {
                   )}
                 </div>
               )}
-              <div className={"figure" + (zoom === "fit" ? " fit" : "") + (placing ? " placing" : "")} aria-busy={busy}>
+              <div className={"figure" + (zoom === "fit" ? " fit" : "") + (placing ? " placing" : "")} aria-busy={busy} ref={setFigEl}>
                 {busy && (
                   <span className="drawing-badge" role="status">
                     Drawing…
@@ -942,7 +964,7 @@ export default function FileView(props: Props) {
                     draggable={false}
                     src={imgUrl}
                     alt={`Plot of ${(resolved?.values ?? []).join(", ")} from ${info.name}`}
-                    style={zoom === "fit" ? undefined : { width: result.size_mm[0] * printScale.pxPerMm * Number(zoom) }}
+                    style={zoom === "fit" ? (fitWidth ? { width: fitWidth } : undefined) : { width: result.size_mm[0] * printScale.pxPerMm * Number(zoom) }}
                   />
                 )}
               </div>

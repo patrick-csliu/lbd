@@ -1385,6 +1385,9 @@ label.check.cant { opacity: 0.55; cursor: not-allowed; }
 .figure-mode .file-head { min-width: 0; }
 .figure-mode .file-head .actions { min-width: 0; flex-wrap: wrap; }
 .figure-page .figure-col { --sticky-top: 8px; --sticky-max: none; }
+/* Zoom: Fit shows the whole figure (F-1215): the figure's box takes the column's height left, and
+   the picture is sized to fit its width and height (FileView.tsx fitWidth) */
+.figure-mode .figure-page .figure-col > .figure.fit { flex: 1 1 auto; min-height: 120px; box-sizing: border-box; }
 .figure-controls { gap: 10px; }
 .figure-section { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); overflow: hidden; }
 .figure-section > summary { border-bottom: none; }
@@ -1398,6 +1401,7 @@ label.check.cant { opacity: 0.55; cursor: not-allowed; }
   .figure-page .figure-col .figure { flex: 0 1 auto; min-height: 0; display: flex; justify-content: center; }
   .figure-page .figure-col .figure.fit img { width: auto; max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; }
   .figure-page .figure-col .figure-notes { flex: none; max-height: 4.5em; overflow: auto; }
+  .figure-mode .figure-page .figure-col:has(> .figure.fit) { height: 45vh; }
 }
 /* The Figure page's File contents panel (FileContentsPanel.tsx, plan 26 item 7): closed by default;
    wide: a round ‹ handle on the right edge opens a right sidebar; narrow: a bar at the bottom opens
