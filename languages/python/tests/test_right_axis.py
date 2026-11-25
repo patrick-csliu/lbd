@@ -154,7 +154,7 @@ def test_an_annotation_on_the_right_axis_and_the_error_without_one():
                       annotations=[{"method": "axhline", "args": [2.5], "on": "right_axes"}])
     _, right = drawn(fig)
     assert any(np.allclose(ln.get_ydata(), 2.5) for ln in right.get_lines())
-    with pytest.raises(RenderError, match="no right-hand axis"), pytest.warns(RenderWarning):
+    with pytest.raises(RenderError, match="no right-hand axis"):          # (no right axis: no prefix note)
         lp.plot(two_units(), "curve", ["V"], annotations=[{"method": "axhline", "args": [1], "on": "right_axes"}])
 
 

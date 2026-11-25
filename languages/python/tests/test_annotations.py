@@ -145,6 +145,19 @@ def test_fixed_prefix_or_no_prefix_is_quiet():
         lp.plot(sweep(), "curve", "trace")                 # no annotations: no warning either
 
 
+def test_the_prefix_note_names_only_the_axes_the_calls_are_on():
+    """Plan 26, F-1408: calls on the vertical axis (no prefix) say nothing about freq's GHz."""
+    db = sweep()
+    db.add_value("S21dB", 20 * np.log10(np.abs(db.values["S21"].data[0])), axes=["freq"], unit="dB", label="|S21|")
+    on_y = [{"method": "axhspan", "args": [-1, 1]}, {"method": "axhline", "args": [-3]},
+            {"method": "annotate", "args": ["T = 20 mK"], "kwargs": {"xy": [0.03, 0.92], "xycoords": "axes fraction"}}]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        lp.plot(db, "curve", "S21dB", annotations=on_y)
+    with pytest.warns(RenderWarning, match=r"'freq' \(now GHz\) is chosen automatically.*quantities.freq.prefix: \"G\""):
+        lp.plot(db, "curve", "S21dB", annotations=on_y + [{"method": "axvline", "args": [7.0]}])
+
+
 # ---- saved view ---------------------------------------------------------------------------------
 
 

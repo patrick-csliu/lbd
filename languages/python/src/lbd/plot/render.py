@@ -35,7 +35,7 @@ from lbd.io import _flat_view as flat   # drawing sees one axis per dimension (a
 
 from . import kinds
 from .style import QuantityStyle, Style
-from .units import AUTO_UNITS, UnitWarning, axis_label, mathsafe, prefix_scale
+from .units import AUTO_UNITS, PREFIXES, UnitWarning, axis_label, mathsafe, prefix_scale
 
 COMPLEX_MODES = ("abs", "db", "phase", "phase_deg", "phase_unwrap", "phase_deg_unwrap", "real", "imag", "iq")
 SCALES = ("linear", "log")
@@ -1187,11 +1187,7 @@ def _annotate(ax, d, spec, auto_axes: List[Tuple[str, str]]) -> None:
     items = spec.get("annotations") or []
     if not items:
         return
-    if auto_axes:
-        names = ", ".join(f"'{n}' (now {u})" for n, u in auto_axes)
-        _warn(f"annotations use the units shown on the axes, but the unit prefix of {names} is chosen "
-              "automatically and may change with the data or style; set a fixed prefix "
-              f"(style quantities, e.g. quantities.{auto_axes[0][0]}.prefix)", RenderWarning)
+    _prefix_note(items, auto_axes, None)
     saved = getattr(d, "matplotlib", None)
     for i, item in enumerate(items):
         args, kwargs = list(item.get("args", [])), dict(item.get("kwargs", {}))
@@ -1241,6 +1237,38 @@ def call_axes(item: Dict[str, Any]) -> Tuple[str, ...]:
             return ()
     axes = ONE_AXIS_METHODS.get(name, ("x", "y"))
     return tuple("right" if a == "y" else a for a in axes) if on == "right_axes" else axes
+
+
+def _prefix_of(shown: str) -> Optional[str]:
+    """The automatic prefix in a shown unit ("G" in GHz), or None ("" for a unit without one)."""
+    if shown in AUTO_UNITS:
+        return ""
+    for p in sorted(PREFIXES, key=len, reverse=True):
+        if p and shown.startswith(p) and shown[len(p):] in AUTO_UNITS:
+            return p
+    return None
+
+
+def _prefix_note(items: List[Dict[str, Any]], auto_axes: List[Tuple[str, str]],
+                 units: Optional[Dict[str, str]]) -> None:
+    """The note that calls on an axis whose unit prefix is chosen automatically may move with it:
+    only for the axes the calls are on (F-1408: calls on a dB axis say nothing about the
+    frequency axis' GHz), naming the prefix shown now, the one the calls are written for. Without
+    `units` (what each axis shows), every automatic axis is named when a call is on any axis."""
+    on = {a for c in items for a in call_axes(c)}
+    if not auto_axes or not on:
+        return
+    if units:
+        auto_axes = [(n, u) for n, u in auto_axes if any(units.get(a) == u for a in on)]
+        if not auto_axes:
+            return
+    names = ", ".join(f"'{n}' (now {u})" for n, u in auto_axes)
+    first, shown = auto_axes[0]
+    now = _prefix_of(shown)
+    example = f'quantities.{first}.prefix: "{now}"' if now is not None else f"quantities.{first}.prefix"
+    _warn(f"annotations use the units shown on the axes, but the unit prefix of {names} is chosen "
+          "automatically and may change with the data or style; set a fixed prefix "
+          f"(style quantities, e.g. {example}, the prefix they are written for)", RenderWarning)
 
 
 def _call_name(item: Dict[str, Any]) -> str:
@@ -1822,7 +1850,8 @@ def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
     auto = getattr(model, "auto_axes", None) or getattr(getattr(model, "bars", None), "auto_axes", None) or []
     # 2. the calls on the axes, axis, right axes, colour bar, in list order;
     factors = {"x": getattr(model, "xf", 1.0) or 1.0, "y": getattr(model, "yf", 1.0) or 1.0}
-    _calls(fig, ax, d, [c for c in calls if c.get("on", "axes") != "legend"], auto, factors, style)
+    _calls(fig, ax, d, [c for c in calls if c.get("on", "axes") != "legend"], auto, factors, style,
+           getattr(model, "units", None))
     _bound_minor_ticks(fig)                              # also after a call's set_ticks (F-204)
     # 3. the legend, made from every labelled artist (also the calls' own: an axvline with a label)
     #    and from the curves as they look now: on the axes, or beside the plot on the figure (F-1202);
@@ -1945,16 +1974,13 @@ def _target(fig, ax, on: str):
 
 
 def _calls(fig, ax, d, items: List[Dict[str, Any]], auto_axes: List[Tuple[str, str]],
-           factors: Optional[Dict[str, float]] = None, style: Optional["Style"] = None) -> None:
+           factors: Optional[Dict[str, float]] = None, style: Optional["Style"] = None,
+           units: Optional[Dict[str, str]] = None) -> None:
     """Run calls (the spec's annotations) on their targets, in order; marks (MARKS) are drawn with
     their positions converted from the base unit."""
     if not items:
         return
-    if auto_axes and any(c.get("on", "axes") in ("axes", "right_axes") and "mark" not in c for c in items):
-        names = ", ".join(f"'{n}' (now {u})" for n, u in auto_axes)
-        _warn(f"annotations use the units shown on the axes, but the unit prefix of {names} is chosen "
-              "automatically and may change with the data or style; set a fixed prefix "
-              f"(style quantities, e.g. quantities.{auto_axes[0][0]}.prefix)", RenderWarning)
+    _prefix_note(items, auto_axes, units)
     saved = getattr(d, "matplotlib", None)
     for item in items:
         i = item.get("_index", 0)

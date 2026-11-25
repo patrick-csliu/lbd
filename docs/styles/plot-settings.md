@@ -100,9 +100,12 @@ Rules:
 
 - **Coordinates are in the units shown on the axes.** On a frequency axis shown in MHz, 7 GHz
   is `7000`. If the unit prefix of an axis is chosen automatically, it may change with the data
-  or the style, and the annotations would land in the wrong place, so LBD warns. Fix the
-  prefix for that quantity in the style, e.g. `{"quantities": {"freq": {"prefix": "M"}}}`
-  (see [unit prefixes](scales-and-units.md)).
+  or the style, and the annotations would land in the wrong place, so LBD warns, naming the
+  axes your calls are on (`axvline` and `axvspan` are on the horizontal axis, `axhline` and
+  `axhspan` on the vertical one, an `annotate` in `"axes fraction"` on none) and the prefix shown
+  now. Fix that prefix for the quantity in the style, e.g. `{"quantities": {"freq": {"prefix":
+  "G"}}}` for calls written for GHz (see [unit prefixes](scales-and-units.md)); fixing another
+  prefix moves the calls.
 - **A call of the saved view is left out when its axis shows another prefix.** The saved view's
   calls were written for its axes as it shows them. When the figure shows one of those axes
   differently (you leave out a value, and the vertical axis turns from V to mV), such a call
