@@ -1466,8 +1466,25 @@ def _legend(ax, a) -> None:
         constrained = isinstance(engine, ConstrainedLayoutEngine)
         on, keywords = legend_place(a.legend, len(handles), constrained)
         legend = (fig if on == "figure" else ax).legend(handles, labels, **keywords)
+        if on == "figure" and a.legend.location == "outside top":
+            legend = _fit_width(fig, legend, handles, labels, keywords)
         legend._lbd_standard = True                    # made by this rule: build_figure makes it again (20a §12)
         readable_dots(legend)
+
+
+def _fit_width(fig, legend, handles, labels, keywords):
+    """A legend above the plot with as many entries side by side as fit the figure's width (one
+    row of all of them was cut at both edges, F-1419); a note when even one column is wider."""
+    renderer = fig._get_renderer()
+    columns = keywords.get("ncols", 1)
+    while columns > 1 and legend.get_window_extent(renderer).width > fig.bbox.width:
+        legend.remove()
+        columns -= 1
+        legend = fig.legend(handles, labels, **{**keywords, "ncols": columns})
+    if legend.get_window_extent(renderer).width > fig.bbox.width:
+        _warn("The legend is wider than the figure, so it is cut at both edges: shorten the legend names "
+              "(Curves), make the figure wider or the legend text smaller", RenderWarning)
+    return legend
 
 
 def pick_dict(file_spec: Dict[str, Any], key: str, check: Callable[[Any], Any], d) -> Dict[str, Any]:

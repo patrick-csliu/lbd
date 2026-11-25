@@ -346,3 +346,29 @@ def test_the_legend_follows_the_looks_on_screen_in_the_export_and_in_lp_plot(whe
         for text in ("−50 dBm", "−30 dBm", "−10 dBm"):
             assert text in svg
         assert "Power = −30 dBm" not in svg
+
+
+# ---- A legend above the plot fits the figure's width (plan 26, F-1419) -----------------------------
+
+NARROW = {"width_mm": 85, "height_mm": 64, "font": {"family": "Arial", "size_pt": 10}}
+
+
+@pytest.mark.parametrize("suffix", [".svg", ".png", ".pdf"])
+def test_a_legend_above_the_plot_wraps_into_rows_that_fit(tmp_path, suffix):
+    style = {"figure": {**NARROW, "axes": {"legend": {"location": "outside top", "max_entries": 6}}}}
+    fig = lp.plot(power_series(), "curve", "v", x="t", series="power", style=style)
+    lp.save(fig, tmp_path / f"f{suffix}", style=style)
+    legend = fig.legends[0]
+    box = legend.get_window_extent(fig.canvas.get_renderer())
+    assert fig.bbox.x0 - 0.5 <= box.x0 and box.x1 <= fig.bbox.x1 + 0.5   # every entry inside the picture
+    assert len(legend.get_texts()) == 5 and legend._ncols < 4
+
+
+def test_a_legend_entry_wider_than_the_figure_says_so():
+    d = lbd.Dataset(title="t")
+    d.add_axis("t", np.arange(10.0))
+    d.add_value("a", np.arange(10.0), axes="t", label="a very long name " * 6)
+    d.add_value("b", np.arange(10.0) * 2, axes="t", label="b")
+    style = {"figure": {**NARROW, "axes": {"legend": {"location": "outside top"}}}}
+    with pytest.warns(RenderWarning, match="The legend is wider than the figure"):
+        lp.plot(d, "curve", ["a", "b"], style=style)

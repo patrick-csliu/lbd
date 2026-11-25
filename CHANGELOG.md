@@ -662,6 +662,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   page, in every export and in `lp.plot`. A call added or changed since is drawn as written.
   **Styles → Update files** and `lp.restyle` leave a file as it is, saying why, when the preset
   would show an axis with such a call with another prefix (a fixed MHz instead of GHz).
+- **A legend above the plot fits the figure's width** (F-1419): with legend location outside top,
+  up to four entries stood side by side whatever their length, and a legend wider than the figure
+  was cut at both edges. Now it has as many entries side by side as fit, in more rows; when even
+  one entry is wider than the figure, a note says so.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 
