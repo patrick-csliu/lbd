@@ -124,6 +124,24 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
+class PortInUse(Exception):
+    """The port asked for is taken; the message says what to do."""
+
+
+def _check_port(port: int, chosen: bool) -> None:
+    """PortInUse if another program listens on `port` (F-2006: uvicorn's own error was a raw
+    "[Errno 10048] error while attempting to bind", partly in the system's language)."""
+    s = socket.socket()
+    try:
+        s.bind(("127.0.0.1", port))
+    except OSError:
+        how = "Choose another port, or leave --port out to pick a free one." if chosen else \
+            "Stop the program using it (another viewer started with --dev?), then try again."
+        raise PortInUse(f"port {port} is in use by another program. {how}") from None
+    finally:
+        s.close()
+
+
 def viewer_url(port: int, token: str, open_path: Optional[str] = None) -> str:
     q = {"token": token}
     if open_path:
@@ -422,6 +440,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         start(args, files, dirs, start_lock=start_lock).run()
     except KeyboardInterrupt:                    # Ctrl+C while starting: a normal stop too
         pass
+    except PortInUse as e:
+        print(f"lbd-view: {e}", file=sys.stderr)
+        return 2
     finally:
         if start_lock is not None:
             start_lock.release()
@@ -444,6 +465,8 @@ def start(args: argparse.Namespace, files: List[str], dirs: List[str],
             print(f"lbd-view: {e}", file=sys.stderr)
 
     port = args.port or (8765 if args.dev else _free_port())
+    if args.port or args.dev:
+        _check_port(port, chosen=bool(args.port))
     state = AppState(cfg, token="dev" if args.dev else None, port=port)
     for f in list(files):
         try:

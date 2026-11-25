@@ -561,6 +561,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **A file opened from outside closes the Files slide-over** (F-1811): below 1280 px a file
   opened from Explorer / Finder or sent from another page showed under the slide-over, which
   covered its controls. It closes as it does for a file kept open from it.
+- **`lbd-view --port N` with N taken says what to do** (F-2006): "lbd-view: port 8850 is in use by
+  another program. Choose another port, or leave --port out to pick a free one." (exit code 2),
+  in place of uvicorn's raw bind error.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

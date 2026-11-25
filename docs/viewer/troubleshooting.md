@@ -33,4 +33,4 @@
 | Saving fails: "… it is read-only", "… the disk is full (… free; … needed)" or "… the folder … doesn't exist" | Said at once, and nothing was replaced. Clear the read-only setting of the file or folder, free some room, or make the folder (or save elsewhere), and save again. |
 | "metadata 'big_array' is 800 KB; metadata holds at most 64 KB: store it as a value" | One metadata entry holds at most 64 KB (about 8 000 numbers; spec §1.4), in every language. Store a long array as a value (`add_value`), which has no such limit, and keep short settings in the metadata. A file an older LBD wrote with such an entry is read whole, and a save keeps the entry as it was. |
 | Your program's save wrote "name (2).lbd" with a warning | The file changed after your program loaded it (LBD Viewer saved a view or wrote a label, another script saved it). Both are kept: compare them, then delete the one you don't need. |
-| Port already in use with `--port` | Choose another port, or leave `--port` out to pick a free one. |
+| "port N is in use by another program" (with `--port`) | Choose another port, or leave `--port` out to pick a free one. |
