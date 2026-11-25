@@ -25,6 +25,7 @@ import { openCalibration, printLabel, usePrintScale } from "./printScale";
 import { useSteps } from "./SliceSteps";
 import { PathLine } from "./PathLine";
 import { TabBoundary } from "./TabBoundary";
+import { shownUnit, takesPrefix } from "./units";
 import { FIGURE_ROOM, FileContentsPanel, useContentsPanel } from "./FileContentsPanel";
 
 interface Props {
@@ -994,7 +995,22 @@ function axisValues(path: string, version: string | null, axis: string): Promise
 /** The position on an axis that isn't drawn: a slider, and a box to type the axis value. A typed
  *  value goes to the nearest measured point; the box then shows that point's exact value. */
 export function SliceControl({ path, version, slice: s, onIndex }: { path: string; version: string | null; slice: Slice; onIndex: (i: number) => void }) {
-  const shown = s.text ?? (s.value === null ? "" : String(s.value));
+  // in the unit the plots show for this axis (GHz, not 5000100000 Hz), and typed in it (F-1411)
+  const [scale, setScale] = useState<{ unit: string; factor: number }>({ unit: s.unit, factor: 1 });
+  useEffect(() => {
+    let gone = false;
+    setScale({ unit: s.unit, factor: 1 });
+    if (s.elements || !s.unit || !takesPrefix(s.unit)) return;
+    axisValues(path, version, s.axis).then(
+      ({ values }) => !gone && setScale(shownUnit(values, s.unit)),
+      () => undefined, // shown as stored
+    );
+    return () => {
+      gone = true;
+    };
+  }, [path, version, s.axis, s.unit, s.elements]);
+  const inShown = (v: number) => Number((v / scale.factor).toPrecision(12));
+  const shown = s.text ?? (s.value === null ? "" : String(inShown(s.value)));
   const [text, setText] = useState(shown);
   const [note, setNote] = useState<string | null>(null);
   useEffect(() => setText(shown), [shown]);
@@ -1018,7 +1034,7 @@ export function SliceControl({ path, version, slice: s, onIndex }: { path: strin
       if (i !== s.index) onIndex(i);
       return;
     }
-    const wanted = Number(text.trim());
+    const wanted = Number(text.trim().replace("−", "-")) * scale.factor;
     if (text.trim() === "" || !Number.isFinite(wanted)) {
       setNote("Type a number");
       setText(shown);
@@ -1033,8 +1049,9 @@ export function SliceControl({ path, version, slice: s, onIndex }: { path: strin
       if (best < 0) return setNote("This axis has no numbers");
       const finite = values.filter((v): v is number => v !== null);
       const outside = wanted < Math.min(...finite) || wanted > Math.max(...finite);
-      setNote(outside ? `${wanted} is outside the axis (${Math.min(...finite)} … ${Math.max(...finite)}): nearest end` : null);
-      setText(String(values[best]));
+      const u = scale.unit ? ` ${scale.unit}` : "";
+      setNote(outside ? `${inShown(wanted)}${u} is outside the axis (${inShown(Math.min(...finite))} … ${inShown(Math.max(...finite))}${u}): nearest end` : null);
+      setText(String(inShown(values[best] as number)));
       if (best !== s.index) onIndex(best);
     } catch (e) {
       setNote((e as Error).message);
@@ -1057,7 +1074,7 @@ export function SliceControl({ path, version, slice: s, onIndex }: { path: strin
             onBlur={commit}
             onKeyDown={(e) => e.key === "Enter" && applyOnEnter(e)}
           />
-          {s.unit}
+          {scale.unit}
         </span>
       </label>
       <div className="slice-row">

@@ -62,7 +62,8 @@ curve, you choose which point of the other axis to show:
    move one point back or on (greyed out at the ends); hold one to walk through the points, as fast
    as the figure is drawn. A clicked slider also takes keys: **←** **→** one point, **Page Up** /
    **Page Down** bigger steps, **Home** / **End** the first and last point.
-2. **The box** takes the axis value: type `-42` for Power in dBm and press Enter. It goes to the
+2. **The box** takes the axis value, in the unit the plots show for that axis (GHz for a
+   frequency stored in Hz): type `-42` for Power in dBm and press Enter. It goes to the
    nearest measured point (−40 dBm) and shows that point's exact value. A value beyond the axis
    goes to its nearest end, with a note.
 

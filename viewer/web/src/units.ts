@@ -57,6 +57,14 @@ export function si(v: number | null | undefined, unit: string, digits = 7): stri
   return col.unit ? `${col.show(v)} ${col.unit}` : col.show(v);
 }
 
+/** The unit the plots show for numbers up to the largest of `values` (5 GHz for Hz): its text and
+ *  factor (shown = stored / factor); the unit as stored, factor 1, when it takes no prefix. */
+export function shownUnit(values: (number | null | undefined)[], unit: string): { unit: string; factor: number } {
+  const top = Math.max(0, ...values.map((v) => (v !== null && v !== undefined && Number.isFinite(v) ? Math.abs(v) : 0)));
+  const [prefix, factor] = unit && takesPrefix(unit) ? prefixFor(top) : ["", 1];
+  return { unit: prefix + unit, factor };
+}
+
 /** The numbers of one table column: a single unit with a single prefix (the largest number's),
  * so their digits line up and the unit can go in the column's head. */
 export function columnSi(values: (number | null | undefined)[], unit: string, digits = 7): { unit: string; show: (v: number | null | undefined) => string } {
