@@ -488,6 +488,14 @@ to `permutedims` yourself.
 | `AbstractDict`, `NamedTuple` | sub-group | `OrderedDict{String,Any}` |
 | `nothing`, `missing` | refused at `save` | — |
 
+**One entry holds at most 64 KB** (about 8 000 numbers; [spec §1.4](format.md#14-meta-meta)): a
+larger one is refused by `d.meta = ...` and `w.meta = ...`, with "metadata 'big_array' is 800 KB;
+metadata holds at most 64 KB: store it as a value" (one put into the Dict by hand,
+`d.meta["big_array"] = ...`, is left out at the save, as below, its whole text in
+`/extra/not_saved`). Store a long array as a value (`add_value!`); a value has no such limit. A
+file an older LBD wrote with such an entry is read whole, and a save keeps the entry as it was
+while you don't change it.
+
 ## Recipes
 
 ### Add metadata to an existing file

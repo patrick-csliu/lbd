@@ -136,7 +136,7 @@ classdef Dataset < handle
 
         % Settings are checked when they are set, so a mistake shows before measuring (plan 17).
         function set.Meta(obj, v)
-            if ~obj.LabelsFromFile, lbd_check_meta(v); end %#ok<MCSUP>
+            if ~obj.LabelsFromFile, lbd_check_meta(v, obj.MetaFromFile); end %#ok<MCSUP>
             obj.Meta = v;
         end
         function set.Plot(obj, v)
@@ -176,7 +176,7 @@ classdef Dataset < handle
                 problems(end+1) = struct('Where', "data", 'What', string(err.message), 'Fix', "fix it before saving");
             end
             try
-                lbd_check_meta(obj.Meta);
+                lbd_check_meta(obj.Meta, obj.MetaFromFile);
                 if ~isempty(obj.Plot), lbd_to_json(obj.Plot, "Plot"); end
                 if ~isempty(obj.Style), lbd_to_json(obj.Style, "Style"); end
                 if ~isempty(obj.StyleBase), lbd_to_json(obj.StyleBase, "StyleBase"); end
@@ -943,7 +943,7 @@ classdef Dataset < handle
                 H5G.close(gid);
             end
 
-            gid = H5G.create(fid, 'meta', 'H5P_DEFAULT', 'H5P_DEFAULT', 'H5P_DEFAULT');
+            gid = lbd_meta_group(fid, 'meta', obj.Meta, obj.MetaFromFile);
             lbd_write_meta(gid, obj.Meta, "meta", obj.MetaFromFile);
             H5G.close(gid);
 
@@ -2115,7 +2115,7 @@ classdef Dataset < handle
             check = tempname + ".h5";                % metadata that can't be stored: refused before any change
             cfid = H5F.create(check, 'H5F_ACC_TRUNC', 'H5P_DEFAULT', 'H5P_DEFAULT');
             try
-                gid = H5G.create(cfid, 'meta', 'H5P_DEFAULT', 'H5P_DEFAULT', 'H5P_DEFAULT');
+                gid = lbd_meta_group(cfid, 'meta', obj.Meta, obj.MetaFromFile);
                 lbd_write_meta(gid, obj.Meta, "meta", obj.MetaFromFile);
                 H5G.close(gid);
                 H5F.close(cfid);
@@ -2360,7 +2360,7 @@ end
 lbd_write_attr(fid, 'title', d.Title);
 lbd_write_attr(fid, 'description', d.Description);
 if H5L.exists(fid, 'meta', 'H5P_DEFAULT'), H5L.delete(fid, 'meta', 'H5P_DEFAULT'); end
-gid = H5G.create(fid, 'meta', 'H5P_DEFAULT', 'H5P_DEFAULT', 'H5P_DEFAULT');
+gid = lbd_meta_group(fid, 'meta', d.Meta, d.MetaFromFile);
 lbd_write_meta(gid, d.Meta, "meta", d.MetaFromFile);
 H5G.close(gid);
 if H5L.exists(fid, 'plot', 'H5P_DEFAULT'), H5L.delete(fid, 'plot', 'H5P_DEFAULT'); end

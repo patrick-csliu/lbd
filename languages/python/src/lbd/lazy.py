@@ -312,7 +312,7 @@ def save_in_place(d: Dataset) -> Path:
     style_name = None if d.style_name is None else _check_style_name(d.style_name)
     base_json = None if d.style_base is None else _style_json(d.style_base, "style_base")
     with h5py.File(f"lbd-meta-check-{id(d)}", "w", driver="core", backing_store=False) as scratch:
-        _write_meta(scratch.create_group("meta"), d.meta, "meta")      # refused before anything changes
+        _write_meta(scratch, d.meta, "meta")      # refused before anything changes
     viewed = any(x is not None for x in (plot_json, style_json, style_name, base_json))
     mpl = (_matplotlib_version() or d.matplotlib) if viewed else None
 

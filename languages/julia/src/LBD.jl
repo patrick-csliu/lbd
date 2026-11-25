@@ -177,7 +177,7 @@ function Base.setproperty!(d::Dataset, s::Symbol, x)
         x isa Labels || setfield!(l, :written, label_time())   # also for nothing: removed now
         return setfield!(d, :labels, l)
     elseif s === :meta
-        check_meta(x)
+        check_meta(x, meta_as_read(d))
         return setfield!(d, :meta, x isa OrderedDict{String,Any} ? x : OrderedDict{String,Any}(string(k) => v for (k, v) in x))
     elseif s in (:plot, :style, :style_base) && x !== nothing
         x isa AbstractDict || throw(LBDError("$s must be a Dict, not $(typeof(x))"))
@@ -1160,7 +1160,7 @@ function save(path::AbstractString, d::Dataset; compression::Bool=false, dry_run
         copy.source = nothing
         ex = d.extras
         if ex isa FileExtras && !isempty(ex.objects) && ex.store === nothing     # /extra and the like, from the file
-            copy.extras = FileExtras(ex.attrs, ex.objects, run_on(src -> extras_store(src, ex.objects), d.source))
+            copy.extras = FileExtras(ex.attrs, ex.objects, run_on(src -> extras_store(src, ex.objects), d.source), ex.meta_as_read)
         end
         return save(path, copy; compression=compression)
     end
@@ -1382,7 +1382,7 @@ function write_file(f, d::Dataset, compression::Bool; meta=d.meta,
         end
     end
 
-    write_meta(create_group(f, "meta"), meta, "meta")
+    write_meta(create_group(f, "meta"), meta, "meta", meta_as_read(d))
 
     write_plot(f, d, plot, style)
     write_labels(f, d.labels)
@@ -1535,21 +1535,76 @@ function write_str_attr(obj, name::AbstractString, s::AbstractString)
     end
 end
 
-function write_meta(g, meta::AbstractDict, where::String)
+# `as_read`: the metadata entries over 64 KB read from the file (`meta_as_read`), written back as
+# they are; every other entry is checked, its size too.
+function write_meta(g, meta::AbstractDict, where::String, as_read=NO_AS_READ)
     for (k, val) in meta
         key = String(k)
         (isempty(key) || occursin('/', key)) && throw(LBDError("$where: invalid meta key \"$key\""))
         if val isa AbstractDict
-            write_meta(create_group(g, key), val, "$where/$key")
+            write_meta(create_group(g, key), val, "$where/$key", as_read)
         elseif val isa NamedTuple
-            write_meta(create_group(g, key), OrderedDict(pairs(val)), "$where/$key")
+            write_meta(create_group(g, key), OrderedDict(pairs(val)), "$where/$key", as_read)
         else
-            write_meta_attr(g, key, val, "$where/$key")
+            write_meta_attr(g, key, val, "$where/$key"; as_read=is_as_read(as_read, "$where/$key", val))
         end
     end
 end
 
-function write_meta_attr(g, key, val, where)
+# ---- the size of a metadata entry (spec §1.4) ----------------------------------------------
+#
+# HDF5 keeps an attribute in its object's header, whose messages hold at most 64 KiB: one entry
+# holds at most 64 000 bytes (a little under, for its key and type), counted as the spec says:
+# its key, numbers by their bytes, a text by its UTF-8 bytes, each text of a list 16 bytes more.
+const META_MAX_BYTES = 64_000
+const NO_AS_READ = Tuple{String,Any}[]
+
+function meta_bytes(val, key::AbstractString)
+    n = ncodeunits(key)
+    val isa AbstractString && return n + ncodeunits(val)
+    val isa Symbol && return n + ncodeunits(String(val))
+    if val isa AbstractArray || val isa Tuple
+        xs = collect(val)
+        eltype(xs) <: Union{AbstractString,Symbol} && return n + sum((16 + ncodeunits(String(x)) for x in xs); init=0)
+        eltype(xs) === Bool && return n + 8 * length(xs)
+        T = eltype(normalize_eltype(xs))
+        return isbitstype(T) ? n + length(xs) * sizeof(T) : n
+    end
+    return n + 16
+end
+
+"Bytes as KB (1000 bytes), with as many decimals as show it is over 64 KB."
+function kb_text(n::Integer)
+    for digits in 0:3
+        t = digits == 0 ? string(round(Int, n / 1000)) : string(round(n / 1000; digits=digits))
+        (parse(Float64, t) > META_MAX_BYTES / 1000 || digits == 3) && return t
+    end
+end
+
+function check_meta_size(val, where::AbstractString)
+    size = meta_bytes(val, last(split(where, '/')))
+    size > META_MAX_BYTES || return
+    name = startswith(where, "meta/") ? where[6:end] : where
+    throw(LBDError("metadata '$name' is $(kb_text(size)) KB; metadata holds at most 64 KB: store it as a value"))
+end
+
+is_as_read(list, where, val) = any(p -> p[1] == where && p[2] === val, list)
+meta_as_read(d) = (ex = getfield(d, :extras); ex isa FileExtras ? ex.meta_as_read : NO_AS_READ)
+
+# The entries over 64 KB of metadata read from a file, into `list`.
+function as_read!(list, meta::AbstractDict, where::String)
+    for (k, v) in meta
+        if v isa AbstractDict
+            as_read!(list, v, "$where/$k")
+        elseif meta_bytes(v, k) > META_MAX_BYTES
+            push!(list, ("$where/$k", v))
+        end
+    end
+    return list
+end
+
+function write_meta_attr(g, key, val, where; as_read::Bool=false)
+    as_read || val === nothing || val === missing || check_meta_size(val, where)
     if val === nothing || val === missing
         throw(LBDError("$where: $(repr(val)) can't be stored; omit the key instead"))
     elseif val isa AbstractString || val isa Symbol
@@ -1588,8 +1643,11 @@ mutable struct FileExtras
     attrs::Vector{Tuple{String,String,Any}}   # (object, name, value) of each unknown attribute
     objects::Vector{String}                   # the unknown objects at the top of the file
     store::Union{HDF5.File,Nothing}           # a file in memory holding a copy of them
+    # metadata entries over 64 KB read from the file (where, the object read): written back as
+    # they are while `d.meta` still holds that object (spec §1.4)
+    meta_as_read::Vector{Tuple{String,Any}}
 end
-FileExtras() = FileExtras(Tuple{String,String,Any}[], String[], nothing)
+FileExtras() = FileExtras(Tuple{String,String,Any}[], String[], nothing, Tuple{String,Any}[])
 
 function unknown_attrs!(list, obj, where, known, path)
     for name in keys(attributes(obj))
@@ -1750,6 +1808,7 @@ function load_once(path, wanted, writing)
     d = open_for_reading(path, writing) do f
         d = read_header(f, path)
         d.extras = read_extras(f, path, wanted === nothing)
+        as_read!(d.extras.meta_as_read, d.meta, "meta")      # entries over 64 KB of an older writer
         for g in ("axes", "values")
             haskey(f, g) || throw(LBDError("$(basename(path)) has no /$g group, which every LBD file has; it is " *
                                            "damaged, or not written by LBD"))

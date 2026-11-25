@@ -31,6 +31,7 @@ check = ["julia", "--project=.", "--startup-file=no", "crosslang/check.jl", "{ro
 read_live = ["julia", "--project=.", "--startup-file=no", "crosslang/read_live.jl", "{file}"]
 write_heartbeat = ["julia", "--project=.", "--startup-file=no", "crosslang/write_heartbeat.jl", "{out}"]
 write_style = ["julia", "--project=.", "--startup-file=no", "crosslang/write_style.jl", "{file}", "{out}"]
+big_meta = ["julia", "--project=.", "--startup-file=no", "crosslang/big_meta.jl", "{file}", "{out}"]
 
 [sdk]
 # Julia packages ship as source; nothing to build.

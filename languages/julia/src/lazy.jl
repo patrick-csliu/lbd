@@ -188,7 +188,7 @@ Base.close(d::Dataset) = (d.source === nothing || close(d.source); nothing)
 function save_in_place(d::Dataset)
     s = d.source
     h5open(tempname() * ".h5", "w"; driver=HDF5.Drivers.Core(; backing_store=false)) do f
-        write_meta(create_group(f, "meta"), d.meta, "meta")             # refused before anything changes
+        write_meta(create_group(f, "meta"), d.meta, "meta", meta_as_read(d))             # refused before anything changes
     end
     run_on(s) do f
         for a in ("title", "description")
@@ -197,7 +197,7 @@ function save_in_place(d::Dataset)
         write_str_attr(f, "title", d.title)
         write_str_attr(f, "description", d.description)
         haskey(f, "meta") && delete_object(f, "meta")
-        write_meta(create_group(f, "meta"), d.meta, "meta")
+        write_meta(create_group(f, "meta"), d.meta, "meta", meta_as_read(d))
         haskey(f, "plot") && delete_object(f, "plot")
         write_plot(f, d, d.plot === nothing ? nothing : JSON3.write(d.plot),
                    d.style === nothing ? nothing : JSON3.write(d.style))

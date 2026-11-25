@@ -533,7 +533,7 @@ class Dataset:
     def meta(self, value: Mapping[str, Any]) -> None:
         if not isinstance(value, Mapping):
             raise LBDError(f"meta must be a dict, not {type(value).__name__}")
-        self._meta = Meta(value)
+        self._meta = Meta(value, as_read=self._meta._as_read)     # d.meta = dict(d.meta) keeps what was read
 
     @property
     def plot(self) -> Optional[Dict[str, Any]]:
@@ -1390,7 +1390,7 @@ class Dataset:
                 tmp.unlink()
         if left:
             _warn(f"{path.name} was saved without {', '.join(i.where for i in left)}: "
-                  + "; ".join(i.reason if i.reason.startswith(i.where) else f"{i.where}: {i.reason}" for i in left)
+                  + "; ".join(i.reason if i.reason.startswith((i.where, "metadata '")) else f"{i.where}: {i.reason}" for i in left)
                   + ". What they held is in the file's /extra/not_saved; fix them and save again.")
         _warn_major_raised(self, path)
         report = SaveReport(path)
@@ -1463,7 +1463,7 @@ class Dataset:
         def text(where: str, value: Any, fallback: str) -> str:
             if isinstance(value, str):
                 return value
-            left.append(LeftOut(where, _shown(value), f"{where} must be text, not {type(value).__name__}"))
+            left.append(LeftOut(where, _full_text(value), f"{where} must be text, not {type(value).__name__}"))
             return fallback
 
         def checked(where: str, value: Any, check: Any) -> Any:
@@ -1472,7 +1472,7 @@ class Dataset:
             try:
                 return check(value)
             except (LBDError, TypeError) as e:
-                left.append(LeftOut(where, _shown(value), str(e)))
+                left.append(LeftOut(where, _full_text(value), str(e)))
                 return None
 
         out: Dict[str, Any] = {"title": text("title", self.title, ""),
@@ -1489,9 +1489,9 @@ class Dataset:
                 warnings.catch_warnings():
             warnings.simplefilter("ignore", LBDWarning)        # said once, when the file is written
             if isinstance(self.meta, Mapping):
-                out["meta"] = _storable_meta(self.meta, "meta", scratch.create_group("meta"), left)
+                out["meta"] = _storable_meta(self.meta, "meta", scratch, left)
             else:
-                left.append(LeftOut("meta", _shown(self.meta), f"meta must be a dict, not {type(self.meta).__name__}"))
+                left.append(LeftOut("meta", _full_text(self.meta), f"meta must be a dict, not {type(self.meta).__name__}"))
                 out["meta"] = {}
         out["left_out"] = left
         return out
@@ -1663,7 +1663,7 @@ class Dataset:
                 _create_dataset(g_measured, name, np.asarray(m, dtype=np.uint8), compression,
                                 whole=len(self.values[name].point_shape))
 
-        _write_meta(f.create_group("meta"), self.meta if meta is None else meta, "meta")
+        _write_meta(f, self.meta if meta is None else meta, "meta")
 
         _write_plot(f, plot_json, style_json, style_name,
                     None if self.style_base is None else _style_json(self.style_base, "style_base"), mpl,
@@ -3144,18 +3144,24 @@ def _chunk_shape(shape: Sequence[int], itemsize: int, whole: int = 0, size: int 
 class Meta(dict):
     """`d.meta`: a dict whose items are checked when they are set, so metadata that can't be
     stored (`None`, a list mixing text and numbers, an object) is refused at once, before
-    measuring. A nested dict becomes a `Meta` too."""
+    measuring. A nested dict becomes a `Meta` too.
 
-    def __init__(self, items: Any = (), where: str = "meta"):
+    An entry over 64 KB (spec §1.4) read from a file, written by an older writer, is kept in
+    `_as_read`: while the item still holds that object, a save writes it back as it is."""
+
+    def __init__(self, items: Any = (), where: str = "meta", as_read: Optional[Mapping[str, Any]] = None):
         super().__init__()
         self._where = where
+        self._as_read: Dict[str, Any] = {**(as_read or {}), **getattr(items, "_as_read", {})}
         self.update(items)
 
     def __setitem__(self, key: Any, value: Any) -> None:
         if not isinstance(key, str) or not key or "/" in key or key == ".":
             raise LBDError(f"{self._where}: invalid meta key {key!r} (must be non-empty text without '/')")
         where = f"{self._where}/{key}"
-        if isinstance(value, Mapping):
+        if _as_read(self, key, value):
+            pass                                       # the large entry read from the file, as it was
+        elif isinstance(value, Mapping):
             value = Meta(value, where)
         else:
             with warnings.catch_warnings():
@@ -3178,9 +3184,88 @@ class Meta(dict):
         m = cls.__new__(cls)
         dict.__init__(m)
         m._where = where
+        m._as_read = {}
         for key, value in items.items():
-            dict.__setitem__(m, key, cls._unchecked(value, f"{where}/{key}") if isinstance(value, dict) else value)
+            if isinstance(value, dict):
+                value = cls._unchecked(value, f"{where}/{key}")
+            elif _meta_too_large(value, f"{where}/{key}"):
+                m._as_read[key] = value
+            dict.__setitem__(m, key, value)
         return m
+
+
+def _as_read(meta: Mapping[str, Any], key: str, value: Any) -> bool:
+    """Whether `meta[key]` is `value`, an entry over 64 KB read from a file: saved as it is."""
+    return isinstance(meta, Meta) and key in meta._as_read and meta._as_read[key] is value
+
+
+# One metadata entry holds at most this (spec §1.4): HDF5 keeps an attribute in its object's
+# header, whose messages hold at most 64 KiB; a little under it leaves room for the key and type.
+META_MAX_BYTES = 64_000
+
+
+def _meta_bytes(attr: Any, key: str) -> int:
+    """An entry's size as the spec counts it: its key, then numbers by their bytes, a text by its
+    UTF-8 bytes, and each text of a list 16 bytes more (its place in the header)."""
+    n = len(key.encode("utf-8", "surrogatepass"))
+    if isinstance(attr, (str, bytes)):
+        return n + len(attr.encode("utf-8", "surrogatepass") if isinstance(attr, str) else attr)
+    arr = np.asarray(attr)
+    if arr.dtype.kind in "OUS":
+        return n + sum(16 + len(str(x).encode("utf-8", "surrogatepass")) for x in arr.ravel())
+    return n + arr.nbytes
+
+
+def _kb(n: int) -> str:
+    """Bytes as KB (1000 bytes), with as many decimals as show it is over 64 KB."""
+    for digits in range(4):
+        text = f"{n / 1000:.{digits}f}"
+        if float(text) > META_MAX_BYTES / 1000:
+            return text
+    return text
+
+
+def _check_meta_size(attr: Any, where: str) -> None:
+    key = where.rpartition("/")[2]
+    size = _meta_bytes(attr, key)
+    if size > META_MAX_BYTES:
+        name = where[5:] if where.startswith("meta/") else where
+        raise LBDError(f"metadata '{name}' is {_kb(size)} KB; metadata holds at most 64 KB: store it as a value")
+
+
+def _meta_too_large(value: Any, where: str) -> bool:
+    """Whether a value read from a file is over the limit (False when it can't be stored at all)."""
+    try:
+        attr = _meta_convert(value, where)
+    except (LBDError, TypeError, ValueError):
+        return False
+    return _meta_bytes(attr, where.rpartition("/")[2]) > META_MAX_BYTES
+
+
+def _holds_as_read(meta: Mapping[str, Any]) -> bool:
+    """Whether this level of metadata holds an entry over 64 KB read from a file: its group is made
+    with an object header that can hold it (HDF5's dense attribute storage)."""
+    return isinstance(meta, Meta) and any(_as_read(meta, k, v) for k, v in meta.items())
+
+
+def _meta_group(parent: h5py.Group, name: str, meta: Mapping[str, Any]) -> h5py.Group:
+    return parent.create_group(name, track_order=True if _holds_as_read(meta) else None)
+
+
+def _full_text(value: Any) -> str:
+    """A value as text, whole (numpy doesn't shorten an array): what /extra/not_saved keeps."""
+    if isinstance(value, str):
+        return value
+    with np.printoptions(threshold=sys.maxsize):
+        return repr(value)
+
+
+def _json_default(value: Any) -> Any:
+    """json.dumps for what isn't JSON: numpy arrays and numbers as lists and numbers, else the
+    whole text."""
+    if isinstance(value, (np.ndarray, np.generic)):
+        return value.tolist()                     # a complex number in it comes back here: its text
+    return _full_text(value)
 
 
 class LeftOut(NamedTuple):
@@ -3211,27 +3296,30 @@ class SaveReport(type(Path())):  # type: ignore[misc]
 
 
 def _shown(value: Any) -> str:
-    """A value as text for /extra/not_saved and messages (long values cut)."""
+    """A value as text for messages (long values cut; /extra/not_saved keeps `_full_text`)."""
     text = value if isinstance(value, str) else repr(value)
     return text if len(text) <= 2000 else text[:2000] + " …"
 
 
 def _storable_meta(meta: Mapping[str, Any], where: str, scratch: h5py.Group, left: List[LeftOut]) -> Dict[str, Any]:
-    """The metadata that can be stored, tried item by item in a scratch file; the others are
-    added to `left`."""
-    out: Dict[str, Any] = {}
+    """The metadata that can be stored, tried item by item in a scratch file (`scratch`: the
+    group above it; `where`: its path, "meta" …); the others are added to `left`, whole."""
+    group = _meta_group(scratch, where.rpartition("/")[2], meta)
+    out: Any = Meta._unchecked({}, where)                # keeps which entries were read as they are
     for key, val in meta.items():
         w = f"{where}/{key}"
         try:
             if not isinstance(key, str) or not key or "/" in key or key == ".":
                 raise LBDError(f"invalid meta key {key!r} (must be non-empty text without '/')")
             if isinstance(val, Mapping):
-                out[key] = _storable_meta(val, w, scratch.create_group(key), left)
+                dict.__setitem__(out, key, _storable_meta(val, w, group, left))
             else:
-                scratch.attrs[key] = _meta_to_attr(val, w)
-                out[key] = val
+                group.attrs[key] = _meta_to_attr(val, w, as_read=_as_read(meta, key, val))
+                dict.__setitem__(out, key, val)
+                if _as_read(meta, key, val):
+                    out._as_read[key] = val
         except (LBDError, TypeError, ValueError, OSError, RuntimeError) as e:
-            left.append(LeftOut(w, _shown(val), str(e)))
+            left.append(LeftOut(w, _full_text(val), str(e)))
     return out
 
 
@@ -3250,9 +3338,9 @@ def _rescue(d: "Dataset", path: Path, error: BaseException) -> Path:
         f.attrs["lbd_rescue"] = 1
         f.attrs["error"] = str(error)
         for key in ("title", "description", "created", "style_name"):
-            f.attrs[key] = _shown(getattr(d, key))
+            f.attrs[key] = _full_text(getattr(d, key))
         for key in ("meta", "plot", "style"):
-            f.attrs[key] = json.dumps(getattr(d, key), default=repr, ensure_ascii=False)
+            f.attrs[key] = json.dumps(getattr(d, key), default=_json_default, ensure_ascii=False)
         f.attrs["labels"] = json.dumps(d.labels.as_dict(), ensure_ascii=False)
         for kind, items in (("axes", d.axes), ("values", d.values)):
             g = f.create_group(kind)
@@ -3264,10 +3352,10 @@ def _rescue(d: "Dataset", path: Path, error: BaseException) -> Path:
                         raise ValueError("not an array")
                     ds = g.create_dataset(str(i), data=arr)
                 except (ValueError, TypeError):
-                    ds = g.create_dataset(str(i), data=_shown(data))
-                ds.attrs["name"] = _shown(key)
+                    ds = g.create_dataset(str(i), data=_full_text(data))
+                ds.attrs["name"] = _full_text(key)
                 for attr in ("unit", "label"):
-                    ds.attrs[attr] = _shown(getattr(item, attr, ""))
+                    ds.attrs[attr] = _full_text(getattr(item, attr, ""))
                 ds.attrs["axes"] = json.dumps(list(getattr(item, "axes", None) or []), default=str)
     return target
 
@@ -3295,17 +3383,29 @@ def _read_rescue(path: Path) -> Dict[str, Any]:
     return out
 
 
-def _write_meta(group: h5py.Group, meta: Mapping[str, Any], where: str) -> None:
+def _write_meta(parent: h5py.Group, meta: Mapping[str, Any], where: str) -> None:
+    """Write `meta` as the group `where`'s last part ("meta") of `parent`, sub-groups for nested
+    dicts. An entry over 64 KB read from a file (and not changed since) is written as it is."""
+    group = _meta_group(parent, where.rpartition("/")[2], meta)
     for key, val in meta.items():
         if not isinstance(key, str) or not key or "/" in key or key == ".":
             raise LBDError(f"{where}: invalid meta key {key!r} (must be non-empty text without '/')")
         if isinstance(val, Mapping):
-            _write_meta(group.create_group(key), val, f"{where}/{key}")
+            _write_meta(group, val, f"{where}/{key}")
         else:
-            group.attrs[key] = _meta_to_attr(val, f"{where}/{key}")
+            group.attrs[key] = _meta_to_attr(val, f"{where}/{key}", as_read=_as_read(meta, key, val))
 
 
-def _meta_to_attr(val: Any, where: str) -> Any:
+def _meta_to_attr(val: Any, where: str, as_read: bool = False) -> Any:
+    """A metadata entry as it is stored, checked (also its size, unless `as_read`: an entry
+    over 64 KB read from a file, written back as it was)."""
+    attr = _meta_convert(val, where)
+    if not as_read:
+        _check_meta_size(attr, where)
+    return attr
+
+
+def _meta_convert(val: Any, where: str) -> Any:
     if val is None:
         raise LBDError(f"{where}: None can't be stored; omit the key instead")
     if isinstance(val, (bool, np.bool_)):
@@ -3483,7 +3583,7 @@ def _rewrite_meta(f: h5py.File, meta: Mapping[str, Any]) -> None:
         f.move("meta", "meta.lbd-old")              # a '.' is in no LBD name
     elif old is not None:
         del f["meta"]
-    _write_meta(f.create_group("meta"), meta, "meta")
+    _write_meta(f, meta, "meta")
     if isinstance(old, h5py.Group):
         for name in datasets:
             parent = name.rpartition("/")[0]

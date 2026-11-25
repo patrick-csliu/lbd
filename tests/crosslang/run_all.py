@@ -76,6 +76,7 @@ def main(argv=None) -> int:
     ok &= read_while_measuring(langs, root)
     ok &= heartbeats(langs, root)
     ok &= styles(langs, root)
+    ok &= large_meta(langs, root)
     if not args.keep:
         shutil.rmtree(root, ignore_errors=True)
     n = len(langs)
@@ -267,6 +268,68 @@ def styles(langs, root: Path) -> bool:
             diff = json_difference(base, want_base)
             if diff:
                 problems.append(f"{name}: style_base differs from Python's at {diff}")
+        print(f"    {'ok' if not problems else 'FAILED: ' + '; '.join(problems)}")
+        ok &= not problems
+    return ok
+
+
+LARGE_META = "metadata 'big_array' is 800 KB; metadata holds at most 64 KB: store it as a value"
+
+
+def large_meta(langs, root: Path) -> bool:
+    """Metadata over 64 KB (spec §1.4, F-1000), with every language's `big_meta`: a 100 000-number
+    metadata array is refused when set, on a dataset and on the Writer, with one message in every
+    language; an older writer's file holding one (stored densely, as Julia once wrote it), loaded,
+    changed and saved, keeps it whole."""
+    import h5py
+    import numpy as np
+
+    scripts = [lang for lang in langs if lang.section("crosslang").get("big_meta")]
+    source = next((root / lang.id for lang in langs if (root / lang.id / "fixture.lbd").exists()), None)
+    if not scripts or source is None:
+        return True
+    folder = root / "bigmeta"
+    folder.mkdir(parents=True, exist_ok=True)
+    old = folder / "old.lbd"
+    shutil.copy2(source / "fixture.lbd", old)
+    big = np.arange(100000.0)
+    with h5py.File(old, "r+") as f:
+        f.move("meta", "meta.old")
+        g = f.create_group("meta", track_order=True)       # an object header that holds large attributes
+        for key, value in f["meta.old"].attrs.items():
+            g.attrs[key] = value
+        for key in f["meta.old"]:
+            f.move(f"meta.old/{key}", f"meta/{key}")
+        del f["meta.old"]
+        g.attrs["big_array"] = big
+    ok = True
+    for lang in scripts:
+        print(f"[large metadata] {lang.name}")
+        out = folder / lang.id
+        r = lang.run(lang.section("crosslang")["big_meta"], file=old, out=out, root=root)
+        show(r)
+        problems = [] if r.returncode == 0 else ["the script failed"]
+        refused = [line.strip()[len("refused: "):] for line in (r.stdout or "").splitlines()
+                   if line.strip().startswith("refused: ")]
+        if refused != [LARGE_META, LARGE_META]:
+            problems.append(f"refused with {refused!r}, expected the message {LARGE_META!r} twice "
+                            "(a dataset, the Writer)")
+        left = sorted(p.name for p in out.glob("refused.lbd*")) if out.is_dir() else []
+        if left:
+            problems.append(f"the refused Writer left {left}")
+        saved = out / "bigmeta.lbd"
+        if not saved.is_file():
+            problems.append("bigmeta.lbd is missing")
+        else:
+            with h5py.File(saved, "r") as f:
+                title = f.attrs.get("title")
+                got = f["meta"].attrs.get("big_array")
+                if (title.decode() if isinstance(title, bytes) else title) != f"edited by {lang.id}":
+                    problems.append(f"bigmeta.lbd: title {title!r}")
+                if got is None or not np.array_equal(got, big):
+                    problems.append("bigmeta.lbd: meta/big_array was not kept whole")
+                if "extra" in f and "not_saved" in f["extra"]:
+                    problems.append("bigmeta.lbd: something was left out (/extra/not_saved)")
         print(f"    {'ok' if not problems else 'FAILED: ' + '; '.join(problems)}")
         ok &= not problems
     return ok

@@ -149,6 +149,17 @@ Allowed attribute values:
 
 Booleans are stored as integers `0`/`1`. There is no null/missing; writers must reject it or the user must omit the key.
 
+**Size.** One entry holds at most 64 KB (64 000 bytes), counted as: its key's UTF-8 bytes, plus
+the numbers' bytes (8 for an int64 or float64, 16 for a complex128, a smaller type its own size;
+booleans as int64), a text's UTF-8 bytes, and for an array of strings each text's bytes plus 16.
+(HDF5 keeps an attribute in its object's header, whose messages hold at most 64 KiB.) Writers
+refuse a larger entry when it is set, before anything is written, with the message
+`metadata '<key>' is <n> KB; metadata holds at most 64 KB: store it as a value` (`<key>` the
+path below `/meta`, e.g. `vna/trace`; `<n>` in units of 1000 bytes, with decimals only as needed
+to show it is over 64). A long array belongs in a value (§1.3). Readers read a larger entry (as
+older writers stored it, in HDF5's dense attribute storage), and a writer saving that dataset
+again writes the entry back as it was, while it is unchanged.
+
 ### 1.5 Plot — `/plot` (optional)
 
 | Attribute | Type | Meaning |

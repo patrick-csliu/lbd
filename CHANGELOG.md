@@ -16,6 +16,13 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   computers → Before you sync*.
 - **Use the same LBD version on every computer**: an older version can drop what it doesn't know
   when it saves a file. Update every computer to this version.
+- **One metadata entry holds at most 64 KB** (about 8 000 numbers; spec §1.4), the same in every
+  language: a larger one is refused when it is set, before anything is written, with "metadata
+  'big_array' is 800 KB; metadata holds at most 64 KB: store it as a value". Before, Julia wrote
+  it, MATLAB refused it with HDF5's raw text, and Python's `Writer` failed at the first `write`.
+  A file an older Julia wrote with such an entry is read whole, and a save keeps the entry as it
+  was (Python's load → save dropped it, with a warning saying it was kept). What a save leaves
+  out is kept whole in `/extra/not_saved` (it was cut to a short text, an array to its ends).
 
 - **The legend shows automatic, on or off** (style `figure.axes.legend.show`, replacing `visible`):
   automatic is the rule so far (2 entries up to Max entries); **on** shows it also for one curve

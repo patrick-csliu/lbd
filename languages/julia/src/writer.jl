@@ -488,7 +488,7 @@ function create_live!(f, d::Dataset)
             live_dataset(gm, name, UInt8, v.shape, growing_dims(d, v))
         end
     end
-    write_meta(create_group(f, "meta"), d.meta, "meta")
+    write_meta(create_group(f, "meta"), d.meta, "meta", meta_as_read(d))
     write_plot(f, d, d.plot === nothing ? nothing : JSON3.write(d.plot),     # the saved view too: nothing
                d.style === nothing ? nothing : JSON3.write(d.style))         # left for the finish
     write_labels(f, d.labels)
@@ -786,7 +786,7 @@ function check_description(d::Dataset)
     d.plot === nothing || JSON3.write(d.plot)
     d.style === nothing || JSON3.write(d.style)
     h5open(tempname() * ".h5", "w"; driver=HDF5.Drivers.Core(; backing_store=false)) do f
-        write_meta(create_group(f, "meta"), d.meta, "meta")
+        write_meta(create_group(f, "meta"), d.meta, "meta", meta_as_read(d))
     end
 end
 
@@ -842,7 +842,7 @@ function finish_description(w::Writer, file)
         write_str_attr(f, "title", d.title)
         write_str_attr(f, "description", d.description)
         delete_object(f, "meta")
-        write_meta(create_group(f, "meta"), d.meta, "meta")
+        write_meta(create_group(f, "meta"), d.meta, "meta", meta_as_read(d))
         haskey(f, "plot") && delete_object(f, "plot")
         write_plot(f, d, d.plot === nothing ? nothing : JSON3.write(d.plot),
                    d.style === nothing ? nothing : JSON3.write(d.style))

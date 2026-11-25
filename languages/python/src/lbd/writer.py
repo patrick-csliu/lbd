@@ -787,7 +787,7 @@ class Writer:
                                               chunks=mask_chunks)
             elif v.measured is not None:
                 v.measured = None                # given whole: everything measured
-        _write_meta(f.create_group("meta"), d.meta, "meta")
+        _write_meta(f, d.meta, "meta")
         _labels.write(f, d.labels)
         plot_json, style_json, style_name = description
         base_json = None if d.style_base is None else _style_json(d.style_base, "style_base")
@@ -1077,7 +1077,7 @@ class Writer:
         _check_text(d.title, "title")
         _check_text(d.description, "description")
         with h5py.File(f"lbd-meta-check-{id(self)}", "w", driver="core", backing_store=False) as scratch:
-            _write_meta(scratch.create_group("meta"), d.meta, "meta")
+            _write_meta(scratch, d.meta, "meta")
         return (None if d.plot is None else _plot_json(d.plot, "plot", d._plot_unknown),
                 None if d.style is None else _style_json(d.style, "style"),
                 None if d.style_name is None else _check_style_name(d.style_name))

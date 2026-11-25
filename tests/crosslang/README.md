@@ -154,6 +154,20 @@ name and `style_base`, parsed, equals what Python's `lbd.plot` makes of the file
 defaults with the file's settings merged in, `name` left out). Numbers compare by value
 (`120 == 120.0`); key order doesn't matter.
 
+## Metadata over 64 KB (spec §1.4)
+
+`run_all.py` makes `bigmeta/old.lbd`: one language's fixture with a metadata array of 100 000
+numbers `0 … 99999` (`/meta` `big_array`, stored densely, as an older Julia wrote it). Every
+language with a `big_meta` command (`{file}` the old file, `{out}` its folder):
+
+1. sets a 100 000-number `big_array` in a new dataset's metadata, then in its Writer's, and
+   prints each refusal's message after `refused: `; both must be
+   `metadata 'big_array' is 800 KB; metadata holds at most 64 KB: store it as a value`, and no
+   file is left;
+2. loads `{file}`, sets the title `edited by <language id>` and saves it as `{out}/bigmeta.lbd`:
+   `run_all.py` checks that the title changed, `big_array` is there whole, and nothing was left
+   out (no `/extra/not_saved`).
+
 When the format gains a feature, extend these tables and every language's `write`/`check`
 script together.
 

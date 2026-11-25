@@ -4,7 +4,8 @@ function lbd_write_meta(gid, s, where, info)
 % from and how it was stored. Such a field is written back under its own key (also one that
 % isn't a MATLAB name), and with the same shape while its class and size are unchanged (a list of
 % one item stays a list, a 1-by-3 matrix stays a matrix). Two fields that would be written
-% under one key are refused, naming both.
+% under one key are refused, naming both. An entry over 64 KB is refused (spec 1.4), except one
+% read from the file (an older writer's) and unchanged: written back as it was.
 if nargin < 4 || ~isstruct(info), info = struct(); end
 fields = fieldnames(s);
 keys = strings(1, numel(fields));
@@ -30,12 +31,9 @@ for k = 1:numel(fields)
         if ~isscalar(v)
             error('lbd:invalid', '%s: struct arrays can''t be stored in meta', here);
         end
-        lcpl = H5P.create('H5P_LINK_CREATE');      % the name in UTF-8, as every LBD writes it
-        H5P.set_char_encoding(lcpl, H5ML.get_constant_value('H5T_CSET_UTF8'));
-        sub = H5G.create(gid, key, lcpl, 'H5P_DEFAULT', 'H5P_DEFAULT');
-        H5P.close(lcpl);
         subInfo = struct();
         if ~isempty(entry) && isstruct(entry.Sub), subInfo = entry.Sub; end
+        sub = lbd_meta_group(gid, key, v, subInfo);   % the name in UTF-8, as every LBD writes it
         lbd_write_meta(sub, v, here, subInfo);
         H5G.close(sub);
         continue
@@ -44,6 +42,7 @@ for k = 1:numel(fields)
     if ~isempty(entry) && ~isempty(entry.Nd) && strcmp(class(v), class(entry.Value)) && isequal(size(v), size(entry.Value))
         nd = entry.Nd;
     end
+    lbd_meta_limit(v, key, here, lbd_meta_as_read(v, entry));
     if isdatetime(v)
         lbd_write_attr(gid, key, string(v, "yyyy-MM-dd'T'HH:mm:ss"));
     elseif ischar(v) || isstring(v) || iscellstr(v)

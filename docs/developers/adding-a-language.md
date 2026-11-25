@@ -61,6 +61,9 @@ Folders whose names start with `_` (like `languages/_template/`) are ignored.
      `<out>/styled.lbd` and, with the Writer, `<out>/styled-live.lbd` (spec §1.5). The module
      merges the file over LBD's built-in style, a copy of which `scripts/write_builtin_style.py`
      writes into the module (add the module's copy to its `COPIES`).
+   - `big_meta` (optional): refuse a 100 000-number metadata array on a dataset and on the
+     Writer, printing each message after `refused: `, and load the older writer's file `{file}`,
+     change its title and save it as `<out>/bigmeta.lbd`, keeping that array (spec §1.4).
 
    The existing scripts in `python/crosslang/` are the reference.
 5. **Write `example.<ext>`**, the same example as the other languages, and `README.md`.
@@ -127,6 +130,7 @@ check = ["julia", "--project=.", "crosslang/check.jl", "{root}"]
 read_live = ["julia", "--project=.", "crosslang/read_live.jl", "{file}"]   # optional
 write_heartbeat = ["julia", "--project=.", "crosslang/write_heartbeat.jl", "{out}"]   # optional
 write_style = ["julia", "--project=.", "crosslang/write_style.jl", "{file}", "{out}"]   # optional
+big_meta = ["julia", "--project=.", "crosslang/big_meta.jl", "{file}", "{out}"]   # optional
 
 [sdk]
 requires = "matlab"        # needed by `build`
@@ -145,7 +149,7 @@ first element is looked up on `PATH`. These placeholders are replaced:
 | `{lang_dir}` | this language folder | `LBD_LANG_DIR` |
 | `{out}` | `[crosslang].write`: folder to write `fixture.lbd` into | `LBD_OUT` |
 | `{root}` | `[crosslang]`: folder holding every language's fixture folder | `LBD_ROOT` |
-| `{file}` | `[crosslang].read_live`: the file being measured; `write_style`: the style file | `LBD_FILE` |
+| `{file}` | `[crosslang].read_live`: the file being measured; `write_style`: the style file; `big_meta`: the older writer's file | `LBD_FILE` |
 | `{dest}` | `[sdk].build`: this language's folder in the SDK | `LBD_DEST` |
 | `{version}` | `[sdk].build`: release version | `LBD_VERSION` |
 

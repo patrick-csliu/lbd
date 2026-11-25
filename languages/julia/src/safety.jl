@@ -8,10 +8,13 @@ const LeftOut = NamedTuple{(:where, :value, :reason),Tuple{String,String,String}
 "Something `check` (or a dry run) found: where, what, and how to fix it."
 const Problem = NamedTuple{(:where, :what, :fix),Tuple{String,String,String}}
 
-shown(x) = (t = x isa AbstractString ? String(x) : repr(x); length(t) <= 2000 ? t : first(t, 2000) * " …")
+shown(x) = (t = full_text(x); length(t) <= 2000 ? t : first(t, 2000) * " …")
+# A value as text, whole: what /extra/not_saved keeps.
+full_text(x) = x isa AbstractString ? String(x) : repr(x)
 
-# The metadata that can be stored, tried item by item in a scratch file; the others go to `left`.
-function storable_meta(meta, where::String, scratch, left::Vector{LeftOut})
+# The metadata that can be stored, tried item by item in a scratch file; the others go to `left`
+# (their whole text). `as_read`: entries over 64 KB read from the file, kept as they are.
+function storable_meta(meta, where::String, scratch, left::Vector{LeftOut}, as_read=NO_AS_READ)
     out = OrderedDict{String,Any}()
     for (k, val) in meta
         key = string(k)
@@ -20,14 +23,14 @@ function storable_meta(meta, where::String, scratch, left::Vector{LeftOut})
             (isempty(key) || occursin('/', key)) && throw(LBDError("$where: invalid meta key \"$key\""))
             if val isa AbstractDict || val isa NamedTuple
                 out[key] = storable_meta(val isa NamedTuple ? OrderedDict(pairs(val)) : val, w,
-                                         create_group(scratch, key), left)
+                                         create_group(scratch, key), left, as_read)
             else
-                write_meta_attr(scratch, key, val, w)
+                write_meta_attr(scratch, key, val, w; as_read=is_as_read(as_read, w, val))
                 out[key] = val
             end
         catch e
             (e isa LBDError || e isa ArgumentError || e isa MethodError || e isa HDF5.API.H5Error) || rethrow()
-            push!(left, (where=w, value=shown(val), reason=sprint(showerror, e)))
+            push!(left, (where=w, value=full_text(val), reason=e isa LBDError ? e.msg : sprint(showerror, e)))
         end
     end
     return out
@@ -40,10 +43,10 @@ function with_scratch(f)
 end
 
 "Check metadata as `d.meta = …` gives it: the first item that can't be stored is an error."
-function check_meta(meta)
+function check_meta(meta, as_read=NO_AS_READ)
     meta isa AbstractDict || throw(LBDError("meta must be a Dict, not $(typeof(meta))"))
     left = LeftOut[]
-    with_scratch(s -> storable_meta(meta, "meta", create_group(s, "meta"), left))
+    with_scratch(s -> storable_meta(meta, "meta", create_group(s, "meta"), left, as_read))
     isempty(left) || throw(LBDError(left[1].reason))
 end
 
@@ -56,7 +59,7 @@ end
 # The settings as they are written; those that can't be stored are left out.
 function storable_settings(d::Dataset)
     left = LeftOut[]
-    meta = with_scratch(s -> storable_meta(d.meta, "meta", create_group(s, "meta"), left))
+    meta = with_scratch(s -> storable_meta(d.meta, "meta", create_group(s, "meta"), left, meta_as_read(d)))
     texts = Dict{String,Union{String,Nothing}}()
     for (key, x) in (("plot", d.plot), ("style", d.style))
         texts[key] = nothing
@@ -65,7 +68,7 @@ function storable_settings(d::Dataset)
             texts[key] = json_or_error(x, key)
         catch e
             e isa LBDError || rethrow()
-            push!(left, (where=key, value=shown(x), reason=e.msg))
+            push!(left, (where=key, value=full_text(x), reason=e.msg))
         end
     end
     return (meta=meta, plot=texts["plot"], style=texts["style"], left_out=left)

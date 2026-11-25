@@ -34,6 +34,7 @@ check = ["{python}", "crosslang/check.py", "{root}"]
 read_live = ["{python}", "crosslang/read_live.py", "{file}"]
 write_heartbeat = ["{python}", "crosslang/write_heartbeat.py", "{out}"]
 write_style = ["{python}", "crosslang/write_style.py", "{file}", "{out}"]
+big_meta = ["{python}", "crosslang/big_meta.py", "{file}", "{out}"]
 
 [sdk]
 requires = "uv"

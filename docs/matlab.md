@@ -527,6 +527,12 @@ arrives as a column vector.
 | nested struct | sub-group | struct |
 | `[]`, struct arrays, cells, objects | refused at `save` | — |
 
+**One entry holds at most 64 KB** (about 8 000 numbers; [spec §1.4](format.md#14-meta-meta)): a
+larger one is refused when it is set, with "metadata 'big_array' is 800 KB; metadata holds at
+most 64 KB: store it as a value". Store a long array as a value (`addValue`); a value has no
+such limit. A file an older LBD wrote with such an entry is read whole, and a save keeps the
+entry as it was while you don't change it.
+
 **Saving a loaded file again keeps its metadata as stored**: each key (also one that isn't a
 MATLAB name), and the shape of an entry whose class and size you didn't change (a list of one
 number stays a list, a 1-by-3 matrix stays a matrix). What LBD doesn't read (`/extra`, other

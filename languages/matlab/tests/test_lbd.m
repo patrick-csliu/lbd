@@ -128,6 +128,58 @@ tc.verifyEqual(m.vna.averages, 4);
 tc.verifyEqual(m.vna.port.n, 2);
 end
 
+function testMetaHoldsAtMost64KB(tc)
+% spec 1.4 (F-1000): an entry over 64 KB is refused when set, with one plain message; one read
+% from an older writer's file is saved back as it was.
+msg = "metadata 'big_array' is 800 KB; metadata holds at most 64 KB: store it as a value";
+d = makeSweep();
+err = [];
+try, d.Meta = struct('big_array', 0:99999); catch err, end
+tc.verifyNotEmpty(err);
+tc.verifyEqual(string(err.message), msg);
+tc.verifyFalse(isfield(d.Meta, 'big_array'));
+err = [];
+try, d.Meta.vna = struct('trace', zeros(1, 10000)); catch err, end
+tc.verifyTrue(startsWith(string(err.message), "metadata 'vna/trace' is 80 KB; metadata holds at most 64 KB"));
+err = [];
+try, d.Meta.names = repmat("x", 1, 5000); catch err, end
+tc.verifyTrue(startsWith(string(err.message), "metadata 'names' is 85 KB"));
+d.Meta.ok = 1:7000;                                    % 56 KB: stored
+r = lbd.load(d.save(fullfile(tc.TestData.dir, "meta-ok.lbd")));
+tc.verifyEqual(r.Meta.ok, (1:7000)');
+
+w = lbd.Writer(fullfile(tc.TestData.dir, "meta-w.lbd"));
+err = [];
+try, w.Meta = struct('big_array', 0:99999); catch err, end
+tc.verifyEqual(string(err.message), msg);
+tc.verifyFalse(isfile(fullfile(tc.TestData.dir, "meta-w.lbd.writing")));
+delete(w);
+
+% an older writer's file holding one: read, changed and saved, it keeps the entry as it was
+p = fullfile(tc.TestData.dir, "meta-old.lbd");
+makeSweep().save(p);
+fid = H5F.open(p, 'H5F_ACC_RDWR', 'H5P_DEFAULT');
+H5L.delete(fid, 'meta', 'H5P_DEFAULT');
+gcpl = H5P.create('H5P_GROUP_CREATE');
+H5P.set_attr_creation_order(gcpl, H5ML.get_constant_value('H5P_CRT_ORDER_TRACKED'));
+H5G.close(H5G.create(fid, 'meta', 'H5P_DEFAULT', gcpl, 'H5P_DEFAULT'));
+H5P.close(gcpl);
+H5F.close(fid);
+h5writeatt(p, '/meta', 'big_array', (0:99999)');
+e = lbd.load(p);
+tc.verifyEqual(e.Meta.big_array, (0:99999)');
+e.Title = "edited";
+e.Meta.note = "changed";
+e.save(p);
+g = lbd.load(p);
+tc.verifyEqual(g.Title, "edited");
+tc.verifyEqual(g.Meta.note, "changed");
+tc.verifyEqual(g.Meta.big_array, (0:99999)');
+err = [];
+try, g.Meta.big_array = (1:100000)'; catch err, end      % another large one: refused
+tc.verifyTrue(startsWith(string(err.message), "metadata 'big_array' is 800 KB"));
+end
+
 function testPlotAndStyle(tc)
 d = makeSweep();
 d.Plot = struct('kind', "heatmap", 'values', {{"S21"}}, 'complex', "db");

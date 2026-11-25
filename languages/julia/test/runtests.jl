@@ -86,7 +86,7 @@ end
         add_value!(d, "fit_Q", 12345.6)
         r = LBD.load(LBD.save(joinpath(dir, "s.lbd"), d))
         @test r["fit_Q"].axes == String[]
-        @test r["fit_Q"].data ≈ 12345.6
+        @test r["fit_Q"].data ??12345.6
     end
 
     @testset "3-D order" begin
@@ -102,7 +102,7 @@ end
     @testset "meta" begin
         d = LBD.Dataset()
         d.meta["T_mK"] = 12
-        d.meta["sample"] = "R7 – chip 3"
+        d.meta["sample"] = "R7 ??chip 3"
         d.meta["gain"] = 1.5
         d.meta["flag"] = true
         d.meta["z"] = 1 + 2im
@@ -112,7 +112,7 @@ end
         d.meta["vna"] = Dict("ifbw_Hz" => 1000.0, "averages" => 4, "port" => Dict("n" => 2))
         m = LBD.load(LBD.save(joinpath(dir, "m.lbd"), d)).meta
         @test m["T_mK"] == 12
-        @test m["sample"] == "R7 – chip 3"
+        @test m["sample"] == "R7 ??chip 3"
         @test m["gain"] == 1.5
         @test m["flag"] == 1
         @test m["z"] == 1 + 2im
@@ -368,7 +368,7 @@ end
         p = joinpath(dir, "elements.lbd")
         d = Dataset("elements")
         add_axis!(d, "state"; elements=["ground", "excited"], label="Prepared state")
-        add_axis!(d, "device", [1, 2, 5]; elements=["Q1", "état 1", "量子"])
+        add_axis!(d, "device", [1, 2, 5]; elements=["Q1", "矇tat 1", "??"])
         add_axis!(d, "one", [7]; elements=["only"])
         add_axis!(d, "t", range(0, 1, length=3))
         add_value!(d, "I", zeros(2, 3), ["state", "t"])
@@ -376,7 +376,7 @@ end
         r = LBD.load(p)
         @test r["state"].elements == ["ground", "excited"]
         @test r["state"].data == [0, 1]
-        @test r["device"].elements == ["Q1", "état 1", "量子"]
+        @test r["device"].elements == ["Q1", "矇tat 1", "??"]
         @test r["one"].elements == ["only"]
         @test r["t"].elements === nothing
         @test r.lbd_version == "1.2"
@@ -434,7 +434,7 @@ end
         b = reshape(collect(1.0:12.0), 4, 3)
         add_value!(d, "bloch", b, "amp"; shape=(3,), elements=["x", "y", "z"])
         LBD.save(p, d)
-        h5open(p, "r+") do f                               # as LBD 1.2 – 2.1 wrote it
+        h5open(p, "r+") do f                               # as LBD 1.2 ??2.1 wrote it
             delete_attribute(f, "lbd_version"); write_attribute(f, "lbd_version", "2.1")
             ds = f["values/bloch"]
             for a in ("point_shape", "point_elements", "axes")
@@ -627,7 +627,7 @@ end
                 sleep(0.1)
             end
             if Sys.iswindows() || Sys.which("lsof") !== nothing
-                @test occursin("ulia", named)            # "Julia Programming Language (process …)" / "julia"
+                @test occursin("ulia", named)            # "Julia Programming Language (process ??" / "julia"
             end
         finally
             kill(holder)
@@ -955,7 +955,7 @@ end
     end
 end
 
-@testset "load → save keeps what LBD doesn't read: /extra, other groups, unknown attributes (plan 23)" begin
+@testset "load ??save keeps what LBD doesn't read: /extra, other groups, unknown attributes (plan 23)" begin
     mktempdir() do dir
         p = joinpath(dir, "extras.lbd")
         d = LBD.Dataset("extras")
@@ -1081,7 +1081,7 @@ end
     end
 end
 
-@testset "labels (spec §1.9)" begin
+@testset "labels (spec 禮1.9)" begin
     dir = mktempdir()
     d = make_sweep()
     @test d.labels.written === nothing
@@ -1184,6 +1184,54 @@ end
     rescued = LBD.recover(joinpath(dir, "b.lbd.rescue"))
     @test rescued["values"]["mag"]["data"] == ones(3) && occursin("size", rescued["error"])
     @test rescued["axes"]["power"]["unit"] == "dBm" && rescued["values"]["S21"]["axes"] == ["power", "freq"]
+end
+
+@testset "a metadata entry holds at most 64 KB (spec 1.4, F-1000)" begin
+    dir = mktempdir()
+    big = collect(0.0:99999.0)
+    msg = "metadata 'big_array' is 800 KB; metadata holds at most 64 KB: store it as a value"
+    d = make_sweep()
+    err = try d.meta = Dict("big_array" => big); nothing catch x; x end
+    @test err isa LBDError && err.msg == msg && isempty(d.meta)
+    err = try d.meta = Dict("vna" => Dict("trace" => zeros(10000))); nothing catch x; x end
+    @test err isa LBDError && startswith(err.msg, "metadata 'vna/trace' is 80 KB; metadata holds at most 64 KB")
+    err = try d.meta = Dict("names" => fill("x", 5000)); nothing catch x; x end
+    @test err isa LBDError && startswith(err.msg, "metadata 'names' is 85 KB")
+    d.meta = Dict("ok" => collect(1.0:7000.0))                    # 56 KB: stored
+    @test LBD.load(LBD.save(joinpath(dir, "ok.lbd"), d)).meta["ok"] == collect(1.0:7000.0)
+
+    w = LBD.Writer(joinpath(dir, "w.lbd"))
+    err = try w.meta = Dict("big_array" => big); nothing catch x; x end
+    @test err isa LBDError && err.msg == msg && readdir(dir) == ["ok.lbd"]
+
+    # set by hand into the Dict (not checked then): the save leaves it out, its whole text kept
+    d = make_sweep()
+    d.meta["big_array"] = big
+    p = joinpath(dir, "left.lbd")
+    r = @test_logs (:warn, r"saved without meta/big_array: metadata 'big_array' is 800 KB.*/extra/not_saved") LBD.save(p, d; report=true)
+    @test [l.where for l in r.left_out] == ["meta/big_array"]
+    kept = h5open(f -> attr_string(f["extra/not_saved"], "meta.big_array"), p)
+    @test occursin("99999.0", kept) && count(",", kept) == 99999
+
+    # an older writer's file holding one: read, changed and saved, it keeps the entry as it was
+    old = joinpath(dir, "old.lbd")
+    LBD.save(old, make_sweep())
+    h5open(f -> write_attribute(f["meta"], "big_array", big), old, "r+")
+    e = LBD.load(old)
+    @test e.meta["big_array"] == big
+    e.title = "edited"
+    e.meta["note"] = "changed"
+    LBD.save(old, e)                                              # no warning: nothing left out
+    g = LBD.load(old)
+    @test g.title == "edited" && g.meta["note"] == "changed" && g.meta["big_array"] == big
+    g.meta = merge(g.meta, Dict("more" => 1))                     # given again, with the entry read
+    LBD.save(joinpath(dir, "copy.lbd"), g)
+    @test LBD.load(joinpath(dir, "copy.lbd")).meta["big_array"] == big
+    o = LBD.open(old; mode="r+")
+    o.description = "in place"
+    LBD.save(o)
+    close(o)
+    @test LBD.load(old).meta["big_array"] == big && LBD.load(old).description == "in place"
 end
 
 include("style_base.jl")

@@ -495,6 +495,12 @@ See [Versions and compatibility](../getting-started/concepts.md#versions-and-com
 | `dict` | sub-group | `dict` |
 | `None` | refused at `save` | — |
 
+**One entry holds at most 64 KB** (about 8 000 numbers; [spec §1.4](../format.md#14-meta-meta)): a
+larger one is refused when it is set, with "metadata 'big_array' is 800 KB; metadata holds at
+most 64 KB: store it as a value". Store a long array as a value (`add_value`); a value has no
+such limit. A file an older LBD wrote with such an entry is read whole, and a save keeps the
+entry as it was while you don't change it.
+
 Meta keys can be any text except an empty string, `"."`, or text containing `/`. For use in
 MATLAB, stick to valid identifiers (letters, digits, `_`); other keys get renamed there.
 
