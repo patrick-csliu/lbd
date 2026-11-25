@@ -406,6 +406,16 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   LBD Viewer): its `writer` stays as the `.writing` file had it (e.g. "matlab lbd 2.1.0"), and a
   new attribute `recovered_by` (spec §1.1) names the program that recovered it. Before, the file
   said "Written by python lbd" after the viewer's Recover of a MATLAB measurement.
+**JSON windows, menus, dialogs and keys** (plan 26)
+
+- **JSON windows: every object one key per line, no wrapped lines.** Format (and Apply) writes
+  each object with one key per line, however short, so two annotations look alike; only a list of
+  plain numbers or texts stays on one line, when it fits the window's width. A long line scrolls
+  sideways instead of breaking in two, and the window opens larger (about 90 characters, at most
+  90 % of the browser window). Before, a short `kwargs` sat on one line that the window then
+  wrapped. Windows open at the new size once, then where you leave them again.
+- **The page no longer grows while a JSON window is open**: with the annotations or a style's JSON
+  open, the page was twice the window's height, and scrolling showed an empty area.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

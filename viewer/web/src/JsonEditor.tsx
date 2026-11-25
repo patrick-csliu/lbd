@@ -38,8 +38,11 @@ interface Props {
   hint?: string;
 }
 
+// No height here: CodeMirror gives these classes to the suggestions' container on the page's body
+// too, which would then be as tall as the window (plan 26 item 3). The editor's height is in
+// styles.css (.json-editor-text .cm-editor).
 const theme = EditorView.theme({
-  "&": { height: "100%", backgroundColor: "var(--panel)", color: "var(--text)", fontSize: "13px" },
+  "&": { backgroundColor: "var(--panel)", color: "var(--text)", fontSize: "13px" },
   ".cm-content": { fontFamily: "var(--mono, ui-monospace, monospace)", caretColor: "var(--text)" },
   ".cm-gutters": { backgroundColor: "var(--panel-2)", color: "var(--muted)", borderRight: "1px solid var(--border)" },
   ".cm-activeLine, .cm-activeLineGutter": { backgroundColor: "color-mix(in srgb, var(--accent, #2a6fdb) 8%, transparent)" },
@@ -59,14 +62,23 @@ const colours = syntaxHighlighting(
   ]),
 );
 
+/** How many characters fit on a line of the editor (for Format), 80 before it is shown. */
+function columns(v: EditorView | null): number {
+  if (!v) return 80;
+  const gutters = v.dom.querySelector<HTMLElement>(".cm-gutters")?.offsetWidth ?? 0;
+  const room = v.scrollDOM.clientWidth - gutters - 16;       // the content's padding and the caret
+  const ch = v.defaultCharacterWidth;
+  return room > 0 && ch > 0 ? Math.max(30, Math.floor(room / ch)) : 80;
+}
+
 export function JsonEditor({ value, check, onApply, pathPrefix = "", suggest, onDirtyChange, hint }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const applied = useRef(formatJson(value ?? {}));
   const [status, setStatus] = useState<{ text: string; bad: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
-  const props = useRef({ check, onApply, pathPrefix, suggest, onDirtyChange });
-  props.current = { check, onApply, pathPrefix, suggest, onDirtyChange };
+  const props = useRef({ value, check, onApply, pathPrefix, suggest, onDirtyChange });
+  props.current = { value, check, onApply, pathPrefix, suggest, onDirtyChange };
 
   const text = () => view.current?.state.doc.toString() ?? "";
 
@@ -101,7 +113,7 @@ export function JsonEditor({ value, check, onApply, pathPrefix = "", suggest, on
       mark(r.marks);
       return false;
     }
-    replace(formatJson(r.value));
+    replace(formatJson(r.value, columns(view.current)));
     mark([]);
     return true;
   };
@@ -112,7 +124,7 @@ export function JsonEditor({ value, check, onApply, pathPrefix = "", suggest, on
       mark(r.marks);
       return;
     }
-    const formatted = formatJson(r.value);
+    const formatted = formatJson(r.value, columns(view.current));
     replace(formatted);
     mark([]);
     const c = props.current.check;
@@ -170,7 +182,7 @@ export function JsonEditor({ value, check, onApply, pathPrefix = "", suggest, on
           basicSetup,
           json(),
           colours,
-          EditorView.lineWrapping,
+          // no soft wrapping (plan 26 item 2): a long line scrolls sideways, never breaks in two
           tooltips({ parent: document.body }),      // suggestions not cut off by the window's edge
           lintGutter(),
           theme,
@@ -192,12 +204,18 @@ export function JsonEditor({ value, check, onApply, pathPrefix = "", suggest, on
       }),
     });
     view.current = v;
+    // laid out now: the first text written for the editor's own width
+    const fitted = formatJson(props.current.value ?? {}, columns(v));
+    if (fitted !== applied.current) {
+      applied.current = fitted;
+      replace(fitted);
+    }
     return () => v.destroy();
   }, []);
 
   // a change from outside (the form, undo, another tab): shown, unless you are editing
   useEffect(() => {
-    const t = formatJson(value ?? {});
+    const t = formatJson(value ?? {}, columns(view.current));
     if (t === applied.current) return;
     const editing = text() !== applied.current;
     applied.current = t;

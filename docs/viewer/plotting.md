@@ -235,9 +235,10 @@ its title, size it by its edges or corners; it opens where you last left it.
   no comma before a closing bracket, no key given twice), then the settings themselves. Each
   problem is marked at its line, and nothing is applied until all are fixed. Nothing is checked
   while you type.
-- **Format** (or **Shift+Alt+F**, and every Apply) writes the JSON readably: two spaces, short lists
-  on one line, keys in the order you wrote them. Numbers are written as JSON writes them (`1e9`
-  becomes `1000000000`).
+- **Format** (or **Shift+Alt+F**, and every Apply) writes the JSON readably: two spaces, every
+  object one key per line, a list of plain numbers or texts on one line when it fits the window's
+  width (else one item per line), keys in the order you wrote them. Numbers are written as JSON
+  writes them (`1e9` becomes `1000000000`). Lines are never wrapped: a long one scrolls sideways.
 - **Ctrl+Space** suggests what can go where the cursor is: the style's settings (with what each
   does), matplotlib's settings in `rcparams`, and in annotations the targets (`on`) and the methods
   of each.

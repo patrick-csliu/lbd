@@ -4,12 +4,11 @@
 // Apply checks in two steps and applies nothing when either finds a problem:
 //   1. the format: is it JSON (no comments, no trailing commas, no key twice)? (jsonc-parser)
 //   2. the settings: the server's check answers [{path, message}], each marked where it is.
-// Format writes the JSON with 2 spaces, short lists on one line, keys in their order
-// (json-stringify-pretty-compact).
+// Format writes the JSON with 2 spaces, every object one key per line, short lists of plain values
+// on one line when they fit the editor's width, keys in their order (formatJson).
 
 import { findNodeAtLocation, getLocation, parse, parseTree, printParseErrorCode } from "jsonc-parser";
 import type { Node, ParseError } from "jsonc-parser";
-import stringify from "json-stringify-pretty-compact";
 
 /** A problem at a place in the text: `from`/`to` are character offsets. */
 export interface Mark {
@@ -130,9 +129,38 @@ export function placeProblems(text: string, problems: Problem[], prefix = ""): M
   });
 }
 
-/** The JSON written readably: 2 spaces, short lists on one line, keys in their order. */
-export function formatJson(value: unknown): string {
-  return stringify(value, { indent: 2, maxLength: 80 });
+/** The JSON written readably (plan 26 item 2), keys in their order, 2 spaces per level:
+ * - every object one key per line, however short, so a structure is never hidden in one line and
+ *   two alike items look alike;
+ * - a list of plain numbers, texts, true/false or null on one line when that line fits in `width`
+ *   characters (the editor's width), else one item per line; a list holding objects or lists
+ *   always one item per line. */
+export function formatJson(value: unknown, width = 80): string {
+  const plain = (x: unknown) => x === null || typeof x !== "object";
+  const write = (v: unknown, indent: string, used: number): string => {
+    if (Array.isArray(v)) {
+      if (!v.length) return "[]";
+      if (v.every(plain)) {
+        const line = `[${v.map((x) => JSON.stringify(x) ?? "null").join(", ")}]`;
+        if (used + line.length + 1 <= width) return line;     // + 1: the comma after it
+      }
+      const inner = indent + "  ";
+      return `[\n${v.map((x) => inner + write(x, inner, inner.length)).join(",\n")}\n${indent}]`;
+    }
+    if (v !== null && typeof v === "object") {
+      const entries = Object.entries(v).filter(([, x]) => x !== undefined);
+      if (!entries.length) return "{}";
+      const inner = indent + "  ";
+      return `{\n${entries
+        .map(([k, x]) => {
+          const head = `${inner}${JSON.stringify(k)}: `;
+          return head + write(x, inner, head.length);
+        })
+        .join(",\n")}\n${indent}}`;
+    }
+    return JSON.stringify(v) ?? "null";
+  };
+  return write(value, "", 0);
 }
 
 /** Where the cursor is: the path of the object it is in, and whether a key is being typed. */

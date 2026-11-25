@@ -20,7 +20,8 @@ const EDGE = 40;            // at least this much of the window stays on screen 
 let topZ = 1000;            // the last window touched is in front
 
 function storageKey(id: string): string {
-  return `lbd-floating-${id}`;
+  // "-2": plan 26 opens the JSON windows larger; places kept from before are not used
+  return `lbd-floating-2-${id}`;
 }
 
 function remembered(id: string): Rect | null {
@@ -53,8 +54,8 @@ export function onScreen(r: Rect, view: { w: number; h: number }): Rect {
 function centred(w: number, h: number): Rect {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  const ww = Math.min(w, vw - 32);
-  const hh = Math.min(h, vh - 32);
+  const ww = Math.min(w, Math.round(vw * 0.9), vw - 32);    // at most 90 % of the window
+  const hh = Math.min(h, Math.round(vh * 0.9), vh - 32);
   return { x: Math.round((vw - ww) / 2), y: Math.round((vh - hh) / 2), w: ww, h: hh };
 }
 

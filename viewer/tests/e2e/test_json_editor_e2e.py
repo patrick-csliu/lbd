@@ -144,3 +144,76 @@ def test_suggestions_for_a_style_key_an_rcparams_key_and_a_method(viewer, new_pa
     c.press("End")
     c.press("Control+Space")
     expect(page.locator(".cm-tooltip-autocomplete")).to_contain_text("set_major_formatter")
+
+
+ANNOTATIONS = (
+    '[{"method": "axhspan", "args": [-1, 1], "kwargs": {"label": "G(0) ± 1.0 dB", "alpha": 0.2, "color": "0.5"}},'
+    ' {"method": "axhline", "args": [0], "kwargs": {"color": "C1", "linestyle": "--", "label": "a longer label than the first one has"}}]'
+)
+
+
+def annotations_window(page, figure):
+    section(figure, "Annotations").get_by_role("button", name="Edit as JSON…").click()
+    w = page.get_by_role("dialog", name="Annotations")
+    expect(w).to_be_visible()
+    return w
+
+
+def line_heights(w):
+    return w.locator(".cm-line").evaluate_all("ls => ls.map(l => l.getBoundingClientRect().height)")
+
+
+def test_every_kwargs_on_its_own_lines_and_no_line_wrapped(viewer, new_page):
+    """Plan 26 item 2: objects are always one key per line, long lines scroll sideways."""
+    page, figure = open_figure(viewer, new_page)
+    w = annotations_window(page, figure)
+    type_json(w, ANNOTATIONS)
+    rendered(page, lambda: w.get_by_role("button", name="Apply").click())
+    w.get_by_role("button", name="Close").click()
+    w = annotations_window(page, figure)                  # opened again: the text as written for it
+    text = w.locator(".cm-content").inner_text()
+    lines = text.split("\n")
+    assert sum(1 for l in lines if l.strip() == '"kwargs": {') == 2, text
+    assert not [l for l in lines if re.search(r"\{.*:.*\}", l)], text
+    heights = line_heights(w)
+    assert max(heights) < 1.5 * min(heights), heights      # no line broken in two
+    # a long line scrolls sideways instead
+    type_json(w, '[{"method": "axhline", "kwargs": {"label": "' + "x" * 300 + '"}}]')
+    assert w.locator(".cm-scroller").evaluate("e => e.scrollWidth > e.clientWidth + 100")
+    heights = line_heights(w)
+    assert max(heights) < 1.5 * min(heights), heights
+
+
+def test_the_json_window_opens_about_90_characters_wide(viewer, new_page):
+    page, figure = open_figure(viewer, new_page)
+    w = annotations_window(page, figure)
+    box = w.bounding_box()
+    vw = page.viewport_size["width"]
+    ch = w.locator(".cm-content").evaluate(
+        "e => { const s = document.createElement('span'); s.textContent = 'x'.repeat(100);"
+        " e.appendChild(s); const w = s.getBoundingClientRect().width / 100; s.remove(); return w; }")
+    assert box["width"] >= min(85 * ch, 0.9 * vw) - 2, (box, ch)
+    assert box["width"] <= 0.9 * vw + 1
+
+
+def test_the_page_does_not_grow_while_an_editor_is_open(viewer, new_page):
+    """Plan 26 item 3: the suggestions' container on the body had the editor's height (100 %)."""
+    page, figure = open_figure(viewer, new_page)
+    height = page.viewport_size["height"]
+    for opener, start in ((annotations_window, '[{"m'), (style_window, '{"figure": {"fo')):
+        w = opener(page, figure)
+        assert page.evaluate("document.documentElement.scrollHeight") == height
+        c = w.locator(".cm-content")
+        type_json(c, start)
+        c.press("End")
+        c.press("Control+Space")
+        tip = page.locator(".cm-tooltip-autocomplete")
+        expect(tip).to_be_visible()
+        b = tip.bounding_box()
+        assert b["height"] > 10 and b["y"] >= 0 and b["y"] + b["height"] <= height
+        assert page.evaluate("document.documentElement.scrollHeight") == height
+        c.press("Escape")                                   # the suggestions
+        expect(tip).to_be_hidden()
+        c.press("Escape")                                   # the window: asks (text not applied)
+        w.get_by_role("alert").get_by_role("button", name="Close").click()
+        expect(w).to_be_hidden()

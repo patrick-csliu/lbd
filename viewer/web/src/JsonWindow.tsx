@@ -53,7 +53,8 @@ export function JsonWindow({ id, title, value, check, onApply, onClose, holds, h
   };
   const close = () => (dirty ? setAsking(true) : onClose());
   return (
-    <FloatingWindow id={id} title={title} onClose={close}>
+    // about 90 characters of JSON wide (plan 26 item 2), at most 90 % of the window; resizable
+    <FloatingWindow id={id} title={title} onClose={close} width={800} height={560}>
       {asking && (
         <div className="notice-bar" role="alert">
           <span>This text isn't applied. Close without applying it?</span>

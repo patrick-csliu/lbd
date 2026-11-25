@@ -55,12 +55,45 @@ test("the server's problems are marked at their key, or the nearest one there", 
   assert.equal(lineCol(list, a.from).line, 3);
 });
 
-test("format: two spaces, short lists on one line, keys in their order", () => {
+test("format: every object one key per line, keys in their order (plan 26 item 2)", () => {
   const out = formatJson({ b: [1, 2, 3], a: { c: 1 } });
-  assert.equal(out, '{"b": [1, 2, 3], "a": {"c": 1}}');
-  const long = formatJson({ figure: { axes: { colors: ["#000000", "#0072B2", "#E69F00", "#D55E00", "#56B4E9", "#009E73", "#CC79A7"] } } });
-  assert.match(long, /\n  "figure": \{/);
-  assert.ok(long.split("\n").some((l) => l.includes('"colors": [')));
+  assert.equal(out, '{\n  "b": [1, 2, 3],\n  "a": {\n    "c": 1\n  }\n}');
+  // a short object is never put on one line: two annotations look alike
+  const two = formatJson([
+    { method: "axhspan", args: [0, 1], kwargs: { label: "G(0) ± 1.0 dB", alpha: 0.2, color: "0.5" } },
+    { method: "axvline", kwargs: { x: 3, color: "C1", linestyle: "--", label: "a much longer text than the first" } },
+  ]);
+  const lines = two.split("\n");
+  assert.ok(!lines.some((l) => /\{.*:.*\}/.test(l)), two);
+  assert.equal(lines.filter((l) => l.trim() === '"kwargs": {').length, 2);
+  assert.equal(formatJson({}), "{}");
+  assert.equal(formatJson([]), "[]");
+  assert.equal(formatJson({ a: {} }), '{\n  "a": {}\n}');
+});
+
+test("format: a list of plain numbers or texts on one line only when it fits the width", () => {
+  const colors = ["#000000", "#0072B2", "#E69F00", "#D55E00", "#56B4E9", "#009E73", "#CC79A7"];
+  const wide = formatJson({ figure: { axes: { colors } } }, 120);
+  assert.ok(wide.split("\n").some((l) => l.includes('"colors": ["#000000", "#0072B2"')), wide);
+  const narrow = formatJson({ figure: { axes: { colors } } }, 40);
+  const nl = narrow.split("\n");
+  assert.ok(nl.some((l) => l.trim() === '"colors": ['), narrow);
+  assert.equal(nl.filter((l) => /^\s+"#[0-9A-F]{6}",?$/.test(l)).length, colors.length);
+  assert.ok(nl.every((l) => l.length <= 40), narrow);
+  // a list holding an object or a list is always one item per line
+  assert.ok(formatJson({ a: [[1, 2]] }, 200).includes('"a": [\n'));
+  assert.ok(formatJson({ a: [{ b: 1 }] }, 200).includes('"a": [\n'));
+});
+
+test("format: the text read back is the value given", () => {
+  const values = [
+    { figure: { width_mm: 85, font: { size_pt: 9, family: ["Arial", "sans-serif"] } }, rcparams: { "xtick.major.pad": 3.5 } },
+    [{ mark: "vline", x: 1.5e-9, kwargs: { label: 'say "hi"\n', alpha: null, on: true } }, { args: [-1, 0, 1e300] }],
+    "text", 3, null, true, [], {},
+  ];
+  for (const v of values) {
+    for (const w of [20, 80, 200]) assert.deepEqual(JSON.parse(formatJson(v, w)), v);
+  }
 });
 
 test("where the cursor is: the object's path and whether a key is typed", () => {
