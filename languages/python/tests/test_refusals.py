@@ -284,6 +284,22 @@ def test_a_fixed_scale_at_or_below_0_on_a_log_axis_gets_lbds_note_only(tmp_path)
     assert not [n for n in notes if "non-positive" in n or "matplotlib:" in n], notes
 
 
+def test_a_character_the_font_lacks_is_noted_in_words(tmp_path):
+    """Plan 26, F-1416: which character, in which text, and what to do; not matplotlib's raw note."""
+    d = lbd.Dataset()
+    d.add_axis("f", np.linspace(4.995e9, 5.005e9, 21), unit="Hz")
+    d.add_value("v", np.linspace(1, 2, 21), axes="f", unit="V")
+    style = lp.load_style({"figure": {"font": {"family": "cmr10"}}})           # shipped with matplotlib
+    spec = {"kind": "curve", "ticks": {"x": {"at": [4.996e9, 5e9, 5.004e9], "labels": ["a", "f₀", "b"]}}}
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        viewer(tmp_path, d, spec, style)
+    notes = [str(w.message) for w in caught]
+    assert ("The font cmr10 has no '₀' (in the text 'f₀'), so it is drawn as an empty box: write it as math "
+            "text between $ signs (e.g. $f_0$), or choose a font that has it") in notes, notes
+    assert not [n for n in notes if n.startswith("matplotlib: Glyph")], notes
+
+
 def test_the_ticks_note_gives_the_range_with_its_unit(tmp_path):
     notes = _notes(tmp_path, mock_values.one_value(True), {"kind": "curve", "x": "frequency", "ticks": {"x": [1, 2]}})
     assert any("typed ticks are outside the range shown (6.99 … 7.01 GHz)" in n for n in notes), notes

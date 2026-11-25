@@ -2586,9 +2586,10 @@ def render_dataset(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], style: Styl
         spec = figure_spec(d, spec)
     resolved = resolve_spec(d, spec, warn_unused=warn_unused)
     meta = metadata(fmt, d, creator)
-    with RENDER_LOCK, _drawing(), _matplotlib_notes(), _from_matplotlib_as_render_error():
+    with RENDER_LOCK, _drawing(), _matplotlib_notes() as notes, _from_matplotlib_as_render_error():
         with matplotlib.rc_context(style.to_rcparams()):
             fig, ax = build_figure(d, resolved, style, saved_view=saved_view)
+            notes.figure = fig
             shown = shown_axes(getattr(fig, "_lbd_model", None))
             if shown:
                 resolved = {**resolved, "shown": shown}
@@ -2627,6 +2628,22 @@ class _matplotlib_notes:
     in LBD's words (MATPLOTLIB_NOTES; others as "matplotlib: …"), each once, and none that repeats
     a note of LBD's own (a log scale with values at or below 0). Other warnings pass unchanged."""
 
+    figure = None                                        # the figure drawn, when known: its texts are named
+
+    def _missing_glyph(self, text: str) -> Optional[str]:
+        """matplotlib's "Glyph 8320 (…) missing from font(s) Arial." in LBD's words: which
+        character, in which text, and what to do (F-1416)."""
+        m = re.match(r"Glyph (\d+) \(.*\) missing from font\(s\) (.+?)\.?$", text)
+        if not m:
+            return None
+        char, font = chr(int(m.group(1))), m.group(2)
+        from matplotlib.text import Text
+
+        texts = [t.get_text() for t in self.figure.findobj(Text)] if self.figure is not None else []
+        where = next((f" (in the text {t!r})" for t in texts if char in t), "")
+        return (f"The font {font} has no {char!r}{where}, so it is drawn as an empty box: write it as math text "
+                "between $ signs (e.g. $f_0$), or choose a font that has it")
+
     def __enter__(self):
         self._catch = warnings.catch_warnings(record=True)
         self.caught = self._catch.__enter__()
@@ -2643,7 +2660,8 @@ class _matplotlib_notes:
             if w.category is not UserWarning:
                 warnings.warn_explicit(w.message, w.category, w.filename, w.lineno)
                 continue
-            note = next((n for start, n in MATPLOTLIB_NOTES if text.startswith(start)), f"matplotlib: {text}")
+            note = next((n for start, n in MATPLOTLIB_NOTES if text.startswith(start)), None) \
+                or self._missing_glyph(text) or f"matplotlib: {text}"
             if note.startswith("an axis uses a log scale") and any("log scale" in o for o in own):
                 continue                                 # LBD's note said it, naming the axis (F-211, F-1415)
             if note not in said:
