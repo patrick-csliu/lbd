@@ -882,6 +882,50 @@ export function initToken(): string {
 
 let token = "";
 
+/** The session token: the pages of one viewer session in this browser find each other by it (pages.ts). */
+export function sessionToken(): string {
+  return token;
+}
+
+// ---- requests waiting for a connection (F-1800) ------------------------------------------------
+// A browser opens at most six connections to the viewer, shared by all its tabs. When they are all
+// busy, every request waits, with nothing on screen saying why. A request still waiting after 5 s
+// asks the viewer for a quick answer (/api/ping); if that doesn't come within 3 s either, the
+// requests are waiting for a connection, and the page says so (at most every 30 s).
+const SLOW_REQUEST_MS = 5000;
+const PING_WAIT_MS = 3000;
+export const TOO_MANY_PAGES =
+  "Too many viewer pages are open in this browser: their requests wait for each other (a browser allows six " +
+  "connections to the viewer). Close some of them.";
+let onWaiting: ((text: string) => void) | null = null;
+let checkingWait = false;
+let saidWaiting = 0;
+
+/** Tell `listener` when requests wait for a free connection (App shows it). */
+export function onRequestsWaiting(listener: ((text: string) => void) | null) {
+  onWaiting = listener;
+}
+
+async function checkConnections() {
+  if (checkingWait || Date.now() - saidWaiting < 30_000) return;
+  checkingWait = true;
+  try {
+    const answered = await Promise.race([
+      fetch("/api/ping", { headers: { "X-LBD-Token": token } }).then(() => true, () => true), // failed: not this (F-2003)
+      new Promise<boolean>((resolve) => window.setTimeout(() => resolve(false), PING_WAIT_MS)),
+    ]);
+    if (!answered && onWaiting) {
+      saidWaiting = Date.now();
+      onWaiting(TOO_MANY_PAGES);
+    }
+  } finally {
+    checkingWait = false;
+  }
+}
+
+/** The long polls wait on purpose; every other request is watched. */
+const waitsOnPurpose = (path: string) => path === "/api/pages/poll" || /^\/api\/pages\/[^/]+\/next$/.test(path);
+
 export class ApiError extends Error {
   /** `ask`: reading this needs more than the free memory (server memory.need, 20.7/20.9): the page
    *  asks "Try anyway" (the same request again after permitOnce) or "Cancel" */
@@ -912,12 +956,18 @@ async function call<T>(method: string, path: string, body?: unknown, params?: Re
 /** A request whose answer isn't JSON (e.g. a picture); errors are thrown as ApiError like call(). */
 async function send(method: string, path: string, body?: unknown, params?: Record<string, string>, signal?: AbortSignal, headers?: Record<string, string>): Promise<Response> {
   const qs = params ? "?" + new URLSearchParams(params).toString() : "";
-  const r = await fetch(path + qs, {
-    method,
-    headers: { "X-LBD-Token": token, ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...headers },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-    signal,
-  });
+  const slow = waitsOnPurpose(path) ? 0 : window.setTimeout(checkConnections, SLOW_REQUEST_MS);
+  let r: Response;
+  try {
+    r = await fetch(path + qs, {
+      method,
+      headers: { "X-LBD-Token": token, ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...headers },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal,
+    });
+  } finally {
+    window.clearTimeout(slow);
+  }
   if (!r.ok) {
     let msg = `${r.status} ${r.statusText}`;
     let ask: { need: number; free: number } | undefined;
@@ -1463,6 +1513,13 @@ export const api = {
     });
     return "kind" in r ? (r as PageCommand) : null;
   },
+  /** One long poll for all the pages of this browser (pages.ts, F-1800): page id -> the id of the
+   *  last command it handled. Answers each page's first command not handled yet, and the pages the
+   *  viewer doesn't know (they register again). */
+  pagesPoll: (pages: { [page: string]: number }, wait = 25, signal?: AbortSignal) =>
+    send("POST", "/api/pages/poll", { pages, wait }, undefined, signal).then(
+      (r) => r.json() as Promise<{ commands: { [page: string]: PageCommand }; gone: string[] }>,
+    ),
   pageAck: (page: string, command: number) => call<AckResult>("POST", `/api/pages/${page}/ack/${command}`),
   /** Open a file in this page: `owner` is set if another page has it open (then don't open it). */
   acquire: (page: string, path: string) => call<{ path: string; owner?: number }>("POST", `/api/pages/${page}/acquire`, { path }),

@@ -230,3 +230,24 @@ def test_open_data_in_setting(api):
     assert api.put("/api/settings", json={"open_data_in": "figure"}).json()["open_data_in"] == "figure"
     r = api.put("/api/settings", json={"open_data_in": "library"})
     assert r.status_code == 400 and "explore, figure" in r.json()["detail"]
+
+
+def test_one_poll_for_all_the_pages_of_a_browser(api, data_dir):
+    """F-1800: a browser opens at most six connections to the viewer; its pages share one poll."""
+    one, _ = new_page(api)
+    two, _ = new_page(api)
+    for p in (one, two):
+        drain(api, p)
+    a = str(data_dir / "curve.lbd")
+    api.post(f"/api/pages/{two}/acquire", json={"path": a}).raise_for_status()
+    for p in (one, two):
+        drain(api, p)
+    api.post("/api/pages/show", json={"path": a}).raise_for_status()
+    gone = "no-such-page"
+    r = api.post("/api/pages/poll", json={"pages": {one: api.last.get(one, 0), two: api.last.get(two, 0), gone: 0},
+                                          "wait": 5}).json()
+    assert list(r["commands"]) == [two] and r["commands"][two]["kind"] == "show"
+    assert r["gone"] == [gone]                               # that tab registers again
+    after = {one: api.last.get(one, 0), two: r["commands"][two]["id"]}
+    assert api.post("/api/pages/poll", json={"pages": after, "wait": 0}).json() == {"commands": {}, "gone": []}
+    assert {p["page"] for p in api.get("/api/pages").json()["pages"]} == {one, two}

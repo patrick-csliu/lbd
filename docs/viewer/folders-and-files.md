@@ -218,6 +218,12 @@ If your browser blocks the new tab, allow pop-ups for the viewer's address
 Changes reach every page: a renamed or deleted file updates the page that has it open, and
 added or removed folders and changed style presets show in every page.
 
+**How many pages.** A browser opens at most six connections to the viewer, shared by all its
+tabs. The pages of one browser share a single connection to hear the viewer's news, so many pages
+can be open and each still answers at once. If requests wait for a free connection anyway (a
+browser that can't share it, or a lot going on at once), the page says *Too many viewer pages are
+open in this browser*: close some of them.
+
 A page that was asleep for a while (a closed laptop) registers again when it wakes up. Its
 tabs stay, except files another page opened meanwhile: they show 🔒 *now open in Page N*.
 

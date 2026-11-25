@@ -7,7 +7,7 @@ import { DEFAULT_MEASUREMENTS, MeasurementsContext, notifyInBackground } from ".
 import { onFinished } from "./watch";
 import { OpenInFigureDialog } from "./OpenInFigure";
 import type { Handover } from "./OpenInFigure";
-import { api, ApiError, AppState, baseName, fileKind, isLive, LibraryQuery, LIVE_FIGURE_TIP, liveFigureMessage, OpenDataIn, SidebarScope, OpenFilesIn, PageCommand, PageEntry, PlotSpec, TabState, Theme, viewerUrl, Workspace } from "./api";
+import { api, ApiError, AppState, onRequestsWaiting, baseName, fileKind, isLive, LibraryQuery, LIVE_FIGURE_TIP, liveFigureMessage, OpenDataIn, SidebarScope, OpenFilesIn, PageCommand, PageEntry, PlotSpec, TabState, Theme, viewerUrl, Workspace } from "./api";
 import FilesSidebar from "./FilesSidebar";
 import { lastSection, SECTIONS, SettingsDialog, SettingsSection } from "./SettingsDialog";
 import { UpdateReminder } from "./Updates";
@@ -312,6 +312,12 @@ function Shell() {
     const id = window.setInterval(beat, 10_000);
     return () => window.clearInterval(id);
   }, []);
+
+  // Requests waiting for a free connection to the viewer (F-1800): say why everything waits.
+  useEffect(() => {
+    onRequestsWaiting((text) => toast(text, "warning"));
+    return () => onRequestsWaiting(null);
+  }, [toast]);
 
   // ---- tabs (rule 1: a file is open in one page only, so opening asks the viewer first) --------
 

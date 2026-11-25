@@ -34,7 +34,7 @@ from fastapi import Body, FastAPI, HTTPException, Query, Request  # noqa: E402
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 from starlette.concurrency import run_in_threadpool  # noqa: E402
-from pydantic import BaseModel, ConfigDict, model_validator  # noqa: E402
+from pydantic import BaseModel, ConfigDict, Field, model_validator  # noqa: E402
 
 import lbd  # noqa: E402
 from lbd.plot import render as rnd  # noqa: E402
@@ -526,6 +526,13 @@ class TransferBody(_Body):
 
 class PageBody(_Body):
     page: str
+
+
+class PollBody(_Body):
+    """One long poll for all the pages of a browser (F-1800): page id -> the id of the last
+    command it handled."""
+    pages: Dict[str, int]
+    wait: float = Field(25.0, ge=0, le=30)
 
 
 class CancelBody(_Body):
@@ -2832,6 +2839,25 @@ def create_app(state: AppState) -> FastAPI:
         if command is None:
             return {}
         return {"id": command.id, "kind": command.kind, "data": command.data}
+
+    @app.post("/api/pages/poll")
+    async def pages_poll(request: Request, body: PollBody):
+        """The long poll of a browser's pages (pages.ts: one page polls for all the pages of its
+        browser, which opens at most six connections to the viewer, F-1800): {"commands": {page
+        id: its first unconfirmed command}, "gone": [pages the viewer doesn't know: they register
+        again]}, as soon as a page has a command, or after `wait` seconds. A newer poll of the
+        same pages ends this one at once (a page joined). If the connection drops, every page in
+        it is offline and gone unless polled again soon (pages.py)."""
+        polls, gone = await run_in_threadpool(state.pages.start_polls, body.pages)
+        waiting = asyncio.ensure_future(run_in_threadpool(state.pages.wait_for_commands, polls, body.wait))
+        while not waiting.done():
+            await asyncio.wait({waiting}, timeout=0.5)
+            if not waiting.done() and await request.is_disconnected():
+                for page_id, poll in polls.items():
+                    state.pages.connection_lost(page_id, poll)     # ends the wait at once
+        commands, more = await waiting
+        return {"commands": {p: {"id": c.id, "kind": c.kind, "data": c.data} for p, c in commands.items()},
+                "gone": gone + more}
 
     @app.post("/api/pages/{page_id}/ack/{command_id}")
     def page_ack(page_id: str, command_id: int):

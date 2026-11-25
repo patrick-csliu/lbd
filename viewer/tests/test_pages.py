@@ -504,3 +504,65 @@ def test_a_file_that_started_moving_before_the_ack_is_busy(pages, clock):
     pages.acquire(one.id, "1.lbd")                             # ...but Page 1 opened it meanwhile
     pages.start_transfer(one.id, ["1.lbd"], {}, None)          # and started moving it
     assert pages.ack(two.id, offer.delivery.command_id) == {"granted": [], "elsewhere": {}, "busy": ["1.lbd"]}
+
+
+# ---- one long poll for all the pages of a browser (F-1800) -------------------------------------
+
+
+def test_one_poll_for_several_pages_keeps_them_all_alive(pages, clock):
+    one, two = pages.register(), pages.register()
+    polls, gone = pages.start_polls({one.id: 0, two.id: 0})
+    assert set(polls) == {one.id, two.id} and gone == []
+    assert [p.number for p in pages.live_pages()] == [1, 2]     # both listen: offered to the others
+    clock.now = 39
+    pages.start_polls({one.id: 0, two.id: 0})
+    clock.now = 70
+    assert [p.number for p in pages.live_pages()] == [1, 2]     # each poll counts for every page in it
+
+
+def test_one_poll_answers_each_page_its_first_command(pages):
+    one, two, three = listening(pages), listening(pages), listening(pages)
+    for p in (one, two, three):
+        drain(pages, p)
+    pages.acquire(two.id, "b.lbd")
+    for p in (one, two, three):
+        drain(pages, p)
+    pages.show("b.lbd")                                          # only Page 2 has something
+    polls, _ = pages.start_polls({one.id: 0, two.id: 0, three.id: 0})
+    commands, gone = pages.wait_for_commands(polls, timeout=5)
+    assert list(commands) == [two.id] and commands[two.id].kind == "show" and gone == []
+    # the next poll confirms it (after): nothing more for anyone, it returns after its timeout
+    polls, _ = pages.start_polls({one.id: 0, two.id: commands[two.id].id, three.id: 0})
+    assert pages.wait_for_commands(polls, timeout=0.01) == ({}, [])
+
+
+def test_one_poll_names_the_pages_that_are_gone(pages, clock):
+    one, two = listening(pages), listening(pages)
+    pages.bye(two.id)
+    polls, gone = pages.start_polls({one.id: 0, two.id: 0})
+    assert list(polls) == [one.id] and gone == [two.id]        # that tab registers again
+    pages.bye(one.id)
+    assert pages.wait_for_commands(polls, timeout=5) == ({}, [one.id])   # at once, not after 5 s
+
+
+def test_a_newer_poll_of_the_same_pages_ends_the_older_one(pages):
+    import time as real
+
+    one, two = listening(pages), listening(pages)
+    drain(pages, one), drain(pages, two)
+    old, _ = pages.start_polls({one.id: 0})
+    pages.start_polls({one.id: 0, two.id: 0})                    # a page joined: polled anew, together
+    started = real.monotonic()
+    assert pages.wait_for_commands(old, timeout=5) == ({}, [])
+    assert real.monotonic() - started < 1
+
+
+def test_a_dropped_poll_takes_all_its_pages_offline(pages, clock):
+    one, two = pages.register(), pages.register()
+    polls, _ = pages.start_polls({one.id: 0, two.id: 0})
+    for page_id, poll in polls.items():
+        pages.connection_lost(page_id, poll)                     # the browser was closed
+    assert pages.live_pages() == []
+    clock.now = pages.offline_grace + 1
+    pages.expire()
+    assert pages.pages == {}
