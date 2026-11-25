@@ -597,6 +597,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   ("unknown style setting(s) 'future_section'") although the figure drew it with a note. Such a
   setting is now saved again as it is (and ignored, as the figure does); any other unknown setting
   is still refused.
+- **A change made while Save view is still writing is kept** (F-1400): when the save answered, the
+  page showed the saved view again and dropped the newer change without a word. It now stays, over
+  the view just saved, and the View line says *changed*.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

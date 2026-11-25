@@ -6,7 +6,7 @@ import type { Annotation, Placing } from "./AnnotationsSection";
 import { FigureControls, ViewLine } from "./FigureControls";
 import { StyleDiffers } from "./StyleCommon";
 import { MemoryAsk, memoryAsk, MemoryQuestion } from "./MemoryQuestion";
-import { changesAnything, leftOut, NO_CHANGES, PLOT_OWN_KEYS, redo, same, shownSpec, step, styleChanges, styleWith, undo, withPatch } from "./figureState";
+import { changesAnything, leftOut, NO_CHANGES, PLOT_OWN_KEYS, rebase, redo, same, shownSpec, step, styleChanges, styleWith, undo, withPatch } from "./figureState";
 import type { Changes, History } from "./figureState";
 import { setAt } from "./styleLayers";
 import type { Json as LayerJson, JsonObject as LayerJsonObject } from "./styleLayers";
@@ -546,6 +546,7 @@ export default function FileView(props: Props) {
     saving.current = true;
     setSavingNow(true);
     try {
+      const sent = changes;
       const updated = await api.saveFilePlot(path, {
         spec: savedNow,
         style: isEmptyObject(wholeStyle) ? null : wholeStyle,
@@ -555,7 +556,15 @@ export default function FileView(props: Props) {
         ...(changes.preset ? { style_from: "computer" as const } : {}),
       });
       setInfo(updated);
-      restart();
+      // a change made while the save was writing stays, over the view just saved (F-1400)
+      const now = unsavedRef.current;
+      if (now === sent) restart();
+      else
+        restart({
+          spec: rebase(savedSpec, sent.spec, now.spec, (updated.plot ?? {}) as Record<string, unknown>),
+          preset: now.preset !== sent.preset ? now.preset : null,
+          override: same(now.override, sent.override) ? {} : styleChanges((updated.style ?? {}) as JsonObject, styleWith(savedStyle, now.override)),
+        });
       toast("Saved this view into the file. It opens like this from now on, on any computer.");
     } catch (e) {
       if (e instanceof ApiError && e.status === 409 && e.message.includes("changed since you opened it")) {

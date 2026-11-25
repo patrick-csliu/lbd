@@ -232,6 +232,20 @@ export function withPatch(
   return next;
 }
 
+/**
+ * The changes made while Save view was writing, over the view it saved (F-1400): `sent` are the
+ * changes that were saved (over `oldSaved`), `now` the changes when the save answered; the result
+ * holds what changed since the click, over `newSaved` (the file's new saved view).
+ */
+export function rebase(oldSaved: Record<string, unknown>, sent: Record<string, unknown>, now: Record<string, unknown>, newSaved: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const k of new Set([...Object.keys(sent), ...Object.keys(now)])) {
+    if (same(sent[k], now[k])) continue;                     // saved as it is now
+    out[k] = k in now ? now[k] : oldSaved[k] ?? null;        // changed, or taken back (Undo) since
+  }
+  return tidy(newSaved, out);
+}
+
 /** Undo and redo over the whole state (20a §6): a list of states and where the page is in it. */
 export interface History<T> {
   past: T[];

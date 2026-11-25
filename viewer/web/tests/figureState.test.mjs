@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { changesAnything, leftOut, NO_CHANGES, redo, REMOVED, same, shownSpec, specWith, step, styleChanges, styleWith, tidy, undo, withPatch } from "../src/figureState.ts";
+import { changesAnything, leftOut, NO_CHANGES, rebase, redo, REMOVED, same, shownSpec, specWith, step, styleChanges, styleWith, tidy, undo, withPatch } from "../src/figureState.ts";
 
 test("a change replaces a saved setting, null removes it", () => {
   const saved = { kind: "curve", x_label: "Saved", title: "T" };
@@ -109,6 +109,16 @@ test("a choice changed and set back gives the saved view again (F-1404)", () => 
   assert.deepEqual([...c.auto].sort(), ["index", "y"]);
   c = withPatch(map, c, { x: "freq", y: undefined, series: undefined }, live);
   assert.deepEqual(c.spec, {});
+});
+
+test("a change made while Save view was writing stays, over the view saved (F-1400)", () => {
+  const old = { kind: "curve", title: "A" };
+  const sent = { title: "B" };
+  const saved = { kind: "curve", title: "B" };
+  assert.deepEqual(rebase(old, sent, { title: "C" }, saved), { title: "C" });
+  assert.deepEqual(rebase(old, sent, { title: "B", x_scale: "log" }, saved), { x_scale: "log" });
+  assert.deepEqual(rebase(old, sent, {}, saved), { title: "A" });             // taken back meanwhile
+  assert.deepEqual(rebase(old, sent, sent, saved), {});
 });
 
 test("a setting cleared by hand stays cleared when the choices come back", () => {
