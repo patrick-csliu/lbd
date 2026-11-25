@@ -187,6 +187,8 @@ function Shell() {
   // Explore tabs: a file shown in Explore. They don't own their file (Explore never writes to it),
   // so unlike Figure tabs they need no agreement from the other pages.
   const [exploreTabs, setExploreTabs] = useState<Tab[]>([]);
+  const exploreTabsRef = useRef(exploreTabs); // for the viewer's messages, which come at any time
+  exploreTabsRef.current = exploreTabs;
   const [exploreActive, setExploreActive] = useState<string | null>(null);
   const [exploreMenu, setExploreMenu] = useState<{ x: number; y: number; path: string } | null>(null);
   // Explore: each open file's title (its tab shows it; the file name is in the tooltip), and the list of all tabs
@@ -721,10 +723,13 @@ function Shell() {
         }
         case "event":
           if (data.event === "renamed") fileRenamed(data.old as string, data.new as string);
-          else if (data.event === "trashed" && tabsRef.current.some((t) => t.path === data.path)) {
-            closeExplore([data.path as string]);
-            dropTabs([data.path as string]);
-            toast(`${baseName(data.path as string)} was moved to the Recycle Bin / Trash; its tab was closed.`);
+          else if (data.event === "trashed") {
+            // its Figure tab and its Explore tab alike (F-2002: an Explore tab stayed open)
+            const path = data.path as string;
+            const open = tabsRef.current.some((t) => t.path === path) || exploreTabsRef.current.some((t) => t.path === path);
+            closeExplore([path]);
+            dropTabs([path]);
+            if (open) toast(`${baseName(path)} was moved to the Recycle Bin / Trash; its tab was closed.`);
           } else if (data.event === "roots_changed" || data.event === "settings_changed") await refreshState();
           else if (data.event === "styles_changed") {
             await refreshState();

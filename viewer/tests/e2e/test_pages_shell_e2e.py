@@ -5,7 +5,7 @@ import re
 import time
 
 import httpx
-from pageui import open_file, section, tab, toast, type_json
+from pageui import open_file, row, section, tab, toast, type_json
 from playwright.sync_api import expect
 
 
@@ -59,6 +59,20 @@ def test_a_rename_after_a_label_change_keeps_the_unsaved_settings(viewer, new_pa
     time.sleep(2.5)                                        # its check for changed files has run
     expect(shown(one).get_by_label("Title")).to_have_value("Kept title")
     expect(toast(one, "unsaved plot settings were dropped")).to_have_count(0)
+
+
+def test_a_file_recycled_from_another_page_closes_its_explore_tab_here(viewer, new_page):
+    """F-2002: only Figure tabs of a recycled file were closed; an Explore tab of it stayed, with
+    no note."""
+    one = new_page()
+    two = new_page("Explore")
+    row(two, "b.lbd").dblclick()
+    explore_tab = two.locator("main:not([hidden]) .tab")
+    expect(explore_tab).to_have_count(1)
+    call(viewer, "POST", "/api/file/trash", json={"path": viewer.path("b.lbd")})
+    expect(explore_tab).to_have_count(0)
+    expect(toast(two, "b.lbd was moved to the Recycle Bin / Trash; its tab was closed.")).to_be_visible()
+    expect(toast(one, "its tab was closed")).to_have_count(0)    # a page without it: nothing to say
 
 
 def test_a_rename_from_another_page_keeps_the_open_json_window_and_undo(viewer, new_page):
