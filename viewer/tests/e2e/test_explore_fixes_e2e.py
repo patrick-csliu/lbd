@@ -77,6 +77,28 @@ def test_the_colour_histogram_follows_processing(viewer, cfg, new_page):
     assert hist[-1].json()["highest"] < 50                     # the numbers shown, not the stored 100 … 147
 
 
+def test_duplicate_on_one_panel_keeps_a_zoom_made_after_an_operation(one, new_page):
+    """F-1513: Duplicate wasn't offered on a single panel; the copy dropped a zoom made after an
+    operation (it was checked against the stored data's range)."""
+    from test_explore_shown_range_e2e import add_operation
+
+    page = new_page("Explore")
+    frames(page, lambda: row(page, "one.lbd").dblclick())
+    after = add_operation(page, "FFT")
+    page.mouse.move(*at(page, after, sum(after["xlim"]) / 2, sum(after["ylim"]) / 2))
+    zoomed = frames(page, lambda: page.mouse.wheel(0, -500))
+    explore(page).get_by_role("button", name="Panel menu").click()
+    item = page.get_by_role("menuitem", name="Duplicate panel")
+    expect(item).to_be_enabled()
+    pictures = []
+    page.on("response", lambda r: pictures.append(json.loads(r.headers["x-lbd-frame"])) if r.url.endswith("/render") and r.ok else None)
+    item.click()
+    expect(explore(page).locator(".panel")).to_have_count(2)
+    page.wait_for_timeout(2000)
+    assert any(m["xlim"] == pytest.approx(zoomed["xlim"]) for m in pictures)
+    assert all(m["xlim"] == pytest.approx(zoomed["xlim"]) for m in pictures[-2:])
+
+
 def test_the_setting_doesnt_flip_an_open_panels_follow(one, viewer, new_page):
     """F-1712: "When the data changes → Keep the view" switched every open panel's Follow the data
     off at once; the setting is for new panels."""

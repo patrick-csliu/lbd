@@ -95,6 +95,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   takes Follow the data from the setting when it is made, as the setting says ("how a new panel
   starts"); open panels can draw again when **Size of points** changes (`setPointSize`, called by
   the page shell).
+- **Duplicate panel is offered on a single panel too** (F-1513), in its ⋯ menu; the copy keeps a
+  zoom made after an operation.
 
 **Changes to how things behave** (read these when upgrading)
 

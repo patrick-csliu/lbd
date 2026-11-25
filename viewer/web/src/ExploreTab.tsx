@@ -1288,7 +1288,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
                       onUserView={(v) => onUserView(p.id, v)}
                       dataItems={() => dataItems(p.id)}
                       onOpenInFigure={openFigure}
-                      panelItems={several ? () => panelEntries(i) : undefined}
+                      panelItems={() => panelEntries(i)}
                       title={
                         <div
                           className="panel-title"
