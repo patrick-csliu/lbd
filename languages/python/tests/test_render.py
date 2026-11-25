@@ -203,6 +203,42 @@ def test_another_plot_kind_takes_only_the_kind_free_settings_of_the_saved_view()
     assert resolve_spec(d, {"kind": "scatter"})["x"] == "I"
 
 
+def test_other_values_keep_the_saved_labels_and_marks_another_horizontal_axis_leaves_them_out():
+    """Plan 26, decision 1 b (the same rule as the Figure page): values are the same plot, compared
+    as a set; another horizontal axis is another plot, so what was made for the old one is left
+    out (F-1403). Another plot type keeps the saved options (F-1412)."""
+    d = sweep()
+    d.plot = {"kind": "curve", "values": ["T"], "x": "freq", "series": "power", "title": "Saved",
+              "y_label": "Mine", "limits": {"x": [1, 2]}, "ticks": {"x": [1.5]},
+              "annotations": [{"mark": "vline", "x": 1.5}], "options": {"points": True}}
+    w = quiet()
+    try:
+        same = resolve_spec(d, {"values": ["T"]})
+        other_x = resolve_spec(d, {"x": "power"})
+        auto_x = dict(d.plot)
+        del auto_x["x"]
+        d.plot = auto_x                                   # no x saved: the one it draws by itself
+        other_auto = resolve_spec(d, {"x": "power"})
+        same_auto = resolve_spec(d, {"x": resolve_spec(d, {})["x"]})
+        d.plot = {**auto_x, "kind": "heatmap"}
+        other_kind = resolve_spec(d, {"kind": "curve"})
+    finally:
+        w.__exit__(None, None, None)
+    assert same["limits"] == {"x": [1, 2]} and same["annotations"] and same["y_label"] == "Mine"
+    for r in (other_x, other_auto):
+        assert r["title"] == "Saved" and r["series"] == "freq"
+        assert not {"y_label", "limits", "ticks", "annotations"} & set(r)
+    assert same_auto["limits"] == {"x": [1, 2]}
+    assert other_kind["options"] == {"points": True} and other_kind["title"] == "Saved"
+
+
+def test_values_in_another_order_are_the_saved_values():
+    d = sweep()
+    d.plot = {"kind": "curve", "values": ["T", "S21"], "x": "freq", "index": {"power": 99}}
+    with pytest.warns(RenderWarning, match="out of range"):    # a fault of the saved view: said
+        resolve_spec(d, {"values": ["S21", "T"]})
+
+
 def test_a_saved_value_that_cant_make_the_new_kind_is_left_out_quietly():
     d = sweep()
     d.plot = {"kind": "scalar", "values": ["Q"]}

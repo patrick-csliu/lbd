@@ -195,11 +195,26 @@ deviation with error bars, a histogram).
 
 ## What happens when you change the plot type
 
-A file's saved view was made for one plot type. When you choose another type, the values,
-complex mode, log scales and title carry over. The axes, series, colours, slider positions,
-axis labels and annotations belong to the saved plot, so they start from the new type's
-defaults. Likewise, when you choose other values, a saved setting that doesn't fit them is left
-out. Neither gives a note: the saved view isn't wrong.
+A file's saved view was made for one plot: its plot type and its horizontal axis. Only
+**another plot type** or **another horizontal axis** is another plot:
+
+- The values, complex mode, log scales, title and each type's own options (Display) carry over.
+- The saved axis, colour bar and right labels, annotations, limits, ticks and curve looks were
+  made for the saved plot: they are left out, and a note under the figure names them ("The saved
+  vertical label, annotations are for another plot: not shown"). With another plot type the saved
+  axes, series, colours and slider positions are left out too: they start from the new type's
+  defaults.
+- Choose the saved type or axis again and everything comes back: a choice set back gives the
+  saved view again (the View line says *saved in the file*, not *changed*).
+
+**Other values are the same plot.** Ticking or unticking a value keeps the saved title, labels and
+annotations; the same values in another order are the saved values. **Another complex mode**
+(e.g. Phase instead of Magnitude (dB)) leaves out the saved vertical, right and colour limits and
+ticks, which mean something else there, with a note; back in the saved mode they are used again.
+
+**Save view** on another plot asks first and names what the file loses ("The saved vertical label,
+annotations will be removed from the file"). `lbd.plot.plot` follows the same rule, so a script
+and the viewer draw the same figure.
 
 ## Notes and errors under the figure
 

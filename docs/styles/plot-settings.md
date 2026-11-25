@@ -151,8 +151,17 @@ Rules:
   something that no longer exists, that part is ignored with a warning and the default is used,
   so the file still opens.
 
-LBD Viewer shows warnings as notes under the figure. It doesn't report settings that don't apply
-to the chosen plot type, because it keeps them while you switch between types.
+- **Another plot leaves out what was made for the saved one.** When `kind` or `x` differs from
+  the saved view's (another plot type or another horizontal axis), the saved `x_label`, `y_label`,
+  `z_label`, `right_label`, `annotations`, `limits`, `ticks` and `curves` are not used; with another
+  `kind` its axes, `series`, `color`, `index`, `all` and `right` are not used either. `values`,
+  `complex`, the scales, `title` and `options` carry over. Other `values` are the same plot (in
+  any order). This is quiet: the saved view isn't wrong.
+
+LBD Viewer shows warnings as notes under the figure, and says which saved settings it leaves out
+for another plot ([What happens when you change the plot type](../viewer/plotting.md#what-happens-when-you-change-the-plot-type)).
+It doesn't report a plot type's `options` that don't apply to the chosen type, because it keeps
+them while you switch between types.
 
 
 ## Limits

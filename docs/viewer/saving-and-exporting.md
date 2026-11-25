@@ -17,7 +17,9 @@ shown inside the `.lbd` file, replacing the saved view:
 - the file's own style settings as shown (a setting you cleared is removed);
 - the preset, saved whole ([the style inside a data file](../styles/files-and-export.md#the-style-inside-a-data-file)).
 
-Saving over a saved view of another plot (other values or plot type) asks first.
+Saving over a saved view of another plot (another plot type or horizontal axis) asks first, and
+names the saved settings the file loses (labels, annotations, limits made for that plot). Other
+values are the same plot: saving them keeps the saved title, labels and annotations.
 
 **Save view** waits until the figure shows your last change (*Wait for the figure*), and is greyed
 out while a change can't be drawn (undo it or change the setting first), so what is saved is what

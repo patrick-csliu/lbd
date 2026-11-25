@@ -6,7 +6,7 @@ import type { Annotation, Placing } from "./AnnotationsSection";
 import { FigureControls, ViewLine } from "./FigureControls";
 import { StyleDiffers } from "./StyleCommon";
 import { MemoryAsk, memoryAsk, MemoryQuestion } from "./MemoryQuestion";
-import { changesAnything, NO_CHANGES, redo, same, specWith, step, styleChanges, styleWith, undo } from "./figureState";
+import { changesAnything, leftOut, NO_CHANGES, PLOT_OWN_KEYS, redo, same, shownSpec, step, styleChanges, styleWith, undo, withPatch } from "./figureState";
 import type { Changes, History } from "./figureState";
 import { setAt } from "./styleLayers";
 import type { Json as LayerJson, JsonObject as LayerJsonObject } from "./styleLayers";
@@ -20,7 +20,7 @@ import { useToast } from "./toast";
 import { copyPath } from "./fileActions";
 import { Icon } from "./icons";
 import { useDiskVersion } from "./watch";
-import { forAnotherPlot, inPageWords } from "./pageWords";
+import { forAnotherComplexMode, forAnotherPlot, inPageWords } from "./pageWords";
 import { openCalibration, printLabel, usePrintScale } from "./printScale";
 import { useSteps } from "./SliceSteps";
 import { PathLine } from "./PathLine";
@@ -235,20 +235,18 @@ export default function FileView(props: Props) {
   // ---- what is shown: the saved view with the changes over it, sent whole (20a §7.2)
   const savedSpec = (info?.plot ?? {}) as Record<string, unknown>;
   const savedStyle = (info?.style ?? {}) as JsonObject;
-  // Another plot than the saved one (other values or plot type): the saved labels, annotations,
-  // limits and curve looks were made for that one, so they are left out (and the notes say so).
-  // (A saved view that leaves the kind or values automatic isn't another plot for naming them.)
-  const savedKind = savedSpec.kind && savedSpec.kind !== "auto" ? savedSpec.kind : undefined;
-  const otherPlot =
-    !!info?.plot &&
-    ((savedKind !== undefined && changes.spec.kind !== undefined && changes.spec.kind !== null && changes.spec.kind !== savedKind) ||
-      (Array.isArray(savedSpec.values) && Array.isArray(changes.spec.values) && !same(changes.spec.values, savedSpec.values)));
-  const forThatPlot = otherPlot ? PLOT_OWN_KEYS.filter((k) => savedSpec[k] !== undefined && !(k in changes.spec)) : [];
-  const wholeSpec = useMemo(() => {
-    const s = specWith(savedSpec, changes.spec) as PlotSpec;
-    for (const k of forThatPlot) delete (s as Record<string, unknown>)[k];
-    return s;
-  }, [info, changes.spec, forThatPlot.join()]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Another plot than the saved one: only another plot type or another horizontal axis (plan 26,
+  // decision 1 b; values are the same plot, compared as a set). The saved labels, annotations,
+  // limits and curve looks were made for that plot, so they are left out, with a note; another
+  // complex mode leaves out the saved vertical and colour limits (figureState.ts `leftOut`, the
+  // same rule as lbd.plot's resolve_spec). The horizontal axis a saved view draws by itself:
+  // from a figure of the saved view's plot type and axis.
+  const savedX = useRef<string | null>(null);
+  const out = leftOut(savedSpec, changes.spec, savedX.current);
+  const otherPlot = !!info?.plot && out.otherPlot;
+  const forThatPlot = PLOT_OWN_KEYS.filter((k) => out.keys.includes(k));
+  const shownOf = (spec: Record<string, unknown>) => shownSpec<PlotSpec>(savedSpec, spec, leftOut(savedSpec, spec, savedX.current));
+  const wholeSpec = useMemo(() => shownOf(changes.spec), [info, changes.spec, JSON.stringify(out)]); // eslint-disable-line react-hooks/exhaustive-deps
   const wholeStyle = useMemo(() => styleWith(savedStyle, changes.override), [info, changes.override]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Re-render whenever the view settings change (debounced; stale responses are dropped).
@@ -269,6 +267,7 @@ export default function FileView(props: Props) {
       try {
         const r = await api.render(path, wholeSpec, changes.preset, wholeStyle, null, true, false, cancel.signal);
         if (seq === renderSeq.current) {
+          if (!("kind" in sent.spec) && !("x" in sent.spec) && !("values" in sent.spec) && typeof r.spec.x === "string") savedX.current = r.spec.x;
           lastGood.current = sent;
           refused.current = null;
           setRefusedNow(null);
@@ -309,11 +308,10 @@ export default function FileView(props: Props) {
   }, [imgUrl]);
 
   // A change of the plot settings: undefined (automatic) removes the key.
+  // What changes along with a choice is remembered and goes when the choices are the saved ones
+  // again, so a choice set back gives the saved view (F-1404; figureState.ts `withPatch`).
   const update = (patch: PlotSpec) =>
-    change((c) => {
-      const spec = { ...c.spec, ...Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, v === undefined ? null : v])) };
-      return { ...c, spec: withLiveLooks(c.spec, spec, patch) };
-    });
+    change((c) => withPatch(savedSpec, c, patch as Record<string, unknown>, (before, spec) => withLiveLooks(before, spec, patch)));
   // A curve look belongs to its curve (F-003): a change of what is plotted (values, plot type, one
   // curve per) drops the looks of curves it no longer draws, in the same step, so Undo brings them
   // back; a look of one curve of a series goes when the series axis changes (it would move to
@@ -322,10 +320,10 @@ export default function FileView(props: Props) {
     withoutStaleParts(withoutDeadLooks(before, spec, patch), patch);
   const withoutDeadLooks = (before: Record<string, unknown>, spec: Record<string, unknown>, patch: PlotSpec) => {
     if ("curves" in patch || !["values", "kind", "series"].some((k) => k in patch)) return spec;
-    const now = specWith(savedSpec, spec) as PlotSpec;
+    const now = shownOf(spec);
     const looks = now.curves ?? [];
     if (!looks.length) return spec;
-    const was = specWith(savedSpec, before) as PlotSpec;
+    const was = shownOf(before);
     const kind = now.kind ?? resolved?.kind;
     const values = now.values ?? resolved?.values ?? [];
     // a look of one curve of a series: gone when the series axis changes, or when several values
@@ -340,7 +338,7 @@ export default function FileView(props: Props) {
   // (Undo brings them back): limits and ticks of the right-hand axis or the colour scale, and a
   // slider position of the axis just chosen as horizontal or vertical.
   const withoutStaleParts = (spec: Record<string, unknown>, patch: PlotSpec) => {
-    const now = specWith(savedSpec, spec) as PlotSpec;
+    const now = shownOf(spec);
     let out = spec;
     if (("x" in patch || "y" in patch) && now.index) {
       const index = Object.fromEntries(Object.entries(now.index).filter(([axis]) => axis !== now.x && axis !== now.y));
@@ -526,11 +524,20 @@ export default function FileView(props: Props) {
     if (!result || !info || saving.current) return;       // a second click while saving: one save (F-011)
     const { slices: _slices, ...savedNow } = result.spec;
     void _slices;
-    if (!asked && info.plot && otherPlot) {
-      const describe = (s: PlotSpec) => `${(s.values ?? []).join(", ") || "automatic"}, ${KIND_NAMES[s.kind ?? "auto"] ?? s.kind}`;
+    // Saving another plot (another type or horizontal axis), or leaving out saved settings, asks
+    // first and names what the file loses (F-1405).
+    const losing = [...forThatPlot.map((k) => PLOT_OWN_NAMES[k]), ...partNames(out.parts)];
+    if (!asked && info.plot && (otherPlot || losing.length)) {
+      const label = (n: string | undefined) => (n ? info.axes.find((a) => a.name === n)?.label || info.values.find((v) => v.name === n)?.label || n : "automatic");
+      const describe = (s: PlotSpec, x: string | undefined) => `${KIND_NAMES[s.kind ?? "auto"] ?? s.kind} over ${label(x)}`;
+      const was = info.plot as PlotSpec;
       setConfirm({
         title: "Replace the saved view?",
-        text: `The file's saved view is another plot (${describe(info.plot as PlotSpec)}). Replace it with this one (${describe(savedNow)})?`,
+        text:
+          (otherPlot
+            ? `The file's saved view is another plot (${describe(was, was.x ?? savedX.current ?? undefined)}). Replace it with this one (${describe(savedNow, savedNow.x)})?`
+            : "Replace the file's saved view with this one?") +
+          (losing.length ? ` The saved ${losing.join(", ")} will be removed from the file.` : ""),
         action: "Replace",
         onConfirm: () => saveToFile(overwrite, true),
       });
@@ -633,7 +640,7 @@ export default function FileView(props: Props) {
       : (() => {
           const s: Record<string, unknown> = { ...result.spec, ...wholeSpec };
           for (const [k, v] of Object.entries(changes.spec)) if (v === null || v === undefined) delete s[k];
-          for (const k of forThatPlot) delete s[k];
+          for (const k of [...out.keys, ...Object.keys(out.parts)]) if (!(k in wholeSpec)) delete s[k];
           return s as PlotSpec;
         })();
   const hasSaved = !!(info.plot || info.style || info.style_name);
@@ -660,6 +667,7 @@ export default function FileView(props: Props) {
       : `'${result?.preset || info.style_name || defaultStyle}'`;
   const notes = [
     ...(forThatPlot.length ? [forAnotherPlot(forThatPlot.map((k) => PLOT_OWN_NAMES[k]))] : []),
+    ...(out.complexWas ? [forAnotherComplexMode(partNames(out.parts), COMPLEX_MODES.find(([m]) => m === out.complexWas)?.[1] ?? out.complexWas)] : []),
     ...(info.warnings ?? []),
     ...(!renderError && result ? result.warnings : []),
   ].map((w) => inPageWords(w, labels));
@@ -878,14 +886,17 @@ export default function FileView(props: Props) {
   );
 }
 
-// Plot settings made for one plot (its labels, marks, ranges, curve looks): left out when another
-// plot is shown (20.2 point 7).
-const PLOT_OWN_KEYS = ["title", "x_label", "y_label", "z_label", "right_label", "annotations", "limits", "ticks", "curves"] as const;
-const KIND_NAMES: Record<string, string> = { auto: "automatic", curve: "curves", heatmap: "map", scatter: "scatter", matrix: "matrix", bars: "bars", bars3d: "3D bars", histogram: "histogram" };
+// The plot settings made for one plot (figureState.ts PLOT_OWN_KEYS), as the notes name them.
+const KIND_NAMES: Record<string, string> = { auto: "automatic", curve: "curves", heatmap: "heat map", scatter: "scatter", matrix: "matrix", bars: "bars", bars3d: "3D bars", histogram: "histogram" };
 const PLOT_OWN_NAMES: Record<string, string> = {
   title: "title", x_label: "horizontal label", y_label: "vertical label", z_label: "colour bar label", right_label: "right label",
   annotations: "annotations", limits: "limits", ticks: "ticks", curves: "curve looks",
 };
+const PART_NAMES: Record<string, string> = { y: "vertical", right: "right", color: "colour" };
+/** {limits: ["y", "color"]} → ["vertical and colour limits"]. */
+function partNames(parts: Record<string, string[]>): string[] {
+  return Object.entries(parts).map(([key, axes]) => `${axes.map((a) => PART_NAMES[a] ?? a).join(" and ")} ${key}`);
+}
 
 // ---- file details ---------------------------------------------------------------------------
 

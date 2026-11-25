@@ -129,7 +129,8 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
       series: undefined,
       color: undefined,
       all: undefined,
-      options: undefined,
+      // `options` stay: each plot type reads its own and leaves the others alone, so a type's
+      // options come back with the type (F-1412)
       right: undefined,
       // slider positions belong to the old type's axes (the docs: they start from the new type's
       // defaults); kept, one could name an axis the new type doesn't have (F-027) or the axis it
@@ -313,13 +314,13 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
         <div className="field inline" role="group" aria-label="Log scales">
           {logScales.includes("x") && (
             <label className="check">
-              <input type="checkbox" checked={r.x_scale === "log"} onChange={(e) => update({ x_scale: e.target.checked ? "log" : "linear" })} />
+              <input type="checkbox" checked={r.x_scale === "log"} onChange={(e) => update({ x_scale: e.target.checked ? "log" : undefined })} />
               Log x
             </label>
           )}
           {logScales.includes("y") && (
             <label className="check">
-              <input type="checkbox" checked={r.y_scale === "log"} onChange={(e) => update({ y_scale: e.target.checked ? "log" : "linear" })} />
+              <input type="checkbox" checked={r.y_scale === "log"} onChange={(e) => update({ y_scale: e.target.checked ? "log" : undefined })} />
               Log y
             </label>
           )}

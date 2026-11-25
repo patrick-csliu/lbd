@@ -578,6 +578,21 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   without a word. Save view now stays in its place, greyed out ("Nothing to save"), and **Remove
   saved view** is a button of its own beside it that asks before it deletes anything (Cancel is the
   default).
+- **Only another plot type or another horizontal axis is "another plot"** (Figure page and
+  `lbd.plot`, plan 26 item 1): unticking or ticking a value keeps the saved title, labels and
+  annotations (they disappeared, and came back only when the values were ticked again in the saved
+  order); values are compared as a set. Another horizontal axis now leaves out the saved axis
+  labels, annotations, limits and ticks made for the old one, with a note (F-1403: the old axis's
+  range made an empty plot); the title always carries over, on the page as in `lbd.plot` (F-1100).
+- **Another complex mode leaves out the saved vertical and colour limits on the Figure page too**,
+  with a note, as `lbd.plot` does (F-1402: a phase map drawn in the dB range was one colour).
+- **A choice set back gives the saved view again** (F-1404): Log x on and off, another plot type
+  and back, another horizontal axis or One curve per and back, a value ticked and unticked: the
+  saved axes, limits, slider positions and curve looks come back, and the View line says *saved in
+  the file*. A plot type's own options (Display) come back with the type (F-1412).
+- **Save view on another plot names what the file loses** ("The saved vertical label, annotations
+  will be removed from the file"); saving other values asks nothing and keeps them (F-1405). A mark
+  added with a value unticked joins the saved ones (F-1407).
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

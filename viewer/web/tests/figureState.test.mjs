@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { changesAnything, NO_CHANGES, redo, REMOVED, same, specWith, step, styleChanges, styleWith, undo } from "../src/figureState.ts";
+import { changesAnything, leftOut, NO_CHANGES, redo, REMOVED, same, shownSpec, specWith, step, styleChanges, styleWith, tidy, undo, withPatch } from "../src/figureState.ts";
 
 test("a change replaces a saved setting, null removes it", () => {
   const saved = { kind: "curve", x_label: "Saved", title: "T" };
@@ -54,4 +54,64 @@ test("undo and redo over the whole state", () => {
   h = step(h, 9);                                 // a new change drops what could be redone
   assert.deepEqual(h.future, []);
   assert.equal(undo(undo(h)).now, 1);
+});
+
+// ---- one plot or another (plan 26, decision 1 b) ----------------------------------------------
+
+const SAVED = { kind: "curve", values: ["max", "flat"], x: "freq", title: "T", y_label: "Y", annotations: [{ mark: "hline", y: -3 }] };
+const none = (before, spec) => spec;
+const patched = (saved, patches) => patches.reduce((c, p) => withPatch(saved, c, p, none), NO_CHANGES);
+
+test("other values are the same plot; another plot type or horizontal axis is another one", () => {
+  assert.deepEqual(leftOut(SAVED, { values: ["flat"] }).keys, []);
+  assert.equal(leftOut(SAVED, { values: ["flat"] }).otherPlot, false);
+  const kind = leftOut(SAVED, { kind: "scatter" });
+  assert.equal(kind.otherPlot, true);
+  assert.deepEqual(kind.keys.sort(), ["annotations", "x", "y_label"]);        // the title stays
+  const x = leftOut(SAVED, { x: "power" });
+  assert.equal(x.otherPlot, true);
+  assert.deepEqual(x.keys.sort(), ["annotations", "y_label"]);
+  // a saved view without x: the axis it draws by itself
+  assert.equal(leftOut({ kind: "heatmap", limits: { x: [0, 1] } }, { x: "freq" }, "flux").otherPlot, true);
+  assert.equal(leftOut({ kind: "heatmap", limits: { x: [0, 1] } }, { x: "flux" }, "flux").otherPlot, false);
+});
+
+test("another complex mode leaves out the saved vertical and colour limits", () => {
+  const saved = { kind: "heatmap", complex: "db", limits: { color: [-20, 0], x: [1, 2] } };
+  const out = leftOut(saved, { complex: "phase" });
+  assert.deepEqual(out.parts, { limits: ["color"] });
+  assert.equal(out.complexWas, "db");
+  assert.deepEqual(shownSpec(saved, { complex: "phase" }, out).limits, { x: [1, 2] });
+  assert.deepEqual(leftOut(saved, { complex: "db" }).parts, {});
+});
+
+test("ticking the same values back, in either order, is the saved view again", () => {
+  const c = patched(SAVED, [{ values: ["flat"] }, { values: ["flat", "max"] }]);
+  assert.deepEqual(c.spec, {});
+  assert.ok(!changesAnything(c, SAVED, {}));
+});
+
+test("a choice changed and set back gives the saved view again (F-1404)", () => {
+  // Log x on and off: off is the same as missing
+  assert.deepEqual(patched(SAVED, [{ x_scale: "log" }, { x_scale: undefined }]).spec, {});
+  assert.deepEqual(tidy({}, { x_scale: "linear" }), {});
+  // another plot type and back: the saved axes, limits and options come back
+  const map = { kind: "heatmap", values: ["S"], x: "freq", y: "power", limits: { color: [-20, 0] }, options: { cells: "rows" } };
+  const kindPatch = (k) => ({ kind: k, x: undefined, y: undefined, series: undefined, color: undefined, index: undefined });
+  const there = patched(map, [kindPatch("curve")]);
+  assert.deepEqual(there.spec, { kind: "curve" });
+  assert.ok(leftOut(map, there.spec).keys.includes("limits"));
+  assert.ok(!leftOut(map, there.spec).keys.includes("options"));             // F-1412: kept
+  assert.deepEqual(patched(map, [kindPatch("curve"), kindPatch("heatmap")]).spec, {});
+  // another horizontal axis and back: the vertical axis and the slider positions come back
+  const live = (before, spec) => ("y" in spec && spec.y === null ? { ...spec, index: {} } : spec);
+  let c = withPatch(map, NO_CHANGES, { x: "power", y: undefined, series: undefined }, live);
+  assert.deepEqual([...c.auto].sort(), ["index", "y"]);
+  c = withPatch(map, c, { x: "freq", y: undefined, series: undefined }, live);
+  assert.deepEqual(c.spec, {});
+});
+
+test("a setting cleared by hand stays cleared when the choices come back", () => {
+  const c = patched(SAVED, [{ y_label: undefined }, { kind: "scatter" }, { kind: "curve" }]);
+  assert.deepEqual(c.spec, { y_label: null });
 });

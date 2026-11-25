@@ -116,14 +116,17 @@ def test_a_cleared_saved_setting_is_removed_when_saving(viewer, new_page):
 def test_settings_for_another_plot_are_not_shown_and_saving_over_it_asks(viewer, new_page):
     page, fig, path, _ = open_figure(viewer, new_page)
     answer = rendered(page, lambda: section(fig, "Data").get_by_role("checkbox", name="Other").click())
-    assert answer["spec"]["values"] == ["v", "w"] and "x_label" not in answer["spec"]
+    assert answer["spec"]["values"] == ["v", "w"] and answer["spec"]["x_label"] == "Saved label"   # the same plot (plan 26 b)
+    answer = rendered(page, lambda: fig.get_by_label("Plot type").select_option("scatter"))
+    assert "x_label" not in answer["spec"]
     expect(fig.get_by_role("list", name="Notes about this plot")).to_contain_text("The saved horizontal label is for another plot")
     view_line(fig).get_by_role("button", name="Save view").click()
     dialog = page.get_by_role("dialog")
     expect(dialog).to_contain_text("Replace it with this one")
+    expect(dialog).to_contain_text("The saved horizontal label will be removed from the file")
     dialog.get_by_role("button", name="Replace").click()
     expect(toast(page, "Saved this view into the file")).to_be_visible()
-    assert lbd.load(path).plot["values"] == ["v", "w"]
+    assert lbd.load(path).plot["kind"] == "scatter"
 
 
 def test_the_sections_fold_and_the_figure_stays_beside_them(viewer, new_page):

@@ -52,7 +52,12 @@ SPEC_KEYS = PLOT_SPEC_KEYS
 # axes and values of a variable sweep's curves (16.41), see `for_kind`; `style_grid`: whether the
 # style draws a grid (LBD Viewer: where the Grid tick starts, 16.32).
 ANSWER_KEYS = frozenset({"levels", "real_axes", "style_grid", "shown", "drawn_curves", "frame", "along", "legend_box"})
-KIND_FREE_KEYS = frozenset({"values", "complex", "x_scale", "y_scale", "title"})
+# `options`: each plot type reads its own and leaves the others alone, so they come back with the
+# type (plan 26, F-1412).
+KIND_FREE_KEYS = frozenset({"values", "complex", "x_scale", "y_scale", "title", "options"})
+# Saved-view settings made for the plot drawn (its horizontal axis): left out with another
+# horizontal axis (plan 26, decision 1 b); the Figure page's PLOT_OWN_KEYS (figureState.ts).
+PLOT_OWN_KEYS = frozenset({"x_label", "y_label", "z_label", "right_label", "annotations", "limits", "ticks", "curves"})
 
 # rcParams are global in matplotlib, so renders are serialized.
 RENDER_LOCK = threading.RLock()
@@ -211,6 +216,25 @@ def figure_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], saved_view: Op
     return spec
 
 
+def _as_set(v: Any) -> Any:
+    """Plotted values as a set (one name or a list of names); anything else as it is."""
+    if isinstance(v, str):
+        return frozenset([v])
+    if isinstance(v, (list, tuple)) and all(isinstance(x, str) for x in v):
+        return frozenset(v)
+    return v
+
+
+def _saved_x(d: "lbd.Dataset") -> Optional[str]:
+    """The horizontal axis the saved view draws when it names none (automatic), or None."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        try:
+            return resolve_spec(d, {}, warn_unused=False).get("x")
+        except RenderError:
+            return None
+
+
 def resolve_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], warn_unused: bool = True) -> Dict[str, Any]:
     """Fill in defaults and check a plot spec against a dataset. `d` may be header-only.
 
@@ -246,10 +270,17 @@ def resolve_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], warn_unused: 
                   and spec.get("kind") != saved_kind)
     if other_kind:
         file_spec = {k: v for k, v in file_spec.items() if k in KIND_FREE_KEYS}
+    # Another horizontal axis is another plot too (plan 26, decision 1 b; the Figure page has the
+    # same rule): what the saved view made for its axis is left out. Other values are the same plot.
+    other_x = (not other_kind and spec.get("x") not in (None, "") and bool(file_spec)
+               and spec["x"] != (file_spec.get("x") or _saved_x(d)))
+    if other_x:
+        file_spec = {k: v for k, v in file_spec.items() if k not in PLOT_OWN_KEYS}
     # The saved view was made for its own kind and values: a saved setting that doesn't fit the
-    # kind or values chosen now is left out quietly (it isn't an error of the view).
-    other_values = spec.get("values") not in (None, "", []) and spec.get("values") != file_spec.get("values")
-    quiet = other_kind or other_values
+    # kind or values chosen now is left out quietly (it isn't an error of the view). Values are
+    # compared as a set: the same values in another order are the saved ones.
+    other_values = spec.get("values") not in (None, "", []) and _as_set(spec["values"]) != _as_set(file_spec.get("values"))
+    quiet = other_kind or other_x or other_values
     names = list(d.values)
     if not names:
         raise RenderError("this dataset has no values to plot")

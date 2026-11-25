@@ -53,3 +53,8 @@ export function forAnotherPlot(names: string[]): string {
   const plural = names.length > 1 || /s$/.test(names[0] ?? "");
   return `The saved ${names.join(", ")} ${plural ? "are" : "is"} for another plot: not shown (Back to saved view shows them).`;
 }
+
+/** "The saved colour limits are for Magnitude (dB) …": made for the saved complex mode (F-1402). */
+export function forAnotherComplexMode(names: string[], mode: string): string {
+  return `The saved ${names.join(", ")} are for ${mode}: not shown (back in ${mode}, or Back to saved view, shows them).`;
+}
