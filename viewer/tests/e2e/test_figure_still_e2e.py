@@ -1,5 +1,5 @@
 """The Figure page doesn't move when the controls scroll (plan 22.12): the head line and the View
-line stay visible, only the controls column (File contents at its end) scrolls, and the figure
+line stay visible, only the controls column (and the File contents panel) scrolls, and the figure
 stays where it is, at every width."""
 
 import numpy as np
@@ -42,13 +42,17 @@ def test_scrolling_the_controls_moves_nothing_else(viewer, new_page, width, heig
     assert fig.evaluate("el => el.scrollHeight <= el.clientHeight + 1")    # the tab itself doesn't scroll
 
 
-def test_file_contents_are_the_last_part_of_the_controls(viewer, new_page):
+def test_file_contents_scroll_in_their_own_panel(viewer, new_page):
+    """Plan 26 item 7: File contents left the controls column for a panel of its own."""
     page, fig = open_figure(viewer, new_page, 1440, 900)
+    expect(fig.locator(".controls-col")).not_to_contain_text("operator")
+    fig.get_by_role("button", name="Show file contents").click()
+    panel = fig.get_by_role("complementary", name="File contents")
     img = fig.locator(".figure img")
+    page.wait_for_timeout(300)
     before = img.bounding_box()
-    expect(fig.locator(".controls-col").get_by_role("button", name="File contents")).to_be_attached()
-    fig.locator(".controls-col").evaluate("el => el.scrollTop = el.scrollHeight")
-    expect(fig.locator(".controls-col").get_by_text("operator")).to_be_visible()
+    panel.locator(".contents-body").evaluate("el => el.scrollTop = el.scrollHeight")
+    expect(panel.get_by_text("operator")).to_be_visible()
     assert img.bounding_box() == before
 
 

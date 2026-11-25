@@ -25,6 +25,7 @@ import { openCalibration, printLabel, usePrintScale } from "./printScale";
 import { useSteps } from "./SliceSteps";
 import { PathLine } from "./PathLine";
 import { TabBoundary } from "./TabBoundary";
+import { FIGURE_ROOM, FileContentsPanel, useContentsPanel } from "./FileContentsPanel";
 
 interface Props {
   path: string;
@@ -129,6 +130,24 @@ export default function FileView(props: Props) {
   const [zoom, setZoom] = useState("fit");
   const printScale = usePrintScale();
   const [showInfo, setShowInfo] = useState(true);
+  // the File contents panel (plan 26 item 7): its state is this browser's; the room it has
+  const [panel, setPanel] = useContentsPanel();
+  const [bodyEl, setBodyEl] = useState<HTMLDivElement | null>(null);
+  const [room, setRoom] = useState({ w: 0, h: 0, beside: 0 });
+  useEffect(() => {
+    if (!bodyEl) return;
+    const measure = () => {
+      const controls = bodyEl.querySelector<HTMLElement>(".controls-col");
+      const figure = bodyEl.querySelector<HTMLElement>(".figure-col");
+      // the controls column beside the figure (a wide window), or above it (narrow)
+      const beside = controls && figure && Math.abs(controls.getBoundingClientRect().top - figure.getBoundingClientRect().top) < 4 ? controls.offsetWidth + 16 : 0;
+      setRoom((r) => (r.w === bodyEl.clientWidth && r.h === bodyEl.clientHeight && r.beside === beside ? r : { w: bodyEl.clientWidth, h: bodyEl.clientHeight, beside }));
+    };
+    const ro = new ResizeObserver(measure);
+    ro.observe(bodyEl);
+    measure();
+    return () => ro.disconnect();
+  }, [bodyEl]);
   const renderSeq = useRef(0);
   const [placing, setPlacing] = useState<Placing | null>(null);
   const [showDiffers, setShowDiffers] = useState(false);
@@ -686,9 +705,12 @@ export default function FileView(props: Props) {
           return s as PlotSpec;
         })();
   const hasSaved = !!(info.plot || info.style || info.style_name);
-  // The figure page: the page doesn't scroll, only the controls (and File contents, their last
-  // part) do; the head line, the View line and the figure stay put (plan 22.12).
+  // The figure page: the page doesn't scroll, only the controls (and the File contents panel) do;
+  // the head line, the View line and the figure stay put (plan 22.12).
   const figureMode = plotted && !onlyNumbers;
+  // the File contents panel is a sidebar while the figure keeps about FIGURE_ROOM beside it
+  // (with the controls column, when that is beside the figure), else it is at the bottom
+  const side = room.w > 0 && room.w - room.beside - Math.max(280, Math.min(panel.width, window.innerWidth / 2)) - 16 >= FIGURE_ROOM;
   const fileContents = (
     <>
       <div className="info-toggle">
@@ -803,6 +825,8 @@ export default function FileView(props: Props) {
             />
           )}
           {!hasSaved && !changed && null}
+          {/* the figure and controls, and the File contents panel beside or under them (plan 26 item 7) */}
+          <div className={"figure-body " + (side ? "side" : "bottom")} ref={setBodyEl}>
           <div className="plot-area figure-page">
             {/* only this column scrolls (plan 22.12): the head, the View line and the figure stay put */}
             <div className="controls-col">
@@ -823,7 +847,6 @@ export default function FileView(props: Props) {
               onPlace={setPlacing}
             />
             </TabBoundary>
-            {fileContents}
             </div>
             <div className="figure-col sticky-preview">
               {/* the toolbar keeps its layout while a figure is drawn (F-002): "Drawing…" sits on
@@ -921,6 +944,10 @@ export default function FileView(props: Props) {
                 </ul>
               )}
             </div>
+          </div>
+          <FileContentsPanel side={side} state={panel} set={setPanel} areaHeight={room.h}>
+            <FileDetails info={info} />
+          </FileContentsPanel>
           </div>
         </>
       )}

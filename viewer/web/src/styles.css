@@ -1372,7 +1372,7 @@ label.check.cant { opacity: 0.55; cursor: not-allowed; }
 .tab-body:has(> .file-view.figure-mode) { overflow: hidden; }
 .file-view.figure-mode { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; padding-bottom: 10px; }
 .file-view.figure-mode > * { flex: none; }
-.file-view.figure-mode > .plot-area { flex: 1 1 auto; min-height: 0; align-items: stretch; }
+.file-view.figure-mode .figure-body > .plot-area { flex: 1 1 auto; min-height: 0; align-items: stretch; }
 .figure-mode .controls-col { min-height: 0; overflow-y: auto; padding-right: 4px; overscroll-behavior: contain; }
 .figure-mode .controls-col .figure-controls { margin-bottom: 6px; }
 .figure-mode .figure-page .figure-col { min-height: 0; overflow: auto; }
@@ -1391,7 +1391,7 @@ label.check.cant { opacity: 0.55; cursor: not-allowed; }
 .figure-section[open] > summary { border-bottom: 1px solid var(--border); }
 @media (max-width: 900px) {
   .plot-area.figure-page { grid-template-columns: minmax(0, 1fr); }
-  .file-view.figure-mode > .plot-area { grid-template-rows: auto minmax(0, 1fr); }
+  .file-view.figure-mode .figure-body > .plot-area { grid-template-rows: auto minmax(0, 1fr); }
   .figure-mode .figure-page .figure-col { overflow: hidden; }
   /* narrow: the figure on top stays in view while the controls under it scroll (F-008) */
   .figure-page .figure-col { order: -1; --sticky-top: 0px; --sticky-max: 45vh; padding-bottom: 6px; }
@@ -1399,6 +1399,32 @@ label.check.cant { opacity: 0.55; cursor: not-allowed; }
   .figure-page .figure-col .figure.fit img { width: auto; max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; }
   .figure-page .figure-col .figure-notes { flex: none; max-height: 4.5em; overflow: auto; }
 }
+/* The Figure page's File contents panel (FileContentsPanel.tsx, plan 26 item 7): closed by default;
+   wide: a round ‹ handle on the right edge opens a right sidebar; narrow: a bar at the bottom opens
+   a bottom panel. The panel scrolls on its own; the figure fits what is left. */
+.file-view.figure-mode > .figure-body { flex: 1 1 auto; min-height: 0; display: flex; position: relative; margin-top: 12px; }
+.figure-body.side { flex-direction: row; }
+.figure-body.bottom { flex-direction: column; }
+.figure-body > .plot-area { flex: 1 1 auto; min-width: 0; min-height: 0; margin-top: 0; align-items: stretch; }
+.contents-closed.side { position: absolute; right: -6px; top: 50%; transform: translateY(-50%); z-index: 3; }
+.contents-handle { width: 28px; height: 28px; border-radius: 50%; padding: 0; line-height: 1; font-size: 17px;
+  background: var(--panel); border: 1px solid var(--border); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2); }
+.contents-panel { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0;
+  background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); }
+.contents-panel.side { flex: none; margin-left: 16px; }
+.contents-panel.side > .contents-handle { position: absolute; left: -15px; top: 50%; transform: translateY(-50%); z-index: 3; }
+.contents-panel.bottom { flex: none; margin-top: 8px; }
+.contents-resizer { position: absolute; z-index: 2; touch-action: none; }
+.contents-panel.side > .contents-resizer { left: -5px; top: 0; bottom: 0; width: 9px; cursor: col-resize; }
+.contents-panel.bottom > .contents-resizer { top: -5px; left: 0; right: 0; height: 9px; cursor: row-resize; }
+.contents-title { font-size: 14px; margin: 0; padding: 8px 12px 8px 18px; border-bottom: 1px solid var(--border); }
+.contents-head { border-bottom: 1px solid var(--border); }
+.contents-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 8px 12px 8px 18px; overscroll-behavior: contain; }
+.contents-panel.bottom .contents-body { padding-left: 12px; }
+.contents-body .details table { width: 100%; }
+.contents-closed.bottom { flex: none; margin-top: 6px; }
+.contents-bar { width: 100%; text-align: left; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 3px 10px; }
+.contents-head .contents-bar { border: none; border-radius: var(--radius) var(--radius) 0 0; }
 .kind-display { display: flex; flex-direction: column; gap: 6px; }
 .kind-display:empty { display: none; }
 

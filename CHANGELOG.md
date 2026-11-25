@@ -609,6 +609,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **A preset deleted or renamed in another page no longer breaks the Figure tab using it**
   (F-2000): every change was refused ("no style named 'lab'") until another preset was picked. The
   tab now follows a rename, and after a deletion draws with the file's own look; a note says which.
+- **File contents in a panel of its own on the Figure page** (plan 26 item 7): no longer the last
+  part of the controls column, it opens from a round **‹** handle on the right edge as a sidebar
+  (resizable, **›** closes it), or in a narrower window from a **▴ File contents** bar as a bottom
+  panel, with room for the Values and Axes tables. Closed by default; open or closed and its size
+  are remembered in this browser; Esc closes it. The controls column is only controls.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 
