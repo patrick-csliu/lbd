@@ -700,6 +700,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   numbers in scientific notation), checked against the page's own code.
 - **`lp.plot` of a file gives its notes once** (F-1004): a file from a newer LBD (a newer format,
   saved settings this LBD doesn't know) gave each of these warnings twice.
+- **A large scatter plot is drawn several times quicker** (F-1308): matplotlib drew each point of
+  a scatter without a marker edge on its own; a dense one-colour scatter now gets an edge of its
+  own colour and no width, so the points are stamped as one marker. A million points: the Figure
+  page's picture about 4 s instead of 24 s, an SVG export and `lp.plot` + `lp.save` about half
+  the time (measured on one laptop). A scatter coloured by a value is drawn as before.
 - **Matrix: a note when the numbers don't fit their cells, and the title above Re / Im**
   (F-1421): numbers too long for their cells (or, on bars, for the bars) were left out with no
   word; now a note says so (make the figure wider or show fewer digits). A title no longer sits over the Re and Im

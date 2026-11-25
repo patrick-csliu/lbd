@@ -1869,6 +1869,7 @@ def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
     if saved_view is not None:
         calls = _calls_for_shown_units(d, spec, calls, model, style, saved_view)
     drawn = kind.draw(fig, ax, model, d, {**spec, "annotations": []}, style)
+    _quick_dense_points(ax)
     if kind.name == "curve" and isinstance(drawn, list):
         _apply_curves(ax, model, drawn, spec)              # each curve's look, before the legend is made
         if fig is not None:                                # the curves as drawn: the Figure page's Curves rows
@@ -1900,6 +1901,20 @@ def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
     if getattr(ax, "name", "") != "3d":
         _TextsInTheFigure(ax, getattr(fig, "_lbd_call_texts", []))
     return fig, ax
+
+
+def _quick_dense_points(ax) -> None:
+    """A dense scatter (drawn as a picture, SCATTER_RASTER_ABOVE) of one colour without an edge
+    gets an edge of its own colour and no width: it looks the same, and matplotlib then draws
+    every point as one stamped marker, several times quicker (F-1308: a million points took
+    seconds to minutes). Without an edge matplotlib draws each point on its own."""
+    from matplotlib.collections import PathCollection
+
+    for c in ax.collections:
+        if (isinstance(c, PathCollection) and c.get_rasterized() and len(c.get_offsets()) > SCATTER_RASTER_ABOVE
+                and len(c.get_facecolor()) == 1 and len(c.get_edgecolor()) == 0 and c.get_array() is None):
+            c.set_edgecolor(c.get_facecolor())
+            c.set_linewidth(0.0)
 
 
 class _TextsInTheFigure(Artist):
