@@ -742,6 +742,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **Unticking a box in the Library's left column no longer leaves a lone AND** in the search
   (`tag:"paper" AND date:2026-03` without the tag was `AND date:2026-03`, read as a word "AND" and
   a mistake): the AND or OR that joined the part goes with it.
+- **A selected file keeps its labels on the right when a search takes it out of the list**: its
+  star, project, users, tags and comment stay, with a line saying the search leaves it out; with
+  several selected files, a label changed there reaches every one, also those not listed.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

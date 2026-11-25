@@ -366,20 +366,44 @@ export default function LibraryPage(props: Props) {
   const firstPage = Math.max(0, Math.floor((Math.floor(view.top / lineH) * perLine) / PAGE));
   const lastPage = Math.floor(((Math.floor((view.top + view.height) / lineH) + 1) * perLine) / PAGE) + 1;
   const { total, rowAt, indexOf, loadedRows, listError, problems: listProblems, pages } = useLibraryRows(query, generation, firstPage, lastPage);
-  const selectedRow = (() => {
-    const i = indexOf(selected);
-    return i >= 0 ? rowAt(i) ?? null : null;
-  })();
 
   // ---- several selected files (Ctrl / Shift / Ctrl+A); `selected` is the one last clicked
   const [chosen, setChosen] = useState<string[]>([]);
   useEffect(() => {
     setChosen((c) => (selected && c.includes(selected) ? c : selected ? [selected] : []));
   }, [selected]);
-  const chosenRows = (): LibraryRow[] => {
-    const set = new Set(chosen);
-    return loadedRows().filter((r) => set.has(r.path));
+  // selected files the list doesn't show now (a search took them out, F-1208): their rows are
+  // asked for by path, so their labels stay on the right and a change still reaches them
+  const [outside, setOutside] = useState<{ rows: Map<string, LibraryRow>; leftOut: Set<string> }>({ rows: new Map(), leftOut: new Set() });
+  const notListed = [...new Set([...(selected ? [selected] : []), ...chosen])].filter((p) => indexOf(p) < 0);
+  const notListedKey = notListed.join("\n");
+  useEffect(() => {
+    if (!notListed.length) return void setOutside((o) => (o.rows.size || o.leftOut.size ? { rows: new Map(), leftOut: new Set() } : o));
+    let live = true;
+    Promise.all([
+      api.libraryList(query, 0, notListed.length, notListed), // those the search finds (on a page not read yet)
+      api.libraryList({ ...NO_FILTERS, sort, order }, 0, notListed.length, notListed),
+    ])
+      .then(([found, every]) => {
+        if (!live) return;
+        const inSearch = new Set(found.rows.map((x) => x.path));
+        setOutside({ rows: new Map(every.rows.map((x) => [x.path, x])), leftOut: new Set(notListed.filter((p) => !inSearch.has(p))) });
+      })
+      .catch(() => undefined); // the list itself says when the index can't be read
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [notListedKey, queryKey, generation]);
+  const rowOf = (path: string | null): LibraryRow | null => {
+    if (!path) return null;
+    const i = indexOf(path);
+    return (i >= 0 ? rowAt(i) : undefined) ?? outside.rows.get(path) ?? null;
   };
+  const selectedRow = rowOf(selected);
+  /** How many of the selected files the search leaves out of the list (they stay selected). */
+  const leftOut = chosen.length > 1 ? chosen.filter((p) => outside.leftOut.has(p)).length : selected && outside.leftOut.has(selected) ? 1 : 0;
+  const chosenRows = (): LibraryRow[] => chosen.map(rowOf).filter((r): r is LibraryRow => r !== null);
   const clickRow = (e: MouseEvent, r: LibraryRow) => {
     if (e.ctrlKey || e.metaKey) {
       setChosen((c) => (c.includes(r.path) ? c.filter((x) => x !== r.path) : [...c, r.path]));
@@ -1097,6 +1121,12 @@ export default function LibraryPage(props: Props) {
             <div className="file-head">
               <h1>{chosen.length} files selected</h1>
             </div>
+            {leftOut > 0 && (
+              <p className="library-left-out small muted" role="note">
+                {leftOut === chosen.length ? "None of them is" : `${leftOut} of them ${leftOut === 1 ? "isn't" : "aren't"}`} in the list now: the
+                search leaves {leftOut === 1 ? "it" : "them"} out. They stay selected; a change here reaches every one.
+              </p>
+            )}
             <LabelsEditor rows={chosenRows()} facets={facets} login={state.login} onChange={(c) => label(chosenRows().map((r) => r.path), c)} />
           </div>
         ) : selected ? (
@@ -1124,6 +1154,11 @@ export default function LibraryPage(props: Props) {
               )
             }
           >
+            {leftOut > 0 && (
+              <p className="library-left-out small muted" role="note">
+                Not in the list now: the search leaves this file out. It stays selected until you click another one.
+              </p>
+            )}
             {selectedRow && !selectedRow.error && (
               <>
                 {selectedRow.labels_problem && (

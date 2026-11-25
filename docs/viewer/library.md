@@ -85,6 +85,10 @@ width (any screen, any zoom, any width you drag it to):
 
 When a file holds a lot (many values, axes or metadata), the side scrolls; nothing is squeezed.
 
+A search that takes the selected file (or some of several selected files) out of the list leaves
+it selected: the right side keeps its star and labels, says that the search leaves it out, and a
+label changed there still reaches every selected file. Click another file to select that one.
+
 ## Columns
 
 | Column | Shows |
