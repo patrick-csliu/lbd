@@ -560,7 +560,8 @@ export default function FileView(props: Props) {
         toast(`Saved ${saved}. JPG compresses with loss: thin lines and small text get blurred edges. ` +
               "For papers use PDF; for Word or slides use PNG.", "warning");
       else toast(`Saved ${saved}`);
-      warnings.forEach((w) => toast(w, "error"));
+      // notes about the export, not errors: it was saved (F-1213)
+      warnings.forEach((w) => toast(w, "warning"));
     } catch (e) {
       onError((e as Error).message);
     }

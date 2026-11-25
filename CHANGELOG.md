@@ -618,6 +618,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   give its axes (a scatter plot, before its axes are reported), the Annotations' Add buttons were
   offered, and a click on the figure did nothing. They are now greyed out with the reason (*add
   them with Edit as JSON…*), and a click that can't be placed says why.
+- **Notes about an export are yellow, not red** (F-1213): a saved export with notes (a missing
+  glyph, a title cut off) showed them as red error toasts, which read as "the export failed".
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 
