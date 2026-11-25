@@ -62,3 +62,81 @@ def test_the_colour_histogram_follows_processing(viewer, cfg, new_page):
     page.wait_for_timeout(800)
     assert len(hist) > before
     assert hist[-1].json()["highest"] < 50                     # the numbers shown, not the stored 100 … 147
+
+
+@pytest.fixture()
+def two_traces(viewer, cfg):
+    cfg.set_explore({"new_panels": 1})
+    d = lbd.Dataset(title="Two traces")
+    d.add_axis("p", [0.0, 1.0])
+    d.add_axis("t", np.linspace(0, 1, 80), unit="s")
+    d.add_value("v", np.vstack([np.sin(np.linspace(0, 6, 80)), 2 + np.cos(np.linspace(0, 6, 80))]), axes=["p", "t"], unit="V")
+    d.plot = {"kind": "curve", "x": "t", "series": "p"}
+    d.save(viewer.data / "two.lbd")
+
+
+def plot(page):
+    return explore(page).get_by_label(re.compile("^Plot: click for a cursor"))
+
+
+def record_keys(page):
+    """Whether the last key's default was prevented (a listener after the page's own)."""
+    page.evaluate("""() => { window.__keys = []; window.addEventListener('keydown', (e) => window.__keys.push([e.key, e.defaultPrevented])); }""")
+
+
+def test_keys_with_ctrl_or_alt_are_the_browsers(two_traces, new_page):
+    """F-1900: Ctrl + = zoomed the plot (not the page), Alt + ← moved the cursor (not Back)."""
+    page = new_page("Explore")
+    meta = frames(page, lambda: row(page, "two.lbd").dblclick())
+    page.mouse.click(*at(page, meta, 0.5, 0))
+    pick = explore(page).locator(".explore-pick").first
+    expect(pick).to_contain_text("t = ")
+    before = pick.inner_text()
+    record_keys(page)
+    asked = []
+    page.on("request", lambda r: asked.append(r) if r.url.endswith("/render") or r.url.endswith("/cursors") else None)
+    for key in ("Control+Equal", "Control+Minus", "Alt+ArrowLeft", "Control+KeyM"):
+        plot(page).press(key)
+    page.wait_for_timeout(800)
+    assert not asked
+    assert pick.inner_text() == before
+    assert not any(prevented for _, prevented in page.evaluate("window.__keys"))
+
+
+def test_tab_leaves_the_plot_with_two_cursors_and_a_switches_them(two_traces, new_page):
+    """F-1901: Tab switched the active cursor and never left the plot; F-1217: Shift + M puts
+    cursor 2 at the max (no key gave cursor 2)."""
+    page = new_page("Explore")
+    meta = frames(page, lambda: row(page, "two.lbd").dblclick())
+    page.mouse.click(*at(page, meta, 0.2, 0))
+    expect(explore(page).locator(".explore-pick")).to_have_count(1)
+    plot(page).press("Shift+M")                                     # cursor 2 at the max
+    expect(explore(page).locator(".explore-readout.two")).to_be_visible()
+    expect(explore(page).locator(".explore-pick").nth(1)).to_contain_text("v = 3 V")
+    plot(page).press("Tab")
+    assert not page.evaluate("document.activeElement.classList.contains('explore-overlay')")
+
+
+def test_shift_f10_opens_the_plots_menu(two_traces, new_page):
+    """F-1907: Save trace as .lbd was mouse only."""
+    page = new_page("Explore")
+    meta = frames(page, lambda: row(page, "two.lbd").dblclick())
+    page.mouse.click(*at(page, meta, 0.5, 0))
+    plot(page).press("Shift+F10")
+    expect(page.get_by_role("menuitem", name="Save trace as .lbd…")).to_be_visible()
+    page.keyboard.press("Escape")
+    plot(page).press("ContextMenu")
+    expect(page.get_by_role("menuitem", name="Save trace as .lbd…")).to_be_visible()
+
+
+def test_question_mark_on_a_3d_plot(viewer, cfg, new_page):
+    """F-1908: on 3D bars ? (and Esc) did nothing."""
+    import mock_values as mock
+
+    cfg.set_explore({"new_panels": 1})
+    mock.assignment_matrix(True).save(viewer.data / "assign.lbd")
+    page = new_page("Explore")
+    frames(page, lambda: row(page, "assign.lbd").dblclick())
+    frames(page, lambda: explore(page).get_by_label("Plot type").select_option("bars3d"))
+    plot(page).press("?")
+    expect(page.get_by_role("dialog", name="Mouse and keys").or_(explore(page).locator(".explore-help"))).to_be_visible()

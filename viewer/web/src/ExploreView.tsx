@@ -1369,7 +1369,8 @@ export default function ExploreView({
       if (hit !== null && !e.shiftKey) {
         drag.current = hit;
         dragFrom.current = (readingRef.current?.cursors ?? []).filter((c): c is CursorRead => !!c).map(askOf);
-        onCursorsRef.current({ ...cursorsRef.current, active: hit as 0 | 1 });
+        // at once, not at the next render: the answer of a drag's move keeps the active one (F-1217)
+        onCursorsRef.current((cursorsRef.current = { ...cursorsRef.current, active: hit as 0 | 1 }));
         return;
       }
       down.current = { x, y };
@@ -1483,20 +1484,27 @@ export default function ExploreView({
   // ---- what the Cursors section, the menu and the keys ask for
 
   const find = useCallback(
-    (what: "max" | "min" | "peak") => {
+    (what: "max" | "min" | "peak", which: 0 | 1 = 0) => {
       const sid = session.current, m = current(), r = readingRef.current;
       if (!sid || !m) return;
       const [c1, c2] = r?.cursors ?? [];
+      if (which === 1 && !c1) which = 0; // cursor 2 needs cursor 1
       let xlim = m.view.xlim as number[], ylim = m.view.ylim as number[];
-      if (c1 && c2) {
+      if (c1 && c2 && which === 0) {
         // between the cursors: their x range (curves), the rectangle between them (maps)
         xlim = [Math.min(c1.x, c2.x), Math.max(c1.x, c2.x)];
         if (kindRef.current === "heatmap") ylim = [Math.min(c1.y, c2.y), Math.max(c1.y, c2.y)];
       }
       onSession(sid, (id) => api.exploreFind(id, what, xlim, ylim, kindRef.current === "curve" ? c1?.trace : undefined))
         .then(([, p]) => {
+          const found = { x: p.x, y: p.y, ...(p.trace !== undefined ? { trace: p.trace } : {}) };
+          if (which === 1) {
+            moveCursors([askOf(c1!), found]);
+            onCursorsRef.current((cursorsRef.current = { ...cursorsRef.current, active: 1 }));
+            return;
+          }
           const rest = (r?.cursors ?? []).slice(1).filter((c): c is CursorRead => !!c).map(askOf);
-          moveCursors([{ x: p.x, y: p.y, ...(p.trace !== undefined ? { trace: p.trace } : {}) }, ...rest]);
+          moveCursors([found, ...rest]);
           onCursorsRef.current({ ...cursorsRef.current, active: 0 });
         })
         .catch((e) => setNote(e instanceof Error ? e.message : String(e)));
@@ -1659,8 +1667,40 @@ export default function ExploreView({
       }
     };
     const k = e.key;
+    // with Ctrl, Alt or ⌘ a key is the browser's (zoom, print, Back: F-1900); Shift is ours
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    // keys every plot has, 3D ones too (F-1908): the keys list, the plot's menu, Esc, K
+    if (k === "?") {
+      setHelp((h) => !h);
+      e.preventDefault();
+      return;
+    }
+    if (k === "ContextMenu" || (k === "F10" && e.shiftKey)) {
+      // the plot's menu by keys (F-1907): at cursor 1, else in the middle of the plot
+      const mm = current(), box = overlay.current?.getBoundingClientRect();
+      if (mm && box) {
+        const c1 = r?.cursors[0];
+        const [x, y] = c1 && kindOf(kindRef.current).axes !== "3d" ? toPx(mm, c1.x, c1.y) : [mm.plot[0] + mm.plot[2] / 2, mm.plot[1] + mm.plot[3] / 2];
+        openMenu(box.left + x, box.top + y, x, y);
+      }
+      e.preventDefault();
+      return;
+    }
     const angle = angleOf(wanted.current);
     if (angle && kindOf(kindRef.current).axes === "3d") {
+      if (k === "Escape") {
+        if (help) setHelp(false);
+        else if (picked.current) {
+          // the bar read: let go (a click picks one)
+          picked.current = null;
+          readingRef.current = null;
+          setReading(null);
+          onReadingRef.current(null);
+          paintOverlay();
+        } else return;
+        e.preventDefault();
+        return;
+      }
       const by = e.shiftKey ? 15 : 5;
       if (k === "ArrowLeft" || k === "ArrowRight") setAngle({ azim: angle.azim + (k === "ArrowLeft" ? by : -by) });
       else if (k === "ArrowUp" || k === "ArrowDown") setAngle({ elev: held(angle.elev + (k === "ArrowUp" ? by : -by), [-90, 90]) });
@@ -1672,10 +1712,12 @@ export default function ExploreView({
     }
     if (k === "ArrowLeft" || k === "ArrowRight") step((k === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 10 : 1), 0);
     else if (k === "ArrowUp" || k === "ArrowDown") step(0, (k === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 10 : 1));
-    else if (k === "Tab" && now.length === 2) onCursorsRef.current({ ...st, active: st.active === 0 ? 1 : 0 });
-    else if ((k === "m" || k === "M") && kindOf(kindRef.current).findButtons) find("max");
-    else if ((k === "n" || k === "N") && kindOf(kindRef.current).findButtons) find("min");
-    else if ((k === "p" || k === "P") && kindOf(kindRef.current).findButtons) find("peak");
+    // the other cursor active: A (Tab moves the focus on, as everywhere: F-1901)
+    else if ((k === "a" || k === "A") && now.length === 2) onCursorsRef.current({ ...st, active: st.active === 0 ? 1 : 0 });
+    // M, N, P: cursor 1 to the max, min, peak; with Shift cursor 2 (F-1217; it needs cursor 1)
+    else if ((k === "m" || k === "M") && kindOf(kindRef.current).findButtons) find("max", e.shiftKey ? 1 : 0);
+    else if ((k === "n" || k === "N") && kindOf(kindRef.current).findButtons) find("min", e.shiftKey ? 1 : 0);
+    else if ((k === "p" || k === "P") && kindOf(kindRef.current).findButtons) find("peak", e.shiftKey ? 1 : 0);
     else if (k === "[" || k === "]") onStepSlider(k === "[" ? -1 : 1);
     else if ((k === "+" || k === "=" || k === "-" || k === "_") && m && wanted.current) {
       const f = k === "-" || k === "_" ? 1.25 : 0.8, v = wanted.current, c = r?.cursors[0];
@@ -1698,8 +1740,7 @@ export default function ExploreView({
         clearCursors();
         toast("Cursors removed.", "info", { label: "Undo", onClick: () => onCursorsRef.current(before) });
       }
-    } else if (k === "?") setHelp((h) => !h);
-    else return;
+    } else return;
     e.preventDefault();
   };
 

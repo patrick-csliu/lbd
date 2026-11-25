@@ -545,7 +545,7 @@ type (or press **K**) and the same cursors come back.
   panels with a cut along the same axis at the same place in one file, a column each (with the
   cursors synchronized, S21 and S11 along the same row).
 - **Save row as .lbd…**, **Save column as .lbd…**, **Save trace as .lbd…** in the plot's
-  right-click menu write a new `.lbd` file instead, asking where with the system's Save dialog.
+  right-click menu (by keys: **Shift + F10** or the **Menu** key on the plot) write a new `.lbd` file instead, asking where with the system's Save dialog.
   It holds the stored data (complex values stay complex), its axis and units, and in its metadata
   where it came from: the source file, and the index and value of each fixed axis (`cut_from`,
   `cut_index`, `cut_at`; the source's own metadata under `source_meta`). The name proposed says
@@ -558,15 +558,19 @@ type (or press **K**) and the same cursors come back.
 |---|---|
 | ← → | Moves the active cursor one stored point (**Shift**: 10). |
 | ↑ ↓ | Curves: the next or previous trace; maps: one row. |
-| Tab | Switches the active cursor (1 ↔ 2). |
-| M, N, P | Max, Min, Peak. |
+| A | Switches the active cursor (1 ↔ 2); a click on a cursor's mark does too. **Tab** moves the focus on, as everywhere. |
+| M, N, P | Cursor 1 to the Max, Min, Peak; with **Shift**, cursor 2 (cursor 1 stays). |
+| Shift + F10, Menu key | The plot's menu, at cursor 1 (else in the middle). |
 | [ ] | The first slider one step back or on. |
 | + − | Zooms in or out around cursor 1. |
 | Home or 0 | Shows everything. |
 | C | Cuts on or off (maps). |
 | K | Cursors on or off (off: a click does nothing; the same as clicking the chosen cursor type again). |
 | Esc | Cancels a box being drawn; otherwise removes the cursors. |
-| ? | The list of mouse actions and keys. |
+| ? | The list of mouse actions and keys (3D plots too; there the arrows turn the plot and Esc lets go of the bar read). |
+
+With **Ctrl**, **Alt** or **⌘** a key is the browser's, never the plot's: **Ctrl + =** and
+**Ctrl + −** zoom the page, **Ctrl + P** prints, **Alt + ←** goes back.
 
 ## Operations
 

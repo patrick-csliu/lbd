@@ -75,6 +75,13 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   the mean", not "subtract mean"); **Equal axes** goes to the figure (it draws it), no longer listed
   among the looks not taken; the ⚠ line says "operations or equations not applied" when an
   equation is among them. **Enter** in the dialog presses Open in Figure (F-1217).
+- **The plot's keys leave Ctrl, Alt and ⌘ to the browser** (F-1900): Ctrl + = zooms the page,
+  Ctrl + P prints, Alt + ← goes back, also with the plot focused. **Tab leaves the plot** with two
+  cursors (F-1901); **A** switches the active cursor, and a click on a cursor's mark makes it
+  active at once. **Shift + M / N / P** put cursor 2 on the max, min, peak (F-1217: no key gave
+  cursor 2). **Shift + F10** or the **Menu** key opens the plot's menu at cursor 1, with Save row /
+  column / trace as .lbd (F-1907). On 3D plots **?** opens the keys list and **Esc** lets go of
+  the bar read (F-1908).
 
 **Changes to how things behave** (read these when upgrading)
 
