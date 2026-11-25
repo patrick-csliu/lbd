@@ -45,7 +45,7 @@ test("the defaults keep the plot, colours, limits and sliders; not operations, z
   assert.deepEqual(p.spec, saved.panels[0].spec);
   assert.deepEqual(p.settings.select, { p: [1, 2] });
   assert.equal(p.settings.cmap, "magma");
-  assert.deepEqual(p.settings.clim, [0, 1]);
+  assert.equal(p.settings.clim, undefined); // typed for the operations' numbers, which aren't kept (F-1207)
   assert.equal(p.settings.ops, undefined);
   assert.equal(p.settings.equations, undefined);
   assert.equal(p.view, null);
@@ -95,4 +95,13 @@ test("the saved view itself is not changed", () => {
   const before = JSON.stringify(saved);
   kept(saved, start, { ...KEEP_DEFAULTS, plot: false, colours: false }, "v2");
   assert.equal(JSON.stringify(saved), before);
+});
+
+test("a colour range is kept with the operations it was made for, or without any (F-1207)", () => {
+  const plain = { ...saved, panels: [panel({ values: ["Q"] }, { clim: [0, 1] })] };
+  assert.deepEqual(kept(plain, start, KEEP_DEFAULTS, "v1").panels[0].settings.clim, [0, 1]);
+  const withOps = kept(saved, start, { ...KEEP_DEFAULTS, operations: true }, "v1").panels[0];
+  assert.deepEqual(withOps.settings.clim, [0, 1]);
+  const off = { ...saved, panels: [panel({ values: ["Q"] }, { clim: [0, 1], ops: [{ op: "normalize" }], ops_on: false })] };
+  assert.deepEqual(kept(off, start, KEEP_DEFAULTS, "v1").panels[0].settings.clim, [0, 1]);
 });

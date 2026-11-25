@@ -1228,6 +1228,9 @@ def create_app(state: AppState) -> FastAPI:
     # summaries of maps and curves bigger than memory (summaries.py): temporary files next to the
     # database while they are shown; leftovers deleted now (20.19)
     summaries.configure(catalog_dir(cfg.dir) / "summaries")
+    # files being written that Recover made .lbd files (old path -> new): /api/changes says so as
+    # for a finished measurement, so an open tab keeps its view as it is (F-1207)
+    recovered: Dict[str, str] = {}
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
@@ -1479,6 +1482,8 @@ def create_app(state: AppState) -> FastAPI:
                         out[kind][path] = file_version(p) if p.is_file() else None
                         if out[kind][path] is None and scan.is_writing(p.name):
                             new = state.live.finished(str(p))       # measured to the end: renamed
+                            if new is None and str(p) in recovered:    # recovered here (F-1207)
+                                out["finished"][path] = recovered[str(p)]
                             if new is not None:
                                 out["finished"][path] = str(new)
                                 if state.live.mark_followed(str(p)):
@@ -2853,6 +2858,7 @@ def create_app(state: AppState) -> FastAPI:
                 state.opened.add(_key(new))
             return {"path": str(new), "copy": True}
         state.live.forget(str(p))
+        recovered[str(p)] = str(new)
         _follow_rename(p, new)
         return {"path": str(new), "copy": False}
 

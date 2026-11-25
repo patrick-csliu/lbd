@@ -19,6 +19,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **A matrix or 3D bars turned into Curves: the curve list opens** (F-1515): `/api/axis` answers
   for the curves' trace axis the plot makes from the matrix's two dimensions (`rho[1·2]`), with
   its entries' names; before, it answered 404 and the list failed.
+- **Recover keeps the open tab's Explore view** (zoom, cursors, operations) as a finished
+  measurement does (F-1207): the server says the recovered file is that measurement's end. A
+  colour range kept when a file is opened again is dropped when the operations it was made for
+  aren't kept (a plain map was one colour).
 
 **Changes to how things behave** (read these when upgrading)
 

@@ -246,6 +246,19 @@ def test_recover_another_computers_file_makes_a_copy(client, data_dir):
     assert r.json()["copy"] is False and not s.exists()
 
 
+def test_a_recovered_file_is_said_as_finished_and_its_view_follows(client, data_dir):
+    """F-1207: after Recover the open tab's Explore state was dropped (its zoom and operation): a
+    file Recover made is said as a finished one, so the tab takes its view as it was."""
+    s = stopped(data_dir)
+    heartbeat(s, computer=live.this_computer())
+    client.put("/api/explore/remembered", json={"path": str(s), "state": {"panels": [{"spec": {}}], "active": 0}})
+    r = client.post("/api/file/recover", json={"path": str(s)})
+    new = r.json()["path"]
+    out = client.post("/api/changes", json={"files": [str(s)], "dirs": []}).json()
+    assert out["finished"] == {str(s): new}
+    assert client.app.state.lbd.catalog.view(new) is not None
+
+
 def test_settings_for_the_status(client):
     s = client.get("/api/state").json()["measurements"]
     assert s == {"progress": True, "time": True, "percent": True, "points": True, "axes": True, "notify": False}

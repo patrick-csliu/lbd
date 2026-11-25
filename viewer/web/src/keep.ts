@@ -58,7 +58,12 @@ export function kept(saved: Remembered, start: Remembered, keep: KeepParts, vers
       delete settings.clim;
       settings.crange = base.settings.crange;
     }
-    if (!keep.operations) for (const k of ["ops", "ops_on", "equations"] as const) delete settings[k];
+    if (!keep.operations) {
+      // a colour range typed for the operations' numbers means nothing without them (F-1207)
+      const changed = settings.ops_on !== false && ((settings.ops ?? []).some((o) => o.on !== false) || Object.values(settings.equations ?? {}).some((e) => !!e));
+      if (changed) delete settings.clim;
+      for (const k of ["ops", "ops_on", "equations"] as const) delete settings[k];
+    }
     const c = p.cursors;
     const cursors = keep.cursor_options
       ? { ...c, at: [], active: 0 as const, on: true }
