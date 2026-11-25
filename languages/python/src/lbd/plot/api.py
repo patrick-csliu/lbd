@@ -633,11 +633,13 @@ def plot(data, kind: Optional[str] = None, values: Union[None, str, Sequence[str
         full_spec["values"] = [values] if isinstance(values, str) else list(values)
 
     if isinstance(data, (str, os.PathLike)):
-        header = lbd.info(data)
         import warnings
 
-        with warnings.catch_warnings():  # checked again below, on the loaded data
-            warnings.simplefilter("ignore", _r.RenderWarning)
+        # the header's notes (a newer format, unknown saved settings) and the plot's checks come
+        # again below, when the values are read: said once (F-1004)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", lbd.LBDWarning)
+            header = lbd.info(data)
             resolved = _r.resolve_spec(header, full_spec)
         names = _r.needed_values(header, resolved)
         names += [n for n in _r.reference_values(header, header.plot) if n not in names]

@@ -671,6 +671,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   up to four entries stood side by side whatever their length, and a legend wider than the figure
   was cut at both edges. Now it has as many entries side by side as fit, in more rows; when even
   one entry is wider than the figure, a note says so.
+- **`lp.plot` of a file gives its notes once** (F-1004): a file from a newer LBD (a newer format,
+  saved settings this LBD doesn't know) gave each of these warnings twice.
 - **Matrix: a note when the numbers don't fit their cells, and the title above Re / Im**
   (F-1421): numbers too long for their cells (or, on bars, for the bars) were left out with no
   word; now a note says so (make the figure wider or show fewer digits). A title no longer sits over the Re and Im

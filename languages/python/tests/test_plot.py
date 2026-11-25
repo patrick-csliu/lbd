@@ -307,3 +307,20 @@ def test_equal_axes_on_curves_count_stored_units():
     with pytest.warns(lp.RenderWarning, match="log scale"):                  # (the point at 0)
         log = lp.plot(_ms_and_volts(), "curve", "v", options={"equal": True}, y_scale="log")
     assert log.axes[0].get_aspect() == "auto"                         # linear axes only
+
+
+def test_plot_of_a_file_from_a_newer_lbd_warns_once(tmp_path):
+    """Plan 26, F-1004: the header is read first, then the values; the file's notes come once."""
+    import warnings
+
+    import h5py
+
+    p = tmp_path / "newer.lbd"
+    sweep().save(p)
+    with h5py.File(p, "r+") as f:
+        f.attrs["lbd_version"] = "1.9"
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        lp.plot(p)
+    newer = [str(w.message) for w in caught if "newer than" in str(w.message)]
+    assert len(newer) == 1, newer
