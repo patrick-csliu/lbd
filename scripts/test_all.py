@@ -15,7 +15,7 @@ The suites (names for --only in brackets):
      end-to-end tests in a real browser [e2e] (viewer/tests/e2e/, Playwright with Chromium), all
      three skipped with --fast,
   5. the seeded random browser runs per page [random] (viewer/tests/e2e/test_random_*_e2e.py,
-     marked `slow`, 10–15 min): with --perf, with --only random, or when their own files changed;
+     marked `slow`, a few minutes): with --perf, with --only random, or when their own files changed;
      never with --fast,
   6. the Explore benchmark [benchmark] (scripts/benchmark_explore.py), only when the drawing code
      changed since its last run on this computer, or always with --perf; never with --fast or on
@@ -364,7 +364,7 @@ def main(argv=None) -> int:
                    ("safety", "File safety: kills, races, full disk (every language)",
                     pytest_suite("tests/file_safety")),
                    ("e2e", "Viewer in a browser (e2e)", viewer_e2e)]
-        # 10–15 minutes: before a release (--perf), when asked, or when their own files changed
+        # minutes of browsers: before a release (--perf), when asked, or when their own files changed
         if args.perf or args.only or args.changed:
             suites.append(("random", "Seeded random browser runs", random_runs))
 

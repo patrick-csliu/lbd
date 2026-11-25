@@ -85,7 +85,7 @@ def pytest_runtest_protocol(item, nextitem):
 
 
 def pytest_collection_modifyitems(config, items):
-    """The seeded random runs (marked `slow`, 10–15 min) run when asked for: by a marker
+    """The seeded random runs (marked `slow`, a few minutes) run when asked for: by a marker
     expression (`-m slow`, as `test_all.py --perf` does) or by naming only them (their file). In a
     run of the whole folder without one they are deselected, and pytest's summary counts them
     ("N deselected").
