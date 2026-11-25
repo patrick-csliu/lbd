@@ -7,6 +7,12 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 
 ## Unreleased
 
+**Explore fixes** (plan 26)
+
+- **Save trace as .lbd on one curve without a slider** proposes "… – a.lbd" (the value's name),
+  not "… – .lbd", and titles the new file the same way (F-1306); **Save cut on a scatter** (only
+  scripts can ask) is refused with a plain message instead of a 500 (F-1307).
+
 **Changes to how things behave** (read these when upgrading)
 
 - **If your data is in a synced folder: use a sync tool that keeps both copies** (Synology Drive,

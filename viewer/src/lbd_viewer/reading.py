@@ -763,6 +763,8 @@ def histogram(s: "ExploreSession", bins: int = HIST_BINS) -> Dict[str, Any]:
 
 def cut_plan(s: "ExploreSession", which: str, index: Dict[str, int], trace: Optional[int] = None):
     """What a cut keeps and fixes: (kept axis, {fixed axis: index}, value names)."""
+    if s.kind not in ("heatmap", "curve"):        # F-1307: a scatter (or bars …) has no row, column or trace
+        raise ExploreError(f"a cut is saved from curves and maps: a {s.kind} plot has no row, column or trace to save")
     if _operated(s) and not s.ops_result.grid.one_to_one or s.kind != s.base_kind:
         raise ExploreError("after this operation the shown points aren't stored ones; turn the operations "
                            "off to save the stored data of a cut")
@@ -804,6 +806,12 @@ def _fixed_text(s: "ExploreSession", fixed: Dict[str, int]) -> str:
         ax = s.data.axes[a]
         parts.append(f"{ax.label or a} = {si_text(float(np.asarray(ax.data, dtype=float)[i]), ax.unit)}")
     return ", ".join(parts)
+
+
+def _cut_name(s: "ExploreSession", fixed: Dict[str, int], names: List[str]) -> str:
+    """What a cut is called after its source's name: where it is fixed, or (nothing fixed: one
+    curve without a slider) its value's name."""
+    return _fixed_text(s, fixed) or names[0]
 
 
 def _save_group_cut(s: "ExploreSession", group, path: Path) -> Path:
@@ -864,9 +872,10 @@ def suggest_cut_path(s: "ExploreSession", which: str, index: Dict[str, int], tra
     if group is not None:
         text = _at_text(group[4])
     else:
-        keep, fixed, _ = cut_plan(s, which, index, trace)
+        keep, fixed, names = cut_plan(s, which, index, trace)
         new = {a: i for a, i in fixed.items() if (s.spec.get("index") or {}).get(a) != i or a not in (s.spec.get("index") or {})}
-        text = _fixed_text(s, new or fixed)
+        # nothing fixed (one curve, no slider: F-1306): named after the trace's value
+        text = _fixed_text(s, new or fixed) or _cut_name(s, fixed, names)
     text = text.replace("/", "-").replace(":", "-").replace("\\", "-")
     base = f"{s.path.stem} – {text}"
     path = s.path.with_name(base + ".lbd")
@@ -895,7 +904,7 @@ def save_cut(s: "ExploreSession", which: str, index: Dict[str, int], path: Path,
     if group is not None:
         return _save_group_cut(s, group, path)
     src = s.data
-    d = lbd.Dataset(title=f"{src.title or s.path.stem} – {_fixed_text(s, fixed)}",
+    d = lbd.Dataset(title=f"{src.title or s.path.stem} – {_cut_name(s, fixed, names)}",
                     description=f"Cut from '{s.path.name}' by LBD Viewer's Explore view.")
     a = src.axes[keep]
     d.add_axis(keep, a.data, unit=a.unit, label=a.label)

@@ -408,3 +408,22 @@ def test_the_limit_is_a_setting(client):
     assert client.put("/api/settings", json={"explore": {"line_traces": 5}}).json()["explore"]["line_traces"] == 5
     r = client.put("/api/settings", json={"explore": {"line_traces": -1}})
     assert r.status_code == 400 and "whole number" in r.text
+
+
+def test_a_trace_without_a_slider_is_named_after_its_value(client, data_dir):
+    """F-1306: Save trace on a curve with nothing fixed proposed "curve – .lbd" (title "curve – ")."""
+    o = open_view(client, data_dir / "curve.lbd", spec={"kind": "curve", "values": ["a"]})
+    url = f"/api/explore/{o['session']}/save-cut"
+    suggested = client.post(url, json={"which": "trace", "index": {}, "trace": 0}).json()["path"]
+    assert suggested.endswith("curve – a.lbd"), suggested
+    r = client.post(url, json={"which": "trace", "index": {}, "trace": 0, "path": suggested})
+    assert r.status_code == 200, r.text
+    assert lbd.load(suggested).title == "curve – a"
+
+
+def test_save_cut_on_a_scatter_is_refused_plainly(client, data_dir):
+    """F-1307: a 500 ("'ScatterModel' object has no attribute 'lines'") on a scatter."""
+    o = open_view(client, data_dir / "curve.lbd", spec={"kind": "scatter", "values": ["a", "b"]})
+    r = client.post(f"/api/explore/{o['session']}/save-cut", json={"which": "trace", "index": {}, "trace": 0})
+    assert r.status_code == 400, r.text
+    assert "curves and maps" in r.json()["detail"]
