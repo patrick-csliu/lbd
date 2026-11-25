@@ -923,6 +923,20 @@ async function checkConnections() {
   }
 }
 
+/** A request that didn't reach the viewer: it stopped, or the network failed (F-2003). Not an
+ *  ApiError: the viewer said nothing, so a caller may try once more. */
+export class ViewerUnreachable extends Error {
+  constructor() {
+    super("The viewer doesn't answer (stopped?). Your changes here are not saved; start the viewer again (open a file, or run lbd-view).");
+  }
+}
+let onUnreachable: (() => void) | null = null;
+
+/** Tell `listener` when a request didn't reach the viewer (App checks at once whether it stopped). */
+export function onViewerUnreachable(listener: (() => void) | null) {
+  onUnreachable = listener;
+}
+
 /** The long polls wait on purpose; every other request is watched. */
 const waitsOnPurpose = (path: string) => path === "/api/pages/poll" || /^\/api\/pages\/[^/]+\/next$/.test(path);
 
@@ -965,6 +979,14 @@ async function send(method: string, path: string, body?: unknown, params?: Recor
       body: body !== undefined ? JSON.stringify(body) : undefined,
       signal,
     });
+  } catch (e) {
+    // the request didn't reach the viewer (stopped, or the network): not the browser's "Failed to
+    // fetch", and the page checks at once whether the viewer is still there (F-2003)
+    if (e instanceof TypeError) {
+      onUnreachable?.();
+      throw new ViewerUnreachable();
+    }
+    throw e; // cancelled (AbortError): the caller asked for it
   } finally {
     window.clearTimeout(slow);
   }

@@ -7,7 +7,7 @@ import { DEFAULT_MEASUREMENTS, MeasurementsContext, notifyInBackground } from ".
 import { onFinished } from "./watch";
 import { OpenInFigureDialog } from "./OpenInFigure";
 import type { Handover } from "./OpenInFigure";
-import { api, ApiError, AppState, onRequestsWaiting, baseName, fileKind, isLive, LibraryQuery, LIVE_FIGURE_TIP, liveFigureMessage, OpenDataIn, SidebarScope, OpenFilesIn, PageCommand, PageEntry, PlotSpec, TabState, Theme, viewerUrl, Workspace } from "./api";
+import { api, ApiError, AppState, onRequestsWaiting, onViewerUnreachable, baseName, fileKind, isLive, LibraryQuery, LIVE_FIGURE_TIP, liveFigureMessage, OpenDataIn, SidebarScope, OpenFilesIn, PageCommand, PageEntry, PlotSpec, TabState, Theme, viewerUrl, Workspace } from "./api";
 import FilesSidebar from "./FilesSidebar";
 import { lastSection, SECTIONS, SettingsDialog, SettingsSection } from "./SettingsDialog";
 import { UpdateReminder } from "./Updates";
@@ -318,7 +318,31 @@ function Shell() {
         });
     beat();
     const id = window.setInterval(beat, 10_000);
-    return () => window.clearInterval(id);
+    // A request that didn't reach the viewer (F-2003: a save said only "Failed to fetch" for the
+    // 20–30 s until the heartbeats noticed): ask at once, twice half a second apart (not a hiccup).
+    let checking = false;
+    onViewerUnreachable(() => {
+      if (checking) return;
+      checking = true;
+      const stoppedNow = () => {
+        window.clearInterval(id);
+        setStopped("The viewer has stopped.");
+      };
+      api
+        .heartbeat()
+        .catch(() => new Promise((r) => window.setTimeout(r, 500)).then(() => api.heartbeat()))
+        .then(
+          () => undefined,
+          (e) => (e instanceof ApiError ? undefined : stoppedNow()), // an answer (403): the heartbeats say it
+        )
+        .finally(() => {
+          checking = false;
+        });
+    });
+    return () => {
+      window.clearInterval(id);
+      onViewerUnreachable(null);
+    };
   }, []);
 
   // Requests waiting for a free connection to the viewer (F-1800): say why everything waits.

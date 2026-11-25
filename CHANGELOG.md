@@ -542,6 +542,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **A file moved to the Recycle Bin from another page closes its Explore tab too** (F-2002), with
   the same note as a Figure tab ("… was moved to the Recycle Bin / Trash; its tab was closed").
   It stayed open, as if nothing had happened.
+- **The viewer stopping shows at once** (F-2003): for 20–30 s after it stopped the pages looked
+  normal and a save said only "Failed to fetch". A request that doesn't reach the viewer now
+  checks at once and shows the red line *The viewer has stopped*; its own message says *The viewer
+  doesn't answer (stopped?). Your changes here are not saved …*.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

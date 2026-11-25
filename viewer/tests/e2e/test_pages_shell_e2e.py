@@ -20,8 +20,12 @@ def shown(page):
     return page.locator(".tab-body:not([hidden])")
 
 
+def title_box(page):
+    return section(shown(page), "Axes").get_by_label("Title")
+
+
 def set_title(page, text: str):
-    title = shown(page).get_by_label("Title")
+    title = title_box(page)
     title.fill(text)
     title.press("Enter")
     expect(title).to_have_value(text)
@@ -57,8 +61,22 @@ def test_a_rename_after_a_label_change_keeps_the_unsaved_settings(viewer, new_pa
     call(viewer, "POST", "/api/file/rename", json={"path": viewer.path("a.lbd"), "name": "renamed.lbd"})
     expect(tab(one, "renamed.lbd")).to_be_visible()
     time.sleep(2.5)                                        # its check for changed files has run
-    expect(shown(one).get_by_label("Title")).to_have_value("Kept title")
+    expect(title_box(one)).to_have_value("Kept title")
     expect(toast(one, "unsaved plot settings were dropped")).to_have_count(0)
+
+
+def test_a_save_after_the_viewer_stopped_shows_the_stopped_banner_at_once(viewer, new_page):
+    """F-2003: for 20–30 s after the viewer stopped, every page looked normal and a save said only
+    "Failed to fetch"; the banner came with the third missed heartbeat."""
+    one = new_page()
+    open_file(one, "a.lbd")
+    set_title(one, "Not saved")
+    viewer.server.should_exit = True                       # the viewer stops (lbd-view --stop)
+    viewer.thread.join(timeout=10)
+    shown(one).get_by_role("button", name="Save view").click(force=True)
+    expect(one.locator(".stopped-banner")).to_contain_text("The viewer has stopped.", timeout=3_000)
+    expect(one.locator(".toast", has_text="Failed to fetch")).to_have_count(0)
+    expect(title_box(one)).to_have_value("Not saved")   # still there to copy
 
 
 def test_a_file_recycled_from_another_page_closes_its_explore_tab_here(viewer, new_page):
@@ -90,4 +108,4 @@ def test_a_rename_from_another_page_keeps_the_open_json_window_and_undo(viewer, 
     expect(window).to_be_visible()
     expect(window.locator(".cm-content")).to_contain_text('"method": "text"')
     shown(two).get_by_role("button", name="Undo", exact=True).click()   # Undo still knows the first title
-    expect(shown(two).get_by_label("Title")).to_have_value("First")
+    expect(title_box(two)).to_have_value("First")
