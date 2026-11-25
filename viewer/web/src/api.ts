@@ -592,6 +592,8 @@ export interface AxisValues {
   label: string;
   unit: string;
   values: (number | null)[];
+  /** an axis the plot makes (a matrix's entries drawn as curves, F-1515): their names */
+  elements?: string[];
 }
 
 export type Json = null | boolean | number | string | Json[] | { [k: string]: Json };

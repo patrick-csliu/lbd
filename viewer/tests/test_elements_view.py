@@ -32,6 +32,16 @@ def test_a_vector_per_point_is_curves_against_the_sweep(files):
     assert [label for _, label in entries.lines] == ["I·I", "I·Q", "Q·I", "Q·Q"]
 
 
+def test_the_axis_of_a_matrix_drawn_as_curves_is_answered(client, files):
+    """F-1515: the page asks for `cov[1·2]` (the curves' trace axis) to list its curves: 404."""
+    r = client.get("/api/axis", params={"path": str(files["12 tomography.lbd"]), "name": "cov[1·2]"})
+    assert r.status_code == 200, r.text
+    a = r.json()
+    assert a["values"] == [0.0, 1.0, 2.0, 3.0] and a["elements"] == ["I·I", "I·Q", "Q·I", "Q·Q"]
+    r = client.get("/api/axis", params={"path": str(files["12 tomography.lbd"]), "name": "nothing"})
+    assert r.status_code == 404
+
+
 def test_an_axis_with_elements_names_its_ticks_and_legend(files):
     d = lbd.load(files["11 single shot iq.lbd"])
     spec = rnd.resolve_spec(d, {"values": ["I"], "kind": "heatmap", "x": "shot", "y": "state"}, warn_unused=False)

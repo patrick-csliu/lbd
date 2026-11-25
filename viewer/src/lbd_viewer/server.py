@@ -1830,7 +1830,18 @@ def create_app(state: AppState) -> FastAPI:
             raise HTTPException(404, f"not a file: {path}")
         d = lbd.info(p)
         if name not in d.axes:
-            raise HTTPException(404, f"{p.name} has no axis {name!r}; its axes: {list(d.axes)}")
+            # an axis the plot makes: a matrix's two dimensions as one, when it is drawn as curves
+            # ("rho[1·2]", its entries: F-1515)
+            try:
+                made = rnd.for_kind(d, "curve").axes
+            except (lbd.LBDError, KeyError, ValueError):   # a file the plot can't take: said as below
+                made = {}
+            if name not in made:
+                raise HTTPException(404, f"{p.name} has no axis {name!r}; its axes: {list(d.axes)}")
+            a = made[name]
+            values = [float(v) for v in np.asarray(a.data, dtype=float).ravel()]
+            return {"name": a.name, "label": a.label, "unit": a.unit, "values": values,
+                    "elements": list(a.elements or [])}
         a = d.axes[name]
         data = np.asarray(a.data)
         if data.dtype.kind not in "biuf":
