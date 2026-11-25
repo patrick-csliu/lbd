@@ -48,7 +48,7 @@ import { whereItGoes } from "./labelPath";
 import { cellText, chosenColumns as chosenColumnsOf, COLUMNS, createdTip, dateZoneName, DEFAULT_COLUMNS, writtenText, fittingColumns, gridTemplate, localTime, Widths } from "./libraryColumns";
 import { reorder, startResize, useColumnMove } from "./columnDrag";
 import { DRAWER_MEDIA, ONE_PANE_MEDIA, useMedia } from "./useMedia";
-import { useFocusReturn } from "./overlay";
+import { useFocusReturn, useFocusTrap } from "./overlay";
 import { useResizable, widestContent } from "./resizable";
 import { SidebarToggle } from "./SidebarToggle";
 import { NO_FILTERS, useSearchParse } from "./libraryQuery";
@@ -195,6 +195,7 @@ export default function LibraryPage(props: Props) {
   const [detailOpen, setDetailOpen] = useState(false);
   // closed (Esc, a click beside it, ← Back): the focus goes back to what opened it (F-1903)
   useFocusReturn(filtersPane, drawerMode && filtersOpen);
+  useFocusTrap(filtersPane, drawerMode && filtersOpen);        // open: Tab stays in it (F-1910)
   useFocusReturn(detailPane, onePane && detailOpen);
   useEffect(() => {
     if (!filtersOpen && !(onePane && detailOpen)) return;

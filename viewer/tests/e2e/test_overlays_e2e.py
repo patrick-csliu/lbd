@@ -161,3 +161,58 @@ def test_esc_closes_the_files_drawer_and_a_menu_in_it_one_at_a_time(viewer, new_
     expect(drawer).to_be_hidden()
     # back on the button that opens it (a new one: the open drawer has its own Hide button)
     expect(page.get_by_role("button", name="Show the sidebar").first).to_be_focused()
+
+
+# ---- F-1910: a closed drawer is out of the Tab order; an open one keeps the focus -------------
+
+def open_explore(viewer, new_page):
+    from test_explore_e2e import explore, frames
+
+    d = lbd.Dataset("ramp")
+    t = np.linspace(0, 1, 30)
+    d.add_axis("t", t, unit="s", label="Time")
+    d.add_value("v", np.sin(6 * t), axes="t", unit="V", label="Voltage")
+    d.save(viewer.data / "ramp.lbd")
+    page = new_page("Explore")
+    frames(page, lambda: row(page, "ramp.lbd").dblclick())
+    return page, explore(page)
+
+
+FOCUS_SHOWN = """() => { const a = document.activeElement; if (!a || a === document.body) return 'nowhere';
+  const r = a.getBoundingClientRect();
+  if (r.width === 0 || r.right <= 0 || r.left >= innerWidth || r.bottom <= 0 || r.top >= innerHeight) return 'off screen: ' + a.outerHTML.slice(0, 80);
+  const top = document.elementFromPoint(Math.min(innerWidth - 1, Math.max(0, r.left + r.width / 2)), Math.min(innerHeight - 1, Math.max(0, r.top + r.height / 2)));
+  return top && (a.contains(top) || top.contains(a)) ? 'shown' : 'covered: ' + a.outerHTML.slice(0, 80); }"""
+
+
+def test_tab_skips_the_closed_controls_drawer_and_stays_in_the_open_one(viewer, new_page):
+    page, ex = open_explore(viewer, new_page)
+    page.set_viewport_size({"width": 860, "height": 760})
+    toggle = ex.get_by_role("button", name="Controls")
+    expect(toggle).to_be_visible()
+    page.wait_for_timeout(300)                                            # after its slide
+    toggle.focus()
+    for _ in range(6):                                                     # closed: every stop can be seen
+        page.keyboard.press("Tab")
+        assert page.evaluate(FOCUS_SHOWN) == "shown"
+    toggle.click()
+    controls = ex.locator(".explore-controls")
+    page.wait_for_timeout(300)
+    for _ in range(30):                                                   # open: Tab goes round inside it
+        page.keyboard.press("Tab")
+        assert controls.evaluate("c => c.contains(document.activeElement)"), page.evaluate("document.activeElement.outerHTML.slice(0, 100)")
+    page.keyboard.press("Escape")                                         # Esc closes it
+    page.wait_for_timeout(300)
+    assert controls.bounding_box()["x"] + controls.bounding_box()["width"] <= 1
+    expect(toggle).to_be_focused()
+
+
+def test_tab_stays_in_the_open_library_filters(viewer, new_page):
+    page = new_page("Library")
+    page.set_viewport_size({"width": 1000, "height": 760})
+    page.locator(".library-middle").get_by_role("button", name="Show the sidebar").click()
+    left = page.locator(".library-left")
+    expect(left).to_be_visible()
+    for _ in range(25):
+        page.keyboard.press("Tab")
+        assert left.evaluate("c => c.contains(document.activeElement)"), page.evaluate("document.activeElement.outerHTML.slice(0, 100)")

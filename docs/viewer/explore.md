@@ -46,6 +46,9 @@ never moves the plot.
 | 900–1100 px | a column | the middle | a tab row under the panels; click a tab to open it |
 | below 900 px | a drawer: **⚙** above the panels | the whole width | a tab row; opens as a sheet |
 
+The controls drawer closes with **Esc** or a click beside it; while it is open, **Tab** goes round
+inside it.
+
 Panels side by side that would be narrower than 450 px are stacked instead, for that size only
 (the panel bar says "stacked: too narrow side by side"); a wider window puts them back.
 

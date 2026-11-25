@@ -7,7 +7,7 @@
 // these, and makes the rest of the page inert: a menu or the messages are then put inside the
 // dialog (overlayRoot), so they stay on top and can be used.
 
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 
 // ---- the focus goes back to what opened an overlay (F-1903) -----------------------------------
@@ -69,6 +69,56 @@ export function useFocusReturn(ref: RefObject<HTMLElement | null>, open = true):
       giveFocusBack(opener);
     };
   }, [open]);   // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+// ---- a drawer over the page holds the focus while its backdrop shows (F-1910) -----------------
+
+/** The places Tab stops at in `box`, in order (of a group of radio buttons only the chosen one). */
+function tabStops(box: HTMLElement): HTMLElement[] {
+  return [...box.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+    (el) => usable(el) && !(el instanceof HTMLInputElement && el.type === "radio" && !el.checked && el.name),
+  );
+}
+
+/** While `active`: Tab and Shift+Tab go round inside the drawer `ref` (the page under its
+ * backdrop can't be seen, so the focus doesn't go there), and Esc closes it (`onEscape`), unless
+ * something inside used that Esc (a menu). With `backdrop`, only while that backdrop is shown
+ * (Explore's controls are a drawer only in a narrow panel). */
+export function useFocusTrap(
+  ref: RefObject<HTMLElement | null>,
+  active: boolean,
+  { backdrop, onEscape }: { backdrop?: RefObject<HTMLElement | null>; onEscape?: () => void } = {},
+): void {
+  const escape = useRef(onEscape);
+  escape.current = onEscape;
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (e: KeyboardEvent) => {
+      const box = ref.current;
+      if (!box || e.defaultPrevented) return;
+      if (backdrop && !backdrop.current?.getClientRects().length) return;     // not over the page now
+      if (e.key === "Escape" && escape.current) {
+        e.preventDefault();
+        escape.current();
+        return;
+      }
+      if (e.key !== "Tab") return;
+      const stops = tabStops(box);
+      if (!stops.length) return;
+      const now = document.activeElement as HTMLElement | null;
+      const i = now ? stops.indexOf(now) : -1;
+      let next: HTMLElement | null = null;
+      if (i < 0 && !(now && box.contains(now))) next = e.shiftKey ? stops[stops.length - 1] : stops[0];   // from outside: in
+      else if (!e.shiftKey && i === stops.length - 1) next = stops[0];
+      else if (e.shiftKey && i === 0) next = stops[stops.length - 1];
+      if (next) {
+        e.preventDefault();
+        next.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);      // after the inner elements' own keys
+    return () => window.removeEventListener("keydown", onKey);
+  }, [active, ref, backdrop]);
 }
 
 /** The topmost open modal dialog, or null. */

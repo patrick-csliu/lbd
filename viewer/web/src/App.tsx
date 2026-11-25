@@ -12,7 +12,7 @@ import FilesSidebar from "./FilesSidebar";
 import { lastSection, SECTIONS, SettingsDialog, SettingsSection } from "./SettingsDialog";
 import { UpdateReminder } from "./Updates";
 import { DRAWER_MEDIA, NARROW_BAR_MEDIA, useMedia } from "./useMedia";
-import { useFocusReturn } from "./overlay";
+import { useFocusReturn, useFocusTrap } from "./overlay";
 import { useResizable, widestContent } from "./resizable";
 import { SidebarToggle } from "./SidebarToggle";
 import { loadLibraryQuery, saveLibraryQuery } from "./libraryQuery";
@@ -868,6 +868,7 @@ function Shell() {
   }, [drawerOpen]);
   const sidebarShown = drawerMode ? drawerOpen : foldersShown;
   useFocusReturn(sidebarRef, drawerMode && drawerOpen);       // the drawer closed: back to its opener
+  useFocusTrap(sidebarRef, drawerMode && drawerOpen);         // open: Tab stays in it (F-1910)
 
   /** Go to a page; Explore or Figure with no file open there shows the Files bar, to choose one
    * (16.15). Hiding it again works until the next switch. */

@@ -26,6 +26,7 @@ import { middle } from "./labelText";
 import { copyPath } from "./fileActions";
 import { useDiskVersion } from "./watch";
 import { ContextMenu, MenuAt, menuAt } from "./menu";
+import { useFocusReturn, useFocusTrap } from "./overlay";
 import { useToast } from "./toast";
 import { MeasuringStatus } from "./MeasuringStatus";
 
@@ -712,6 +713,12 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
   const [menu, setMenu] = useState<MenuAt | null>(null);
   // the controls drawer (narrow windows) and the inspector (its tab remembered in this browser)
   const [ctlOpen, setCtlOpen] = useState(false);
+  // the drawer over the panels (its backdrop shown): Tab stays in it, Esc closes it, the focus
+  // goes back to ⚙ Controls (F-1910, overlay.ts)
+  const ctlRef = useRef<HTMLElement>(null);
+  const scrimRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(ctlRef, ctlOpen, { backdrop: scrimRef, onEscape: () => setCtlOpen(false) });
+  useFocusReturn(ctlRef, ctlOpen);
   const [inspTab, setInspTabState] = useState<InspectorTab>(() => {
     try {
       const t = localStorage.getItem(INSPECTOR_KEY) as InspectorTab | null;
@@ -1084,11 +1091,11 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
         </div>
       ) : (
         <div className="explore-body" ref={bodyRef} style={bodySizes}>
-          <div className="explore-scrim" onClick={() => setCtlOpen(false)} />
+          <div className="explore-scrim" ref={scrimRef} onClick={() => setCtlOpen(false)} />
           <div className="ex-handle ctl-handle" aria-label="Width of the controls" title="Drag to change the width · Double-click: the default" {...ctlSize.handle} />
           <div className="ex-handle insp-w-handle" aria-label="Width of the inspector" title="Drag to change the width · Double-click: the default" {...inspWidth.handle} />
           <div className="ex-handle insp-h-handle" aria-label="Height of the inspector" title="Drag to change the height · Double-click: the default" {...inspHeight.handle} />
-          <aside className="explore-controls" aria-label="Controls">
+          <aside className="explore-controls" ref={ctlRef} aria-label="Controls">
             <ExploreControls
               heading={several ? `Panel ${rec.active + 1}: ${titleOf(act)}` : null}
               info={info}

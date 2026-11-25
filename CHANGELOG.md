@@ -426,6 +426,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   focus back on the button, row or tab you opened it from (or the nearest thing still there), so
   the next Tab goes on from there; before, it went to the top of the page. One Esc closes one
   thing: Esc in a menu inside the Files drawer closes the menu, not the drawer too.
+- **Drawers and Tab** (F-1910): in a narrow Explore panel the closed controls drawer is no longer
+  in the Tab order (17 presses went through fields off screen); while a drawer is open over the
+  page (Explore's controls, the Files drawer, the Library's filters), Tab and Shift+Tab go round
+  inside it instead of into the covered page, and Esc closes Explore's controls drawer too.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 
