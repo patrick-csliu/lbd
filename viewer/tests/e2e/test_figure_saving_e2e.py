@@ -37,3 +37,43 @@ def test_a_change_made_while_saving_is_kept(viewer, new_page, monkeypatch):
     assert lbd.load(path).plot["title"] == "First"
     expect(section(fig, "Axes").get_by_label("Title")).to_have_value("Second")
     expect(view_line(fig)).to_contain_text("saved in the file · changed")
+
+
+def styles_call(viewer, method, url, **kw):
+    import httpx
+
+    r = httpx.request(method, f"http://127.0.0.1:{viewer.port}{url}", headers={"X-LBD-Token": viewer.state.token}, timeout=15, **kw)
+    r.raise_for_status()
+
+
+def pick_preset(page, fig, name):
+    choice = section(fig, "Style").get_by_label("Preset or the file's style")
+    rendered(page, lambda: choice.select_option(name))
+    return choice
+
+
+def test_a_preset_deleted_in_another_page_falls_back_with_a_note(viewer, new_page, cfg):
+    """F-2000: the next change draws, and Save view works."""
+    cfg.store.save("lab", {"figure": {"width_mm": 80}})
+    page, fig, path, _ = open_figure(viewer, new_page)
+    choice = pick_preset(page, fig, "lab")
+    answer = rendered(page, lambda: styles_call(viewer, "DELETE", "/api/styles/lab"))
+    assert answer["size_mm"][0] == 120                                   # the file's own look again
+    expect(fig.get_by_role("list", name="Notes about this plot")).to_contain_text("The preset 'lab' was deleted")
+    expect(choice).to_have_value("")
+    title = section(fig, "Axes").get_by_label("Title")
+    answer = rendered(page, lambda: (title.fill("After"), title.press("Enter")))
+    assert answer["spec"]["title"] == "After"
+    expect(fig.locator(".error-box")).to_have_count(0)
+    view_line(fig).get_by_role("button", name="Save view").click()
+    expect(toast(page, "Saved this view into the file")).to_be_visible()
+
+
+def test_a_preset_renamed_in_another_page_is_followed(viewer, new_page, cfg):
+    cfg.store.save("lab", {"figure": {"width_mm": 80}})
+    page, fig, _, _ = open_figure(viewer, new_page)
+    choice = pick_preset(page, fig, "lab")
+    answer = rendered(page, lambda: styles_call(viewer, "POST", "/api/styles/lab/rename", json={"name": "group"}))
+    assert answer["size_mm"][0] == 80
+    expect(choice).to_have_value("group")
+    expect(fig.get_by_role("list", name="Notes about this plot")).to_contain_text("renamed to 'group'")

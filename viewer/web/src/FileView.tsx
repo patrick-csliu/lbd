@@ -363,7 +363,32 @@ export default function FileView(props: Props) {
   };
   const setStyle = (wanted: JsonObject) => change((c) => ({ ...c, override: styleChanges(savedStyle, wanted) }));
   const setStyleAt = (p: string[], v: unknown) => setStyle(setAt(wholeStyle as LayerJsonObject, p, v as LayerJson | undefined) as JsonObject);
-  const setPreset = (p: string | null) => change((c) => ({ ...c, preset: p }));
+  const setPreset = (p: string | null) => {
+    setPresetNote(null);
+    change((c) => ({ ...c, preset: p }));
+  };
+  // A preset picked here that is deleted or renamed in another page (F-2000): a rename is followed
+  // (the one name that went and the one that came at the same moment), a deletion falls back to the
+  // file's own look; both with a note, so the next change draws and Save view works.
+  const [presetNote, setPresetNote] = useState<string | null>(null);
+  const knownStyles = useRef(styles);
+  useEffect(() => {
+    const before = knownStyles.current;
+    knownStyles.current = styles;
+    const p = changes.preset;
+    if (!p || styles.includes(p) || !before.includes(p)) return;
+    const came = styles.filter((s) => !before.includes(s));
+    const went = before.filter((s) => !styles.includes(s));
+    const to = came.length === 1 && went.length === 1 ? came[0] : null;
+    // every step of the history: Undo never goes back to a preset that is gone
+    const swap = (c: Changes) => (c.preset === p ? { ...c, preset: to } : c);
+    setHistory((h) => ({ past: h.past.map(swap), now: swap(h.now), future: h.future.map(swap) }));
+    setPresetNote(
+      to
+        ? `The preset '${p}' was renamed to '${to}' in another page or tab: drawn with '${to}'.`
+        : `The preset '${p}' was deleted in another page or tab: drawn with ${info?.style_name ? `the file's style '${info.style_name}'` : "the default look"} now.`,
+    );
+  }, [styles]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Placing a mark (Annotations' Add): a click on the figure is a point in the data's own unit;
   // when the mark has all its points it is added; Esc cancels.
@@ -678,6 +703,7 @@ export default function FileView(props: Props) {
   const notes = [
     ...(forThatPlot.length ? [forAnotherPlot(forThatPlot.map((k) => PLOT_OWN_NAMES[k]))] : []),
     ...(out.complexWas ? [forAnotherComplexMode(partNames(out.parts), COMPLEX_MODES.find(([m]) => m === out.complexWas)?.[1] ?? out.complexWas)] : []),
+    ...(presetNote ? [presetNote] : []),
     ...(info.warnings ?? []),
     ...(!renderError && result ? result.warnings : []),
   ].map((w) => inPageWords(w, labels));

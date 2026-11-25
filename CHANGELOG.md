@@ -606,6 +606,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   hits an error shows it in its place (with Undo) instead of blanking the page.
 - **Retyping the tick positions keeps the ticks' own texts** (F-1410): the Ticks field now shows
   them beside it (*written "−5 MHz", "f₀", …*); they stay while the positions are the same.
+- **A preset deleted or renamed in another page no longer breaks the Figure tab using it**
+  (F-2000): every change was refused ("no style named 'lab'") until another preset was picked. The
+  tab now follows a rename, and after a deletion draws with the file's own look; a note says which.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 
