@@ -3,7 +3,7 @@ import { setDateZone } from "./libraryColumns";
 import { setAutoUnits } from "./units";
 import { onOpenCalibration, setCalibrations } from "./printScale";
 import { ClipboardEvent, CSSProperties, DragEvent, FormEvent, KeyboardEvent, MouseEvent, SyntheticEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { DEFAULT_MEASUREMENTS, MeasurementsContext, notifyInBackground } from "./MeasuringStatus";
+import { DEFAULT_MEASUREMENTS, MeasurementsContext, notifyInBackground, useLiveState } from "./MeasuringStatus";
 import { onFinished } from "./watch";
 import { OpenInFigureDialog } from "./OpenInFigure";
 import type { Handover } from "./OpenInFigure";
@@ -1458,11 +1458,20 @@ function EmptyMain({ hasRoots, where, onShowFiles }: { hasRoots: boolean; where:
 
 /** "● " before the name of a file being measured (name.lbd.writing). */
 function measuredMark(path: string) {
-  return isLive(path) ? (
-    <span className="tab-measuring" title="Being measured" aria-label="being measured">
+  return isLive(path) ? <MeasuredMark path={path} /> : null;
+}
+
+/** The dot follows the state the file's status line shows (F-1222: it stayed green after
+ *  "Stopped before finishing"): green while measured, amber with no sign lately, red once stopped. */
+function MeasuredMark({ path }: { path: string }) {
+  const state = useLiveState(path);
+  const [cls, words] =
+    state === "stopped" ? ["stopped", "stopped before finishing"] : state === "silent" ? ["silent", "no sign lately"] : ["", "being measured"];
+  return (
+    <span className={"tab-measuring" + (cls ? ` ${cls}` : "")} title={words[0].toUpperCase() + words.slice(1)} aria-label={words}>
       ●{" "}
     </span>
-  ) : null;
+  );
 }
 
 

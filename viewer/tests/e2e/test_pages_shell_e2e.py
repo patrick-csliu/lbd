@@ -79,6 +79,34 @@ def test_a_save_after_the_viewer_stopped_shows_the_stopped_banner_at_once(viewer
     expect(title_box(one)).to_have_value("Not saved")   # still there to copy
 
 
+def test_a_stopped_measurements_tab_dot_and_words_agree(viewer, new_page):
+    """F-1222: the file's tab kept its green dot after "Stopped before finishing", and the line
+    said "100 %" for a measurement that stopped."""
+    import lbd
+    import numpy as np
+    import pytest
+
+    w = lbd.Writer(viewer.data / "live.lbd", title="Live sweep")
+    w.add_axis("power", np.arange(4.0), unit="dBm")
+    w.add_value("S21", axes=["power"])
+    for i in range(4):
+        w.write(power=i, S21=float(i))                      # every point: it reached its total
+    w.flush()
+    w._beat_now(force=True)
+    page = new_page("Explore")
+    row(page, "live.lbd.writing").dblclick()
+    line = page.locator("main:not([hidden]) .measuring-status")
+    dot = page.locator("main:not([hidden]) .tab .tab-measuring")
+    expect(line).to_contain_text("Measuring")
+    expect(dot).not_to_have_class(re.compile(r"\bstopped\b"))
+    with pytest.warns(lbd.LBDWarning, match="stopped with RuntimeError"):
+        w.__exit__(RuntimeError, RuntimeError("instrument did not answer"), None)   # it stops, unfinished
+    expect(line).to_contain_text("Stopped before finishing", timeout=15_000)
+    expect(dot).to_have_class(re.compile(r"\bstopped\b"))
+    expect(line).to_contain_text("4 points written")
+    expect(line).not_to_contain_text("%")
+
+
 def add_tag(viewer, name: str, tag: str, seconds: float = 20):
     """Tag a file as another page does (the Library may still be reading the folder: 409)."""
     deadline = time.monotonic() + seconds

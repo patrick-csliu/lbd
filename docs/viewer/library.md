@@ -218,8 +218,12 @@ A measurement written with the Writer (see
   computer can't tell which. **Recover a copy…** makes `name (recovered).lbd` and leaves the
   file being written as it is.
 - **stopped before finishing**: its measurement ended without finishing it (a crash, an error,
-  a script that ended without closing it). Select it and click **Recover**: it becomes
-  `name.lbd` (or `name (2).lbd`) with everything it holds.
+  a script that ended without closing it). Its line says how many points it wrote ("230 points
+  written"). Select it and click **Recover**: it becomes `name.lbd` (or `name (2).lbd`) with
+  everything it holds.
+
+The file's tab in Explore shows the same state with its dot: green while it is measured, amber
+with no sign lately, red once it stopped.
 
 Whatever its state, a file being written opens in **Explore**, never on the Figure page:
 **Open in Figure** is greyed out (point at it for why) and works once the file is finished or

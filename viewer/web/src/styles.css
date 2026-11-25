@@ -817,6 +817,8 @@ details.group fieldset > .group-fields { margin-top: -4px; }
 .measuring-part > span { grid-area: 1 / 1; white-space: nowrap; }
 .measuring-width { visibility: hidden; }
 .tab-measuring { color: #2e9e4f; }
+.tab-measuring.silent { color: #d89614; }
+.tab-measuring.stopped { color: var(--danger); }
 @keyframes measuring-pulse { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .measuring-status .measuring-dot { animation: none; } }
 /* the sidebar's show button in Explore's and Figure's tab row: as tall as a tab */

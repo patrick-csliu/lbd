@@ -136,6 +136,13 @@ def progress_parts(value: Dict[str, Any], steady: _Steady, now: float) -> List[D
     return parts
 
 
+def _written(part: Dict[str, str]) -> Dict[str, str]:
+    """A points part as a stopped measurement says it: "230 points written"."""
+    count = part["text"].split(" of ")[0].removesuffix(" points")
+    width = part["width"].split(" of ")[-1].removesuffix(" points")
+    return {"kind": "points", "text": f"{count} points written", "width": f"{width} points written"}
+
+
 class LiveWatch:
     """What this computer knows about the files being measured that the pages show. One per
     viewer; `clock` (intervals) and `wall` (times shown) can be replaced in tests."""
@@ -181,6 +188,11 @@ class LiveWatch:
         out = self._status(path, value)
         if out.get("state") in ("silent", "stopped") and out.get("progress"):
             out["progress"] = [part for part in out["progress"] if part["kind"] != "time"]
+        if out.get("state") == "stopped" and out.get("progress"):
+            # it won't go on: the points it wrote, never "100 %" or "of 400" (F-1222: a script that
+            # rewrites its rows reaches its total and still stopped before finishing)
+            out["progress"] = [_written(part) if part["kind"] == "points" else part
+                               for part in out["progress"] if part["kind"] != "percent"]
         return out
 
     def _status(self, path: str, value: Optional[str]) -> Dict[str, Any]:

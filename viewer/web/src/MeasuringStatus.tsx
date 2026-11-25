@@ -24,6 +24,73 @@ export const MeasurementsContext = createContext<MeasurementSettings>(DEFAULT_ME
 
 const POLL_MS = 2000;
 
+// ---- one answer per file (F-1222) ------------------------------------------------------------------
+// Every place that shows a file being measured (the Explore header, the Library, the file's tab)
+// reads the same answer of /api/live: one poll per file and value for the whole page, so two places
+// never give two point counts, and a tab's dot follows the state the status line shows.
+
+type LiveListener = (st: LiveStatus | null, error: string | null) => void;
+interface LivePoll {
+  listeners: Set<LiveListener>;
+  last: LiveStatus | null;
+  error: string | null;
+  timer: number;
+}
+const livePolls = new Map<string, LivePoll>();
+// the state of each file, whatever value is shown: for the tabs' dots
+const fileStates = new Map<string, LiveStatus["state"]>();
+const stateListeners = new Set<() => void>();
+
+function livePoll(path: string, value: string | undefined, listener: LiveListener, background: () => boolean): () => void {
+  const key = `${path}\n${value ?? ""}`;
+  let poll = livePolls.get(key);
+  if (!poll) {
+    const p: LivePoll = { listeners: new Set(), last: null, error: null, timer: 0 };
+    poll = p;
+    livePolls.set(key, p);
+    const ask = async () => {
+      if (!document.hidden || background()) {
+        try {
+          p.last = await api.live(path, value);
+          p.error = null;
+          if (fileStates.get(path) !== p.last.state) {
+            fileStates.set(path, p.last.state);
+            for (const l of stateListeners) l();
+          }
+        } catch (e) {
+          p.error = (e as Error).message;
+        }
+        if (!p.listeners.size) return;
+        for (const l of [...p.listeners]) l(p.last, p.error);
+      }
+      if (p.listeners.size) p.timer = window.setTimeout(ask, POLL_MS);
+    };
+    void ask();
+  } else if (poll.last || poll.error) listener(poll.last, poll.error);
+  poll.listeners.add(listener);
+  const mine = poll;
+  return () => {
+    mine.listeners.delete(listener);
+    if (!mine.listeners.size) {
+      window.clearTimeout(mine.timer);
+      livePolls.delete(key);
+    }
+  };
+}
+
+/** The state of a file being measured, as the status lines showing it last read it (undefined:
+ *  none has yet): measuring, elsewhere, silent, stopped. */
+export function useLiveState(path: string): LiveStatus["state"] | undefined {
+  const [state, setState] = useState(() => fileStates.get(path));
+  useEffect(() => {
+    const update = () => setState(fileStates.get(path));
+    update();
+    stateListeners.add(update);
+    return () => void stateListeners.delete(update);
+  }, [path]);
+  return state;
+}
+
 const clock = (t: number | null) => (t === null ? "" : clockTime(t));
 
 /** A system notification, when the setting is on and the page is in the background. */
@@ -72,16 +139,15 @@ export function MeasuringStatus({
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
 
-  useEffect(() => {
-    let stop = false;
-    let timer = 0;
-    const poll = async () => {
-      if (!document.hidden || settingsRef.current.notify) {
-        try {
-          const now = await api.live(path, value);
-          if (stop) return;
+  useEffect(
+    () =>
+      livePoll(
+        path,
+        value,
+        (now, failed) => {
+          setError(failed);
+          if (failed || !now) return;
           setSt(now);
-          setError(null);
           const was = last.current;
           last.current = now.state;
           // told once when a measurement that was going stops (or goes quiet)
@@ -90,18 +156,11 @@ export function MeasuringStatus({
             toast(text, "warning");
             notifyInBackground(settingsRef.current, "LBD: a measurement stopped", text);
           }
-        } catch (e) {
-          if (!stop) setError((e as Error).message);
-        }
-      }
-      if (!stop) timer = window.setTimeout(poll, POLL_MS);
-    };
-    poll();
-    return () => {
-      stop = true;
-      window.clearTimeout(timer);
-    };
-  }, [path, value, toast]);
+        },
+        () => settingsRef.current.notify,
+      ),
+    [path, value, toast],
+  );
 
   if (error) return <div className="measuring-status error small">{error}</div>;
   if (!st || st.state === "gone") return null;

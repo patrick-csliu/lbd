@@ -553,6 +553,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **Explore's Labels tab follows label changes from another page** (F-2009): it read the labels
   once, so a tag added elsewhere didn't show, and a comment typed there then replaced the other
   page's without a word. Every label change now reaches every page (event `labels_changed`).
+- **Measuring words agree** (F-1222): a file's tab dot follows its status line (green while
+  measured, amber with no sign lately, red once stopped; it stayed green after *Stopped before
+  finishing*); a stopped measurement says how many points it wrote ("230 points written"), never
+  "100 %"; every place showing a file being measured reads one answer of the viewer, so the
+  header and the Library never give two counts.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

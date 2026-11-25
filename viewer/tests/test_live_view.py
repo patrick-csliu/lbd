@@ -99,6 +99,18 @@ def test_slow_steps_wait_longer_before_silent(data_dir):
     assert watch.status(str(s))["state"] == "silent"
 
 
+def test_a_stopped_measurement_counts_the_points_written_never_100_percent(data_dir):
+    """F-1222: "Stopped before finishing 100 % 400 of 400 points" (a script that rewrites its rows)
+    contradicts itself. A stopped measurement says how many points it wrote, nothing more."""
+    s = stopped(data_dir)
+    heartbeat(s, computer=live.this_computer(), points=400, total=400)
+    st = LiveWatch().status(str(s))
+    assert st["state"] == "stopped"
+    shown = {p["kind"]: p["text"] for p in st["progress"]}
+    assert "percent" not in shown and "time" not in shown
+    assert shown["points"] == "400 points written"
+
+
 def test_this_computers_heartbeat_without_its_writer_is_stopped(data_dir):
     s = stopped(data_dir)                               # its Writer left a heartbeat naming this computer
     assert s.with_name("stopped.lbd.live").exists()
