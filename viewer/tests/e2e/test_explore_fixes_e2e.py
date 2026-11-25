@@ -23,6 +23,19 @@ def one(viewer, cfg):
     d.save(viewer.data / "one.lbd")
 
 
+def test_a_file_renamed_outside_lbd_says_it_is_gone(one, viewer, new_page):
+    """F-1609: Explore showed "This plot can't be shown" (Not a file) for a file renamed outside LBD."""
+    page = new_page("Explore")
+    frames(page, lambda: row(page, "one.lbd").dblclick())
+    as_another_program(lambda: os.replace(viewer.data / "one.lbd", viewer.data / "one renamed.lbd"))
+    expect(explore(page).locator(".disk-note")).to_contain_text("The file is gone", timeout=5000)
+    page.set_viewport_size({"width": 1200, "height": 760})          # a new size: no picture asked while gone
+    page.wait_for_timeout(1500)
+    expect(explore(page).locator(".explore-error")).to_have_count(0)
+    as_another_program(lambda: os.replace(viewer.data / "one renamed.lbd", viewer.data / "one.lbd"))
+    expect(explore(page).locator(".disk-note")).to_have_count(0, timeout=8000)
+
+
 def test_a_click_places_a_cursor_at_125_percent(one, viewer, browser):
     """F-1204: at a display scaling of 125 % the plot area is fractional in CSS pixels and the
     cursor request answered 422: no cursor, no message."""

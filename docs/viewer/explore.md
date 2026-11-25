@@ -945,7 +945,8 @@ update takes about as long however long the file already is. A plot shown from a
 with operations, a variable sweep, a log scale, chosen rows of a map or a typed colour range is
 prepared again whole instead (the same picture, taking longer as the file grows). If the file was rewritten with other contents (other axes or
 values), Explore starts afresh and a note says why. A file that is still being written shows
-"Updating…" until it can be read.
+"Updating…" until it can be read. A file that is gone (deleted, moved, or renamed outside LBD)
+stays on screen as it was, with a note saying so, and nothing is asked of it until it is back.
 
 A file being measured (`name.lbd.writing`, a ● on its tab) has a status line under its name:
 where it is measured and how far (*Measuring · power 23 of 90 · 26 % · about 12 min left*; on

@@ -424,6 +424,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
     ];
   };
   const disk = useDiskVersion("file", path);
+  const gone = disk.version === null; // checked, and not there: shown as it was, no pictures asked (F-1609)
   /** What is remembered, with the file's version (a kept zoom is used only on the same file, 16.44). */
   const withVersion = (r: Remembered): Remembered => ({ ...r, file_version: infoRef.current?.version ?? r.file_version });
   const onErrorRef = useRef(onError);
@@ -1114,6 +1115,12 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
           {updating}
         </div>
       )}
+      {gone && !updating && (
+        // the same words as the Figure page (F-1609: "This plot can't be shown" instead)
+        <div className="disk-note" role="status">
+          The file is gone (deleted, moved, or being written again). This shows it as it was, and updates when it is back.
+        </div>
+      )}
       {plottable.length === 0 ? (
         <div className="explore-body numbers">
           <div className="numbers-only" role="status">
@@ -1239,6 +1246,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
                       info={info}
                       spec={p.spec}
                       version={info.version}
+                      gone={gone}
                       onOpened={(o) => setLive(p.id, { resolved: o, failed: null })}
                       onFailed={(m) => setLive(p.id, { failed: m })}
                       onShown={onShown}

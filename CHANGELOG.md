@@ -88,6 +88,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   below about 480 px for Explore's area the inspector's strip folds to its tab row, so the plots
   keep their room (a tab or ▴ opens it anyway); the **⇔ Limits** box and the **?** list are
   placed on the window, under their button, never cut by a short panel.
+- **A file renamed or deleted outside LBD: Explore says it is gone** (F-1609, Explore part), with
+  the Figure page's words, keeps showing it as it was and asks nothing of it until it is back;
+  it showed "This plot can't be shown".
 
 **Changes to how things behave** (read these when upgrading)
 

@@ -175,6 +175,9 @@ interface Props {
   spec: PlotSpec;
   /** The file's version on disk: a new one reads the file again. */
   version: string | null;
+  /** The file isn't there (deleted, moved, renamed outside LBD): the last picture stays, nothing
+   *  is asked of the server until it is back (F-1609). */
+  gone?: boolean;
   /** The plot settings as the server resolved them (defaults filled in, slices described). */
   onOpened: (o: ExploreOpen) => void;
   onError: (msg: string) => void;
@@ -283,6 +286,7 @@ export default function ExploreView({
   info,
   spec,
   version,
+  gone = false,
   onOpened,
   onError,
   settings,
@@ -316,6 +320,8 @@ export default function ExploreView({
   onShownRef.current = onShown;
   const versionRef = useRef(version);
   versionRef.current = version;
+  const goneRef = useRef(gone);
+  goneRef.current = gone;
   const toast = useToast();
   const limitsButton = useRef<HTMLButtonElement>(null);
   const [limitsOpen, setLimitsOpen] = useState(false);
@@ -662,6 +668,10 @@ export default function ExploreView({
   const request = useCallback(() => {
     const sid = session.current, v = wanted.current, sz = sizeRef.current;
     if (inflight.current || !sid || (!v && !showAll.current)) return;
+    if (goneRef.current) {
+      dirty.current = true; // asked once the file is back
+      return;
+    }
     inflight.current = true;
     dirty.current = false;
     const all = showAll.current;
@@ -1284,7 +1294,12 @@ export default function ExploreView({
     if (session.current) request();
   }, [size, request]);
 
-  // A new reduction or picture format: the same view again.
+  // The file is back (F-1609): what was asked meanwhile.
+  useEffect(() => {
+    if (!gone && dirty.current && session.current) request();
+  }, [gone, request]);
+
+  // A new reduction or picture format (or Size of points): the same view again.
   useEffect(() => {
     dirty.current = true;
     if (session.current) request();
