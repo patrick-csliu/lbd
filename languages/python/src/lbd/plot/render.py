@@ -11,6 +11,7 @@ view (d.plot) may be older than the data; its invalid parts are ignored with a w
 
 from __future__ import annotations
 
+import contextlib
 import difflib
 import functools
 import io
@@ -2421,11 +2422,62 @@ def figure_bytes(fig: Figure, style: Style, fmt: str, display: bool, metadata: D
     buf = io.BytesIO()
     dpi = DISPLAY_RASTER_DPI if display and fmt == "svg" else style.figure.dpi
     check_export_size(*fig.get_size_inches(), dpi)
-    if fmt == "jpg":          # JPEG has no room for matplotlib's metadata; high quality keeps text readable
-        fig.savefig(buf, format=fmt, dpi=dpi, pil_kwargs={"quality": 95})
-    else:
-        fig.savefig(buf, format=fmt, dpi=dpi, metadata=metadata)
+    with ticks_as_on_screen(fig, fmt):
+        if fmt == "jpg":          # JPEG has no room for matplotlib's metadata; high quality keeps text readable
+            fig.savefig(buf, format=fmt, dpi=dpi, pil_kwargs={"quality": 95})
+        else:
+            fig.savefig(buf, format=fmt, dpi=dpi, metadata=metadata)
     return buf.getvalue()
+
+
+@contextlib.contextmanager
+def ticks_as_on_screen(fig: Figure, fmt: str):
+    """Inside: every automatic tick (and range) of the figure as an SVG of it has them, the
+    picture the Figure page shows (plan 26, F-1203). matplotlib counts automatic ticks from the
+    plot area's size, which constrained layout makes a fraction of a pixel different for each
+    format (each measures text its own way): at a border the count, and with it the step, changed
+    between the screen and a PNG or PDF. So the layout is made once as for SVG (without drawing
+    anything), the ticks found there are fixed for the save, and put back afterwards."""
+    if fmt == "svg" or not fig.axes:
+        yield
+        return
+    from matplotlib.backends.backend_svg import FigureCanvasSVG, RendererSVG
+    from matplotlib.ticker import FixedLocator, NullLocator
+
+    dpi, canvas = fig.dpi, fig.canvas
+    width, height = fig.get_size_inches()
+    try:
+        FigureCanvasSVG(fig)                              # the layout measures text as an SVG does
+        fig.dpi = 72                                      # and at its size
+        renderer = RendererSVG(width * 72, height * 72, io.StringIO(), image_dpi=72)
+        with renderer._draw_disabled():
+            fig.draw(renderer)
+    finally:
+        fig.dpi = dpi
+        fig.set_canvas(canvas)
+    kept = []
+    for a in fig.axes:
+        if getattr(a, "name", "") == "3d":
+            continue
+        for name, axis in (("x", a.xaxis), ("y", a.yaxis)):
+            auto = a.get_autoscalex_on() if name == "x" else a.get_autoscaley_on()
+            lim = a.get_xlim() if name == "x" else a.get_ylim()
+            locators = (axis.get_major_locator(), axis.get_minor_locator())
+            majors, minors = list(axis.get_majorticklocs()), list(axis.get_minorticklocs())
+            kept.append((a, name, axis, auto, lim, locators))
+            if not isinstance(locators[0], (FixedLocator, NullLocator)):
+                axis.set_major_locator(FixedLocator(majors))
+            if not isinstance(locators[1], (FixedLocator, NullLocator)):
+                axis.set_minor_locator(FixedLocator(minors))
+            (a.set_xlim if name == "x" else a.set_ylim)(lim)
+    try:
+        yield
+    finally:
+        for a, name, axis, auto, lim, (major, minor) in kept:
+            axis.set_major_locator(major)
+            axis.set_minor_locator(minor)
+            (a.set_xlim if name == "x" else a.set_ylim)(lim)
+            (a.set_autoscalex_on if name == "x" else a.set_autoscaley_on)(auto)
 
 
 def _from_matplotlib(e: BaseException) -> bool:

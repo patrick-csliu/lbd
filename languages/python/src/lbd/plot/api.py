@@ -546,7 +546,7 @@ def save(fig, path: Union[str, Path], style: StyleLike = None, title: Optional[s
         "svg": {"Creator": creator, "Title": title, "Date": None},
     }.get(fmt)
     extra = {"pil_kwargs": {"quality": 95}} if fmt in ("jpg", "jpeg") else {"metadata": meta}
-    with matplotlib.rc_context(s.to_rcparams()):
+    with matplotlib.rc_context(s.to_rcparams()), _r.ticks_as_on_screen(fig, fmt):   # ticks as in an SVG (F-1203)
         fig.savefig(path, dpi=dpi or s.figure.dpi, **extra)
     return path
 
