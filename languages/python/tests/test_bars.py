@@ -181,7 +181,8 @@ def test_values_left_out_when_bars_are_narrow():
     d.add_axis("a", np.arange(300.0))
     d.add_value("v", 1.2345 + np.arange(300.0), axes="a")
     fig = lp.plot(d, "bars", "v", options={"numbers": True})
-    fig.canvas.draw()
+    with pytest.warns(render.RenderWarning, match="The numbers don't fit the bars, so they aren't shown"):
+        fig.canvas.draw()
     assert not numbers_of(fig.axes[0]).fit()
 
 

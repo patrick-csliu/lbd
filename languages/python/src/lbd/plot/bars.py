@@ -434,7 +434,7 @@ def _numbers(ax, m: BarsModel, style: Style) -> Optional[CellNumbers]:
             texts.append(Text(m.left[k, g] + m.width / 2, end + (gap if h >= 0 else -gap),
                               number_text(float(stored[k, g]), 3, largest), ha="center",
                               va="bottom" if h >= 0 else "top", fontsize=size, clip_on=True))
-    return CellNumbers(ax, texts, usual_length(texts), size, cell=(m.width, 0.0))
+    return CellNumbers(ax, texts, usual_length(texts), size, cell=(m.width, 0.0), room="bars")
 
 
 def draw(fig, ax, m: BarsModel, d, spec, style: Style) -> List[Any]:

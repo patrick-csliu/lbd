@@ -166,10 +166,12 @@ class CellNumbers(Artist):
 
     Whether they fit is known only at drawing, after the layout, and changes with zooming."""
 
-    def __init__(self, ax, texts: List[Text], chars: int, size_pt: float, cell: Tuple[float, float] = (1.0, 1.0)):
-        """`chars`: the longest text; `cell`: the room for it, in data units (height 0: no limit)."""
+    def __init__(self, ax, texts: List[Text], chars: int, size_pt: float, cell: Tuple[float, float] = (1.0, 1.0),
+                 room: str = "cells"):
+        """`chars`: the longest text; `cell`: the room for it, in data units (height 0: no limit);
+        `room`: what that room is, for the note when they don't fit ("cells", "bars")."""
         super().__init__()
-        self.texts, self.chars, self.size_pt, self.cell = texts, chars, size_pt, cell
+        self.texts, self.chars, self.size_pt, self.cell, self.room = texts, chars, size_pt, cell, room
         self.set_in_layout(False)
         self.set_zorder(3)
         ax.add_artist(self)
@@ -192,7 +194,7 @@ class CellNumbers(Artist):
         if not self.fit():
             if not getattr(self, "_said", False):        # asked for and not drawn: said once (F-1421)
                 self._said = True
-                _warn("The numbers don't fit the cells, so they aren't shown: make the figure wider, "
+                _warn(f"The numbers don't fit the {self.room}, so they aren't shown: make the figure wider, "
                       "or show fewer digits", r.RenderWarning)
             return
         (xa, xb), (ya, yb) = sorted(self.axes.get_xlim()), sorted(self.axes.get_ylim())
