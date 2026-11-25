@@ -844,6 +844,7 @@ def _apply_curves(ax, model, drawn_lines, spec: Dict[str, Any]) -> None:
     ids = getattr(model, "ids", None)
     if not records or not ids:
         return
+    coloured = set()                                     # the curves a record gives a colour
     for i, rec in enumerate(records):
         props = {k: v for k, v in rec.items() if k not in ("value", "index")}
         hits = [line for line, (name, j) in zip(drawn_lines, ids)
@@ -857,6 +858,28 @@ def _apply_curves(ax, model, drawn_lines, spec: Dict[str, Any]) -> None:
                 line.set(**props)
             except (ValueError, TypeError, AttributeError) as e:
                 raise RenderError(f"curves[{i}]: {e}") from None
+            if "color" in props:
+                coloured.add(line)
+    if coloured and getattr(model, "colors", None) is None:
+        _free_cycle_colours(drawn_lines, coloured)
+
+
+def _free_cycle_colours(lines, coloured) -> None:
+    """The curves that keep the colour cycle's colour don't share one with a curve whose record
+    gives it a colour: such a curve gets the next cycle colour no curve uses (plan 26, F-1418), so
+    every curve can be told apart in the figure and its legend."""
+    cycle = [mcolors.to_hex(c) for c in matplotlib.rcParams["axes.prop_cycle"].by_key().get("color") or []]
+    taken = {mcolors.to_hex(line.get_color()) for line in coloured}
+    automatic = [line for line in lines if line not in coloured]
+    for k, line in enumerate(automatic):
+        own = mcolors.to_hex(line.get_color())
+        if own in taken:
+            later = {mcolors.to_hex(other.get_color()) for other in automatic[k + 1:]}
+            free = next((c for c in cycle if c not in taken and c not in later), None)
+            if free is not None:
+                line.set_color(free)
+                own = free
+        taken.add(own)
 
 
 def check_limits(v: Any) -> Dict[str, List[Optional[float]]]:
@@ -1242,6 +1265,13 @@ def _on_the_point(legend) -> Dict[str, Any]:
     return {"borderaxespad": 0.0} if legend.anchor is not None else {}
 
 
+def _standard_legend(fig, ax):
+    """The legend this rule made (on the axes, or beside the plot on the figure), or None."""
+    figure_legends = list(fig.legends) if fig is not None else []
+    return next((g for g in [ax.get_legend(), *figure_legends]
+                 if g is not None and getattr(g, "_lbd_standard", False)), None)
+
+
 def _remove_standard_legend(ax) -> None:
     """Remove the legend this rule made before (on the axes, or beside the plot on the figure)."""
     fig = ax.figure
@@ -1602,8 +1632,9 @@ def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
     factors = {"x": getattr(model, "xf", 1.0) or 1.0, "y": getattr(model, "yf", 1.0) or 1.0}
     _calls(fig, ax, d, [c for c in calls if c.get("on", "axes") != "legend"], auto, factors, style)
     _bound_minor_ticks(fig)                              # also after a call's set_ticks (F-204)
-    # 3. the legend, made from every labelled artist (also the calls' own: an axvline with a label);
-    legend = ax.get_legend()
+    # 3. the legend, made from every labelled artist (also the calls' own: an axvline with a label)
+    #    and from the curves as they look now: on the axes, or beside the plot on the figure (F-1202);
+    legend = _standard_legend(fig, ax) or ax.get_legend()
     if legend is not None and getattr(legend, "_lbd_standard", False):
         legend.remove()
         _legend(ax, style.figure.axes)
@@ -2230,7 +2261,7 @@ def legend_box(fig, ax, style: Style) -> Optional[Dict[str, Any]]:
     top left) and its `corner` (fractions of the box from its top left) that a position (legend
     `anchor`) puts on a point: the Figure page drags the legend and writes that point (plan 21.2c).
     None without a legend of the style's."""
-    legend = next((g for g in [ax.get_legend(), *fig.legends] if g is not None and getattr(g, "_lbd_standard", False)), None)
+    legend = _standard_legend(fig, ax)
     if legend is None:
         return None
     bb = legend.get_window_extent()

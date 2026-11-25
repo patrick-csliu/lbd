@@ -123,7 +123,9 @@ dollar signs, e.g. `$|S_{21}|$`.
 
 For curves, a row per curve drawn: its **colour** (click the swatch; matplotlib's colours: `C1`,
 `tab:red`, `#D55E00`), its **legend name**, its **line** and its **marker**. An empty field takes the
-style's: the colour cycle, the curve's own legend text, the style's line. Only what you set is
+style's: the colour cycle, the curve's own legend text, the style's line (a curve on the colour
+cycle never gets a colour you gave another curve: it takes the next free one). The legend, wherever
+it is, shows each curve as it is drawn. Only what you set is
 saved (plot setting [`curves`](../styles/plot-settings.md)); the section's title counts the curves
 and how many you changed. With many curves the first 40 have a row; the others: the `curves`
 setting in JSON.

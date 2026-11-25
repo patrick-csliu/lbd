@@ -277,3 +277,72 @@ def test_matplotlibs_own_setting_gets_best_for_a_place_beside_the_plot():
     assert rc["legend.loc"] == "best"
     with matplotlib.rc_context(rc):                      # matplotlib accepts it
         assert matplotlib.rcParams["legend.loc"] == "best"
+
+
+# ---- The legend follows each curve's look (plan 26, F-1202 / F-1418) ------------------------------
+
+def power_series() -> lbd.Dataset:
+    """Five curves, one per power, like a power sweep: looks saved for curves 0, 2 and 4."""
+    d = lbd.Dataset(title="t")
+    d.add_axis("power", [-50.0, -40.0, -30.0, -20.0, -10.0], unit="dBm", label="Power")
+    d.add_axis("t", np.arange(10.0))
+    d.add_value("v", np.arange(50.0).reshape(5, 10), axes=["power", "t"])
+    return d
+
+
+LOOKS = [{"value": "v", "index": 0, "color": "#0072B2", "label": "−50 dBm"},
+         {"value": "v", "index": 2, "color": "#D55E00", "linestyle": "--", "label": "−30 dBm"},
+         {"value": "v", "index": 4, "color": "#009E73", "linestyle": ":", "marker": "o", "label": "−10 dBm"}]
+WIDE = {"max_entries": 6}
+
+
+def the_legend(fig):
+    found = [g for g in [fig.axes[0].get_legend(), *fig.legends] if g is not None]
+    assert len(found) == 1
+    return found[0]
+
+
+@pytest.mark.parametrize("where", ["best", "lower right", "outside right", "outside top"])
+def test_each_legend_entry_looks_like_its_curve(where):
+    from matplotlib.colors import to_hex
+
+    fig = lp.plot(power_series(), "curve", "v", x="t", series="power", curves=LOOKS,
+                  style={"figure": {"axes": {"legend": {"location": where, **WIDE}}}})
+    legend = the_legend(fig)
+    lines = fig.axes[0].lines
+    assert [t.get_text() for t in legend.get_texts()] == [ln.get_label() for ln in lines]
+    assert [t.get_text() for t in legend.get_texts()][::2] == ["−50 dBm", "−30 dBm", "−10 dBm"]
+    for handle, line in zip(legend.legend_handles, lines):
+        assert to_hex(handle.get_color()) == to_hex(line.get_color())
+        assert handle.get_linestyle() == line.get_linestyle()
+        assert handle.get_marker() == line.get_marker()
+
+
+def test_automatic_colours_are_not_those_the_looks_use():
+    from matplotlib.colors import to_hex
+
+    fig = lp.plot(power_series(), "curve", "v", x="t", series="power", curves=LOOKS)
+    colours = [to_hex(ln.get_color()) for ln in fig.axes[0].lines]
+    assert colours[0] == "#0072b2" and colours[2] == "#d55e00" and colours[4] == "#009e73"
+    assert len(set(colours)) == 5                       # no two curves share a colour
+
+
+@pytest.mark.parametrize("where", ["best", "outside right"])
+def test_the_legend_follows_the_looks_on_screen_in_the_export_and_in_lp_plot(where, tmp_path):
+    """Rule 2: the Figure page's render, its export and lp.plot + lp.save give the same legend."""
+    from lbd.plot.render import render_file
+
+    d = power_series()
+    d.plot = {"kind": "curve", "values": ["v"], "x": "t", "series": "power", "curves": LOOKS}
+    style = {"figure": {"axes": {"legend": {"location": where, **WIDE}}}}
+    path = tmp_path / "s.lbd"
+    d.save(path)
+    s = from_dict(style)
+    screen, _ = render_file(path, None, s, "svg", display=True)
+    export, _ = render_file(path, None, s, "svg", display=False)
+    own = tmp_path / "own.svg"
+    lp.save(lp.plot(path, style=style), own, style=style)
+    for svg in (screen.decode(), export.decode(), own.read_text(encoding="utf-8")):
+        for text in ("−50 dBm", "−30 dBm", "−10 dBm"):
+            assert text in svg
+        assert "Power = −30 dBm" not in svg

@@ -643,6 +643,14 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   saved the preset in use, the file got the new preset, not the one on screen. The page now sends
   the preset's version it drew with, and the viewer refuses (*the preset 'lab' was changed
   meanwhile … look at the figure again, then save*) when it differs.
+**Drawing fixes** (plan 26)
+
+- **A legend beside or above the plot follows the curves' own looks** (F-1202, F-1418): with the
+  legend at outside right or outside top, the legend was made before the Curves settings (colour,
+  line, marker, legend name) were applied, so it showed other names and colours than the curves.
+  Now every legend place shows each curve as it is drawn, on the Figure page, in every export and
+  in `lp.plot`. A curve that keeps the colour cycle's colour no longer shares a colour with a
+  curve you gave that colour: it gets the next colour of the cycle that no curve uses.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 
