@@ -234,11 +234,12 @@ See [Writing while measuring](../getting-started/writing-while-measuring.md) and
 
 ## Previews
 
-The selected file shows a picture of its data on the right: **one panel**, of the plot saved in
-the file (**Save view** on the Figure page, `lbd.set_plot` in a script) when it has one;
-otherwise of its first value that isn't a single number, as curves over one swept axis or a
-heat map over two. A file of single numbers only has no picture, and says so. A preview
-is **the data only**: no axes, numbers, colour bar or legend (those are in the file's details
+The selected file shows a picture of its data on the right: **one panel**, of the data chosen in
+the plot saved in the file (**Save view** on the Figure page, `lbd.set_plot` in a script) when it
+has one, as Explore first shows it; otherwise of its first value that isn't a single number, as
+curves over one swept axis or a heat map over two. A file of single numbers only has no picture,
+and says so. A preview is **the data only**: no title, notes or marks of the saved view (those are
+the figure's), no axes, numbers, colour bar or legend (those are in the file's details
 next to it); it is drawn sharp enough for high-density (4K, Retina) screens. Step through
 the list with ↑ ↓ and the pictures follow at once: the files near the selection are drawn ahead.
 

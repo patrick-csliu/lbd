@@ -5,7 +5,9 @@
   **Use as Library picture** in Explore.
 - **Automatic** (rules 2 and 3), for a file without one: a single panel, of the file's saved
   figure view (/plot) when it has one, else of the first value that isn't a single number (the
-  plot type by its number of axes). A file of single numbers only has no picture and says why.
+  plot type by its number of axes). Of a saved view a preview takes only what Explore takes
+  (FIRST_VIEW_KEYS, the data choices): never its title, annotations or a plot type's options
+  (F-1001, F-1300). The same holds for a chosen picture. A file of single numbers only has no picture and says why.
   **Chosen** (rule 4): the user pressed "Use as Library picture" in Explore; the panels as shown
   are drawn once and only the picture is kept (catalog.py), never how it was made. Only a chosen
   picture has several panels: each gets a thin frame, with a gap between them.
@@ -114,7 +116,7 @@ def draw(path: Path, panels: Sequence[Panel], grid: Tuple[int, int], style: Styl
     them, so two maps don't read as one. Raises PreviewError with the reason."""
     from PIL import Image
 
-    from .explore import ExploreSession
+    from .explore import FIRST_VIEW_KEYS, ExploreSession
 
     rows, cols = grid
     if not panels or len(panels) > rows * cols:
@@ -135,9 +137,11 @@ def draw(path: Path, panels: Sequence[Panel], grid: Tuple[int, int], style: Styl
             # against its point number) are shown when the file is opened, not on its thumbnail
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore", RenderWarning)
+                # of the saved view only the data choices, as Explore takes them (F-1001, F-1300):
+                # a preview never draws the view's title, annotations or a plot type's options
                 s = ExploreSession(Path(path), version, dict(panel.get("spec") or {}), style,
                                    x1 - x0, y1 - y0, PREVIEW_DPR, saved_view=saved_view, summarise=False,
-                                   bare=True)
+                                   bare=True, view_keys=FIRST_VIEW_KEYS)
                 try:
                     s.apply(panel.get("settings") or {})
                     view = panel.get("view") or {}

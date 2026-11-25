@@ -734,6 +734,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   (F-1421): numbers too long for their cells (or, on bars, for the bars) were left out with no
   word; now a note says so (make the figure wider or show fewer digits). A title no longer sits over the Re and Im
   captions of a complex matrix.
+**Library and search fixes** (plan 26)
+
+- **A Library preview takes only the data choices of a saved view**, as Explore does: never its
+  title, notes, marks or a plot type's options. A file whose saved view has a mark got no preview
+  ("Cannot access local variable 'name' …"); it now gets one, the chosen picture too.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 
