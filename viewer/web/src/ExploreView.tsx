@@ -1843,10 +1843,10 @@ export default function ExploreView({
           <div className="readout-row">
             <CursorLine n={2} c={c2} />
             {c1 && (
-              <span className="explore-pick small delta" title={between(c1, c2).map((d) => `Δ${d.label} = ${si(d.delta, d.unit)}, mean ${si(d.mean, d.unit)}`).join(" · ")}>
+              <span className="explore-pick small delta" title={between(c1, c2).map((d) => `Δ${d.label} = ${si(d.delta, d.deltaUnit)}, mean ${si(d.mean, d.unit)}`).join(" · ")}>
                 {between(c1, c2).map((d) => (
                   <span key={d.role} className="range-part">
-                    Δ{d.label} = {si(d.delta, d.unit)}
+                    Δ{d.label} = {si(d.delta, d.deltaUnit)}
                   </span>
                 ))}
               </span>

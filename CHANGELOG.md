@@ -65,6 +65,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   "Frequency (MHz)" from a time in s, with the usual prefix; it read 0…5 with its "×1e−6" under
   the position text, which now sits at the plot's top right. Read-outs of other numbers without a
   unit follow the number rule (2.487562e−6, not 0.000002487562); whole numbers stay in full.
+- **The difference of two level readings is in dB** (F-1218): "ΔPower = 2.761506 dB", not dBm
+  (dBm, dBW, dBV, dBu … from one table, in every Δ the cursors show).
 
 **Changes to how things behave** (read these when upgrading)
 

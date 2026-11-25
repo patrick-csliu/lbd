@@ -1,8 +1,8 @@
 import { AtLine, CursorAsk, CursorRead, CursorType, ReadItem } from "./api";
-import { si } from "./units";
+import { differenceUnit, si } from "./units";
 
 // How a number is written with its unit: one rule with the plots, in units.ts.
-export { columnSi, si } from "./units";
+export { columnSi, differenceUnit, si } from "./units";
 
 /**
  * The Explore view's cursors: what is remembered for a file (positions on the data, type, cuts)
@@ -84,8 +84,8 @@ export function readText(i: ReadItem): string {
 export const item = (c: CursorRead | null | undefined, role: ReadItem["role"]) => c?.items.find((i) => i.role === role);
 
 /** Differences and means between two cursors, per number they share (same name and unit). */
-export function between(a: CursorRead, b: CursorRead): { role: string; label: string; unit: string; delta: number; mean: number }[] {
-  const out: { role: string; label: string; unit: string; delta: number; mean: number }[] = [];
+export function between(a: CursorRead, b: CursorRead): { role: string; label: string; unit: string; deltaUnit: string; delta: number; mean: number }[] {
+  const out: { role: string; label: string; unit: string; deltaUnit: string; delta: number; mean: number }[] = [];
   // a matrix's blocks (Re and Im): the value of one block is not compared with another's (F-613)
   const blockOf = (c: CursorRead) => (c as { block?: string }).block ?? null;
   for (const ia of a.items) {
@@ -96,7 +96,7 @@ export function between(a: CursorRead, b: CursorRead): { role: string; label: st
     // zero up to rounding (−0.175 and 0.175 give 2.8e−17): shown as 0
     const tiny = 1e-12 * Math.max(Math.abs(ia.value), Math.abs(ib.value));
     const zero = (v: number) => (Math.abs(v) < tiny ? 0 : v);
-    out.push({ role: ia.role, label: ia.label, unit: ia.unit, delta: zero(ib.value - ia.value), mean: zero((ia.value + ib.value) / 2) });
+    out.push({ role: ia.role, label: ia.label, unit: ia.unit, deltaUnit: differenceUnit(ia.unit), delta: zero(ib.value - ia.value), mean: zero((ia.value + ib.value) / 2) });
   }
   // two axes with the same label (a matrix's "State" and "State"): said which is which
   const twice = (label: string) => out.filter((o) => o.label === label).length > 1;

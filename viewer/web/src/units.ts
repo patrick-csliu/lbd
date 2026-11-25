@@ -80,3 +80,11 @@ export function columnSi(values: (number | null | undefined)[], unit: string, di
     show: (v) => (v === null || v === undefined || !Number.isFinite(v) ? "empty" : write(v / factor, digits)),
   };
 }
+
+/** The unit of a difference of two readings: a difference of two levels is a ratio, in dB
+ *  (−10 dBm − −12.8 dBm = 2.8 dB, F-1218); every other unit stays as it is. One table, for every
+ *  place that writes a Δ. */
+const LEVELS = new Set(["dBm", "dBW", "dBV", "dBu", "dBmV", "dBµV", "dBuV", "dBFS", "dBc", "dBi"]);
+export function differenceUnit(unit: string): string {
+  return LEVELS.has(unit) ? "dB" : unit;
+}

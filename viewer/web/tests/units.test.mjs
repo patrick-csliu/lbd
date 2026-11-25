@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { columnSi, setAutoUnits, si } from "../src/units.ts";
+import { columnSi, differenceUnit, setAutoUnits, si } from "../src/units.ts";
 
 // The plots' list (lbd.plot.units.AUTO_UNITS); the page gets it from /api/state, and
 // viewer/tests/test_endpoints.py checks that the server sends exactly that list.
@@ -66,4 +66,11 @@ test("until the server has sent the list, no unit gets a prefix", () => {
   } finally {
     setAutoUnits(["Hz"]);
   }
+});
+
+test("a difference of two levels is in dB (F-1218)", () => {
+  assert.equal(differenceUnit("dBm"), "dB");
+  assert.equal(differenceUnit("dBV"), "dB");
+  assert.equal(differenceUnit("dB"), "dB");
+  assert.equal(differenceUnit("V"), "V");
 });

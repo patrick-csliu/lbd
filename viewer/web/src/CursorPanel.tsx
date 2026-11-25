@@ -1,6 +1,6 @@
 import { KeyboardEvent, MutableRefObject, useEffect, useState } from "react";
 import { api, ApiError, BinRow, CursorRead, CursorsAnswer, CursorType, ReadItem, TraceStep } from "./api";
-import { between, columnSi, CursorsState, item, si } from "./cursors";
+import { between, columnSi, CursorsState, differenceUnit, item, si } from "./cursors";
 import { ExploreActions } from "./ExploreView";
 import { kindOf } from "./plotKinds";
 import { Segmented } from "./settingsUi";
@@ -92,7 +92,7 @@ function lineRows(c1: CursorRead, c2: CursorRead | null, n: number): LineData | 
       head: t2 ? [trace.head, "1", "2", "Δ"] : [trace.head, valueHead],
       tips: t2 ? ["", `Cursor 1: ${place1}`, `Cursor 2: ${place2}`, "Cursor 2 − cursor 1, on the same trace"] : ["", place1],
       rawHead: t2
-        ? [trace.rawHead, withUnit(`Cursor 1 at ${place1}`, stored), withUnit(`Cursor 2 at ${place2}`, stored), withUnit("Cursor 2 - cursor 1", stored)]
+        ? [trace.rawHead, withUnit(`Cursor 1 at ${place1}`, stored), withUnit(`Cursor 2 at ${place2}`, stored), withUnit("Cursor 2 - cursor 1", differenceUnit(stored))]
         : [trace.rawHead, withUnit(`${t.label} at ${place1}`, stored)],
       about,
       more: t.more,
@@ -263,7 +263,7 @@ function OtherPanels({ others, two }: { others: OtherPanel[]; two: boolean }) {
                 {two && (
                   <td>
                     <span className="cursor-tag c2">2</span> {vb ? si(vb.value, vb.unit) : "—"}
-                    {va && vb && va.value !== null && vb.value !== null && va.unit === vb.unit && <> · Δ {si(vb.value - va.value, va.unit)}</>}
+                    {va && vb && va.value !== null && vb.value !== null && va.unit === vb.unit && <> · Δ {si(vb.value - va.value, differenceUnit(va.unit))}</>}
                   </td>
                 )}
               </tr>
@@ -513,7 +513,7 @@ export default function CursorPanel({ kind, cursors, onCursors, reading, actions
             {between(c1, c2).map((d) => (
               <tr key={d.role}>
                 <th>{d.label}</th>
-                <td>Δ {si(d.delta, d.unit)}</td>
+                <td>Δ {si(d.delta, d.deltaUnit)}</td>
                 <td>mean {si(d.mean, d.unit)}</td>
               </tr>
             ))}
