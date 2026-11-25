@@ -43,7 +43,10 @@ def test_retyping_the_positions_keeps_the_tick_texts(viewer, new_page):
     axes = section(fig, "Axes")
     expect(axes.get_by_role("group", name="Ticks x")).to_contain_text("“f0”")
     box = axes.get_by_label("x ticks")
-    answer = rendered(page, lambda: (box.fill("4.995, 5, 5.005"), box.press("Enter")))
+    box.fill("4.995, 5, 5.005")                                # the same positions: nothing changes
+    box.press("Enter")
+    title = axes.get_by_label("Title")
+    answer = rendered(page, lambda: (title.fill("T"), title.press("Enter")))
     assert answer["spec"]["ticks"]["x"] == {"at": at, "labels": ["−5 MHz", "f0", "+5 MHz"]}
     answer = rendered(page, lambda: (box.fill("4.995, 5.005"), box.press("Enter")))
     assert answer["spec"]["ticks"]["x"] == {"at": [4.995e9, 5.005e9]}

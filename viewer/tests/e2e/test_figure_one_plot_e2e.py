@@ -75,7 +75,7 @@ def test_a_mark_added_with_a_value_unticked_joins_the_saved_ones(viewer, new_pag
     page, fig, _, _ = open_it(viewer, new_page)
     answer = tick(page, fig, "max 3dB")
     ann = section(fig, "Annotations")
-    ann.get_by_role("button", name="─ line").click()
+    ann.get_by_role("button", name="─ line", exact=True).click()
     answer = rendered(page, lambda: click_at(page, fig, answer, 1.5, 0))
     assert len(answer["spec"]["annotations"]) == 3
     answer = tick(page, fig, "max 3dB")

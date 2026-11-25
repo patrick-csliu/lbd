@@ -70,9 +70,11 @@ def test_save_view_doesnt_write_a_look_for_a_curve_that_isnt_there(viewer, new_p
     rendered(page, lambda: plot_type(page).select_option("scatter"))
     rendered(page, lambda: plot_type(page).select_option("curve"))
     view = fig.get_by_role("group", name="View")
-    view.get_by_role("button", name="Save view").click()
-    if page.get_by_role("dialog").count():
-        page.get_by_role("dialog").get_by_role("button", name="Replace").click()
+    save = view.get_by_role("button", name="Save view")
+    if save.is_enabled():                       # back on the saved type: maybe the saved view again (plan 26)
+        save.click()
+        if page.get_by_role("dialog").count():
+            page.get_by_role("dialog").get_by_role("button", name="Replace").click()
     expect(view).not_to_contain_text("changed")
     saved = lbd.load(viewer.data / "looks.lbd").plot
     for look in saved.get("curves", []):
