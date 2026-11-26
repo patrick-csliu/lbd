@@ -625,6 +625,19 @@ def test_old_docs_addresses_are_sent_on(hooks, tmp_path, monkeypatch, caplog):
     sent = hooks.on_post_page("<html><head></head></html>", page, {})
     assert '"gone": "new/page.html#here"' in sent
     assert not caplog.records
+    # a section of a moved page can go elsewhere than the page: its stub sends it there
+    (tables / "a.yml").write_text("pages:\n  old.html: keep.html\n"
+                                  "anchors:\n  old.html#here: new/page.html#here\n", encoding="utf-8")
+    hooks._REDIRECTS.clear()
+    hooks._REDIRECTS.update(hooks._read_redirects())
+    (site / "old.html").unlink()
+    hooks.on_post_build({"site_dir": str(site)})
+    stub = (site / "old.html").read_text(encoding="utf-8")
+    assert '{"here": "new/page.html#here"}' in stub and 'location.replace("keep.html"+location.hash)' in stub
+    assert not caplog.records
+    (site / "old.html").unlink()
+    (tables / "a.yml").write_text("pages:\n  old.html: new/page.html\n"
+                                  "anchors:\n  keep.html#gone: new/page.html#here\n", encoding="utf-8")
     (tables / "a.yml").write_text("anchors:\n  keep.html#gone: new/page.html#nowhere\n", encoding="utf-8")
     hooks._REDIRECTS.clear()
     hooks._REDIRECTS.update(hooks._read_redirects())

@@ -106,6 +106,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   `Group`, `SaveReport` and `lbd.plot`'s `Column` and `Group`; *Plotting from your code
   (Python)* moves under Styles and figures. Each `language.toml` names its docs pages
   (`[docs] pages`), which the docs check reads.
+- **Docs: after the beginner re-test.** The old MATLAB and Julia page addresses open *Save and
+  read a file* (their function sections still open the Reference); Concepts says values can be
+  complex and puts names, units and metadata before axis groups; Writing while measuring and
+  Large files put the tasks first (the heartbeat at the end, table headers filled); the HTTP API
+  says `save-cut`'s `index` is `{axis: position}` and names the plot kinds.
 
 **Explore fixes** (plan 26)
 

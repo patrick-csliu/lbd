@@ -2,8 +2,8 @@
 # (programs/*), a Reference per language, and Which function do I need?
 pages:
   python/files.html: programs/save-and-read.html
-  matlab.html: reference/matlab.html
-  julia.html: reference/julia.html
+  matlab.html: programs/save-and-read.html     # the guide, with the language's tab
+  julia.html: programs/save-and-read.html
   python/which-function.html: programs/which-function.html
 anchors:
   # python/which-function.html#… arrives here with its anchor
@@ -11,34 +11,55 @@ anchors:
   programs/which-function.html#plot-data-like-the-viewer: programs/which-function.html#figures-from-python-lbdplot
   programs/which-function.html#make-my-own-figures-match: programs/which-function.html#figures-from-python-lbdplot
   programs/which-function.html#work-with-styles: programs/which-function.html#figures-from-python-lbdplot
-  # julia.html#… arrives on the Reference with its anchor (#labels lands on the Labels struct)
-  reference/julia.html#quick-example: programs/save-and-read.html#quick-example
-  reference/julia.html#variable-sweeps-add_group: reference/julia.html#add_group
-  reference/julia.html#set_style-the-style-saved-with-the-data: reference/julia.html#set_style
-  reference/julia.html#writing-while-measuring-replacing-a-file-recovering: getting-started/writing-while-measuring.html#measuring-again-under-the-same-name
-  reference/julia.html#if-a-save-goes-wrong: programs/save-and-read.html#if-a-save-goes-wrong
-  reference/julia.html#axis-and-value: reference/julia.html#axis-value-group
-  reference/julia.html#type-conversion: programs/data-types.html
-  reference/julia.html#values: programs/data-types.html#values
-  reference/julia.html#meta-values: programs/data-types.html#metadata
-  reference/julia.html#recipes: programs/recipes.html
-  reference/julia.html#add-metadata-to-an-existing-file: programs/change-a-file.html#load-change-save
-  reference/julia.html#save-the-default-plot-and-style: programs/change-a-file.html#the-saved-view-plot-settings-and-style
-  reference/julia.html#loop-over-measurements: programs/recipes.html#write-many-files-in-a-loop
-  # matlab.html#… arrives on the Reference with its anchor; the function headings kept their ids
-  reference/matlab.html#quick-example: programs/save-and-read.html#quick-example
-  reference/matlab.html#variable-sweeps-addgroup: reference/matlab.html#addgroup
-  reference/matlab.html#setstyle-the-style-saved-with-the-data: reference/matlab.html#setstyle
-  reference/matlab.html#writing-while-measuring-replacing-a-file-recovering: getting-started/writing-while-measuring.html#measuring-again-under-the-same-name
-  reference/matlab.html#checking-before-measuring: programs/save-and-read.html#if-a-save-goes-wrong
-  reference/matlab.html#labels: programs/labels.html
-  reference/matlab.html#type-conversion: programs/data-types.html
-  reference/matlab.html#values: programs/data-types.html#values
-  reference/matlab.html#meta-values: programs/data-types.html#metadata
-  reference/matlab.html#recipes: programs/recipes.html
-  reference/matlab.html#add-metadata-to-an-existing-file: programs/change-a-file.html#load-change-save
-  reference/matlab.html#save-the-default-plot-and-style: programs/change-a-file.html#the-saved-view-plot-settings-and-style
-  reference/matlab.html#loop-over-measurements: programs/recipes.html#write-many-files-in-a-loop
+  # matlab.html#…: its reference sections to the Reference, the rest to the guide's pages
+  matlab.html#lbddataset: reference/matlab.html#lbddataset
+  matlab.html#properties: reference/matlab.html#properties
+  matlab.html#addaxis: reference/matlab.html#addaxis
+  matlab.html#addvalue: reference/matlab.html#addvalue
+  matlab.html#write: reference/matlab.html#write
+  matlab.html#save: reference/matlab.html#save
+  matlab.html#get: reference/matlab.html#get
+  matlab.html#disp: reference/matlab.html#disp
+  matlab.html#lbdload: reference/matlab.html#lbdload
+  matlab.html#lbdopen: reference/matlab.html#lbdopen
+  matlab.html#lbdinfo: reference/matlab.html#lbdinfo
+  matlab.html#lbdversion: reference/matlab.html#lbdversion
+  matlab.html#errors-and-warnings: reference/matlab.html#errors-and-warnings
+  matlab.html#variable-sweeps-addgroup: reference/matlab.html#addgroup
+  matlab.html#setstyle-the-style-saved-with-the-data: reference/matlab.html#setstyle
+  matlab.html#writing-while-measuring-replacing-a-file-recovering: getting-started/writing-while-measuring.html#measuring-again-under-the-same-name
+  matlab.html#labels: programs/labels.html
+  matlab.html#type-conversion: programs/data-types.html
+  matlab.html#values: programs/data-types.html#values
+  matlab.html#meta-values: programs/data-types.html#metadata
+  matlab.html#recipes: programs/recipes.html
+  matlab.html#add-metadata-to-an-existing-file: programs/change-a-file.html#load-change-save
+  matlab.html#save-the-default-plot-and-style: programs/change-a-file.html#the-saved-view-plot-settings-and-style
+  matlab.html#loop-over-measurements: programs/recipes.html#write-many-files-in-a-loop
+  matlab.html#checking-before-measuring: programs/save-and-read.html#if-a-save-goes-wrong
+  # julia.html#…: its reference sections to the Reference, the rest to the guide's pages
+  julia.html#dataset: reference/julia.html#dataset
+  julia.html#add_axis: reference/julia.html#add_axis
+  julia.html#add_value: reference/julia.html#add_value
+  julia.html#write: reference/julia.html#write
+  julia.html#lbdsave: reference/julia.html#lbdsave
+  julia.html#lbdload: reference/julia.html#lbdload
+  julia.html#lbdopen: reference/julia.html#lbdopen
+  julia.html#lbdinfo: reference/julia.html#lbdinfo
+  julia.html#lbdversion: reference/julia.html#lbdversion
+  julia.html#errors: reference/julia.html#errors
+  julia.html#variable-sweeps-add_group: reference/julia.html#add_group
+  julia.html#set_style-the-style-saved-with-the-data: reference/julia.html#set_style
+  julia.html#axis-and-value: reference/julia.html#axis-value-group
+  julia.html#writing-while-measuring-replacing-a-file-recovering: getting-started/writing-while-measuring.html#measuring-again-under-the-same-name
+  julia.html#labels: programs/labels.html
+  julia.html#type-conversion: programs/data-types.html
+  julia.html#values: programs/data-types.html#values
+  julia.html#meta-values: programs/data-types.html#metadata
+  julia.html#recipes: programs/recipes.html
+  julia.html#add-metadata-to-an-existing-file: programs/change-a-file.html#load-change-save
+  julia.html#save-the-default-plot-and-style: programs/change-a-file.html#the-saved-view-plot-settings-and-style
+  julia.html#loop-over-measurements: programs/recipes.html#write-many-files-in-a-loop
   # python/files.html#… arrives here with its anchor; the sections that left the guide's first page
   programs/save-and-read.html#default-plot-and-style: programs/change-a-file.html#the-saved-view-plot-settings-and-style
   programs/save-and-read.html#changing-a-files-saved-view: programs/change-a-file.html#only-the-saved-view-without-rewriting-the-data

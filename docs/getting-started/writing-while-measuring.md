@@ -387,7 +387,7 @@ only the warning that an integer value wasn't measured everywhere is left out.
 - *LBD Viewer* lists the file as **measuring…** (all its states: [Files being
   written](../viewer/library.md#files-being-written)) and shows it as it grows, with a status line:
   *Measuring · voltage 23 of 90 · 26 % · 47 069 of 180 090 points · about 12 min left* (what it
-  shows is set in ⚙ → Measurements). It opens in **Explore**, never on the Figure page: a figure
+  shows is set in ⚙ → Measurements; it reads the [heartbeat](#the-heartbeat-sweep_livelbdlive)). It opens in **Explore**, never on the Figure page: a figure
   is made from a finished file, so **Open in Figure** waits until the measurement has finished (a
   stopped one: until it is recovered). When the measurement finishes, its tabs move to the
   finished file by themselves, and Figure works as for any file. It draws no Library preview
@@ -402,37 +402,6 @@ only the warning that an integer value wasn't measured everywhere is left out.
 Data reaches the file within half a second of `write` (`flush_every`; `flush` writes at once)
 and is forced to the disk every 2 seconds (`force_every`), so a power cut loses at most the last
 moments.
-
-### The heartbeat: `sweep_live.lbd.live`
-
-Beside the file being written, the Writer (every language) keeps a small JSON text file,
-`sweep_live.lbd.live`: which computer and program measure, and how far they are (points written
-and how many there will be, the outer axes' positions and how long each step takes). It is
-rewritten at least every 30 seconds, even while nothing new is measured, and removed when the
-measurement finishes. LBD Viewer reads it for the status line, and on *another computer* (the
-folder synced there) to tell *Measuring on LAB-PC* from *No sign from LAB-PC since 10:06* (see
-[Several computers](several-computers.md)). Programs read it too:
-
-=== "Python"
-
-    <!-- no-check -->
-    ```python
-    p = lbd.writing_progress("sweep_live.lbd.writing")
-    p["computer"], p["values"]["signal"]["points"], p["values"]["signal"]["total"]
-    ```
-
-=== "MATLAB"
-
-    No `writing_progress`: read the file as JSON,
-    `jsondecode(fileread("sweep_live.lbd.live"))`. The heartbeat is rewritten when MATLAB is
-    free: an instrument call that blocks for longer than about ten minutes shows as *no sign* on
-    other computers meanwhile.
-
-=== "Julia"
-
-    No `writing_progress`: read the file as JSON, `JSON3.read(read("sweep_live.lbd.live",
-    String))`. The heartbeat is rewritten when Julia is free: an instrument call that blocks for
-    longer than about ten minutes shows as *no sign* on other computers meanwhile.
 
 ## When it stops before finishing
 
@@ -574,6 +543,37 @@ them:
 - Every Writer call, argument and error is in the Reference of your language (Python:
   [`lbd.Writer`][lbd.Writer]; [MATLAB](../reference/matlab.md#lbdwriter);
   [Julia](../reference/julia.md#lbdwriter)).
+
+## The heartbeat: `sweep_live.lbd.live`
+
+Beside the file being written, the Writer (every language) keeps a small JSON text file,
+`sweep_live.lbd.live`: which computer and program measure, and how far they are (points written
+and how many there will be, the outer axes' positions and how long each step takes). It is
+rewritten at least every 30 seconds, even while nothing new is measured, and removed when the
+measurement finishes. LBD Viewer reads it for the status line, and on *another computer* (the
+folder synced there) to tell *Measuring on LAB-PC* from *No sign from LAB-PC since 10:06* (see
+[Several computers](several-computers.md)). Programs read it too:
+
+=== "Python"
+
+    <!-- no-check -->
+    ```python
+    p = lbd.writing_progress("sweep_live.lbd.writing")
+    p["computer"], p["values"]["signal"]["points"], p["values"]["signal"]["total"]
+    ```
+
+=== "MATLAB"
+
+    No `writing_progress`: read the file as JSON,
+    `jsondecode(fileread("sweep_live.lbd.live"))`. The heartbeat is rewritten when MATLAB is
+    free: an instrument call that blocks for longer than about ten minutes shows as *no sign* on
+    other computers meanwhile.
+
+=== "Julia"
+
+    No `writing_progress`: read the file as JSON, `JSON3.read(read("sweep_live.lbd.live",
+    String))`. The heartbeat is rewritten when Julia is free: an instrument call that blocks for
+    longer than about ten minutes shows as *no sign* on other computers meanwhile.
 
 ## Next
 

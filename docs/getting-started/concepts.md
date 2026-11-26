@@ -11,7 +11,7 @@ An `.lbd` file holds one *dataset*:
 |---|---|---|
 | Title, description | Short text describing the dataset. | `"Voltage sweep"` |
 | Axes | 1-D arrays of coordinates, each with a unit and a label. | `freq` (401 points, Hz), `voltage` (11 points, V) |
-| Values | N-D arrays of measured or computed data. Each dimension is tied to one axis. | `signal` on `(voltage, freq)` → shape 11 × 401 |
+| Values | N-D arrays of measured or computed data, real or complex (I/Q), of the [types](../programs/data-types.md) each language has. Each dimension is tied to one axis. | `signal` on `(voltage, freq)` → shape 11 × 401 |
 | [Metadata](#metadata) | Free key/value information about how the data was taken, which can be nested. | `operator = "Ana"`, `instrument.averages = 4` |
 | Saved view (optional) | How the file is plotted by default, and its [style](../styles/files-and-export.md#the-style-inside-a-data-file). | a heat map of `signal`, 120 mm wide |
 | [Labels](../programs/labels.md) (optional) | A star, a project, users, tags and a comment, as the Library shows them. | ★, project `Project A`, tag `checked` |
@@ -38,6 +38,92 @@ otherwise. A position measured at each time step is a value whose data points ha
 only what was swept (`time`); the data point is described by the value itself (its shape, the
 names of its positions, and optionally of its dimensions: a covariance's `row` and `column`). LBD
 before 3.0 can't open such a file (files written with data points by LBD 2.0 are still read).
+
+## Dimension order is the same in every language
+
+Some languages store arrays row by row (Python/NumPy, C), others column by column (MATLAB,
+Julia, Fortran, R). LBD hides this difference: *the same file gives the same array shape and the
+same indexing in every language*. For a value saved with `axes = ["voltage", "freq"]`, 11
+voltages and 401 frequencies:
+
+=== "Python"
+
+    `signal.shape == (11, 401)`; voltage *i*, frequency *j* is `signal[i, j]` (from 0).
+
+=== "MATLAB"
+
+    `size(signal) == [11 401]`; voltage *i*, frequency *j* is `signal(i, j)` (from 1). 1-D data
+    always arrives as a column vector.
+
+=== "Julia"
+
+    `size(signal) == (11, 401)`; voltage *i*, frequency *j* is `signal[i, j]` (from 1).
+
+The order of `axes` is the order of the array's dimensions. You never transpose anything
+yourself. The same rule applies to matrices stored in metadata.
+
+## Names
+
+Axis and value names must:
+
+- start with a letter,
+- contain only letters, digits and `_`,
+- be at most 63 characters long.
+
+These rules make every name a valid identifier in common programming languages, for example
+`d.Values.signal` in MATLAB. Names are case-sensitive, and an axis and a value cannot share a
+name. The display text belongs in the *label* (`"Frequency"`, `"|signal|"`, `"P(1), step 0.2"`),
+which can contain any characters.
+
+## Units
+
+Every axis and value has a unit string, which is `""` for dimensionless data. Use plain SI units
+without prefixes where you can (`Hz`, `s`, `V`, `K`; not `GHz`). The viewer and `lbd.plot` then
+pick a readable prefix on each plot, such as GHz or µs, so the same quantity from different files
+can be compared. See [unit prefixes](../styles/scales-and-units.md#unit-prefixes).
+
+## Metadata
+
+`meta` holds everything else about the measurement: settings, conditions, notes. Its entries are
+text, numbers, arrays and nested groups; the types each language stores are listed in
+[Data types](../programs/data-types.md#metadata).
+
+- *Metadata that can't be stored is refused when it is set*, at once, before a measurement
+  starts: an empty or missing value (`None`, `nothing`, `[]`) is refused; leave the key out
+  instead.
+- What still gets in by hand afterwards (an empty value put into a list or dictionary inside
+  `meta`) is left out at the save with a warning; everything else is saved, and the text of what
+  was left out is kept in the file's `/extra/not_saved`.
+- *One entry holds at most 64 KB* (about 8 000 numbers; [spec §1.4](../format.md#14-meta-meta)).
+  A larger one is refused when it is set: "metadata 'big_array' is 800 KB; metadata holds at most
+  64 KB: store it as a value". Store a long array as a value; a value has no such limit. A file
+  an older LBD wrote with such an entry is read whole, and a save keeps the entry as it was while
+  you don't change it.
+- Keys can be any text except an empty one, `"."`, or text with `/`. Keys that aren't
+  identifiers (letters, digits, `_`) work everywhere but are renamed in MATLAB's struct, and
+  saved back under their own key.
+
+## The id
+
+Every file has an *id*: the measurement's identity, which LBD Viewer's Library uses to recognise
+the same measurement in two places (a copy, a backup, a synced folder).
+
+- It is made at the first save, or when a Writer starts: a UUID from the time and random bits of
+  the operating system, so there is no setup and nothing to coordinate between computers. It is
+  read-only.
+- Saving again to the same file keeps it. A file copied by the file system keeps it, and so does
+  a measurement made into a file by Recover.
+- Saving to *another file* gives that file a new id, and the old one becomes its *parent id*: a
+  new measurement made from this one.
+- `new_id` makes a loaded dataset a new measurement on purpose, for example to save it over the
+  same file as something new.
+
+## Order of axes and values
+
+HDF5 lists the members of a group alphabetically. When a file is read, the axes and values come
+back in alphabetical order, not in the order they were added. This never affects the data: the
+dimension order of each value is stored explicitly in its `axes` list. The viewer shows axes in
+the order the values use them.
 
 ## Variable sweeps (axis groups)
 
@@ -94,92 +180,6 @@ when the inner points depend on the outer one.
 *A grid if you can; a group when a grid would be mostly empty or can't describe the sweep.* A
 triangle (A = 1 … 50, B = 1 … A) leaves half of a 50 × 50 grid empty; 50 rows of 0 to 1 million
 points each are 12 MB as a group and 400 MB as a grid.
-
-## Dimension order is the same in every language
-
-Some languages store arrays row by row (Python/NumPy, C), others column by column (MATLAB,
-Julia, Fortran, R). LBD hides this difference: *the same file gives the same array shape and the
-same indexing in every language*. For a value saved with `axes = ["voltage", "freq"]`, 11
-voltages and 401 frequencies:
-
-=== "Python"
-
-    `signal.shape == (11, 401)`; voltage *i*, frequency *j* is `signal[i, j]` (from 0).
-
-=== "MATLAB"
-
-    `size(signal) == [11 401]`; voltage *i*, frequency *j* is `signal(i, j)` (from 1). 1-D data
-    always arrives as a column vector.
-
-=== "Julia"
-
-    `size(signal) == (11, 401)`; voltage *i*, frequency *j* is `signal[i, j]` (from 1).
-
-The order of `axes` is the order of the array's dimensions. You never transpose anything
-yourself. The same rule applies to matrices stored in metadata.
-
-## Metadata
-
-`meta` holds everything else about the measurement: settings, conditions, notes. Its entries are
-text, numbers, arrays and nested groups; the types each language stores are listed in
-[Data types](../programs/data-types.md#metadata).
-
-- *Metadata that can't be stored is refused when it is set*, at once, before a measurement
-  starts: an empty or missing value (`None`, `nothing`, `[]`) is refused; leave the key out
-  instead.
-- What still gets in by hand afterwards (an empty value put into a list or dictionary inside
-  `meta`) is left out at the save with a warning; everything else is saved, and the text of what
-  was left out is kept in the file's `/extra/not_saved`.
-- *One entry holds at most 64 KB* (about 8 000 numbers; [spec §1.4](../format.md#14-meta-meta)).
-  A larger one is refused when it is set: "metadata 'big_array' is 800 KB; metadata holds at most
-  64 KB: store it as a value". Store a long array as a value; a value has no such limit. A file
-  an older LBD wrote with such an entry is read whole, and a save keeps the entry as it was while
-  you don't change it.
-- Keys can be any text except an empty one, `"."`, or text with `/`. Keys that aren't
-  identifiers (letters, digits, `_`) work everywhere but are renamed in MATLAB's struct, and
-  saved back under their own key.
-
-## The id
-
-Every file has an *id*: the measurement's identity, which LBD Viewer's Library uses to recognise
-the same measurement in two places (a copy, a backup, a synced folder).
-
-- It is made at the first save, or when a Writer starts: a UUID from the time and random bits of
-  the operating system, so there is no setup and nothing to coordinate between computers. It is
-  read-only.
-- Saving again to the same file keeps it. A file copied by the file system keeps it, and so does
-  a measurement made into a file by Recover.
-- Saving to *another file* gives that file a new id, and the old one becomes its *parent id*: a
-  new measurement made from this one.
-- `new_id` makes a loaded dataset a new measurement on purpose, for example to save it over the
-  same file as something new.
-
-## Names
-
-Axis and value names must:
-
-- start with a letter,
-- contain only letters, digits and `_`,
-- be at most 63 characters long.
-
-These rules make every name a valid identifier in common programming languages, for example
-`d.Values.signal` in MATLAB. Names are case-sensitive, and an axis and a value cannot share a
-name. The display text belongs in the *label* (`"Frequency"`, `"|signal|"`, `"P(1), step 0.2"`),
-which can contain any characters.
-
-## Order of axes and values
-
-HDF5 lists the members of a group alphabetically. When a file is read, the axes and values come
-back in alphabetical order, not in the order they were added. This never affects the data: the
-dimension order of each value is stored explicitly in its `axes` list. The viewer shows axes in
-the order the values use them.
-
-## Units
-
-Every axis and value has a unit string, which is `""` for dimensionless data. Use plain SI units
-without prefixes where you can (`Hz`, `s`, `V`, `K`; not `GHz`). The viewer and `lbd.plot` then
-pick a readable prefix on each plot, such as GHz or µs, so the same quantity from different files
-can be compared. See [unit prefixes](../styles/scales-and-units.md#unit-prefixes).
 
 ## Versions and compatibility
 

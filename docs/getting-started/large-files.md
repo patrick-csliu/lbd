@@ -147,7 +147,7 @@ message says so and how much is free there.
 
 What works on summarised data:
 
-| | |
+| What | On summarised data |
 |---|---|
 | Zoom, pan, max / min / mean per pixel | as usual, the same picture |
 | Clicks, cursors, cuts, max / min / peak | read the exact stored numbers from the file |
@@ -165,7 +165,7 @@ Axes are always read whole, and so is a
 summarised value for the cases above. Before reading, the viewer works out how much memory it
 needs (the number of stored numbers × their size) and:
 
-| | |
+| When the read | The viewer |
 |---|---|
 | it fits in the free memory | it is done, as for any file |
 | it needs more than is free, and no maximum is set | it asks first: *"This needs about 12 GB; 8 GB is free. Your computer may slow down, and a measurement running on it may be disturbed."* **Try anyway** reads it; **Cancel** leaves it undone |
