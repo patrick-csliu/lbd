@@ -86,7 +86,7 @@ end
         add_value!(d, "fit_Q", 12345.6)
         r = LBD.load(LBD.save(joinpath(dir, "s.lbd"), d))
         @test r["fit_Q"].axes == String[]
-        @test r["fit_Q"].data ??12345.6
+        @test r["fit_Q"].data ≈ 12345.6
     end
 
     @testset "3-D order" begin
@@ -102,7 +102,7 @@ end
     @testset "meta" begin
         d = LBD.Dataset()
         d.meta["T_mK"] = 12
-        d.meta["sample"] = "R7 ??chip 3"
+        d.meta["sample"] = "R7 – chip 3"
         d.meta["gain"] = 1.5
         d.meta["flag"] = true
         d.meta["z"] = 1 + 2im
@@ -112,7 +112,7 @@ end
         d.meta["vna"] = Dict("ifbw_Hz" => 1000.0, "averages" => 4, "port" => Dict("n" => 2))
         m = LBD.load(LBD.save(joinpath(dir, "m.lbd"), d)).meta
         @test m["T_mK"] == 12
-        @test m["sample"] == "R7 ??chip 3"
+        @test m["sample"] == "R7 – chip 3"
         @test m["gain"] == 1.5
         @test m["flag"] == 1
         @test m["z"] == 1 + 2im
@@ -368,7 +368,7 @@ end
         p = joinpath(dir, "elements.lbd")
         d = Dataset("elements")
         add_axis!(d, "state"; elements=["ground", "excited"], label="Prepared state")
-        add_axis!(d, "device", [1, 2, 5]; elements=["Q1", "矇tat 1", "??"])
+        add_axis!(d, "device", [1, 2, 5]; elements=["Q1", "état 1", "量子"])
         add_axis!(d, "one", [7]; elements=["only"])
         add_axis!(d, "t", range(0, 1, length=3))
         add_value!(d, "I", zeros(2, 3), ["state", "t"])
@@ -376,7 +376,7 @@ end
         r = LBD.load(p)
         @test r["state"].elements == ["ground", "excited"]
         @test r["state"].data == [0, 1]
-        @test r["device"].elements == ["Q1", "矇tat 1", "??"]
+        @test r["device"].elements == ["Q1", "état 1", "量子"]
         @test r["one"].elements == ["only"]
         @test r["t"].elements === nothing
         @test r.lbd_version == "1.2"
@@ -434,7 +434,7 @@ end
         b = reshape(collect(1.0:12.0), 4, 3)
         add_value!(d, "bloch", b, "amp"; shape=(3,), elements=["x", "y", "z"])
         LBD.save(p, d)
-        h5open(p, "r+") do f                               # as LBD 1.2 ??2.1 wrote it
+        h5open(p, "r+") do f                               # as LBD 1.2 – 2.1 wrote it
             delete_attribute(f, "lbd_version"); write_attribute(f, "lbd_version", "2.1")
             ds = f["values/bloch"]
             for a in ("point_shape", "point_elements", "axes")
@@ -627,7 +627,7 @@ end
                 sleep(0.1)
             end
             if Sys.iswindows() || Sys.which("lsof") !== nothing
-                @test occursin("ulia", named)            # "Julia Programming Language (process ??" / "julia"
+                @test occursin("ulia", named)            # "Julia Programming Language (process …)" / "julia"
             end
         finally
             kill(holder)
@@ -955,7 +955,7 @@ end
     end
 end
 
-@testset "load ??save keeps what LBD doesn't read: /extra, other groups, unknown attributes (plan 23)" begin
+@testset "load → save keeps what LBD doesn't read: /extra, other groups, unknown attributes (plan 23)" begin
     mktempdir() do dir
         p = joinpath(dir, "extras.lbd")
         d = LBD.Dataset("extras")
@@ -1081,7 +1081,7 @@ end
     end
 end
 
-@testset "labels (spec 禮1.9)" begin
+@testset "labels (spec §1.9)" begin
     dir = mktempdir()
     d = make_sweep()
     @test d.labels.written === nothing
