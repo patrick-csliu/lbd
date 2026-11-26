@@ -405,6 +405,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **Find a setting finds every setting** (⚙ Settings): Panels for a new file, the New plots start
   with ticks, the ten Kept when a file is opened again, and Check for new versions online were
   missing ("panels", "grid", "kept" found nothing).
+- **The "⚠ differs" window shows its three columns** (Figure page): a list (the curve colours) is
+  written one item per line and long values wrap in their cell, so "On this computer" is in the
+  window; the whole value shows on hover. Before, a list of colours pushed that column out of
+  sight.
 
 **Language modules: fixes** (plan 26)
 

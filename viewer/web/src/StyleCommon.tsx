@@ -158,6 +158,21 @@ function CommonField({ c, style, layers, schema, lists, setStyleAt }: { c: Commo
   );
 }
 
+/** A value in the differences table: a list one item per line, long text wrapped inside its cell,
+ * so the three columns fit the window (F-1711); the whole value on hover. */
+function DiffValue({ value }: { value: unknown }) {
+  const whole = value === undefined ? "(not set)" : JSON.stringify(value);
+  if (Array.isArray(value) && value.length > 1)
+    return (
+      <ul className="differs-list" title={whole}>
+        {value.map((v, i) => (
+          <li key={i}>{JSON.stringify(v)}</li>
+        ))}
+      </ul>
+    );
+  return <span title={whole}>{whole}</span>;
+}
+
 /** "'thesis' saved in this file differs from 'thesis' on this computer": the differences and the choice. */
 export function StyleDiffers({ name, result, usingComputer, onUse, onClose }: { name: string; result: RenderResult | null; usingComputer: boolean; onUse: (computer: boolean) => void; onClose: () => void }) {
   const items = result?.style_differences ?? [];
@@ -182,8 +197,12 @@ export function StyleDiffers({ name, result, usingComputer, onUse, onClose }: { 
                   <td>
                     <code>{d.setting}</code>
                   </td>
-                  <td>{JSON.stringify(d.file)}</td>
-                  <td>{JSON.stringify(d.computer)}</td>
+                  <td>
+                    <DiffValue value={d.file} />
+                  </td>
+                  <td>
+                    <DiffValue value={d.computer} />
+                  </td>
                 </tr>
               ))}
             </tbody>

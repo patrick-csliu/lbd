@@ -1,12 +1,24 @@
 """The Styles page's and the Settings dialog's fixes from check 2 (plan 26, lane S), in a real browser."""
 
 import json
+import os
 import re
+from pathlib import Path
 
 from pageui import open_settings
 from playwright.sync_api import expect
 
 from test_styles_page_e2e import confirm_dialog, open_styles
+
+# pictures to look at, only when asked for: LBD_E2E_SHOTS=<folder>
+SHOTS = Path(os.environ["LBD_E2E_SHOTS"]) if os.environ.get("LBD_E2E_SHOTS") else None
+
+
+def shot(page, name: str) -> None:
+    if SHOTS:
+        SHOTS.mkdir(parents=True, exist_ok=True)
+        page.screenshot(path=str(SHOTS / f"{name}.png"))
+
 
 SECTION_TITLES = ("General", "Display", "Library", "Files sidebar", "Explore", "Memory", "Measurements", "About")
 
@@ -59,6 +71,38 @@ def test_duplicate_keeps_the_settings_kept_from_a_newer_lbd(cfg, viewer, new_pag
     assert cfg.store.kept("newer dup") == cfg.store.kept("newer") == {"figure": {"future_knob": 3}, "future_section": {"a": 1}}
     assert cfg.preset("newer dup")["description"] == "unsaved here"
     assert "description" not in cfg.preset("newer")
+
+
+def test_the_differs_window_shows_its_three_columns(viewer, new_page, cfg):
+    """F-1711: a list of colours made the table 884 px wide: "On this computer" was off the window."""
+    from test_style_section_e2e import open_style, ramp
+
+    cfg.store.save("paper", {"figure": {"width_mm": 91}})
+    os.environ["LBD_CONFIG_DIR"] = str(cfg.dir)
+    try:
+        ramp(viewer, style_name="paper", base=True)
+    finally:
+        del os.environ["LBD_CONFIG_DIR"]
+    cfg.store.save("paper", {"figure": {"width_mm": 70, "axes": {"colors": ["#111111", "#222222", "#333333", "#444444",
+                                                                               "#555555", "#666666"]}}})
+    page = new_page("Figure")
+    page.set_viewport_size({"width": 1440, "height": 900})
+    fig, _ = open_style(page)
+    w = page.get_by_role("dialog", name="'paper': saved in the file and on this computer")
+    for width in (1440, 960):
+        page.set_viewport_size({"width": width, "height": 900})
+        fig.get_by_role("group", name="View").get_by_role("button", name="⚠ 'paper' saved in this file differs from 'paper' on this computer").click()
+        expect(w).to_contain_text("figure.axes.colors")
+        box = w.bounding_box()
+        for head in w.locator(".differs-table th").all():
+            b = head.bounding_box()
+            assert box["x"] <= b["x"] and b["x"] + b["width"] <= box["x"] + box["width"] + 0.5, (width, head.text_content())
+        table = w.locator(".differs-table")
+        assert table.evaluate("t => t.scrollWidth <= t.parentElement.clientWidth + 1"), width
+        assert 0 <= box["x"] and box["x"] + box["width"] <= width, width     # the window itself on the page
+        shot(page, f"f1711-differs-{width}")
+        w.get_by_role("button", name=re.compile("Close")).first.click()
+        expect(w).to_have_count(0)
 
 
 def rename_in_another_page(cfg, new_page):
