@@ -18,7 +18,7 @@ import { SidebarToggle } from "./SidebarToggle";
 import { loadLibraryQuery, saveLibraryQuery } from "./libraryQuery";
 import FileView from "./FileView";
 import LibraryPage from "./LibraryPage";
-import ExploreTab, { setFirstViewKeys, setFollowDefault, setKeepParts, setNewPanels } from "./ExploreTab";
+import ExploreTab, { setFirstViewKeys, setFollowDefault, setKeepParts, setNewPanels, setPointSize } from "./ExploreTab";
 import ImageView from "./ImageView";
 import StyleFileView from "./StyleFileView";
 import StylesPage from "./StylesPage";
@@ -168,6 +168,7 @@ function Shell() {
   if (state) setFirstViewKeys(state.explore_first_view); // what Explore takes from a saved view (20.2)
   if (state) setKeepParts(state.explore.keep); // what a file opened again brings back (16.44)
   if (state) setFollowDefault(state.explore.when_data_changes !== "keep"); // a new panel follows its data (19.13)
+  if (state) setPointSize(state.explore.point_size); // open panels redraw when Size of points changes (F-1712)
   const [fatal, setFatal] = useState<string | null>(null);
   // The viewer stopped while this page was open (F-409, plan 23 decision 13): the page stays as it
   // was, read-only, under a banner, so nothing shown is lost (unsaved settings can be copied).
