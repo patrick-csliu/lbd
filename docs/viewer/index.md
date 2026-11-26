@@ -80,7 +80,7 @@ those it would switch. A risky memory limit is only warned about, under its fiel
 
 | Section | Settings |
 |---|---|
-| **General** | **Theme**: *System* follows the light or dark mode of Windows, macOS or Linux, also when it changes while the viewer is open; *Light* and *Dark* stay as chosen. Figures always stay on white, because they are print figures; the Help pages have their own light/dark switch. **Files opened from Explorer / Finder** open *in this viewer (a tab)*, the default, or *in a new browser tab*, and data files go to *Explore* (the default) or *Figure*. |
+| **General** | **Theme**: *System* follows the light or dark mode of Windows, macOS or Linux, also when it changes while the viewer is open; *Light* and *Dark* stay as chosen. Figures always stay on white, because they are print figures, and so do Explore's pictures and the Library's previews: every picture of data keeps the colours it is drawn with; the Help pages have their own light/dark switch. **Files opened from Explorer / Finder** open *in this viewer (a tab)*, the default, or *in a new browser tab*, and data files go to *Explore* (the default) or *Figure*. |
 | **Display** | **Print size on this screen**: calibrate it once so that 100 % of a figure is its real printed size (see [Print size](#print-size-calibrate-the-screen) below). |
 | **Library** | **Read each file's details** (for folders in cloud storage, see [Library](library.md#reading-each-files-details-cloud-storage)); which **previews** are drawn, and the picture cache ([Previews](library.md#previews)). |
 | **Library, Dates** | **Show dates in**: this computer's time zone (the default), another time zone, or as written in each file (see [Library](library.md)) |

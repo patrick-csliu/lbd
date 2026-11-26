@@ -454,6 +454,12 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   applied" warning has its own colour. Light theme: the accent blue a little darker (chosen
   choices, "All folders", the sorted column, links on pale notices), a darker star colour. The
   words on the Library's white picture cards ("No preview") stay dark grey in the dark theme.
+- **Dark theme: one rule for pictures, dark notes** (F-1805): Explore's curve pictures were
+  inverted to a dark background (a black trace turned white) while maps stayed on white; now every
+  picture of data keeps the colours it is drawn with, on white, as figures and the Library's
+  previews do (written next to the Theme setting in Help). The Figure page's "Notes about this
+  plot", a style file's notes and warning messages turn dark with the theme instead of staying
+  pale yellow.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 
