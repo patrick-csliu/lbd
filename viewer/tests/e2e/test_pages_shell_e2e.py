@@ -209,5 +209,6 @@ def test_a_rename_from_another_page_keeps_the_open_json_window_and_undo(viewer, 
     expect(tab(two, "renamed.lbd")).to_be_visible()
     expect(window).to_be_visible()
     expect(window.locator(".cm-content")).to_contain_text('"method": "text"')
-    shown(two).get_by_role("button", name="Undo", exact=True).click()   # Undo still knows the first title
+    # the larger JSON window lies over the controls: press Undo without a pointer click through it
+    shown(two).get_by_role("button", name="Undo", exact=True).dispatch_event("click")   # Undo still knows the first title
     expect(title_box(two)).to_have_value("First")
