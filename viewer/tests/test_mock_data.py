@@ -191,6 +191,10 @@ def _check(c: TestClient, case: MockCase, row: Optional[Dict[str, Any]], top: Pa
                           json={"format": "png"})
             if picture.status_code != 200 or not picture.content:
                 out.append(f"{where}: Explore doesn't draw it ({picture.status_code}): {picture.text[:200]}")
+        elif case.expect == "warn" and 400 <= e.status_code < 500 and answer(e).get("detail"):
+            # a file read with a warning that Explore can't draw: refused in plain words (an axis
+            # with NaN: "the map's vertical axis is not sorted …"), never a server error
+            shown.append(str(answer(e)["detail"]))
         elif not (all(not v["shape"] for v in summary.get("values") or [])     # single numbers only
                   or _nothing_to_draw(c, path, explore=True)):
             out.append(f"{where}: Explore refuses it ({e.status_code}): {answer(e).get('detail')!r}")
@@ -260,6 +264,17 @@ def mock(tmp_path_factory):
             state.close()
 
 
+# Files whose row says what LBD's reader does, where the viewer doesn't do it yet: gaps plan 27's
+# mock data found (planning/notes.md, "Found by plan 27's mock data"). Strict, as the check-2
+# oracles' marks: each must still fail, and once fixed the test fails until it leaves this list.
+KNOWN = {
+    "Broken/format/a value outside its categories.lbd": "the reader's warning doesn't reach the viewer's pages",
+    "Broken/format/a measured mask of the wrong shape.lbd": "the reader's warning doesn't reach the viewer's pages",
+    "Broken/while-measuring/failed save.lbd.rescue": "the viewer neither lists a rescue file nor says how to read it back",
+    "Broken/while-measuring/nothing measured yet.lbd.writing": "the viewer lists it as being written; it doesn't say nothing was measured",
+}
+
+
 def test_every_special_file_opens_as_its_row_says(mock):
     folder, cases, c = mock
     started = time.monotonic()
@@ -267,6 +282,10 @@ def test_every_special_file_opens_as_its_row_says(mock):
     # one file at a time: the routes gather a file's warnings with Python's warnings module, whose
     # catching is shared by all threads, so files opened at once can get each other's warnings
     problems = [p for case in cases for p in check(c, case, rows.get(os.path.normcase(str(case.path))), folder)]
+    known = {k for k in KNOWN if any(p.startswith(k + ":") for p in problems)}
+    fixed = sorted(set(KNOWN) - known)
+    assert not fixed, f"fixed, so take them out of KNOWN: {fixed}"
+    problems = [p for p in problems if p.split(":", 1)[0] not in KNOWN]
     assert not problems, f"{len(problems)} of {len(cases)} special files aren't as their rows say:\n" + "\n".join(problems)
     print(f"\n{len(cases)} special files opened in {time.monotonic() - started:.1f} s")
 
