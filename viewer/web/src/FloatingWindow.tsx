@@ -89,6 +89,7 @@ export function FloatingWindow({ id, title, onClose, children, width = 560, heig
   const rectRef = useRef(rect);
   rectRef.current = rect;
   const box = useRef<HTMLDivElement>(null);
+  const innerOpen = useRef(false);            // an Esc pressed now is for a list or panel inside
 
   const front = useCallback(() => {
     if (z !== topZ) setZ(++topZ);
@@ -157,10 +158,15 @@ export function FloatingWindow({ id, title, onClose, children, width = 560, heig
       aria-label={typeof title === "string" ? title : undefined}
       style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h, zIndex: z }}
       onPointerDownCapture={front}
+      onKeyDownCapture={(e) => {
+        // what an Esc may close inside, seen before the key reaches it: the editor's suggestions
+        // or its search panel (shown, not only about to be)
+        innerOpen.current = e.key === "Escape" && !!(document.querySelector(".cm-tooltip-autocomplete") || box.current?.querySelector(".cm-search"));
+      }}
       onKeyDown={(e) => {
-        // Esc closes the innermost thing (F-1904): a field puts its value back, the editor closes
-        // its suggestions or search panel (each marks the key as used); else the window
-        if (e.key === "Escape" && !e.defaultPrevented) {
+        // Esc closes the innermost thing (F-1904): a field puts its value back (and stops the
+        // key), the editor closes its suggestions or search panel; else the window
+        if (e.key === "Escape" && !(e.defaultPrevented && innerOpen.current)) {
           e.stopPropagation();
           onClose();
         }
