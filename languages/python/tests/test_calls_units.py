@@ -59,7 +59,7 @@ def test_calls_written_for_volts_are_left_out_when_the_axis_shows_millivolts():
     fig, said = notes(lambda: lp.plot(drive_and_response(), values=["Response"]))
     left = [n for n in said if "left out" in n]
     assert len(left) == 1 and left[0].startswith(
-        "annotations[0] (axhspan) and [1] (axhline) are left out: they were written for the vertical axis in V, "
+        "annotations[0] (axhspan 'drive band') and [1] (axhline 'threshold 1.5 V') are left out: they were written for the vertical axis in V, "
         "which now shows mV")
     ax = fig.axes[0]
     assert len(ax.patches) == 0                                          # no band at 1.9–2.1 mV
@@ -98,7 +98,7 @@ def test_calls_on_the_axis_that_keeps_its_prefix_stay():
     d = drive_and_response()
     d.plot = {**d.plot, "annotations": [{"method": "axvline", "args": [0.5]}, THRESHOLD]}
     fig, said = notes(lambda: lp.plot(d, values=["Response"]))
-    assert [n for n in said if n.startswith("annotations[1] (axhline) is left out")]
+    assert [n for n in said if n.startswith("annotations[1] (axhline 'threshold 1.5 V') is left out")]
     assert 0.5 in flat_lines(fig.axes[0], "x")
 
 

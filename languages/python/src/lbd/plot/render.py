@@ -1277,8 +1277,13 @@ def _call_name(item: Dict[str, Any]) -> str:
 
 
 def _numbered(items: List[Tuple[int, Dict[str, Any]]]) -> str:
-    """annotations[0] (axhspan) and [1] (axhline)"""
-    parts = [f"[{i}] ({_call_name(c)})" for i, c in items]
+    """annotations[0] (axhspan 'drive band') and [1] (axhline): a call's legend label, when it has
+    one, says which line or band it is (the index alone doesn't, to a reader of the figure)."""
+    def name(c: Dict[str, Any]) -> str:
+        label = (c.get("kwargs") or {}).get("label")
+        return f"{_call_name(c)} '{label}'" if isinstance(label, str) and label and not label.startswith("_")             else _call_name(c)
+
+    parts = [f"[{i}] ({name(c)})" for i, c in items]
     joined = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
     return "annotations" + joined
 

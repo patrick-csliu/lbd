@@ -110,7 +110,7 @@ def prefix_factor(label: str, unit: str = "V") -> float:
     return {"p": 1e-12, "n": 1e-9, "µ": 1e-6, "u": 1e-6, "m": 1e-3, "": 1.0, "k": 1e3, "M": 1e6, "G": 1e9}[m.group(1)]
 
 
-@pytest.mark.parametrize("fid", cases(["R01c", "R02c"], {"R01c": "F-1409"}))
+@pytest.mark.parametrize("fid", cases(["R01c", "R02c"], {}))
 def test_annotations_stay_on_their_data_when_the_prefix_changes(files, fid):
     """C10.5 (lead L4): leaving out the 2 V drive turns the vertical axis from V to mV; the
     saved "threshold 1.5 V" line stays at 1.5 V of data, or is left out with a note. Caught F-1409:

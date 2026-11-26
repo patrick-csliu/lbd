@@ -774,6 +774,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 
 **Drawing fixes** (plan 26)
 
+- **A left-out annotation call is named by its legend label** (F-1409): "annotations[1] (axhline
+  'threshold 1.5 V') is left out: …", so you can tell which line went, not only its number.
 - **A legend beside or above the plot follows the curves' own looks** (F-1202, F-1418): with the
   legend at outside right or outside top, the legend was made before the Curves settings (colour,
   line, marker, legend name) were applied, so it showed other names and colours than the curves.
