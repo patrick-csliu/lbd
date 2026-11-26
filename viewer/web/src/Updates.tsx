@@ -118,6 +118,7 @@ export function UpdateReminder({ onOpenAbout }: { onOpenAbout: () => void }) {
   const [state, setState] = useState<UpdatesState | null>(null);
   const ref = useRef<HTMLDialogElement>(null);
   useFocusReturn(ref, state !== null);
+  const later = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     let stop = false;
     const ask = async (again: boolean) => {
@@ -136,7 +137,11 @@ export function UpdateReminder({ onOpenAbout }: { onOpenAbout: () => void }) {
     };
   }, []);
   useEffect(() => {
-    if (state) ref.current?.showModal();
+    if (!state) return;
+    ref.current?.showModal();
+    // the focus on "Remind later": Enter must not turn the reminders off for good (F-1810); the
+    // dialog itself puts it on its first button, "Never remind"
+    later.current?.focus();
   }, [state]);
   const choose = useCallback(
     async (choice: RemindChoice) => {
@@ -161,7 +166,7 @@ export function UpdateReminder({ onOpenAbout }: { onOpenAbout: () => void }) {
         <button onClick={() => void choose("never")} title={`No reminder for ${state.latest}; a later version reminds again`}>
           Never remind
         </button>
-        <button onClick={() => void choose("later")} autoFocus>
+        <button ref={later} onClick={() => void choose("later")}>
           Remind later
         </button>
         <button className="primary" onClick={() => void choose("install")}>

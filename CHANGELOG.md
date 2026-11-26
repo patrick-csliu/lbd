@@ -465,6 +465,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **A JSON or style window stays whole on screen** (F-1809): when the browser window gets
   narrower (or the window opens where it was left in a wider one), it moves in and gets smaller
   if it must, so its ✕ stays in view; before, only its title bar was kept on screen.
+- **Dialogs: one title style; the update reminder starts on Remind later** (F-1810): the
+  questions (Rename, Move to the Recycle Bin, Open in Figure, …) had small upper-case titles,
+  Save as CSV and Settings large ones; now all are alike. The update reminder opened with the
+  focus on **Never remind**, so Enter turned reminders off for good; now Enter reminds later.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 
