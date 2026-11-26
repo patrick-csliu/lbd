@@ -265,3 +265,40 @@ def test_esc_closes_the_keys_and_limits_pop_ups_with_the_focus_on_their_button(v
     expect(keys).to_be_visible()
     page.keyboard.press("Escape")
     expect(keys).to_have_count(0)
+
+
+# ---- F-1904: Esc in a floating window closes the innermost thing only -------------------------
+
+def test_esc_in_a_style_field_puts_the_value_back_and_keeps_the_window(viewer, new_page):
+    from test_style_form_e2e import field, open_form
+
+    page, figure, w = open_form(viewer, new_page)
+    w.get_by_role("searchbox", name="Search settings").fill("width")
+    box = field(w, "Width (mm)").get_by_role("textbox")
+    box.fill("71")
+    box.press("Escape")
+    expect(w).to_be_visible()                                             # the window stays
+    expect(box).to_have_value("")                                          # the value as it was
+    box.press("Escape")                                                   # nothing typed: the window closes
+    expect(w).to_be_hidden()
+
+
+def test_esc_closes_the_json_search_panel_then_asks_then_closes(viewer, new_page):
+    from pageui import section, type_json
+
+    page, figure = open_figure(viewer, new_page)
+    section(figure, "Style").get_by_role("button", name="Style changes as JSON…").click()
+    w = page.get_by_role("dialog", name="Style changes for this file")
+    content = w.locator(".cm-content")
+    content.press("Control+f")
+    search = w.locator(".cm-search")
+    expect(search).to_be_visible()
+    page.keyboard.press("Escape")                                         # the search panel only
+    expect(search).to_have_count(0)
+    expect(w).to_be_visible()
+    type_json(content, '{"figure": {"width_mm": 70}}')
+    content.press("Escape")                                               # not applied: asks
+    keep = w.get_by_role("button", name="Keep editing")
+    expect(keep).to_be_focused()
+    page.keyboard.press("Escape")                                         # a second Esc: close
+    expect(w).to_be_hidden()

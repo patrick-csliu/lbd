@@ -434,6 +434,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   box and the label picker closed on Esc only while the focus was inside them; now also with the
   focus on their button or elsewhere on the page. The edges you can drag (and size with the arrow
   keys) show a clear ring when Tab reaches them.
+- **Esc in a JSON or style window closes the innermost thing** (F-1904): in a field with a typed
+  value it puts the value back (as the docs said) and the window stays; in the JSON editor it
+  closes the suggestions or the search panel (Ctrl+F) first. With text not applied, the question
+  has the focus on **Keep editing**, and a second Esc closes without applying.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

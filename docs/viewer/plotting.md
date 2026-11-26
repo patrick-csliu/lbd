@@ -242,4 +242,6 @@ its title, size it by its edges or corners; it opens where you last left it.
 - **Ctrl+Space** suggests what can go where the cursor is: the style's settings (with what each
   does), matplotlib's settings in `rcparams`, and in annotations the targets (`on`) and the methods
   of each.
-- **Esc** or **✕** closes the window; with text you haven't applied, it asks first.
+- **Esc** or **✕** closes the window; with text you haven't applied, it asks first (a second Esc
+  closes without applying). Esc closes the suggestions or the search panel (**Ctrl+F**) first,
+  and in a field of All style settings it puts the value back, the window staying open.

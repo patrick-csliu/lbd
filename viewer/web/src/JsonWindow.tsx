@@ -51,7 +51,8 @@ export function JsonWindow({ id, title, value, check, onApply, onClose, holds, h
     if (!lists) return [];
     return holds === "style" ? styleSuggestions(lists.schema, lists.words.rcparams, where) : annotationSuggestions(lists.words, where, items);
   };
-  const close = () => (dirty ? setAsking(true) : onClose());
+  // with text not applied it asks first; asked already (a second Esc): closes
+  const close = () => (dirty && !asking ? setAsking(true) : onClose());
   return (
     // about 90 characters of JSON wide (plan 26 item 2), at most 90 % of the window; resizable
     <FloatingWindow id={id} title={title} onClose={close} width={800} height={560}>
@@ -59,7 +60,15 @@ export function JsonWindow({ id, title, value, check, onApply, onClose, holds, h
         <div className="notice-bar" role="alert">
           <span>This text isn't applied. Close without applying it?</span>
           <button onClick={onClose}>Close</button>
-          <button onClick={() => setAsking(false)} data-autofocus>
+          {/* the focus here when it asks: Enter keeps editing, a second Esc closes */}
+          <button
+            autoFocus
+            onClick={(e) => {
+              const text = e.currentTarget.closest(".floating")?.querySelector<HTMLElement>(".cm-content");
+              setAsking(false);
+              text?.focus();                      // back to the text
+            }}
+          >
             Keep editing
           </button>
         </div>

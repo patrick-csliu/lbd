@@ -149,9 +149,10 @@ export function FloatingWindow({ id, title, onClose, children, width = 560, heig
       aria-label={typeof title === "string" ? title : undefined}
       style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h, zIndex: z }}
       onPointerDownCapture={front}
-      onKeyDownCapture={(e) => {
-        // Esc closes an open suggestion list first (the editor's own), else the window
-        if (e.key === "Escape" && !document.querySelector(".cm-tooltip-autocomplete")) {
+      onKeyDown={(e) => {
+        // Esc closes the innermost thing (F-1904): a field puts its value back, the editor closes
+        // its suggestions or search panel (each marks the key as used); else the window
+        if (e.key === "Escape" && !e.defaultPrevented) {
           e.stopPropagation();
           onClose();
         }
