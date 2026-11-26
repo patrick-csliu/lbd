@@ -2204,6 +2204,15 @@ def create_app(state: AppState) -> FastAPI:
         """Save what panels show as CSV. Without a path: a file name next to the data, the size
         and warnings, and the choices that aren't possible (with why). With a path: start
         writing in the background ({job}; progress from /api/exports)."""
+        if body.path is None and body.cuts and body.sessions:
+            # a cut asked for numbers it can't hold (as shown, with operations on): the answer
+            # still says which choices can be made, so the dialog takes one (F-1214)
+            first, c = _session(body.sessions[0]), body.cuts[0]
+            why = csv_export.cut_options(first).get(body.numbers)
+            if why:
+                return {"path": str(csv_export.suggest_cut_csv(first, c.get("which"), c.get("index") or {}, c.get("trace"))),
+                        "options": csv_export.cut_options(first), "error": why, "estimate": None,
+                        "left_out": [], "columns": []}
         sessions, table, left_out = _export_tables(body)
         s = sessions[0]
         if body.path is None:

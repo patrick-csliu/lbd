@@ -259,6 +259,17 @@ def test_a_cut_as_csv(client, sweep):
     assert "cut: row at Power = -20" in text and f"# id: {lbd.info(path).id}" in text
 
 
+def test_a_cut_with_operations_says_which_choices_it_has(client, sweep):
+    """F-1214: asked "as shown" with operations on, the plan was refused (400), so the dialog
+    never learnt that "stored" is the choice to take."""
+    path, _ = sweep
+    sid = open_view(client, path, MAP_T)
+    render(client, sid, {"ops": [{"op": "subtract_mean", "along": "x"}]})
+    plan = ask(client, [sid], cuts=[cut()], numbers="shown")
+    assert plan["options"]["shown"] and plan["options"]["stored"] is None and plan["error"]
+    assert ask(client, [sid], cuts=[cut()], numbers="stored")["error"] is None
+
+
 def test_a_cut_of_a_complex_value_as_stored(client, sweep):
     path, d = sweep
     sid = open_view(client, path, {"kind": "heatmap", "values": ["S21"], "x": "f", "y": "power", "complex": "db"})
@@ -284,7 +295,9 @@ def test_with_operations_a_cut_holds_the_stored_numbers(client, sweep):
     sid = open_view(client, path, MAP_T)
     render(client, sid, {"ops": [{"op": "subtract_mean", "along": "x"}]})
     r = client.post("/api/explore/export-csv", json={"sessions": [sid], "cuts": [cut()]})
-    assert r.status_code == 400 and "choose stored" in r.text
+    assert r.status_code == 200 and "choose stored" in r.json()["error"]   # the plan says why (F-1214)
+    r = client.post("/api/explore/export-csv", json={"sessions": [sid], "cuts": [cut()], "path": str(path.with_name("x.csv"))})
+    assert r.status_code == 400 and "choose stored" in r.text           # saving it is refused
     plan = ask(client, [sid], cuts=[cut()], numbers="stored")
     assert plan["options"]["shown"] and plan["options"]["stored"] is None
 
