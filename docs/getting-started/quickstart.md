@@ -1,21 +1,18 @@
 # Quick start
 
-In ten minutes you will:
+Your first file from start to figure, in about 25 minutes: write a measurement from your own
+program, explore it in LBD Viewer, find it in the Library, save a view, export a figure, and draw
+the same figure from Python.
 
-1. **write** a measurement to an `.lbd` file from your own program;
-2. **look at it** in LBD Viewer's Explore, change how it's plotted, and find it in the Library;
-3. **save** that view in the file and **export** a figure for a paper;
-4. make the **same figure from Python**.
+Before you start, [install](install.md) LBD Viewer and the [module for your language](language-modules.md),
+and answer the [first start](first-start.md)'s questions.
 
-Before you start, [install](install.md) LBD Viewer and the module for your language.
-
-## 1. Write a file
+## 1. Write a file (5 min)
 
 An `.lbd` file holds a measurement as:
 
-- **axes:** what you swept, here the drive power and the frequency;
-- **values:** what you measured on those axes, here the resonator's transmission `S21` at every
-  power and frequency.
+- axes: what you swept, here a voltage and a frequency;
+- values: what you measured on those axes, here a signal at every voltage and frequency.
 
 Pick your language. The tabs on every page switch together.
 
@@ -26,15 +23,15 @@ Pick your language. The tabs on every page switch together.
     import lbd
 
     f = np.linspace(6.99e9, 7.01e9, 401)
-    p = np.arange(-60, 1, 5.0)
-    f0 = 7e9 - 2e6 * 10 ** (p / 20)                    # the resonance moves down at high power
-    s21 = 1 - 0.8 / (1 + 2j * (f[None, :] - f0[:, None]) / 0.6e6)
+    v = np.linspace(0, 1.2, 13)
+    f0 = 7e9 - 1.5e6 * v ** 2                          # the dip moves down as the voltage rises
+    signal = 1 - 0.8 / (1 + 2j * (f[None, :] - f0[:, None]) / 0.6e6)
 
-    d = lbd.Dataset(title="Resonator power sweep")
-    d.add_axis("power", p, unit="dBm", label="Power")
+    d = lbd.Dataset(title="Voltage sweep")
+    d.add_axis("voltage", v, unit="V", label="Voltage")
     d.add_axis("freq", f, unit="Hz", label="Frequency")
-    d.add_value("S21", s21, axes=["power", "freq"])    # shape (13, 401) = (power, freq)
-    d.meta["T_mK"] = 12
+    d.add_value("signal", signal, axes=["voltage", "freq"])   # shape (13, 401) = (voltage, freq)
+    d.meta["temperature_K"] = 4.2
     d.save("sweep.lbd")
     ```
 
@@ -42,15 +39,15 @@ Pick your language. The tabs on every page switch together.
 
     ```matlab
     f = linspace(6.99e9, 7.01e9, 401);
-    p = -60:5:0;
-    f0 = 7e9 - 2e6 * 10.^(p.' / 20);                  % the resonance moves down at high power
-    s21 = 1 - 0.8 ./ (1 + 2i * (f - f0) / 0.6e6);
+    v = linspace(0, 1.2, 13);
+    f0 = 7e9 - 1.5e6 * v.' .^ 2;                       % the dip moves down as the voltage rises
+    signal = 1 - 0.8 ./ (1 + 2i * (f - f0) / 0.6e6);
 
-    d = lbd.Dataset("Resonator power sweep");
-    d.addAxis("power", p, Unit="dBm", Label="Power");
+    d = lbd.Dataset("Voltage sweep");
+    d.addAxis("voltage", v, Unit="V", Label="Voltage");
     d.addAxis("freq", f, Unit="Hz", Label="Frequency");
-    d.addValue("S21", s21, ["power" "freq"]);       % size 13 x 401 = (power, freq)
-    d.Meta.T_mK = 12;
+    d.addValue("signal", signal, ["voltage" "freq"]);  % size 13 x 401 = (voltage, freq)
+    d.Meta.temperature_K = 4.2;
     d.save("sweep.lbd");
     ```
 
@@ -60,75 +57,91 @@ Pick your language. The tabs on every page switch together.
     using LBD
 
     f = collect(range(6.99e9, 7.01e9, 401))
-    p = collect(-60.0:5:0)
-    f0 = 7e9 .- 2e6 .* 10 .^ (p ./ 20)               # the resonance moves down at high power
-    s21 = 1 .- 0.8 ./ (1 .+ 2im .* (f' .- f0) ./ 0.6e6)
+    v = collect(range(0, 1.2, 13))
+    f0 = 7e9 .- 1.5e6 .* v .^ 2                        # the dip moves down as the voltage rises
+    signal = 1 .- 0.8 ./ (1 .+ 2im .* (f' .- f0) ./ 0.6e6)
 
-    d = Dataset("Resonator power sweep")
-    add_axis!(d, "power", p; unit="dBm", label="Power")
+    d = Dataset("Voltage sweep")
+    add_axis!(d, "voltage", v; unit="V", label="Voltage")
     add_axis!(d, "freq", f; unit="Hz", label="Frequency")
-    add_value!(d, "S21", s21, ["power", "freq"])    # size (13, 401) = (power, freq)
-    d.meta["T_mK"] = 12
+    add_value!(d, "signal", signal, ["voltage", "freq"])  # size (13, 401) = (voltage, freq)
+    d.meta["temperature_K"] = 4.2
     LBD.save("sweep.lbd", d)
     ```
 
 The axes are listed in the order of your array's dimensions, so the same file reads back with
 the same shape in every language. `meta` holds anything else worth keeping, here the
-temperature. See [Concepts](concepts.md) for types, names and units.
+temperature. [Concepts](concepts.md) has the types, names and units.
 
-## 2. Open it
+## 2. Open the file in Explore (3 min)
 
-**Double-click `sweep.lbd`.** The very first time, the viewer asks a few questions
-([The first start](install.md#the-first-start)); add the folder that holds `sweep.lbd`. Then
-LBD Viewer opens it in your browser, in **Explore**, where you can zoom in and read values ([Explore](../viewer/explore.md)). To make a figure, press **Open in
-Figure** at the top:
+Add the folder that holds `sweep.lbd` in the Library (**+ Add folder** under **Folders**), or
+double-click the file. It opens in **Explore**, where you zoom in and read values:
 
-![sweep.lbd open in LBD Viewer](img/quickstart-open.png)
+![sweep.lbd in Explore](img/quickstart-explore.png)
 
-1. **The file**, in the Files sidebar. To see all the files of a project, add their folder in the
-   Library (**Folders → + Add folder**; see [Library](../viewer/library.md) and
-   [The Files sidebar](../viewer/folders-and-files.md#the-files-sidebar)).
-2. **The plot controls:** what to plot and how.
-3. **The figure:** `S21` has two swept axes, so the viewer starts with a heat map, |S21| over
-   power and frequency. The dark line is the resonance, moving left at high power.
+1. The plot controls: what to plot and how.
+2. The plot: `signal` has two swept axes, so it starts as a map over voltage and frequency. Click
+   on it for a cursor that reads the stored values ([Explore](../viewer/explore.md)).
+3. **Open in Figure**: makes a figure of this plot.
 
-Units are scaled for you: the frequency axis reads *Frequency (GHz)*.
+Press **Open in Figure**. A window asks what goes with it: the data always, your zoom only when
+ticked, the looks never (the figure's style decides). Press **Open in Figure** again:
 
-## 3. Change the plot
+![sweep.lbd on the Figure page](img/quickstart-open.png)
 
-![Curves, one per power, in dB](img/quickstart-curves.png)
+1. The file, in the Files sidebar.
+2. The plot controls of the Figure page.
+3. The figure, in the shared style: |signal| over voltage and frequency. The dark line is the
+   dip, moving left as the voltage rises. Units are scaled for you: the frequency axis reads
+   *Frequency (GHz)*.
+
+Under the figure, the View line says where the plot settings come from (*automatic*, *saved in
+the file* or *from Explore*); **Look:** names the style the figure is drawn with.
+
+## 3. Find it in the Library (2 min)
+
+Click **Library** in the top bar. `sweep.lbd` is in the list, with its title *Voltage sweep*;
+click it, and the right side shows a preview of its data, its metadata and its labels. Under
+**Tags**, **+ Add**, type a tag such as `first-try` and press Enter: the left side now lists the
+tag, and a click on it shows every file with it. The tag is written into the file too
+([Library](../viewer/library.md), [Labels](../viewer/labels.md)).
+
+## 4. Change the plot (3 min)
+
+Back on the **Figure** page:
+
+![Curves, one per voltage, in dB](img/quickstart-curves.png)
 
 1. **Plot** → *Curves*.
-2. **One curve per** → *Power*: one curve per power, coloured from low (dark) to high
-   (yellow) power.
+2. **One curve per** → *Voltage*: one curve per voltage, coloured from low (dark) to high
+   (yellow).
 3. **Complex values** → *Magnitude (dB)*.
 
-To look at one power only, choose **One curve per** → *(one curve)*. A slider then picks
-the power, or you type it, e.g. `-20`. Every control is explained in
-[Plotting](../viewer/plotting.md).
+To look at one voltage only, choose **One curve per** → *(one curve)*. A slider then picks the
+voltage, or you type it, such as `0.6`. Every control is explained in
+[Figure](../viewer/plotting.md).
 
-## 4. Save the view and export
+## 5. Save the view and export (2 min)
 
 ![Save this view and Export](img/quickstart-save.png){ width="560" }
 
-1. **Save view** stores your plot settings inside `sweep.lbd`. From now on it
-   opens like this, for anyone, on any computer. The data is never changed.
-2. **Export: PDF** saves the figure at its real size: 85 mm × 64 mm, 10 pt text, fonts
-   embedded, ready for a column of an APS or AIP journal. PNG, SVG and JPG work the same way.
+1. **Save view** stores your plot settings and the style inside `sweep.lbd`. From now on it opens
+   like this, for anyone, on any computer. The data is never changed.
+2. Export **PDF** saves the figure at its real size: 85 mm × 64 mm, 10 pt text, fonts embedded,
+   ready for a journal column. PNG, SVG and JPG work the same way.
 
 More in [Saving views and exporting](../viewer/saving-and-exporting.md).
 
-## 5. Make every figure match
+## 6. Make every figure match (2 min)
 
-The size, fonts, frame, ticks and colours come from a **style preset**. To change them for all
-your figures, open **Styles** in the viewer's top bar, create a preset (for example *thesis*)
-and click **Make default**. New figures in the viewer, and in Python, then use it. A file you
-saved a view in (like `sweep.lbd` in step 4) keeps its saved look. To give it the new one, open
-it, choose *thesis* in **Preset or the file's style**, and **Save view**. Later changes to
-*thesis* reach the files saved with it in one step (the Styles page offers **Choose files…**)
-([Styles page](../viewer/styles-page.md), [How styles work](../styles/index.md)).
+The size, fonts, frame, ticks and colours come from a preset. Make your own on the **Styles**
+page (top bar) and click **Make default**: new figures, in the viewer and in Python, use it. A
+file with a saved view keeps its saved look; the Styles page offers to update the files saved
+with a preset when you change it (**Choose files…**). See [Styles](../viewer/styles-page.md) and
+[How styles work](../styles/index.md).
 
-## 6. The same figure from Python
+## 7. The same figure from Python (5 min)
 
 `lbd.plot` draws exactly what the viewer draws, with the same style:
 
@@ -152,17 +165,21 @@ d = lbd.load("sweep.lbd")
 with lp.use("default"):               # your preset's name, or a .lbd.json style file
     fig, ax = plt.subplots()
     f_ghz, f_unit = lp.prefix(d.axes["freq"].data, "Hz")
-    ax.plot(f_ghz, abs(d["S21"].data[-1]))
+    ax.plot(f_ghz, abs(d["signal"].data[-1]))
     ax.set_xlabel(lp.axis_label("Frequency", f_unit))
-    ax.set_ylabel(lp.axis_label("|S21|", ""))
+    ax.set_ylabel(lp.axis_label("|signal|", ""))
     fig.savefig("my_figure.pdf")
 ```
 
+From another language, open the file in LBD Viewer: it draws the same figure.
+
 ## Next
 
-- [Concepts](concepts.md): what exactly a file holds.
-- [LBD Viewer](../viewer/index.md): every part of the window, every control and page.
-- [Styles and figures](../styles/index.md): every setting, fixed colour scales per quantity,
-  unit prefixes.
-- The reference for your language: [Python](../python/files.md) · [MATLAB](../matlab.md) ·
-  [Julia](../julia.md).
+| I … | Go on with |
+|---|---|
+| write files from my programs | [Concepts](concepts.md), [Save and read a file](../programs/save-and-read.md), [Writing while measuring](writing-while-measuring.md) |
+| look at data every day | [Library](../viewer/library.md), [Explore](../viewer/explore.md) |
+| make figures for a paper | [Figure](../viewer/plotting.md), [How styles work](../styles/index.md) |
+| set LBD up for a lab | [LBD for a lab](lab.md), [Several computers](several-computers.md) |
+| want to know what's new | [What's new](../whats-new.md) |
+| work on LBD itself | [Developers](../developers/index.md) |

@@ -108,15 +108,18 @@ def make_files(folder: Path) -> None:
     folder.mkdir(parents=True)
     # the Quick start's code (docs/getting-started/quickstart.md, Python tab)
     f = np.linspace(6.99e9, 7.01e9, 401)
-    p = np.arange(-60, 1, 5.0)
-    f0 = 7e9 - 2e6 * 10 ** (p / 20)                   # the resonance moves down at high power
-    s21 = 1 - 0.8 / (1 + 2j * (f[None, :] - f0[:, None]) / 0.6e6)
-    d = lbd.Dataset(title="Resonator power sweep")
-    d.add_axis("power", p, unit="dBm", label="Power")
+    v = np.linspace(0, 1.2, 13)
+    f0 = 7e9 - 1.5e6 * v ** 2                         # the dip moves down as the voltage rises
+    signal = 1 - 0.8 / (1 + 2j * (f[None, :] - f0[:, None]) / 0.6e6)
+    d = lbd.Dataset(title="Voltage sweep")
+    d.add_axis("voltage", v, unit="V", label="Voltage")
     d.add_axis("freq", f, unit="Hz", label="Frequency")
-    d.add_value("S21", s21, axes=["power", "freq"])
-    d.meta["T_mK"] = 12
+    d.add_value("signal", signal, axes=["voltage", "freq"])
+    d.meta["temperature_K"] = 4.2
     d.save(folder / "sweep.lbd")
+    # (one_power.lbd, below, keeps the earlier power sweep's numbers)
+    p = np.arange(-60, 1, 5.0)
+    s21 = 1 - 0.8 / (1 + 2j * (f[None, :] - (7e9 - 2e6 * 10 ** (p / 20))[:, None]) / 0.6e6)
 
     ensure_examples(folder / "examples")             # examples/make_examples.py
 
@@ -718,13 +721,69 @@ def language_modules(page: Page, url: str, ctx) -> None:
     save(page, VIEWER_IMG / "language-modules.png")
 
 
-# -- the Quick start
+# -- Getting started: the first start and the Quick start
+
+
+FIRST_START_JS = r"""
+async (done) => {
+  // the first start's questions again (the shots run past them), and back afterwards
+  const h = { "x-lbd-token": sessionStorage.getItem("lbd-token"), "content-type": "application/json" };
+  await fetch("/api/settings", { method: "PUT", headers: h, body: JSON.stringify({ first_start_done: done }) });
+}
+"""
+
+
+@shot
+def first_start(page: Page, url: str, ctx) -> None:
+    fresh(page, url, "Library")
+    page.evaluate(FIRST_START_JS, False)
+    try:
+        page.goto(url)
+        dialog = page.locator("dialog.first-start")
+        dialog.wait_for()
+        page.wait_for_timeout(500)
+        page.evaluate(r"""() => { for (const el of document.querySelectorAll('.first-start-folders span'))
+            el.textContent = String.raw`C:\Users\me\Documents\Lab data`; }""")
+        page.locator(".first-start-type input").fill(r"D:\Simulations")
+        mark(page, [
+            (1, ".first-start-browse", 0, "L"),
+            (2, ".first-start-type", 0, "L"),
+            (3, ".first-start-folders li", 0, "L"),
+            (4, ".first-start-buttons button.primary", 0, "L"),
+        ])
+        box = dialog.bounding_box()
+        save(page, QUICKSTART_IMG / "first-start.png", clip={"x": box["x"] - 40, "y": box["y"] - 20, "width": box["width"] + 80,
+                                                           "height": box["height"] + 40})
+    finally:
+        page.evaluate(FIRST_START_JS, True)
+
+
+@shot
+def quickstart_explore(page: Page, url: str, ctx) -> None:
+    fresh(page, url, "Explore")
+    page.locator(".row-label", has_text="sweep.lbd").first.dblclick()
+    page.locator("main:not([hidden]) .explore-note").first.wait_for()
+    page.wait_for_timeout(1500)
+    page.mouse.move(5, 400)
+    mark(page, [
+        (1, "main:not([hidden]) .controls-section", 0, "r"),
+        (2, "main:not([hidden]) .explore-host", 0, "tr"),
+        (3, "main:not([hidden]) .explore-head-actions button.primary", 0, "b"),
+    ])
+    save(page, QUICKSTART_IMG / "quickstart-explore.png")
 
 
 @shot
 def quickstart_open(page: Page, url: str, ctx) -> None:
-    fresh(page, url)
-    open_file(page, "sweep.lbd")
+    fresh(page, url, "Explore")                 # as in the Quick start: Explore, then Open in Figure
+    page.locator(".row-label", has_text="sweep.lbd").first.dblclick()
+    page.locator("main:not([hidden]) .explore-note").first.wait_for()
+    page.wait_for_timeout(800)
+    page.locator("main:not([hidden]) .explore-head-actions button.primary").click()
+    page.locator("dialog.open-in-figure").get_by_role("button", name="Open in Figure").click()
+    page.locator(".tab-body:not([hidden]) .figure img").first.wait_for()
+    settle(page)
+    page.mouse.move(5, 400)
     mark(page, [
         (1, ".sidebar .file-row.active", 0, "r"),
         (2, ".tab-body:not([hidden]) .figure-controls", 0, "tl"),

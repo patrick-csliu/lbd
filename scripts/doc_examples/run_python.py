@@ -31,6 +31,7 @@ t = np.linspace(0, 1e-6, 201); v = np.sin(2e7 * t); counts = np.arange(201)
 d = lbd.Dataset(title="prelude")
 d.add_axis("power", p, unit="dBm"); d.add_axis("freq", f, unit="Hz"); d.add_axis("t", t, unit="s")
 d.add_value("S21", s21, axes=["power", "freq"]); d.add_value("trace", v, axes="t")
+d.add_value("signal", s21, axes=["power", "freq"])   # the Quick start's value name
 d.save("sweep.lbd"); d.save("run.lbd"); d.save("big.lbd"); d.save("huge.lbd")
 Path("data").mkdir(exist_ok=True); d.save("data/a.lbd")
 temperatures = [10, 20]; out = Path("out"); out.mkdir(exist_ok=True)

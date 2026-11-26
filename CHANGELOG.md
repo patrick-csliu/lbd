@@ -24,6 +24,14 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **Docs: About these docs and a Glossary** (Getting started): where everything is, what bold
   words mean, how to search, which version the docs describe and how to report a problem; the
   words of LBD, A–Z, one line each with the page that explains it.
+- **Docs: Install in four pages**: *Install* (the viewer on each system), *Language modules*,
+  *First start* (its five questions under the names the viewer shows, with a picture) and
+  *Updates and older versions*. Links to the old sections, and the Language modules page's **?**,
+  open the new pages.
+- **Docs: the Quick start follows the viewer step by step**, with the time each step takes: the file
+  opens in Explore (a new picture), **Open in Figure** and the window it shows, a new step *Find it
+  in the Library* (a tag), and a short step on presets. Its example is a general signal over voltage
+  and frequency, and it ends with one row per kind of reader.
 
 **Explore fixes** (plan 26)
 

@@ -1,0 +1,21 @@
+# Lane A (plan 25a): the start page and Getting started. Format: README.md in this folder.
+anchors:
+  # Install was split into Install, Language modules, First start and Updates and older versions.
+  getting-started/install.html#language-modules: getting-started/language-modules.html   # a Help target (SdkPage.tsx)
+  getting-started/install.html#python: getting-started/language-modules.html#python
+  getting-started/install.html#matlab: getting-started/language-modules.html#matlab
+  getting-started/install.html#julia: getting-started/language-modules.html#julia
+  getting-started/install.html#without-the-viewer-from-the-source-repository: getting-started/language-modules.html#without-the-viewer-from-the-source-repository
+  getting-started/install.html#the-first-start: getting-started/first-start.html
+  getting-started/install.html#updates: getting-started/updates.html#updates
+  getting-started/install.html#going-back-to-an-older-version: getting-started/updates.html#going-back-to-an-older-version
+  getting-started/install.html#versions: getting-started/updates.html#versions
+  # Quick start: steps renumbered (a new step 3, Find it in the Library), each with its time.
+  getting-started/quickstart.html#1-write-a-file: getting-started/quickstart.html#1-write-a-file-5-min
+  getting-started/quickstart.html#2-open-it: getting-started/quickstart.html#2-open-the-file-in-explore-3-min
+  getting-started/quickstart.html#3-change-the-plot: getting-started/quickstart.html#4-change-the-plot-3-min
+  getting-started/quickstart.html#4-save-the-view-and-export: getting-started/quickstart.html#5-save-the-view-and-export-2-min
+  getting-started/quickstart.html#5-make-every-figure-match: getting-started/quickstart.html#6-make-every-figure-match-2-min
+  getting-started/quickstart.html#6-the-same-figure-from-python: getting-started/quickstart.html#7-the-same-figure-from-python-5-min
+  # How LBD works: "The problem with figures" became one sentence of "3. Figure".
+  getting-started/how-it-works.html#the-problem-with-figures: getting-started/how-it-works.html#3-figure-figures-that-always-match
