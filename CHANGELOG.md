@@ -65,6 +65,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   the other.
 - **Docs: Styles** (the page's new title) is in headings by task: make a preset, edit it, make it
   the default, fixed scales, update files saved with it, import and export a style file.
+- **Docs: Troubleshooting for all of LBD**, at the end of Getting started, grouped by where you
+  are (installing, the viewer, files, figures, your programs), with new rows for a module your
+  program can't find (Python, MATLAB, Julia), a Python too old, and a file being measured that
+  opens only in Explore.
 
 **Explore fixes** (plan 26)
 

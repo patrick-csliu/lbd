@@ -2,6 +2,7 @@
 pages:
   viewer/folders-and-files.html: viewer/files-sidebar.html
   viewer/images-and-style-files.html: viewer/files-sidebar.html
+  viewer/troubleshooting.html: getting-started/troubleshooting.html
 anchors:
   viewer/index.html#settings: viewer/settings.html
   viewer/index.html#print-size-calibrate-the-screen: viewer/settings.html#display
