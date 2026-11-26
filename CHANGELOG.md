@@ -100,6 +100,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **A panel the server refuses keeps the controls that fix it** (F-1516): the reason in view, its
   **Plot type** and **Values**; a change there opens the plot again. It showed only "This plot
   can't be shown here", also after opening the file again.
+- **A cut of a value in V/cm is named "… V per cm.lbd"** (lane D's note to F-1306): the "/" a file
+  name can't hold became "-", which read as a minus sign ("V-cm").
 
 **Changes to how things behave** (read these when upgrading)
 
