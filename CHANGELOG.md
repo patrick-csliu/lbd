@@ -406,6 +406,7 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   LBD Viewer): its `writer` stays as the `.writing` file had it (e.g. "matlab lbd 2.1.0"), and a
   new attribute `recovered_by` (spec §1.1) names the program that recovered it. Before, the file
   said "Written by python lbd" after the viewer's Recover of a MATLAB measurement.
+
 **JSON windows, menus, dialogs and keys** (plan 26)
 
 - **JSON windows: every object one key per line, no wrapped lines.** Format (and Apply) writes
