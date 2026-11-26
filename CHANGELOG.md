@@ -448,6 +448,12 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   it was measured where it opened and its items wrapped).
 - **A menu item reached by the keys shows a ring** (F-1909), like every other focused control;
   before, only a pale background marked it, hard to see in both themes.
+- **Text easier to read in both themes** (F-1804): every text checked here reaches 4.5 : 1 against
+  what is behind it. Dark theme: dark text on the red buttons (Remove, Move to the Recycle Bin)
+  and the error messages, and on the active panel's number; lighter cursor tags 1 and 2; the "not
+  applied" warning has its own colour. Light theme: the accent blue a little darker (chosen
+  choices, "All folders", the sorted column, links on pale notices), a darker star colour. The
+  words on the Library's white picture cards ("No preview") stay dark grey in the dark theme.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

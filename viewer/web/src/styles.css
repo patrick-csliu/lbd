@@ -7,8 +7,15 @@
   --line-title: #b9c0c9;  /* under a section title, stronger than --border */
   --text: #1c2026;
   --muted: #5d6673;
-  --accent: #0072b2;
+  /* text over the contrast rule, 4.5 : 1 (F-1804): accent text on --accent-soft and
+     --accent-selected too; text on --danger; the cursor tags, the warning text, the star */
+  --accent: #00649e;
   --accent-text: #ffffff;
+  --danger-text: #ffffff;
+  --warn: #9a5b00;
+  --star: #8a6500;
+  --cursor-1: #e0001b;
+  --cursor-2: #0057d9;
   --accent-soft: #e3f0f8;
   --accent-selected: #cfe4f3;
   --danger: #b3261e;
@@ -43,6 +50,11 @@
   --muted: #9aa4b1;
   --accent: #4aa8e0;
   --accent-text: #0b1620;
+  --danger-text: #1a0c0b;
+  --warn: #f0b44c;
+  --star: #e0b400;
+  --cursor-1: #ff6b6b;
+  --cursor-2: #6cb4ff;
   --accent-soft: #1d3446;
   --accent-selected: #22405a;
   --danger: #f28b82;
@@ -216,7 +228,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 .confirm-dialog input:not([type=checkbox]):not([type=radio]) { width: 100%; box-sizing: border-box; }
 .dialog-error { color: var(--danger); margin-top: 8px !important; }
 .dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
-button.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+button.danger { background: var(--danger); border-color: var(--danger); color: var(--danger-text); }
 
 /* ---- main / tabs ---- */
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
@@ -387,7 +399,7 @@ td.num { font-variant-numeric: tabular-nums; }
 .toasts { position: fixed; bottom: 16px; right: 16px; display: flex; flex-direction: column; gap: 8px; z-index: var(--z-toast); max-width: min(420px, calc(100vw - 32px)); }
 .toast { display: flex; gap: 10px; align-items: flex-start; background: var(--text); color: var(--bg); padding: 8px 8px 8px 12px; border-radius: var(--radius); box-shadow: 0 4px 14px rgb(0 0 0 / 0.2); }
 .toast > span { flex: 1; }
-.toast.error { background: var(--danger); color: #fff; }
+.toast.error { background: var(--danger); color: var(--danger-text); }
 .toast.warning { background: #fff8e6; color: #5c4400; border: 1px solid #e0b252; }
 .toast-close { background: none; border: none; color: inherit; font-size: 16px; line-height: 1; padding: 0 2px; cursor: pointer; opacity: 0.8; }
 .toast-close:hover { opacity: 1; }
@@ -562,8 +574,8 @@ details.group fieldset > .group-fields { margin-top: -4px; }
 .explore-help th { text-align: left; padding-right: 12px; white-space: nowrap; font-weight: 600; }
 .explore-help td, .explore-help th { padding-top: 2px; padding-bottom: 2px; vertical-align: top; }
 .cursor-tag { display: inline-block; min-width: 1.2em; font-weight: 700; text-align: center; }
-.cursor-tag.c1 { color: #e0001b; }
-.cursor-tag.c2 { color: #0057d9; }
+.cursor-tag.c1 { color: var(--cursor-1); }
+.cursor-tag.c2 { color: var(--cursor-2); }
 .range-part + .range-part::before { content: " · "; }
 .cursor-panel { display: flex; flex-direction: column; gap: 6px; }
 .cursor-numbers { display: flex; flex-direction: column; gap: 3px; padding: 6px 0; border-top: 1px solid var(--border); }
@@ -680,7 +692,7 @@ details.group fieldset > .group-fields { margin-top: -4px; }
 .library-labels-editor h3 { margin: 0 0 6px; font-size: 13px; }
 .label-row { display: grid; grid-template-columns: 76px 1fr; align-items: start; gap: 8px; margin: 6px 0; font-size: 13px; }
 .label-row .star-button { grid-column: 1 / span 2; justify-self: start; }
-.star-button.on { color: #a77f00; font-weight: 600; }
+.star-button.on { color: var(--star); font-weight: 600; }
 .label-name { color: var(--muted); padding-top: 2px; }
 .label-chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; position: relative; }
 .label-row textarea { width: 100%; box-sizing: border-box; font: inherit; resize: vertical; }
@@ -742,6 +754,8 @@ details.group fieldset > .group-fields { margin-top: -4px; }
 .library-card.conflict .card-picture { box-shadow: inset 3px 0 0 var(--danger); }
 .library-card .card-picture { aspect-ratio: 4 / 3; max-height: 150px; margin: 0; display: flex; align-items: center; justify-content: center; background: #fff; border: 1px solid var(--border); border-radius: 3px; overflow: hidden; }
 .library-card .card-picture img { width: 100%; height: 100%; object-fit: contain; display: block; }
+/* the picture box stays white in the dark theme: its words in a grey readable on white (F-1804) */
+.library-card .card-picture .muted, .preview-box .muted { color: #5d6673; }
 .library-card .card-name { margin-top: 4px; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .library-card.starred .card-name { font-weight: 600; }
 .library-card .card-field { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 18px; }
@@ -1100,7 +1114,7 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
 .explore-tab .explore-toolbar .panel-title { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; cursor: default; }
 .explore-tab .panel-grid.several .explore-toolbar .panel-title { cursor: grab; }
 .explore-tab .panel-title .panel-num { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 4px; background: var(--muted); color: var(--panel); font-size: 11px; flex: none; }
-.explore-tab .panel.active .panel-title .panel-num { background: var(--accent); color: #fff; }
+.explore-tab .panel.active .panel-title .panel-num { background: var(--accent); color: var(--accent-text); }
 .explore-tab .panel-title .panel-name { font-weight: 600; min-width: 0; }
 .explore-tab .panel-title .panel-note { flex: 0 1 auto; }
 .explore-tab .panel-title .panel-remove { margin-left: auto; width: 22px; height: 22px; color: var(--muted); }
@@ -1246,7 +1260,7 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
 
 /* Operations that don't run on this plot type (plan 20.15) */
 .ops-none-here { background: var(--warn-soft); padding: 4px 8px; border-radius: 4px; margin: 2px 0 6px; }
-.ops-not-applied { color: var(--warn, #9a5b00); white-space: nowrap; }
+.ops-not-applied { color: var(--warn); white-space: nowrap; }
 
 /* A window over the page that doesn't block it (FloatingWindow.tsx, plan 20a §7.4) */
 .floating { position: fixed; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--border);
