@@ -84,7 +84,6 @@ export const kindRow: PlotKind = {
   display: ScatterDisplay,
   cursorTypes: ["cross"],
   strips: "histograms",
-  darkInverted: true,
   openInFigure: true,
   cursorMark: "lines",
   axes: "2d",

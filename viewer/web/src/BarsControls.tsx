@@ -168,7 +168,6 @@ export const kindRow: PlotKind = {
   display: BarsDisplay,
   cursorTypes: ["cross", "horizontal"],
   strips: null,
-  darkInverted: true,
   openInFigure: true,
   cursorMark: "cell",
   axes: "2d",

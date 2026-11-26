@@ -87,7 +87,6 @@ export const kindRow: PlotKind = {
   display: HistogramDisplay,
   cursorTypes: ["vertical"],
   strips: null,
-  darkInverted: true,
   openInFigure: true,
   cursorMark: "lines",
   axes: "2d",

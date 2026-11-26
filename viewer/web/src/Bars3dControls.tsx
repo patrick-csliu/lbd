@@ -80,7 +80,6 @@ export const kindRow: PlotKind = {
   display: Bars3dDisplay,
   cursorTypes: [],
   strips: null,
-  darkInverted: false,
   openInFigure: true,
   cursorMark: "cell",
   axes: "3d",

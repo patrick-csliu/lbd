@@ -510,11 +510,9 @@ export default function ExploreView({
     const r = readingRef.current;
     const [cl, ct] = [l, t];
     // every mark twice: a wider edge first, then its colour, so a cursor shows on any background
-    // (a blue cursor on a blue map); the edge is solid under a dashed line. On a picture the dark
-    // theme turns dark (curves, scatter, histogram, bars: `darkInverted`) the edge is dark too: a
-    // white one hid the cursor's colour (18.3)
-    const darkPicture = document.documentElement.dataset.theme === "dark" && kindOf(kindRef.current).darkInverted;
-    const edge = darkPicture ? "rgba(24,24,24,0.85)" : "rgba(255,255,255,0.85)";
+    // (a blue cursor on a blue map); the edge is solid under a dashed line. Every picture is drawn
+    // on white, in either theme (F-1805), so the edge is light.
+    const edge = "rgba(255,255,255,0.85)";
     // the cursors' traces: in their own colour, thicker, on a halo (F-1216: drawn near-black, they
     // looked like another trace and hid the one under them on the dark theme)
     r?.cursors.forEach((c) => {
@@ -535,7 +533,7 @@ export default function ExploreView({
       ctx.strokeStyle = edge;
       ctx.lineWidth = 6;
       ctx.stroke();
-      ctx.strokeStyle = c.line_color ?? (darkPicture ? "#ddd" : "#333");
+      ctx.strokeStyle = c.line_color ?? "#333";
       ctx.lineWidth = 2.5;
       ctx.stroke();
     });
@@ -2005,7 +2003,7 @@ export default function ExploreView({
             {meta.empty}
           </div>
         )}
-        <canvas ref={picture} className={"explore-picture " + (opened?.kind ?? "") + (opened && opened.kind !== "curve" && kindOf(opened.kind).darkInverted ? " curve" : "")} style={cssSize} />
+        <canvas ref={picture} className={"explore-picture " + (opened?.kind ?? "")} style={cssSize} />
         {mouse && kindOf(kindOfPanel).axes === "2d" && <span className="mouse-at small">x = {fmt(mouse[0])}, y = {fmt(mouse[1])}</span>}
         <canvas
           ref={overlay}

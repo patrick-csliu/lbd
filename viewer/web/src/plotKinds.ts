@@ -33,7 +33,6 @@ export interface PlotKind {
   display?: ComponentType<KindControlsProps>; // its Display part (how it looks, 16.47): under Display
   cursorTypes: CursorType[];
   strips: "cuts" | "histograms" | null; // beside the plot
-  darkInverted: boolean; // the picture is inverted in the dark theme, as curves are
   openInFigure: boolean;
   cursorMark: "lines" | "cell"; // lines through the cursor, or the box of the chosen cell or bar
   axes: "2d" | "3d"; // 3d: no zoom box, pan or limits
@@ -50,8 +49,8 @@ const ALL_CURSORS: CursorType[] = ["cross", "vertical", "horizontal"];
 const common = { explore: true, controls: null, cursorTypes: ALL_CURSORS, openInFigure: true, cursorMark: "lines", axes: "2d", syncs: true, findButtons: true } as const;
 
 const BUILT_IN: PlotKind[] = [
-  { ...common, kind: "curve", display: CurveDisplay, strips: null, darkInverted: true },
-  { ...common, kind: "heatmap", display: GroupMapDisplay, strips: "cuts", darkInverted: false },
+  { ...common, kind: "curve", display: CurveDisplay, strips: null },
+  { ...common, kind: "heatmap", display: GroupMapDisplay, strips: "cuts" },
 ];
 
 const OWN = [matrix, bars, bars3d, histogram, scatter].filter((k): k is PlotKind => k !== null);

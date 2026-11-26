@@ -111,7 +111,6 @@ export const kindRow: PlotKind = {
   display: MatrixDisplay,
   cursorTypes: ["cross"],
   strips: null,
-  darkInverted: false,
   openInFigure: true,
   cursorMark: "cell",
   axes: "2d",
