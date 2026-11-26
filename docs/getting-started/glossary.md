@@ -14,7 +14,7 @@ A line, text, arrow or shape drawn on a figure, saved with the view. [Plot setti
 
 ## Automatic view
 
-How a file is plotted when nothing is saved in it: chosen from its axes and values. [Figure](../viewer/plotting.md)
+How a file is plotted when nothing is saved in it: chosen from its axes and values. [Figure](../viewer/plotting.md#the-view-line)
 
 ## Axis
 
@@ -130,7 +130,7 @@ The viewer's page that lists every data file under your folders. [Library](../vi
 
 ## Look
 
-The style a figure is drawn with, shown on the Figure page's View line. [Figure](../viewer/plotting.md)
+The style a figure is drawn with, shown on the Figure page's View line. [Figure](../viewer/plotting.md#the-view-line)
 
 ## Metadata
 
@@ -166,7 +166,7 @@ The small picture of a file's data in the Library. [Previews](../viewer/previews
 
 ## Print size
 
-The screen calibrated so that 100 % shows a figure at its printed size. [Settings](../viewer/settings.md)
+The screen calibrated so that 100 % shows a figure at its printed size. [Settings](../viewer/settings.md#print-size-calibrate-the-screen)
 
 ## Recover
 
@@ -210,7 +210,7 @@ What was measured on the axes, such as a signal at every voltage and frequency. 
 
 ## View
 
-What the Figure page shows: saved in the file, automatic, or taken from Explore. [Figure](../viewer/plotting.md)
+What the Figure page shows: saved in the file, automatic, or taken from Explore. [Figure](../viewer/plotting.md#the-view-line)
 
 ## Writer
 

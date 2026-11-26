@@ -1,7 +1,7 @@
 """Viewer pages: the browser tabs that show the viewer, and the rules for working across them.
 
 A *page* is one browser tab with the viewer open. Several pages can be open at once (to compare
-files side by side), so these rules decide who may do what (docs/viewer/folders-and-files.md,
+files side by side), so these rules decide who may do what (docs/viewer/tabs.md,
 "Several browser tabs"):
 
 1. One owner per open file. A file is open in at most one page, so two pages never hold competing

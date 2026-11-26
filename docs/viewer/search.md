@@ -156,5 +156,5 @@ Esc closes the suggestions; it never empties the box (its × does).
 
 A colon after something that isn't a field name, as in `12:30`, is plain text without a note.
 
-The [HTTP API](../developers/http-api.md#library) has the same rules for programs
+The [HTTP API](../developers/http-api-library.md) has the same rules for programs
 (`GET /api/library/parse` gives a text's parts and mistakes).
