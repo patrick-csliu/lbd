@@ -3,6 +3,7 @@
 // open by default; the others remember whether they are open (in this browser).
 
 import { useRef, useState } from "react";
+import { applyOnEnter } from "./overlay";
 import type { ReactNode } from "react";
 
 import { api } from "./api";
@@ -132,7 +133,7 @@ export function FigureControls({ info, resolved, update, styles, defaultStyle, p
               defaultValue={(resolved[key] as string | undefined) ?? ""}
               placeholder="automatic"
               onBlur={(e) => e.target.value !== ((resolved[key] as string | undefined) ?? "") && update({ [key]: e.target.value || undefined } as PlotSpec)}
-              onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+              onKeyDown={(e) => e.key === "Enter" && applyOnEnter(e)}
             />
           </label>
         ))}

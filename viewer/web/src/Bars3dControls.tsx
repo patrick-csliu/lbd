@@ -1,4 +1,5 @@
 import { ComplexSelect } from "./KindFields";
+import { applyOnEnter } from "./overlay";
 import { GridAxes } from "./MatrixControls";
 import type { KindControlsProps, PlotKind } from "./plotKinds";
 
@@ -23,7 +24,7 @@ function AngleBox({ label, value, low, high, onSet }: { label: string; value: nu
           const v = Number(e.target.value);
           if (e.target.value !== "" && Number.isFinite(v) && v !== Math.round(value * 10) / 10) onSet(v);
         }}
-        onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+        onKeyDown={(e) => e.key === "Enter" && applyOnEnter(e)}
       />
     </label>
   );

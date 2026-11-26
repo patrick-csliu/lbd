@@ -4,6 +4,7 @@
 // in the data's own unit (Hz, V), shown in the units the axes show.
 
 import { useState } from "react";
+import { applyOnEnter } from "./overlay";
 
 import type { PlotSpec } from "./api";
 import { toBase, toShown } from "./AxesRanges";
@@ -114,7 +115,7 @@ function MarkForm({ item, shown, onChange }: { item: Annotation; shown: PlotSpec
                   else e.target.value = value;
                 }
               }}
-              onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+              onKeyDown={(e) => e.key === "Enter" && applyOnEnter(e)}
             />
           </label>
         );

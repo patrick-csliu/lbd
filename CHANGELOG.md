@@ -473,6 +473,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   or the focus is in it (its **Undo** or ✕), and its time starts again when they leave; when it
   goes with the focus in it, the focus goes back to where it was. A slider's ‹ › at the first or
   last point look disabled but keep the focus (before, the focus dropped to the top of the page).
+- **Enter in a field keeps the focus there** (F-1906): Enter in the Figure's Title and labels, a
+  slider's value, Explore's Limits, an annotation's fields or the 3D bars' angles (and Ctrl+Enter
+  in the Library's comment) applies the value as before and leaves the focus in the field; before,
+  it went to the top of the page and the next Tab started there.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

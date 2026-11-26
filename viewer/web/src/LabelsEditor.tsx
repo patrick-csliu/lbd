@@ -2,6 +2,7 @@
 // chooses a label: the Library's details and Explore's Labels tab (16.31) use the same editor.
 
 import { RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { applyOnEnter } from "./overlay";
 import type React from "react";
 import type { LabelChanges, LabelNode, LibraryFacets, LibraryRow } from "./api";
 import { LabelChip } from "./LabelChip";
@@ -116,7 +117,7 @@ export function LabelsEditor({ rows, facets, login, onChange, compact = false }:
           onChange={(e) => setComment(e.target.value)}
           onBlur={saveComment}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) (e.target as HTMLTextAreaElement).blur();
+            if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) applyOnEnter(e);
           }}
           rows={compact ? 1 : 3}
         />

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { applyOnEnter } from "./overlay";
 
 /** Two number boxes, "from" and "to"; empty means automatic. A wrong entry is said at the box and
  *  the last good value is kept. */
@@ -37,7 +38,7 @@ export default function NumberRange({
       placeholder="auto"
       onChange={(e) => setText(i === 0 ? [e.target.value, text[1]] : [text[0], e.target.value])}
       onBlur={commit}
-      onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+      onKeyDown={(e) => e.key === "Enter" && applyOnEnter(e)}
     />
   );
   return (

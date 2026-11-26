@@ -75,6 +75,38 @@ export function useFocusReturn(ref: RefObject<HTMLElement | null>, open = true):
   }, [open]);   // eslint-disable-line react-hooks/exhaustive-deps
 }
 
+// ---- Enter in a one-line field keeps the focus there (F-1906) ---------------------------------
+
+/** What names a field: its aria-label, or the text of the label around it. */
+function fieldName(el: Element): string | null {
+  return el.getAttribute("aria-label") ?? el.closest("label")?.textContent?.trim() ?? null;
+}
+
+/** Enter (or Ctrl+Enter in a text box) in a field that applies when you leave it: applies it the
+ * same way (its blur) and keeps the focus in the field, so the next Tab goes on from there. A
+ * field drawn anew by what was applied (a new element in its place): the focus goes to the new
+ * one, found by its name in the nearest part of the page still there. */
+export function applyOnEnter(e: { currentTarget: HTMLInputElement | HTMLTextAreaElement }): void {
+  const el = e.currentTarget;
+  const name = fieldName(el);
+  const parents: HTMLElement[] = [];
+  for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) parents.push(p);
+  el.blur();                                   // its onBlur applies the value
+  el.focus();
+  // the redraw may come a moment later (after the figure's answer): watch for up to 3 s
+  let tries = 30;
+  const follow = () => {
+    if (el.isConnected || (document.activeElement && document.activeElement !== document.body)) {
+      if (el.isConnected && --tries > 0) window.setTimeout(follow, 100);
+      return;
+    }
+    const place = parents.find((p) => p.isConnected);
+    const again = [...(place?.querySelectorAll<HTMLElement>("input, textarea") ?? [])].find((f) => fieldName(f) === name);
+    again?.focus();
+  };
+  window.setTimeout(follow, 0);
+}
+
 // ---- a drawer over the page holds the focus while its backdrop shows (F-1910) -----------------
 
 /** The places Tab stops at in `box`, in order (of a group of radio buttons only the chosen one). */

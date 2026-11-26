@@ -1,4 +1,5 @@
 import { drawnAxesOf } from "./api";
+import { applyOnEnter } from "./overlay";
 import { needsRepair, RepairButton } from "./repair";
 import { ADD, markFrom } from "./AnnotationsSection";
 import type { Annotation, Placing } from "./AnnotationsSection";
@@ -955,7 +956,7 @@ export function SliceControl({ path, version, slice: s, onIndex }: { path: strin
             value={text}
             onChange={(e) => setText(e.target.value)}
             onBlur={commit}
-            onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+            onKeyDown={(e) => e.key === "Enter" && applyOnEnter(e)}
           />
           {s.unit}
         </span>
