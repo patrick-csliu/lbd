@@ -206,18 +206,21 @@ def on_post_build(config, **kwargs):
         if anchor and anchor not in _ids(site, path):
             log.warning(f"redirect from {old} to {new}: {path} has no section #{anchor}")
         target = html.escape(_relative(old, new), quote=True)
-        # sections of the moved page that went elsewhere (anchors: old.html#x: …) are sent there
+        (site / old).parent.mkdir(parents=True, exist_ok=True)
+        # The old page's sections that went elsewhere (anchors: entries keyed on this old address)
+        # are sent to their own places; any other #anchor is kept when the new address has none.
+        # Works from disk (file://) too.
         import json
+
         moved = {o.partition("#")[2]: _relative(old, n) for o, n in _REDIRECTS.get("anchors", {}).items()
                  if o.partition("#")[0] == old}
-        pick = ("var m=" + json.dumps(moved) + ";var a=decodeURIComponent(location.hash.slice(1));"
-                "if(m[a]){location.replace(m[a]);}else ") if moved else ""
-        (site / old).parent.mkdir(parents=True, exist_ok=True)
-        # keeps an #anchor of the old address when the new one has none; works from disk (file://) too
+        rest = json.dumps(_relative(old, new)) + ('' if anchor else '+location.hash')
+        script = (f"var m={json.dumps(moved)},a=decodeURIComponent(location.hash.slice(1));"
+                  f"location.replace(m[a]||({rest}));")
         (site / old).write_text(
             '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Moved</title>'
             f'<meta http-equiv="refresh" content="0; url={target}">'
-            f'<script>{pick}location.replace("{target}"' + ('' if anchor else '+location.hash') + ');</script>'
+            f'<script>{script}</script>'
             f'</head><body><p>This page moved: <a href="{target}">{target}</a>.</p></body></html>\n',
             encoding="utf-8")
     for old, new in _REDIRECTS.get("anchors", {}).items():

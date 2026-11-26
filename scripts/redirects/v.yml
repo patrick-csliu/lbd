@@ -30,9 +30,18 @@ anchors:
   viewer/explore.html#equations: viewer/operations.html#equations
   viewer/explore.html#save-as-csv: viewer/data-out.html#save-as-csv
   viewer/explore.html#copy-picture: viewer/data-out.html#copy-picture
-  # Folders and files → The Files sidebar and Tabs: an old folders-and-files.html#… lands on
-  # files-sidebar.html#…, which sends these on
-  viewer/files-sidebar.html#tabs: viewer/tabs.html#tabs
-  viewer/files-sidebar.html#several-browser-tabs: viewer/tabs.html#several-browser-tabs
-  viewer/files-sidebar.html#files-that-change: viewer/tabs.html#files-that-change
-  viewer/files-sidebar.html#file-details: viewer/plotting.html#file-contents
+  # The old Folders and files page: its stub sends each of its sections to its new place
+  viewer/folders-and-files.html#the-files-sidebar: viewer/files-sidebar.html
+  viewer/folders-and-files.html#folders: viewer/files-sidebar.html#folders
+  viewer/folders-and-files.html#right-click-menu: viewer/files-sidebar.html#right-click-menu
+  viewer/folders-and-files.html#tabs: viewer/tabs.html#tabs
+  viewer/folders-and-files.html#several-browser-tabs: viewer/tabs.html#several-browser-tabs
+  viewer/folders-and-files.html#files-that-change: viewer/tabs.html#files-that-change
+  viewer/folders-and-files.html#file-details: viewer/plotting.html#file-contents
+  # sections of the new pages, asked for at the old address (the re-test tried these)
+  viewer/folders-and-files.html#the-tab-menu: viewer/tabs.html#the-tab-menu
+  viewer/folders-and-files.html#move-tabs-to-another-page: viewer/tabs.html#move-tabs-to-another-page
+  viewer/folders-and-files.html#rename-or-delete-a-file: viewer/library.html#rename-or-delete-a-file
+  # the old Images and style files page
+  viewer/images-and-style-files.html#images: viewer/files-sidebar.html#images
+  viewer/images-and-style-files.html#style-files: viewer/files-sidebar.html#style-files

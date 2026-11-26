@@ -258,6 +258,20 @@ def test_release_version_mismatch_warns_and_shows_dev(hooks, monkeypatch, caplog
     assert "differ" in caplog.text
 
 
+def test_a_moved_pages_stub_sends_each_old_section_to_its_new_place(hooks, monkeypatch, tmp_path, caplog):
+    """Plan 25 re-test: an old page split over two pages keeps its #anchors; others go on unchanged."""
+    (tmp_path / "viewer").mkdir()
+    (tmp_path / "viewer/new.html").write_text('<h2 id="a">A</h2>', encoding="utf-8")
+    (tmp_path / "viewer/other.html").write_text('<h2 id="b">B</h2>', encoding="utf-8")
+    monkeypatch.setattr(hooks, "_REDIRECTS", {"pages": {"viewer/old.html": "viewer/new.html"},
+                                              "anchors": {"viewer/old.html#b": "viewer/other.html#b"}})
+    with caplog.at_level("WARNING"):
+        hooks.on_post_build({"site_dir": str(tmp_path)})
+    assert not caplog.text
+    stub = (tmp_path / "viewer/old.html").read_text(encoding="utf-8")
+    assert '"b": "other.html#b"' in stub and '"new.html"+location.hash' in stub
+
+
 # ---- check_doc_examples.py ----------------------------------------------------------------------
 
 
