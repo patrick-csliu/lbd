@@ -26,13 +26,38 @@ export function isMenuKey(e: KeyboardEvent): boolean {
   return e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey);
 }
 
+/** The pop-ups open now, the newest last (F-1217): Esc closes the newest one also while the focus
+ * is outside it (on its button, or wherever you went), unless the Esc is for another overlay. */
+const openPopups: { box: RefObject<HTMLElement | null>; close: () => void }[] = [];
+if (typeof window !== "undefined") {
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      const top = openPopups[openPopups.length - 1];
+      if (e.key !== "Escape" || e.defaultPrevented || !top) return;
+      const box = top.box.current;
+      const t = e.target instanceof Element ? e.target : null;
+      if (box && t && box.contains(t)) return;                           // its own key handler below
+      const other = t?.closest("dialog[open], .context-menu, .floating");
+      if (other && !(box && other.contains(box))) return;               // a menu or window on top
+      e.preventDefault();
+      e.stopPropagation();                                               // not also the page's Esc
+      top.close();
+    },
+    true,
+  );
+}
+
 /** A popover that closes like a menu: on a mouse press outside it (except on `opener`, the button
- * that toggles it) and on Escape anywhere inside it, giving the focus back to what had it when it
- * opened. The Escape doesn't go on to the page (e.g. to clear the Library's selection). */
+ * that toggles it) and on Escape (inside it, on its button or anywhere on the page), giving the
+ * focus back to what had it when it opened. The Escape doesn't go on to the page (e.g. to clear
+ * the Library's selection). */
 export function useOutsideClose(ref: RefObject<HTMLElement | null>, onClose: () => void, opener?: RefObject<HTMLElement | null>) {
   const close = useRef(onClose);
   close.current = onClose;
   useEffect(() => {
+    const entry = { box: ref, close: () => close.current() };
+    openPopups.push(entry);
     const before = focusNow().filter((el) => !ref.current?.contains(el));
     const away = (e: Event) => {
       const t = e.target as Node;
@@ -41,6 +66,7 @@ export function useOutsideClose(ref: RefObject<HTMLElement | null>, onClose: () 
     };
     document.addEventListener("mousedown", away, true);
     return () => {
+      openPopups.splice(openPopups.indexOf(entry), 1);
       document.removeEventListener("mousedown", away, true);
       // back to the opener when the focus was inside (or nowhere); not when the user clicked elsewhere
       const now = document.activeElement;

@@ -1151,6 +1151,8 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
 /* resize handles on the inner edges (plan 10): each shares its pane's grid area, on its edge */
 .ex-handle { z-index: 4; touch-action: none; min-width: 0; min-height: 0; }
 .ex-handle:hover, .ex-handle:focus-visible, .ex-handle:active { background: var(--accent); opacity: 0.5; outline: none; }
+/* an edge reached by Tab (arrow keys size it): a clear ring, not only the faint hover bar (F-1217) */
+.sidebar-handle:focus-visible, .pane-handle:focus-visible, .ex-handle:focus-visible { opacity: 1; outline: 2px solid var(--accent); outline-offset: 0; }
 .ctl-handle { grid-area: ctl; justify-self: end; width: 6px; margin-right: -3px; cursor: col-resize; }
 .insp-w-handle { grid-area: insp; justify-self: start; width: 6px; margin-left: -3px; cursor: col-resize; }
 .insp-h-handle { grid-area: insp; align-self: start; height: 6px; margin-top: -3px; cursor: row-resize; display: none; }

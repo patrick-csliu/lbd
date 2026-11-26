@@ -69,7 +69,7 @@ remembered in this browser.
 | Click | Puts cursor 1 on the nearest stored point (curves) or on the cell (maps), see [Reading values](#reading-values). |
 | Right-click | A menu: cursors, Max, Min, Peak, cuts, show everything. |
 | **⇔ Limits**, then type in **Horizontal** / **Vertical** *from … to* | Shows exactly that range. Empty boxes mean "to the end of the data". |
-| **Esc** | Closes what is open (help, limits); with nothing open, removes the cursors (**Undo** in the message). |
+| **Esc** | Closes what is open (help, limits), wherever the focus is; with nothing open, removes the cursors (**Undo** in the message). |
 
 Every picture is complete: its axes always match its data. While you zoom or pan, the data is
 drawn at half resolution, which is faster; as soon as the mouse rests, the sharp picture follows.

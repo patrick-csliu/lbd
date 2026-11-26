@@ -217,3 +217,51 @@ def test_tab_stays_in_the_open_library_filters(viewer, new_page):
     for _ in range(25):
         page.keyboard.press("Tab")
         assert left.evaluate("c => c.contains(document.activeElement)"), page.evaluate("document.activeElement.outerHTML.slice(0, 100)")
+
+
+# ---- F-1217 (lane U's part): Esc closes the ? keys and Limits pop-ups; every Tab stop shows ---
+
+RING = """() => { const a = document.activeElement; if (!a || a === document.body) return null;
+  const shows = (e) => { const s = getComputedStyle(e);
+    return (s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) >= 1) || (s.boxShadow && s.boxShadow !== 'none'); };
+  // a hidden native input (switch, segmented choice) shows its focus on what is drawn for it
+  const drawn = parseFloat(getComputedStyle(a).opacity) === 0 ? [a.nextElementSibling, a.parentElement] : [];
+  return shows(a) || drawn.some(e => e && shows(e)) ? 'ring' : 'no ring: ' + a.outerHTML.slice(0, 120); }"""
+
+
+def test_every_tab_stop_from_the_settings_button_to_the_plot_shows_the_focus(viewer, new_page):
+    page, ex = open_explore(viewer, new_page)
+    page.locator("button[aria-label=Settings]").focus()
+    plot = ex.locator(".explore-overlay").first
+    missing = []
+    for _ in range(80):
+        page.keyboard.press("Tab")
+        r = page.evaluate(RING)
+        if r and r != "ring":
+            missing.append(r)
+        if plot.evaluate("p => p === document.activeElement"):
+            break
+    else:
+        raise AssertionError("the plot was not reached in 80 Tab presses")
+    assert not missing, missing
+
+
+def test_esc_closes_the_keys_and_limits_pop_ups_with_the_focus_on_their_button(viewer, new_page):
+    page, ex = open_explore(viewer, new_page)
+    limits = ex.get_by_role("button", name=re.compile("Limits")).first
+    limits.click()                                                        # the focus stays on the button
+    box = ex.get_by_role("dialog", name="Limits")
+    expect(box).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(box).to_have_count(0)
+    expect(limits).to_be_focused()
+    limits.click()
+    expect(box).to_be_visible()
+    ex.locator(".explore-overlay").first.focus()                          # the focus elsewhere
+    page.keyboard.press("Escape")
+    expect(box).to_have_count(0)
+    ex.locator(".explore-overlay").first.press("?")                       # the keys list, by its key
+    keys = ex.get_by_role("dialog", name="Mouse and keys")
+    expect(keys).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(keys).to_have_count(0)

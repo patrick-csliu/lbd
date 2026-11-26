@@ -430,6 +430,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   in the Tab order (17 presses went through fields off screen); while a drawer is open over the
   page (Explore's controls, the Files drawer, the Library's filters), Tab and Shift+Tab go round
   inside it instead of into the covered page, and Esc closes Explore's controls drawer too.
+- **Esc closes a pop-up wherever the focus is** (F-1217): Explore's **?** keys list, the **Limits**
+  box and the label picker closed on Esc only while the focus was inside them; now also with the
+  focus on their button or elsewhere on the page. The edges you can drag (and size with the arrow
+  keys) show a clear ring when Tab reaches them.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 
