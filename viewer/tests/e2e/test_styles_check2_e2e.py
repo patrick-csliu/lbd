@@ -309,3 +309,7 @@ def test_show_the_new_name_after_a_rename_elsewhere(cfg, viewer, new_page):
     expect(b.locator(".style-editor h2")).to_contain_text("group")
     expect(b.get_by_label("Description")).not_to_have_value("mine, unsaved")
     expect(b.locator(".notice-bar.warning")).to_have_count(0)
+    # nothing is unsaved now: another preset opens without a question
+    b.locator(".style-list").get_by_role("button", name=re.compile("^default")).click()
+    expect(b.locator(".style-editor h2")).to_contain_text("default")
+    expect(confirm_dialog(b)).to_have_count(0)

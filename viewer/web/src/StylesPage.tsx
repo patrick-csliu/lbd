@@ -369,9 +369,17 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
   whenLeftRef.current = (go) => whenLeft(go);
 
   /** After a rename elsewhere: this page's settings saved into the preset under its new name (F-1702). */
+  // the changes here are dropped at once, so nothing reads as unsaved while the new name loads
+  const showRenamed = (to: string) => {
+    setWorking(saved);
+    dirtyRef.current = false;
+    setElsewhere(null);
+    setSelected(to);
+  };
   const saveAsRenamed = async (to: string) => {
     try {
       await api.saveStyle(to, working);
+      setSaved(working);           // saved as shown: nothing unsaved while the new name loads
       dirtyRef.current = false;
       setElsewhere(null);
       setSelected(to);
@@ -424,6 +432,7 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
     askName("Duplicate", `${selected} copy`, async (name) => {
       try {
         await api.duplicateStyle(selected, name, working);
+        setSaved(working);           // the copy holds them: nothing unsaved while it loads
         dirtyRef.current = false;
         await reloadList();
         setSelected(name);
@@ -597,7 +606,7 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
         {elsewhere === "renamed" && renamedTo && (
           <div className="notice-bar warning" role="status">
             {`"${selected}" was renamed to "${renamedTo}" in another tab or program. Your changes here are not saved.`}{" "}
-            <button onClick={() => (setElsewhere(null), setSelected(renamedTo))}>Show {renamedTo}</button>{" "}
+            <button onClick={() => showRenamed(renamedTo)}>Show {renamedTo}</button>{" "}
             <button onClick={() => void saveAsRenamed(renamedTo)}>Save as {renamedTo} (yours)</button>
           </div>
         )}
