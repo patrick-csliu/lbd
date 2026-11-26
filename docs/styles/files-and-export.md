@@ -33,7 +33,9 @@ of a known setting it can't take (a new legend place, say), or a matplotlib sett
 
 - Drawing leaves each of them out with a warning naming it; the rest of the style is used.
 - The Styles page shows them under **Kept from a newer LBD** (read-only). **Save**, **Export
-  .lbd.json** and **Import…** keep them unchanged, so the newer LBD finds them again.
+  .lbd.json**, **Import…** and **Duplicate** keep them unchanged, so the newer LBD finds them again.
+- A data file saved with such a preset (**Save view**, **Files using it…**) gets the preset as this
+  LBD draws it: the settings kept from a newer LBD stay in the preset, not in the file.
 - A setting you type yourself (in a form, a JSON window or a Python dict) that this LBD doesn't
   know or can't take is refused with what is wrong: there it is a typo.
 

@@ -389,7 +389,21 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
     });
   };
 
-  const duplicate = () => askName("Duplicate", `${selected} copy`, (name) => void save(name));
+  // Duplicate (F-1701): the server copies the preset with what it keeps from a newer LBD; the form's
+  // settings (unsaved changes too) go into the copy, the original stays as saved
+  const duplicate = () =>
+    askName("Duplicate", `${selected} copy`, async (name) => {
+      try {
+        await api.duplicateStyle(selected, name, working);
+        dirtyRef.current = false;
+        await reloadList();
+        setSelected(name);
+        await onChanged();
+        toast(`Saved style "${name}"`);
+      } catch (e) {
+        toast((e as Error).message, "error");
+      }
+    });
 
   // Rename (bug 13; plan 23 decision 11): the server writes the new name, moves the default to it
   // and removes the old one; unsaved changes are asked about first. Files keep the look they were

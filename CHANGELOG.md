@@ -392,6 +392,13 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   calibrated screen, at any browser zoom, and the line under the buttons says **100% (print
   size)**; on a screen not calibrated it says **100% (approximate)** with **Calibrate this screen**.
 
+**Styles page and settings: fixes** (plan 26)
+
+- **Duplicate keeps the settings kept from a newer LBD** (Styles page): the copy holds them as the
+  original does (and the form's unsaved changes, as before). Before, the copy lost them, with no
+  message. A file saved with a preset gets the preset as this LBD draws it; settings kept from a
+  newer LBD stay in the preset.
+
 **Language modules: fixes** (plan 26)
 
 - **Saving into a folder that doesn't exist names the folder** (every language): "couldn't write

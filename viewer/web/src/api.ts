@@ -1353,6 +1353,10 @@ export const api = {
     call<{ files: { path: string; folder: string; name: string; mtime: number; writing: string | null; style_name: string }[] }>("GET", `/api/styles/${encodeURIComponent(name)}/files`),
   /** Rename a preset on the server: the default moves with it, the old name is remembered (plan 23). */
   renameStyle: (name: string, to: string) => call<StyleEntry[]>("POST", `/api/styles/${encodeURIComponent(name)}/rename`, { name: to }),
+  /** Duplicate a preset as `to` (F-1701): `preset` (the form, unsaved changes too) plus the stored
+   *  settings kept from a newer LBD; a name in use is 409. */
+  duplicateStyle: (name: string, to: string, preset?: JsonObject) =>
+    call<StyleDetail>("POST", `/api/styles/${encodeURIComponent(name)}/duplicate`, { name: to, ...(preset ? { preset } : {}) }),
   updateStyleFiles: (name: string, paths: string[]) =>
     call<{ updated: string[]; skipped: { path: string; reason: string }[] }>("POST", `/api/styles/${encodeURIComponent(name)}/files`, { paths }),
   /** What the JSON editor suggests (plan 20a §7.4). */

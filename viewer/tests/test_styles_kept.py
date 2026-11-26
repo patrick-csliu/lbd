@@ -95,3 +95,31 @@ def test_importing_the_stored_file_itself_works(client, newer):
 def test_an_unknown_setting_typed_here_is_still_refused(client):
     r = client.put("/api/styles/paper", json={"preset": {"figure": {"future_knob": 3}}})
     assert r.status_code == 400 and "future_knob" in r.json()["detail"]
+
+
+def test_duplicate_keeps_the_settings_kept_from_a_newer_lbd(client, newer):
+    """F-1701: Duplicate copied the form's known part only: the copy's kept part was {}."""
+    before = get(client, "newer")
+    r = client.post("/api/styles/newer/duplicate", json={"name": "newer dup"})
+    assert r.status_code == 200, r.text
+    copy = get(client, "newer dup")
+    assert copy["kept"] == before["kept"] == KEPT
+    assert copy["known"] == before["known"]
+
+
+def test_duplicate_with_the_page_s_unsaved_changes_keeps_them_and_the_kept_part(client, newer):
+    """Duplicate from the page: the form's settings (unsaved ones included) and the stored kept part."""
+    known = get(client, "newer")["known"]
+    known["figure"]["width_mm"] = 120
+    r = client.post("/api/styles/newer/duplicate", json={"name": "newer 2", "preset": known})
+    assert r.status_code == 200, r.text
+    copy = get(client, "newer 2")
+    assert copy["kept"] == KEPT and copy["resolved"]["figure"]["width_mm"] == 120
+    assert get(client, "newer")["resolved"]["figure"]["width_mm"] == 90       # the original unchanged
+
+
+def test_duplicate_refusals(client, newer):
+    assert client.post("/api/styles/nope/duplicate", json={"name": "x"}).status_code == 404
+    assert client.post("/api/styles/newer/duplicate", json={"name": "NEWER"}).status_code == 409
+    assert client.post("/api/styles/newer/duplicate", json={"name": "bad/name"}).status_code == 400
+    assert client.post("/api/styles/newer/duplicate", json={}).status_code == 400

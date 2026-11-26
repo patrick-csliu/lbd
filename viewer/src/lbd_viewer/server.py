@@ -2429,6 +2429,40 @@ def create_app(state: AppState) -> FastAPI:
         state.pages.broadcast("styles_changed")
         return list_styles()
 
+    @app.post("/api/styles/{name}/duplicate")
+    def duplicate_style(name: str, body: Dict[str, Any] = Body(...)):
+        """Duplicate a preset under a new name (F-1701): the copy holds what the preset holds, the
+        settings kept from a newer LBD included. `preset`, if sent, is the Styles page's form (its
+        unsaved changes too) in place of the stored settings this LBD knows; the kept part always
+        comes from the stored preset. A new preset only: a name in use is 409. Answers the copy.
+
+        Decision (F-1701, rule 3): Save view and Update files write the preset as this LBD draws
+        it into a file's `style_base`; settings kept from a newer LBD stay in the preset only."""
+        from lbd.plot.style import deep_merge
+
+        new = body.get("name")
+        if not isinstance(new, str) or not new.strip():
+            raise HTTPException(400, "send the new name: {\"name\": \"…\"}")
+        new = new.strip()
+        if name not in cfg.style_names():
+            raise HTTPException(404, f"no style named {name!r}")
+        taken = next((n for n in cfg.style_names() if n.lower() == new.lower()), None)
+        if taken is not None:
+            raise HTTPException(409, f"a style named {taken!r} already exists; choose another name")
+        form = body.get("preset")
+        if form is not None and not isinstance(form, dict):
+            raise HTTPException(400, "preset must be a JSON object { … }")
+        kept = cfg.store.kept(name)
+        if form is None:
+            data = cfg.preset(name)
+        else:
+            from_dict({k: v for k, v in form.items() if k != "name"})   # what the form sends is checked: 400 says why
+            data = deep_merge(kept, form)
+        with collect_warnings():      # the kept part, said when the preset is opened
+            cfg.store.import_file(new, data)
+        state.pages.broadcast("styles_changed")
+        return get_style(new)
+
     @app.get("/api/styles/{name}/export")
     def export_style(name: str, format: str = Query("lbd")):
         """The complete style as a .lbd.json file, or matplotlib's .mplstyle. The .lbd.json file
