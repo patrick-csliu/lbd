@@ -122,7 +122,10 @@ export function FileContentsPanel({ side, state, set, areaHeight, children }: Pr
       />
       {side && toggle}
       {side ? <h2 className="contents-title">File contents</h2> : <div className="contents-head">{toggle}</div>}
-      <div className="contents-body">{children}</div>
+      {/* focusable, so a click in it takes the focus (Esc closes) and the keys scroll it */}
+      <div className="contents-body" tabIndex={0}>
+        {children}
+      </div>
     </aside>
   );
 }

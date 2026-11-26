@@ -119,7 +119,8 @@ def test_replacing_the_figures_changes_can_be_undone(viewer, new_page, cfg):
     explore(page).get_by_role("button", name="Open in Figure").first.click()
     rendered(page, lambda: dialog(page).get_by_role("button", name="Open in Figure").click())
     expect(fig.get_by_label("Title")).not_to_have_value("Mine")
-    expect(fig.get_by_role("group", name="View")).to_contain_text("from Explore")
+    # Explore's panel draws the saved view: the View line says so (F-1225)
+    expect(fig.get_by_role("group", name="View")).to_contain_text("saved in the file")
     answer = rendered(page, lambda: fig.get_by_role("group", name="View").get_by_role("button", name="Undo").click())
     assert answer["spec"]["title"] == "Mine"
     expect(fig.get_by_label("Title")).to_have_value("Mine")

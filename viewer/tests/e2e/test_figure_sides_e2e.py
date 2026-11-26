@@ -46,8 +46,13 @@ def drawn(page, action):
 
 def test_left_with_one_unit_draws_one_axis(viewer, new_page):
     page, fig = open_figure(viewer, new_page)
-    spec = drawn(page, lambda: side(fig, "Main pressure").select_option("left"))
-    assert "right" not in spec
+    side(fig, "Main pressure").select_option("left")
+    # already on the left (one unit): nothing changes, so nothing is drawn again (plan 26, F-1404)
+    page.wait_for_timeout(600)
+    expect(fig.get_by_role("group", name="View")).not_to_contain_text("changed")
+    spec = drawn(page, lambda: side(fig, "Main pressure").select_option("right"))
+    assert spec["right"] == ["P_main"]
+    assert "right" not in drawn(page, lambda: side(fig, "Main pressure").select_option("left"))
 
 
 def test_back_to_the_left_with_one_unit(viewer, new_page):

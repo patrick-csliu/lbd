@@ -1393,6 +1393,10 @@ export const api = {
    *  that replaces the preset and the file's own (the Styles page's preview). */
   render: async (path: string, spec: PlotSpec | null, preset: string | null, style: JsonObject | null, styleFile?: string | null, whole = false, complete = false, signal?: AbortSignal) =>
     (await (await send("POST", "/api/render", { path, spec, preset, style, style_file: styleFile ?? null, whole, ...(complete ? { style_complete: true } : {}) }, undefined, signal, permitted(`figure:${path}`))).json()) as RenderResult,
+  /** The file's saved view drawn unseen, to compare a figure with it (F-1225); its own address, so
+   *  it is never taken for the figure on show. */
+  renderSaved: async (path: string, spec: PlotSpec, style: JsonObject) =>
+    (await (await send("POST", "/api/render", { path, spec, preset: null, style, style_file: null, whole: true }, { for: "saved-view" }, undefined, permitted(`figure:${path}`))).json()) as RenderResult,
   /** An axis' values in full, e.g. to jump to the point nearest a typed value. */
   axis: (path: string, name: string) => call<AxisValues>("GET", "/api/axis", undefined, { path, name }),
   imageInfo: (path: string) => call<ImageInfo>("GET", "/api/image/info", undefined, { path }),

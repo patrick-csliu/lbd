@@ -288,7 +288,7 @@ export default function FileView(props: Props) {
   useEffect(() => {
     if (!info || !plotted || savedDrawn.current?.version === info.version || !initialState?.spec || !Object.keys(initialState.spec).length) return;
     let gone = false;
-    api.render(path, (info.plot ?? {}) as PlotSpec, null, (info.style ?? {}) as JsonObject, null, true).then(
+    api.renderSaved(path, (info.plot ?? {}) as PlotSpec, (info.style ?? {}) as JsonObject).then(
       (r) => {
         if (gone) return;
         savedDrawn.current = { version: info.version, spec: r.spec };
