@@ -880,7 +880,8 @@ def suggest_cut_path(s: "ExploreSession", which: str, index: Dict[str, int], tra
         new = {a: i for a, i in fixed.items() if (s.spec.get("index") or {}).get(a) != i or a not in (s.spec.get("index") or {})}
         # nothing fixed (one curve, no slider: F-1306): named after the trace's value
         text = _fixed_text(s, new or fixed) or _cut_name(s, fixed, names)
-    text = text.replace("/", "-").replace(":", "-").replace("\\", "-")
+    # a file name can't hold / : \ ; "V/cm" reads "V per cm", not "V-cm" (a minus sign, lane D)
+    text = text.replace("/", " per ").replace(":", "-").replace("\\", "-")
     base = f"{s.path.stem} – {text}"
     path = s.path.with_name(base + ".lbd")
     n = 2

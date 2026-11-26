@@ -242,7 +242,8 @@ def test_a_row_is_saved_as_its_own_file(client, small_map):
 
 
 @pytest.mark.parametrize("unit, at, name", [("mm", 0.125, "y = 0.125 mm"), ("m", 0.000125, "y = 125 µm"),
-                                            ("dB", 0.5, "y = 0.5 dB"), ("GHz", 7.25, "y = 7.25 GHz")])
+                                            ("dB", 0.5, "y = 0.5 dB"), ("GHz", 7.25, "y = 7.25 GHz"),
+                                            ("V/cm", 2.5, "y = 2.5 V per cm")])
 def test_a_cut_is_named_with_its_unit_prefixed_once(client, data_dir, unit, at, name):
     """F-312 (seen by the docs audit: a cut at 0.125 mm was named "… y = 125 mmm.lbd"): a unit
     that already has a prefix, or one that never gets one, is written as stored; units that take
