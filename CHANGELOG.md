@@ -63,6 +63,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   *Images and style files*: the sidebar's lists, the folder tree, images and style files on one
   page; the tab menu as the viewer builds it, moving tabs between pages and files that change on
   the other.
+- **Docs: Styles** (the page's new title) is in headings by task: make a preset, edit it, make it
+  the default, fixed scales, update files saved with it, import and export a style file.
 
 **Explore fixes** (plan 26)
 
