@@ -1870,6 +1870,9 @@ def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
         calls = _calls_for_shown_units(d, spec, calls, model, style, saved_view)
     drawn = kind.draw(fig, ax, model, d, {**spec, "annotations": []}, style)
     _quick_dense_points(ax)
+    for a in ax.artists:                                  # numbers that don't fit: a note in a figure (F-1421)
+        if hasattr(a, "say") and hasattr(a, "fit"):
+            a.say = True
     if kind.name == "curve" and isinstance(drawn, list):
         _apply_curves(ax, model, drawn, spec)              # each curve's look, before the legend is made
         if fig is not None:                                # the curves as drawn: the Figure page's Curves rows

@@ -172,6 +172,7 @@ class CellNumbers(Artist):
         `room`: what that room is, for the note when they don't fit ("cells", "bars")."""
         super().__init__()
         self.texts, self.chars, self.size_pt, self.cell, self.room = texts, chars, size_pt, cell, room
+        self.say = False                                # a note when they don't fit: figures (build_figure)
         self.set_in_layout(False)
         self.set_zorder(3)
         ax.add_artist(self)
@@ -192,7 +193,9 @@ class CellNumbers(Artist):
         if not self.get_visible():
             return
         if not self.fit():
-            if not getattr(self, "_said", False):        # asked for and not drawn: said once (F-1421)
+            # asked for and not drawn: said once in a figure (F-1421); Explore's panels change size
+            # with the window, and zooming in brings them back, so there it stays quiet
+            if self.say and not getattr(self, "_said", False):
                 self._said = True
                 _warn(f"The numbers don't fit the {self.room}, so they aren't shown: make the figure wider, "
                       "or show fewer digits", r.RenderWarning)
