@@ -372,7 +372,8 @@ function LibraryList(props: Props & { showFilters: boolean }) {
                 style={{ top, height: ROW_H }}
                 role="option"
                 aria-selected={r.path === activePath}
-                title={`${r.path}${r.sweep ? `\nSweep: ${r.sweep}` : ""}${r.error ? `\nCan't be read: ${r.error}` : ""}`}
+                // the whole of what the row may cut with … (F-1806): its title, its second line
+                title={`${r.title && main !== "file" ? `${r.title}\n` : ""}${r.path}${r.sweep ? `\nSweep: ${r.sweep}` : ""}${second ? `\n${second}` : ""}${r.error ? `\nCan't be read: ${r.error}` : ""}`}
                 onClick={(e) => {
                   if (e.ctrlKey || e.metaKey) props.onOpenInNewBrowserTab(r.path);
                   else onSelect(r.path);

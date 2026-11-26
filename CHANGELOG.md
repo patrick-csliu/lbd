@@ -477,6 +477,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   slider's value, Explore's Limits, an annotation's fields or the 3D bars' angles (and Ctrl+Enter
   in the Library's comment) applies the value as before and leaves the focus in the field; before,
   it went to the top of the page and the next Tab started there.
+- **Text cut with … can be read whole** (F-1806): pointing at it shows the whole of the Figure
+  page's file title, a Library picture card's name, a Files sidebar row's title and second line
+  (labels, project, …), a JSON or style window's name and an Explore panel's name.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

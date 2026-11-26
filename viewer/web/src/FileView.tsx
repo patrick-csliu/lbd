@@ -664,7 +664,7 @@ export default function FileView(props: Props) {
       )}
       <div className="file-head" onContextMenu={onMenu}>
         <div className="file-title">
-          <h1>{info.title || info.name}</h1>
+          <h1 title={info.title || info.name}>{info.title || info.name}</h1>
           <PathLine path={info.path} />
         </div>
         <div className="actions">

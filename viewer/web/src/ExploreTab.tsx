@@ -1227,7 +1227,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
                           draggable={several}
                           onDragStart={(e) => e.dataTransfer.setData(DRAG_PANEL, String(i))}
                           onContextMenu={several ? (e) => panelMenu(e, i) : undefined}
-                          title={several ? "Drag to move this panel; right-click for more" : titleOf(p)}
+                          title={several ? `${titleOf(p)}\nDrag to move this panel; right-click for more` : titleOf(p)}
                         >
                           {several && <span className="panel-num">{i + 1}</span>}
                           <span className="panel-name">{titleOf(p)}</span>

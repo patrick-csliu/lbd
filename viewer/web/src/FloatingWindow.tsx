@@ -185,7 +185,7 @@ export function FloatingWindow({ id, title, onClose, children, width = 560, heig
           remember(id, fitted);
         }}
       >
-        <span className="floating-name">{title}</span>
+        <span className="floating-name" title={typeof title === "string" ? title : undefined}>{title}</span>
         <button className="floating-close" title="Close (Esc)" aria-label="Close" onPointerDown={(e) => e.stopPropagation()} onClick={onClose}>
           ✕
         </button>

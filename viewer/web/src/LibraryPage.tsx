@@ -1873,7 +1873,7 @@ function PictureCard({
           </span>
         )}
       </div>
-      <div className="card-name" role="gridcell">
+      <div className="card-name" role="gridcell" title={typeof name === "string" ? name : undefined}>
         {row.conflict ? <span className="mark-conflict" aria-label="differs from its copy">⚠ </span> : null}
         {row.star ? <span className="mark-star" aria-label="starred">★ </span> : null}
         {name}
