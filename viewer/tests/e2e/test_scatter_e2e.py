@@ -268,8 +268,8 @@ def test_scatter_offers_its_three_operations(viewer, new_page):
 
 
 def test_the_cursor_shows_in_its_colour_on_a_dark_picture(viewer, new_page):
-    """18.3: in the dark theme a scatter plot's picture is dark; the cursor's edge was white and
-    wider than its red line, so the cursor looked white. The edge is dark there now."""
+    """18.3: in the dark theme the cursor shows in its colour. Since F-1805 no picture is inverted
+    (it stays on white, as figures do), so the cursor keeps its light edge and its red line."""
     shots(viewer)
     page = new_page("Explore")
     page.emulate_media(color_scheme="dark")
@@ -299,8 +299,10 @@ def test_the_cursor_shows_in_its_colour_on_a_dark_picture(viewer, new_page):
         last = now
         page.wait_for_timeout(100)
     assert seen, f"the cursor wasn't drawn (last count {last})"
-    light = seen[0]
-    assert light < 100, f"{light} white pixels on the cursor layer"         # (before the fix: 454; the badge's number: about 10)
+    # F-1805: the picture stays on white in the dark theme too (no picture is inverted), so the
+    # cursor's light edge is right there; it is drawn in its red (checked above)
+    filt = view.locator("canvas.explore-picture").first.evaluate("c => getComputedStyle(c).filter")
+    assert filt in ("none", ""), filt
 
 
 def test_the_strips_are_drawn_again_when_the_theme_changes(viewer, new_page):
