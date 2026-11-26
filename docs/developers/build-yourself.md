@@ -5,7 +5,7 @@ search:
 ---
 # Build LBD yourself
 
-If you'd rather not run a ready-made installer, build your own from the source. The build makes
+For building LBD itself from its source, if you'd rather not run a ready-made installer. The build makes
 the same packages as a release, with the same scripts the release uses (`scripts/build_windows.ps1`,
 `build_linux.sh`, `build_macos.sh`, see [Releases](releases.md#building-locally)). A package you
 built on your own computer isn't "downloaded", so the system shows none of the warnings it shows
@@ -83,9 +83,9 @@ system: the build can't make another system's package.
 ## 4. Install the result
 
 As a downloaded one, see [Install](../getting-started/install.md):
-- **Windows:** run the setup program.
-- **Linux:** unpack the tarball and run `./install.sh`.
-- **macOS:** open the disk image and drag **LBD Viewer** to Applications. Built on this Mac, it
+- Windows: run the setup program.
+- Linux: unpack the tarball and run `./install.sh`.
+- macOS: open the disk image and drag **LBD Viewer** to Applications. Built on this Mac, it
   opens without the approval step.
 
 Upgrading, refusing an older version and uninstalling work as with a release's installer.

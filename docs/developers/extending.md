@@ -5,6 +5,9 @@ search:
 ---
 # Extending LBD
 
+For working on LBD itself: the steps for the common extensions (a language, a style setting, a
+plot kind, a change to the file format) and the places each one touches.
+
 ## Add a language
 Copy `languages/_template/` to `languages/<id>/`, implement the format, the unit tests, the two
 cross-language scripts and an example, and fill in `language.toml`. Then:
@@ -19,8 +22,8 @@ Nothing else in the repository needs to change:
 - the test runners, the version check and the installer's SDK packaging read the manifest;
 - the viewer's Language modules page gets a new tab.
 
-Finally, add `docs/languages/<id>.md`. The full checklist and the manifest reference are in
-[Adding a language](adding-a-language.md).
+Finally, write the language's docs pages. The full checklist, those pages and the manifest
+reference are in [Adding a language](adding-a-language.md).
 
 ## Add a style setting
 1. Add a field with a default, limits and a `description` to the right model in
@@ -53,10 +56,10 @@ Finally, add `docs/languages/<id>.md`. The full checklist and the manifest refer
 
 ## Change the file format
 1. Update [the format specification](../format.md) (`spec/LBD-v1.md`) first.
-   - **Additive changes** (new optional attributes or groups) bump the minor version. Old
+   - Additive changes (new optional attributes or groups) bump the minor version. Old
      readers keep working.
-   - **Breaking changes** bump the major version, and need a new spec file.
-2. Implement the change in **every** folder under `languages/`.
+   - Breaking changes bump the major version, and need a new spec file.
+2. Implement the change in *every* folder under `languages/`.
 3. Update each module's format version. `[format_version]` in each `language.toml` says where
    it lives, and `check_versions.py` compares them with the spec.
 4. Extend the fixture: the table in [the cross-language fixture](testing.md#cross-language-fixture)

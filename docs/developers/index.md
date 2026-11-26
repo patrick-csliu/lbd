@@ -6,24 +6,25 @@ search:
 # Architecture and setup
 
 This page is for working on LBD itself: the format, the language modules, the viewer and the
-installers.
+installers. To use LBD, start at [About these docs](../getting-started/about-these-docs.md)
+instead.
 
 ## Quick start for developers
 
 From a fresh clone to a test viewer full of mock data, in three steps:
 
-1. **Set up and build** (once, and `npm run build` again after changing the web UI). Details
+1. Set up and build (once, and `npm run build` again after changing the web UI). Details
    are in [Setting up](#setting-up).
    ```bash
    uv sync --all-packages
    cd viewer/web && npm ci && npm run build && cd ../..
    ```
-2. **Make mock data**: a Library of about 300 files with every kind of label, files for
+2. Make mock data: a Library of about 300 files with every kind of label, files for
    Explore's panels, the examples. See [Mock data](mock-data.md).
    ```bash
    uv run python scripts/make_mock_data.py ~/lbd-mock
    ```
-3. **Open a test viewer** on it, with settings of its own (your real settings and presets are
+3. Open a test viewer on it, with settings of its own (your real settings and presets are
    never touched):
    ```bash
    uv run python scripts/dev_viewer.py ~/lbd-mock
@@ -40,10 +41,9 @@ From a fresh clone to a test viewer full of mock data, in three steps:
    - For live UI editing, also run `cd viewer/web && npm run dev` (http://localhost:5173, which
      forwards to it). See [Working on the viewer](#working-on-the-viewer).
 
-Then:
-- **test:** `uv run python scripts/test_all.py` ([Testing](testing.md));
-- **release:** see [Releases](releases.md) (you set the version and push a tag; GitHub builds
-  and checks everything, and you publish).
+Then test with `uv run python scripts/test_all.py` ([Testing](testing.md)), and release as
+[Releases](releases.md) says (you set the version and push a tag; GitHub builds and checks
+everything, and you publish).
 
 ## Repository layout
 
@@ -109,23 +109,13 @@ CHANGELOG.md                release notes, also shown in the documentation
   Python script ──── lbd.plot ─────────────┘  (the same style and drawing code)
 ```
 
-- The **format spec** is the only contract between the language modules. The cross-language
-  tests check that every module agrees with it and with every other module.
-- **Language manifests** (`languages/<id>/language.toml`) are how the rest of the repository
-  knows about a language. `scripts/languages.py` discovers and validates them for the test
-  runners, the version check and the SDK packaging. The viewer reads the same files, either
-  from `languages/` or from the installed `sdk/` folder, to build its Language modules page.
-- The **viewer** is a client of the `lbd` Python module like any other program. It never draws
-  in the browser: matplotlib renders every figure on the server, so the screen image and the
-  exported PDF come from the same code with the same style. The browser only shows the
-  resulting SVG.
-- **Styles and drawing live in `lbd.plot`**, not in the viewer, so a Python script and the
-  viewer draw with literally the same code and give pixel-identical results (tested). The
-  viewer is a client of `lbd` and `lbd.plot` like any other program.
-- **Styles** are pydantic models (`lbd.plot.style.Style`) shaped like matplotlib's object tree.
-  `Style.to_rcparams()` is the single translation to matplotlib; the renderer, `lbd.plot.use()`
-  and the `.mplstyle` export all use it. The UI builds its form from the model's JSON
-  schema (`GET /api/style-defaults`), so adding a field to an existing section needs no UI code.
+| Part | How it works |
+|---|---|
+| The format spec | The only contract between the language modules. The cross-language tests check that every module agrees with it and with every other module. |
+| Language manifests | `languages/<id>/language.toml` is how the rest of the repository knows about a language. `scripts/languages.py` discovers and validates them for the test runners, the version check and the SDK packaging. The viewer reads the same files, from `languages/` or from the installed `sdk/` folder, to build its Language modules page. |
+| The viewer | A client of `lbd` and `lbd.plot` like any other program. It never draws in the browser: matplotlib renders every figure on the server, so the screen image and the exported PDF come from the same code with the same style. The browser only shows the resulting SVG. |
+| Drawing | Lives in `lbd.plot`, not in the viewer, so a Python script and the viewer draw with literally the same code and give pixel-identical results (tested). |
+| Styles | Pydantic models (`lbd.plot.style.Style`) shaped like matplotlib's object tree. `Style.to_rcparams()` is the single translation to matplotlib; the renderer, `lbd.plot.use()` and the `.mplstyle` export all use it. The UI builds its form from the model's JSON schema (`GET /api/style-defaults`), so adding a field to an existing section needs no UI code. |
 
 ## Setting up
 
@@ -163,23 +153,37 @@ uv run mkdocs serve              # live preview at http://127.0.0.1:8000
 uv run mkdocs build --strict     # into site/; lbd-view --dev serves it at /docs/
 ```
 
-- The **Python API reference** (`docs/reference/python/`) is generated from the docstrings by
+How the pages are written:
+
+| Rule | What it means |
+|---|---|
+| Bold only for names the UI shows | **Save view**, **Open in Figure**: exactly as the UI spells them (check in `viewer/web/src/*.tsx`), so a reader can tell a button from emphasis. Emphasis goes into *italics*; a lead-in becomes a heading, a table row or a definition list, never a bold first phrase. |
+| One place per fact | Each fact is written once; other pages link it. `spec/LBD-v1.md`, `CHANGELOG.md` and the cross-language fixture are included into pages with snippets (`--8<--`), so edit the source file. |
+| General examples | Examples on the guide and viewer pages use general words (a sweep, a voltage, a time), not one field's cases. |
+| Language-neutral | Outside a language's own tab or page, write "from any programming language", not a list of today's languages: a new language needs no other page changed. |
+| First line and next step | Each page's first line says what it is for; a page on a path ends with where to go next. |
+| Old addresses keep working | A page or section that moves gets an entry in `scripts/redirects/*.yml` (format in its `README.md`); the viewer's **?** buttons open fixed addresses listed there. |
+
+`scripts/check_docs.py` (the `docs-check` suite, see [The docs check](testing.md#the-docs-check))
+checks the rules it can: coverage of the code both ways, the Help targets, the bold names.
+
+How the pages are made:
+
+- The Python API reference (`docs/reference/python/`) is generated from the docstrings by
   mkdocstrings. Write docstrings in NumPy style; `[lbd.load][]` links to a documented object.
-- The **style settings tables** come from the pydantic models in `lbd/plot/style.py`: a line
+- The style settings tables come from the pydantic models in `lbd/plot/style.py`: a line
   `{{ style_table("FrameStyle") }}` in a page becomes the table of that model's fields, with
   type, default, limits and the field's `description` (`scripts/mkdocs_hooks.py`).
-- `spec/LBD-v1.md`, `CHANGELOG.md` and the cross-language fixture are included into pages
-  with snippets (`--8<--`), so each has one source.
 - The site must work offline: no CDN scripts or web fonts. The search shim the offline plugin
   needs is vendored in `docs/assets/vendor/`.
 - `uv run python scripts/test_all.py` builds the site in strict mode and runs every code
   example; see [Testing](testing.md#documentation-examples).
-- **The public site**, [patrick-csliu.github.io/lbd](https://patrick-csliu.github.io/lbd/),
-  shows the latest release. The **Docs** workflow (`.github/workflows/docs.yml`) builds it from
-  the release's tag and publishes it to GitHub Pages whenever a release is published. Changes on
-  `main` reach it with the next release. **Actions → Docs → Run workflow** publishes it again
-  (the latest release, or a tag you enter). One-time setup: **Settings → Pages → Source:
-  GitHub Actions**.
+- The public site, [patrick-csliu.github.io/lbd](https://patrick-csliu.github.io/lbd/), shows the
+  latest release. The **Docs** workflow (`.github/workflows/docs.yml`) builds it from the
+  release's tag and publishes it to GitHub Pages whenever a release is published; changes on
+  `main` reach it with the next release. **Actions** → **Docs** → **Run workflow** publishes it
+  again (the latest release, or a tag you enter). One-time setup: **Settings** → **Pages** →
+  **Source**: **GitHub Actions**.
 
 ## Working on the viewer
 

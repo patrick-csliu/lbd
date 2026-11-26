@@ -35,6 +35,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **Docs: LBD for a lab and What's new** (Getting started): installing for several users, one
   version everywhere, shared data and shared styles, where settings live; and each release in a
   few lines of what you notice, with a link to the full Changelog.
+- **Docs: the developer pages** say in their first line that they are for working on LBD itself.
+  New: **Oracles and random runs** (out of Testing), the install scripts' test variables, a What's
+  new step in Releases, and the docs' writing rules (bold only for names the UI shows).
 
 **Explore fixes** (plan 26)
 

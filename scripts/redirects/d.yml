@@ -1,0 +1,6 @@
+# Lane D (plan 25f): the developer pages. Format: README.md here.
+anchors:
+  # the oracles, out of Testing
+  developers/testing.html#check-2-oracles: developers/oracles.html
+  # Releases: "Before releasing" became steps of "How to release"
+  developers/releases.html#before-releasing: developers/releases.html#how-to-release

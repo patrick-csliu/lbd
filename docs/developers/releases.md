@@ -5,53 +5,49 @@ search:
 ---
 # Releases
 
-**In short:**
-- **You:** write the CHANGELOG, set the version, run the tests, and push a tag.
-- **GitHub:** builds every installer and package, checks them, and makes a draft release.
-- **You:** look at the draft and click **Publish**.
+For working on LBD itself: how a release is made, how versions are numbered, and how to build the
+packages on your own computer.
+
+| Who | Does |
+|---|---|
+| you | write the CHANGELOG and What's new, set the version, run the tests, and push a tag |
+| GitHub | builds every installer and package, checks them, and makes a draft release |
+| you | look at the draft and click **Publish release** |
 
 Building on your own computer is only for trying a change to the packaging (see
 [Building locally](#building-locally)).
 
-## Before releasing
-
-1. **Notes:** every change has a line in `CHANGELOG.md`.
-2. **Screenshots**, if the viewer's look changed:
-   - `uv run python scripts/make_screenshots.py` (all shots), or one shot by name, e.g.
-     `make_screenshots.py library`;
-   - run a shot that fails now and then on its own, one per process;
-   - look at the images and commit them.
-3. **Tests:** `uv run python scripts/test_all.py --perf`: everything, with the Explore benchmark
-   ([Performance](testing.md#performance)).
-4. **Try it by hand** on mock data: `uv run python scripts/dev_viewer.py --build` (builds the
-   web UI and the docs, so Help is up to date; see
-   [Quick start for developers](index.md#quick-start-for-developers)).
-
 ## How to release
 
-GitHub builds every release; you choose the version and click **Publish**. Nothing becomes
+GitHub builds every release; you choose the version and click **Publish release**. Nothing becomes
 public before that click.
 
 | Step | Who | What |
 |---|---|---|
-| 1. Write the notes | you | Every change has a line in `CHANGELOG.md` under the top heading, `## Unreleased` (or `## <version> (in development)`). If the viewer's look changed, redo the documentation's screenshots: `uv run python scripts/make_screenshots.py` (on Windows, with Chromium for Playwright), look at them, and commit them. `tests/scripts/test_screenshots.py` checks that every shot is used and every image exists. |
-| 2. Set the version | you | `uv run python scripts/bump_version.py 0.2.0` (also from `0.2.0-dev`): writes the version into every place `check_versions.py` reads (the viewer, each language's `[[version]]` files, `uv.lock`, `package-lock.json`) and heads the CHANGELOG section `## 0.2.0 (<date>)`. Refuses a lower or malformed version and a missing or empty section. `--dry-run` shows the changes only. |
-| 3. Test | you | `uv run python scripts/test_all.py --perf` (`--perf`: also the Explore benchmark, see [Performance](testing.md#performance)) |
-| 4. Tag and push | you | `git commit -am "Release 0.2.0"`, `git tag -a v0.2.0 -m "LBD 0.2.0"`, `git push --follow-tags`. The tag must be annotated (`-a`): `--follow-tags` doesn't push plain tags. |
-| 5. Build and check | GitHub | The **Release** workflow (`.github/workflows/release.yml`) starts from the tag: it checks that the tag matches the files and that the CHANGELOG has the section, runs all tests, builds `LBD.mltbx` with MATLAB, then the Windows installer, the macOS app for Apple Silicon and Intel (`scripts/build_macos.sh`), the Linux package and the Python wheels (`scripts/build_wheels.py`). Each is checked with `scripts/smoke_test_app.py --release`: the Windows installer is installed silently, checked, and uninstalled (settings must stay); the macOS app is checked, its disk image opened, and a `.lbd` file opened the way Finder does (`open -a`) before the app is quit; the Linux package is unpacked and checked; on Windows and Linux, `scripts/upgrade_test.py` installs the latest published release, the new build over it (settings, labels and Library must survive, the old program files go) and then an older-numbered build of the same installer, which must be refused; the wheels are installed on macOS with `uv tool install`, exactly as the install guide says, and checked. |
-| 6. Draft | GitHub | A **draft** release "LBD 0.2.0" with `LBD-Viewer-0.2.0-windows-x64-setup.exe`, `LBD-Viewer-0.2.0-macos-arm64.dmg` and `…-macos-x86_64.dmg`, `lbd-viewer-0.2.0-linux-x86_64.tar.gz`, `LBD.mltbx`, the two wheels `lbd-0.2.0-py3-none-any.whl` and `lbd_viewer-0.2.0-py3-none-any.whl` (the viewer with its Help and language modules, for macOS and anyone with Python), the install scripts `install.ps1`, `install.sh` and `install-macos.sh` (`packaging/`), and `SHA256SUMS` with the checksum of every file (the install scripts check against it); its text is the CHANGELOG section. Only people with write access see drafts. |
-| 7. Check | you | GitHub → **Releases** → the draft: download the installer, try it, edit the text if needed. |
-| 8. Publish | you | **Publish release**. Now it's public and marked *Latest*. |
-| 9. Documentation | GitHub | Publishing starts the **Docs** workflow (`.github/workflows/docs.yml`): it builds the documentation of the release's tag and puts it on [patrick-csliu.github.io/lbd](https://patrick-csliu.github.io/lbd/). |
+| 1. Write the notes | you | Every change has a line in `CHANGELOG.md` under the top heading, `## Unreleased` (or `## <version> (in development)`). |
+| 2. Write What's new | you | At the top of [What's new](../whats-new.md), a section for this version: at most 15 lines of what a user notices (new things they can do, changed behaviour, fixes they would have met), in the user pages' words and linking them; newest first. The full list stays the Changelog. |
+| 3. Screenshots | you | If the viewer's look changed: `uv run python scripts/make_screenshots.py` (on Windows, with Chromium for Playwright), or one shot by name (`make_screenshots.py library`); run a shot that fails now and then on its own. Look at the images and commit them. `tests/scripts/test_screenshots.py` checks that every shot is used and every image exists. |
+| 4. Set the version | you | `uv run python scripts/bump_version.py 0.2.0` (also from `0.2.0-dev`): writes the version into every place `check_versions.py` reads (the viewer, each language's `[[version]]` files, `uv.lock`, `package-lock.json`) and heads the CHANGELOG section `## 0.2.0 (<date>)`. Refuses a lower or malformed version and a missing or empty section. `--dry-run` shows the changes only. |
+| 5. Test | you | `uv run python scripts/test_all.py --perf` (`--perf`: also the Explore benchmark, see [Performance](testing.md#performance)), and try it by hand on mock data: `uv run python scripts/dev_viewer.py --build` (builds the web UI and the docs, so Help is up to date; see [Quick start for developers](index.md#quick-start-for-developers)). |
+| 6. Tag and push | you | `git commit -am "Release 0.2.0"`, `git tag -a v0.2.0 -m "LBD 0.2.0"`, `git push --follow-tags`. The tag must be annotated (`-a`): `--follow-tags` doesn't push plain tags. |
+| 7. Build and check | GitHub | The **Release** workflow (`.github/workflows/release.yml`) starts from the tag: it checks that the tag matches the files and that the CHANGELOG has the section, runs all tests, builds `LBD.mltbx` with MATLAB, then the Windows installer, the macOS app for Apple Silicon and Intel (`scripts/build_macos.sh`), the Linux package and the Python wheels (`scripts/build_wheels.py`). Each is checked with `scripts/smoke_test_app.py --release`: the Windows installer is installed silently, checked, and uninstalled (settings must stay); the macOS app is checked, its disk image opened, and a `.lbd` file opened the way Finder does (`open -a`) before the app is quit; the Linux package is unpacked and checked; on Windows and Linux, `scripts/upgrade_test.py` installs the latest published release, the new build over it (settings, labels and Library must survive, the old program files go) and then an older-numbered build of the same installer, which must be refused; the wheels are installed on macOS with `uv tool install`, exactly as the install guide says, and checked. |
+| 8. Draft | GitHub | A *draft* release "LBD 0.2.0" with `LBD-Viewer-0.2.0-windows-x64-setup.exe`, `LBD-Viewer-0.2.0-macos-arm64.dmg` and `…-macos-x86_64.dmg`, `lbd-viewer-0.2.0-linux-x86_64.tar.gz`, `LBD.mltbx`, the two wheels `lbd-0.2.0-py3-none-any.whl` and `lbd_viewer-0.2.0-py3-none-any.whl` (the viewer with its Help and language modules, for macOS and anyone with Python), the install scripts `install.ps1`, `install.sh` and `install-macos.sh` (`packaging/`, see [The install scripts](#the-install-scripts)), and `SHA256SUMS` with the checksum of every file (the install scripts check against it); its text is the CHANGELOG section. Only people with write access see drafts. |
+| 9. Check | you | GitHub → **Releases** → the draft: download the installer, try it, edit the text if needed. |
+| 10. Publish | you | **Publish release**. Now it's public and marked *Latest*. |
+| 11. Documentation | GitHub | Publishing starts the **Docs** workflow (`.github/workflows/docs.yml`): it builds the documentation of the release's tag and puts it on [patrick-csliu.github.io/lbd](https://patrick-csliu.github.io/lbd/). |
 
-**When something fails:** nothing is published. The run is red under **Actions**; the failing
-test suite and its output show as annotations on the run's page. Fix it, commit, and either move
-the tag (`git tag -f v0.2.0`, `git push -f origin v0.2.0`) or release the next version. A new
-run replaces the earlier *draft* of the same version; a *published* release is never replaced.
+### When something fails
 
-**Try it without releasing:** Actions → **Release** → **Run workflow**. It builds the version in
-the files (no tag needed; the CHANGELOG section may still be "in development") and makes a draft
-titled "LBD <version> (trial build)". Look at it, then delete the draft.
+Nothing is published. The run is red under **Actions**; the failing test suite and its output
+show as annotations on the run's page. Fix it, commit, and either move the tag
+(`git tag -f v0.2.0`, `git push -f origin v0.2.0`) or release the next version. A new run
+replaces the earlier *draft* of the same version; a *published* release is never replaced.
+
+### Trying it without releasing
+
+**Actions** → **Release** → **Run workflow** builds the version in the files (no tag needed; the
+CHANGELOG section may still be "in development") and makes a draft titled "LBD <version> (trial
+build)". Look at it, then delete the draft.
 
 ## Versions
 
@@ -81,7 +77,9 @@ source checkout asks git. Versions are always compared without the commit. Files
 development build say `python lbd 1.2.0.dev0`. Where only numbers are allowed (the MATLAB toolbox,
 the Windows and macOS file versions), a development build is labelled `1.2.0`.
 
-**Naming the coming version.** Between releases nothing says what the next number will be. A text
+### Naming the coming version
+
+Between releases nothing says what the next number will be. A text
 that must name it ("files written before LBD … have no labels") says `{next version}` instead (in
 the docs, the spec, the viewer or a language module); `bump_version.py` writes the number in when it
 releases, and `check_versions.py` refuses a release version that still has one.
@@ -101,13 +99,13 @@ The same build steps as on GitHub, for trying a change to the packaging. For som
 to build a release for themselves instead of using its installer, the short version is
 [Build LBD yourself](build-yourself.md).
 
-1. **Check the versions.** `uv run python scripts/check_versions.py` prints the version, or
+1. Check the versions: `uv run python scripts/check_versions.py` prints the version, or
    fails and lists the places that differ: the viewer (`viewer/pyproject.toml`,
    `viewer/src/lbd_viewer/__init__.py`, `viewer/web/package.json`), the lock files (`uv.lock`,
    `viewer/web/package-lock.json`), and the files under `[[version]]` in each language's
    `language.toml`.
-2. **Run** `uv run python scripts/test_all.py`.
-3. **Windows**, on Windows with Inno Setup 6:
+2. Run `uv run python scripts/test_all.py`.
+3. Windows, on Windows with Inno Setup 6:
    ```powershell
    powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1
    ```
@@ -118,13 +116,13 @@ to build a release for themselves instead of using its installer, the short vers
    - `-Prebuilt matlab=<dir>`: use the files in `<dir>` (e.g. an `LBD.mltbx` built elsewhere)
      instead of running that language's build step;
    - `-SkipInstaller`: the app folder only.
-4. **Linux**, on Linux or WSL2 with uv and Node.js:
+4. Linux, on Linux or WSL2 with uv and Node.js:
    ```bash
    sh scripts/build_linux.sh [OUTDIR]
    ```
    `LBD_PREBUILT="matlab=<dir>"` does what `-Prebuilt` does on Windows.
    This produces `~/.cache/lbd-build/lbd-viewer-<version>-linux-<arch>.tar.gz`.
-5. **macOS**, on a Mac with uv and Node.js:
+5. macOS, on a Mac with uv and Node.js:
    ```bash
    sh scripts/build_macos.sh [OUTDIR]
    ```
@@ -160,7 +158,7 @@ The spec and a README go into `<app>/sdk/` itself.
 The Windows installer (`packaging/windows/LBDViewer.iss`):
 - installs per user with no admin rights;
 - registers `.lbd` under `HKCU\Software\Classes`;
-- keeps a fixed `AppId` so upgrades replace older versions. **Never change it.**
+- keeps a fixed `AppId` so upgrades replace older versions; *never change it*;
 - doesn't ask "folder exists, install anyway?" (`DirExistsWarning=no`): the folder is its own;
 - removes the whole install folder on uninstall, so no empty folder is left behind;
 - asks when an uninstall starts (step `usUninstall`, before anything is removed) whether to
@@ -169,13 +167,30 @@ The Windows installer (`packaging/windows/LBDViewer.iss`):
   delete), and a silent uninstall keeps them;
 - shows a note after installing if Arial, the default style's font, is missing.
 
-The Linux `install.sh` checks for Arial too and offers to install it with the system's core
+The Linux package's own `install.sh` checks for Arial too and offers to install it with the system's core
 fonts package (`--no-fonts` skips this); `uninstall.sh` asks about the settings like Windows.
 
 The Linux scripts are in `packaging/linux/`: `install.sh`, `uninstall.sh`, the `.desktop` entry
 and the MIME type definition. The MIME type is defined by the `*.lbd` file pattern, so `.lbd`
 files are recognized even though they are HDF5 inside.
 
-Packaging gotcha: matplotlib picks its output backends by name at save time, so
+### Hidden imports
+
+matplotlib picks its output backends by name at save time, so
 `packaging/lbd-view.spec` lists `backend_svg`/`backend_pdf`/`backend_agg` as hidden imports.
 Without them, the frozen app can't render.
+
+## The install scripts
+
+The one-line installers `install.ps1` (Windows), `install.sh` (Linux) and `install-macos.sh`
+(in `packaging/`, attached to each release) download the latest release's package and
+`SHA256SUMS`, check the package's checksum, and install it: the Windows setup program silently,
+the Linux package's own `install.sh`, the macOS app copied to `/Applications`. The download is
+deleted afterwards, also when something fails. Three environment variables are for their tests
+(`tests/packaging/test_packaging.py`), not for users:
+
+| Variable | Does |
+|---|---|
+| `LBD_RELEASE_BASE` | replaces the release's address: a URL, or a local folder holding `SHA256SUMS` and the package |
+| `LBD_INSTALL_CHECK_ONLY` | `1`: stops after the checksum check, installing nothing |
+| `LBD_APPLICATIONS` | `install-macos.sh` only: the folder to install into instead of `/Applications` |

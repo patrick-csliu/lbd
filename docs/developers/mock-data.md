@@ -5,7 +5,7 @@ search:
 ---
 # Mock data
 
-Made-up `.lbd` files to try LBD Viewer with, and to test it: a Library of hundreds of files with
+For working on LBD itself: made-up `.lbd` files to try LBD Viewer with, and to test it: a Library of hundreds of files with
 labels, files for Explore's panels, large files, a measurement being written. Every generator uses a fixed
 random seed, so it makes the same files every time.
 
@@ -30,7 +30,9 @@ Options: `--files N` (the Library's size), `--no-labels`, `--many-labels` (long 
 `--small` (the panel files with few points, and no `Large/`: quick), `--live` and `--live-seconds S`,
 and `--healthy` (below).
 
-**Healthy data to play around with.** The mock data is made for testing, so it holds files and labels
+### Healthy data to play around with
+
+The mock data is made for testing, so it holds files and labels
 that are broken or in conflict on purpose (listed below). `--healthy` leaves all of them out: no damaged
 file, no copies or copies in conflict, no files without an id, no missing file, no sync conflict copy of
 a labels file, and with `--live` no measurement that stopped before finishing. The labels, the examples,
@@ -74,7 +76,7 @@ It also makes the cases labels must survive:
 The label vocabulary is at the top of `viewer/tests/mock_library.py`: change `LABEL_*` or `KEPT`
 to try other names.
 
-**Long lists:** `--many-labels` (`make_mock_data.py`, `dev_viewer.py`, `mock_library.py`) uses a
+Long lists: `--many-labels` (`make_mock_data.py`, `dev_viewer.py`, `mock_library.py`) uses a
 large vocabulary instead (`many_labels()`): 300 users in 4 labs and 20 teams, 800 tags (some
 nested 4 deep), 60 projects, and a few names over 80 characters. Every label is kept in the open
 folder, so the lists are long even where few files have them. The tests use it through the
