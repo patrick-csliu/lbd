@@ -33,6 +33,12 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   go into the mock data's own config folder, so with `LBD_CONFIG_DIR` pointed at it the Styles
   page's **Files using it…** and **Update files saved with it** show them. `--healthy` leaves out
   the four that warn.
+- **Mock data: looks on the files it has.** About 40 files of the mock Library, Panels and Examples
+  get a saved view, a style and annotations, written with `lbd.set_plot` as a script would: every
+  plot type (with complex views, a right-hand axis, log axes, slices and a value as the horizontal
+  axis), styles set each of the three ways the Figure page offers, and marks and matplotlib calls.
+  Each file says in its metadata `mock.style` and `mock.view` what look it should show and how it
+  was made (`viewer/tests/mock_looks.py`).
 
 **Docs** (plan 25)
 
