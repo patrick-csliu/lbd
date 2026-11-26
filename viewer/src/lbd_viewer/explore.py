@@ -1794,7 +1794,8 @@ class ExploreSession:
             if v is None:
                 continue
             label, unit = v.label or name, v.unit or ""
-            if str(getattr(v, "dtype", "")).startswith("complex") and self.spec.get("complex"):
+            # (a plot type's own complex modes, such as a matrix's Re and Im blocks, keep the label)
+            if str(getattr(v, "dtype", "")).startswith("complex") and self.spec.get("complex") in rnd.COMPLEX_MODES:
                 _, label, unit = rnd.apply_complex(np.array([1 + 1j]), label, unit, self.spec["complex"])
             out.append(f"{label} ({unit})" if unit else label)
         return out

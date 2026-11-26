@@ -100,3 +100,7 @@ def test_the_data_is_named_as_the_plot_names_it(client, data_dir):
     assert o["data_labels"] == ["|S21| (dB)"]
     r = client.post(f"/api/explore/{o['session']}/spec", json={"spec": {"complex": "phase_deg"}})
     assert r.json()["data_labels"] == ["arg S21 (°)"]
+    # a plot type's own complex mode (a matrix's Re and Im): the label as stored, never a refusal
+    r = client.post(f"/api/explore/{o['session']}/spec", json={"spec": {"kind": "matrix", "complex": "re_im"}})
+    assert r.status_code == 200, r.text
+    assert r.json()["spec"]["complex"] == "re_im" and r.json()["data_labels"] == ["S21"]
