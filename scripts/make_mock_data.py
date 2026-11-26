@@ -25,6 +25,13 @@ FOLDER gets:
 - `Live/` (--live): a measurement being written slowly (viewer/tests/mock_live.py, in the
   background; it prints how to stop it) and one that stopped before finishing (mock_live.py
   --stopped).
+- `Broken/` (not with --healthy): every kind of failed or odd file LBD knows, each with what LBD
+  should do with it (viewer/tests/mock_broken.py; plan 27).
+- Saved views, styles and annotations on some of the files above (mock_looks.py), and every
+  combination of a saved style's name and base (mock_styles.py), with the presets they name in
+  `_config/` (--config): never the user's own settings.
+- `MOCK-INDEX.md`: every special file, what it tests and what LBD should do (mock_index.py). A
+  readable special file also says it in its title, description and metadata `mock`.
 
 With --healthy, nothing is broken or in conflict, to show the tool or play around with it: no damaged
 file, no copies or copies in conflict, no files without an id, no missing file, no sync conflict copy
@@ -50,17 +57,31 @@ sys.path.insert(0, str(REPO / "viewer" / "tests"))   # the mock modules, which t
 
 def make(folder: Path, files: int = 300, with_labels: bool = True, small: bool = False,
          live: bool = False, live_seconds: int = 600, many_labels: bool = False,
-         healthy: bool = False) -> Dict[str, object]:
+         healthy: bool = False, broken_only: bool = False, config: Optional[Path] = None) -> Dict[str, object]:
     """Write the mock data into `folder` (empty or new). Returns what was made: the open folders
-    to add to the viewer, counts, and the live writer's process (or None). `healthy`: none of the
-    broken or problem cases (18.5)."""
+    to add to the viewer, counts, the special files' rows (`cases`), and the live writer's process
+    (or None). `healthy`: none of the broken or problem cases (18.5). `broken_only`: only Broken/,
+    quickly (plan 27). `config`: where the presets the mock files name are written (default
+    FOLDER/_config; point LBD_CONFIG_DIR at it to see them on the Styles page)."""
+    import mock_broken
+    import mock_index
     import mock_library
+    import mock_looks
+    import mock_styles
     import mock_values
 
     folder = Path(folder)
     if folder.exists() and any(folder.iterdir()):
         raise SystemExit(f"{folder} isn't empty: give an empty or new folder (the mock data is written into it)")
+    if healthy and broken_only:
+        raise SystemExit("--healthy and --broken-only exclude each other: --healthy leaves Broken/ out")
     folder.mkdir(parents=True, exist_ok=True)
+    config = Path(config) if config is not None else folder / "_config"
+    if broken_only:
+        cases = mock_broken.write_all(folder)
+        mock_index.write(folder, cases)
+        return {"roots": [str(folder)], "library": {}, "special": {}, "panels": 0, "large": 0, "writer": None,
+                "healthy": False, "cases": cases, "config": str(config)}
     library = folder / "Lab library"
     written = mock_library.write_library(library, files, healthy=healthy)
     special = (mock_library.add_labels(library, keep_in=folder, many=many_labels, healthy=healthy)
@@ -71,6 +92,11 @@ def make(folder: Path, files: int = 300, with_labels: bool = True, small: bool =
         import mock_large
         large = mock_large.write_all(folder / "Large")
     _write_examples(folder / "Examples")
+    # plan 27: the special files, each with its row (what it tests, what LBD should do)
+    cases = [] if healthy else mock_broken.write_all(folder)
+    cases += mock_looks.apply(folder)
+    cases += mock_styles.write_all(folder, config, healthy=healthy)
+    mock_index.write(folder, cases)
     writer: Optional[subprocess.Popen] = None
     if live:
         (folder / "Live").mkdir()
@@ -78,7 +104,8 @@ def make(folder: Path, files: int = 300, with_labels: bool = True, small: bool =
                                    "--seconds", str(live_seconds), *([] if healthy else ["--stopped"])],
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return {"roots": [str(folder)], "library": {k: len(v) for k, v in written.items()}, "special": special,
-            "panels": len(panels), "large": len(large), "writer": writer, "healthy": healthy}
+            "panels": len(panels), "large": len(large), "writer": writer, "healthy": healthy,
+            "cases": cases, "config": str(config)}
 
 
 def _write_examples(out: Path) -> None:
@@ -96,6 +123,8 @@ def _write_examples(out: Path) -> None:
 
 def report(folder: Path, made: Dict[str, object]) -> List[str]:
     lines = [f"Mock data in {folder}:"]
+    if made.get("cases"):
+        lines.append(f"  {len(made['cases'])} special files, each listed in MOCK-INDEX.md with what it tests")
     for where, n in made["library"].items():                                   # type: ignore[union-attr]
         lines.append(f"  Lab library/{where}: {n} files")
     if made["special"]:
@@ -108,6 +137,7 @@ def report(folder: Path, made: Dict[str, object]) -> List[str]:
     if made["writer"] is not None:
         lines.append(f"  Live: a measurement being written (process {made['writer'].pid}; it stops by itself, "  # type: ignore[union-attr]
                      "or stop it with Ctrl+C here / kill that process)")
+    lines.append(f"  presets the mock files name: {made.get('config')} (LBD_CONFIG_DIR to see them on the Styles page)")
     lines.append("Open it in a test viewer:")
     lines.append(f'  uv run python scripts/dev_viewer.py "{folder}"')
     return lines
@@ -126,8 +156,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--healthy", action="store_true",
                     help="only healthy files, to play around with: no damaged file, copies, conflicts, files "
                          "without an id, missing file or stopped measurement")
+    ap.add_argument("--broken-only", action="store_true", help="only Broken/: every kind of failed or odd file (quick)")
+    ap.add_argument("--config", type=Path, help="where the presets the mock files name go (default FOLDER/_config)")
     a = ap.parse_args(argv)
-    made = make(a.folder, a.files, not a.no_labels, a.small, a.live, a.live_seconds, a.many_labels, a.healthy)
+    made = make(a.folder, a.files, not a.no_labels, a.small, a.live, a.live_seconds, a.many_labels, a.healthy,
+                a.broken_only, a.config)
     print("\n".join(report(a.folder, made)))
     return 0
 
