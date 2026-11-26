@@ -53,6 +53,9 @@ export function giveFocusBack(chain: HTMLElement[]): void {
   }
 }
 
+/** The opener of an overlay closing in this commit (until its give-back runs). */
+let handedOn: HTMLElement[] | null = null;
+
 /** While `open`: remember what had the focus when the overlay (`ref`) opened, and give it the
  * focus back when the overlay closes, if the focus was in the overlay or nowhere (not when you
  * clicked something else meanwhile). Used by menus, floating windows, dialogs and drawers. */
@@ -61,12 +64,17 @@ export function useFocusReturn(ref: RefObject<HTMLElement | null>, open = true):
   useLayoutEffect(() => {
     if (!open) return;
     const box = ref.current;
-    const opener = focusNow().filter((el) => !box?.contains(el));
+    // a menu's choice that opens a dialog: the menu is gone (the focus nowhere) and gives its
+    // opener on to the dialog, so closing the dialog goes back to what opened the menu
+    const nowhere = !document.activeElement || document.activeElement === document.body;
+    const opener = (nowhere && handedOn ? handedOn : focusNow()).filter((el) => !box?.contains(el));
     const now0 = ++opens.current;
     return () => {
+      handedOn = opener;
       // after React's commit: React puts the focus back where it was before a commit, which would
       // undo a focus given here while the overlay (a drawer) stays in the page
       queueMicrotask(() => {
+        if (handedOn === opener) handedOn = null;
         if (opens.current !== now0) return;    // opened again (React's development double run)
         const now = document.activeElement;
         if (now && now !== document.body && !box?.contains(now)) return;     // you went elsewhere
