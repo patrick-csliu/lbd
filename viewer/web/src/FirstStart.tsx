@@ -158,8 +158,9 @@ export function FirstStart({ state, onSettings }: { state: AppState; onSettings:
             </fieldset>
           ))}
           <p className="muted small">
-            In the cloud, with files kept online only: LBD doesn't read each file's details (that would download every file);
-            the Library lists names, sizes and dates. Settings → Library can change it later.
+            In the cloud, with files kept online only: LBD then doesn't read the details of any file, in every folder (one
+            setting for all folders; reading them would download every file); the Library lists names, sizes and dates.
+            Settings → Library → Read each file's details can change it later.
           </p>
           <p className="muted small first-start-sync">
             Use a sync tool that keeps both copies (Synology Drive, OneDrive, Dropbox, Syncthing); one that keeps only the newest can

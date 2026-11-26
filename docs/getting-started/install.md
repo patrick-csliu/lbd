@@ -214,9 +214,10 @@ answered (closing the page asks again next time); each can be changed later in S
 1. **Your data folders**: the Library lists the data files in them. Add at least one, for example
    the folder of the file you want to look at; more can be added later.
 2. **Where each folder is kept**: on this computer only; synced with other computers by a sync tool
-   (Synology Drive, OneDrive, Dropbox, …); or in the cloud with files kept online only. For a
-   folder kept online only, LBD doesn't read each file's details (that would download every
-   file); the Library lists names, sizes and dates (Settings → Library → Read each file's details).
+   (Synology Drive, OneDrive, Dropbox, …); or in the cloud with files kept online only. When a
+   folder is kept online only, LBD doesn't read the details of any file, in every folder (it is one
+   setting for all folders; reading them would download every file); the Library lists names,
+   sizes and dates (Settings → Library → Read each file's details).
 3. **For a synced folder: how LBD edits data files** (labels, saved views, ids): *in place* (fast,
    small, but a write cut half-way can damage the file) or *copy and swap* (a complete copy each
    time, safe against a power cut, but a sync tool sends the whole file). Settings → Library → Edit

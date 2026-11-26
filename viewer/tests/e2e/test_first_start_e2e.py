@@ -66,6 +66,8 @@ def test_a_folder_kept_online_only_turns_reading_off(viewer, cfg, context):
     dialog.get_by_role("button", name="Next").click()
     for box in dialog.get_by_role("radio", name="In the cloud, files kept online only").all():
         box.check()
+    # one setting for all folders: the words say so (F-1704)
+    expect(dialog).to_contain_text("doesn't read the details of any file, in every folder (one setting for all folders")
     dialog.get_by_role("button", name="Next").click()                  # no synced folder: no edit question
     # previews of every file would read (download) every file: not offered, the next one chosen
     expect(dialog.get_by_role("radio", name="Every file (in the background)")).to_be_disabled()

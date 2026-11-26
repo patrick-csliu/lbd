@@ -760,6 +760,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **Stepping through a long list with ↓, the selected file's picture comes next**: it waited
   behind every file selected on the way (about 7 s with 20 000 files); those now wait as rows near
   the selection.
+- **The first start says that "online only" turns details off for every folder**: Read each
+  file's details is one setting for all folders; the words promised it for that folder only.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 
