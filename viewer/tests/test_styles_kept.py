@@ -118,6 +118,16 @@ def test_duplicate_with_the_page_s_unsaved_changes_keeps_them_and_the_kept_part(
     assert get(client, "newer")["resolved"]["figure"]["width_mm"] == 90       # the original unchanged
 
 
+def test_a_fixed_scale_needs_a_value_name(client):
+    """F-1708: PUT of quantities {"": …} was saved: a fixed scale that can never match."""
+    for url, body in (("/api/styles/paper", {"preset": {"quantities": {"": {"vmin": 0}}}}),
+                      ("/api/styles/default/duplicate", {"name": "copy", "preset": {"quantities": {" ": {"vmin": 0}}}})):
+        r = client.request("PUT" if "duplicate" not in url else "POST", url, json=body)
+        assert r.status_code == 400, r.text
+        assert "a fixed scale needs a value name" in r.json()["detail"]
+    assert "paper" not in [s["name"] for s in client.get("/api/styles").json()]
+
+
 def test_duplicate_refusals(client, newer):
     assert client.post("/api/styles/nope/duplicate", json={"name": "x"}).status_code == 404
     assert client.post("/api/styles/newer/duplicate", json={"name": "NEWER"}).status_code == 409

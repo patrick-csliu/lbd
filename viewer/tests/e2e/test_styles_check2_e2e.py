@@ -160,6 +160,32 @@ def test_a_preset_name_with_a_slash_gets_the_rule(cfg, viewer, new_page):
     expect(page.locator(".toast.error")).to_have_count(0)
 
 
+def test_the_preset_json_window_holds_only_settings(cfg, viewer, new_page):
+    """F-1708: the window showed "lbd_style": 3; Apply of {} marked the preset changed; an empty
+    fixed-scale name was taken."""
+    from pageui import type_json
+
+    cfg.save_preset("empty", {})
+    page = new_page()
+    open_styles(page, "empty")
+    page.get_by_role("button", name="Edit as JSON…").click()
+    w = page.locator(".floating")
+    expect(w.locator(".cm-content")).to_have_text("{}")
+    type_json(w, "{}")
+    w.get_by_role("button", name="Apply").click()
+    expect(page.get_by_role("button", name="Save", exact=True)).to_be_disabled()
+    type_json(w, '{"quantities": {"": {"vmin": 0}}}')
+    w.get_by_role("button", name="Apply").click()
+    expect(w).to_contain_text("a fixed scale needs a value name")
+    expect(page.get_by_role("button", name="Save", exact=True)).to_be_disabled()
+    type_json(w, '{"description": "set by JSON"}')
+    w.get_by_role("button", name="Apply").click()
+    page.get_by_role("button", name="Save", exact=True).click()
+    expect(page.get_by_role("button", name="Save", exact=True)).to_be_disabled()
+    assert cfg.preset("empty")["description"] == "set by JSON"
+    assert json.loads((cfg.store.dir / "empty.lbd.json").read_text(encoding="utf-8"))["lbd_style"] == 3
+
+
 def rename_in_another_page(cfg, new_page):
     """Page b shows "lab" with an unsaved description; page a renames "lab" to "group"."""
     cfg.save_preset("lab", {"figure": {"width_mm": 90}})

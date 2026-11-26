@@ -2397,10 +2397,18 @@ def create_app(state: AppState) -> FastAPI:
                     out[k] = rest
         return out
 
+    def _check_quantity_names(preset: Any) -> None:
+        """A fixed scale keyed by an empty name never matches a value: refused on save (F-1708)."""
+        q = preset.get("quantities") if isinstance(preset, dict) else None
+        if isinstance(q, dict) and any(not str(k).strip() for k in q):
+            raise HTTPException(400, "quantities: a fixed scale needs a value name (a value's name, "
+                                     "'<value name>.<complex mode>' or its label)")
+
     @app.put("/api/styles/{name}")
     def put_style(name: str, body: PresetBody):
         from lbd.plot.presets import StyleConflict
 
+        _check_quantity_names(body.preset)
         # both checked under the store's lock (plan 23, F-708): of two saves from one copy, one wins
         try:
             cfg.store.save(name, body.preset, if_version=body.if_version, new=body.new)
@@ -2453,6 +2461,7 @@ def create_app(state: AppState) -> FastAPI:
         form = body.get("preset")
         if form is not None and not isinstance(form, dict):
             raise HTTPException(400, "preset must be a JSON object { … }")
+        _check_quantity_names(form)
         kept = cfg.store.kept(name)
         if form is None:
             data = cfg.preset(name)

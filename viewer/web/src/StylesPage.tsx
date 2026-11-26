@@ -33,7 +33,14 @@ interface Props {
   leaveGuard?: MutableRefObject<((go: () => void) => boolean) | null>;
 }
 
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** A preset's settings without what is about the file, not a setting: `lbd_style` and `name`
+ * (F-1708: the JSON window showed them, and {} and {"lbd_style": 3} counted as a change). */
+function settingsOnly(p: JsonObject | null): JsonObject | null {
+  if (!p) return p;
+  const { lbd_style: _v, name: _n, ...rest } = p;
+  return rest;
+}
+const same = (a: JsonObject | null, b: JsonObject | null) => JSON.stringify(settingsOnly(a)) === JSON.stringify(settingsOnly(b));
 
 /** File names Windows reserves (also with an extension): no preset may be called that. */
 const RESERVED = new Set(["con", "prn", "aux", "nul", ...[1, 2, 3, 4, 5, 6, 7, 8, 9].flatMap((i) => [`com${i}`, `lpt${i}`])]);
@@ -786,12 +793,16 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
           id="preset-json"
           title={`Style "${selected}"`}
           holds="style"
-          value={working}
+          value={settingsOnly(working)}
           check={(v) => {
             if (typeof v !== "object" || v === null || Array.isArray(v)) return Promise.reject(new Error("The style must be a JSON object { … }"));
+            const q = (v as JsonObject).quantities;
+            if (q && typeof q === "object" && !Array.isArray(q) && Object.keys(q).some((k) => !k.trim()))
+              return Promise.reject(new Error("quantities: a fixed scale needs a value name (a value's name, '<value name>.<complex mode>' or its label)"));
             return api.checkStyle(v as JsonObject);
           }}
-          onApply={(v) => setWorking(v as JsonObject)}
+          // the style format's version goes back in; the preset's name is its file's
+          onApply={(v) => setWorking({ ...(working.lbd_style !== undefined ? { lbd_style: working.lbd_style } : {}), ...settingsOnly(v as JsonObject) })}
           onClose={() => setJson(false)}
           hint="The settings that differ from LBD's built-in values. Ctrl+Space suggests."
         />

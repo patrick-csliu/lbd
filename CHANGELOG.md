@@ -414,6 +414,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **A preset name with "/" gets the name rule** (Styles page, + New, Duplicate, Rename, Import):
   the name question says what a name may hold and stays open, as for other names a preset can't
   have; the server answers such a name with the rule too. Before: a red "Method Not Allowed".
+- **The preset's Edit as JSON… holds only its settings** (Styles page): `lbd_style` is no longer
+  shown (LBD puts it back on Apply), a preset with nothing set shows `{}`, and Apply of an
+  unchanged text no longer turns Save on. A fixed scale with an empty name is refused ("a fixed
+  scale needs a value name"), also on save over HTTP.
 
 **Language modules: fixes** (plan 26)
 

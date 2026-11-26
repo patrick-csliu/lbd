@@ -64,7 +64,7 @@ and the settings scroll under it.
 | Delete | **Delete** removes one of your presets. Files saved with it keep their look (they carry it); files from older versions that only name it use the default instead. For built-in presets the button is **Reset** and restores the original settings. |
 | Export | **Export .lbd.json** downloads the preset as a [style file](../styles/files-and-export.md#style-files) (the saved version, complete). **Export .mplstyle** downloads matplotlib's own format, for people without LBD; see [matplotlib export](../styles/files-and-export.md#matplotlib-mplstyle-export). |
 | Import | **Import…** next to **+ New**: pick a `.lbd.json` file and give it a name. |
-| Edit as JSON | **Edit as JSON…** opens the preset's settings (only those that differ from the built-in values) in a [JSON window](plotting.md#json-windows), checked when you apply. |
+| Edit as JSON | **Edit as JSON…** opens the preset's settings (only those that differ from the built-in values) in a [JSON window](plotting.md#json-windows), checked when you apply. The style format's version (`lbd_style`) and the preset's name are not in it: LBD keeps them. A fixed scale needs a value name. |
 
 Preset names may contain letters, digits, spaces, `_`, `.` and `-`. Presets are shared with
 Python: `lbd.plot.load_style("name")` uses exactly the same settings.
