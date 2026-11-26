@@ -183,9 +183,9 @@ style for a file. For plotting, pass the preset's name as `style=`.
 
 ## Errors and warnings
 
-**Errors** stop the call: something can't be done as asked. Both are `ValueError`s.
+*Errors* stop the call: something can't be done as asked. Both are `ValueError`s.
 
-**Warnings** mean the call worked, but something was ignored or adjusted; read them, they
+*Warnings* mean the call worked, but something was ignored or adjusted; read them, they
 usually point at a typo or a setting that doesn't apply. All are `lbd.LBDWarning`s. To silence
 one kind on purpose:
 

@@ -61,7 +61,7 @@ for _p in (REPO / "scripts", REPO / "languages" / "python" / "src", REPO / "view
 
 # Plan 25: the other lanes are rewriting the docs, so coverage gaps are printed but don't fail
 # yet. The main session sets this to True once every lane is merged.
-COVERAGE_FAILS = False
+COVERAGE_FAILS = True    # plan 25: on since every lane is merged (2026-11-26)
 
 WORDS_PER_SCREEN = 350
 HTTP_PAGES = ("developers/http-api",)      # developers/http-api.md, or one page per area under it
@@ -219,7 +219,8 @@ class Docs:
         n = _norm(needle)
         if not n:
             return []
-        pat = re.compile(r"(?<![\w.])" + re.escape(n) + r"(?![\w])") if word else None
+        # a whole word, also after a dot: `w.abort` documents a method `abort`
+        pat = re.compile(r"(?<!\w)" + re.escape(n) + r"(?!\w)") if word else None
         hits = []
         for page, text in self.norm.items():
             if within and not page.startswith(tuple(within)):
@@ -582,11 +583,18 @@ _ROUTE_CODE = re.compile(r'@app\.(get|post|put|delete|patch)\(\s*"([^"]+)"')
 _ROUTE_DOC = re.compile(r"`((?:GET|POST|PUT|DELETE|PATCH)(?:\s*/\s*(?:GET|POST|PUT|DELETE|PATCH))*) (/[^` ]*)`")
 
 
+# @app.api_route("/x", methods=["GET", "PUT"]): one route for several methods
+_ROUTE_MANY = re.compile(r'@app\.api_route\(\s*"([^"]+)"\s*,\s*methods=\[([^\]]+)\]')
+# app.mount("/docs", ...): every page under it, written on a page as `GET /docs/<page>`
+_MOUNT = re.compile(r'app\.mount\(\s*"([^"]+)"')
+
+
 def _route(path: str) -> str:
-    """`/api/x/{name}` and `/api/x/{}` are one route; `/docs/...` on a page and `/docs/{p:path}`
-    in the code are the route `/docs` and everything under it."""
-    path = re.sub(r"/\.\.\.$|\.\.\.$|/\{\w+:path\}$", "", path.split("?")[0]) or "/"
-    return re.sub(r"\{[^}]+\}", "{}", path)
+    """`/api/x/{name}`, `/api/x/{rest:path}`, `/api/x/<name>`, `/api/x/...` and `/api/x/{}` are one
+    route: a path parameter, whatever it is called or however a page writes it."""
+    path = path.split("?")[0] or "/"
+    path = re.sub(r"/\.\.\.$", "/{}", path)
+    return re.sub(r"\{[^}]+\}|<[^>]+>", "{}", path)
 
 
 def route_items(docs: Docs, server_text: Optional[str] = None) -> Tuple[List[Item], List[Item]]:
@@ -594,6 +602,9 @@ def route_items(docs: Docs, server_text: Optional[str] = None) -> Tuple[List[Ite
     if server_text is None:
         server_text = (REPO / "viewer/src/lbd_viewer/server.py").read_text("utf-8")
     code = {(m.upper(), _route(p)) for m, p in _ROUTE_CODE.findall(server_text)}
+    code |= {(m.strip().strip("\"'").upper(), _route(p)) for p, ms in _ROUTE_MANY.findall(server_text)
+             for m in ms.split(",")}
+    code |= {("GET", _route(p + "/{page}")) for p in _MOUNT.findall(server_text) if p != "/"}  # "/": the UI's own files
     if not code:
         raise RuntimeError("server.py: no @app.<method>(...) routes found")
     pages = [p for p in docs.raw if p.startswith(HTTP_PAGES)]

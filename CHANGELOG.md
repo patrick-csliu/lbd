@@ -9,6 +9,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 **Docs** (plan 25)
 
+- **Docs: every part merged; the docs check fails on what isn't documented.** Every style field,
+  plot setting, public function of each language, `lbd-view` flag, setting, `LBD_*` variable and HTTP
+  route is named on a page (test-only variables and an internal MATLAB method are on its allow-list,
+  each with its reason); the old pages that moved are gone, their addresses sent on.
 - **Docs: a new order, by what you do.** Getting started holds About these docs, First start, LBD
   for a lab, a Glossary, What's new and Troubleshooting; the viewer pages follow the viewer (Library,
   Explore, Figure, Styles, Settings) under the names it shows; one **Your programs** part for every

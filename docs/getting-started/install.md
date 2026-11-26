@@ -4,9 +4,6 @@ Install LBD Viewer, the app that finds, explores and plots your data files, in a
 It brings its own Python and needs no other software. The modules that let your own programs
 write `.lbd` files are installed separately, next: [Language modules](language-modules.md).
 
-<!-- Old addresses of sections that moved to Language modules (scripts/redirects/a.yml sends them on). -->
-<span id="language-modules"></span><span id="python"></span><span id="matlab"></span><span id="julia"></span>
-
 ## LBD Viewer: one command
 
 The quickest way to install or upgrade the viewer gets the latest release from GitHub:

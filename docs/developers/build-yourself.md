@@ -97,4 +97,4 @@ language modules. It isn't byte-for-byte the same file, so its checksum differs 
 the release's `SHA256SUMS`: build tools put dates and paths into the files, and the versions of
 the build tools on your computer can differ from those on GitHub. Without MATLAB, the MATLAB
 module is the `+lbd` source folder instead of `LBD.mltbx`
-([Install](../getting-started/install.md#matlab)).
+([Install](../getting-started/language-modules.md#matlab)).

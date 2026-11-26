@@ -18,12 +18,23 @@
 [allow.settings]
 
 [allow.env]
+"LBD_CRASH_AT" = "tests only: the file-safety tests tell a child process where to stop"
+"LBD_DOC_BLOCKS" = "tests only: check_doc_examples.py hands the blocks to each language's runner"
+"LBD_E2E_SHOTS" = "tests only: a browser test keeps its screenshots for a person to look at"
+"LBD_FOLDER" = "tests only: the one-computer race tests pass their folder to a child process"
+"LBD_KIND" = "tests only: the one-computer race tests pass the race's kind to a child process"
+"LBD_TEST_CHANGE" = "tests only: the crash scenarios tell a child process what to change"
+"LBD_TEST_COPY" = "tests only: the crash scenarios tell a child process where to copy"
+"LBD_TEST_MODE" = "tests only: the race tests tell a child process how to open the file"
+"LBD_TEST_TAG" = "tests only: the race tests tell a child process which tag to write"
+"LBD_TOGETHER" = "tests only: a race test's own folder"
 
 [allow.routes]
 
 [allow.python]
 
 [allow.matlab]
+"LazySource.run" = "internal: reads a part of a large file for lbd.open; not called by users (Hidden in spirit, public only so OnDisk can call it)"
 
 [allow.julia]
 

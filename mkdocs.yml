@@ -21,18 +21,6 @@ extra:
 extra_css:
   - assets/extra.css
 
-# Plan 25: pages whose content is moving to the pages in the nav; each lane deletes its own once
-# its content has moved (the main session removes these lines when every lane is merged).
-not_in_nav: |
-  /matlab.md
-  /julia.md
-  /python/files.md
-  /python/which-function.md
-  /viewer/folders-and-files.md
-  /viewer/images-and-style-files.md
-  /viewer/troubleshooting.md
-  /styles/examples.md
-
 hooks:
   - scripts/mkdocs_hooks.py
 
