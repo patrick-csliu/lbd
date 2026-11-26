@@ -209,6 +209,9 @@ def test_the_page_does_not_grow_while_an_editor_is_open(viewer, new_page):
         c.press("Control+Space")
         tip = page.locator(".cm-tooltip-autocomplete")
         expect(tip).to_be_visible()
+        # CodeMirror draws the list off screen (top −10000) and places it on its next frame
+        page.wait_for_function("() => { const t = document.querySelector('.cm-tooltip-autocomplete');"
+                               " return t && t.getBoundingClientRect().top >= 0; }")
         b = tip.bounding_box()
         assert b["height"] > 10 and b["y"] >= 0 and b["y"] + b["height"] <= height
         assert page.evaluate("document.documentElement.scrollHeight") == height
