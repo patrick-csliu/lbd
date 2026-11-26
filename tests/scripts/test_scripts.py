@@ -647,7 +647,7 @@ def test_old_docs_addresses_are_sent_on(hooks, tmp_path, monkeypatch, caplog):
     (site / "old.html").unlink()
     hooks.on_post_build({"site_dir": str(site)})
     stub = (site / "old.html").read_text(encoding="utf-8")
-    assert '{"here": "new/page.html#here"}' in stub and 'location.replace("keep.html"+location.hash)' in stub
+    assert '{"here": "new/page.html#here"}' in stub and 'location.replace(m[a]||("keep.html"+location.hash))' in stub
     assert not caplog.records
     (site / "old.html").unlink()
     (tables / "a.yml").write_text("pages:\n  old.html: new/page.html\n"

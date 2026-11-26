@@ -126,7 +126,7 @@ nav:
       - About these docs: getting-started/about-these-docs.md
       - How LBD works: getting-started/how-it-works.md
       - Install: getting-started/install.md
-      - Language modules: getting-started/language-modules.md
+      - Install a language module: getting-started/language-modules.md
       - First start: getting-started/first-start.md
       - Quick start: getting-started/quickstart.md
       - Several computers: getting-started/several-computers.md
@@ -177,8 +177,8 @@ nav:
           - "Python: lbd": reference/python/lbd.md
           - "Python: lbd.plot": reference/python/lbd-plot.md
           - "Python: style settings": reference/python/style.md
-          - MATLAB: reference/matlab.md
-          - Julia: reference/julia.md
+          - MATLAB reference: reference/matlab.md
+          - Julia reference: reference/julia.md
       - File format: format.md
   - Examples:
       - examples/index.md

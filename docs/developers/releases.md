@@ -1,7 +1,8 @@
 ---
-# Help search (plan 25, decision d): developer pages rank below the user pages for a user's words.
+# Help search (plan 25, decision d): developer pages rank below the user pages for a user's words;
+# this one lower still, as its install words ("install", "uninstall") came first (re-test).
 search:
-  boost: 0.3
+  boost: 0.1
 ---
 # Releases
 
