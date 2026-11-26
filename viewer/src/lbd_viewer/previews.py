@@ -428,8 +428,16 @@ class Previewer:
         are off) first; otherwise as the rows near the selection (not when previews are off)."""
         if not now and self.mode() == "off":
             return
+        paths = list(paths)
         priority = NOW if now else NEAR
         with self._cond:
+            if now:
+                # what the user looks at now is drawn first; files asked for "now" before (the
+                # selection has moved on, e.g. ↓ held down) wait as rows near it, so the newest
+                # selection never waits behind them (F-1612)
+                for p, (prio, nb) in list(self._queue.items()):
+                    if prio == NOW and p not in paths:
+                        self._queue[p] = (NEAR, nb)
             for p in paths:
                 if p.lower().endswith(".lbd.writing"):   # no preview while it is written
                     continue

@@ -757,6 +757,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   is read as the id, one part.
 - **Case never matters beyond A–Z either**: `meta.ω_load:50` finds a file with `Ω_load` 50, and a
   quoted project, user or tag (`project:"ωmega"`) matches whatever the case of its letters.
+- **Stepping through a long list with ↓, the selected file's picture comes next**: it waited
+  behind every file selected on the way (about 7 s with 20 000 files); those now wait as rows near
+  the selection.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 
