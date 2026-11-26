@@ -942,6 +942,7 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **Space stars a data file in the Files sidebar's folder tree too** (F-1912), as in the Library
   and the sidebar's Library list; it opened a preview there. A click previews, Enter keeps the file
   open. The Library's key table lists Space, Ctrl+A and the Menu key (Shift+F10).
+- The HTTP API page says that duplicating a preset that doesn't exist answers 404.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 
