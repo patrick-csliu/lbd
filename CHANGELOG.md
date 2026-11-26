@@ -17,6 +17,14 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **Mock data: a test of `Broken/format/` and `Broken/saved-views/`** (`test_mock_broken.py`):
   every case has its file and row, the names are distinct and in words, the READMEs list every
   file, each file reads and draws as its row says, and `--broken-only` writes only `Broken/`.
+- **Mock data: `Broken/while-measuring/` and `Broken/limits/`.** Every state a measurement, a save
+  or a change in place can leave a file in, made by killing LBD's own writer in a child process: a
+  measurement that stopped, one killed while finishing, a file killed while changed in place (Repair),
+  a failed save's rescue file, a save that kept both as `name (2).lbd`, a read-only file, another
+  computer's measurement whose heartbeat went silent, an empty one, a variable sweep stopped
+  mid-row. And files at LBD's limits: an older writer's metadata entry over 64 KB, one just under,
+  a recovered file with `recovered_by`, a fully valid format 3.0 file, and what a save left out in
+  `/extra/not_saved`. Each folder's `README.txt` says what each file tests and what LBD should do.
 
 **Docs** (plan 25)
 
