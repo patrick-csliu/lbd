@@ -339,6 +339,9 @@ export default function FileView(props: Props) {
         }
       } catch (e) {
         if (cancel.signal.aborted) return;
+        // the viewer stopped (api.ts ViewerUnreachable, lane P): not a refusal of the change; the
+        // controls stay as they are and the stopped-viewer message speaks
+        if ((e as { name?: string } | null)?.name === "ViewerUnreachable") return;
         if (seq === renderSeq.current) {
           // more than the free memory (F-212): ask, as Explore does, instead of a red error
           const q = memoryAsk(e, (permit) => {
