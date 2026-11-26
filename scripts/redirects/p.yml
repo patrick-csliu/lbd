@@ -2,7 +2,22 @@
 # (programs/*), a Reference per language, and Which function do I need?
 pages:
   python/files.html: programs/save-and-read.html
+  matlab.html: reference/matlab.html
 anchors:
+  # matlab.html#… arrives on the Reference with its anchor; the function headings kept their ids
+  reference/matlab.html#quick-example: programs/save-and-read.html#quick-example
+  reference/matlab.html#variable-sweeps-addgroup: reference/matlab.html#addgroup
+  reference/matlab.html#setstyle-the-style-saved-with-the-data: reference/matlab.html#setstyle
+  reference/matlab.html#writing-while-measuring-replacing-a-file-recovering: getting-started/writing-while-measuring.html#measuring-again-under-the-same-name
+  reference/matlab.html#checking-before-measuring: programs/save-and-read.html#if-a-save-goes-wrong
+  reference/matlab.html#labels: programs/labels.html
+  reference/matlab.html#type-conversion: programs/data-types.html
+  reference/matlab.html#values: programs/data-types.html#values
+  reference/matlab.html#meta-values: programs/data-types.html#metadata
+  reference/matlab.html#recipes: programs/recipes.html
+  reference/matlab.html#add-metadata-to-an-existing-file: programs/change-a-file.html#load-change-save
+  reference/matlab.html#save-the-default-plot-and-style: programs/change-a-file.html#the-saved-view-plot-settings-and-style
+  reference/matlab.html#loop-over-measurements: programs/recipes.html#write-many-files-in-a-loop
   # python/files.html#… arrives here with its anchor; the sections that left the guide's first page
   programs/save-and-read.html#default-plot-and-style: programs/change-a-file.html#the-saved-view-plot-settings-and-style
   programs/save-and-read.html#changing-a-files-saved-view: programs/change-a-file.html#only-the-saved-view-without-rewriting-the-data

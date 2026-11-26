@@ -719,7 +719,7 @@ of your language.
 === "MATLAB"
 
     Errors and warnings have identifiers (`lbd:invalid`, `lbd:version`, `lbd:damaged`, …), to
-    tell them apart in a `catch`: see the [table](../reference/matlab.md).
+    tell them apart in a `catch`: see the [table](../reference/matlab.md#errors-and-warnings).
 
 === "Julia"
 

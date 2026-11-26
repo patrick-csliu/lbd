@@ -87,6 +87,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   page. Concepts is the one place for the id and the metadata rules (refused when set, 64 KB per
   entry); Writing while measuring for the Writer's refusals, `mode="w"`, the finish, Recover and
   Repair. The examples use general names (a signal over voltage and frequency).
+- **Docs: a complete MATLAB reference**, one heading per function: `lbd.Writer` (`start`,
+  `write`, `flush`, `close`, `abort`, its options and properties), `lbd.OnDisk`, `lbd.open`,
+  `lbd.recover`, `lbd.writingStatus`, the label functions, `check`, `coords`, `rows`, `toDense`,
+  and every error and warning identifier. It replaces the MATLAB page, whose guide parts are in
+  the tabbed guide.
 
 **Explore fixes** (plan 26)
 

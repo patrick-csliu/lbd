@@ -15,7 +15,7 @@ d.Values.S21.Data
 ```
 
 Install: double-click `LBD.mltbx`, or add this folder to the path with `addpath`. Full API
-reference: `docs/matlab.md` in the LBD repository (also under **Help** in LBD Viewer).
+reference: `docs/reference/matlab.md` in the LBD repository (also under **Help** in LBD Viewer).
 
 | Path | Contents |
 |---|---|
