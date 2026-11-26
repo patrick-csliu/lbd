@@ -244,6 +244,9 @@ export interface ViewLineProps {
   onDiffers?: () => void;
 }
 
+/** Save view's key (FileView.tsx): ⌘S on macOS, Ctrl+S elsewhere. */
+const SAVE_KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘S" : "Ctrl+S";
+
 export function ViewLine(p: ViewLineProps) {
   const what = p.from ? `from ${p.from}` : p.base === "saved" ? "saved in the file" : "automatic";
   const state = p.saving
@@ -287,7 +290,7 @@ export function ViewLine(p: ViewLineProps) {
         className="primary"
         onClick={p.onSave}
         disabled={!somethingToSave || !!p.saveDisabled}
-        title={!somethingToSave ? "Nothing to save: this is the view saved in the file" : p.saveDisabled ?? "Store what is shown in the .lbd file: it opens like this everywhere"}
+        title={!somethingToSave ? "Nothing to save: this is the view saved in the file" : p.saveDisabled ?? `Store what is shown in the .lbd file: it opens like this everywhere (${SAVE_KEY})`}
       >
         Save view
       </button>

@@ -535,8 +535,19 @@ export default function FileView(props: Props) {
       // this tab, on show (other tabs and pages are hidden), and not typing in a field or window
       if (!el.isConnected || el.closest("[hidden]") || el.offsetParent === null) return;
       const t = e.target as HTMLElement;
-      if (t.closest("input, textarea, select, .cm-editor, [contenteditable], .floating, dialog")) return;
       const k = e.key.toLowerCase();
+      // Ctrl+S (⌘S): Save view, also from a field (what was typed applies first), once the figure
+      // shows it; not in a JSON or style window, which have their own keys
+      if (k === "s" && !e.shiftKey) {
+        if (t.closest(".cm-editor, .floating, dialog")) return;
+        e.preventDefault();
+        if (!plotted || onlyNumbers) return;
+        (t.closest("input, textarea, select") as HTMLElement | null)?.blur();
+        saveAsked.current = true;
+        setSaveAsks((n) => n + 1);
+        return;
+      }
+      if (t.closest("input, textarea, select, .cm-editor, [contenteditable], .floating, dialog")) return;
       if (k === "z" && !e.shiftKey) setHistory(undo);
       else if (k === "y" || (k === "z" && e.shiftKey)) setHistory(redo);
       else return;
@@ -545,6 +556,17 @@ export default function FileView(props: Props) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
+  // a Ctrl+S waits for the figure of the last change, then saves as Save view would
+  const saveAsked = useRef(false);
+  const [saveAsks, setSaveAsks] = useState(0);
+  const saveState = useRef<{ wait: boolean; why: string | null }>({ wait: true, why: null });
+  useEffect(() => {
+    if (!saveAsked.current || saveState.current.wait) return;
+    saveAsked.current = false;
+    if (saveState.current.why) toast(`Save view: ${saveState.current.why}.`, "warning");
+    else void saveToFile();
+  });
+  void saveAsks;
 
   // Export: the system's "Save as" dialog; where there is none (501), a browser download.
   // The system's dialog is a window of its own, which may open behind the browser (F-314): while
@@ -767,6 +789,13 @@ export default function FileView(props: Props) {
   // takes it back, F-1414) and differ from the saved view (equal: the saved view, F-1225)
   const handedIn = !!from.current && (history.now === from.current.changes || history.past.includes(from.current.changes));
   const fromShown = handedIn && changed ? from.current!.label : null;
+  // why Save view can't save now (the button's state; Ctrl+S waits while the figure is drawn)
+  const waiting = !renderError && (!result || !drawnFrom || drawnFrom.spec !== wholeSpec || drawnFrom.style !== wholeStyle || drawnFrom.preset !== changes.preset);
+  const saveBlocked = renderError ? "This change can't be drawn: undo it or change the setting first" : waiting ? "Wait for the figure" : locked ?? null;
+  saveState.current = {
+    wait: waiting || busy,
+    why: saveBlocked ?? (changed || fromShown || !info.plot ? null : "nothing to save: this is the view saved in the file"),
+  };
   const look = changes.preset
     ? `'${changes.preset}'`
     : result?.style_saved
@@ -844,13 +873,7 @@ export default function FileView(props: Props) {
             }}
             onSave={() => saveToFile()}
             onRemove={clearSaved}
-            saveDisabled={
-              renderError
-                ? "This change can't be drawn: undo it or change the setting first"
-                : !result || !drawnFrom || drawnFrom.spec !== wholeSpec || drawnFrom.style !== wholeStyle || drawnFrom.preset !== changes.preset
-                  ? "Wait for the figure"
-                  : locked ?? null
-            }
+            saveDisabled={saveBlocked}
             differs={
               info.style_name && info.style_base && ((result?.style_saved && (result.style_differences ?? []).length > 0) || changes.preset === info.style_name)
                 ? info.style_name

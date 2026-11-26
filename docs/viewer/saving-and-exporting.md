@@ -4,7 +4,7 @@
 
 1. **Zoom:** how big the figure is shown here (it doesn't change the exported size).
 2. **Export:** PDF, SVG, PNG or JPG, at the figure's real size.
-3. **Save view** (in the View line above the controls) stores what is shown inside the `.lbd` file.
+3. **Save view** (in the View line above the controls, or **Ctrl+S**, ⌘S on macOS) stores what is shown inside the `.lbd` file.
 4. **Back to saved view** drops your unsaved changes; **↶ / ↷** (Ctrl+Z, Ctrl+Y) undo and redo.
 
 ## Saving a view into the file
@@ -37,6 +37,9 @@ The **View line** above the controls says what is shown and offers what fits:
 | View: saved in the file · changed | **Save view**, **Back to saved view** |
 | View: from Explore · not saved (or · changed) | **Save view**, **Back to saved view** (Open in Figure from Explore; a figure from Explore that draws the saved view says *saved in the file*, and Undo of the hand-over takes *from Explore* back) |
 | View: automatic · nothing saved in the file (or · changed) | **Save view** (there is no saved view to go back to: **↶** takes changes back) |
+
+**Ctrl+S** (⌘S on macOS) is Save view, also while you type in a field: what you typed applies
+first, and the view is saved once the figure shows it.
 
 **↶ / ↷** (or Ctrl+Z / Ctrl+Y outside a text field) undo and redo any change of the figure: data
 choices, labels, style, Back to saved view. Beside it, **Look:** names the style drawn.

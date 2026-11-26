@@ -39,6 +39,19 @@ def test_a_change_made_while_saving_is_kept(viewer, new_page, monkeypatch):
     expect(view_line(fig)).to_contain_text("saved in the file · changed")
 
 
+def test_ctrl_s_saves_the_view_also_from_a_field(viewer, new_page):
+    """F-1217: Ctrl+S (⌘S) is Save view; what was typed applies first."""
+    page, fig, path, _ = open_figure(viewer, new_page)
+    title = section(fig, "Axes").get_by_label("Title")
+    title.fill("By key")
+    title.press("ControlOrMeta+s")
+    expect(toast(page, "Saved this view into the file")).to_be_visible()
+    assert lbd.load(path).plot["title"] == "By key"
+    fig.locator(".figure").click()
+    page.keyboard.press("ControlOrMeta+s")
+    expect(toast(page, "Nothing to save")).to_be_visible()
+
+
 def styles_call(viewer, method, url, **kw):
     import httpx
 
