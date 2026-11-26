@@ -917,6 +917,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - The viewer guide says where **File contents** is: a panel of its own, opened by the round ‹ on
   the window's right edge (or the ▴ File contents bar in a narrow window), not "below the figure"
   (F-1101).
+- **Settings → Explore → When the data changes** says that a double-click on Reset view turns
+  Follow the data on; it said Reset view did, which only shows everything (F-1102).
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

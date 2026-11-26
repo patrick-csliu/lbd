@@ -53,3 +53,15 @@ def test_menu_choices_named_in_the_docs_exist():
     assert "single curve)" not in docs, "the UI says (one curve)"
     assert "Filters → + Add folder" not in docs, "the Library's left side has Folders, Dates and Labels"
     assert re.search(r"Folders\s*<TypedFilters", ui) and "+ Add folder" in ui
+
+
+def test_follow_the_data_help_says_a_double_click_turns_it_on():
+    """F-1102: only a double-click on Reset view turns Follow the data on (cursors.ts's key list,
+    ExploreView's showView); a plain Reset view leaves the switch as it is. Every help text and
+    docs page that names both says so."""
+    keys = _code("viewer/web/src/cursors.ts")
+    assert re.search(r'"Double-click ⟲ Reset view",\s*"show everything and follow the data again"', keys)
+    for path in ("viewer/web/src/ExploreSettings.tsx", "viewer/web/src/ExploreView.tsx", "docs/viewer/explore.md"):
+        text = _code(path)
+        assert not re.search(r"Reset view on\b", text), f"{path}: Reset view alone doesn't turn Follow the data on"
+    assert "a double-click on Reset view turns it on" in _code("viewer/web/src/ExploreSettings.tsx")

@@ -193,7 +193,7 @@ interface Props {
   onView: (v: View) => void;
   /** Follow the data (19.13): after a change (an operation, a slider, other traces, a new version of
    * the file) show all of the new data; off: the view stays as it is. Zooming turns it off,
-   * Reset view on (onFollowData). */
+   * a double-click on Reset view turns it on (onFollowData). */
   followData: boolean;
   onFollowData: (on: boolean) => void;
   /** The cursors to show (remembered, or set in the Cursors section); snapped ones come back by onCursors. */

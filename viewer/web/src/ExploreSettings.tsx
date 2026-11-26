@@ -86,7 +86,7 @@ export function ExploreSettings({ settings, onSettings }: { settings: Settings; 
       <Setting
         id="explore.when_data_changes"
         name="When the data changes"
-        help="An operation, a slider, other traces or new data in a file being measured. Follow the data: all of it is shown. Keep the view: it stays as it is, to compare before and after. Each panel has its own switch (beside Reset view); zooming in turns it off, Reset view on. This chooses how a new panel starts."
+        help="An operation, a slider, other traces or new data in a file being measured. Follow the data: all of it is shown. Keep the view: it stays as it is, to compare before and after. Each panel has its own switch (beside Reset view); zooming in turns it off, a double-click on Reset view turns it on. This chooses how a new panel starts."
       >
         <select aria-label="When the data changes" value={settings.when_data_changes} onChange={(e) => setWhen(e.target.value as "follow" | "keep")}>
           <option value="follow">Follow the data</option>
