@@ -77,6 +77,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   scatter and box figures have MATLAB and Julia tabs that write the same file with its saved view;
   a new Style gallery shows one dataset in six styles. The gallery's pictures are made again, and
   `make_gallery.py --check` now fails on a stale picture.
+- **Docs: Styles and figures.** How styles work says how to move files to another preset; Plot
+  settings lists the Histogram and each plot type's options in a table of its own, with its
+  annotation rules under headings; Style examples moved into the Style gallery (its old address
+  still opens).
 
 **Explore fixes** (plan 26)
 

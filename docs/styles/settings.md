@@ -1,5 +1,6 @@
 # Style settings
 
+Find a setting in the list on the right, or search for its name (for example `legend`).
 Every setting of a style, grouped like matplotlib's objects: Figure → Axes → frame, axis,
 legend, …. The tables are generated from the code (`lbd.plot.style`), so they always match what
 LBD Viewer, `.lbd.json` files and `lbd.plot` accept.

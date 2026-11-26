@@ -1,13 +1,13 @@
 # How styles work
 
-LBD draws every figure with matplotlib, in LBD Viewer and in Python (`lbd.plot`). Two kinds of
-settings control a figure:
+A figure is the data's plot settings plus a style: this page says how the two fit together.
+LBD draws every figure with matplotlib, in LBD Viewer and in Python (`lbd.plot`):
 
-- A **style** controls how it looks: size, fonts, frame, ticks, colours, markers, colour maps and
-  fixed scales. Styles are named **presets** (Styles page, shared with Python) or **style files**
+- A *style* controls how it looks: size, fonts, frame, ticks, colours, markers, colour maps and
+  fixed scales. Styles are named *presets* (Styles page, shared with Python) or *style files*
   (`*.lbd.json`). A data file can also carry its own style changes. Styles are for figures (the
   Figure page, exports, `lbd.plot`); Explore and the Library's previews have their own look.
-- A **plot spec** controls what is drawn: which values, curve / scatter / heat map, which axis
+- A *plot spec* controls what is drawn: which values, curve / scatter / heat map, which axis
   is horizontal, how complex data is shown, labels, and so on.
 
 Both are JSON objects. You can edit them in the viewer, write them from code (the dataset's plot
@@ -16,7 +16,7 @@ and style fields, e.g. `d.plot` / `d.style` in Python), or pass them to
 
 ## Structure
 
-A style follows matplotlib's own object tree: a **Figure** contains **Axes**, and an Axes has a
+A style follows matplotlib's own object tree: a *Figure* contains *Axes*, and an Axes has a
 frame (the "spines"), a title, an x axis and a y axis (each with a label and ticks), a grid, a
 legend, and the plotted elements (lines, scatter markers, images).
 
@@ -56,11 +56,9 @@ Exactly one style applies to a figure. It is chosen in this order:
    the presets there;
 3. otherwise, for a file without a saved style, the preset its `style_name` names, if it exists
    on this computer;
-4. otherwise the **default** preset (set on the Styles page).
+4. otherwise the `default` preset (set on the Styles page).
 
-Files never follow a preset by themselves: after you change a preset, the Styles page offers to
-update the files saved with it (**Choose files…**, then **Update N files**; in Python
-[`lp.restyle`][lbd.plot.restyle]).
+Files never follow a preset by themselves: see [Moving files to another preset](#moving-files-to-another-preset).
 
 The final style is built by layering, where later layers win, key by key:
 
@@ -71,19 +69,29 @@ built-in defaults  ←  the style chosen above  ←  the file's own style  ←  
 So `{"figure": {"width_mm": 120}}` changes only the width. Presets store only what differs
 from the built-in defaults; style files store the complete style.
 
-**The built-in preset `default`** is the journal style for APS and AIP: one column
+The built-in preset `default` is the journal style for APS and AIP: one column
 85 × 64 mm, Arial 10 pt for all text, 600 dpi ([why](#the-default-style-and-journal-rules)). It
-can be changed (**Reset** restores it) but not deleted. Make your own presets for anything else,
-e.g. a two-column figure or slides:
+can be changed (**Reset** restores it) but not deleted. Make your own presets for anything else:
+the [Style gallery](../examples/style-gallery.md) shows common ones (a thesis, slides, two
+columns, …) with their settings.
 
-| You want | Preset settings |
-|---|---|
-| A two-column journal figure | `{"figure": {"width_mm": 170, "height_mm": 80}}` |
-| Slides or a poster | `{"figure": {"width_mm": 160, "height_mm": 100, "dpi": 300, "font": {"size_pt": 14}, "axes": {"lines": {"width_pt": 2}}}}` |
+## Moving files to another preset
+
+A saved file carries its style whole, so changing a preset changes no file by itself; you choose
+which files follow:
+
+- *Files saved with that preset:* after **Save** on the Styles page, a bar says how many files in
+  your Library were saved with it. **Choose files…** lists them, all ticked; untick those that
+  should keep their look (a published paper's, say) and **Update**. **Files using it…** opens the
+  same list later. Only their saved style changes: not their data, plot settings or own style
+  changes.
+- *Files saved with another look* (another preset, or none): open each in Figure, choose the
+  preset in **Preset or the file's style** and **Save view**. For many files, a script does it at
+  once: [`lp.restyle(paths, "thesis")`][lbd.plot.restyle] (Python).
 
 ## The default style and journal rules
 
-The built-in default is made for **APS (Physical Review) and AIP journals**. It follows every
+The built-in default is made for APS (Physical Review) and AIP journals. It follows every
 figure rule both publishers state; where they differ, it uses the stricter one (AIP's).
 
 | Rule | Source | Default |
@@ -100,11 +108,11 @@ figure rule both publishers state; where they differ, it uses the stricter one (
 
 What a style can't do for you, so check it in each figure:
 
-- **Panel labels** (a), (b), … (APS and AIP).
-- **No ×10ⁿ above an axis.** APS wants the factor in the unit: `Counts (10⁶)`, not `×10⁶`. Use
+- *Panel labels* (a), (b), … (APS and AIP).
+- *No ×10ⁿ above an axis.* APS wants the factor in the unit: `Counts (10⁶)`, not `×10⁶`. Use
   base units with [unit prefixes](scales-and-units.md#unit-prefixes), or divide the data and
   write the factor in the label.
-- **Captions** belong in the paper, not in the figure; captions of colour figures may need
+- *Captions* belong in the paper, not in the figure; captions of colour figures may need
   "(Color online)" (APS).
 
 Sources: [APS — Information for Contributors](https://journals.aps.org/prmaterials/authors/information-for-contributors),

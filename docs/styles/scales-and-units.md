@@ -1,10 +1,16 @@
 # Fixed scales and unit prefixes
 
+Fix a quantity's colour or vertical range and its unit prefix, for every figure.
+
 ## Fixed scales per quantity
 
-`quantities` — to compare figures from different files or years, the same quantity must use
-the same colour range (heat maps, colour-coded scatter) or the same vertical range (curves,
-scatter), and the same unit prefix.
+To compare figures from different files or years, the same quantity must use the same colour
+range (heat maps, colour-coded scatter) or the same vertical range (curves, scatter), and the
+same unit prefix. A style's `quantities` sets them by name:
+
+![Two files drawn with one colour range](../examples/img/styles_gallery_fixed-scales.png)
+
+*Two files, one colour range* (from the [Style gallery](../examples/style-gallery.md#fixed-scales-two-files-one-colour-range)).
 
 ```json
 {
@@ -22,7 +28,7 @@ scatter), and the same unit prefix.
 The limits are checked: `vmin` must be smaller than `vmax`, both must be finite numbers, and a
 log scale needs `vmin > 0`.
 
-**How a quantity name matches.** These names are tried in order, and the first one found is
+*How a quantity name matches.* These names are tried in order, and the first one found is
 used:
 
 1. `<value name>.<complex mode>`, for complex values only, e.g. `S21.db`, `S21.phase`. This lets
@@ -41,7 +47,7 @@ A quantity with `scale: "log"` makes that axis logarithmic even if the plot sett
 ## Unit prefixes
 
 LBD shows numbers with a unit prefix so they are readable: `7.0e9 Hz` → `7.0 GHz`, `2e-6 s` →
-`2 µs`. It only **adds a prefix** to the unit the data is stored in; it never converts between
+`2 µs`. It only *adds a prefix* to the unit the data is stored in; it never converts between
 units (newtons to dynes, hertz to rad/s). Store the data in the unit you want to show.
 
 ### Automatic prefixes
@@ -63,7 +69,7 @@ automatically:
 
 One rule holds for the axes and colour bars of every figure and for the numbers the viewer
 writes (Explore's cursor read-outs, differences and means, tables, cuts and tooltips): a unit
-gets a prefix only when the **whole unit** is on the list above. Nothing is guessed from the
+gets a prefix only when the *whole unit* is on the list above. Nothing is guessed from the
 unit's spelling, and nothing needs to be set.
 
 | Stored | Shown | Why |
@@ -86,7 +92,7 @@ prefix (below; for figures).
 
 ### A fixed prefix
 
-Set `prefix` for a quantity to always use the same prefix, for **any** unit:
+Set `prefix` for a quantity to always use the same prefix, for *any* unit:
 
 | `prefix` | Effect |
 |---|---|
@@ -113,5 +119,5 @@ f_mhz, unit_m = lp.prefix(f, "Hz", to="M")  # fixed: values in MHz, unit "MHz"
 field, field_unit = lp.prefix(np.array([2e-3, 5e-3]), "Oe", to="m")   # any unit: mOe
 ```
 
-**Store data in base units** (Hz, not GHz), and the same quantity from different files gets
+*Store data in base units* (Hz, not GHz), and the same quantity from different files gets
 the same treatment.
