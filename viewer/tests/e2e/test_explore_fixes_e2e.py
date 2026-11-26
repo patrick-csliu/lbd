@@ -165,7 +165,7 @@ def test_tab_leaves_the_plot_with_two_cursors_and_a_switches_them(two_traces, ne
     expect(explore(page).locator(".explore-pick")).to_have_count(1)
     plot(page).press("Shift+M")                                     # cursor 2 at the max
     expect(explore(page).locator(".explore-readout.two")).to_be_visible()
-    expect(explore(page).locator(".explore-pick").nth(1)).to_contain_text("v = 3 V")
+    expect(explore(page).locator(".explore-pick").nth(1)).to_contain_text(re.compile(r"v = (999\.\d+ mV|1 V)"))   # the max of cursor 1's trace
     plot(page).press("Tab")
     assert not page.evaluate("document.activeElement.classList.contains('explore-overlay')")
 

@@ -272,7 +272,7 @@ export interface ExploreActions {
 }
 
 const CURSOR_COLORS = ["#e0001b", "#0057d9"];
-const STRIPS_NEED_PX = 200; // the plot's height below which the cuts or side histograms are left out (F-1510)
+const STRIPS_NEED_PX = 120; // the plot's height below which the cuts or side histograms are left out (F-1510)
 const GRAB_PX = 7; // how near a cursor the mouse must be to drag it
 
 const askOf = (c: CursorRead): CursorAsk => ({ x: c.x, y: c.y, ...(c.trace !== undefined ? { trace: c.trace } : {}), ...(c.free ? { free: true } : {}) });
@@ -1251,7 +1251,8 @@ export default function ExploreView({
           // all of the data as shown: the server's range after this panel's operations, equations
           // and scales (asked with no limits), never `o.full`, the stored data's range (F-1500)
           wanted.current = { ...more, xlim: o.full[0], ylim: o.full[1] };
-          showAll.current = true;
+          // (a 3D plot has no range to reset, only its angle, which stays: asked as it is)
+          showAll.current = kindOf(o.kind).axes !== "3d";
           resetAxes.current = { x: false, y: false };
         }
         dirty.current = true; // the last picture shows the old settings, even where the view is the same

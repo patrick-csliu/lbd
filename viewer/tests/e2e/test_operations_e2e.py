@@ -193,7 +193,7 @@ def test_operations_stay_across_plot_types_marked_where_they_dont_run(sweep, new
     expect(explore(page).locator("img, canvas.explore-picture").first).to_be_visible()
     expect(ops(page).locator("li.bad")).to_have_count(1)                # FFT: not on a histogram
     expect(ops(page).locator("li.bad")).to_contain_text("FFT")
-    expect(explore(page).locator(".ops-not-applied")).to_contain_text("1 operation not applied")
+    expect(explore(page).locator(".ops-not-applied")).to_contain_text("1 equation not applied")   # (F-1512: named as what it is)
     frames(page, lambda: explore(page).get_by_label("Plot type").select_option("curve"))
     expect(ops(page).locator("li.bad")).to_have_count(0)
     expect(explore(page).locator(".ops-not-applied")).to_have_count(0)
@@ -210,6 +210,6 @@ def test_an_equation_on_a_type_without_equations_is_marked_not_an_error(sweep, n
     frames(page, lambda: box.press("Enter"))
     frames(page, lambda: explore(page).get_by_label("Plot type").select_option("scatter"))
     expect(explore(page).locator(".error-box")).to_have_count(0)
-    expect(explore(page).locator(".ops-not-applied")).to_contain_text("1 operation not applied")
+    expect(explore(page).locator(".ops-not-applied")).to_contain_text("1 equation not applied")   # (F-1512: named as what it is)
     frames(page, lambda: explore(page).get_by_label("Plot type").select_option("curve"))
     expect(explore(page).locator(".ops-not-applied")).to_have_count(0)
