@@ -2,7 +2,7 @@
 
 All components (the viewer and every language module) share one version number.
 The file format has its own version (`lbd_version`, currently 3.0; a file is written with the
-lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with an axis group,
+lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with categories, 2.0 with an axis group,
 3.0 with a data point of a shape).
 
 ## Unreleased
@@ -928,6 +928,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   HTTP API page no longer says Explore refuses a scatter (F-1104).
 - The docs name the sections as the UI titles them: the Styles page's **X axis**, **Y axis** and
   **Quantities**, and **⚙ Settings → Memory** (F-1106).
+- **File contents says the three version numbers in one sentence**: "file format 1.2, read by
+  LBD 2.0.0 (it reads formats up to 3.0)" (this viewer's version), not "Format LBD 1.2" (F-1224). Concepts explains the
+  three numbers and lists every format number, categories' `1.4` and `2.2` included (F-1107);
+  `lbd.version()`'s help shows today's numbers.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

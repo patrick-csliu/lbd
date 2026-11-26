@@ -114,14 +114,14 @@ def version() -> Dict[str, str]:
     Returns
     -------
     dict
-        `{"package": "1.0.0", "lbd_version": "1.0"}`: the version of this module and the newest
+        `{"package": "2.0.0", "lbd_version": "3.0"}`: the version of this module and the newest
         file format it reads and writes (a file is written with the lowest version its content
         needs).
 
     Examples
     --------
     >>> lbd.version()["lbd_version"]
-    '1.0'
+    '3.0'
     """
     return {"package": __version__, "lbd_version": FORMAT_VERSION}
 

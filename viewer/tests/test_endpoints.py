@@ -177,6 +177,9 @@ def test_file_summary_details(client, data_dir):
     assert body["meta"]["big"]["\x00array"] is True and body["meta"]["big"]["shape"] == [100]   # F-1302
     t = next(a for a in body["axes"] if a["name"] == "t")
     assert t["min"] == 0.0 and t["max"] == pytest.approx(1e-6)
+    # F-1224: File contents' Format line names the file's format, this viewer and the newest format
+    assert body["lbd_version"] == "1.2"
+    assert body["read_by"] == {"version": server.VERSION_SHOWN, "format": lbd.FORMAT_VERSION}
 
 
 def test_file_summary_shows_single_numbers_with_a_prefix(client, data_dir):

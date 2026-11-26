@@ -611,6 +611,8 @@ export interface FileInfo {
   id?: string | null; // the measurement's identity (format 1.1)
   parent_id?: string | null;
   lbd_version: string;
+  /** this viewer's version and the newest file format it reads (the Format line's sentence) */
+  read_by?: { version: string; format: string };
   size: number | null;
   axes: AxisInfo[];
   values: ValueInfo[];

@@ -182,8 +182,15 @@ on each plot, such as GHz or µs, so the same quantity from different files can 
 
 Each file records the format version it was written with: the lowest version that holds its
 content. Most files are `1.2`; a file with [labels](../python/files.md#labels) is `1.3`, a file
-with an axis group `2.0`, with both `2.1`; a file with a data point of a shape (a vector or a
-matrix per point) `3.0`.
+with an axis group `2.0`, with both `2.1`; a file with categories (with or without labels)
+`1.4`, `2.2` with an axis group; a file with a data point of a shape (a vector or a matrix per
+point) `3.0`.
+
+So three numbers meet: the **file's format** (`1.2`), the **newest format** a program reads and
+writes (`3.0`, `lbd_version` in `lbd.version()` and Settings → About → File format), and the
+**program's own version** (`2.0.0`, shared by the viewer and every language module). File
+contents says them in one sentence: *file format 1.2, read by LBD 2.0.0 (it reads formats up to
+3.0)*.
 
 - A **newer minor version** (for example a `1.3` file read by a reader for `1.2`) can be read.
   The reader warns that some new content may be ignored (here: the labels).

@@ -259,7 +259,10 @@ file at that moment, saving waits for it (up to 3 seconds).
 ## File details
 
 Under **File contents** you see:
-- the description, creation time, writing program, file size and format version;
+- the description, creation time, writing program (and the one that recovered it, if any), file
+  size and format: *file format 1.2, read by LBD 2.0.0 (it reads formats up to 3.0)*, the
+  file's format, this viewer's version and the newest format it reads (see
+  [Versions and compatibility](../getting-started/concepts.md#versions-and-compatibility));
 - a **Values** table: name, label, unit, axes, shape and type;
 - an **Axes** table: name, label, unit, number of points, first and last value;
 - **Metadata** as a tree; large arrays are summarized.

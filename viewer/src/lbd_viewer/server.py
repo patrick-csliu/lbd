@@ -823,6 +823,8 @@ def file_summary(d: "lbd.Dataset") -> Dict[str, Any]:
         "recovered_by": recovered_by,
         "id": d.id, "parent_id": d.parent_id,
         "lbd_version": d.lbd_version, "size": stat.st_size if stat else None,
+        # who reads it: this viewer's version and the newest format it reads (F-1224's one sentence)
+        "read_by": {"version": VERSION_SHOWN, "format": lbd.FORMAT_VERSION},
         "axes": axes, "values": values, "meta": jsonable(d.meta),
         "groups": {g.name: list(g.order) for g in d.groups.values()},
         "plot": d.plot, "style": d.style, "style_name": d.style_name, "style_base": d.style_base, "matplotlib": d.matplotlib,

@@ -1245,7 +1245,7 @@ export function FileDetails({ info, metaFilter = false, layout = "explore", part
         <dt>Size</dt>
         <dd>{formatBytes(info.size)}</dd>
         <dt>Format</dt>
-        <dd>LBD {info.lbd_version}</dd>
+        <dd>{formatLine(info)}</dd>
         <FileId info={info} />
         {info.matplotlib && (
           <>
@@ -1350,7 +1350,7 @@ export function FileDetails({ info, metaFilter = false, layout = "explore", part
             <dt>Written by</dt>
             <dd>{writtenBy(info)}</dd>
             <dt>Format</dt>
-            <dd>LBD {info.lbd_version}</dd>
+            <dd>{formatLine(info)}</dd>
             {info.matplotlib && (
               <>
                 <dt>View saved with</dt>
@@ -1362,6 +1362,14 @@ export function FileDetails({ info, metaFilter = false, layout = "explore", part
       )}
     </div>
   );
+}
+
+/** The file's format and who reads it, in one sentence (F-1224): "file format 1.2, read by LBD
+ *  2.1.0 (it reads formats up to 3.0)". A file is written with the lowest format its content
+ *  needs, so its number is often lower than the newest one. */
+function formatLine(info: FileInfo): string {
+  const file = `file format ${info.lbd_version}`;
+  return info.read_by ? `${file}, read by LBD ${info.read_by.version} (it reads formats up to ${info.read_by.format})` : file;
 }
 
 /** "LBD 2.1 (Python)", with "recovered by …" when another program recovered the file after its

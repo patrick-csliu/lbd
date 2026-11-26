@@ -103,3 +103,18 @@ def test_docs_name_settings_sections_the_ui_has():
     layers = _code("viewer/web/src/styleLayers.ts")
     assert 'xaxis: "X axis", yaxis: "Y axis"' in layers
     assert "**Quantities**" in (DOCS / "viewer/styles-page.md").read_text(encoding="utf-8")
+
+
+def test_concepts_lists_every_format_number_of_the_spec():
+    """F-1107, F-1224: Concepts lists each format number the spec's `lbd_version` row names
+    (categories' 1.4 and 2.2 included) and explains the three numbers people meet."""
+    spec = _code("spec/LBD-v1.md")
+    row = next(line for line in spec.splitlines() if line.startswith("| `lbd_version` |"))
+    numbers = set(re.findall(r'"(\d\.\d)"', row)) - {"1.0", "1.1"}
+    assert {"1.2", "1.3", "1.4", "2.0", "2.1", "2.2", "3.0"} <= numbers
+    concepts = (DOCS / "getting-started/concepts.md").read_text(encoding="utf-8")
+    part = concepts.split("## Versions and compatibility", 1)[1].split("\n- ", 1)[0]
+    for n in numbers:
+        assert f"`{n}`" in part, f"Concepts' version list leaves out {n}"
+    assert "read by LBD" in part and "read by LBD" in (DOCS / "viewer/folders-and-files.md").read_text(encoding="utf-8")
+    assert "read by LBD ${info.read_by.version}" in _code("viewer/web/src/FileView.tsx")
