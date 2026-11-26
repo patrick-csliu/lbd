@@ -38,6 +38,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **Docs: the developer pages** say in their first line that they are for working on LBD itself.
   New: **Oracles and random runs** (out of Testing), the install scripts' test variables, a What's
   new step in Releases, and the docs' writing rules (bold only for names the UI shows).
+- **Docs: the HTTP API is one page per area** (App, settings and styles; Folders, files and
+  figures; the Library; Pages; Explore) under a short page of the rules they share, and names
+  every route and request field the viewer has (`POST /api/library/missing`, `GET /`, `/docs`,
+  the settings groups, `whole`, `style_complete`, `preset_version`, `draft`, `angle`, the cursor
+  options).
 
 **Explore fixes** (plan 26)
 

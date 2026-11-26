@@ -221,7 +221,13 @@ nav:
       - Testing: developers/testing.md
       - Oracles and random runs: developers/oracles.md
       - Mock data: developers/mock-data.md
-      - HTTP API: developers/http-api.md
+      - HTTP API:
+          - developers/http-api.md
+          - App, settings and styles: developers/http-api-styles.md
+          - Folders, files and figures: developers/http-api-files.md
+          - The Library: developers/http-api-library.md
+          - Pages: developers/http-api-pages.md
+          - Explore: developers/http-api-explore.md
       - Library label file: developers/library-sidecar.md
       - Extending LBD: developers/extending.md
       - Adding a language: developers/adding-a-language.md

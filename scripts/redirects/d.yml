@@ -1,5 +1,15 @@
 # Lane D (plan 25f): the developer pages. Format: README.md here.
 anchors:
+  # the HTTP API, split by area
+  developers/http-api.html#app: developers/http-api-styles.html#app-and-settings
+  developers/http-api.html#styles: developers/http-api-styles.html#styles
+  developers/http-api.html#language-modules: developers/http-api-styles.html#language-modules
+  developers/http-api.html#folders: developers/http-api-files.html#folders
+  developers/http-api.html#images-view-only: developers/http-api-files.html#images-view-only
+  developers/http-api.html#files-and-figures: developers/http-api-files.html#files-and-figures
+  developers/http-api.html#library: developers/http-api-library.html
+  developers/http-api.html#pages: developers/http-api-pages.html
+  developers/http-api.html#explore: developers/http-api-explore.html
   # the oracles, out of Testing
   developers/testing.html#check-2-oracles: developers/oracles.html
   # Releases: "Before releasing" became steps of "How to release"

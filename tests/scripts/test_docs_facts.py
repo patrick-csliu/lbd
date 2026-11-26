@@ -86,7 +86,8 @@ def test_pages_name_every_plot_type():
     wrong = re.compile(r"curves, scatter(?: plots)? and heat maps", re.I)
     for page, text in _docs().items():
         assert not wrong.search(text), f"{page.name}: name all six plot types"
-    assert "(400 for scatter)" not in (DOCS / "developers/http-api.md").read_text(encoding="utf-8")
+    for page in (DOCS / "developers").glob("http-api*.md"):
+        assert "(400 for scatter)" not in page.read_text(encoding="utf-8"), page.name
 
 
 def test_docs_name_settings_sections_the_ui_has():
