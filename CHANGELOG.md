@@ -43,7 +43,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   folder lists every special file in one table per kind: its path, case, what it tests and what LBD
   should do, with the message's words, and for a file with a look its style and saved view. A test
   makes the mock data and opens each of these files in the viewer (summary, Library, Explore, Figure
-  page) to check that LBD reads, warns, refuses, or offers Repair or Recover as listed.
+  page) to check that LBD reads, warns, refuses, or offers Repair or Recover as listed, and that
+  the files cover every plot type, the three ways to set a style, S1–S18 and each `Broken/` folder.
 
 **Docs** (plan 25)
 

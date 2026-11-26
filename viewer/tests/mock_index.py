@@ -79,6 +79,8 @@ def _does(c: MockCase) -> str:
         return DOES[c.expect]
     if c.expect == "warn":
         return f"warn ({words}), then read and draw it"
+    if c.expect == "read":            # words of what the file shows another way, or of a change to it
+        return f"{DOES[c.expect]}; the words: {words}"
     return f"{DOES[c.expect]}, saying {words}"
 
 

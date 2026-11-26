@@ -42,7 +42,7 @@ sys.path.insert(0, str(REPO / "tests" / "crosslang"))   # broken.py: the broken-
 
 # Coverage of the mock data as a whole. Strict once plan 27's lanes are merged: set to True, so a
 # missing kind fails instead of being reported as expected to fail.
-COVERAGE_STRICT = False
+COVERAGE_STRICT = True
 
 SET_WITH = ("Style section", "All style settings", "JSON only")      # mock.style.set_with
 STYLE_CASES = [f"S{i}" for i in range(1, 19)]
@@ -67,19 +67,36 @@ def _viewer(folder: Path, config: Path):
 
     state = AppState(Config(config), token="t0k")
     state.preview_processes = False
-    c = TestClient(create_app(state), base_url="http://127.0.0.1:8000")
+    # a server error is an answer to check (500, "This is a bug"), not an exception in the test
+    c = TestClient(create_app(state), base_url="http://127.0.0.1:8000", raise_server_exceptions=False)
     c.headers["X-LBD-Token"] = "t0k"
     c.post("/api/roots", json={"path": str(folder)}).raise_for_status()
     scan(state.library)
     return c, state
 
 
+def quiet_index(mp: pytest.MonkeyPatch) -> None:
+    """The Library indexes a file with a reading warning as the viewer does: the warning is the
+    file summary's to show, not an error in its row (pytest's rule makes an LBDWarning one). Set
+    before the index starts, so its own thread reads files this way too."""
+    from lbd_viewer.library import LibraryIndex
+
+    summary = LibraryIndex._summary
+
+    def quiet(self, path):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", lbd.LBDWarning)
+            return summary(self, path)
+
+    mp.setattr(LibraryIndex, "_summary", quiet)
+
+
 def scan(library) -> None:
-    """Index the open folder now. A reading warning is the file summary's to show; while indexing it
-    is not an error (as in the viewer, outside pytest's rule that turns an LBDWarning into one)."""
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", lbd.LBDWarning)
-        library.scan()
+    """Index the open folders now, and wait for the index's own thread to finish its first check."""
+    library.scan()
+    end = time.monotonic() + 60
+    while (library.status["indexing"] or library.status["scans"] < 2) and time.monotonic() < end:
+        time.sleep(0.05)
 
 
 def library_rows(c: TestClient) -> Dict[str, Dict[str, Any]]:
@@ -100,10 +117,19 @@ def _holds(text: Optional[str], words: List[str]) -> bool:
 
 
 def check(c: TestClient, case: MockCase, row: Optional[Dict[str, Any]], top: Path) -> List[str]:
-    """What isn't as `case` says when its file is opened (empty: all is right)."""
+    """What isn't as `case` says when its file is opened (empty: all is right). A warning is checked
+    where the page shows it, in the answers' `warnings`; one a route reads again without gathering it
+    is not an error (outside pytest's rule, the viewer prints it)."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", lbd.LBDWarning)
+        return _check(c, case, row, top)
+
+
+def _check(c: TestClient, case: MockCase, row: Optional[Dict[str, Any]], top: Path) -> List[str]:
     where = Path(os.path.relpath(case.path, top)).as_posix()
     out: List[str] = []
     warned: Dict[str, List[str]] = {}            # each answer's warnings
+    shown: List[str] = []                        # what the page shows another way, in words
 
     def ask(what: str, method: str, url: str, **kw):
         r = c.request(method, url, **kw)
@@ -145,7 +171,10 @@ def check(c: TestClient, case: MockCase, row: Optional[Dict[str, Any]], top: Pat
             out.append(f"{where}: the summary doesn't say {case.message}: {error!r}")
     elif case.expect == "recover":
         live = answer(ask("its measuring state", "GET", "/api/live", params={"path": path})) if writing else {}
-        stopped = live.get("state") in ("stopped", "silent")          # MeasuringStatus offers Recover
+        # MeasuringStatus offers Recover once it stopped, or no sign came from the computer measuring
+        # it for a while; before that, a file from another computer shows as measuring there
+        # ("elsewhere"), whose time runs out by the clock
+        stopped = live.get("state") in ("stopped", "silent", "elsewhere")
         if not writing or not (stopped or "recover" in (error or "").lower()):
             out.append(f"{where}: Recover isn't offered (a stopped file being written): state "
                        f"{live.get('state')!r}, {error!r}")
@@ -162,13 +191,22 @@ def check(c: TestClient, case: MockCase, row: Optional[Dict[str, Any]], top: Pat
                           json={"format": "png"})
             if picture.status_code != 200 or not picture.content:
                 out.append(f"{where}: Explore doesn't draw it ({picture.status_code}): {picture.text[:200]}")
-        elif not _nothing_to_draw(c, path):
+        elif not (all(not v["shape"] for v in summary.get("values") or [])     # single numbers only
+                  or _nothing_to_draw(c, path, explore=True)):
             out.append(f"{where}: Explore refuses it ({e.status_code}): {answer(e).get('detail')!r}")
-        if summary.get("plot") and not writing:                       # a saved view: the Figure page
+        saved = any(summary.get(k) for k in ("plot", "style", "style_name", "style_base"))
+        if saved and not writing:                                    # a saved view or style: the Figure page
             f = ask("the Figure page", "POST", "/api/render", json={"path": path})
             if f.status_code == 200 and answer(f).get("svg", "").lstrip().startswith(("<?xml", "<svg")):
                 warned["the Figure page"] = list(answer(f).get("warnings") or [])
-            else:
+                # a style saved with an older version of its preset: drawn as saved, with no warning;
+                # the page lists how it differs from that preset here (the row's words are lbd.plot's)
+                differs = answer(f).get("style_differences")
+                if case.kind == "style" and case.expect == "read" and case.message and not differs:
+                    out.append(f"{where}: the Figure page lists no difference from its preset ({case.message})")
+                if differs:              # lbd.plot says this as a note; the page as its list
+                    shown.append(f"the style differs from '{answer(f).get('preset')}' on this computer")
+            elif not (f.status_code == 400 and _nothing_to_draw(c, path)):   # single numbers: said, not drawn
                 out.append(f"{where}: the Figure page doesn't draw it ({f.status_code}): {answer(f).get('detail')!r}")
         if case.kind in ("look", "style"):
             mock = (summary.get("meta") or {}).get("mock") or {}
@@ -183,20 +221,25 @@ def check(c: TestClient, case: MockCase, row: Optional[Dict[str, Any]], top: Pat
             out.append(f"{where}: {what} says a warning twice: {twice}")
     if case.expect == "read":
         for what, notes in warned.items():
-            if notes:
+            # a saved view of Broken/saved-views/ may draw with notes (a view that draws loudly, numbers
+            # that don't fit): "read" is about reading it there; its drawing notes are its README's
+            if notes and not (what == "the Figure page" and case.kind == "saved-view"):
                 out.append(f"{where}: should be read with no warning, but {what} says {notes}")
     elif case.expect == "warn":
-        holding = {what: sum(_holds(n, case.message) for n in notes) for what, notes in warned.items()}
-        if not any(holding.values()):
-            out.append(f"{where}: no warning says {case.message}: {warned}")
-        out += [f"{where}: {what} says {case.message} {n} times" for what, n in holding.items() if n > 1]
+        # A row's words may come from reading and from drawing (a saved view's notes): each word is
+        # said by a warning of one of the answers. "Once" is the check above: no answer repeats one.
+        said = [n for notes in warned.values() for n in notes] + shown
+        unsaid = [w for w in case.message if not any(_holds(n, [w]) for n in said)]
+        if not said or unsaid:
+            out.append(f"{where}: no warning says {unsaid or 'anything'}: {warned}")
     return out
 
 
-def _nothing_to_draw(c: TestClient, path: str) -> bool:
-    """No plot type can draw the file (single numbers only): Explore may then refuse it."""
+def _nothing_to_draw(c: TestClient, path: str, explore: bool = False) -> bool:
+    """No plot type (`explore`: none Explore shows) can draw the file, e.g. single numbers only:
+    then a refusal that says so is right."""
     kinds = c.post("/api/kinds", json={"path": path})
-    return kinds.status_code == 200 and all(k["why"] for k in kinds.json()["kinds"])
+    return kinds.status_code == 200 and all(k["why"] for k in kinds.json()["kinds"] if k["explore"] or not explore)
 
 
 # ---- the mock data, made once -----------------------------------------------------------------
@@ -208,6 +251,7 @@ def mock(tmp_path_factory):
     folder = tmp_path_factory.mktemp("mock") / "data"
     with pytest.MonkeyPatch.context() as mp:
         mp.setenv("LBD_RUNTIME_DIR", str(tmp_path_factory.mktemp("runtime")))
+        quiet_index(mp)
         made = _make_mock_data().make(folder, small=True)
         c, state = _viewer(folder, Path(made["config"]))
         try:
@@ -220,6 +264,8 @@ def test_every_special_file_opens_as_its_row_says(mock):
     folder, cases, c = mock
     started = time.monotonic()
     rows = library_rows(c)
+    # one file at a time: the routes gather a file's warnings with Python's warnings module, whose
+    # catching is shared by all threads, so files opened at once can get each other's warnings
     problems = [p for case in cases for p in check(c, case, rows.get(os.path.normcase(str(case.path))), folder)]
     assert not problems, f"{len(problems)} of {len(cases)} special files aren't as their rows say:\n" + "\n".join(problems)
     print(f"\n{len(cases)} special files opened in {time.monotonic() - started:.1f} s")
@@ -303,7 +349,8 @@ def _samples(top: Path) -> List[MockCase]:
     ]
 
 
-def test_the_checks_pass_on_rows_that_are_right(client, data_dir):
+def test_the_checks_pass_on_rows_that_are_right(client, data_dir, monkeypatch):
+    quiet_index(monkeypatch)
     cases = _samples(data_dir / "samples")
     scan(client.app.state.lbd.library)
     rows = library_rows(client)
@@ -311,7 +358,8 @@ def test_the_checks_pass_on_rows_that_are_right(client, data_dir):
     assert problems == []
 
 
-def test_the_checks_find_rows_that_are_wrong(client, data_dir):
+def test_the_checks_find_rows_that_are_wrong(client, data_dir, monkeypatch):
+    quiet_index(monkeypatch)
     look, refused, newer, marked, stopped = _samples(data_dir / "samples")
     scan(client.app.state.lbd.library)
     rows = library_rows(client)
