@@ -3,6 +3,7 @@
 For a fast look at arrays, for example right after a fit, lp.quick draws them in the same style
 as the viewer, without a Dataset or a file. Here: a Rabi oscillation with its fit.
 
+Section: gallery
 Figure: measured points and a fitted curve, with a legend.
 Code: lp.quick with named curves (a dict), labels and units; base units get readable prefixes.
 Tasks: Plot numpy arrays quickly

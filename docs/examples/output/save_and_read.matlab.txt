@@ -1,0 +1,5 @@
+Signal over frequency and voltage
+axes: freq voltage  values: signal
+gain: 20 dB
+signal: [3 101] in V over voltage freq
+highest at 1.6e+06 Hz for 1 V

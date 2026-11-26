@@ -3,6 +3,7 @@
 A 2-D histogram of many single-shot I/Q measurements. Annotations mark the centre of each state,
 a 2σ circle around it, and the threshold between them.
 
+Section: gallery
 Figure: a heat map of counts in the I/Q plane, with markers, labels, circles and a threshold line.
 Code: annotations: an Axes method with args and kwargs, a patch, text at a fixed place in the plot.
 Tasks: Plot data in memory (without a file); Mark points, lines and regions (annotations); Fix a unit prefix (MHz, mV, …)
@@ -15,18 +16,25 @@ import lbd
 import lbd.plot as lp
 
 # ---- mock data for the example: 4000 shots, half in |0>, half in |1> (in mV) ----
-rng = np.random.default_rng(1)
+u, x = np.zeros(8000), 1                            # pseudo-random numbers, made the same way in
+for k in range(8000):                               # every language, so each tab makes the same data
+    x = 48271 * x % 2147483647
+    u[k] = x / 2147483647
+r, a = np.sqrt(-2 * np.log(u[:4000])), 2 * np.pi * u[4000:]     # Box-Muller: normal noise
 c0, c1, sigma = np.array([0.6, 0.2]), np.array([-0.1, 0.55]), 0.12
-shots = np.concatenate([c0 + sigma * rng.normal(size=(2000, 2)),
-                        c1 + sigma * rng.normal(size=(2000, 2))])
-counts, i_edges, q_edges = np.histogram2d(shots[:, 0], shots[:, 1], bins=80)
-i_mv = (i_edges[:-1] + i_edges[1:]) / 2
-q_mv = (q_edges[:-1] + q_edges[1:]) / 2
+centre = np.where(np.arange(4000)[:, None] < 2000, c0, c1)
+shots = centre + sigma * np.stack([r * np.cos(a), r * np.sin(a)], axis=1)   # (shot, I/Q)
+
+bins = np.floor((shots + 0.5) / 0.02).astype(int)  # 80 × 80 bins of 0.02 mV from -0.5 mV
+inside = np.all((bins >= 0) & (bins < 80), axis=1)
+counts = np.zeros((80, 80))
+np.add.at(counts, (bins[inside, 1], bins[inside, 0]), 1)       # rows: Q, columns: I
+centres_mv = -0.5 + 0.02 * (np.arange(80) + 0.5)
 
 d = lbd.Dataset(title="Single-shot readout")
-d.add_axis("I", i_mv * 1e-3, unit="V")              # stored in volts
-d.add_axis("Q", q_mv * 1e-3, unit="V")
-d.add_value("counts", counts.T, axes=["Q", "I"], label="Counts")   # rows: Q, columns: I
+d.add_axis("I", centres_mv * 1e-3, unit="V")        # stored in volts
+d.add_axis("Q", centres_mv * 1e-3, unit="V")
+d.add_value("counts", counts, axes=["Q", "I"], label="Counts")
 
 # ---- annotations: each is a matplotlib call, in the units shown on the axes (mV here) ----
 middle = (c0 + c1) / 2

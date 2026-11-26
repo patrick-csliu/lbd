@@ -10,7 +10,11 @@ for k = 1:numel(blocks)
     b = blocks(k);
     err = '';
     for withValues = [false true]
+        if isfield(b, 'own_folder') && b.own_folder   % an example file: an empty folder of its own
+            own = tempname(work); mkdir(own); cd(own);
+        end
         err = runBlock(b.code, withValues);
+        cd(work);
         if isempty(err), break; end
     end
     if isempty(err)

@@ -1,0 +1,6 @@
+{
+  "figure": {"axes": {
+    "frame": {"top": false, "right": false},
+    "axis": {"ticks": {"direction": "out", "mirror": false}, "minor": {"visible": false}}
+  }}
+}

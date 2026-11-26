@@ -4,6 +4,7 @@ Figures draw the stored numbers. A statistic (a mean with error bars, a histogra
 them: Explore shows these while you look at the data; for a figure, compute them with numpy and
 draw them with matplotlib, in LBD's style. Here: a value measured 200 times at each of 12 settings.
 
+Section: gallery
 Figure: two panels, (a) the mean with one standard deviation as error bars, (b) a histogram at one setting.
 Code: lbd.load, numpy mean / std / histogram; lp.subplots and lp.use for the style; ax.errorbar, ax.stairs; lp.save.
 Tasks: Statistics and computed plots (mean ± std, histogram); Combine panels with a shared axis

@@ -1,0 +1,7 @@
+{
+  "figure": {
+    "width_mm": 120, "height_mm": 80,
+    "font": {"size_pt": 14},
+    "axes": {"lines": {"width_pt": 2}}
+  }
+}

@@ -3,13 +3,34 @@
 Every single-shot measurement of a qubit is one point in the I/Q plane. Prepared in |0⟩ or in
 |1⟩, the points form two clouds; colouring them by the prepared state shows how well they separate.
 
-- **Figure:** a scatter plot of I against Q, one colour per prepared state, named in the legend.
-- **Code:** plot a Dataset in memory; colour points by an axis (a legend for a short axis); override the style for one figure.
+Figure
+:   a scatter plot of I against Q, one colour per prepared state, named in the legend.
 
-<!-- no-check -->
-```python title="scatter_iq_readout.py"
---8<-- "examples/python/scatter_iq_readout.py:12:36"
-```
+Code
+:   plot a Dataset in memory; colour points by an axis (a legend for a short axis); override the style for one figure.
+
+=== "Python"
+
+    <!-- no-check -->
+    ```python title="scatter_iq_readout.py"
+    --8<-- "examples/python/scatter_iq_readout.py:13:40"
+    ```
+
+=== "MATLAB"
+
+    The same data, with the figure's settings saved in the file: LBD Viewer, or `lp.plot("readout.lbd")` in Python, draws the figure below from it.
+
+    ```matlab title="scatter_iq_readout.m"
+    --8<-- "examples/matlab/scatter_iq_readout.m:2:21"
+    ```
+
+=== "Julia"
+
+    The same data, with the figure's settings saved in the file: LBD Viewer, or `lp.plot("readout.lbd")` in Python, draws the figure below from it.
+
+    ```julia title="scatter_iq_readout.jl"
+    --8<-- "examples/julia/scatter_iq_readout.jl:2:24"
+    ```
 
 ## Result
 
@@ -19,7 +40,11 @@ Every single-shot measurement of a qubit is one point in the I/Q plane. Prepared
 
 --8<-- "examples/python/scatter_iq_readout.md"
 
-**Functions used:** [`lbd.Dataset`][lbd.Dataset], [`lp.plot`][lbd.plot.plot], [`lp.save`][lbd.plot.save]
+Functions used: [`lbd.Dataset`][lbd.Dataset], [`lp.plot`][lbd.plot.plot], [`lp.save`][lbd.plot.save]
 
-<small>To run it, copy the code into a file and run it with Python in an empty folder: it writes
-its figure and files there. This page is made from `examples/python/scatter_iq_readout.py` by `scripts/make_gallery.py`.</small>
+Functions used ([MATLAB reference](../reference/matlab.md)): `lbd.Dataset`, `Plot`, `Style`, `save`
+
+Functions used ([Julia reference](../reference/julia.md)): `LBD.Dataset`, `d.plot`, `d.style`, `LBD.save`
+
+<small>To run it, copy the code into a file and run it in an empty folder: it writes its figure
+and files there. This page is made from `examples/*/scatter_iq_readout.*` by `scripts/make_gallery.py`.</small>

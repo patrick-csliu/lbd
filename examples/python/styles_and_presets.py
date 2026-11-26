@@ -4,6 +4,7 @@ A style sets size, fonts, line widths, ticks and colours. Here a "talk" preset i
 default, stored (the viewer's Styles page sees it too), saved as a file to keep with a paper, and
 exported for colleagues who use matplotlib without LBD.
 
+Section: gallery
 Figure: a plot drawn with the new preset.
 Code: list and load styles, change settings, store a preset, a .lbd.json style file, an .mplstyle file.
 Tasks: Make and share a style (preset, style file, .mplstyle)

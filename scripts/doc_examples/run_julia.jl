@@ -25,13 +25,18 @@ for b in blocks
     end
     global fails
     err = nothing
+    home = pwd()
     for prelude in (replace(PRELUDE, "WITHVALUES" => ""), replace(PRELUDE, "WITHVALUES" => VALUES))
         m = Module()
+        own = get(b, :own_folder, false)               # an example file: an empty folder of its own
+        own && cd(mktempdir(home; cleanup=false))
         try
             Base.include_string(m, prelude * "\n" * code)
             err = nothing; break
         catch e
             err = sprint(showerror, e)
+        finally
+            cd(home)
         end
     end
     if err === nothing

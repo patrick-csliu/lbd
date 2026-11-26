@@ -3,6 +3,7 @@
 A cat state's Wigner function W(x, p) as a heat map, and above it the probability P(x) of the
 position, the projection of W onto the x axis. Both panels share the x axis.
 
+Section: gallery
 Figure: two stacked panels, (a) a curve, (b) a heat map with a diverging colour map.
 Code: lp.subplots with a shared axis; lp.plot into one panel (ax=), your own matplotlib code in the other.
 Tasks: Combine panels with a shared axis; Plot data in memory (without a file); Your own matplotlib figure in the house style; Override the style for one figure

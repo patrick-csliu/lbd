@@ -1,0 +1,7 @@
+{
+  "figure": {
+    "width_mm": 140, "height_mm": 90,
+    "font": {"family": "DejaVu Serif", "size_pt": 10, "math": "dejavuserif"},
+    "axes": {"axis": {"label": {"unit_format": "bracket"}}}
+  }
+}

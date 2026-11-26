@@ -4,9 +4,10 @@ A power sweep of a resonator: above about −20 dBm the resonance moves. A box a
 that region. The view, its style and the box are stored in the .lbd file, so the file opens the
 same way in LBD Viewer and with lp.plot(path).
 
+Section: gallery
 Figure: a heat map with a rectangle and a label.
 Code: store the plot with the file (lbd.set_plot); redraw it from the file; export PDF, SVG and PNG.
-Tasks: Save data to a file; Mark points, lines and regions (annotations); Store the plot with the file (saved view); Plot a file like the viewer; Export PDF, SVG and PNG; Fix a unit prefix (MHz, mV, …)
+Tasks: Mark points, lines and regions (annotations); Store the plot with the file (saved view); Plot a file like the viewer; Export PDF, SVG and PNG; Fix a unit prefix (MHz, mV, …)
 Uses: lbd.Dataset, lbd.set_plot, lbd.load, lbd.plot.plot, lbd.plot.save
 """
 

@@ -1,0 +1,4 @@
+matrix: axes voltage data point [2 2] data [4 2 2]
+its rows and columns: A B / A B
+direction at 0.667 V: [0.786 0.618 0]
+matrix at 1 V, row B: [1 1]

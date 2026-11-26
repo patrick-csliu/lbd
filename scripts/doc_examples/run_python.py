@@ -8,6 +8,7 @@ prelude's sample dataset.
 import json
 import os
 import sys
+import tempfile
 import traceback
 import warnings
 
@@ -60,7 +61,10 @@ def main() -> int:
             print("sig  ", b["where"])
             continue
         last = None
+        home = os.getcwd()
         for prelude in (PRELUDE, PRELUDE.replace('d = lbd.Dataset(title="fresh")', "")):
+            if b.get("own_folder"):                    # an example file: an empty folder of its own
+                os.chdir(tempfile.mkdtemp(dir=home))
             try:
                 ns = {}
                 exec(prelude, ns)
@@ -71,6 +75,7 @@ def main() -> int:
                 last = traceback.format_exc().strip().splitlines()[-1]
             finally:
                 __import__("matplotlib.pyplot").pyplot.close("all")
+                os.chdir(home)
         if last:
             fails += 1
             print("FAIL", b["where"], last)

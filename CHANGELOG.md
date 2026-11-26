@@ -71,6 +71,12 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   opens only in Explore.
 - **Docs: the viewer pages are easier to find in the search** (headings for *Print size*, *Log
   axes*, *Repair*, moving tabs to another page), and bold marks only names the viewer shows.
+- **Docs: examples in every language.** Eight task examples (save and read, write while measuring
+  and recover, a variable sweep, part of a large file, change a file, categories, data points, a
+  table of many files), each with a tab per language and what it prints. The curves, heat map,
+  scatter and box figures have MATLAB and Julia tabs that write the same file with its saved view;
+  a new Style gallery shows one dataset in six styles. The gallery's pictures are made again, and
+  `make_gallery.py --check` now fails on a stale picture.
 
 **Explore fixes** (plan 26)
 

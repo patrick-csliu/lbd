@@ -4,13 +4,34 @@ A power sweep of a resonator: above about −20 dBm the resonance moves. A box a
 that region. The view, its style and the box are stored in the .lbd file, so the file opens the
 same way in LBD Viewer and with lp.plot(path).
 
-- **Figure:** a heat map with a rectangle and a label.
-- **Code:** store the plot with the file (lbd.set_plot); redraw it from the file; export PDF, SVG and PNG.
+Figure
+:   a heat map with a rectangle and a label.
 
-<!-- no-check -->
-```python title="box_power_sweep.py"
---8<-- "examples/python/box_power_sweep.py:13:54"
-```
+Code
+:   store the plot with the file (lbd.set_plot); redraw it from the file; export PDF, SVG and PNG.
+
+=== "Python"
+
+    <!-- no-check -->
+    ```python title="box_power_sweep.py"
+    --8<-- "examples/python/box_power_sweep.py:14:55"
+    ```
+
+=== "MATLAB"
+
+    The same data, with the figure's settings saved in the file: LBD Viewer, or `lp.plot("power_sweep.lbd")` in Python, draws the figure below from it.
+
+    ```matlab title="box_power_sweep.m"
+    --8<-- "examples/matlab/box_power_sweep.m:2:20"
+    ```
+
+=== "Julia"
+
+    The same data, with the figure's settings saved in the file: LBD Viewer, or `lp.plot("power_sweep.lbd")` in Python, draws the figure below from it.
+
+    ```julia title="box_power_sweep.jl"
+    --8<-- "examples/julia/box_power_sweep.jl:2:24"
+    ```
 
 ## Result
 
@@ -25,7 +46,11 @@ same way in LBD Viewer and with lp.plot(path).
 
 --8<-- "examples/python/box_power_sweep.md"
 
-**Functions used:** [`lbd.Dataset`][lbd.Dataset], [`lbd.set_plot`][lbd.set_plot], [`lbd.load`][lbd.load], [`lp.plot`][lbd.plot.plot], [`lp.save`][lbd.plot.save]
+Functions used: [`lbd.Dataset`][lbd.Dataset], [`lbd.set_plot`][lbd.set_plot], [`lbd.load`][lbd.load], [`lp.plot`][lbd.plot.plot], [`lp.save`][lbd.plot.save]
 
-<small>To run it, copy the code into a file and run it with Python in an empty folder: it writes
-its figure and files there. This page is made from `examples/python/box_power_sweep.py` by `scripts/make_gallery.py`.</small>
+Functions used ([MATLAB reference](../reference/matlab.md)): `lbd.Dataset`, `Plot`, `Style`, `save`
+
+Functions used ([Julia reference](../reference/julia.md)): `LBD.Dataset`, `d.plot`, `d.style`, `LBD.save`
+
+<small>To run it, copy the code into a file and run it in an empty folder: it writes its figure
+and files there. This page is made from `examples/*/box_power_sweep.*` by `scripts/make_gallery.py`.</small>

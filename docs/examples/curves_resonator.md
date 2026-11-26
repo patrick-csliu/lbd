@@ -1,29 +1,49 @@
 # Curves: a resonator measured at several powers
 
-Save a measurement together with its settings, read it back, and plot one curve per drive power.
+One curve per drive power, with the frequency in MHz and the legend in the empty corner.
 
-- **Figure:** |S21| in dB against frequency, one curve per power.
-- **Code:** save data and metadata (instrument settings) in an .lbd file, read the header back, plot curves.
+Figure
+:   |S21| in dB against frequency, one curve per power.
 
-<!-- no-check -->
-```python title="curves_resonator.py"
---8<-- "examples/python/curves_resonator.py:11:51"
-```
+Code
+:   plot a file as curves, one per point of an axis; change the style for one figure.
+
+=== "Python"
+
+    <!-- no-check -->
+    ```python title="curves_resonator.py"
+    --8<-- "examples/python/curves_resonator.py:12:36"
+    ```
+
+=== "MATLAB"
+
+    The same data, with the figure's settings saved in the file: LBD Viewer, or `lp.plot("sweep.lbd")` in Python, draws the figure below from it.
+
+    ```matlab title="curves_resonator.m"
+    --8<-- "examples/matlab/curves_resonator.m:2:17"
+    ```
+
+=== "Julia"
+
+    The same data, with the figure's settings saved in the file: LBD Viewer, or `lp.plot("sweep.lbd")` in Python, draws the figure below from it.
+
+    ```julia title="curves_resonator.jl"
+    --8<-- "examples/julia/curves_resonator.jl:2:19"
+    ```
 
 ## Result
 
 ![Curves: a resonator measured at several powers](img/curves_resonator.png)
 
-<!-- no-check -->
-```text title="Printed output"
---8<-- "docs/examples/output/curves_resonator.txt"
-```
-
 ## How it works
 
 --8<-- "examples/python/curves_resonator.md"
 
-**Functions used:** [`lbd.Dataset`][lbd.Dataset], [`lbd.info`][lbd.info], [`lbd.load`][lbd.load], [`lp.plot`][lbd.plot.plot], [`lp.save`][lbd.plot.save]
+Functions used: [`lbd.Dataset`][lbd.Dataset], [`lp.plot`][lbd.plot.plot], [`lp.save`][lbd.plot.save]
 
-<small>To run it, copy the code into a file and run it with Python in an empty folder: it writes
-its figure and files there. This page is made from `examples/python/curves_resonator.py` by `scripts/make_gallery.py`.</small>
+Functions used ([MATLAB reference](../reference/matlab.md)): `lbd.Dataset`, `Plot`, `Style`, `save`
+
+Functions used ([Julia reference](../reference/julia.md)): `LBD.Dataset`, `d.plot`, `d.style`, `LBD.save`
+
+<small>To run it, copy the code into a file and run it in an empty folder: it writes its figure
+and files there. This page is made from `examples/*/curves_resonator.*` by `scripts/make_gallery.py`.</small>
