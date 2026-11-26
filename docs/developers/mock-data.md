@@ -25,22 +25,92 @@ test viewer on it at once with [`scripts/dev_viewer.py`](index.md#quick-start-fo
 | `Large/` (not with `--small`) | the four engine tests, about 214 MB: a curve of 1 000 000 points, 1000 traces × 10 000 points, a 4001 × 4001 map, and a small map with uneven x ([below](#large-files-and-uneven-grids)) | `viewer/tests/mock_large.py` |
 | `Examples/` | the example files: a Rabi curve, a temperature map, a resonator power sweep, an I/Q readout, a style file and a figure | `examples/make_examples.py` |
 | `Live/` (with `--live`) | a measurement being written slowly (it runs on in the background; the script prints its process), and one that stopped before finishing | `viewer/tests/mock_live.py` |
+| `Broken/` (not with `--healthy`) | every kind of failed or odd file LBD knows, in four folders ([below](#failed-and-odd-files)) | `viewer/tests/mock_broken.py` |
+| `_config/` | the presets the mock files name (`--config DIR` puts them elsewhere; [below](#looks-and-styles)) | `viewer/tests/mock_styles.py` |
+| `MOCK-INDEX.md` | every special file: its case, what it tests and what LBD should do ([below](#what-a-file-tests)) | `viewer/tests/mock_index.py` |
 
-Options: `--files N` (the Library's size), `--no-labels`, `--many-labels` (long lists, below),
-`--small` (the panel files with few points, and no `Large/`: quick), `--live` and `--live-seconds S`,
-and `--healthy` (below).
+Options:
+- `--files N` (the Library's size), `--no-labels`, `--many-labels` (long lists, below);
+- `--small`: the panel files with few points, and no `Large/` (quick); `Broken/` stays, as it is small;
+- `--live` and `--live-seconds S`;
+- `--healthy` (below);
+- `--broken-only`: only `Broken/` and `MOCK-INDEX.md`, in seconds, to try failed files;
+- `--config DIR`: where the presets the mock files name are written (default `FOLDER/_config`),
+  never your own settings folder.
 
 ### Healthy data to play around with
 
 The mock data is made for testing, so it holds files and labels
-that are broken or in conflict on purpose (listed below). `--healthy` leaves all of them out: no damaged
-file, no copies or copies in conflict, no files without an id, no missing file, no sync conflict copy of
-a labels file, and with `--live` no measurement that stopped before finishing. The labels, the examples,
+that are broken or in conflict on purpose (listed below). `--healthy` leaves all of them out: no
+`Broken/`, no damaged file, no copies or copies in conflict, no files without an id, no missing file, no
+sync conflict copy of a labels file, no style combination that warns (S11, S16–S18), and with `--live`
+no measurement that stopped before finishing. The looks and the other style combinations stay. The labels, the examples,
 the panel files and (without `--small`) the large files stay:
 
 ```bash
 uv run python scripts/make_mock_data.py FOLDER --healthy --small
 ```
+
+## Failed and odd files
+
+`Broken/` holds a file for every kind of failed or odd file LBD knows. Each folder has a
+`README.txt`, one line per file: its case, what is wrong, and what LBD should do (read, warn, refuse,
+Repair or Recover, with the words its message must hold). The files are named by their case in
+words.
+
+| Folder | What it holds | Made from |
+|---|---|---|
+| `Broken/format/` | files broken one way at a time: the format and version, the required groups, axes, values, categories and data points, variable sweeps, labels, the saved view, damaged files | `tests/crosslang/broken.py` (the table every language's tests use) |
+| `Broken/saved-views/` | saved views with every key, marks and calls, keys only a newer LBD writes, odd units, and views that draw loudly | `tests/oracles/fixtures.py` (the check-2 files) |
+| `Broken/while-measuring/` | W1–W10, what a stopped or killed writer leaves. To recover: a stopped `.writing` file, one killed while it was finished, a variable sweep stopped in a row, another computer's with an old heartbeat. To repair: a finished file killed while it was changed. Also a rescue file, a save that kept both copies (`name (2).lbd`), a read-only file, an empty `.writing` | `viewer/tests/mock_broken_live.py` (with the file-safety tests' writer) |
+| `Broken/limits/` | L1–L5, files at the edge of the format: metadata entries just under and over 64 KB, a recovered file, a valid file with every format 3.0 feature, what a save left out | `viewer/tests/mock_broken_live.py` |
+
+The READMEs and `MOCK-INDEX.md` list every file; the sources above hold the cases themselves.
+
+## Looks and styles
+
+Some files of `Lab library/` and `Panels/` get a saved view and a style of their own
+(`viewer/tests/mock_looks.py`), so the Figure page has something to show:
+- every plot type has a file with its saved view;
+- styles are set in each of three ways: the Figure page's Style section, **All style settings…**,
+  and JSON only. "JSON only" groups the settings most easily written as JSON (`rcparams`, limits,
+  ticks, `curves`); some of them can also be set in **All style settings…** or the Figure page's
+  other sections;
+- annotations: marks and calls, with and without labels.
+
+`viewer/tests/mock_styles.py` writes `Styles/`: a file for each combination of a saved view's
+`style_name`, `style_base` and `style` (S1–S18), at least two per preset name. They cover up to
+date, a preset changed since, a deleted or renamed preset, a style file, a base without a name,
+and a base with unknown keys or bad values. The presets they name (`lab`, `talk`, and `group`,
+renamed from `lab-2025`) are written into `_config/styles/`, and the style file is
+`Styles/paper.lbd.json`. To
+see them on the Styles page (**Files using it…**, **Update files saved with it**), use that folder
+as the viewer's settings:
+
+```bash
+uv run python scripts/dev_viewer.py FOLDER --keep-settings FOLDER/_config
+```
+
+or set `LBD_CONFIG_DIR=FOLDER/_config` for `lbd-view --dev`.
+
+## What a file tests
+
+Every special file says what it is for, from one row per file (`viewer/tests/mock_cases.py`):
+- a file LBD can read holds it itself: its **title** starts with the case ("S5 · …"), its
+  **description** says what it tests and what to expect, and a metadata group `mock` holds `case`,
+  `tests`, `expect` and, for a file with a look, `style` (`name`, `base`, `own`, `set_with`,
+  `settings`) and `view`. Explore's File contents shows the group;
+- a file LBD refuses is named by its case in words, and its folder's `README.txt` says the rest;
+- `MOCK-INDEX.md`, at the top, lists every special file in one table per kind.
+
+The Library's search finds them: `meta.mock.case:S5` lists the S5 files,
+`meta.mock.expect:warn` the files that should warn.
+
+`viewer/tests/test_mock_data.py` makes the mock data (small) and opens every special file through
+the viewer's routes: the file summary, its Library row, Explore and the Figure page. It checks that
+no answer is a server error and that each file is read, warned about, refused, or offered Repair or
+Recover as its row says, and that the rows cover every plot type, the three ways to set a style,
+S1–S18 and each `Broken/` folder.
 
 ## The Library and its labels
 

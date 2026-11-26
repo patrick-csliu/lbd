@@ -45,6 +45,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   makes the mock data and opens each of these files in the viewer (summary, Library, Explore, Figure
   page) to check that LBD reads, warns, refuses, or offers Repair or Recover as listed, and that
   the files cover every plot type, the three ways to set a style, S1–S18 and each `Broken/` folder.
+- **Mock data docs: failed and odd files, looks and styles, what a file tests.** The developer page
+  on mock data describes `Broken/`'s four folders and their sources, the looks and the S1–S18
+  style combinations with their presets in `_config/`, how each file says what it tests (title,
+  description, metadata `mock`, READMEs, `MOCK-INDEX.md`), and `--broken-only` and `--config`.
 
 **Docs** (plan 25)
 
