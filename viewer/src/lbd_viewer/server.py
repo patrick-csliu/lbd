@@ -2239,9 +2239,10 @@ def create_app(state: AppState) -> FastAPI:
 
     @app.get("/api/styles")
     def list_styles():
+        # `renamed_from`: a page showing an old name finds the preset's new one (F-1702)
         default = cfg.settings()["default_style"]
         return [{"name": n, "builtin": cfg.is_builtin(n), "customized": cfg.is_customized(n),
-                 "default": n == default} for n in cfg.style_names()]
+                 "default": n == default, "renamed_from": cfg.store.renamed_from(n)} for n in cfg.style_names()]
 
     @app.get("/api/fonts")
     def fonts():

@@ -804,6 +804,8 @@ export interface StyleEntry {
   builtin: boolean;
   customized: boolean;
   default: boolean;
+  /** The names this preset had before (Rename), oldest first. */
+  renamed_from: string[];
 }
 
 export interface StyleDetail {

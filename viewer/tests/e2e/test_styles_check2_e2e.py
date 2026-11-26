@@ -25,3 +25,40 @@ def test_duplicate_keeps_the_settings_kept_from_a_newer_lbd(cfg, viewer, new_pag
     assert cfg.store.kept("newer dup") == cfg.store.kept("newer") == {"figure": {"future_knob": 3}, "future_section": {"a": 1}}
     assert cfg.preset("newer dup")["description"] == "unsaved here"
     assert "description" not in cfg.preset("newer")
+
+
+def rename_in_another_page(cfg, new_page):
+    """Page b shows "lab" with an unsaved description; page a renames "lab" to "group"."""
+    cfg.save_preset("lab", {"figure": {"width_mm": 90}})
+    a, b = new_page(), new_page()
+    open_styles(a, "lab")
+    open_styles(b, "lab")
+    b.get_by_label("Description").fill("mine, unsaved")
+    a.get_by_role("button", name="Rename…").click()
+    confirm_dialog(a).get_by_role("textbox").fill("group")
+    confirm_dialog(a).get_by_role("button", name="OK").click()
+    return b
+
+
+def test_a_rename_in_another_page_names_the_new_name(cfg, viewer, new_page):
+    """F-1702: page b's bar said "was deleted"; Save it again made "lab" again beside "group"."""
+    b = rename_in_another_page(cfg, new_page)
+    bar = b.locator(".notice-bar.warning")
+    expect(bar).to_contain_text('"lab" was renamed to "group" in another tab or program')
+    expect(bar.get_by_role("button", name="Save it again")).to_have_count(0)
+    # Save as group (yours): page b's settings go into "group"; no "lab" is made again
+    bar.get_by_role("button", name="Save as group (yours)").click()
+    expect(b.locator(".style-editor h2")).to_contain_text("group")
+    expect(b.get_by_label("Description")).to_have_value("mine, unsaved")
+    expect(b.get_by_role("button", name="Save", exact=True)).to_be_disabled()
+    assert cfg.preset("group")["description"] == "mine, unsaved"
+    assert "lab" not in cfg.style_names()
+
+
+def test_show_the_new_name_after_a_rename_elsewhere(cfg, viewer, new_page):
+    """F-1702: Show group drops the unsaved change and opens the renamed preset."""
+    b = rename_in_another_page(cfg, new_page)
+    b.locator(".notice-bar.warning").get_by_role("button", name="Show group").click()
+    expect(b.locator(".style-editor h2")).to_contain_text("group")
+    expect(b.get_by_label("Description")).not_to_have_value("mine, unsaved")
+    expect(b.locator(".notice-bar.warning")).to_have_count(0)

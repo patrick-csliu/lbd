@@ -398,6 +398,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   original does (and the form's unsaved changes, as before). Before, the copy lost them, with no
   message. A file saved with a preset gets the preset as this LBD draws it; settings kept from a
   newer LBD stay in the preset.
+- **A preset renamed in another tab is named so** (Styles page, with unsaved changes): "'lab' was
+  renamed to 'group' in another tab or program", with **Show group** and **Save as group
+  (yours)**. Before, the bar said "was deleted", and **Save it again** made the old name again
+  beside the new one.
 
 **Language modules: fixes** (plan 26)
 

@@ -89,7 +89,9 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
   // what a newer LBD wrote into the preset that this one can't use: shown, never edited, kept on save
   const [kept, setKept] = useState<JsonObject>({});
   const [version, setVersion] = useState<string | null>(null);
-  const [elsewhere, setElsewhere] = useState<"changed" | "deleted" | null>(null);
+  const [elsewhere, setElsewhere] = useState<"changed" | "deleted" | "renamed" | null>(null);
+  // the preset's new name, when it was renamed in another tab or program (F-1702)
+  const [renamedTo, setRenamedTo] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
   const [json, setJson] = useState(false);
   const [withFile, setWithFile] = useState(false);
@@ -156,8 +158,8 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
   const firstRevision = useRef(styleRevision);
   useEffect(() => {
     if (styleRevision === firstRevision.current || !selected) return;
-    reloadList().catch(() => undefined);
     const asked = selected;
+    const lists = reloadList();
     api
       .style(asked)
       .then((s) => {
@@ -170,13 +172,19 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
           setElsewhere(null);
         } else setElsewhere("changed");
       })
-      .catch((e) => {
+      .catch(async (e) => {
         if (e instanceof ApiError && e.status === 404) {
+          // renamed (another tab or program): the preset that remembers this name (F-1702)
+          const l = await lists.catch(() => [] as StyleEntry[]);
+          const to = l.find((x) => x.renamed_from?.includes(asked))?.name ?? null;
           // only if it is still the one open (a rename here has opened the new name meanwhile)
-          if (dirtyRef.current) setElsewhere("deleted");
-          else setSelected((s) => (s === asked ? "default" : s));
+          if (dirtyRef.current) {
+            setRenamedTo(to);
+            setElsewhere(to ? "renamed" : "deleted");
+          } else setSelected((s) => (s === asked ? (to ?? "default") : s));
         }
       });
+    lists.catch(() => undefined);
     // only when a style changed somewhere
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [styleRevision]);
@@ -351,6 +359,21 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
     }
   };
   whenLeftRef.current = (go) => whenLeft(go);
+
+  /** After a rename elsewhere: this page's settings saved into the preset under its new name (F-1702). */
+  const saveAsRenamed = async (to: string) => {
+    try {
+      await api.saveStyle(to, working);
+      dirtyRef.current = false;
+      setElsewhere(null);
+      setSelected(to);
+      await reloadList();
+      await onChanged();
+      toast(`Saved style "${to}"`);
+    } catch (e) {
+      toast((e as Error).message, "error");
+    }
+  };
 
   const choose = (name: string) => {
     if (name !== selected && whenLeft(() => setSelected(name))) setSelected(name);
@@ -565,7 +588,14 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
 
       <section className="style-editor">
         {listAsMenu && presetMenu}
-        {elsewhere && (
+        {elsewhere === "renamed" && renamedTo && (
+          <div className="notice-bar warning" role="status">
+            {`"${selected}" was renamed to "${renamedTo}" in another tab or program. Your changes here are not saved.`}{" "}
+            <button onClick={() => (setElsewhere(null), setSelected(renamedTo))}>Show {renamedTo}</button>{" "}
+            <button onClick={() => void saveAsRenamed(renamedTo)}>Save as {renamedTo} (yours)</button>
+          </div>
+        )}
+        {elsewhere && elsewhere !== "renamed" && (
           <div className="notice-bar warning" role="status">
             {elsewhere === "changed"
               ? `"${selected}" was changed in another tab or program. Your changes here are not saved.`
