@@ -105,6 +105,44 @@ def test_the_differs_window_shows_its_three_columns(viewer, new_page, cfg):
         expect(w).to_have_count(0)
 
 
+SECTION_IDS = {"General": "general", "Display": "display", "Library": "library", "Files sidebar": "sidebar",
+               "Explore": "explore", "Memory": "memory", "Measurements": "measurements"}
+# rows that are not a setting kept in settings.json, or kept under another name
+NOT_RESET = {"library.cache": None, "display.calibration": "display.screens"}
+
+
+def test_every_setting_shown_in_a_section_is_in_its_list(new_page):
+    """F-1705: Show dates in had no dot and no reset: library.date_zone wasn't in SETTINGS_SECTIONS."""
+    from lbd_viewer.config import SETTINGS_SECTIONS
+
+    page = new_page()
+    rows = shown_settings(open_settings(page, "General"))
+    missing = []
+    for section, sid, name in rows:
+        if section == "About" or (sid in NOT_RESET and NOT_RESET[sid] is None):
+            continue
+        sid = NOT_RESET.get(sid) or sid
+        keys = SETTINGS_SECTIONS[SECTION_IDS[section]]
+        if not any(sid == k or sid.startswith(k + ".") for k in keys):
+            missing.append(f"{section}: {name} ({sid})")
+    assert not missing, missing
+
+
+def test_show_dates_in_gets_the_dot_and_reset(new_page):
+    """F-1705: Settings → Library → Show dates in → UTC: the section's dot; Reset puts it back."""
+    page = new_page()
+    d = open_settings(page, "Library")
+    library = d.get_by_role("tab", name=re.compile("^Library"))
+    expect(library).not_to_contain_text("●")
+    d.get_by_label("Show dates in").select_option("other")
+    d.get_by_label("Time zone").select_option("UTC")
+    expect(library).to_contain_text("●")
+    d.get_by_role("button", name="Reset this section…").click()
+    page.locator("dialog.confirm-dialog").get_by_role("button", name="Reset").click()
+    expect(library).not_to_contain_text("●")
+    expect(d.get_by_label("Show dates in")).to_have_value("local")
+
+
 def rename_in_another_page(cfg, new_page):
     """Page b shows "lab" with an unsaved description; page a renames "lab" to "group"."""
     cfg.save_preset("lab", {"figure": {"width_mm": 90}})

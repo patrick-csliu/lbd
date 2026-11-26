@@ -409,6 +409,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   written one item per line and long values wrap in their cell, so "On this computer" is in the
   window; the whole value shows on hover. Before, a list of colours pushed that column out of
   sight.
+- **Show dates in counts as a Library setting** (⚙ Settings): changing it marks the Library
+  section with its dot, and **Reset this section…** puts it back to this computer's time zone.
 
 **Language modules: fixes** (plan 26)
 

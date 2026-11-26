@@ -107,7 +107,7 @@ PHYSICAL_PX_PER_MM = (0.5, 100.0)            # from a projector to a dense phone
 GENERAL_DEFAULTS: Dict[str, Any] = {"theme": "system", "open_files_in": "viewer", "open_data_in": "explore"}
 SETTINGS_SECTIONS: Dict[str, List[str]] = {
     "general": ["theme", "open_files_in", "open_data_in"],
-    "library": ["library.read_headers", "library.previews", "library.data_file_edits"],
+    "library": ["library.read_headers", "library.previews", "library.date_zone", "library.data_file_edits"],
     "sidebar": ["library.sidebar_scopes"],
     "memory": [f"memory.{k}" for k in MEMORY_DEFAULTS],
     "measurements": [f"measurements.{k}" for k in MEASUREMENTS_DEFAULTS],
