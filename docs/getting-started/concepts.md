@@ -199,7 +199,7 @@ without breaking LBD readers.
 ## Consistent figures in your own code
 
 LBD's goal is figures that look the same, whichever program made the data. The viewer covers
-curves, scatter plots and heat maps; for anything else you draw the figure yourself. To keep
+curves, scatter plots, heat maps, matrices, bars and 3D bars; for anything else you draw the figure yourself. To keep
 those figures consistent too, the viewer's styles are available in Python through
 [`lbd.plot`](../python/plotting.md):
 

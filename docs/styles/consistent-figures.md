@@ -1,6 +1,6 @@
 # Consistent figures in your own code
 
-LBD Viewer draws curves, scatter plots and heat maps. A paper or thesis needs more: fits,
+LBD Viewer draws curves, scatter plots, heat maps, matrices, bars and 3D bars. A paper or thesis needs more: fits,
 combined panels, figure types no viewer offers. This page shows how to make **all** of them
 match, in size, fonts, line widths, colours, ticks and resolution, whether they come from the
 viewer or from your own code.

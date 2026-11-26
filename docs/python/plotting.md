@@ -11,7 +11,7 @@ There are two ways to use it:
 1. **Your own matplotlib figures, in the tool's style.** The viewer can't offer every figure
    type, so you draw anything you like with matplotlib, and `lbd.plot` gives it the same size,
    fonts, frame, ticks, colours, line widths and resolution as every other figure.
-2. **The tool's plot types from Python**: curves, scatter and heat maps of a `Dataset` in
+2. **The tool's plot types from Python**: curves, scatter plots, heat maps, matrices, bars and 3D bars of a `Dataset` in
    memory (nothing needs to be saved first) or of an `.lbd` file.
 
 Install it with the plotting extra, `pip install "lbd[plot]"`, which adds matplotlib, pydantic

@@ -923,6 +923,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   Python, MATLAB and Julia pages now say so in the same words; their type tables said "refused at
   save". What got in by hand afterwards (Python, Julia) is left out at the save with a warning
   and kept as text in `/extra/not_saved` (F-1103).
+- Concepts, Consistent figures and Python plotting name all six plot types the viewer draws
+  (curves, scatter plots, heat maps, matrices, bars and 3D bars), not only the first three; the
+  HTTP API page no longer says Explore refuses a scatter (F-1104).
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

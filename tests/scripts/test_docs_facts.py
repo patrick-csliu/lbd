@@ -76,3 +76,14 @@ def test_metadata_that_cant_be_stored_is_refused_when_set():
         text = (DOCS / page).read_text(encoding="utf-8")
         assert "refused at `save`" not in text, f"{page}: metadata is refused when set"
         assert "**Metadata that can't be stored is refused when it is set**" in text, page
+
+
+def test_pages_name_every_plot_type():
+    """F-1104: since plan 15 the viewer draws six plot types; no page says it draws only curves,
+    scatter plots and heat maps."""
+    kinds = _code("languages/python/src/lbd/plot/api.py")
+    assert '"curve", "scatter", "heatmap", "matrix", "bars", "bars3d"' in kinds
+    wrong = re.compile(r"curves, scatter(?: plots)? and heat maps", re.I)
+    for page, text in _docs().items():
+        assert not wrong.search(text), f"{page.name}: name all six plot types"
+    assert "(400 for scatter)" not in (DOCS / "developers/http-api.md").read_text(encoding="utf-8")
