@@ -54,6 +54,13 @@ export function onScreen(r: Rect, view: { w: number; h: number }): Rect {
   return { x, y, w, h };
 }
 
+/** The rect moved in (and made smaller if it must) so the whole window is inside the browser
+ * window, ✕ included: when the browser window gets narrower (F-1809). */
+export function whole(r: Rect, view: { w: number; h: number }): Rect {
+  const s = onScreen(r, view);
+  return { ...s, x: Math.max(0, Math.min(s.x, view.w - s.w)), y: Math.max(0, Math.min(s.y, view.h - s.h)) };
+}
+
 function centred(w: number, h: number): Rect {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
@@ -77,7 +84,7 @@ interface Props {
 }
 
 export function FloatingWindow({ id, title, onClose, children, width = 560, height = 480 }: Props) {
-  const [rect, setRect] = useState<Rect>(() => onScreen(remembered(id) ?? centred(width, height), { w: window.innerWidth, h: window.innerHeight }));
+  const [rect, setRect] = useState<Rect>(() => whole(remembered(id) ?? centred(width, height), { w: window.innerWidth, h: window.innerHeight }));
   const [z, setZ] = useState(() => ++topZ);
   const rectRef = useRef(rect);
   rectRef.current = rect;
@@ -87,9 +94,9 @@ export function FloatingWindow({ id, title, onClose, children, width = 560, heig
     if (z !== topZ) setZ(++topZ);
   }, [z]);
 
-  // kept on screen when the browser window shrinks
+  // kept whole on screen when the browser window shrinks (F-1809: before, only its title bar)
   useEffect(() => {
-    const fit = () => setRect((r) => onScreen(r, { w: window.innerWidth, h: window.innerHeight }));
+    const fit = () => setRect((r) => whole(r, { w: window.innerWidth, h: window.innerHeight }));
     window.addEventListener("resize", fit);
     return () => window.removeEventListener("resize", fit);
   }, []);

@@ -462,6 +462,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   pale yellow.
 - **Style groups show ▸ / ▾** (F-1807) in All style settings and on the Styles page, as the plot
   controls' sections do: a folded group ("Font", "Axes") no longer looks like an empty heading.
+- **A JSON or style window stays whole on screen** (F-1809): when the browser window gets
+  narrower (or the window opens where it was left in a wider one), it moves in and gets smaller
+  if it must, so its ✕ stays in view; before, only its title bar was kept on screen.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 
