@@ -27,6 +27,19 @@ def test_rename_refusals(client):
     assert client.post("/api/styles/a/rename", json={"name": "../x"}).status_code == 400
 
 
+def test_a_name_with_a_slash_is_refused_with_the_rule(client):
+    """F-1707: PUT /api/styles/a%2Fb answered 405 "Method Not Allowed"; now 400 with the name rule."""
+    for method in ("put", "get", "delete"):
+        kwargs = {"json": {"preset": {}}} if method == "put" else {}
+        r = getattr(client, method)("/api/styles/a%2Fb", **kwargs)
+        assert r.status_code == 400, (method, r.text)
+        assert "letters, digits" in r.json()["detail"]
+    r = client.post("/api/styles/a%2Fb/rename", json={"name": "c"})
+    assert r.status_code == 400 and "letters, digits" in r.json()["detail"]
+    client.put("/api/styles/paper", json={"preset": {}}).raise_for_status()
+    assert client.put("/api/styles/paper/rename", json={"name": "c"}).status_code == 405   # a real wrong method
+
+
 def test_files_saved_with_an_old_name_are_listed_and_updated_to_the_new(client, data_dir):
     """F-707: after Rename, Files using it… of the new name lists the files saved with the old one."""
     client.put("/api/styles/talk", json={"preset": {"figure": {"width_mm": 160}}}).raise_for_status()

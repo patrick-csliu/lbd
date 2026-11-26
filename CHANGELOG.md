@@ -411,6 +411,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   sight.
 - **Show dates in counts as a Library setting** (⚙ Settings): changing it marks the Library
   section with its dot, and **Reset this section…** puts it back to this computer's time zone.
+- **A preset name with "/" gets the name rule** (Styles page, + New, Duplicate, Rename, Import):
+  the name question says what a name may hold and stays open, as for other names a preset can't
+  have; the server answers such a name with the rule too. Before: a red "Method Not Allowed".
 
 **Language modules: fixes** (plan 26)
 

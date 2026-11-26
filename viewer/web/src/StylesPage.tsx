@@ -35,6 +35,19 @@ interface Props {
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+/** File names Windows reserves (also with an extension): no preset may be called that. */
+const RESERVED = new Set(["con", "prn", "aux", "nul", ...[1, 2, 3, 4, 5, 6, 7, 8, 9].flatMap((i) => [`com${i}`, `lpt${i}`])]);
+
+/** What is wrong with a preset name, by the server's rule (lbd.plot.presets.check_name), or null
+ * (F-1707: a name with "/" was sent and answered "Method Not Allowed"). `t` is already trimmed. */
+export function presetNameProblem(t: string): string | null {
+  if (!t) return "Type a name";
+  if (!/^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$/.test(t) || t.endsWith("."))
+    return "Use letters, digits, space, _ . - (at most 64; starting with a letter or digit, not ending with '.')";
+  if (RESERVED.has(t.split(".")[0].trim().toLowerCase())) return `"${t}" can't be a style name: it is a reserved file name on Windows`;
+  return null;
+}
+
 /** Below this width the preset list, the form and the preview don't fit side by side: the list
  * becomes a drop-down above the form, so the preview keeps its room (plan 21.3). */
 const LIST_AS_MENU_MEDIA = "(max-width: 1199px)";
@@ -389,7 +402,8 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
         value: suggestion,
         check: (v) => {
           const t = v.trim();
-          if (!t) return "Type a name";
+          const problem = presetNameProblem(t);
+          if (problem) return problem;
           if (list.some((s) => s.name.toLowerCase() === t.toLowerCase())) return `A style named "${t}" already exists`;
           return null;
         },

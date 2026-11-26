@@ -2541,6 +2541,20 @@ def create_app(state: AppState) -> FastAPI:
         state.pages.broadcast("styles_changed")
         return list_styles()
 
+    @app.api_route("/api/styles/{rest:path}", methods=["GET", "PUT", "POST", "DELETE"], include_in_schema=False)
+    def style_not_routed(rest: str, request: Request):
+        """A style URL no route above takes (after them all, F-1707): a name with "/" can't be a
+        preset's name, so the answer is the name rule (400), not "Method Not Allowed"."""
+        from lbd.plot.presets import check_name
+
+        name = rest
+        for action in ("/files", "/rename", "/duplicate", "/export"):
+            if name.endswith(action):
+                name = name[: -len(action)]
+                break
+        check_name(name)      # StyleError: 400 with the rule
+        raise HTTPException(405, f"{request.method} is not how /api/styles/{rest} is used")
+
     @app.put("/api/settings")
     def put_settings(body: SettingsBody):
         if (body.default_style is None and body.open_files_in is None and body.open_data_in is None

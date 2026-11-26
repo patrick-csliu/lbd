@@ -143,6 +143,23 @@ def test_show_dates_in_gets_the_dot_and_reset(new_page):
     expect(d.get_by_label("Show dates in")).to_have_value("local")
 
 
+def test_a_preset_name_with_a_slash_gets_the_rule(cfg, viewer, new_page):
+    """F-1707: + New → "a/b" → OK: a red "Method Not Allowed", the question closed."""
+    page = new_page()
+    open_styles(page)
+    page.get_by_role("button", name="+ New").first.click()
+    dialog = confirm_dialog(page)
+    for bad in ("a/b", "con", "x" * 65, "ends."):
+        dialog.get_by_role("textbox").fill(bad)
+        expect(dialog.locator(".dialog-error")).to_contain_text("letters, digits", ignore_case=True) if bad != "con" \
+            else expect(dialog.locator(".dialog-error")).to_contain_text("reserved")
+        expect(dialog.get_by_role("button", name="OK")).to_be_disabled()
+    dialog.get_by_role("textbox").fill("a-b")
+    dialog.get_by_role("button", name="OK").click()
+    expect(page.locator(".style-editor h2")).to_contain_text("a-b")
+    expect(page.locator(".toast.error")).to_have_count(0)
+
+
 def rename_in_another_page(cfg, new_page):
     """Page b shows "lab" with an unsaved description; page a renames "lab" to "group"."""
     cfg.save_preset("lab", {"figure": {"width_mm": 90}})
