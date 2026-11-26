@@ -63,10 +63,10 @@ axes starts off.
 
 When a value has more axes than the plot shows, you choose which point of the other axis to show:
 
-1. **The slider** steps through the measured points (*point 1 of 13*). **‹** and **›** move one
+1. *The slider* steps through the measured points (*point 1 of 13*). **‹** and **›** move one
    point (greyed out at the ends); hold one to walk through the points, as fast as the figure is
    drawn. A clicked slider takes ← → (one point), Page Up / Page Down and Home / End.
-2. **The box** takes the axis value, in the unit the plots show (GHz for a frequency stored in
+2. *The box* takes the axis value, in the unit the plots show (GHz for a frequency stored in
    Hz): type `-0.42` and press Enter. It goes to the nearest measured point and shows that
    point's exact value; a value beyond the axis goes to its nearest end, with a note.
 
@@ -103,8 +103,13 @@ Math is allowed between dollar signs, e.g. `$|S_{21}|$`.
 - Beside each row: where its range comes from: **automatic**, a **fixed scale** of the style (its
   range in grey), or **this plot**.
 
-**Log x** and **Log y** (in **Data**) make an axis logarithmic. Changes apply when you leave the
-field or press Enter.
+Changes apply when you leave the field or press Enter.
+
+### Log axes: Log x and Log y
+
+**Log x** and **Log y** (in the **Data** section) make the horizontal or vertical axis
+logarithmic; **Log right** the right-hand axis. Values of 0 or below can't be shown on a log axis:
+a note under the figure says so.
 
 ## Curves
 
@@ -149,7 +154,7 @@ changes.
 - **Show:** *automatic* (a legend with 2 entries up to Max entries, 6 unless All style settings
   says otherwise), *on* (whenever there is an entry) or *off*. Its entries are the curves (and the
   points of a short colour axis) and each annotation with a label.
-- **Where:** matplotlib's places inside the plot, or **outside right** / **outside top**, beside
+- **Where:** matplotlib's places inside the plot, or *outside right* / *outside top*, beside
   everything (a right-hand axis, a colour bar, the title): the plot gets smaller, the figure keeps
   its size.
 - **Position** across / up: a point as parts of the plot area (0 0 bottom left, 1 1 top right; a
@@ -181,7 +186,7 @@ open tabs. Closing such a Figure tab (its ×, **Close**, **Close others**, **Clo
 
 ## File contents
 
-The file's description, creation time, writing program (and the one that recovered it, if any),
+**File contents** shows the file's details: its description, creation time, writing program (and the one that recovered it, if any),
 size and format (*file format 1.2, read by LBD 2.0.0 (it reads formats up to 3.0)*: see
 [Versions and compatibility](../getting-started/concepts.md#versions-and-compatibility)); its id;
 a **Values** table (name, label, unit, axes, shape, type), an **Axes** table (name, label, unit,
@@ -269,7 +274,7 @@ script and the viewer draw the same figure.
 |---|---|
 | **Fit** | The whole figure, in the room beside the controls (and File contents, when open). |
 | **100% (print size)** | The figure at its real printed size, on a screen calibrated once ([Settings → Display](settings.md#display)), at any browser zoom. On a screen not calibrated it says **100% (approximate)**: 96 pixels per inch. |
-| **150 % / 200 %** | Enlarges it. |
+| 150 % / 200 % | Enlarges it. |
 
 The figure's real size in mm is shown next to the zoom box.
 

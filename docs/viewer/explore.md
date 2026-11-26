@@ -16,16 +16,16 @@ between curves and maps. A double-clicked data file opens here. For a figure to 
    (scales, colours, and each plot type's own look) and **Processing**
    ([operations and equations](operations.md)).
 4. **The panel's toolbar:** its name, **Follow the data** (see
-   [below](#when-the-data-changes-follow-the-data)), **⟲** reset the view, **⇔** type the limits,
-   **✂** cuts (maps), **⤓** data ([Getting data out](data-out.md)) and **⋯** (mouse and keys,
+   [below](#when-the-data-changes-follow-the-data)), ⟲ reset the view, ⇔ type the limits,
+   ✂ cuts (maps), ⤓ data ([Getting data out](data-out.md)) and **⋯** (mouse and keys,
    duplicate or remove the panel).
 5. **The cursors' values**, under the panel's title: see [Reading values](reading-values.md).
-6. **The plot.** Zoom, pan and click on it: see [Moving around](#moving-around).
+6. *The plot.* Zoom, pan and click on it: see [Moving around](#moving-around).
 7. **The inspector:** **Cursors** (every number, typed positions, Max / Min / Peak), **Values &
    axes** (the file's tables), **Metadata** (with a filter) and **Labels** (as in the
    [Library](labels.md); a file outside the Library's folders has none).
 
-The header holds the title, the path (**⧉** copies it), **Open in Figure**, **📂** show in folder,
+The header holds the title, the path (**⧉** copies it), **Open in Figure**, 📂 show in folder,
 **ⓘ** file info, the tag button (labels) and **⋯** (**Use as Library picture**, **Save the whole
 file as CSV…**, **Reset all**). **?** above the panels (or on a plot) lists every mouse action and
 key.
@@ -57,11 +57,11 @@ each scroll on their own, so changing a setting never moves the plot.
 | Turn the mouse wheel | Zooms around the mouse. Shift: only horizontally; Alt: only vertically. |
 | Drag with the left button | Zooms to the box drawn. A flat box zooms one axis. |
 | Drag with the right or middle button | Moves the view. |
-| **⟲ Reset view**, 0 or Home | Shows all the data. **Follow the data** stays as it was. |
-| Double-click **⟲ Reset view** | Shows all the data and turns **Follow the data** on. |
+| **Reset view** (⟲), 0 or Home | Shows all the data. **Follow the data** stays as it was. |
+| Double-click **Reset view** (⟲) | Shows all the data and turns **Follow the data** on. |
 | Click | Puts cursor 1 on the data: see [Reading values](reading-values.md). |
 | Right-click | A menu: cursors, Max, Min, Peak, cuts, saving a cut, **Show everything**. |
-| **⇔ Limits**: *from … to* for **Horizontal** / **Vertical** | Shows exactly that range; an empty box means "to the end of the data". |
+| **Limits** (⇔): *from … to* for **Horizontal** / **Vertical** | Shows exactly that range; an empty box means "to the end of the data". |
 | Esc | Closes what is open (help, limits); with nothing open, removes the cursors (**Undo** in the message). |
 
 While you zoom or pan, the data is drawn at half resolution; once the mouse rests, the sharp
@@ -78,8 +78,8 @@ An operation, a slider, other traces or new data from a measurement change what 
   number as before), so you can compare before and after. Other numbers from an operation or
   equation get their own colour range.
 
-Zooming, panning or typing **Limits** turns it off. **⟲ Reset view** or 0 shows all the data and
-leaves the switch as it is; a double-click on **⟲** turns it on. A double-click on the plot does
+Zooming, panning or typing **Limits** turns it off. **Reset view** (⟲) or 0 shows all the data and
+leaves the switch as it is; a double-click on ⟲ turns it on. A double-click on the plot does
 nothing (its first click places a cursor).
 
 | Change | The view |
@@ -101,7 +101,7 @@ numbers converted. How a new panel starts: [**When the data changes**](settings.
 ## Choosing traces
 
 Under the controls, a list shows each position of the axis that makes the traces: **Curves
-shown** (one curve per …) or **Rows in the map**. While every trace is shown, the list is folded
+shown** (one curve per …) or *Rows in the map*. While every trace is shown, the list is folded
 under its title ("all 4001"); click the title to open it.
 
 - Click a value: only that trace. Shift+click: every trace from the last one clicked to this one.
@@ -123,9 +123,9 @@ to six. Single numbers never get a panel.
 1. **+ Panel ▾** adds a panel for a value; **Open all** at its end adds one for every value not
    shown yet, up to six (a note names those left out). The two layout icons put the panels *side
    by side* or *stacked*.
-2. **The active panel** is outlined: click in a panel (or press 1 … 6). The controls are its own
+2. *The active panel* is outlined: click in a panel (or press 1 … 6). The controls are its own
    ("Panel 2: Q"): plot type, values, operations, equations, scales and colours.
-3. **A panel's title bar:** drag it to move the panel; **×** removes it; right-click it (or **⋯**)
+3. *A panel's title bar:* drag it to move the panel; **×** removes it; right-click it (or **⋯**)
    for **Move left**, **Move right**, **Duplicate panel** (the same value twice, for example with
    and without an operation) and **Remove panel**.
 4. **Values** in the controls: tick one to add it to the active panel, drag one onto a panel (or
@@ -273,7 +273,7 @@ Explore, with a message saying why. See
 
 ## Getting data out
 
-**⤓ Data** in each panel's toolbar (and the plot's right-click menu) saves the numbers as CSV, a
+⤓ **Data** in each panel's toolbar (and the plot's right-click menu) saves the numbers as CSV, a
 cut as `.lbd`, or copies the picture: see [Getting data out](data-out.md).
 
 ## Explore and Figure

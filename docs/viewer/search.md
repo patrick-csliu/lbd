@@ -51,17 +51,17 @@ Case never matters: `Rabi`, `rabi` and `RABI` find the same files.
 A file whose details aren't read (the setting for cloud folders) is known only by its name, size
 and dates: fields like `value:` or `meta.` don't find it, and `is:unread` lists those files.
 
-**Ids**: the start of an id is the time the file was first saved, so files saved within the same
+*Ids:* the start of an id is the time the file was first saved, so files saved within the same
 minute or so share their first 8 characters; the end of the id tells them apart. Write the whole
 id or its last part (`9348c47b47da`); a start that several files share is said under the box
 ("4 files have an id starting with …: type more of it").
 
-**Dates** are written `2026`, `2026-03`, `2026-03-14`, or with a time `2026-03-14T09:30`
+*Dates* are written `2026`, `2026-03`, `2026-03-14`, or with a time `2026-03-14T09:30`
 (seconds and a zone may follow: `2026-03-14T09:30:00+01:00`; without a zone, this computer's).
 A date is the whole stretch it names: `date:2026-03` is all of March, `date:>2026-03` is from
 April on, `date:<=2026-03` up to the end of March.
 
-**Sizes**: `size:10MB` is from 10 MB up to under 11 MB (the size as the list shows it, to the
+*Sizes:* `size:10MB` is from 10 MB up to under 11 MB (the size as the list shows it, to the
 digits you write); compare with `>` and `<` for more.
 
 ## Labels

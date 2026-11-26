@@ -8,7 +8,7 @@ Each row: what you see, why, and what to do.
 | You see | Cause and fix |
 |---|---|
 | Nothing happens when double-clicking (Windows) | Check the log in `%LOCALAPPDATA%\lbd\Logs\viewer.log`. A startup failure also shows a message box. |
-| macOS: "Apple could not verify 'LBD Viewer'…", or nothing happens | The app isn't signed by a registered developer, so macOS asks for your approval once per version: System Settings → Privacy & Security → **Open Anyway** (see [Install](install.md#lbd-viewer-on-macos)). Otherwise, check the log in `~/Library/Logs/lbd/viewer.log`; a startup failure also shows an alert. |
+| macOS: "Apple could not verify 'LBD Viewer'…", or nothing happens | The app isn't signed by a registered developer, so macOS asks for your approval once per version: System Settings → Privacy & Security → *Open Anyway* (see [Install](install.md#lbd-viewer-on-macos)). Otherwise, check the log in `~/Library/Logs/lbd/viewer.log`; a startup failure also shows an alert. |
 | macOS: "LBD Viewer is damaged and can't be opened" | The download was changed on its way, or the app was copied without its signature. Download the disk image again, then approve it as above. |
 | "port N is in use by another program" (with `--port`) | Choose another port, or leave `--port` out to pick a free one ([Command line](../viewer/command-line.md)). |
 | "settings.json is not valid JSON; fix or delete the file" | The viewer's settings file is damaged. It is not reset automatically, so nothing is lost: fix it, or delete it to start with empty settings ([where it is](../viewer/settings.md#where-things-are-stored)). |
@@ -34,7 +34,6 @@ Each row: what you see, why, and what to do.
 | You see | Cause and fix |
 |---|---|
 | A file can't be opened | It may not be an LBD file, or it may be from a newer major format version. The message says which; update the viewer for newer files. |
-| "… was being changed when its program stopped, so HDF5 still marks it as open for writing" | A program (a script, LBD itself) was stopped while it changed the file in place. Its data is most likely intact: click **Repair** (in the Library, Explore or Figure), or run `lbd.recover(path)`. If it says the file "is open in" a program, close it there first. See [Writing while measuring](writing-while-measuring.md). |
 | "… is a measurement that hasn't finished: it opens in Explore …", or **Open in Figure** greyed out | A file being measured (`name.lbd.writing`) opens only in Explore. Look at it there; open it in Figure once the measurement has finished, or after **Recover** of a stopped one ([why](../viewer/explore.md#files-that-change)). |
 | "…was changed since this tab opened it" when saving | Another program, a script, or another computer wrote the file after you opened it. **Overwrite** saves your view anyway (the data stays); **Reload** shows the file as it is now. |
 | "…your unsaved plot settings were dropped" | The file was written again (by your program, a script, a sync client) while you had changed its plot settings. Save a view into the file to keep it across runs. See [Files that change](../viewer/tabs.md#files-that-change). |
@@ -43,6 +42,14 @@ Each row: what you see, why, and what to do.
 | Saving fails: "… it is read-only", "… the disk is full (… free; … needed)" or "… the folder … doesn't exist" | Said at once, and nothing was replaced. Clear the read-only setting, free some room, or make the folder (or save elsewhere), and save again. |
 | Your program's save wrote "name (2).lbd" with a warning | The file changed after your program loaded it (LBD Viewer saved a view or wrote a label, another script saved it). Both are kept: compare them, then delete the one you don't need. |
 | An image shows "can't be read" | The file is damaged or not really an image of that type. Very large images (above about 180 megapixels) are refused for safety. |
+
+### Repair a file still marked open for writing
+
+"… was being changed when its program stopped, so HDF5 still marks it as open for writing": a
+program (a script, LBD itself) was stopped while it changed the file in place, and every program
+now refuses it. Its data is most likely intact: click **Repair** (in the Library, Explore or
+Figure), or run `lbd.recover(path)`. If it says the file "is open in" a program, close it there
+first. See [Writing while measuring](writing-while-measuring.md).
 
 ## Figures and styles
 

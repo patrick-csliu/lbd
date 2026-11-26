@@ -6,11 +6,11 @@ the recent files, and in Figure also images and style files.
 
 ![The Files sidebar in Figure, listing the Library selection](img/files-sidebar.png){ width="560" }
 
-1. **Which list** (when [Settings → Files sidebar](settings.md#files-sidebar) offers more than one).
-2. **The Library's filters** of this browser tab, and **Edit ↗**.
+1. *Which list* (when [Settings → Files sidebar](settings.md#files-sidebar) offers more than one).
+2. *The Library's filters* of this browser tab, and **Edit ↗**.
 3. **Search in these files…**
 4. **The file shown.**
-5. **◧‹** hides the sidebar; **◧›** at the left of the tab row shows it again.
+5. ◧‹ hides the sidebar; ◧› at the left of the tab row shows it again.
 
 ## The lists
 
@@ -56,7 +56,7 @@ The name is the file's title, or its file name (**⋯ → Name: the file name**)
 **Date** above the list sort it, in every layout; a second click reverses it. It is the sidebar's
 own order: until you choose one, it follows the Library's.
 
-**◧‹** hides the sidebar and **◧›** shows it again (each browser tab remembers its choice). Drag
+◧‹ hides the sidebar and ◧› shows it again (each browser tab remembers its choice). Drag
 its right edge to make it wider; double-click the edge to fit the longest name. In a window
 narrower than about 1280 pixels it slides over the plot, and closes when you keep a file open, a
 file arrives from Explorer / Finder or another page, or you press Esc or click beside it.
@@ -71,11 +71,11 @@ files below. It is a way in by place, apart from the Library's filters.
 1. **Filter files in all folders…:** part of a file name, found in every subfolder of every
    listed folder, ignoring case (at most 500 matches per folder).
 2. **⋯:** **Fold all folders**, **Read the folders again**, **Manage folders in Library**.
-3. **A folder you added.**
-4. **A subfolder:** click it (or select it and press Enter) to open or close it. Open folders are
+3. *A folder you added.*
+4. *A subfolder:* click it (or select it and press Enter) to open or close it. Open folders are
    remembered in this browser.
 5. **A file.** Its icon shows its kind (below).
-6. **The right-click menu** (below).
+6. *The right-click menu* (below).
 
 | Icon | Files | Clicking opens |
 |---|---|---|
@@ -118,7 +118,7 @@ Clicking an image shows it, *view only*: the viewer never changes images. Below 
 | File size, modified | |
 | Embedded information | Text stored in the file: figures exported by LBD record which program, version and data file made them; photos show their camera data. |
 
-**Zoom: 100 %** shows the image at its printed size when the dpi is known. TIFF and BMP files are
+*Zoom: 100 %* shows the image at its printed size when the dpi is known. TIFF and BMP files are
 converted for display only. SVG files are shown as images, with scripts blocked.
 
 ## Style files

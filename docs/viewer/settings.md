@@ -30,6 +30,8 @@ memory limit is only warned about, under its field.
 
 ## Display
 
+### Print size: calibrate the screen
+
 **Print size on this screen** makes 100 % of a figure its real printed size (the Figure page's
 zoom, the Styles page's **Real size**). A browser can't know how big its screen is, so until the
 screen is calibrated, 100 % is 96 pixels per inch and says **100% (approximate)**.
@@ -99,9 +101,10 @@ See [Writing while measuring](../getting-started/writing-while-measuring.md).
 
 | Setting | What it does |
 |---|---|
-| **LBD Viewer**, **File format** | The viewer's version and the file format's. |
+| **LBD Viewer** | The viewer's version. |
 | **New version** | Whether a newer release exists. **Check now** asks GitHub at once. LBD never downloads or installs anything by itself. |
 | **Check for new versions online** | Once a day when the viewer starts, it asks GitHub for the latest release, sending only the program's name and version. Off: it never goes online. From the next start; the first start asks. |
+| **File format** | The file format version of this LBD (see [Versions and compatibility](../getting-started/concepts.md#versions-and-compatibility)). |
 
 The Library's columns and the Files sidebar's layout are chosen where they are used.
 

@@ -69,6 +69,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   are (installing, the viewer, files, figures, your programs), with new rows for a module your
   program can't find (Python, MATLAB, Julia), a Python too old, and a file being measured that
   opens only in Explore.
+- **Docs: the viewer pages are easier to find in the search** (headings for *Print size*, *Log
+  axes*, *Repair*, moving tabs to another page), and bold marks only names the viewer shows.
 
 **Explore fixes** (plan 26)
 

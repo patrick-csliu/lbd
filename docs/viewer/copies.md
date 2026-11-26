@@ -37,7 +37,7 @@ what differs, and three choices; until you choose, nothing is changed, merged or
 ## Missing files
 
 Labels whose file can't be found (renamed, moved or deleted outside LBD, with no identity to
-follow) are listed under **Missing** on the left. For each: **Point to a file…** gives its labels
+follow) are listed under *Missing* on the left. For each: **Point to a file…** gives its labels
 to the file you choose (its data is never changed), or **Discard** drops them.
 
 ## What is kept, and where

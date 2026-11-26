@@ -6,7 +6,7 @@ programs, one for each [supported language](../getting-started/install.md#langua
 ![The Language modules page](img/language-modules.png)
 
 1. **One tab per language.**
-2. **The install command**, with the real path on this computer filled in.
+2. *The install command*, with the real path on this computer filled in.
 3. **Copy** puts it on the clipboard; paste it where the page says (a terminal, or the
    language's own console).
 

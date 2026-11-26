@@ -3,7 +3,7 @@
 Saving what Explore shows as CSV, a cut as a new `.lbd` file, or a picture. Back to
 [Explore](explore.md).
 
-Each panel has a **⤓ Data** menu in its toolbar; the same entries are in the plot's right-click
+Each panel has a ⤓ **Data** menu in its toolbar; the same entries are in the plot's right-click
 menu.
 
 ## Save as CSV

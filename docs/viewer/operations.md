@@ -13,7 +13,7 @@ shows the stored data.
 
 1. **The operations**, in order; here one: the mean along the map's vertical axis subtracted from
    each column, which removes the background and leaves what changes along that axis.
-2. **The plot** shows the result; its colour bar says what (the value − mean, in dB).
+2. *The plot* shows the result; its colour bar says what (the value − mean, in dB).
 
 **+ Add operation** adds one, in any order and as many as you like; each runs on the result of the
 ones above it.
@@ -36,7 +36,7 @@ ones above it.
 | **Normalize** | (value − mean) / standard deviation | none (σ) |
 | **Derivative** | d/dx, with the real steps (uneven ones too) | none: the label says what it is (d signal/d Frequency) |
 | **Smooth** | a **running mean** over N points; a **Gaussian** of width σ points (it reaches ±3σ); or the **median** of N points (N odd: a one-point spike goes, a step stays sharp). Missing points are skipped and stay missing | as before |
-| **Subtract the first trace** / **the previous trace** | across the traces (or a map's rows) | as before |
+| **Subtract the first trace** / **Subtract the previous trace** | across the traces (or a map's rows) | as before |
 | **Average** / **Std of the traces** | one curve from the shown traces | as before |
 | **FFT** | amplitude spectrum, positive frequencies (a sine of amplitude A peaks at A, also at the highest frequency); needs evenly spaced points without gaps | as before; the new axis: Frequency in Hz from a time in s, Time in s from a frequency in Hz (with the usual prefix); from any other unit none (its label says 1/…) |
 | **Histogram** | counts of the values, in N bins; the value becomes the horizontal axis | counts |
@@ -44,7 +44,7 @@ ones above it.
 - Each operation runs *along* an axis: the horizontal axis (within each trace, or each row of a
   map), or *across the traces* (the curves of one curve per …, or along a map's vertical axis).
   Operations across traces use only the traces you chose.
-- **▲ ▼** move an operation, **×** removes it, its box turns it off; **on** at the top turns them
+- ▲ ▼ move an operation, **×** removes it, its box turns it off; **on** at the top turns them
   all off, to compare with the stored data.
 - An operation that can't apply where it is (an FFT on uneven steps, "subtract the previous
   trace" after averaging) turns red with the reason; the plot shows the result of the operations
@@ -87,7 +87,7 @@ the types that use them (Curves, Heat map).
 
 ![Equations, with the names they can use](img/equations.png)
 
-1. **The legend:** what each name stands for, in stored units.
+1. *The legend:* what each name stands for, in stored units.
 2. **An equation:** here each row of the map divided by its own maximum.
 
 Below the operations are the fields `x =` and `y =` (for a map also `z =`). They work on the data

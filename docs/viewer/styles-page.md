@@ -6,16 +6,16 @@ Explore and the Library's pictures have their own look and never use them.
 
 ![The Styles page: preset list, settings, preview](img/styles-page.png)
 
-1. **The presets.** **default** marks the default preset; **built-in** marks the presets that come
+1. *The presets.* **default** marks the default preset; **built-in** marks the presets that come
    with the viewer; **•** marks unsaved changes. Click one to edit it.
 2. **+ New** creates a preset, **Import…** adds one from a `.lbd.json` style file.
 3. **Save** or **Discard changes**, **Edit as JSON…**, **Duplicate**, **Rename…**, **Make
    default**, and **Export** as a `.lbd.json` style file or a matplotlib `.mplstyle` file.
-4. **The settings**, folded like matplotlib's objects: **Figure** (size, resolution, font) →
+4. *The settings*, folded like matplotlib's objects: **Figure** (size, resolution, font) →
    **Axes** → **Frame**, **Title**, **Axis** (label, major and minor ticks), **X axis / Y axis**,
    **Grid**, **Legend**, **Lines**, … plus **Quantities** (fixed scales per quantity) and **Other
    matplotlib settings (rcparams)**.
-5. **The preview:** a figure drawn with this preset as you edit it (see [below](#the-preview)).
+5. *The preview:* a figure drawn with this preset as you edit it (see [below](#the-preview)).
 
 The page opens on the current default preset. The preview stays in view while you scroll through
 the settings. In a window too narrow for all three side by side, the presets become a drop-down
@@ -64,14 +64,14 @@ Choose what it draws with the buttons above it:
 - **Curves:** several curves with a legend, a title and axis labels with units;
 - **Heat map:** a heat map with its colour bar;
 - **Scatter:** points coloured by group, with a legend;
-- **Two axes:** two values in different units, the second on a right-hand axis;
+- *Two axes:* two values in different units, the second on a right-hand axis;
 - the *name of the file* in front on the Figure page, to see the style with your own data (greyed,
   *Open a file on the Figure page*, while none is open there). Tick **with this file's own style
   settings** to draw the file's own changes on top of the preset, as its figure is drawn.
 
 The samples are made-up data, the same every time, so only the style changes them. Opening a group
 of settings shows the sample made for it (**Colorbar** or **Image** shows **Heat map**, **Right
-axis** shows **Two axes**, **Scatter** shows **Scatter**, **Legend** or **Lines** shows **Curves**)
+axis** shows *Two axes*, **Scatter** shows **Scatter**, **Legend** or **Lines** shows **Curves**)
 until you pick one yourself; this browser remembers your pick. No sample shows the **Bars**, **3D
 bars** and **Matrix** settings: open a file of that plot type on the Figure page and choose its
 button.

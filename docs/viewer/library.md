@@ -11,7 +11,7 @@ date, labels and search, and the file you select is described on the right.
    files; click it again to see all dates.
 3. **Search:** words, fields and comparisons (`tag:paper -user:alex`, `points:>1000`); the box
    suggests what can come next. See [Searching the Library](search.md).
-4. **The list:** one row per data file, newest first. Click a column title to sort by it; click
+4. *The list:* one row per data file, newest first. Click a column title to sort by it; click
    again to reverse.
 5. **The selected file:** see [below](#the-selected-file).
 
@@ -48,7 +48,7 @@ always shows everything the list is narrowed by.
 | ⚠ Copies that differ | `is:conflict` |
 
 It works the other way round too: a part typed the way a click writes it ticks its box. A label
-typed as "without" (`-tag:"old"`) shows crossed out, **⊘ old**. A part a box can't show
+typed as "without" (`-tag:"old"`) shows crossed out, ⊘ old. A part a box can't show
 (`tag:pap`, a date range, anything inside `OR` or brackets) leaves the box as it is, and its
 heading says **+ 1 typed filter**.
 
@@ -56,7 +56,7 @@ The counts in each box are for the rest of the search, so they say what a click 
 give; each file is counted once. A chosen date with no file in the search stays with 0, and an
 empty box says *None in these results*.
 
-**◧‹** at the top of the filters hides them; **◧›** at the edge of the list brings them back (its
+◧‹ at the top of the filters hides them; ◧› at the edge of the list brings them back (its
 number counts the filters in use). Drag the edge of the filters or of the selected file to make
 them wider (double-click: fit the longest name); the widths are remembered in this browser. The
 filters belong to the browser tab: they stay while you go to Explore or Figure, and the
@@ -74,7 +74,7 @@ searched: if nothing is found, add the folder that holds the file.
 
 The right side shows as much as it can without scrolling, laid out for its own width:
 
-- **The header:** ☆ / ★ (click to star), the title, **Open in Explore** and **Open in Figure**;
+- *The header:* ☆ / ★ (click to star), the title, **Open in Explore** and **Open in Figure**;
   then the date and the path (⧉ copies it; point at it for the whole path).
 - **The [preview](previews.md) and the file's facts** side by side when there is room (about 650
   pixels), else one under the other: the description, when it was created, its size, and its
@@ -101,14 +101,14 @@ followed by its id: *Renamed outside LBD: it was …, now …*.
 | **Folder** | where the file is, below its added folder |
 | **File size**, **File name**, **Modified** | from the disk |
 
-- **Choose the columns:** right-click the titles (or Shift+F10 on one); **Reset columns** gives
+- *Choose the columns:* right-click the titles (or Shift+F10 on one); **Reset columns** gives
   the first order and widths.
-- **Move a column:** drag its title, or right-click it → **Move … left / right / to the start**.
-- **Change a width:** drag the right edge of its title (double-click: its own width again), or
+- *Move a column:* drag its title, or right-click it → **Move … left / right / to the start**.
+- *Change a width:* drag the right edge of its title (double-click: its own width again), or
   right-click it → **Width of …**.
 
 The columns, their order and widths are remembered. When the list is too narrow, the columns
-least needed to tell files apart are left out (Modified first; Name always stays), and **+N** at
+least needed to tell files apart are left out (Modified first; Name always stays), and +N at
 the end of the titles says how many: point at it for which, click it to choose.
 
 ## Dates

@@ -58,7 +58,7 @@ file from Explorer that is already open is shown in its page. Explore tabs don't
 never writes into a file, so any page can explore any file. (Two pages exploring one file remember
 what the last one showed.)
 
-### Moving tabs
+### Move tabs to another page
 
 Right-click a tab → **Move to Page N** or **Move to a new browser tab**. The tabs move with their
 unsaved settings. While moving, they show ⇢ and can't be closed, saved, renamed or moved again.

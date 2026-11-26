@@ -26,16 +26,16 @@ It has three workspaces, switched at the top left:
 5. **Files sidebar:** the Library's list with this browser tab's filters, or the folder tree,
    the starred or the recent files. Click a file to look at it, double-click to keep it open. See
    [The Files sidebar](files-sidebar.md).
-6. **Tabs:** the files open in this page. **◧‹** at the top of the Files sidebar hides it;
-   **◧›** at the left of the tabs shows it again. Right-click a tab to close it or move it to
+6. **Tabs:** the files open in this page. ◧‹ at the top of the Files sidebar hides it;
+   ◧› at the left of the tabs shows it again. Right-click a tab to close it or move it to
    another page.
 7. **File header:** the file's title and path, and **Show in folder**.
 8. **Plot controls,** in folding sections: **Data**, **Axes**, **Curves**, **Annotations** and
    **Style**. See [Figure](plotting.md).
 9. **Figure toolbar:** zoom, the figure's printed size, and **Export** as PDF, SVG, PNG or JPG.
    See [Exporting](saving-and-exporting.md#exporting).
-10. **The figure:** exactly as it will be exported, redrawn after every change.
-11. **The View line:** what is shown and its look; **↶ / ↷** undo and redo; **Save view** stores
+10. *The figure:* exactly as it will be exported, redrawn after every change.
+11. *The View line:* what is shown and its look; **↶ / ↷** undo and redo; **Save view** stores
     the plot inside the `.lbd` file. See
     [Saving a view](saving-and-exporting.md#saving-a-view-into-the-file).
 12. **File contents:** the file's description, values, axes and metadata, in a panel of its own.

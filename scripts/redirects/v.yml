@@ -5,7 +5,7 @@ pages:
   viewer/troubleshooting.html: getting-started/troubleshooting.html
 anchors:
   viewer/index.html#settings: viewer/settings.html
-  viewer/index.html#print-size-calibrate-the-screen: viewer/settings.html#display
+  viewer/index.html#print-size-calibrate-the-screen: viewer/settings.html#print-size-calibrate-the-screen
   viewer/index.html#how-it-runs: viewer/command-line.html#how-it-runs
   viewer/command-line.html#where-things-are-stored: viewer/settings.html#where-things-are-stored
   # the Library group

@@ -75,7 +75,7 @@ For few named positions, where a line between them would mean nothing.
   shows** then chooses what of them: **Mean** (at first), **Median**, **Max**, **Min** or **Sum**.
   Empty points are left out, and the vertical axis says which (*Mean of |signal|*).
 - **Error bars** (Display, while an axis is All) draws one standard deviation of each bar's
-  numbers, up and down. **Standard deviation (N − 1)** is the sample's, the usual choice; **(N)**
+  numbers, up and down. **Standard deviation (N − 1)** is the sample's, the usual choice; **Standard deviation (N)**
   is of these numbers only. A clicked bar's read-out and Save as CSV give it too (columns ending
   `_sd` or `_sd_n`).
 - **Complex values:** the usual choices, or **Re and Im**, two bars side by side.
@@ -95,7 +95,7 @@ from the default angle it reads like the matrix. Numbers below zero go down from
 
 - *Turning it:* drag on the plot; the server draws each new angle. **Elevation** and **Azimuth**
   show the angle and can be typed in; **Default angle** brings the style's back. The arrow keys
-  turn by 5° (Shift: 15°); Home, 0 or **⟲ Reset view** go back. The wheel zooms. Above 32 × 32
+  turn by 5° (Shift: 15°); Home, 0 or **Reset view** (⟲) go back. The wheel zooms. Above 32 × 32
   bars a quicker picture is shown while turning.
 - **Complex values** start as **Re and Im**, two pictures turning together on one vertical scale
   (side by side, or one above the other when the picture is narrow). **Height |z|, colour the
@@ -185,7 +185,7 @@ A marker per point, for numbers whose relation matters more than their order.
   stored unit is as long on both, also with other prefixes. It starts off; linear axes only.
   Zooming then shows at least the box drawn, widened to keep the scale.
 - *Many points:* up to 200 000 points are drawn as markers. Above that, each pixel shows how many
-  points are there (**Points per pixel**), with a note; a pixel with a single point stays visible.
+  points are there (*Points per pixel*), with a note; a pixel with a single point stays visible.
   Groups mix their colours by each one's share of the pixel; colours from a long axis show the
   pixel's mean. Zooming counts again.
 - *A file larger than memory:* its points are counted into the pixels part by part, in the

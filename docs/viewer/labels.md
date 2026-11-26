@@ -15,7 +15,7 @@ Projects, users and tags can be *nested* with `/`: choosing `Project A` in the f
 everything under `Project A/…`. The file's description (written by the program that measured it)
 is shown above, unchanged: the comment is for notes added later.
 
-## Set a label
+## Set a label: star, project, users, tags
 
 For the selected file in the [Library](library.md#the-selected-file) (or Explore's **Labels**
 tab):
