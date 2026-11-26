@@ -9,7 +9,9 @@ The suites (names for --only in brackets):
   2. the viewer's Python tests [viewer], the check-2 oracles over generated files, no browser
      (tests/oracles/) [oracles], the tests of scripts/ and packaging/ [tools], and the web UI type
      check [web],
-  3. the documentation: strict site build [docs] and every code example [examples],
+  3. the documentation: strict site build [docs], every code example [examples], and the docs
+     check (scripts/check_docs.py on a site of its own: what the code has is on a page, Help
+     targets, UI names, language tabs, pictures) [docs-check],
   4. the cross-language round-trip matrix [crosslang], file safety in every language (kills at
      each step, races on one computer, full disk; tests/file_safety/) [safety] and the viewer's
      end-to-end tests in a real browser [e2e] (viewer/tests/e2e/, Playwright with Chromium), all
@@ -191,12 +193,18 @@ AFFECTS = [
     ("planning/", set()), ("CLAUDE.md", set()), (".claude/", set()), (".gitignore", set()),
     # the seeded random browser runs: their own files run them (else only --perf does)
     ("viewer/tests/e2e/random_walk.py", {"random"}), ("viewer/tests/e2e/test_random_", {"random"}),
-    ("viewer/tests/e2e/", {"e2e"}), ("viewer/tests/", {"viewer"}), ("viewer/src/", {"viewer", "e2e", "safety", "oracles"}),
-    ("viewer/web/", {"web", "e2e"}),
-    ("docs/", {"docs", "examples"}), ("mkdocs.yml", {"docs"}), ("spec/", {"docs"}),
+    ("viewer/tests/e2e/", {"e2e"}), ("viewer/tests/", {"viewer"}),
+    # what the docs check reads: the CLI flags, settings and HTTP routes (scripts/check_docs.py)
+    *((f"viewer/src/lbd_viewer/{f}.py", {"viewer", "e2e", "safety", "oracles", "docs-check"}) for f in ("server", "config", "cli")),
+    ("viewer/src/", {"viewer", "e2e", "safety", "oracles"}),
+    ("viewer/web/src/", {"web", "e2e", "docs-check"}), ("viewer/web/", {"web", "e2e"}),
+    ("docs/", {"docs", "examples", "docs-check"}), ("mkdocs.yml", {"docs", "docs-check"}), ("spec/", {"docs"}),
     ("CHANGELOG.md", {"docs"}), ("README.md", {"docs"}),
     ("tests/crosslang/README.md", {"crosslang", "docs"}), ("tests/crosslang/", {"crosslang"}), ("scripts/languages.py", {"tools", "crosslang"}),
-    ("scripts/check_doc_examples.py", {"tools", "examples"}), ("scripts/", {"tools"}),
+    ("scripts/check_doc_examples.py", {"tools", "examples"}),
+    ("scripts/check_docs", {"tools", "docs-check"}), ("scripts/docs_tasks.json", {"docs-check"}),
+    ("scripts/redirects/", {"tools", "docs", "docs-check"}), ("scripts/mkdocs_hooks.py", {"tools", "docs", "docs-check"}),
+    ("scripts/", {"tools"}),
     ("packaging/", {"tools"}), ("tests/file_safety/", {"safety"}), ("tests/oracles/", {"oracles"}),
     ("tests/", {"tools"}), ("examples/", {"tools", "viewer"}),
 ]
@@ -227,6 +235,8 @@ def affected(paths: List[str], every: Set[str], languages: List[str]) -> Dict[st
                 # a language module: its tests, the files every language reads, its doc examples;
                 # the viewer and the tools are built on the Python one
                 add({parts[1], "crosslang", "examples", "safety"}, p)
+                if parts[2] not in ("tests", "test"):
+                    add({"docs-check"}, p)    # its manifest's [docs] pages, its public names, lbd.plot.style
                 if parts[1] == "python":
                     add({"viewer", "e2e", "tools", "docs", "oracles"}, p)
             continue
@@ -331,6 +341,20 @@ def main(argv=None) -> int:
         r = run([sys.executable, "scripts/check_doc_examples.py"], REPO)
         return ("passed" if r.returncode == 0 else "FAILED", r.stdout + r.stderr)
 
+    def docs_check():
+        import importlib.util
+
+        if importlib.util.find_spec("mkdocs") is None:
+            return ("skipped", "run `uv sync --all-packages --group docs` first")
+        # a site of its own (not strict: the strict build is the docs suite), for its anchors and
+        # the generated reference; the check itself takes seconds
+        with tempfile.TemporaryDirectory() as site:
+            b = run([sys.executable, "-m", "mkdocs", "build", "--no-strict", "-q", "-d", site], REPO)
+            if b.returncode != 0:
+                return ("FAILED", "mkdocs build failed, so the docs check couldn't run:\n" + b.stdout + b.stderr)
+            r = run([sys.executable, "scripts/check_docs.py", "--site", site], REPO)
+        return ("passed" if r.returncode == 0 else "FAILED", r.stdout + r.stderr)
+
     def crosslang():
         r = run([sys.executable, "tests/crosslang/run_all.py"], REPO)
         return ("passed" if r.returncode == 0 else "FAILED", r.stdout + r.stderr)
@@ -358,6 +382,7 @@ def main(argv=None) -> int:
         ("web", "Web UI type check and tests", web_typecheck),
         ("docs", "Docs build (strict)", docs_build),
         ("examples", "Doc examples", doc_examples),
+        ("docs-check", "Docs check (check_docs.py)", docs_check),
     ]
     if not args.fast:
         suites += [("crosslang", "Cross-language matrix", crosslang),
@@ -378,7 +403,7 @@ def main(argv=None) -> int:
     elif args.changed:
         paths = changed_files(args.changed)
         why = affected(paths, names, [n for n, _, _ in suites if n not in
-                                      ("viewer", "oracles", "tools", "web", "docs", "examples", "crosslang",
+                                      ("viewer", "oracles", "tools", "web", "docs", "examples", "docs-check", "crosslang",
                                        "safety", "e2e", "random")])
         chosen = set(why)
         print(f"{len(paths)} file(s) changed since {args.changed}; running: "

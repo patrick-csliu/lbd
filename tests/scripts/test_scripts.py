@@ -560,8 +560,9 @@ def test_test_all_only_and_side_by_side(load_module, monkeypatch, capsys):
     with pytest.raises(SystemExit):
         ta.main(["--only", "nonsense"])
     ran.clear()
-    # one after the other: the same suites (viewer, oracles, tools, docs, examples; web has no npm here)
-    assert ta.main(["--fast", "--jobs", "1", "--workers", "1"]) == 0 and len(ran) == 5
+    # one after the other: the same suites (viewer, oracles, tools, docs, examples, and docs-check's
+    # build and check; web has no npm here)
+    assert ta.main(["--fast", "--jobs", "1", "--workers", "1"]) == 0 and len(ran) == 7
 
 
 def test_test_all_reruns_viewer_tests_that_failed_side_by_side(load_module, monkeypatch, capsys):

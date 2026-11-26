@@ -14,6 +14,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   Explore, Figure, Styles, Settings) under the names it shows; one **Your programs** part for every
   language; developer and reference pages rank lower in the search. Old addresses (bookmarks, the
   viewer's **?** buttons) still open the right section. Every page says which LBD it describes.
+- **Docs: a permanent check** (`scripts/check_docs.py`, test suite `docs-check`): what the code has
+  (style settings, plot settings, each language's functions, command-line flags, settings, HTTP
+  routes) must be on a docs page, every Help address the viewer opens must exist, bold names must be
+  names the UI shows, and guide and example pages have a tab for every language.
 
 **Explore fixes** (plan 26)
 

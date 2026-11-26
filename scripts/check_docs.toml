@@ -1,0 +1,54 @@
+# scripts/check_docs.py: items left out of the docs on purpose, and the pages' length targets.
+#
+# [allow.<kind>]: "item" = "the reason it is left out". The kinds are the coverage tables (style,
+# plot, cli, settings, env, routes, and each language's id: python, matlab, julia), ui_names
+# (a bold text that isn't a UI name, as "page: text" or "text") and tabs (a page under examples/
+# or programs/ that needs no language tabs). The item is written as check_docs.py prints it.
+# An entry without a reason, or one that matches nothing any more, fails the check.
+#
+# [targets]: a page's length target in screens (350 words, code not counted); a report (-v),
+# never a failure. "default" is for user pages, "developers/" for the developer pages.
+
+[allow.style]
+
+[allow.plot]
+
+[allow.cli]
+
+[allow.settings]
+
+[allow.env]
+
+[allow.routes]
+
+[allow.python]
+
+[allow.matlab]
+
+[allow.julia]
+
+[allow.ui_names]
+
+[allow.tabs]
+
+[targets]
+default = 4
+"developers/" = 6
+"getting-started/about-these-docs.md" = 1
+"getting-started/glossary.md" = 2
+"getting-started/first-start.md" = 1.5
+"getting-started/how-it-works.md" = 3
+"getting-started/quickstart.md" = 2.5
+"getting-started/concepts.md" = 6
+"viewer/index.md" = 3
+"viewer/library.md" = 5
+"viewer/labels.md" = 3
+"viewer/previews.md" = 2.5
+"viewer/copies.md" = 2
+"viewer/explore.md" = 6
+"viewer/plot-types.md" = 7
+"viewer/data-out.md" = 3
+"viewer/plotting.md" = 7
+"viewer/tabs.md" = 3
+"viewer/command-line.md" = 2
+"developers/testing.md" = 7

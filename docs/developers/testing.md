@@ -319,6 +319,29 @@ and the presets `thesis` and `paper`.
 Signature blocks (`name(args) -> T`) are skipped automatically. To skip another block, for
 example one with placeholder paths, put `<!-- no-check -->` on the line before its fence.
 
+## The docs check
+
+`scripts/check_docs.py` (suite [`docs-check`], also with `--fast`) compares the docs with the
+code. Only pages in the nav count. It fails when:
+
+| Check | Fails when |
+|---|---|
+| Coverage | a style field, plot setting, public name of a language, `lbd-view` flag, setting, `LBD_*` variable or HTTP route is on no page (each failure says where to document it); or an HTTP API page names a route `server.py` doesn't have. A language's pages are its manifest's `[docs] pages`; a language without an extractor in the script fails |
+| Help targets | an address the viewer's **?** buttons open (`docsUrl`, `HelpLink` in `viewer/web/src`) isn't a page and anchor of the site, and `scripts/redirects/*.yml` doesn't send it on |
+| UI names | a bold text on a user page isn't a text of the UI (`viewer/web/src`). Keys and mouse actions are allowed when written as key names joined by `+` (`Ctrl+S`, `Shift+click`) |
+| Language tabs | a page with code under `examples/` or `programs/` lacks a tab for a language that has a manifest, and its first line doesn't say "Python only" |
+| Pictures | a picture a page names doesn't exist |
+
+```bash
+uv run python scripts/check_docs.py              # the checks
+uv run python scripts/check_docs.py -v           # also every coverage gap, stale screenshots, lengths, repeats
+uv run python scripts/check_docs.py -v --search --site DIR   # also the search top 3 (built site, Playwright)
+```
+
+Something left out on purpose goes into `scripts/check_docs.toml`, under `[allow.<kind>]`, with
+its reason; an entry that matches nothing any more fails. The same file holds the pages' length
+targets. The search tasks are in `scripts/docs_tasks.json`.
+
 ## Cross-language fixture
 
 Every language's `crosslang/` scripts write and check this fixture. It is defined in
