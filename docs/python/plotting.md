@@ -368,5 +368,6 @@ worked but ignored or adjusted something gives a warning.
 - `lp.plot` creates figures with pyplot, so they appear in Jupyter and with `plt.show()`. The
   viewer itself never uses pyplot.
 - Figures from `lp.plot` keep their tick and text settings even when saved with a plain
-  `fig.savefig()` outside the style. Only the automatic layout may then differ by a fraction of
-  a pixel. `lp.save` gives byte-identical files.
+  `fig.savefig()` outside the style, and the same automatic ticks as on screen in every format.
+  Only the automatic layout may then differ by a fraction of a pixel. `lp.save` gives
+  byte-identical files.

@@ -70,14 +70,20 @@ def ticks_per_format(path):
     try:
         seen = {}
         for fmt in ("svg", "png", "pdf"):
-            fig.savefig(io.BytesIO(), format=fmt)          # each renderer lays the figure out again
-            seen[fmt] = tick_texts(fig)
+            drawn = []                                    # the labels as this save draws them: read
+            # during its draw, since afterwards they are worked out again for the figure as it is
+            hook = fig.canvas.mpl_connect("draw_event", lambda _e: drawn.append(tick_texts(fig)))
+            try:
+                fig.savefig(io.BytesIO(), format=fmt)      # each renderer lays the figure out again
+            finally:
+                fig.canvas.mpl_disconnect(hook)
+            seen[fmt] = drawn[-1] if drawn else tick_texts(fig)
         return seen
     finally:
         plt.close(fig)
 
 
-@pytest.mark.parametrize("fid", cases(["R01", "R01p", "R04", "R08", "R14"], {"R01p": "F-1203"}))
+@pytest.mark.parametrize("fid", cases(["R01", "R01p", "R04", "R08", "R14"], {}))
 def test_ticks_are_the_same_in_every_format(files, scratch, fid):
     """C11.2: one figure has the same tick labels in SVG, PNG and PDF. Caught F-1203: P1's R01 at
     8 pt with the legend outside right had y ticks 0, −2 … −14 on screen and 0.0, −2.5 … −12.5 in

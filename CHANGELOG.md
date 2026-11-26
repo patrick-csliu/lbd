@@ -774,6 +774,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 
 **Drawing fixes** (plan 26)
 
+- **A figure from `lp.plot` saved with a plain `fig.savefig()` keeps the screen's ticks** (F-1203):
+  `lp.save` and the viewer's export already did; a plain `savefig` to PDF or PNG could still get
+  another tick step (found by the check-2 oracles).
 - **A left-out annotation call is named by its legend label** (F-1409): "annotations[1] (axhline
   'threshold 1.5 V') is left out: …", so you can tell which line went, not only its number.
 - **A legend beside or above the plot follows the curves' own looks** (F-1202, F-1418): with the

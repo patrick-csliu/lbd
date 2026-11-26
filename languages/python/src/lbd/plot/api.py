@@ -554,6 +554,24 @@ def save(fig, path: Union[str, Path], style: StyleLike = None, title: Optional[s
 # ---- the tool's plot types ---------------------------------------------------------
 
 
+def _ticks_on_every_save(fig) -> None:
+    """A figure from `lp.plot` saved with a plain `fig.savefig(...)` gets the same ticks as on
+    screen and from `lp.save` in every format (F-1203): without this, a PDF or PNG could get
+    another tick step (0, −2.5 … instead of 0, −2 …), as each renderer lays the figure out anew."""
+    plain = fig.savefig
+
+    def savefig(fname, *args, **kwargs):
+        fmt = kwargs.get("format")
+        if fmt is None:
+            name = os.fspath(fname) if isinstance(fname, (str, os.PathLike)) else ""
+            fmt = os.path.splitext(name)[1][1:].lower() or matplotlib.rcParams["savefig.format"]
+        with _r.ticks_as_on_screen(fig, str(fmt).lower()):
+            return plain(fname, *args, **kwargs)
+
+    savefig.__doc__ = plain.__doc__
+    fig.savefig = savefig
+
+
 def plot(data, kind: Optional[str] = None, values: Union[None, str, Sequence[str]] = None, *,
          style: StyleLike = None, ax=None, file_style: bool = True, **spec: Any):
     """Draw a dataset the way LBD Viewer does: curves, scatter or a heat map.
@@ -662,6 +680,7 @@ def plot(data, kind: Optional[str] = None, values: Union[None, str, Sequence[str
 
             fig = plt.figure(figsize=(s.figure.width_mm * MM, s.figure.height_mm * MM), layout="constrained")
             _r.build_figure(d, resolved, s, fig=fig, saved_view=d.plot)
+            _ticks_on_every_save(fig)
             return fig
         from matplotlib.axes import Axes
 
