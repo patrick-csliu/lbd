@@ -1116,6 +1116,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
               updateSettings={actApi.updateSettings}
               onValueMenu={valueMenu}
               crange={actLive.crange ?? null}
+              sidesOn={act.cursors.cuts}
               contrast={
                 resolved?.kind === "heatmap" ? (
                   <Contrast
@@ -1345,6 +1346,41 @@ interface ControlsProps {
   onOpenInFigure: () => void;
   angle?: Angle;
   setAngle: (a: Partial<Angle> | null) => void;
+  /** The strips beside the plot are shown (a scatter plot: its side histograms). */
+  sidesOn?: boolean;
+}
+
+/** The most bins of a side histogram (as the server's `scatter.SIDE_BINS`: a strip is about this many pixels). */
+const SIDE_BINS_MOST = 100;
+
+/** Display → Side histograms: Bins (plan 26 item 6): Auto (empty) or a number from 2 to 100, the
+ * same on both sides. Kept with the panel's view (the catalog), never in the file. */
+function SideBins({ bins, onBins }: { bins: number | undefined; onBins: (bins: number | undefined) => void }) {
+  const [text, setText] = useState(bins === undefined ? "" : String(bins));
+  useEffect(() => setText(bins === undefined ? "" : String(bins)), [bins]);
+  const n = Number(text);
+  const fine = text.trim() === "" || (Number.isInteger(n) && n >= 2 && n <= SIDE_BINS_MOST);
+  return (
+    <label className="field">
+      <span>Side histograms: Bins</span>
+      <input
+        aria-label="Side histograms: Bins"
+        inputMode="numeric"
+        placeholder="Auto"
+        value={text}
+        aria-invalid={!fine}
+        title={`Empty: Auto, chosen from the points in view. Otherwise a whole number, 2 to ${SIDE_BINS_MOST}, on both sides.`}
+        onChange={(e) => {
+          const t = e.target.value;
+          setText(t);
+          const v = Number(t);
+          if (t.trim() === "") onBins(undefined);
+          else if (Number.isInteger(v) && v >= 2 && v <= SIDE_BINS_MOST) onBins(v);
+        }}
+      />
+      {!fine && <span className="small export-warning">A whole number from 2 to {SIDE_BINS_MOST}, or empty for Auto.</span>}
+    </label>
+  );
 }
 
 /** The sections of the controls that are open (this browser); Data is open at first. */
@@ -1392,7 +1428,7 @@ function Section({ name, title, badge, open, onToggle, children }: { name: strin
   );
 }
 
-function ExploreControls({ heading, info, resolved, settings, updateSpec, updateSettings, children, contrast, listOpen, onListOpen, opsInfo, calculate, onValueMenu, stat, onStat, failed, onOpenInFigure, crange, angle, setAngle }: ControlsProps) {
+function ExploreControls({ heading, info, resolved, settings, updateSpec, updateSettings, children, contrast, listOpen, onListOpen, opsInfo, calculate, onValueMenu, stat, onStat, failed, onOpenInFigure, crange, angle, setAngle, sidesOn }: ControlsProps) {
   const [sections, setSection] = useSections();
   if (!resolved)
     return failed ? (
@@ -1473,6 +1509,7 @@ function ExploreControls({ heading, info, resolved, settings, updateSpec, update
       <Section name="display" title="Display" open={!!sections.display} onToggle={setSection}
                badge={settings.xscale === "log" || settings.yscale === "log" || settings.cscale === "log" ? "log" : undefined}>
       {Display && <Display info={info} spec={r} resolved={r} update={updateSpec} settings={settings} updateSettings={updateSettings} page="explore" angle={angle} setAngle={setAngle} />}
+      {kind === "scatter" && sidesOn && <SideBins bins={settings.side_bins} onBins={(b) => updateSettings({ side_bins: b })} />}
       <fieldset className="field">
         <legend>Scales</legend>
         {scales.includes("x") && (

@@ -198,6 +198,104 @@ def test_the_density_picture_draws_with_its_colour_bar():
     assert fig.axes[1].get_ylabel() == "Points per pixel"
 
 
+# -- the bins of the histograms beside the plot (plan 26 item 6) ---------------------------------------
+
+def two_clouds(apart="side"):
+    """Two clouds of I/Q points as `readout_iq.lbd`'s: beside each other (`side`) or above each other."""
+    rng = np.random.default_rng(7)
+    centres = np.array([0.6 + 0.2j, -0.1 + 0.2j]) if apart == "side" else np.array([0.2 + 0.6j, 0.2 - 0.1j])
+    iq = centres[:, None] + 0.12 * (rng.normal(size=(2, 1500)) + 1j * rng.normal(size=(2, 1500)))
+    d = lbd.Dataset()
+    d.add_axis("prep", [0.0, 1.0], label="Prepared state")
+    d.add_axis("shot", np.arange(1500.0))
+    d.add_value("IQ", iq * 1e-3, axes=["prep", "shot"], unit="V", label="Readout")
+    return d
+
+
+def view_of(m):
+    """The data's ends, both ways: the view of a whole plot."""
+    x = np.concatenate([s[0] for s in m.series])
+    y = np.concatenate([s[1] for s in m.series])
+    return (float(x.min()), float(x.max())), (float(y.min()), float(y.max()))
+
+
+def widths(found):
+    return [float(np.diff(found[a]["edges"]).mean()) for a in ("x", "y")]
+
+
+@pytest.mark.parametrize("apart", ["side", "stacked"])
+def test_two_separate_clouds_get_bins_alike_on_both_sides(apart):
+    """Item 6: each group's own Freedman-Diaconis width, the finest used, so the gap between two
+    clouds doesn't widen one side's bins."""
+    m, _ = model_of(two_clouds(apart), values="IQ", complex="iq", color="prep")
+    xlim, ylim = view_of(m)
+    wx, wy = widths(sc.sides(m, xlim, ylim, ("linear", "linear"), COLOURS))
+    assert max(wx, wy) / min(wx, wy) < 1.5
+
+
+def test_one_cloud_gets_the_bins_it_got_before():
+    d = lbd.Dataset()
+    d.add_axis("t", np.arange(2000.0))
+    rng = np.random.default_rng(1)
+    d.add_value("x", rng.normal(size=2000), axes="t", unit="V")
+    d.add_value("y", rng.normal(size=2000) * 3, axes="t", unit="A")
+    m, _ = model_of(d, values="y", x="x")
+    xlim, ylim = view_of(m)
+    found = sc.sides(m, xlim, ylim, ("linear", "linear"), COLOURS)
+    for a, lim in (("x", xlim), ("y", ylim)):
+        numbers = m.series[0][0 if a == "x" else 1]
+        assert len(found[a]["counts"][0]) == sc.auto_bins(numbers, sc.SIDE_BINS, span=lim)
+
+
+def test_the_same_unit_gives_the_same_bin_width():
+    """Both axes in V: the finer width on both sides, so the two histograms can be compared; in
+    other units each side has its own."""
+    rng = np.random.default_rng(2)
+    for yunit, same in (("V", True), ("A", False)):
+        d = lbd.Dataset()
+        d.add_axis("t", np.arange(5000.0))
+        d.add_value("x", rng.normal(size=5000), axes="t", unit="V")
+        d.add_value("y", rng.normal(size=5000) * 0.3, axes="t", unit=yunit)
+        m, _ = model_of(d, values="y", x="x")
+        xlim, ylim = view_of(m)
+        wx, wy = (w / f for w, f in zip(widths(sc.sides(m, xlim, ylim, ("linear", "linear"), COLOURS)), (m.xf, m.yf)))
+        assert (wx == pytest.approx(wy, rel=0.05)) == same
+
+
+@pytest.mark.parametrize("bins", [2, 40, 100])
+def test_a_number_of_bins_is_used_on_both_sides(bins):
+    m, _ = model_of(two_clouds(), values="IQ", complex="iq", color="prep")
+    xlim, ylim = view_of(m)
+    found = sc.sides(m, xlim, ylim, ("linear", "linear"), COLOURS, bins=bins)
+    assert [len(found[a]["counts"][0]) for a in ("x", "y")] == [bins, bins]
+
+
+def test_auto_stays_within_2_to_100_bins():
+    d = lbd.Dataset()
+    d.add_axis("t", np.arange(20000.0))
+    rng = np.random.default_rng(4)
+    d.add_value("x", np.r_[rng.normal(size=19998) * 1e-3, -50.0, 50.0], axes="t", unit="V")     # one narrow lump, far ends
+    d.add_value("y", np.r_[np.zeros(19999), 1.0], axes="t", unit="A")                           # IQR 0: Sturges
+    m, _ = model_of(d, values="y", x="x")
+    xlim, ylim = view_of(m)
+    found = sc.sides(m, xlim, ylim, ("linear", "linear"), COLOURS)
+    assert len(found["x"]["counts"][0]) == sc.SIDE_BINS
+    assert len(found["y"]["counts"][0]) == int(np.ceil(np.log2(20000) + 1))
+
+
+def test_bins_counted_from_a_file_are_known_before_the_numbers():
+    """Large data: 64 bins each side, or the number chosen; with the same unit the same width."""
+    m, _ = model_of(two_clouds(), values="IQ", complex="iq", color="prep")
+    assert sc.file_side_bins(m, (0, 2), (0, 1), ("linear", "linear"), "auto") == (64, 32)
+    assert sc.file_side_bins(m, (0, 2), (0, 1), ("linear", "linear"), 40) == (40, 40)
+    d = lbd.Dataset()
+    d.add_axis("t", np.arange(3.0))
+    d.add_value("x", np.arange(3.0), axes="t", unit="V")
+    d.add_value("y", np.arange(3.0), axes="t", unit="A")
+    other, _ = model_of(d, values="y", x="x")
+    assert sc.file_side_bins(other, (0, 2), (0, 1), ("linear", "linear"), "auto") == (64, 64)
+
+
 # -- histograms beside the plot, in a figure -----------------------------------------------------------
 
 def figure(d, **spec):

@@ -425,6 +425,16 @@ along x and along y: zooming into a cloud shows its own histogram. Groups are ou
 group is bars. On a log axis the bins are even in the logarithm, so read the height, not the area. Hovering
 over a strip gives the bin's range and how many points are in it. They need no cursor.
 
+**Their bins.** While the histograms are shown, Display has a row **Side histograms: Bins**. Empty is
+**Auto**: each colour group gets its own bin width from its points in view (Freedman-Diaconis, or
+Sturges when the middle half of its points have one value), and the finest of them is used, so two clouds apart don't
+make the bins wide. When both axes have the same unit (the I/Q plane always), both sides get the same
+bin width, so the two histograms can be compared. A side has 2 to 100 bins (a strip is about 100
+pixels wide). A number from 2 to 100 gives that many bins on each side. Points too many to hold are
+counted from the file, and their bins must be chosen before the numbers are read: Auto is 64 bins on
+each side then, or the same width on both sides when they share it. The choice is kept with the
+panel's Explore view on this computer, never in the data file.
+
 **Save as CSV** writes x, each value, the colour and each point's stored index.
 
 ## Reading values

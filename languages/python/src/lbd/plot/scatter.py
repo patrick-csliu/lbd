@@ -68,6 +68,7 @@ class ScatterModel:
     whole: Optional[Tuple[Tuple[float, float], Tuple[float, float]]] = None
     # each axis' unit as shown (with its prefix), for the Figure page (shown_axes; F-2200)
     units: Dict[str, str] = field(default_factory=dict)
+    iq: bool = False                            # the I/Q plane: Re and Im of one value, so the same unit
 
 
 def _numbers(v: Any, points: Points, mode: str) -> Tuple[np.ndarray, str, str]:
@@ -276,7 +277,7 @@ def prepare_scatter(d: Any, spec: Dict[str, Any], style: Style, big: Optional[Sp
         x_scale=spec["x_scale"], y_scale=y_scale, equal=bool((spec.get("options") or {}).get("equal", False)),
         auto_axes=auto_axes, ylim=ylim, x_text=(xlab, stored_x), y_text=(ylab, stored_y), c_text=c_text, cf=cf,
         units={"x": xunit, "y": yunit},
-        whole=None if whole is None else ((whole[0][0] * xf, whole[0][1] * xf), (whole[1][0] * yf, whole[1][1] * yf)))
+        iq=mode == "iq", whole=None if whole is None else ((whole[0][0] * xf, whole[0][1] * xf), (whole[1][0] * yf, whole[1][1] * yf)))
 
 
 def draw_scatter(fig: Any, ax: Any, model: ScatterModel, d: Any, spec: Dict[str, Any], style: Style,
@@ -394,6 +395,8 @@ def counted_note(counts: List[np.ndarray]) -> str:
 # ---- histograms of the points in view ----------------------------------------------------------
 
 SIDE_BINS = 100             # the most bins of a side histogram (a strip is about this many pixels)
+FEWEST_SIDE_BINS = 2
+FILE_SIDE_BINS = 64         # counted from the file: the bins come before the numbers, so a fixed count
 
 
 def side_edges(lim: Tuple[float, float], scale: str, bins: int) -> np.ndarray:
@@ -407,18 +410,101 @@ def _in_log(v: np.ndarray, scale: str) -> np.ndarray:
     return np.log10(v[v > 0]) if scale == "log" else v
 
 
-def side_bins(values: List[np.ndarray], lim: Tuple[float, float], scale: str) -> Dict[str, Any]:
-    """{edges, counts: per group} of numbers in view, in as many bins as suit them all."""
-    both = np.concatenate(values) if values else np.zeros(0)
-    span = tuple(np.log10(lim)) if scale == "log" else lim
-    bins = auto_bins(_in_log(both, scale), SIDE_BINS, span=span)
+def _span(lim: Tuple[float, float], scale: str) -> float:
+    """How long a view is along an axis: in the logarithm on a log axis."""
+    lo, hi = sorted(lim)
+    if scale == "log":
+        return float(np.log10(hi) - np.log10(lo)) if lo > 0 else 0.0
+    return float(hi - lo)
+
+
+def side_width(values: List[np.ndarray], lim: Tuple[float, float], scale: str) -> float:
+    """The bin width that suits every group: each group's own Freedman-Diaconis width (Sturges over
+    the view when its IQR is 0), the finest of them; so two clouds apart don't widen the bins, as
+    their gap would widen one IQR of all the points. In plot units (in the logarithm on a log axis)."""
+    span = _span(lim, scale)
+    found = []
+    for v in values:
+        numbers = _in_log(np.asarray(v, dtype=float), scale)
+        numbers = numbers[np.isfinite(numbers)]
+        if numbers.size:
+            found.append(span / auto_bins(numbers, most=10 ** 9, span=(0.0, span)))
+    return min(found) if found else span / FEWEST_SIDE_BINS
+
+
+def _bins_of(span: float, width: float, most: int) -> int:
+    if not width > 0 or not np.isfinite(width):
+        return FEWEST_SIDE_BINS
+    return int(min(max(round(span / width), FEWEST_SIDE_BINS), most))
+
+
+def _shared(model: ScatterModel, scales: Tuple[str, str]) -> bool:
+    """Whether both sides get the same bin width: the I/Q plane, or both axes in the same unit (and
+    the same kind of scale), so that the two histograms can be compared."""
+    if scales[0] != scales[1]:
+        return False
+    return model.iq or bool(model.x_text[1]) and model.x_text[1] == model.y_text[1]
+
+
+def _stored(model: ScatterModel, scales: Tuple[str, str]) -> Tuple[float, float]:
+    """Plot units per stored unit of a width, per side (a logarithm's width has no unit)."""
+    return tuple(1.0 if s == "log" else f for s, f in zip(scales, (model.xf, model.yf)))  # type: ignore[return-value]
+
+
+def check_side_bins(bins: Any) -> Any:
+    if bins == "auto":
+        return bins
+    if isinstance(bins, (bool, np.bool_)) or not isinstance(bins, (int, np.integer)) \
+            or not FEWEST_SIDE_BINS <= bins <= SIDE_BINS:
+        raise ValueError(f"the side histograms' bins are auto or a whole number from {FEWEST_SIDE_BINS} to "
+                         f"{SIDE_BINS}, not {bins!r}")
+    return int(bins)
+
+
+def file_side_bins(model: ScatterModel, xlim: Tuple[float, float], ylim: Tuple[float, float],
+                   scales: Tuple[str, str], bins: Any = "auto") -> Tuple[int, int]:
+    """How many bins each side gets when the points are counted from the file: the bins must be
+    known before the numbers are read, so Auto is `FILE_SIDE_BINS` on each side, or the same width
+    on both (the longer side's) when they share it; a number is used on both sides."""
+    bins = check_side_bins(bins)
+    if bins != "auto":
+        return bins, bins
+    if not _shared(model, scales):
+        return FILE_SIDE_BINS, FILE_SIDE_BINS
+    f = _stored(model, scales)
+    spans = [_span(lim, s) / k for lim, s, k in ((xlim, scales[0], f[0]), (ylim, scales[1], f[1]))]
+    width = max(spans) / FILE_SIDE_BINS
+    return _bins_of(spans[0], width, FILE_SIDE_BINS), _bins_of(spans[1], width, FILE_SIDE_BINS)
+
+
+def side_bins(values: List[np.ndarray], lim: Tuple[float, float], scale: str, bins: int) -> Dict[str, Any]:
+    """{edges, counts: per group} of numbers in view, in `bins` bins over the view."""
     edges = side_edges(lim, scale, bins)
     return {"edges": edges, "counts": [count_bins(v, edges)[1] for v in values]}
 
 
+def side_counts(model: ScatterModel, xs: List[np.ndarray], ys: List[np.ndarray], xlim: Tuple[float, float],
+                ylim: Tuple[float, float], scales: Tuple[str, str], bins: Any = "auto") -> Tuple[int, int]:
+    """How many bins each side gets for these numbers in view (plot units). `bins`: "auto" or a
+    number from 2 to 100, used on both sides. Auto: `side_width` per side; with a shared width
+    (`_shared`) the finer of the two on both sides, compared in stored units. 2 to 100 bins a side;
+    a width so fine that the longer side would need more is widened to fit it."""
+    bins = check_side_bins(bins)
+    if bins != "auto":
+        return bins, bins
+    spans = (_span(xlim, scales[0]), _span(ylim, scales[1]))
+    wx, wy = side_width(xs, xlim, scales[0]), side_width(ys, ylim, scales[1])
+    if not _shared(model, scales):
+        return _bins_of(spans[0], wx, SIDE_BINS), _bins_of(spans[1], wy, SIDE_BINS)
+    fx, fy = _stored(model, scales)
+    width = max(min(wx / fx, wy / fy), max(spans[0] / fx, spans[1] / fy) / SIDE_BINS)      # stored units
+    return _bins_of(spans[0], width * fx, SIDE_BINS), _bins_of(spans[1], width * fy, SIDE_BINS)
+
+
 def sides(model: ScatterModel, xlim: Tuple[float, float], ylim: Tuple[float, float], scales: Tuple[str, str],
-          colours: List[str]) -> Dict[str, Any]:
-    """Histograms of the points in view (both limits applied), per group: `x`, `y`, `labels`, `colours`."""
+          colours: List[str], bins: Any = "auto") -> Dict[str, Any]:
+    """Histograms of the points in view (both limits applied), per group: `x`, `y`, `labels`,
+    `colours`. `bins`: "auto" (`side_counts`) or how many on each side."""
     xs, ys, labels, used = [], [], [], []
     (xlo, xhi), (ylo, yhi) = sorted(xlim), sorted(ylim)
     for k, mask, colour, label in groups_of(model, colours):
@@ -431,7 +517,9 @@ def sides(model: ScatterModel, xlim: Tuple[float, float], ylim: Tuple[float, flo
         ys.append(y[seen])
         labels.append(label)
         used.append(colour)
-    return {"x": side_bins(xs, xlim, scales[0]), "y": side_bins(ys, ylim, scales[1]), "labels": labels, "colours": used}
+    nx, ny = side_counts(model, xs, ys, xlim, ylim, scales, bins)
+    return {"x": side_bins(xs, xlim, scales[0], nx), "y": side_bins(ys, ylim, scales[1], ny), "labels": labels,
+            "colours": used}
 
 
 def draw_sides(fig: Any, ax: Any, model: ScatterModel, spec: Dict[str, Any], style: Style) -> Tuple[Any, Any]:

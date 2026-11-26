@@ -2,6 +2,8 @@
 
 import re
 
+import pytest
+
 import mock_values
 from pageui import plot_type, row
 from playwright.sync_api import expect
@@ -178,6 +180,58 @@ def test_hovering_a_strip_says_the_bin(viewer, new_page):
     expect(top).to_be_visible()
     top.hover()
     expect(view.get_by_text(re.compile(r" to .*points"))).to_be_visible()
+
+
+def readout_iq(viewer):
+    """As the example `readout_iq.lbd`: two I/Q clouds, one per prepared state."""
+    import lbd
+    import numpy as np
+
+    rng = np.random.default_rng(7)
+    centers = np.array([0.6 + 0.2j, -0.1 + 0.55j])
+    iq = centers[:, None] + 0.12 * (rng.normal(size=(2, 1500)) + 1j * rng.normal(size=(2, 1500)))
+    d = lbd.Dataset(title="Readout I/Q")
+    d.add_axis("prep", [0.0, 1.0], label="Prepared state")
+    d.add_axis("shot", np.arange(1500.0), label="Shot")
+    d.add_value("IQ", iq * 1e-3, axes=["prep", "shot"], unit="V", label="Readout")
+    d.plot = {"kind": "scatter", "values": ["IQ"], "complex": "iq", "color": "prep"}
+    d.save(viewer.data / "readout_iq.lbd")
+
+
+def bar_widths(meta):
+    import numpy as np
+
+    return [float(np.diff(meta["sides"][a]["edges"]).mean()) for a in ("x", "y")]
+
+
+def test_side_histograms_get_similar_bins_and_a_chosen_number(viewer, new_page):
+    """Plan 26 item 6: two clouds turned by Auto-rotate each trace, with Equal axes: the two strips'
+    bars are about as wide; Display → Side histograms: Bins 40 gives 40 on each side, empty is
+    Auto again; the row is there only while the histograms are."""
+    readout_iq(viewer)
+    page = new_page("Explore")
+    page.set_viewport_size({"width": 1600, "height": 900})
+    frames(page, lambda: row(page, "readout_iq.lbd").dblclick())
+    view = explore(page)
+    scatter_frame(page, lambda: view.get_by_role("checkbox", name="Equal axes").click())
+    view.get_by_role("button", name="+ Add operation ▾").click()
+    meta = scatter_frame(page, lambda: page.locator(".context-menu").get_by_role("menuitem", name="Auto-rotate each trace").click())
+    wx, wy = bar_widths(meta)
+    assert max(wx, wy) / min(wx, wy) < 1.5, (wx, wy)
+    display = view.locator("summary", has_text="Display")
+    if view.get_by_label("Side histograms: Bins").count() == 0:
+        display.click()
+    bins = view.get_by_label("Side histograms: Bins")
+    expect(bins).to_have_attribute("placeholder", "Auto")
+    meta = scatter_frame(page, lambda: bins.fill("40"))
+    assert [len(meta["sides"][a]["counts"][0]) for a in ("x", "y")] == [40, 40]
+    meta = scatter_frame(page, lambda: bins.fill(""))
+    assert bar_widths(meta) == pytest.approx([wx, wy])
+    bins.fill("101")
+    expect(view.get_by_text("A whole number from 2 to 100, or empty for Auto.")).to_be_visible()
+    view.locator(".explore-overlay").first.focus()
+    page.keyboard.press("c")                                      # the histograms off: no row for their bins
+    expect(view.get_by_label("Side histograms: Bins")).to_have_count(0)
 
 
 def test_figure_scatter_slider_and_all(viewer, new_page):

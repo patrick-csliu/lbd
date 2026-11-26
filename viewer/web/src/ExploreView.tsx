@@ -105,6 +105,7 @@ export interface ViewSettings {
   ops_on?: boolean; // false: all of them off (the list kept)
   equations?: { x?: string; y?: string; z?: string }; // after the operations (equations.py)
   crange?: "slice" | "all"; // a map with a slider: colours from the slice shown or from every slice (crange.py)
+  side_bins?: number; // a scatter plot's side histograms: bins on each side, 2 to 100; absent: Auto
 }
 interface Size {
   w: number;

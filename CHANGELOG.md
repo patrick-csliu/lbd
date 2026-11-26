@@ -431,6 +431,15 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   names ("tempe") and "automatic" ("auton").
 - **Files using it… writes dates as the Library does** ("2026-11-23 20:10", in the zone of
   Settings → Library → Show dates in), not in the browser's own format ("2026/11/24").
+**Explore: histogram bins** (plan 26)
+
+- **A scatter plot's side histograms get bins that suit each cloud**: Auto takes each colour
+  group's own Freedman-Diaconis width and uses the finest, so two clouds side by side no longer
+  give one side wide bins and the other narrow ones; when both axes have the same unit (the I/Q
+  plane always), both sides get the same bin width. Still 2 to 100 bins a side; points counted
+  from the file keep 64 bins, apart from the shared width. A new row **Display → Side histograms:
+  Bins** (while the histograms are shown) takes Auto or a number from 2 to 100 for both sides,
+  kept with the panel's Explore view on this computer, never in the file.
 
 **Language modules: fixes** (plan 26)
 

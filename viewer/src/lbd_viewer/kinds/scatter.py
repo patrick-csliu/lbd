@@ -27,7 +27,6 @@ from . import Interaction
 from .histogram import block_size
 
 BYTES_PER_POINT = 48      # x, y and a stored index per dimension, about
-FILE_SIDE_BINS = 64       # the histograms beside a plot counted from the file: their bins come before the numbers
 KEEP = 16                 # results kept: each is the picture's pixels
 
 _lock = threading.Lock()
@@ -117,16 +116,18 @@ def _span_work(spec: Dict[str, Any]) -> Callable[[Any, crange.Job], sc.Span]:
 
 
 def _count_work(spec: Dict[str, Any], m: sc.ScatterModel, xlim: Any, ylim: Any, w: int, h: int, scales: Tuple[str, str],
-                colours: List[str]) -> Callable[[Any, crange.Job], sc.Density]:
-    """Every point in this view into its pixel, as `sc.density`, from the file."""
+                colours: List[str], bins: Any = "auto") -> Callable[[Any, crange.Job], sc.Density]:
+    """Every point in this view into its pixel, as `sc.density`, from the file; the histograms
+    beside it in the same pass, with bins chosen before the numbers (`sc.file_side_bins`)."""
     groups = sc.groups_of(m, colours)
     per = len(m.groups) if m.groups is not None else 1
-    x_edges, y_edges = sc.side_edges(xlim, scales[0], FILE_SIDE_BINS), sc.side_edges(ylim, scales[1], FILE_SIDE_BINS)
+    nx, ny = sc.file_side_bins(m, xlim, ylim, scales, bins)
+    x_edges, y_edges = sc.side_edges(xlim, scales[0], nx), sc.side_edges(ylim, scales[1], ny)
 
     def work(d: Any, job: crange.Job) -> sc.Density:
         counts = [np.zeros(w * h, dtype=np.int64) for _ in groups]
-        x_side = [np.zeros(FILE_SIDE_BINS, dtype=np.int64) for _ in groups]
-        y_side = [np.zeros(FILE_SIDE_BINS, dtype=np.int64) for _ in groups]
+        x_side = [np.zeros(nx, dtype=np.int64) for _ in groups]
+        y_side = [np.zeros(ny, dtype=np.int64) for _ in groups]
         sums = np.zeros(w * h) if m.cvals is not None else None
         for k, x, y, step, number in sc.iter_points(d, spec, block_size()):
             if job.cancelled:
@@ -174,6 +175,7 @@ class Scatter(Interaction):
         self.sides: Optional[Dict[str, Any]] = None          # of the points in the last picture's view
         self.image: Any = None        # the density picture; None: markers
         self.bar: Any = None          # its "Points per pixel" colour bar
+        self.bins: Any = "auto"       # the histograms beside it: Auto or how many bins (Display, plan 26 item 6)
 
     @classmethod
     def prepare(cls, s: Any) -> sc.ScatterModel:
@@ -270,6 +272,7 @@ class Scatter(Interaction):
 
     def apply(self, settings: Dict[str, Any], chosen: Optional[set], clim: Any) -> None:
         s = self.s
+        self.bins = settings.get("side_bins") or "auto"            # (checked by the session)
         if self._big() and s.scatter_span is None:       # its ends may be known by now
             m = self._prepare_big(s)
             if s.scatter_span is not None:
@@ -296,14 +299,15 @@ class Scatter(Interaction):
         xlim, ylim = (float(pxe[0]), float(pxe[-1])), (float(pye[0]), float(pye[-1]))
         colours = s.style.figure.axes.colors
         if not self._big():
-            self.sides = sc.sides(s.model, xlim, ylim, scales, colours)
+            self.sides = sc.sides(s.model, xlim, ylim, scales, colours, self.bins)
         if self.image is None:
             return "every point shown", False
         if self._big():
             if s.scatter_span is None or draft:          # (while moving: the last picture, stretched)
                 return "counting the points…", True
-            found, s.crange_info = _start(_key(s, xlim, ylim, w, h, scales), s,
-                                          _count_work(dict(s.spec), s.model, xlim, ylim, w, h, scales, colours), _points_in(s), False)
+            found, s.crange_info = _start(_key(s, xlim, ylim, w, h, scales, self.bins), s,
+                                          _count_work(dict(s.spec), s.model, xlim, ylim, w, h, scales, colours, self.bins),
+                                          _points_in(s), False)
             if found is None:
                 return "counting the points in this view…", True
             self.sides = found.sides

@@ -42,6 +42,7 @@ from matplotlib.figure import Figure
 
 import lbd
 from lbd.plot import render as rnd
+from lbd.plot import scatter as scatter_mod
 from lbd.plot.reduce import (STATS, CurvePyramid, MapPyramid, ReduceError, cell_edges, curve_minmax, grown, in_view,
                               occupied_points, thin_in_order)
 from lbd.plot.style import Style
@@ -973,8 +974,9 @@ class ExploreSession:
         `cmap` and `invert`: the map's colour map. `xscale`, `yscale`, `cscale`: "linear" or "log".
         `clim` [from, to]: the colour range (None: from the data). `crange` "all" (a map with a
         slider): that range from every slider position (crange.py), "slice" (or missing): from
-        the slice shown. Missing settings keep the plot's own (its style and saved figure
-        settings)."""
+        the slice shown. `side_bins` (a scatter plot): its side histograms' bins, a number from
+        2 to 100 on both sides, or "auto"/missing. Missing settings keep the plot's own (its style
+        and saved figure settings)."""
         settings = dict(settings or {})
         try:
             # operations this plot type doesn't offer (a saved view made on another) are left out (16.50)
@@ -988,6 +990,10 @@ class ExploreSession:
             return []                                    # (a range of every slice still coming: again)
         if settings.get("crange", "slice") not in ("slice", "all"):
             raise ExploreError(f"crange must be 'slice' or 'all', not {settings['crange']!r}")
+        try:                                             # a scatter plot's side histograms (plan 26 item 6)
+            scatter_mod.check_side_bins(settings.get("side_bins") or "auto")
+        except ValueError as e:
+            raise ExploreError(str(e)) from None
         for key in ("xscale", "yscale", "cscale"):
             if settings.get(key, "linear") not in ("linear", "log"):
                 raise ExploreError(f"{key} must be 'linear' or 'log', not {settings[key]!r}")

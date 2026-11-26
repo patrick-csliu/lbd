@@ -417,6 +417,48 @@ def test_sides_of_a_big_file_come_from_the_same_pass(tight):
     assert len(meta["sides"]["x"]["counts"]) == 2 and meta["strips"] == "histograms"
 
 
+def bins_of(meta):
+    return [len(meta["sides"][a]["counts"][0]) for a in ("x", "y")]
+
+
+def test_side_bins_chosen_in_display_are_used_on_both_sides(iq, many):
+    """Plan 26 item 6: Display → Side histograms: Bins, Auto or 2 to 100, the same on both sides."""
+    s = session(iq, IQ)
+    auto = bins_of(frame(s))
+    assert bins_of(frame(s, settings={"side_bins": 40})) == [40, 40]
+    assert bins_of(frame(s, settings={"side_bins": 2})) == [2, 2]
+    assert bins_of(frame(s, settings={})) == auto
+    assert bins_of(frame(session(many, MANY), settings={"side_bins": 17})) == [17, 17]      # the density picture too
+
+
+def test_side_bins_of_a_big_file(tight):
+    s = session(tight, TIGHT)
+    assert bins_of(done(s, settings={"side_bins": 30})) == [30, 30]
+
+
+@pytest.mark.parametrize("bad", [1, 101, 2.5, True, "many"])
+def test_side_bins_outside_2_to_100_are_refused(iq, bad):
+    with pytest.raises(ExploreError, match="the side histograms' bins are auto or a whole number from 2 to 100"):
+        session(iq, IQ).apply({"side_bins": bad})
+
+
+def test_side_bins_are_kept_with_the_explore_view(client, data_dir):
+    """Kept with the panel's Explore view on this computer (the catalog), never in the file; back
+    after a reopen."""
+    path = data_dir / "iq.lbd"
+    mock_values.single_shot_iq(True).save(path)
+    before = path.read_bytes()
+    panel = {"spec": IQ, "settings": {"side_bins": 40}, "stat": "max", "view": None}
+    client.put("/api/explore/remembered", json={"path": str(path), "state": {"version": 2, "panels": [panel], "active": 0}}).raise_for_status()
+    back = client.get("/api/explore/remembered", params={"path": str(path)}).json()["state"]["panels"][0]
+    assert back["settings"] == {"side_bins": 40}
+    o = client.post("/api/explore", json={"path": str(path), "spec": back["spec"], "width": 600, "height": 400}).json()
+    r = client.post(f"/api/explore/{o['session']}/render", json={"format": "png", "stat": "max", "settings": back["settings"]})
+    r.raise_for_status()
+    assert bins_of(json.loads(r.headers["X-LBD-Frame"])) == [40, 40]
+    assert path.read_bytes() == before
+
+
 # -- operations on the points (16.8) ------------------------------------------------------------
 
 
