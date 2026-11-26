@@ -6,14 +6,18 @@
 
 The suites (names for --only in brackets):
   1. each language's unit tests ([test] in languages/<id>/language.toml) [python, matlab, julia …],
-  2. the viewer's Python tests [viewer], the tests of scripts/ and packaging/ [tools], and the web UI
-     type check [web],
+  2. the viewer's Python tests [viewer], the check-2 oracles over generated files, no browser
+     (tests/oracles/) [oracles], the tests of scripts/ and packaging/ [tools], and the web UI type
+     check [web],
   3. the documentation: strict site build [docs] and every code example [examples],
   4. the cross-language round-trip matrix [crosslang], file safety in every language (kills at
      each step, races on one computer, full disk; tests/file_safety/) [safety] and the viewer's
      end-to-end tests in a real browser [e2e] (viewer/tests/e2e/, Playwright with Chromium), all
      three skipped with --fast,
-  5. the Explore benchmark [benchmark] (scripts/benchmark_explore.py), only when the drawing code
+  5. the seeded random browser runs per page [random] (viewer/tests/e2e/test_random_*_e2e.py,
+     marked `slow`, a few minutes): with --perf, with --only random, or when their own files changed;
+     never with --fast,
+  6. the Explore benchmark [benchmark] (scripts/benchmark_explore.py), only when the drawing code
      changed since its last run on this computer, or always with --perf; never with --fast or on
      GitHub. It runs alone, after the others: it measures time.
 
@@ -133,14 +137,17 @@ def workers_for(asked: str):
     return n, (2 if cores >= 4 else 1)
 
 
-def parallel_pytest(where: List[str], workers: int, env=None, junit: Optional[Path] = None):
-    """pytest in `workers` processes (whole files each), then the tests marked serial one by one."""
+def parallel_pytest(where: List[str], workers: int, env=None, junit: Optional[Path] = None,
+                    marks: Optional[str] = None):
+    """pytest in `workers` processes (whole files each), then the tests marked serial one by one.
+    `marks`: only the tests this marker expression selects (e.g. "not slow")."""
     base = [sys.executable, "-m", "pytest", "-q", *where] + ([f"--junitxml={junit}"] if junit else [])
     if workers <= 1:
-        r = run(base, REPO, env)
+        r = run([*base, *(["-m", marks] if marks else [])], REPO, env)
         return ("passed" if r.returncode in (0, 5) else "FAILED", r.stdout + r.stderr)
-    a = run([*base, "-n", str(workers), "--dist", "loadfile", "-m", "not serial"], REPO, env)
-    b = run([*[x for x in base if not x.startswith("--junitxml")], "-m", "serial"], REPO, env)
+    both = f" and ({marks})" if marks else ""
+    a = run([*base, "-n", str(workers), "--dist", "loadfile", "-m", f"not serial{both}"], REPO, env)
+    b = run([*[x for x in base if not x.startswith("--junitxml")], "-m", f"serial{both}"], REPO, env)
     ok = a.returncode in (0, 5) and b.returncode in (0, 5)      # 5: nothing collected (no serial tests)
     out = a.stdout + a.stderr + ("" if b.returncode == 5 else "\n" + b.stdout + b.stderr)
     return ("passed" if ok else "FAILED", out)
@@ -182,13 +189,16 @@ def _e2e_missing() -> str:
 # folder is handled in `affected`). A path that matches nothing runs everything.
 AFFECTS = [
     ("planning/", set()), ("CLAUDE.md", set()), (".claude/", set()), (".gitignore", set()),
-    ("viewer/tests/e2e/", {"e2e"}), ("viewer/tests/", {"viewer"}), ("viewer/src/", {"viewer", "e2e", "safety"}),
+    # the seeded random browser runs: their own files run them (else only --perf does)
+    ("viewer/tests/e2e/random_walk.py", {"random"}), ("viewer/tests/e2e/test_random_", {"random"}),
+    ("viewer/tests/e2e/", {"e2e"}), ("viewer/tests/", {"viewer"}), ("viewer/src/", {"viewer", "e2e", "safety", "oracles"}),
     ("viewer/web/", {"web", "e2e"}),
     ("docs/", {"docs", "examples"}), ("mkdocs.yml", {"docs"}), ("spec/", {"docs"}),
     ("CHANGELOG.md", {"docs"}), ("README.md", {"docs"}),
     ("tests/crosslang/README.md", {"crosslang", "docs"}), ("tests/crosslang/", {"crosslang"}), ("scripts/languages.py", {"tools", "crosslang"}),
     ("scripts/check_doc_examples.py", {"tools", "examples"}), ("scripts/", {"tools"}),
-    ("packaging/", {"tools"}), ("tests/file_safety/", {"safety"}), ("tests/", {"tools"}), ("examples/", {"tools", "viewer"}),
+    ("packaging/", {"tools"}), ("tests/file_safety/", {"safety"}), ("tests/oracles/", {"oracles"}),
+    ("tests/", {"tools"}), ("examples/", {"tools", "viewer"}),
 ]
 
 
@@ -218,7 +228,7 @@ def affected(paths: List[str], every: Set[str], languages: List[str]) -> Dict[st
                 # the viewer and the tools are built on the Python one
                 add({parts[1], "crosslang", "examples", "safety"}, p)
                 if parts[1] == "python":
-                    add({"viewer", "e2e", "tools", "docs"}, p)
+                    add({"viewer", "e2e", "tools", "docs", "oracles"}, p)
             continue
         if p == "examples/make_examples.py":
             add(set(languages), p)            # every language's tests read the files it writes
@@ -248,7 +258,8 @@ def main(argv=None) -> int:
             stream.reconfigure(errors="replace")
     ap = argparse.ArgumentParser()
     ap.add_argument("--fast", action="store_true", help="skip the cross-language matrix and the browser tests")
-    ap.add_argument("--perf", action="store_true", help="also run the Explore benchmark, changed drawing code or not")
+    ap.add_argument("--perf", action="store_true",
+                    help="also run the seeded random browser runs, and the Explore benchmark changed drawing code or not")
     ap.add_argument("--changed", nargs="?", const="HEAD", metavar="REF",
                     help="only the suites the files changed since REF (default HEAD) can affect")
     ap.add_argument("--only", nargs="+", metavar="SUITE", help="only these suites (names: see the top of this file)")
@@ -328,12 +339,21 @@ def main(argv=None) -> int:
         missing = _e2e_missing()
         if missing:
             return ("skipped", missing)
-        # short tracebacks: a failure's reason fits in the lines shown below the summary
+        # short tracebacks: a failure's reason fits in the lines shown below the summary; the
+        # seeded random runs (marked slow) are a suite of their own
         return parallel_pytest(["--tb=short", "viewer/tests/e2e"], e2e_workers, e2e_env,
-                               E2E_JUNIT if args.record_durations else None)
+                               E2E_JUNIT if args.record_durations else None, marks="not slow")
+
+    def random_runs():
+        missing = _e2e_missing()
+        if missing:
+            return ("skipped", missing)
+        # one page per file: as many processes as the computer holds, at most one per page
+        return parallel_pytest(["--tb=short", "viewer/tests/e2e"], min(e2e_workers, 5), marks="slow")
 
     suites += [
         ("viewer", "Viewer tests", pytest_suite("viewer/tests", "--ignore=viewer/tests/e2e", workers=viewer_workers)),
+        ("oracles", "Check-2 oracles (fast)", pytest_suite("tests/oracles", workers=viewer_workers)),
         ("tools", "Script and packaging tests", pytest_suite("tests/scripts", "tests/packaging")),
         ("web", "Web UI type check and tests", web_typecheck),
         ("docs", "Docs build (strict)", docs_build),
@@ -344,6 +364,9 @@ def main(argv=None) -> int:
                    ("safety", "File safety: kills, races, full disk (every language)",
                     pytest_suite("tests/file_safety")),
                    ("e2e", "Viewer in a browser (e2e)", viewer_e2e)]
+        # minutes of browsers: before a release (--perf), when asked, or when their own files changed
+        if args.perf or args.only or args.changed:
+            suites.append(("random", "Seeded random browser runs", random_runs))
 
     names = {name for name, _, _ in suites}
     chosen: Optional[Set[str]] = None
@@ -355,7 +378,8 @@ def main(argv=None) -> int:
     elif args.changed:
         paths = changed_files(args.changed)
         why = affected(paths, names, [n for n, _, _ in suites if n not in
-                                      ("viewer", "tools", "web", "docs", "examples", "crosslang", "e2e")])
+                                      ("viewer", "oracles", "tools", "web", "docs", "examples", "crosslang",
+                                       "safety", "e2e", "random")])
         chosen = set(why)
         print(f"{len(paths)} file(s) changed since {args.changed}; running: "
               + (", ".join(f"{n} ({sorted(why[n])[0]}{' …' if len(why[n]) > 1 else ''})" for n in sorted(why))
@@ -373,8 +397,8 @@ def main(argv=None) -> int:
         return status, time.time() - t0, out
 
     # the longest suites first, so the whole run takes about as long as the longest one
-    longest_first = sorted(run_now, key=lambda s: ["e2e", "viewer", "julia", "crosslang"].index(s[0])
-                           if s[0] in ("e2e", "viewer", "julia", "crosslang") else 9)
+    longest = ["e2e", "random", "viewer", "julia", "crosslang"]
+    longest_first = sorted(run_now, key=lambda s: longest.index(s[0]) if s[0] in longest else 9)
     if args.jobs <= 1:
         for _, title, fn in run_now:
             print(f"... {title}", flush=True)
@@ -390,7 +414,8 @@ def main(argv=None) -> int:
 
     # timing-sensitive suites: their failed tests run again alone after the others, by name
     rerun = {"Viewer tests": ["viewer/tests", "--ignore=viewer/tests/e2e"],
-             "Viewer in a browser (e2e)": ["--tb=short", "viewer/tests/e2e"]}
+             "Viewer in a browser (e2e)": ["--tb=short", "viewer/tests/e2e"],
+             "Seeded random browser runs": ["--tb=short", "viewer/tests/e2e"]}
     notes: Dict[str, str] = {}
     if args.jobs > 1 or e2e_workers > 1 or viewer_workers > 1:
         for title, where in rerun.items():

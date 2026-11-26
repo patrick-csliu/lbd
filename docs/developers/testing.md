@@ -14,14 +14,18 @@ uv run python scripts/test_all.py --workers 1      # the viewer's tests one by o
 1. each language's unit tests, as given by `[test]` in its `language.toml` [`python`, `matlab`,
    `julia`, …];
 2. the viewer tests [`viewer`];
-3. the tests of `scripts/`, `packaging/` and `examples/` (`tests/scripts`, `tests/packaging`) [`tools`];
-4. the web UI type check [`web`];
-5. the documentation: a strict site build (broken links, missing anchors or bad API
+3. the check-2 oracles over generated files, without a browser [`oracles`] (see
+   [Check-2 oracles](#check-2-oracles));
+4. the tests of `scripts/`, `packaging/` and `examples/` (`tests/scripts`, `tests/packaging`) [`tools`];
+5. the web UI type check [`web`];
+6. the documentation: a strict site build (broken links, missing anchors or bad API
    references fail it) [`docs`] and every code example in the docs [`examples`];
-6. the cross-language matrix [`crosslang`];
-7. the viewer in a real browser [`e2e`] (see [Several viewer pages](#several-viewer-pages));
-8. the Explore benchmark [`benchmark`], only when the drawing code changed (see
-   [Performance](#performance)).
+7. the cross-language matrix [`crosslang`] and file safety in every language [`safety`];
+8. the viewer in a real browser [`e2e`] (see [Several viewer pages](#several-viewer-pages));
+9. the seeded random browser runs [`random`], only with `--perf`, `--only random` or when their
+   own files changed (see [Check-2 oracles](#check-2-oracles));
+10. the Explore benchmark [`benchmark`], only when the drawing code changed (see
+    [Performance](#performance)).
 
 The suites run side by side, four at a time (`--jobs N`; `--jobs 1` runs them one after the
 other), the longest first, so a whole run takes about as long as the browser tests. The
@@ -30,8 +34,8 @@ tests depend on timing: a test of theirs that fails while the other suites load 
 runs again alone at the end, and the summary names it ("failed side by side, passed alone"); a
 test that fails alone too fails the run.
 
-**Nothing hangs the run.** A browser test still running after 5 minutes prints where every thread
-is and ends its process. pytest-xdist reports that test as crashed and goes on with a new worker.
+**Nothing hangs the run.** A browser test still running after 5 minutes (15 for a seeded random
+run) prints where every thread is and ends its process. pytest-xdist reports that test as crashed and goes on with a new worker.
 The limit is in seconds in `LBD_E2E_TEST_LIMIT`; `0` turns it off, for a debugger. A suite's command
 still running after 90 minutes is stopped with everything it started (`--suite-limit MIN`), and the
 summary shows what it printed until then.
@@ -65,11 +69,13 @@ uv run pytest -m serial viewer/tests/e2e
 
 `--changed` picks the suites from the files changed (committed since the given commit, or not
 committed yet): a language's folder runs its tests, the cross-language matrix and the doc
-examples; the Python module also runs everything built on it (viewer, browser tests, tools);
-`viewer/src/` runs the viewer and browser tests; `viewer/web/` the type check and the browser
-tests; `docs/` the docs build and examples; `scripts/`, `packaging/` and `tests/` the tools;
-`planning/` nothing; a file it doesn't know runs everything. It prints which suites it chose and
-why. Run everything before a release, and when a change is wide.
+examples; the Python module also runs everything built on it (viewer, browser tests, oracles,
+tools); `viewer/src/` runs the viewer and browser tests and the oracles; `viewer/web/` the type
+check and the browser tests; `tests/oracles/` the oracles; the random runs' own files
+(`viewer/tests/e2e/random_walk.py`, `test_random_*`) the random runs; `docs/` the docs build and
+examples; `scripts/`, `packaging/` and `tests/` the tools; `planning/` nothing; a file it doesn't
+know runs everything. It prints which suites it chose and why. Run everything before a release
+(with `--perf`), and when a change is wide.
 
 A suite whose program (e.g. `matlab`, or Playwright's Chromium) is missing is reported as
 skipped, not failed.
@@ -123,7 +129,7 @@ The Explore view must stay fast on large data. That is checked in two ways:
 | **How fast it is**: times of opening, the full view, zooming and panning (drafts), the sharp picture, picking, moving a cursor and applying operations, on 1000 traces × 10 000 points, a 4001 × 4001 map and a curve of 1 000 000 points | `scripts/benchmark_explore.py`: prints a table and compares it with earlier runs **on the same computer** | when the drawing code changed since the last run on this computer, before a release, or when asked |
 
 ```bash
-uv run python scripts/test_all.py --perf               # everything, and the benchmark whatever changed
+uv run python scripts/test_all.py --perf               # everything, the random runs, and the benchmark whatever changed
 uv run python scripts/benchmark_explore.py             # the benchmark alone
 uv run python scripts/benchmark_explore.py --history   # earlier runs on this computer
 ```
@@ -191,6 +197,81 @@ each field over a small library, numbers with units, the time limit of patterns,
 reference matcher of the same rules against the SQL answer, for random searches over the mock
 library (seeded; a failure names the seed and the search text). A change to a rule changes both
 `library.py` and the reference, or the differential test fails.
+
+## Check-2 oracles
+
+LBD's second whole-project check (`planning/project-check/`, not in the repository) wrote its
+rules as *oracles*: small functions that look at what LBD did and say whether a rule held, each
+first shown to catch a known problem ("calibrated"). The most useful part of it runs as tests, in
+two layers:
+
+| Layer | Where | What | When |
+|---|---|---|---|
+| **Fast oracles** | `tests/oracles/` [`oracles`] | 30 oracles over 36 files the tests write themselves (`fixtures.py`: the check's shapes: saved views with every key, marks and matplotlib calls, curve looks, ticks in both forms, newer-LBD keys, odd units, metadata groups, "loud" views), with a viewer in the same process and `lp.plot`. About 2–3 minutes in `test_all.py` (2 processes). | every run, also `--fast` |
+| **Random browser runs** | `viewer/tests/e2e/test_random_*_e2e.py`, `random_walk.py` [`random`] | Library, Explore, Figure, Styles and two pages at once: 5 fixed seeds × 20 random steps each, in Chromium, and after every step the shared browser oracles. About 2–5 minutes with five browsers side by side, about 10 one by one. | `--perf` (before a release), `--only random`, or when their files changed |
+
+**What the fast oracles check** (one test module per group; each test's docstring names its rule,
+its class of the check, and the finding that showed it was needed):
+
+| Module | Oracles (check-2 class) |
+|---|---|
+| `test_outputs.py` | the page's picture = its SVG export (C11.2); the export = `lp.plot` + `lp.save`, SVG and PNG (C12.2, C11.2); the same tick labels in SVG, PNG and PDF (C11.2); each legend entry looks like the curve it names (C11) |
+| `test_saved_view.py` | Save view keeps every `/plot` setting and attribute it didn't change, newer-LBD ones included (C12.3); metadata is kept or refused when set, never lost at save (rule 4) |
+| `test_previews_and_leaks.py` | every file gets a Library picture (C12.1); the automatic and the chosen preview draw the first view only, as Explore does (C6.1); Explore takes only its first view from the saved one (C6.1, C6.2) |
+| `test_messages.py` | no page action on a valid file gives a server error (C12.1); no programmer's text reaches the user (C9.3); Explore opens every saved view (C12.1); a script and the Figure page say each note once (C9.4); the annotations' prefix warning shows where it helps and only there (C9.6) |
+| `test_units_and_facts.py` | one prefix rule for names and axes (C10.3, C11.3); a saved cut is named by where it was cut (C10.1, C10.4); the pages show the file's facts (C11.1); the search finds a file by them (C11.1) |
+| `test_saved_settings_rule.py` | two spellings of one choice draw one figure, on the Figure page and in Explore (C2.2); another complex mode or another horizontal axis leaves out what was made for the saved one (C1); annotations stay on their data when the prefix changes (C10.5) |
+| `test_automatic_choices.py` | histogram bins resolve a cluster with outliers, give whole numbers a bin each, show a constant at its size; a scatter's side histograms have alike bins (C7.1, C7.2) |
+
+One exception to [the rules below](#rules-the-python-tests-follow): in `tests/oracles/` an LBD
+warning is not turned into an error. The oracles run the viewer as a user meets it, where a warning
+is a note in the answer; the server's threads share pytest's warning filter, so the rule would turn
+every note into a server error. The oracles about notes read them from the answers instead.
+
+**What every random run checks after each step** (`random_walk.page_problems`, `Watch`): no
+error in the page and no server error (C12.1); no programmer's text in a visible message (C9.3);
+no note shown twice (C9.4); the page fits its window, and the Explore and Figure pages never
+scroll (C13.3, C4.1); no doubled unit prefix (C10.4). The two-pages run also checks that each file
+is open in at most one page, as the viewer says (C17).
+
+```bash
+uv run pytest tests/oracles                               # the fast oracles
+uv run python scripts/test_all.py --only random           # the random runs (or --perf with everything)
+uv run pytest -m slow viewer/tests/e2e                    # the same with plain pytest
+uv run pytest viewer/tests/e2e/test_random_figure_e2e.py  # one page's runs (naming the file runs them)
+```
+
+A plain `uv run pytest viewer/tests/e2e` leaves the random runs out (they are marked `slow`;
+pytest counts them as deselected).
+
+**Replaying a random run.** A run's steps come from its seed alone, so the same seed takes the
+same steps. A failure prints the seed, the step that broke which oracle, every step before it in
+words, and the command that runs it again, e.g.
+`uv run pytest -m slow "viewer/tests/e2e/test_random_figure_e2e.py::test_figure[3]"`. To try other
+seeds once: `LBD_RANDOM_SEEDS=6,7,8` (and `LBD_RANDOM_STEPS=40` for longer runs).
+
+**Known problems.** A case that fails today because of a known finding is marked
+`xfail(strict=True, reason="F-xxxx, plan 26")` (`helpers.known`, `helpers.cases`), and only that
+case. Strict: the moment the fix lands the case passes, the run fails ("XPASS(strict)"), and the
+mark is removed in that commit. A problem the oracles found that isn't filed yet has the reason
+"new, not yet filed". Nothing is skipped. In the random runs a seed's mark would only be right if
+the seed always reached the problem, and timing can change that. So a file that meets a known
+problem is left out of that page's runs, and the case runs on its own as a strict xfail
+(`test_library_with_R22`: F-1302; `test_figure_changes_a_file_with_ticks_in_the_list_form`:
+F-1406). When it passes, the file goes back into the runs (`seeds(…, failing={seed: "F-xxxx"})`
+marks a seed that always fails).
+
+**Adding an oracle:**
+1. Name the rule it guards (the docs, rule 1–6 of the project, or a check-2 class).
+2. Calibrate it: it must fail on a known case before its passing counts, on the code before a
+   fix, or on a file made to break the rule. Note the case in its docstring.
+3. If it needs a shape of file the set lacks, add one to `tests/oracles/fixtures.py` with its tags
+   (`saved_view`, `marks`, `calls`, …); `fixtures.ids(*tags)` picks files by them.
+4. Write it in the module of its group: a test with a docstring that says the rule, the class and
+   the finding, using the helpers in `helpers.py` (comparing figures and pictures, a file's data
+   twin, `programmer_text`).
+5. A browser oracle is a function of the page in `random_walk.page_problems` (all pages), or an
+   `extra_checks` function of one page's run (`walk -> list of problems`).
 
 ## Coverage
 

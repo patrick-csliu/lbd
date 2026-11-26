@@ -523,6 +523,21 @@ def test_test_all_runs_what_a_change_affects(load_module):
     assert picked("examples/make_examples.py") == ["julia", "matlab", "python", "tools", "viewer"]
 
 
+def test_test_all_runs_the_oracles_and_the_random_runs_when_their_ground_changes(load_module):
+    ta = load_module("scripts/test_all.py")
+    every = {"python", "viewer", "oracles", "tools", "e2e", "random", "docs", "examples", "crosslang", "safety"}
+
+    def picked(*paths):
+        return sorted(ta.affected(list(paths), every, ["python"]))
+
+    assert picked("tests/oracles/test_outputs.py") == ["oracles"]
+    assert "oracles" in picked("viewer/src/lbd_viewer/server.py")
+    assert "oracles" in picked("languages/python/src/lbd/plot/render.py")
+    assert picked("viewer/tests/e2e/random_walk.py") == ["random"]
+    assert picked("viewer/tests/e2e/test_random_figure_e2e.py") == ["random"]
+    assert "random" not in picked("viewer/src/lbd_viewer/server.py")       # minutes of browsers: --perf runs them
+
+
 def test_test_all_only_and_side_by_side(load_module, monkeypatch, capsys):
     ta = load_module("scripts/test_all.py")
     ran = []
@@ -545,7 +560,8 @@ def test_test_all_only_and_side_by_side(load_module, monkeypatch, capsys):
     with pytest.raises(SystemExit):
         ta.main(["--only", "nonsense"])
     ran.clear()
-    assert ta.main(["--fast", "--jobs", "1", "--workers", "1"]) == 0 and len(ran) == 4   # one after the other: the same suites
+    # one after the other: the same suites (viewer, oracles, tools, docs, examples; web has no npm here)
+    assert ta.main(["--fast", "--jobs", "1", "--workers", "1"]) == 0 and len(ran) == 5
 
 
 def test_test_all_reruns_viewer_tests_that_failed_side_by_side(load_module, monkeypatch, capsys):
