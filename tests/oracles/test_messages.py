@@ -23,15 +23,10 @@ from helpers import FIRST_VIEW_KEYS, cases, programmer_text, saved_view, wait_fo
 ALL = list(fixtures.FILES)
 SAVED = fixtures.ids("saved_view", without=("numbers",))
 
-# The page never offers "Save trace" on these plot types, but the route answers 500 with
-# "AttributeError: 'ScatterModel' object has no attribute 'lines'. This is a bug" (F-1307).
-SAVE_CUT_500 = {"R06": "F-1307", "R07": "F-1307", "poison-scatter": "F-1307"}
 # Save as CSV of a panel whose horizontal axis is a value (R09, a phase against a magnitude): 500
 # "IndexError: list index out of range" (export.one_table: `_same` answers False for a list, so the
 # first panel isn't found to share its own axes). Not a check-2 finding: found by this oracle.
 CSV_500 = {"R09": "F-2201"}
-# The preview's reason for a saved view with a mark: "Cannot access local variable 'name' …" (F-1001).
-PREVIEW_TEXT = {fid: "F-1001" for fid in ("R02", "R02c", "R04", "R05", "R13", "R14")}
 
 
 def texts_of(r) -> List[str]:
@@ -91,7 +86,7 @@ def route_answers(viewer, path_text: str) -> Tuple[Tuple[str, int, Tuple[str, ..
     return tuple(got)
 
 
-@pytest.mark.parametrize("fid", cases(ALL, {**SAVE_CUT_500, **CSV_500}))
+@pytest.mark.parametrize("fid", cases(ALL, CSV_500))
 def test_no_page_action_gives_a_server_error(viewer, files, fid):
     """C12.1: a valid file never breaks a page action: no route answers 5xx. Caught F-1307 (a
     saved cut of a scatter: 500 "This is a bug")."""
@@ -99,7 +94,7 @@ def test_no_page_action_gives_a_server_error(viewer, files, fid):
     assert not errors, f"server errors: {errors}"
 
 
-@pytest.mark.parametrize("fid", cases(ALL, {**PREVIEW_TEXT, **SAVE_CUT_500, **CSV_500}))
+@pytest.mark.parametrize("fid", cases(ALL, CSV_500))
 def test_no_programmer_text_reaches_the_user(viewer, files, fid):
     """C9.3 (rule 5): no answer a page shows holds a programmer's text (an exception's name, a
     traceback, h5py's words, "This is a bug"). Caught F-1001's preview reason "Cannot access local
@@ -108,7 +103,7 @@ def test_no_programmer_text_reaches_the_user(viewer, files, fid):
     assert not bad, f"programmer's text shown: {bad}"
 
 
-@pytest.mark.parametrize("fid", cases(SAVED, {"R05": "F-1002"}))
+@pytest.mark.parametrize("fid", cases(SAVED, {}))
 def test_explore_opens_every_saved_view(viewer, files, fid):
     """C12.1 / C2.2: Explore opens a file with its saved first view (what the page sends). Caught
     F-1002: a saved slider at -1 ("the last point", as the docs say) was refused, 400 "the slider
@@ -131,7 +126,7 @@ def twice(texts: List[str]) -> List[str]:
     return sorted({t for t in texts if texts.count(t) > 1})
 
 
-@pytest.mark.parametrize("fid", cases(SAVED, {"R16": "F-1004", "R16s": "F-1004", "R16b": "F-1004"}))
+@pytest.mark.parametrize("fid", cases(SAVED, {}))
 def test_a_script_hears_each_warning_once(files, fid):
     """C9.4: `lp.plot` gives each warning once. Caught F-1004: the "newer LBD" warnings (an
     unknown saved setting; format 3.1) came twice."""
@@ -139,7 +134,7 @@ def test_a_script_hears_each_warning_once(files, fid):
     assert not twice(texts), f"said twice: {twice(texts)}"
 
 
-@pytest.mark.parametrize("change", cases(["saved view", "log y"], {"log y": "F-1415"}))
+@pytest.mark.parametrize("change", cases(["saved view", "log y"], {}))
 def test_a_figure_page_note_is_said_once(viewer, files, change):
     """C9.4: no note shown twice, by LBD and by matplotlib. Caught F-1415: R20 (its style fixes the
     dB range to −15…1) with Log y showed LBD's "values <= 0 … not drawn" and matplotlib's
@@ -164,8 +159,7 @@ PREFIX_WARNING = "annotations use the units shown on the axes"
 PREFIX_MATTERS = {"R01c": True, "R03": True, "R04": True, "R06": True, "poison-curve": True}
 
 
-@pytest.mark.parametrize("fid", cases(fixtures.ids("calls") + fixtures.ids("marks", without=("calls",)),
-                                      {fid: "F-1408" for fid in ("R01", "R01p", "R16", "R16s", "R16b", "R17")}))
+@pytest.mark.parametrize("fid", cases(fixtures.ids("calls") + fixtures.ids("marks", without=("calls",)), {}))
 def test_the_prefix_warning_shows_where_it_helps(viewer, files, fid):
     """C9.6: the annotations' prefix warning shows on the Figure page only for matplotlib calls on
     an axis with an automatic prefix: never for marks, never in Explore or a preview. Caught

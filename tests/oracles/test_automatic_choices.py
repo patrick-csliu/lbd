@@ -22,7 +22,6 @@ def edges_of(path, value):
     return np.asarray(histogram.count(d, spec).edges)
 
 
-@pytest.mark.xfail(strict=True, reason="F-1303, plan 26")
 def test_bins_resolve_a_cluster_with_outliers(files):
     """C7.2: the main cluster gets at least 8 bins across its width. Caught F-1303: with 1 % far
     outliers, Auto spread 200 bins over the whole range, so the body (|x| < 4) got about 2.4."""
@@ -32,7 +31,6 @@ def test_bins_resolve_a_cluster_with_outliers(files):
     assert across >= 8, f"the cluster gets {across:.1f} bins ({len(edges) - 1} bins of {width:.3g})"
 
 
-@pytest.mark.xfail(strict=True, reason="F-1304, plan 26")
 def test_whole_numbers_get_a_bin_each(files):
     """C7 / C21: "whole numbers in a small range get a bin each" (docs, Explore) also when they are
     stored as floats. Caught F-1304: 0…5 as float64 got 23 bins of 0.217, most of them empty."""
@@ -40,7 +38,6 @@ def test_whole_numbers_get_a_bin_each(files):
     np.testing.assert_allclose(edges, np.arange(-0.5, 6.0))
 
 
-@pytest.mark.xfail(strict=True, reason="F-1309, plan 26")
 def test_a_constant_is_shown_at_its_own_size(files):
     """C7: a constant's histogram is drawn around it, at its size. Caught F-1309: 2.5 mV everywhere
     got 16 bins from −497.5 to 502.5 mV (widened by 0.5 in stored units, whatever the size)."""

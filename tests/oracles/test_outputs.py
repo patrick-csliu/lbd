@@ -110,7 +110,7 @@ def look(artist):
     return (to_hex(artist.get_color()), artist.get_linestyle(), artist.get_marker() or "None")
 
 
-@pytest.mark.parametrize("fid", cases(["R08", "R20", "R08i", "R01", "R03"], {"R08": "F-1418", "R20": "F-1418"}))
+@pytest.mark.parametrize("fid", cases(["R08", "R20", "R08i", "R01", "R03"], {}))
 def test_the_legend_names_the_curves_as_drawn(files, fid):
     """C11 (rule 2): each legend entry has the colour, line and marker of the curve it names.
     Caught F-1202 (S1) / F-1418: with saved curve looks the legend showed the automatic colours

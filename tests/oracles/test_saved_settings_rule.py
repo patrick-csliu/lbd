@@ -49,7 +49,6 @@ def test_two_spellings_of_one_meaning_draw_one_figure(viewer, files, case):
     assert svg_norm(one) == svg_norm(two)
 
 
-@pytest.mark.xfail(strict=True, reason="F-1002, plan 26")
 def test_explore_reads_a_slider_at_minus_one_as_the_last_point(viewer, files):
     """C2.2: in Explore too, -1 is the last point (F-1002: 400 "the slider position -1 is outside
     the axis 'power' (0 … 2)")."""
@@ -90,7 +89,6 @@ def svg_of(fig, path):
         out.unlink(missing_ok=True)
 
 
-@pytest.mark.xfail(strict=True, reason="F-1403, plan 26")
 def test_another_horizontal_axis_leaves_out_what_was_made_for_the_old_one(files):
     """C1 (rule b: another horizontal axis is another plot): R05 saved over flux with
     `limits.x` −0.4…0.4, shown over frequency, shows the frequency axis's data. Caught F-1403

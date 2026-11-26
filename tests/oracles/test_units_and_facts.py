@@ -24,7 +24,7 @@ NUMBERS = [(0.002, "V", "normal"), (5.12e9, "Hz", "normal"), (0.000125, "V", "no
            (999.9999, "s", "just below a step")]
 
 
-@pytest.mark.parametrize("v,unit", [pytest.param(v, u, id=f"{v:g} {u}", marks=() if g == "normal" else
+@pytest.mark.parametrize("v,unit", [pytest.param(v, u, id=f"{v:g} {u}", marks=() if g != "outside G…p" else
                                                  pytest.mark.xfail(strict=True, reason="F-1305, plan 26"))
                                     for v, u, g in NUMBERS])
 def test_one_prefix_rule_for_names_and_axes(v, unit):
@@ -60,7 +60,7 @@ CUTS = {  # case: (file, spec, cut, the text the name must hold)
 }
 
 
-@pytest.mark.parametrize("case", cases(CUTS, {"map row in V/cm": "F-1305", "a curve's only trace": "F-1306"}))
+@pytest.mark.parametrize("case", cases(CUTS, {"map row in V/cm": "F-1305"}))
 def test_a_saved_cut_is_named_by_where_it_was_cut(viewer, files, case):
     """C10.1 / C10.4: a saved cut's proposed name says where it was cut, its unit as written
     (never "V-cm" for V/cm, never a doubled prefix such as F-312's "125 mmm"), and no dash with
@@ -92,7 +92,7 @@ def facts_of_summary(s: dict) -> dict:
             "axes": {a["name"]: unit(a) for a in s["axes"]}}
 
 
-@pytest.mark.parametrize("fid", cases(list(fixtures.FILES), {"R13": "F-1601"}))
+@pytest.mark.parametrize("fid", cases(list(fixtures.FILES), {}))
 def test_the_pages_show_the_files_facts(viewer, files, fid):
     """C11.1: title, id, format, every value's and axis's unit agree between the file and the
     summaries the Figure page and the Library show. Caught F-1601: a variable sweep's axes lost
@@ -119,7 +119,7 @@ SEARCHES = {  # search text: the file it must find
 }
 
 
-@pytest.mark.parametrize("q", cases(SEARCHES, {"unit:Hz": "F-1601", "meta.ω_load:50": "F-1604", "meta.det.gain:2": "F-1302"}))
+@pytest.mark.parametrize("q", cases(SEARCHES, {}))
 def test_the_search_finds_a_file_by_its_facts(viewer, files, q):
     """C11.1: the Library's search finds a file by its units and metadata. Caught F-1601 (`unit:Hz`
     missed R13's variable sweep), F-1604 (`meta.ω_load` minded the case of a non-ASCII letter)

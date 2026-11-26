@@ -20,12 +20,10 @@ import fixtures
 from helpers import FIRST_VIEW_KEYS, cases, copy_to, data_twin, loud_share, programmer_text, same_picture, saved_view, wait_for
 
 SAVED = fixtures.ids("saved_view", without=("numbers",))
-# Today's preview draws the whole saved view (F-1300); one with a mark can't be drawn at all
-# (F-1001: "Cannot access local variable 'name' …"). Measured on dev 3224ec6.
-PREVIEW_FAILS = {fid: "F-1001" for fid in ("R02", "R02c", "R04", "R05", "R13", "R14")}
-PREVIEW_LEAKS = {**{fid: "F-1300" for fid in ("R01", "R01p", "R01c", "R06", "R11", "R11b", "R12", "R16", "R16s",
-                                             "R16b", "R17", "poison-curve", "poison-heatmap", "poison-scatter")},
-                 **PREVIEW_FAILS}
+# Fixed in plan 26 (F-1300, F-1001): the preview takes the first view only, and a saved view with
+# a mark is drawn. No file fails these any more.
+PREVIEW_FAILS: dict = {}
+PREVIEW_LEAKS: dict = {}
 
 
 def automatic_preview(viewer, path):
@@ -68,8 +66,7 @@ def test_the_preview_draws_the_first_view_only(viewer, files, scratch, fid):
     assert problem is None, f"the preview differs from its data twin's: {problem}; loud pixels {loud_share(mine)}"
 
 
-@pytest.mark.parametrize("fid", cases(fixtures.ids("loud"), {fid: "F-1300" for fid in ("poison-curve", "poison-heatmap",
-                                                                                     "poison-scatter")}))
+@pytest.mark.parametrize("fid", cases(fixtures.ids("loud"), {}))
 def test_a_chosen_preview_draws_the_first_view_only(viewer, files, scratch, fid):
     """C6.1: the picture chosen in Explore ("Library preview") is that of Explore's panel, so the
     same as its data twin's. Caught F-1300: the chosen picture drew the saved band too, and failed
@@ -113,7 +110,7 @@ def without_names(obj, *names):
     return json.loads(text)
 
 
-@pytest.mark.parametrize("fid", cases(SAVED, {"R05": "F-1002"}))
+@pytest.mark.parametrize("fid", cases(SAVED, {}))
 def test_explore_takes_the_first_view_only(viewer, files, scratch, fid):
     """C6.1 / C6.2: Explore answers the same for a file and its data twin: the panel, the
     picture byte for byte, cursors and the contrast histogram. Guards F-615's fix (Explore drew
