@@ -525,6 +525,7 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   fit the panel instead of running past its right edge (Tab no longer shifts the panel sideways);
   a long path in a question (Recover) or a message ("Saved C:\…") wraps instead of being cut or
   scrolling sideways.
+
 **Several viewer pages, the server and the app shell: fixes** (plan 26)
 
 - **Seven or more viewer pages in one browser work** (F-1800): a browser opens at most six
