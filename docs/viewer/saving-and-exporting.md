@@ -5,7 +5,7 @@
 1. **Zoom:** how big the figure is shown here (it doesn't change the exported size).
 2. **Export:** PDF, SVG, PNG or JPG, at the figure's real size.
 3. **Save view** (in the View line above the controls, or **Ctrl+S**, ⌘S on macOS) stores what is shown inside the `.lbd` file.
-4. **Back to saved view** drops your unsaved changes; **↶ / ↷** (Ctrl+Z, Ctrl+Y) undo and redo.
+4. **↶ / ↷** (Ctrl+Z, Ctrl+Y) undo and redo; **Back to saved view**, shown when the file has a saved view, drops your unsaved changes.
 
 ## Saving a view into the file
 

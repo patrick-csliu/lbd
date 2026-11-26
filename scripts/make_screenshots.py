@@ -276,6 +276,7 @@ def overview(page: Page, url: str, ctx) -> None:
         (9, ".tab-body:not([hidden]) .figure-toolbar", 0, "b"),
         (10, ".tab-body:not([hidden]) .figure", 0, "tr"),
         (11, ".tab-body:not([hidden]) .view-line", 0, "r"),
+        (12, ".contents-closed", 0, "L"),   # the File contents handle (one file open)
     ])
     save(page, VIEWER_IMG / "overview.png")
 
@@ -633,7 +634,7 @@ def save_export(page: Page, url: str, ctx) -> None:
         (1, f"{figure_col} .figure-toolbar select", 0, "tl"),
         (2, f"{figure_col} .figure-toolbar button", 0, "tl"),
         (3, ".tab-body:not([hidden]) .view-line button.primary", 0, "tl"),
-        (4, ".tab-body:not([hidden]) .view-line button:not(.icon):not(.primary):not(.link)", 0, "tl"),
+        (4, ".tab-body:not([hidden]) .view-line button.icon", 0, "tl"),   # undo (no saved view: no Back to saved view)
     ])
     save(page, VIEWER_IMG / "save-export.png", clip=region(page, ".tab-body:not([hidden]) .plot-area", pad=16, extra_top=50))
 

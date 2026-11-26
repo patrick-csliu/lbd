@@ -45,11 +45,10 @@ It has three workspaces, switched at the top left:
 11. **The View line:** what is shown (the saved view, the automatic plot, changed) and its look;
     **↶ / ↷** undo and redo; **Save view** stores your plot settings inside the `.lbd` file, and
     **Back to saved view** drops unsaved changes. See [Saving a view](saving-and-exporting.md#saving-a-view-into-the-file).
-
-**File contents** (the file's description, values, axes and metadata) is a panel of its own,
-closed until you open it: the round **‹** on the window's right edge opens it beside the figure;
-in a narrow window, the **▴ File contents** bar at the bottom opens it under the figure. See
-[Plotting](plotting.md).
+12. **File contents** (the file's description, values, axes and metadata) is a panel of its
+    own, closed until you open it: with room beside the figure, the round **‹** on the window's
+    right edge opens it as a sidebar; with less room (as here), the **▴ File contents** bar at the
+    bottom opens it under the figure. See [Plotting](plotting.md).
 
 ## Starting the viewer
 
