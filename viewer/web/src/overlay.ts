@@ -12,10 +12,10 @@ import type { RefObject } from "react";
 
 // ---- the focus goes back to what opened an overlay (F-1903) -----------------------------------
 
-const FOCUSABLE = "button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex='-1'])";
+const FOCUSABLE = "button:not(:disabled), [href], summary, input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex='-1'])";
 
 function usable(el: HTMLElement): boolean {
-  return el.isConnected && el.getClientRects().length > 0 && !el.closest("[inert]");
+  return el.isConnected && el.getClientRects().length > 0 && !el.closest("[inert]") && getComputedStyle(el).visibility !== "hidden";
 }
 
 /** What had the focus last, with its parents as they were then: the button that opened an
@@ -62,11 +62,15 @@ export function useFocusReturn(ref: RefObject<HTMLElement | null>, open = true):
     const box = ref.current;
     const opener = focusNow().filter((el) => !box?.contains(el));
     return () => {
-      const now = document.activeElement;
-      if (now && now !== document.body && !box?.contains(now)) return;     // you went elsewhere
-      // a modal dialog still open makes the page inert, where the focus can't go: closed first
-      if (box instanceof HTMLDialogElement && box.open) box.close();
-      giveFocusBack(opener);
+      // after React's commit: React puts the focus back where it was before a commit, which would
+      // undo a focus given here while the overlay (a drawer) stays in the page
+      queueMicrotask(() => {
+        const now = document.activeElement;
+        if (now && now !== document.body && !box?.contains(now)) return;     // you went elsewhere
+        // a modal dialog still open makes the page inert, where the focus can't go: closed first
+        if (box instanceof HTMLDialogElement && box.open) box.close();
+        giveFocusBack(opener);
+      });
     };
   }, [open]);   // eslint-disable-line react-hooks/exhaustive-deps
 }
@@ -114,10 +118,27 @@ export function useFocusTrap(
       if (next) {
         e.preventDefault();
         next.focus();
+        return;
       }
+      tabbing = { back: e.shiftKey, stops };
+      window.setTimeout(() => (tabbing = null));
+    };
+    // the browser's own Tab left the drawer after all (a stop it skips that the list above
+    // counts, e.g. a hidden one): straight back in, at the other end
+    let tabbing: { back: boolean; stops: HTMLElement[] } | null = null;
+    const onFocus = (e: FocusEvent) => {
+      const box = ref.current;
+      if (!tabbing || !box || box.contains(e.target as Node)) return;
+      const { back, stops } = tabbing;
+      tabbing = null;
+      (back ? stops[stops.length - 1] : stops[0])?.focus();
     };
     window.addEventListener("keydown", onKey);      // after the inner elements' own keys
-    return () => window.removeEventListener("keydown", onKey);
+    document.addEventListener("focusin", onFocus);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.removeEventListener("focusin", onFocus);
+    };
   }, [active, ref, backdrop]);
 }
 
