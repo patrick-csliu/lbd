@@ -658,6 +658,8 @@ export default function FileView(props: Props) {
         if_version: overwrite ? null : info.version,
         // a preset picked here: this computer's, saved whole (also over the file's own of that name)
         ...(changes.preset ? { style_from: "computer" as const } : {}),
+        // the preset as this page drew it: changed meanwhile, the server refuses (F-2004)
+        ...(result.preset_version !== undefined && !result.style_saved ? { preset_version: result.preset_version } : {}),
       });
       setInfo(updated);
       // a change made while the save was writing stays, over the view just saved (F-1400)
@@ -689,6 +691,8 @@ export default function FileView(props: Props) {
             },
           },
         });
+      } else if (e instanceof ApiError && e.status === 409 && e.message.includes("was changed meanwhile")) {
+        toast(`${e.message}.`, "warning");             // the figure is drawn again with it; look, then save
       } else {
         onError((e as Error).message);
       }

@@ -791,6 +791,8 @@ export interface RenderResult {
   style_saved: boolean;
   /** How that saved style differs from the preset of the same name on this computer. */
   style_differences: { setting: string; file: unknown; computer: unknown }[];
+  /** The version of the preset drawn with (none for a built-in or the file's saved style): Save view sends it (F-2004). */
+  preset_version?: string | null;
 }
 
 /** A built-in sample figure for checking a style: `title` as the button says it, what it `shows`. */
@@ -1398,7 +1400,7 @@ export const api = {
   importStyle: (name: string, content: unknown, overwrite = false) =>
     call<StyleDetail>("POST", "/api/styles/import", { name, content, overwrite }),
   /** Save the view into the file. With `if_version`, a file changed since then gives 409. */
-  saveFilePlot: (path: string, changes: { spec?: PlotSpec | null; style?: JsonObject | null; style_name?: string | null; if_version?: string | null; style_from?: "file" | "computer" | null }) =>
+  saveFilePlot: (path: string, changes: { spec?: PlotSpec | null; style?: JsonObject | null; style_name?: string | null; if_version?: string | null; style_from?: "file" | "computer" | null; preset_version?: string | null }) =>
     call<FileInfo>("PUT", "/api/file/plot", { path, ...changes }),
   styles: () => call<StyleEntry[]>("GET", "/api/styles"),
   style: (name: string) => call<StyleDetail>("GET", `/api/styles/${encodeURIComponent(name)}`),

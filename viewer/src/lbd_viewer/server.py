@@ -504,6 +504,9 @@ class SectionBody(_Body):
     section: str          # a section of the Settings dialog (config.SETTINGS_SECTIONS)
 
 
+_NOT_SENT = object()      # a body field the page didn't send
+
+
 class FilePlotBody(_Body):
     path: str
     spec: Optional[Dict[str, Any]] = None
@@ -513,6 +516,8 @@ class FilePlotBody(_Body):
     # Save view with the file's own saved style (`style_base`) kept ("file", the default when the
     # preset's name is the file's) or replaced by the preset of that name here ("computer")
     style_from: Optional[str] = None
+    # the version of the preset the page drew with (render's preset_version): checked (F-2004)
+    preset_version: Optional[str] = None
 
 
 class PagePathBody(_Body):
@@ -1833,7 +1838,8 @@ def create_app(state: AppState) -> FastAPI:
         if body.style_from not in (None, "file", "computer"):
             raise HTTPException(400, f"style_from must be 'file' or 'computer', not {body.style_from!r}")
         if "spec" in changes:
-            _with_style_base(p, changes, body.style_from)
+            _with_style_base(p, changes, body.style_from,
+                             body.preset_version if "preset_version" in body.model_fields_set else _NOT_SENT)
         try:
             state.pages.check_unlocked(str(p))
         except PageError as e:
@@ -1881,7 +1887,8 @@ def create_app(state: AppState) -> FastAPI:
                 style = cfg.resolve(preset=preset, file_style=own)
             draw_figure(p, spec if spec is not None else (header.plot or {}), style, "svg", True, saved=False)
 
-    def _with_style_base(p: Path, changes: Dict[str, Any], style_from: Optional[str]) -> None:
+    def _with_style_base(p: Path, changes: Dict[str, Any], style_from: Optional[str],
+                         drawn_version: Any = _NOT_SENT) -> None:
         """Save view saves the look as shown, whole (20a §11.11): `style_name` the preset in use (the
         default preset included) and `style_base` that preset made complete; the file's own saved
         style is kept when the page drew with it. Removing the view removes it too."""
@@ -1898,6 +1905,10 @@ def create_app(state: AppState) -> FastAPI:
                 and style_from != "computer" and usable):
             return                                      # drawn with the file's own: kept as it is
         name = cfg.preset_for(None, asked)              # a name missing here: the default was shown
+        # the look the page showed (F-2004): the preset as it was when the page drew it
+        if drawn_version is not _NOT_SENT and cfg.store.version(name) != drawn_version:
+            raise HTTPException(409, f"the preset '{name}' was changed meanwhile (in another page or tab), so "
+                                     "this figure isn't the look it now gives; look at the figure again, then save")
         changes["style_name"] = name
         changes["style_base"] = cfg.resolve(preset=name).model_dump(mode="json", exclude={"name"})
 
@@ -1944,7 +1955,9 @@ def create_app(state: AppState) -> FastAPI:
             warnings.simplefilter("ignore")
             from_file = not body.preset and not body.style_file and saved_style(header) is not None
             differences = saved_differences(header, cfg.store) if from_file else []
-        return {"svg": svg.decode("utf-8"), "spec": spec, "preset": preset,
+        # the preset's version as drawn: Save view sends it back (F-2004); none for a style file
+        preset_version = cfg.store.version(preset) if preset and not body.style_file and preset in cfg.style_names() else None
+        return {"svg": svg.decode("utf-8"), "spec": spec, "preset": preset, "preset_version": preset_version,
                 "size_mm": [style.figure.width_mm, style.figure.height_mm], "warnings": notes + warns,
                 "style_saved": from_file,
                 "style_differences": differences}

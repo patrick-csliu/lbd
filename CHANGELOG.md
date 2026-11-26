@@ -635,6 +635,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   Explore* back with it; **Back to saved view** is offered only when the file has a saved view.
 - **Ctrl+S (⌘S) is Save view on the Figure page** (F-1217), also from a text field: what was typed
   applies first, and the view is saved once the figure shows it.
+- **Save view never saves a look the page didn't show** (F-2004): saved right after another page
+  saved the preset in use, the file got the new preset, not the one on screen. The page now sends
+  the preset's version it drew with, and the viewer refuses (*the preset 'lab' was changed
+  meanwhile … look at the figure again, then save*) when it differs.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 
