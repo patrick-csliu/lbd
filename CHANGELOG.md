@@ -39,6 +39,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   axis), styles set each of the three ways the Figure page offers, and marks and matplotlib calls.
   Each file says in its metadata `mock.style` and `mock.view` what look it should show and how it
   was made (`viewer/tests/mock_looks.py`).
+- **Mock data: `MOCK-INDEX.md` and a test that opens every special file.** The mock data's top
+  folder lists every special file in one table per kind: its path, case, what it tests and what LBD
+  should do, with the message's words, and for a file with a look its style and saved view. A test
+  makes the mock data and opens each of these files in the viewer (summary, Library, Explore, Figure
+  page) to check that LBD reads, warns, refuses, or offers Repair or Recover as listed.
 
 **Docs** (plan 25)
 
