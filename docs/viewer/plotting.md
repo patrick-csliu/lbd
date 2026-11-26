@@ -147,7 +147,8 @@ prefix shown changes.
 [Annotations](../styles/plot-settings.md#annotations).
 
 **⚠ 'thesis' saved in this file differs from 'thesis' on this computer** (in the View line): the file
-carries the style it was saved with, and the preset of that name here has other settings. Click it
+carries the style it was saved with, and the preset of that name here has other settings (a
+different description alone doesn't count: it doesn't change the figure). Click it
 to see each difference and choose which one draws: **saved in the file** (as it was saved) or **on
 this computer** (an unsaved change; Save view keeps it).
 

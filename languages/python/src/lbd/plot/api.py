@@ -779,7 +779,8 @@ def style_differences(d: Union["lbd.Dataset", str, os.PathLike]) -> List[Dict[st
     -------
     list of dict
         One `{"setting": "figure.font.size_pt", "file": 9.0, "computer": 10.0}` per setting
-        that differs (`None`: not set on that side). Empty when they are the same, when the file
+        that differs (`None`: not set on that side); the description is not compared, it doesn't
+        change the figure. Empty when they are the same, when the file
         carries no style, or when this computer has no preset of that name.
 
     Examples
@@ -797,8 +798,9 @@ def saved_differences(d: "lbd.Dataset", store: PresetStore) -> List[Dict[str, An
     saved = saved_style(d)
     if saved is None or not d.style_name or d.style_name not in store.names():
         return []
-    a = _flat(saved.model_dump(mode="json", exclude={"name"}))
-    b = _flat(store.style(d.style_name).model_dump(mode="json", exclude={"name"}))
+    # the description doesn't change the figure: not a difference (F-1709)
+    a = _flat(saved.model_dump(mode="json", exclude={"name", "description"}))
+    b = _flat(store.style(d.style_name).model_dump(mode="json", exclude={"name", "description"}))
     return [{"setting": k, "file": a.get(k), "computer": b.get(k)}
             for k in sorted(set(a) | set(b)) if a.get(k) != b.get(k)]
 

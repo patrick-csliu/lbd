@@ -418,6 +418,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   shown (LBD puts it back on Apply), a preset with nothing set shows `{}`, and Apply of an
   unchanged text no longer turns Save on. A fixed scale with an empty name is refused ("a fixed
   scale needs a value name"), also on save over HTTP.
+- **A preset whose description alone changed is no "⚠ differs"** (Figure page; also Python's
+  `lp.style_differences` and its warning): the description doesn't change the figure.
 
 **Language modules: fixes** (plan 26)
 

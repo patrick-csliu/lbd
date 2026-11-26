@@ -47,6 +47,16 @@ def test_a_saved_style_draws_the_same_after_the_preset_changes_and_says_how_it_d
     assert width(body) == 160 and body["style_differences"] == [] and not body["warnings"]
 
 
+def test_a_description_only_change_is_no_difference(client, data_dir):
+    """F-1709: changing only the preset's description showed "⚠ differs" though the figure is the same."""
+    p = data_dir / "curve.lbd"
+    client.put("/api/styles/thesis", json={"preset": {"figure": {"width_mm": 160}}}).raise_for_status()
+    client.put("/api/file/plot", json={"path": str(p), "spec": {"kind": "curve"}, "style_name": "thesis"}).raise_for_status()
+    client.put("/api/styles/thesis", json={"preset": {"figure": {"width_mm": 160}, "description": "new words"}}).raise_for_status()
+    body = render(client, p)
+    assert body["style_differences"] == [] and not body["warnings"]
+
+
 def test_save_view_keeps_the_files_style_or_takes_this_computers(client, data_dir):
     p = data_dir / "curve.lbd"
     client.put("/api/styles/talk", json={"preset": {"figure": {"width_mm": 160}}}).raise_for_status()
