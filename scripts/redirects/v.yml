@@ -6,6 +6,7 @@ pages:
 anchors:
   viewer/index.html#settings: viewer/settings.html
   viewer/index.html#print-size-calibrate-the-screen: viewer/settings.html#print-size-calibrate-the-screen
+  viewer/index.html#starting-the-viewer: viewer/index.html#open-a-file-starting-the-viewer
   viewer/index.html#how-it-runs: viewer/command-line.html#how-it-runs
   viewer/command-line.html#where-things-are-stored: viewer/settings.html#where-things-are-stored
   # the Library group

@@ -80,7 +80,7 @@ on. A file HDF5 still marks as open for writing isn't edited: the viewer names *
 
 Identical [copies](copies.md) of a measurement share their labels.
 
-## Several projects and users
+## Two computers, and conflict copies
 
 Two computers can label the same synced folder (Synology Drive, OneDrive, Dropbox …): changes
 are merged label by label, and nothing is lost. If both changed it while apart, the sync tool

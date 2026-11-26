@@ -8,10 +8,15 @@ Each row: what you see, why, and what to do.
 | You see | Cause and fix |
 |---|---|
 | Nothing happens when double-clicking (Windows) | Check the log in `%LOCALAPPDATA%\lbd\Logs\viewer.log`. A startup failure also shows a message box. |
-| macOS: "Apple could not verify 'LBD Viewer'…", or nothing happens | The app isn't signed by a registered developer, so macOS asks for your approval once per version: System Settings → Privacy & Security → *Open Anyway* (see [Install](install.md#lbd-viewer-on-macos)). Otherwise, check the log in `~/Library/Logs/lbd/viewer.log`; a startup failure also shows an alert. |
-| macOS: "LBD Viewer is damaged and can't be opened" | The download was changed on its way, or the app was copied without its signature. Download the disk image again, then approve it as above. |
 | "port N is in use by another program" (with `--port`) | Choose another port, or leave `--port` out to pick a free one ([Command line](../viewer/command-line.md)). |
 | "settings.json is not valid JSON; fix or delete the file" | The viewer's settings file is damaged. It is not reset automatically, so nothing is lost: fix it, or delete it to start with empty settings ([where it is](../viewer/settings.md#where-things-are-stored)). |
+
+### macOS won't open the app: Open Anyway
+
+| You see | Cause and fix |
+|---|---|
+| "Apple could not verify 'LBD Viewer'…", or nothing happens | The app isn't signed by a registered developer, so macOS asks for your approval once per version: System Settings → Privacy & Security → *Open Anyway* (see [Install](install.md#lbd-viewer-on-macos)). Otherwise, check the log in `~/Library/Logs/lbd/viewer.log`; a startup failure also shows an alert. |
+| "LBD Viewer is damaged and can't be opened" | The download was changed on its way, or the app was copied without its signature. Download the disk image again, then approve it as above. |
 
 ## The viewer and its pages
 

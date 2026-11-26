@@ -1,7 +1,7 @@
 # Language modules page
 
 Shows how to install the language modules, for writing and reading `.lbd` files in your own
-programs, one for each [supported language](../getting-started/install.md#language-modules).
+programs, one for each [supported language](../getting-started/language-modules.md).
 
 ![The Language modules page](img/language-modules.png)
 

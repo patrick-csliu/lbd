@@ -44,7 +44,7 @@ It has three workspaces, switched at the top left:
 In a window narrower than 600 px, the pages and **Help** are in the **⋯** menu, so the page never
 scrolls sideways.
 
-## Starting the viewer
+## Open a file: starting the viewer
 
 - **Double-click an `.lbd` file** in File Explorer (Windows), Finder (macOS) or your file
   manager (Linux). It opens as a tab in the viewer page you used last, or in a new browser tab

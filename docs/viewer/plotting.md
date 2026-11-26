@@ -166,7 +166,7 @@ changes.
 ## The View line
 
 Above the controls, the View line says what is shown: **View: saved in the file**, **automatic**
-(nothing saved) or **from Explore, panel 2**, with *changed* or *not saved*. **Look:** names what
+(the *automatic view*: nothing is saved in the file, so LBD chooses the plot) or **from Explore, panel 2**, with *changed* or *not saved*. **Look:** names what
 draws it: the preset (`'thesis'`), or the style saved in the file (`'thesis' (saved in the
 file)`). **↶ / ↷** undo and redo; **Save view**, **Back to saved view** and **Remove saved view**
 are described in [Saving views and exporting](saving-and-exporting.md#saving-a-view-into-the-file).

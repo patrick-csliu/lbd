@@ -257,7 +257,9 @@ view grows with the data.
 - A file rewritten with other axes or values starts afresh, with a note. One still being written
   shows "Updating…" until it can be read. One that is gone stays on screen as it was, with a note.
 
-*A file being measured* (`name.lbd.writing`, a ● on its tab) has a status line under its name:
+### A file being measured (live)
+
+A file being measured (`name.lbd.writing`, a ● on its tab) has a status line under its name:
 where and how far (*Measuring · 23 of 90 · 26 % · about 12 min left*; on another computer
 *Measuring on LAB-PC*); what it shows is set in
 [Settings → Measurements](settings.md#measurements). A map being measured is drawn at its full
