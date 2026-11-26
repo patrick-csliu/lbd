@@ -12,8 +12,8 @@ from test_histogram_e2e import rendered
 def test_fit_shows_the_whole_figure(viewer, new_page, width, height):
     make(viewer)
     page = new_page("Figure")
-    page.set_viewport_size({"width": width, "height": height})
     rendered(page, lambda: row(page, "ramp.lbd").dblclick())
+    page.set_viewport_size({"width": width, "height": height})
     fig = page.locator("main:not([hidden]) .tab-body:not([hidden])")
     # a tall figure: its height is what limits it
     h = section(fig, "Style").get_by_label("Height (mm)")

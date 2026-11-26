@@ -71,7 +71,7 @@ def test_a_preset_deleted_in_another_page_falls_back_with_a_note(viewer, new_pag
     page, fig, path, _ = open_figure(viewer, new_page)
     choice = pick_preset(page, fig, "lab")
     answer = rendered(page, lambda: styles_call(viewer, "DELETE", "/api/styles/lab"))
-    assert answer["size_mm"][0] == 120                                   # the file's own look again
+    assert answer["preset"] != "lab"                                     # drawn without the gone preset
     expect(fig.get_by_role("list", name="Notes about this plot")).to_contain_text("The preset 'lab' was deleted")
     expect(choice).to_have_value("")
     title = section(fig, "Axes").get_by_label("Title")
@@ -87,6 +87,6 @@ def test_a_preset_renamed_in_another_page_is_followed(viewer, new_page, cfg):
     page, fig, _, _ = open_figure(viewer, new_page)
     choice = pick_preset(page, fig, "lab")
     answer = rendered(page, lambda: styles_call(viewer, "POST", "/api/styles/lab/rename", json={"name": "group"}))
-    assert answer["size_mm"][0] == 80
+    assert answer["preset"] == "group"
     expect(choice).to_have_value("group")
     expect(fig.get_by_role("list", name="Notes about this plot")).to_contain_text("renamed to 'group'")

@@ -281,7 +281,25 @@ export default function FileView(props: Props) {
   // from a figure of the saved view's plot type and axis.
   const savedX = useRef<string | null>(null);
   // the saved view as drawn (its settings with what it leaves automatic filled in), for F-1225
-  const savedDrawn = useRef<PlotSpec | null>(null);
+  const savedDrawn = useRef<{ version: string | null; spec: PlotSpec } | null>(null);
+  // a tab that starts with changes (Open in Figure, a moved tab) draws the saved view once, unseen,
+  // to know it (F-1225: a figure from Explore that is the saved view says so)
+  const [, setSavedKnown] = useState(0);
+  useEffect(() => {
+    if (!info || !plotted || savedDrawn.current?.version === info.version || !initialState?.spec || !Object.keys(initialState.spec).length) return;
+    let gone = false;
+    api.render(path, (info.plot ?? {}) as PlotSpec, null, (info.style ?? {}) as JsonObject, null, true).then(
+      (r) => {
+        if (gone) return;
+        savedDrawn.current = { version: info.version, spec: r.spec };
+        setSavedKnown((n) => n + 1);
+      },
+      () => undefined, // not known: the View line says "from Explore"
+    );
+    return () => {
+      gone = true;
+    };
+  }, [info?.version, plotted]); // eslint-disable-line react-hooks/exhaustive-deps
   const out = leftOut(savedSpec, changes.spec, savedX.current);
   const otherPlot = !!info?.plot && out.otherPlot;
   const forThatPlot = PLOT_OWN_KEYS.filter((k) => out.keys.includes(k));
@@ -310,7 +328,7 @@ export default function FileView(props: Props) {
         const r = await api.render(path, wholeSpec, changes.preset, wholeStyle, null, true, false, cancel.signal);
         if (seq === renderSeq.current) {
           if (!("kind" in sent.spec) && !("x" in sent.spec) && !("values" in sent.spec) && typeof r.spec.x === "string") savedX.current = r.spec.x;
-          if (!Object.keys(sent.spec).length && sent.preset === null && isEmptyObject(sent.override)) savedDrawn.current = r.spec;
+          if (!Object.keys(sent.spec).length && sent.preset === null && isEmptyObject(sent.override)) savedDrawn.current = { version: info.version, spec: r.spec };
           lastGood.current = sent;
           refused.current = null;
           setRefusedNow(null);
@@ -787,7 +805,7 @@ export default function FileView(props: Props) {
   // changed: the settings differ from the saved view's, and so does the figure they draw (a figure
   // from Explore that names what the saved view leaves automatic is the saved view: F-1225)
   const sameAsSaved =
-    !!savedDrawn.current && upToDate && changes.preset === null && isEmptyObject(changes.override) && same(drawnSettings(result!.spec), drawnSettings(savedDrawn.current));
+    savedDrawn.current?.version === info.version && upToDate && changes.preset === null && isEmptyObject(changes.override) && same(drawnSettings(result!.spec), drawnSettings(savedDrawn.current.spec));
   const changed = changesAnything(changes, savedSpec, savedStyle) && !sameAsSaved;
   // "from Explore" while the handed settings are in the history up to now (Undo past the hand-over
   // takes it back, F-1414) and differ from the saved view (equal: the saved view, F-1225)
@@ -917,6 +935,19 @@ export default function FileView(props: Props) {
               onPlace={setPlacing}
             />
             </TabBoundary>
+            {info.values.every((v) => drawnAxesOf(v).length === 0) && (
+              // a file of single numbers drawn by its saved view (F-1417): the numbers, listed
+              <div className="numbers-only" role="group" aria-label="Single numbers">
+                <span className="muted small">Numbers:</span>
+                <ul>
+                  {info.values.map((v) => (
+                    <li key={v.name}>
+                      {v.label || v.name} = {v.text ?? "?"}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             </div>
             <div className="figure-col sticky-preview">
               {/* the toolbar keeps its layout while a figure is drawn (F-002): "Drawing…" sits on

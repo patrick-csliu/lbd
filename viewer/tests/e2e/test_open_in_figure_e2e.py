@@ -128,6 +128,9 @@ def test_replacing_the_figures_changes_can_be_undone(viewer, new_page, cfg):
 def test_undo_of_open_in_figure_takes_back_from_explore(viewer, new_page, cfg):
     """F-1414: Undo past the hand-over: the View line no longer says "from Explore"; Redo: again."""
     page, _ = open_explore(viewer, new_page, cfg)
+    page.get_by_role("tab", name="Figure", exact=True).click()          # the file open in Figure first
+    rendered(page, lambda: row(page, "notch.lbd").dblclick())
+    page.get_by_role("tab", name="Explore", exact=True).click()
     frames(page, lambda: explore(page).get_by_label("One curve per").select_option("none"))
     explore(page).get_by_role("button", name="Open in Figure").first.click()
     rendered(page, lambda: dialog(page).get_by_role("button", name="Open in Figure").click())
