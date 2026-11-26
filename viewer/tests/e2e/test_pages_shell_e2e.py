@@ -70,7 +70,10 @@ def test_a_save_after_the_viewer_stopped_shows_the_stopped_banner_at_once(viewer
     "Failed to fetch"; the banner came with the third missed heartbeat."""
     one = new_page()
     open_file(one, "a.lbd")
-    set_title(one, "Not saved")
+    # drawn before the viewer stops (a figure still being drawn then is shown as "can't be drawn")
+    with one.expect_response(lambda r: "/api/render" in r.url and "Not saved" in (r.request.post_data or ""),
+                             timeout=20_000):
+        set_title(one, "Not saved")
     viewer.server.should_exit = True                       # the viewer stops (lbd-view --stop)
     viewer.thread.join(timeout=10)
     shown(one).get_by_role("button", name="Save view").click(force=True)

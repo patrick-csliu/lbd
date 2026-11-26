@@ -40,21 +40,24 @@ def _pages(port: int, token: str) -> list:
 
 def test_a_killed_browser_leaves_the_pages_within_seconds(tmp_path, browser):
     viewer, port, token = _start_viewer(tmp_path)
-    chrome = None
+    profile = tmp_path / "profile"
+    second = None
     try:
-        url = f"http://127.0.0.1:{port}/?token={token}"
-        # a browser of its own (a second Chromium), killed below as a crash or the Task Manager would
-        chrome = subprocess.Popen([browser.browser_type.executable_path, "--headless=new", "--no-first-run",
-                                   "--no-default-browser-check", f"--user-data-dir={tmp_path / 'profile'}",
-                                   "--remote-debugging-port=0", url],
-                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # a browser of its own (a second Chromium, with its own profile), killed below as a crash
+        # or the Task Manager would: no goodbye, its connections just drop
+        second = browser.browser_type.launch_persistent_context(str(profile), headless=True)
+        page = second.new_page()
+        page.goto(f"http://127.0.0.1:{port}/?token={token}")
         deadline = time.monotonic() + 30
         while not _pages(port, token):
             assert time.monotonic() < deadline, "the browser's page never joined"
             time.sleep(0.2)
         time.sleep(1.5)                                   # its long poll is waiting now
         assert len(_pages(port, token)) == 1
-        for p in psutil.Process(chrome.pid).children(recursive=True) + [psutil.Process(chrome.pid)]:
+        mine = [p for p in psutil.process_iter(["cmdline"])
+                if any(str(profile) in part for part in (p.info["cmdline"] or []))]
+        assert mine, "the second browser's processes weren't found"
+        for p in mine:
             try:
                 p.kill()
             except psutil.NoSuchProcess:
@@ -64,7 +67,10 @@ def test_a_killed_browser_leaves_the_pages_within_seconds(tmp_path, browser):
             assert time.monotonic() - killed < 5, "the killed browser's page is still listed"
             time.sleep(0.2)
     finally:
-        if chrome is not None and chrome.poll() is None:
-            chrome.kill()
+        if second is not None:
+            try:
+                second.close()
+            except Exception:                              # killed: its connection is gone
+                pass
         viewer.kill()
         viewer.wait(timeout=10)
