@@ -80,7 +80,10 @@ width (any screen, any zoom, any width you drag it to):
   each: **Project**, **Users**, **Tags** and **Comment** (one line; click it to write more).
   On a narrower side, one under the other.
 - **Values** and **Axes:** the tables of what the file holds (a column that is empty in every row,
-  such as Unit, is left out; a wide table scrolls by itself on a narrow side).
+  such as Unit, is left out; a wide table scrolls by itself on a narrow side). An axis's **From**
+  and **To** are its first and last points, in the direction of the sweep, written with a unit
+  prefix as everywhere in the viewer (5120310000 Hz is 5.12031 GHz); a variable sweep's give its
+  range over the file, in its stored unit. A file of single numbers says *None* under Axes.
 - **Metadata**, with a filter box: the plain entries first, in columns, each key and its value on
   one row; then each group of entries below them, across the whole width, under its heading
   (**▾ group** · 2 entries). Folding a group moves nothing else.

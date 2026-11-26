@@ -525,6 +525,9 @@ export interface AxisInfo {
   dtype: string;
   min: number | null;
   max: number | null;
+  /** its first and last stored points (the sweep's direction; F-1605) */
+  first?: number | null;
+  last?: number | null;
   /** a text for each position (format 1.2), or null: numbered */
   elements?: string[] | null;
   /** the axis group it is in (format 2.0): its points are listed with the group's other axes */

@@ -51,6 +51,42 @@ def test_a_label_group_counts_each_file_once(tmp_path):
     assert ix.list(q='tag:"a"')["total"] == 2
 
 
+def test_a_metadata_group_with_a_key_named_array_is_a_group(tmp_path):
+    """F-1302: only a large array's summary is drawn and indexed as one; a group whose entry is
+    called "array" stays a group (no behaviour from names)."""
+    meta = {"det": {"array": "A3", "gain": 2}}
+    assert ("det.gain", "2", 2.0, "") in list(meta_entries(jsonable(meta)))
+    big = jsonable({"trace": __import__("numpy").arange(1000.0)})
+    entries = list(meta_entries(big))
+    assert entries == [("trace", "array 1000", None, "")]
+    path = small(tmp_path / "data" / "g.lbd", meta=meta)
+    ix = index(tmp_path, path.parent)
+    assert ix.list(q="meta.det.gain:2")["total"] == 1
+
+
+def test_a_variable_sweeps_axes_keep_their_units(tmp_path):
+    """F-1601: the summary's axes of a variable sweep carry the stored unit; `unit:Hz` finds it."""
+    folder = tmp_path / "data"
+    folder.mkdir()
+    mock_values.MAKERS["13 variable sweep.lbd"](False).save(folder / "v.lbd")
+    real = lbd.info(folder / "v.lbd")
+    s = file_summary(real)
+    units = {a["name"]: a["unit"] for a in s["axes"]}
+    assert units["freq"] == real.axes["freq"].unit == "Hz" and units["power"] == real.axes["power"].unit
+    ix = index(tmp_path, folder)
+    assert ix.list(q="unit:Hz")["total"] == 1
+
+
+def test_an_axis_summary_has_its_first_and_last_points(tmp_path):
+    """F-1605: the tables' From / To follow the sweep's direction (a decreasing axis: From 8 GHz)."""
+    d = lbd.Dataset(title="down")
+    d.add_axis("f", [8e9, 6e9, 4e9], unit="Hz")
+    d.add_value("y", [1.0, 2.0, 3.0], axes="f")
+    d.save(tmp_path / "down.lbd")
+    (f,) = file_summary(lbd.info(tmp_path / "down.lbd"))["axes"]
+    assert (f["first"], f["last"], f["min"], f["max"]) == (8e9, 4e9, 4e9, 8e9)
+
+
 def _copies_that_differ(folder: Path):
     original = small(folder / "original.lbd", "Original")
     shutil.copy2(original, folder / "identical copy.lbd")

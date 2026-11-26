@@ -25,7 +25,7 @@ import { openCalibration, printLabel, usePrintScale } from "./printScale";
 import { useSteps } from "./SliceSteps";
 import { PathLine } from "./PathLine";
 import { TabBoundary } from "./TabBoundary";
-import { shownUnit, takesPrefix } from "./units";
+import { columnSi, shownUnit, takesPrefix } from "./units"; // columnSi: FileDetails' From / To (F-1605)
 import { FIGURE_ROOM, FileContentsPanel, useContentsPanel } from "./FileContentsPanel";
 
 interface Props {
@@ -1290,7 +1290,8 @@ export function FileDetails({ info, metaFilter = false, layout = "explore", part
       </table>
 
       <h3>Axes</h3>
-      <table>
+      {/* a file of single numbers: said in words, as Metadata says None (F-1608) */}
+      {info.axes.length === 0 ? <p className="muted">None: {info.values.length ? "single numbers only" : "the file holds no values"}</p> : <table>
         <thead>
           <tr>
             <th>Name</th>
@@ -1321,15 +1322,12 @@ export function FileDetails({ info, metaFilter = false, layout = "explore", part
                   {a.elements.length > 6 ? ", …" : ""}
                 </td>
               ) : (
-                <>
-                  <td className="num" data-label="From">{fmt(a.variable ? a.variable.min : a.min)}</td>
-                  <td className="num" data-label="To">{fmt(a.variable ? a.variable.max : a.max)}</td>
-                </>
+                <AxisEnds a={a} />
               )}
             </tr>
           ))}
         </tbody>
-      </table>
+      </table>}
 
       </>}
       {metaShown && <>
@@ -1401,9 +1399,20 @@ function FileId({ info }: { info: FileInfo }) {
   );
 }
 
-function fmt(x: number | null): string {
-  if (x == null) return "—";
-  return Math.abs(x) >= 1e5 || (x !== 0 && Math.abs(x) < 1e-3) ? x.toExponential(4) : String(Number(x.toPrecision(6)));
+/** An axis's From and To (F-1605): its first and last stored points, in the sweep's direction (a
+ * variable sweep: its range over the file), written by the page's one rule for numbers with a unit
+ * (units.ts: 5120310000 Hz → 5.12031 GHz), both with the prefix of the larger one. */
+function AxisEnds({ a }: { a: AxisInfo }) {
+  const from = a.variable ? a.variable.min : a.first ?? a.min;
+  const to = a.variable ? a.variable.max : a.last ?? a.max;
+  const col = columnSi([from, to], a.unit ?? "");
+  const text = (v: number | null) => (v == null ? "—" : col.unit ? `${col.show(v)} ${col.unit}` : col.show(v));
+  return (
+    <>
+      <td className="num" data-label="From">{text(from)}</td>
+      <td className="num" data-label="To">{text(to)}</td>
+    </>
+  );
 }
 
 /** The longest key width the keys' column grows to, in characters; a longer key wraps. */
@@ -1417,7 +1426,7 @@ const META_KEY_MOST = 24;
  */
 function MetaTree({ value, fold = false }: { value: JsonObject; fold?: boolean }) {
   const entries = Object.entries(value);
-  const isGroup = (v: Json) => isObject(v) && !(v as JsonObject).array;
+  const isGroup = (v: Json) => isObject(v) && !isArraySummary(v);
   const plain = entries.filter(([, v]) => !isGroup(v));
   const groups = entries.filter(([, v]) => isGroup(v)) as [string, JsonObject][];
   // the keys' column: as wide as the longest key here (monospace, so in characters)
@@ -1446,7 +1455,7 @@ function MetaTree({ value, fold = false }: { value: JsonObject; fold?: boolean }
           <section className="meta-group" key={k} aria-label={k}>
             {fold ? (
               <details open>
-                <summary>{head}</summary>
+                <summary onClick={(e) => keepInPlace(e.currentTarget)}>{head}</summary>
                 <MetaTree value={v} fold />
               </details>
             ) : (
@@ -1462,12 +1471,43 @@ function MetaTree({ value, fold = false }: { value: JsonObject; fold?: boolean }
   );
 }
 
+/** Folding a group near the end makes its side shorter, and the browser then scrolls it back,
+ * moving the clicked heading away from the pointer (F-1610). The side keeps its height (room at
+ * its end, until it is scrolled next) and the heading stays where it was on screen. */
+function keepInPlace(summary: HTMLElement) {
+  const details = summary.parentElement;
+  let side: HTMLElement | null = summary.parentElement;
+  while (side && !(side.scrollHeight > side.clientHeight && /(auto|scroll)/.test(getComputedStyle(side).overflowY))) side = side.parentElement;
+  if (!details || !side) return;
+  const scroller = side;
+  const top = summary.getBoundingClientRect().top, height = details.offsetHeight, scrolled = scroller.scrollTop;
+  requestAnimationFrame(() => {
+    const shrink = height - details.offsetHeight;
+    if (shrink > 0) {
+      const own = scroller.dataset.keptRoom ? Number(scroller.dataset.ownPad) : parseFloat(getComputedStyle(scroller).paddingBottom) || 0;
+      const kept = Number(scroller.dataset.keptRoom ?? 0) + shrink;
+      scroller.dataset.ownPad = String(own);
+      scroller.dataset.keptRoom = String(kept);
+      scroller.style.paddingBottom = `${own + kept}px`;
+      scroller.scrollTop = scrolled;
+      const giveBack = () => {
+        delete scroller.dataset.keptRoom;
+        delete scroller.dataset.ownPad;
+        scroller.style.paddingBottom = "";
+        for (const ev of ["wheel", "touchmove", "keydown"]) scroller.removeEventListener(ev, giveBack);
+      };
+      for (const ev of ["wheel", "touchmove", "keydown"]) scroller.addEventListener(ev, giveBack, { once: true });
+    }
+    scroller.scrollTop += summary.getBoundingClientRect().top - top;
+  });
+}
+
 /** The metadata whose keys or values contain `text` (lower case); a group whose key matches is kept whole. */
 function filterMeta(value: JsonObject, text: string): JsonObject {
   const out: JsonObject = {};
   for (const [k, v] of Object.entries(value)) {
     if (k.toLowerCase().includes(text)) out[k] = v;
-    else if (isObject(v) && !(v as JsonObject).array) {
+    else if (isObject(v) && !isArraySummary(v)) {
       const inner = filterMeta(v as JsonObject, text);
       if (!isEmptyObject(inner)) out[k] = inner;
     } else if (metaText(v).toLowerCase().includes(text)) out[k] = v;
@@ -1479,8 +1519,16 @@ function isObject(v: Json): boolean {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
+/** The key that marks a large array's summary (server.py jsonable): starting with a NUL character,
+ *  which no metadata key of a file can hold, so a group with an entry "array" stays a group (F-1302). */
+const ARRAY_SUMMARY = "\u0000array";
+
+function isArraySummary(v: Json): boolean {
+  return isObject(v) && (v as JsonObject)[ARRAY_SUMMARY] === true;
+}
+
 function metaText(v: Json): string {
-  if (isObject(v) && (v as JsonObject).array) {
+  if (isArraySummary(v)) {
     const o = v as JsonObject;
     return `array ${(o.shape as number[]).join(" × ")} (${o.dtype}): ${JSON.stringify(o.preview)} …`;
   }

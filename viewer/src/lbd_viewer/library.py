@@ -44,9 +44,13 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 from . import library_watch, scan, search, search_functions, versions, workers
 from .library_watch import is_inside
 
-# 6: nested metadata keys searchable as written (F-511); 5: items and meta tables for the search's
-# fields (plan 22); 4: file_labels (plan 17)
-SCHEMA_VERSION = 6
+# 8: a variable sweep's axes with their stored units (F-1601); 7: a large array's summary marked by
+# ARRAY_SUMMARY (F-1302); 6: nested metadata keys searchable as written (F-511); 5: items and meta
+# tables for the search's fields (plan 22); 4: file_labels (plan 17)
+SCHEMA_VERSION = 8
+# The key that marks a large metadata array's summary (server.jsonable): it starts with a NUL
+# character, which no HDF5 name (so no metadata key of a file) can hold (F-1302).
+ARRAY_SUMMARY = "\x00array"
 LIBRARY_FILE = "library.sqlite"
 SORTS = {
     "name": "COALESCE(NULLIF(title, ''), name) COLLATE NOCASE",
@@ -130,8 +134,15 @@ def parse_created(text: Optional[str]) -> Optional[Tuple[float, str]]:
     return when.timestamp(), when.date().isoformat()
 
 
+def is_array_summary(meta: Any) -> bool:
+    """Whether a metadata value is a large array's summary (server.jsonable), not a group."""
+    return isinstance(meta, dict) and meta.get(ARRAY_SUMMARY) is True
+
+
 def _flatten(meta: Any, prefix: str = "") -> Iterable[str]:
     """Keys and values of nested metadata as words to search (large arrays left out)."""
+    if is_array_summary(meta):
+        return
     if isinstance(meta, dict):
         for k, v in meta.items():
             yield str(k)
@@ -150,14 +161,14 @@ def meta_entries(meta: Any, prefix: str = "") -> Iterable[Tuple[str, str, Option
     array (summarized by the summary) its shape."""
     from .search import parse_number
 
-    if isinstance(meta, dict) and not meta.get("array"):
+    if isinstance(meta, dict) and not is_array_summary(meta):
         for k, v in meta.items():
             yield from meta_entries(v, f"{prefix}{k}.")
         return
     key = prefix[:-1]
     if not key or meta is None:
         return
-    if isinstance(meta, dict):                     # a large array, summarized
+    if is_array_summary(meta):                     # a large array, summarized
         yield key, f"array {'×'.join(str(n) for n in meta.get('shape', []))}", None, ""
     elif isinstance(meta, bool) or isinstance(meta, (int, float)):
         yield key, str(meta), float(meta), ""

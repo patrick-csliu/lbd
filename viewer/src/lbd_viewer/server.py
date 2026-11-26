@@ -52,7 +52,7 @@ from .catalog import Catalog, catalog_dir, fitting, structure  # noqa: E402
 from . import labels, library_labels  # noqa: E402
 from . import search as search_syntax  # noqa: E402  (the Library's search text; `search` is an endpoint here)
 from .label_writer import LabelWriter  # noqa: E402
-from .library import LibraryIndex, writing_status  # noqa: E402
+from .library import ARRAY_SUMMARY, LibraryIndex, writing_status  # noqa: E402
 from .previews import PreviewCache, PreviewError, Previewer  # noqa: E402
 from . import live, memory, reading, screen, summaries, versions, workers  # noqa: E402
 from .updates import CheckError, Updates  # noqa: E402
@@ -710,14 +710,16 @@ def file_version(path: Path) -> str:
 
 
 def jsonable(x: Any) -> Any:
-    """Meta values -> JSON. Large arrays are summarized, complex numbers become strings."""
+    """Meta values -> JSON. Large arrays are summarized (marked by ARRAY_SUMMARY, a key no file's
+    metadata can have: a group with an entry "array" stays a group, F-1302), complex numbers
+    become strings."""
     if isinstance(x, dict):
         return {str(k): jsonable(v) for k, v in x.items()}
     if isinstance(x, (list, tuple)):
         return [jsonable(v) for v in x]
     if isinstance(x, np.ndarray):
         if x.size > META_ARRAY_PREVIEW:
-            return {"array": True, "shape": list(x.shape), "dtype": str(x.dtype),
+            return {ARRAY_SUMMARY: True, "shape": list(x.shape), "dtype": str(x.dtype),
                     "preview": jsonable(x.ravel()[:10].tolist())}
         return jsonable(x.tolist())
     if isinstance(x, np.generic):
@@ -772,6 +774,9 @@ def variable_sweeps(real: "lbd.Dataset") -> Tuple[Dict[str, Dict[str, Any]], Dic
 
 def file_summary(d: "lbd.Dataset") -> Dict[str, Any]:
     sweeps, swept_values = variable_sweeps(d)      # the real axes of variable sweeps (16.42)
+    # a variable sweep's axis in the flat view counts points (no unit); the table and the index
+    # show its range in the stored unit, so they take the stored axis's unit too (F-1601)
+    stored_units = {name: d.axes[name].unit for name in sweeps}
     d = rnd.flat(d)                     # a group's level as one axis; a data point's dimensions apart
     point = lambda name: d.axes[name].point_of is not None    # noqa: E731 (a dimension of a data point)
     # HDF5 lists group members alphabetically; show axes in the order the values use them.
@@ -784,10 +789,14 @@ def file_summary(d: "lbd.Dataset") -> Dict[str, Any]:
         data = np.asarray(a.data)
         finite = data[np.isfinite(data)] if data.dtype.kind == "f" else data
         return {
-            "name": a.name, "unit": a.unit, "label": a.label, "length": int(data.size), "dtype": str(data.dtype),
+            "name": a.name, "unit": stored_units.get(a.name, a.unit), "label": a.label, "length": int(data.size),
+            "dtype": str(data.dtype),
             "elements": a.elements, "group": a.group,
             "min": jsonable(finite.min()) if finite.size else None,
             "max": jsonable(finite.max()) if finite.size else None,
+            # the first and last stored points: the tables' From / To, in the sweep's direction (F-1605)
+            "first": jsonable(finite[0]) if finite.size else None,
+            "last": jsonable(finite[-1]) if finite.size else None,
             **({"variable": sweeps[a.name]} if a.name in sweeps else {}),
         }
 

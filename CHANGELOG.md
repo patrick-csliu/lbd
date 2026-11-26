@@ -762,6 +762,13 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   the selection.
 - **The first start says that "online only" turns details off for every folder**: Read each
   file's details is one setting for all folders; the words promised it for that folder only.
+- **A file's Axes table** (Library, Explore's Values & axes, the Figure page's file contents):
+  **From** and **To** are the first and last points (a decreasing sweep starts at its first),
+  with a unit prefix (5.12031 GHz, not 5.1203e+9); a variable sweep's axes keep their units there
+  and in the search (`unit:Hz` finds it); a file of single numbers says *None* instead of an empty
+  table; a metadata group with an entry named "array" is shown and searched as a group; folding a
+  metadata group near the end keeps its heading under the pointer. The Library index is built again
+  once (its format changed).
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

@@ -174,7 +174,7 @@ def test_file_summary_details(client, data_dir):
     d.save(data_dir / "curve.lbd")
     body = client.get("/api/file", params={"path": str(data_dir / "curve.lbd")}).json()
     assert body["meta"]["c"] == "1+2j" and body["meta"]["nan"] is None and body["meta"]["n"]["x"] == 3
-    assert body["meta"]["big"]["array"] is True and body["meta"]["big"]["shape"] == [100]
+    assert body["meta"]["big"]["\x00array"] is True and body["meta"]["big"]["shape"] == [100]   # F-1302
     t = next(a for a in body["axes"] if a["name"] == "t")
     assert t["min"] == 0.0 and t["max"] == pytest.approx(1e-6)
 
