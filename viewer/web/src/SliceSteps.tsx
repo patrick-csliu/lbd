@@ -61,7 +61,9 @@ export function useSteps(index: number, length: number, onIndex: (i: number) => 
   };
 
   const button = (by: number) => ({
-    disabled: by < 0 ? index <= 0 : index >= length - 1,
+    // at an end: shown as disabled, but it keeps the focus (F-1911: a disabled button drops it to
+    // the top of the page); a press there does nothing (stepFrom)
+    "aria-disabled": by < 0 ? index <= 0 : index >= length - 1,
     onPointerDown: (e: PointerEvent) => {
       if (e.button === 0) start(by);
     },

@@ -469,6 +469,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   questions (Rename, Move to the Recycle Bin, Open in Figure, …) had small upper-case titles,
   Save as CSV and Settings large ones; now all are alike. The update reminder opened with the
   focus on **Never remind**, so Enter turned reminders off for good; now Enter reminds later.
+- **The focused thing no longer disappears** (F-1911): a message stays while the pointer is on it
+  or the focus is in it (its **Undo** or ✕), and its time starts again when they leave; when it
+  goes with the focus in it, the focus goes back to where it was. A slider's ‹ › at the first or
+  last point look disabled but keep the focus (before, the focus dropped to the top of the page).
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 
