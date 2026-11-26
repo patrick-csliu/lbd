@@ -300,7 +300,7 @@ cut as `.lbd`, or copies the picture: see [Getting data out](data-out.md).
       them, as one step that **Undo** on the Figure page takes back; **Cancel** keeps the figure.
 
   The Figure page then shows **View: from Explore, panel 2 · not saved** (see
-  [Figure → The View line](plotting.md)). A figure shows one plot; it draws a
+  [Figure → The View line](plotting.md#the-view-line)). A figure shows one plot; it draws a
   second unit on a right-hand axis too.
 - In Figure, **Open in Explore** goes the other way. In the Files sidebar or the Library,
   right-click a data file: **Open in Explore** or **Open in Figure**.

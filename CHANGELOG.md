@@ -55,6 +55,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   scales, large data, what is remembered, files that change), *Plot types*, *Reading values*,
   *Operations and equations* and *Getting data out*; examples in general words; **Show row as
   curve** as the map's menu says it.
+- **Docs: Figure** (the page's new title) has a heading per control section as the UI names
+  them, and its own for **Legend**, **The View line** (what **Look:** means) and **File
+  contents**; *Saving views and exporting* says what it is for, and that the system's Save dialog
+  can open behind the browser.
 
 **Explore fixes** (plan 26)
 

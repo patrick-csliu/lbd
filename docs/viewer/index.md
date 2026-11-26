@@ -39,7 +39,7 @@ It has three workspaces, switched at the top left:
     the plot inside the `.lbd` file. See
     [Saving a view](saving-and-exporting.md#saving-a-view-into-the-file).
 12. **File contents:** the file's description, values, axes and metadata, in a panel of its own.
-    See [Figure → File contents](plotting.md).
+    See [Figure → File contents](plotting.md#file-contents).
 
 In a window narrower than 600 px, the pages and **Help** are in the **⋯** menu, so the page never
 scrolls sideways.
