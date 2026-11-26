@@ -302,3 +302,41 @@ def test_esc_closes_the_json_search_panel_then_asks_then_closes(viewer, new_page
     expect(keep).to_be_focused()
     page.keyboard.press("Escape")                                         # a second Esc: close
     expect(w).to_be_hidden()
+
+
+# ---- F-1907 (lane U's part): a floating window's place and a column's width by keys -----------
+
+def test_arrow_keys_on_a_window_title_move_it_and_shift_arrows_size_it(viewer, new_page):
+    page, figure = open_figure(viewer, new_page)
+    w = annotations_window(page, figure)
+    start = w.bounding_box()
+    title = w.locator(".floating-title")
+    title.focus()
+    expect(title).to_be_focused()
+    page.keyboard.press("ArrowLeft")
+    page.keyboard.press("ArrowDown")
+    moved = w.bounding_box()
+    assert moved["x"] < start["x"] - 5 and moved["y"] > start["y"] + 5, (start, moved)
+    assert abs(moved["width"] - start["width"]) < 1
+    page.keyboard.press("Shift+ArrowRight")
+    page.keyboard.press("Shift+ArrowDown")
+    sized = w.bounding_box()
+    assert sized["width"] > moved["width"] + 5 and sized["height"] > moved["height"] + 5, (moved, sized)
+    assert abs(sized["x"] - moved["x"]) < 1
+
+
+def test_a_library_column_width_is_typed_in_the_columns_menu(viewer, new_page):
+    page = new_page("Library")
+    date = page.locator(".library-head [role=columnheader][data-col=date]")
+    expect(date).to_be_visible()
+    date.get_by_role("button").focus()
+    page.keyboard.press("Shift+F10")
+    page.locator(".context-menu [role=menuitem]", has_text="Width of Date").press("Enter")
+    question = page.locator("dialog.confirm-dialog[open]")
+    expect(question).to_be_visible()
+    box = question.get_by_role("textbox")
+    box.fill("201")
+    box.press("Enter")
+    expect(question).to_have_count(0)
+    page.wait_for_function("Math.abs(document.querySelector('.library-head [data-col=date]').getBoundingClientRect().width - 201) < 2")
+    assert viewer.state.config.settings()["library"]["column_widths"]["date"] == 201

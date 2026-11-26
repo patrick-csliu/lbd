@@ -46,7 +46,7 @@ import { Setting } from "./settingsUi";
 import { labelPath, shortLabel } from "./labelText";
 import { whereItGoes } from "./labelPath";
 import { cellText, chosenColumns as chosenColumnsOf, COLUMNS, createdTip, dateZoneName, DEFAULT_COLUMNS, writtenText, fittingColumns, gridTemplate, localTime, Widths } from "./libraryColumns";
-import { reorder, startResize, useColumnMove } from "./columnDrag";
+import { columnWidthQuestion, reorder, startResize, useColumnMove } from "./columnDrag";
 import { DRAWER_MEDIA, ONE_PANE_MEDIA, useMedia } from "./useMedia";
 import { useFocusReturn, useFocusTrap } from "./overlay";
 import { useResizable, widestContent } from "./resizable";
@@ -678,6 +678,14 @@ export default function LibraryPage(props: Props) {
             { label: `Move ${title(at!)} left`, disabled: i === 0, onClick: () => moveColumn(at!, i - 1) },
             { label: `Move ${title(at!)} right`, disabled: i === columns.length - 1, onClick: () => moveColumn(at!, i + 1) },
             { label: `Move ${title(at!)} to the start`, disabled: i === 0, onClick: () => moveColumn(at!, 0) },
+            {
+              label: `Width of ${title(at!)}…`,                // the key way to dragging its edge (F-1907)
+              onClick: () => {
+                const c = columns[i];
+                const now = headRef.current?.querySelector<HTMLElement>(`[data-col="${c.id}"]`)?.getBoundingClientRect().width ?? c.min;
+                setConfirm(columnWidthQuestion(title(c.id), now, c.min, (w) => setLibraryColumns({ column_widths: { ...(settings.column_widths ?? {}), [c.id]: w } })));
+              },
+            },
             "-",
           ]
         : [];

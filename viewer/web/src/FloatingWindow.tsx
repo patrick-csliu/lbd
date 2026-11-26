@@ -19,6 +19,7 @@ interface Rect {
 const MIN_W = 300;
 const MIN_H = 180;
 const EDGE = 40;            // at least this much of the window stays on screen (its title bar always)
+const KEY_STEP = 20;        // px per arrow key on the title (move; with Shift: size)
 let topZ = 1000;            // the last window touched is in front
 
 function storageKey(id: string): string {
@@ -158,7 +159,25 @@ export function FloatingWindow({ id, title, onClose, children, width = 560, heig
         }
       }}
     >
-      <div className="floating-title" onPointerDown={(e) => drag(e, "move")}>
+      <div
+        className="floating-title"
+        tabIndex={0}
+        title="Drag, or the arrow keys, to move the window; Shift+arrows to size it"
+        onPointerDown={(e) => drag(e, "move")}
+        onKeyDown={(e) => {
+          // the key way to dragging (F-1907): arrows move it, Shift+arrows size it
+          const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+          if (!d || e.target !== e.currentTarget) return;
+          e.preventDefault();
+          const r = rectRef.current;
+          const next = e.shiftKey
+            ? { ...r, w: Math.max(MIN_W, r.w + d[0] * KEY_STEP), h: Math.max(MIN_H, r.h + d[1] * KEY_STEP) }
+            : { ...r, x: r.x + d[0] * KEY_STEP, y: r.y + d[1] * KEY_STEP };
+          const fitted = onScreen(next, { w: window.innerWidth, h: window.innerHeight });
+          setRect(fitted);
+          remember(id, fitted);
+        }}
+      >
         <span className="floating-name">{title}</span>
         <button className="floating-close" title="Close (Esc)" aria-label="Close" onPointerDown={(e) => e.stopPropagation()} onClick={onClose}>
           ✕

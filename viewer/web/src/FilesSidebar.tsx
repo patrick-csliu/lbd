@@ -3,7 +3,7 @@ import type React from "react";
 import { api, AppState, baseName, isLive, LibraryColumn, LibraryQuery, LibraryRow, LibrarySettings, LIVE_FIGURE_TIP, SidebarScope } from "./api";
 import { cellText, COLUMNS, createdText } from "./libraryColumns";
 import { SortButtons } from "./SortButtons";
-import { reorder, startResize, useColumnMove } from "./columnDrag";
+import { columnWidthQuestion, reorder, startResize, useColumnMove } from "./columnDrag";
 import { ConfirmDialog, ConfirmRequest, ContextMenu, isMenuKey, MenuAt, menuAt, MenuEntry } from "./menu";
 import { fileEntries } from "./fileActions";
 import { useToast } from "./toast";
@@ -326,6 +326,18 @@ function LibraryList(props: Props & { showFilters: boolean }) {
                 className={"files-colcell" + (c === "name" ? " sticky" : "") + (colMove.dragging === c ? " col-dragging" : "") + (colMove.drop === i && i > 0 ? " col-drop-before" : "") + (colMove.drop === colFields.length + 1 && i === colFields.length ? " col-drop-after" : "")}
                 aria-sort={shownSort.sort === c ? (shownSort.order === "asc" ? "ascending" : "descending") : "none"}
                 onPointerDown={c === "name" ? undefined : (e) => colMove.start(e, c, (k) => k === 0)}
+                onContextMenu={(e) => {
+                  // the key way (Shift+F10 on the title) to dragging its edge (F-1907)
+                  e.preventDefault();
+                  const name = c === "name" ? "Name" : FIELD_TITLES[c as LibraryColumn];
+                  setMenu(menuAt(e, [{ label: `Width of ${name}…`, onClick: () => setConfirm(columnWidthQuestion(name, colWidth(c), 40, (w) => {
+                    setWidths((old) => {
+                      const next = { ...old, [c]: w };
+                      saveWidths(next);
+                      return next;
+                    });
+                  })) }]));
+                }}
               >
                 <button className="link" onClick={() => !colMove.wasDrag() && sortBy(c as LibraryColumn)} title={c === "name" ? "Sort the sidebar by this (the Library keeps its own order)" : "Click: sort the sidebar by this · drag: move the column"}>
                   {c === "name" ? (main === "file" ? "File name" : "Name") : FIELD_TITLES[c as LibraryColumn]}

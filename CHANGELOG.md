@@ -438,6 +438,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   value it puts the value back (as the docs said) and the window stays; in the JSON editor it
   closes the suggestions or the search panel (Ctrl+F) first. With text not applied, the question
   has the focus on **Keep editing**, and a second Esc closes without applying.
+- **Without a mouse: column widths and a window's place** (F-1907): right-click a column title in
+  the Library or the Files sidebar (or Shift+F10 on it) → **Width of …** to type its width; a JSON
+  or style window's title takes the focus, and the arrow keys move the window, Shift+arrows size
+  it.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

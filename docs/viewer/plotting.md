@@ -229,7 +229,8 @@ The figure's real size in mm is shown next to the zoom box.
 ## JSON windows
 
 Settings written as JSON open in a window over the page, so the figure stays in view: drag it by
-its title, size it by its edges or corners; it opens where you last left it.
+its title, size it by its edges or corners; it opens where you last left it. Without a mouse:
+Tab to its title, then the arrow keys move it and Shift+arrows size it.
 
 - **Apply** (or **Ctrl+Enter**) checks the text, and only then: first that it is JSON (no comments,
   no comma before a closing bracket, no key given twice), then the settings themselves. Each

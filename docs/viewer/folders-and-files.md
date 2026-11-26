@@ -39,7 +39,7 @@ going back to the [Library](library.md).
 |---|---|
 | **Two lines** (default) | the name and the date, then a small line with the fields you tick (sweep size, project, tags, …) |
 | **One line** | the name, and the first field you tick on the right |
-| **Columns** | a small version of the Library's list, to **sort** by any column: click a title (the sidebar's own order; the Library keeps its own). Drag a title's edge to make the column wider (remembered); when the columns don't fit, the list scrolls sideways with the names kept in place |
+| **Columns** | a small version of the Library's list, to **sort** by any column: click a title (the sidebar's own order; the Library keeps its own). Drag a title's edge to make the column wider (remembered), or right-click the title (Shift+F10) → **Width of …**; when the columns don't fit, the list scrolls sideways with the names kept in place |
 
 The name is the file's title, or its file name (**⋯ → Name: the file name**).
 

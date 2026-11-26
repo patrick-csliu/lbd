@@ -99,7 +99,8 @@ When a file holds a lot (many values, axes or metadata), the side scrolls; nothi
 - **Move a column:** drag its title left or right (a line shows where it goes), e.g. ★ first.
   Without a mouse: right-click a title → **Move … left / right / to the start**.
 - **Change a column's width:** drag the right edge of its title; double-click that edge for its
-  own width again. Columns you didn't resize share the rest of the width.
+  own width again. Without a mouse: right-click a title (or Shift+F10 on it) → **Width of …** and
+  type it in pixels. Columns you didn't resize share the rest of the width.
 - **Right-click the titles** to choose the columns (a new one goes at the end), and **Reset
   columns** for the first order and widths.
 
