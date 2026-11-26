@@ -88,24 +88,38 @@ def apply(ix: "LibraryIndex", renames: Optional[Dict[str, str]] = None, _again: 
         shown[row["path"]] = labels.merge(old, e) if old else e
         labelled.add(row["path"])
 
-    def share(folder, e):
-        """An entry with an id, in `folder`: its files there, and identical copies elsewhere."""
+    def share(folder, e, doc=None):
+        """An entry with an id, in `folder`: its files there, and identical copies elsewhere.
+        Copies that differ in one folder (`doc`: its label file) don't share before the user
+        chooses (F-1602): each reads its own entry (by id and name), else the folder's first one
+        with that id (what they all showed before; set_labels splits it off on a change)."""
         here = [r for r in by_id.get(e["id"], []) if str(Path(r["path"]).parent) == folder]
+        names = [r["name"] for r in here]
         for r in here:
+            if doc is not None and r["conflict"] and len(here) > 1 and _own_entry(doc, r, names) is not e:
+                continue
             give(r, e)
         for r in by_id.get(e["id"], []):
             if r not in here and not r["conflict"]:
                 give(r, e)
 
+    # "they are the same measurement" first: such copies share their labels in this very pass
+    for doc in docs.values():
+        for e in doc.get("files", []):
+            if e.get("id") and e.get("accepted"):
+                accepted.setdefault(e["id"], []).extend(e["accepted"])
+    for ident, versions_ok in accepted.items():
+        members = by_id.get(ident, [])
+        if members and all(r["version"] in versions_ok for r in members):
+            for r in members:
+                r["conflict"] = 0
     for folder, doc in docs.items():
         for e in doc.get("files", []):
             if e.get("id"):
                 here = [r for r in by_id.get(e["id"], []) if str(Path(r["path"]).parent) == folder]
                 everywhere = by_id.get(e["id"], [])
-                if e.get("accepted"):
-                    accepted.setdefault(e["id"], []).extend(e["accepted"])
                 if here:
-                    share(folder, e)
+                    share(folder, e, doc)
                 elif everywhere:                           # moved to another open folder
                     # the moved file itself (the file system's id) before another copy (F-506)
                     moved = by_path.get(renames.get(str(Path(folder) / e.get("name", "")), ""))
@@ -245,6 +259,16 @@ def _move(frm: str, e: Dict[str, Any], row: Dict[str, Any], ix: "LibraryIndex") 
     return notes
 
 
+def _own_entry(doc: Dict[str, Any], r: Dict[str, Any], names: List[str]) -> Optional[Dict[str, Any]]:
+    """The entry a file in conflict reads in its folder's label file (`names`: the files there with
+    its id): its own (id and name), else one with its id named for none of them (shared before,
+    e.g. by a file renamed since); never the entry of another of those files (F-1602)."""
+    own = labels.find(doc, r["id"], r["name"], exact=True)
+    if own is not None:
+        return own
+    return next((e for e in doc.get("files", []) if e.get("id") == r["id"] and e.get("name") not in names), None)
+
+
 def _same_entry(a: Dict[str, Any], b: Dict[str, Any]) -> bool:
     return (a.get("id") or None, a.get("name")) == (b.get("id") or None, b.get("name"))
 
@@ -304,12 +328,9 @@ def set_labels(ix: "LibraryIndex", paths: List[str], changes: Dict[str, Any]) ->
         for g in group:
             targets.setdefault(str(Path(g["path"]).parent), []).append(g)
     for folder, rows in targets.items():
-        def change(doc, rows=rows):
+        def change(doc, rows=rows, folder=folder):
             for r in rows:
-                e = labels.find(doc, r["id"], r["name"])
-                if e is None:
-                    e = labels.new_entry(r["id"], r["name"], r["created"])
-                    doc["files"].append(e)
+                e = _entry_to_change(ix, doc, folder, r)
                 labels.apply(e, changes)
         try:
             notes += labels.update(Path(folder), change, ix.trash)
@@ -319,6 +340,36 @@ def set_labels(ix: "LibraryIndex", paths: List[str], changes: Dict[str, Any]) ->
     ix.generation += 1
     _refuse(refused, len(targets), notes)
     return notes
+
+
+def _entry_to_change(ix: "LibraryIndex", doc: Dict[str, Any], folder: str, r: Dict[str, Any]) -> Dict[str, Any]:
+    """The entry of the label file `doc` that a change of file `r`'s labels goes into (made if
+    there is none). A file whose copies in the same folder differ (F-1602) gets an entry of its
+    own (id and name), starting from what it showed; the other copies there that read the shared
+    entry get one too first, so a change of one never shows on another before the user chooses."""
+    if not (r["id"] and r["conflict"]):
+        e = labels.find(doc, r["id"], r["name"])
+        if e is None:
+            e = labels.new_entry(r["id"], r["name"], r["created"])
+            doc["files"].append(e)
+        return e
+    with ix._lock:
+        others = [p for (p,) in ix._connect().execute("SELECT path FROM files WHERE id = ? AND path != ?",
+                                                      (r["id"], r["path"]))]
+    copies = [Path(p).name for p in others if str(Path(p).parent) == folder]   # its copies in this folder
+    names = [r["name"], *copies]
+    # each of them (this file first) without an entry of its own gets a copy of what it reads now
+    for name in names:
+        if labels.find(doc, r["id"], name, exact=True) is None:
+            shown = _own_entry(doc, {"id": r["id"], "name": name}, names)
+            if name != r["name"] and shown is None:
+                continue                                    # nothing to keep: it shows no labels
+            own = json.loads(json.dumps(shown)) if shown is not None else labels.new_entry(r["id"], name, r["created"])
+            own["name"] = name
+            doc["files"].append(own)
+    e = labels.find(doc, r["id"], r["name"], exact=True)
+    assert e is not None
+    return e
 
 
 def _refuse(refused: List[str], folders: int, notes: List[str]) -> None:

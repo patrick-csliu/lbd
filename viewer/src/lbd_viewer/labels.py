@@ -319,8 +319,16 @@ def merge_docs(a: Dict[str, Any], b: Dict[str, Any], notes: Optional[List[str]] 
     marks = _merge_kept(a, b)
     if marks:
         out["labels"] = marks
+    # an id held by several entries of one side (copies that differ in one folder, each with its
+    # own entry: F-1602) is matched by id and name
+    ids = [e["id"] for side in (a, b) for e in side.get("files", []) if e.get("id")]
+    several = {i for i in ids if sum(1 for e in a.get("files", []) if e.get("id") == i) > 1
+               or sum(1 for e in b.get("files", []) if e.get("id") == i) > 1}
+
     def key(e):
-        return ("id", e["id"]) if e.get("id") else ("name", e.get("name"))
+        if e.get("id"):
+            return ("id", e["id"], e.get("name")) if e["id"] in several else ("id", e["id"])
+        return ("name", e.get("name"))
     index: Dict[Tuple[str, Any], Dict[str, Any]] = {}
     for e in a.get("files", []):
         index[key(e)] = copy.deepcopy(e)
@@ -542,10 +550,11 @@ def _write(p: Path, doc: Dict[str, Any]) -> None:
             tmp.unlink()
 
 
-def find(doc: Dict[str, Any], ident: Optional[str], name: str) -> Optional[Dict[str, Any]]:
-    """A file's entry: by id, else (a file without id) by name."""
+def find(doc: Dict[str, Any], ident: Optional[str], name: str, exact: bool = False) -> Optional[Dict[str, Any]]:
+    """A file's entry: by id, else (a file without id) by name. `exact`: by id and name both (a
+    file whose copies in the same folder differ keeps its own entry, F-1602)."""
     for e in doc.get("files", []):
-        if ident and e.get("id") == ident:
+        if ident and e.get("id") == ident and (not exact or e.get("name") == name):
             return e
     if not ident:
         for e in doc.get("files", []):

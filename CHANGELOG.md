@@ -750,6 +750,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   label" stays while it holds text (it no longer filters while hidden).
 - **A label group's count counts each file once**: a file with the tags *fit/ok* and *fit/bad*
   added 2 to *fit*; the counts are files, as a click there finds.
+- **Copies that differ in one folder no longer share labels before you choose**: a tag on one
+  showed on the others (and was written into their data files). Each now keeps its own labels;
+  after **They are the same measurement** they share them again, at once.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

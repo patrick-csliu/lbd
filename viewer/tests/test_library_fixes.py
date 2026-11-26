@@ -59,3 +59,21 @@ def _copies_that_differ(folder: Path):
     d.description = "changed after copying"
     d.save(folder / "changed copy.lbd")
     return original
+
+
+def test_copies_that_differ_in_one_folder_dont_share_labels_before_a_choice(tmp_path):
+    """F-1602: a tag on one of them stays on it; after "They are the same measurement" they share."""
+    folder = tmp_path / "data"
+    original = _copies_that_differ(folder)
+    ix = index(tmp_path, folder)
+    rows = {r["name"]: r for r in ix.list(limit=100)["rows"]}
+    assert rows["changed copy.lbd"]["conflict"]
+    ll.set_labels(ix, [str(original)], {"add_tags": ["mine"]})
+    tags = {r["name"]: r["tags"] for r in ix.list(limit=100)["rows"]}
+    assert tags == {"original.lbd": ["mine"], "identical copy.lbd": [], "changed copy.lbd": []}
+    ll.set_labels(ix, [str(folder / "changed copy.lbd")], {"add_tags": ["theirs"]})
+    tags = {r["name"]: r["tags"] for r in ix.list(limit=100)["rows"]}
+    assert tags == {"original.lbd": ["mine"], "identical copy.lbd": [], "changed copy.lbd": ["theirs"]}
+    ll.same_measurement(ix, str(folder / "changed copy.lbd"))
+    tags = {r["name"]: sorted(r["tags"]) for r in ix.list(limit=100)["rows"]}
+    assert tags["original.lbd"] == tags["changed copy.lbd"] == tags["identical copy.lbd"] == ["mine", "theirs"]
