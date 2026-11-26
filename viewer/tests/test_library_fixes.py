@@ -1,0 +1,61 @@
+"""Library and search fixes of plan 26 (lane L; findings of the second whole-project check): label
+counts, metadata groups, a variable sweep's units, copies that differ, the pasted id line, and the
+case of non-ASCII metadata keys."""
+
+import shutil
+from pathlib import Path
+
+import lbd
+import mock_values
+from lbd_viewer import library_labels as ll
+from lbd_viewer import search
+from lbd_viewer.library import LibraryIndex, meta_entries
+from lbd_viewer.server import file_summary, jsonable
+
+
+def small(path: Path, title: str = "t", meta=None) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    d = lbd.Dataset(title=title)
+    d.add_axis("x", [1.0, 2.0])
+    d.add_value("y", [1.0, 2.0], axes="x")
+    d.meta = meta or {}
+    d.save(path)
+    return path
+
+
+def index(tmp_path, folder: Path) -> LibraryIndex:
+    ix = LibraryIndex(tmp_path / "db", lambda: [str(folder)], lambda: True)
+    ix.trash = lambda p: Path(p).unlink()
+    ix.scan()
+    return ix
+
+
+def tree_counts(nodes, out=None):
+    out = {} if out is None else out
+    for n in nodes:
+        out[n["label"]] = n["count"]
+        tree_counts(n["children"], out)
+    return out
+
+
+def test_a_label_group_counts_each_file_once(tmp_path):
+    """F-1600: a file with a/b and a/c adds 1 to a, not 2 (the counts say what a click gives)."""
+    folder = tmp_path / "data"
+    one, two = small(folder / "one.lbd"), small(folder / "two.lbd")
+    ix = index(tmp_path, folder)
+    ll.set_labels(ix, [str(one)], {"add_tags": ["a/b", "a/c"], "add_users": ["Lab/Alice", "Lab/Bob"]})
+    ll.set_labels(ix, [str(two)], {"add_tags": ["a/b"]})
+    f = ix.facets()
+    assert tree_counts(f["tags"]) == {"a": 2, "a/b": 2, "a/c": 1}
+    assert tree_counts(f["users"]) == {"Lab": 1, "Lab/Alice": 1, "Lab/Bob": 1}
+    assert ix.list(q='tag:"a"')["total"] == 2
+
+
+def _copies_that_differ(folder: Path):
+    original = small(folder / "original.lbd", "Original")
+    shutil.copy2(original, folder / "identical copy.lbd")
+    shutil.copy2(original, folder / "changed copy.lbd")
+    d = lbd.load(folder / "changed copy.lbd")
+    d.description = "changed after copying"
+    d.save(folder / "changed copy.lbd")
+    return original

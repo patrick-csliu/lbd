@@ -1420,17 +1420,14 @@ class LibraryIndex:
                     if q and v.strip():
                         _count(trees[{"project": "projects", "user": "users", "tag": "tags"}[t.field]], v, 0)
         n_starred = sum(1 for *_, star in labelled["starred"] if star)
+        # each file counts once per label and group (F-1600): `a/b` and `a/c` add 1 to `a`
         for p, *_ in labelled["project"]:
             if p:
-                _count(trees["projects"], p)
+                _count_file(trees["projects"], [p])
         for _, us, *_ in labelled["user"]:
-            for u in (us or "").split("\n"):
-                if u:
-                    _count(trees["users"], u)
+            _count_file(trees["users"], (us or "").split("\n"))
         for _, _, ts, _ in labelled["tag"]:
-            for t in (ts or "").split("\n"):
-                if t:
-                    _count(trees["tags"], t)
+            _count_file(trees["tags"], (ts or "").split("\n"))
         return {"dates": dates, "folders": self._folder_tree(folders), "total": total, "conflicts": n_conflicts,
                 "projects": _label_tree(trees["projects"]), "users": _label_tree(trees["users"]),
                 "tags": _label_tree(trees["tags"]), "starred": n_starred, "missing": len(self.missing),
@@ -1750,6 +1747,24 @@ def _count(tree: Dict[str, Any], label: str, n: int = 1) -> None:
         child = node.setdefault(part, {"n": 0, "c": {}})
         child["n"] += n
         node = child["c"]
+
+
+def _count_file(tree: Dict[str, Any], file_labels: Iterable[str]) -> None:
+    """Count one file's labels of a kind: 1 for each label and each group above one, however many
+    of the file's labels are under that group (the counts are files, as a click there finds)."""
+    for label in file_labels:
+        if label:
+            _count(tree, label, 0)                    # every node there, before any is counted
+    seen = set()
+    for label in file_labels:
+        parts = label.split("/") if label else []
+        for k in range(1, len(parts) + 1):
+            seen.add(tuple(parts[:k]))
+    for path in seen:
+        node: Dict[str, Any] = {"c": tree}
+        for part in path:
+            node = node["c"][part]
+        node["n"] += 1
 
 
 def _label_tree(tree: Dict[str, Any], prefix: str = "") -> List[Dict[str, Any]]:
