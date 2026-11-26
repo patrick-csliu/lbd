@@ -4,7 +4,8 @@ function path = recover(path, opts)
 %   A Writer that stopped before finishing (a crash, an error, a script ended without close)
 %   leaves "name.lbd.writing"; this copies what was written into "name.lbd" (or "name (2).lbd"
 %   ... if that is taken), checks the copy, and removes the .writing file and its heartbeat
-%   "name.lbd.live". Points never measured stay NaN (or masked). The file keeps its Id. Refused
+%   "name.lbd.live". Points never measured stay NaN (or masked). The file keeps its Id, and its
+%   Writer stays the program that measured; its attribute recovered_by names this one. Refused
 %   while it is still measuring.
 %
 %   lbd.recover("rabi.lbd.writing", Keep=true)   % returns "rabi (recovered).lbd"
@@ -116,7 +117,9 @@ else
     target = lbd_free_name(name);
 end
 d.keepIdentityAt(target);
+d.Recovering = true;                         % Writer stays the program that measured (F-1224)
 d.save(target);
+d.Recovering = false;
 check = lbd.info(target);
 if check.Id ~= d.Id || ~isequal(sort(string(fieldnames(check.Values))), sort(string(fieldnames(d.Values))))
     error('lbd:invalid', 'recovering %s: the copy %s doesn''t match; %s is kept', src, target, src);

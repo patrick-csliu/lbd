@@ -50,6 +50,7 @@ that implement this spec, see [Python](../docs/python/files.md), [MATLAB](../doc
 | `writer` | string | must | Writer and its version, e.g. `"python lbd 1.0.0"`, `"matlab lbd 1.0.0"`, `"julia LBD 1.0.0"`. |
 | `id` | string, a UUID version 7 (RFC 9562), lower case, e.g. `0192d4e2-7b3a-7c1e-9f2a-1c2b3d4e5f60` | should (since 1.1) | The measurement's identity: lets programs recognise the same measurement in two places (a copy, a backup, a synced folder). Rules below. |
 | `parent_id` | string, a UUID | may (since 1.1) | The `id` of the file this one was made from. |
+| `recovered_by` | string | may | The program that made this file from a stopped measurement (a `.writing` file, §7: `recover`), e.g. `"python lbd 2.1.0"`. `writer` then still names the program that measured. Informational; a later save keeps it, as every attribute a writer doesn't know. |
 
 **`id` rules for writers.** The id is made from the current time in milliseconds and random
 bits from the operating system's secure source (never from a seeded generator), so writers on
@@ -372,8 +373,9 @@ when complete.
   opening it in the ordinary way are refused by HDF5 while it is written; this does not
   disturb the writer.
 - **Recovering a stopped file.** A program recovering it reads it as a reader does and saves
-  everything into `<name>.lbd` (or another free name), keeping the file's `id`, then removes
-  the `.writing` file and its heartbeat. Two cases need more:
+  everything into `<name>.lbd` (or another free name), keeping the file's `id` and its `writer`
+  (the program that measured) and naming itself in `recovered_by` (§1.1), then removes the
+  `.writing` file and its heartbeat. Two cases need more:
   - *Stopped while it was finished.* While the writer rewrites the description outside SWMR,
     HDF5 marks the file as open for writing in its superblock (version 3: the file-consistency
     flags, byte 11, hold `0x01` without `0x04`). A writer stopped then leaves the mark, and HDF5

@@ -436,8 +436,9 @@ LBD Viewer marks such a file **stopped before finishing** with a **Recover** but
     LBD.recover("power_sweep.lbd.writing")
     ```
 
-Recover copies what was written into an `.lbd` file (the same measurement: it keeps its id),
-checks the copy and removes the `.writing` file (and its heartbeat). It refuses while the
+Recover copies what was written into an `.lbd` file (the same measurement: it keeps its id, and
+its writer stays the program that measured; the file's `recovered_by` names the program that
+recovered it), checks the copy and removes the `.writing` file (and its heartbeat). It refuses while the
 measurement is still running.
 
 - **Stopped while it was being finished.** A program stopped in the moment its Writer finishes

@@ -229,6 +229,25 @@ def test_recover_of_a_growing_axis_with_points(tmp_path):
     assert lbd.load(lbd.recover(p)).values["y"].data.tolist() == [0.0, 1.5, 3.0]
 
 
+@pytest.mark.parametrize("keep", [False, True])
+def test_recover_keeps_the_program_that_measured_and_names_the_recovering_one(tmp_path, keep):
+    import h5py
+
+    p = stopped_writing(tmp_path / "m.lbd")
+    with h5py.File(p, "r+") as f:                          # measured by another language's Writer
+        f.attrs["writer"] = "matlab lbd 2.1.0"
+    d = lbd.load(lbd.recover(p, keep=keep))
+    assert d.writer == "matlab lbd 2.1.0"
+    with h5py.File(d.path, "r") as f:
+        assert f.attrs["recovered_by"] == f"python lbd {lbd.version()['package']}"
+    d.title = "edited"                                     # saved again later: written by this program
+    d.save(d.path)
+    e = lbd.load(d.path)
+    assert e.writer == f"python lbd {lbd.version()['package']}"
+    with h5py.File(e.path, "r") as f:
+        assert f.attrs["recovered_by"] == f"python lbd {lbd.version()['package']}"   # kept, as known
+
+
 # ---- F-114: the final rename failed ------------------------------------------------------------
 
 

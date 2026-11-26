@@ -81,6 +81,9 @@ classdef Dataset < handle
     end
 
     properties (Hidden)
+        % lbd.recover: the save keeps Writer (the program that measured) and names this one in
+        % the attribute recovered_by (spec 1.1, F-1224)
+        Recovering (1,1) logical = false
         % lbd.Writer: values without data take no memory (their data is in the file)
         LiveWriting (1,1) logical = false
         Placeholders string = strings(1, 0)
@@ -845,6 +848,11 @@ classdef Dataset < handle
             end
             v = lbd.version();
             writer = "matlab lbd " + v.package;
+            recoveredBy = "";
+            if obj.Recovering && ~isempty(obj.Writer) && strlength(obj.Writer) > 0
+                recoveredBy = writer;               % recovered: the program that measured stays the writer
+                writer = obj.Writer;
+            end
             fid = H5F.create(path, 'H5F_ACC_TRUNC', 'H5P_DEFAULT', 'H5P_DEFAULT');
             closer = onCleanup(@() H5F.close(fid));
             lbd_write_attr(fid, 'lbd_format', "LBD");
@@ -857,6 +865,9 @@ classdef Dataset < handle
             lbd_write_attr(fid, 'id', id);
             if ~isempty(parent) && strlength(parent) > 0
                 lbd_write_attr(fid, 'parent_id', parent);
+            end
+            if strlength(recoveredBy) > 0
+                lbd_write_attr(fid, 'recovered_by', recoveredBy);
             end
 
             gid = H5G.create(fid, 'axes', 'H5P_DEFAULT', 'H5P_DEFAULT', 'H5P_DEFAULT');

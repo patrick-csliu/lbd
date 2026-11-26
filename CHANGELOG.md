@@ -402,6 +402,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **Julia: a `BigInt`, `Rational` or `π` in metadata is refused in plain words** ("meta/n: can't
   store value of type BigInt in meta"), as other types are; before, a raw `MethodError` about
   `hdf5_type_id`.
+- **A recovered file still names the program that measured** (every language, also Recover in
+  LBD Viewer): its `writer` stays as the `.writing` file had it (e.g. "matlab lbd 2.1.0"), and a
+  new attribute `recovered_by` (spec §1.1) names the program that recovered it. Before, the file
+  said "Written by python lbd" after the viewer's Recover of a MATLAB measurement.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

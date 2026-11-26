@@ -1152,7 +1152,10 @@ function save(d::Dataset)
     return save_in_place(d)
 end
 
-function save(path::AbstractString, d::Dataset; compression::Bool=false, dry_run::Bool=false, report::Bool=false)
+# `recovering` (for `recover`): `writer` stays the program that measured, and this one is named
+# in `recovered_by` (spec §1.1, F-1224).
+function save(path::AbstractString, d::Dataset; compression::Bool=false, dry_run::Bool=false, report::Bool=false,
+              recovering::Bool=false)
     if d.source !== nothing                      # opened with LBD.open
         check_change(d.source, "save")
         same_file(path, d.source.path) && return save_in_place(d)
@@ -1202,7 +1205,8 @@ function save(path::AbstractString, d::Dataset; compression::Bool=false, dry_run
     tmp = "$target.tmp-$(getpid())"
     try
         h5open(tmp, "w") do f
-            write_file(f, d, compression; meta=s.meta, plot=s.plot, style=s.style)
+            write_file(f, d, compression; meta=s.meta, plot=s.plot, style=s.style,
+                       recovered_by=recovering ? "julia LBD $PACKAGE_VERSION" : nothing)
             if !isempty(s.left_out)                       # their text, so nothing is lost
                 extra = haskey(f, "extra") ? f["extra"] : create_group(f, "extra")
                 g = haskey(extra, "not_saved") ? extra["not_saved"] : create_group(extra, "not_saved")
@@ -1303,12 +1307,13 @@ end
 
 function write_file(f, d::Dataset, compression::Bool; meta=d.meta,
                     plot=d.plot === nothing ? nothing : JSON3.write(d.plot),
-                    style=d.style === nothing ? nothing : JSON3.write(d.style))
+                    style=d.style === nothing ? nothing : JSON3.write(d.style), recovered_by=nothing)
     # when the data was created: kept as set (also as read by `load`); not set: this first save
     # a `created` read from a file that isn't ISO is kept as it was (spec §1.1); one set is checked when set
     setfield!(d, :created, d.created === nothing ? Dates.format(now(), dateformat"yyyy-mm-ddTHH:MM:SS") * utc_offset() :
         d.created isa AbstractString && !occursin(CREATED_RE, d.created) ? d.created : created_text(d.created))
-    d.writer = "julia LBD $PACKAGE_VERSION"
+    # recovered: the program that measured stays the writer (F-1224)
+    d.writer = recovered_by !== nothing && d.writer !== nothing ? d.writer : "julia LBD $PACKAGE_VERSION"
     write_str_attr(f, "lbd_format", "LBD")
     d.lbd_version = version_needed(d)
     write_str_attr(f, "lbd_version", d.lbd_version)
@@ -1318,6 +1323,7 @@ function write_file(f, d::Dataset, compression::Bool; meta=d.meta,
     write_str_attr(f, "writer", d.writer)
     write_str_attr(f, "id", d.id)
     d.parent_id === nothing || write_str_attr(f, "parent_id", d.parent_id)
+    recovered_by === nothing || write_str_attr(f, "recovered_by", recovered_by)
 
     ga = create_group(f, "axes")
     for a in file_axes(d)

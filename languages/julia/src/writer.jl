@@ -1040,7 +1040,8 @@ end
 Make a stopped `.writing` file into an `.lbd` file with everything it holds: copies what was
 written into `name.lbd` (or `name (2).lbd` … if that is taken), checks the copy, removes the
 `.writing` file and its heartbeat `name.lbd.live`, and returns the new file's path. Points never
-measured stay `NaN` (or masked). The file keeps its id. Refused while it is still measuring.
+measured stay `NaN` (or masked). The file keeps its id, and its `writer` stays the program that
+measured (its attribute `recovered_by` names this one). Refused while it is still measuring.
 
 `keep=true`: make a copy, `name (recovered).lbd`, and leave the `.writing` and `.live` files as
 they are. `recover` does this by itself, saying why, when the heartbeat names another computer,
@@ -1117,7 +1118,7 @@ function recover(path::AbstractString; keep::Bool=false)
     stem, ext = splitext(name)
     target = free_name(keep ? "$stem (recovered)$ext" : name)
     d.path = target                        # the same measurement: keep its id
-    save(target, d)
+    save(target, d; recovering=true)       # `writer` stays the program that measured (F-1224)
     check = info(target)
     (check.id == d.id && Set(keys(check.values)) == Set(keys(d.values))) ||
         throw(LBDError("recovering $(basename(src)): the copy $(basename(target)) doesn't match; $(basename(src)) is kept"))

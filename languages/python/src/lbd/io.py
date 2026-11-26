@@ -483,6 +483,9 @@ class Dataset:
         # The version of `path` as loaded or last saved (`_durable.file_version`): a save back to `path`
         # compares it, so a change made meanwhile is never replaced (spec §7.1, plan 24 decision 8).
         self._seen: Optional[tuple] = None
+        # lbd.recover: the save keeps `writer` (the program that measured) and records this one as
+        # `recovered_by` (spec §1.1, F-1224)
+        self._recovering = False
         # (asked, saved): a save to `asked` went to `saved` ("name (2).lbd") because `asked` had
         # changed; later saves to `asked` go to `saved`, the dataset's own file now.
         self._saved_as: Optional[Tuple[Path, Path]] = None
@@ -1344,6 +1347,9 @@ class Dataset:
 
         created = s["created"]
         writer = f"python lbd {__version__}"
+        recovered_by = None
+        if getattr(self, "_recovering", False):    # lbd.recover: the program that measured stays the writer
+            recovered_by, writer = writer, self.writer or writer
         from . import _durable
 
         asked = path
@@ -1371,6 +1377,8 @@ class Dataset:
                 f.attrs["id"] = ident
                 if parent is not None:
                     f.attrs["parent_id"] = parent
+                if recovered_by is not None:
+                    f.attrs["recovered_by"] = recovered_by
                 _write_kept(f, self, path)
                 if left:                                   # their text, so nothing is lost
                     g = f.require_group("extra").require_group("not_saved")

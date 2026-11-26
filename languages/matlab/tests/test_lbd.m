@@ -792,6 +792,27 @@ w.write(x=2, y=2);
 tc.verifyEqual(lbd.load(w.close()).Values.y.Data, [1; 2]);
 end
 
+function testRecoverKeepsTheProgramThatMeasured(tc)
+% F-1224: Writer stays the program that measured; the recovering one is named in recovered_by
+me = "matlab lbd " + lbd.version().package;
+for keep = [false true]
+    p = string(fullfile(tc.TestData.dir, sprintf("elsewhere%d.lbd", keep)));
+    stoppedWriter(p);
+    fid = H5F.open(char(p + ".writing"), 'H5F_ACC_RDWR', 'H5P_DEFAULT');   % measured by another language
+    H5A.delete(fid, 'writer');
+    H5F.close(fid);
+    h5writeatt(char(p + ".writing"), '/', 'writer', 'python lbd 2.1.0');
+    out = lbd.recover(p + ".writing", Keep=keep);
+    r = lbd.load(out);
+    tc.verifyEqual(r.Writer, "python lbd 2.1.0");
+    tc.verifyEqual(string(h5readatt(char(out), '/', 'recovered_by')), me);
+    r.Title = "edited";                              % saved again later: written by this program
+    r.save(out);
+    tc.verifyEqual(lbd.load(out).Writer, me);
+    tc.verifyEqual(string(h5readatt(char(out), '/', 'recovered_by')), me);   % kept, as unknown attributes are
+end
+end
+
 function w = stoppedWriter(path)
 w = lbd.Writer(path, FlushEvery=60);
 w.addAxis("x", 1:3);

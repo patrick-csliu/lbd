@@ -231,7 +231,8 @@ def recover(path: PathLike, keep: bool = False) -> Any:
     `name.lbd.writing`; this copies what was written into `name.lbd` (or `name (2).lbd` … if
     that is taken), checks the copy, and removes the `.writing` file and its heartbeat
     `name.lbd.live`. Points never measured stay `NaN` (or masked, for integers and booleans).
-    The file keeps its id.
+    The file keeps its id, and its `writer` stays the program that measured (its attribute
+    `recovered_by` names this one, spec §1.1).
 
     A measurement stopped while its Writer finished the file leaves HDF5's "open for writing"
     mark in it, and HDF5 refuses to open it: `recover` clears the mark first (as HDF5's
@@ -343,7 +344,11 @@ def recover(path: PathLike, keep: bool = False) -> Any:
     name = src.with_name(src.name[: -len(WRITING_SUFFIX)])
     target = _free_name(name.with_name(f"{name.stem} (recovered){name.suffix}") if keep else name)
     d.path = target                          # the same measurement: keep its id
-    d.save(target)
+    d._recovering = True                     # `writer` stays the program that measured (F-1224)
+    try:
+        d.save(target)
+    finally:
+        d._recovering = False
     check = load(target)
     if check.id != d.id or {k: v.shape for k, v in check.values.items()} != {k: v.shape for k, v in d.values.items()}:
         raise LBDError(f"recovering {src.name}: the copy {target.name} doesn't match; {src.name} is kept")

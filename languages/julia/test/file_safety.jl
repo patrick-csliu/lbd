@@ -117,6 +117,29 @@ end
             @test LBD.is_this_computer(uppercase(gethostname()) * ".local")
         end
 
+        @testset "F-1224: recover keeps the program that measured, and names itself in recovered_by" begin
+            for keep in (false, true)
+                p = joinpath(dir, "measured_elsewhere_$keep.lbd")
+                w = LBD.Writer(p; flush_every=60)
+                add_axis!(w, "x", 1:3)
+                add_value!(w, "y"; axes="x")
+                write!(w; x=1, y=1.5)
+                LBD.abort!(w)
+                h5open(p * ".writing", "r+") do f                   # measured by another language's Writer
+                    delete_attribute(f, "writer")
+                    LBD.write_str_attr(f, "writer", "matlab lbd 2.1.0")
+                end
+                r = LBD.load(recover(p * ".writing"; keep=keep))
+                me = "julia LBD $(LBD.version().package)"
+                @test r.writer == "matlab lbd 2.1.0"
+                @test h5open(f -> read_attribute(f, "recovered_by"), r.path) == me
+                r.title = "edited"                                  # saved again later: written by this program
+                LBD.save(r.path, r)
+                @test LBD.load(r.path).writer == me
+                @test h5open(f -> read_attribute(f, "recovered_by"), r.path) == me   # kept, as an attribute LBD doesn't know
+            end
+        end
+
         @testset "B5: mode=\"w\" killed before the finish keeps the old file" begin
             p = joinpath(dir, "killed.lbd")
             d = safety_sweep()
