@@ -12,8 +12,8 @@ a newer HDF5 than this one reads"), and that saving it again with an LBD writer 
 Keywords **must**, **should** and **may** follow RFC 2119.
 
 For a plain-language introduction, see [Concepts](../docs/getting-started/concepts.md). For the APIs
-that implement this spec, see [Python](../docs/python/files.md), [MATLAB](../docs/matlab.md) and
-[Julia](../docs/julia.md).
+that implement this spec, see [Save and read a file](../docs/programs/save-and-read.md) and the
+Reference of each language (for example [MATLAB](../docs/reference/matlab.md)).
 
 ---
 

@@ -10,7 +10,7 @@ import lbd
 ```
 
 This reference is generated from the code. For a guided introduction with examples, type tables
-and recipes, see [Reading and writing files](../../python/files.md).
+and recipes, see [Save and read a file](../../programs/save-and-read.md).
 
 ## Datasets
 

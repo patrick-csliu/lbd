@@ -205,7 +205,7 @@ docstrings, so they always match the code. Good starting points (Markdown source
 | [Examples](docs/examples/index.md) | Short scripts with their figures, explained step by step, and a "find an example by task" table. |
 | [LBD Viewer](docs/viewer/index.md) | Every feature of the viewer. |
 | [Styles](docs/styles/index.md) | How styles work, every setting, fixed scales, style files. |
-| Languages | [Python](docs/python/files.md) · [lbd.plot](docs/python/plotting.md) · [MATLAB](docs/matlab.md) · [Julia](docs/julia.md) |
+| Your programs | [Save and read a file](docs/programs/save-and-read.md) · [Plotting from Python](docs/python/plotting.md) · Reference: [Python](docs/reference/python/lbd.md), [MATLAB](docs/reference/matlab.md), [Julia](docs/reference/julia.md) |
 | [Developers](docs/developers/index.md) | Architecture, tests, HTTP API, extending, building releases. |
 | [File format spec](spec/LBD-v1.md) | The exact HDF5 layout. |
 

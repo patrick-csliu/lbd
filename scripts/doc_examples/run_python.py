@@ -33,7 +33,11 @@ d = lbd.Dataset(title="prelude")
 d.add_axis("power", p, unit="dBm"); d.add_axis("freq", f, unit="Hz"); d.add_axis("t", t, unit="s")
 d.add_value("S21", s21, axes=["power", "freq"]); d.add_value("trace", v, axes="t")
 d.add_value("signal", s21, axes=["power", "freq"])   # the Quick start's value name
-d.save("sweep.lbd"); d.save("run.lbd"); d.save("big.lbd"); d.save("huge.lbd")
+d.save("sweep.lbd"); d.save("run.lbd")
+# a file in general words (plan 25): voltage x freq, value "signal"
+e = lbd.Dataset(title="Voltage sweep"); e.add_axis("voltage", np.linspace(-1, 1, 11), unit="V"); e.add_axis("freq", f, unit="Hz")
+e.add_value("signal", np.exp(1j * np.outer(np.linspace(-1, 1, 11), f) * 1e-9), axes=["voltage", "freq"])
+e.save("signal.lbd"); e.save("big.lbd"); del e
 Path("data").mkdir(exist_ok=True); d.save("data/a.lbd")
 temperatures = [10, 20]; out = Path("out"); out.mkdir(exist_ok=True)
 measure = lambda T: np.ones(401)

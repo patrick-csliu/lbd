@@ -35,7 +35,11 @@ try
     d = lbd.Dataset("prelude");
     d.addAxis("power", p, Unit="dBm"); d.addAxis("freq", f, Unit="Hz"); d.addAxis("t", t, Unit="s");
     d.addValue("S21", s21, ["power" "freq"]); d.addValue("trace", v, "t");
-    d.save("sweep.lbd"); d.save("big.lbd"); d.save("run.lbd");
+    d.save("sweep.lbd"); d.save("run.lbd");
+    e = lbd.Dataset("Voltage sweep"); vv = linspace(-1, 1, 11);   % a file in general words (plan 25)
+    e.addAxis("voltage", vv, Unit="V"); e.addAxis("freq", f, Unit="Hz");
+    e.addValue("signal", exp(1i * (vv' * f) * 1e-9), ["voltage" "freq"]);
+    e.save("signal.lbd"); e.save("big.lbd"); clear e vv
     if ~isfolder("data"), mkdir("data"); end
     d.save("data/a.lbd");
     if ~isfolder("out"), mkdir("out"); end

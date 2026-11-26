@@ -315,7 +315,7 @@ Reads an `.lbd` file and returns an `lbd.Dataset`.
 
 ```matlab
 d = lbd.load("sweep.lbd");
-d = lbd.load("big.lbd", Values="S21");
+d = lbd.load("sweep.lbd", Values="S21");
 ```
 
 ## `lbd.open`
@@ -336,7 +336,7 @@ everything. `d.close()` closes the file; what was read stays usable.
 | `Mode` | `"r"` (default): read only; `write` and `save` are refused. `"r+"`: `write` puts data into the file at points that exist, `d.save()` writes the title, description, metadata and saved view into it, `d.save(other)` copies it piece by piece. |
 
 ```matlab
-d = lbd.open("big.lbd");
+d = lbd.open("sweep.lbd");
 row = d.Values.S21.Data(4, :);
 d.close();
 ```

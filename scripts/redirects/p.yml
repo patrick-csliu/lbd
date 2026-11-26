@@ -1,0 +1,20 @@
+# Lane P (plan 25): Your programs. The old language pages became one guide in task order
+# (programs/*), a Reference per language, and Which function do I need?
+pages:
+  python/files.html: programs/save-and-read.html
+anchors:
+  # python/files.html#… arrives here with its anchor; the sections that left the guide's first page
+  programs/save-and-read.html#default-plot-and-style: programs/change-a-file.html#the-saved-view-plot-settings-and-style
+  programs/save-and-read.html#changing-a-files-saved-view: programs/change-a-file.html#only-the-saved-view-without-rewriting-the-data
+  programs/save-and-read.html#add-metadata-to-an-existing-file: programs/change-a-file.html#load-change-save
+  programs/save-and-read.html#labels: programs/labels.html
+  programs/save-and-read.html#type-conversion: programs/data-types.html
+  programs/save-and-read.html#values: programs/data-types.html#values
+  programs/save-and-read.html#meta-values: programs/data-types.html#metadata
+  programs/save-and-read.html#recipes: programs/recipes.html
+  programs/save-and-read.html#write-many-files-in-a-loop: programs/recipes.html#write-many-files-in-a-loop
+  # sections that left Concepts and Writing while measuring
+  getting-started/concepts.html#data-types: programs/data-types.html
+  getting-started/concepts.html#metadata-types: programs/data-types.html#metadata
+  getting-started/concepts.html#consistent-figures-in-your-own-code: styles/consistent-figures.html
+  getting-started/writing-while-measuring.html#the-heartbeat-power_sweeplbdlive: getting-started/writing-while-measuring.html#the-heartbeat-sweep_livelbdlive

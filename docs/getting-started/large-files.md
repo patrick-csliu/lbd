@@ -1,14 +1,14 @@
 # Large files
 
-A measurement can be larger than your computer's memory: a long time trace, a fine map, many
-repetitions. `load` reads every value whole, so such a file can't be loaded. **`open`** reads
-only what you ask for, in every language, and **LBD Viewer** shows such files too. The file
-itself is the same: any `.lbd` file can be opened either way.
+Read part of a file that is larger than your computer's memory, or change it in place, with
+`open`; and how LBD Viewer shows such files. `load` reads every value whole, so a long time
+trace, a fine map or many repetitions may not fit. `open` reads only what you ask for, in every
+language. The file itself is the same: any `.lbd` file can be opened either way.
 
 ## Reading part of a file: `open`
 
 `open` reads the file's structure at once (axes, metadata, the saved view, each value's shape)
-and leaves the value data in the file. Each value's `data` is an **on-disk array**: its size and
+and leaves the value data in the file. Each value's `data` is an *on-disk array*: its size and
 type are known without reading, and indexing it reads only that part.
 
 === "Python"
@@ -18,25 +18,29 @@ type are known without reading, and indexing it reads only that part.
     import lbd
 
     with lbd.open("big.lbd") as d:
-        s21 = d.values["S21"]
-        print(s21.data.shape)                # nothing read yet
-        row = s21.data[3]                    # power number 3, every frequency: one read
-        part = s21.data[:, 100:200]          # a block
+        signal = d.values["signal"]
+        print(signal.data.shape)             # nothing read yet
+        row = signal.data[3]                 # voltage number 3, every frequency: one read
+        part = signal.data[:, 100:200]       # a block
         print(np.abs(row).max(), part.shape)
     # the file is closed here; `row` and `part` are ordinary numpy arrays
     ```
+
+    Reading it all: `np.asarray(signal.data)`.
 
 === "MATLAB"
 
     ```matlab
     d = lbd.open("big.lbd");
-    s21 = d.Values.S21.Data;                 % an lbd.OnDisk: nothing read yet
-    disp(size(s21))
-    row = s21(4, :);                         % power number 4, every frequency
-    part = s21(:, 101:200);                  % a block
+    signal = d.Values.signal.Data;           % an lbd.OnDisk: nothing read yet
+    disp(size(signal))
+    row = signal(4, :);                      % voltage number 4, every frequency
+    part = signal(:, 101:200);               % a block
     d.close();
     disp(max(abs(row)))
     ```
+
+    Reading it all: `signal.read()` or `signal(:, :)`.
 
 === "Julia"
 
@@ -44,30 +48,32 @@ type are known without reading, and indexing it reads only that part.
     using LBD
 
     LBD.open("big.lbd") do d
-        s21 = d["S21"].data                  # an LBD.OnDisk (an AbstractArray): nothing read yet
-        println(size(s21))
-        row = s21[4, :]                      # power number 4, every frequency
-        part = s21[:, 101:200]               # a block
+        signal = d["signal"].data            # an LBD.OnDisk (an AbstractArray): nothing read yet
+        println(size(signal))
+        row = signal[4, :]                   # voltage number 4, every frequency
+        part = signal[:, 101:200]            # a block
         println(maximum(abs.(row)))
     end
     ```
 
+    Reading it all: `collect(signal)`. Without the do-block, `close(d)` closes the file.
+
 - Read what you need in one piece (a row, a block) rather than point by point: each indexing is
   one read from the file.
-- Reading it all is still possible: `np.asarray(v.data)` (Python), `Data.read()` or `Data(:, :)`
-  (MATLAB), `collect(v.data)` (Julia).
-- `rows`, `coords` and `to_dense` of [variable sweeps](concepts.md) work the same on an opened
-  file and read only what they need (`rows` one row at a time).
+- `rows`, `coords` and `to_dense` of [variable sweeps](concepts.md#variable-sweeps-axis-groups)
+  work the same on an opened file and read only what they need (`rows` one row at a time).
 - After closing, what you read stays usable; reading more says the file is closed.
-- A file **being written** (`.lbd.writing`, see [Writing while measuring](writing-while-measuring.md))
-  can be opened too: you see it as it was when you opened it, and the measurement goes on.
+- A file *being written* (`.lbd.writing`, see [Writing while measuring](writing-while-measuring.md))
+  can be opened too, read only: you see it as it was when you opened it, and the measurement goes
+  on.
 
 ## Changing an opened file: `mode="r+"`
 
-By default an opened file is read only. With `mode="r+"` (MATLAB: `Mode="r+"`) you can change it
-without loading it:
+By default an opened file is read only: `write` and `save` are refused. With `mode="r+"`
+(MATLAB: `Mode="r+"`) you can change it without loading it:
 
-- `write` puts new numbers at points that exist (the file doesn't grow: no new points or axes);
+- `write` puts new numbers at points that exist (the file doesn't grow: no new points or axes;
+  for those, `load` it, or write it with a Writer);
 - `save()` with no file name writes the title, description, metadata and saved view into the
   file itself (the data is already there);
 - `save("other.lbd")` copies the file piece by piece, never holding a whole value.
@@ -80,7 +86,7 @@ without loading it:
 
     f = lbd.info("big.lbd").axes["freq"].data
     with lbd.open("big.lbd", mode="r+") as d:
-        d.write(power=0, S21=np.zeros(len(f)))     # replace the first trace, in place
+        d.write(voltage=0, signal=np.zeros(len(f)))   # replace the first trace, in place
         d.meta["checked_by"] = "Ana"
         d.save()                                   # metadata written into big.lbd
         d.save("big_copy.lbd")                     # a copy, piece by piece
@@ -90,7 +96,7 @@ without loading it:
 
     ```matlab
     d = lbd.open("big.lbd", Mode="r+");
-    d.write(power=1, S21=zeros(1, numel(d.Axes.freq.Data)));   % replace the first trace, in place
+    d.write(voltage=1, signal=zeros(1, numel(d.Axes.freq.Data)));   % replace the first trace, in place
     d.Meta.checked_by = "Ana";
     d.save();                                      % metadata written into big.lbd
     d.save("big_copy.lbd");                        % a copy, piece by piece
@@ -103,29 +109,34 @@ without loading it:
     using LBD
 
     LBD.open("big.lbd"; mode="r+") do d
-        write!(d; power=1, S21=zeros(length(d.axes["freq"].data)))   # replace the first trace, in place
+        write!(d; voltage=1, signal=zeros(length(d.axes["freq"].data)))   # replace the first trace, in place
         d.meta["checked_by"] = "Ana"
         LBD.save(d)                                # metadata written into big.lbd
         LBD.save("big_copy.lbd", d)                # a copy, piece by piece
     end
     ```
 
+A program killed while it changes a file in place can leave HDF5's "open for writing" mark in
+it: see [repairing it](writing-while-measuring.md#a-finished-file-that-hdf5-still-marks-as-open).
+
 ## Large files in LBD Viewer
 
-The viewer decides by itself, by the memory the computer has free **now**:
+The viewer decides by itself, by the memory the computer has free *now*:
 
-- **A value that fits** is read whole, as for any file. A value of less than 64 MB is always
+- *A value that fits* is read whole, as for any file. A value of less than 64 MB is always
   read whole, however little memory is free, so ordinary files open on a busy computer too.
-- **A bigger value** is read by part: only the map or the curves on screen. Parts already read
+- *A bigger value* is read by part: only the map or the curves on screen. Parts already read
   are kept while memory is free (moving a slider back is instant) and the next slider positions
   are read ahead; when other programs need the memory, the oldest parts are dropped.
-- **A single map or set of curves that doesn't fit at all** is *summarised* when it is opened:
+- *A single map or set of curves that doesn't fit at all* is *summarised* when it is opened:
   the viewer reads the file part by part and writes, for blocks of cells or points, their
   highest, lowest and mean value into a temporary file in LBD's data folder (it can't stay in
   memory: the data is larger than memory). Zooming in reads only the part of the file in view,
   so you always see the stored numbers when you are close enough.
 
-**Prepared each time it opens; nothing is kept.** Reading a whole large file takes a while (about
+### Prepared each time it opens; nothing is kept
+
+Reading a whole large file takes a while (about
 as long as copying it), so while it is prepared the plot says why, how far it is and the time
 left, e.g. *"This file is larger than the memory LBD may use (12 GB, 8 GB free): preparing it for
 drawing … 45 % · about 1 min left"*, with **Cancel** (the plot then says it was not drawn, with
@@ -148,7 +159,9 @@ What works on summarised data:
 | A variable sweep as curves with one step far longer than the others | refused before reading (the curves would be a grid of every step × the longest, mostly empty): shown as a Heat map instead |
 | Anything that runs out of memory | a message with how much is free and what to do, never a crash |
 
-**Reading something whole that may not fit.** Axes are always read whole, and so is a
+### Reading something whole that may not fit
+
+Axes are always read whole, and so is a
 summarised value for the cases above. Before reading, the viewer works out how much memory it
 needs (the number of stored numbers × their size) and:
 
@@ -180,3 +193,7 @@ computer's memory), the viewer says so once, with how much is free: close other 
 open the file again to see every cell.
 
 A data file is never changed by viewing it, summarised or not.
+
+## Next
+
+[Data types](../programs/data-types.md): which types each language stores, and how they come back.

@@ -13,10 +13,10 @@ import lbd.plot as lp     # figures (pip install "lbd[plot]")
 
 | I want to… | Use | Example |
 |---|---|---|
-| save a measurement | [`Dataset`][lbd.Dataset], [`add_axis`][lbd.Dataset.add_axis], [`add_value`][lbd.Dataset.add_value], [`save`][lbd.Dataset.save] | [Building a dataset](files.md#building-a-dataset) |
+| save a measurement | [`Dataset`][lbd.Dataset], [`add_axis`][lbd.Dataset.add_axis], [`add_value`][lbd.Dataset.add_value], [`save`][lbd.Dataset.save] | [Building a dataset](../programs/save-and-read.md#building-a-dataset) |
 | read a file | [`lbd.load`][lbd.load] | `d = lbd.load("sweep.lbd")` |
 | read only some values of a big file | [`lbd.load`][lbd.load] with `values=` | `lbd.load("big.lbd", values="S21")` |
-| list or check many files quickly | [`lbd.info`][lbd.info] | [Reading](files.md#reading) |
+| list or check many files quickly | [`lbd.info`][lbd.info] | [Reading](../programs/save-and-read.md#reading) |
 | give files a default plot without rewriting them | [`lbd.set_plot`][lbd.set_plot] | `lbd.set_plot(p, spec={"kind": "heatmap"})` |
 | know which version is installed | [`lbd.version`][lbd.version] | `lbd.version()` |
 

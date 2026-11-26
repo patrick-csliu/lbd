@@ -300,7 +300,7 @@ stays usable. `mode="r+"`: `write!` puts data into the file at points that exist
 `LBD.save(other, d)` copies it piece by piece.
 
 ```julia
-LBD.open("big.lbd") do d
+LBD.open("sweep.lbd") do d
     row = d["S21"].data[4, :]
 end
 ```

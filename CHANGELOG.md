@@ -81,6 +81,12 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   settings lists the Histogram and each plot type's options in a table of its own, with its
   annotation rules under headings; Style examples moved into the Style gallery (its old address
   still opens).
+- **Docs: one guide for your programs, with a tab per language.** *Save and read a file*, *Change
+  a file*, *Labels in the file*, *Data types* and *Recipes* replace the Python files page: every
+  example has a Python, a MATLAB and a Julia tab, and choosing a language once shows it on every
+  page. Concepts is the one place for the id and the metadata rules (refused when set, 64 KB per
+  entry); Writing while measuring for the Writer's refusals, `mode="w"`, the finish, Recover and
+  Repair. The examples use general names (a signal over voltage and frequency).
 
 **Explore fixes** (plan 26)
 
