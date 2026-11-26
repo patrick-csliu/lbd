@@ -71,11 +71,9 @@ ACTIONS = [(4, select_a_file), (4, search), (2, sort_by_a_column), (3, filter_by
            (2, walk_the_list_by_keys), (1, rows_or_pictures), (1, hide_or_show_the_sidebar)]
 
 
-# Every fixture file but R22 until F-1302 is fixed: R22 (its metadata has a group with an entry
-# named "array") can break the selected file's panel, so a seed that reaches it fails, and whether
-# it does depends on timing (seed 2 always did, seed 4 once). The case runs on its own below
-# (test_library_with_R22); when that test passes, add R22 back here.
-FILES = [fid for fid in fixtures.FILES if fid != "R22"]
+# Every fixture file (R22 is back since F-1302 was fixed in plan 26; its case still runs on its
+# own below, test_library_with_R22).
+FILES = list(fixtures.FILES)
 
 
 @pytest.mark.parametrize("seed", seeds([1, 2, 3, 4, 5]))
@@ -88,7 +86,6 @@ def test_library(seed, viewer, new_page, request):
     walk.run(ACTIONS)
 
 
-@pytest.mark.xfail(strict=True, reason="F-1302, plan 26")
 def test_library_with_R22(viewer, new_page, request):
     """Seed 2 with every fixture file, up to the step where it met R22 (11 steps; it did so in
     every run): a search, the list sorted by name, End. The selected file's panel takes R22's group

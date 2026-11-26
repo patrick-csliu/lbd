@@ -11,8 +11,8 @@ from random_walk import Walk, change_a_control, click_a_button, seeds, steps, ty
 
 pytestmark = pytest.mark.slow
 
-# R14 is left out until F-1406 is fixed (test_figure_changes_a_file_with_ticks_in_the_list_form)
-FILES = ["R01", "R04", "R06", "R08", "R10", "R11", "R24", "poison-curve"]
+# R14 is back since F-1406 was fixed in plan 26 (test_figure_changes_a_file_with_ticks_in_the_list_form)
+FILES = ["R01", "R04", "R06", "R08", "R10", "R11", "R14", "R24", "poison-curve"]
 CONTROLS = "main:not([hidden]) .tab-body:not([hidden]) .figure-controls"
 
 
@@ -95,7 +95,6 @@ def test_figure(seed, viewer, new_page, request):
     walk.run(ACTIONS)
 
 
-@pytest.mark.xfail(strict=True, reason="F-1406, plan 26")
 def test_figure_changes_a_file_with_ticks_in_the_list_form(viewer, new_page):
     """The oracles of every step, on the step seed 1 met: R14 (saved ticks in the documented list
     form, `"x": [1, 100, …]`) opened and any setting changed: the page goes blank with "p.at.map is

@@ -257,9 +257,9 @@ mark is removed in that commit. A problem the oracles found that isn't filed yet
 "new, not yet filed". Nothing is skipped. In the random runs a seed's mark would only be right if
 the seed always reached the problem, and timing can change that. So a file that meets a known
 problem is left out of that page's runs, and the case runs on its own as a strict xfail
-(`test_library_with_R22`: F-1302; `test_figure_changes_a_file_with_ticks_in_the_list_form`:
-F-1406). When it passes, the file goes back into the runs (`seeds(…, failing={seed: "F-xxxx"})`
-marks a seed that always fails).
+(as `test_library_with_R22` and `test_figure_changes_a_file_with_ticks_in_the_list_form` did
+until plan 26 fixed F-1302 and F-1406; both still run, as plain tests). When it passes, the file
+goes back into the runs (`seeds(…, failing={seed: "F-xxxx"})` marks a seed that always fails).
 
 **Adding an oracle:**
 1. Name the rule it guards (the docs, rule 1–6 of the project, or a check-2 class).
