@@ -488,7 +488,12 @@ to `permutedims` yourself.
 | `AbstractDict`, `NamedTuple` | sub-group | `OrderedDict{String,Any}` |
 | `BigFloat` | Float64 | `Float64` |
 | `BigInt`, `Rational`, `Irrational` (`π`) | refused ("can't store value of type BigInt in meta"): convert it first, e.g. `Float64(x)` or `string(x)` | — |
-| `nothing`, `missing` | refused at `save` | — |
+| `nothing`, `missing` | refused when set | — |
+
+**Metadata that can't be stored is refused when it is set** (`d.meta = Dict("x" => nothing)`
+throws `LBDError` at once). What got in by hand afterwards (`d.meta["x"] = nothing`, into the
+Dict itself) is left out at the save with a warning, and its text is kept in the file's
+`/extra/not_saved` ([If a save goes wrong](#if-a-save-goes-wrong)).
 
 **One entry holds at most 64 KB** (about 8 000 numbers; [spec §1.4](format.md#14-meta-meta)): a
 larger one is refused by `d.meta = ...` and `w.meta = ...`, with "metadata 'big_array' is 800 KB;

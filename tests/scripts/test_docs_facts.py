@@ -65,3 +65,14 @@ def test_follow_the_data_help_says_a_double_click_turns_it_on():
         text = _code(path)
         assert not re.search(r"Reset view on\b", text), f"{path}: Reset view alone doesn't turn Follow the data on"
     assert "a double-click on Reset view turns it on" in _code("viewer/web/src/ExploreSettings.tsx")
+
+
+def test_metadata_that_cant_be_stored_is_refused_when_set():
+    """F-1103: every language checks metadata when it is set (Python's meta dict, MATLAB's
+    set.Meta, Julia's setproperty!), so no page's type table says "refused at save"."""
+    assert "lbd_check_meta(v" in _code("languages/matlab/+lbd/Dataset.m")
+    assert "check_meta(x" in _code("languages/julia/src/LBD.jl")
+    for page in ("python/files.md", "matlab.md", "julia.md"):
+        text = (DOCS / page).read_text(encoding="utf-8")
+        assert "refused at `save`" not in text, f"{page}: metadata is refused when set"
+        assert "**Metadata that can't be stored is refused when it is set**" in text, page

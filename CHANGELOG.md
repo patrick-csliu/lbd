@@ -919,6 +919,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   (F-1101).
 - **Settings → Explore → When the data changes** says that a double-click on Reset view turns
   Follow the data on; it said Reset view did, which only shows everything (F-1102).
+- **Metadata that can't be stored is refused when it is set**, in every language, and the
+  Python, MATLAB and Julia pages now say so in the same words; their type tables said "refused at
+  save". What got in by hand afterwards (Python, Julia) is left out at the save with a warning
+  and kept as text in `/extra/not_saved` (F-1103).
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

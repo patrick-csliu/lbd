@@ -495,7 +495,12 @@ See [Versions and compatibility](../getting-started/concepts.md#versions-and-com
 | list/tuple/array of numbers | array (any number of dimensions) | `numpy.ndarray` |
 | list of `str` | text array | `list[str]` |
 | `dict` | sub-group | `dict` |
-| `None` | refused at `save` | — |
+| `None` | refused when set | — |
+
+**Metadata that can't be stored is refused when it is set** (`d.meta["x"] = None` raises
+`LBDError` at once). What got in by hand afterwards (a `None` appended to a list in `d.meta`) is
+left out at the save with an `LBDWarning`, and its text is kept in the file's `/extra/not_saved`
+([If a save goes wrong](#if-a-save-goes-wrong)).
 
 **One entry holds at most 64 KB** (about 8 000 numbers; [spec §1.4](../format.md#14-meta-meta)): a
 larger one is refused when it is set, with "metadata 'big_array' is 800 KB; metadata holds at

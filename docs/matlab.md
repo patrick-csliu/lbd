@@ -526,7 +526,11 @@ arrives as a column vector.
 | matrices, N-D arrays | array (logical order kept) | same size |
 | `datetime` | ISO-8601 text | string |
 | nested struct | sub-group | struct |
-| `[]`, struct arrays, cells, objects | refused at `save` | — |
+| `[]`, struct arrays, cells, objects | refused when set | — |
+
+**Metadata that can't be stored is refused when it is set** (`d.Meta.x = {1, "a"}`, a cell, errors with
+`lbd:invalid` at once). Every change to `Meta`, also to one field, is checked, so nothing gets
+in by hand; `d.check()` lists what a save would refuse.
 
 **One entry holds at most 64 KB** (about 8 000 numbers; [spec §1.4](format.md#14-meta-meta)): a
 larger one is refused when it is set, with "metadata 'big_array' is 800 KB; metadata holds at
