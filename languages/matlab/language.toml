@@ -16,6 +16,11 @@ pattern = "'package',\\s*\"([^\"]+)\""
 file = "+lbd/version.m"
 pattern = "'lbd_version',\\s*\"([^\"]+)\""
 
+# The docs pages of this language: its Reference (relative to docs/; "x/" is a folder).
+# scripts/check_docs.py checks every public name of the module against them.
+[docs]
+pages = ["reference/matlab.md"]
+
 # MATLAB reads paths from environment variables (LBD_*), so no path is quoted inside MATLAB code.
 [test]
 requires = "matlab"

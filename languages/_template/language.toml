@@ -20,6 +20,11 @@ pattern = 'version\s*=\s*"([^"]+)"'
 file = "VERSION_FILE"
 pattern = 'format_version\s*=\s*"([^"]+)"'
 
+# The docs pages of this language: its Reference, docs/reference/<id>.md (relative to docs/;
+# "x/" is a folder). scripts/check_docs.py checks every public name of the module against them.
+[docs]
+pages = ["reference/mylang.md"]
+
 # Unit tests, run with this folder as working directory.
 # Placeholders: {python} {repo} {lang_dir}; the same values are in env vars LBD_PYTHON,
 # LBD_REPO, LBD_LANG_DIR. `requires`: program that must be on PATH, else the suite is skipped.

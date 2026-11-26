@@ -4,7 +4,13 @@ pages:
   python/files.html: programs/save-and-read.html
   matlab.html: reference/matlab.html
   julia.html: reference/julia.html
+  python/which-function.html: programs/which-function.html
 anchors:
+  # python/which-function.html#… arrives here with its anchor
+  programs/which-function.html#save-and-read-data: programs/which-function.html#files
+  programs/which-function.html#plot-data-like-the-viewer: programs/which-function.html#figures-from-python-lbdplot
+  programs/which-function.html#make-my-own-figures-match: programs/which-function.html#figures-from-python-lbdplot
+  programs/which-function.html#work-with-styles: programs/which-function.html#figures-from-python-lbdplot
   # julia.html#… arrives on the Reference with its anchor (#labels lands on the Labels struct)
   reference/julia.html#quick-example: programs/save-and-read.html#quick-example
   reference/julia.html#variable-sweeps-add_group: reference/julia.html#add_group

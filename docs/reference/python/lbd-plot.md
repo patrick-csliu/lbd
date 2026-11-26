@@ -9,10 +9,10 @@ search:
 import lbd.plot as lp        # needs: pip install "lbd[plot]"
 ```
 
-This reference is generated from the code. For a guided introduction, see
-[Plotting with lbd.plot](../../python/plotting.md); to find the right function for a task, see
-[Which function do I need?](../../python/which-function.md). The style settings are listed in
-[Style settings](../../styles/settings.md).
+Every public name of `lbd.plot`, generated from the code. For a guided introduction, see
+[Plotting from your code (Python)](../../python/plotting.md); to find the right function for a
+task, see [Which function do I need?](../../programs/which-function.md#figures-from-python-lbdplot).
+The style settings are listed in [Style settings](../../styles/settings.md).
 
 ## Choose a style
 
@@ -127,7 +127,15 @@ For figures you draw with matplotlib yourself.
 ::: lbd.plot.Table
     options:
       heading_level: 3
-      members: [to_csv, estimate, columns]
+      members: [to_csv, estimate, columns, header_lines, check_matrix, ragged]
+
+::: lbd.plot.Column
+    options:
+      heading_level: 3
+
+::: lbd.plot.Group
+    options:
+      heading_level: 3
 
 ## Manage presets
 
@@ -162,6 +170,16 @@ style for a file. For plotting, pass the preset's name as `style=`.
 ::: lbd.plot.config_dir
     options:
       heading_level: 3
+
+## Constants
+
+| Name | What it is |
+|---|---|
+| `lp.KINDS` | The plot types `plot` draws: `"auto"`, `"curve"`, `"heatmap"`, `"matrix"`, `"bars"`, `"bars3d"`, `"histogram"`, `"scatter"` ([Plot settings](../../styles/plot-settings.md)). |
+| `lp.COMPLEX_MODES` | What `complex=` takes for complex data: `"abs"`, `"db"`, `"phase"`, `"phase_deg"`, `"phase_unwrap"`, `"phase_deg_unwrap"`, `"real"`, `"imag"`, `"iq"`. |
+| `lp.PREFIXES` | The unit prefixes `prefix` uses, by letter, with their power of ten (`"G": 9`, `"µ": -6`, …): [Unit prefixes](../../styles/scales-and-units.md#unit-prefixes). |
+| `lp.BUILTIN_PRESETS` | The presets LBD comes with, by name, with their description (`"default"`). |
+| `lp.STYLE_SUFFIX` | The ending of a style file, `".lbd.json"`. |
 
 ## Errors and warnings
 

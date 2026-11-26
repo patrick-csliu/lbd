@@ -140,9 +140,8 @@ categories don't fit the data.
 add_group!(d, name) -> Group
 ```
 
-Adds an [axis group](../getting-started/concepts.md#variable-sweeps-axis-groups) (format 2.0),
-for a sweep whose inner points depend on the outer ones. Add its axes next, outer to inner, with
-`add_axis!(d, name; group=...)`; `write!` adds their points by coordinate.
+Adds an [axis group](../getting-started/concepts.md#variable-sweeps-axis-groups); then
+`add_axis!(d, name; group=name)` for each of its axes, outer to inner.
 
 ## `write!`
 
@@ -152,18 +151,11 @@ write!(d; axis=position, ..., value=data, ..., parent=index)
 write!(d, Dict("if" => 3); signal=z)      # a name that can't be a keyword
 ```
 
-Puts data into values made by `add_value!` without data: a point, a trace, a whole map, or
-several values at once. A fixed axis takes an index (from 1) or one of its elements; a growing
-axis its new coordinate(s); a group's axis a coordinate (the same coordinates are the same
-point). A value takes data sized as its axes that weren't given (and its data point, always
-whole), in order. Writing again replaces. The rules:
-[What `write` takes](../getting-started/writing-while-measuring.md#what-write-takes).
-
-Returns the index (from 1) of the group's point at the deepest level given, to pass as `parent=`
-and write under that point without a lookup. Throws `LBDError` for a position out of range, data
-of the wrong size, complex data for a real value, `1.5` for an integer value, and, in a file
-opened with `LBD.open`, a point that doesn't exist yet. Warns when a new coordinate differs from
-one already there only by rounding.
+Fills values made by `add_value!` without data, by keyword per axis and per value; what each
+takes is in [What `write` takes](../getting-started/writing-while-measuring.md#what-write-takes).
+Returns the index of the group's point it wrote, for `parent=`. Throws `LBDError` for
+a write that doesn't fit (the message says why), also for a new point in a file opened with
+`LBD.open`; warns about a coordinate that differs from another only by rounding.
 
 ## `coords`, `rows`, `to_dense`
 
@@ -419,10 +411,9 @@ finishing"; `recover` makes it an `.lbd` file). The do-block calls it when the b
 writing_status(path) -> String
 ```
 
-`"measuring"` when the writer of a file being written holds it, `"stopped"` when it doesn't (it
-crashed, or the program ended before finishing). `path` is `name.lbd.writing` (or `name.lbd`,
-meaning its `.writing` file). Only programs on this computer are seen: a file measured on another
-computer and synced here is always `"stopped"`. Throws `LBDError` when there is no such file.
+Is the file being written (`name.lbd.writing`, or `name.lbd` for its `.writing` file) still
+measured on this computer? See [While it is written](../getting-started/writing-while-measuring.md#while-it-is-written).
+Throws `LBDError` when there is no such file.
 
 ## `recover`
 
@@ -485,5 +476,7 @@ LBD.changed_since(path, before)   # whether the file changed since `file_version
 ```
 
 A file changed when its size differs, or its time differs and so does its content (a program
-that only touched its time didn't change it). The other functions in the source (`uuid7`,
-`created_text`, the Writer's helpers) are internal.
+that only touched its time didn't change it). The other documented functions in the source are
+internal and may change: `uuid7`, `created_text`, and the Writer's helpers `on_network_share`,
+`cant_write`, `force_file`, `force_folder`, `measured_elsewhere`, `marked`, `marked_error`,
+`held_by` and `crash_point` (for the tests).

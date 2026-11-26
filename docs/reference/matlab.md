@@ -419,7 +419,8 @@ w.abort()
 
 Stops without finishing: what was written stays in the `.writing` file ("stopped before
 finishing"; `lbd.recover` makes it an `.lbd` file). Call it in your `catch`. A Writer cleared
-without `close` does the same, with the warning `lbd:notClosed`.
+without `close` does the same (its `delete`, which MATLAB calls), with the warning
+`lbd:notClosed`. `lbd.Dataset`'s `delete` only frees its copy of the file's unknown parts.
 
 ## `lbd.writingStatus`
 

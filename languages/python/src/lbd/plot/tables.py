@@ -45,6 +45,8 @@ class Column:
     unit: str = ""
 
     def heading(self) -> str:
+        """The column's heading in a CSV comment line: `name: label (unit)`, without the label
+        when it is the name and without a unit when there is none."""
         text = self.label or self.name
         if text != self.name:
             text = f"{self.name}: {text}"
@@ -147,6 +149,8 @@ class Table:
 
     @property
     def ragged(self) -> bool:
+        """True when the rows have x points of their own (a variable sweep's curves), so the
+        table can't be written as a matrix with one x row."""
         return isinstance(self.x, (list, tuple))
 
     def _traces(self) -> np.ndarray:

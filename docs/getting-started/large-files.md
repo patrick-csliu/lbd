@@ -70,7 +70,7 @@ type are known without reading, and indexing it reads only that part.
 ## Changing an opened file: `mode="r+"`
 
 By default an opened file is read only: `write` and `save` are refused. With `mode="r+"`
-(MATLAB: `Mode="r+"`) you can change it without loading it:
+(MATLAB: `Mode="r+"`; read and write, r+ as for any file) you can change it without loading it:
 
 - `write` puts new numbers at points that exist (the file doesn't grow: no new points or axes;
   for those, `load` it, or write it with a Writer);

@@ -20,6 +20,11 @@ pattern = '^const PACKAGE_VERSION\s*=\s*"([^"]+)"'
 file = "src/LBD.jl"
 pattern = '^const FORMAT_VERSION\s*=\s*"([^"]+)"'
 
+# The docs pages of this language: its Reference (relative to docs/; "x/" is a folder).
+# scripts/check_docs.py checks every public name of the module against them.
+[docs]
+pages = ["reference/julia.md"]
+
 [test]
 requires = "julia"
 command = ["julia", "--project=.", "--startup-file=no", "-e", "using Pkg; Pkg.instantiate(); Pkg.test()"]

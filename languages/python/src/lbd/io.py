@@ -3155,8 +3155,9 @@ class Meta(dict):
     stored (`None`, a list mixing text and numbers, an object) is refused at once, before
     measuring. A nested dict becomes a `Meta` too.
 
-    An entry over 64 KB (spec §1.4) read from a file, written by an older writer, is kept in
-    `_as_read`: while the item still holds that object, a save writes it back as it is."""
+    `as_read`: entries over 64 KB (spec §1.4) that a file written by an older writer holds, by
+    key. While the item still holds that object, a save writes it back as it is (a new value of
+    that size is refused); `Meta(d.meta)` keeps them, so `d.meta = dict(d.meta)` loses nothing."""
 
     def __init__(self, items: Any = (), where: str = "meta", as_read: Optional[Mapping[str, Any]] = None):
         super().__init__()
@@ -3183,6 +3184,8 @@ class Meta(dict):
             self[key] = value
 
     def setdefault(self, key: Any, default: Any = None) -> Any:
+        """As `dict.setdefault`, with the check of setting an item: a `default` that can't be
+        stored raises `LBDError` and isn't added."""
         if key not in self:
             self[key] = default
         return self[key]

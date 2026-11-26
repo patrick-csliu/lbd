@@ -21,8 +21,10 @@ REPO = Path(__file__).resolve().parents[1]
 LANGUAGES_DIR = REPO / "languages"
 
 TOP_KEYS = {"id", "name", "order", "requirements", "example", "check", "notes",
-            "version", "format_version", "test", "crosslang", "sdk", "install"}
+            "version", "format_version", "test", "crosslang", "sdk", "install", "docs"}
+DOCS_DIR = REPO / "docs"
 SECTION_KEYS = {
+    "docs": {"pages"},
     "test": {"requires", "command"},
     "crosslang": {"requires", "write", "check", "read_live", "write_heartbeat", "write_style",
                   "big_meta"},
@@ -198,6 +200,14 @@ def load(lang_dir: Path) -> Language:
                 fail(f"{what} step {j + 1} must be {{ label = \"...\", code = \"...\" }}")
     if data.get("example") and not (lang_dir / data["example"]).is_file():
         fail(f"example file '{data['example']}' not found")
+    if "docs" in data:
+        # The language's own docs pages (its Reference, ...), relative to docs/; "x/" is a folder.
+        # scripts/check_docs.py checks every public name of the module against them.
+        strings(data["docs"].get("pages"), "[docs].pages", nonempty=True)
+        for page in data["docs"]["pages"]:
+            found = (DOCS_DIR / page).is_dir() if page.endswith("/") else (DOCS_DIR / page).is_file()
+            if not found:
+                fail(f"[docs].pages: docs/{page} doesn't exist (a page ends in .md, a folder in /)")
     return Language(lang_dir, data)
 
 

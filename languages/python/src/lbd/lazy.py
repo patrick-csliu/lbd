@@ -90,6 +90,13 @@ class OnDisk:
 
     Index with integers, slices, `...`, a list or array of indices, or a boolean array per
     dimension, as numpy. `np.asarray(x)` reads it all.
+
+    Attributes
+    ----------
+    shape, dtype, ndim, size :
+        As numpy's, known without reading.
+    nbytes :
+        The bytes it takes in memory once read whole: what `np.asarray(x)` needs.
     """
 
     def __init__(self, source: _Source, where: str, shape: Tuple[int, ...], dtype: np.dtype, is_bool: bool):

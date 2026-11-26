@@ -1,24 +1,21 @@
-# Plotting with `lbd.plot`
+# Plotting from your code (Python)
 
-```python
-import lbd.plot as lp
-```
+Make figures in Python that look exactly like LBD Viewer's, with `lbd.plot` (`import lbd.plot as
+lp`): the same styles (presets from the viewer's Styles page, or `.lbd.json` style files) and the
+same drawing code. From another language, save the file and open it in LBD Viewer, or draw it
+from Python; it looks the same. There are two ways to use it:
 
-`lbd.plot` makes figures in Python that look exactly like LBD Viewer's. It uses the same styles
-(presets from the viewer's Styles page, or `.lbd.json` style files) and the same drawing code.
-There are two ways to use it:
-
-1. **Your own matplotlib figures, in the tool's style.** The viewer can't offer every figure
+1. *Your own matplotlib figures, in the tool's style.* The viewer can't offer every figure
    type, so you draw anything you like with matplotlib, and `lbd.plot` gives it the same size,
    fonts, frame, ticks, colours, line widths and resolution as every other figure.
-2. **The tool's plot types from Python**: curves, scatter plots, heat maps, matrices, bars and 3D bars of a `Dataset` in
-   memory (nothing needs to be saved first) or of an `.lbd` file.
+2. *The tool's plot types from Python*: curves, scatter plots, heat maps, matrices, bars and 3D
+   bars of a `Dataset` in memory (nothing needs to be saved first) or of an `.lbd` file.
 
 Install it with the plotting extra, `pip install "lbd[plot]"`, which adds matplotlib, pydantic
-and platformdirs ([Install → Python](../getting-started/install.md#python)). Every function is
+and platformdirs ([Language modules](../getting-started/language-modules.md)). Every function is
 listed in the [API reference](../reference/python/lbd-plot.md); to find the right one for a task,
-see [Which function do I need?](which-function.md). Complete scripts with their figures are in
-the [Examples](../examples/index.md).
+see [Which function do I need?](../programs/which-function.md#figures-from-python-lbdplot).
+Complete scripts with their figures are in the [Examples](../examples/index.md).
 
 ## Quick start
 
@@ -62,7 +59,7 @@ Every function takes a `style` argument, in any of these forms:
 | file path | `"figs/thesis.lbd.json"` | A [style file](../styles/files-and-export.md#style-files). Any path ending in `.json`, or any existing file, is read as a file. |
 | dict | `{"figure": {"width_mm": 120}}` | Settings merged over the built-in defaults (partial is fine). |
 | `Style` | `lp.load_style("thesis")` | A [style object](../reference/python/style.md). |
-| `None` | | The style saved in the file ([inside the data file](../styles/files-and-export.md#the-style-inside-a-data-file)), else the file's preset, else the **default preset**, as chosen on the viewer's Styles page. |
+| `None` | | The style saved in the file ([inside the data file](../styles/files-and-export.md#the-style-inside-a-data-file)), else the file's preset, else the *default preset*, as chosen on the viewer's Styles page. |
 
 Presets are stored where the viewer keeps them (`%APPDATA%\lbd\styles` on Windows,
 `~/.config/lbd/styles` on Linux), so a preset made in the viewer is available in Python at
@@ -186,7 +183,7 @@ others not drawn are fixed; `options` holds `equal` (the same scale both ways):
 fig = lp.plot(d, "scatter", "S21", complex="iq", color="none", all=["freq"], index={"power": 0})
 ```
 
-**Figures draw the stored numbers.** What computes new numbers from them is in LBD Viewer's
+*Figures draw the stored numbers.* What computes new numbers from them is in LBD Viewer's
 Explore only: histograms, a statistic per bar over All (`stat`) with its error bars (`errors`), a
 matrix's row sums (`row_sums`), and the histograms beside a scatter plot (`sides`). `lp.plot`
 refuses them with what to do, and a saved view that uses one is drawn without it (with a
@@ -231,7 +228,7 @@ fig = lp.plot("sweep.lbd", "curve", "S21", complex="db", series="none",
               ])
 ```
 
-A **variable sweep** of two levels (an axis group: say Frequency chosen per Power) is drawn as the
+A *variable sweep* of two levels (an axis group: say Frequency chosen per Power) is drawn as the
 viewer draws it: `lp.plot(d, "curve", "S21")` gives one curve per power against its own real
 frequencies (`x="freq"`, the default), `x="power"` one curve per position inside a step, and
 `x="freq_n"` (the position inside a step) the points numbered. A value with one number per power
@@ -297,8 +294,8 @@ print(cols["freq"][:3], cols["S21"][:3])
 | `xlim=`, `ylim=` | keep only this range (stored units: Hz, not GHz) |
 | `to_csv(layout=)` | `"rows"` or `"matrix"`; `rows_are="x"` turns the matrix the other way |
 
-Numbers are always in the units stored in the file (Hz, not GHz: nothing rounded); the header
-names each column's unit. (`units=` was removed in LBD 2.0.)
+Numbers are in the units stored in the file, as LBD Viewer's
+[Save as CSV](../viewer/data-out.md) writes them. (`units=` was removed in LBD 2.0.)
 
 The file starts with comment lines (`#`): the column names, where the numbers come from (file,
 the file's `id` and the `parent_id` it was made from, complex mode, fixed parameters, what the
@@ -310,7 +307,7 @@ like µ and ° are in the comments. `t.estimate()` says how big the file will be
 ### The whole file as CSV
 
 A file can hold values on different axes, for example `u(A)`, `v(A, B)` and `t(C)`. A table holds
-one **group**, the values on the same axes (mixed, most of its cells would be empty).
+one *group*, the values on the same axes (mixed, most of its cells would be empty).
 [`lp.groups`][lbd.plot.groups] lists them; `lp.table(..., group=)` makes a group's table, as
 stored, for any number of axes: a column per axis, then per value, a row per data point. A
 complex value is two columns (`S21_re`, `S21_im`), a data point of several numbers a column each,

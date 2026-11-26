@@ -80,21 +80,24 @@ Folders whose names start with `_` (like `languages/_template/`) are ignored.
    uv run python scripts/test_all.py           # its unit tests and the N x N cross-language matrix
    ```
 
-   Add an extractor for its public names to `EXTRACTORS` in `scripts/check_docs.py`, and name its
-   two docs pages in the manifest's `[docs] pages`.
-8. **Document the API** in `docs/<id>.md`, following the MATLAB and Julia pages. Add it to
-   the navigation in `mkdocs.yml`.
-9. **Add it to the lists of supported languages.** General text (the README's introduction, the
-   home page, How LBD works, the Quick start, the viewer pages, the format specification)
-   never names the languages: it says "every supported language" and links to the list. So
-   only these places name them:
-    - `docs/getting-started/install.md`: the sentence listing the modules, and a section with
-      the install steps;
-    - `README.md`: the *Language modules* feature line, the install table and *Requirements*;
-    - `docs/index.md`: a link in the *Other languages* card;
-    - the Quick start and other pages with code tabs, if you add a tab for it.
-
-    The viewer's Language modules page needs nothing: it is built from `language.toml`.
+   Add an extractor for its public names to `EXTRACTORS` in `scripts/check_docs.py`.
+8. **Write its Reference**, `docs/reference/<id>.md`: one heading per public function, with
+   its arguments, errors and warnings, as `reference/matlab.md` and `reference/julia.md` do.
+   Name it in the manifest's `[docs] pages` and add it to the navigation in `mkdocs.yml`
+   (*Your programs → Reference*). The docs check (`scripts/check_docs.py`) then checks every
+   public name of the module against it.
+9. **Add its tabs to the guide.** Every code block under *Your programs* (`docs/programs/`,
+   Concepts, Writing while measuring, Large files) and on the Quick start has a tab per
+   language, in the manifests' order: `=== "<name>"`, then the block indented by four spaces.
+   A call the language lacks gets one line in its tab saying so and what to do instead. Each
+   block is run by `scripts/check_doc_examples.py`, which needs a runner for the language
+   (`scripts/doc_examples/`). *Which function do I need?* (`docs/programs/which-function.md`)
+   and *Data types* get a column or tab for it.
+10. **Language-neutral text stays as it is.** General text (the README's introduction, the home
+    page, How LBD works, the viewer pages, the format specification) never names the
+    languages: it says "from any programming language". Only the README's install table and
+    *Requirements* name them. The viewer's Language modules page needs nothing: it is built
+    from `language.toml`.
 
 ## `language.toml` reference
 
@@ -123,6 +126,16 @@ pattern = '^FORMAT_VERSION\s*=\s*"([^"]+)"'
 `scripts/check_versions.py` requires:
 - every `[[version]]` to equal the viewer's version;
 - every `[format_version]` to equal the version in the spec.
+
+### `[docs]`
+
+```toml
+[docs]
+pages = ["reference/julia.md"]   # the language's own docs pages, relative to docs/; "x/" is a folder
+```
+
+Every page must exist (`scripts/languages.py` says which doesn't). The docs check looks for
+each public name of the module on these pages.
 
 ### `[test]`, `[crosslang]`, `[sdk]`
 

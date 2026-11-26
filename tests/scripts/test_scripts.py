@@ -109,6 +109,9 @@ def test_missing_tool(languages, tmp_path, monkeypatch):
     (lambda t: t.replace('example = "ex.txt"', 'example = "gone.txt"'), "not found"),
     (lambda t: t.replace("[sdk]\ncopy", "[sdk]\nfallback_copy = 3\ncopy"), r"\[sdk\].fallback_copy"),
     (lambda t: t.replace("[crosslang]", "crosslang = 1\n[x]"), "must be a table|unknown keys"),
+    (lambda t: t + '\n[docs]\npages = ["reference/nowhere.md"]\n', r"docs/reference/nowhere.md doesn't exist"),
+    (lambda t: t + '\n[docs]\npages = "reference/matlab.md"\n', r"\[docs\].pages must be"),
+    (lambda t: t + '\n[docs]\nfiles = ["x"]\n', r"\[docs\] has unknown keys"),
 ])
 def test_manifest_errors(languages, tmp_path, change, match):
     text = change(GOOD.format(id="demo"))
@@ -129,6 +132,8 @@ def test_manifest_missing_and_invalid_toml(languages, tmp_path):
 def test_real_manifests_are_valid(languages):
     ids = [lang.id for lang in languages.discover()]
     assert ids == ["python", "matlab", "julia"]
+    # each language names its docs pages (its Reference), which exist (checked by load)
+    assert all(lang.section("docs").get("pages") for lang in languages.discover())
 
 
 # ---- check_versions.py ---------------------------------------------------------------------------
