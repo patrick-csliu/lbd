@@ -724,7 +724,7 @@ of your language.
 === "Julia"
 
     `LBDError` for what LBD refuses, `LBDVersionError` for a newer file; warnings are logged
-    (`@warn`). See the [Reference](../reference/julia.md).
+    (`@warn`). See [Errors](../reference/julia.md#errors).
 
 ## Next
 

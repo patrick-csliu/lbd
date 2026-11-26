@@ -3,7 +3,22 @@
 pages:
   python/files.html: programs/save-and-read.html
   matlab.html: reference/matlab.html
+  julia.html: reference/julia.html
 anchors:
+  # julia.html#… arrives on the Reference with its anchor (#labels lands on the Labels struct)
+  reference/julia.html#quick-example: programs/save-and-read.html#quick-example
+  reference/julia.html#variable-sweeps-add_group: reference/julia.html#add_group
+  reference/julia.html#set_style-the-style-saved-with-the-data: reference/julia.html#set_style
+  reference/julia.html#writing-while-measuring-replacing-a-file-recovering: getting-started/writing-while-measuring.html#measuring-again-under-the-same-name
+  reference/julia.html#if-a-save-goes-wrong: programs/save-and-read.html#if-a-save-goes-wrong
+  reference/julia.html#axis-and-value: reference/julia.html#axis-value-group
+  reference/julia.html#type-conversion: programs/data-types.html
+  reference/julia.html#values: programs/data-types.html#values
+  reference/julia.html#meta-values: programs/data-types.html#metadata
+  reference/julia.html#recipes: programs/recipes.html
+  reference/julia.html#add-metadata-to-an-existing-file: programs/change-a-file.html#load-change-save
+  reference/julia.html#save-the-default-plot-and-style: programs/change-a-file.html#the-saved-view-plot-settings-and-style
+  reference/julia.html#loop-over-measurements: programs/recipes.html#write-many-files-in-a-loop
   # matlab.html#… arrives on the Reference with its anchor; the function headings kept their ids
   reference/matlab.html#quick-example: programs/save-and-read.html#quick-example
   reference/matlab.html#variable-sweeps-addgroup: reference/matlab.html#addgroup

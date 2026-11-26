@@ -572,7 +572,7 @@ them:
 - The rules for files being written are in the [file format](../format.md#7-files-being-written).
 - Every Writer call, argument and error is in the Reference of your language (Python:
   [`lbd.Writer`][lbd.Writer]; [MATLAB](../reference/matlab.md#lbdwriter);
-  [Julia](../reference/julia.md)).
+  [Julia](../reference/julia.md#lbdwriter)).
 
 ## Next
 

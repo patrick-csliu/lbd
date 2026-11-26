@@ -92,6 +92,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   `lbd.recover`, `lbd.writingStatus`, the label functions, `check`, `coords`, `rows`, `toDense`,
   and every error and warning identifier. It replaces the MATLAB page, whose guide parts are in
   the tabbed guide.
+- **Docs: a complete Julia reference**, one heading per function: `LBD.Writer` (`start!`,
+  `write!`, `flush`, `close`, `abort!`, the do-block), `LBD.OnDisk`, `LBD.open`, `LBD.check`,
+  `Group`, `add_group!`, `new_id!`, `coords`, `rows`, `to_dense`, `Labels`, `add_tags!`,
+  `set_style!`, `file_version` and `changed_since`. It replaces the Julia page.
 
 **Explore fixes** (plan 26)
 

@@ -16,4 +16,4 @@ d["S21"].data
 ```
 
 Install with `using Pkg; Pkg.develop(path="<this folder>")`. Full API reference:
-`docs/julia.md` in the LBD repository (also under **Help** in LBD Viewer).
+`docs/reference/julia.md` in the LBD repository (also under **Help** in LBD Viewer).
