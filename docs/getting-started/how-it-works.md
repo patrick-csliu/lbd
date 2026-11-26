@@ -92,7 +92,7 @@ The figure
   value in every heat map.
 - Change the look once: edit the preset, for example a larger font for slides. New figures use
   it, and the Styles page offers to bring the files saved with it up to date (**Choose files…**,
-  then **Update N files**). No plotting scripts to rerun.
+  then update them). No plotting scripts to rerun.
 - One look everywhere: your own matplotlib figures can use the same style
   ([Consistent figures in your own code](../styles/consistent-figures.md)).
 - Ready for print: figures export at their real size with fonts embedded. The built-in `default`

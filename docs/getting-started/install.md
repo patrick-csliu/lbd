@@ -68,9 +68,9 @@ To build the viewer yourself from the source, see [Build LBD yourself](../develo
 
 1. Run `LBD-Viewer-<version>-windows-x64-setup.exe`. No administrator rights are needed; it
    installs for your user only.
-2. Choose the shortcuts: **Add LBD Viewer to the Start menu** (ticked by default) and **Create a
-   desktop shortcut** (not ticked). An upgrade remembers your choice.
-3. Optionally tick **Open LBD Viewer now** at the end.
+2. Choose the shortcuts: *Add LBD Viewer to the Start menu* (ticked by default) and *Create a
+   desktop shortcut* (not ticked). An upgrade remembers your choice.
+3. Optionally tick *Open LBD Viewer now* at the end.
 
 The installer puts the viewer in `%LOCALAPPDATA%\Programs\LBDViewer`, adds the shortcuts you
 chose, makes double-clicking `.lbd` files open the viewer, and puts the language modules in
@@ -79,7 +79,7 @@ chose, makes double-clicking `.lbd` files open the viewer, and puts the language
 | Task | How |
 |---|---|
 | Upgrade | Run the installer of the new version; it replaces the old one. A running viewer is first asked to stop (labels still waiting are written into their files), and stopped by force only if it hasn't ended after 10 seconds. An older installer refuses ([Going back](updates.md#going-back-to-an-older-version)). |
-| Uninstall | Windows Settings → Apps → **LBD Viewer** → Uninstall. It removes the program and the `.lbd` file association, and asks whether to keep your presets and settings (including the list of folders) in `%APPDATA%\lbd`: **Yes** (the default) keeps them, **No** moves them to the Recycle Bin. |
+| Uninstall | Windows Settings → Apps → *LBD Viewer* → Uninstall. It removes the program and the `.lbd` file association, and asks whether to keep your presets and settings (including the list of folders) in `%APPDATA%\lbd`: *Yes* (the default) keeps them, *No* moves them to the Recycle Bin. |
 
 Requirements: 64-bit Windows 10 or 11.
 
@@ -94,8 +94,8 @@ Requirements: 64-bit Windows 10 or 11.
    cd lbd-viewer-<version>-linux-x86_64 && ./install.sh
    ```
 
-`install.sh` asks two questions: **Show LBD Viewer in the applications menu? [Y/n]** and **Add a
-shortcut to the desktop? [y/N]** (Enter takes the capital letter). Run without a terminal (in a
+`install.sh` asks two questions: *Show LBD Viewer in the applications menu? [Y/n]* and *Add a
+shortcut to the desktop? [y/N]* (Enter takes the capital letter). Run without a terminal (in a
 script), it takes the defaults. Then it:
 
 - puts the viewer in `~/.local/share/lbd-viewer`, and the language modules in its `sdk` folder;
@@ -132,14 +132,14 @@ include.
 
 ## LBD Viewer on macOS
 
-1. Download the disk image for your Mac from the release on GitHub. Apple menu → **About This
-   Mac**: "Chip: Apple M…" needs `LBD-Viewer-<version>-macos-arm64.dmg`, "Processor: Intel" needs
+1. Download the disk image for your Mac from the release on GitHub. Apple menu → *About This
+   Mac*: "Chip: Apple M…" needs `LBD-Viewer-<version>-macos-arm64.dmg`, "Processor: Intel" needs
    `LBD-Viewer-<version>-macos-x86_64.dmg`.
-2. Open the disk image and drag **LBD Viewer** onto **Applications**.
+2. Open the disk image and drag *LBD Viewer* onto *Applications*.
 3. Approve the first start once. LBD Viewer isn't signed by an Apple-registered developer (that
    costs a yearly fee), so macOS first blocks it: *"Apple could not verify 'LBD Viewer' is free
-   of malware…"*. Click **Done**, then open **System Settings → Privacy & Security**, scroll down
-   to *"LBD Viewer was blocked…"*, click **Open Anyway** and enter your password. In Terminal,
+   of malware…"*. Click *Done*, then open *System Settings → Privacy & Security*, scroll down
+   to *"LBD Viewer was blocked…"*, click *Open Anyway* and enter your password. In Terminal,
    this does the same:
    ```bash
    xattr -dr com.apple.quarantine "/Applications/LBD Viewer.app"
@@ -152,8 +152,8 @@ Launchpad and Spotlight; for a Dock icon, drag it from Applications onto the Doc
 
 | Task | How |
 |---|---|
-| Upgrade | Drag the new **LBD Viewer** onto **Applications** and replace the old one, then approve it once (step 3). |
-| Uninstall | Drag **LBD Viewer** from Applications to the Trash. Your presets and settings in `~/Library/Application Support/lbd` are kept; delete that folder to remove them too. |
+| Upgrade | Drag the new *LBD Viewer* onto *Applications* and replace the old one, then approve it once (step 3). |
+| Uninstall | Drag *LBD Viewer* from Applications to the Trash. Your presets and settings in `~/Library/Application Support/lbd` are kept; delete that folder to remove them too. |
 
 Requirements: macOS 14 (Sonoma) or newer, on an Apple Silicon or Intel Mac.
 
