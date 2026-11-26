@@ -250,8 +250,12 @@ def _ops_text(s: "ExploreSession") -> List[str]:
 
 
 def _same(a: Any, b: Any) -> bool:
+    # a horizontal axis that is a value gives one array per trace: compared item by item (F-2201:
+    # a list never equalled even itself, so the first panel wasn't kept and the save failed)
     if isinstance(a, (list, tuple)) or isinstance(b, (list, tuple)):
-        return False
+        if not (isinstance(a, (list, tuple)) and isinstance(b, (list, tuple))) or len(a) != len(b):
+            return False
+        return all(_same(x, y) for x, y in zip(a, b))
     if a is None or b is None:
         return a is None and b is None
     a, b = np.asarray(a, dtype=float), np.asarray(b, dtype=float)

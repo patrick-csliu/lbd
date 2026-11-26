@@ -23,10 +23,6 @@ from helpers import FIRST_VIEW_KEYS, cases, programmer_text, saved_view, wait_fo
 ALL = list(fixtures.FILES)
 SAVED = fixtures.ids("saved_view", without=("numbers",))
 
-# Save as CSV of a panel whose horizontal axis is a value (R09, a phase against a magnitude): 500
-# "IndexError: list index out of range" (export.one_table: `_same` answers False for a list, so the
-# first panel isn't found to share its own axes). Not a check-2 finding: found by this oracle.
-CSV_500 = {"R09": "F-2201"}
 
 
 def texts_of(r) -> List[str]:
@@ -86,7 +82,7 @@ def route_answers(viewer, path_text: str) -> Tuple[Tuple[str, int, Tuple[str, ..
     return tuple(got)
 
 
-@pytest.mark.parametrize("fid", cases(ALL, CSV_500))
+@pytest.mark.parametrize("fid", cases(ALL, {}))
 def test_no_page_action_gives_a_server_error(viewer, files, fid):
     """C12.1: a valid file never breaks a page action: no route answers 5xx. Caught F-1307 (a
     saved cut of a scatter: 500 "This is a bug")."""
@@ -94,7 +90,7 @@ def test_no_page_action_gives_a_server_error(viewer, files, fid):
     assert not errors, f"server errors: {errors}"
 
 
-@pytest.mark.parametrize("fid", cases(ALL, CSV_500))
+@pytest.mark.parametrize("fid", cases(ALL, {}))
 def test_no_programmer_text_reaches_the_user(viewer, files, fid):
     """C9.3 (rule 5): no answer a page shows holds a programmer's text (an exception's name, a
     traceback, h5py's words, "This is a bug"). Caught F-1001's preview reason "Cannot access local

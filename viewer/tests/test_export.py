@@ -363,3 +363,14 @@ def test_every_mock_file_converts(client, values_files):
             assert client.app.state.lbd.exports.wait(out["job"])["state"] == "done", (path.name, g)
             lines = [x for x in open(plan["path"], encoding="utf-8") if not x.startswith("#")]
             assert lines and len(lines) <= g["rows"], (path.name, g)
+
+
+def test_axes_given_per_trace_are_compared_item_by_item():
+    """F-2201: a horizontal axis that is a value gives one array per trace; such a list never
+    equalled even itself, so Save as CSV found no panel to save and failed with an IndexError."""
+    from lbd_viewer.export import _same
+
+    a = [np.array([1.0, 2.0]), np.array([3.0, 4.0])]
+    assert _same(a, [np.array([1.0, 2.0]), np.array([3.0, 4.0])])
+    assert not _same(a, [np.array([1.0, 2.0])])
+    assert not _same(a, np.array([1.0, 2.0]))
