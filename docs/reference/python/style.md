@@ -1,3 +1,8 @@
+---
+# Help search (plan 25, decision d): reference pages rank below the guides that explain the same words.
+search:
+  boost: 0.5
+---
 # Style (`lbd.plot.style`)
 
 A style is a tree of settings shaped like matplotlib's objects. Every setting, with its type,

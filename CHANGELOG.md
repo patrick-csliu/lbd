@@ -7,6 +7,14 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+**Docs** (plan 25)
+
+- **Docs: a new order, by what you do.** Getting started holds About these docs, First start, LBD
+  for a lab, a Glossary, What's new and Troubleshooting; the viewer pages follow the viewer (Library,
+  Explore, Figure, Styles, Settings) under the names it shows; one **Your programs** part for every
+  language; developer and reference pages rank lower in the search. Old addresses (bookmarks, the
+  viewer's **?** buttons) still open the right section. Every page says which LBD it describes.
+
 **Explore fixes** (plan 26)
 
 - **Save as CSV works when the horizontal axis is a value** (F-2201, found by the check-2 oracles):

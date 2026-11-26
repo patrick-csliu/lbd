@@ -596,3 +596,31 @@ def test_test_all_reruns_viewer_tests_that_failed_side_by_side(load_module, monk
     # a shard's failures run again without the shard (it would deselect them)
     assert ta.main(["--only", "e2e", "--shard", "1/2"]) == 0
     assert envs[-1] is None or "LBD_SHARD" not in envs[-1]
+
+
+def test_old_docs_addresses_are_sent_on(hooks, tmp_path, monkeypatch, caplog):
+    """Plan 25: a moved page gets a small page at its old address; a section moved off a page
+    that still exists is sent on by its #anchor; a target that doesn't exist fails the build."""
+    tables = tmp_path / "redirects"
+    tables.mkdir()
+    (tables / "a.yml").write_text("pages:\n  old.html: new/page.html\n"
+                                  "anchors:\n  keep.html#gone: new/page.html#here\n", encoding="utf-8")
+    monkeypatch.setattr(hooks, "REDIRECTS_DIR", tables)
+    hooks._REDIRECTS.clear()
+    hooks._REDIRECTS.update(hooks._read_redirects())
+    site = tmp_path / "site"
+    (site / "new").mkdir(parents=True)
+    (site / "new" / "page.html").write_text('<h2 id="here">Here</h2>', encoding="utf-8")
+    (site / "keep.html").write_text("<html><head></head></html>", encoding="utf-8")
+    hooks.on_post_build({"site_dir": str(site)})
+    stub = (site / "old.html").read_text(encoding="utf-8")
+    assert 'url=new/page.html"' in stub and "location.hash" in stub      # keeps the old #anchor
+    page = type("P", (), {"file": type("F", (), {"dest_uri": "keep.html"})()})()
+    sent = hooks.on_post_page("<html><head></head></html>", page, {})
+    assert '"gone": "new/page.html#here"' in sent
+    assert not caplog.records
+    (tables / "a.yml").write_text("anchors:\n  keep.html#gone: new/page.html#nowhere\n", encoding="utf-8")
+    hooks._REDIRECTS.clear()
+    hooks._REDIRECTS.update(hooks._read_redirects())
+    hooks.on_post_build({"site_dir": str(site)})
+    assert any("has no section #nowhere" in r.getMessage() for r in caplog.records)

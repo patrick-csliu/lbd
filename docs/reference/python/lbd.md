@@ -1,3 +1,8 @@
+---
+# Help search (plan 25, decision d): reference pages rank below the guides that explain the same words.
+search:
+  boost: 0.5
+---
 # `lbd` — reading and writing files
 
 ```python

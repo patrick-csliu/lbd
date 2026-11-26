@@ -43,7 +43,11 @@ ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples" / "python"
 DOCS = ROOT / "docs" / "examples"
 MKDOCS = ROOT / "mkdocs.yml"
-NAV_START, NAV_END = "      # gallery:start  (written by scripts/make_gallery.py)", "      # gallery:end"
+# the Gallery section of the nav (under Examples, plan 25): the markers and entries at its indent
+NAV_START, NAV_END = "          # gallery:start  (written by scripts/make_gallery.py)", "          # gallery:end"
+
+# Pages in docs/examples/ written by hand, not made from a script here (plan 25: the Style gallery).
+HAND_WRITTEN = {"index", "style-gallery"}
 
 # The order in the gallery: figures first, the style example last.
 ORDER = ["curves_resonator", "heatmap_single_shot", "scatter_iq_readout", "subplots_wigner",
@@ -209,7 +213,7 @@ what it makes, and how it works step by step, with links to the functions it use
 
 def nav(exs) -> str:
     # The part of the title before ':' ("Heat map: single-shot ..." -> "Heat map"), quoted for YAML.
-    return "\n".join(f"      - {json.dumps(e.title.split(':')[0])}: examples/{e.name}.md" for e in exs)
+    return "\n".join(f"          - {json.dumps(e.title.split(':')[0])}: examples/{e.name}.md" for e in exs)
 
 
 def set_nav(text: str, entries: str) -> str:
@@ -249,7 +253,7 @@ def check(exs) -> list:
     text = MKDOCS.read_text(encoding="utf-8")
     if set_nav(text, nav(exs)) != text:
         problems.append("the Examples nav in mkdocs.yml is out of date")
-    pages = {p.stem for p in DOCS.glob("*.md")} - {"index"}
+    pages = {p.stem for p in DOCS.glob("*.md")} - HAND_WRITTEN
     stale = sorted(pages - {e.name for e in exs})
     if stale:
         problems.append(f"pages without an example: {stale}")
@@ -283,7 +287,7 @@ def main(argv=None) -> int:
             (DOCS / "output" / f"{e.name}.txt").write_text(out, encoding="utf-8")
             (DOCS / f"{e.name}.md").write_text(e.page(), encoding="utf-8")
     for old in [*DOCS.glob("*.md"), *DOCS.glob("img/*.png"), *DOCS.glob("output/*.txt")]:
-        if old.stem != "index" and old.stem not in ORDER:     # an example that was removed
+        if old.stem not in HAND_WRITTEN and old.stem not in ORDER:     # an example that was removed
             old.unlink()
     (DOCS / "index.md").write_text(index(exs), encoding="utf-8")
     MKDOCS.write_text(set_nav(MKDOCS.read_text(encoding="utf-8"), nav(exs)), encoding="utf-8")

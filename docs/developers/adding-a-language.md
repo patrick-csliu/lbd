@@ -1,3 +1,8 @@
+---
+# Help search (plan 25, decision d): developer pages rank below the user pages for a user's words.
+search:
+  boost: 0.3
+---
 # Adding a language
 
 Each folder here is one language module for reading and writing `.lbd` files:

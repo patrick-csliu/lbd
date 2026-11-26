@@ -21,6 +21,18 @@ extra:
 extra_css:
   - assets/extra.css
 
+# Plan 25: pages whose content is moving to the pages in the nav; each lane deletes its own once
+# its content has moved (the main session removes these lines when every lane is merged).
+not_in_nav: |
+  /matlab.md
+  /julia.md
+  /python/files.md
+  /python/which-function.md
+  /viewer/folders-and-files.md
+  /viewer/images-and-style-files.md
+  /viewer/troubleshooting.md
+  /styles/examples.md
+
 hooks:
   - scripts/mkdocs_hooks.py
 
@@ -123,58 +135,87 @@ validation:
 nav:
   - Home: index.md
   - Getting started:
+      - About these docs: getting-started/about-these-docs.md
       - How LBD works: getting-started/how-it-works.md
       - Install: getting-started/install.md
+      - Language modules: getting-started/language-modules.md
+      - First start: getting-started/first-start.md
       - Quick start: getting-started/quickstart.md
-      - Concepts: getting-started/concepts.md
-      - Writing while measuring: getting-started/writing-while-measuring.md
-      - Large files: getting-started/large-files.md
       - Several computers: getting-started/several-computers.md
-  - Examples:
-      - examples/index.md
-      # gallery:start  (written by scripts/make_gallery.py)
-      - "Curves": examples/curves_resonator.md
-      - "Heat map": examples/heatmap_single_shot.md
-      - "Scatter": examples/scatter_iq_readout.md
-      - "Two panels with a shared axis": examples/subplots_wigner.md
-      - "A box around a region, saved with the file": examples/box_power_sweep.md
-      - "Log scale": examples/logscale_noise.md
-      - "Statistics and other computed plots": examples/statistics_computed.md
-      - "Quick look": examples/quick_look.md
-      - "Styles": examples/styles_and_presets.md
-      # gallery:end
+      - LBD for a lab: getting-started/lab.md
+      - Updates and older versions: getting-started/updates.md
+      - Glossary: getting-started/glossary.md
+      - "What's new": whats-new.md
+      - Troubleshooting: getting-started/troubleshooting.md
   - LBD Viewer:
-      - viewer/index.md
+      - The window: viewer/index.md
       - Library: viewer/library.md
       - Searching the Library: viewer/search.md
+      - Labels: viewer/labels.md
+      - Previews: viewer/previews.md
+      - Copies and missing files: viewer/copies.md
       - Explore: viewer/explore.md
-      - Folders and files: viewer/folders-and-files.md
-      - "Figure: plotting": viewer/plotting.md
+      - Plot types: viewer/plot-types.md
+      - Reading values: viewer/reading-values.md
+      - Operations and equations: viewer/operations.md
+      - Getting data out: viewer/data-out.md
+      - Figure: viewer/plotting.md
       - Saving views and exporting: viewer/saving-and-exporting.md
-      - Images and style files: viewer/images-and-style-files.md
-      - Styles page: viewer/styles-page.md
-      - Language modules page: viewer/language-modules.md
-      - Command line and settings: viewer/command-line.md
-      - Troubleshooting: viewer/troubleshooting.md
+      - The Files sidebar: viewer/files-sidebar.md
+      - Tabs and browser tabs: viewer/tabs.md
+      - Styles: viewer/styles-page.md
+      - Settings: viewer/settings.md
+      - Language modules: viewer/language-modules.md
+      - Command line: viewer/command-line.md
   - Styles and figures:
       - styles/index.md
       - Style settings: styles/settings.md
       - Fixed scales and unit prefixes: styles/scales-and-units.md
       - Style files and export: styles/files-and-export.md
       - Plot settings: styles/plot-settings.md
+      - Plotting from your code (Python): python/plotting.md
       - Consistent figures in your own code: styles/consistent-figures.md
-      - Style examples: styles/examples.md
-  - Python:
-      - Reading and writing files: python/files.md
-      - Plotting with lbd.plot: python/plotting.md
-      - Which function do I need?: python/which-function.md
-      - API reference:
-          - lbd: reference/python/lbd.md
-          - lbd.plot: reference/python/lbd-plot.md
-          - Style settings: reference/python/style.md
-  - MATLAB: matlab.md
-  - Julia: julia.md
-  - File format: format.md
+  - Your programs:
+      - Concepts: getting-started/concepts.md
+      - Save and read a file: programs/save-and-read.md
+      - Change a file: programs/change-a-file.md
+      - Labels in the file: programs/labels.md
+      - Writing while measuring: getting-started/writing-while-measuring.md
+      - Large files: getting-started/large-files.md
+      - Data types: programs/data-types.md
+      - Recipes: programs/recipes.md
+      - Which function do I need?: programs/which-function.md
+      - Reference:
+          - "Python: lbd": reference/python/lbd.md
+          - "Python: lbd.plot": reference/python/lbd-plot.md
+          - "Python: style settings": reference/python/style.md
+          - MATLAB: reference/matlab.md
+          - Julia: reference/julia.md
+      - File format: format.md
+  - Examples:
+      - examples/index.md
+      - Tasks:
+          - Save and read a measurement: examples/tasks/save-and-read.md
+          - Write while measuring: examples/tasks/write-while-measuring.md
+          - A variable sweep: examples/tasks/variable-sweep.md
+          - Part of a large file: examples/tasks/large-file.md
+          - Change an existing file: examples/tasks/change-a-file.md
+          - Categories and named positions: examples/tasks/categories.md
+          - Vectors and matrices as data points: examples/tasks/data-points.md
+          - "Many files: a summary table": examples/tasks/summary-table.md
+      - Gallery:
+          # gallery:start  (written by scripts/make_gallery.py)
+          - "Curves": examples/curves_resonator.md
+          - "Heat map": examples/heatmap_single_shot.md
+          - "Scatter": examples/scatter_iq_readout.md
+          - "Two panels with a shared axis": examples/subplots_wigner.md
+          - "A box around a region, saved with the file": examples/box_power_sweep.md
+          - "Log scale": examples/logscale_noise.md
+          - "Statistics and other computed plots": examples/statistics_computed.md
+          - "Quick look": examples/quick_look.md
+          - "Styles": examples/styles_and_presets.md
+          # gallery:end
+      - Style gallery: examples/style-gallery.md
   - Developers:
       - developers/index.md
       - Testing: developers/testing.md

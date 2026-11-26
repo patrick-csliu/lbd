@@ -1,3 +1,8 @@
+---
+# Help search (plan 25, decision d): developer pages rank below the user pages for a user's words.
+search:
+  boost: 0.3
+---
 # Build LBD yourself
 
 If you'd rather not run a ready-made installer, build your own from the source. The build makes

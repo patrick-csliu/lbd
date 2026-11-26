@@ -1,3 +1,8 @@
+---
+# Help search (plan 25, decision d): developer pages rank below the user pages for a user's words.
+search:
+  boost: 0.3
+---
 # HTTP API
 
 All endpoints are under `/api/`, take and return JSON unless noted otherwise, and require the

@@ -1,3 +1,8 @@
+---
+# Help search (plan 25, decision d): developer pages rank below the user pages for a user's words.
+search:
+  boost: 0.3
+---
 # The Library's label file
 
 LBD Viewer's Library keeps the labels people give to data files — a star, a project, users,
