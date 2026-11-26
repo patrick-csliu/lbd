@@ -221,7 +221,7 @@ recently used); an unknown session is a 404 and the UI opens a new one.
 
 | Method and path | Body / query | Response |
 |---|---|---|
-| `GET /api/styles` | | `[{name, builtin, customized, default}]`; `default` first, then alphabetical |
+| `GET /api/styles` | | `[{name, builtin, customized, default, renamed_from}]`; `default` first, then alphabetical; `renamed_from`: each preset's old names (a page showing an old name finds the new one) |
 | `GET /api/fonts` | | `{installed, generic}`: the font families installed on this computer (sorted) and the generic ones; the Styles page offers these |
 | `GET /api/style-defaults` | | `{defaults, schema}`: the built-in defaults and the JSON schema of `Style` |
 | `GET /api/style-preview` | | `{samples: [{name, title, shows}]}`: the built-in sample figures of the Styles page's preview (`lbd.plot.samples`) |
@@ -232,8 +232,10 @@ recently used); an unknown session is a 404 and the UI opens a new one.
 | `GET /api/styles/{name}` | | `{name, preset, known, kept, resolved, renamed_from, version, builtin, customized, warnings}`: `preset` holds only the stored differences; `known` is the part this LBD can edit and `kept` what a newer LBD wrote that this one can't use (shown read-only, kept by save and export); `renamed_from`: the preset's old names; `resolved` is complete |
 | `GET /api/styles/{name}/files` | | `{files: [{path, folder, name, mtime, writing}]}`: the Library's files saved with this preset (their `style_name`, or one of its old names), newest first |
 | `POST /api/styles/{name}/files` | `{paths}` | `{updated, skipped: [{path, reason}]}`: saves this preset whole into each file's `/plot` `style_base` (and `style_name`); data, plot settings and the file's own style untouched; files being measured or not writable skipped |
-| `PUT /api/styles/{name}` | `{preset, if_version?, new?}` | Same as GET. `if_version`: the version the page loaded (409 if another tab or program saved since); `new`: only if no style of that name exists (409 otherwise). Settings in `kept` are put back. 400 for invalid names or invalid values. |
+| `PUT /api/styles/{name}` | `{preset, if_version?, new?}` | Same as GET. `if_version`: the version the page loaded (409 if another tab or program saved since); `new`: only if no style of that name exists (409 otherwise). Settings in `kept` are put back. 400 for invalid names, invalid values or a fixed scale (`quantities`) with an empty name. |
 | `POST /api/styles/{name}/rename` | `{name}` | The styles list. Writes the preset under the new name, moves the default style to it if it was this one, then removes the old name; the preset remembers its old names (`renamed_from`). |
+| `POST /api/styles/{name}/duplicate` | `{name, preset?}` | Same as GET of the copy. A new preset holding what `{name}` holds, the settings kept from a newer LBD included; `preset` (the Styles page's form, unsaved changes too) replaces the stored settings this LBD knows. 409 if a style of the new name exists; 400 for an invalid name or values. |
+| `POST /api/styles/{rest}` | | Any style URL no route above takes, with any method (e.g. a name with `/`, sent as `%2F`): 400 with the name rule; 405 for a valid name used with a wrong method. |
 | `GET /api/styles/{name}/export` | `?format=lbd` or `mpl` | The complete style as a `<name>.lbd.json` file, or matplotlib's `<name>.mplstyle`, as a download |
 | `POST /api/styles/import` | `{name, content, overwrite?}` | Same as GET of the new preset. `content` is the style file's JSON (object or text). 400 for bad JSON, invalid values, or an existing name without `overwrite`. |
 | `GET /api/stylefile` | `?path=` | `{path, name, description, resolved, size, warnings}`: a `.lbd.json` file inside a root, fully resolved; settings it has that this version doesn't know are ignored with a warning |
