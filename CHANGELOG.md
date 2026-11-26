@@ -59,6 +59,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   them, and its own for **Legend**, **The View line** (what **Look:** means) and **File
   contents**; *Saving views and exporting* says what it is for, and that the system's Save dialog
   can open behind the browser.
+- **Docs: The Files sidebar and Tabs and browser tabs** take the place of *Folders and files* and
+  *Images and style files*: the sidebar's lists, the folder tree, images and style files on one
+  page; the tab menu as the viewer builds it, moving tabs between pages and files that change on
+  the other.
 
 **Explore fixes** (plan 26)
 

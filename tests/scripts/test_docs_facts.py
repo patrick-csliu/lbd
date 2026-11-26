@@ -117,7 +117,7 @@ def test_concepts_lists_every_format_number_of_the_spec():
     part = concepts.split("## Versions and compatibility", 1)[1].split("\n- ", 1)[0]
     for n in numbers:
         assert f"`{n}`" in part, f"Concepts' version list leaves out {n}"
-    assert "read by LBD" in part and "read by LBD" in (DOCS / "viewer/folders-and-files.md").read_text(encoding="utf-8")
+    assert "read by LBD" in part and "read by LBD" in (DOCS / "viewer/plotting.md").read_text(encoding="utf-8")
     assert "read by LBD ${info.read_by.version}" in _code("viewer/web/src/FileView.tsx")
 
 

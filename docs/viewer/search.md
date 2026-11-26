@@ -1,7 +1,7 @@
 # Searching the Library
 
 The search box of the [Library](library.md) (and **Search in these files…** in the
-[Files sidebar](folders-and-files.md#the-files-sidebar)) takes more than words: you can say
+[Files sidebar](files-sidebar.md)) takes more than words: you can say
 "this and that", "this without that", "either", search one field only, and compare numbers and
 dates. The rules are the ones of GitHub's search bar, so they may already be familiar.
 

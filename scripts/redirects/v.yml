@@ -1,5 +1,7 @@
 # Lane V (plan 25b): the viewer pages. Format: scripts/redirects/README.md.
-pages: {}
+pages:
+  viewer/folders-and-files.html: viewer/files-sidebar.html
+  viewer/images-and-style-files.html: viewer/files-sidebar.html
 anchors:
   viewer/index.html#settings: viewer/settings.html
   viewer/index.html#print-size-calibrate-the-screen: viewer/settings.html#display
@@ -26,3 +28,9 @@ anchors:
   viewer/explore.html#equations: viewer/operations.html#equations
   viewer/explore.html#save-as-csv: viewer/data-out.html#save-as-csv
   viewer/explore.html#copy-picture: viewer/data-out.html#copy-picture
+  # Folders and files → The Files sidebar and Tabs: an old folders-and-files.html#… lands on
+  # files-sidebar.html#…, which sends these on
+  viewer/files-sidebar.html#tabs: viewer/tabs.html#tabs
+  viewer/files-sidebar.html#several-browser-tabs: viewer/tabs.html#several-browser-tabs
+  viewer/files-sidebar.html#files-that-change: viewer/tabs.html#files-that-change
+  viewer/files-sidebar.html#file-details: viewer/plotting.html#file-contents
