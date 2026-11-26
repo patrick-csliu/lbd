@@ -89,7 +89,7 @@ only:
 {"figure": {"axes": {"yaxis": {"ticks": {"direction": "out"}}}}}
 ```
 
-On the Styles page these are the **x axis only** and **y axis only** sections. Empty fields
+On the Styles page these are the **X axis** and **Y axis** sections. Empty fields
 there show the shared value they inherit.
 
 ### Grid

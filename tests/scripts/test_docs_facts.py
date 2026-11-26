@@ -87,3 +87,19 @@ def test_pages_name_every_plot_type():
     for page, text in _docs().items():
         assert not wrong.search(text), f"{page.name}: name all six plot types"
     assert "(400 for scatter)" not in (DOCS / "developers/http-api.md").read_text(encoding="utf-8")
+
+
+def test_docs_name_settings_sections_the_ui_has():
+    """F-1106: the Settings dialog's and the Styles page's sections are named in the docs as the UI
+    titles them (SettingsDialog's SECTIONS, styleLayers' titleOf)."""
+    sections = set(re.findall(r'title: "([^"]+)",', _code("viewer/web/src/SettingsDialog.tsx")))
+    assert {"General", "Memory", "Files sidebar"} <= sections
+    for page, text in _docs().items():
+        for m in re.finditer(r"⚙ Settings → \**([A-Z][a-z]+(?: [a-z]+)?)", text):
+            name = m.group(1)
+            assert name in sections or name.split()[0] in sections, f"{page.name}: no Settings section {name!r}"
+        assert "Memory for data" not in text, f"{page.name}: the section is Memory"
+        assert "**x axis only**" not in text and "**Fixed scales per quantity**" not in text, page.name
+    layers = _code("viewer/web/src/styleLayers.ts")
+    assert 'xaxis: "X axis", yaxis: "Y axis"' in layers
+    assert "**Quantities**" in (DOCS / "viewer/styles-page.md").read_text(encoding="utf-8")

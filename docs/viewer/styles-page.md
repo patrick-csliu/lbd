@@ -13,8 +13,8 @@ have their own look and never use them.
    default**, and **Export** as a `.lbd.json` style file or a matplotlib `.mplstyle` file.
 4. **The settings**, folded like matplotlib's objects: **Figure** (size, resolution, font) →
    **Axes** → **Frame**, **Title**, **Axis** (label, major and minor ticks), **X axis / Y axis**,
-   **Grid**, **Legend**, **Lines**, … plus **Fixed scales per quantity** and **Other matplotlib
-   settings**.
+   **Grid**, **Legend**, **Lines**, … plus **Quantities** (fixed scales per quantity,
+   added with **+ Fixed scale**) and **Other matplotlib settings (rcparams)**.
 5. **The preview:** a figure drawn with this preset as you edit it. Choose what it draws with
    the buttons above it:
     - **Curves**: several curves with a legend, a title and axis labels with units (colours,

@@ -168,7 +168,7 @@ memory are dropped first, so they never block a read.
 It asks because running out of memory often gives no error: the computer moves programs to disk
 and slows down (a measurement running on it too), or the system stops the viewer.
 
-**⚙ Settings → Memory for data** sets:
+**⚙ Settings → Memory** sets:
 
 - **Leave free**: memory never used by LBD (empty: 0; the viewer uses what the computer reports
   as available, and the system makes room by moving idle programs to disk);

@@ -926,6 +926,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - Concepts, Consistent figures and Python plotting name all six plot types the viewer draws
   (curves, scatter plots, heat maps, matrices, bars and 3D bars), not only the first three; the
   HTTP API page no longer says Explore refuses a scatter (F-1104).
+- The docs name the sections as the UI titles them: the Styles page's **X axis**, **Y axis** and
+  **Quantities**, and **⚙ Settings → Memory** (F-1106).
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 
