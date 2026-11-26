@@ -11,3 +11,18 @@ anchors:
   viewer/library.html#reading-each-files-details-cloud-storage: viewer/previews.html#reading-each-files-details-cloud-storage
   viewer/library.html#copies-and-the-same-measurement: viewer/copies.html#copies-and-the-same-measurement
   viewer/library.html#what-is-kept-and-where: viewer/copies.html#what-is-kept-and-where
+  # the Explore group
+  viewer/explore.html#plot-types: viewer/plot-types.html
+  viewer/explore.html#heat-map: viewer/plot-types.html#heat-map
+  viewer/explore.html#matrix: viewer/plot-types.html#matrix
+  viewer/explore.html#bars: viewer/plot-types.html#bars
+  viewer/explore.html#3d-bars: viewer/plot-types.html#3d-bars
+  viewer/explore.html#histogram: viewer/plot-types.html#histogram
+  viewer/explore.html#scatter: viewer/plot-types.html#scatter
+  viewer/explore.html#named-positions-and-data-points: viewer/plot-types.html#named-positions-and-data-points
+  viewer/explore.html#a-value-as-the-horizontal-axis: viewer/plot-types.html#a-value-as-the-horizontal-axis
+  viewer/explore.html#reading-values: viewer/reading-values.html
+  viewer/explore.html#operations: viewer/operations.html#operations
+  viewer/explore.html#equations: viewer/operations.html#equations
+  viewer/explore.html#save-as-csv: viewer/data-out.html#save-as-csv
+  viewer/explore.html#copy-picture: viewer/data-out.html#copy-picture

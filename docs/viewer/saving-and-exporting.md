@@ -80,4 +80,4 @@ contains.
 
 **Copy picture** (next to the export buttons) puts the same PNG on the clipboard, to paste into
 slides, a chat or notes without saving a file. Explore can copy its pictures too, as on screen
-(see [Getting data out](explore.md#copy-picture)).
+(see [Getting data out](data-out.md#copy-picture)).

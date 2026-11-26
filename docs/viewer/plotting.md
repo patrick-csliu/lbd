@@ -34,7 +34,7 @@ The sections fold; a folded one says what it holds. Each is described below.
 
 | Control | Meaning |
 |---|---|
-| **Plot** | **Curves** draws lines. **Scatter** draws markers (see [below](#common-tasks)). **Heat map** draws a colour map of a value with at least two axes that have more than one point. **Matrix** draws cells with their numbers, **Bars** bars with labels, and **3D bars** a bar per cell; see [Plot types](explore.md#plot-types) for what each one is for. A **histogram** counts values: it is Explore's ([Histogram](explore.md#histogram)), since figures draw the stored numbers. |
+| **Plot** | **Curves** draws lines. **Scatter** draws markers (see [below](#common-tasks)). **Heat map** draws a colour map of a value with at least two axes that have more than one point. **Matrix** draws cells with their numbers, **Bars** bars with labels, and **3D bars** a bar per cell; see [Plot types](plot-types.md) for what each one is for. A **histogram** counts values: it is Explore's ([Histogram](plot-types.md#histogram)), since figures draw the stored numbers. |
 | **Value**, **Columns**, **Rows** (Matrix) | Which value and which of its axes; complex values show **Re and Im** side by side, or the usual choices. **Numbers**, **Significant digits** and **Colour range** (**From the data**: 0 to 1 or −1 to 1 when the numbers have no unit and fit, otherwise Auto; or **0 to 1**, **−1 to 1**, **Auto**) set what the cells show. **Row sums** is in Explore only. |
 | **Elevation**, **Azimuth** (3D bars) | The angle of the picture, in degrees; **Default angle** brings the style's back. A figure is a picture: there is no dragging here. |
 | **Values**, **Groups**, **Bars in a group** (Bars) | What the bars are. **Bars** chooses Grouped or Stacked, **Values on the bars** writes each number at its bar. |
@@ -73,9 +73,9 @@ longest axis All and the others sliders: the same rule as `lbd.plot` (so a scrip
 alike). A figure saved before this choice keeps drawing all its points.
 
 A **variable sweep** (an axis group) is drawn as a heat map with its real coordinates: see
-[Plot types](explore.md#plot-types). The `options` setting `cells` chooses `rows`, `nearest` or `smooth`.
+[Plot types](plot-types.md). The `options` setting `cells` chooses `rows`, `nearest` or `smooth`.
 As curves it is drawn on its real axes too, one curve per outer step: see
-[A value as the horizontal axis](explore.md#a-value-as-the-horizontal-axis).
+[A value as the horizontal axis](plot-types.md#a-value-as-the-horizontal-axis).
 
 <div style="clear: both"></div>
 

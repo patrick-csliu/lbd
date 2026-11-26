@@ -51,6 +51,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **Docs: the Library in four pages.** *Library* (with *Add a folder*, *Remove a folder* and
   *Rename or delete a file*), *Labels*, *Previews*, and *Copies and missing files*; the menu
   entries as the viewer names them (**Give this file an identity…**, **Update N previews**).
+- **Docs: Explore in five pages.** *Explore* (the window, moving around, panels and Sync,
+  scales, large data, what is remembered, files that change), *Plot types*, *Reading values*,
+  *Operations and equations* and *Getting data out*; examples in general words; **Show row as
+  curve** as the map's menu says it.
 
 **Explore fixes** (plan 26)
 
