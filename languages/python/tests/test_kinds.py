@@ -20,7 +20,7 @@ def two_axes():
 def test_the_three_kinds_are_registered():
     assert {"curve", "heatmap", "scatter"} <= set(kinds.KINDS)
     assert render.KINDS[0] == "auto" and "heatmap" in render.KINDS
-    assert kinds.KINDS["heatmap"].title == "Map"
+    assert kinds.KINDS["heatmap"].title == "Heat map"
 
 
 def test_a_name_can_be_registered_once():

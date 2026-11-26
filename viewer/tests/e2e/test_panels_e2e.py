@@ -109,7 +109,7 @@ def test_the_side_bar_changes_the_active_panel_only(values_files, new_page):
     frames(page, lambda: row(page, "6 rabi.lbd").dblclick())
     shown(page).locator(".panel-title").nth(1).click()                    # makes it the active panel
     expect(shown(page).locator(".panel-heading")).to_have_text("Panel 2: Digitizer Q (V)")
-    log = shown(page).get_by_role("checkbox", name="Log vertical")
+    log = shown(page).get_by_role("checkbox", name="Log y")
     meta = frames(page, lambda: log.check())
     assert meta["yscale"] == "log"
     shown(page).locator(".panel-title").nth(0).click()

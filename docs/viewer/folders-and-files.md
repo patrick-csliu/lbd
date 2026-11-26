@@ -57,7 +57,7 @@ follows the Library's.
 | **Starred** | the starred data files |
 | **Recent** | the data files you opened lately in this browser tab, newest first |
 
-A new browser tab made from this one (a file's **Open in new browser tab**, or a tab's **Move
+A new browser tab made from this one (a file's **Open in a new browser tab**, or a tab's **Move
 to a new browser tab**) starts with the same Library search; after that each tab has its own.
 **Move to Page N** leaves that page's filters as they are.
 
@@ -99,7 +99,7 @@ Other files are not shown. In Explore the tree lists data files only.
 | Close all folders | **⋯ → Fold all folders**. |
 | Find a file | Type in **Filter files in all folders…**. It searches every subfolder of every listed folder for file paths containing the text, ignoring case. At most 500 matches are shown per folder. |
 | See new files | Nothing to do: new, rewritten and deleted files show up within a few seconds (see [Files that change](#files-that-change)). **⋯ → Read the folders again** does it at once. |
-| Open a file in a new browser tab | Ctrl+click it (⌘+click on macOS), middle-click it, or right-click → **Open in new browser tab**. |
+| Open a file in a new browser tab | Ctrl+click it (⌘+click on macOS), middle-click it, or right-click → **Open in a new browser tab**. |
 
 Hidden and system folders are skipped:
 - names starting with `.`,
@@ -113,13 +113,14 @@ Right-click an item in the panel (or select it and press the Menu key or Shift+F
 
 | Item | Menu |
 |---|---|
-| A listed folder | **Show in Explorer**, **Copy path**, **Manage folders in Library** |
-| A subfolder | **Show in Explorer**, **Copy path** |
-| A data, style or image file | **Show in Explorer**, **Copy path**, **Open in new browser tab**, **Rename…**, **Move to Recycle Bin…** |
+| A listed folder | **Show in folder**, **Copy path**, **Manage folders in Library** |
+| A subfolder | **Show in folder**, **Copy path** |
+| A data, style or image file | **Show in folder**, **Copy path**, **Open in a new browser tab**, **Rename…**, **Move to Recycle Bin…** |
 
-On macOS the menu says Finder and Trash, on Linux file manager and Trash.
+On macOS and Linux the menu says Trash for the Recycle Bin.
 
-- **Show in Explorer** opens the folder with the file selected.
+- **Show in folder** opens the folder in File Explorer, Finder or your file manager, with the
+  file selected.
 - **Rename…** asks for the new name. The extension must stay the same (`.lbd`, `.lbd.json`, or
   the image's), so the file stays in the panel; a name that already exists is refused. An open
   tab of the file follows the new name, in whichever browser tab it is open, and keeps its
@@ -156,7 +157,7 @@ To act on several tabs, select them: Ctrl+click (⌘+click on macOS) adds or rem
 Shift+click selects a range. Right-click a tab (or the file's name above its plot) for:
 - the tab: **Close**, **Close others**, **Move to Page N** with the files that page already has,
   **Move to a new browser tab** (see [Several browser tabs](#several-browser-tabs));
-- its file: **Show in Explorer**, **Copy path**, **Rename…**;
+- its file: **Show in folder**, **Copy path**, **Rename…**;
 - all tabs: **Close all**, **Move all tabs to Page N**, **Move all tabs to a new browser tab**.
 
 The tab part acts on the selected tabs if you right-click one of them, otherwise on that tab

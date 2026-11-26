@@ -244,7 +244,7 @@ greyed, and says why. A panel whose plot can't be shown (three values of three u
 say) keeps its **Plot type** and **Values** in the controls, under the reason, so you can change
 what made it fail.
 
-### Map
+### Heat map
 
 ![A variable sweep as a map, each stored point in its own cell](img/explore_group_map.png)
 
@@ -316,7 +316,7 @@ menu.
 - **Complex values:** the usual choices, or **Re and Im**, two bars side by side.
 - Two units get a second vertical axis, as curves do; a third is refused, saying which.
 - A click selects a bar: its group, name and value are in the Cursors tab. The **Horizontal** cursor
-  is a level to compare the bars with. Zero is always in the vertical axis; **Log vertical** is
+  is a level to compare the bars with. Zero is always in the vertical axis; **Log y** is
   under Display.
 
 Operations that keep the shape are available when the bars have one unit. There are no cuts.
@@ -380,7 +380,7 @@ it doesn't count again.
 |---|---|
 | **Draw** | Filled **Bars** or an **Outline**. Several series are always outlines. |
 | **Vertical axis** | **Count**, **Fraction** of each series, or **Density** (per unit of x, so the area is 1). Changing it counts nothing again. |
-| **Log vertical** (Display) | A logarithmic vertical axis; empty bins are left out. |
+| **Log y** (Display) | A logarithmic vertical axis; empty bins are left out. |
 | **Complex values** | Complex numbers are counted after this choice (magnitude, phase …). The two-dimensional count of the I/Q plane is the operation I/Q histogram. |
 
 Numbers that aren't finite are not counted, and a note says how many.
@@ -642,7 +642,7 @@ top of the list:
 
 | Plot type | Operations |
 |---|---|
-| Curves, Map | all of them |
+| Curves, Heat map | all of them |
 | Matrix, Bars, 3D bars | Subtract the mean, Normalize |
 | Histogram | Electrical delay, Rotation, Auto-rotate, Subtract the mean, Normalize, Derivative, Smooth: on the numbers, before they are counted |
 | Scatter | Rotation and Auto-rotate (they turn the I/Q plane's points; Auto-rotate turns all shown points together), Subtract the mean (each axis minus its mean). The histograms beside the plot follow the changed points. |
@@ -652,7 +652,7 @@ The list stays when you choose another plot type (and a view saved on one type k
 another): an operation this type doesn't offer is left out, and its row says so ("left out: Smooth
 (not offered on Bars)"); the others run. The picture is always drawn: a type that takes no
 operations shows the stored data, with a line at the top of **Processing** saying so. Equations are
-kept the same way for the types that use them (Curves, Map). What doesn't run is seen without
+kept the same way for the types that use them (Curves, Heat map). What doesn't run is seen without
 opening Processing: the panel's toolbar shows **⚠ N operations not applied** (click it to open
 Processing), and the section's title counts them. Back on the first type, everything runs again;
 your ticks are never changed.

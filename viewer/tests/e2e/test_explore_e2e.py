@@ -272,7 +272,7 @@ def test_a_file_opened_again_keeps_its_colours_not_its_zoom_or_cursors(sweep, vi
     page = new_page("Explore")
     meta = frames(page, lambda: row(page, "sweep.lbd").dblclick())
     full = meta["xlim"]
-    frames(page, lambda: explore(page).get_by_role("checkbox", name="Log vertical").check())
+    frames(page, lambda: explore(page).get_by_role("checkbox", name="Log y").check())
     page.mouse.move(*at(page, meta, 25, 2))
     frames(page, lambda: page.mouse.wheel(0, -400))
     page.mouse.click(*at(page, meta, 25, 2))                            # a cursor

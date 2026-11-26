@@ -1619,13 +1619,13 @@ function ExploreControls({ heading, info, resolved, asked, settings, updateSpec,
         {scales.includes("x") && (
         <label className="check">
           <input type="checkbox" checked={settings.xscale === "log"} onChange={(e) => updateSettings({ xscale: e.target.checked ? "log" : "linear" })} />
-          Log horizontal
+          Log x
         </label>
         )}
         {scales.includes("y") && (
         <label className="check">
           <input type="checkbox" checked={settings.yscale === "log"} onChange={(e) => updateSettings({ yscale: e.target.checked ? "log" : "linear" })} />
-          Log vertical
+          Log y
         </label>
         )}
         {kind === "heatmap" && (

@@ -1687,7 +1687,7 @@ export default function ExploreView({
       "-",
       ...(dataItems ? ([...dataItems(), "-"] as MenuEntry[]) : []),
       { label: "Show everything", onClick: () => setView(null) },
-      { label: "Mouse and keys…", onClick: () => setHelp(true) },
+      { label: "Mouse and keys… (?)", onClick: () => setHelp(true) },
     ];
     setMenu({ x: clientX, y: clientY, items });
   };

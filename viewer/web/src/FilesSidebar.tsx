@@ -516,7 +516,7 @@ function RecentList(props: Props & { paths: string[] }) {
       { label: "Open in Figure", onClick: () => props.onOpenIn(path, "figure"), disabled: isLive(path), title: isLive(path) ? LIVE_FIGURE_TIP : undefined },
       "-",
       ...fileEntries(path, state.platform, toast),
-      { label: "Open in new browser tab", onClick: () => props.onOpenInNewBrowserTab(path) },
+      { label: "Open in a new browser tab", onClick: () => props.onOpenInNewBrowserTab(path) },
     ];
     setMenu(menuAt(e, items));
   };

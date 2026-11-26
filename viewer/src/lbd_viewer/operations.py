@@ -338,7 +338,7 @@ OFFERED: Dict[str, List[str]] = {
     # on the points (16.8): rotation on the I/Q pair, the mean per axis
     "scatter": ["rotation", "auto_rotate", "subtract_mean"],
 }
-KIND_TITLES = {"curve": "Curves", "heatmap": "Map", "groupmap": "a variable sweep's map", "matrix": "Matrix",
+KIND_TITLES = {"curve": "Curves", "heatmap": "Heat map", "groupmap": "a variable sweep's map", "matrix": "Matrix",
                "bars": "Bars", "bars3d": "3D bars", "histogram": "Histogram", "scatter": "Scatter"}
 
 

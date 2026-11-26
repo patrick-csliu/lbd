@@ -129,3 +129,19 @@ def test_help_search_lists_the_changelog_last():
     boost = float(re.search(r"^search:\s*\n\s+boost:\s*([\d.]+)", front.group(1), re.M).group(1))
     assert boost < 0.1
     assert '--8<-- "CHANGELOG.md"' in text
+
+
+def test_one_name_for_each_action():
+    """F-1105 (the user's decision): the Figure page's names everywhere, in buttons, menus and
+    docs: Log x / Log y, Heat map, Open in a new browser tab, Show in folder."""
+    web = REPO / "viewer/web/src"
+    ui = "\n".join(p.read_text(encoding="utf-8") for p in [*web.glob("*.tsx"), *web.glob("*.ts")])
+    docs = "\n".join(_docs().values())
+    for old in ("Log horizontal", "Log vertical", "Open in new browser tab", "Show in ${"):
+        assert old not in ui, f"the UI still says {old!r}"
+    for old in ("**Log horizontal**", "**Log vertical**", "Open in new browser tab", "**Show in Explorer**", "### Map\n"):
+        assert old not in docs, f"the docs still say {old!r}"
+    assert 'heatmap: "Map"' not in ui and '"heatmap", "Heat map",' in _code("languages/python/src/lbd/plot/render.py")
+    assert '"heatmap": "Heat map"' in _code("viewer/src/lbd_viewer/operations.py")
+    for name in ("Log x", "Log y", "Open in a new browser tab", "Show in folder"):
+        assert name in ui, name

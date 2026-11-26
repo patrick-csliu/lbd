@@ -130,7 +130,7 @@ export default function FolderPanel(props: Props) {
       );
     if (kind === "file")
       items.push(
-        { label: "Open in new browser tab", onClick: () => onOpenInNewBrowserTab(path) },
+        { label: "Open in a new browser tab", onClick: () => onOpenInNewBrowserTab(path) },
         "-",
         { label: "Rename…", onClick: () => askRename(path) },
         { label: `Move to ${names.trash}…`, onClick: () => askTrash(path), danger: true },

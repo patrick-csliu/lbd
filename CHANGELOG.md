@@ -934,6 +934,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   `lbd.version()`'s help shows today's numbers.
 - **Help search lists the Changelog's hits last** (F-1227): its long entries filled the list
   before the page that explains the word.
+- **One name for each action, the Figure page's** (F-1105): Explore's Display says **Log x / Log
+  y** (was Log horizontal / Log vertical); the plot type is **Heat map** on both pages, in
+  messages and on the Styles page's samples (Explore said Map); every file menu says **Open in a
+  new browser tab** and **Show in folder** (was Show in Explorer / Finder / file manager; its
+  tooltip names the program). The plot's menu says **Mouse and keys… (?)** as the panel's does.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

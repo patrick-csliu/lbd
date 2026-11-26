@@ -23,7 +23,7 @@ def svg(fig) -> bytes:
 
 def test_the_samples_and_what_they_show():
     assert samples.names() == ["curves", "map", "scatter", "two_axes"]
-    assert [s["title"] for s in samples.describe()] == ["Curves", "Map", "Scatter", "Two axes"]
+    assert [s["title"] for s in samples.describe()] == ["Curves", "Heat map", "Scatter", "Two axes"]
     assert all(s["shows"] for s in samples.describe())
 
 

@@ -19,14 +19,14 @@ have their own look and never use them.
    the buttons above it:
     - **Curves**: several curves with a legend, a title and axis labels with units (colours,
       lines, markers, ticks, grid, frame);
-    - **Map**: a heat map with its colour bar;
+    - **Heat map**: a heat map with its colour bar;
     - **Scatter**: points coloured by group, with a legend;
     - **Two axes**: two values in different units, the second on a right-hand axis;
     - the **name of the file** in front on the Figure page, to see the style with your own data
       (greyed, saying *Open a file on the Figure page*, while no file is open there).
 
     The samples are made-up data, the same every time, so only the style changes them. Opening a
-    group of settings shows the sample made for it (**Colorbar** or **Image** shows **Map**,
+    group of settings shows the sample made for it (**Colorbar** or **Image** shows **Heat map**,
     **Right axis** shows **Two axes**, **Scatter** shows **Scatter**, **Legend** or **Lines**
     shows **Curves**), until you pick one yourself; your pick stays, and this browser remembers
     it. No sample shows the **Bars**, **3D bars** and **Matrix** settings: opening one of these

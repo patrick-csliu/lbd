@@ -97,7 +97,7 @@ def test_a_new_browser_tab_starts_with_the_same_filters(viewer, library_files, n
     row = sidebar(page).locator(".files-row", has_text="Fridge").first   # (metadata matches some others)
     row.click(button="right")
     with context.expect_page() as opened:
-        menu(page, "Open in new browser tab").click()
+        menu(page, "Open in a new browser tab").click()
     other = opened.value
     other.get_by_role("tab", name="Figure", exact=True).click()
     sidebar(other).get_by_label("Files listed").select_option("library")

@@ -2892,7 +2892,7 @@ kinds.register(kinds.Kind(
     frozenset({"x", "series", "index", "x_scale", "y_scale", "x_label", "y_label", "annotations", "curves",
                "right", "right_label", "right_scale"})))
 kinds.register(kinds.Kind(
-    "heatmap", "Map", _fits_map, _resolve_curve_or_map, prepare_map, draw_map,
+    "heatmap", "Heat map", _fits_map, _resolve_curve_or_map, prepare_map, draw_map,
     frozenset({"x", "y", "index", "x_scale", "y_scale", "x_label", "y_label", "z_label", "annotations"})))
 kinds.load_types()
 KINDS = ("auto", *kinds.KINDS)

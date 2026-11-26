@@ -152,7 +152,7 @@ export function useFileActions(ctx: FileActionsContext) {
         { label: "Save as CSV…", onClick: () => ctx.onSaveCsv(r.path) },
         "-",
         ...fileEntries(r.path, ctx.platform, toast),
-        { label: "Open in new browser tab", onClick: () => ctx.onOpenInNewBrowserTab(r.path) },
+        { label: "Open in a new browser tab", onClick: () => ctx.onOpenInNewBrowserTab(r.path) },
         "-",
         { label: "Rename…", onClick: () => setConfirm(renameRequest(r.path, (newPath) => ctx.onRenamed(r.path, newPath), toast)) },
         { label: `Move to ${names.trash}…`, onClick: () => askTrash(r.path), danger: true },

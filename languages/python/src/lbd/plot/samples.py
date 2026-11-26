@@ -32,7 +32,7 @@ def _curves() -> "lbd.Dataset":
 
 def _map() -> "lbd.Dataset":
     """A smooth landscape of two bumps over a plane: the colour map and the colour bar."""
-    d = lbd.Dataset("Map")
+    d = lbd.Dataset("Heat map")
     x = np.linspace(0, 10, 61)
     y = np.linspace(0, 8, 49)
     d.add_axis("y", y, unit="mm", label="Position y")
@@ -41,7 +41,7 @@ def _map() -> "lbd.Dataset":
     level = (np.exp(-((xx - 3) ** 2 + (yy - 5) ** 2) / 4) + 0.6 * np.exp(-((xx - 7) ** 2 + (yy - 2.5) ** 2) / 6)
              + 0.05 * np.sin(xx) * np.cos(yy))
     d.add_value("level", level, axes=("y", "x"), unit="V", label="Level")
-    d.plot = {"kind": "heatmap", "values": ["level"], "x": "x", "y": "y", "title": "Map"}
+    d.plot = {"kind": "heatmap", "values": ["level"], "x": "x", "y": "y", "title": "Heat map"}
     return d
 
 
@@ -79,7 +79,7 @@ def _two_axes() -> "lbd.Dataset":
 # name -> (title, what it shows, how it is made); the order is the Styles page's
 _SAMPLES: Dict[str, tuple] = {
     "curves": ("Curves", "colours, lines, markers, legend, title, axis labels, ticks, grid, frame", _curves),
-    "map": ("Map", "colour map, colour bar and its label", _map),
+    "map": ("Heat map", "colour map, colour bar and its label", _map),
     "scatter": ("Scatter", "markers, colours by group, legend", _scatter),
     "two_axes": ("Two axes", "the right-hand axis", _two_axes),
 }

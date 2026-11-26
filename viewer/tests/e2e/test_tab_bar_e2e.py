@@ -1,7 +1,7 @@
 """The open-files bar: its menus are within reach however many tabs are open.
 
 - Right-click on the empty part of the bar, or the ⋯ button at its end: the menu for all tabs.
-- Right-click on a tab: that tab, its file (Show in …, Copy path, Rename…), and all tabs.
+- Right-click on a tab: that tab, its file (Show in folder, Copy path, Rename…), and all tabs.
 - Right-click on the file's header: the same as its tab.
 """
 
@@ -47,7 +47,7 @@ def test_a_tab_menu_has_its_file_and_all_tabs(viewer, new_page):
     for label in ("Close", "Close others", "Move to a new browser tab", "Copy path", "Rename…", "Close all",
                   "Move all tabs to a new browser tab"):
         expect(menu(one, exactly(label))).to_be_visible()
-    expect(menu(one, re.compile(r"^Show in "))).to_be_visible()
+    expect(menu(one, "Show in folder")).to_be_visible()
     menu(one, "Rename…").click()
     dialog = one.get_by_role("dialog")
     dialog.get_by_role("textbox").fill("renamed.lbd")

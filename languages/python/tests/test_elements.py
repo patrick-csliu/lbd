@@ -320,7 +320,7 @@ def test_each_data_point_offers_its_plot_types(value, offered):
             assert "isn't offered for a value whose data point is" in why and "it can be shown as" in why
         elif why:
             assert "read them with lbd.load" in why
-    with pytest.raises(render.RenderError, match="Map isn't offered"):
+    with pytest.raises(render.RenderError, match="Heat map isn't offered"):
         lp.plot(tomography(), "heatmap", "bloch")
 
 

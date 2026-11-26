@@ -519,7 +519,7 @@ def _check_padding(outer: str, inner: str, steps: int, longest: int, points: int
     if cells > PADDED_AT_MOST and cells > 4 * points:
         raise LBDError(f"as curves, this variable sweep is a grid of {steps:,} steps of '{outer}' × {longest:,} points "
                        f"(its longest step of '{inner}'), {cells * 8 / 1e9:.1f} GB, though it holds {points:,} points: "
-                       "too large to draw this way. Show it as a Map (each step its own row), or read it in a script "
+                       "too large to draw this way. Show it as a Heat map (each step its own row), or read it in a script "
                        "with lbd.open and value.rows()")
 
 

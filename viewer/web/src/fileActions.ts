@@ -93,10 +93,11 @@ export function renameRequest(path: string, done: (newPath: string) => void, toa
   };
 }
 
-/** Menu entries for one file: Show in Explorer / Finder, Copy path, and Rename… when `rename` is given. */
+/** Menu entries for one file: Show in folder (as the header buttons say, F-1105), Copy path, and
+ * Rename… when `rename` is given. */
 export function fileEntries(path: string, platform: string, toast: Toast, rename?: () => void): MenuEntry[] {
   const entries: MenuEntry[] = [
-    { label: `Show in ${systemNames(platform).fileManager}`, onClick: () => api.reveal(path).catch((e) => toast((e as Error).message, "error")) },
+    { label: "Show in folder", title: `Opens its folder in ${systemNames(platform).fileManager}, with it selected`, onClick: () => api.reveal(path).catch((e) => toast((e as Error).message, "error")) },
     { label: "Copy path", onClick: () => copyPath(path, toast) },
   ];
   if (rename) entries.push({ label: "Rename…", onClick: rename });

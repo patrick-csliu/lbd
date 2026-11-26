@@ -817,7 +817,7 @@ class ExploreSession:
         if done:
             if done["log"] == log:
                 return m                                 # already worked out for this model and scale
-            m = done["base"]                             # Log vertical changed: worked out again
+            m = done["base"]                             # Log y changed: worked out again
         values = self.spec["values"]
         operated = self.ops_result is not None and self.ops_result.applied > 0
         if len(values) < 2 or len(m.lines) != len(values) or operated:

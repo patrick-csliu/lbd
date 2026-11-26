@@ -40,7 +40,7 @@ def test_matrix_from_the_plot_menu(viewer, new_page):
     expect(kind).to_have_value("matrix")
     expect(explore(page).get_by_label("Rows")).to_have_value("prepared")
     expect(explore(page).get_by_label("Columns")).to_have_value("measured")
-    expect(explore(page).get_by_label("Log horizontal")).to_have_count(0)
+    expect(explore(page).get_by_label("Log x")).to_have_count(0)
 
 
 def test_matrix_is_greyed_with_the_reason(viewer, new_page):
@@ -180,8 +180,8 @@ def test_bars_from_the_plot_menu(viewer, new_page):
     open_as(page, name, "bars")
     expect(explore(page).get_by_label("Plot type")).to_have_value("bars")
     expect(explore(page).get_by_label("Groups")).to_have_value("state")
-    expect(explore(page).get_by_label("Log horizontal")).to_have_count(0)
-    expect(explore(page).get_by_label("Log vertical")).to_have_count(1)
+    expect(explore(page).get_by_label("Log x")).to_have_count(0)
+    expect(explore(page).get_by_label("Log y")).to_have_count(1)
 
 
 def test_single_numbers_as_bars(viewer, new_page):

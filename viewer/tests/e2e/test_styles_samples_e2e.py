@@ -47,7 +47,7 @@ def test_opening_a_group_shows_its_sample_until_one_is_picked_by_hand(viewer, ne
     with page.expect_response(lambda r: r.url.endswith("/api/style-preview") and r.request.method == "POST") as answer:
         group(s, "Image").click()                                      # colour map and colour bar
     assert answer.value.request.post_data_json["sample"] == "map"
-    expect(picks(s).get_by_role("button", name="Map")).to_have_attribute("aria-pressed", "true")
+    expect(picks(s).get_by_role("button", name="Heat map")).to_have_attribute("aria-pressed", "true")
     picks(s).get_by_role("button", name="Scatter").click()               # by hand: it stays
     group(s, "Legend").click()
     page.wait_for_timeout(400)

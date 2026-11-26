@@ -145,7 +145,7 @@ What works on summarised data:
 | Curves of several values, an unwrapped phase | read whole (asked first, see below) and drawn from memory |
 | Library previews | not drawn: open the file in Explore |
 | A long thin map (two rows of millions of cells) | summarised as any other (read in strips of columns); seen whole, its rows may share a pixel. Only a map whose rows *and* columns are both too long to read two of is refused, with what to do |
-| A variable sweep as curves with one step far longer than the others | refused before reading (the curves would be a grid of every step × the longest, mostly empty): shown as a Map instead |
+| A variable sweep as curves with one step far longer than the others | refused before reading (the curves would be a grid of every step × the longest, mostly empty): shown as a Heat map instead |
 | Anything that runs out of memory | a message with how much is free and what to do, never a crash |
 
 **Reading something whole that may not fit.** Axes are always read whole, and so is a

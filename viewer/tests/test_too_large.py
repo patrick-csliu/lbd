@@ -120,7 +120,7 @@ def test_a_variable_sweep_too_large_as_curves_says_so_before_reading(monkeypatch
         n = 2_000 if a == 0 else 5
         d.write(A=float(a), B=np.arange(float(n)), v=np.zeros(n))
     p = d.save(tmp_path / "sweep.lbd")
-    with pytest.raises(lbd.LBDError, match="too large to draw this way. Show it as a Map"):
+    with pytest.raises(lbd.LBDError, match="too large to draw this way. Show it as a Heat map"):
         open_quietly(p, {"kind": "curve"})
     assert open_quietly(p, {"kind": "heatmap"}).kind == "heatmap"          # as a map it opens
 

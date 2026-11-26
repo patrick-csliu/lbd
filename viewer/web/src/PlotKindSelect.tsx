@@ -22,7 +22,8 @@ export function PlotKindSelect({ path, value, first, page, onChoose }: { path: s
   const order = page === "figure" ? ["curve", "scatter", "heatmap"] : ["curve", "heatmap"];
   // a histogram is computed (it counts the values): Explore only (20.18)
   const names = [...order, ...(kinds ?? []).map((k) => k.name).filter((n) => !order.includes(n) && known(n) && (page === "figure" ? n !== "histogram" : known(n)?.explore))];
-  const title = (name: string, k?: KindInfo) => (name === "heatmap" && page === "figure" ? "Heat map" : k?.title ?? { curve: "Curves", heatmap: "Map", scatter: "Scatter" }[name] ?? name);
+  // one name for a type on both pages (F-1105): the server's title, or these while it hasn't answered
+  const title = (name: string, k?: KindInfo) => k?.title ?? { curve: "Curves", heatmap: "Heat map", scatter: "Scatter" }[name] ?? name;
   return (
     <select aria-label="Plot type" value={value} onChange={(e) => onChoose(e.target.value, kinds?.find((k) => k.name === e.target.value)?.values ?? null)}>
       {names.map((name) => {

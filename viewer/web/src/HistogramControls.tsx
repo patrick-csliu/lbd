@@ -50,7 +50,7 @@ function HistogramControls({ info, resolved, update }: KindControlsProps) {
 }
 
 /** How a histogram is drawn: bins, bars or outlines, what the vertical axis counts (Display,
- * 16.47). Its log scale is Display's Log vertical. */
+ * 16.47). Its log scale is Display's Log y. */
 function HistogramDisplay({ info, resolved, update }: KindControlsProps) {
   const options = resolved.options ?? {};
   const setOption = (patch: Record<string, string | number>) => update({ options: { ...options, ...patch } });

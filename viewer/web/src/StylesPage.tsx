@@ -225,7 +225,7 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
   const choosePreviewRef = useRef(choosePreview);
   choosePreviewRef.current = choosePreview;
 
-  // Opening a group of the form shows the sample made for it (Colorbar → Map, …), unless a sample
+  // Opening a group of the form shows the sample made for it (Colorbar → Heat map, …), unless a sample
   // was picked by hand. `toggle` doesn't bubble: listened for on the way down (capture).
   const formReady = !!defaults && !!working && !!selected;
   useEffect(() => {

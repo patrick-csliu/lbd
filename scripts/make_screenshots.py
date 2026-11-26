@@ -649,7 +649,7 @@ def tabs_menu(page: Page, url: str, ctx) -> None:
     page.locator(".tab-label", has_text="sweep.lbd").click(button="right")
     menu = page.locator(".context-menu")
     menu.wait_for()
-    # Entries: Close, Close others, Move to Page 2, Move to a new browser tab | Show in Explorer,
+    # Entries: Close, Close others, Move to Page 2, Move to a new browser tab | Show in folder,
     # Copy path, Rename… | Close all, Move all tabs to Page 2, Move all tabs to a new browser tab.
     mark(page, [
         (1, ".page-badge", 0, "tr"),

@@ -35,7 +35,7 @@ def test_curves_and_maps_work_as_before(viewer, new_page):
     kind = explore(page).get_by_label("Plot type")
     expect(kind).to_have_value("heatmap")
     expect(kind.locator("option[value=curve]")).to_have_text("Curves")
-    expect(kind.locator("option[value=heatmap]")).to_have_text("Map")
+    expect(kind.locator("option[value=heatmap]")).to_have_text("Heat map")
     frames(page, lambda: kind.select_option("curve"))
     expect(kind).to_have_value("curve")
     frames(page, lambda: kind.select_option("heatmap"))
@@ -61,9 +61,9 @@ def test_look_options_are_under_display(values_files, viewer, new_page):
         display = ctl.locator("details.controls-section").filter(has=page.locator("summary", has_text="Display"))
         expect(data.get_by_label(option, exact=True)).to_have_count(0)
         expect(display.get_by_label(option, exact=True)).to_have_count(1)
-        if kind == "histogram":                                            # one log switch: Log vertical
+        if kind == "histogram":                                            # one log switch: Log y
             expect(ctl.get_by_label("Log", exact=True)).to_have_count(0)
-            expect(display.get_by_text("Log vertical")).to_have_count(1)
+            expect(display.get_by_text("Log y")).to_have_count(1)
 
 
 def test_settings_start_new_plots_with_a_grid(values_files, viewer, new_page):
