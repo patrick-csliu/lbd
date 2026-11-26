@@ -250,8 +250,8 @@ def test_the_docs_name_every_call_that_a_plot_setting_does():
     from lbd.plot.render import FIELD_METHODS
 
     page = _docs_page()
-    rule = page[page.index("**One home for each setting**"):]
-    rule = rule[:rule.index("\n- **", 5)]
+    rule = page[page.index("*One home for each setting*"):]
+    rule = rule[:rule.index("\n- *", 5)]
     for _field, (_target, methods) in FIELD_METHODS.items():
         for m in methods:
             assert f"`{m}`" in rule, m
