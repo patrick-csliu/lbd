@@ -921,6 +921,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 **Drawing fixes** (plan 26)
 
+- **A setting only a newer LBD knows, in a file's saved style, is said once** by `lp.plot`: it was said
+  twice when the file's preset is on this computer too (found by plan 27's mock data).
 - **`lp.save(fig, path)` saves a figure from `lp.plot` in the style it was drawn with** (F-1310): without a
   `style`, it used the default preset, so 3D bars with a large font came out with the box placed
   apart from the viewer's export (found by the check-2 oracles).

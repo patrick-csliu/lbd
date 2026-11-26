@@ -840,7 +840,13 @@ _WARNED_DIFFERENT: set = set()     # style names warned about in this run (once 
 def _say_if_different(d: "lbd.Dataset") -> None:
     if not d.style_name or d.style_name in _WARNED_DIFFERENT:
         return
-    diff = style_differences(d)
+    import warnings
+
+    # reads the saved style again: what that reading says (unknown settings, a bad value) the
+    # caller's own reading has already said, so it is said once
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", StyleWarning)
+        diff = style_differences(d)
     if not diff:
         return
     _WARNED_DIFFERENT.add(d.style_name)

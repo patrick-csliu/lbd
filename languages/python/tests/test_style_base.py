@@ -176,3 +176,18 @@ def test_a_value_this_version_cant_take_is_left_out_of_the_saved_style(tmp_path)
     with pytest.warns(StyleWarning) as rec:
         assert width(lp.plot(p)) == 70
     assert any("figure.axes.legend.location" in str(w.message) for w in rec)
+
+
+def test_an_unknown_setting_in_the_saved_style_is_said_once(tmp_path):
+    """A saved style with a setting only a newer LBD knows, of a preset that is here: the reading
+    says so once (plan 27: lp.plot said it twice, once more while comparing with the preset)."""
+    p = saved(tmp_path)
+    d = lbd.load(p)
+    base = dict(d.style_base)
+    base["figure"] = dict(base["figure"], glow=True)
+    lbd.set_plot(p, style_name="paper", style_base=base)
+    with warnings.catch_warnings(record=True) as said:
+        warnings.simplefilter("always")
+        lp.plot(p)
+    unknown = [w for w in said if "glow" in str(w.message)]
+    assert len(unknown) == 1, [str(w.message) for w in said]
