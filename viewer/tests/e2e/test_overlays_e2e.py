@@ -96,7 +96,7 @@ def focus_is_back(page):
 
 def test_esc_in_a_menu_gives_the_focus_back(viewer, new_page):
     page, figure = open_figure(viewer, new_page)
-    tab(page, "ramp.lbd").focus()
+    tab(page, "ramp.lbd").locator(".tab-label").focus()
     mark_focus(page)
     page.keyboard.press("Shift+F10")
     expect(page.locator(".context-menu")).to_be_visible()
@@ -131,7 +131,7 @@ def test_esc_in_dialogs_gives_the_focus_back(viewer, new_page):
     expect(settings).to_be_hidden()
     focus_is_back(page)
     # a question opened from a menu: back to what opened the menu
-    tab(page, "ramp.lbd").focus()
+    tab(page, "ramp.lbd").locator(".tab-label").focus()
     mark_focus(page)
     page.keyboard.press("Shift+F10")
     expect(page.locator(".context-menu")).to_contain_text("Rename")
