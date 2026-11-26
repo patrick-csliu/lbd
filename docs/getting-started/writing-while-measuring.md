@@ -384,7 +384,8 @@ only the warning that an integer value wasn't measured everywhere is left out.
 
 ## While it is written
 
-- *LBD Viewer* lists the file as **measuring…** and shows it as it grows, with a status line:
+- *LBD Viewer* lists the file as **measuring…** (all its states: [Files being
+  written](../viewer/library.md#files-being-written)) and shows it as it grows, with a status line:
   *Measuring · voltage 23 of 90 · 26 % · 47 069 of 180 090 points · about 12 min left* (what it
   shows is set in ⚙ → Measurements). It opens in **Explore**, never on the Figure page: a figure
   is made from a finished file, so **Open in Figure** waits until the measurement has finished (a

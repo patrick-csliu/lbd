@@ -214,6 +214,9 @@ An `.lbd` file is plain HDF5 inside, so you can also inspect it with HDFView, `h
 MATLAB's `h5info`/`h5read`, or HDF5.jl. Write files with the LBD modules, though, so the
 conventions above are followed.
 
+To make your own figures match the viewer's, see
+[Consistent figures in your own code](../styles/consistent-figures.md).
+
 ## Next
 
 [Save and read a file](../programs/save-and-read.md): the calls, in your language.
