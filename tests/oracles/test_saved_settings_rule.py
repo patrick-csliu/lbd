@@ -63,20 +63,22 @@ def test_explore_reads_a_slider_at_minus_one_as_the_last_point(viewer, files):
     assert pictures[0] == pictures[1]
 
 
-@pytest.mark.xfail(strict=True, reason="F-1402, plan 26")
 def test_another_complex_mode_leaves_out_limits_made_for_the_saved_one(viewer, files):
-    """C1 / C11: R04 (a dB map, saved colour range −20…0) shown as phase: the Figure page's
-    request (the whole view, with the saved limits) draws what `lp.plot(complex="phase")` draws,
-    which leaves the dB colour range out with a note, as plot-settings.md says. Caught F-1402: the
-    phase map (±0.76 rad) was drawn in −20…0, one colour, with no note."""
+    """C1 / C11: R04 (a dB map, saved colour range −20…0) shown as phase: the viewer's route asked
+    for that change over the saved view draws what `lp.plot(complex="phase")` draws, which leaves
+    the dB colour range out with a note, as plot-settings.md says. Caught F-1402: the phase map
+    (±0.76 rad) was drawn in −20…0, one colour, with no note. Since plan 26 the Figure page itself
+    leaves the saved limits out of the whole view it sends (figureState.ts, its browser tests)."""
     path = files["R04"]
-    answer = figure_svg(viewer, path, dict(saved_view(path), complex="phase"))
+    answer = figure_svg(viewer, path, {"complex": "phase"}, whole=False)
     fig = lp.plot(str(path), complex="phase")
     try:
         script = svg_of(fig, path)
     finally:
         plt.close(fig)
-    assert svg_norm(answer["svg"]) == svg_norm(script), "the page's route and lp.plot draw the phase map differently"
+    # a map's pixels are placed on whole screen pixels on the page (see svg_norm)
+    assert svg_norm(answer["svg"], images=False) == svg_norm(script, images=False), \
+        "the page's route and lp.plot draw the phase map differently"
     assert any("color" in w and "complex" in w for w in answer["warnings"]), f"no note: {answer['warnings']}"
 
 
