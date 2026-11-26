@@ -294,8 +294,7 @@ def _escape_like(text: str) -> str:
 
 # A whole id alone, or in a line pasted from a CSV ("# id: 0192…"): the file, its copies and the
 # files made from it.
-_ID_LINE = re.compile(r"^\s*#.*?\b([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b\s*$",
-                      re.IGNORECASE)
+_ID_LINE = search.ID_LINE
 PATTERN_SECONDS = 2.0     # the time one search's /patterns/ may take; past it, files are left unchecked
 _TEXT_COLUMNS = {         # each text field's text
     "name": "files.name", "title": "COALESCE(files.title, '')", "description": "COALESCE(files.description, '')",
@@ -1480,7 +1479,10 @@ class LibraryIndex:
         """What the index can tell about a search's parts (said under the box, `GET
         /api/library/parse` and the list): a label no file has (`label_problems`), a metadata
         comparison whose unit no entry has (F-025), an id start that several files share (F-505),
-        and `in:` with a path that isn't a full one (F-515)."""
+        and `in:` with a path that isn't a full one (F-515). A pasted id line is read as its id."""
+        pasted = search.id_line(text)
+        if pasted:                                     # (a whole id: never one several files share)
+            return []
         out = self.label_problems(text)
         for t in _terms(search.parse(text).tree):
             if t.key is not None and not t.regex and not any(t.quoted):

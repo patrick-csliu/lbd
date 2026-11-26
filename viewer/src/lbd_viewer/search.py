@@ -829,8 +829,28 @@ def parts(q: Query) -> List[Dict[str, Any]]:
     return sorted(out, key=lambda p: p["start"])
 
 
+# A line pasted from a CSV's comments ("# id: 0192…"): it is searched as the id (library.py), so
+# it is read as that one word, never as `#` and a field `id:` with nothing after it (F-1603).
+ID_LINE = re.compile(r"^\s*#.*?\b([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b\s*$",
+                     re.IGNORECASE)
+
+
+def id_line(text: str) -> Optional[Tuple[str, int, int]]:
+    """The id in a pasted id line, lower case, with its place in the text; None for other text."""
+    m = ID_LINE.match(text)
+    return (m.group(1).lower(), m.start(1), m.end(1)) if m else None
+
+
 def answer(text: str) -> Dict[str, Any]:
-    """`GET /api/library/parse`: {parts, problems} (see `parts`)."""
+    """`GET /api/library/parse`: {parts, problems} (see `parts`). A pasted id line is one part,
+    the id (at its place in the line), with no problems."""
+    pasted = id_line(text)
+    if pasted:
+        ident, start, end = pasted
+        one = parts(parse(ident))
+        for p in one:
+            p.update(start=start, end=end, text=text[start:end])
+        return {"parts": one, "problems": []}
     q = parse(text)
     return {"parts": parts(q),
             "problems": [{"start": p.start, "end": p.end, "message": p.message, "as_text": p.as_text}

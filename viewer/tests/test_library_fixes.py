@@ -77,3 +77,11 @@ def test_copies_that_differ_in_one_folder_dont_share_labels_before_a_choice(tmp_
     ll.same_measurement(ix, str(folder / "changed copy.lbd"))
     tags = {r["name"]: sorted(r["tags"]) for r in ix.list(limit=100)["rows"]}
     assert tags["original.lbd"] == tags["changed copy.lbd"] == tags["identical copy.lbd"] == ["mine", "theirs"]
+
+
+def test_a_pasted_id_line_has_no_mistakes():
+    """F-1603: "# id: <uuid>" (a CSV's comment line) is read as the id: one part, no problems."""
+    ident = "01a208fc-42b0-7c3e-9a1b-0123456789ab"
+    out = search.answer(f"# id: {ident}")
+    assert out["problems"] == []
+    assert [p["values"] for p in out["parts"]] == [[ident]]
