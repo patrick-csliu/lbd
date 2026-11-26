@@ -931,6 +931,8 @@ async function checkConnections() {
 /** A request that didn't reach the viewer: it stopped, or the network failed (F-2003). Not an
  *  ApiError: the viewer said nothing, so a caller may try once more. */
 export class ViewerUnreachable extends Error {
+  // FileView tells this apart from a refused change by its name
+  override name = "ViewerUnreachable";
   constructor() {
     super("The viewer doesn't answer (stopped?). Your changes here are not saved; start the viewer again (open a file, or run lbd-view).");
   }

@@ -571,6 +571,7 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   joined again by itself. It now listens first.
 - **Ctrl+, (⌘, on macOS) opens the settings** (F-1217), as in most programs; the ⚙ button's tip
   says so.
+
 **Figure page fixes** (plan 26)
 
 - **Remove saved view asks first, and never sits where Save view was** (F-1200): right after Save
