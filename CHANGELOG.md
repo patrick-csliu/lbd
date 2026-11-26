@@ -402,6 +402,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   renamed to 'group' in another tab or program", with **Show group** and **Save as group
   (yours)**. Before, the bar said "was deleted", and **Save it again** made the old name again
   beside the new one.
+- **Find a setting finds every setting** (⚙ Settings): Panels for a new file, the New plots start
+  with ticks, the ten Kept when a file is opened again, and Check for new versions online were
+  missing ("panels", "grid", "kept" found nothing).
 
 **Language modules: fixes** (plan 26)
 

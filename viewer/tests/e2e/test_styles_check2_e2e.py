@@ -1,10 +1,44 @@
 """The Styles page's and the Settings dialog's fixes from check 2 (plan 26, lane S), in a real browser."""
 
 import json
+import re
 
+from pageui import open_settings
 from playwright.sync_api import expect
 
 from test_styles_page_e2e import confirm_dialog, open_styles
+
+SECTION_TITLES = ("General", "Display", "Library", "Files sidebar", "Explore", "Memory", "Measurements", "About")
+
+
+def shown_settings(d) -> list:
+    """Every setting row of every section: (section, id, name)."""
+    rows = []
+    for section in SECTION_TITLES:
+        d.get_by_role("tab", name=re.compile(rf"^{section}")).click()
+        expect(d.get_by_role("tabpanel")).to_have_attribute("aria-label", section)
+        rows += [(section, *r) for r in d.locator(".setting-row[data-setting]").evaluate_all(
+            # the name without an example in brackets ("Slow axes (e.g. 23 of 90)")
+            "rows => rows.map(r => [r.dataset.setting, r.querySelector('.setting-name').textContent.replace(/\\s*\\(.*\\)$/, '').trim()])")]
+    return rows
+
+
+def test_find_a_setting_knows_every_setting(new_page):
+    """F-1706: "panels", "grid", "kept" found nothing: 14 settings were missing from Find."""
+    page = new_page()
+    d = open_settings(page, "General")
+    rows = shown_settings(d)
+    assert len(rows) > 30
+    missing = []
+    for section, sid, name in rows:
+        d.get_by_label("Find a setting").fill(name)
+        found = d.locator(f".settings-found [data-found='{sid}']")
+        if found.count() == 0:
+            missing.append(f"{section}: {name} ({sid})")
+    assert not missing, missing
+    for word in ("panels", "grid", "kept"):
+        d.get_by_label("Find a setting").fill(word)
+        expect(d.locator(".settings-found [data-found]").first).to_be_visible()
 
 
 def test_duplicate_keeps_the_settings_kept_from_a_newer_lbd(cfg, viewer, new_page):

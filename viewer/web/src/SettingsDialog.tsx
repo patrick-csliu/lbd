@@ -59,10 +59,29 @@ export const SECTIONS: { id: SettingsSection; title: string; settings: { id: str
   {
     id: "explore",
     title: "Explore",
+    // every row of ExploreSettings.tsx (F-1706; test_styles_check2_e2e checks each shown setting is here)
     settings: [
-      { id: "explore.line_traces", name: "Every trace at a cursor line, at most", words: "cursor vertical horizontal crossings markers traces limit" },
+      { id: "explore.new_panels", name: "Panels for a new file", words: "panels first value open all layout" },
       { id: "explore.when_data_changes", name: "When the data changes", words: "follow keep view zoom reset scale range autoscale" },
+      { id: "explore.looks.curve.grid", name: "Grid on Curves", words: "new plots start with grid lines look" },
+      { id: "explore.looks.curve.points", name: "Show points on Curves", words: "new plots start with dots markers look" },
+      { id: "explore.looks.scatter.grid", name: "Grid on Scatter", words: "new plots start with grid lines look" },
       { id: "explore.point_size", name: "Size of points", words: "show points dots markers small large pixels" },
+      ...(
+        [
+          ["panels", "Panels and layout", "order side by side stacked"],
+          ["plot", "Plot type, values and axes", "plot type kind"],
+          ["traces", "Traces", "map"],
+          ["colours", "Colours and scales", "colors colour map log linear"],
+          ["limits", "Colour limits", "colors range"],
+          ["sliders", "Slider positions", "sliders"],
+          ["operations", "Operations and equations", "operations"],
+          ["zoom", "Zoom", "limits 3d angle"],
+          ["sync", "Sync", "follow panels"],
+          ["cursor_options", "Cursor options", "cuts cursor type move together"],
+        ] as const
+      ).map(([key, name, words]) => ({ id: `explore.keep.${key}`, name, words: `kept keep when a file is opened again remember ${words}` })),
+      { id: "explore.line_traces", name: "Every trace at a cursor line, at most", words: "cursor vertical horizontal crossings markers traces limit" },
     ],
   },
   {
@@ -91,6 +110,7 @@ export const SECTIONS: { id: SettingsSection; title: string; settings: { id: str
     settings: [
       { id: "about.version", name: "LBD Viewer", words: "version release number" },
       { id: "about.updates", name: "New version", words: "update upgrade check release install newer" },
+      { id: "about.check_updates", name: "Check for new versions online", words: "update upgrade internet github automatic start" },
       { id: "about.format", name: "File format", words: "version lbd format" },
     ],
   },
@@ -263,7 +283,7 @@ export function SettingsDialog({
             <ul className="settings-found" aria-label="Settings found">
               {found.length === 0 && <li className="muted small">Nothing found</li>}
               {found.map(({ section: s, setting }) => (
-                <li key={setting.id}>
+                <li key={setting.id} data-found={setting.id}>
                   <button
                     className="link"
                     onClick={() => {
