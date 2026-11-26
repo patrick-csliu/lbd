@@ -643,6 +643,7 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   saved the preset in use, the file got the new preset, not the one on screen. The page now sends
   the preset's version it drew with, and the viewer refuses (*the preset 'lab' was changed
   meanwhile … look at the figure again, then save*) when it differs.
+
 **Drawing fixes** (plan 26)
 
 - **A legend beside or above the plot follows the curves' own looks** (F-1202, F-1418): with the
