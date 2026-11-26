@@ -643,6 +643,21 @@ def save_export(page: Page, url: str, ctx) -> None:
 
 
 @shot
+def file_contents(page: Page, url: str, ctx) -> None:
+    page.set_viewport_size({"width": 1720, "height": 800})   # room for the panel beside the figure
+    fresh(page, url)
+    open_file(page, "sweep.lbd")
+    page.get_by_role("button", name="Show file contents").click()
+    page.locator(".contents-panel.side").wait_for()
+    settle(page)
+    mark(page, [                                # the numbers of File contents in plotting.md
+        (1, ".contents-panel.side .contents-title", 0, "b"),
+        (2, ".contents-panel.side .contents-handle", 0, "L"),
+    ])
+    save(page, VIEWER_IMG / "file-contents.png")
+
+
+@shot
 def tabs_menu(page: Page, url: str, ctx) -> None:
     fresh(page, url)
     other = ctx.new_page()

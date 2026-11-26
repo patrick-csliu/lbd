@@ -187,8 +187,12 @@ size and format (*file format 1.2, read by LBD 2.0.0 (it reads formats up to 3.0
 a **Values** table (name, label, unit, axes, shape, type), an **Axes** table (name, label, unit,
 points, first and last value) and **Metadata** as a tree (large arrays summarized).
 
-- With room beside the figure, the round **‹** on the window's right edge opens it as a sidebar
-  (drag its left edge to widen it; **›** closes it).
+![The File contents panel beside the figure](img/file-contents.png)
+
+1. **File contents** as a sidebar: drag its left edge to widen it.
+2. **›** closes it.
+
+- With room beside the figure, the round **‹** on the window's right edge opens it as a sidebar.
 - With less room, the **▴ File contents** bar at the bottom opens it under the figure (drag its
   top edge).
 - Esc closes it while the focus is in it. The figure is drawn to fit what is left; whether it is
