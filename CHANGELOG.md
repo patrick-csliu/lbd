@@ -480,6 +480,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **Text cut with … can be read whole** (F-1806): pointing at it shows the whole of the Figure
   page's file title, a Library picture card's name, a Files sidebar row's title and second line
   (labels, project, …), a JSON or style window's name and an Explore panel's name.
+- **Text stays in its box** (F-1219): an annotation's fields (Point x, Text x, Colour, Legend name)
+  fit the panel instead of running past its right edge (Tab no longer shifts the panel sideways);
+  a long path in a question (Recover) or a message ("Saved C:\…") wraps instead of being cut or
+  scrolling sideways.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

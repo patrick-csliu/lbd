@@ -229,7 +229,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 .confirm-dialog h3 { margin: 0 0 10px; }
 /* one title style for every dialog (F-1810): the questions' small upper-case titles are gone */
 .confirm-dialog h3, .settings-dialog-head h2, .first-start h2 { text-transform: none; letter-spacing: normal; font-size: 16px; font-weight: 600; color: var(--text); }
-.confirm-dialog p { margin: 0 0 10px; }
+.confirm-dialog p { margin: 0 0 10px; overflow-wrap: anywhere; }   /* a long path wraps (F-1219) */
 .confirm-dialog input:not([type=checkbox]):not([type=radio]) { width: 100%; box-sizing: border-box; }
 .dialog-error { color: var(--danger); margin-top: 8px !important; }
 .dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
@@ -403,7 +403,7 @@ td.num { font-variant-numeric: tabular-nums; }
 /* ---- toasts ---- */
 .toasts { position: fixed; bottom: 16px; right: 16px; display: flex; flex-direction: column; gap: 8px; z-index: var(--z-toast); max-width: min(420px, calc(100vw - 32px)); }
 .toast { display: flex; gap: 10px; align-items: flex-start; background: var(--text); color: var(--bg); padding: 8px 8px 8px 12px; border-radius: var(--radius); box-shadow: 0 4px 14px rgb(0 0 0 / 0.2); }
-.toast > span { flex: 1; }
+.toast > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }   /* a long path wraps (F-1219) */
 .toast.error { background: var(--danger); color: var(--danger-text); }
 .toast.warning { background: var(--warn-soft); color: var(--warn-text); border: 1px solid var(--warn-line); }
 .toast-close { background: none; border: none; color: inherit; font-size: 16px; line-height: 1; padding: 0 2px; cursor: pointer; opacity: 0.8; }
@@ -1414,7 +1414,9 @@ label.check.cant { opacity: 0.55; cursor: not-allowed; }
 .annotation-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .annotation-row { display: flex; align-items: center; gap: 4px; background: var(--panel-2); border-radius: 4px; padding: 3px 6px; }
 .annotation-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
-.mark-form { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 6px 4px; }
+/* the fields fit the panel: never wider than their column (F-1219: Point x, Colour and Legend name ran past its edge) */
+.mark-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 6px 4px; }
+.mark-form input, .mark-form select { min-width: 0; width: 100%; }
 .add-marks { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
 .add-marks button { font-size: 12.5px; padding: 3px 8px; }
 .figure.placing img { cursor: crosshair; }
