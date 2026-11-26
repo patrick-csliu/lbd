@@ -554,6 +554,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 
 **Language modules: fixes** (plan 26)
 
+- **`lbd.writing_status` answers while a stopped writer still holds its file** (Python, Windows):
+  for a moment after a measuring program is killed, its `.writing` file can't be opened at all;
+  `writing_status` raised a raw `PermissionError` then, and now says "measuring" until the file is
+  free, then "stopped".
 - **Saving into a folder that doesn't exist names the folder** (every language): "couldn't write
   sweep.lbd: the folder … doesn't exist; make it first, or save elsewhere.", before anything is
   written (Python: an `LBDFileError` that is also a `FileNotFoundError`, also from `lbd.Writer`

@@ -196,6 +196,30 @@ def test_refusals(tmp_path):
         lbd.writing_status(tmp_path / "a.h5")
 
 
+def test_a_writing_file_no_one_can_open_counts_as_measuring(tmp_path, monkeypatch):
+    """On Windows a killed writer's process can still hold its .writing file for a moment, so even
+    a read-only open is refused: writing_status answers "measuring" (held), never a raw
+    PermissionError (seen in the kill tests, test_finish_seeds)."""
+    with pytest.warns(LBDWarning, match="stopped with RuntimeError"):
+        with pytest.raises(RuntimeError):
+            with lbd.Writer(tmp_path / "a.lbd") as w:
+                w.add_axis("x", np.arange(2))
+                w.add_value("y", axes="x")
+                w.write(x=0, y=1.0)
+                raise RuntimeError("stop")
+    real_open = writer_module.os.open
+
+    def refused(path, flags, *args):
+        if str(path).endswith(".writing"):
+            raise PermissionError(13, "Permission denied", str(path))
+        return real_open(path, flags, *args)
+
+    monkeypatch.setattr(writer_module.os, "open", refused)
+    assert lbd.writing_status(w.writing_path) == "measuring"
+    monkeypatch.undo()
+    assert lbd.writing_status(w.writing_path) == "stopped"
+
+
 def test_an_error_in_the_block_leaves_a_stopped_file(tmp_path):
     path = tmp_path / "a.lbd"
     with pytest.warns(LBDWarning, match="stopped with RuntimeError"):

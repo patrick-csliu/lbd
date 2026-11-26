@@ -111,7 +111,12 @@ def _guard_held(path: Path) -> bool:
     try:
         fd = os.open(path, os.O_RDWR | getattr(os, "O_BINARY", 0))
     except PermissionError:
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+        try:
+            fd = os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+        except PermissionError:
+            # not even readable: a process still holds it whole (on Windows, a killed writer's
+            # for a moment), so it is held, not stopped
+            return True
     try:
         if sys.platform == "win32":
             import msvcrt
