@@ -457,37 +457,41 @@ function QuantitiesField({ item, ctx }: { item: Extract<Item, { kind: "quantitie
       </span>
       <small className="muted style-field-help">{item.description}</small>
       {names.length > 0 && (
-        <table className="quantities">
-          <thead>
-            <tr>
-              <th>Name</th>
-              {cols.map(([k, n]) => (
-                <th key={k} title={String(n.description ?? "")}>
-                  {titleOf(k)}
-                </th>
-              ))}
-              <th />
-            </tr>
-          </thead>
-          <tbody>
+        // one block per fixed scale: its name on a line of its own, its fields below, each with its
+        // title, wrapping to the form's width (F-1713: a table cut the names and "automatic")
+        <div className="quantities" role="list">
             {names.map((name) => {
               const own = name in mine;
               const below = name in merged;
               return (
-                <tr key={name}>
-                  <td>
-                    <input defaultValue={name} aria-label="Quantity name" disabled={below} title={below ? "From the layer below: its name can't change here" : undefined} onBlur={(e) => rename(name, e.target.value)} />
-                  </td>
+                <div key={name} className="quantity" role="listitem">
+                  <div className="quantity-head">
+                    <input
+                      defaultValue={name}
+                      aria-label="Quantity name"
+                      disabled={below}
+                      size={Math.max(12, name.length + 2)}
+                      title={below ? `${name}: from the layer below, its name can't change here` : name}
+                      onBlur={(e) => rename(name, e.target.value)}
+                    />
+                    <button className="icon subtle" aria-label={`Remove ${name}`} disabled={below} title={below ? "From the layer below: it can't be removed here" : undefined} onClick={() => ctx.set([...item.path, name], undefined)}>
+                      ×
+                    </button>
+                    {own && below && <span className="src-chip changed">{ctx.changedLabel}</span>}
+                  </div>
+                  <div className="quantity-fields">
                   {cols.map(([k, n]) => {
                     const { base } = primitive(n);
                     const v = getAt(mine, [name, k]);
                     const under = getAt(merged, [name, k]);
                     const label = `${name} ${k}`;
+                    // what an empty field takes: the layer below's value, or "auto" (automatic)
+                    const auto = under === undefined || under === null ? "auto" : shownValue(under);
+                    let control: React.ReactNode;
                     if (k === "prefix" && ctx.lists) {
-                      return (
-                        <td key={k}>
+                      control = (
                           <select aria-label={label} value={v === undefined ? "__below" : v === null ? "__auto" : String(v)} onChange={(e) => setCell(name, k, e.target.value === "__below" ? undefined : e.target.value === "__auto" ? null : e.target.value)}>
-                            <option value="__below">{below ? `(${shownValue(under)})` : "(automatic)"}</option>
+                            <option value="__below">{`(${auto})`}</option>
                             <option value="__auto">automatic</option>
                             <option value="">none</option>
                             {ctx.lists.prefixes.map((p) => (
@@ -496,12 +500,9 @@ function QuantitiesField({ item, ctx }: { item: Extract<Item, { kind: "quantitie
                               </option>
                             ))}
                           </select>
-                        </td>
                       );
-                    }
-                    if (base.enum) {
-                      return (
-                        <td key={k}>
+                    } else if (base.enum) {
+                      control = (
                           <select aria-label={label} value={v === undefined ? "" : String(v)} onChange={(e) => setCell(name, k, e.target.value === "" ? undefined : e.target.value)}>
                             <option value="">{`(${shownValue(under) || String(base.default ?? "")})`}</option>
                             {(base.enum as unknown[]).map((o) => (
@@ -510,40 +511,35 @@ function QuantitiesField({ item, ctx }: { item: Extract<Item, { kind: "quantitie
                               </option>
                             ))}
                           </select>
-                        </td>
                       );
-                    }
-                    if (base.type === "number" || base.type === "integer") {
+                    } else if (base.type === "number" || base.type === "integer") {
                       // the number typed is the number kept: 2.5 and -0.5 key by key (F-702)
-                      return (
-                        <td key={k}>
-                          <NumberInput title={label} node={base} value={typeof v === "number" ? v : undefined} placeholder={shownValue(under) || "automatic"} onChange={(x) => setCell(name, k, x)} />
-                        </td>
-                      );
-                    }
-                    return (
-                      <td key={k}>
+                      control = <NumberInput title={label} node={base} value={typeof v === "number" ? v : undefined} placeholder={auto} onChange={(x) => setCell(name, k, x)} />;
+                    } else {
+                      control = (
                         <input
                           aria-label={label}
                           list={base["x-choices"] === "cmap" ? "style-form-cmap" : undefined}
                           value={v === undefined || v === null ? "" : String(v)}
-                          placeholder={shownValue(under) || "automatic"}
+                          placeholder={auto}
                           onChange={(e) => setCell(name, k, e.target.value === "" ? undefined : e.target.value)}
                         />
-                      </td>
+                      );
+                    }
+                    return (
+                      <div key={k} className={`quantity-field q-${k}`}>
+                        <span className="quantity-field-name" title={String(n.description ?? "")}>
+                          {titleOf(k)}
+                        </span>
+                        {control}
+                      </div>
                     );
                   })}
-                  <td>
-                    <button className="icon subtle" aria-label={`Remove ${name}`} disabled={below} title={below ? "From the layer below: it can't be removed here" : undefined} onClick={() => ctx.set([...item.path, name], undefined)}>
-                      ×
-                    </button>
-                    {own && below && <span className="src-chip changed">{ctx.changedLabel}</span>}
-                  </td>
-                </tr>
+                  </div>
+                </div>
               );
             })}
-          </tbody>
-        </table>
+        </div>
       )}
       {problem && <div className="error-text small" role="alert">{problem}</div>}
       {ctx.lists && (

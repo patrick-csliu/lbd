@@ -222,6 +222,35 @@ def test_import_as_preset_asks_the_name_in_lbd_s_dialog(cfg, viewer, new_page):
     assert cfg.preset("talk")["figure"] == {"width_mm": 120}
 
 
+def test_the_quantities_table_shows_whole_names_and_auto(cfg, viewer, new_page):
+    """F-1713: at 1440 px the Name cells read "S21.dt", "tempe"; placeholders "auton", "autc"."""
+    cfg.save_preset("r20", {"quantities": {"signal.db": {"vmin": -60, "vmax": 0}, "temperature": {"scale": "log"}}})
+    page = new_page()
+    for width in (1440, 960):
+        page.set_viewport_size({"width": width, "height": 900})
+        open_styles(page, "r20") if width == 1440 else None
+        form = page.locator(".styles-form")
+        form.locator("details").evaluate_all("ds => ds.forEach(d => d.open = true)")
+        table = form.locator(".quantities")
+        expect(table).to_be_visible()
+        table.scroll_into_view_if_needed()
+        for name in ("signal.db", "temperature"):
+            cell = table.get_by_role("textbox", name="Quantity name").and_(table.locator(f"[title='{name}']"))
+            expect(cell).to_have_value(name)
+            assert cell.evaluate("i => i.scrollWidth <= i.clientWidth"), (width, name)
+        # every placeholder and choice is read whole
+        cut = table.locator("input, select").evaluate_all("""els => els.filter(e => {
+            const text = e.tagName === 'SELECT' ? e.options[e.selectedIndex].text : (e.value || e.placeholder);
+            const c = document.createElement('canvas').getContext('2d');
+            const s = getComputedStyle(e);
+            c.font = `${s.fontSize} ${s.fontFamily}`;
+            const room = e.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) - (e.tagName === 'SELECT' ? 18 : 0);
+            return c.measureText(text).width > room + 1;
+        }).map(e => e.getAttribute('aria-label') || e.title)""")
+        assert not cut, (width, cut)
+        shot(page, f"f1713-quantities-{width}")
+
+
 def rename_in_another_page(cfg, new_page):
     """Page b shows "lab" with an unsaved description; page a renames "lab" to "group"."""
     cfg.save_preset("lab", {"figure": {"width_mm": 90}})

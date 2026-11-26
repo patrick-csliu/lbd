@@ -366,7 +366,17 @@ td.num { font-variant-numeric: tabular-nums; }
 .colors { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
 .color-item { display: inline-flex; align-items: center; }
 .color-item input[type="color"] { width: 34px; height: 26px; padding: 1px; }
-.quantities input:not([type=checkbox]):not([type=radio]), .quantities select { width: 100%; }
+/* Fixed scales (StyleForm QuantitiesField, F-1713): a block per scale, its name on its own line
+   (as wide as the name), its fields below with their titles, wrapping to the form's width. */
+.quantities { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.quantity { border: 1px solid var(--line-soft); border-radius: 6px; padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; }
+.quantity-head { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.quantity-head input { width: auto; max-width: 100%; font-family: var(--mono, monospace); }
+.quantity-fields { display: flex; flex-wrap: wrap; gap: 6px 10px; }
+.quantity-field { display: flex; flex-direction: column; gap: 2px; flex: 1 1 6.5em; min-width: 6.5em; }
+.quantity-field.q-cmap { flex-basis: 9em; }
+.quantity-field-name { font-size: 11.5px; color: var(--muted); }
+.quantity-field input:not([type=checkbox]):not([type=radio]), .quantity-field select { width: 100%; min-width: 0; }
 /* A picture that stays in view while the controls beside or under it scroll (plan 21.3): sticky at
    the top of the scrolling page, at most --sticky-max high, the picture scaled down to fit it.
    Its own variables say where it sticks (--sticky-top) and how high it may grow (--sticky-max). */
@@ -453,7 +463,6 @@ details.group fieldset > .group-fields { margin-top: -4px; }
 .warn-box li { margin: 2px 0; }
 .file-row.unreadable { color: var(--muted); cursor: default; }
 .sdk-error { border-color: #d55e00; }
-.quantities select { min-width: 6.5em; }
 
 /* Explore view (ExploreView.tsx): the server's picture with our layer on top. */
 .explore { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }

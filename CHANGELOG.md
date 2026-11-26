@@ -425,6 +425,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   form, a JSON window and Python. The Styles form says "(the preview says why)" where it said
   "(Apply says why)" on a page without Apply. **Import as preset** of an opened `.lbd.json` asks
   the name in LBD's dialog, with the name rule, as the Styles page's Import does.
+- **Fixed scales show whole names and "auto"** (Styles page, All settings…): each fixed scale is a
+  block with its name on a line of its own (as wide as the name, the whole name on hover) and
+  its fields below, each titled; an empty field says "auto". Before, a narrow table cut the
+  names ("tempe") and "automatic" ("auton").
 
 **Language modules: fixes** (plan 26)
 
