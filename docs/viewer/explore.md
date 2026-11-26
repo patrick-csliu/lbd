@@ -930,7 +930,7 @@ kept is left out.
 - Views remembered by an earlier version (one plot, before panels) open as one panel.
 - Renaming a file in the viewer keeps its remembered view.
 - **Use as Library picture** (**⋯** at the top) makes the panels as they are now the file's picture in
-  the [Library](library.md#previews). Only the picture is kept: changing Explore afterwards
+  the [Library](previews.md). Only the picture is kept: changing Explore afterwards
   doesn't change it.
 
 ## Files that change

@@ -5,3 +5,9 @@ anchors:
   viewer/index.html#print-size-calibrate-the-screen: viewer/settings.html#display
   viewer/index.html#how-it-runs: viewer/command-line.html#how-it-runs
   viewer/command-line.html#where-things-are-stored: viewer/settings.html#where-things-are-stored
+  # the Library group
+  viewer/library.html#labels-star-project-users-tags-comment: viewer/labels.html
+  viewer/library.html#previews: viewer/previews.html
+  viewer/library.html#reading-each-files-details-cloud-storage: viewer/previews.html#reading-each-files-details-cloud-storage
+  viewer/library.html#copies-and-the-same-measurement: viewer/copies.html#copies-and-the-same-measurement
+  viewer/library.html#what-is-kept-and-where: viewer/copies.html#what-is-kept-and-where

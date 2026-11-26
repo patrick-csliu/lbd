@@ -54,8 +54,8 @@ every browser on this computer uses it.
 
 | Setting | What it does |
 |---|---|
-| **Read each file's details** | On (the default): the title, date, sweep size, values and metadata of every file are read, to list and search them. Off: names, sizes and file dates only. Switch it off for cloud folders whose files are kept only online: see [Previews → Reading each file's details](previews.md). |
-| **Draw previews of** | *Every file (in the background)* (the default; needs **Read each file's details**), *The selected file and rows near it*, or *Only when I click Show preview*. See [Previews](previews.md). |
+| **Read each file's details** | On (the default): the title, date, sweep size, values and metadata of every file are read, to list and search them. Off: names, sizes and file dates only. Switch it off for cloud folders whose files are kept only online: see [Previews → Reading each file's details](previews.md#reading-each-files-details-cloud-storage). |
+| **Draw previews of** | *Every file (in the background)* (the default; needs **Read each file's details**), *The selected file and rows near it*, or *Only when I click Show preview*. See [Previews](previews.md#reading-each-files-details-cloud-storage). |
 | **Picture cache** | How many preview pictures are kept, and their size; **Empty** deletes them. They are drawn again as needed; previews chosen in Explore are kept. |
 | **Show dates in** | *This computer's time zone* (the default), *Another time zone*, or *As written in the file*. See [Library → Dates](library.md#dates). |
 | **Edit data files** | How LBD writes a label, an id or a saved view into a finished data file. *In place* (the default) takes about 10 ms at any size; if LBD is stopped meanwhile, **Repair** puts the file right, but a power cut at that moment can damage it. *Copy and swap* writes a complete copy and puts it in the file's place, so a power cut leaves the old file or the new one, both whole; it needs room for the copy and takes about 1 s per GB. See [Several computers](../getting-started/several-computers.md). |

@@ -48,6 +48,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   one table of every key; a new *Settings* page names every setting as the dialog does, section by
   section (Measurements, Data files go to, What the Files sidebar can list … included), with where
   the viewer keeps its files; *Command line* names `--stop`.
+- **Docs: the Library in four pages.** *Library* (with *Add a folder*, *Remove a folder* and
+  *Rename or delete a file*), *Labels*, *Previews*, and *Copies and missing files*; the menu
+  entries as the viewer names them (**Give this file an identity…**, **Update N previews**).
 
 **Explore fixes** (plan 26)
 
