@@ -912,6 +912,12 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   the box keeps the text, says what the comment was changed to, and saves yours when you leave it
   (**Use that one** takes the other).
 
+**Words and docs** (plan 26)
+
+- The viewer guide says where **File contents** is: a panel of its own, opened by the round ‹ on
+  the window's right edge (or the ▴ File contents bar in a narrow window), not "below the figure"
+  (F-1101).
+
 **File safety on one computer: MATLAB and Julia** (plan 24)
 
 - **MATLAB and Julia: a new file is on the disk before it replaces the old one** (spec §7.1):
