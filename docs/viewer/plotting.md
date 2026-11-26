@@ -156,7 +156,9 @@ this computer** (an unsaved change; Save view keeps it).
 These changes are not saved until you use **Save view**
 ([Saving views](saving-and-exporting.md)). Reloading or closing the browser tab while a Figure
 tab has unsaved changes asks first (the browser's own question): a reloaded page shows the same
-workspace, but not its open tabs or their unsaved changes.
+workspace, but not its open tabs or their unsaved changes. Closing such a Figure tab (its ×, **Close**,
+**Close others** or **Close all**) asks first too: **Close without saving** drops the changes,
+**Cancel** keeps the tab.
 
 ## Common tasks
 

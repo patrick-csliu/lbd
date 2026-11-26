@@ -579,6 +579,28 @@ function Shell() {
     return () => window.removeEventListener("beforeunload", onLeave);
   }, []);
 
+  // Closing tabs by hand (×, Close, Close others, Close all) asks first when a Figure tab among
+  // them has unsaved changes (F-1401), as reloading the browser tab does: they aren't kept.
+  const askCloseTabs = useCallback(
+    (paths: string[]) => {
+      const unsaved = paths.filter((p) => figureUnsavedRef.current(p));
+      if (!unsaved.length) return void closeTabs(paths);
+      const names = unsaved.length === 1 ? baseName(unsaved[0]) : plural(unsaved.length, "tab");
+      setConfirm({
+        title: unsaved.length === 1 ? "Close a tab with unsaved changes?" : "Close tabs with unsaved changes?",
+        text:
+          `${names} ${unsaved.length === 1 ? "has" : "have"} changes not saved in the file; closing drops them. ` +
+          "To keep them, choose Cancel and use Save view first.",
+        action: "Close without saving",
+        danger: true,
+        onConfirm: async () => {
+          await closeTabs(paths);
+        },
+      });
+    },
+    [closeTabs],
+  );
+
   // A file renamed: its tab, unsaved settings and lock follow the new name.
   const fileRenamed = useCallback((oldPath: string, newPath: string) => {
     setExploreTabs((prev) => prev.map((t) => (t.path === oldPath ? { ...t, path: newPath } : t)));
@@ -899,7 +921,7 @@ function Shell() {
       ];
     };
     const allTabs: MenuEntry[] = [
-      { label: "Close all", onClick: () => closeTabs(all) },
+      { label: "Close all", onClick: () => askCloseTabs(all) },
       ...moveEntries(all, all.length > 1 ? "all tabs" : "the tab"),
     ];
     if (path === null) return { x: tabMenu.x, y: tabMenu.y, items: allTabs };
@@ -909,14 +931,14 @@ function Shell() {
     if (!chosen.length) return null;
     const what = chosen.length > 1 ? plural(chosen.length, "tab") : "";
     const items: MenuEntry[] = [
-      { label: chosen.length > 1 ? `Close ${what}` : "Close", onClick: () => closeTabs(chosen) },
-      { label: "Close others", onClick: () => closeTabs(all.filter((p) => !chosen.includes(p))), disabled: chosen.length === all.length },
+      { label: chosen.length > 1 ? `Close ${what}` : "Close", onClick: () => askCloseTabs(chosen) },
+      { label: "Close others", onClick: () => askCloseTabs(all.filter((p) => !chosen.includes(p))), disabled: chosen.length === all.length },
       ...moveEntries(chosen, what),
     ];
     if (chosen.length === 1) items.push("-", ...fileEntries(path, state?.platform ?? "", toast, () => askRenameTab(path)));
     if (chosen.length < all.length) items.push("-", ...allTabs); // else the first group already does it
     return { x: tabMenu.x, y: tabMenu.y, items };
-  }, [tabMenu, otherPages, tabs, selected, locks, closeTabs, moveTabs, state?.platform, toast, askRenameTab]);
+  }, [tabMenu, otherPages, tabs, selected, locks, askCloseTabs, moveTabs, state?.platform, toast, askRenameTab]);
 
   // In a narrower window the sidebar slides over the content when asked for (and closes again:
   // Esc, a click beside it, a file kept open); the choice made in a wide window is kept for it.
@@ -1348,7 +1370,7 @@ function Shell() {
                       {lock ? (lock.transfer ? "⇢ " : "🔒 ") : ""}
                       {baseName(t.path)}
                     </button>
-                    <button className="tab-close" aria-label={`Close ${baseName(t.path)}`} onClick={() => closeTabs([t.path])}>
+                    <button className="tab-close" aria-label={`Close ${baseName(t.path)}`} onClick={() => askCloseTabs([t.path])}>
                       ×
                     </button>
                   </div>

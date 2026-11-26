@@ -212,3 +212,20 @@ def test_a_rename_from_another_page_keeps_the_open_json_window_and_undo(viewer, 
     # the larger JSON window lies over the controls: press Undo without a pointer click through it
     shown(two).get_by_role("button", name="Undo", exact=True).dispatch_event("click")   # Undo still knows the first title
     expect(title_box(two)).to_have_value("First")
+
+
+def test_closing_a_figure_tab_with_unsaved_changes_asks_first(viewer, new_page):
+    """F-1401: the tab's × dropped unsaved changes without a question."""
+    page = new_page()
+    open_file(page, "a.lbd")
+    set_title(page, "Not saved")
+    page.get_by_role("button", name="Close a.lbd").click()
+    dialog = page.get_by_role("dialog", name="Close a tab with unsaved changes?")
+    expect(dialog).to_be_visible()
+    page.keyboard.press("Enter")                         # Cancel has the focus: the tab stays
+    expect(dialog).to_be_hidden()
+    expect(tab(page, "a.lbd")).to_be_visible()
+    expect(title_box(page)).to_have_value("Not saved")
+    page.get_by_role("button", name="Close a.lbd").click()
+    page.get_by_role("button", name="Close without saving").click()
+    expect(tab(page, "a.lbd")).to_have_count(0)

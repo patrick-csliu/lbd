@@ -574,6 +574,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 
 **Figure page fixes** (plan 26)
 
+- **Closing a Figure tab with unsaved changes asks first** (F-1401): its ×, **Close**, **Close others**
+  and **Close all** ask "Close without saving" or Cancel, as reloading the browser tab already did;
+  before, the changes were dropped without a word.
 - **Remove saved view asks first, and never sits where Save view was** (F-1200): right after Save
   view, one more Enter or a second click at the same place removed the file's saved view and style
   without a word. Save view now stays in its place, greyed out ("Nothing to save"), and **Remove
