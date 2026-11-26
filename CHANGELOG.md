@@ -32,6 +32,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   opens in Explore (a new picture), **Open in Figure** and the window it shows, a new step *Find it
   in the Library* (a tag), and a short step on presets. Its example is a general signal over voltage
   and frequency, and it ends with one row per kind of reader.
+- **Docs: LBD for a lab and What's new** (Getting started): installing for several users, one
+  version everywhere, shared data and shared styles, where settings live; and each release in a
+  few lines of what you notice, with a link to the full Changelog.
 
 **Explore fixes** (plan 26)
 
