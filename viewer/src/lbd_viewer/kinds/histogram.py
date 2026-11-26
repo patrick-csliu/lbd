@@ -278,7 +278,7 @@ def _two_passes(job: Job, blocks: Callable[[], Iterator[Tuple[int, np.ndarray]]]
             return None
         span.add(numbers)
         job.done += numbers.size
-    edges = span.edges(spec["options"]["bins"], not wanted and hist.is_integer(d, spec))
+    edges = span.edges(spec["options"]["bins"])
     counts = [np.zeros(edges.size - 1, dtype=np.int64) for _ in hist.series_of(d, spec)]
     job.partial = hist.Counted(edges, counts, span.left_out, job.shown, job.ops)
     for k, numbers in blocks():

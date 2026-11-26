@@ -260,6 +260,26 @@ def test_one_cluster_counts_every_number():
     assert m.edges.size - 1 == pytest.approx(auto_bins(x), abs=2)
 
 
+def test_whole_numbers_stored_as_floats_get_a_bin_each():
+    """F-1304: whole numbers were found by their type only; 0 to 5 stored as floats got 23 bins of
+    0.217 (most empty), and with 200 numbers 5 bins, the last counting 4 and 5 together."""
+    x = np.arange(200.0) % 6
+    for d in (one_value(x), one_value(x[x < 6].astype(np.float32))):
+        m, _ = model_of(d, values="x")
+        assert m.edges.tolist() == [-0.5, 0.5, 1.5, 2.5, 3.5, 4.5, 5.5]
+        assert m.series[0].counts.tolist() == [int((x == k).sum()) for k in range(6)]
+    m, _ = model_of(one_value(np.r_[x, 0.5]), values="x")        # one number not whole: Auto as for any numbers
+    assert m.edges[0] == 0.0
+
+
+def test_whole_numbers_counted_by_parts_get_a_bin_each(tmp_path):
+    one_value(np.arange(1000.0) % 4).save(tmp_path / "w.lbd")
+    with lbd.open(tmp_path / "w.lbd") as d:
+        spec = rnd.resolve_spec(d, {"kind": "histogram", "values": ["x"]}, warn_unused=False)
+        counted = hist.count(rnd.flat(d), spec, block=37)
+    assert counted.edges.tolist() == [-0.5, 0.5, 1.5, 2.5, 3.5] and [c.tolist() for c in counted.counts] == [[250] * 4]
+
+
 def test_points_not_measured_are_left_out():
     d = lbd.Dataset()
     d.add_axis("t", np.arange(4.0))

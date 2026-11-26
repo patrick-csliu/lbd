@@ -348,7 +348,8 @@ and give no colours.
 value of another unit shows that value alone.
 
 **Bins**, **Draw** and **Vertical axis** are under Display. **Bins.** Empty means Auto, chosen from the numbers (Freedman-Diaconis, at most 200 bins; whole numbers
-in a small range get a bin each). Numbers further apart than a bin, with an empty bin between them, are
+in a range of at most 200 get a bin each, centred on the number, also when they are stored as decimal
+numbers, as counts often are). Numbers further apart than a bin, with an empty bin between them, are
 clusters: each cluster holding at least 5 % of the numbers gets its own width, and the finest is used, so
 clusters apart each get bins of their own. When a few numbers lie so far out that 200 bins over all of
 them couldn't show the rest, Auto's bins cover the central 99 % of the numbers; those outside aren't

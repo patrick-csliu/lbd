@@ -446,6 +446,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   counts every number). Clusters apart each get their own Freedman-Diaconis width, the finest used,
   so two clusters no longer fall into one or two bins each. Before, 1 % of far numbers left the
   bulk about 2 bins across.
+- **Whole numbers stored as decimal numbers get a bin each** (Histogram, F-1304): Auto looks at
+  the numbers counted, not their type, so counts saved as floats (as MATLAB writes them) get one
+  bin per number when they span at most 200. Before, 0 to 5 as floats got 23 bins, most empty, or
+  with few numbers 5 bins, the last counting 4 and 5 together.
 
 **Language modules: fixes** (plan 26)
 

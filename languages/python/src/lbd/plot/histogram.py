@@ -173,6 +173,7 @@ class Span:
     def __init__(self) -> None:
         self.lo, self.hi = np.inf, -np.inf
         self.count = self.left_out = 0
+        self.whole = True                       # every finite number seen is a whole number (F-1304)
         self._parts: List[np.ndarray] = []
         self._kept = 0
         self._rate = 1                          # one number in this many is kept
@@ -184,6 +185,7 @@ class Span:
         if not good.size:
             return
         self.lo, self.hi = min(self.lo, float(good.min())), max(self.hi, float(good.max()))
+        self.whole = self.whole and bool(np.all(good == np.floor(good)))
         self.count += good.size
         kept = good if self._rate == 1 else good[self._rng.random(good.size) < 1 / self._rate]
         self._parts.append(kept)
@@ -193,9 +195,10 @@ class Span:
             self._parts = [p[self._rng.random(p.size) < 0.5] for p in self._parts]
             self._kept = sum(p.size for p in self._parts)
 
-    def edges(self, bins: Any, integers: bool = False) -> np.ndarray:
+    def edges(self, bins: Any) -> np.ndarray:
         """The bins' edges for what was seen. `bins`: a number: that many from the lowest number to
-        the highest. "auto": whole numbers (by type, `integers`) in a span of at most
+        the highest. "auto": whole numbers (every number seen equal to its rounding, whatever its
+        type: counts are often stored as floats) in a span of at most
         `INTEGER_SPAN` get a bin each; otherwise `auto_width` from the lowest to the highest
         number, at most `AUTO_MOST` bins. When that many can't show the bulk, because a few
         numbers lie far out, the bins cover the central 99 % only (`CENTRAL`, when that is less
@@ -205,7 +208,7 @@ class Span:
             return count_bins([], 2 if bins == "auto" else bins, (0.0, 1.0))[0]
         lo, hi = self.lo, self.hi
         if bins == "auto":
-            if integers and hi - lo <= INTEGER_SPAN:
+            if self.whole and hi - lo <= INTEGER_SPAN:
                 return np.arange(lo - 0.5, hi + 1.0)
             sample = np.concatenate(self._parts)
             width = auto_width(sample, self.count)
@@ -301,17 +304,12 @@ def blocks(d: Any, spec: Dict[str, Any], block: int = BLOCK) -> Iterator[Tuple[i
         first += v.shape[v.axes.index(spec["color"])] if spec.get("color") in v.axes else 1
 
 
-def is_integer(d: Any, spec: Dict[str, Any]) -> bool:
-    """Whether every number counted is whole by its type."""
-    return all(d.values[n].dtype.startswith(("int", "uint", "bool")) for n in spec["values"])
-
-
 def count(d: Any, spec: Dict[str, Any], block: int = BLOCK) -> Counted:
     """Two passes over the numbers: the bins, then the counts; only the bins are held."""
     span = Span()
     for _, numbers in blocks(d, spec, block):
         span.add(numbers)
-    edges = span.edges(spec["options"]["bins"], is_integer(d, spec))
+    edges = span.edges(spec["options"]["bins"])
     counts = [np.zeros(edges.size - 1, dtype=np.int64) for _ in series_of(d, spec)]
     for k, numbers in blocks(d, spec, block):
         counts[k] += count_bins(numbers, edges)[1]
