@@ -9,6 +9,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 
 **Explore fixes** (plan 26)
 
+- **A saved cut's name writes its number with the prefix the axes use** (F-1305): 5 THz, 2 fF and
+  123 fHz instead of "5000 GHz", "2e-15 F" and "1.23e-13 Hz" (names knew only G to p).
 - **Save trace as .lbd on one curve without a slider** proposes "… – a.lbd" (the value's name),
   not "… – .lbd", and titles the new file the same way (F-1306); **Save cut on a scatter** (only
   scripts can ask) is refused with a plain message instead of a 500 (F-1307).

@@ -24,8 +24,7 @@ NUMBERS = [(0.002, "V", "normal"), (5.12e9, "Hz", "normal"), (0.000125, "V", "no
            (999.9999, "s", "just below a step")]
 
 
-@pytest.mark.parametrize("v,unit", [pytest.param(v, u, id=f"{v:g} {u}", marks=() if g != "outside G…p" else
-                                                 pytest.mark.xfail(strict=True, reason="F-1305, plan 26"))
+@pytest.mark.parametrize("v,unit", [pytest.param(v, u, id=f"{v:g} {u}", marks=())
                                     for v, u, g in NUMBERS])
 def test_one_prefix_rule_for_names_and_axes(v, unit):
     """C10.3 / C11.3: a saved cut's name and title (`reading.si_text`) write a number with the
@@ -54,13 +53,13 @@ CUTS = {  # case: (file, spec, cut, the text the name must hold)
     "map row in µV": ("R30", {"values": ["bias"], "kind": "heatmap"}, {"which": "row", "index": {"bias_axis": 0}}, "Bias = 125 µV"),
     "map row in kHz": ("R30", {"values": ["drive"], "kind": "heatmap"}, {"which": "row", "index": {"drive_axis": 1}}, "Drive = 2 kHz"),
     "map row in a.u.": ("R30", {"values": ["gain"], "kind": "heatmap"}, {"which": "row", "index": {"gain_axis": 2}}, "Gain = 3 a.u."),
-    "map row in V/cm": ("R30", {"values": ["field"], "kind": "heatmap"}, {"which": "row", "index": {"field_axis": 1}}, "Field = 2 mV/cm"),
+    "map row in V/cm": ("R30", {"values": ["field"], "kind": "heatmap"}, {"which": "row", "index": {"field_axis": 1}}, "Field = 0.002 V per cm"),  # V/cm takes no prefix on the axes; "/" can't be in a file name
     "map row in dBm": ("R04", {}, {"which": "row", "index": {"power": 0}}, "Power = -60 dBm"),
     "a curve's only trace": ("R01", {}, {"which": "trace", "index": {}, "trace": 0}, None),
 }
 
 
-@pytest.mark.parametrize("case", cases(CUTS, {"map row in V/cm": "F-1305"}))
+@pytest.mark.parametrize("case", cases(CUTS, {}))
 def test_a_saved_cut_is_named_by_where_it_was_cut(viewer, files, case):
     """C10.1 / C10.4: a saved cut's proposed name says where it was cut, its unit as written
     (never "V-cm" for V/cm, never a doubled prefix such as F-312's "125 mmm"), and no dash with

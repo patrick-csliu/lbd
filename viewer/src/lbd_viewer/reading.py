@@ -844,13 +844,12 @@ def si_text(v: float, unit: str) -> str:
     """A number with an SI prefix for its unit, e.g. 0.0003 A -> '300 µA' (file names, titles).
     Only the units that get an automatic prefix on plots (lbd.plot.units.AUTO_UNITS) do; any
     other ("mm", "GHz", "dB") is written as stored (F-312: never "125 mmm")."""
-    from lbd.plot.units import AUTO_UNITS
+    from lbd.plot.units import prefix_scale
 
-    if unit in AUTO_UNITS and v != 0 and np.isfinite(v):
-        for p, f in (("G", 1e9), ("M", 1e6), ("k", 1e3), ("", 1.0), ("m", 1e-3), ("µ", 1e-6), ("n", 1e-9), ("p", 1e-12)):
-            if abs(v) >= f * 0.9999999:
-                return f"{v / f:.6g} {p}{unit}"
-        return f"{v:.6g} {unit}"
+    if unit and v != 0 and np.isfinite(v):
+        # the prefix the axes would give this number (F-1305: 5 THz, 2 fF, never "5000 GHz")
+        scale, shown = prefix_scale([v], unit, warn=False)
+        return f"{v * scale:.6g} {shown}"
     return f"{v:.6g}" + (f" {unit}" if unit else "")
 
 
