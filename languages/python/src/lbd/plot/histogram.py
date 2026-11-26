@@ -58,6 +58,38 @@ def count_bins(values: Any, bins: Any = 50, range: Optional[Tuple[float, float]]
     return edges, counts.astype(np.int64, copy=False)
 
 
+def fd_width(numbers: np.ndarray, count: Optional[float] = None) -> Optional[float]:
+    """The Freedman-Diaconis bin width, 2 IQR / n^(1/3) (`count`: n, when `numbers` is a sample);
+    None when the IQR is 0."""
+    n = numbers.size if count is None else count
+    if not numbers.size or n < 1:
+        return None
+    q1, q3 = np.percentile(numbers, [25, 75])
+    return float(2 * (q3 - q1) / n ** (1 / 3)) if q3 > q1 else None
+
+
+def auto_width(values: Any, count: Optional[int] = None) -> Optional[float]:
+    """The bin width Auto uses (F-1303): Freedman-Diaconis of all the numbers, or finer when they
+    form clusters. Numbers further apart than that width (an empty bin between them) belong to
+    different clusters; each cluster holding at least `CLUSTER_SHARE` of the numbers has its own
+    Freedman-Diaconis width, and the finest is used, so clusters apart don't widen the bins.
+    `values`: the numbers or a sample of them, `count`: how many there are in all. None: the IQR
+    is 0 (Sturges then)."""
+    s = np.sort(np.asarray(values, dtype=float).ravel())
+    s = s[np.isfinite(s)]
+    n = int(count) if count is not None else s.size
+    whole = fd_width(s, n)
+    if whole is None:
+        return None
+    best = whole
+    for part in np.split(s, np.flatnonzero(np.diff(s) > whole) + 1):
+        if part.size > 1 and part.size >= CLUSTER_SHARE * s.size:
+            w = fd_width(part, part.size * n / s.size)
+            if w is not None:
+                best = min(best, w)
+    return best
+
+
 def auto_bins(values: Any, most: int = 200, count: Optional[int] = None,
               span: Optional[Tuple[float, float]] = None) -> int:
     """How many bins suit these numbers: Freedman-Diaconis (width 2 IQR / n^(1/3)); Sturges when the
@@ -81,6 +113,8 @@ BLOCK = 2 ** 22             # numbers read at a time
 SAMPLE = 200_000            # numbers kept to choose the bins from (about; all of them when few)
 AUTO_MOST = 200             # Auto chooses at most this many bins
 INTEGER_SPAN = 200          # integers within this span get a bin each
+CENTRAL = (0.5, 99.5)       # percent: Auto's bins cover these numbers when a few lie far out (F-1303)
+CLUSTER_SHARE = 0.05        # a cluster's own bin width counts when it holds this share of the numbers
 MOST_SERIES = 32            # steps of the Colour by axis
 BAR_STYLES = ("bars", "outline")
 Y_MODES = ("count", "fraction", "density")
@@ -116,6 +150,7 @@ class HistModel:
     unit: str = ""
     # each axis' unit as shown (with its prefix), for the Figure page (shown_axes; F-2200)
     units: Dict[str, str] = field(default_factory=dict)
+    outside: int = 0                            # numbers outside the bins, not counted (Counted.outside)
 
 
 @dataclass
@@ -128,6 +163,8 @@ class Counted:
     left_out: int = 0
     shown: Optional[Tuple[str, str]] = None
     ops: Optional[Dict[str, Any]] = None        # LBD Viewer: what the operations did
+    outside: int = 0                            # finite numbers outside the bins (Auto's central 99 %): not counted
+    ends: Optional[Tuple[float, float]] = None  # the lowest and highest number counted or not
 
 
 class Span:
@@ -157,15 +194,30 @@ class Span:
             self._kept = sum(p.size for p in self._parts)
 
     def edges(self, bins: Any, integers: bool = False) -> np.ndarray:
-        """The bins' edges for what was seen. `bins`: "auto" or how many. `integers`: every number
-        is whole, so Auto gives each a bin of its own when they are few."""
+        """The bins' edges for what was seen. `bins`: a number: that many from the lowest number to
+        the highest. "auto": whole numbers (by type, `integers`) in a span of at most
+        `INTEGER_SPAN` get a bin each; otherwise `auto_width` from the lowest to the highest
+        number, at most `AUTO_MOST` bins. When that many can't show the bulk, because a few
+        numbers lie far out, the bins cover the central 99 % only (`CENTRAL`, when that is less
+        than half the whole span); the numbers outside them aren't counted, and `Counted.outside`
+        says how many."""
         if not self.count:
             return count_bins([], 2 if bins == "auto" else bins, (0.0, 1.0))[0]
+        lo, hi = self.lo, self.hi
         if bins == "auto":
-            if integers and self.hi - self.lo <= INTEGER_SPAN:
-                return np.arange(self.lo - 0.5, self.hi + 1.0)
-            bins = auto_bins(np.concatenate(self._parts), AUTO_MOST, self.count, (self.lo, self.hi))
-        return count_bins([], bins, (self.lo, self.hi))[0]
+            if integers and hi - lo <= INTEGER_SPAN:
+                return np.arange(lo - 0.5, hi + 1.0)
+            sample = np.concatenate(self._parts)
+            width = auto_width(sample, self.count)
+            if width is None:
+                bins = auto_bins(sample, AUTO_MOST, self.count, (lo, hi))          # (Sturges)
+            else:
+                if (hi - lo) / width > AUTO_MOST:
+                    clo, chi = (float(v) for v in np.percentile(sample, CENTRAL))
+                    if lo < clo < chi < hi and chi - clo < (hi - lo) / 2:
+                        lo, hi = clo, chi
+                bins = int(min(max(np.ceil((hi - lo) / width), 2), AUTO_MOST))
+        return count_bins([], bins, (lo, hi))[0]
 
 
 def iter_parts(v: Any, spec: Dict[str, Any], block: int = BLOCK) -> Iterator[Tuple[Optional[int], np.ndarray]]:
@@ -263,7 +315,14 @@ def count(d: Any, spec: Dict[str, Any], block: int = BLOCK) -> Counted:
     counts = [np.zeros(edges.size - 1, dtype=np.int64) for _ in series_of(d, spec)]
     for k, numbers in blocks(d, spec, block):
         counts[k] += count_bins(numbers, edges)[1]
-    return Counted(edges, counts, span.left_out)
+    return finished(Counted(edges, counts, span.left_out), span)
+
+
+def finished(counted: Counted, span: Span) -> Counted:
+    """`counted` with what its Span saw: how many numbers fell outside the bins, and the ends."""
+    counted.outside = span.count - int(sum(int(c.sum()) for c in counted.counts))
+    counted.ends = (span.lo, span.hi) if span.count else None
+    return counted
 
 
 def prepare(d: Any, spec: Dict[str, Any], style: Style, big: Optional[Counted] = None) -> HistModel:
@@ -290,13 +349,24 @@ def prepare(d: Any, spec: Dict[str, Any], style: Style, big: Optional[Counted] =
     if groups:
         notes.append(f"{', '.join(dict.fromkeys(groups))}: part of a variable sweep, so all its points are counted "
                      "(no slider or colours on it)")
+    if counted.outside > 0 and counted.ends is not None:
+        n = counted.outside
+        lo, hi = (_number(v, xf, xunit) for v in counted.ends)
+        notes.append(f"{n:,} number{'s' * (n != 1)} far from the rest {'are' if n != 1 else 'is'} outside the bins "
+                     f"shown and not counted (all the numbers run from {lo} to {hi}): a number of Bins counts them all")
     return HistModel(
         edges=counted.edges * xf, series=series, xf=xf,
         x_label=axis_label(spec.get("x_label") or (shown[0][0] if len(labels) == 1 else "Value"), xunit, xs.label.unit_format),
         x_unit=xunit, y_label=axis_label(spec.get("y_label") or y_mode.capitalize(), y_unit, ys.label.unit_format),
         y_mode=y_mode, y_scale=spec["y_scale"], style="outline" if len(series) > 1 else options["hist_style"],
         left_out=counted.left_out, auto_axes=auto_axes, notes=notes,
-        label=shown[0][0] if len(labels) == 1 else "Value", unit=unit, units={"x": xunit, "y": y_unit})
+        label=shown[0][0] if len(labels) == 1 else "Value", unit=unit, units={"x": xunit, "y": y_unit},
+        outside=counted.outside)
+
+
+def _number(v: float, xf: float, unit: str) -> str:
+    """A stored number as the axis shows it: in its unit with the axis's prefix."""
+    return f"{v * xf:.4g} {unit}".strip()
 
 
 def heights(model: HistModel, series: HistSeries) -> np.ndarray:

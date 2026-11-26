@@ -57,6 +57,26 @@ def test_open_as_histogram(iq):
     assert s.ax.get_ylabel() == "Count" and "I" in s.ax.get_xlabel()
 
 
+def test_numbers_far_from_the_rest_are_named_in_explore(tmp_path):
+    """F-1303: in Explore too (counted in two passes), the bins suit the cluster and the numbers
+    outside them are named in the panel and in Save as CSV's header."""
+    rng = np.random.default_rng(5)
+    x = rng.normal(size=10_000)
+    far = rng.random(x.size) < 0.01
+    x[far] = rng.normal(0, 50, int(far.sum()))
+    d = lbd.Dataset()
+    d.add_axis("t", np.arange(float(x.size)))
+    d.add_value("x", x, axes="t", unit="V")
+    d.save(tmp_path / "far.lbd")
+    s = session(tmp_path / "far.lbd", {"kind": "histogram", "values": ["x"]})
+    meta = picture(s)
+    lo, hi = s.model.edges[0] / s.model.xf, s.model.edges[-1] / s.model.xf
+    outside = int(((x < lo) | (x > hi)).sum())
+    assert outside > 0 and counts(s)[0].sum() == x.size - outside
+    assert any(f"{outside:,} numbers far from the rest are outside the bins" in n for n in meta["hidden"]), meta["hidden"]
+    assert f"{outside} numbers far from the rest outside the bins: not counted" in kind._which_numbers(s, s.model)
+
+
 def test_slider_changes_the_counts(iq):
     s = session(iq, {**WHOLE, "index": {"readout_power": 0, "state": 0}})
     picture(s)

@@ -205,6 +205,61 @@ def test_integer_values_get_a_bin_each():
     assert m.edges[0] == 0                                     # too wide for a bin each
 
 
+def one_value(x, unit="V"):
+    d = lbd.Dataset()
+    d.add_axis("t", np.arange(float(len(x))))
+    d.add_value("x", np.asarray(x), axes="t", unit=unit)
+    return d
+
+
+def outliers():
+    """normal(0, 1) with 1 % at normal(0, 50): a cluster and a few numbers far from it."""
+    rng = np.random.default_rng(5)
+    x = rng.normal(size=10_000)
+    far = rng.random(x.size) < 0.01
+    x[far] = rng.normal(0, 50, int(far.sum()))
+    return x
+
+
+def test_a_cluster_with_outliers_keeps_its_bins():
+    """F-1303: Auto chose 200 bins over the whole span, so the body (|x| < 4) was 2.4 bins across.
+    Its bins come from the central 99 % now; the numbers outside are named, not counted."""
+    x = outliers()
+    m, _ = model_of(one_value(x), values="x")
+    width = float(np.diff(m.edges).mean()) / m.xf
+    assert 8 / width >= 20, width
+    lo, hi = m.edges[0] / m.xf, m.edges[-1] / m.xf
+    outside = int(((x < lo) | (x > hi)).sum())
+    assert 0 < outside < 200 and m.series[0].counts.sum() == x.size - outside and m.outside == outside
+    assert any(n.startswith(f"{outside:,} numbers far from the rest are outside the bins shown and not counted")
+               and "a number of Bins counts them all" in n for n in hist.notes_of(m)), hist.notes_of(m)
+    every, _ = model_of(one_value(x), values="x", options={"bins": 50})       # a number of bins: every number
+    assert every.series[0].counts.sum() == x.size and every.outside == 0
+
+
+def test_heavy_tails_keep_their_middle_in_bins():
+    x = np.random.default_rng(6).standard_cauchy(100_000) * 1e-3
+    m, _ = model_of(one_value(x), values="x")
+    middle = np.percentile(x, [5, 95])
+    assert (middle[1] - middle[0]) / (float(np.diff(m.edges).mean()) / m.xf) >= 10
+
+
+def test_two_clusters_apart_get_bins_of_their_own():
+    """F-1303, seen again: two clusters each 0 to 1.3 bins across. Each cluster's own width now."""
+    rng = np.random.default_rng(7)
+    x = np.r_[rng.normal(0, 1, 2000), rng.normal(20, 1, 2000)]
+    m, _ = model_of(one_value(x), values="x")
+    assert 4 / (float(np.diff(m.edges).mean()) / m.xf) >= 10
+    assert m.series[0].counts.sum() == x.size and m.outside == 0
+
+
+def test_one_cluster_counts_every_number():
+    x = np.random.default_rng(8).normal(size=5000)
+    m, _ = model_of(one_value(x), values="x")
+    assert m.series[0].counts.sum() == x.size and m.outside == 0 and not hist.notes_of(m)
+    assert m.edges.size - 1 == pytest.approx(auto_bins(x), abs=2)
+
+
 def test_points_not_measured_are_left_out():
     d = lbd.Dataset()
     d.add_axis("t", np.arange(4.0))

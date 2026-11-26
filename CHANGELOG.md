@@ -440,6 +440,12 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   from the file keep 64 bins, apart from the shared width. A new row **Display → Side histograms:
   Bins** (while the histograms are shown) takes Auto or a number from 2 to 100 for both sides,
   kept with the panel's Explore view on this computer, never in the file.
+- **A histogram's Auto bins show a cluster with a few numbers far out** (Histogram, F-1303): when
+  200 bins over every number couldn't show the bulk, the bins cover the central 99 % of the numbers,
+  and a note says how many are outside, not counted, and how far the numbers run (a number of Bins
+  counts every number). Clusters apart each get their own Freedman-Diaconis width, the finest used,
+  so two clusters no longer fall into one or two bins each. Before, 1 % of far numbers left the
+  bulk about 2 bins across.
 
 **Language modules: fixes** (plan 26)
 
