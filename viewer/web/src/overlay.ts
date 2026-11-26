@@ -57,14 +57,17 @@ export function giveFocusBack(chain: HTMLElement[]): void {
  * focus back when the overlay closes, if the focus was in the overlay or nowhere (not when you
  * clicked something else meanwhile). Used by menus, floating windows, dialogs and drawers. */
 export function useFocusReturn(ref: RefObject<HTMLElement | null>, open = true): void {
+  const opens = useRef(0);                     // counts openings: one opened again meanwhile stays
   useLayoutEffect(() => {
     if (!open) return;
     const box = ref.current;
     const opener = focusNow().filter((el) => !box?.contains(el));
+    const now0 = ++opens.current;
     return () => {
       // after React's commit: React puts the focus back where it was before a commit, which would
       // undo a focus given here while the overlay (a drawer) stays in the page
       queueMicrotask(() => {
+        if (opens.current !== now0) return;    // opened again (React's development double run)
         const now = document.activeElement;
         if (now && now !== document.body && !box?.contains(now)) return;     // you went elsewhere
         // a modal dialog still open makes the page inert, where the focus can't go: closed first
