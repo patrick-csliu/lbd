@@ -21,6 +21,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **Docs: a shorter start page** says what LBD is and who it is for, gives the path for a newcomer
   with the time each step takes (How LBD works, Install, First start, Quick start), and one row
   per kind of reader; *How LBD works* no longer repeats it.
+- **Docs: About these docs and a Glossary** (Getting started): where everything is, what bold
+  words mean, how to search, which version the docs describe and how to report a problem; the
+  words of LBD, A–Z, one line each with the page that explains it.
 
 **Explore fixes** (plan 26)
 

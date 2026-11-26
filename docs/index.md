@@ -2,6 +2,8 @@
 hide:
   - navigation
   - toc
+search:
+  boost: 3          # "what is LBD" finds this page first
 ---
 
 # LBD
