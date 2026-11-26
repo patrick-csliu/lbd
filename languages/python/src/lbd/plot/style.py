@@ -723,6 +723,34 @@ RCPARAM_INSTEAD = {"figure.frameon": "a figure without its background, set figur
 RCPARAM_AT_LEAST = {"legend.numpoints": 1, "legend.scatterpoints": 1}
 
 
+# The style setting that writes each matplotlib setting of `to_rcparams` (F-1710: a refused rcparam
+# names it). A key not here that LBD sets is set by its drawing code for every figure.
+_AX, _TICKS, _MINOR = "figure.axes", "figure.axes.axis.ticks", "figure.axes.axis.minor"
+RCPARAM_SETTING: Dict[str, str] = {
+    "figure.facecolor": "figure.facecolor", "font.family": "figure.font.family", "font.size": "figure.font.size_pt",
+    "mathtext.fontset": "figure.font.math", "axes.facecolor": f"{_AX}.facecolor",
+    "axes.edgecolor": f"{_AX}.frame.color", "axes.linewidth": f"{_AX}.frame.linewidth_pt",
+    **{f"axes.spines.{s}": f"{_AX}.frame.{s}" for s in ("top", "right", "bottom", "left")},
+    "axes.titlesize": f"{_AX}.title.size_pt", "axes.titleweight": f"{_AX}.title.weight",
+    "axes.titlepad": f"{_AX}.title.pad_pt", "axes.labelsize": f"{_AX}.axis.label.size_pt",
+    "axes.labelpad": f"{_AX}.axis.label.pad_pt", "axes.prop_cycle": f"{_AX}.colors",
+    "axes.grid": f"{_AX}.grid.visible", "axes.grid.which": f"{_AX}.grid.which",
+    "grid.linewidth": f"{_AX}.grid.linewidth_pt", "grid.color": f"{_AX}.grid.color",
+    "grid.alpha": f"{_AX}.grid.alpha", "grid.linestyle": f"{_AX}.grid.linestyle",
+    "legend.frameon": f"{_AX}.legend.frame", "legend.loc": f"{_AX}.legend.location",
+    "legend.fontsize": f"{_AX}.legend.size_pt", "lines.linewidth": f"{_AX}.lines.width_pt",
+    "lines.linestyle": f"{_AX}.lines.style", "lines.marker": f"{_AX}.lines.marker",
+    "lines.markersize": f"{_AX}.lines.marker_size_pt", "scatter.marker": f"{_AX}.scatter.marker",
+    "scatter.edgecolors": f"{_AX}.scatter.edgecolor", "image.cmap": f"{_AX}.image.cmap",
+    **{f"{t}.{k}": v for t in ("xtick", "ytick") for k, v in (
+        ("direction", f"{_TICKS}.direction"), ("major.size", f"{_TICKS}.length_pt"),
+        ("major.width", f"{_TICKS}.width_pt"), ("labelsize", f"{_TICKS}.label_size_pt"),
+        ("minor.visible", f"{_MINOR}.visible"), ("minor.size", f"{_MINOR}.length_pt"),
+        ("minor.width", f"{_MINOR}.width_pt"))},
+    "xtick.top": f"{_TICKS}.mirror", "ytick.right": f"{_TICKS}.mirror",
+}
+
+
 @functools.lru_cache(maxsize=1)
 def _rc_from_style() -> frozenset:
     """The matplotlib settings LBD's own style settings write (Style.to_rcparams)."""
@@ -744,8 +772,10 @@ def rcparam_problem(key: Any) -> Optional[str]:
     if key in RCPARAM_INSTEAD:
         return (f"'{key}' can't be set by a style: LBD Viewer and lp.save would draw it differently; for "
                 f"{RCPARAM_INSTEAD[key]}")
+    if key in RCPARAM_SETTING:
+        return f"'{key}' is LBD's style setting {RCPARAM_SETTING[key]}: change it there"
     if key in _rc_from_style() or key in RCPARAM_SET_BY_DRAWING:
-        return f"'{key}' is set by LBD from its own style settings: change it there (see Style settings)"
+        return f"LBD sets '{key}' itself for every figure: a style can't change it"
     if not key.startswith(RCPARAM_GROUPS):
         return f"'{key}' isn't one of the settings a style may set ({', '.join(g.rstrip('.') for g in RCPARAM_GROUPS)})"
     return None

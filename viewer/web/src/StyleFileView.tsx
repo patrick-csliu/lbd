@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, baseName, StyleFileInfo } from "./api";
+import { ConfirmDialog, ConfirmRequest } from "./menu";
+import { newPresetNameProblem } from "./styleNames";
 import { useToast } from "./toast";
 import { useDiskVersion, useLatestVersion } from "./watch";
 
@@ -18,6 +20,7 @@ export default function StyleFileView({ path, previewPath, onImported, onError }
   const [preview, setPreview] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [showJson, setShowJson] = useState(false);
+  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
   // Read again when the style file changes on disk (while it is gone, the last one stays).
   const disk = useDiskVersion("file", path);
   const version = useLatestVersion(disk.version);
@@ -46,17 +49,32 @@ export default function StyleFileView({ path, previewPath, onImported, onError }
     };
   }, [path, previewPath, version]);
 
+  // the name is asked in LBD's dialog, with the Styles page's rule (F-1710), not the browser's prompt
   const importIt = async () => {
     if (!info) return;
-    const name = window.prompt("Import as a style preset named:", info.name)?.trim();
-    if (!name) return;
+    let names: string[];
     try {
-      await api.importStyle(name, info.content ?? info.resolved); // as written: newer settings are kept
-      toast(`Imported "${name}". It is now on the Styles page and in every Preset list.`);
-      await onImported();
+      names = (await api.styles()).map((s) => s.name);
     } catch (e) {
-      onError((e as Error).message);
+      onError(`Can't load the styles: ${(e as Error).message}`);
+      return;
     }
+    setConfirm({
+      title: "Import as a style preset",
+      text: "Its name: letters, digits, space, _ . - (at most 64).",
+      action: "Import",
+      input: { value: info.name, check: (v) => newPresetNameProblem(v.trim(), names) },
+      onConfirm: async (v?: string) => {
+        const name = (v ?? "").trim();
+        try {
+          await api.importStyle(name, info.content ?? info.resolved); // as written: newer settings are kept
+          toast(`Imported "${name}". It is now on the Styles page and in every Preset list.`);
+          await onImported();
+        } catch (e) {
+          onError((e as Error).message);
+        }
+      },
+    });
   };
 
   if (error) {
@@ -122,6 +140,7 @@ export default function StyleFileView({ path, previewPath, onImported, onError }
         </button>
       </div>
       {showJson && <pre className="code-block">{JSON.stringify(info.resolved, null, 2)}</pre>}
+      {confirm && <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />}
     </div>
   );
 }

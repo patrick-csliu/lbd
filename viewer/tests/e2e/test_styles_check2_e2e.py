@@ -186,6 +186,42 @@ def test_the_preset_json_window_holds_only_settings(cfg, viewer, new_page):
     assert json.loads((cfg.store.dir / "empty.lbd.json").read_text(encoding="utf-8"))["lbd_style"] == 3
 
 
+def test_a_refused_matplotlib_setting_says_where_to_look_and_which_setting(cfg, viewer, new_page):
+    """F-1710 (1), (2): "(Apply says why)" on a page without Apply; the refusal named no setting."""
+    page = new_page()
+    open_styles(page)
+    page.get_by_role("button", name="+ New").first.click()   # a fresh preset to change
+    confirm_dialog(page).get_by_role("textbox").fill("rc")
+    confirm_dialog(page).get_by_role("button", name="OK").click()
+    expect(page.locator(".style-editor h2")).to_contain_text("rc")
+    form = page.locator(".styles-form")
+    form.locator("details").evaluate_all("ds => ds.forEach(d => d.open = true)")
+    form.get_by_label("New matplotlib setting").fill("font.size")
+    form.get_by_label("New matplotlib setting").press("Enter")
+    expect(form.locator(".rc-row").first).to_contain_text("not a setting a style may set (the preview says why)")
+    expect(page.locator(".styles-preview .error-box")).to_contain_text("figure.font.size_pt")
+
+
+def test_import_as_preset_asks_the_name_in_lbd_s_dialog(cfg, viewer, new_page):
+    """F-1710 (3): Open a .lbd.json → Import as preset asked with the browser's window.prompt."""
+    from pageui import row
+
+    (viewer.data / "talk.lbd.json").write_text(json.dumps({"lbd_style": 3, "figure": {"width_mm": 120}}), encoding="utf-8")
+    page = new_page()
+    row(page, "talk.lbd.json").dblclick()
+    page.get_by_role("button", name="Import as preset").click()
+    dialog = confirm_dialog(page)
+    expect(dialog.get_by_role("textbox")).to_have_value("talk")
+    dialog.get_by_role("textbox").fill("default")
+    expect(dialog.locator(".dialog-error")).to_contain_text("already exists")
+    dialog.get_by_role("textbox").fill("a/b")
+    expect(dialog.locator(".dialog-error")).to_contain_text("letters, digits", ignore_case=True)
+    dialog.get_by_role("textbox").fill("talk")
+    dialog.get_by_role("button", name="Import").click()
+    expect(page.locator(".toast").filter(has_text='Imported "talk"')).to_be_visible()
+    assert cfg.preset("talk")["figure"] == {"width_mm": 120}
+
+
 def rename_in_another_page(cfg, new_page):
     """Page b shows "lab" with an unsaved description; page a renames "lab" to "group"."""
     cfg.save_preset("lab", {"figure": {"width_mm": 90}})

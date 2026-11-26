@@ -262,8 +262,9 @@ def test_rcparams_reach_matplotlib_after_lbds_own_settings():
     ({"xtick.major.padd": 2}, "did you mean 'xtick.major.pad'"),
     ({"text.usetex": True}, "could run programs"),
     ({"savefig.directory": "/tmp"}, "could run programs"),
-    ({"font.size": 9}, "set by LBD from its own style settings"),
-    ({"xtick.color": "red"}, "set by LBD from its own style settings"),
+    ({"font.size": 9}, "'font.size' is LBD's style setting figure.font.size_pt: change it there"),
+    ({"xtick.major.size": 9}, "is LBD's style setting figure.axes.axis.ticks.length_pt"),
+    ({"xtick.color": "red"}, "LBD sets 'xtick.color' itself"),
     ({"date.autoformatter.day": "%d"}, "isn't one of the settings a style may set"),
     ({"xtick.major.pad": "big"}, "Could not convert"),
 ])
@@ -272,6 +273,29 @@ def test_rcparams_refused_say_why(setting, why):
 
     with pytest.raises(StyleError, match=re.escape(why)):
         from_dict({"rcparams": setting})
+
+
+def test_every_rcparam_lbd_sets_names_its_style_setting():
+    """F-1710: the refusal said "change it there (see Style settings)" without saying which setting.
+    Every matplotlib setting LBD writes names the style setting that writes it (one that exists),
+    or says LBD sets it itself."""
+    from lbd.plot.style import RCPARAM_REFUSED, RCPARAM_SET_BY_DRAWING, Style, _rc_from_style, rcparam_problem
+
+    def exists(path):
+        node = Style().model_dump()
+        for part in path.split("."):
+            if not isinstance(node, dict) or part not in node:
+                return False
+            node = node[part]
+        return True
+
+    for key in sorted(set(_rc_from_style()) | set(RCPARAM_SET_BY_DRAWING)):
+        if key.startswith(RCPARAM_REFUSED):
+            continue
+        why = rcparam_problem(key)
+        m = re.search(r"is LBD's style setting (\S+): change it there", why)
+        assert m or f"LBD sets '{key}' itself" in why, (key, why)
+        assert not m or exists(m.group(1)), (key, why)
 
 
 def test_rcparams_from_a_file_are_dropped_with_a_warning_the_rest_kept():

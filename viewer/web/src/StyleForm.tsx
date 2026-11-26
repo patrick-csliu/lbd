@@ -31,6 +31,8 @@ interface Props {
   lists: StyleLists | null;
   /** What "changed" is called here (e.g. "this file", "this preset"). */
   changedLabel?: string;
+  /** Where a refused matplotlib setting's reason shows (F-1710): the Styles page's preview, or the figure. */
+  refusedSays?: string;
 }
 
 // ---- the schema as a tree of items ----------------------------------------------------------
@@ -110,7 +112,7 @@ function shown(items: Item[], query: string, onlyChanged: boolean, changes: Json
 
 // ---- the form -------------------------------------------------------------------------------
 
-export function StyleForm({ schema, layers, changes, onChange, lists, changedLabel = "changed" }: Props) {
+export function StyleForm({ schema, layers, changes, onChange, lists, changedLabel = "changed", refusedSays = "the figure says why" }: Props) {
   const [query, setQuery] = useState("");
   const [onlyChanged, setOnlyChanged] = useState(false);
   const defs = schema.$defs ?? {};
@@ -118,7 +120,7 @@ export function StyleForm({ schema, layers, changes, onChange, lists, changedLab
   const items = shown(all, query, onlyChanged, changes);
   const n = countSet(Object.fromEntries(Object.entries(changes).filter(([k]) => !SKIP.has(k))) as JsonObject);
   const cycle = (sourceOf(layers, changes, ["figure", "axes", "colors"]).value as string[] | undefined) ?? [];
-  const ctx: Ctx = { layers, changes, set: (path, v) => onChange(setAt(changes, path, v)), lists, cycle, changedLabel, defs };
+  const ctx: Ctx = { layers, changes, set: (path, v) => onChange(setAt(changes, path, v)), lists, cycle, changedLabel, refusedSays, defs };
   const searching = !!query.trim() || onlyChanged;
   return (
     <div className="style-form">
@@ -146,6 +148,7 @@ interface Ctx {
   lists: StyleLists | null;
   cycle: string[];
   changedLabel: string;
+  refusedSays: string;
   defs: Record<string, SchemaNode>;
 }
 
@@ -603,7 +606,7 @@ function RcParamsField({ item, ctx }: { item: Extract<Item, { kind: "rcparams" }
             ) : (
               <span className="src-chip">{"below"}</span>
             )}
-            {allowed && !allowed.includes(k) && <span className="error-text small">not a setting a style may set (Apply says why)</span>}
+            {allowed && !allowed.includes(k) && <span className="error-text small">not a setting a style may set ({ctx.refusedSays})</span>}
           </div>
         );
       })}

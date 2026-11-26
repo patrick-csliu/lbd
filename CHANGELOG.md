@@ -420,6 +420,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   scale needs a value name"), also on save over HTTP.
 - **A preset whose description alone changed is no "⚠ differs"** (Figure page; also Python's
   `lp.style_differences` and its warning): the description doesn't change the figure.
+- **A refused matplotlib setting names the style setting to use** ("'font.size' is LBD's style
+  setting figure.font.size_pt: change it there"; one LBD sets for every figure says so), in a
+  form, a JSON window and Python. The Styles form says "(the preview says why)" where it said
+  "(Apply says why)" on a page without Apply. **Import as preset** of an opened `.lbd.json` asks
+  the name in LBD's dialog, with the name rule, as the Styles page's Import does.
 
 **Language modules: fixes** (plan 26)
 
