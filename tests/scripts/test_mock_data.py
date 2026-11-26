@@ -28,7 +28,11 @@ def test_a_folder_of_mock_data_with_every_kind_of_label(tmp_path):
     make = load("make_mock_data")
     made = make.make(tmp_path / "mock", files=30, small=True)
     root = tmp_path / "mock"
-    assert {p.name for p in root.iterdir()} == {"Lab library", "Panels", "Examples", ".lbd-library.json"}
+    names = {p.name for p in root.iterdir()}
+    assert {"Lab library", "Panels", "Examples", ".lbd-library.json"} <= names
+    # plan 27: the failed and odd files, the style combinations, their presets and the index
+    assert names - {"Lab library", "Panels", "Examples", ".lbd-library.json"} <= {"Broken", "Styles", "_config", "MOCK-INDEX.md"}
+    assert "Broken" in names
     assert sum(made["library"].values()) >= 25 and made["panels"] >= 5 and made["writer"] is None
     # the examples are written by examples/make_examples.py (18.6), in today's format: with an id
     assert lbd.info(root / "Examples" / "rabi.lbd").id
