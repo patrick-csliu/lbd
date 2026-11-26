@@ -239,21 +239,22 @@ what is left is mostly platform-specific branches (frozen app, missing optional 
 
 ## Examples in the docs
 
-The Examples section is made from the scripts in `examples/python/`. After changing one, run
-`uv run python scripts/make_gallery.py`: it runs every script in an empty folder and writes the
-figures, the printed output and the pages (`docs/examples/`), and the Examples entries of the
-nav in `mkdocs.yml`. The code on a page is included from the script itself, so it is never out
-of date. A new example `<name>.py` also needs:
+The Examples section is made from `examples/`:
+- `examples/python/<name>.py`, its docstring with a `Section: tasks|gallery|styles` line, and its
+  explanation `<name>.md` ("How it works", functions linked to the reference);
+- the same example in another language as `examples/<language id>/<name>.<ext>`, its first line a
+  comment `Uses: …`.
 
-- its name in `ORDER` in `make_gallery.py`;
-- a docstring with a title line, a paragraph, and `Figure:`, `Code:`, `Tasks:` and `Uses:`
-  lines. `Tasks:` uses the task names of `TASKS` in `make_gallery.py`, which make the "Find an
-  example by task" table;
-- `<name>.md` next to it: the "How it works" explanation shown on its page, with the
-  functions linked to the reference (`[lp.plot][lbd.plot.plot]`).
+`uv run python scripts/make_gallery.py` runs them all (MATLAB and Julia where installed), writes
+the pages, pictures and printed outputs (`docs/examples/`) and the gallery entries of the nav, and
+checks that a gallery file written from another language draws like the Python picture. A new
+example also needs its name in `ORDER`, and `Tasks:` lines that use the names in `TASKS`.
 
-`tests/scripts/test_examples.py` runs every example (LBD warnings count as errors) and checks
-that the pages match the scripts (`make_gallery.py --check`).
+`--check`, run by `tests/scripts/test_examples.py`, fails on:
+- a page, the index or the nav out of date;
+- a missing output, or a changed Python task output;
+- a picture that differs by more than 0.1 % of its pixels. Pictures are compared only on the
+  system and matplotlib version recorded in `docs/examples/img/pictures.json`.
 
 ## Documentation examples
 
@@ -265,7 +266,8 @@ data examples may use: `f`, `p`, `s21`, `t`, `v`, a dataset `d`, files such as `
 and the presets `thesis` and `paper`.
 
 Signature blocks (`name(args) -> T`) are skipped automatically. To skip another block, for
-example one with placeholder paths, put `<!-- no-check -->` on the line before its fence.
+example one with placeholder paths, put `<!-- no-check -->` on the line before its fence. A block
+that only includes a file (`--8<-- "examples/…"`) runs that file, in an empty folder of its own.
 
 ## The docs check
 

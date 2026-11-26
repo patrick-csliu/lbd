@@ -83,7 +83,8 @@ viewer/                     LBD Viewer
     src/help.tsx                Help links into /docs/
 tests/crosslang/            fixture definition + run_all.py (N x N matrix over the discovered languages)
 examples/                   make_examples.py: sample .lbd files, written into examples/data (not in git)
-  python/                   the scripts of the docs' Examples section (scripts/make_gallery.py)
+  python/, matlab/, julia/  the docs' Examples, one file per language (scripts/make_gallery.py)
+  styles/                   the Style gallery's style files (.lbd.json)
 docs/examples/              generated Examples pages, figures (img/) and printed output (output/)
 packaging/                  PyInstaller spec, frozen entry point, SDK staging, icons, installers
 scripts/                    languages.py (manifest discovery), test_all.py, check_versions.py,
