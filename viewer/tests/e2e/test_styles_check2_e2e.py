@@ -251,6 +251,29 @@ def test_the_quantities_table_shows_whole_names_and_auto(cfg, viewer, new_page):
         shot(page, f"f1713-quantities-{width}")
 
 
+def test_files_using_it_writes_dates_as_the_library_does(viewer, new_page, cfg):
+    """F-1808: Modified read "2026/11/24" (the browser's format), not "2026-11-23 20:10" in the zone
+    of Show dates in."""
+    from datetime import datetime, timezone
+
+    from test_style_users_e2e import saved_with
+
+    cfg.store.save("paper", {"figure": {"width_mm": 91}})
+    saved_with(viewer, "paper", cfg, "one")
+    mtime = (viewer.data / "one.lbd").stat().st_mtime
+    page = new_page("Library")
+    expect(page.get_by_role("gridcell", name="one")).to_be_visible()     # indexed
+    d = open_settings(page, "Library")
+    d.get_by_label("Show dates in").select_option("other")
+    d.get_by_label("Time zone").select_option("UTC")
+    page.keyboard.press("Escape")
+    open_styles(page, "paper")
+    page.get_by_role("button", name="Files using it…").click()
+    w = page.get_by_role("dialog", name="Files saved with 'paper'")
+    utc = datetime.fromtimestamp(mtime, timezone.utc).strftime("%Y-%m-%d %H:%M")
+    expect(w.get_by_role("row", name=re.compile("one.lbd"))).to_contain_text(utc)
+
+
 def rename_in_another_page(cfg, new_page):
     """Page b shows "lab" with an unsaved description; page a renames "lab" to "group"."""
     cfg.save_preset("lab", {"figure": {"width_mm": 90}})

@@ -429,6 +429,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   block with its name on a line of its own (as wide as the name, the whole name on hover) and
   its fields below, each titled; an empty field says "auto". Before, a narrow table cut the
   names ("tempe") and "automatic" ("auton").
+- **Files using it… writes dates as the Library does** ("2026-11-23 20:10", in the zone of
+  Settings → Library → Show dates in), not in the browser's own format ("2026/11/24").
 
 **Language modules: fixes** (plan 26)
 

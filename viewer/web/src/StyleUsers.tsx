@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 
 import { api } from "./api";
 import { FloatingWindow } from "./FloatingWindow";
+import { zonedText } from "./libraryColumns";
 
 export interface StyleUser {
   path: string;
@@ -105,7 +106,8 @@ export function StyleUsersWindow({ name, onClose, onDone }: { name: string; onCl
                       {f.style_name !== name && <span className="muted small"> (saved as '{f.style_name}', its old name)</span>}
                     </td>
                     <td className="muted">{f.folder || "."}</td>
-                    <td className="muted">{new Date(f.mtime * 1000).toLocaleDateString()}</td>
+                    {/* as the Library writes dates: the zone of Show dates in, never the browser's format (F-1808) */}
+                    <td className="muted">{zonedText(f.mtime * 1000)}</td>
                   </tr>
                 ))}
               </tbody>

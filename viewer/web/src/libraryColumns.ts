@@ -111,7 +111,8 @@ function moment(r: LibraryRow): number | null {
   return Number.isNaN(t) ? null : t;
 }
 
-function zonedText(ms: number): string {
+/** A moment (ms) as "2026-11-23 20:10" in the zone of Show dates in (also Files using it…, F-1808). */
+export function zonedText(ms: number): string {
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone: zoneNow(), hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(ms);
   const p = (t: string) => parts.find((x) => x.type === t)?.value ?? "";
   return `${p("year")}-${p("month")}-${p("day")} ${p("hour")}:${p("minute")}`;
