@@ -44,7 +44,7 @@ def test_screen_equals_export(viewer, files, fid):
     assert a == b, "the page and its SVG export differ " + first_difference(a, b)
 
 
-@pytest.mark.parametrize("fid", cases(SAVED, {"poison-bars3d": "F-1310"}))
+@pytest.mark.parametrize("fid", cases(SAVED, {}))
 def test_export_equals_a_script(viewer, files, fid):
     """C12.2: the viewer's SVG export of a saved view equals `lp.plot(path)` + `lp.save` in a
     user's script, ids aside. Caught F-1310: 3D bars with a 30 pt font, the box placed apart."""
@@ -53,7 +53,7 @@ def test_export_equals_a_script(viewer, files, fid):
     assert a == b, "the viewer's export and lp.plot + lp.save differ " + first_difference(a, b)
 
 
-@pytest.mark.parametrize("fid", cases(SAVED, {"poison-bars3d": "F-1310"}))
+@pytest.mark.parametrize("fid", cases(SAVED, {}))
 def test_png_export_equals_a_script(viewer, files, fid):
     """C11.2: the same for PNG, pixel by pixel (F-1310: 2 % of the pixels moved)."""
     problem = same_picture(export(viewer, files[fid], "png"), lp_output(files[fid], "png"))

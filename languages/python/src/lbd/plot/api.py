@@ -488,7 +488,8 @@ def save(fig, path: Union[str, Path], style: StyleLike = None, title: Optional[s
     path : str or path-like
         Output file, with an extension.
     style : str, path, dict or Style, optional
-        As for [`load_style`][lbd.plot.load_style]. `None`: the default preset.
+        As for [`load_style`][lbd.plot.load_style]. `None`: the style a figure from
+        [`plot`][lbd.plot.plot] was drawn with; for any other figure, the default preset.
     title : str, optional
         Stored as the file's title metadata (PDF, SVG, PNG).
     dpi : int, optional
@@ -536,7 +537,8 @@ def save(fig, path: Union[str, Path], style: StyleLike = None, title: Optional[s
         _warn(f"a title can't be stored in .{fmt} files; it is left out")
     if fmt in ("jpg", "jpeg"):
         _warn(f"{path.name}: {JPG_NOTE}")
-    s = load_style(style)
+    s = getattr(fig, "_lbd_style", None) if style is None else None
+    s = s or load_style(style)
     _r.check_export_size(*fig.get_size_inches(), dpi or s.figure.dpi)
     creator = f"LBD {lbd.__version__} (matplotlib {matplotlib.__version__})"
     title = title or ""
@@ -547,25 +549,29 @@ def save(fig, path: Union[str, Path], style: StyleLike = None, title: Optional[s
     }.get(fmt)
     extra = {"pil_kwargs": {"quality": 95}} if fmt in ("jpg", "jpeg") else {"metadata": meta}
     with matplotlib.rc_context(s.to_rcparams()), _r.ticks_as_on_screen(fig, fmt):   # ticks as in an SVG (F-1203)
-        fig.savefig(path, dpi=dpi or s.figure.dpi, **extra)
+        getattr(fig, "_lbd_plain_savefig", fig.savefig)(path, dpi=dpi or s.figure.dpi, **extra)
     return path
 
 
 # ---- the tool's plot types ---------------------------------------------------------
 
 
-def _ticks_on_every_save(fig) -> None:
-    """A figure from `lp.plot` saved with a plain `fig.savefig(...)` gets the same ticks as on
-    screen and from `lp.save` in every format (F-1203): without this, a PDF or PNG could get
-    another tick step (0, −2.5 … instead of 0, −2 …), as each renderer lays the figure out anew."""
-    plain = fig.savefig
+def _saved_as_drawn(fig, s: Style) -> None:
+    """A figure from `lp.plot` is saved as it was drawn, however it is saved:
+    - `lp.save(fig, path)` without a style uses the style `lp.plot` drew it with, not the default
+      preset (F-1310: 3D axes make their tick labels while they draw, from the settings of that
+      moment, so a 30 pt figure saved in the default style placed its box apart);
+    - a plain `fig.savefig(...)` also draws inside that style, with the same ticks as on screen in
+      every format (F-1203: a PDF or PNG could get another tick step, 0, −2.5 … for 0, −2 …)."""
+    fig._lbd_style = s
+    plain = fig._lbd_plain_savefig = fig.savefig          # lp.save calls it: it does both itself
 
     def savefig(fname, *args, **kwargs):
         fmt = kwargs.get("format")
         if fmt is None:
             name = os.fspath(fname) if isinstance(fname, (str, os.PathLike)) else ""
             fmt = os.path.splitext(name)[1][1:].lower() or matplotlib.rcParams["savefig.format"]
-        with _r.ticks_as_on_screen(fig, str(fmt).lower()):
+        with matplotlib.rc_context(s.to_rcparams()), _r.ticks_as_on_screen(fig, str(fmt).lower()):
             return plain(fname, *args, **kwargs)
 
     savefig.__doc__ = plain.__doc__
@@ -680,7 +686,7 @@ def plot(data, kind: Optional[str] = None, values: Union[None, str, Sequence[str
 
             fig = plt.figure(figsize=(s.figure.width_mm * MM, s.figure.height_mm * MM), layout="constrained")
             _r.build_figure(d, resolved, s, fig=fig, saved_view=d.plot)
-            _ticks_on_every_save(fig)
+            _saved_as_drawn(fig, s)
             return fig
         from matplotlib.axes import Axes
 

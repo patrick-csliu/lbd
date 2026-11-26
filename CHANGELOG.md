@@ -774,6 +774,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 
 **Drawing fixes** (plan 26)
 
+- **`lp.save(fig, path)` saves a figure from `lp.plot` in the style it was drawn with** (F-1310): without a
+  `style`, it used the default preset, so 3D bars with a large font came out with the box placed
+  apart from the viewer's export (found by the check-2 oracles).
 - **A figure from `lp.plot` saved with a plain `fig.savefig()` keeps the screen's ticks** (F-1203):
   `lp.save` and the viewer's export already did; a plain `savefig` to PDF or PNG could still get
   another tick step (found by the check-2 oracles).
