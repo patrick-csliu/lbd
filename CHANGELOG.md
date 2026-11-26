@@ -431,6 +431,7 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   names ("tempe") and "automatic" ("auton").
 - **Files using it… writes dates as the Library does** ("2026-11-23 20:10", in the zone of
   Settings → Library → Show dates in), not in the browser's own format ("2026/11/24").
+
 **Explore: histogram bins** (plan 26)
 
 - **A scatter plot's side histograms get bins that suit each cloud**: Auto takes each colour
