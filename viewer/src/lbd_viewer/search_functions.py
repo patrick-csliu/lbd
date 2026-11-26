@@ -48,6 +48,10 @@ class SqlFunctions:
         db.create_function("lbd_has", 2, lambda text, needle: int(needle.casefold() in (text or "").casefold()),
                            deterministic=True)
         db.create_function("lbd_time", 1, text_time, deterministic=True)
+        # case-insensitive beyond ASCII (SQLite's NOCASE and LIKE fold A-Z only, F-1604)
+        db.create_function("lbd_same", 2, lambda a, b: int((a or "").casefold() == (b or "").casefold()),
+                           deterministic=True)
+        db.create_function("lbd_label", 2, has_label, deterministic=True)
 
     def pattern(self, pattern: str, path: str, text: Optional[str]) -> Optional[int]:
         """1 when a line of `text` matches (its first LINE_LIMIT characters); None when the
@@ -68,6 +72,12 @@ class SqlFunctions:
             body = r"[ \t]+".join(re.escape(w) for w in phrase.split())
             rx = self._words[phrase] = re.compile(r"(?<!\w)" + body + r"(?!\w)", re.IGNORECASE)
         return int(bool(rx.search(text or "")))
+
+
+def has_label(text: Optional[str], label: str) -> int:
+    """1 when one of the labels in `text` (one per line) is `label` or under it, in any case."""
+    want = label.casefold()
+    return int(any(x == want or x.startswith(want + "/") for x in (text or "").casefold().split("\n") if x))
 
 
 def text_time(text: Optional[str]) -> Optional[float]:

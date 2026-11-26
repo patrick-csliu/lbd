@@ -480,6 +480,8 @@ class _Sql:
         column = _LABEL_COLUMNS[field]
         if regex or not quoted:
             return self.text(column, value, regex=regex)
+        if not value.isascii():                     # NOCASE and LIKE fold A-Z only (F-1604)
+            return f"lbd_label({column}, {self.arg(value)})"
         if field == "project":
             return (f"({column} = {self.arg(value)} COLLATE NOCASE OR "
                     f"{column} LIKE {self.arg(_escape_like(value + '/') + '%')} ESCAPE '\\')")
@@ -541,7 +543,9 @@ class _Sql:
         """meta.<key>: one entry: its text; its number (with a unit: compared in the unit's base, so
         mK and K compare, and an entry in another unit doesn't match; without a unit: the stored
         number, whatever its unit); or its date (an ISO text)."""
-        key = f"m.key = {self.arg('.'.join(t.key))} COLLATE NOCASE"
+        name = ".".join(t.key)
+        # NOCASE folds A-Z only: a key with other letters is compared by casefold (F-1604)
+        key = f"m.key = {self.arg(name)} COLLATE NOCASE" if name.isascii() else f"lbd_same(m.key, {self.arg(name)})"
         if t.regex:
             cond = self.text("COALESCE(m.text, '')", t.values[0], regex=True)
             return f"EXISTS (SELECT 1 FROM meta m WHERE m.path = files.path AND {key} AND {cond})"

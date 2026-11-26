@@ -755,6 +755,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   after **They are the same measurement** they share them again, at once.
 - **A pasted id line (`# id: …` from a CSV) gives no false mistake note** ("id: has no value"): it
   is read as the id, one part.
+- **Case never matters beyond A–Z either**: `meta.ω_load:50` finds a file with `Ω_load` 50, and a
+  quoted project, user or tag (`project:"ωmega"`) matches whatever the case of its letters.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

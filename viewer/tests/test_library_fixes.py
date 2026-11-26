@@ -85,3 +85,20 @@ def test_a_pasted_id_line_has_no_mistakes():
     out = search.answer(f"# id: {ident}")
     assert out["problems"] == []
     assert [p["values"] for p in out["parts"]] == [[ident]]
+
+
+def test_a_metadata_key_ignores_the_case_of_any_letter(tmp_path):
+    """F-1604: `meta.ω_load:50` finds a file with `Ω_load` 50, as a word does."""
+    path = small(tmp_path / "data" / "omega.lbd", meta={"Ω_load": 50})
+    ix = index(tmp_path, path.parent)
+    for q in ("meta.Ω_load:50", "meta.ω_load:50", "meta.Ω_LOAD:50", "meta.ω_LOAD:>40"):
+        assert ix.list(q=q)["total"] == 1, q
+
+
+def test_a_quoted_project_ignores_the_case_of_any_letter(tmp_path):
+    """F-1604: `project:"…"` compares as the box writes it, whatever the case of its letters."""
+    path = small(tmp_path / "data" / "p.lbd")
+    ix = index(tmp_path, path.parent)
+    ll.set_labels(ix, [str(path)], {"project": "Ωmega/Δelta", "add_tags": ["Über"]})
+    for q in ('project:"ωmega"', 'project:"ΩMEGA/δELTA"', 'tag:"über"'):
+        assert ix.list(q=q)["total"] == 1, q
