@@ -76,7 +76,7 @@ def test_a_cut_with_operations_on_starts_on_stored(sweep, viewer, new_page):
     meta = add_operation(page, "Subtract the mean")
     page.mouse.click(*at(page, meta, 5, -20))                         # (plot units: GHz)
     explore(page).get_by_role("button", name="Save row as CSV…").click()
-    dialog = page.get_by_role("dialog", name="Save as CSV")
+    dialog = page.get_by_role("dialog", name="Save this row as CSV")
     expect(dialog.get_by_label("stored", exact=True)).to_be_checked()
     expect(dialog.get_by_label("as shown", exact=True)).to_be_disabled()
     expect(dialog.locator(".field-error, .error-box")).to_have_count(0)
