@@ -9,6 +9,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 **Docs** (plan 25)
 
+- **Docs: what a second beginner's test found.** The task examples and the Glossary rank below the
+  page that explains a task; *Install a language module* is named apart from the viewer's page; the
+  Quick start says it is the tour; Concepts' examples match the Quick start; the 64 KB metadata rule
+  says from which LBD it refuses early.
 - **Docs: every part merged; the docs check fails on what isn't documented.** Every style field,
   plot setting, public function of each language, `lbd-view` flag, setting, `LBD_*` variable and HTTP
   route is named on a page (test-only variables and an internal MATLAB method are on its allow-list,

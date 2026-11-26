@@ -1,3 +1,8 @@
+---
+# Help search (plan 25): a task example ranks below the guide page that explains the same words.
+search:
+  boost: 0.5
+---
 # Write while measuring
 
 Write one point at a time while measuring, then recover a stopped file, in every language.

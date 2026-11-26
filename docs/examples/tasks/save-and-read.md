@@ -1,3 +1,8 @@
+---
+# Help search (plan 25): a task example ranks below the guide page that explains the same words.
+search:
+  boost: 0.5
+---
 # Save and read a measurement
 
 Axes with units, a value and metadata: save them as an .lbd file and read it back, in every language.

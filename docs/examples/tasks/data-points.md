@@ -1,3 +1,8 @@
+---
+# Help search (plan 25): a task example ranks below the guide page that explains the same words.
+search:
+  boost: 0.5
+---
 # Vectors and matrices as data points
 
 A vector or a matrix at each point of a measurement, in every language.

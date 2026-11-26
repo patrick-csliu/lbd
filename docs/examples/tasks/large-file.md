@@ -1,3 +1,8 @@
+---
+# Help search (plan 25): a task example ranks below the guide page that explains the same words.
+search:
+  boost: 0.5
+---
 # Part of a large file
 
 Read one row of a file too large for memory, in every language.

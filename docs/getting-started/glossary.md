@@ -1,6 +1,6 @@
 ---
 search:
-  boost: 2          # a word's meaning is found here first
+  boost: 1.2        # a word's meaning is found here, below the page that explains its task
 ---
 
 # Glossary

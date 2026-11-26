@@ -1,3 +1,8 @@
+---
+# Help search (plan 25): a task example ranks below the guide page that explains the same words.
+search:
+  boost: 0.5
+---
 # A variable sweep
 
 An axis whose points are chosen anew for each point of another, in every language.

@@ -1,4 +1,4 @@
-# Language modules
+# Install a language module
 
 Install the module for each programming language you write files from, in every environment
 that should read or write `.lbd` files. LBD has a module for each supported language, listed

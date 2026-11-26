@@ -258,7 +258,7 @@ class Example:
             tabs.append((names[o.lang], self._other_tab(o)
                          + f'\n```text title="It prints"\n--8<-- "docs/examples/output/{o.name}.{o.lang}.txt"\n```\n\n'
                          + self._other_uses(o, "../../")))
-        return f"""# {self.title}
+        return f"""---\n# Help search (plan 25): a task example ranks below the guide page that explains the same words.\nsearch:\n  boost: 0.5\n---\n# {self.title}
 
 {self.text}
 

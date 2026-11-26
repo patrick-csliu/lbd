@@ -1,6 +1,6 @@
 # Quick start
 
-A tutorial: your first file from start to figure, in about 25 minutes: write a measurement from your own
+A tutorial and a tour of LBD: your first file from start to figure, in about 25 minutes: write a measurement from your own
 program, explore it in LBD Viewer, find it in the Library, save a view, export a figure, and draw
 the same figure from Python.
 

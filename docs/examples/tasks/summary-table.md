@@ -1,3 +1,8 @@
+---
+# Help search (plan 25): a task example ranks below the guide page that explains the same words.
+search:
+  boost: 0.5
+---
 # Many files: a summary table
 
 Read many files and gather one table of their settings and results, in every language.

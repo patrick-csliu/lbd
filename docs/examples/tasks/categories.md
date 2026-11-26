@@ -1,3 +1,8 @@
+---
+# Help search (plan 25): a task example ranks below the guide page that explains the same words.
+search:
+  boost: 0.5
+---
 # Categories and named positions
 
 Values with names instead of numbers on an axis, in every language.
