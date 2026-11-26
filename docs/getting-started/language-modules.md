@@ -9,7 +9,9 @@ it shows these commands with the paths of your computer filled in, plus a check 
 example and the uninstall command. Install the modules from the same release as your viewer
 ([Versions](updates.md#versions)).
 
-`<sdk>` below means the `sdk` folder of the installed viewer:
+`<version>` below is the viewer's version as Python writes it: `2.0.0` for a release,
+`2.1.0.dev0` for a development build (the viewer shows `2.1.0-dev`); the Language modules page
+shows the real file name. `<sdk>` means the `sdk` folder of the installed viewer:
 
 - Windows: `%LOCALAPPDATA%\Programs\LBDViewer\sdk`
 - Linux: `~/.local/share/lbd-viewer/sdk`

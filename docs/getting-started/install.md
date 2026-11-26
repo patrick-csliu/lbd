@@ -4,6 +4,11 @@ Install LBD Viewer, the app that finds, explores and plots your data files, in a
 It brings its own Python and needs no other software. The modules that let your own programs
 write `.lbd` files are installed separately, next: [Language modules](language-modules.md).
 
+There are two ways to the same result: the [one command](#lbd-viewer-one-command) (quickest, for
+most people), or the installer for your system from the release page (where scripts aren't
+allowed, or to choose in its windows), below the command. Either installs for your user only;
+an install for all users of a computer isn't offered ([LBD for a lab](lab.md)).
+
 ## LBD Viewer: one command
 
 The quickest way to install or upgrade the viewer gets the latest release from GitHub:
@@ -16,9 +21,8 @@ The quickest way to install or upgrade the viewer gets the latest release from G
     irm https://github.com/patrick-csliu/lbd/releases/latest/download/install.ps1 | iex
     ```
 
-    It downloads the setup program, checks it, and runs it silently. The shortcuts are those of
-    the installer: the Start menu yes, the desktop no, or your earlier choice when upgrading.
-    To choose, run it with options:
+    It downloads the setup program, checks it, and runs it silently with the installer's
+    shortcuts (or your earlier choice). To choose, run it with options:
 
     ```powershell
     & ([scriptblock]::Create((irm https://github.com/patrick-csliu/lbd/releases/latest/download/install.ps1))) -DesktopShortcut
@@ -46,19 +50,10 @@ The quickest way to install or upgrade the viewer gets the latest release from G
     ```
 
     It downloads the disk image for this Mac (Apple Silicon or Intel), checks it, and copies
-    LBD Viewer to Applications, replacing an older one (it refuses to replace a newer one). A
-    file downloaded this way usually isn't blocked by macOS the way a browser download is (step
-    3 below), but this isn't guaranteed.
+    LBD Viewer to Applications, replacing an older one (never a newer one). macOS usually doesn't
+    block it then (step 3 below), but it may.
 
-### What the scripts check
-
-Each release has a file `SHA256SUMS` with the checksum of every file in it. The script installs
-only if the installer's checksum matches; otherwise it stops, says so and deletes the download.
-This catches a damaged or changed download; it doesn't prove more than the release page itself
-does. When a script fails it says why (no network, a checksum that doesn't match, no
-permission), and nothing is left half-installed. Where scripts aren't allowed, use the installer
-from the release page, as below.
-
+Each script checks the download before it installs ([What the scripts check](#what-the-scripts-check)).
 To build the viewer yourself from the source, see [Build LBD yourself](../developers/build-yourself.md).
 
 ## LBD Viewer on Windows
@@ -180,6 +175,14 @@ Python the viewer is tested with.
 |---|---|
 | Upgrade | the same `uv tool install` command with the new files, plus `--force` |
 | Uninstall | `uv tool uninstall lbd-viewer`. Your presets and settings in `~/Library/Application Support/lbd` are kept; delete that folder to remove them too. |
+
+## What the scripts check
+
+Each release has a file `SHA256SUMS` with the checksum of every file in it. The script installs
+only if the installer's checksum matches; otherwise it stops, says so and deletes the download.
+This catches a damaged or changed download; it doesn't prove more than the release page itself
+does. When a script fails it says why (no network, a checksum that doesn't match, no
+permission), and nothing is left half-installed.
 
 ## Next
 

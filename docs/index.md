@@ -25,21 +25,21 @@ programs and wants to find a measurement again, look into it, and make figures t
 [How LBD works](getting-started/how-it-works.md) (5 min) →
 [Install](getting-started/install.md) (10 min) →
 [First start](getting-started/first-start.md) (2 min) →
-[Quick start](getting-started/quickstart.md) (10 min)
+[Quick start](getting-started/quickstart.md) (25 min)
 
 ## Start here, by what you do
 
 | I … | Start with |
 |---|---|
-| write files from my programs | [Language modules](getting-started/language-modules.md), [Concepts](getting-started/concepts.md), [Save and read a file](programs/save-and-read.md) |
+| write files from my programs | [Language modules](getting-started/language-modules.md), [Concepts](getting-started/concepts.md), [Save and read a file](programs/save-and-read.md), [Writing while measuring](getting-started/writing-while-measuring.md) |
 | look at data every day | [Library](viewer/library.md), [Explore](viewer/explore.md) |
 | make figures for a paper | [Figure](viewer/plotting.md), [How styles work](styles/index.md) |
 | set LBD up for a lab | [LBD for a lab](getting-started/lab.md), [Several computers](getting-started/several-computers.md) |
 | want to know what's new | [What's new](whats-new.md) |
 | work on LBD itself | [Developers](developers/index.md), a separate part of these docs |
 
-How these docs are organised, the words they use, and how to search them:
-[About these docs](getting-started/about-these-docs.md). They work offline: LBD Viewer opens its
+How these docs are organised and how to search them: [About these docs](getting-started/about-these-docs.md);
+the words they use: [Glossary](getting-started/glossary.md). They work offline: LBD Viewer opens its
 own copy with **Help** in its top bar.
 
 ## Examples

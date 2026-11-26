@@ -13,18 +13,30 @@ use.
 
 ## One version everywhere
 
-Use the same LBD version on every computer that changes the same files: an older version can
-drop what it doesn't know when it saves a file. Update all computers together, and the language
-modules with the viewer ([Updates and older versions](updates.md)). With **Check for new
-versions online** on, each viewer says when a new version is out.
+Update all computers together, the language modules with the viewer: why, and how, is in
+[Versions](updates.md#versions). With **Check for new versions online** on, each viewer says
+when a new version is out.
 
-## Shared data
+## Shared data: a NAS, a network drive or a synced folder
 
-Keep the data on a NAS or in a synced folder, and let each person add that folder in the Library
-(**+ Add folder** under **Folders**). Labels are kept in each folder and in the data files, so
-everyone sees the same stars, projects, users and tags. Measure into a folder on the measuring
-computer, not over a network share. What is safe and what to watch out for:
-[Several computers](several-computers.md).
+1. Keep the data in one place: a folder on a NAS or network drive (`\\server\share`, a mapped
+   drive), or a folder a sync tool copies to every computer.
+2. Each person adds that folder in their Library (**+ Add folder** under **Folders**). Labels are
+   kept in each folder and in the data files, so everyone sees the same stars, projects, users and
+   tags.
+3. Measure into a folder on the measuring computer, and copy the finished file to the shared
+   folder. Writing while measuring over a network isn't tested, and a dropped connection can damage
+   the file.
+4. On a network drive, the Library looks through the folder every 60 seconds, so another
+   computer's new files appear within a minute; while the drive can't be reached its files stay
+   listed ([Library](../viewer/library.md)).
+5. On a network drive there is only one copy of each file: when two people change the same file
+   (a saved view, labels at the same moment), the last save wins. **Move to Recycle Bin** there may
+   delete the file for good, so LBD asks first.
+6. With a synced folder instead, use a sync tool that keeps both copies of a file two computers
+   changed (Synology Drive, OneDrive, Dropbox, Syncthing).
+
+The details, and what else to watch out for: [Several computers](several-computers.md).
 
 ## Shared styles
 

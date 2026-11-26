@@ -12,7 +12,7 @@ anchors:
   getting-started/install.html#versions: getting-started/updates.html#versions
   # Quick start: steps renumbered (a new step 3, Find it in the Library), each with its time.
   getting-started/quickstart.html#1-write-a-file: getting-started/quickstart.html#1-write-a-file-5-min
-  getting-started/quickstart.html#2-open-it: getting-started/quickstart.html#2-open-the-file-in-explore-3-min
+  getting-started/quickstart.html#2-open-it: getting-started/quickstart.html#2-open-the-file-in-explore-5-min
   getting-started/quickstart.html#3-change-the-plot: getting-started/quickstart.html#4-change-the-plot-3-min
   getting-started/quickstart.html#4-save-the-view-and-export: getting-started/quickstart.html#5-save-the-view-and-export-2-min
   getting-started/quickstart.html#5-make-every-figure-match: getting-started/quickstart.html#6-make-every-figure-match-2-min

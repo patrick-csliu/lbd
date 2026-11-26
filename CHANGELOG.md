@@ -39,6 +39,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **Docs: LBD for a lab and What's new** (Getting started): installing for several users, one
   version everywhere, shared data and shared styles, where settings live; and each release in a
   few lines of what you notice, with a link to the full Changelog.
+- **Docs: fixes from the beginner re-test**: the Quick start takes 25 minutes everywhere (its
+  steps add up to it) and says which folder its file goes into; data on a NAS or network drive is
+  answered in one place (*LBD for a lab*); Install says which of its two routes is for whom and
+  that an install for all users isn't offered; the start page links Writing while measuring and
+  the Glossary; Language modules explains a development build's wheel name.
 - **Docs: the developer pages** say in their first line that they are for working on LBD itself.
   New: **Oracles and random runs** (out of Testing), the environment variables of the install
   scripts and the tests, the docs check, a What's

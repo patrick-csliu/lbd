@@ -14,7 +14,9 @@ An `.lbd` file holds a measurement as:
 - axes: what you swept, here a voltage and a frequency;
 - values: what you measured on those axes, here a signal at every voltage and frequency.
 
-Pick your language. The tabs on every page switch together.
+Run it in a folder you choose for your data, such as `Documents\LBD data`: the program writes
+`sweep.lbd` into the folder it runs in, and step 2 adds that folder to the Library. Pick your
+language; the tabs on every page switch together.
 
 === "Python"
 
@@ -73,9 +75,9 @@ The axes are listed in the order of your array's dimensions, so the same file re
 the same shape in every language. `meta` holds anything else worth keeping, here the
 temperature. [Concepts](concepts.md) has the types, names and units.
 
-## 2. Open the file in Explore (3 min)
+## 2. Open the file in Explore (5 min)
 
-Add the folder that holds `sweep.lbd` in the Library (**+ Add folder** under **Folders**), or
+Add the folder you ran the program in (the one that holds `sweep.lbd`) in the Library (**+ Add folder** under **Folders**), or
 double-click the file. It opens in **Explore**, where you zoom in and read values:
 
 ![sweep.lbd in Explore](img/quickstart-explore.png)
@@ -99,7 +101,7 @@ ticked, the looks never (the figure's style decides). Press **Open in Figure** a
 Under the figure, the View line says where the plot settings come from (*automatic*, *saved in
 the file* or *from Explore*); **Look:** names the style the figure is drawn with.
 
-## 3. Find it in the Library (2 min)
+## 3. Find it in the Library (3 min)
 
 Click **Library** in the top bar. `sweep.lbd` is in the list, with its title *Voltage sweep*;
 click it, and the right side shows a preview of its data, its metadata and its labels. Under
@@ -175,11 +177,6 @@ From another language, open the file in LBD Viewer: it draws the same figure.
 
 ## Next
 
-| I … | Go on with |
-|---|---|
-| write files from my programs | [Concepts](concepts.md), [Save and read a file](../programs/save-and-read.md), [Writing while measuring](writing-while-measuring.md) |
-| look at data every day | [Library](../viewer/library.md), [Explore](../viewer/explore.md) |
-| make figures for a paper | [Figure](../viewer/plotting.md), [How styles work](../styles/index.md) |
-| set LBD up for a lab | [LBD for a lab](lab.md), [Several computers](several-computers.md) |
-| want to know what's new | [What's new](../whats-new.md) |
-| work on LBD itself | [Developers](../developers/index.md) |
+Go on by what you do: the start page's [Start here, by what you do](../index.md#start-here-by-what-you-do)
+has a row for each kind of reader, from writing files from your programs to setting LBD up for a
+lab.
