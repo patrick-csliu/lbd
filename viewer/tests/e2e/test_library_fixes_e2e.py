@@ -85,6 +85,16 @@ def test_the_axes_tables_from_and_to_and_a_file_without_axes(viewer, new_page):
     expect(detail(page).locator("h3", has_text="Axes").locator("xpath=following-sibling::*[1]")).to_have_text("None: single numbers only")
 
 
+def test_the_search_rules_name_folders(viewer, library_files, new_page):
+    """F-1221: the (i) rules give folder: and in: (the folder tree writes in:)."""
+    page = new_page("Library")
+    page.locator(".library-middle").get_by_role("button", name="Search rules").click()
+    rules = page.get_by_role("dialog", name="Search rules")
+    expect(rules.get_by_role("button", name="folder:2026/03", exact=True)).to_be_visible()
+    rules.get_by_role("button", name='in:"D:/Data/2026"', exact=True).click()
+    expect(page.get_by_label("Search the files")).to_have_value('in:"D:/Data/2026"')
+
+
 def test_the_left_boxes_under_a_search_say_none_in_these_results_and_keep_a_chosen_date(viewer, library_files, new_page):
     """F-1209: an empty box under a search says so (not "No tags yet"); a chosen month the search
     leaves without files stays in the date tree, with 0, so it can be unticked there."""

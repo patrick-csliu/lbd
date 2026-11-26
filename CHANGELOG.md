@@ -769,6 +769,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   table; a metadata group with an entry named "array" is shown and searched as a group; folding a
   metadata group near the end keeps its heading under the pointer. The Library index is built again
   once (its format changed).
+- **The search's ⓘ rules give folders**: `folder:2026/03` (any part of a path) and
+  `in:"D:/Data/2026"` (one folder and those inside it, as the folder tree writes it).
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

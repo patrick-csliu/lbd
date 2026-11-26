@@ -222,6 +222,7 @@ const RULES: [string, string[]][] = [
   ["Either (capital OR)", ["alpha OR beta"]],
   ["Grouped", ["(alpha OR beta) -draft"]],
   ["One field", ["name:run", "title:alpha"]],
+  ["A folder: any part of its path / one folder and those inside it", ["folder:2026/03", 'in:"D:/Data/2026"']],
   ["Any of the values / all of them", ["tag:paper,draft", "tag:paper tag:draft"]],
   ["A label and the labels under it", ['tag:"paper"']],
   ["Numbers, sizes and dates compared", ["points:>1000", "size:>100MB", "date:>=2026-01-15"]],
