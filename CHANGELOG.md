@@ -745,6 +745,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
 - **A selected file keeps its labels on the right when a search takes it out of the list**: its
   star, project, users, tags and comment stay, with a line saying the search leaves it out; with
   several selected files, a label changed there reaches every one, also those not listed.
+- **The Library's left boxes under a search**: an empty box says *None in these results* (not
+  "No projects yet"), a chosen year, month or day stays in the date tree with 0, and "Find a
+  label" stays while it holds text (it no longer filters while hidden).
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

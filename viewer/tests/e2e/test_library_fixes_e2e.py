@@ -31,3 +31,25 @@ def test_a_selected_file_keeps_its_labels_when_a_search_takes_it_out_of_the_list
     expect(detail(page).get_by_role("note")).to_contain_text("in the list now")
     pick(page, "Add a tag", "both of them")
     eventually(lambda: len(api_rows(viewer, tags="both of them")), 2)
+
+
+def test_the_left_boxes_under_a_search_say_none_in_these_results_and_keep_a_chosen_date(viewer, library_files, new_page):
+    """F-1209: an empty box under a search says so (not "No tags yet"); a chosen month the search
+    leaves without files stays in the date tree, with 0, so it can be unticked there."""
+    page = new_page("Library")
+    shows(page, every_file(viewer), 20_000)
+    find(page, "Late resonator sweep")
+    pick(page, "Add a tag", "only here")
+    page.get_by_label("Search the files").fill("")
+    dates = page.locator(".library-dates")
+    dates.get_by_role("button", name="Unfold 2026").click()
+    dates.get_by_role("button", name="Mar", exact=True).click()             # date:2026-03
+    expect(page.get_by_label("Search the files")).to_have_value("date:2026-03")
+    page.get_by_label("Search the files").fill("date:2026-03 no-such-word-anywhere")
+    expect(page.locator(".library-empty")).to_contain_text("No file matches")
+    labels = page.locator(".library-labels")
+    expect(labels.locator(".library-label-tree", has_text="Users")).to_contain_text("None in these results")
+    expect(labels).not_to_contain_text("No users yet")
+    month = dates.locator(".library-folder.active")
+    expect(month).to_contain_text("Mar")
+    expect(month.locator(".count")).to_have_text("0")

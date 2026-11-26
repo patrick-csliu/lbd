@@ -47,7 +47,10 @@ It works the other way round too: a part you type the way a click writes it tick
 "without" (`-tag:"old"`) shows crossed out, **⊘ old**; clicking it removes that part. A part a
 box can't show (`tag:pap`, part of a name; `date:>=2026-01-15`, a range; anything inside `OR` or
 brackets) leaves the box as it is, and its heading says **+ 1 typed filter**. The counts in each
-box are for the rest of the search, so they say what a click there would give.
+box are for the rest of the search, so they say what a click there would give: a number of
+files, each counted once (a file with the tags *fit/ok* and *fit/bad* counts once in *fit*). A
+chosen year, month or day stays in the date tree with 0 when no file of the search has it, and an
+empty box under a search says *None in these results*.
 
 Their sidebar hides with the
 ◧‹ button at the top of it, and comes back with ◧› at the edge of the list (the number on it

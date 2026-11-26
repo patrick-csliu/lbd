@@ -805,6 +805,7 @@ export default function LibraryPage(props: Props) {
         <DateTree
           dates={facets?.dates ?? {}}
           date={date}
+          filtered={!!q}
           typed={boxes.date.typed}
           onDate={(d) => {
             setDate(d);
@@ -821,6 +822,7 @@ export default function LibraryPage(props: Props) {
           onConflicts={(on) => setIs("conflict", on)}
           onMissing={() => setShowMissing(true)}
           manage={manage}
+          filtered={!!q}
         />
       </aside>
 
@@ -1412,8 +1414,24 @@ function guide(depth: number): CSSProperties {
 
 // ---- left: the date tree (year → month → day), from each file's `created`
 
-function DateTree({ dates, date, typed, onDate }: { dates: LibraryFacets["dates"]; date: string; typed: number; onDate: (d: string) => void }) {
+/** The date tree with the chosen date in it ("2026", "2026-03" or "2026-03-14"), with 0 where no
+ *  file has it. */
+function withDate(dates: LibraryFacets["dates"], date: string): LibraryFacets["dates"] {
+  const [y, m, d] = date.split("-");
+  if (!y || !/^\d{4}$/.test(y)) return dates;
+  const out: LibraryFacets["dates"] = { ...dates, [y]: { ...(dates[y] ?? {}) } };
+  if (m) {
+    out[y][m] = { ...(out[y][m] ?? {}) };
+    if (d && out[y][m][d] === undefined) out[y][m][d] = 0;
+  }
+  return out;
+}
+
+function DateTree({ dates: found, date, filtered, typed, onDate }: { dates: LibraryFacets["dates"]; date: string; filtered: boolean; typed: number; onDate: (d: string) => void }) {
   const [open, setOpen] = useState<Set<string>>(new Set());
+  // the chosen year, month or day stays in the tree, with 0, when no file of the search has it
+  // (F-1209): it can be seen, and unticked, where it was ticked
+  const dates = withDate(found, date);
   // the chosen date's year and month are unfolded
   useEffect(() => {
     if (!date) return;
@@ -1444,7 +1462,7 @@ function DateTree({ dates, date, typed, onDate }: { dates: LibraryFacets["dates"
         )}
       </div>
       {years.length === 0 ? (
-        <p className="muted small pad">No dates here.</p>
+        <p className="muted small pad">{filtered ? "None in these results." : "No dates here."}</p>
       ) : (
         <ul className="library-tree" role="tree" aria-label="Dates">
           {years.map((y) => (
@@ -2053,8 +2071,10 @@ function LabelFilters(props: {
   onConflicts: (c: boolean) => void;
   onMissing: () => void;
   manage: LabelManagement;
+  /** a search is on: an empty box says "None in these results", not "No tags yet" */
+  filtered: boolean;
 }) {
-  const { facets, boxes, manage } = props;
+  const { facets, boxes, manage, filtered } = props;
   const { starred, conflicts } = props;
   const [find, setFind] = useState("");
   const [folded, setFolded] = useState<LabelKind[]>(() => {
@@ -2100,14 +2120,15 @@ function LabelFilters(props: {
           </button>
         )}
       </div>
-      {labelCount > FIND_FROM && (
+      {/* shown from FIND_FROM labels, and while it holds text: a hidden box never filters (F-1209) */}
+      {(labelCount > FIND_FROM || !!find) && (
         <div className="label-find">
           <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find a label…" aria-label="Find a label" />
         </div>
       )}
-      <LabelTree kind="project" title="Project" empty="No projects yet" nodes={facets?.projects ?? []} box={boxes.project} onPick={(l) => props.onPick("project", l)} manage={manage} {...foldProps("project")} />
-      <LabelTree kind="users" title="Users" empty="No users yet" nodes={facets?.users ?? []} box={boxes.user} onPick={(l) => props.onPick("user", l)} manage={manage} {...foldProps("users")} />
-      <LabelTree kind="tags" title="Tags" empty="No tags yet" nodes={facets?.tags ?? []} box={boxes.tag} onPick={(l) => props.onPick("tag", l)} manage={manage} {...foldProps("tags")} />
+      <LabelTree kind="project" title="Project" empty={filtered ? "" : "No projects yet"} nodes={facets?.projects ?? []} box={boxes.project} onPick={(l) => props.onPick("project", l)} manage={manage} {...foldProps("project")} />
+      <LabelTree kind="users" title="Users" empty={filtered ? "" : "No users yet"} nodes={facets?.users ?? []} box={boxes.user} onPick={(l) => props.onPick("user", l)} manage={manage} {...foldProps("users")} />
+      <LabelTree kind="tags" title="Tags" empty={filtered ? "" : "No tags yet"} nodes={facets?.tags ?? []} box={boxes.tag} onPick={(l) => props.onPick("tag", l)} manage={manage} {...foldProps("tags")} />
     </div>
   );
 }
@@ -2131,6 +2152,7 @@ function LabelTree({
 }: {
   kind: LabelKind;
   title: string;
+  /** said when there is no label of this kind ("" under a search: "None in these results") */
   empty: string;
   nodes: LabelNode[];
   /** what this box shows of the search: ticked labels, crossed-out ones (⊘), typed parts it can't show */
@@ -2285,10 +2307,12 @@ function LabelTree({
         ) : (
           <p className="muted small pad label-empty">No {title.toLowerCase()} match.</p>
         )
-      ) : (
+      ) : empty ? (
         <p className="muted small pad label-empty">
           {empty}. <strong>+ New</strong>, or set one on a file.
         </p>
+      ) : (
+        <p className="muted small pad label-empty">None in these results.</p>
       )}
     </div>
   );
