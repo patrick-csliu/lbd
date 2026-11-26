@@ -23,18 +23,18 @@ def menu_items(page):
 
 def test_a_menu_taller_than_the_window_scrolls_and_every_item_can_be_clicked(viewer, new_page):
     page, figure = open_figure(viewer, new_page)
-    page.set_viewport_size({"width": 1000, "height": 200})
+    page.set_viewport_size({"width": 1000, "height": 140})
     tab(page, "ramp.lbd").dispatch_event("contextmenu")
     menu = page.locator(".context-menu")
     expect(menu).to_be_visible()
     box = menu.bounding_box()
-    assert box["y"] >= 0 and box["y"] + box["height"] <= 200, box
+    assert box["y"] >= 0 and box["y"] + box["height"] <= 140, box
     items = menu_items(page)
-    assert items.count() * 28 > 200                                       # taller than the window
+    assert items.count() * 28 > 140                                       # taller than the window
     last = items.last
     last.scroll_into_view_if_needed()
     b = last.bounding_box()
-    assert 0 <= b["y"] and b["y"] + b["height"] <= 200
+    assert 0 <= b["y"] and b["y"] + b["height"] <= 140
     assert last.evaluate("e => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.left + 5, r.top + r.height / 2)); }")
     page.mouse.move(box["x"] + 20, box["y"] + 20)
     page.mouse.wheel(0, 100)                                              # a wheel turn in the menu scrolls it
@@ -60,6 +60,7 @@ def test_a_focused_menu_item_shows_a_ring_in_both_themes(viewer, new_page):
     page, figure = open_figure(viewer, new_page)
     for scheme in ("light", "dark"):
         page.emulate_media(color_scheme=scheme)
+        expect(page.locator("html")).to_have_attribute("data-theme", scheme)
         tab(page, "ramp.lbd").locator(".tab-label").focus()
         page.keyboard.press("Shift+F10")
         page.keyboard.press("ArrowDown")
@@ -100,6 +101,7 @@ def test_text_meets_the_contrast_rule_in_both_themes(viewer, new_page):
     low = []
     for scheme in ("light", "dark"):
         page.emulate_media(color_scheme=scheme)
+        expect(page.locator("html")).to_have_attribute("data-theme", scheme)
         for name, ratio in page.evaluate(CONTRAST, PROBES):
             if ratio < 4.5:
                 low.append(f"{scheme}: {name} {ratio:.2f}")
@@ -111,6 +113,7 @@ def test_text_meets_the_contrast_rule_in_both_themes(viewer, new_page):
 def test_dark_theme_notes_and_warning_messages_are_dark(viewer, new_page):
     page = new_page("Library")
     page.emulate_media(color_scheme="dark")
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark")
     colours = page.evaluate("""() => { const d = document.createElement('div');
       d.innerHTML = '<ul class="warn-box">a note</ul><div class="toast warning">careful</div>'; document.body.appendChild(d);
       const r = [...d.children].map(e => getComputedStyle(e).backgroundColor); d.remove(); return r; }""")
@@ -235,8 +238,8 @@ def test_a_long_file_title_can_be_read_whole(viewer, new_page):
     d.add_value("v", np.arange(5.0), axes="t")
     d.save(viewer.data / "long.lbd")
     page = new_page()
-    page.set_viewport_size({"width": 960, "height": 760})
     rendered(page, lambda: row(page, "long.lbd").dblclick())
+    page.set_viewport_size({"width": 960, "height": 760})
     h1 = page.locator("main:not([hidden]) .tab-body:not([hidden]) .file-head h1")
     expect(h1).to_have_attribute("title", long)
 
