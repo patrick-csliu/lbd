@@ -18,6 +18,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   (style settings, plot settings, each language's functions, command-line flags, settings, HTTP
   routes) must be on a docs page, every Help address the viewer opens must exist, bold names must be
   names the UI shows, and guide and example pages have a tab for every language.
+- **Docs: a shorter start page** says what LBD is and who it is for, gives the path for a newcomer
+  with the time each step takes (How LBD works, Install, First start, Quick start), and one row
+  per kind of reader; *How LBD works* no longer repeats it.
 
 **Explore fixes** (plan 26)
 
