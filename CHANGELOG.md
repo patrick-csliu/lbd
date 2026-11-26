@@ -442,6 +442,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   the Library or the Files sidebar (or Shift+F10 on it) → **Width of …** to type its width; a JSON
   or style window's title takes the focus, and the arrow keys move the window, Shift+arrows size
   it.
+- **Menus fit the window** (F-1812, F-1803): a right-click or ⋯ menu taller than the window
+  scrolls (a wheel turn in it scrolls it), so its last items can be reached on a small laptop
+  screen or at 150 % zoom; a menu opened near the right edge keeps each item on one line (before,
+  it was measured where it opened and its items wrapped).
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

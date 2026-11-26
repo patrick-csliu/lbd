@@ -92,7 +92,8 @@ export function Popover({ onClose, opener, className, label, children }: { onClo
   );
 }
 
-/** A right-click menu. Closes on a choice, Escape, a click or mouse-wheel scroll elsewhere, or resizing. */
+/** A right-click menu. Closes on a choice, Escape, a click or mouse-wheel scroll elsewhere, or
+ * resizing; a menu taller than the window scrolls (a wheel turn in it scrolls it). */
 export function ContextMenu({ menu, onClose }: { menu: MenuAt; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: menu.x, top: menu.y });
@@ -103,11 +104,18 @@ export function ContextMenu({ menu, onClose }: { menu: MenuAt; onClose: () => vo
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
+    // measured at the window's top left, where it has all the room: near the right edge it
+    // would be measured narrower and its items wrapped (F-1803)
+    el.style.left = "0px";
+    el.style.top = "0px";
     const { width, height } = el.getBoundingClientRect();
-    setPos({
+    const at = {
       left: Math.max(4, Math.min(menu.x, window.innerWidth - width - 4)),
       top: Math.max(4, Math.min(menu.y, window.innerHeight - height - 4)),
-    });
+    };
+    el.style.left = `${at.left}px`;                // also when the state is already this
+    el.style.top = `${at.top}px`;
+    setPos(at);
     el.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
   }, [menu]);
 

@@ -197,8 +197,11 @@ textarea { font-family: var(--mono); font-size: 12.5px; width: 100%; resize: ver
 body.resizing { cursor: col-resize; user-select: none; }
 
 /* right-click menu and confirmation dialog */
-.context-menu { position: fixed; z-index: var(--z-popup); min-width: 180px; padding: 4px 0; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 6px 20px rgb(0 0 0 / 0.18); display: flex; flex-direction: column; }
-.context-menu button { border: none; border-radius: 0; background: none; text-align: left; padding: 6px 14px; }
+.context-menu { position: fixed; z-index: var(--z-popup); min-width: 180px; padding: 4px 0; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 6px 20px rgb(0 0 0 / 0.18); display: flex; flex-direction: column;
+  /* taller than the window: it scrolls (F-1812); each item on one line, cut with … only when the
+     window is narrower than the item (F-1803) */
+  max-height: calc(100vh - 8px); overflow-y: auto; width: max-content; max-width: calc(100vw - 8px); }
+.context-menu button { border: none; border-radius: 0; background: none; text-align: left; padding: 6px 14px; flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .context-menu button:hover, .context-menu button:focus-visible { background: var(--accent-soft); outline: none; }
 .context-menu button.danger { color: var(--danger); background: none; border: none; }
 .context-menu button.danger:hover, .context-menu button.danger:focus-visible { background: var(--danger-soft); }
