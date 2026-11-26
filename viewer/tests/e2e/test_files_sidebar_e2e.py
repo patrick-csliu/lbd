@@ -9,7 +9,7 @@ import re
 import httpx
 from PIL import Image
 from playwright.sync_api import Page, expect
-from pageui import menu, open_settings
+from pageui import menu, open_settings, tab, toast
 
 
 def sidebar(page: Page):
@@ -139,6 +139,36 @@ def test_folders_list_images_and_style_files_in_figure_only(viewer, new_page):
     page.get_by_role("tab", name="Figure", exact=True).click()
     expect(tree.locator(".row-label", has_text="photo.png")).to_be_visible()
     expect(tree.locator(".row-label", has_text="paper.lbd.json")).to_be_visible()
+
+
+def test_space_stars_a_file_in_the_folder_tree_as_in_the_library_list(viewer, new_page):
+    """F-1912: one meaning for Space in every list: it stars the file (the Library, the sidebar's
+    Library list, and now the folder tree, where it previewed); a click previews."""
+    page = new_page("Explore")
+    tree = sidebar(page).get_by_role("tree")
+    row = tree.locator(".file-row", has_text="curve.lbd")
+    row.click()                                                       # a click previews
+    expect(tab(page, "curve.lbd")).to_have_class(re.compile(r"\bpreview\b"))
+    path = str(viewer.data / "curve.lbd")
+
+    def star():
+        r = httpx.get(f"http://127.0.0.1:{viewer.port}/api/library/list", headers={"X-LBD-Token": viewer.state.token},
+                      params={"q": "", "sort": "date", "order": "desc", "offset": 0, "limit": 1, "paths": path}, timeout=15)
+        rows = r.raise_for_status().json()["rows"]
+        return rows[0]["star"] if rows else None
+
+    for _ in range(100):                                              # the Library has read the file
+        if star() is not None:
+            break
+        page.wait_for_timeout(100)
+    assert star() is False
+    row.focus()
+    page.keyboard.press("Space")
+    expect(toast(page, "Starred curve.lbd")).to_be_visible()
+    assert star() is True
+    page.keyboard.press("Space")
+    expect(toast(page, "Removed the star from curve.lbd")).to_be_visible()
+    assert star() is False
 
 
 def put_library(viewer, **changes):

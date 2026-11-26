@@ -939,6 +939,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   messages and on the Styles page's samples (Explore said Map); every file menu says **Open in a
   new browser tab** and **Show in folder** (was Show in Explorer / Finder / file manager; its
   tooltip names the program). The plot's menu says **Mouse and keys… (?)** as the panel's does.
+- **Space stars a data file in the Files sidebar's folder tree too** (F-1912), as in the Library
+  and the sidebar's Library list; it opened a preview there. A click previews, Enter keeps the file
+  open. The Library's key table lists Space, Ctrl+A and the Menu key (Shift+F10).
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 

@@ -158,7 +158,9 @@ line, the date tree and the date filter stay as written in the file, so a file m
 | ← → | in the picture view: the file before or after |
 | Enter, or double-click | opens the file in [Explore](explore.md) |
 | Shift+Enter | opens it in Figure ([Plotting](plotting.md)) |
-| Right-click a row | open in Explore or Figure, show in folder, copy the path, open in a new browser tab, rename, move to the Recycle Bin / Trash |
+| Space | stars the selected files, or takes their star off (as in every list of files) |
+| Ctrl+A (⌘A on macOS) | selects every file loaded in the list |
+| Right-click a row, or the Menu key or Shift+F10 | open in Explore or Figure, show in folder, copy the path, open in a new browser tab, rename, move to the Recycle Bin / Trash |
 
 ## Files that change
 

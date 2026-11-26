@@ -96,6 +96,7 @@ Other files are not shown. In Explore the tree lists data files only.
 |---|---|
 | Add or remove a folder | In the [Library](library.md): **Folders → + Add folder**, then **Browse…** to pick one, or paste a path (for example copied from the Explorer address bar) and press **Add**; the **×** next to a folder removes it from the list (no files are deleted). |
 | Open or close a folder | Click it, or select it and press Enter. Open folders are remembered in this browser. |
+| Star a data file | Select it and press **Space**, as in every list of files (Space again takes the star off). |
 | Close all folders | **⋯ → Fold all folders**. |
 | Find a file | Type in **Filter files in all folders…**. It searches every subfolder of every listed folder for file paths containing the text, ignoring case. At most 500 matches are shown per folder. |
 | See new files | Nothing to do: new, rewritten and deleted files show up within a few seconds (see [Files that change](#files-that-change)). **⋯ → Read the folders again** does it at once. |
@@ -146,7 +147,7 @@ double-clicking or from the command line.
 
 | Action on a file | Result |
 |---|---|
-| **Single-click** (or Space) | Opens the file in a *preview tab*, whose name is in italics. For data files it shows the details. The next single-click replaces the preview tab, so browsing doesn't pile up tabs. |
+| **Single-click** | Opens the file in a *preview tab*, whose name is in italics. For data files it shows the details. The next single-click replaces the preview tab, so browsing doesn't pile up tabs. |
 | **Double-click** (or Enter), or the **Plot** button | Keeps the tab. In [Explore](explore.md) the data is shown to explore; in Figure it is plotted as a figure. A file being measured opens in Explore instead, with a message: Figure takes it once it has finished. |
 
 Click a tab to switch to it, double-click a preview tab to keep it, and close a tab with its
