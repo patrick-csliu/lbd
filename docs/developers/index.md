@@ -180,7 +180,8 @@ How the pages are made:
   example; see [Testing](testing.md#documentation-examples).
 - The public site, [patrick-csliu.github.io/lbd](https://patrick-csliu.github.io/lbd/), shows the
   latest release. The **Docs** workflow (`.github/workflows/docs.yml`) builds it from the
-  release's tag and publishes it to GitHub Pages whenever a release is published; changes on
+  release's tag (with `LBD_DOCS_PUBLISH=1`, which adds the repository's links; the Help inside the
+  viewer never goes online) and publishes it to GitHub Pages whenever a release is published; changes on
   `main` reach it with the next release. **Actions** → **Docs** → **Run workflow** publishes it
   again (the latest release, or a tag you enter). One-time setup: **Settings** → **Pages** →
   **Source**: **GitHub Actions**.

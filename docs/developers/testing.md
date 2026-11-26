@@ -134,6 +134,7 @@ an annotation on the run's page, readable without signing in (`test_all.py` prin
 | Web UI logic (plain Node, `viewer/web/tests`) | `cd viewer/web && npm test` |
 | Docs build | `uv run mkdocs build --strict` |
 | Doc examples | `uv run python scripts/check_doc_examples.py [--lang python matlab julia] [-v]` |
+| Docs check | `uv run python scripts/check_docs.py [-v] [--site DIR] [--search]` |
 
 Run the cross-language matrix after any change to a module or the spec; its fixture is
 [below](#cross-language-fixture).
@@ -187,6 +188,16 @@ Every generator, and how to add a case, is described in [Mock data](mock-data.md
   its subclasses) into errors; a test that expects one uses `pytest.warns(...)`. Nothing in LBD
   may change or drop input silently, so every such case is an error or a warning, and is tested.
 - Scripts are imported by path with the `load_module` fixture (`load_module("scripts/languages.py")`).
+
+Environment variables that change a test run (besides `LBD_E2E_TEST_LIMIT`, `LBD_SHARD` and the
+random runs' `LBD_RANDOM_SEEDS` / `LBD_RANDOM_STEPS`):
+
+| Variable | Does |
+|---|---|
+| `LBD_FINISH_SEEDS` | how many seeds `tests/file_safety/python/test_finish_seeds.py` tries per case (default 200) |
+| `LBD_TOGETHER_ONLY` | `python,julia`: the file-safety tests of several languages at once (`tests/file_safety/together/`) use only these |
+| `LBD_TOGETHER_KEEP` | a folder: those tests keep their scratch files there, to look at afterwards |
+| `LBD_SHOTS` | a folder: `test_file_contents_panel_e2e.py` saves its screenshots there |
 
 ## Several viewer pages
 

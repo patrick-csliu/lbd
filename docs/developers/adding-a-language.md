@@ -79,6 +79,9 @@ Folders whose names start with `_` (like `languages/_template/`) are ignored.
    uv run python scripts/check_versions.py     # same release version as the others?
    uv run python scripts/test_all.py           # its unit tests and the N x N cross-language matrix
    ```
+
+   Add an extractor for its public names to `EXTRACTORS` in `scripts/check_docs.py`, and name its
+   two docs pages in the manifest's `[docs] pages`.
 8. **Document the API** in `docs/<id>.md`, following the MATLAB and Julia pages. Add it to
    the navigation in `mkdocs.yml`.
 9. **Add it to the lists of supported languages.** General text (the README's introduction, the

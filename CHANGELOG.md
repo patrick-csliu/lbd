@@ -36,7 +36,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   version everywhere, shared data and shared styles, where settings live; and each release in a
   few lines of what you notice, with a link to the full Changelog.
 - **Docs: the developer pages** say in their first line that they are for working on LBD itself.
-  New: **Oracles and random runs** (out of Testing), the install scripts' test variables, a What's
+  New: **Oracles and random runs** (out of Testing), the environment variables of the install
+  scripts and the tests, the docs check, a What's
   new step in Releases, and the docs' writing rules (bold only for names the UI shows).
 - **Docs: the HTTP API is one page per area** (App, settings and styles; Folders, files and
   figures; the Library; Pages; Explore) under a short page of the rules they share, and names
