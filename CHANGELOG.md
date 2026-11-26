@@ -14,6 +14,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   major version.lbd") and every file of the check-2 oracles, each with what LBD should do with it
   (refuse, warn or read, with the words): in the folder's `README.txt`, and inside every file LBD
   can read (its title, description and metadata `mock`). `--healthy` leaves them out.
+- **Mock data: a test of `Broken/format/` and `Broken/saved-views/`** (`test_mock_broken.py`):
+  every case has its file and row, the names are distinct and in words, the READMEs list every
+  file, each file reads and draws as its row says, and `--broken-only` writes only `Broken/`.
 
 **Docs** (plan 25)
 
