@@ -7,6 +7,14 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+**Mock data** (plan 27)
+
+- **Mock data: `Broken/format/` and `Broken/saved-views/`.** `make_mock_data.py` now writes every
+  broken-file case of the cross-language tests (one file each, named in words, such as "a newer
+  major version.lbd") and every file of the check-2 oracles, each with what LBD should do with it
+  (refuse, warn or read, with the words): in the folder's `README.txt`, and inside every file LBD
+  can read (its title, description and metadata `mock`). `--healthy` leaves them out.
+
 **Docs** (plan 25)
 
 - **Docs: what a second beginner's test found.** The task examples and the Glossary rank below the
