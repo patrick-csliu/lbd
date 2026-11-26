@@ -25,6 +25,14 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   mid-row. And files at LBD's limits: an older writer's metadata entry over 64 KB, one just under,
   a recovered file with `recovered_by`, a fully valid format 3.0 file, and what a save left out in
   `/extra/not_saved`. Each folder's `README.txt` says what each file tests and what LBD should do.
+- **Mock data: every combination of a saved view's style name, base and own changes.** `Styles/`
+  holds the files S1–S18, at least two per name: up to date, a preset changed since (three versions
+  of `lab`), the same base under another name, own changes on an old base, a deleted or renamed
+  preset, a style file, a base without a name, a name without a base, and a base with newer keys, a
+  bad value or no valid JSON. The presets they name (`lab`, `talk`, `group` renamed from `lab-2025`)
+  go into the mock data's own config folder, so with `LBD_CONFIG_DIR` pointed at it the Styles
+  page's **Files using it…** and **Update files saved with it** show them. `--healthy` leaves out
+  the four that warn.
 
 **Docs** (plan 25)
 
