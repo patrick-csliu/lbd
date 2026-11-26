@@ -89,6 +89,17 @@ To cut at a given position, type it in the **Cursors** tab; the cuts move there.
 
 ## Take a cut out
 
+To save the cut through a map as a file of its own:
+
+1. Click the map where the cut should go (cursor 1 on that cell; or type its position in the
+   **Cursors** tab).
+2. Right-click the plot → **Save row as .lbd…** or **Save column as .lbd…**.
+3. Choose where in the Save dialog. The new `.lbd` file holds the stored numbers of that row or
+   column, with its axis and units, and in its metadata the file and position it came from
+   ([more](data-out.md#save-a-cut-as-lbd)).
+
+The other ways to take a cut out:
+
 - **Show row as curve** / **Show column as curve** in the plot's right-click menu (**Row as
   curve** / **Column as curve** in the **Cursors** tab) shows it as a curve in the same tab;
   **◂ Back to the map** returns.
@@ -96,7 +107,7 @@ To cut at a given position, type it in the **Cursors** tab; the cuts move there.
   the **Cursors** tab, save the line through cursor 1, through the steps of
   [Save as CSV](data-out.md#save-as-csv); its comments say where it lies. *all panels with the
   same cut* puts the panels cut along the same axis in one file, a column each.
-- **Save row as .lbd…**, **Save column as .lbd…**, **Save trace as .lbd…** (the plot's right-click
-  menu) write a new `.lbd` file: see [Getting data out](data-out.md#save-a-cut-as-lbd).
+- **Save trace as .lbd…** (curves, the plot's right-click menu) saves the trace through cursor 1
+  the same way.
 
 Next: [Operations and equations](operations.md).

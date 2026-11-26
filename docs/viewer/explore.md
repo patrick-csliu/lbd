@@ -30,26 +30,6 @@ The header holds the title, the path (**⧉** copies it), **Open in Figure**, �
 file as CSV…**, **Reset all**). **?** above the panels (or on a plot) lists every mouse action and
 key.
 
-## Any window size
-
-Explore fills the window and never scrolls as a whole: the controls, the panels and the inspector
-each scroll on their own, so changing a setting never moves the plot.
-
-| Explore's width | Controls | Panels | Inspector |
-|---|---|---|---|
-| 1500 px or more | a column on the left | the middle | a column on the right |
-| 1100–1500 px | a column | the middle | a strip under the panels |
-| 900–1100 px | a column | the middle | a tab row under the panels |
-| below 900 px | a drawer: **⚙** above the panels | the whole width | a tab row; opens as a sheet |
-
-- The controls drawer closes with Esc or a click beside it; while it is open, Tab stays inside it.
-- Panels side by side narrower than 450 px are stacked for that size ("stacked: too narrow side by
-  side").
-- In a short window (below about 480 px), the inspector folds to its tab row, and a panel too
-  short for its cuts or side histograms leaves them out and says so.
-- Drag the inner edge of the controls or the inspector to resize it; double-click it for the
-  default size. The sizes are remembered in this browser.
-
 ## Moving around
 
 | Do | What happens |
@@ -197,6 +177,82 @@ or on when [Settings → Explore](settings.md#explore) says so for that plot typ
 **Show points**). It is a look: **Open in Figure** leaves it to the figure's style. **Equal axes**
 works on curves as on a [scatter plot](plot-types.md#scatter).
 
+## Files that change
+
+When the program writing a file adds data, Explore shows it within about two seconds and keeps
+your zoom, choices and cursors (their values are read again); with **Follow the data** on, the
+view grows with the data.
+
+- Each update reads only the new rows and adds them, so it takes about as long however long the
+  file is. A plot from a summary, with operations, a variable sweep, a log scale, chosen rows of a
+  map or a typed colour range is prepared again whole instead.
+- A large file is drawn again once its last picture is shown, then after a pause twice as long as
+  that picture took, so Explore stays usable.
+- A file rewritten with other axes or values starts afresh, with a note. One still being written
+  shows "Updating…" until it can be read. One that is gone stays on screen as it was, with a note.
+
+### A file being measured (live)
+
+To watch a measurement grow:
+
+1. Your program writes the file while it measures, with the Writer: see
+   [Writing while measuring](../getting-started/writing-while-measuring.md). Until it is
+   finished the file is called `name.lbd.writing`.
+2. In the Library it is listed as **measuring…** (or **measuring elsewhere…** when another
+   computer measures it into a synced folder; every state:
+   [Files being written](library.md#files-being-written)). Double-click it: it opens here.
+3. New points appear within about two seconds. Keep **Follow the data** on to see all of the data
+   as it grows, or zoom in to watch one part.
+
+A file being measured (a ● on its tab) has a status line under its name:
+where and how far (*Measuring · 23 of 90 · 26 % · about 12 min left*; on another computer
+*Measuring on LAB-PC*); what it shows is set in
+[Settings → Measurements](settings.md#measurements). A map being measured is drawn at its full
+planned size, the rows not measured yet empty (a cursor there reads *not measured yet*). When the
+measurement finishes, or after **Recover**, the tab moves to the finished file with the same
+panels, zoom and cursors, and a message says so.
+
+**A file being measured opens only in Explore**, also when it stopped or broke before finishing:
+**Open in Figure** is greyed out until it is finished or recovered, and every other way into
+Figure (a double-click in Figure's Files sidebar, a file from Explorer or Finder) opens it in
+Explore, with a message saying why.
+
+A browser notification when it ends: [**Notify me when a measurement ends**](settings.md#measurements).
+
+## Getting data out
+
+⤓ **Data** in each panel's toolbar (and the plot's right-click menu) saves the numbers as CSV, a
+cut as `.lbd`, or copies the picture: see [Getting data out](data-out.md).
+
+## Explore and Figure
+
+- *Explore has its own look:* LBD's built-in style, the same for every file and computer.
+  Presets, style files and a file's own style are for figures only. What you change here: the
+  theme, the browser's zoom, and per panel the colour map, colour range, log scales, limits, Show
+  points and Grid.
+- *The first time* Explore opens a file, it starts from the data choices of the file's saved view
+  (values, plot type, complex mode, axes, curves per, sliders, All, colour by, log scales), never
+  its title, labels, annotations or looks. After that, Explore keeps your own view. A choice
+  Explore can't use is replaced by the automatic one, with a message.
+- **Open in Figure** (at the top of an Explore tab) makes a figure of the active panel, asking
+  what goes with it:
+    - *always taken:* its data: values, plot type, complex mode, axes, curves per, slider
+      positions, All, **Colour by**, log scales;
+    - *to choose* (off at first; the dialog remembers): the zoom as axis limits, a map's colour
+      range as colour limits, a 3D plot's angle, a matrix's range (shown in the axes' units,
+      stored in the data's own unit);
+    - *not taken:* looks (the figure's style decides), and what a figure can't draw (operations,
+      equations, a histogram, statistics over All, the traces chosen, a map's log colour scale),
+      each named;
+    - when the file's Figure tab has unsaved changes, the dialog says Open in Figure replaces
+      them, as one step that **Undo** on the Figure page takes back; **Cancel** keeps the figure.
+
+  The Figure page then shows **View: from Explore, panel 2 · not saved** (see
+  [Figure → The View line](plotting.md#the-view-line)). A figure shows one plot; it draws a
+  second unit on a right-hand axis too.
+- In Figure, **Open in Explore** goes the other way. In the Files sidebar or the Library,
+  right-click a data file: **Open in Explore** or **Open in Figure**.
+
 ## Large data
 
 A screen has far fewer pixels than a large file has numbers. The viewer chooses on purpose what a
@@ -243,68 +299,24 @@ opened again**](settings.md#explore):
 - **Use as Library picture** (**⋯** at the top) makes the panels as they are now the file's
   [Library picture](previews.md#choose-a-files-picture).
 
-## Files that change
+## Any window size
 
-When the program writing a file adds data, Explore shows it within about two seconds and keeps
-your zoom, choices and cursors (their values are read again); with **Follow the data** on, the
-view grows with the data.
+Explore fills the window and never scrolls as a whole: the controls, the panels and the inspector
+each scroll on their own, so changing a setting never moves the plot.
 
-- Each update reads only the new rows and adds them, so it takes about as long however long the
-  file is. A plot from a summary, with operations, a variable sweep, a log scale, chosen rows of a
-  map or a typed colour range is prepared again whole instead.
-- A large file is drawn again once its last picture is shown, then after a pause twice as long as
-  that picture took, so Explore stays usable.
-- A file rewritten with other axes or values starts afresh, with a note. One still being written
-  shows "Updating…" until it can be read. One that is gone stays on screen as it was, with a note.
+| Explore's width | Controls | Panels | Inspector |
+|---|---|---|---|
+| 1500 px or more | a column on the left | the middle | a column on the right |
+| 1100–1500 px | a column | the middle | a strip under the panels |
+| 900–1100 px | a column | the middle | a tab row under the panels |
+| below 900 px | a drawer: **⚙** above the panels | the whole width | a tab row; opens as a sheet |
 
-### A file being measured (live)
-
-A file being measured (`name.lbd.writing`, a ● on its tab) has a status line under its name:
-where and how far (*Measuring · 23 of 90 · 26 % · about 12 min left*; on another computer
-*Measuring on LAB-PC*); what it shows is set in
-[Settings → Measurements](settings.md#measurements). A map being measured is drawn at its full
-planned size, the rows not measured yet empty (a cursor there reads *not measured yet*). When the
-measurement finishes, or after **Recover**, the tab moves to the finished file with the same
-panels, zoom and cursors, and a message says so.
-
-**A file being measured opens only in Explore**, also when it stopped or broke before finishing:
-**Open in Figure** is greyed out until it is finished or recovered, and every other way into
-Figure (a double-click in Figure's Files sidebar, a file from Explorer or Finder) opens it in
-Explore, with a message saying why. See
-[Writing while measuring](../getting-started/writing-while-measuring.md).
-
-## Getting data out
-
-⤓ **Data** in each panel's toolbar (and the plot's right-click menu) saves the numbers as CSV, a
-cut as `.lbd`, or copies the picture: see [Getting data out](data-out.md).
-
-## Explore and Figure
-
-- *Explore has its own look:* LBD's built-in style, the same for every file and computer.
-  Presets, style files and a file's own style are for figures only. What you change here: the
-  theme, the browser's zoom, and per panel the colour map, colour range, log scales, limits, Show
-  points and Grid.
-- *The first time* Explore opens a file, it starts from the data choices of the file's saved view
-  (values, plot type, complex mode, axes, curves per, sliders, All, colour by, log scales), never
-  its title, labels, annotations or looks. After that, Explore keeps your own view. A choice
-  Explore can't use is replaced by the automatic one, with a message.
-- **Open in Figure** (at the top of an Explore tab) makes a figure of the active panel, asking
-  what goes with it:
-    - *always taken:* its data: values, plot type, complex mode, axes, curves per, slider
-      positions, All, **Colour by**, log scales;
-    - *to choose* (off at first; the dialog remembers): the zoom as axis limits, a map's colour
-      range as colour limits, a 3D plot's angle, a matrix's range (shown in the axes' units,
-      stored in the data's own unit);
-    - *not taken:* looks (the figure's style decides), and what a figure can't draw (operations,
-      equations, a histogram, statistics over All, the traces chosen, a map's log colour scale),
-      each named;
-    - when the file's Figure tab has unsaved changes, the dialog says Open in Figure replaces
-      them, as one step that **Undo** on the Figure page takes back; **Cancel** keeps the figure.
-
-  The Figure page then shows **View: from Explore, panel 2 · not saved** (see
-  [Figure → The View line](plotting.md#the-view-line)). A figure shows one plot; it draws a
-  second unit on a right-hand axis too.
-- In Figure, **Open in Explore** goes the other way. In the Files sidebar or the Library,
-  right-click a data file: **Open in Explore** or **Open in Figure**.
+- The controls drawer closes with Esc or a click beside it; while it is open, Tab stays inside it.
+- Panels side by side narrower than 450 px are stacked for that size ("stacked: too narrow side by
+  side").
+- In a short window (below about 480 px), the inspector folds to its tab row, and a panel too
+  short for its cuts or side histograms leaves them out and says so.
+- Drag the inner edge of the controls or the inspector to resize it; double-click it for the
+  default size. The sizes are remembered in this browser.
 
 Next: [Plot types](plot-types.md), then [Reading values](reading-values.md).

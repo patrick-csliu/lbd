@@ -82,6 +82,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   axes*, *Repair*, moving tabs to another page), and bold marks only names the viewer shows.
 - **Docs: an old address of a page that was split opens the right section** (Folders and files,
   Images and style files): its sections are sent to the page they moved to, not to the top of one.
+- **Docs: one place for each viewer task** (the beginner re-test): saving a cut as `.lbd` in
+  three steps on *Reading values*; watching a measurement grow on *Explore*; seeing a figure at
+  its printed size on *Figure*; what can delay labels reaching the data file; Explore and Library
+  start with what you do, their reference parts (window sizes, how new files are noticed) last.
 - **Docs: examples in every language.** Eight task examples (save and read, write while measuring
   and recover, a variable sweep, part of a large file, change a file, categories, data points, a
   table of many files), each with a tab per language and what it prints. The curves, heat map,

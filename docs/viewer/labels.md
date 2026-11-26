@@ -71,6 +71,14 @@ Labels are kept in two places:
 - *About 2 s later,* in the data file itself (its `/labels`; the data is never touched), so a
   file keeps its labels wherever it goes. See [Concepts](../getting-started/concepts.md).
 
+The write into the data file can take longer: several edits in a row become one write; a file
+being measured gets its labels when it is finished; a file that can't be changed now (read-only,
+open in another program, a cloud file not downloaded) is tried again about every 30 s; labels set
+on another computer are written there; and labels from before LBD wrote them into files are
+caught up a few files at a time. A file that couldn't be written says so when you select it:
+*Labels not yet in the data file: …*, with the reason. The labels are safe in the label file
+meanwhile.
+
 The data file's modification time changes then, and a sync tool uploads it again. How the file
 is written is the setting [**Edit data files**](settings.md#library) (in place, or copy and
 swap). With copy and swap, a change another program makes to the file meanwhile is never lost:

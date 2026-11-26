@@ -33,7 +33,7 @@ It has three workspaces, switched at the top left:
 8. **Plot controls,** in folding sections: **Data**, **Axes**, **Curves**, **Annotations** and
    **Style**. See [Figure](plotting.md).
 9. **Figure toolbar:** zoom, the figure's printed size, and **Export** as PDF, SVG, PNG or JPG.
-   See [Exporting](saving-and-exporting.md#exporting).
+   See [Exporting](saving-and-exporting.md#exporting), and [at its printed size](plotting.md#see-the-figure-at-its-printed-size).
 10. *The figure:* exactly as it will be exported, redrawn after every change.
 11. *The View line:* what is shown and its look; **↶ / ↷** undo and redo; **Save view** stores
     the plot inside the `.lbd` file. See

@@ -90,26 +90,18 @@ A search that leaves the selected file out of the list keeps it selected, and sa
 changed there still reaches every selected file. A selected file renamed or moved outside LBD is
 followed by its id: *Renamed outside LBD: it was …, now …*.
 
-## Columns
+## Rename or delete a file
 
-| Column | Shows |
-|---|---|
-| **Name** (shown) | the file's title, with the file name beside it where they differ (unless **File name** is shown); the file name when it has none |
-| **Date** (shown) | when the data was created (see [Dates](#dates)) |
-| **Sweep size** (shown) | the swept axes' points, e.g. `401×31`; empty for a file of single numbers |
-| **Values** | the names of the values in the file |
-| **Folder** | where the file is, below its added folder |
-| **File size**, **File name**, **Modified** | from the disk |
+- **Rename…** asks for the new name. The extension must stay (`.lbd`, `.lbd.json`, an image's),
+  and a name that already exists is refused. An open tab follows the new name, in whichever
+  browser tab it is open, and keeps its unsaved settings.
+- **Move to Recycle Bin…** asks first, then moves the file to the Recycle Bin (Trash), from
+  where you can restore it. An open tab of it is closed, with a note. On a network drive there
+  may be no Recycle Bin (a NAS may have its own), so the question says the file may be deleted
+  for good; if the drive has none, the file isn't deleted and a message says so.
 
-- *Choose the columns:* right-click the titles (or Shift+F10 on one); **Reset columns** gives
-  the first order and widths.
-- *Move a column:* drag its title, or right-click it → **Move … left / right / to the start**.
-- *Change a width:* drag the right edge of its title (double-click: its own width again), or
-  right-click it → **Width of …**.
-
-The columns, their order and widths are remembered. When the list is too narrow, the columns
-least needed to tell files apart are left out (Modified first; Name always stays), and +N at
-the end of the titles says how many: point at it for which, click it to choose.
+A file that can't be renamed or moved says why: read-only, a full disk, or open in another
+program.
 
 ## Dates
 
@@ -124,35 +116,23 @@ always goes by the real moment. A file's **Created** line, the date tree and the
 as written in the file, so a file made at 23:30 at `+00` is under its own day there, though Date
 may show the next day.
 
-## Keys and mouse
+## Files being written
 
-A click shows a file on the right; **Enter** or a double-click opens it in [Explore](explore.md),
-**Shift+Enter** in [Figure](plotting.md). **Ctrl**+click and **Shift**+click select several
-files; **Space** stars them. Every key: [Keys](index.md#keys).
+A measurement written while it runs (see
+[Writing while measuring](../getting-started/writing-while-measuring.md)) is called
+`name.lbd.writing` until it is finished. It shows **Live** in place of a preview, LBD never
+writes into it, and it opens only in Explore (see
+[Explore → A file being measured](explore.md#a-file-being-measured-live), which also says how to watch it grow). The Library lists its state; its
+tab's dot in Explore says the same (green, amber, red):
 
-Right-click a row (or the Menu key, or Shift+F10) for **Star**, **Add tag…**, **Set project…**,
-**Add user…**, [the measurement's identity](copies.md), **Update preview**, **Open in Explore**,
-**Open in Figure**, **Save as CSV…**, **Show in folder**, **Copy path**, **Open in a new browser
-tab**, **Rename…** and **Move to Recycle Bin…** (Trash on macOS and Linux).
+| State | Means |
+|---|---|
+| **measuring…** | its measurement is writing it now, on this computer |
+| **measuring elsewhere…** | measured on another computer and synced here; its heartbeat (`name.lbd.live`) keeps changing: *Measuring on LAB-PC* |
+| **no sign lately** | measured elsewhere, but no sign came for about ten minutes (longer with slow steps): it stopped, or the sync is paused. **Recover a copy…** makes `name (recovered).lbd` and leaves the file as it is |
+| **stopped before finishing** | its measurement ended without finishing it (a crash, a script that didn't close it); its line says how many points it wrote. **Recover** makes it `name.lbd` (or `name (2).lbd`) with everything it holds |
 
-## Rename or delete a file
-
-- **Rename…** asks for the new name. The extension must stay (`.lbd`, `.lbd.json`, an image's),
-  and a name that already exists is refused. An open tab follows the new name, in whichever
-  browser tab it is open, and keeps its unsaved settings.
-- **Move to Recycle Bin…** asks first, then moves the file to the Recycle Bin (Trash), from
-  where you can restore it. An open tab of it is closed, with a note. On a network drive there
-  may be no Recycle Bin (a NAS may have its own), so the question says the file may be deleted
-  for good; if the drive has none, the file isn't deleted and a message says so.
-
-A file that can't be renamed or moved says why: read-only, a full disk, or open in another
-program.
-
-## Narrow windows
-
-Below about 1280 pixels (half a screen, a laptop), the filters slide over the list when you click
-◧›, and close when you choose a folder or a date, press Esc or click beside them. Below about 900
-pixels the Library shows the list or the file you clicked, with **← Back to the list** (or Esc).
+See also [Several computers](../getting-started/several-computers.md).
 
 ## Files that change
 
@@ -175,7 +155,45 @@ changed one is read again, usually within a second or two, while your selection 
 **Checking the folders…**, then what it found (**3 new files, 1 changed**, or **Nothing new**),
 and names every folder or file it couldn't read, with why.
 
-### How the Library notices new files
+## Columns
+
+| Column | Shows |
+|---|---|
+| **Name** (shown) | the file's title, with the file name beside it where they differ (unless **File name** is shown); the file name when it has none |
+| **Date** (shown) | when the data was created (see [Dates](#dates)) |
+| **Sweep size** (shown) | the swept axes' points, e.g. `401×31`; empty for a file of single numbers |
+| **Values** | the names of the values in the file |
+| **Folder** | where the file is, below its added folder |
+| **File size**, **File name**, **Modified** | from the disk |
+
+- *Choose the columns:* right-click the titles (or Shift+F10 on one); **Reset columns** gives
+  the first order and widths.
+- *Move a column:* drag its title, or right-click it → **Move … left / right / to the start**.
+- *Change a width:* drag the right edge of its title (double-click: its own width again), or
+  right-click it → **Width of …**.
+
+The columns, their order and widths are remembered. When the list is too narrow, the columns
+least needed to tell files apart are left out (Modified first; Name always stays), and +N at
+the end of the titles says how many: point at it for which, click it to choose.
+
+## Keys and mouse
+
+A click shows a file on the right; **Enter** or a double-click opens it in [Explore](explore.md),
+**Shift+Enter** in [Figure](plotting.md). **Ctrl**+click and **Shift**+click select several
+files; **Space** stars them. Every key: [Keys](index.md#keys).
+
+Right-click a row (or the Menu key, or Shift+F10) for **Star**, **Add tag…**, **Set project…**,
+**Add user…**, [the measurement's identity](copies.md), **Update preview**, **Open in Explore**,
+**Open in Figure**, **Save as CSV…**, **Show in folder**, **Copy path**, **Open in a new browser
+tab**, **Rename…** and **Move to Recycle Bin…** (Trash on macOS and Linux).
+
+## Narrow windows
+
+Below about 1280 pixels (half a screen, a laptop), the filters slide over the list when you click
+◧›, and close when you choose a folder or a date, press Esc or click beside them. Below about 900
+pixels the Library shows the list or the file you clicked, with **← Back to the list** (or Esc).
+
+## How the Library notices new files
 
 - *When the viewer starts,* it looks through every folder.
 - *While it runs,* the system tells it when something changes in a folder, and only that folder
@@ -191,28 +209,12 @@ The status line under the search says how the folders are watched (**New files: 
 once**, or how many are checked every 60 or 10 seconds); point at it for each folder. A file in
 the Files sidebar or an open tab is checked on its own every 2 seconds.
 
-*Files left after a program stopped:* a program stopped while saving can leave a temporary file
+## Files left after a program stopped
+
+A program stopped while saving can leave a temporary file
 beside the data (`name.lbd.tmp-…`, `name.lbd.finishing`, `.lbd-library.json.tmp-…`, or a
 heartbeat `name.lbd.live` without its `name.lbd.writing`). Once one is over an hour old, the
 status line says so: **Left after a program stopped: 2 files, 1.2 GB. Move them to the Recycle
 Bin?** Clicking it lists them and asks first; they are never removed by themselves.
-
-## Files being written
-
-A measurement written while it runs (see
-[Writing while measuring](../getting-started/writing-while-measuring.md)) is called
-`name.lbd.writing` until it is finished. It shows **Live** in place of a preview, LBD never
-writes into it, and it opens only in Explore (see
-[Explore → Files that change](explore.md#files-that-change)). The Library lists its state; its
-tab's dot in Explore says the same (green, amber, red):
-
-| State | Means |
-|---|---|
-| **measuring…** | its measurement is writing it now, on this computer |
-| **measuring elsewhere…** | measured on another computer and synced here; its heartbeat (`name.lbd.live`) keeps changing: *Measuring on LAB-PC* |
-| **no sign lately** | measured elsewhere, but no sign came for about ten minutes (longer with slow steps): it stopped, or the sync is paused. **Recover a copy…** makes `name (recovered).lbd` and leaves the file as it is |
-| **stopped before finishing** | its measurement ended without finishing it (a crash, a script that didn't close it); its line says how many points it wrote. **Recover** makes it `name.lbd` (or `name (2).lbd`) with everything it holds |
-
-See also [Several computers](../getting-started/several-computers.md).
 
 Next: [Searching the Library](search.md), then [Labels](labels.md).

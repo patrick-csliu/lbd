@@ -278,6 +278,13 @@ script and the viewer draw the same figure.
 
 The figure's real size in mm is shown next to the zoom box.
 
+### See the figure at its printed size
+
+1. Calibrate this screen once: **⚙ Settings** → **Display** → hold a card against the bar and
+   **Save for this screen** ([the steps](settings.md#print-size-calibrate-the-screen)).
+2. Choose **100% (print size)** in the zoom box. The figure is then as large as it will be on
+   paper, at any browser zoom.
+
 ## JSON windows
 
 Settings written as JSON open in a window over the page, so the figure stays in view: drag it by
