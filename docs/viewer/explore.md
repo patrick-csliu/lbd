@@ -998,4 +998,4 @@ opens it in Explore, with a message saying why.
 - In Figure, **Open in Explore** goes the other way.
 - In the Files sidebar or the Library, right-click a data file: **Open in Explore** or **Open in Figure**.
 - Data files double-clicked in File Explorer or Finder open in Explore, or in Figure: choose in
-  **⚙** (see [Settings](index.md#settings)). A file being measured always opens in Explore.
+  **⚙** (see [Settings](settings.md#general)). A file being measured always opens in Explore.

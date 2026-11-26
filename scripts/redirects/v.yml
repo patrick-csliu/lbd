@@ -1,0 +1,7 @@
+# Lane V (plan 25b): the viewer pages. Format: scripts/redirects/README.md.
+pages: {}
+anchors:
+  viewer/index.html#settings: viewer/settings.html
+  viewer/index.html#print-size-calibrate-the-screen: viewer/settings.html#display
+  viewer/index.html#how-it-runs: viewer/command-line.html#how-it-runs
+  viewer/command-line.html#where-things-are-stored: viewer/settings.html#where-things-are-stored

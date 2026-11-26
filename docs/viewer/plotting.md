@@ -242,7 +242,7 @@ it. Undo (or **Undo it**) takes the refused change back.
 | Option | Meaning |
 |---|---|
 | **Fit** | Shows the whole figure, its width and its height, in the room beside the controls (and the File contents panel, when open). |
-| **100% (print size)** | Shows the figure at its real printed size, on a screen calibrated once in **⚙ → Display** (see [Print size](index.md#print-size-calibrate-the-screen)); it stays the real size at any browser zoom. On a screen not calibrated it says **100% (approximate)**: 96 pixels per inch, which is a different size on every screen. |
+| **100% (print size)** | Shows the figure at its real printed size, on a screen calibrated once in **⚙ → Display** (see [Print size](settings.md#display)); it stays the real size at any browser zoom. On a screen not calibrated it says **100% (approximate)**: 96 pixels per inch, which is a different size on every screen. |
 | **150 % / 200 %** | Enlarges it, from the same size. |
 
 The figure's real size in mm is shown next to the zoom box.
