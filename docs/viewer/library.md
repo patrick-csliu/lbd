@@ -95,11 +95,18 @@ A search that takes the selected file (or some of several selected files) out of
 it selected: the right side keeps its star and labels, says that the search leaves it out, and a
 label changed there still reaches every selected file. Click another file to select that one.
 
+A selected file renamed or moved outside LBD is followed: the list finds it by its id, the right
+side selects it there and says *Renamed outside LBD: it was …, now …*. When no file in the open
+folders has its id, it says the file isn't here any more.
+
+In a narrow window (below 900 pixels) the selected file opens over the list a moment after the
+click, so a double-click explores the file instead.
+
 ## Columns
 
 | Column | Shows |
 |---|---|
-| **Name** (shown) | the file's title; the file name when it has none |
+| **Name** (shown) | the file's title, with the file name beside it where they differ (unless **File name** is shown); the file name when it has none. Every page names a file so; tabs of equal titles show their file names |
 | **Date** (shown) | when the data was created, in the time zone of **Show dates in** (see [Dates](#dates)) |
 | **Sweep size** (shown) | the swept axes' points, e.g. `401×31`; empty for a file of single numbers |
 | **Values** | the names of the values in the file |
@@ -111,13 +118,15 @@ label changed there still reaches every selected file. Click another file to sel
 - **Change a column's width:** drag the right edge of its title; double-click that edge for its
   own width again. Without a mouse: right-click a title (or Shift+F10 on it) → **Width of …** and
   type it in pixels. Columns you didn't resize share the rest of the width.
-- **Right-click the titles** to choose the columns (a new one goes at the end), and **Reset
-  columns** for the first order and widths.
+- **Right-click the titles** (or Shift+F10 on one) to choose the columns (a new one goes at the
+  end), and **Reset columns** for the first order and widths. With the keys, Tab to a title:
+  Enter or Space sorts by it.
 
 The columns, their order and widths are remembered. When the list is too narrow for them all, the ones least
 needed to tell files apart are left out (Modified first, then File name, Folder, …; Name always
 stays), and a **+N** at the end of the titles says how many: point at it for which, click it to
-choose. A wider window shows them again.
+choose. A wider window shows them again. A list sorted by a column it can't show says its order
+above the list (*by Date, newest first*).
 
 ## Dates
 

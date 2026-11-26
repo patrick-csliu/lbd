@@ -111,7 +111,7 @@ function moment(r: LibraryRow): number | null {
   return Number.isNaN(t) ? null : t;
 }
 
-/** A moment (ms) as "2026-11-23 20:10" in the zone of Show dates in (also Files using it…, F-1808). */
+/** A moment (ms) as "2026-11-23 20:10" in the zone of Show dates in (Modified, Files using it…, F-1808). */
 export function zonedText(ms: number): string {
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone: zoneNow(), hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(ms);
   const p = (t: string) => parts.find((x) => x.type === t)?.value ?? "";
@@ -164,7 +164,9 @@ export function cellText(r: LibraryRow, c: LibraryColumn): string {
     case "file":
       return r.name;
     case "modified":
-      return localTime(r.mtime);
+      // a moment on the disk: in the zone of Show dates in, as the Date column (this computer's
+      // when dates are shown as written: the disk writes no zone)
+      return dateZone === "file" ? localTime(r.mtime) : zonedText(r.mtime * 1000);
     case "star":
       return r.star ? "★" : "";
     case "project":

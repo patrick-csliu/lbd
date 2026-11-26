@@ -1241,7 +1241,7 @@ export function FileDetails({ info, metaFilter = false, layout = "explore", part
         <dt>Created</dt>
         <dd>{info.created ? readableDate(info.created) : "—"}</dd>
         <dt>Written by</dt>
-        <dd>{info.writer ?? "—"}</dd>
+        <dd>{writtenBy(info)}</dd>
         <dt>Size</dt>
         <dd>{formatBytes(info.size)}</dd>
         <dt>Format</dt>
@@ -1348,7 +1348,7 @@ export function FileDetails({ info, metaFilter = false, layout = "explore", part
           <summary>File (written by, format)</summary>
           <dl className="props">
             <dt>Written by</dt>
-            <dd>{info.writer ?? "—"}</dd>
+            <dd>{writtenBy(info)}</dd>
             <dt>Format</dt>
             <dd>LBD {info.lbd_version}</dd>
             {info.matplotlib && (
@@ -1362,6 +1362,13 @@ export function FileDetails({ info, metaFilter = false, layout = "explore", part
       )}
     </div>
   );
+}
+
+/** "LBD 2.1 (Python)", with "recovered by …" when another program recovered the file after its
+ *  measurement stopped (the measuring program stays the writer). */
+function writtenBy(info: FileInfo): string {
+  const by = info.writer ?? "—";
+  return info.recovered_by ? `${by}; recovered by ${info.recovered_by}` : by;
 }
 
 /** The Library's selected file beside its preview: its description, when it was created and its
@@ -1438,7 +1445,7 @@ function MetaTree({ value, fold = false }: { value: JsonObject; fold?: boolean }
           {plain.map(([k, v]) => (
             <li key={k}>
               <span className="meta-key">{k}</span>
-              <span className="meta-val">{metaText(v)}</span>
+              <span className="meta-val" title={`${k}: ${metaText(v)}`}>{metaText(v)}</span>
             </li>
           ))}
         </ul>

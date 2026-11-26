@@ -21,9 +21,29 @@ export function LabelsEditor({ rows, facets, login, onChange, compact = false }:
     setPicking(picking === which ? null : which);
   };
   const comments = [...new Set(rows.map((r) => r.comment))];
-  const [comment, setComment] = useState(comments.length === 1 ? comments[0] : "");
-  const key = rows.map((r) => r.path).join("|") + "|" + comments.join("|");
-  useEffect(() => setComment(comments.length === 1 ? comments[0] : ""), [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shownNow = comments.length === 1 ? comments[0] : "";
+  const [comment, setComment] = useState(shownNow);
+  // the comment the box started from: text typed since then is never replaced by labels changed
+  // meanwhile on another page (labels_changed); the box keeps it and says what changed (P-F-2009)
+  const started = useRef(shownNow);
+  const [elsewhere, setElsewhere] = useState<string | null>(null);
+  const paths = rows.map((r) => r.path).join("|");
+  const shownPaths = useRef(paths);
+  const key = paths + "|" + comments.join("|");
+  const typedNow = useRef(comment);
+  typedNow.current = comment;
+  useEffect(() => {
+    const sameFiles = shownPaths.current === paths;
+    shownPaths.current = paths;
+    const typed = typedNow.current;
+    if (sameFiles && typed !== started.current && typed !== shownNow) {
+      setElsewhere(shownNow); // typed here, changed there: the typed text stays, the user chooses
+      return;
+    }
+    started.current = shownNow;
+    setElsewhere(null);
+    setComment(shownNow);
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!n) return null;
   const allStarred = rows.every((r) => r.star);
   const projects = [...new Set(rows.map((r) => r.project ?? ""))];
@@ -34,6 +54,14 @@ export function LabelsEditor({ rows, facets, login, onChange, compact = false }:
   };
   const saveComment = () => {
     if (comments.length === 1 ? comment !== comments[0] : comment.trim()) onChange({ comment });
+    started.current = comment;
+    setElsewhere(null);
+  };
+  /** Use the comment changed on another page, dropping what was typed here (asked: a button). */
+  const takeTheirs = () => {
+    started.current = shownNow;
+    setComment(shownNow);
+    setElsewhere(null);
   };
   const chips = (key: "users" | "tags") => (
     <div className="label-chips" aria-label={key === "users" ? "Users" : "Tags"}>
@@ -122,6 +150,19 @@ export function LabelsEditor({ rows, facets, login, onChange, compact = false }:
           rows={compact ? 1 : 3}
         />
       </div>
+      {elsewhere !== null && (
+        <p className="label-comment-elsewhere small warn" role="status">
+          The comment was changed on another page meanwhile{elsewhere ? <> to “{elsewhere}”</> : " (removed)"}. Your text is kept: leaving
+          the box saves it.{" "}
+          <button
+            className="link"
+            onMouseDown={(e) => e.preventDefault()} // (the box keeps the focus: no save on the way)
+            onClick={takeTheirs}
+          >
+            Use that one
+          </button>
+        </p>
+      )}
     </div>
   );
 }

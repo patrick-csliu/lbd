@@ -30,6 +30,8 @@ import { labelsChanged } from "./labelEvents";
 import { docsUrl } from "./help";
 import { applyTheme } from "./theme";
 import { fileEntries, renameRequest } from "./fileActions";
+import { tabTexts } from "./fileName";
+import { useFileTitles } from "./fileTitles";
 
 // The three workspaces (find files, explore data, make figures), and two pages of settings.
 type Page = Workspace | "styles" | "sdk";
@@ -198,6 +200,11 @@ function Shell() {
   const exploreStrip = useRef<HTMLDivElement>(null);
   const [libraryPath, setLibraryPath] = useState<string | null>(null);
   const [tabs, setTabs] = useState<Tab[]>([]);
+  // the tabs' texts: one name rule on every page, tabs of equal titles told apart (F-1212)
+  // (the Figure page's tabs keep the file name, its title in the tooltip)
+  const figureTitles = useFileTitles(tabs.map((t) => t.path));
+  const exploreTabText = tabTexts(exploreTabs.map((t) => ({ path: t.path, title: exploreTitles[t.path] })));
+  const figureTabText = tabTexts(tabs.map((t) => ({ path: t.path })));
   const [active, setActive] = useState<string | null>(null);
   const [styleRevision, setStyleRevision] = useState(0);
   const [tabMenu, setTabMenu] = useState<TabMenu | null>(null);
@@ -1056,7 +1063,7 @@ function Shell() {
       y,
       items: [
         ...exploreTabs.map((t) => ({
-          label: `${t.path === exploreActive ? "✓ " : " "}${exploreTitles[t.path] || baseName(t.path)}`,
+          label: `${t.path === exploreActive ? "✓ " : " "}${exploreTabText[t.path] ?? baseName(t.path)}`,
           onClick: () => setExploreActive(t.path),
         })),
         "-" as const,
@@ -1297,7 +1304,7 @@ function Shell() {
                     onDoubleClick={() => openExplore([t.path], true)}
                   >
                     {measuredMark(t.path)}
-                    {exploreTitles[t.path] || baseName(t.path)}
+                    {exploreTabText[t.path]}
                   </button>
                   <button className="tab-close" tabIndex={-1} aria-label={`Close ${baseName(t.path)}`} onClick={() => closeExplore([t.path])}>
                     ×
@@ -1356,7 +1363,7 @@ function Shell() {
                       (selected.has(t.path) ? " selected" : "") +
                       (lock ? " locked" : "")
                     }
-                    title={`${t.path}${lock ? `\n${lock.reason}` : ""}\nCtrl+click: select several · Right-click: close, move to another page`}
+                    title={`${figureTitles[t.path] ? `${figureTitles[t.path]}\n` : ""}${t.path}${lock ? `\n${lock.reason}` : ""}\nCtrl+click: select several · Right-click: close, move to another page`}
                     onContextMenu={(e) => openTabMenu(e, t.path)}
                     onKeyDown={(e) => isMenuKey(e) && openTabMenu(e, t.path)}
                   >
@@ -1368,7 +1375,7 @@ function Shell() {
                       onDoubleClick={() => openFile(t.path)}
                     >
                       {lock ? (lock.transfer ? "⇢ " : "🔒 ") : ""}
-                      {baseName(t.path)}
+                      {figureTabText[t.path]}
                     </button>
                     <button className="tab-close" aria-label={`Close ${baseName(t.path)}`} onClick={() => askCloseTabs([t.path])}>
                       ×

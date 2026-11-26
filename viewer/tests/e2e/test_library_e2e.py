@@ -106,9 +106,11 @@ def test_columns_sorting_keyboard_and_the_selected_file(viewer, library_files, n
     top = httpx.get(f"http://127.0.0.1:{viewer.port}/api/library/list", headers={"X-LBD-Token": viewer.state.token},
                     params={"sort": "name", "order": "asc", "limit": "2"}).json()["rows"]
     # (an unreadable file's name starts with ⚠)
+    # (a title that differs from the file name has the file name beside it: F-1212)
     for k in (0, 1):
+        main = ("⚠ " if top[k]["error"] else "") + (top[k]["title"] or top[k]["name"])
         expect(rows(page).nth(k).locator(".cell-name")).to_have_text(
-            ("⚠ " if top[k]["error"] else "") + (top[k]["title"] or top[k]["name"]))
+            re.compile("^" + re.escape(main) + "( · " + re.escape(top[k]["name"]) + ")?$"))
     # the column menu: Values added, remembered after a reload
     page.locator(".library-head").click(button="right")
     page.locator(".context-menu").get_by_role("menuitem", name=re.compile("Values")).click()

@@ -55,6 +55,7 @@ import { NO_FILTERS, useSearchParse } from "./libraryQuery";
 import { MeasuringStatus } from "./MeasuringStatus";
 import { useDiskVersion } from "./watch";
 import { PAGE, useLibraryRows, useLibraryStatus } from "./libraryRows";
+import { fileBeside, mainName } from "./fileName";
 
 /**
  * The Library workspace: every data file under the open folders, as one list (Labber's Log
@@ -94,14 +95,24 @@ interface Props {
 }
 
 const ROW_H = 28; // px: every row has this height (the list is windowed)
-const CARD_W = 220, CARD_BASE = 188, CARD_LINE = 18; // px: a picture of the picture view with its name (at least this wide), and each line under it
+const CARD_W = 220, CARD_MIN = 180, CARD_BASE = 188, CARD_LINE = 18; // px: a picture of the picture view with its name (at least this wide), and each line under it
 const NEAR = 5; // rows above and below the selection whose previews are drawn ahead
+const DOUBLE_CLICK_MS = 400; // one pane: the selected file opens over the list this long after a click (F-1801)
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 // Whether this browser tab shows the Library's filters in a wide window.
 const FILTERS_KEY = "lbd-library-filters-shown";
 const HELP_COPIES = docsUrl("viewer/library.html", "copies-and-the-same-measurement");
 const CONFLICT_TIP = "Looks like a copy of another file, but the two differ — click for details";
+const UNREADABLE_TIP = "This file can't be read, so it can't be opened: see why below";
 
+
+/** "newest first", "A to Z", "largest first" …: a sort's order in words. */
+function orderWords(sort: string, order: "asc" | "desc"): string {
+  if (sort === "date" || sort === "modified") return order === "desc" ? "newest first" : "oldest first";
+  if (sort === "size" || sort === "sweep" || sort === "copies") return order === "desc" ? "largest first" : "smallest first";
+  if (sort === "star") return order === "desc" ? "starred first" : "starred last";
+  return order === "asc" ? "A to Z" : "Z to A";
+}
 
 /** The path of the first folder in the trees for which `same` holds. */
 function findPath(trees: LibraryFolder[], same: (path: string) => boolean): string | null {
@@ -173,7 +184,9 @@ export default function LibraryPage(props: Props) {
   });
   const detailWidth = useResizable({
     key: "lbd-library-detail-width",
-    initial: () => Math.round(window.innerWidth * 0.38),
+    // a laptop's window (1366 px, or less at 125 % / 150 %): less for the file, so the list keeps
+    // Name, Date and Sweep size (F-1215)
+    initial: () => Math.round(window.innerWidth * (window.innerWidth < 1400 ? 0.3 : 0.38)),
     min: 300,
     maxShare: 0.7,
     side: "right",
@@ -349,13 +362,17 @@ export default function LibraryPage(props: Props) {
   const measure = (el: HTMLElement) => setView({ top: el.scrollTop, height: el.clientHeight, width: el.clientWidth });
   // rows, or pictures in a grid: how many items per line, and a line's height
   const pictures = settings.list_view === "pictures";
-  const perLine = pictures ? Math.max(1, Math.floor(view.width / CARD_W)) : 1;
+  // as many pictures per line as fit at CARD_W, or one more when they then stay at least CARD_MIN
+  // wide: the picture fills its card's width, so no empty strip beside it (F-1220)
+  const perLine = pictures ? Math.max(1, Math.floor(view.width / CARD_W), Math.floor(view.width / CARD_MIN)) : 1;
   const cardFields = settings.card_fields ?? ["date"];
   const cardH = CARD_BASE + CARD_LINE * cardFields.length; // the same for every card: only those in view are drawn
   const lineH = pictures ? cardH : ROW_H;
   const head = pictures ? 0 : ROW_H; // the column titles above the rows
   const columns = fittingColumns(chosenColumns, view.width, widths);
   const hiddenColumns = chosenColumns.filter((c) => !columns.includes(c)).map((c) => c.title);
+  // the file name beside a title that differs from it (F-1212), unless its own column shows it
+  const fileColumnShown = columns.some((c) => c.id === "file");
 
   // a new query: from the top
   useEffect(() => {
@@ -374,6 +391,8 @@ export default function LibraryPage(props: Props) {
   }, [selected]);
   // selected files the list doesn't show now (a search took them out, F-1208): their rows are
   // asked for by path, so their labels stay on the right and a change still reaches them
+  // the selected file was followed to its new name after a rename outside LBD (F-1609)
+  const [followedTo, setFollowedTo] = useState<{ from: string; to: string } | null>(null);
   const [outside, setOutside] = useState<{ rows: Map<string, LibraryRow>; leftOut: Set<string> }>({ rows: new Map(), leftOut: new Set() });
   const notListed = [...new Set([...(selected ? [selected] : []), ...chosen])].filter((p) => indexOf(p) < 0);
   const notListedKey = notListed.join("\n");
@@ -422,8 +441,20 @@ export default function LibraryPage(props: Props) {
     } else {
       setChosen([r.path]);
       onSelect(r.path);
-      setDetailOpen(true); // one pane at a time: the file over the list
+      // one pane at a time: the file over the list, once a double-click's time has passed without
+      // a second click (F-1801): the second click of a double-click explores the file, and never
+      // lands in the panel's fields
+      window.clearTimeout(openTimer.current);
+      if (onePane) openTimer.current = window.setTimeout(() => setDetailOpen(true), DOUBLE_CLICK_MS);
+      else setDetailOpen(true);
     }
+  };
+  const openTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(openTimer.current), []);
+  /** A row's double-click: explore it (the panel a first click would open stays closed). */
+  const exploreRow = (r: LibraryRow) => {
+    window.clearTimeout(openTimer.current);
+    onOpenIn(r.path, "explore");
   };
 
   // ---- labels and identities: what the right column, the menu and the keys change
@@ -691,7 +722,7 @@ export default function LibraryPage(props: Props) {
       ]),
     );
   };
-  const columnMenu = (e: MouseEvent) => {
+  const columnMenu = (e: MouseEvent | KeyboardEvent) => {
     e.preventDefault();
     const at = (e.target as HTMLElement).closest<HTMLElement>("[data-col]")?.dataset.col as LibraryColumn | undefined;
     const i = at ? columns.findIndex((c) => c.id === at) : -1;
@@ -713,8 +744,11 @@ export default function LibraryPage(props: Props) {
             "-",
           ]
         : [];
+    // from the keys (Shift+F10 on a title): under that title
+    const under = "key" in e ? (e.target as HTMLElement).getBoundingClientRect() : null;
+    const place = (m: MenuAt): MenuAt => (under ? { ...m, x: under.left, y: under.bottom } : m);
     setMenu(
-      menuAt(e, [
+      place(menuAt(e, [
         ...moves,
         { label: "Columns shown", onClick: () => undefined, disabled: true },
         "-",
@@ -731,7 +765,7 @@ export default function LibraryPage(props: Props) {
           label: "Reset columns (order and widths)",
           onClick: () => setLibraryColumns({ columns: [...DEFAULT_COLUMNS], column_widths: {} }),
         },
-      ]),
+      ])),
     );
   };
 
@@ -741,6 +775,12 @@ export default function LibraryPage(props: Props) {
   };
 
   const onListKey = (e: KeyboardEvent) => {
+    // a key on a column title (a button inside the list) is that button's: Enter sorts, Space too,
+    // the menu key opens the columns menu (F-1902), never the selected file's action
+    if (e.target !== e.currentTarget && (e.target as HTMLElement).closest("button, input, textarea, select")) {
+      if (isMenuKey(e) && (e.target as HTMLElement).closest(".library-head")) columnMenu(e);
+      return;
+    }
     const i = indexOf(selected);
     const page = scroller.current ? Math.max(1, Math.floor(scroller.current.clientHeight / lineH) - 1) * perLine : perLine;
     if (e.key.startsWith("Arrow")) setChosen([]); // keys move one selection
@@ -840,11 +880,34 @@ export default function LibraryPage(props: Props) {
             label="Search the files"
           />
           {folderCheck.button}
+          {/* in the search row, which never changes: the notes below come and go without moving it (F-1220) */}
+          <span className="list-view-tools">
+            {pictures && <SortButtons sort={sort} order={order} onSort={sortBy} />}
+            {pictures && (
+              <button className="icon subtle" title="What each picture shows: the name, and which fields" aria-label="What each picture shows" onClick={cardMenu}>
+                ⋯
+              </button>
+            )}
+            <span className="list-view-switch" role="group" aria-label="Show the files as">
+              <button className={pictures ? "" : "on"} aria-pressed={!pictures} onClick={() => setListView("list")} title="The files as rows">
+                List
+              </button>
+              <button className={pictures ? "on" : ""} aria-pressed={pictures} onClick={() => setListView("pictures")} title="The files as pictures">
+                Pictures
+              </button>
+            </span>
+          </span>
         </div>
         <div className="library-status small" role="status">
           <span>
             {total === null ? "…" : filtered && all !== undefined && total !== all ? `${total} of ${all} files` : `${total} file${total === 1 ? "" : "s"}`}
           </span>
+          {!pictures && !columns.some((c) => c.id === sort) && (
+            // the list is sorted by a column it can't show now (too narrow): it says so (F-1215)
+            <span className="muted library-order" title="Click a column title to sort by it; make the list wider to see this column">
+              by {COLUMNS.find((c) => c.id === sort)?.title ?? sort}, {orderWords(sort, order)}
+            </span>
+          )}
           <SearchChips parts={parse?.parts ?? []} onRemove={removePart} />
           {filtered && (
             <button className="link small" onClick={clearAll}>
@@ -868,22 +931,6 @@ export default function LibraryPage(props: Props) {
               Drawing previews {status.previews.drawn.toLocaleString()} of {status.previews.total.toLocaleString()}…
             </span>
           )}
-          <span className="list-view-tools">
-          {pictures && <SortButtons sort={sort} order={order} onSort={sortBy} />}
-          {pictures && (
-            <button className="icon subtle" title="What each picture shows: the name, and which fields" aria-label="What each picture shows" onClick={cardMenu}>
-              ⋯
-            </button>
-          )}
-          <span className="list-view-switch" role="group" aria-label="Show the files as">
-            <button className={pictures ? "" : "on"} aria-pressed={!pictures} onClick={() => setListView("list")} title="The files as rows">
-              List
-            </button>
-            <button className={pictures ? "on" : ""} aria-pressed={pictures} onClick={() => setListView("pictures")} title="The files as pictures">
-              Pictures
-            </button>
-          </span>
-          </span>
           <WatchingNote watching={status?.watching} />
           <LeftBehindNote left={status?.left_behind} watching={status?.watching} platform={state.platform} setConfirm={setConfirm} onMoved={refresh} />
           {status && status.errors.length > 0 && (
@@ -892,11 +939,13 @@ export default function LibraryPage(props: Props) {
             </span>
           )}
         </div>
-        {folderCheck.result}
+        {/* over the list's top, not above it: closing it moves no row under the pointer (F-1220) */}
+        {folderCheck.result && <div className="library-float-note">{folderCheck.result}</div>}
         {listError && <div className="error-box">{listError}</div>}
         {!!facets?.conflicts && !conflicts && (
           <div className="library-conflicts" role="note">
-            ⚠ {facets.conflicts} files look like copies of each other but differ.{" "}
+            ⚠ {facets.conflicts === 1 ? "1 file looks like a copy of another file but differs" : `${facets.conflicts} files look like copies of each other but differ`}
+            {status?.indexing ? " (still counting: the folders are being read)" : ""}.{" "}
             <button className="link" onClick={() => setIs("conflict", true)}>
               Show them
             </button>
@@ -944,7 +993,7 @@ export default function LibraryPage(props: Props) {
                       clickRow(e, r);
                       scroller.current?.focus({ preventScroll: true });
                     }}
-                    onDoubleClick={() => onOpenIn(r.path, "explore")}
+                    onDoubleClick={() => exploreRow(r)}
                     onContextMenu={(e) => rowMenu(e, r)}
                   />
                 );
@@ -958,7 +1007,7 @@ export default function LibraryPage(props: Props) {
             role="row"
             style={{ gridTemplateColumns: gridColumns }}
             onContextMenu={columnMenu}
-            title={"Click: sort · drag a title: move the column · drag its edge: its width · right-click: choose the columns" + (hiddenColumns.length ? `\nNot shown, the list is too narrow: ${hiddenColumns.join(", ")}` : "")}
+            title={"Click: sort · drag a title: move the column · drag its edge: its width · right-click (or Shift+F10): choose the columns" + (hiddenColumns.length ? `\nNot shown, the list is too narrow: ${hiddenColumns.join(", ")}` : "")}
           >
             {columns.map((c, i) => (
               <div
@@ -1028,7 +1077,7 @@ export default function LibraryPage(props: Props) {
                     clickRow(e, r);
                     scroller.current?.focus({ preventScroll: true });
                   }}
-                  onDoubleClick={() => onOpenIn(r.path, "explore")}
+                  onDoubleClick={() => exploreRow(r)}
                   onContextMenu={(e) => rowMenu(e, r)}
                   draggable
                   onDragStart={(e) => {
@@ -1058,6 +1107,12 @@ export default function LibraryPage(props: Props) {
                       {c.id === "name" && r.star ? <span className="mark-star" aria-label="starred">★ </span> : null}
                       {c.id === "name" && madeFromSearched(r, q) ? <span className="mark-made-from muted small" title="This file was made from the file with the id searched for">made from this file · </span> : null}
                       {c.id === "project" || c.id === "users" || c.id === "tags" ? <LabelCells labels={c.id === "project" ? (r.project ? [r.project] : []) : r[c.id]} /> : cellText(r, c.id)}
+                      {c.id === "name" && !fileColumnShown && fileBeside(r.title, r.path) ? (
+                        <span className="mark-file muted small" title="The file name (the title differs from it)">
+                          {" "}
+                          · {r.name}
+                        </span>
+                      ) : null}
                       {c.id === "name" && r.writing ? <WritingMark writing={r.writing} /> : null}
                       {c.id === "name" && r.copies > 0 && !r.conflict ? (
                         <span className="mark-copies muted small" title="The same measurement is also elsewhere (labels are shared)">
@@ -1138,6 +1193,11 @@ export default function LibraryPage(props: Props) {
             generation={generation}
             onOpenIn={onOpenIn}
             preview={!pictures}
+            onFollow={(to) => {
+              setFollowedTo({ from: selected, to });
+              setChosen([to]);
+              onSelect(to);
+            }}
             star={selectedRow && !selectedRow.error ? { on: selectedRow.star, toggle: () => label([selectedRow.path], { star: !selectedRow.star }) } : undefined}
             labels={
               selectedRow && !selectedRow.error ? (
@@ -1156,6 +1216,13 @@ export default function LibraryPage(props: Props) {
               )
             }
           >
+            {followedTo?.to === selected && (
+              <p className="library-followed small" role="note">
+                {folderOf(followedTo.from) === folderOf(followedTo.to) ? "Renamed outside LBD" : "Moved outside LBD"}: it was{" "}
+                <code>{baseName(followedTo.from)}</code>, now <code>{baseName(followedTo.to)}</code>
+                {folderOf(followedTo.from) === folderOf(followedTo.to) ? "" : ` in ${folderOf(followedTo.to)}`}.
+              </p>
+            )}
             {leftOut > 0 && (
               <p className="library-left-out small muted" role="note">
                 Not in the list now: the search leaves this file out. It stays selected until you click another one.
@@ -1600,6 +1667,7 @@ function SelectedFile({
   star,
   labels,
   status,
+  onFollow,
   children,
 }: {
   path: string;
@@ -1614,6 +1682,8 @@ function SelectedFile({
   labels?: ReactNode;
   /** what is happening to the file (a measurement writing it): shown above its preview */
   status?: ReactNode;
+  /** the file is gone from its place but the list has it (by its id) at `newPath`: select that */
+  onFollow?: (newPath: string) => void;
   children?: ReactNode;
 }) {
   const [info, setInfo] = useState<FileInfo | null>(null);
@@ -1650,6 +1720,37 @@ function SelectedFile({
     // `generation`: a file read here (headers off) fills its row; asking again is cheap (indexed)
   }, [path, version, row === null ? generation : 0, readAgain]);
   const shown = info && info.path === path ? info : null;
+  // the file's id, kept while it is shown: when it is gone from its place, the list may have it
+  // under another name (renamed or moved outside LBD), found by its id (F-1609)
+  const idOf = useRef<{ path: string; id: string | null }>({ path, id: null });
+  if (idOf.current.path !== path) idOf.current = { path, id: null };
+  const knownId = row?.id ?? shown?.id ?? null;
+  if (knownId) idOf.current.id = knownId;
+  const [followed, setFollowed] = useState<"looking" | "none" | null>(null);
+  useEffect(() => {
+    setFollowed(null);
+    if (!gone) return;
+    const id = idOf.current.id;
+    if (!id || !onFollow) return void setFollowed("none");
+    let live = true;
+    setFollowed("looking");
+    api
+      .libraryList({ ...NO_FILTERS, q: `id:${id}`, sort: "name", order: "asc" }, 0, 20)
+      .then((r) => {
+        if (!live) return;
+        const others = r.rows.filter((x) => x.path !== path && x.id === id);
+        // the same folder first (a rename), else elsewhere (a move); a copy elsewhere isn't it
+        const here = others.find((x) => folderOf(x.path) === folderOf(path)) ?? (others.length === 1 ? others[0] : undefined);
+        if (here) onFollow(here.path);
+        else setFollowed("none");
+      })
+      .catch(() => live && setFollowed("none"));
+    return () => {
+      live = false;
+    };
+    // `generation`: the list changed: it may have found the file by now
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gone, path, generation]);
   const date = row ? writtenText(row, true) : shown?.created ?? "";
   return (
     <div className="file-view library-file">
@@ -1659,12 +1760,18 @@ function SelectedFile({
             {star.on ? "★" : "☆"}
           </button>
         )}
-        <h1>{shown?.title || row?.title || baseName(path)}</h1>
+        {/* the file name is beside it, in the path line below (F-1212) */}
+        <h1>{mainName(shown?.title || row?.title, path)}</h1>
         <div className="actions">
-          <button className="primary" onClick={() => onOpenIn(path, "explore")}>
+          {/* a file that can't be read can't be opened either: said, not offered (F-1211) */}
+          <button className="primary" onClick={() => onOpenIn(path, "explore")} disabled={!!row?.error} title={row?.error ? UNREADABLE_TIP : undefined}>
             Open in Explore
           </button>
-          <button onClick={() => onOpenIn(path, "figure")} disabled={isLive(path)} title={isLive(path) ? LIVE_FIGURE_TIP : undefined}>
+          <button
+            onClick={() => onOpenIn(path, "figure")}
+            disabled={isLive(path) || !!row?.error}
+            title={row?.error ? UNREADABLE_TIP : isLive(path) ? LIVE_FIGURE_TIP : undefined}
+          >
             Open in Figure
           </button>
         </div>
@@ -1708,7 +1815,13 @@ function SelectedFile({
         </div>
       </div>
       {children}
-      {gone && !error && <p className="muted">This file isn't at this place any more (renamed, moved, or its measurement finished): waiting for the list…</p>}
+      {gone && !error && (
+        <p className="muted" role="status">
+          {followed === "none"
+            ? "It isn't here any more: renamed, moved or deleted outside LBD, and the list has no file with its id. Pick it again in the list once it is back."
+            : "This file isn't at this place any more (renamed, moved, or its measurement finished): looking for it in the list…"}
+        </p>
+      )}
       {!shown && !error && !gone && <p className="muted">Reading…</p>}
       {shown && <FileDetails info={shown} metaFilter layout="library" />}
     </div>
@@ -1719,11 +1832,12 @@ function SelectedFile({
 function plainReadError(e: string): string {
   if (needsRepair(e)) return "A program stopped while changing it, so HDF5 still marks it as open for writing. Its data is most likely intact: Repair puts it right.";
   if (/is open for writing in/i.test(e)) return "Another program has it open for writing; close it there, then look again.";
-  if (/truncated|eof|end of file|unable to (synchronously )?open file/i.test(e)) return "It is damaged or incomplete (it ends early, e.g. a copy that didn't finish).";
+  if (/truncated|eof|end of file|unable to (synchronously )?open file/i.test(e))
+    return "It is damaged or incomplete (it ends early, e.g. a copy that didn't finish): copy it again from where it came from, or use a backup.";
   if (/not inside one of your folders/i.test(e)) return "It is no longer inside one of your folders.";
   if (/no such file|not found|not a file|doesn't exist/i.test(e)) return "It isn't there any more.";
-  if (/permission|access is denied/i.test(e)) return "This computer's user may not read it.";
-  return "It isn't an .lbd file this version of LBD can read.";
+  if (/permission|access is denied/i.test(e)) return "This computer's user may not read it: ask whoever manages the folder, or copy it somewhere you may read.";
+  return "It isn't an .lbd file this version of LBD can read: replace it with a good copy (a backup), or move it out of the folder.";
 }
 
 // ---- previews (plan 8c, previews.py)
@@ -1912,7 +2026,7 @@ function PictureCard({
       style={style}
       role="row"
       aria-selected={selected}
-      title={row.error ? `Can't be read: ${row.error}` : row.conflict ? CONFLICT_TIP : row.path}
+      title={row.error ? `Can't be read: ${row.error}` : row.conflict ? CONFLICT_TIP : fileBeside(row.title, row.path) && main === "title" ? `${row.name}\n${row.path}` : row.path}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
       onContextMenu={onContextMenu}
@@ -2268,7 +2382,8 @@ function LabelTree({
     </li>
   );
   const word = kind === "users" ? "user" : kind === "tags" ? "tag" : "project";
-  const total = flatten(nodes).length;
+  // the labels, not the groups they are in (F-1607): 800 tags in 20 groups is "Tags · 800"
+  const total = flatten(nodes).filter(({ node }) => node.children.length === 0).length;
   const hidden = folded && !needle;
   return (
     <div className={"library-label-tree" + (hidden ? " folded" : "")}>
@@ -2412,8 +2527,8 @@ function SameIdBox({
       <h3>⚠ Copies of one measurement that differ</h3>
       <p>
         LBD gives every measurement a hidden identity when it is first saved, so it can recognise the same measurement in two places (a backup, a
-        shared folder). These two files have the same identity, but their contents are no longer the same — one was probably changed after it was
-        copied. {help}
+        shared folder). {same.others.length === 1 ? "These two files have" : `These ${same.others.length + 1} files have`} the same identity, but
+        their contents are no longer the same — one was probably changed after it was copied. {help}
       </p>
       <table className="conflict-files small">
         <thead>

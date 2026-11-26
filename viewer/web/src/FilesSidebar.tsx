@@ -237,6 +237,8 @@ function LibraryList(props: Props & { showFilters: boolean }) {
     }
   };
   const onKey = (e: KeyboardEvent) => {
+    // a key on a column title (a button inside the list) is that button's (F-1902)
+    if (e.target !== e.currentTarget && (e.target as HTMLElement).closest("button, input, textarea, select")) return;
     const i = indexOf(activePath);
     const page = scroller.current ? Math.max(1, Math.floor(scroller.current.clientHeight / ROW_H) - 1) : 1;
     const current = activePath ? rowAt(i) : undefined;

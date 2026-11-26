@@ -777,6 +777,9 @@ def file_summary(d: "lbd.Dataset") -> Dict[str, Any]:
     # a variable sweep's axis in the flat view counts points (no unit); the table and the index
     # show its range in the stored unit, so they take the stored axis's unit too (F-1601)
     stored_units = {name: d.axes[name].unit for name in sweeps}
+    # the program that recovered a stopped measurement (spec §1.1, optional; the measuring one
+    # stays in `writer`): shown beside Written by
+    recovered_by = getattr(d, "recovered_by", None)
     d = rnd.flat(d)                     # a group's level as one axis; a data point's dimensions apart
     point = lambda name: d.axes[name].point_of is not None    # noqa: E731 (a dimension of a data point)
     # HDF5 lists group members alphabetically; show axes in the order the values use them.
@@ -817,6 +820,7 @@ def file_summary(d: "lbd.Dataset") -> Dict[str, Any]:
     return {
         "path": str(d.path), "name": d.path.name if d.path else "",
         "title": d.title, "description": d.description, "created": d.created, "writer": d.writer,
+        "recovered_by": recovered_by,
         "id": d.id, "parent_id": d.parent_id,
         "lbd_version": d.lbd_version, "size": stat.st_size if stat else None,
         "axes": axes, "values": values, "meta": jsonable(d.meta),

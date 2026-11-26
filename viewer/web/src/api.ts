@@ -604,6 +604,8 @@ export interface FileInfo {
   description: string;
   created: string | null;
   writer: string | null;
+  /** the program that recovered the file after its measurement stopped (spec §1.1), if any */
+  recovered_by?: string | null;
   id?: string | null; // the measurement's identity (format 1.1)
   parent_id?: string | null;
   lbd_version: string;

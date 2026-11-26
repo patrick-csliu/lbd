@@ -771,6 +771,33 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   once (its format changed).
 - **The search's ⓘ rules give folders**: `folder:2026/03` (any part of a path) and
   `in:"D:/Data/2026"` (one folder and those inside it, as the folder tree writes it).
+- **One name for a file on every page**: its title, with the file name beside it where they
+  differ (in the Library's list, unless the File name column is shown); Explore tabs of equal
+  titles show their file names, and a Figure tab's tooltip gives the file's title.
+- **The Library's column titles work with keys**: Enter or Space on a title sorts by it (it opened
+  or starred the selected file), Shift+F10 opens the columns menu.
+- **Below 900 px, a double-click on a Library row explores the file** (its second click landed in
+  the panel that opened over the list, e.g. in the comment).
+- **A file renamed or moved outside LBD is followed** by the Library's selected file, found by its
+  id ("Renamed outside LBD: it was …, now …"); with no file of its id it says so instead of
+  "waiting for the list…" for ever.
+- **The Library on a laptop**: the selected file starts narrower below 1400 px, so the list keeps
+  Date and Sweep size; a list sorted by a column it can't show says so ("by Date, newest first").
+- **Library words and states**: "1 file looks like a copy …", "(still counting …)" while the
+  folders are read, "These 3 files have the same identity"; a file that can't be read has Open in
+  Explore / Open in Figure off and says what to do; a label box's heading counts labels, not the
+  groups they are in (800 tags in 20 groups: Tags · 800).
+- **Nothing in the Library moves under the pointer**: List / Pictures sit in the search row (the
+  progress notes come and go below them), "Check folders now"'s answer floats over the list's top,
+  and the picture grid has no empty strip beside its pictures.
+- **The Library's Modified column follows Settings → Library → Show dates in**, as Date does.
+- **A file's details say "recovered by …"** beside Written by, for a file recovered after its
+  measurement stopped (the measuring program stays the writer).
+- **A file's metadata in columns has a line between the columns**, so two entries side by side
+  don't read as one line; each value's tooltip names its key.
+- **A comment being typed is never replaced** when the labels change on another page meanwhile:
+  the box keeps the text, says what the comment was changed to, and saves yours when you leave it
+  (**Use that one** takes the other).
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 
