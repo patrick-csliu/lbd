@@ -446,6 +446,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   scrolls (a wheel turn in it scrolls it), so its last items can be reached on a small laptop
   screen or at 150 % zoom; a menu opened near the right edge keeps each item on one line (before,
   it was measured where it opened and its items wrapped).
+- **A menu item reached by the keys shows a ring** (F-1909), like every other focused control;
+  before, only a pale background marked it, hard to see in both themes.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 
