@@ -118,3 +118,14 @@ def test_concepts_lists_every_format_number_of_the_spec():
         assert f"`{n}`" in part, f"Concepts' version list leaves out {n}"
     assert "read by LBD" in part and "read by LBD" in (DOCS / "viewer/folders-and-files.md").read_text(encoding="utf-8")
     assert "read by LBD ${info.read_by.version}" in _code("viewer/web/src/FileView.tsx")
+
+
+def test_help_search_lists_the_changelog_last():
+    """F-1227: the Changelog's long entries name almost every word, so its search hits are
+    boosted down (Material's `search.boost`, written into search_index.json per section)."""
+    text = (DOCS / "changelog.md").read_text(encoding="utf-8")
+    front = re.match(r"---\n(.*?)\n---\n", text, re.S)
+    assert front, "docs/changelog.md starts with its front matter"
+    boost = float(re.search(r"^search:\s*\n\s+boost:\s*([\d.]+)", front.group(1), re.M).group(1))
+    assert boost < 0.1
+    assert '--8<-- "CHANGELOG.md"' in text

@@ -932,6 +932,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   LBD 2.0.0 (it reads formats up to 3.0)" (this viewer's version), not "Format LBD 1.2" (F-1224). Concepts explains the
   three numbers and lists every format number, categories' `1.4` and `2.2` included (F-1107);
   `lbd.version()`'s help shows today's numbers.
+- **Help search lists the Changelog's hits last** (F-1227): its long entries filled the list
+  before the page that explains the word.
 
 **File safety on one computer: MATLAB and Julia** (plan 24)
 
