@@ -354,7 +354,8 @@ clusters: each cluster holding at least 5 % of the numbers gets its own width, a
 clusters apart each get bins of their own. When a few numbers lie so far out that 200 bins over all of
 them couldn't show the rest, Auto's bins cover the central 99 % of the numbers; those outside aren't
 counted, and a note says how many and how far the numbers run. A number from 2 to 10000 is used as it
-is, from the lowest number to the highest, so every number is counted. Zooming shows part of the bins;
+is, from the lowest number to the highest, so every number is counted. When every number is the same,
+the bins span 1 % of it each way (0.5 for 0), and a note says the number. Zooming shows part of the bins;
 it doesn't count again.
 
 | Control | Meaning |

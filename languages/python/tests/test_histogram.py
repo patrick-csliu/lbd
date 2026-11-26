@@ -44,14 +44,31 @@ def test_blocks_counted_with_the_same_edges_add_up():
     assert np.array_equal(parts, whole)
 
 
-def test_one_number_widens_the_range():
+def test_one_number_widens_the_range_by_a_share_of_it():
+    """F-1309: lo == hi widened by 0.5 each way in stored units: 2.5 mV became -497.5 to 502.5 mV.
+    Now by 1 % of the number (0.5 for 0)."""
     edges, counts = count_bins([3.0, 3.0], 2)
-    assert edges[0] == 2.5 and edges[-1] == 3.5 and counts.sum() == 2
+    assert edges[0] == pytest.approx(2.97) and edges[-1] == pytest.approx(3.03) and counts.sum() == 2
+    edges, _ = count_bins([2.5e-3] * 4, 16)
+    assert edges[0] == pytest.approx(2.475e-3) and edges[-1] == pytest.approx(2.525e-3)
+    edges, _ = count_bins([-5e9] * 4, 16)
+    assert edges[0] == pytest.approx(-5.05e9) and edges[-1] == pytest.approx(-4.95e9)
+    edges, _ = count_bins([0.0, 0.0], 2)
+    assert edges.tolist() == [-0.5, 0.0, 0.5]
 
 
 def test_numbers_differing_by_rounding_only_count_as_one():
     edges, counts = count_bins([1.0, 1.0 + 2e-16, 1.0 + 4e-16], 14)
-    assert edges[0] == pytest.approx(0.5) and counts.sum() == 3
+    assert edges[0] == pytest.approx(0.99) and counts.sum() == 3
+
+
+def test_a_constant_says_its_number():
+    d = lbd.Dataset()
+    d.add_axis("t", np.arange(1000.0))
+    d.add_value("x", np.full(1000, 2.5e-3), axes="t", unit="V")
+    m, _ = model_of(d, values="x")
+    assert m.x_unit == "mV" and m.edges[0] == pytest.approx(2.475) and m.edges[-1] == pytest.approx(2.525)
+    assert "all 1,000 numbers are 2.5 mV" in hist.notes_of(m)
 
 
 def test_no_values_says_so():

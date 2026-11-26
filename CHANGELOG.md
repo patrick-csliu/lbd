@@ -450,6 +450,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with 
   the numbers counted, not their type, so counts saved as floats (as MATLAB writes them) get one
   bin per number when they span at most 200. Before, 0 to 5 as floats got 23 bins, most empty, or
   with few numbers 5 bins, the last counting 4 and 5 together.
+- **The histogram of one number keeps its scale** (Histogram, F-1309): when every number is the
+  same, the bins span 1 % of it each way (0.5 for 0) and a note says "all 1,000 numbers are
+  2.5 mV". Before, they spanned ±0.5 in stored units: 2.5 mV became a thin line from −497.5 to
+  502.5 mV.
 
 **Language modules: fixes** (plan 26)
 

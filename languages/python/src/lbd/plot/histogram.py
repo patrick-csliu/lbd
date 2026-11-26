@@ -20,6 +20,7 @@ from .style import Style
 from .units import axis_label, mathsafe
 
 MOST_BINS = 10_000
+CONSTANT_SHARE = 0.01       # one number (lo == hi): the bins span this share of it each way
 
 
 
@@ -35,7 +36,8 @@ EXPLORE_HISTOGRAM = _ExploreHistogram()
 def count_bins(values: Any, bins: Any = 50, range: Optional[Tuple[float, float]] = None) -> Tuple[np.ndarray, np.ndarray]:
     """(edges, counts) of the finite numbers in `values`. `bins`: how many, or the edges themselves
     (then `range` is ignored, and blocks counted with the same edges simply add up). `range`: (lo, hi);
-    None: the numbers' own. lo == hi (up to rounding) widens by 0.5 each way. As numpy: the last bin includes its
+    None: the numbers' own. lo == hi (up to rounding) widens by `CONSTANT_SHARE` of the number each
+    way (0.5 for 0), so a constant's bar keeps its scale (F-1309). As numpy: the last bin includes its
     right edge; numbers outside aren't counted. Counts are int64."""
     numbers = np.asarray(values).ravel()
     if np.iscomplexobj(numbers):
@@ -51,7 +53,9 @@ def count_bins(values: Any, bins: Any = 50, range: Optional[Tuple[float, float]]
             range = (float(numbers.min()), float(numbers.max()))
         lo, hi = float(range[0]), float(range[1])
         if hi - lo <= 4 * bins * np.spacing(max(abs(lo), abs(hi))):      # (numbers differing by rounding only)
-            lo, hi = lo - 0.5, hi + 0.5
+            mid = (lo + hi) / 2
+            pad = abs(mid) * CONSTANT_SHARE if mid != 0 else 0.5
+            lo, hi = mid - pad, mid + pad
         counts, edges = np.histogram(numbers, int(bins), (lo, hi))
     else:
         counts, edges = np.histogram(numbers, np.asarray(bins, dtype=float))
@@ -347,6 +351,10 @@ def prepare(d: Any, spec: Dict[str, Any], style: Style, big: Optional[Counted] =
     if groups:
         notes.append(f"{', '.join(dict.fromkeys(groups))}: part of a variable sweep, so all its points are counted "
                      "(no slider or colours on it)")
+    if counted.ends is not None and counted.ends[0] == counted.ends[1]:
+        n = int(sum(int(c.sum()) for c in counted.counts))
+        many = f"all {n:,} numbers are" if n != 1 else "the one number is"
+        notes.append(f"{many} {_number(counted.ends[0], xf, xunit)}")
     if counted.outside > 0 and counted.ends is not None:
         n = counted.outside
         lo, hi = (_number(v, xf, xunit) for v in counted.ends)
