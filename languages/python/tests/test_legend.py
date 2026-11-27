@@ -21,15 +21,34 @@ def curves(n: int) -> lbd.Dataset:
     return d
 
 
+OUTSIDE = {"outside right": "outside right upper", "outside top": "outside upper center"}
+
+
+def legend_style(show=None, max_entries=None, location=None, anchor=None, **more):
+    """A style with the legend's settings, in matplotlib's names (plan 28a, D4): when it shows is
+    LBD's (`lbd.legend`), the place inside the plot `legend.loc`, beside it `kwargs.legend.loc`,
+    a position `kwargs.legend.bbox_to_anchor` with `legend.borderaxespad` 0."""
+    out = {"lbd": {"legend": {k: v for k, v in (("show", show), ("max_entries", max_entries)) if v is not None}},
+           "rcparams": dict(more.pop("rcparams", {})), "kwargs": {"legend": {}}}
+    if location in OUTSIDE:
+        out["kwargs"]["legend"]["loc"] = OUTSIDE[location]
+    elif location is not None:
+        out["rcparams"]["legend.loc"] = location
+    if anchor is not None:
+        out["kwargs"]["legend"]["bbox_to_anchor"] = list(anchor)
+        out["rcparams"]["legend.borderaxespad"] = 0
+    return out
+
+
 def legend_of(n: int, **legend):
-    fig = lp.plot(curves(n), "curve", [f"v{i}" for i in range(n)], style={"figure": {"axes": {"legend": legend}}})
+    fig = lp.plot(curves(n), "curve", [f"v{i}" for i in range(n)], style=legend_style(**legend))
     return fig.axes[0].get_legend()
 
 
 # ---- Show: automatic / on / off (21.2d) ----------------------------------------------------------
 
 def test_automatic_is_the_default_and_keeps_the_old_rule():
-    assert Style().figure.axes.legend.show == "automatic"
+    assert Style().lbd.legend.show == "automatic"
     assert legend_of(1) is None                      # one entry: no legend
     assert legend_of(2) is not None
     assert legend_of(7) is None                      # above max_entries (6)
@@ -50,7 +69,7 @@ def test_on_without_any_entry_draws_no_empty_legend():
     d.add_axis("x", np.arange(5.0))
     d.add_axis("y", np.arange(4.0))
     d.add_value("z", np.arange(20.0).reshape(5, 4), axes=["x", "y"])
-    fig = lp.plot(d, "heatmap", "z", style={"figure": {"axes": {"legend": {"show": "on"}}}})
+    fig = lp.plot(d, "heatmap", "z", style=legend_style(show="on"))
     assert fig.axes[0].get_legend() is None
 
 
@@ -59,54 +78,19 @@ def test_bars_follow_the_same_rule():
     d.add_axis("group", np.arange(3.0))
     d.add_value("a", np.array([1.0, 2.0, 3.0]), axes="group")
     d.add_value("b", np.array([2.0, 1.0, 2.0]), axes="group")
-    off = lp.plot(d, "bars", ["a", "b"], style={"figure": {"axes": {"legend": {"show": "off"}}}})
+    off = lp.plot(d, "bars", ["a", "b"], style=legend_style(show="off"))
     on = lp.plot(d, "bars", ["a", "b"])
     assert off.axes[0].get_legend() is None and on.axes[0].get_legend() is not None
 
 
 def test_show_takes_only_its_three_words():
-    with pytest.raises(StyleError, match="figure.axes.legend.show"):
-        from_dict({"figure": {"axes": {"legend": {"show": "yes"}}}})
+    with pytest.raises(StyleError, match="lbd.legend.show"):
+        from_dict({"lbd": {"legend": {"show": "yes"}}})
 
 
-def test_old_visible_true_reads_as_automatic_quietly():
-    s = from_dict({"figure": {"axes": {"legend": {"visible": True}}}}, unknown="warn")
-    assert s.figure.axes.legend.show == "automatic"
-
-
-def test_old_visible_false_reads_as_off_and_says_so():
-    with pytest.warns(StyleWarning, match=r"legend.visible: false is now figure.axes.legend.show: 'off'"):
-        s = from_dict({"figure": {"axes": {"legend": {"visible": False}}}}, unknown="warn", where="old.lbd.json")
-    assert s.figure.axes.legend.show == "off"
-
-
-def test_old_visible_with_show_given_too_show_wins():
-    with pytest.warns(StyleWarning, match="visible \\(false\\) ignored"):
-        s = from_dict({"figure": {"axes": {"legend": {"visible": False, "show": "on"}}}})
-    assert s.figure.axes.legend.show == "on"
-
-
-def test_a_file_saved_by_lbd_2_draws_the_same(tmp_path):
-    """Its style_base has the old complete legend {"visible": true, …}: read without a warning."""
-    old = Style().model_dump(mode="json")
-    legend = old["figure"]["axes"]["legend"]
-    legend.pop("show")
-    legend["visible"] = True
-    d = curves(2)
-    d.style_base, d.style_name = old, "old"
-    p = tmp_path / "old.lbd"
-    d.save(p)
-    assert lp.plot(lbd.load(p), "curve", ["v0", "v1"]).axes[0].get_legend() is not None
-
-
-def test_an_old_preset_is_read_and_saved_the_new_way(tmp_path):
-    store = PresetStore(tmp_path)
-    (tmp_path / "old.lbd.json").write_text(json.dumps(
-        {"lbd_style": 3, "name": "old", "figure": {"axes": {"legend": {"visible": False}}}}), encoding="utf-8")
-    with pytest.warns(StyleWarning, match="show: 'off'"):
-        assert store.style("old").figure.axes.legend.show == "off"
-    stored = store.save("old", {"figure": {"axes": {"legend": {"show": "off"}}}})
-    assert stored["figure"]["axes"]["legend"] == {"show": "off"}       # the old key isn't kept beside it
+def test_an_older_styles_legend_is_not_read():
+    with pytest.raises(StyleError, match="older LBD"):
+        from_dict({"figure": {"axes": {"legend": {"visible": False}}}})
 
 
 # ---- Position across / up (21.2a) ----------------------------------------------------------------
@@ -142,17 +126,15 @@ def test_without_a_position_the_location_places_it():
 
 @pytest.mark.parametrize("anchor", [[0.5], [0.5, 0.5, 0.5], ["a", 0.5], [3.0, 0.5], [0.5, float("nan")]])
 def test_a_position_is_two_numbers_near_the_plot(anchor):
-    with pytest.raises(StyleError, match="figure.axes.legend.anchor"):
-        from_dict({"figure": {"axes": {"legend": {"anchor": anchor}}}})
+    with pytest.raises(StyleError, match="kwargs.legend.bbox_to_anchor"):
+        from_dict({"kwargs": {"legend": {"bbox_to_anchor": anchor}}})
 
 
-def test_the_position_goes_through_json_and_the_schema():
-    s = from_dict({"figure": {"axes": {"legend": {"anchor": [0.25, 1.1]}}}})
+def test_the_position_goes_through_json():
+    s = from_dict(legend_style(anchor=[0.25, 1.1]))
     again = from_dict(json.loads(json.dumps(s.model_dump(mode="json"))))
-    assert again.figure.axes.legend.anchor == (0.25, 1.1)
-    assert Style().figure.axes.legend.anchor is None
-    field = Style.model_json_schema()["$defs"]["LegendStyle"]["properties"]["anchor"]
-    assert field["x-item-names"] == ["across", "up"]
+    assert again.kw("legend")["bbox_to_anchor"] == [0.25, 1.1] and again.rc("legend.borderaxespad") == 0
+    assert "bbox_to_anchor" not in Style().kw("legend")
 
 
 @pytest.mark.parametrize("method", ["set_bbox_to_anchor", "set_loc"])
@@ -172,7 +154,7 @@ def test_a_saved_legend_position_call_is_left_out_with_a_warning():
 
 @pytest.mark.parametrize("suffix", [".pdf", ".png", ".svg"])
 def test_an_export_at_the_real_size_keeps_the_position(tmp_path, suffix):
-    style = {"figure": {"axes": {"legend": {"anchor": [0.5, 0.5]}}}}
+    style = legend_style(anchor=[0.5, 0.5])
     fig = lp.plot(curves(2), "curve", ["v0", "v1"], style=style)
     size = tuple(fig.get_size_inches())
     path = tmp_path / f"f{suffix}"
@@ -217,7 +199,7 @@ def outside(fig):
 @pytest.mark.parametrize("case", ["curves", "right axis", "colour bar", "title"])
 @pytest.mark.parametrize("where", ["outside right", "outside top"])
 def test_a_legend_beside_the_plot_covers_nothing_and_stays_in_the_figure(where, case):
-    style = {"figure": {"axes": {"legend": {"location": where}}}}
+    style = legend_style(location=where)
     if case == "right axis":
         fig = lp.plot(two_units(), "curve", ["V", "I"], style=style)
     elif case == "colour bar":
@@ -237,7 +219,7 @@ def test_a_legend_beside_the_plot_covers_nothing_and_stays_in_the_figure(where, 
 
 def test_a_legend_above_the_plot_puts_entries_side_by_side():
     fig = lp.plot(curves(6), "curve", [f"v{i}" for i in range(6)],
-                  style={"figure": {"axes": {"legend": {"location": "outside top"}}}})
+                  style=legend_style(location="outside top"))
     assert fig.legends[0]._ncols == 4
 
 
@@ -249,19 +231,19 @@ def test_a_position_wins_over_the_place_beside_the_plot(where, corner):
 
 def test_the_legend_beside_the_plot_is_made_once_with_a_labelled_annotation():
     fig = lp.plot(curves(2), "curve", ["v0", "v1"], annotations=MARKS[:1],
-                  style={"figure": {"axes": {"legend": {"location": "outside right"}}}})
+                  style=legend_style(location="outside right"))
     assert len(fig.legends) == 1 and [t.get_text() for t in fig.legends[0].get_texts()] == ["v0", "v1", "first"]
 
 
 def test_legend_calls_reach_a_legend_beside_the_plot():
     fig = lp.plot(curves(2), "curve", ["v0", "v1"], annotations=[{"on": "legend", "method": "set_title", "args": ["Values"]}],
-                  style={"figure": {"axes": {"legend": {"location": "outside right"}}}})
+                  style=legend_style(location="outside right"))
     assert fig.legends[0].get_title().get_text() == "Values"
 
 
 @pytest.mark.parametrize("suffix", [".pdf", ".png", ".svg"])
 def test_an_export_at_the_real_size_keeps_the_legend_beside_the_plot(tmp_path, suffix):
-    style = {"figure": {"axes": {"legend": {"location": "outside right"}}}}
+    style = legend_style(location="outside right")
     fig = lp.plot(two_units(), "curve", ["V", "I"], style=style)
     size = tuple(fig.get_size_inches())
     lp.save(fig, tmp_path / f"f{suffix}", style=style)
@@ -273,7 +255,7 @@ def test_an_export_at_the_real_size_keeps_the_legend_beside_the_plot(tmp_path, s
 def test_matplotlibs_own_setting_gets_best_for_a_place_beside_the_plot():
     import matplotlib
 
-    rc = from_dict({"figure": {"axes": {"legend": {"location": "outside top"}}}}).to_rcparams()
+    rc = from_dict(legend_style(location="outside top")).to_rcparams()
     assert rc["legend.loc"] == "best"
     with matplotlib.rc_context(rc):                      # matplotlib accepts it
         assert matplotlib.rcParams["legend.loc"] == "best"
@@ -307,7 +289,7 @@ def test_each_legend_entry_looks_like_its_curve(where):
     from matplotlib.colors import to_hex
 
     fig = lp.plot(power_series(), "curve", "v", x="t", series="power", curves=LOOKS,
-                  style={"figure": {"axes": {"legend": {"location": where, **WIDE}}}})
+                  style=legend_style(location=where, **WIDE))
     legend = the_legend(fig)
     lines = fig.axes[0].lines
     assert [t.get_text() for t in legend.get_texts()] == [ln.get_label() for ln in lines]
@@ -334,7 +316,7 @@ def test_the_legend_follows_the_looks_on_screen_in_the_export_and_in_lp_plot(whe
 
     d = power_series()
     d.plot = {"kind": "curve", "values": ["v"], "x": "t", "series": "power", "curves": LOOKS}
-    style = {"figure": {"axes": {"legend": {"location": where, **WIDE}}}}
+    style = legend_style(location=where, **WIDE)
     path = tmp_path / "s.lbd"
     d.save(path)
     s = from_dict(style)
@@ -379,12 +361,12 @@ def test_a_legend_at_best_in_a_free_place_stays_without_a_frame(tmp_path):
 
 # ---- A legend above the plot fits the figure's width (plan 26, F-1419) -----------------------------
 
-NARROW = {"width_mm": 85, "height_mm": 64, "font": {"family": "Arial", "size_pt": 10}}
+NARROW = {"figure.figsize": [85 / 25.4, 64 / 25.4], "font.family": ["Arial"], "font.size": 10}
 
 
 @pytest.mark.parametrize("suffix", [".svg", ".png", ".pdf"])
 def test_a_legend_above_the_plot_wraps_into_rows_that_fit(tmp_path, suffix):
-    style = {"figure": {**NARROW, "axes": {"legend": {"location": "outside top", "max_entries": 6}}}}
+    style = legend_style(location="outside top", max_entries=6, rcparams=NARROW)
     fig = lp.plot(power_series(), "curve", "v", x="t", series="power", style=style)
     lp.save(fig, tmp_path / f"f{suffix}", style=style)
     legend = fig.legends[0]
@@ -398,6 +380,6 @@ def test_a_legend_entry_wider_than_the_figure_says_so():
     d.add_axis("t", np.arange(10.0))
     d.add_value("a", np.arange(10.0), axes="t", label="a very long name " * 6)
     d.add_value("b", np.arange(10.0) * 2, axes="t", label="b")
-    style = {"figure": {**NARROW, "axes": {"legend": {"location": "outside top"}}}}
+    style = legend_style(location="outside top", rcparams=NARROW)
     with pytest.warns(RenderWarning, match="The legend is wider than the figure"):
         lp.plot(d, "curve", ["a", "b"], style=style)

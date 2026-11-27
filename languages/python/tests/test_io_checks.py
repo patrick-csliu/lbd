@@ -593,9 +593,9 @@ def test_set_plot_arguments(tmp_path):
 
 def test_set_plot_set_and_remove(tmp_path):
     p = saved(tmp_path)
-    lbd.set_plot(p, spec={"kind": "curve"}, style={"figure": {"width_mm": 100}}, style_name="thesis")
+    lbd.set_plot(p, spec={"kind": "curve"}, style={"rcparams": {"font.size": 9}}, style_name="thesis")
     d = lbd.info(p)
-    assert d.plot == {"kind": "curve"} and d.style_name == "thesis" and d.style["figure"]["width_mm"] == 100
+    assert d.plot == {"kind": "curve"} and d.style_name == "thesis" and d.style["rcparams"]["font.size"] == 9
     lbd.set_plot(p, style_name=None)
     assert lbd.info(p).style_name is None and lbd.info(p).plot == {"kind": "curve"}
     lbd.set_plot(p, spec=None, style=None)

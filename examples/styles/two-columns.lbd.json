@@ -1,3 +1,9 @@
 {
-  "figure": {"width_mm": 170, "height_mm": 70}
+  "lbd_style": 4,
+  "rcparams": {
+    "figure.figsize": [
+      6.692913,
+      2.755906
+    ]
+  }
 }

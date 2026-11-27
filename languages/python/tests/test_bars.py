@@ -347,7 +347,7 @@ def test_an_error_bar_shows_on_a_bar_of_its_own_colour():
     d.add_axis("shot", np.arange(4.0))
     d.add_value("v", [[8.0, 10.0, 10.0, 12.0]], axes=["g", "shot"])
     fig = _explore_plot(d, "bars", "v", x="g", all=["shot"], options={"errors": "sd"},
-                  style={"figure": {"axes": {"colors": ["black"], "grid": {"visible": False}}}})
+                  style={"rcparams": {"axes.prop_cycle": "cycler('color', ['black'])", "axes.grid": False}})
     fig.set_dpi(100)
     fig.canvas.draw()
     ax = fig.axes[0]

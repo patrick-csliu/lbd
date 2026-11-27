@@ -220,7 +220,7 @@ def test_a_wrong_angle_says_what_is_wrong():
         render.resolve_spec(grid(np.ones((2, 2))), {"kind": "bars3d", "options": {"elev": 120}})
 
 
-SMALL = {"figure": {"width_mm": 85, "height_mm": 64}}
+SMALL = {"rcparams": {"figure.figsize": [85 / 25.4, 64 / 25.4]}}
 
 
 def drawn_texts(fig):
@@ -283,7 +283,7 @@ def test_re_and_im_are_stacked_in_a_narrow_figure():
     fig.canvas.draw()
     top, bottom = (a.get_position() for a in plots(fig))
     assert top.y0 >= bottom.y1 - 1e-9
-    wide = lp.plot(complex_labelled(), "bars3d", style={"figure": {"width_mm": 200, "height_mm": 64}})
+    wide = lp.plot(complex_labelled(), "bars3d", style={"rcparams": {"figure.figsize": [200 / 25.4, 64 / 25.4]}})
     wide.canvas.draw()
     left, right = (a.get_position() for a in plots(wide))
     assert right.x0 >= left.x1 - 1e-9

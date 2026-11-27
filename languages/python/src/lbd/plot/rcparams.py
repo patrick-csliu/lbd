@@ -220,13 +220,17 @@ def _cycle_length(node: ast.AST) -> int:
     raise _NotACycle("only cycler(...) and concat(...) can be used")
 
 
-@functools.lru_cache(maxsize=256)
 def cycler_problem(text: Any) -> Optional[str]:
     """Why `text` can't be an `axes.prop_cycle`, or None. LBD's own reading, before matplotlib's:
     only cycler(...) / concat(...) of written-out lists, + and * only between cyclers (no whole
     number as a multiplier), at most CYCLE_MOST entries; then matplotlib's check."""
     if not isinstance(text, str):
         return f"a property cycle is text; {CYCLE_HOW}"
+    return _cycler_text_problem(text)
+
+
+@functools.lru_cache(maxsize=256)
+def _cycler_text_problem(text: str) -> Optional[str]:
     if len(text) > CYCLE_TEXT_MOST:
         return f"the property cycle is {len(text):,} characters long; at most {CYCLE_TEXT_MOST:,}"
     try:
@@ -404,12 +408,17 @@ def _cycle(text: str) -> Any:
 # ---- drawing from matplotlib's defaults -------------------------------------------------
 
 
+# Left as the session has them: the ids in an SVG file (a caller may fix them to compare files);
+# they change nothing in the picture
+FROM_THE_SESSION = ("svg.hashsalt", "svg.id")
+
+
 @functools.lru_cache(maxsize=1)
 def _drawing_base() -> Dict[str, Any]:
     import matplotlib
 
     base = {k: v for k, v in matplotlib.rcParamsDefault.items()
-            if not (rcparam_class(k).category == "program" or k == "backend")}
+            if not (rcparam_class(k).category == "program" or k == "backend" or k in FROM_THE_SESSION)}
     base.update(LBD_FIXED)
     return base
 

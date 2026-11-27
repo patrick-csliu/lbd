@@ -15,8 +15,8 @@ import lbd.plot as lp
 from lbd.plot import render
 from lbd.plot.style import from_dict
 
-BORDER = {"figure": {"height_mm": 54.9, "dpi": 600, "font": {"size_pt": 8},
-                     "axes": {"legend": {"location": "outside right"}}}}
+BORDER = {"rcparams": {"figure.figsize": [85 / 25.4, 54.9 / 25.4], "savefig.dpi": 600, "font.size": 8},
+          "kwargs": {"legend": {"loc": "outside right upper"}}}
 
 
 def data() -> lbd.Dataset:

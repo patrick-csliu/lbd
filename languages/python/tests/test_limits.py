@@ -49,10 +49,10 @@ def test_bars_up_to_the_limit_are_drawn():
 def test_an_export_larger_than_the_limit_is_refused_with_its_size(tmp_path):
     import matplotlib.pyplot as plt
 
-    style = lp.load_style({"figure": {"width_mm": 1000, "height_mm": 1000, "dpi": 2400}})
+    style = lp.load_style({"rcparams": {"figure.figsize": [1000 / 25.4, 1000 / 25.4], "savefig.dpi": 2400}})
     fig = lp.plot(long_and_short(), "curve", ["line"], style=style)
     try:
-        with pytest.raises(render.RenderError, match=r"94,488 × 94,488 px.*20,000 px a side.*figure\.dpi"):
+        with pytest.raises(render.RenderError, match=r"94,488 × 94,488 px.*20,000 px a side.*savefig\.dpi"):
             lp.save(fig, tmp_path / "big.png", style=style)
         with pytest.raises(render.RenderError, match="94,488 × 94,488 px"):
             lp.save(fig, tmp_path / "big.pdf", style=style)
@@ -72,7 +72,7 @@ def test_the_pixel_count_limit_holds_for_a_figure_within_the_side_limit():
 def test_the_viewer_route_refuses_a_too_large_export(tmp_path):
     p = tmp_path / "f.lbd"
     long_and_short(10).save(p)
-    style = lp.load_style({"figure": {"width_mm": 600, "height_mm": 400, "dpi": 2400}})
+    style = lp.load_style({"rcparams": {"figure.figsize": [600 / 25.4, 400 / 25.4], "savefig.dpi": 2400}})
     with pytest.raises(render.RenderError, match="px"):
         render.render_file(str(p), {"kind": "curve", "values": ["line"]}, style, fmt="png", display=False,
                            warn_unused=False, saved=False)

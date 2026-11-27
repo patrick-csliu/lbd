@@ -114,7 +114,7 @@ def test_match_color_colours_the_right_axis_like_its_one_curve():
     _, right = drawn(fig)
     c = right.get_lines()[0].get_color()
     assert right.yaxis.label.get_color() == c
-    fig = lp.plot(two_units(), "curve", ["V", "I"], style={"figure": {"axes": {"right_axis": {"match_color": False}}}})
+    fig = lp.plot(two_units(), "curve", ["V", "I"], style={"lbd": {"right_axis": {"match_color": False}}})
     _, right = drawn(fig)
     assert right.yaxis.label.get_color() != right.get_lines()[0].get_color()
 

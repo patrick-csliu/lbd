@@ -1,7 +1,11 @@
 {
-  "figure": {
-    "width_mm": 120, "height_mm": 80,
-    "font": {"size_pt": 14},
-    "axes": {"lines": {"width_pt": 2}}
+  "lbd_style": 4,
+  "rcparams": {
+    "figure.figsize": [
+      4.724409,
+      3.149606
+    ],
+    "font.size": 14,
+    "lines.linewidth": 2
   }
 }

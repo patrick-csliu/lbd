@@ -16,7 +16,7 @@ from lbd import LBDWarning
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tests" / "crosslang"))
 from old_form import to_old_form  # noqa: E402
 
-STYLE_BASE = {"figure": {"width_mm": 120, "dpi": 300}, "lines": {"linewidth": 1.25}}
+STYLE_BASE = {"lbd_style": 4, "rcparams": {"savefig.dpi": 300}, "lines": {"linewidth": 1.25}}
 
 
 def a_file(path, **plot):

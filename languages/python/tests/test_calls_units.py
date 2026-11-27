@@ -108,7 +108,7 @@ def test_calls_on_the_axis_that_keeps_its_prefix_stay():
 def config(tmp_path, monkeypatch):
     monkeypatch.setenv("LBD_CONFIG_DIR", str(tmp_path / "config"))
     api._WARNED_DIFFERENT.clear()
-    PresetStore().save("journal", {"figure": {"width_mm": 85}})
+    PresetStore().save("journal", {"rcparams": {"figure.figsize": [85 / 25.4, 64 / 25.4]}})
 
 
 def resonance(tmp_path):
@@ -126,7 +126,7 @@ def resonance(tmp_path):
 
 def test_restyle_to_a_fixed_prefix_that_moves_a_call_leaves_the_file_and_says_why(tmp_path, config):
     p = resonance(tmp_path)
-    PresetStore().save("journal", {"figure": {"width_mm": 85}, "quantities": {"freq": {"prefix": "M"}}})
+    PresetStore().save("journal", {"rcparams": {"figure.figsize": [85 / 25.4, 64 / 25.4]}, "quantities": {"freq": {"prefix": "M"}}})
     before = lbd.load(p).style_base
     with pytest.warns(StyleWarning, match=r"r04.lbd: not restyled: its annotations\[1\] \(axvline\) is written for "
                       r"the horizontal axis in GHz; with this style it shows MHz"):
@@ -137,15 +137,15 @@ def test_restyle_to_a_fixed_prefix_that_moves_a_call_leaves_the_file_and_says_wh
 
 def test_restyle_that_keeps_the_prefixes_goes_on(tmp_path, config):
     p = resonance(tmp_path)
-    PresetStore().save("journal", {"figure": {"width_mm": 120}})
+    PresetStore().save("journal", {"rcparams": {"figure.figsize": [120 / 25.4, 64 / 25.4]}})
     assert lp.restyle(p, "journal") == [p]
-    assert lbd.load(p).style_base["figure"]["width_mm"] == 120
+    assert round(lbd.load(p).style_base["rcparams"]["figure.figsize"][0] * 25.4) == 120
 
 
 def test_calls_moved_names_the_calls(tmp_path, config):
     p = resonance(tmp_path)
     old = lp.load_style("journal")
-    new = lp.load_style({"figure": {"width_mm": 85}, "quantities": {"freq": {"prefix": "M"}}})
+    new = lp.load_style({"rcparams": {"figure.figsize": [85 / 25.4, 64 / 25.4]}, "quantities": {"freq": {"prefix": "M"}}})
     why = render.calls_moved(lbd.load(p), old, new)
     assert why == ("its annotations[1] (axvline) is written for the horizontal axis in GHz; with this style it "
                    "shows MHz, so the call would be somewhere else in the data: open the file on the Figure page "

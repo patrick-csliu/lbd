@@ -34,6 +34,7 @@ import lbd
 from lbd.io import _warn
 
 from . import rcparams as rcp
+from .rcparams import rcparam_problem  # noqa: F401 - part of this module's interface (LBD Viewer)
 from .units import normalize_prefix
 
 STYLE_VERSION = 4
@@ -1012,15 +1013,17 @@ def _message(err: Mapping[str, Any]) -> str:
 def _fields_at(loc: Tuple[Any, ...]) -> List[str]:
     """The settings a model has at the place of `loc`'s last part (for a suggestion)."""
     model: Any = Style
-    for part in loc[:-1]:
+    parts = list(loc[:-1])
+    while parts:
+        part = parts.pop(0)
         fields = getattr(model, "model_fields", {})
-        if part in fields:
-            ann = fields[part].annotation
-            model = ann if isinstance(ann, type) and issubclass(ann, BaseModel) else None
-        elif model is Style and loc and loc[0] == "quantities":
-            model = QuantityStyle
-        else:
-            model = None
+        if model is Style and part == "quantities":
+            model = QuantityStyle               # a map of them: the next part is the quantity's key
+            if parts:
+                parts.pop(0)
+            continue
+        ann = fields[part].annotation if part in fields else None
+        model = ann if isinstance(ann, type) and issubclass(ann, BaseModel) else None
         if model is None:
             return []
     return list(getattr(model, "model_fields", {}))

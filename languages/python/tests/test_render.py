@@ -403,7 +403,7 @@ def test_prefix_none_and_auto_off():
     style = from_dict({"quantities": {"freq": {"prefix": ""}}})
     _, ax = rnd.build_figure(d, resolve_spec(d, {"kind": "curve", "values": ["T"], "series": "none"}), style)
     assert ax.get_xlabel() == "Frequency (Hz)"
-    off = from_dict({"figure": {"axes": {"axis": {"label": {"auto_prefix": False}}}}})
+    off = from_dict({"lbd": {"labels": {"auto_prefix": False}}})
     _, ax = rnd.build_figure(d, resolve_spec(d, {"kind": "curve", "values": ["T"], "series": "none"}), off)
     assert ax.get_xlabel() == "Frequency (Hz)" and ax.get_ylabel() == "T (s)"
 
@@ -429,7 +429,7 @@ def test_quantity_limits_and_log_scale():
 
 def test_colour_bar_can_be_hidden():
     d = sweep()
-    style = from_dict({"figure": {"axes": {"image": {"colorbar": {"visible": False}}}}})
+    style = from_dict({"lbd": {"colorbar": {"visible": False}}})
     fig, _ = rnd.build_figure(d, resolve_spec(d, {"kind": "heatmap"}), style)
     assert len(fig.axes) == 1
 
@@ -761,15 +761,13 @@ def test_a_saved_view_with_computed_plots_is_drawn_without_them_and_keeps_them(t
     assert d.plot == {"kind": "histogram", "values": ["p"]}           # the saved view itself is unchanged
 
 
-def test_style_versions_2_and_3_are_read_and_old_histogram_settings_warn():
-    from lbd.plot.style import STYLE_VERSION, StyleError, StyleWarning, from_dict
+def test_older_style_versions_are_not_read():
+    from lbd.plot.style import STYLE_VERSION, OlderStyleError, from_dict
 
-    assert STYLE_VERSION == 3
-    assert from_dict({"lbd_style": 2, "figure": {"width_mm": 90}}).figure.width_mm == 90
-    with pytest.warns(StyleWarning, match="histogram"):
-        from_dict({"lbd_style": 2, "figure": {"axes": {"histogram": {"fill_alpha": 0.5}}}}, unknown="warn")
-    with pytest.raises(StyleError, match="histogram"):
-        from_dict({"figure": {"axes": {"histogram": {"fill_alpha": 0.5}}}})
+    assert STYLE_VERSION == 4
+    for version in (2, 3):
+        with pytest.raises(OlderStyleError, match="older LBD"):
+            from_dict({"lbd_style": version, "figure": {"width_mm": 90}})
 
 
 # ---- calls in order, by target (plan 20a §12) ---------------------------------------------------
@@ -959,7 +957,7 @@ LONG_TITLE = "A very long figure title that goes on and on, much wider than a na
 
 
 def test_a_title_wider_than_the_figure_gets_a_note():
-    narrow = from_dict({"figure": {"width_mm": 60}})
+    narrow = from_dict({"rcparams": {"figure.figsize": [60 / 25.4, 64 / 25.4]}})
     with pytest.warns(RenderWarning, match="The title is wider than the figure: shorten it or make the figure wider"):
         lp.plot(_volts(1.0), "curve", title=LONG_TITLE, style=narrow)
     # the Figure page's render answer carries it as a note (the server records the same warning)
@@ -972,7 +970,7 @@ def test_a_title_that_fits_and_no_title_give_no_note():
         warnings.simplefilter("error")
         lp.plot(_volts(1.0), "curve", title="Fits")
         lp.plot(_volts(1.0), "curve")
-        lp.plot(_volts(1.0), "curve", title=LONG_TITLE, style=from_dict({"figure": {"width_mm": 400}}))
+        lp.plot(_volts(1.0), "curve", title=LONG_TITLE, style=from_dict({"rcparams": {"figure.figsize": [400 / 25.4, 64 / 25.4]}}))
 
 
 def test_a_heat_map_axis_entirely_at_or_below_zero_on_a_log_scale_is_drawn_linear_with_a_note():

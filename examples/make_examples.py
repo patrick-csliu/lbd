@@ -115,9 +115,9 @@ def main(out: Optional[Path] = None) -> Path:
     style = lp.load_style({
         "name": "thesis",
         "description": "Example: thesis figures, serif text, 120 mm wide",
-        "figure": {"width_mm": 120, "height_mm": 80, "dpi": 300,
-                   "font": {"family": "DejaVu Serif", "size_pt": 10, "math": "dejavuserif"},
-                   "axes": {"axis": {"label": {"unit_format": "bracket"}}}},
+        "rcparams": {"figure.figsize": [120 / 25.4, 80 / 25.4], "savefig.dpi": 300,
+                     "font.family": ["DejaVu Serif"], "font.size": 10, "mathtext.fontset": "dejavuserif"},
+        "lbd": {"labels": {"unit_format": "bracket"}},
         "quantities": {"S21.db": {"vmin": -15, "vmax": 0}},
     })
     style.save(out / "thesis.lbd.json")

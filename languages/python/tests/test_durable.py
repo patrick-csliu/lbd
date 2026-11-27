@@ -109,7 +109,7 @@ def test_recover_forces_what_it_saved(tmp_path, spy):
 
 def test_presets_and_tables_are_forced_before_their_rename(tmp_path, spy):
     store = PresetStore(tmp_path / "styles")
-    store.save("thesis", {"figure": {"width_mm": 100}})
+    store.save("thesis", {"rcparams": {"font.size": 9}})
     store.rename("thesis", "Thesis")                 # only the case: the same file renamed
     store.rename("Thesis", "paper")
     d = sweep()

@@ -148,7 +148,7 @@ def test_meta_roundtrip(tmp_path):
 def test_plot_and_style(tmp_path):
     d = make_sweep()
     d.plot = {"kind": "heatmap", "values": ["S21"], "complex": "db"}
-    d.style = {"figure": {"width_mm": 120}}
+    d.style = {"lbd_style": 4, "rcparams": {"font.size": 12}}
     d.style_name = "thesis"
     r = lbd.load(d.save(tmp_path / "p.lbd"))
     assert r.plot == d.plot

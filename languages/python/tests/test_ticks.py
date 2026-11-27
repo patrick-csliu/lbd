@@ -93,7 +93,7 @@ def test_overlapping_labels_are_thinned():
     mat_at, mat_labels = shown(axis)
     assert len(mat_labels) > len(labels) and ticks.labels_overlap(axis, mat_at, mat_labels)
     for width in (30, 40):
-        fig = lp.plot(d, "curve", "v", style={"figure": {"width_mm": width}})
+        fig = lp.plot(d, "curve", "v", style={"rcparams": {"figure.figsize": [width / 25.4, 64 / 25.4]}})
         at, labels = shown(fig.axes[0].xaxis)
         assert labels and not ticks.labels_overlap(fig.axes[0].xaxis, at, labels)
 

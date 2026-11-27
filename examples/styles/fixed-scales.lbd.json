@@ -1,3 +1,9 @@
 {
-  "quantities": {"signal": {"vmin": 0, "vmax": 1.5}}
+  "lbd_style": 4,
+  "quantities": {
+    "signal": {
+      "vmin": 0,
+      "vmax": 1.5
+    }
+  }
 }

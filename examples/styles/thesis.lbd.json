@@ -1,7 +1,19 @@
 {
-  "figure": {
-    "width_mm": 140, "height_mm": 90,
-    "font": {"family": "DejaVu Serif", "size_pt": 10, "math": "dejavuserif"},
-    "axes": {"axis": {"label": {"unit_format": "bracket"}}}
+  "lbd_style": 4,
+  "rcparams": {
+    "figure.figsize": [
+      5.511811,
+      3.543307
+    ],
+    "font.family": [
+      "DejaVu Serif"
+    ],
+    "font.size": 10,
+    "mathtext.fontset": "dejavuserif"
+  },
+  "lbd": {
+    "labels": {
+      "unit_format": "bracket"
+    }
   }
 }

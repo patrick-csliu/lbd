@@ -44,47 +44,45 @@ def test_default_style_follows_aps_and_aip():
     """The built-in default meets the figure rules of APS and AIP journals (see the docs)."""
     s = Style()
     rc = s.to_rcparams()
-    assert (s.figure.width_mm, s.figure.height_mm) == (85, 64)           # AIP: 1 column <= 8.5 cm
-    assert s.figure.dpi == 600
+    assert s.size_mm == pytest.approx((85, 64))                          # AIP: 1 column <= 8.5 cm
+    assert s.dpi == 600
     assert rc["font.family"] == ["Arial"] and rc["font.size"] == 10
     for key in ("axes.labelsize", "axes.titlesize", "legend.fontsize", "xtick.labelsize", "ytick.labelsize"):
         assert rc[key] == "medium", key                                    # all text = the font size (>= 8 pt)
     for key in ("axes.linewidth", "xtick.major.width", "ytick.major.width", "xtick.minor.width",
                 "ytick.minor.width", "grid.linewidth", "lines.linewidth"):
         assert rc[key] >= 0.5, key                                         # APS & AIP: lines >= 0.5 pt
-    assert rc["axes.prop_cycle"].by_key()["color"][:3] == ["#000000", "#0072B2", "#E69F00"]
-    assert s.figure.axes.axis.label.unit_format == "paren"                  # APS: units in parentheses
+    assert s.rc("axes.prop_cycle").by_key()["color"][:3] == ["#000000", "#0072B2", "#E69F00"]
+    assert s.lbd.labels.unit_format == "paren"                              # APS: units in parentheses
     assert rc["image.cmap"] == "viridis" and rc["pdf.fonttype"] == 42 and rc["axes.formatter.useoffset"] is False
 
 
-def test_axis_overrides():
-    s = from_dict({"figure": {"axes": {"axis": {"ticks": {"direction": "out"}},
-                                       "yaxis": {"ticks": {"direction": "in"}, "label": {"size_pt": 12}}}}})
-    assert s.axis_style("x").ticks.direction == "out"
-    assert s.axis_style("y").ticks.direction == "in"
+def test_each_axis_its_own_rcparams():
+    s = from_dict({"rcparams": {"xtick.direction": "out", "ytick.direction": "in"}})
     rc = s.to_rcparams()
     assert rc["xtick.direction"] == "out" and rc["ytick.direction"] == "in"
 
 
 def test_invalid_style_names_the_key():
-    with pytest.raises(StyleError, match="figure.font.size_pt"):
-        from_dict({"figure": {"font": {"size_pt": -1}}})
+    with pytest.raises(StyleError, match="rcparams.font.size"):
+        from_dict({"rcparams": {"font.size": -1}})
 
 
 def test_style_file_roundtrip(tmp_path):
-    s = from_dict({"figure": {"width_mm": 120, "axes": {"colors": ["#ff0000"]}}, "quantities": {"T": {"vmin": 1}}})
+    s = from_dict({"rcparams": {"figure.figsize": [120 / 25.4, 64 / 25.4],
+                                "axes.prop_cycle": "cycler('color', ['#ff0000'])"}, "quantities": {"T": {"vmin": 1}}})
     s.name = "mine"
     p = s.save(tmp_path / "mine.lbd.json")
-    assert json.loads(p.read_text())["lbd_style"] == 3
+    assert json.loads(p.read_text())["lbd_style"] == 4
     back = Style.load(p)
     assert back.model_dump() == s.model_dump()
-    assert lp.load_style(p).figure.width_mm == 120
+    assert lp.load_style(p).size_mm[0] == pytest.approx(120)
 
 
 def test_mplstyle_export_reproduces_rcparams(tmp_path):
-    s = from_dict({"figure": {"width_mm": 120, "height_mm": 80, "dpi": 300, "font": {"size_pt": 11},
-                              "axes": {"frame": {"linewidth_pt": 1.1}, "lines": {"width_pt": 2},
-                                       "colors": ["#123456", "#abcdef"]}}})
+    s = from_dict({"rcparams": {"figure.figsize": [120 / 25.4, 80 / 25.4], "savefig.dpi": 300, "font.size": 11,
+                                "axes.linewidth": 1.1, "lines.linewidth": 2,
+                                "axes.prop_cycle": "cycler('color', ['#123456', '#abcdef'])"}})
     path = tmp_path / "x.mplstyle"
     path.write_text(s.to_mplstyle(), encoding="utf-8")
     rc = s.to_rcparams()
@@ -104,22 +102,22 @@ def test_mplstyle_export_reproduces_rcparams(tmp_path):
 
 def test_presets_are_shared(tmp_path):
     store = PresetStore()
-    store.save("thesis", {"figure": {"font": {"size_pt": 10}}})
+    store.save("thesis", {"rcparams": {"font.size": 11}})
     assert "thesis" in lp.list_styles()
-    assert lp.load_style("thesis").figure.font.size_pt == 10
+    assert lp.load_style("thesis").rc("font.size") == 11
     with pytest.raises(StyleError, match="already exists"):
-        store.import_file("thesis", {})
+        store.import_file("thesis", {"lbd_style": 4})
     with pytest.raises(StyleError, match="no style preset"):
         lp.load_style("nope")
 
 
 def test_default_style_follows_viewer_setting(tmp_path):
-    PresetStore().save("big", {"figure": {"width_mm": 150}})
+    PresetStore().save("big", {"rcparams": {"figure.figsize": [150 / 25.4, 64 / 25.4]}})
     import os
     from pathlib import Path
 
     (Path(os.environ["LBD_CONFIG_DIR"]) / "settings.json").write_text(json.dumps({"default_style": "big"}))
-    assert lp.default_style().figure.width_mm == 150
+    assert lp.default_style().size_mm[0] == pytest.approx(150)
     assert lp.load_style().name == "big"
 
 
@@ -127,21 +125,21 @@ def test_default_style_follows_viewer_setting(tmp_path):
 
 
 def test_use_gives_exact_size_and_settings():
-    with lp.use({"figure": {"width_mm": 50.8, "height_mm": 25.4, "font": {"size_pt": 9}}}) as s:
+    with lp.use({"rcparams": {"figure.figsize": [2.0, 1.0], "font.size": 9}}) as s:
         fig, ax = plt.subplots()
         assert fig.get_size_inches() == pytest.approx((2.0, 1.0))
         assert matplotlib.rcParams["font.size"] == 9
-        assert s.figure.width_mm == 50.8
+        assert s.size_mm == pytest.approx((50.8, 25.4))
     assert matplotlib.rcParams["font.size"] != 9 or matplotlib.rcParamsDefault["font.size"] == 9
 
 
 def test_subplots_save_and_apply(tmp_path):
-    fig, axs = lp.subplots(1, 2, style={"figure": {"width_mm": 101.6, "height_mm": 50.8, "dpi": 100}})
+    fig, axs = lp.subplots(1, 2, style={"rcparams": {"figure.figsize": [4.0, 2.0], "savefig.dpi": 100}})
     axs[0].plot([1, 2, 3])
-    lp.apply(fig, {"figure": {"axes": {"frame": {"linewidth_pt": 2.0, "top": False}}}})
+    lp.apply(fig, {"rcparams": {"axes.linewidth": 2.0, "axes.spines.top": False}})
     assert axs[0].spines["left"].get_linewidth() == 2.0
     assert not axs[0].spines["top"].get_visible()
-    out = lp.save(fig, tmp_path / "f.png", style={"figure": {"dpi": 100}}, title="demo")
+    out = lp.save(fig, tmp_path / "f.png", style={"rcparams": {"savefig.dpi": 100}}, title="demo")
     img = Image.open(out)
     assert img.size == (400, 200)                    # 4 x 2 in at 100 dpi, never cropped
     assert img.text["Title"] == "demo" and img.text["Software"].startswith("LBD ")
@@ -150,8 +148,7 @@ def test_subplots_save_and_apply(tmp_path):
 def test_prefix_and_axis_label():
     v, u = lp.prefix([7e9, 7.1e9], "Hz")
     assert u == "GHz" and v[0] == pytest.approx(7.0)
-    assert lp.axis_label("Frequency", "GHz", style={"figure": {"axes": {"axis": {"label": {"unit_format": "slash"}}}}}) \
-        == "Frequency / GHz"
+    assert lp.axis_label("Frequency", "GHz", style={"lbd": {"labels": {"unit_format": "slash"}}}) == "Frequency / GHz"
 
 
 # ---- the tool's plot types -----------------------------------------------------------
@@ -166,7 +163,7 @@ def _png(fig, style, tmp_path):
 def test_plot_in_memory_matches_the_viewer(tmp_path):
     """lp.plot on a Dataset that was never saved draws exactly what the viewer exports."""
     d = sweep()
-    style = {"figure": {"dpi": 100}}
+    style = {"rcparams": {"savefig.dpi": 100}}
     fig = lp.plot(d, kind="heatmap", values="S21", complex="db", style=style)
     mine = _png(fig, style, tmp_path)
     path = d.save(tmp_path / "s.lbd")
@@ -180,7 +177,7 @@ def test_plot_in_memory_matches_the_viewer(tmp_path):
 def test_plot_file_uses_saved_view(tmp_path):
     d = sweep()
     d.plot = {"kind": "curve", "values": ["S21"], "complex": "phase", "series": "none"}
-    d.style = {"figure": {"width_mm": 120}}
+    d.style = {"rcparams": {"figure.figsize": [120 / 25.4, 64 / 25.4]}}
     p = d.save(tmp_path / "v.lbd")
     fig = lp.plot(p)
     assert fig.get_size_inches()[0] * 25.4 == pytest.approx(120)
@@ -287,7 +284,7 @@ def test_grid_follows_the_style_unless_asked():
     d = _ms_and_volts()
     assert not shown(lp.plot(d, "curve", "v"))
     assert shown(lp.plot(d, "curve", "v", options={"grid": True}))
-    assert not shown(lp.plot(d, "curve", "v", style={"figure": {"axes": {"grid": {"visible": True}}}},
+    assert not shown(lp.plot(d, "curve", "v", style={"rcparams": {"axes.grid": True}},
                              options={"grid": False}))
 
 

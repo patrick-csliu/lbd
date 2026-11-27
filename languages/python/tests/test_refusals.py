@@ -31,8 +31,8 @@ def viewer(tmp_path, d, spec, style=None):
 # ---- F-214: five settings the checks took, that ended in a Python error ----------------------------
 
 def test_a_colour_cycle_reference_is_refused_as_a_cycle_colour():
-    with pytest.raises(StyleError, match=r"figure\.axes\.colors.*'C3'"):
-        from_dict({"figure": {"axes": {"colors": ["C3"]}}})
+    with pytest.raises(StyleError, match=r"rcparams\.axes\.prop_cycle.*'C3'"):
+        from_dict({"rcparams": {"axes.prop_cycle": "cycler('color', ['C3'])"}})
 
 
 @pytest.mark.parametrize("annotation", [
@@ -196,7 +196,7 @@ FLOAT_FIELDS = sorted(set(_float_fields(Style)))
 
 
 def test_the_style_has_number_settings_to_check():
-    assert "figure.axes.bars3d.azim" in FLOAT_FIELDS and len(FLOAT_FIELDS) > 30
+    assert "lbd.bars.width" in FLOAT_FIELDS and len(FLOAT_FIELDS) >= 5
 
 
 @pytest.mark.parametrize("path", FLOAT_FIELDS)
@@ -291,7 +291,7 @@ def test_a_character_the_font_lacks_is_noted_in_words(tmp_path):
     d = lbd.Dataset()
     d.add_axis("f", np.linspace(4.995e9, 5.005e9, 21), unit="Hz")
     d.add_value("v", np.linspace(1, 2, 21), axes="f", unit="V")
-    style = lp.load_style({"figure": {"font": {"family": "cmr10"}}})           # shipped with matplotlib
+    style = lp.load_style({"rcparams": {"font.family": ["cmr10"]}})            # shipped with matplotlib
     spec = {"kind": "curve", "ticks": {"x": {"at": [4.996e9, 5e9, 5.004e9], "labels": ["a", "f₀", "b"]}}}
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")

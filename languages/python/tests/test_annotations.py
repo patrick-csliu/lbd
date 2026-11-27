@@ -140,7 +140,7 @@ def test_fixed_prefix_or_no_prefix_is_quiet():
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         lp.plot(sweep(), "curve", "trace", style=MHZ, annotations=[{"method": "axvline", "args": [7000]}])
-        no_auto = {"figure": {"axes": {"axis": {"label": {"auto_prefix": False}}}}}
+        no_auto = {"lbd": {"labels": {"auto_prefix": False}}}
         lp.plot(sweep(), "curve", "trace", style=no_auto, annotations=[{"method": "axvline", "args": [7e9]}])
         lp.plot(sweep(), "curve", "trace")                 # no annotations: no warning either
 
@@ -288,8 +288,8 @@ def test_the_corner_tick_labels_dont_run_into_each_other(tmp_path):
     f = np.linspace(4.99e9, 5.01e9, 101)
     d.add_axis("freq", f, unit="Hz", label="Frequency")
     d.add_value("p", np.linspace(-60, 0, 101), axes="freq", unit="dBm", label="Power")
-    fig = lp.plot(d, "curve", "p", limits={"y": [-60, 0]}, style={"figure": {"font": {"size_pt": 14}}})
-    lp.save(fig, tmp_path / "f.svg", style={"figure": {"font": {"size_pt": 14}}})
+    fig = lp.plot(d, "curve", "p", limits={"y": [-60, 0]}, style={"rcparams": {"font.size": 14}})
+    lp.save(fig, tmp_path / "f.svg", style={"rcparams": {"font.size": 14}})
     renderer = fig.canvas.get_renderer()
     ax = fig.axes[0]
     labels = [t for t in ax.get_xticklabels() + ax.get_yticklabels() if t.get_visible() and t.get_text()]

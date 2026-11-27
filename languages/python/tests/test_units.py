@@ -141,15 +141,12 @@ def test_lp_prefix_values_round_trip():
 
 
 def test_lp_prefix_respects_a_style_without_auto_prefix():
-    off = {"figure": {"axes": {"axis": {"label": {"auto_prefix": False}}}}}
+    off = {"lbd": {"labels": {"auto_prefix": False}}}
     v, u = lp.prefix([7e9], "Hz", style=off)
     assert u == "Hz" and v[0] == 7e9
     # an explicit prefix ignores that setting
     assert lp.prefix([7e9], "Hz", to="G", style=off)[1] == "GHz"
     # per-axis override
-    y_off = {"figure": {"axes": {"yaxis": {"label": {"auto_prefix": False}}}}}
-    assert lp.prefix([7e9], "Hz", style=y_off, axis="y")[1] == "Hz"
-    assert lp.prefix([7e9], "Hz", style=y_off, axis="x")[1] == "GHz"
 
 
 def test_lp_prefix_warns_for_unsupported_auto_unit():
@@ -158,9 +155,10 @@ def test_lp_prefix_warns_for_unsupported_auto_unit():
     assert u == "dBm" and v[0] == 1e-3
 
 
-def test_lp_prefix_checks_axis():
-    with pytest.raises(ValueError, match="axis"):
-        lp.prefix([1.0], "Hz", axis="z")
+def test_lp_prefix_has_no_axis_argument():
+    """One automatic-prefix setting for both axes (lbd.labels.auto_prefix): no axis= to choose."""
+    with pytest.raises(TypeError, match="axis"):
+        lp.prefix([1.0], "Hz", axis="x")
 
 
 def test_si_is_gone():

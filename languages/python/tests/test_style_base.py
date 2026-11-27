@@ -19,7 +19,15 @@ from lbd.plot.style import StyleWarning  # noqa: E402
 def config(tmp_path, monkeypatch):
     monkeypatch.setenv("LBD_CONFIG_DIR", str(tmp_path / "config"))
     api._WARNED_DIFFERENT.clear()
-    PresetStore().save("paper", {"figure": {"width_mm": 91, "font": {"size_pt": 9}}})
+    PresetStore().save("paper", sized(91, font=9))
+
+
+def sized(width_mm, height_mm=64, font=None):
+    """A style's settings for a figure size in mm (and a font size)."""
+    rc = {"figure.figsize": [width_mm / 25.4, height_mm / 25.4]}
+    if font is not None:
+        rc["font.size"] = font
+    return {"rcparams": rc}
 
 
 def data():
@@ -51,7 +59,7 @@ def test_a_files_style_never_runs_a_figure_hook(tmp_path, capsys):
     p = tmp_path / "ramp.lbd"
     data().save(p)
     with h5py.File(p, "a") as f:
-        f["plot"].attrs["style"] = json.dumps({"rcparams": {"figure.hooks": ["builtins:print"]}})
+        f["plot"].attrs["style"] = json.dumps({"lbd_style": 4, "rcparams": {"figure.hooks": ["builtins:print"]}})
     with pytest.warns(StyleWarning, match="figure.hooks"):
         fig = lp.plot(p)
     assert "Figure" not in capsys.readouterr().out             # print(fig) was not called
@@ -62,8 +70,9 @@ def test_set_style_stores_the_name_and_the_complete_style(tmp_path):
     p = saved(tmp_path)
     d = lbd.load(p)
     assert d.style_name == "paper"
-    assert d.style_base["figure"]["width_mm"] == 91
-    assert d.style_base["figure"]["axes"]["legend"]["max_entries"] == 6      # the built-in defaults too
+    assert round(d.style_base["rcparams"]["figure.figsize"][0] * 25.4) == 91
+    assert d.style_base["lbd"]["legend"]["max_entries"] == 6                 # the built-in style too
+    assert d.style_base["rcparams"]["xtick.direction"] == "in" and d.style_base["lbd_style"] == 4
     assert "name" not in d.style_base
 
 
@@ -77,18 +86,18 @@ def test_a_file_draws_the_same_after_its_preset_is_deleted_without_a_warning(tmp
 
 def test_a_changed_preset_warns_once_per_style_and_draws_as_saved(tmp_path):
     p = saved(tmp_path)
-    PresetStore().save("paper", {"figure": {"width_mm": 120, "font": {"size_pt": 9}}})
-    with pytest.warns(StyleWarning, match=r"'paper' saved in ramp.lbd differs.*figure.width_mm 91.0 → 120.0.*style='paper'"):
-        assert width(lp.plot(p)) == 91
+    PresetStore().save("paper", sized(91, font=11))
+    with pytest.warns(StyleWarning, match=r"'paper' saved in ramp.lbd differs.*rcparams.font.size 9 → 11.*style='paper'"):
+        assert lp.plot(p).axes[0].xaxis.label.get_size() == 9
     with warnings.catch_warnings():
         warnings.simplefilter("error")                  # a loop over many files: said once
         lp.plot(p)
-    assert lp.style_differences(p) == [{"setting": "figure.width_mm", "file": 91.0, "computer": 120.0}]
+    assert lp.style_differences(p) == [{"setting": "rcparams.font.size", "file": 9, "computer": 11}]
 
 
 def test_a_style_passed_now_wins(tmp_path):
     p = saved(tmp_path)
-    PresetStore().save("paper", {"figure": {"width_mm": 120}})
+    PresetStore().save("paper", sized(120))
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         assert width(lp.plot(p, style="paper")) == 120
@@ -97,7 +106,7 @@ def test_a_style_passed_now_wins(tmp_path):
 def test_the_files_own_changes_go_on_top_of_the_saved_style(tmp_path):
     d = data()
     d.set_style("paper")
-    d.style = {"figure": {"height_mm": 50}}
+    d.style = sized(91, 50)
     p = tmp_path / "own.lbd"
     d.save(p)
     fig = lp.plot(p)
@@ -132,22 +141,22 @@ def test_an_old_file_draws_as_before(tmp_path):
 def test_a_changed_builtin_default_doesnt_change_a_saved_figure(tmp_path):
     """The saved style holds every setting: one whose built-in default was another when the file
     was saved (here: a height of 77 mm) draws as saved, not with today's default."""
-    p = saved(tmp_path, {"figure": {"width_mm": 80}})        # a style without a preset's name
+    p = saved(tmp_path, sized(80))                            # a style without a preset's name
     base = lbd.load(p).style_base
-    base["figure"]["height_mm"] = 77.0
+    base["rcparams"]["figure.figsize"] = [80 / 25.4, 77 / 25.4]
     lbd.set_plot(p, style_base=base)
     assert round(lp.plot(p).get_size_inches()[1] * 25.4) == 77
 
 
 def test_restyle_updates_chosen_files_only_in_their_style(tmp_path):
     p = saved(tmp_path)
-    PresetStore().save("paper", {"figure": {"width_mm": 120}})
+    PresetStore().save("paper", sized(120))
     before = lbd.load(p)
     with pytest.warns(StyleWarning, match="not restyled"):
         done = lp.restyle([p, tmp_path / "missing.lbd"], "paper")
     assert done == [p]
     after = lbd.load(p)
-    assert after.style_base["figure"]["width_mm"] == 120
+    assert round(after.style_base["rcparams"]["figure.figsize"][0] * 25.4) == 120
     assert after.plot == before.plot and after.style == before.style
     np.testing.assert_array_equal(after.values["v"].data, before.values["v"].data)
     assert lp.style_differences(p) == []
@@ -174,13 +183,13 @@ def test_the_writer_saves_the_style_whole(tmp_path):
         w.set_style("paper")
         w.write(t=0, v=1.0)
     d = lbd.load(p)
-    assert d.style_name == "paper" and d.style_base["figure"]["width_mm"] == 91
+    assert d.style_name == "paper" and round(d.style_base["rcparams"]["figure.figsize"][0] * 25.4) == 91
 
 
 def test_an_unreadable_saved_style_falls_back_with_a_warning(tmp_path):
     p = saved(tmp_path)
     # values that don't fit together (no one setting to leave out): the whole saved style
-    lbd.set_plot(p, style_base={"figure": {"width_mm": 70}, "quantities": {"v": {"vmin": 2, "vmax": 1}}})
+    lbd.set_plot(p, style_base={**sized(70), "quantities": {"v": {"vmin": 2, "vmax": 1}}})
     with pytest.warns(StyleWarning, match="the style saved in the file can't be used"):
         assert width(lp.plot(p)) == 91              # the preset named by the file
 
@@ -188,10 +197,10 @@ def test_an_unreadable_saved_style_falls_back_with_a_warning(tmp_path):
 def test_a_value_this_version_cant_take_is_left_out_of_the_saved_style(tmp_path):
     """F-203: one value a newer LBD may write is left out, naming it; the rest of the saved style stays."""
     p = saved(tmp_path)
-    lbd.set_plot(p, style_base={"figure": {"width_mm": 70, "axes": {"legend": {"location": "outside left"}}}})
+    lbd.set_plot(p, style_base={**sized(70), "lbd": {"legend": {"show": "sometimes"}}})
     with pytest.warns(StyleWarning) as rec:
         assert width(lp.plot(p)) == 70
-    assert any("figure.axes.legend.location" in str(w.message) for w in rec)
+    assert any("lbd.legend.show" in str(w.message) for w in rec)
 
 
 def test_an_unknown_setting_in_the_saved_style_is_said_once(tmp_path):
@@ -200,10 +209,42 @@ def test_an_unknown_setting_in_the_saved_style_is_said_once(tmp_path):
     p = saved(tmp_path)
     d = lbd.load(p)
     base = dict(d.style_base)
-    base["figure"] = dict(base["figure"], glow=True)
+    base["lbd"] = dict(base["lbd"], glow=True)
     lbd.set_plot(p, style_name="paper", style_base=base)
     with warnings.catch_warnings(record=True) as said:
         warnings.simplefilter("always")
         lp.plot(p)
     unknown = [w for w in said if "glow" in str(w.message)]
     assert len(unknown) == 1, [str(w.message) for w in said]
+
+
+# ---- older saved styles are not read (plan 28a, D3) ---------------------------------------------
+
+
+def test_an_older_saved_style_is_not_read_the_preset_draws(tmp_path):
+    p = saved(tmp_path)
+    lbd.set_plot(p, style_base={"lbd_style": 3, "figure": {"width_mm": 70}})
+    with pytest.warns(StyleWarning, match="style saved in the file.*older LBD.*preset named by the file"):
+        assert width(lp.plot(p)) == 91
+
+
+def test_an_older_files_own_style_is_not_read(tmp_path):
+    import h5py
+    import json
+
+    p = saved(tmp_path)
+    with h5py.File(p, "a") as f:
+        f["plot"].attrs["style"] = json.dumps({"figure": {"width_mm": 70}})       # no lbd_style: an older LBD's
+    with pytest.warns(StyleWarning, match="own style changes.*older LBD.*drawn without them"):
+        assert width(lp.plot(p)) == 91
+
+
+def test_a_style_a_program_sets_is_stamped_with_the_version(tmp_path):
+    """D3: every writer stamps lbd_style 4, so a reader tells it from an older LBD's."""
+    d = data()
+    d.style = {"rcparams": {"font.size": 9}}
+    assert d.style == {"lbd_style": 4, "rcparams": {"font.size": 9}}
+    p = tmp_path / "s.lbd"
+    d.save(p)
+    lbd.set_plot(p, style={"quantities": {"v": {"vmin": 0}}})
+    assert lbd.load(p).style == {"lbd_style": 4, "quantities": {"v": {"vmin": 0}}}

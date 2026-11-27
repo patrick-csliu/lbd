@@ -105,7 +105,7 @@ def test_a_group_has_its_real_coordinates(tmp_path):
 
 # -- many points -----------------------------------------------------------------------------------
 
-COLOURS = Style().figure.axes.colors
+COLOURS = Style().colors
 
 
 def cloud(n=300_000, lone=True):
@@ -361,7 +361,7 @@ def test_legend_dots_are_readable_whatever_the_points_size():
 
     import lbd.plot as lp
 
-    style = {"figure": {"axes": {"scatter": {"size_pt": 2.5}}}}
+    style = {"kwargs": {"scatter": {"s": 2.5 ** 2}}}
     for options in ({}, {"sides": True}):
         fig = _explore_plot(shots(), "scatter", "IQ", complex="iq", color="state", style=style, options=options)
         legend = fig.axes[0].get_legend() or fig.legends[0]

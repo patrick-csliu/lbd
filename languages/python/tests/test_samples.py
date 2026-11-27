@@ -50,7 +50,7 @@ def test_built_in_style_and_what_each_sample_shows():
 
 
 def test_the_style_is_used_and_the_size_follows_it():
-    fig = lp.preview({"figure": {"width_mm": 120, "height_mm": 60}})
+    fig = lp.preview({"rcparams": {"figure.figsize": [120 / 25.4, 60 / 25.4]}})
     w, h = fig.get_size_inches()
     assert round(w * 25.4) == 120 and round(h * 25.4) == 60
 

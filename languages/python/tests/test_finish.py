@@ -43,7 +43,7 @@ def build(path, **kw):
     w = lbd.Writer(path, title="given at the start", description="all of it", **kw)
     w.meta = {"T": 12.5, "fridge": {"stage": "MXC"}}
     w.plot = {"kind": "curve", "values": ["y"]}
-    w.style = {"figure": {"width_mm": 90}}
+    w.style = {"lbd_style": 4, "rcparams": {"font.size": 9}}
     w.style_name = "thesis"
     w.labels.tags.update({"calibration"})
     w.add_axis("x", np.arange(4.0))
@@ -61,7 +61,7 @@ def check_complete(path):
     d = lbd.load(path)
     assert (d.title, d.description) == ("given at the start", "all of it")
     assert d.meta["T"] == 12.5 and d.meta["fridge"]["stage"] == "MXC"
-    assert d.plot["kind"] == "curve" and d.style == {"figure": {"width_mm": 90}} and d.style_name == "thesis"
+    assert d.plot["kind"] == "curve" and d.style == {"lbd_style": 4, "rcparams": {"font.size": 9}} and d.style_name == "thesis"
     assert "calibration" in d.labels.tags
     assert d.values["y"].data.tolist() == [0.0, 1.5, 3.0, 4.5]
     assert d.values["n"].data.tolist() == [0, 1, 2, 3] and d.values["n"].measured is None
@@ -74,7 +74,7 @@ def test_the_saved_view_is_in_the_file_from_the_start(tmp_path):
     w.flush()
     with pytest.warns(lbd.LBDWarning, match="still being written"):
         d = lbd.load(w.writing_path)
-    assert d.plot["kind"] == "curve" and d.style_name == "thesis" and d.style == {"figure": {"width_mm": 90}}
+    assert d.plot["kind"] == "curve" and d.style_name == "thesis" and d.style == {"lbd_style": 4, "rcparams": {"font.size": 9}}
     w.close(stopped=True)
 
 
@@ -123,7 +123,7 @@ def test_with_finish_on_copy_a_change_is_finished_on_a_copy(tmp_path, opened, la
     elif late == "labels":
         w.labels.tags.add("late")
     else:
-        w.style = {"figure": {"width_mm": 120}}
+        w.style = {"lbd_style": 4, "rcparams": {"font.size": 12}}
     opened.clear()
     p = w.close()
     assert ("m.lbd.finishing", "r+") in opened and ("m.lbd.writing", "r+") not in opened
@@ -133,7 +133,7 @@ def test_with_finish_on_copy_a_change_is_finished_on_a_copy(tmp_path, opened, la
     if late == "labels":
         assert "late" in d.labels.tags
     elif late == "style":
-        assert d.style == {"figure": {"width_mm": 120}}
+        assert d.style == {"lbd_style": 4, "rcparams": {"font.size": 12}}
     elif late == "plot":
         assert d.plot["x"] == "x"
     else:
