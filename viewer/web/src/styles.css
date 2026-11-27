@@ -604,6 +604,7 @@ details.group fieldset > .group-fields { margin-top: -4px; }
 .cursor-types-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between; }
 .cursor-find { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; padding: 2px 0 6px; border-bottom: 1px solid var(--border); }
 .cursor-find .cursor-find-where { flex-basis: 100%; }
+.cursor-find + .cursor-numbers { border-top: none; }   /* one line between the search block and cursor 1, not two */
 /* the three search buttons stay together: the text and the group may wrap apart, never the buttons */
 .file-id { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .file-id code { font-size: 11px; overflow-wrap: anywhere; }
