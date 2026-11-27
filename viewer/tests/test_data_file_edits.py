@@ -85,7 +85,7 @@ def test_the_setting_is_used_by_save_view(client, data_dir, monkeypatch):
     r.raise_for_status()
     assert used == ["in_place", "copy_and_swap"]
     # no preset 'thesis' here: the view was shown, and is saved, with the default one (20a §11.11)
-    assert lbd.info(p).style_name == "default" and lbd.info(p).plot == {"kind": "curve"}
+    assert lbd.info(p).style_name == "default" and lbd.info(p).plot == {"lbd_view": 2, "kind": "curve"}
     r = client.put("/api/settings", json={"library": {"data_file_edits": "sideways"}})
     assert r.status_code == 400 and "data_file_edits" in r.json()["detail"]
 

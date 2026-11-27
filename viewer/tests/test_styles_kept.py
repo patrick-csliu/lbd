@@ -6,12 +6,14 @@ import json
 
 import pytest
 
-NEWER = {"lbd_style": 2, "figure": {"width_mm": 90, "future_knob": 3,
-                                    "axes": {"legend": {"location": "outside left"}}},
-         "future_section": {"a": 1},
-         "rcparams": {"xtick.major.pad": 2, "axes.newer_mpl_key": 5}}
-KEPT = {"figure": {"future_knob": 3, "axes": {"legend": {"location": "outside left"}}},
-        "future_section": {"a": 1}, "rcparams": {"axes.newer_mpl_key": 5}}
+# a style of a newer LBD (style version 5): what this one knows, and what it keeps unchanged
+NEWER = {"lbd_style": 5, "rcparams": {"font.size": 9, "xtick.major.pad": 2, "axes.newer_mpl_key": 5},
+         "kwargs": {"scatter": {"s": 9}, "future_call": {"a": 1}},
+         "lbd": {"legend": {"show": "on", "future_knob": 3}}, "future_section": {"a": 1}}
+KEPT = {"rcparams": {"axes.newer_mpl_key": 5}, "kwargs": {"future_call": {"a": 1}},
+        "lbd": {"legend": {"future_knob": 3}}, "future_section": {"a": 1}}
+KNOWN = {"lbd_style": 5, "rcparams": {"font.size": 9, "xtick.major.pad": 2}, "kwargs": {"scatter": {"s": 9}},
+         "lbd": {"legend": {"show": "on"}}}
 
 
 @pytest.fixture
@@ -31,28 +33,28 @@ def get(client, name):
 def test_the_page_gets_what_it_can_edit_and_what_is_kept(client, newer):
     s = get(client, "newer")
     assert s["kept"] == KEPT
-    assert s["known"] == {"lbd_style": 2, "figure": {"width_mm": 90}, "rcparams": {"xtick.major.pad": 2}}
+    assert s["known"] == KNOWN
     assert s["preset"]["future_section"] == {"a": 1}           # as stored, for scripts
-    assert s["resolved"]["figure"]["width_mm"] == 90
+    assert s["resolved"]["rcparams"]["font.size"] == 9 and s["resolved"]["kwargs"]["scatter"]["s"] == 9
     assert any("future_section" in w for w in s["warnings"])
 
 
 def test_save_from_the_page_keeps_the_rest(client, newer):
     s = get(client, "newer")
     known = s["known"]
-    known["figure"]["width_mm"] = 120
+    known["rcparams"]["font.size"] = 12
     r = client.put("/api/styles/newer", json={"preset": known, "if_version": s["version"]})
     assert r.status_code == 200, r.text
     on_disk = json.loads(newer.read_text(encoding="utf-8"))
-    assert on_disk["figure"]["width_mm"] == 120 and on_disk["figure"]["future_knob"] == 3
+    assert on_disk["rcparams"]["font.size"] == 12 and on_disk["lbd"]["legend"]["future_knob"] == 3
     assert on_disk["future_section"] == {"a": 1} and on_disk["rcparams"]["axes.newer_mpl_key"] == 5
-    assert on_disk["figure"]["axes"]["legend"]["location"] == "outside left"
+    assert on_disk["kwargs"]["future_call"] == {"a": 1}
 
 
 def test_save_of_the_preset_as_stored_works_too(client, newer):
     """F-700 over HTTP: PUT with the preset as GET returned it (+ one change) was a 400."""
     preset = get(client, "newer")["preset"]
-    preset["figure"]["width_mm"] = 100
+    preset["rcparams"]["font.size"] = 11
     r = client.put("/api/styles/newer", json={"preset": preset})
     assert r.status_code == 200, r.text
     assert r.json()["kept"] == KEPT
@@ -70,9 +72,8 @@ def test_st1_export_then_import_keeps_everything(client, newer):
     ex = client.get("/api/styles/newer/export")
     assert ex.status_code == 200
     content = ex.json()
-    assert content["future_section"] == {"a": 1} and content["figure"]["future_knob"] == 3
-    assert content["figure"]["axes"]["legend"]["location"] == "outside left"
-    assert content["rcparams"]["axes.newer_mpl_key"] == 5
+    assert content["future_section"] == {"a": 1} and content["lbd"]["legend"]["future_knob"] == 3
+    assert content["kwargs"]["future_call"] == {"a": 1} and content["rcparams"]["axes.newer_mpl_key"] == 5
     r = client.post("/api/styles/import", json={"name": "st1-import", "content": json.dumps(content)})
     assert r.status_code == 200, r.text
     assert any("future_section" in w for w in r.json()["warnings"])
@@ -87,14 +88,17 @@ def test_importing_the_stored_file_itself_works(client, newer):
     r = client.post("/api/styles/import", json={"name": "copy", "content": newer.read_text(encoding="utf-8")})
     assert r.status_code == 200, r.text
     assert r.json()["kept"] == KEPT
-    r = client.post("/api/styles/import", json={"name": "copy", "content": {"figure": {"width_mm": 50}},
+    r = client.post("/api/styles/import", json={"name": "copy", "content": {"lbd_style": 4, "rcparams": {"font.size": 7}},
                                                 "overwrite": True})
     assert r.status_code == 200 and r.json()["kept"] == {}
 
 
 def test_an_unknown_setting_typed_here_is_still_refused(client):
-    r = client.put("/api/styles/paper", json={"preset": {"figure": {"future_knob": 3}}})
-    assert r.status_code == 400 and "future_knob" in r.json()["detail"]
+    for preset in ({"lbd": {"legend": {"future_knob": 3}}}, {"rcparams": {"axes.newer_mpl_key": 5}},
+                   {"kwargs": {"future_call": {"a": 1}}}, {"future_section": {"a": 1}}):
+        r = client.put("/api/styles/paper", json={"preset": preset})
+        assert r.status_code == 400, preset
+        assert [k for k in ("future_knob", "newer_mpl_key", "future_call", "future_section") if k in r.json()["detail"]]
 
 
 def test_duplicate_keeps_the_settings_kept_from_a_newer_lbd(client, newer):
@@ -104,18 +108,18 @@ def test_duplicate_keeps_the_settings_kept_from_a_newer_lbd(client, newer):
     assert r.status_code == 200, r.text
     copy = get(client, "newer dup")
     assert copy["kept"] == before["kept"] == KEPT
-    assert copy["known"] == before["known"]
+    assert copy["known"] == {**before["known"], "lbd_style": 4}               # written by this LBD
 
 
 def test_duplicate_with_the_page_s_unsaved_changes_keeps_them_and_the_kept_part(client, newer):
     """Duplicate from the page: the form's settings (unsaved ones included) and the stored kept part."""
     known = get(client, "newer")["known"]
-    known["figure"]["width_mm"] = 120
+    known["rcparams"]["font.size"] = 12
     r = client.post("/api/styles/newer/duplicate", json={"name": "newer 2", "preset": known})
     assert r.status_code == 200, r.text
     copy = get(client, "newer 2")
-    assert copy["kept"] == KEPT and copy["resolved"]["figure"]["width_mm"] == 120
-    assert get(client, "newer")["resolved"]["figure"]["width_mm"] == 90       # the original unchanged
+    assert copy["kept"] == KEPT and copy["resolved"]["rcparams"]["font.size"] == 12
+    assert get(client, "newer")["resolved"]["rcparams"]["font.size"] == 9       # the original unchanged
 
 
 def test_a_fixed_scale_needs_a_value_name(client):

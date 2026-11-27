@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import getpass
 import json
 import logging
@@ -42,6 +43,8 @@ import lbd  # noqa: E402
 from lbd.plot import render as rnd  # noqa: E402
 from lbd.plot.api import saved_differences, saved_style  # noqa: E402
 from lbd.plot.style import STYLE_SUFFIX, Style, from_dict as style_from_dict, read_style_file  # noqa: E402
+from lbd.plot.style import STYLE_VERSION, OlderStyleError, StyleWarning, is_older as is_older_style  # noqa: E402
+from lbd.plot.style import older_style_text  # noqa: E402
 from lbd.plot.style import _only_unknown, _strip_unknown  # noqa: E402
 from lbd.plot import samples  # noqa: E402
 from lbd.plot import whole as whole_file  # noqa: E402
@@ -539,6 +542,8 @@ class ImportBody(_Body):
     name: str
     content: Any                             # the style file's JSON (object) or its text
     overwrite: bool = False
+    # "lbd": a .lbd.json style file; "mpl": the text of a matplotlib .mplstyle file (its rcParams)
+    format: Literal["lbd", "mpl"] = "lbd"
 
 
 class SettingsBody(_Body):
@@ -829,6 +834,61 @@ def variable_sweeps(real: "lbd.Dataset") -> Tuple[Dict[str, Dict[str, Any]], Dic
     return axes, values
 
 
+def older_parts(d: "lbd.Dataset") -> Tuple[Optional[str], Optional[str], Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
+    """What of a file's saved view and style an older LBD wrote (plan 28a, D3: never read):
+    (the line for its view, the line for its style, its own style, its complete style), each line
+    in words or None; the own and complete style are None when they are an older LBD's, so a page
+    neither shows nor sends them back (the figure draws without them)."""
+    where = d.path.name if d.path else "this file"
+    plot_older = lbd.io.older_view_text(d._plot_older, where) if d.plot_older else None
+    own = None if is_older_style(d.style) else d.style
+    base = None if is_older_style(d.style_base) else d.style_base
+    texts = []
+    if d.style is not None and own is None:
+        texts.append(older_style_text(d.style.get("lbd_style"), f"{where}: its own style changes"))
+    if d.style_base is not None and base is None:
+        texts.append(older_style_text(d.style_base.get("lbd_style"), f"{where}: the style saved in it whole"))
+    return plot_older, ("; ".join(texts) or None), own, base
+
+
+def _page_style(style: Any) -> Any:
+    """A file's own style as a page sends it (the Figure page's whole state, Save view): this
+    LBD's (`lbd_style` 4) when it gives no version, as a style set by a program is (plan 28a,
+    decision 4 of F1); one giving an older version stays older (not read)."""
+    if isinstance(style, dict) and "lbd_style" not in style:
+        return {"lbd_style": STYLE_VERSION, **style}
+    return style
+
+
+def _readable_own_style(own: Any, p: Path) -> Any:
+    """A file's own style changes as a figure reads them: an older LBD's are not read (None), with
+    a warning in words (plan 28a, D3), as lp.plot does."""
+    if is_older_style(own):
+        lbd.io._warn(f"{older_style_text(own.get('lbd_style'), f'{p.name}: its own style changes')}; drawn without "
+                     "them", StyleWarning)
+        return None
+    return own
+
+
+def style_file_style(p: Path) -> Style:
+    """The style of a `.lbd.json` file in a folder (previewed or drawn with). A file an older LBD
+    made (no `lbd_style` 4) is not read: OlderStyleError (400), in words. Settings a newer LBD wrote
+    are left out with a warning."""
+    data = read_style_file(p)
+    if is_older_style(data):
+        raise OlderStyleError(older_style_text(data.get("lbd_style"), p.name))
+    return style_from_dict(data, unknown="warn", where=p.name)
+
+
+@functools.lru_cache(maxsize=1)
+def _catalogue() -> Dict[str, Any]:
+    """The style forms' catalogue (lbd.plot.style.catalogue): the same for the viewer's whole run
+    (this matplotlib's rcParams, the built-in style), so it is made once."""
+    from lbd.plot.style import catalogue
+
+    return catalogue()
+
+
 def file_summary(d: "lbd.Dataset") -> Dict[str, Any]:
     sweeps, swept_values = variable_sweeps(d)      # the real axes of variable sweeps (16.42)
     # a variable sweep's axis in the flat view counts points (no unit); the table and the index
@@ -874,6 +934,7 @@ def file_summary(d: "lbd.Dataset") -> Dict[str, Any]:
         if v["name"] in numbers:
             v["text"] = numbers[v["name"]]             # e.g. "21 µs": shown in the values list
     stat = d.path.stat() if d.path else None
+    plot_older, style_older, own_style, style_base = older_parts(d)
     return {
         "path": str(d.path), "name": d.path.name if d.path else "",
         "title": d.title, "description": d.description, "created": d.created, "writer": d.writer,
@@ -884,7 +945,9 @@ def file_summary(d: "lbd.Dataset") -> Dict[str, Any]:
         "read_by": {"version": VERSION_SHOWN, "format": lbd.FORMAT_VERSION},
         "axes": axes, "values": values, "meta": jsonable(d.meta),
         "groups": {g.name: list(g.order) for g in d.groups.values()},
-        "plot": d.plot, "style": d.style, "style_name": d.style_name, "style_base": d.style_base, "matplotlib": d.matplotlib,
+        "plot": d.plot, "style": own_style, "style_name": d.style_name, "style_base": style_base, "matplotlib": d.matplotlib,
+        # an older LBD's saved view or style, not read (plan 28a, D3): File contents' line for each
+        "plot_older": plot_older, "style_older": style_older,
         # the labels the file holds (/labels, plan 17), or None; the Library may show newer ones
         "labels": {**d.labels.as_dict(), "written": d.labels.written} if d.labels.written else None,
         "version": file_version(d.path) if d.path else None,
@@ -1026,6 +1089,7 @@ def rescue_summary(p: Path) -> Dict[str, Any]:
         "lbd_version": None, "size": stat.st_size, "read_by": {"version": VERSION_SHOWN, "format": lbd.FORMAT_VERSION},
         "axes": [axis(n, a) for n, a in r["axes"].items()], "values": values, "meta": jsonable(r["meta"] or {}),
         "groups": {}, "plot": None, "style": None, "style_name": None, "style_base": None, "matplotlib": None,
+        "plot_older": None, "style_older": None,
         "labels": None, "version": file_version(p), "writing": None, "warnings": [],
         "rescue": {"error": r["error"], "becomes": target.name, "beside": beside, "problems": problems, "note": note},
     }
@@ -2123,7 +2187,9 @@ def create_app(state: AppState) -> FastAPI:
         with leave_out_warnings():                       # said when the view is shown
             header = lbd.info(p)
             base = changes.get("style_base", header.style_base if "style_base" not in changes else None)
-            own = changes.get("style", header.style)
+            own = _readable_own_style(_page_style(changes["style"]) if "style" in changes else header.style, p)
+            if is_older_style(base):
+                base = None                              # not read: the preset of style_name draws (D3)
             # settings a newer LBD wrote into the file's own style: saved again as they are and
             # ignored, as the figure does (F-1003); any other unknown setting is refused
             if isinstance(own, dict) and _only_unknown(own, Style) and _only_unknown(own, Style) == _only_unknown(header.style or {}, Style):
@@ -2160,27 +2226,30 @@ def create_app(state: AppState) -> FastAPI:
         changes["style_base"] = cfg.resolve(preset=name).model_dump(mode="json", exclude={"name"})
 
     def _style_for(body: RenderBody, p: Path, notes: List[str]) -> Tuple[Style, str]:
+        """The style a Figure-page picture or export draws with, and the preset's name. An older
+        LBD's own style in the file (or sent back as the file's) is not read: drawn without it,
+        with a warning in words (plan 28a, D3)."""
         if body.style_complete:
             return style_from_dict(body.style or {}), body.preset or ""
         header = lbd.info(p)
+        own, over = (_page_style(body.style), None) if body.whole else (header.style, body.style)
+        own = _readable_own_style(own, p)
         if body.style_file:
             # Preview a style file from a folder: it replaces the preset.
             sf = state.check_allowed(body.style_file)
-            base = from_dict(read_style_file(sf), unknown="warn", where=sf.name)
-            own, over = (body.style, None) if body.whole else (header.style, body.style)
+            base = style_file_style(sf)
             merged = from_dict(own, base=base.model_dump(), unknown="warn", where="the file's own style")
             return from_dict(over, base=merged.model_dump()), sf.name
         if not body.preset:
             saved = saved_style(header)                 # the file's complete style (20a §11.11)
             if saved is not None:
-                own, over = (body.style, None) if body.whole else (header.style, body.style)
                 merged = style_from_dict(own, base=saved.model_dump(), unknown="warn",
                                          where="the file's own style")
                 return style_from_dict(over, base=merged.model_dump()), header.style_name or ""
         preset = cfg.preset_for(body.preset, header.style_name, notes)
         if body.whole:
-            return cfg.resolve(preset=preset, file_style=body.style), preset
-        return cfg.resolve(preset=preset, file_style=header.style, ui_override=body.style), preset
+            return cfg.resolve(preset=preset, file_style=own), preset
+        return cfg.resolve(preset=preset, file_style=own, ui_override=over), preset
 
     @app.post("/api/render")
     def render_view(body: RenderBody):
@@ -2606,16 +2675,24 @@ def create_app(state: AppState) -> FastAPI:
 
     @app.get("/api/editor/words")
     def editor_words():
-        """What the JSON editor suggests (plan 20a §7.4): annotation targets, methods per target,
-        patch classes, marks; the matplotlib settings a style's `rcparams` may set."""
-        from lbd.plot.style import rcparam_problem
-
+        """What the JSON editor suggests (plan 20a §7.4, plan 28a): the calls' targets, methods per
+        target and patch classes; the properties the view's groups take (`axes`, `right_axes`,
+        `lines`, `mappable`, each view call's arguments); the rcParams a style may set and each
+        style call's arguments; the lists a style form offers."""
         from matplotlib.markers import MarkerStyle
 
+        from lbd.plot import view as views
+        from lbd.plot.rcparams import rcparam_problem
+        from lbd.plot.style import CALLS
         from lbd.plot.units import PREFIXES
 
         return {**rnd.call_words(),
+                "axes": views.axes_properties(), "right_axes": views.axes_properties(right=True),
+                "lines": sorted(views.line_properties()), "mappable": list(views.MAPPABLE_KEYS),
+                "view_kwargs": {"colorbar": [*CALLS["colorbar"].allowed(), "label"],
+                                "view_init": CALLS["view_init"].allowed(), "set_box_aspect": ["aspect", "zoom"]},
                 "rcparams": sorted(k for k in matplotlib.rcParams if rcparam_problem(k) is None),
+                "style_kwargs": {name: rule.allowed() for name, rule in CALLS.items()},
                 # lists a style form offers (`x-choices` in the style schema; prefixes of fixed scales)
                 "cmaps": sorted(matplotlib.colormaps, key=lambda c: (c.endswith("_r"), c.lower())),
                 "markers": [m for m in MarkerStyle.markers if isinstance(m, str) and m not in ("None", "none", " ", "")],
@@ -2627,12 +2704,30 @@ def create_app(state: AppState) -> FastAPI:
         style_from_dict(body.get("style"))
         return {"ok": True}
 
-    @app.post("/api/check/annotations")
-    def check_annotations_body(body: Dict[str, Any] = Body(...)):
-        """A view's `calls` (sent as `annotations`) checked as Apply would use them: 400 with
-        `problems` [{path, message}]."""
-        rnd.check_calls(body.get("annotations"))
+    @app.post("/api/check/calls")
+    def check_calls_body(body: Dict[str, Any] = Body(...)):
+        """A view's `calls` checked as Apply would use them: 400 with `problems` [{path: "calls[i]",
+        message}]."""
+        if "calls" not in body:
+            raise HTTPException(400, "send the calls: {\"calls\": [{\"method\": \"axvline\", \"args\": [7e9]}]}")
+        rnd.check_calls(body["calls"])
         return {"ok": True}
+
+    @app.get("/api/style-catalogue")
+    def style_catalogue():
+        """Everything the style forms need (plan 28a §6): every rcParam of this matplotlib (kind of
+        value, matplotlib's default, the built-in value, allowed / refused / set by LBD with why,
+        help, bounds, the common ones in LBD's words), the calls' arguments, and the schema of LBD's
+        own parts."""
+        return _catalogue()
+
+    @app.get("/api/older-styles")
+    def older_styles():
+        """The preset files an older LBD made (style version 3 or before): not read and not
+        converted (plan 28a, D3); the Styles page lists them to delete or make again."""
+        return {"older": [{"name": n, "text": f"'{n}' was made by an older LBD and is not used: older styles are "
+                                              "not converted. Delete it, or make it again in this LBD"}
+                          for n in cfg.store.older_names()]}
 
     def _saved_style_name(p: Path) -> Optional[str]:
         """The preset name a data file was saved with (`/plot` `style_name`), or None."""
@@ -2819,7 +2914,10 @@ def create_app(state: AppState) -> FastAPI:
         if form is None:
             data = cfg.preset(name)
         else:
-            from_dict({k: v for k, v in form.items() if k != "name"})   # what the form sends is checked: 400 says why
+            if "lbd_style" in form and is_older_style(form):
+                raise OlderStyleError(older_style_text(form.get("lbd_style"), "the style sent"))
+            # what the form sends is checked: 400 says why (its version is the copy's: this LBD's)
+            from_dict({k: v for k, v in form.items() if k not in ("name", "lbd_style")})
             data = deep_merge(kept, form)
         with collect_warnings():      # the kept part, said when the preset is opened
             cfg.store.import_file(new, data)
@@ -2850,8 +2948,19 @@ def create_app(state: AppState) -> FastAPI:
 
     @app.post("/api/styles/import")
     def import_style(body: ImportBody):
+        """A style file made a preset: a .lbd.json file (an older LBD's is refused, in words), or
+        with format "mpl" a matplotlib .mplstyle file's text: its rcParams, each text value made
+        matplotlib's JSON value; the lines that can't be used (refused, set by LBD, unknown,
+        invalid) are left out and said in `warnings`, each naming its setting."""
+        from lbd.plot.style import from_mplstyle
+
         content = body.content
-        if isinstance(content, str):
+        left_out: List[str] = []
+        if body.format == "mpl":
+            if not isinstance(content, str):
+                raise HTTPException(400, "an .mplstyle file is text: send its content as a string")
+            content, left_out = from_mplstyle(content, where="the .mplstyle file")
+        elif isinstance(content, str):
             try:
                 content = json.loads(content)
             except json.JSONDecodeError as e:
@@ -2861,6 +2970,7 @@ def create_app(state: AppState) -> FastAPI:
         # a style file from a newer LBD imports: what this one can't use is kept, and said (F-701)
         with collect_warnings() as warns:
             cfg.store.import_file(body.name, content, overwrite=body.overwrite)
+        warns = left_out + warns
         state.pages.broadcast("styles_changed")
         out = get_style(body.name)
         return {**out, "warnings": warns + [w for w in out["warnings"] if w not in warns]}
@@ -2871,7 +2981,7 @@ def create_app(state: AppState) -> FastAPI:
         p = state.check_allowed(path)
         content = read_style_file(p)
         with collect_warnings() as warns:
-            s = from_dict(content, unknown="warn", where=p.name)
+            s = style_file_style(p)                  # an older LBD's: 400 in words
         stem = p.name[: -len(STYLE_SUFFIX)] if p.name.endswith(STYLE_SUFFIX) else p.stem
         # `content`: the file as written, for Import as preset, so settings from a newer LBD are
         # kept (rule 4; the import keeps them, plan 23 F-701), not only what `resolved` holds

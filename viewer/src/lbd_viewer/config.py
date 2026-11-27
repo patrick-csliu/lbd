@@ -549,7 +549,11 @@ class Config:
         if file_style_name:
             if file_style_name in names:
                 return file_style_name
-            if warnings is not None:
+            if warnings is not None and file_style_name in self.store.older_names():
+                warnings.append(f"This file asks for the style {file_style_name!r}, which here was made by an older "
+                                f"LBD and is not read (older styles are not converted); {default!r} is used. Make "
+                                "it again on the Styles page.")
+            elif warnings is not None:
                 warnings.append(f"This file asks for the style {file_style_name!r}, which doesn't exist here; "
                                 f"{default!r} is used.")
         return default

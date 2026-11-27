@@ -115,7 +115,7 @@ def test_export(client, data_dir, fmt, magic):
 def test_png_export_has_physical_size(client, data_dir, cfg):
     from PIL import Image
 
-    cfg.save_preset("tiny", {"figure": {"width_mm": 50.8, "height_mm": 25.4, "dpi": 100}})
+    cfg.save_preset("tiny", {"rcparams": {"figure.figsize": [2, 1], "savefig.dpi": 100}})
     r = client.post("/api/export", json={"path": str(data_dir / "curve.lbd"), "format": "png", "preset": "tiny"})
     img = Image.open(io.BytesIO(r.content))
     assert img.size == (200, 100)  # 2 in x 1 in at 100 dpi: no tight-bbox cropping
@@ -123,12 +123,12 @@ def test_png_export_has_physical_size(client, data_dir, cfg):
 
 def test_save_override_into_file(client, data_dir):
     p = data_dir / "curve.lbd"
-    r = client.put("/api/file/plot", json={"path": str(p), "style": {"figure": {"width_mm": 120}},
-                                           "spec": {"values": ["b"]}})
+    wide = {"rcparams": {"figure.figsize": [120 / 25.4, 64 / 25.4]}}
+    r = client.put("/api/file/plot", json={"path": str(p), "style": wide, "spec": {"values": ["b"]}})
     assert r.status_code == 200, r.text
     d = lbd.load(p)
-    assert d.style == {"figure": {"width_mm": 120}}
-    assert d.plot == {"values": ["b"]}
+    assert d.style == {"lbd_style": 4, **wide}                      # stamped with its version (spec §1.5)
+    assert d.plot == {"lbd_view": 2, "values": ["b"]}
     np.testing.assert_allclose(d["a"].data[:3], np.sin(1e7 * np.linspace(0, 1e-6, 50))[:3])
     body = client.post("/api/render", json={"path": str(p)}).json()
     assert body["size_mm"][0] == 120
@@ -136,7 +136,7 @@ def test_save_override_into_file(client, data_dir):
     # null removes an entry, missing keys are left alone
     client.put("/api/file/plot", json={"path": str(p), "style": None}).raise_for_status()
     d = lbd.load(p)
-    assert d.style is None and d.plot == {"values": ["b"]}
+    assert d.style is None and d.plot == {"lbd_view": 2, "values": ["b"]}
 
 
 # ---- styles -------------------------------------------------------------------------------
@@ -145,13 +145,13 @@ def test_save_override_into_file(client, data_dir):
 def test_style_presets_api(client, cfg):
     names = [s["name"] for s in client.get("/api/styles").json()]
     assert names == ["default"]
-    r = client.put("/api/styles/My thesis", json={"preset": {"figure": {"font": {"family": "serif", "size_pt": 9}}}})
+    r = client.put("/api/styles/My thesis", json={"preset": {"rcparams": {"font.family": ["serif"], "font.size": 9}}})
     assert r.status_code == 200, r.text
-    assert r.json()["resolved"]["figure"]["font"]["size_pt"] == 9
-    assert r.json()["resolved"]["figure"]["width_mm"] == 85.0
+    assert r.json()["resolved"]["rcparams"]["font.size"] == 9
+    assert [round(x * 25.4, 6) for x in r.json()["resolved"]["rcparams"]["figure.figsize"]] == [85, 64]
     client.put("/api/settings", json={"default_style": "My thesis"}).raise_for_status()
     assert client.get("/api/state").json()["default_style"] == "My thesis"
-    assert client.put("/api/styles/bad", json={"preset": {"figure": {"font": {"size_pt": -1}}}}).status_code == 400
+    assert client.put("/api/styles/bad", json={"preset": {"rcparams": {"font.size": -1}}}).status_code == 400
     # path traversal in a preset name is refused (400 from the name check, or 404/405 from routing)
     assert client.put("/api/styles/..%2Fevil", json={"preset": {}}).status_code in (400, 404, 405)
     assert not (cfg.dir / "evil.json").exists()
@@ -161,18 +161,19 @@ def test_style_presets_api(client, cfg):
 
 
 def test_style_resolution_order(cfg):
-    cfg.save_preset("p1", {"figure": {"width_mm": 100, "font": {"size_pt": 10}}})
-    cfg.save_preset("p2", {"figure": {"font": {"size_pt": 12}}})
+    cfg.save_preset("p1", {"rcparams": {"font.size": 10, "lines.linewidth": 2}})
+    cfg.save_preset("p2", {"rcparams": {"font.size": 12}})
     cfg.set_default_style("p1")
-    assert cfg.resolve().figure.font.size_pt == 10
+    assert cfg.resolve().rc("font.size") == 10
     # the file's style_name preset beats the app default
-    assert cfg.resolve(preset=cfg.preset_for(None, "p2")).figure.font.size_pt == 12
+    assert cfg.resolve(preset=cfg.preset_for(None, "p2")).rc("font.size") == 12
     # a preset that doesn't exist here falls back to the default
     assert cfg.preset_for(None, "elsewhere") == "p1"
     # the UI choice beats the file's style_name
     assert cfg.preset_for("default", "p2") == "default"
-    s = cfg.resolve(preset="p1", file_style={"figure": {"height_mm": 40}}, ui_override={"figure": {"width_mm": 70}})
-    assert (s.figure.width_mm, s.figure.height_mm, s.figure.font.size_pt) == (70, 40, 10)
+    s = cfg.resolve(preset="p1", file_style={"lbd_style": 4, "rcparams": {"lines.linewidth": 3, "font.size": 9}},
+                    ui_override={"rcparams": {"font.size": 7}})
+    assert (s.rc("lines.linewidth"), s.rc("font.size")) == (3, 7)
 
 
 def test_deep_merge_does_not_mutate():
@@ -257,29 +258,30 @@ def test_sdk_info_bundled(tmp_path, monkeypatch):
 
 
 def test_style_export_import_roundtrip(client, data_dir, tmp_path):
-    client.put("/api/styles/thesis", json={"preset": {"figure": {"width_mm": 140, "font": {"size_pt": 10}}}}) \
+    client.put("/api/styles/thesis", json={"preset": {"rcparams": {"font.size": 12, "lines.linewidth": 1.5}}}) \
         .raise_for_status()
     r = client.get("/api/styles/thesis/export", params={"format": "lbd"})
     assert r.status_code == 200
     assert 'thesis.lbd.json"' in r.headers["content-disposition"]
     full = r.json()
-    assert full["lbd_style"] == 3 and full["figure"]["width_mm"] == 140
-    assert full["figure"]["axes"]["frame"]["linewidth_pt"] == 0.6      # complete, not only the changes
+    assert full["lbd_style"] == 4 and full["rcparams"]["font.size"] == 12
+    assert full["rcparams"]["axes.linewidth"] == 0.6      # complete, not only the changes
     # import it back under a new name
     r = client.post("/api/styles/import", json={"name": "thesis copy", "content": full})
     assert r.status_code == 200, r.text
-    assert r.json()["resolved"]["figure"]["font"]["size_pt"] == 10
+    assert r.json()["resolved"]["rcparams"]["lines.linewidth"] == 1.5
     # refuses to overwrite silently, and refuses bad files
     assert client.post("/api/styles/import", json={"name": "thesis", "content": full}).status_code == 400
     assert client.post("/api/styles/import", json={"name": "x", "content": "{not json"}).status_code == 400
     # a value this version can't take (a newer LBD's?) is left out with a warning and kept (F-701)
-    r = client.post("/api/styles/import", json={"name": "x", "content": {"figure": {"dpi": -5}}})
-    assert r.status_code == 200 and any("figure.dpi" in w for w in r.json()["warnings"])
-    assert r.json()["kept"] == {"figure": {"dpi": -5}} and r.json()["resolved"]["figure"]["dpi"] == 600
+    r = client.post("/api/styles/import", json={"name": "x", "content": {"lbd_style": 4, "lbd": {"legend": {"max_entries": -5}}}})
+    assert r.status_code == 200 and any("lbd.legend.max_entries" in w for w in r.json()["warnings"])
+    assert r.json()["kept"] == {"lbd": {"legend": {"max_entries": -5}}}
+    assert r.json()["resolved"]["lbd"]["legend"]["max_entries"] == 6
 
 
 def test_style_export_mplstyle(client):
-    client.put("/api/styles/talk", json={"preset": {"figure": {"font": {"size_pt": 14}}}}).raise_for_status()
+    client.put("/api/styles/talk", json={"preset": {"rcparams": {"font.size": 14}}}).raise_for_status()
     r = client.get("/api/styles/talk/export", params={"format": "mpl"})
     assert r.status_code == 200 and 'talk.mplstyle"' in r.headers["content-disposition"]
     assert "font.size: 14" in r.text and "axes.prop_cycle: cycler('color'" in r.text
@@ -288,14 +290,14 @@ def test_style_export_mplstyle(client):
 def test_style_file_in_folder_listing_and_preview(client, data_dir):
     from lbd.plot.style import from_dict
 
-    s = from_dict({"figure": {"width_mm": 120, "height_mm": 50}})
+    s = from_dict({"rcparams": {"figure.figsize": [120 / 25.4, 50 / 25.4]}})
     s.name = "wide"
     s.save(data_dir / "wide.lbd.json")
     listing = client.get("/api/list", params={"path": str(data_dir)}).json()
     types = {f["name"]: f["type"] for f in listing["files"]}
     assert types["wide.lbd.json"] == "style" and types["curve.lbd"] == "lbd"
     info = client.get("/api/stylefile", params={"path": str(data_dir / "wide.lbd.json")}).json()
-    assert info["name"] == "wide" and info["resolved"]["figure"]["width_mm"] == 120
+    assert info["name"] == "wide" and round(info["resolved"]["rcparams"]["figure.figsize"][0] * 25.4, 6) == 120
     body = client.post("/api/render", json={"path": str(data_dir / "curve.lbd"),
                                             "style_file": str(data_dir / "wide.lbd.json")}).json()
     assert body["size_mm"] == [120, 50] and body["preset"] == "wide.lbd.json"

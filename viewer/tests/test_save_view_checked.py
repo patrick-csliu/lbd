@@ -56,12 +56,29 @@ def test_a_style_setting_from_a_newer_lbd_is_kept_by_save_view(client, data_dir)
 
     p = two_values(data_dir)
     with h5py.File(p, "r+") as f:                       # as a newer LBD could write it
-        f["plot"].attrs["style"] = json.dumps({"figure": {"width_mm": 90}, "future_section": {"a": 1}})
-    page_style = {"figure": {"width_mm": 90}, "future_section": {"a": 1}}   # the page sends the style as shown
-    r = client.put("/api/file/plot", json={"path": str(p), "spec": {"kind": "curve", "values": ["a"], "title": "New"},
+        f["plot"].attrs["style"] = json.dumps({"lbd_style": 4, "rcparams": {"font.size": 9}, "future_section": {"a": 1}})
+    page_style = {"lbd_style": 4, "rcparams": {"font.size": 9}, "future_section": {"a": 1}}   # the style as shown
+    r = client.put("/api/file/plot", json={"path": str(p), "spec": {"kind": "curve", "values": ["a"], "axes": {"title": "New"}},
                                            "style": page_style})
     assert r.status_code == 200, r.json()
     with h5py.File(p, "r") as f:
         style = json.loads(f["plot"].attrs["style"])
         spec = json.loads(f["plot"].attrs["spec"])
-    assert style["future_section"] == {"a": 1} and spec["title"] == "New"
+    assert style["future_section"] == {"a": 1} and spec["axes"]["title"] == "New"
+
+
+def test_an_older_style_of_the_file_is_not_read_by_save_view(client, data_dir):
+    """Plan 28a, D3: the file's own style of an older LBD isn't read (the summary leaves it out and
+    says so); Save view draws without it and saves."""
+    import h5py
+    import json
+
+    p = two_values(data_dir)
+    with h5py.File(p, "r+") as f:
+        f["plot"].attrs["style"] = json.dumps({"figure": {"width_mm": 90}})
+    info = client.get("/api/file", params={"path": str(p)}).json()
+    assert info["style"] is None and "older LBD" in info["style_older"]
+    body = client.post("/api/render", json={"path": str(p)}).json()
+    assert any("older LBD" in w for w in body["warnings"]) and body["size_mm"] == [85, 64]
+    r = client.put("/api/file/plot", json={"path": str(p), "spec": {"kind": "curve", "values": ["a"]}})
+    assert r.status_code == 200, r.json()

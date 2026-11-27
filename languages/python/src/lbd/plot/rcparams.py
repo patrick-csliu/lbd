@@ -514,7 +514,7 @@ def from_mplstyle(text: str) -> Tuple[Dict[str, Any], List[str]]:
             val = val[1:-1]
         why = rcparam_problem(key)
         if why:
-            problems.append(f"line {n}: {why}")
+            problems.append(f"line {n}: rcparams.{key}: {why}")      # named: the reason alone doesn't say which
             continue
         if key == "axes.prop_cycle":
             why = cycler_problem(val)

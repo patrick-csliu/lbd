@@ -8,14 +8,14 @@ from test_style_users import saved_with, wait_listed
 
 def test_renaming_the_default_keeps_it_the_default(client):
     """F-703: renaming the default made `default` the default style."""
-    client.put("/api/styles/paper", json={"preset": {"figure": {"width_mm": 90}}}).raise_for_status()
+    client.put("/api/styles/paper", json={"preset": {"rcparams": {"font.size": 9.0}}}).raise_for_status()
     client.put("/api/settings", json={"default_style": "paper"}).raise_for_status()
     r = client.post("/api/styles/paper/rename", json={"name": "paper2"})
     assert r.status_code == 200, r.text
     styles = {s["name"]: s for s in r.json()}
     assert "paper" not in styles and styles["paper2"]["default"]
     s = client.get("/api/styles/paper2").json()
-    assert s["renamed_from"] == ["paper"] and s["resolved"]["figure"]["width_mm"] == 90
+    assert s["renamed_from"] == ["paper"] and s["resolved"]["rcparams"]["font.size"] == 9.0
 
 
 def test_rename_refusals(client):
@@ -42,7 +42,7 @@ def test_a_name_with_a_slash_is_refused_with_the_rule(client):
 
 def test_files_saved_with_an_old_name_are_listed_and_updated_to_the_new(client, data_dir):
     """F-707: after Rename, Files using it… of the new name lists the files saved with the old one."""
-    client.put("/api/styles/talk", json={"preset": {"figure": {"width_mm": 160}}}).raise_for_status()
+    client.put("/api/styles/talk", json={"preset": {"rcparams": {"font.size": 16.0}}}).raise_for_status()
     a = data_dir / "curve.lbd"
     saved_with(client, a, "talk")
     wait_listed(client, "talk", 1)
@@ -56,10 +56,10 @@ def test_files_saved_with_an_old_name_are_listed_and_updated_to_the_new(client, 
 
 def test_a_new_preset_never_replaces_one_made_meanwhile(client):
     """F-708: + New / Duplicate save with new=true; another tab made the name since: 409, nothing replaced."""
-    client.put("/api/styles/other", json={"preset": {"figure": {"width_mm": 99}}}).raise_for_status()
-    r = client.put("/api/styles/other", json={"preset": {"figure": {"width_mm": 55}}, "new": True})
+    client.put("/api/styles/other", json={"preset": {"rcparams": {"font.size": 9.9}}}).raise_for_status()
+    r = client.put("/api/styles/other", json={"preset": {"rcparams": {"font.size": 5.5}}, "new": True})
     assert r.status_code == 409 and "already exists" in r.json()["detail"]
-    assert client.get("/api/styles/other").json()["resolved"]["figure"]["width_mm"] == 99
+    assert client.get("/api/styles/other").json()["resolved"]["rcparams"]["font.size"] == 9.9
     assert client.put("/api/styles/fresh", json={"preset": {}, "new": True}).status_code == 200
 
 
@@ -68,11 +68,11 @@ def test_two_saves_from_one_copy_one_wins(client):
     exactly one is saved, the others answer 409."""
     from concurrent.futures import ThreadPoolExecutor
 
-    client.put("/api/styles/paper", json={"preset": {"figure": {"width_mm": 90}}}).raise_for_status()
+    client.put("/api/styles/paper", json={"preset": {"rcparams": {"font.size": 9.0}}}).raise_for_status()
     v = client.get("/api/styles/paper").json()["version"]
 
     def put(w):
-        return client.put("/api/styles/paper", json={"preset": {"figure": {"width_mm": w}}, "if_version": v}).status_code
+        return client.put("/api/styles/paper", json={"preset": {"rcparams": {"font.size": w / 10}}, "if_version": v}).status_code
 
     for _ in range(5):
         with ThreadPoolExecutor(4) as pool:
