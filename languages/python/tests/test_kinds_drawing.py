@@ -265,3 +265,19 @@ def test_cells_on_a_heat_map_on_a_grid_is_refused():
     with pytest.warns(RenderWarning, match="saved view: lbd.heatmap.cells .* left out"):
         out = render.resolve_spec(d, {})
     assert render.own_choices(out, "heatmap") == {}
+
+
+@pytest.mark.parametrize("kind, data, spec", [
+    ("heatmap", matrix_on_hz, {"values": "s"}),
+    ("matrix", matrix_on_hz, {"values": "s"}),
+    ("bars", two_states, {"values": "v", "x": "state"}),
+    ("scatter", iq_points, {"values": "x", "x": "f"}),
+])
+def test_a_resolved_spec_sent_back_is_taken_slices_and_all(kind, data, spec):
+    """A page may send the resolved spec back as it got it: its answers (`slices` among them) are
+    left out, not refused as unknown settings."""
+    d = data()
+    resolved = render.resolve_spec(d, {"kind": kind, **spec}, warn_unused=False)
+    assert "slices" in resolved
+    again = render.resolve_spec(d, resolved, warn_unused=False)
+    assert again["slices"] == resolved["slices"] and again["index"] == resolved["index"]

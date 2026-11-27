@@ -60,8 +60,9 @@ SPEC_KEYS = views.VIEW_KEYS
 # out when a spec comes back. `levels`: a variable sweep's levels drawn as a map; `real_axes`: the
 # axes and values of a variable sweep's curves (16.41), see `for_kind`; `style_grid`: whether the
 # style draws a grid (LBD Viewer: where the Grid tick starts, 16.32); `shown`: each axis' unit and
-# prefix as drawn (shown_axes).
-ANSWER_KEYS = frozenset({"levels", "real_axes", "style_grid", "shown", "drawn_curves", "frame", "along", "legend_box"})
+# prefix as drawn (shown_axes); `slices`: the sliders' positions as worked out from `index`.
+ANSWER_KEYS = frozenset({"levels", "real_axes", "style_grid", "shown", "drawn_curves", "frame", "along", "legend_box",
+                         "slices"})
 # The dict groups of a view: a group given with a call (lp.plot's keywords) goes over the saved
 # view's property by property (`kwargs` and `lbd` one call / plot type deeper)
 DICT_GROUPS = ("axes", "right_axes", "mappable", "kwargs", "lbd")
