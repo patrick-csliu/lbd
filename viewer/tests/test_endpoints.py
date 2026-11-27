@@ -409,6 +409,34 @@ def test_import_variants(client):
     assert r.status_code == 400 and "older LBD" in r.json()["detail"]
 
 
+HAND_WRITTEN = 'If it was written by hand for this LBD, add "lbd_style": 4 to it'
+
+
+def test_a_style_file_without_its_version_says_what_to_do_when_imported(client):
+    """A style file without lbd_style is taken as an older LBD's (not read); the refusal also says
+    to add "lbd_style": 4 if it was written by hand for this LBD (plan 28a)."""
+    r = client.post("/api/styles/import", json={"name": "hand", "content": {"rcparams": {"font.size": 9}}})
+    assert r.status_code == 400 and "older LBD" in r.json()["detail"] and HAND_WRITTEN in r.json()["detail"]
+    r = client.post("/api/styles/import", json={"name": "old", "content": {"lbd_style": 3, "figure": {}}})
+    assert r.status_code == 400 and "style version 3" in r.json()["detail"] and HAND_WRITTEN not in r.json()["detail"]
+
+
+def test_a_style_file_without_its_version_says_what_to_do_when_previewed(client, data_dir):
+    p = data_dir / "hand.lbd.json"
+    p.write_text(json.dumps({"rcparams": {"font.size": 9}}))
+    r = client.get("/api/stylefile", params={"path": str(p)})
+    assert r.status_code == 400 and "older LBD" in r.json()["detail"] and HAND_WRITTEN in r.json()["detail"]
+
+
+def test_a_style_file_without_its_version_says_what_to_do_when_drawn_with(client, data_dir):
+    p = data_dir / "hand.lbd.json"
+    p.write_text(json.dumps({"rcparams": {"font.size": 9}}))
+    r = client.post("/api/render", json={"path": str(data_dir / "curve.lbd"), "style_file": str(p)})
+    assert r.status_code == 400 and "older LBD" in r.json()["detail"] and HAND_WRITTEN in r.json()["detail"]
+    p.write_text(json.dumps({"lbd_style": 4, "rcparams": {"font.size": 9}}))       # as the hint says: drawn
+    assert client.post("/api/render", json={"path": str(data_dir / "curve.lbd"), "style_file": str(p)}).status_code == 200
+
+
 def test_mplstyle_import_and_export(client):
     """An .mplstyle file imports as a preset's rcParams, the lines that can't be used said by name;
     a preset exports as .mplstyle (plan 28a §3)."""

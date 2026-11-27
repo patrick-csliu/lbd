@@ -870,13 +870,30 @@ def _readable_own_style(own: Any, p: Path) -> Any:
     return own
 
 
+HAND_WRITTEN_HINT = ("If it was written by hand for this LBD, add \"lbd_style\": 4 to it; a style an older LBD made "
+                     "isn't read")
+
+
+def older_style_file_text(data: Dict[str, Any], where: str) -> str:
+    """Why a style file (imported, previewed, drawn with) isn't read: it is an older LBD's, and
+    when it gives no version at all, what to do if it was written by hand for this LBD. One
+    wording for every place that refuses it."""
+    text = older_style_text(data.get("lbd_style"), where)
+    return f"{text}. {HAND_WRITTEN_HINT}" if "lbd_style" not in data else text
+
+
+def refuse_older_style_file(data: Any, where: str) -> None:
+    """OlderStyleError (400) for a style file of an older LBD, in older_style_file_text's words."""
+    if isinstance(data, dict) and is_older_style(data):
+        raise OlderStyleError(older_style_file_text(data, where))
+
+
 def style_file_style(p: Path) -> Style:
     """The style of a `.lbd.json` file in a folder (previewed or drawn with). A file an older LBD
     made (no `lbd_style` 4) is not read: OlderStyleError (400), in words. Settings a newer LBD wrote
     are left out with a warning."""
     data = read_style_file(p)
-    if is_older_style(data):
-        raise OlderStyleError(older_style_text(data.get("lbd_style"), p.name))
+    refuse_older_style_file(data, p.name)
     return style_from_dict(data, unknown="warn", where=p.name)
 
 
@@ -2967,6 +2984,7 @@ def create_app(state: AppState) -> FastAPI:
                 raise HTTPException(400, f"not a valid style file (JSON): {e}")
         if not isinstance(content, dict):
             raise HTTPException(400, "a style file must contain a JSON object")
+        refuse_older_style_file(content, "the imported style")
         # a style file from a newer LBD imports: what this one can't use is kept, and said (F-701)
         with collect_warnings() as warns:
             cfg.store.import_file(body.name, content, overwrite=body.overwrite)
