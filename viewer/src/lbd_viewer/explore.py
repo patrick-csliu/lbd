@@ -54,9 +54,41 @@ from . import operations as ops_mod
 
 KINDS = tuple(k for k in rnd.kinds.KINDS if k in kinds.interactions())
 # What Explore takes from a file's saved figure view (`/plot` spec), only the first time it opens a
-# file it remembers nothing for (plan 20.2): the data choices. Never the figure's style, labels,
-# annotations, limits or looks. One list, served to the page (/api/state "explore_first_view").
-FIRST_VIEW_KEYS = ("values", "kind", "complex", "x", "y", "series", "index", "all", "color", "x_scale", "y_scale")
+# file it remembers nothing for (plan 20.2): the data choices and the scales, by the view's paths
+# (lbd.plot.view). Never the figure's style, labels, calls, limits or looks. One list, served to
+# the page (/api/state "explore_first_view").
+FIRST_VIEW_KEYS = ("values", "kind", "complex", "x", "y", "series", "index", "all", "color", "axes.xscale",
+                   "axes.yscale")
+# Explore's own plot state (the page's) keeps its keys: `x_scale`, `y_scale`, `right_scale` and
+# `options` (each plot type's own choices, and Explore's looks). lbd.plot reads views (plan 28a):
+# `as_view` turns the state into one. Explore's looks (Display: Show points, Grid, Equal axes) are
+# Explore's own and are drawn here (`_looks_on_axes`).
+EXPLORE_LOOKS = ("points", "grid", "equal")
+_STATE_SCALES = {"x_scale": ("axes", "xscale"), "y_scale": ("axes", "yscale"), "right_scale": ("right_axes", "yscale")}
+
+
+def _own_keys(kind: str) -> Tuple[str, ...]:
+    """The own choices of plot type `kind` (the view's lbd.<kind>), from the plot types' rules."""
+    from lbd.plot import bars, bars3d, groupmap, matrix
+
+    rules = {"bars": bars.OPTIONS, "bars3d": bars3d.OPTIONS, "matrix": matrix.OPTIONS, "heatmap": groupmap.OPTIONS,
+             "histogram": ("bins", "hist_style", "hist_y"), "scatter": ("sides",)}
+    return tuple(rules.get(kind, ()))
+
+
+def as_view(state: Dict[str, Any], kind: Optional[str]) -> Dict[str, Any]:
+    """Explore's plot state as a view of lbd.plot: the scales on the view's paths, the options
+    plot type `kind` knows in `lbd.<kind>` (the others wait for their type: a panel keeps them),
+    Explore's looks left out."""
+    view = {k: v for k, v in state.items() if k not in _STATE_SCALES and k != "options"}
+    for key, (group, prop) in _STATE_SCALES.items():
+        if state.get(key) not in (None, ""):
+            view[group] = {**(view.get(group) or {}), prop: state[key]}
+    options = state.get("options") or {}
+    own = {k: v for k, v in options.items() if kind and k in _own_keys(kind)}
+    if own:
+        view["lbd"] = {**(view.get("lbd") or {}), kind: {**rnd.own_choices(view, kind), **own}}
+    return view
 
 
 def explore_style() -> Style:
@@ -297,6 +329,8 @@ class ExploreSession:
         held = self._summaries()                      # let go once the new plot is set up (20.19)
         with warnings.catch_warnings():               # the same checks run again on the loaded data
             warnings.simplefilter("ignore", rnd.RenderWarning)
+            kind = rnd.resolve_spec(self.header, as_view(spec, None), warn_unused=False)["kind"]
+            spec = as_view(spec, kind)
             resolved = rnd.resolve_spec(self.header, spec, warn_unused=False)
         needed = rnd.needed_values(self.header, resolved)
         loaded = [n for n, v in self.flat_data.values.items() if v.data is not None]
@@ -307,7 +341,7 @@ class ExploreSession:
         self.data = rnd.for_kind(self.flat_data, new["kind"])
         if new["kind"] not in KINDS:
             raise ExploreError(f"Explore can't show {rnd.kinds.KINDS[new['kind']].title} plots yet; use the Figure page")
-        new = self._start_looks(new)
+        self.looks_on = self._start_looks(new["kind"])
         self.spec, self.base_kind = new, new["kind"]
         # A map with more cells (curves with more points) than the memory available holds is shown
         # from its summary, made once (and kept on disk) by reading the file part by part
@@ -603,18 +637,29 @@ class ExploreSession:
         self._notes.append(f"This computer has little free memory ({available / memory.GB:.1f} GB free): {what} "
                            f"shown from a summary. Close other programs and open the file again to see every {each}.")
 
-    def _start_looks(self, spec: Dict[str, Any]) -> Dict[str, Any]:
-        """The look options the settings start this plot type with (18.2): one that is on there
-        and not chosen in this plot is on. One that is off there is left to the plot (Grid: the
-        style; Show points: off), as is one chosen here (a tick in Display)."""
+    def _start_looks(self, kind: str) -> Dict[str, Any]:
+        """Explore's looks of this plot ({points, grid, equal}: true, false, or absent: the plot's):
+        the ones chosen here (a tick in Display), and those the settings start this plot type
+        with (18.2): one that is on there and not chosen in this plot is on. One that is off there
+        is left to the plot (Grid: the style; Show points: off)."""
+        chosen = {k: v for k, v in (self.asked.get("options") or {}).items() if k in EXPLORE_LOOKS and v is not None}
         if self.looks is None:
-            return spec
-        on = [k for k, v in (self.looks().get(spec["kind"]) or {}).items() if v]
-        options = dict(spec.get("options") or {})
-        missing = [k for k in on if options.get(k) is None]
-        if not missing:
-            return spec
-        return {**spec, "options": {**options, **{k: True for k in missing}}}
+            return chosen
+        on = [k for k, v in (self.looks().get(kind) or {}).items() if v]
+        return {**{k: True for k in on if k not in chosen}, **chosen}
+
+    def _looks_on_axes(self) -> None:
+        """Grid and Equal axes (16.32), Explore's looks: Grid (true or false) over the style's grid;
+        Equal axes gives one stored unit the same length on both axes, on linear axes only (its
+        frame: kinds.Interaction.frame)."""
+        ax, looks = self.ax, getattr(self, "looks_on", {})
+        if looks.get("grid") is not None:
+            if looks["grid"]:
+                ax.grid(True, which=matplotlib.rcParams["axes.grid.which"])
+            else:
+                ax.grid(False, which="both")
+        if looks.get("equal") and ax.get_xscale() == ax.get_yscale() == "linear":
+            ax.set_aspect(1.0, adjustable="datalim")
 
     @_locked
     def take_notes(self) -> List[str]:
@@ -658,7 +703,7 @@ class ExploreSession:
         if not self.saved_view:
             d.plot = None
         elif self.view_keys is not None and isinstance(d.plot, dict):
-            d.plot = {k: v for k, v in d.plot.items() if k in self.view_keys}
+            d.plot = rnd.views.without(d.plot, lambda p: p not in self.view_keys and p != "lbd_view")
         return d
 
     def _build(self) -> None:
@@ -885,10 +930,11 @@ class ExploreSession:
         m.series_bar = None
         self.lines = rnd.draw_curves(self.fig, self.ax, m, self.data, self.spec, self.style,
                                      data=[(x[:0], y[:0]) for x, (y, _) in zip(m.xs, m.lines)])
+        self._looks_on_axes()
         # Show points: the lines here are reduced to pixel columns, so their dots come from the
         # stored points instead (_dots): painted into the picture of many curves, or drawn as
         # square markers (dot_artists) on few curves. The legend keeps its dot.
-        self.points = bool((self.spec.get("options") or {}).get("points"))
+        self.points = bool(self.looks_on.get("points"))
         self.dots_note = ""
         self.dot_artists = []
         if self.points:
@@ -1020,7 +1066,7 @@ class ExploreSession:
             span = (whole.lo, whole.hi) if whole is not None and np.isfinite(whole.lo) else None
             if span != getattr(self, "zspan", None):
                 self.settings = settings
-                self.set_spec({k: v for k, v in self.spec.items() if k in rnd.SPEC_KEYS})
+                self.set_spec(dict(self.asked))
                 self.settings = {}                       # every setting again, on the new map
         notes: List[str] = []
         axis = self.spec.get("series") if self.base_kind == "curve" else self.spec.get("y")
@@ -1757,6 +1803,7 @@ class ExploreSession:
             # LBD's ticks (plan 28 item 16): again here, since a new scale or colour norm puts
             # matplotlib's own back
             lbd_ticks.use_lbd_ticks(self.fig.axes)
+            lbd_ticks.use_prefixes(self.fig.axes)     # the unit prefix on the tick labels (28a D1), after them
             self.fig.canvas.draw()                    # (the layout never changes here: 16.37)
             rgba = np.asarray(self.fig.canvas.buffer_rgba())
             t3 = time.perf_counter()

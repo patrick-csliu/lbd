@@ -4,9 +4,10 @@
   changes only when the user chooses **Update preview** (right-click in the Library) or
   **Use as Library picture** in Explore.
 - **Automatic** (rules 2 and 3), for a file without one: a single panel, of the file's saved
-  figure view (/plot) when it has one, else of the first value that isn't a single number (the
+  figure view (/plot) when it has one (a view of an older LBD is not read: spec §1.5), else of the
+  first value that isn't a single number (the
   plot type by its number of axes). Of a saved view a preview takes only what Explore takes
-  (FIRST_VIEW_KEYS, the data choices): never its title, annotations or a plot type's options
+  (FIRST_VIEW_KEYS, the data choices and scales): never its title, calls, looks or a plot type's own choices
   (F-1001, F-1300). The same holds for a chosen picture. A file of single numbers only has no picture and says why.
   **Chosen** (rule 4): the user pressed "Use as Library picture" in Explore; the panels as shown
   are drawn once and only the picture is kept (catalog.py), never how it was made. Only a chosen
@@ -138,7 +139,7 @@ def draw(path: Path, panels: Sequence[Panel], grid: Tuple[int, int], style: Styl
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore", RenderWarning)
                 # of the saved view only the data choices, as Explore takes them (F-1001, F-1300):
-                # a preview never draws the view's title, annotations or a plot type's options
+                # a preview never draws the view's title, calls, looks or a plot type's own choices
                 s = ExploreSession(Path(path), version, dict(panel.get("spec") or {}), style,
                                    x1 - x0, y1 - y0, PREVIEW_DPR, saved_view=saved_view, summarise=False,
                                    bare=True, view_keys=FIRST_VIEW_KEYS)

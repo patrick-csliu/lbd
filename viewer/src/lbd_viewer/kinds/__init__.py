@@ -54,9 +54,9 @@ class Interaction:
         raise NotImplementedError
 
     def equal(self) -> bool:
-        """Equal axes asked for (`options.equal`, 16.32) and both scales linear."""
+        """Equal axes asked for (Explore's look `equal`, 16.32) and both scales linear."""
         ax = self.s.ax
-        return bool((self.s.spec.get("options") or {}).get("equal")) and ax.get_xscale() == ax.get_yscale() == "linear"
+        return bool(getattr(self.s, "looks_on", {}).get("equal")) and ax.get_xscale() == ax.get_yscale() == "linear"
 
     def frame(self, xlim: Tuple[float, float], ylim: Tuple[float, float]) -> None:
         """Show this view on the axes. Equal axes: one stored unit is as long both ways, by

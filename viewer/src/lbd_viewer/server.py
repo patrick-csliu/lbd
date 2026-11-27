@@ -2629,8 +2629,9 @@ def create_app(state: AppState) -> FastAPI:
 
     @app.post("/api/check/annotations")
     def check_annotations_body(body: Dict[str, Any] = Body(...)):
-        """`annotations` checked as Apply would use them: 400 with `problems` [{path, message}]."""
-        rnd.check_annotations(body.get("annotations"))
+        """A view's `calls` (sent as `annotations`) checked as Apply would use them: 400 with
+        `problems` [{path, message}]."""
+        rnd.check_calls(body.get("annotations"))
         return {"ok": True}
 
     def _saved_style_name(p: Path) -> Optional[str]:
@@ -2661,7 +2662,6 @@ def create_app(state: AppState) -> FastAPI:
         with another preset than this one or its old names (the page's list may be outdated:
         re-saved on the Figure page since, plan 23 decision 11)."""
         from lbd.io import _apply_plot, _check_editable, _plot_changes
-        from lbd.plot.api import restyle_problem
 
         if name not in cfg.style_names():
             raise HTTPException(404, f"no style named {name!r}")
@@ -2687,10 +2687,6 @@ def create_app(state: AppState) -> FastAPI:
                     skipped.append({"path": str(p), "reason": f"saved with {saved_as!r} since, not {name!r}: open it on "
                                     "the Figure page to change its style" if saved_as else
                                     f"saved with no preset, not {name!r}: open it on the Figure page to change its style"})
-                    continue
-                moved = restyle_problem(p, cfg.resolve(preset=name))      # its calls would move (plan 26, F-1700)
-                if moved:
-                    skipped.append({"path": str(p), "reason": moved})
                     continue
 
                 def change(f) -> None:

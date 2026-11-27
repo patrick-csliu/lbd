@@ -256,11 +256,13 @@ class Scatter(Interaction):
 
     def setup(self) -> None:
         s = self.s
-        spec = {**s.spec, "options": {**(s.spec.get("options") or {}), "sides": False}}    # (here: the strips)
+        own = rnd.own_choices(s.spec)
+        spec = {**s.spec, "lbd": {**own, "scatter": {**rnd.own_choices(s.spec, "scatter"), "sides": False}}}  # (here: the strips)
         if self._points() > sc.DENSITY_ABOVE or self._big():
             self.image, self.bar = sc.draw_scatter(s.fig, s.ax, s.model, s.data, spec, s.style, image=np.zeros((2, 2, 4)))
         else:
             sc.draw_scatter(s.fig, s.ax, s.model, s.data, spec, s.style)
+        s._looks_on_axes()                               # Explore's Grid
         s.ax.set_aspect("auto")                          # equal axes: `frame` widens the view itself
 
     def lay_out(self) -> None:

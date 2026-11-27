@@ -76,7 +76,7 @@ class Bars(ShapeOps):
         unit = str(s.ops_result.grid.value.unit) if reading._operated(s) else str(b.bar_units[k, g])
         items.append({"role": "z", "name": b.columns[k], "label": str(b.bar_labels[k, g]), "unit": unit,
                       "value": reading._num(b.raw[k, g])})
-        errors = bars.errors_of(s.spec.get("options"))
+        errors = bars.errors_of(rnd.own_choices(s.spec, "bars"))
         if m.errors is not None and errors and b.spread_raw is not None:      # the error bar's size (19.11)
             items.append({"role": "spread", "name": f"{b.columns[k]}_{errors}", "label": bars.error_title(errors),
                           "unit": str(b.bar_units[k, g]), "value": reading._num(b.spread_raw[k, g])})
@@ -138,10 +138,10 @@ class Bars(ShapeOps):
         xa = s.data.axes[s.spec["x"]]
         comments = [c for c in (elements_comment(s.spec["x"], xa),) if c]
         if s.spec.get("all"):                            # one bar stands for many numbers (16.48)
-            stat = bars.STATS[(s.spec.get("options") or {}).get("stat", "mean")][0].lower()
+            stat = bars.STATS[rnd.own_choices(s.spec, "bars").get("stat", "mean")][0].lower()
             whole = ", ".join(s.data.axes[a].label or a for a in s.spec["all"])
             comments.append(f"Each bar: the {stat} of all {whole} (empty points left out)")
-            errors = bars.errors_of(s.spec.get("options"))
+            errors = bars.errors_of(rnd.own_choices(s.spec, "bars"))
             if m.errors is not None and errors:
                 comments.append(f"Error bars: one {bars.ERRORS[errors][0]} of each bar's numbers, up and down "
                                 f"(columns ending _{errors})")
@@ -158,7 +158,7 @@ class Bars(ShapeOps):
 
     def _spread_columns(self, m) -> List[Tuple[Column, Rows]]:
         """The error bars' standard deviations, a column per bar of a group (19.11), stored units."""
-        b, errors = m.bars, bars.errors_of(self.s.spec.get("options"))
+        b, errors = m.bars, bars.errors_of(rnd.own_choices(self.s.spec, "bars"))
         if m.errors is None or not errors or b.spread_raw is None:
             return []
         return [(Column(f"{b.columns[k]}_{errors}", f"{bars.error_title(errors)} of {b.bar_labels[k, 0]}", str(b.bar_units[k, 0])),

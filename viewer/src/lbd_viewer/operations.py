@@ -525,7 +525,7 @@ def model_of(s, base: Grid, g: Grid) -> Tuple[Any, Shown]:
                          xf=xf, yf=tf, zf=vf, norm=Normalize(), cmap=getattr(m, "cmap", "viridis"),
                          x_label=xlabel, y_label=tlabel,
                          z_label=vlabel, x_scale="linear" if x_changed else m.x_scale,
-                         y_scale="linear" if t_changed else m.y_scale, auto_axes=[])
+                         y_scale="linear" if t_changed else m.y_scale)
         return model, Shown(vf, vu, x_changed, t_changed)
     if x_changed:
         xf, _, xlabel = shown(np.asarray(g.x), g.xq, fmt)
@@ -545,7 +545,7 @@ def model_of(s, base: Grid, g: Grid) -> Tuple[Any, Shown]:
     model = CurveModel(xs=xs, lines=[(g.a[k] * vf, labels[k]) for k in range(n)],
                        colors=m.colors if same else None, xf=xf, yf=vf, x_label=xlabel,
                        y_label=vlabel, x_scale="linear" if x_changed else m.x_scale,
-                       y_scale="linear", ylim=None, series_bar=None, auto_axes=[])
+                       y_scale="linear", ylim=None, series_bar=None)
     return model, Shown(vf, vu, x_changed, t_changed)
 
 

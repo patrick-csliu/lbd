@@ -64,7 +64,8 @@ _names: "OrderedDict[str, Any]" = OrderedDict()   # what equations can use, per 
 def key_of(s: Any, settings: Dict[str, Any]) -> str:
     """What the counts depend on: path, version, which numbers, the bins, what is done to them."""
     spec = {k: s.spec.get(k) for k in SPEC_NUMBERS}
-    return json.dumps([str(Path(s.path).resolve()), s.version, spec, s.spec["options"]["bins"], changes(settings)],
+    return json.dumps([str(Path(s.path).resolve()), s.version, spec, rnd.own_choices(s.spec, "histogram")["bins"],
+                       changes(settings)],
                       sort_keys=True, default=str)
 
 
@@ -278,7 +279,7 @@ def _two_passes(job: Job, blocks: Callable[[], Iterator[Tuple[int, np.ndarray]]]
             return None
         span.add(numbers)
         job.done += numbers.size
-    edges = span.edges(spec["options"]["bins"])
+    edges = span.edges(rnd.own_choices(spec, "histogram")["bins"])
     counts = [np.zeros(edges.size - 1, dtype=np.int64) for _ in hist.series_of(d, spec)]
     job.partial = hist.Counted(edges, counts, span.left_out, job.shown, job.ops)
     for k, numbers in blocks():
@@ -370,7 +371,7 @@ def _which_numbers(s: Any, m: hist.HistModel) -> str:
         parts.append(f"{sl['label'] or sl['axis']} at step {sl['index']}")
     if s.spec["color"] != "none":
         parts.append(f"a column per step of {s.data.axes[s.spec['color']].label or s.spec['color']}")
-    bins = s.spec["options"]["bins"]
+    bins = rnd.own_choices(s.spec, "histogram")["bins"]
     parts.append(f"{m.edges.size - 1} bins" + (" (auto)" if bins == "auto" else ""))
     if m.left_out:
         parts.append(f"{m.left_out} numbers not finite: not counted")
