@@ -156,6 +156,12 @@ tab's dot in Explore says the same (green, amber, red):
 | **no sign lately** | measured elsewhere, but no sign came for about ten minutes (longer with slow steps): it stopped, or the sync is paused. **Recover a copy…** makes `name (recovered).lbd` and leaves the file as it is |
 | **stopped before finishing** | its measurement ended without finishing it (a crash, a script that didn't close it); its line says how many points it wrote. **Recover** makes it `name.lbd` (or `name (2).lbd`) with everything it holds |
 
+A file being written into which *nothing was measured yet* (its measurement started, but no point
+came) says so, in LBD's words, instead of a state: while its measurement runs on this computer,
+it shows once the first point is written; otherwise its box says that there is nothing to
+recover (it stopped before its first point, or the computer measuring it hasn't written one yet)
+and that the file can be deleted.
+
 See also [Several computers](../getting-started/several-computers.md).
 
 ## Files that change

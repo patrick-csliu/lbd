@@ -1673,8 +1673,11 @@ class LibraryIndex:
         st = p.stat()
         with self._lock:
             r = self._connect().execute("SELECT version, summary, root FROM files WHERE path = ?", (str(p),)).fetchone()
-        if r and r[0] == _version(st, p) and r[1]:
-            return {**json.loads(r[1]), "writing": writing_status(str(p))}   # the status now, not when read
+        known = json.loads(r[1]) if r and r[0] == _version(st, p) and r[1] else None
+        # a file being written with nothing measured yet is said by its state now (it may have
+        # stopped since it was read: refused then), so it is read again
+        if known is not None and not known.get("nothing_measured"):
+            return {**known, "writing": writing_status(str(p))}   # the status now, not when read
         summary = self._summary(p)                 # raises: the page shows why
         self._reread(row_from_summary(p, r[2] if r else self._root_of(p), st, summary))
         return summary

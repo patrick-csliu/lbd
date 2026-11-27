@@ -904,15 +904,49 @@ def reader_checks(p: Path, d: "lbd.Dataset") -> None:
         lbd.load(p, values=names)
 
 
+def nothing_measured(p: Path, d: "lbd.Dataset") -> None:
+    """A file being written into which nothing was measured yet (a growing axis without a point):
+    said in the reader's words, "nothing was measured yet" (as lbd.recover says it), with what its
+    measurement's state means (plan 28, item 24). While it is measured on this computer, a
+    warning: it shows once its first point is written. Else refused (LBDError): there is nothing
+    to show, and once it stopped nothing to recover."""
+    if not scan.is_writing(p.name):
+        return
+    empty = [a.name for a in d.axes.values() if a.group is None and np.asarray(a.data).size == 0]
+    if not empty:
+        return
+    said = f"{p.name}: nothing was measured yet ({', '.join(repr(a) for a in empty)} has no points)"
+    try:
+        state = live.shared().status(str(p))["state"]
+    except OSError:                                # gone meanwhile: finished or removed
+        state = "gone"
+    if state == "measuring":
+        lbd.io._warn(f"{said}; it shows once its measurement writes its first point")
+    elif state == "stopped":
+        raise lbd.LBDError(f"{said}, and its measurement stopped before its first point, so there is nothing to show "
+                           "or recover. The file can be deleted")
+    else:
+        # no measurement on this computer writes it, and a heartbeat comes only with the first
+        # point: it stopped, or it is measured on another computer that hasn't written one yet
+        raise lbd.LBDError(f"{said}, and no measurement on this computer is writing it: it stopped before its first "
+                           "point, or it is measured on another computer and its first point hasn't come yet. If it "
+                           "stopped, there is nothing to recover and the file can be deleted")
+
+
 def read_summary(p: Path) -> Dict[str, Any]:
     """A file's summary as the pages show it (/api/file, the Library's index, which keeps it),
     with `warnings`: what LBD's reader said reading the file, in its words, also what it says only
-    when a value is read (reader_checks). Raises the reading error."""
+    when a value is read (reader_checks). Raises the reading error, and for a file being written
+    that stopped before anything was measured, the reader's words (nothing_measured);
+    `nothing_measured` marks one that is measured but has no point yet (its state may change
+    without the file changing)."""
     with collect_warnings() as said:
         d = lbd.info(p)
+        nothing_measured(p, d)
         summary = file_summary(d)
         reader_checks(p, d)
-    return {**summary, "warnings": said}
+    empty = scan.is_writing(p.name) and any(a.group is None and np.asarray(a.data).size == 0 for a in d.axes.values())
+    return {**summary, "warnings": said, **({"nothing_measured": True} if empty else {})}
 
 
 RENDER_LIMIT = 60.0     # seconds a Figure-page picture or export may take to draw (plan 23, decision 7)
@@ -2117,7 +2151,9 @@ def create_app(state: AppState) -> FastAPI:
                                looks=lambda: cfg.settings()["explore"]["looks"],
                                point_px=lambda: POINT_SIZES[cfg.settings()["explore"]["point_size"]],
                                view_keys=FIRST_VIEW_KEYS)
-            reader_checks(p, lbd.info(p))              # the reader's warnings on values not drawn yet (item 22)
+            header = lbd.info(p)
+            nothing_measured(p, header)                # nothing measured yet: said (refused once stopped, item 24)
+            reader_checks(p, header)                   # the reader's warnings on values not drawn yet (item 22)
         state.explore.add(s)
         return {"session": s.id, "spec": {**s.spec, "style_grid": s.style.figure.axes.grid.visible}, "kind": s.kind, "cells": getattr(s.model, "cells", None), "preset": preset,
                 "full": [list(s.full[0]), list(s.full[1])], "data_labels": s.data_labels(), "warnings": notes + warns + s.take_notes()}

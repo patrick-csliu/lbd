@@ -87,6 +87,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   outside its categories, or a measured mask of the wrong shape, used to be said only when that
   value was drawn; the file's box in the Library and Explore's note now say it, in the reader's
   words, as soon as the file is shown.
+- **Library and Explore: a measurement with nothing measured yet says so.** A `.writing` file
+  whose measurement wrote no point used to be listed as "being written"; it now says "nothing was
+  measured yet", as LBD's reader does, and once no measurement on this computer writes it, that
+  there is nothing to recover and the file can be deleted.
 
 **Mock data** (plan 27)
 

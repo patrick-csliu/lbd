@@ -269,7 +269,6 @@ def mock(tmp_path_factory):
 # oracles' marks: each must still fail, and once fixed the test fails until it leaves this list.
 KNOWN = {
     "Broken/while-measuring/failed save.lbd.rescue": "the viewer neither lists a rescue file nor says how to read it back",
-    "Broken/while-measuring/nothing measured yet.lbd.writing": "the viewer lists it as being written; it doesn't say nothing was measured",
 }
 
 

@@ -1763,7 +1763,9 @@ function WritingBox({ row, onRecovered }: { row: LibraryRow; onRecovered: (path:
         </p>
       )}
       <p className="small muted">
-        {row.writing === "stopped" ? (
+        {/nothing was measured yet/i.test(row.error ?? "") ? (
+          <>Nothing was measured into it before its measurement stopped: there is nothing to recover, and the file can be deleted.</>
+        ) : row.writing === "stopped" ? (
           <>
             Its measurement ended without finishing it. <strong>Recover…</strong> makes it{" "}
             <code>{finishedName(baseName(row.path))}</code> with everything it holds.
@@ -1960,6 +1962,8 @@ function SelectedFile({
 
 /** What a read error means, in plain words (the technical message stays under Details). */
 function plainReadError(e: string): string {
+  // a file being written that stopped before its first point: the reader's words (plan 28, item 24)
+  if (/nothing was measured yet/i.test(e)) return e.replace(/^.*?: nothing/, "Nothing") + ".";
   if (needsRepair(e)) return "A program stopped while changing it, so HDF5 still marks it as open for writing. Its data is most likely intact: Repair puts it right.";
   if (/is open for writing in/i.test(e)) return "Another program has it open for writing; close it there, then look again.";
   if (/truncated|eof|end of file|unable to (synchronously )?open file/i.test(e))
