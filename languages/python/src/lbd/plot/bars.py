@@ -18,8 +18,9 @@ from matplotlib.ticker import NullLocator
 from lbd.io import _warn
 
 from . import render as r
+from . import ticks
 from .kinds import Kind
-from .matrix import CellNumbers, checked_options, number_text, position_labels, usual_length
+from .matrix import CellNumbers, checked_options, number_text, places, usual_length
 from .style import Style
 from .units import axis_label, mathsafe
 
@@ -65,7 +66,8 @@ class BarSet:
 
     groups: List[str]          # along the horizontal axis
     names: List[str]           # bars in a group: [""] for one
-    heights: np.ndarray        # (bars in a group, groups), plot units; NaN: no bar
+    heights: np.ndarray        # (bars in a group, groups), as drawn: the file's numbers (plan 28a, D1),
+                               # the right axis' bars × right_scale; NaN: no bar
     raw: np.ndarray            # stored units
     unit_of: np.ndarray        # the same shape, 0 or 1: which vertical axis each bar uses
     bar_labels: np.ndarray     # the same shape: what each number is
@@ -74,11 +76,13 @@ class BarSet:
     units: List[str]           # the stored units of the left and right axes
     labels: List[str]          # what each axis shows
     shown_units: List[str]     # with their prefix
-    factors: List[float]       # plot units per stored unit, per axis
+    factors: List[float]       # drawn numbers per stored number on each axis: 1 (D1); an operated copy may draw others
     right_scale: float         # drawn height / right axis number (bars of the right axis)
     auto_axes: List[Tuple[str, str]]
-    spread: Optional[np.ndarray] = None    # with All: one standard deviation per bar, plot units as `heights`
+    spread: Optional[np.ndarray] = None    # with All: one standard deviation per bar, drawn as `heights`
     spread_raw: Optional[np.ndarray] = None    # the same in stored units (read-outs, tables)
+    prefixes: List[float] = field(default_factory=lambda: [1.0])   # numbers shown per drawn number, per axis
+    plain_labels: List[str] = field(default_factory=list)  # each axis' automatic label with the stored unit
 
 
 def too_many(count: int, what: str) -> Optional[str]:
@@ -206,7 +210,7 @@ def _parts(numbers: np.ndarray, v, mode: str) -> List[Tuple[str, np.ndarray, str
     return [("", shown, label, unit)]
 
 
-def _rows(d, spec) -> Tuple[List[str], List[_Row]]:
+def _rows(d, spec, style: Style) -> Tuple[List[str], List[_Row]]:
     """The groups, and the bars of each name in a group."""
     mode = spec["complex"]
     values = [d.values[n] for n in spec["values"]]
@@ -221,7 +225,7 @@ def _rows(d, spec) -> Tuple[List[str], List[_Row]]:
                              [p[2] if p else "" for p in found], [p[3] if p else "" for p in found]))
         return [mathsafe(v.label) for v in values], rows
     x, series = spec["x"], spec.get("series")
-    groups = position_labels(d.axes[x])
+    groups, _ = places(d, x, style)
     stat = r.own_choices(spec, "bars").get("stat", "mean")
     ddof = ERRORS[errors_of(r.own_choices(spec, "bars")) or "sd"][1]
     rows = []
@@ -246,7 +250,7 @@ def _rows(d, spec) -> Tuple[List[str], List[_Row]]:
 
 def read_bars(d, spec, style: Style) -> BarSet:
     d = r.flat(d)
-    groups, rows = _rows(d, spec)
+    groups, rows = _rows(d, spec, style)
     raw = np.array([row.numbers for row in rows], dtype=float)
     labels = np.array([row.labels for row in rows], dtype=object)
     units_each = np.array([row.units for row in rows], dtype=object)
@@ -261,41 +265,44 @@ def read_bars(d, spec, style: Style) -> BarSet:
     first = d.values[spec["values"][0]]
     q = r.find_quantity(style, first.name, first.label, spec["complex"] if first.dtype.startswith("complex") else None)
     auto = style.lbd.labels.auto_prefix
-    factors, shown_units, texts, auto_axes = [], [], [], []
-    scale = np.ones_like(raw)                            # drawn height per stored unit, per bar
+    prefixes, shown_units, texts, auto_axes = [], [], [], []
+    scale = np.ones_like(raw)                            # drawn height per stored number, per bar
     many = STATS[r.own_choices(spec, "bars").get("stat", "mean")][0] if spec.get("all") else ""
     for k, unit in enumerate(units):
         mine = unit_of == k
         f, shown = r._unit_scale(raw[mine], unit, q if k == 0 else r.QuantityStyle(), auto)
-        factors.append(f)
+        prefixes.append(f)
         shown_units.append(shown)
         names = list(dict.fromkeys(str(t) for t in labels[mine & (labels != "")]))
         several = f"{many} of values" if many else "Value"
         texts.append(names[0] if len(names) == 1 else ", ".join(names) if k else several if len(units) == 1 else ", ".join(names))
-        scale[mine] = f
         if k == 0 and r._auto_prefix(q, unit, auto):
             auto_axes.append((first.name, shown))
-    heights = raw * scale
     right_scale = 1.0
     if len(units) == 2:                                  # both from zero, the tallest bars equally tall
-        left, right = np.abs(heights[unit_of == 0]), np.abs(heights[unit_of == 1])
+        left, right = np.abs(raw[unit_of == 0]), np.abs(raw[unit_of == 1])
         tops = np.nanmax(left), np.nanmax(right)
         right_scale = float(tops[0] / tops[1]) if tops[0] > 0 and tops[1] > 0 else 1.0
-        scale[unit_of == 1] *= right_scale
-        heights = raw * scale
+        scale[unit_of == 1] = right_scale
+    heights = raw * scale
     spread_raw = (np.array([row.spread for row in rows], dtype=float)
                   if all(row.spread is not None for row in rows) else None)
     spread = spread_raw * scale if spread_raw is not None else None
     names = [row.name for row in rows]
+    fmt = style.lbd.labels.unit_format
     return BarSet(groups=groups, names=names if len(names) > 1 else [""], heights=heights, raw=raw, unit_of=unit_of,
-                  bar_labels=labels, bar_units=units_each, columns=[row.column for row in rows], units=units, labels=texts, shown_units=shown_units, factors=factors, right_scale=right_scale,
-                  auto_axes=auto_axes, spread=spread, spread_raw=spread_raw)
+                  bar_labels=labels, bar_units=units_each, columns=[row.column for row in rows], units=units, labels=texts,
+                  shown_units=shown_units, factors=[1.0] * len(units), right_scale=right_scale, auto_axes=auto_axes,
+                  spread=spread, spread_raw=spread_raw, prefixes=prefixes,
+                  plain_labels=[axis_label(text, unit, fmt) for text, unit in zip(texts, units)])
 
 
 @dataclass
 class BarsModel:
-    """Bars worked out from the data, with where each one is: bar (k, g) has its left side at
-    `left[k, g]`, from `bottom[k, g]` up by `bars.heights[k, g]` (down when negative)."""
+    """Bars worked out from the data, with where each one is: bar (k, g) has its slot from
+    `left[k, g]`, `width` wide, and stands in the middle of it (the gap shared on both sides), from
+    `bottom[k, g]` up by `bars.heights[k, g]` (down when negative). Heights are the file's numbers
+    (plan 28a, D1); `prefix` holds the unit prefix each vertical axis shows (y, right)."""
 
     bars: BarSet
     left: np.ndarray
@@ -303,7 +310,7 @@ class BarsModel:
     bottom: np.ndarray
     x: np.ndarray               # the groups' centres
     y: np.ndarray               # every height
-    z: np.ndarray               # (bars in a group, groups), plot units
+    z: np.ndarray               # (bars in a group, groups), as drawn
     yf: float
     zf: float
     limits: Tuple[Tuple[float, float], Tuple[float, float]]
@@ -314,11 +321,15 @@ class BarsModel:
     numbers: bool
     stacked: bool
     xf: float = 1.0
-    errors: Optional[np.ndarray] = None    # error bars: one standard deviation each way, plot units
+    errors: Optional[np.ndarray] = None    # error bars: one standard deviation each way, as drawn
     lines: Tuple = ()
     artists: Dict[str, Any] = field(default_factory=dict)    # what `draw` made
-    # each axis' unit as shown (x: the groups' positions, no unit), for the Figure page (shown_axes; F-2200)
+    # each axis' unit as shown (x: the groups' places' unit), for the Figure page (shown_axes; F-2200)
     units: Dict[str, str] = field(default_factory=dict)
+    # per vertical axis (y, right): numbers shown per drawn number (the unit prefix, D1), and the
+    # automatic label with the stored unit (shown when a call gives the axis another formatter)
+    prefix: Dict[str, float] = field(default_factory=dict)
+    plain: Dict[str, str] = field(default_factory=dict)
 
 
 def _stacked(heights: np.ndarray) -> np.ndarray:
@@ -372,29 +383,37 @@ def prepare(d, spec, style: Style, **kw) -> BarsModel:
     ylim = _vertical_limits(bars.heights, bottom, q, bars.factors[0], y_scale == "log", numbers, errors)
     xa = d.axes[spec["x"]] if spec.get("x") else None
     named = xa is not None and not r._is_point(d, spec["x"])      # a data point's axis: its value says it
-    x_text = spec.get("x_label") or (xa.label if named else "")
-    x_unit = xa.unit if xa is not None and xa.elements is None else ""
+    x_text = xa.label if named else ""
+    x_unit = places(d, spec["x"], style)[1] if xa is not None else ""      # the groups' texts' unit, with its prefix
+    fmt = style.lbd.labels.unit_format
+    two = len(bars.units) == 2
+    # (x: the groups' places 0, 1, 2 …, drawn and shown as they are)
+    prefix = {"x": 1.0, "y": bars.prefixes[0], **({"right": bars.prefixes[1]} if two else {})}
+    plain = {"y": bars.plain_labels[0], **({"right": bars.plain_labels[1]} if two else {})}
     return BarsModel(
         bars=bars, left=left, width=width, bottom=bottom, x=x, y=np.ravel(bars.heights), z=bars.heights,
         yf=bars.factors[0], zf=bars.factors[0], limits=((-0.5, groups - 0.5), ylim),
-        x_label=axis_label(x_text, x_unit, style.lbd.labels.unit_format) if x_text else "",
-        y_label=axis_label(spec.get("y_label") or bars.labels[0], bars.shown_units[0], style.lbd.labels.unit_format),
-        right_label=(axis_label(bars.labels[1], bars.shown_units[1], style.lbd.labels.unit_format)
-                     if len(bars.units) == 2 else ""),
-        y_scale=y_scale, numbers=numbers, stacked=stacked, errors=errors, units={"x": "", "y": bars.shown_units[0]})
+        x_label=axis_label(x_text, x_unit, fmt) if x_text else "",
+        y_label=axis_label(bars.labels[0], bars.shown_units[0], fmt),
+        right_label=axis_label(bars.labels[1], bars.shown_units[1], fmt) if two else "",
+        y_scale=y_scale, numbers=numbers, stacked=stacked, errors=errors,
+        units={"x": x_unit, "y": bars.shown_units[0], **({"right": bars.shown_units[1]} if two else {})},
+        prefix=prefix, plain=plain)
 
 
 def operated(m: BarsModel, raw: np.ndarray, factor: float, unit: str, label: str, y_label: str, style: Style) -> BarsModel:
     """The same bars with other numbers (`raw` in stored units), for Explore's operations; error bars,
-    of the numbers before, are left out."""
+    of the numbers before, are left out. Drawn in the numbers shown (`factor` per stored number),
+    so without a unit prefix of their own."""
     heights = raw * factor
     bottom = _stacked(heights) if m.stacked else m.bottom
     bars = dataclasses.replace(m.bars, heights=heights, raw=raw, factors=[factor], shown_units=[unit], labels=[label],
-                               bar_labels=np.full(raw.shape, label, dtype=object), spread=None, spread_raw=None)
+                               bar_labels=np.full(raw.shape, label, dtype=object), spread=None, spread_raw=None,
+                               prefixes=[1.0], plain_labels=[])
     ylim = _vertical_limits(heights, bottom, r.QuantityStyle(), factor, False, m.numbers)
     return dataclasses.replace(m, bars=bars, bottom=bottom, y=np.ravel(heights), z=heights, yf=factor, zf=factor,
                                limits=(m.limits[0], ylim), y_label=y_label, errors=None, artists={},
-                               units={**m.units, "y": unit})
+                               units={**m.units, "y": unit}, prefix={}, plain={})
 
 
 def _colours(m: BarsModel, style: Style) -> np.ndarray:
@@ -420,9 +439,10 @@ def _labels(ax, m: BarsModel, style: Style) -> None:
 
 
 def _numbers(ax, m: BarsModel, style: Style) -> Optional[CellNumbers]:
-    """Each bar's number at its end."""
+    """Each bar's number at its end, as its own axis shows it (with that axis' unit prefix)."""
     size = style.font_size
-    stored = m.bars.raw * np.array(m.bars.factors)[m.bars.unit_of]    # the number on its own axis
+    shown = np.array(m.bars.factors) * np.array(m.bars.prefixes)       # numbers shown per stored number
+    stored = m.bars.raw * shown[m.bars.unit_of]
     finite = stored[np.isfinite(stored)]
     largest = float(np.abs(finite).max()) if finite.size else 0.0
     gap = (m.limits[1][1] - m.limits[1][0]) * 0.01
@@ -438,7 +458,8 @@ def _numbers(ax, m: BarsModel, style: Style) -> Optional[CellNumbers]:
 
 
 def draw(fig, ax, m: BarsModel, d, spec, style: Style) -> List[Any]:
-    """Draw a BarsModel: returns one container of bars per name."""
+    """Draw a BarsModel: returns one container of bars per name. Each bar stands in the middle of
+    its slot, under its error bar and its number."""
     cycle = _colours(m, style)
     look = style.kw("bars")
     count = m.z.shape[0]
@@ -446,8 +467,8 @@ def draw(fig, ax, m: BarsModel, d, spec, style: Style) -> List[Any]:
     for k in range(count):
         colours = [style.colors[int(c) % len(style.colors)] for c in cycle[k]]
         name = m.bars.names[k]
-        drawn.append(ax.bar(m.left[k], m.z[k], m.width * (1 - style.lbd.bars.gap), bottom=m.bottom[k], align="edge",
-                            color=colours, label=name or None, **look))
+        drawn.append(ax.bar(m.left[k] + m.width / 2, m.z[k], m.width * (1 - style.lbd.bars.gap), bottom=m.bottom[k],
+                            align="center", color=colours, label=name or None, **look))
     if m.errors is not None:                             # at each bar's end, in the frame's colour
         ok = np.isfinite(m.z) & np.isfinite(m.errors)
         centres, ends = (m.left + m.width / 2)[ok], (m.bottom + m.z)[ok]
@@ -466,21 +487,55 @@ def draw(fig, ax, m: BarsModel, d, spec, style: Style) -> List[Any]:
     ax.set_yscale(m.y_scale)
     ax.set_xlim(*m.limits[0])
     ax.set_ylim(*m.limits[1])
+    if "y" in m.prefix:                                  # the unit prefix on the tick labels (D1)
+        ticks.mark_prefix(ax.yaxis, m.prefix["y"], m.units.get("y", ""), m.plain.get("y"))
     _labels(ax, m, style)
     if m.right_label:
+        # the right axis' numbers: the drawn heights of its bars / right_scale (the file's numbers)
         scale = m.bars.right_scale
         right = ax.secondary_yaxis("right", functions=(lambda v: v / scale, lambda n: n * scale))
         colour = style.colors[int(cycle[m.bars.unit_of == 1][0]) % len(style.colors)]
         right.set_ylabel(m.right_label, color=colour)
         right.tick_params(colors=colour)
+        if "right" in m.prefix:
+            ticks.mark_prefix(right.yaxis, m.prefix["right"], m.units.get("right", ""), m.plain.get("right"))
         m.artists["right"] = right
     if m.numbers:
         m.artists["numbers"] = _numbers(ax, m, style)
-    handles, _ = ax.get_legend_handles_labels()
-    if style.lbd.legend.shown_for(len(handles)):      # above the bars: they fill the plot
-        ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.0), ncols=min(len(handles), 4), frameon=False)
+    legend(fig, ax, m, style, say=False)
     return drawn
 
 
+LEGEND_PLACE_WHY = "bars fill the plot, so their legend goes above them"
+
+
+def legend(fig, ax, m: BarsModel, style: Style, say: bool = True) -> None:
+    """The bars' legend, above them (they fill the plot), from every labelled artist: the bars and a
+    view's calls with a label (made after the calls, plan 28a §5 step 6). The style's legend
+    settings are used, but for its place: with `say`, a note when the style gives one."""
+    old = ax.get_legend()
+    if old is not None:
+        old.remove()
+    handles, labels = ax.get_legend_handles_labels()
+    if not style.lbd.legend.shown_for(len(handles)):
+        return
+    kw = style.kw("legend")
+    placed = [f"kwargs.legend.{k}" for k in ("loc", "bbox_to_anchor") if k in kw]
+    if style.rc("legend.loc") != "best":
+        placed.insert(0, "rcparams legend.loc")
+    if placed and say:
+        _warn(f"{' and '.join(placed)} {'is' if len(placed) == 1 else 'are'} not used for Bars: {LEGEND_PLACE_WHY}",
+              r.RenderWarning)
+    kw = {k: v for k, v in kw.items() if k not in ("loc", "bbox_to_anchor")}
+    kw.setdefault("ncols", min(len(handles), 4))
+    ax.legend(handles, labels, loc="lower center", bbox_to_anchor=(0.5, 1.0), **kw)
+
+
+# What a bar chart's drawing sets itself (plan 28a §3): the groups' places and names on x
+GROUPS_WHY = "the groups stand at their places, with their names as ticks"
+SET_BY_LBD = {f"axes.{k}": GROUPS_WHY for k in ("xlim", "xticks", "xticklabels", "xscale", "xmargin")}
+STYLE_SET_BY_LBD = {k: LEGEND_PLACE_WHY for k in ("rcparams.legend.loc", "kwargs.legend.loc", "kwargs.legend.bbox_to_anchor")}
+
 KIND = Kind("bars", "Bars", fits, resolve, prepare, draw,
-            frozenset({"x", "series", "index", "all", "re_im"}))
+            frozenset({"x", "series", "index", "all", "re_im"}), set_by_lbd=SET_BY_LBD,
+            style_set_by_lbd=STYLE_SET_BY_LBD, legend=legend)

@@ -76,12 +76,12 @@ def test_an_unknown_kind_is_refused_with_its_message():
 
 def test_all_and_options_survive_a_saved_view(tmp_path):
     d = two_axes()
-    d.plot = {"kind": "heatmap", "all": ["a"], "lbd": {"heatmap": {"cells": "rows"}}}
+    d.plot = {"kind": "bars", "all": ["a"], "lbd": {"bars": {"layout": "stacked"}}}
     d.save(tmp_path / "x.lbd")
     again = lbd.load(tmp_path / "x.lbd")
-    assert again.plot["all"] == ["a"] and again.plot["lbd"] == {"heatmap": {"cells": "rows"}}
+    assert again.plot["all"] == ["a"] and again.plot["lbd"] == {"bars": {"layout": "stacked"}}
     out = render.resolve_spec(again, None)
-    assert out["all"] == ["a"] and out["lbd"] == {"heatmap": {"cells": "rows"}}
+    assert out["all"] == ["a"] and out["lbd"] == {"bars": {"layout": "stacked"}}
 
 
 def test_a_wrong_all_says_why():

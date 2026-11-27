@@ -14,7 +14,7 @@ from lbd.io import _warn
 
 from . import kinds
 from .points import _fixed
-from .render import (RenderError, RenderWarning, _auto_prefix, _legend, _legend_label, _slices, _unit_scale,
+from .render import (RenderError, RenderWarning, _auto_prefix, _legend, _mark_axes, _legend_label, _slices, _unit_scale,
                      apply_complex, find_quantity, flat, own_choices, position_text, view_scale)
 from .style import Style
 from .units import axis_label, mathsafe
@@ -101,7 +101,8 @@ class HistSeries:
 
 @dataclass
 class HistModel:
-    """A histogram worked out from its counts. `edges` in plot units (the unit prefix applied)."""
+    """A histogram worked out from its counts. `edges` in the file's numbers (plan 28a, D1); the
+    tick labels show them with the unit prefix in `prefix`."""
 
     edges: np.ndarray
     series: List[HistSeries]
@@ -120,6 +121,9 @@ class HistModel:
     unit: str = ""
     # each axis' unit as shown (with its prefix), for the Figure page (shown_axes; F-2200)
     units: Dict[str, str] = field(default_factory=dict)
+    # x: numbers shown per file number (the unit prefix), and the automatic label with the stored unit
+    prefix: Dict[str, float] = field(default_factory=dict)
+    plain: Dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -287,7 +291,7 @@ def prepare(d: Any, spec: Dict[str, Any], style: Style, big: Optional[Counted] =
     labels = {label for label, _ in shown}
     unit = shown[0][1]
     q = find_quantity(style, first.name, first.label, spec["complex"] if first.dtype.startswith("complex") else None)
-    xf, xunit = _unit_scale(counted.edges[[0, -1]], unit, q, style.lbd.labels.auto_prefix)
+    xf, xunit = _unit_scale(counted.edges[[0, -1]], unit, q, style.lbd.labels.auto_prefix)     # (the prefix)
     auto_axes = [(first.name, xunit)] if _auto_prefix(q, unit, style.lbd.labels.auto_prefix) else []
     colours = style.colors
     named = series_of(d, spec)
@@ -304,10 +308,12 @@ def prepare(d: Any, spec: Dict[str, Any], style: Style, big: Optional[Counted] =
         n = int(sum(int(c.sum()) for c in counted.counts))
         many = f"all {n:,} numbers are" if n != 1 else "the one number is"
         notes.append(f"{many} {_number(counted.ends[0], xf, xunit)}")
+    text = shown[0][0] if len(labels) == 1 else "Value"
+    fmt = style.lbd.labels.unit_format
     return HistModel(
-        edges=counted.edges * xf, series=series, xf=xf,
-        x_label=axis_label(spec.get("x_label") or (shown[0][0] if len(labels) == 1 else "Value"), xunit, style.lbd.labels.unit_format),
-        x_unit=xunit, y_label=axis_label(spec.get("y_label") or y_mode.capitalize(), y_unit, style.lbd.labels.unit_format),
+        edges=counted.edges, series=series, xf=1.0, x_label=axis_label(text, xunit, fmt),
+        x_unit=xunit, y_label=axis_label(y_mode.capitalize(), y_unit, fmt),
+        prefix={"x": xf}, plain={"x": axis_label(text, unit, fmt)},
         y_mode=y_mode, y_scale=view_scale(spec, "axes", "yscale") or "linear", style="outline" if len(series) > 1 else options["hist_style"],
         left_out=counted.left_out, auto_axes=auto_axes, notes=notes,
         label=shown[0][0] if len(labels) == 1 else "Value", unit=unit, units={"x": xunit, "y": y_unit})
@@ -324,7 +330,8 @@ def heights(model: HistModel, series: HistSeries) -> np.ndarray:
     total = h.sum()
     if model.y_mode == "count" or not total:
         return h
-    return h / total if model.y_mode == "fraction" else h / total / np.diff(model.edges)
+    shown = model.prefix.get("x", 1.0)                  # density: per unit shown (1/GHz), as its axis says
+    return h / total if model.y_mode == "fraction" else h / total / (np.diff(model.edges) * shown)
 
 
 def y_limits(model: HistModel, log: bool) -> Tuple[float, float]:
@@ -387,6 +394,7 @@ def draw(fig: Any, ax: Any, model: HistModel, d: Any, spec: Dict[str, Any], styl
     ax.set_yscale(model.y_scale)
     ax.set_xlim(model.edges[0], model.edges[-1])
     ax.set_ylim(*y_limits(model, log))
+    _mark_axes(ax, model)
     _legend(ax, style)
     if not quiet:
         for note in notes_of(model):

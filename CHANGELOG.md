@@ -220,6 +220,25 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   shown and their common arguments, every other argument stays. **View as JSON…** shows the whole
   view; the controls and the JSON edit the same settings. Another plot type, horizontal axis or
   complex mode leaves out the saved settings made for the old one by the same paths as `lbd.plot`.
+- **Scatter, bars, 3D bars, matrices, maps of variable sweeps and histograms draw the file's
+  numbers too,** with the unit prefix on their tick labels and colour bars: a bar chart's right
+  axis, the heights of 3D bars, a scatter plot's colours. A matrix's or bar chart's numeric rows,
+  columns and groups are written with their unit prefix ("4.5" under "Frequency (GHz)", or a
+  quantity's fixed prefix), not "4.5e+09". The view's `mappable` (`clim`, `norm`, `cmap`,
+  `alpha`) now colours a scatter plot and a map of a variable sweep; given where the points aren't
+  coloured by numbers, a note says so.
+- **What a plot type sets itself is refused, naming it.** A matrix's aspect, limits and ticks, 3D
+  bars' cell limits, ticks and box, a bar chart's group places and names (`axes.xlim`,
+  `axes.xticks` …): "axes.xlim is set by LBD for Matrix: …"; from a file's saved view they are left
+  out with a note. A style's colour bar place a matrix can't use (`kwargs.colorbar.shrink` …) and a
+  style's legend place on bars are said, not dropped without a word; `lbd.heatmap.cells` on a map on
+  a grid is refused (it is for maps of variable sweeps). A scatter plot's own choices are checked.
+- **Bars stand in the middle of their slot,** under their error bars and numbers (they sat a little
+  to the left). **The bars' legend is made after the calls,** so a labelled line joins it, and it
+  takes the style's legend settings but its place (above the bars).
+- **3D bars:** a view's calls may use Axes3D's own methods (`text2D`); `kwargs.set_box_aspect.aspect`
+  replaces LBD's box; `kwargs.colorbar.ticks` is used for the phase colours too. A scatter plot's
+  side histograms come after the view's limits, and keep equal axes equal.
 
 **Mock data** (plan 27)
 

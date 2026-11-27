@@ -281,15 +281,16 @@ def _leave_out(d, file_spec: Dict[str, Any], spec: Dict[str, Any], other_x: bool
     return file_spec
 
 
-def _checked_group(d, key: str, spec: Dict[str, Any], file_spec: Dict[str, Any], quiet: bool) -> Any:
+def _checked_group(d, key: str, spec: Dict[str, Any], file_spec: Dict[str, Any], quiet: bool,
+                   three_d: bool = False) -> Any:
     """A group of the view (`axes`, `lines` …): the saved one with the given one over it (dicts
     property by property, `kwargs` and `lbd` one call or plot type deeper; lists whole). Given
     wrong: a RenderError. Saved wrong: that part left out with a note (none when the saved view was
-    made for another plot, `quiet`)."""
+    made for another plot, `quiet`). `three_d`: the plot type draws on Axes3D (its calls' methods)."""
     check: Callable[[Any], Any] = {
         "axes": views.check_axes, "right_axes": lambda v: views.check_axes(v, "right_axes"),
         "mappable": views.check_mappable, "kwargs": views.check_kwargs, "lines": views.check_lines,
-        "calls": views.check_calls, "lbd": lambda v: views.check_own(v, list(kinds.KINDS)),
+        "calls": lambda v: views.check_calls(v, three_d), "lbd": lambda v: views.check_own(v, list(kinds.KINDS)),
     }[key]
     given = spec.get(key)
     if given is not None:
@@ -512,7 +513,7 @@ def resolve_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], warn_unused: 
     # another plot (the leave-out rule, by paths), the given ones over them
     file_spec = _leave_out(d, file_spec, spec, other_x, complex_mode)
     for key in views.GROUPS:
-        group = _checked_group(d, key, spec, file_spec, quiet)
+        group = _checked_group(d, key, spec, file_spec, quiet, kinds.KINDS[kind].three_d)
         if group:
             out[key] = group
     for path, text in _typed_texts({k: spec[k] for k in ("axes", "right_axes", "kwargs") if k in spec}):
@@ -546,7 +547,28 @@ def resolve_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], warn_unused: 
         if unused:
             _warn(f"{unused} {'is' if len(unused) == 1 else 'are'} not used by a {kind} plot; ignored", RenderWarning)
 
-    return kinds.KINDS[kind].resolve(d, out, values, pick, spec, index_in, warn_unused, file_spec)
+    out = kinds.KINDS[kind].resolve(d, out, values, pick, spec, index_in, warn_unused, file_spec)
+    return _without_set_by_lbd(d, out, spec, quiet)
+
+
+def _without_set_by_lbd(d, out: Dict[str, Any], spec: Dict[str, Any], quiet: bool) -> Dict[str, Any]:
+    """The resolved view less what its plot type's drawing sets itself (Kind.set_by_lbd, plan 28a
+    §3): given in `spec`, refused, naming it; from the saved view, left out with a note (none when
+    the saved view was made for another plot, `quiet`)."""
+    kind = kinds.KINDS[out["kind"]]
+    found = kinds.set_by_lbd_problems(kind, views.paths({k: out[k] for k in views.GROUPS if k in out}))
+    if not found:
+        return out
+    given = set(views.paths({k: spec[k] for k in views.GROUPS if isinstance(spec.get(k), dict)}))
+    for path, message in found:
+        if path in given:
+            raise RenderError(message)
+    if not quiet:
+        for path, message in found:
+            _warn(f"{_where(d)}saved view: {message}; left out", RenderWarning)
+    dropped = {path for path, _ in found}
+    kept = views.without({k: out[k] for k in views.GROUPS if k in out}, lambda p: p in dropped)
+    return {**{k: v for k, v in out.items() if k not in views.GROUPS}, **kept}
 
 
 def _resolve_curve_or_map(d, out, values, pick, spec, index_in, warn_unused, file_spec) -> Dict[str, Any]:
@@ -658,10 +680,12 @@ def _resolve_curve_or_map(d, out, values, pick, spec, index_in, warn_unused, fil
     variable = [a for a in all_axes if getattr(d.axes[a], "group", None) is not None]
     if getattr(d, "_curve_view", False):
         out["real_axes"] = real_axes(d, out["values"])
-    from .groupmap import OPTIONS as MAP_OPTIONS
+    from .groupmap import refuse_cells_on_grid
     from .matrix import checked_options
 
-    checked_options(d, out, spec, {} if kind == "curve" else MAP_OPTIONS)      # lbd.curve / lbd.heatmap
+    if kind == "heatmap":
+        refuse_cells_on_grid(d, out, spec)               # (a map of a variable sweep's own choice)
+    checked_options(d, out, spec, {})                    # lbd.curve / lbd.heatmap: none of their own
     if variable:
         _warn(f"{_where(d)}{', '.join(variable)} {'is' if len(variable) == 1 else 'are'} part of a variable sweep "
               "(its values differ from point to point) of more than two levels: drawn against the point number",
@@ -1483,13 +1507,19 @@ def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
     _bound_minor_ticks(fig)                              # also after a call's set_major_locator (F-204)
     _plain_units(drawn_axes)
     # 6. the legend, made from every labelled artist (also the calls' own: an axvline with a label)
-    #    and from the curves as they look now: on the axes, or beside the plot on the figure (F-1202)
-    legend = _standard_legend(fig, ax) or ax.get_legend()
-    if legend is not None and getattr(legend, "_lbd_standard", False):
-        legend.remove()
-        _legend(ax, style)
-    elif legend is None and any((c.get("kwargs") or {}).get("label") for c in calls) and kind.name != "bars":
-        _legend(ax, style)
+    #    and from the curves as they look now: on the axes, or beside the plot on the figure (F-1202);
+    #    a plot type with a legend of its own (bars: above them) makes it here the same way
+    if kind.legend is not None:
+        kind.legend(fig, ax, model, style)
+    else:
+        legend = _standard_legend(fig, ax) or ax.get_legend()
+        if legend is not None and getattr(legend, "_lbd_standard", False):
+            legend.remove()
+            _legend(ax, style)
+        elif legend is None and any((c.get("kwargs") or {}).get("label") for c in calls):
+            _legend(ax, style)
+    if kind.after_view is not None:                       # what needs the final limits (a scatter's sides)
+        kind.after_view(fig, ax, model, spec, style)
     # 7. the calls on the legend
     _calls(fig, ax, d, [c for c in calls if c.get("on", "axes") == "legend"])
     _plain_bad_math(fig)
@@ -1759,6 +1789,11 @@ def _colorbar(fig, mappable, ax, style: Style, label: str, beside: bool = False,
     text = mathsafe(typed) if typed is not None else label
     try:
         if beside:
+            unused = [k for k in kw if k in COLORBAR_PLACE and k not in ("fraction", "pad")]
+            if unused:                                   # (matplotlib ignores them with cax=, without a word)
+                _warn(f"kwargs.colorbar: {', '.join(unused)} {'is' if len(unused) == 1 else 'are'} not used here: LBD "
+                      "places this colour bar beside the plot's equal cells itself, from fraction and pad only",
+                      RenderWarning)
             cax = ax.inset_axes([1 + pad, 0, fraction, 1])
             cb = fig.colorbar(mappable, cax=cax, label=text, **{k: v for k, v in kw.items() if k not in COLORBAR_PLACE})
         else:

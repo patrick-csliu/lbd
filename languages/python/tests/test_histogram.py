@@ -67,7 +67,7 @@ def test_a_constant_says_its_number():
     d.add_axis("t", np.arange(1000.0))
     d.add_value("x", np.full(1000, 2.5e-3), axes="t", unit="V")
     m, _ = model_of(d, values="x")
-    assert m.x_unit == "mV" and m.edges[0] == pytest.approx(2.475) and m.edges[-1] == pytest.approx(2.525)
+    assert m.x_unit == "mV" and m.edges[0] == pytest.approx(2.475e-3) and m.edges[-1] == pytest.approx(2.525e-3)
     assert "all 1,000 numbers are 2.5 mV" in hist.notes_of(m)
 
 
@@ -134,7 +134,7 @@ def test_prepare_counts_one_value():
     m, _ = model_of(d, values="I")
     assert len(m.series) == 1 and m.series[0].counts.sum() == d.values["I"].data.size
     assert m.style == "bars" and m.y_label == "Count" and m.x_unit == "mV"
-    assert m.edges[0] == pytest.approx(d.values["I"].data.min() * 1e3)
+    assert m.edges[0] == pytest.approx(d.values["I"].data.min())        # the file's numbers (plan 28a, D1)
 
 
 def test_all_and_slider_choose_the_numbers():
@@ -325,7 +325,7 @@ def test_fraction_sums_to_one():
 
 def test_density_integrates_to_one():
     m, _ = model_of(shots(), values="I", all=["shot"], lbd={"histogram": {"hist_y": "density"}})
-    assert all((hist.heights(m, s) * np.diff(m.edges)).sum() == pytest.approx(1) for s in m.series)
+    assert all((hist.heights(m, s) * np.diff(m.edges) * m.prefix["x"]).sum() == pytest.approx(1) for s in m.series)
     assert m.y_label == f"Density (1/{m.x_unit})"
 
 

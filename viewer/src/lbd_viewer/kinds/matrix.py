@@ -181,7 +181,7 @@ class Matrix(ShapeOps):
         factor = shown.value_factor
         z = grid.a * factor
         new = dataclasses.replace(m.grid, blocks=[matrix.GridBlock("", z, grid.a)], label=grid.value.label,
-                                  unit=shown.value_unit, raw_unit=grid.value.unit, zf=factor)
+                                  unit=shown.value_unit, raw_unit=grid.value.unit, zf=factor, prefix=1.0)   # (drawn as shown)
         norm = mcolors.Normalize()
         norm.autoscale_None(np.ma.masked_invalid(z))
         sums = None if m.sums is None else np.nansum(grid.a, axis=1)

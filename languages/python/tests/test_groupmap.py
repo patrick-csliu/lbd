@@ -159,8 +159,10 @@ def test_complex_modes():
 
 
 def test_units_and_prefixes_as_a_map():
+    """The file's numbers are drawn; the tick labels show them in GHz (plan 28a, D1)."""
     m = model(mock_values.variable_sweep(False), values=["S21"])
-    assert "GHz" in m.x_label and "dBm" in m.y_label and 6 < np.nanmin(m.x) < 8
+    assert "GHz" in m.x_label and "dBm" in m.y_label and 6e9 < np.nanmin(m.x) < 8e9
+    assert m.prefix["x"] == 1e-9 and m.plain["x"] == "Frequency (Hz)"
 
 
 @pytest.mark.parametrize("fmt", ["png", "svg", "pdf"])

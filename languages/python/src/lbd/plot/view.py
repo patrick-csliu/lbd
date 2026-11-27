@@ -426,20 +426,25 @@ def _refused(target: str, name: str) -> Optional[str]:
     return None
 
 
-def _target_class(target: str):
-    """The matplotlib class of a target, for checking a method exists before drawing."""
+def _target_class(target: str, three_d: bool = False):
+    """The matplotlib class of a target, for checking a method exists before drawing. `three_d`:
+    the plot's axes are matplotlib's Axes3D (3D bars), which has methods of its own (text2D …)."""
     from matplotlib.axes import Axes
     from matplotlib.axis import XAxis, YAxis
     from matplotlib.colorbar import Colorbar
     from matplotlib.legend import Legend
 
+    if three_d and target == "axes":
+        from mpl_toolkits.mplot3d import Axes3D
+
+        return Axes3D
     return {"axes": Axes, "right_axes": Axes, "xaxis": XAxis, "yaxis": YAxis, "colorbar": Colorbar,
             "legend": Legend}[target]
 
 
 @functools.lru_cache(maxsize=None)
-def _methods(target: str) -> Tuple[str, ...]:
-    cls = _target_class(target)
+def _methods(target: str, three_d: bool = False) -> Tuple[str, ...]:
+    cls = _target_class(target, three_d)
     return tuple(sorted(n for n in dir(cls) if not n.startswith("_") and callable(getattr(cls, n, None))))
 
 
@@ -459,7 +464,7 @@ def call_words() -> Dict[str, Any]:
             "patches": list(_patch_classes())}
 
 
-def _check_call(item: Any, where: str) -> Dict[str, Any]:
+def _check_call(item: Any, where: str, three_d: bool = False) -> Dict[str, Any]:
     if not isinstance(item, dict):
         raise RenderError(f"{where} must be an object like {{\"method\": \"axvline\", \"args\": [7e9]}}, "
                           f"not {type(item).__name__}")
@@ -494,9 +499,9 @@ def _check_call(item: Any, where: str) -> Dict[str, Any]:
         why = _refused(target, name)
         if why:
             raise RenderError(f"{where}: {why}")
-        methods = list(_methods(target))
+        methods = list(_methods(target, three_d))
         if name not in methods:
-            raise RenderError(f"{where}: matplotlib's {_target_class(target).__name__} has no method {name!r}"
+            raise RenderError(f"{where}: matplotlib's {_target_class(target, three_d).__name__} has no method {name!r}"
                               f"{_close(name, methods)}")
     else:
         if target not in ("axes", "right_axes"):
@@ -510,18 +515,19 @@ def _check_call(item: Any, where: str) -> Dict[str, Any]:
     return dict(item)
 
 
-def check_calls(v: Any) -> List[Dict[str, Any]]:
+def check_calls(v: Any, three_d: bool = False) -> List[Dict[str, Any]]:
     """`calls`: a list of {"method" or "patch", "args", "kwargs", "on"?}. `on`: the object the
     method is called on (TARGETS; `axes` by default). Checks that matplotlib has the method (or
     the patch class) and that no group does its job; the arguments are matplotlib's business and
-    are checked when drawing. A wrong item raises; its `problems` name it."""
+    are checked when drawing. `three_d`: the plot's axes are Axes3D (3D bars). A wrong item
+    raises; its `problems` name it."""
     if not isinstance(v, list):
         raise RenderError(f"calls must be a list, not {type(v).__name__}")
     out = []
     for i, item in enumerate(v):
         where = f"calls[{i}]"
         try:
-            out.append(_check_call(item, where))
+            out.append(_check_call(item, where, three_d))
         except RenderError as e:
             e.problems = [{"path": where, "message": str(e)}]
             raise

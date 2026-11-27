@@ -23,21 +23,24 @@ from .points import Points, _fixed
 from .points import points_of as read_points
 from .render import own_choices, readable_dots, view_scale
 from .render import (SCATTER_RASTER_ABOVE, RenderError, RenderWarning, _auto_prefix, _axis_quantity, _check_log,
-                     _colorbar, _fits_curve, _is_point, _legend, _legend_label, _norm, _slices, _swept, _unit_scale,
-                     apply_complex, find_quantity, flat, whole_numbers, whole_range)
+                     _colorbar, _fits_curve, _is_point, _legend, _legend_label, _map_norm, _mark_axes, _prefixed, _slices,
+                     _swept, apply_complex, find_quantity, flat, whole_numbers, whole_range)
 from .style import MM, Style
-from .units import axis_label, mathsafe
 
 DENSITY_ABOVE = 200_000     # more points than this: LBD Viewer shows how many are in each pixel
 # The histograms beside a scatter plot are Explore only (a computation, plan 20.18): their look
 SIDES_SIZE_MM = 14.0       # height of the histograms beside the plot
 SIDES_ALPHA = 0.7          # opacity of their bars
 SHORT_FOR_COLOURS = 32       # an axis with names for its points and at most this many gives a new scatter its colours (20.5c)
+# A scatter plot's own choices (the view's lbd.scatter): the histograms beside it (Explore only)
+OPTIONS = {"sides": (lambda v: isinstance(v, bool), "sides must be true or false")}
 
 
 @dataclass
 class ScatterModel:
-    """A scatter plot worked out from the data: what `draw_scatter` draws, in plot units.
+    """A scatter plot worked out from the data: what `draw_scatter` draws, in the file's numbers
+    (as stored, after the complex mode: plan 28a, D1); `prefix` holds the unit prefix the tick
+    labels show per axis (x, y, color), as a CurveModel's.
 
     `series`: (x, y, label) of each value. `index`: per series, each point's stored index on every
     dimension. `groups`: colour by a short axis: (mask, label) per step. `cvals`: colour by a long
@@ -62,13 +65,18 @@ class ScatterModel:
     x_text: Tuple[str, str] = ("", "")          # what x, y and the colours are: label and stored unit
     y_text: Tuple[str, str] = ("", "")
     c_text: Tuple[str, str] = ("", "")
-    cf: float = 1.0                             # plot units of `cvals` per stored unit
-    # x and y at every slider position (plot units), when asked for (`whole_span`): one prefix
+    cf: float = 1.0                             # drawn numbers of `cvals` per stored number: 1 (D1)
+    # x and y at every slider position (file's numbers), when asked for (`whole_span`): one prefix
     # and one range while a slider moves (16.49)
     whole: Optional[Tuple[Tuple[float, float], Tuple[float, float]]] = None
     # each axis' unit as shown (with its prefix), for the Figure page (shown_axes; F-2200)
     units: Dict[str, str] = field(default_factory=dict)
     iq: bool = False                            # the I/Q plane: Re and Im of one value, so the same unit
+    # per axis (x, y, color): the numbers shown per file number (the unit prefix), and the automatic
+    # label with the stored unit (shown when a call gives the axis another formatter)
+    prefix: Dict[str, float] = field(default_factory=dict)
+    plain: Dict[str, str] = field(default_factory=dict)
+    alpha: Optional[float] = None               # the view's mappable.alpha (points coloured by numbers)
 
 
 def _numbers(v: Any, points: Points, mode: str) -> Tuple[np.ndarray, str, str]:
@@ -214,24 +222,24 @@ def prepare_scatter(d: Any, spec: Dict[str, Any], style: Style, big: Optional[Sp
         whole = (xr, yr) if xr and yr else None
     if whole is not None:                  # the prefixes from every slider position
         all_x, all_y = np.array(whole[0]), np.array(whole[1])
-    if mode == "iq":  # one scale for both axes keeps the I/Q plane undistorted
-        base = xunit
-        both = style.lbd.labels.auto_prefix and style.lbd.labels.auto_prefix
-        xf, xunit = _unit_scale(np.concatenate([all_x, all_y]), xunit, xq, both)
-        yf, yunit = xf, xunit
-        auto_axes = [(first.name, xunit)] if _auto_prefix(xq, base, both) else []
+    # The file's numbers are drawn; the tick labels show them with a unit prefix (plan 28a, D1)
+    auto = style.lbd.labels.auto_prefix
+    if mode == "iq":  # one prefix for both axes keeps the I/Q plane undistorted
+        both = np.concatenate([all_x, all_y])
+        xp, xshown, x_label, x_plain = _prefixed(both, xunit, xq, auto, xlab, style)
+        yp, yshown, y_label, y_plain = _prefixed(both, yunit, yq, auto, ylab, style)
+        auto_axes = [(first.name, xshown)] if _auto_prefix(xq, xunit, auto) else []
     else:
-        xbase, ybase = xunit, yunit
-        xf, xunit = _unit_scale(all_x, xunit, xq, style.lbd.labels.auto_prefix)
-        yf, yunit = _unit_scale(all_y, yunit, yq, style.lbd.labels.auto_prefix)
-        auto_axes = [(n, u) for n, q, unit, auto, u in ((spec["x"], xq, xbase, style.lbd.labels.auto_prefix, xunit),
-                                                       (first.name, yq, ybase, style.lbd.labels.auto_prefix, yunit))
+        xp, xshown, x_label, x_plain = _prefixed(all_x, xunit, xq, auto, xlab, style)
+        yp, yshown, y_label, y_plain = _prefixed(all_y, yunit, yq, auto, ylab, style)
+        auto_axes = [(n, u) for n, q, unit, u in ((spec["x"], xq, xunit, xshown), (first.name, yq, yunit, yshown))
                      if _auto_prefix(q, unit, auto)]
+    prefix, units, plain = {"x": xp, "y": yp}, {"x": xshown, "y": yshown}, {"x": x_plain, "y": y_plain}
 
+    mappable = spec.get("mappable") or {}
     cvals = cnorm = cmap = groups = None
     clabel = ""
     c_text = ("", "")
-    cf = 1.0
     c = spec.get("color")
     if c and c != "none":
         cq = _axis_quantity(style, d, c)
@@ -252,13 +260,16 @@ def prepare_scatter(d: Any, spec: Dict[str, Any], style: Style, big: Optional[Sp
             q = find_quantity(style, cname, clab, cmode)
             c_text = (clab, cunit)
             cspan = cvals if big is None else np.asarray(big.c)
-            cf, cunit = _unit_scale(cspan, cunit, q, style.lbd.labels.auto_prefix and q.vmin is None and q.vmax is None)
-            cvals = cvals * cf
-            cnorm = _norm(q, cf)
+            fixed = q.vmin is not None or q.vmax is not None         # (a fixed range keeps the stored unit, as a map's)
+            cp, cshown, clabel, c_plain = _prefixed(cspan, cunit, q, auto and not fixed, clab, style)
+            prefix["color"], units["color"], plain["color"] = cp, cshown, c_plain
+            cnorm = _map_norm(q, spec)                   # the view's mappable over the quantity's scale
             if big is not None:
-                cnorm.autoscale_None(cspan * cf)
-            cmap = q.cmap or style.rc("image.cmap")
-            clabel = axis_label(spec.get("z_label") or clab, cunit, style.lbd.labels.unit_format)
+                cnorm.autoscale_None(cspan)
+            cmap = mappable.get("cmap") or q.cmap or style.rc("image.cmap")
+    if mappable and cvals is None:
+        _warn(f"mappable ({', '.join(mappable)}) isn't used: the points aren't coloured by numbers here "
+              f"({'a colour per step of ' + repr(c) if groups is not None else 'no colours chosen'})", RenderWarning)
 
     x_scale = view_scale(spec, "axes", "xscale") or "linear"
     y_scale = view_scale(spec, "axes", "yscale") or ("log" if yq.scale == "log" and mode != "iq" else "linear")
@@ -268,16 +279,15 @@ def prepare_scatter(d: Any, spec: Dict[str, Any], style: Style, big: Optional[Sp
         _check_log(all_y, "the vertical axis")
     ylim = None
     if mode != "iq" and (yq.vmin is not None or yq.vmax is not None):
-        ylim = (None if yq.vmin is None else yq.vmin * yf, None if yq.vmax is None else yq.vmax * yf)
+        ylim = (yq.vmin, yq.vmax)
+    axes = spec.get("axes") or {}
     return ScatterModel(
-        series=[(x * xf, y * yf, lab) for x, y, lab in raw], index=index, groups=groups, cvals=cvals, cnorm=cnorm, cmap=cmap,
-        xf=xf, yf=yf, x_label=axis_label(spec.get("x_label") or xlab, xunit, style.lbd.labels.unit_format),
-        y_label=axis_label(spec.get("y_label") or ylab, yunit, style.lbd.labels.unit_format), c_label=clabel,
-        x_scale=x_scale, y_scale=y_scale,
-        equal=(spec.get("axes") or {}).get("aspect") == "equal" and (spec.get("axes") or {}).get("adjustable") == "datalim",
-        auto_axes=auto_axes, ylim=ylim, x_text=(xlab, stored_x), y_text=(ylab, stored_y), c_text=c_text, cf=cf,
-        units={"x": xunit, "y": yunit},
-        iq=mode == "iq", whole=None if whole is None else ((whole[0][0] * xf, whole[0][1] * xf), (whole[1][0] * yf, whole[1][1] * yf)))
+        series=raw, index=index, groups=groups, cvals=cvals, cnorm=cnorm, cmap=cmap,
+        xf=1.0, yf=1.0, x_label=x_label, y_label=y_label, c_label=clabel, x_scale=x_scale, y_scale=y_scale,
+        equal=axes.get("aspect") == "equal" and axes.get("adjustable") == "datalim",
+        auto_axes=auto_axes, ylim=ylim, x_text=(xlab, stored_x), y_text=(ylab, stored_y), c_text=c_text,
+        units=units, prefix=prefix, plain=plain, alpha=mappable.get("alpha"),
+        iq=mode == "iq", whole=whole)
 
 
 def draw_scatter(fig: Any, ax: Any, model: ScatterModel, d: Any, spec: Dict[str, Any], style: Style,
@@ -301,14 +311,21 @@ def draw_scatter(fig: Any, ax: Any, model: ScatterModel, d: Any, spec: Dict[str,
                 drawn.append(ax.scatter(x[mask], y[mask], color=style.colors[k], rasterized=raster,
                                         label=f"{lab}, {glab}" if several else glab, **kw))
         elif model.cvals is not None:
-            mappable = ax.scatter(x, y, c=model.cvals, cmap=model.cmap, norm=model.cnorm, label=lab, rasterized=raster, **kw)
+            alpha = {"alpha": model.alpha} if model.alpha is not None else {}
+            mappable = ax.scatter(x, y, c=model.cvals, cmap=model.cmap, norm=model.cnorm, label=lab, rasterized=raster,
+                                  **{**kw, **alpha})
             drawn.append(mappable)
         else:
             drawn.append(ax.scatter(x, y, label=lab, rasterized=raster, **kw))
     _finish(fig, ax, model, d, spec, style, mappable, model.c_label)
+    return drawn
+
+
+def after_view(fig: Any, ax: Any, model: ScatterModel, spec: Dict[str, Any], style: Style) -> None:
+    """Once the view's limits and calls are on (plan 28a §5): the histograms beside the plot, of
+    the points in those limits, when asked for (`lbd.scatter.sides`)."""
     if own_choices(spec, "scatter").get("sides"):
         draw_sides(fig, ax, model, spec, style)
-    return drawn
 
 
 def _finish(fig: Any, ax: Any, model: ScatterModel, d: Any, spec: Dict[str, Any], style: Style, mappable: Any,
@@ -317,10 +334,14 @@ def _finish(fig: Any, ax: Any, model: ScatterModel, d: Any, spec: Dict[str, Any]
     ax.set_ylabel(model.y_label)
     ax.set_xscale(model.x_scale)
     ax.set_yscale(model.y_scale)
+    _mark_axes(ax, model)
     if model.ylim is not None:
         ax.set_ylim(*model.ylim)
     if mappable is not None:
-        _colorbar(fig, mappable, ax, style, label, spec=spec)
+        # the colours' unit prefix, when they show numbers (not "Points per pixel")
+        colour = ((model.prefix["color"], model.units.get("color", ""), model.plain.get("color"))
+                  if "color" in model.prefix and label == model.c_label else None)
+        _colorbar(fig, mappable, ax, style, label, spec=spec, prefix=colour)
     else:
         _legend(ax, style)
 
@@ -520,9 +541,11 @@ def sides(model: ScatterModel, xlim: Tuple[float, float], ylim: Tuple[float, flo
 
 def draw_sides(fig: Any, ax: Any, model: ScatterModel, spec: Dict[str, Any], style: Style) -> Tuple[Any, Any]:
     """Histograms of the points in the figure's limits, above and beside the plot, on its axes:
-    bars for one group, outlines for several. Returns the two axes."""
-    if model.equal:                                      # (matplotlib: no datalim on axes shared both ways)
-        ax.set_aspect("equal", adjustable="box", anchor="SW")     # (the strips go above and to the right of it)
+    bars for one group, outlines for several. Returns the two axes. Equal axes (`axes.aspect` with
+    `adjustable` "datalim") keep their aspect by the box: matplotlib allows no "datalim" on axes
+    shared both ways, as the strips are."""
+    if ax.get_aspect() != "auto" and ax.get_adjustable() == "datalim":
+        ax.set_aspect(ax.get_aspect(), adjustable="box", anchor="SW")     # (the strips go above and to the right of it)
     ax.apply_aspect()
     found = sides(model, ax.get_xlim(), ax.get_ylim(), (ax.get_xscale(), ax.get_yscale()), style.colors)
     width_mm, height_mm = (v / MM for v in fig.get_size_inches())
@@ -745,8 +768,11 @@ def resolve(d, out, values, pick, spec, index_in, warn_unused, file_spec=None) -
         if unused_idx:
             _warn(f"index for {unused_idx} is ignored: '{first.name}' has no such axes", RenderWarning)
     out["index"], out["slices"] = _slices(d, fixed, index_in, spec)
+    from .matrix import checked_options
+
+    checked_options(d, out, spec, OPTIONS)
     return out
 
 
 KIND = kinds.Kind("scatter", "Scatter", _fits_curve, resolve, prepare_scatter, draw_scatter,
-                  frozenset({"x", "color", "index", "mappable", "kwargs"}))
+                  frozenset({"x", "color", "index", "mappable", "kwargs"}), after_view=after_view)

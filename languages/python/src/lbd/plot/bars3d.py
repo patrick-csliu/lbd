@@ -24,6 +24,7 @@ from lbd.io import _warn
 
 from . import matrix
 from . import render as r
+from . import ticks
 from .kinds import Kind
 from .style import Style
 from .units import axis_label
@@ -75,7 +76,7 @@ class Panel:
     """One picture of bars: the whole value, or its real or imaginary part."""
 
     title: str                  # "", "Re" or "Im"
-    height: np.ndarray          # (rows, columns), plot units
+    height: np.ndarray          # (rows, columns), as drawn: the file's numbers (plan 28a, D1)
     raw: np.ndarray             # the same, stored units
     colour: Optional[np.ndarray] = None    # what the colours show, when it isn't the height
 
@@ -100,6 +101,8 @@ class Bars3dModel:
     zoom: float
     note: Optional[str]         # cells without a number
     sums: Optional[np.ndarray] = None      # (a matrix's row sums aren't shown here)
+    z_prefix: float = 1.0       # numbers shown per drawn number on the height axis (its unit prefix, D1)
+    z_plain: Optional[str] = None   # the heights' automatic label with the stored unit
     xf: float = 1.0
     yf: float = 1.0
     lines: Tuple = ()
@@ -144,19 +147,22 @@ def prepare(d, spec, style: Style, **kw) -> Bars3dModel:
     return Bars3dModel(
         grid=g, panels=panels, x=np.arange(columns, dtype=float), y=rows - 1.0 - np.arange(rows), z=panels[0].height,
         zf=g.zf, zlim=zlim, norm=norm, cmap=cmap, colour_label=colour_label,
-        x_label=axis_label(spec.get("x_label") or xa.label, "" if xa.elements is not None else xa.unit, style.lbd.labels.unit_format),
-        y_label=axis_label(spec.get("y_label") or ya.label, "" if ya.elements is not None else ya.unit, style.lbd.labels.unit_format),
-        z_label=axis_label(spec.get("z_label") or g.label, g.unit, style.lbd.labels.unit_format),
+        x_label=axis_label(xa.label, g.col_unit, style.lbd.labels.unit_format),
+        y_label=axis_label(ya.label, g.row_unit, style.lbd.labels.unit_format),
+        z_label=axis_label(g.label, g.unit, style.lbd.labels.unit_format),
+        z_prefix=g.prefix, z_plain=axis_label(g.label, g.raw_unit, style.lbd.labels.unit_format),
         elev=view.get("elev", 30), azim=view.get("azim", -60), zoom=zoom,
         note=f"{empty} cell{'s' * (empty != 1)} {'are' if empty != 1 else 'is'} empty" if empty else None)
 
 
 def operated(m: Bars3dModel, raw: np.ndarray, factor: float, unit: str, label: str, z_label: str) -> Bars3dModel:
-    """The same bars with other numbers (`raw` in stored units), for Explore's operations."""
+    """The same bars with other numbers (`raw` in stored units), for Explore's operations: drawn
+    in the numbers shown (`factor` per stored number), so without a unit prefix of their own."""
     height = raw * factor
     finite = height[np.isfinite(height)]
     low, high = (float(finite.min()), float(finite.max())) if finite.size else (0.0, 1.0)
-    grid = dataclasses.replace(m.grid, blocks=[matrix.GridBlock("", height, raw)], label=label, unit=unit, zf=factor)
+    grid = dataclasses.replace(m.grid, blocks=[matrix.GridBlock("", height, raw)], label=label, unit=unit, zf=factor,
+                               prefix=1.0)
     return dataclasses.replace(m, grid=grid, panels=[Panel("", height, raw)], z=height, zf=factor, z_label=z_label,
                                zlim=(min(low, 0.0), max(high, 0.0) or 1.0), colour_label=None,
                                norm=mcolors.Normalize(low, high if high > low else low + 1), axes=[], bars=[], quick=[])
@@ -386,9 +392,13 @@ def draw(fig, ax, m: Bars3dModel, d, spec, style: Style):
         a.set_yticks(*_ticks(m.y, m.grid.row_labels))
         a.set_xlabel(m.x_label)
         a.set_ylabel(m.y_label)
+        # the heights' unit prefix on the tick labels (D1; LBD's ticks leave 3D axes to this file)
+        ticks.mark_prefix(a.zaxis, m.z_prefix, m.grid.unit, m.z_plain)
+        ticks.use_prefix(a, a.zaxis, m.z_prefix)
         _titles_in_layout(a.xaxis)
         _titles_in_layout(a.yaxis)
-        a.set_box_aspect((columns, rows, 0.75 * max(rows, columns)), zoom=m.zoom)
+        box = r.call_kwargs(spec, style, "set_box_aspect").get("aspect") or (columns, rows, 0.75 * max(rows, columns))
+        a.set_box_aspect(tuple(box), zoom=m.zoom)        # LBD's box from the cells, unless an aspect is given
         a.view_init(elev=m.elev, azim=m.azim)
         corner = []                                      # texts in the axes' empty top left corner
         if p.title and one_above_other:
@@ -404,14 +414,25 @@ def draw(fig, ax, m: Bars3dModel, d, spec, style: Style):
     if m.note:
         _warn(m.note, r.RenderWarning)
     scale = ScalarMappable(norm=m.norm, cmap=m.cmap)
-    bar = r._colorbar(fig, scale, m.axes, style, m.colour_label or m.z_label, spec=spec)
+    heights = None if m.colour_label else (m.z_prefix, m.grid.unit, m.z_plain)    # the colours show the heights
+    bar = r._colorbar(fig, scale, m.axes, style, m.colour_label or m.z_label, spec=spec, prefix=heights)
     for a in m.axes:
         a.set_anchor("C")                                # (a colour bar of several axes pushes them to its side)
-    if bar is not None and m.colour_label:
-        bar.set_ticks([-np.pi, 0, np.pi], labels=["−π", "0", "π"])
+    if bar is not None and m.colour_label and r.call_kwargs(spec, style, "colorbar").get("ticks") is None:
+        bar.set_ticks([-np.pi, 0, np.pi], labels=["−π", "0", "π"])     # the phase, unless ticks are given
     return scale
 
 
+# What 3D bars' drawing sets itself (plan 28a §3): the cells' places and names on x and y, the
+# box from the cells (its zoom: kwargs.set_box_aspect), and the height axis from the data
+CELLS_WHY = "the bars stand at the cells' places, with the rows' and columns' names as ticks"
+SET_BY_LBD = {
+    **{f"axes.{k}": CELLS_WHY for k in ("xlim", "ylim", "xticks", "yticks", "xticklabels", "yticklabels", "xscale",
+                                        "yscale", "xmargin", "ymargin")},
+    **{f"axes.{k}": "LBD makes the 3D box from the cells: its zoom and aspect are kwargs.set_box_aspect"
+       for k in ("aspect", "adjustable", "box_aspect")},
+}
+
 KIND = Kind("bars3d", "3D bars", fits, resolve, prepare, draw,
             frozenset({"x", "y", "index", "kwargs", "re_im", "abs_phase"}),
-            make_axes=make_axes)
+            make_axes=make_axes, set_by_lbd=SET_BY_LBD, three_d=True)
