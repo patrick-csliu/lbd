@@ -262,7 +262,7 @@ export function SearchBox(props: {
       {help && <SearchRules onExample={putExample} onClose={() => setHelp(false)} />}
       {/* while the box is grown the note is said under it, and here only keeps its room (nothing moves) */}
       {problemsNote && (
-        <div className={"search-problems" + (grown ? " kept-room" : "")} role={grown ? undefined : "alert"} aria-hidden={grown || undefined}>
+        <div className={grown ? "search-problems-room" : "search-problems"} role={grown ? undefined : "alert"} aria-hidden={grown || undefined}>
           {problemsNote}
         </div>
       )}

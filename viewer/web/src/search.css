@@ -65,7 +65,7 @@
 }
 .search-field.grows textarea[aria-invalid="true"] { border-color: var(--danger); }
 .search-float .search-problems { padding: 2px 6px 4px; }
-.search-problems.kept-room { visibility: hidden; }
+.search-problems-room { visibility: hidden; font-size: 12px; line-height: 1.35; overflow-wrap: anywhere; }   /* the note's room while it shows under the grown box */
 
 .search-chip.without .chip-text { color: var(--danger); }
 .search-chip.inside { border-style: dashed; }
