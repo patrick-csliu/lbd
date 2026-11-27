@@ -75,8 +75,23 @@ function x = ifelse(c, a, b)
 if c, x = a; else, x = b; end
 end
 
+function restore = quietIfOlder(p)
+% plotolder/ holds an older LBD's view and styles, which every load says in words: said once
+% here (checked), then quiet for the rest of this file's checks.
+restore = [];
+[~, folder] = fileparts(fileparts(p));
+if folder ~= "plotolder", return; end
+lastwarn('', '');
+lbd.load(p);
+[~, id] = lastwarn;
+expect(string(id) == "lbd:olderStyle", "an older style is said in words (" + string(id) + ")");
+state = [warning('off', 'lbd:olderView') warning('off', 'lbd:olderStyle')];
+restore = onCleanup(@() warning(state));
+end
+
 function checkOpen(p)
 % lbd.open reads the same parts as lbd.load (plan 6d).
+quiet = quietIfOlder(p); %#ok<NASGU>
 whole = lbd.load(p);
 d = lbd.open(p);
 closer = onCleanup(@() d.close());
@@ -166,6 +181,7 @@ expect(d.LbdVersion == "1.3" && isequal(d.Labels.Tags, "live") && d.Labels.Star,
 end
 
 function checkOne(p)
+quiet = quietIfOlder(p); %#ok<NASGU>
 d = lbd.load(p);
 [I, J, K] = ndgrid(0:2, 0:3, 0:1);
 expect(d.Title == "Fixture – ünïcode", "title: " + d.Title);
@@ -214,9 +230,16 @@ expect(isequal(m.names, ["a" "b"]), "meta names");
 expect(isequal(double(m.vec(:)'), [1 2 3]), "meta vec");
 expect(isequal(double(m.mat), [0 1 2; 3 4 5]), "meta mat");
 expect(m.vna.ifbw_Hz == 1000 && m.vna.averages == 4, "meta vna");
-expect(string(d.Plot.kind) == "heatmap" && isequal(string(d.Plot.values), "M"), "plot");
 expect(d.StyleName == "thesis", "style_name");
 expect(isscalar(d.Matplotlib) && strlength(d.Matplotlib) > 0, "matplotlib version");
+[~, folder] = fileparts(fileparts(p));
+if folder == "plotolder"                         % an older LBD's view and styles: not read (spec 1.5)
+    expect(isempty(d.Plot) && isempty(d.Style) && isempty(d.StyleBase), "an older view and styles are not read");
+    return
+end
+% the writer's view and style, with their versions (spec 1.5)
+expect(d.Plot.lbd_view == 2 && string(d.Plot.kind) == "heatmap" && isequal(string(d.Plot.values), "M"), "plot");
+expect(d.Style.lbd_style == 4 && d.Style.rcparams.font_size == 9, "style");
 end
 
 function expect(cond, what)

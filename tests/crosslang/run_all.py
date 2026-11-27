@@ -101,29 +101,38 @@ def old_form_files(langs, root: Path) -> bool:
 
 
 PLOT_KEEP = {   # a saved view as a newer LBD could write it (plan 20.17, 20a §11.2)
-    "spec": {"kind": "heatmap", "values": ["M"], "zzz": {"a": [1], "b": None}},
-    "style": {"quantities": {"S21.db": {"vmin": -20}}, "rcparams": {"xtick.major.pad": 2}},
+    "spec": {"lbd_view": 2, "kind": "heatmap", "values": ["M"], "zzz": {"a": [1], "b": None}},
+    "style": {"lbd_style": 4, "quantities": {"S21.db": {"vmin": -20}},
+              "rcparams": {"font.size": 9, "xtick.major.pad": 2}},
+}
+
+PLOT_OLDER = {  # a saved view and styles as an older LBD wrote them (spec §1.5: kept, not read)
+    "spec": {"kind": "heatmap", "values": ["M"], "curves": [{"color": "red"}]},
+    "style": {"lbd_style": 3, "figure": {"width_mm": 120}},
+    "style_base": {"figure": {"width_mm": 85, "font": {"size_pt": 10}}},
 }
 
 
 def plot_keep_file(langs, root: Path) -> bool:
-    """One language's fixture.lbd with a saved view holding what an older reader could lose: a
-    setting it doesn't know, a key that isn't a name in every language (`S21.db`,
-    `xtick.major.pad`), one-item lists, and an attribute it doesn't know. In `plotkeep/`: every
-    check reads it as a fixture, and its load-and-save-again step must keep /plot as written."""
+    """One language's fixture.lbd, twice, with a saved view an older reader could lose. In
+    `plotkeep/`: a setting it doesn't know, a key that isn't a name in every language (`S21.db`,
+    `xtick.major.pad`), one-item lists, and an attribute it doesn't know. In `plotolder/`: a view
+    and styles of an older LBD, which no language reads (spec §1.5). Every check reads both as
+    fixtures, and its load-and-save-again step must keep /plot as written."""
     import h5py, json
     source = next((root / lang.id for lang in langs if (root / lang.id / "fixture.lbd").exists()), None)
     if source is None:
         return True
-    print(f"[plot keep] {source.name}'s fixture.lbd with settings a newer LBD could save")
-    out = root / "plotkeep"
-    out.mkdir(exist_ok=True)
-    shutil.copy2(source / "fixture.lbd", out / "fixture.lbd")
-    with h5py.File(out / "fixture.lbd", "r+") as f:
-        g = f["plot"]
-        for key, value in PLOT_KEEP.items():
-            g.attrs[key] = json.dumps(value)
-        g.attrs["zzz_attr"] = "kept"
+    print(f"[plot keep] {source.name}'s fixture.lbd with settings a newer LBD could save, and an older LBD's")
+    for folder, attrs in (("plotkeep", PLOT_KEEP), ("plotolder", PLOT_OLDER)):
+        out = root / folder
+        out.mkdir(exist_ok=True)
+        shutil.copy2(source / "fixture.lbd", out / "fixture.lbd")
+        with h5py.File(out / "fixture.lbd", "r+") as f:
+            g = f["plot"]
+            for key, value in attrs.items():
+                g.attrs[key] = json.dumps(value)
+            g.attrs["zzz_attr"] = "kept"
     return True
 
 
@@ -202,13 +211,14 @@ def heartbeats(langs, root: Path) -> bool:
 
 
 STYLE_FILE = {   # a partial style file (README.md, "The style saved with the data")
-    "lbd_style": 3,
+    "lbd_style": 4,
     "name": "Cross – ü",
     "description": "the cross-language style",
-    "figure": {"width_mm": 120, "font": {"size_pt": 9},
-               "axes": {"colors": ["#123456"], "grid": {"visible": True},
-                        "xaxis": {"ticks": {"direction": "out"}}}},
-    "rcparams": {"xtick.major.pad": 2},
+    "rcparams": {"figure.figsize": [4.724409448818897, 3.0], "font.size": 9, "font.family": ["DejaVu Sans"],
+                 "axes.prop_cycle": "cycler('color', ['#123456'])", "axes.grid": True,
+                 "xtick.direction": "out", "xtick.major.pad": 2},
+    "kwargs": {"scatter": {"alpha": 0.5}, "legend": {"ncols": 2}},
+    "lbd": {"legend": {"max_entries": 3}},
 }
 
 

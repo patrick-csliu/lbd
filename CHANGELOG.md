@@ -185,6 +185,12 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   style file of an older LBD is refused in words when it is imported, previewed or drawn with.
   Presets of an older LBD are listed apart, to delete or make again. Updating files to a preset no
   longer checks whether their calls would move (they are in the file's numbers).
+- **Every language module writes the new versions.** A saved view or style set from any
+  programming language (the view, the file's own style changes, the complete style of a style
+  file) is stamped `"lbd_view": 2` / `"lbd_style": 4`, so LBD Viewer and `lbd.plot` read it. In
+  the modules that don't draw, a file's view or style of an older LBD is left empty, with a warning
+  in words, and a save writes it back unchanged until a new one replaces it. A style file of an
+  older LBD is refused when it is set. Each module's copy of LBD's built-in style is version 4.
 
 **Mock data** (plan 27)
 

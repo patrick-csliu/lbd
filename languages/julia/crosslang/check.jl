@@ -1,6 +1,7 @@
 using LBD
 using Test
 using HDF5, JSON3
+using Logging
 
 # The saved view's attributes as written (JSON ones parsed; matplotlib left out: a writer records
 # its own version).
@@ -58,9 +59,15 @@ function check(path)
     @test vec(m["vec"]) == [1.0, 2.0, 3.0]
     @test m["mat"] == [0.0 1 2; 3 4 5]
     @test m["vna"]["ifbw_Hz"] == 1000.0 && m["vna"]["averages"] == 4
-    @test d.plot["kind"] == "heatmap" && d.plot["values"] == ["M"]
     @test d.style_name == "thesis"
     @test d.matplotlib isa String && !isempty(d.matplotlib)
+    if basename(dirname(path)) == "plotolder"           # an older LBD's view and styles: not read (spec §1.5)
+        @test d.plot === nothing && d.style === nothing && d.style_base === nothing
+        return
+    end
+    # the writer's view and style, with their versions (spec §1.5)
+    @test d.plot["lbd_view"] == 2 && d.plot["kind"] == "heatmap" && d.plot["values"] == ["M"]
+    @test d.style["lbd_style"] == 4 && d.style["rcparams"]["font.size"] == 9
 end
 
 function check_live(path)
@@ -149,6 +156,19 @@ failed = false
 for lang in sort(readdir(root))
     p = joinpath(root, lang, "fixture.lbd")
     isfile(p) || continue
+    if lang == "plotolder"          # an older LBD's view and styles, said in words on every load
+        @testset "julia reads plotolder: it says so" begin
+            @test_logs((:warn, r"its saved view was made by an older LBD"), (:warn, r"\(/plot style\) were made by an older LBD"),
+                       (:warn, r"\(/plot style_base\) was made by an older LBD"), LBD.load(p))
+        end
+        @testset "julia reads $lang" begin
+            with_logger(() -> check(p), NullLogger())
+        end
+        @testset "julia opens $lang fixture.lbd" begin
+            with_logger(() -> check_open(p), NullLogger())
+        end
+        continue
+    end
     ts = @testset "julia reads $lang" begin
         check(p)
     end

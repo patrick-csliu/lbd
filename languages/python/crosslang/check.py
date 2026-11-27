@@ -21,7 +21,7 @@ def plot_attrs(path: Path) -> dict:
         for k, v in (g.attrs.items() if g is not None else []):
             v = v.decode() if isinstance(v, bytes) else str(v)
             if k != "matplotlib":
-                out[k] = json.loads(v) if k in ("spec", "style") else v
+                out[k] = json.loads(v) if k in ("spec", "style", "style_base") else v
         return out
 
 
@@ -82,9 +82,34 @@ def check(path: Path) -> None:
     np.testing.assert_array_equal(np.ravel(m["vec"]), [1, 2, 3])
     np.testing.assert_array_equal(m["mat"], [[0, 1, 2], [3, 4, 5]])
     assert m["vna"]["ifbw_Hz"] == 1000.0 and m["vna"]["averages"] == 4
-    assert d.plot["kind"] == "heatmap" and list(d.plot["values"]) == ["M"]
     assert d.style_name == "thesis"
     assert isinstance(d.matplotlib, str) and d.matplotlib, "plot matplotlib version"
+    if path.parent.name == "plotolder":                  # an older LBD's view and styles: not read (spec §1.5)
+        from lbd.plot.style import is_older
+        assert d.plot is None and d.plot_older, "an older view is not read"
+        assert is_older(d.style) and is_older(d.style_base), "older styles"
+        return
+    # the writer's view and style, with their versions (spec §1.5), read and drawn by lbd.plot
+    assert d.plot == {"lbd_view": 2, "kind": "heatmap", "values": ["M"]} and not d.plot_older, d.plot
+    assert d.style["lbd_style"] == 4 and d.style["rcparams"]["font.size"] == 9, d.style
+    drawn(d)
+
+
+def drawn(d: lbd.Dataset) -> None:
+    """`d` drawn by lbd.plot with its saved view and style, without a single warning (an older or
+    unreadable view or style would warn). The preset "thesis" isn't on every computer: the
+    built-in style is chosen."""
+    import warnings
+
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    import lbd.plot as lp
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        fig = lp.plot(d, style="default")
+    plt.close(fig)
 
 
 def check_live(path: Path) -> None:

@@ -35,7 +35,8 @@ d.meta = {
     "mat": np.array([[0.0, 1, 2], [3, 4, 5]]),
     "vna": {"ifbw_Hz": 1000.0, "averages": 4},
 }
-d.plot = {"kind": "heatmap", "values": ["M"]}
+d.plot = {"kind": "heatmap", "values": ["M"]}          # set without its version: saved with "lbd_view": 2
+d.style = {"rcparams": {"font.size": 9}}               # ... and "lbd_style": 4
 d.style_name = "thesis"
 d.save(out / "fixture.lbd")
 
