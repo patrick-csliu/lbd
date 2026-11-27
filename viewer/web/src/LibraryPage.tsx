@@ -56,7 +56,7 @@ import { NO_FILTERS, useSearchParse } from "./libraryQuery";
 import { MeasuringStatus } from "./MeasuringStatus";
 import { useDiskVersion } from "./watch";
 import { PAGE, useLibraryRows, useLibraryStatus } from "./libraryRows";
-import { fileBeside, mainName } from "./fileName";
+import { fileBeside, mainName, placeParts } from "./fileName";
 
 /**
  * The Library workspace: every data file under the open folders, as one list (Labber's Log
@@ -2643,57 +2643,31 @@ function SameIdBox({
         shared folder). {same.others.length === 1 ? "These two files have" : `These ${same.others.length + 1} files have`} the same identity, but
         their contents are no longer the same — one was probably changed after it was copied. {help}
       </p>
-      <table className="conflict-files small">
-        <thead>
-          <tr>
-            <th />
-            <th>This file</th>
-            {same.others.map((o) => (
-              <th key={o.path}>The other file</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <th>Where</th>
-            <td className="path">{row.path}</td>
-            {same.others.map((o) => (
-              <td key={o.path} className="path">
-                {o.path}{" "}
-                <button className="link" onClick={() => onShow(o.path)}>
-                  Show it
-                </button>
-              </td>
-            ))}
-          </tr>
-          <tr>
-            <th>Size</th>
-            <td>{formatBytes(row.size)}</td>
-            {same.others.map((o) => (
-              <td key={o.path}>{formatBytes(o.size)}</td>
-            ))}
-          </tr>
-          <tr>
-            <th>Last changed</th>
-            <td>
-              {localTime(row.mtime)}
-              {same.others.every((o) => !o.newer) ? <strong> (newer)</strong> : null}
-            </td>
-            {same.others.map((o) => (
-              <td key={o.path}>
-                {localTime(o.mtime)}
-                {o.newer ? <strong> (newer)</strong> : null}
-              </td>
-            ))}
-          </tr>
-          <tr>
-            <th>What differs</th>
-            <td colSpan={same.others.length + 1} className="conflict-differs">
-              {[...new Set(same.others.flatMap((o) => o.differs))].join(", ")}
-            </td>
-          </tr>
-        </tbody>
-      </table>
+      {/* one row per copy, so any number of copies stays readable (plan 28, item 3): its place on
+          one line, then only what differs from this file */}
+      <ul className="conflict-files small" aria-label="The copies">
+        <li className="conflict-copy this">
+          <div className="conflict-copy-head">
+            <strong>This file</strong>
+            <CopyPlace path={row.path} />
+          </div>
+          <div className="muted">
+            {formatBytes(row.size)} · changed {localTime(row.mtime)}
+            {same.others.every((o) => !o.newer) ? <strong> (the newest)</strong> : null}
+          </div>
+        </li>
+        {same.others.map((o) => (
+          <li key={o.path} className="conflict-copy">
+            <div className="conflict-copy-head">
+              <CopyPlace path={o.path} />
+              <button className="link" onClick={() => onShow(o.path)}>
+                Show it
+              </button>
+            </div>
+            <div className="conflict-differs">{copyDiffers(o, row)}</div>
+          </li>
+        ))}
+      </ul>
       <p className="small">What would you like to do? Nothing changes until you choose.</p>
       <ul className="conflict-actions">
         <li>
@@ -2715,6 +2689,29 @@ function SameIdBox({
       </ul>
     </div>
   );
+}
+
+/** A copy's place on one line: its folder shortened in the middle (the start cut, the last folder
+ *  and the file name kept), the whole path on hover. */
+function CopyPlace({ path }: { path: string }) {
+  const { head, last, name } = placeParts(path);
+  return (
+    <span className="copy-place path" title={path}>
+      <span className="copy-place-head">{head}</span>
+      <span className="copy-place-last">{last}</span>
+      <span className="copy-place-name">{name}</span>
+    </span>
+  );
+}
+
+/** What differs between another copy and this file, in words: the header fields that differ, its
+ *  size where that differs, and when it was changed (and whether it is the newer one). */
+function copyDiffers(o: SameId["others"][number], me: LibraryRow): string {
+  const parts = [];
+  if (o.differs.length) parts.push(`differs in ${o.differs.join(", ")}`);
+  if (o.size !== me.size) parts.push(`size ${formatBytes(o.size)}`);
+  if (o.mtime !== me.mtime) parts.push(`changed ${localTime(o.mtime)}${o.newer ? " (newer)" : " (older)"}`);
+  return parts.join(" · ");
 }
 
 // ---- right: labels whose file can't be found

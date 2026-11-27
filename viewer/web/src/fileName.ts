@@ -52,3 +52,14 @@ export function tabTexts(tabs: { path: string; title?: string | null }[]): Recor
   });
   return out;
 }
+
+/** A path cut in three for one line that is shortened in the middle: where it starts (`head`,
+ *  cut at its end when there is no room), its last folder (`last`) and the file name (`name`),
+ *  which stay. "D:/Data/2026/copies B/run.lbd" → "D:/Data/2026/", "copies B/", "run.lbd". */
+export function placeParts(path: string): { head: string; last: string; name: string } {
+  const cut = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1;
+  const folder = path.slice(0, cut), name = path.slice(cut);
+  const inner = folder.slice(0, -1);
+  const lastCut = Math.max(inner.lastIndexOf("/"), inner.lastIndexOf("\\")) + 1;
+  return { head: folder.slice(0, lastCut), last: folder.slice(lastCut), name };
+}

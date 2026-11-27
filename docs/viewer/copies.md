@@ -25,8 +25,10 @@ in two places (a backup, a shared folder, a file copied in Explorer), also under
 
 ⚠ marks two files with the same identity but different contents: usually one was changed after
 it was copied (its description edited in a script), or a program copied the identity by hand.
-**⚠ Copies that differ** on the left lists them. The right side shows both files side by side,
-what differs, and three choices; until you choose, nothing is changed, merged or shared:
+**⚠ Copies that differ** on the left lists them. The right side lists every copy, one row each
+(many copies scroll): its place on one line (a long folder is shortened in the middle; point at it
+for the whole path), what differs from this file, **Show it**, and three choices for this file;
+until you choose, nothing is changed, merged or shared:
 
 | Choice | What happens |
 |---|---|

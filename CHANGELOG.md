@@ -59,6 +59,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   there moves it there. A vertical line moves only in the cut above, a horizontal one only in the
   cut beside; the pointer shows ↔ or ↕ where a drag would move a cursor, and Move both cursors
   together applies. Scatter's side histograms don't move cursors.
+- **Library: copies that differ are readable at any number.** "Copies of one measurement that
+  differ" lists one row per copy instead of a column per copy: its place on one line (the folder
+  shortened in the middle, the whole path on hover), then only what differs from this file; every
+  copy is listed (the list scrolls), with **Show it** on each.
 
 **Mock data** (plan 27)
 

@@ -726,9 +726,18 @@ details.group fieldset > .group-fields { margin-top: -4px; }
 .library-labels-note { font-size: 13px; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius); margin: 8px 0; color: var(--muted, inherit); }
 .library-conflict { border: 1px solid var(--danger); background: var(--danger-soft); border-radius: var(--radius); padding: 8px 12px; margin: 10px 0; font-size: 13px; }
 .library-conflict h3 { margin: 0 0 6px; font-size: 14px; }
-.conflict-files { border-collapse: collapse; width: 100%; margin: 6px 0; }
-.conflict-files th, .conflict-files td { text-align: left; vertical-align: top; padding: 2px 8px 2px 0; }
-.conflict-files td.path { word-break: break-all; }
+/* one row per copy (plan 28, item 3): many copies scroll, each place stays on one line */
+.conflict-files { list-style: none; padding: 0; margin: 6px 0; max-height: 40vh; overflow: auto; border-top: 1px solid var(--border); }
+.conflict-copy { padding: 3px 0; border-bottom: 1px solid var(--border); min-width: 0; }
+.conflict-copy-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.conflict-copy-head > strong, .conflict-copy-head > button { flex: none; }
+.conflict-differs { overflow-wrap: anywhere; }
+/* a place shortened in the middle: the start gives way first, the last folder and the name stay */
+.copy-place { display: flex; flex: 0 1 auto; min-width: 0; white-space: nowrap; font-family: var(--mono); font-size: 12px; }
+.copy-place > span { overflow: hidden; text-overflow: ellipsis; }
+.copy-place-head { flex: 0 1000 auto; min-width: 2ch; }
+.copy-place-last { flex: 0 1 auto; min-width: 2ch; }
+.copy-place-name { flex: 0 0 auto; max-width: calc(100% - 4ch); }
 .conflict-actions { list-style: none; padding: 0; margin: 4px 0; display: flex; flex-direction: column; gap: 6px; }
 .missing-list { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .missing-list li { border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; }
