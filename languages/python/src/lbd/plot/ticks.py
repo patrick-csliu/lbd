@@ -3,12 +3,12 @@
 matplotlib chooses ticks and writes their numbers; LBD keeps that, with two changes where LBD
 chose the ticks (never on ticks the user typed, never on a locator or formatter a call set):
 
-1. **A log axis over less than a decade** (no power of ten in view, e.g. 6.99 ??7.01 GHz) is
+1. **A log axis over less than a decade** (no power of ten in view, e.g. 6.99 … 7.01 GHz) is
    labelled as a linear axis would be: a few ticks (matplotlib's `MaxNLocator`, as its
    `AutoLocator` chooses them) written as plain numbers ("6.990 6.995 7.000"), with plain minor
    ticks between them and no minor labels. The scale stays log. With a power of ten in view,
    matplotlib's own log ticks and labels, as before. matplotlib on its own labels every minor
-   tick there as "m ? 10?? and the labels run together.
+   tick there as "m × 10ⁿ" and the labels run together.
 2. **Tick labels that would overlap** (long numbers on a narrow figure) are thinned: LBD asks
    for fewer ticks (a smaller `nbins`) until they don't. Where nothing overlaps, the ticks are
    exactly matplotlib's.
@@ -198,7 +198,7 @@ class LogMinorTicks(mticker.LogLocator):
 
 
 class LogLabels(mticker.LogFormatterSciNotation):
-    """matplotlib's log tick labels ("10??, "2 ? 10??), or over less than a decade plain numbers
+    """matplotlib's log tick labels ("10⁹", "2 × 10⁹"), or over less than a decade plain numbers
     as a linear axis has them, by matplotlib's ScalarFormatter (offset text included); minor
     ticks are then not labelled (item 16)."""
 
