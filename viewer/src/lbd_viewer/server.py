@@ -841,13 +841,14 @@ def older_parts(d: "lbd.Dataset") -> Tuple[Optional[str], Optional[str], Optiona
     neither shows nor sends them back (the figure draws without them)."""
     where = d.path.name if d.path else "this file"
     plot_older = lbd.io.older_view_text(d._plot_older, where) if d.plot_older else None
-    own = None if is_older_style(d.style) else d.style
-    base = None if is_older_style(d.style_base) else d.style_base
+    # lbd.load already leaves an older style out (d.style / d.style_base None) and keeps it aside
+    # (d._style_older / d._style_base_older), so the file's text is written back unchanged
+    own, base = d.style, d.style_base
     texts = []
-    if d.style is not None and own is None:
-        texts.append(older_style_text(d.style.get("lbd_style"), f"{where}: its own style changes"))
-    if d.style_base is not None and base is None:
-        texts.append(older_style_text(d.style_base.get("lbd_style"), f"{where}: the style saved in it whole"))
+    if d.style_older:
+        texts.append(older_style_text(d._style_older.get("lbd_style"), f"{where}: its own style changes"))
+    if d.style_base_older:
+        texts.append(older_style_text(d._style_base_older.get("lbd_style"), f"{where}: the style saved in it whole"))
     return plot_older, ("; ".join(texts) or None), own, base
 
 
