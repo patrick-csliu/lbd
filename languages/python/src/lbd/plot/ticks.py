@@ -116,14 +116,35 @@ def _thinned(locator: mticker.MaxNLocator, vmin: float, vmax: float,
     if axis is None or axis.axes is None:
         return locs
     formatter = axis.get_major_formatter()
+    # matplotlib asks several times per drawing; the answer only changes with these
+    first = axis.get_major_ticks(1)
+    key = (float(vmin), float(vmax), tuple(axis.get_view_interval()), tuple(axis.axes.bbox.bounds),
+           axis.axes.get_figure(root=True).dpi, id(formatter), _formatter_state(formatter),
+           hash(first[0].label1.get_fontproperties()) if first else None,
+           first[0].label1.get_rotation() if first else None)
+    kept = getattr(locator, "_lbd_kept", None)
+    if kept is not None and kept[0] == key:
+        return kept[1].copy()
 
     def overlap(at: np.ndarray) -> bool:
         shown = _in_view(axis, at)
         return labels_overlap(axis, shown, formatter.format_ticks(list(shown)))
 
+    locs = _fewer_if_overlapping(locator, vmin, vmax, ticks, keep, locs, overlap)
+    locator._lbd_kept = (key, locs.copy())
+    return locs
+
+
+def _formatter_state(f: Any) -> tuple:
+    """What of a formatter changes its labels besides the numbers (ticklabel_format, a factor)."""
+    return tuple(repr(getattr(f, k, None)) for k in ("factor", "_useMathText", "_useOffset", "_scientific",
+                                                       "_powerlimits", "_usetex", "fmt", "minor"))
+
+
+def _fewer_if_overlapping(locator, vmin, vmax, ticks, keep, locs, overlap) -> np.ndarray:
     if not overlap(locs):
         return locs
-    nbins = max(len(_in_view(axis, locs)) - 2, 1)
+    nbins = max(len(_in_view(locator.axis, locs)) - 2, 1)
     saved = locator._nbins, locator._min_n_ticks
     locator._min_n_ticks = 1                           # down to one labelled tick if need be
     try:
