@@ -62,11 +62,13 @@ test("the legend's place: inside is legend.loc, beside the plot is kwargs.legend
   assert.deepEqual(shown("legend-where", { kwargs: { legend: { loc: "outside left upper" } } }), { json: "outside left upper" });
 });
 
-test("a place inside can't be given over a layer that puts the legend beside the plot", () => {
+test("a place inside over a layer that puts the legend beside the plot writes null (no figure legend)", () => {
   const layers = [...LAYERS, { name: "preset", value: { kwargs: { legend: { loc: "outside upper center" } } } }];
   const f = field("legend-where");
   const now = found(layers, {}, f.paths);
-  assert.match(f.write("upper left", now.values, now.below), /beside the plot/);
+  const c = applyWrites({}, f.write("upper left", now.values, now.below));
+  assert.deepEqual(c, { rcparams: { "legend.loc": "upper left" }, kwargs: { legend: { loc: null } } });
+  assert.deepEqual(f.show(found(layers, c, f.paths).values), { value: "upper left" });
 });
 
 test("the point size is a diameter; scatter's s stores its square", () => {

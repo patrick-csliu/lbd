@@ -13,7 +13,7 @@
 // A stored value a field can't show (e.g. `legend.loc: "(0.5, 0.5)"`) is shown as "set in JSON:
 // <value>" and left as it is until the field is changed.
 
-import type { CallItem, RcItem, StyleCatalogue } from "./api";
+import type { CallEntry, RcParamEntry, StyleCatalogue } from "./api";
 // ".ts": these modules are also run by plain Node (the unit tests), which needs the extension
 import { getAt, setAt } from "./styleLayers.ts";
 import type { Json, JsonObject, Layer } from "./styleLayers.ts";
@@ -270,13 +270,13 @@ export const COMMON: CommonField[] = [
   {
     id: "legend-where",
     label: "Where",
-    help: "Inside the plot: matplotlib's legend.loc. Beside it (outside right, outside top): matplotlib's figure legend, kwargs.legend.loc.",
+    help: "Inside the plot: matplotlib's legend.loc (with kwargs.legend.loc null when a layer below puts it beside the plot). Beside it (outside right, outside top): matplotlib's figure legend, kwargs.legend.loc.",
     paths: [rc("legend.loc"), ["kwargs", "legend", "loc"]],
     input: "choice",
     list: "legend",
     row: "Legend",
     show: ([inside, outside]) => {
-      if (outside !== undefined) {
+      if (outside !== undefined && outside !== null) {
         const name = Object.keys(LEGEND_OUTSIDE).find((k) => LEGEND_OUTSIDE[k] === outside);
         return name ? { value: name } : { json: outside };
       }
@@ -286,11 +286,11 @@ export const COMMON: CommonField[] = [
     write: (place, _values, below) => {
       const p = String(place);
       if (LEGEND_OUTSIDE[p]) return [{ path: ["kwargs", "legend", "loc"], value: LEGEND_OUTSIDE[p] }];
-      if (below[1] !== undefined)
-        return `The layer below puts the legend beside the plot (kwargs.legend.loc: ${jsonText(below[1])}); a place inside can't be given over it here: change it there`;
+      // over a layer that puts it beside the plot, null says "no figure legend" (back inside)
+      const besideBelow = below[1] !== undefined && below[1] !== null;
       return [
         { path: rc("legend.loc"), value: p },
-        { path: ["kwargs", "legend", "loc"], value: undefined },
+        { path: ["kwargs", "legend", "loc"], value: besideBelow ? null : undefined },
       ];
     },
   },
@@ -331,11 +331,11 @@ export function choicesOf(field: CommonField, lists: { cmaps: string[]; markers:
 
 /** How a field shows an rcParam's value: the text in its box, or null when the value is not one
  * the field's kind can show (shown as "set in JSON: <value>"). */
-export function rcText(item: Pick<RcItem, "kind" | "choices">, v: Json | undefined): string | null {
+export function rcText(item: Pick<RcParamEntry, "kind" | "choices">, v: Json | undefined): string | null {
   if (v === undefined) return "";
   const k = item.kind;
   if (k === "bool") return typeof v === "boolean" ? String(v) : null;
-  if (k === "choice") return typeof v === "string" && (item.choices ?? []).includes(v) ? v : null;
+  if (k === "choice") return (item.choices ?? []).some((c) => JSON.stringify(c) === JSON.stringify(v)) ? String(v) : null;
   if (k === "number" || k === "integer" || k === "number_or_none" || k === "integer_or_none") return isNumber(v) ? String(v) : null;
   if (k === "text_list" || k === "number_list" || k === "integer_list") {
     if (!Array.isArray(v)) return typeof v === "string" ? v : null;
@@ -349,7 +349,7 @@ export function rcText(item: Pick<RcItem, "kind" | "choices">, v: Json | undefin
  * kinds, lists split at commas, a font size or weight as a number when it is one; other texts as
  * typed, or a JSON number, true/false or list when the text is one (e.g. a minor tick count). A
  * string return of `problem` says why the text can't be the setting. */
-export function rcValue(item: Pick<RcItem, "kind" | "bounds">, text: string): { value: Json } | { problem: string } {
+export function rcValue(item: Pick<RcParamEntry, "kind" | "bounds">, text: string): { value: Json } | { problem: string } {
   const t = text.trim();
   const k = item.kind;
   const inBounds = (n: number) => !item.bounds || (n >= item.bounds[0] && n <= item.bounds[1]);
@@ -386,12 +386,12 @@ export function rcValue(item: Pick<RcItem, "kind" | "bounds">, text: string): { 
 }
 
 /** "not allowed" / "set by LBD" for an rcParam a style can't set, or "" for one it can. */
-export function rcRefusal(item: Pick<RcItem, "class">): string {
+export function rcRefusal(item: Pick<RcParamEntry, "class">): string {
   return item.class === "set_by_lbd" ? "set by LBD" : item.class === "allowed" ? "" : "not allowed";
 }
 
 /** Whether an rcParam matches the search: every word in its key, LBD's words for it or its help. */
-export function rcMatches(query: string, item: Pick<RcItem, "key" | "help" | "common">): boolean {
+export function rcMatches(query: string, item: Pick<RcParamEntry, "key" | "help" | "common">): boolean {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return true;
   const text = `${item.key} ${item.key.replace(/\./g, " ")} ${item.common ?? ""} ${item.help}`.toLowerCase();
@@ -399,8 +399,8 @@ export function rcMatches(query: string, item: Pick<RcItem, "key" | "help" | "co
 }
 
 /** The rcParams by group, in the catalogue's order (sorted by key). */
-export function rcGroups(items: RcItem[]): { group: string; items: RcItem[] }[] {
-  const out = new Map<string, RcItem[]>();
+export function rcGroups(items: RcParamEntry[]): { group: string; items: RcParamEntry[] }[] {
+  const out = new Map<string, RcParamEntry[]>();
   for (const it of items) {
     if (!out.has(it.group)) out.set(it.group, []);
     out.get(it.group)!.push(it);
@@ -427,7 +427,7 @@ export function argValue(text: string): Json {
 }
 
 /** The arguments of a call set in any layer or in the changes, in the order first seen. */
-export function argsShown(call: Pick<CallItem, "call">, layers: Layer[], changes: JsonObject): string[] {
+export function argsShown(call: Pick<CallEntry, "call">, layers: Layer[], changes: JsonObject): string[] {
   const names: string[] = [];
   for (const v of [...layers.map((l) => l.value), changes]) {
     const args = getAt(v, ["kwargs", call.call]);

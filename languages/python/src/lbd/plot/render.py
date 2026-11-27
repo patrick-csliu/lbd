@@ -1013,7 +1013,8 @@ def legend_place(style: Style, entries: int, constrained: bool = True) -> Tuple[
     one. Beside the plot (`kwargs.legend.loc` "outside right upper" / "outside upper center"):
     a figure legend beyond everything (constrained layout makes room); with a position, or
     without constrained layout, an Axes legend whose corner facing the plot is at that point.
-    A legend above the plot without `ncols` gets LBD's automatic columns.
+    A legend above the plot without `ncols` gets LBD's automatic columns. `kwargs.legend.loc`
+    null (a style over one with a place beside the plot) is the Axes legend at `legend.loc`.
     """
     kw = style.kw("legend")
     loc = kw.pop("loc", None)

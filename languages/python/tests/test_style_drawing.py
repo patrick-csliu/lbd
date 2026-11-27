@@ -67,6 +67,19 @@ def test_a_legend_beside_the_plot_is_a_figure_legend(loc, on):
     assert len(fig.legends) == 1 and fig.axes[0].get_legend() is None
 
 
+def test_a_null_legend_loc_is_the_axes_legend_at_legend_loc():
+    """28a: kwargs.legend.loc null over a place beside the plot: the Axes legend at legend.loc."""
+    from lbd.plot.render import legend_place
+    from lbd.plot.style import from_dict
+
+    beside = from_dict({"kwargs": {"legend": {"loc": "outside right upper"}}}).model_dump(mode="json")
+    style = from_dict({"kwargs": {"legend": {"loc": None}}, "rcparams": {"legend.loc": "upper left"}}, base=beside)
+    assert legend_place(style, 2) == ("axes", {})
+    fig = lp.plot(two_units(), "curve", ["V", "I"], style=style)
+    assert not fig.legends and fig.axes[0].get_legend() is not None
+    assert fig.axes[0].get_legend()._loc == 2                     # matplotlib's code of "upper left"
+
+
 def test_legend_arguments_reach_the_legend():
     fig = lp.plot(two_units(), "curve", ["V", "I"],
                   style={"kwargs": {"legend": {"title": "Both"}}, "rcparams": {"legend.loc": "lower left"}})

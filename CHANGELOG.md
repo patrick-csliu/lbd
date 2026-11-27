@@ -148,6 +148,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **The legend beside the plot is matplotlib's figure legend:** `kwargs.legend.loc` is
   `"outside right upper"` or `"outside upper center"`; a place inside the plot is the rcParam
   `legend.loc`; a position is `kwargs.legend.bbox_to_anchor` with `legend.borderaxespad` 0.
+  `kwargs.legend.loc: null` puts the legend back inside the plot (at `legend.loc`) over a style that
+  puts it beside the plot.
 - **LBD Viewer's Styles page and "All style settings…" on style version 4.** "Common" comes first,
   in LBD's words and units (Width and Height in mm, Font, Ticks for both axes, the legend's place,
   Point size as a diameter, Colours …), each saying which matplotlib setting it stores; then every

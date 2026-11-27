@@ -426,10 +426,12 @@ def _fontsize(v: Any) -> Optional[str]:
 
 
 def _legend_loc(v: Any) -> Optional[str]:
-    if v in LEGEND_OUTSIDE:
+    # null: no figure legend, the axes legend at the rcParam legend.loc (a style over one that puts
+    # the legend beside the plot puts it back inside this way)
+    if v is None or v in LEGEND_OUTSIDE:
         return None
     return (f"only the places beside the plot: {' or '.join(repr(x) for x in LEGEND_OUTSIDE)} (matplotlib's "
-            f"figure legend); a place inside the plot is the rcParam legend.loc, not {v!r}")
+            f"figure legend), or null for the place inside the plot given by the rcParam legend.loc; not {v!r}")
 
 
 def _sizes(v: Any) -> Optional[str]:

@@ -335,6 +335,14 @@ def test_the_legend_takes_only_the_places_beside_the_plot_as_its_loc():
         from_dict({"kwargs": {"legend": {"loc": "upper left"}}})
 
 
+def test_a_null_legend_loc_puts_the_legend_back_inside_over_a_place_beside_the_plot():
+    """28a: null in kwargs.legend.loc is "no figure legend": a style over one with an outside place
+    puts the legend back at the rcParam legend.loc."""
+    beside = from_dict({"kwargs": {"legend": {"loc": "outside right upper"}}}).model_dump(mode="json")
+    back = from_dict({"kwargs": {"legend": {"loc": None}}, "rcparams": {"legend.loc": "upper left"}}, base=beside)
+    assert back.kw("legend")["loc"] is None
+
+
 @pytest.mark.parametrize("call, args", [
     ("scatter", {"s": 4, "alpha": 0.2, "linewidths": 0.5, "zorder": 3}),
     ("colorbar", {"fraction": 0.1, "pad": 0.02, "extend": "both", "ticks": [0, 1], "format": "%.1f"}),
