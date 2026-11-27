@@ -84,6 +84,27 @@ def test_save_view_keeps_the_files_style_or_takes_this_computers(client, data_di
     assert render(client, p)["style_differences"] == []
 
 
+def test_an_older_saved_style_is_not_read_and_said_in_words(client, data_dir):
+    """Plan 28a, D3: a complete style an older LBD saved isn't read: the summary leaves it out with
+    its line, the figure draws with the preset named by the file and says so, and Save view saves
+    this computer's preset whole in its place."""
+    import h5py
+    import json
+
+    p = data_dir / "curve.lbd"
+    client.put("/api/styles/talk", json=wide(160)).raise_for_status()
+    lbd.set_plot(p, spec={"kind": "curve"}, style_name="talk")
+    with h5py.File(p, "r+") as f:
+        f["plot"].attrs["style_base"] = json.dumps({"lbd_style": 3, "figure": {"width_mm": 120}})
+    info = client.get("/api/file", params={"path": str(p)}).json()
+    assert info["style_base"] is None and "older LBD" in info["style_older"]
+    body = render(client, p)
+    assert width(body) == 160 and not body["style_saved"]
+    assert any("older LBD" in w for w in body["warnings"])
+    client.put("/api/file/plot", json={"path": str(p), "spec": {"kind": "curve"}}).raise_for_status()
+    assert saved_width(p) == 160 and lbd.load(p).style_base["lbd_style"] == 4
+
+
 def test_remove_saved_view_removes_the_saved_style(client, data_dir):
     p = data_dir / "curve.lbd"
     client.put("/api/file/plot", json={"path": str(p), "spec": {"kind": "curve"}, "style_name": "default"}).raise_for_status()

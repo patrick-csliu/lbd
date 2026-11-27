@@ -177,6 +177,14 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **A typed axis label is the whole label;** an empty one is automatic ("Frequency (GHz)"). Typed
   ticks may widen the range when no limits are set, as matplotlib's do; typed limits win, and ticks
   outside them are noted with the range in the unit shown.
+- **LBD Viewer reads and saves the new style and view.** Pictures, exports and Save view take the
+  new keys; a view's calls are checked as calls (with their paths for the JSON editor). The file
+  summary says in words when a file's saved view or style is an older LBD's (File contents' line),
+  and the picture and Save view draw without it and say so. Styles can be imported from a
+  matplotlib `.mplstyle` file (the lines LBD can't use are listed by name) and exported as one; a
+  style file of an older LBD is refused in words when it is imported, previewed or drawn with.
+  Presets of an older LBD are listed apart, to delete or make again. Updating files to a preset no
+  longer checks whether their calls would move (they are in the file's numbers).
 
 **Mock data** (plan 27)
 
