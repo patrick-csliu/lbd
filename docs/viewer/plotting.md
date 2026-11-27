@@ -45,6 +45,7 @@ A folded section says what it holds.
 | **Axes: Horizontal** | Which axis runs left to right. For curves and scatter this can also be another value with the same axes: the two are plotted against each other, point by point ([A value as the horizontal axis](plot-types.md#a-value-as-the-horizontal-axis)). |
 | **Axes: Vertical** (heat maps), **⇅** | Which axis runs bottom to top; ⇅ swaps the two. A variable sweep's map: the `options` setting `cells` chooses `rows`, `nearest` or `smooth` ([Heat map](plot-types.md#heat-map)). |
 | **One curve per** | Curves of a 2-D value: one curve per point of this axis. A short axis gets a legend, a long one a colour bar. **(one curve)** draws one curve, with a slider for the other axis. |
+| **Curves shown** | With **One curve per**: which of its curves are drawn (a matrix's entries by name: I·I, I·Q …). Click one to show it alone, Ctrl-click or its box to add or remove one, Shift-click for a run; **All** and **None**. Kept with **Save view** (plot setting `select`). |
 | **Complex values** | Magnitude, magnitude in dB (20·log₁₀), phase in radians or degrees, real part, imaginary part. For scatter also **I/Q plane**: real against imaginary part, with equal scales. |
 | **Colour by** | Scatter: colour the points by an axis or by another value with the same axes. A short axis gets a colour per point and a legend; a longer one or a value gets a colour bar, with the style's fixed scales. |
 | **Log x / Log y / Log right** | Logarithmic axes; **Log right** when values are on the right-hand axis. |

@@ -21,7 +21,7 @@ import re
 import threading
 import warnings
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 import matplotlib
 import matplotlib.colors as mcolors
@@ -59,7 +59,8 @@ ANSWER_KEYS = frozenset({"levels", "real_axes", "style_grid", "shown", "drawn_cu
 KIND_FREE_KEYS = frozenset({"values", "complex", "x_scale", "y_scale", "title", "options"})
 # Saved-view settings made for the plot drawn (its horizontal axis): left out with another
 # horizontal axis (plan 26, decision 1 b); the Figure page's PLOT_OWN_KEYS (figureState.ts).
-PLOT_OWN_KEYS = frozenset({"x_label", "y_label", "z_label", "right_label", "annotations", "limits", "ticks", "curves"})
+PLOT_OWN_KEYS = frozenset({"x_label", "y_label", "z_label", "right_label", "annotations", "limits", "ticks", "curves",
+                           "select"})
 
 # rcParams are global in matplotlib, so renders are serialized.
 RENDER_LOCK = threading.RLock()
@@ -561,9 +562,14 @@ def _resolve_curve_or_map(d, out, values, pick, spec, index_in, warn_unused, fil
                 if series is not None:
                     out["series"] = series
                     keep.append(series)
+                    chosen = _chosen_curves(d, spec, file_spec, series, explicit)
+                    if chosen is not None:
+                        out["select"] = chosen
         elif explicit("series") and spec["series"] != "none" and warn_unused:
             why = "several values are plotted" if len(values) > 1 else f"'{first.name}' is 1-D"
             _warn(f"series={spec['series']!r} is ignored: {why}", RenderWarning)
+        if explicit("select") and "series" not in out and warn_unused:
+            _warn("select is ignored: the curves aren't one per position of an axis (no series)", RenderWarning)
         right = pick("right", lambda v: _check_right(d, v, out["values"], out["complex"]), None)
         if right:
             out["right"] = right
@@ -590,6 +596,44 @@ def _resolve_curve_or_map(d, out, values, pick, spec, index_in, warn_unused, fil
               "(its values differ from point to point) of more than two levels: drawn against the point number",
               RenderWarning)
     return out
+
+
+def _chosen_curves(d, spec: Dict[str, Any], file_spec: Dict[str, Any], series: str,
+                   explicit: Callable[[str], bool]) -> Optional[Dict[str, List[int]]]:
+    """`select` of curves (plan 28, item 21): {series axis: [positions]}, the curves drawn of one
+    per position of the series axis (a matrix's entries, or any other axis); None: every one.
+    Typed wrong it is an error; saved wrong, a warning and every curve. A saved choice for
+    another series axis was made for another plot: left out quietly."""
+
+    def check(v: Any) -> Dict[str, List[int]]:
+        if not isinstance(v, dict) or len(v) != 1:
+            raise RenderError(f"select must be {{series axis: [positions]}}, not {v!r}")
+        (axis, positions), = v.items()
+        if axis != series:
+            raise RenderError(f"select: curves are chosen along the series axis ('{series}'), not {axis!r}")
+        n = len(d.axes[series].data)
+        if not isinstance(positions, (list, tuple)) or any(
+                isinstance(i, bool) or not isinstance(i, int) or not 0 <= i < n for i in positions):
+            raise RenderError(f"select: the positions of '{series}' are whole numbers from 0 to {n - 1}, "
+                              f"not {positions!r}")
+        if not positions:
+            raise RenderError(f"select: no curve of '{series}' is chosen; choose at least one")
+        return {axis: sorted(set(positions))}
+
+    if explicit("select"):
+        return check(spec["select"])
+    saved = file_spec.get("select")
+    if saved in (None, ""):
+        return None
+    if explicit("series") and isinstance(saved, dict) and series not in saved:
+        return None                                  # another series axis chosen now: another plot
+    try:
+        return check(saved)
+    except RenderError as e:
+        if explicit("values") and _as_set(spec["values"]) != _as_set(file_spec.get("values")):
+            return None                              # made for other values: not an error of the view
+        _warn(f"{_where(d)}saved view: {e}; every curve is drawn instead", RenderWarning)
+        return None
 
 
 def plotted_unit(d, name: str, mode: str) -> str:
@@ -847,11 +891,14 @@ def _apply_curves(ax, model, drawn_lines, spec: Dict[str, Any]) -> None:
     if not records or not ids:
         return
     coloured = set()                                     # the curves a record gives a colour
+    not_chosen = getattr(model, "not_chosen", set())
     for i, rec in enumerate(records):
         props = {k: v for k, v in rec.items() if k not in ("value", "index")}
         hits = [line for line, (name, j) in zip(drawn_lines, ids)
                 if name == rec["value"] and (rec.get("index") is None or j == rec["index"])]
         if not hits:
+            if rec.get("index") in not_chosen:
+                continue                                 # a curve not chosen (`select`): its look waits for it
             _warn(f"curves[{i}] ({rec['value']}{'' if rec.get('index') is None else ' at ' + str(rec['index'])}) "
                   "matches no curve of this plot; not applied", RenderWarning)
             continue
@@ -2211,6 +2258,7 @@ class CurveModel:
     y_ticks: Optional[Tuple[np.ndarray, List[str]]] = None   # a value with categories: its names (19.6)
     whole: Optional[Tuple[float, float]] = None        # the values' range at every slider position (plot units)
     ids: Optional[List[Tuple[str, Optional[int]]]] = None   # each line: (value, its position on the series axis)
+    not_chosen: Set[int] = field(default_factory=set)   # positions on the series axis left out by `select`
     # the right-hand axis (20.1): {"lines": indices of its lines, "yf", "label", "scale", "ylim"}; its
     # lines are in its own plot units (yf). None: one vertical axis (and always in Explore, `two_axes`).
     right: Optional[Dict[str, Any]] = None
@@ -2274,6 +2322,7 @@ def prepare_curves(d, spec, style: Style, big: Optional[Any] = None, whole_span:
     quantity: Optional[QuantityStyle] = None
     series_colors = None
     series_mappable = None
+    not_chosen: Set[int] = set()                         # positions of the series axis `select` leaves out
     for name in spec["values"]:
         v = d.values[name]
         if big is None:
@@ -2289,12 +2338,16 @@ def prepare_curves(d, spec, style: Style, big: Optional[Any] = None, whole_span:
         if spec.get("series"):
             sa = d.axes[spec["series"]]
             n = arr.shape[1] if big is None else big.traces
+            # the curves chosen (`select`, plan 28 item 21), else every one
+            drawn = (spec.get("select") or {}).get(spec["series"], range(n))
+            not_chosen = set(range(n)) - set(drawn)
             if n > len(a.colors):
+                # a colour per position along the colour map, the same whichever curves are chosen
                 cmap = matplotlib.colormaps[a.image.cmap]
-                series_colors = cmap(np.linspace(0, 1, n))
+                series_colors = cmap(np.linspace(0, 1, n))[list(drawn)]
                 norm = mcolors.Normalize(float(np.min(sa.data)), float(np.max(sa.data)))
                 series_mappable = (ScalarMappable(norm=norm, cmap=cmap), sa)
-            for j in range(n):
+            for j in drawn:
                 legend = (f"point {j} of each step" if spec["series"] in getattr(d, "_in_step", {})   # 16.41
                           else _legend_label(sa, sa.data[j], j))
                 lines.append((arr[:, j] if big is None else big.trace(j), legend))
@@ -2377,7 +2430,8 @@ def prepare_curves(d, spec, style: Style, big: Optional[Any] = None, whole_span:
         units={"x": xunit, "y": yunit, **({"right": rshown} if right else {})},
         fixed={k: v for k, v in (("y", (quantity.vmin, quantity.vmax)), ("right", (rq.vmin, rq.vmax) if right else (None, None)))
                if v != (None, None)},
-        whole=None if whole is None else (whole[0] * yf, whole[1] * yf), ids=ids, right=right)
+        whole=None if whole is None else (whole[0] * yf, whole[1] * yf), ids=ids, right=right,
+        not_chosen=not_chosen)
 
 
 def look_options(ax, spec: Dict[str, Any], xf: float = 1.0, yf: float = 1.0) -> None:
@@ -2889,7 +2943,7 @@ def _fits_map(d, name: str) -> Optional[str]:
 
 kinds.register(kinds.Kind(
     "curve", "Curves", _fits_curve, _resolve_curve_or_map, prepare_curves, draw_curves,
-    frozenset({"x", "series", "index", "x_scale", "y_scale", "x_label", "y_label", "annotations", "curves",
+    frozenset({"x", "series", "select", "index", "x_scale", "y_scale", "x_label", "y_label", "annotations", "curves",
                "right", "right_label", "right_scale"})))
 kinds.register(kinds.Kind(
     "heatmap", "Heat map", _fits_map, _resolve_curve_or_map, prepare_map, draw_map,

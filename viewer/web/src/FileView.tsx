@@ -1066,7 +1066,7 @@ export default function FileView(props: Props) {
 const KIND_NAMES: Record<string, string> = { auto: "automatic", curve: "curves", heatmap: "heat map", scatter: "scatter", matrix: "matrix", bars: "bars", bars3d: "3D bars", histogram: "histogram" };
 const PLOT_OWN_NAMES: Record<string, string> = {
   title: "title", x_label: "horizontal label", y_label: "vertical label", z_label: "colour bar label", right_label: "right label",
-  annotations: "annotations", limits: "limits", ticks: "ticks", curves: "curve looks",
+  annotations: "annotations", limits: "limits", ticks: "ticks", curves: "curve looks", select: "curves shown",
 };
 /** A drawn figure's settings, without what the drawing found (frame, axes shown …). */
 const DRAWN_ANSWERS = ["frame", "shown", "legend_box", "drawn_curves", "slices", "style_grid", "along", "real_axes", "levels"];

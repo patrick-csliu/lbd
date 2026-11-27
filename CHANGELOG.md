@@ -38,6 +38,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **Developers: `dev_viewer.py` has the mock data's presets.** It starts the viewer with the mock
   data's own `_config` as its settings folder (`LBD_CONFIG_DIR`), so the presets the S-files name
   (`lab`, `talk`, `group`) are on the Styles page; for a folder you name, its `_config` when it has one.
+- **Figure page: choose which curves of a series are drawn** (F-1515). Under **One curve per**, a
+  **Curves shown** list (as Explore's) ticks the curves drawn; a matrix drawn as Curves lists its
+  entries by name (I·I, I·Q …, also in Explore's list, which showed their positions). The choice is
+  the new plot setting `select` (`{"cov[1·2]": [0, 3]}`), kept by **Save view** and drawn the same
+  by `lp.plot`. Before, the Figure page always drew every curve of the series.
 
 **Mock data** (plan 27)
 

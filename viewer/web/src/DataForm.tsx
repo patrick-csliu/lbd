@@ -8,12 +8,15 @@
 // automatic leaves its key out (B4: the server's starting rules decide).
 //
 // Page differences: Explore drags values onto panels and opens a menu on them (`valueProps`), lists
-// the traces shown (`afterSlices`) and keeps its log scales as view settings; the Figure page
-// chooses which values go on the right-hand axis and its log scales are plot settings (`scales`).
+// the traces shown (`afterSlices`, a view setting) and keeps its log scales as view settings; the
+// Figure page chooses which values go on the right-hand axis, lists the curves of a series (a
+// matrix's entries too) as the plot setting `select`, and its log scales are plot settings (`scales`).
 
+import { useState } from "react";
 import type { HTMLAttributes, ReactNode } from "react";
 
 import { drawnAxes, drawnAxesOf, vectorElement } from "./api";
+import AxisSelect from "./AxisSelect";
 import type { FileInfo, PlotSpec, ValueInfo } from "./api";
 import { COMPLEX_MODES, SliceControl } from "./FileView";
 import { kindOf } from "./plotKinds";
@@ -48,6 +51,7 @@ const BARS_MOST = 2000;
 export function DataForm({ page, info, kind, spec: r, update, kindProps, valueProps, afterControls, afterSlices, scales }: Props) {
   const row = kindOf(kind);
   const Controls = row.controls;
+  const [curvesOpen, setCurvesOpen] = useState<boolean | undefined>(undefined); // the Figure page's curves list unfolded
   const refusedBy = useRefused(info, kind); // values this plot type can't draw, and why (F-016)
   const values = r.values ?? [];
   const element = vectorElement(info, values[0]); // a vector's element in a scatter plot: bloch.y (19.16)
@@ -96,6 +100,8 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
   // an axis with one point is a fixed parameter: one curve per point of it would be one curve
   const lengthOf = (axis: string) => matrix && axis === entries ? (matrix.point?.shape ?? []).reduce((a, b) => a * b, 1) : (real?.axes.find((a) => a.name === axis) ?? drawnAxes(info).find((a) => a.name === axis))?.length ?? 0;
   const seriesChoices = others.filter((a) => lengthOf(a) > 1);
+  // the curves' series axis as drawn: one curve per position of it
+  const series = kind === "curve" && values.length === 1 && r.series && r.series !== "none" ? r.series : undefined;
   const logScales = row.scales ?? ["x", "y"];
 
   // the right-hand axis (20.1, Figure): chosen per value, or by unit (the first value's unit on the left)
@@ -143,6 +149,7 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
       // `options` stay: each plot type reads its own and leaves the others alone, so a type's
       // options come back with the type (F-1412)
       right: undefined,
+      select: undefined,
       // slider positions belong to the old type's axes (the docs: they start from the new type's
       // defaults); kept, one could name an axis the new type doesn't have (F-027) or the axis it
       // draws across (F-028)
@@ -162,17 +169,17 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
 
   const pick = (v: ValueInfo, on: boolean, fits: boolean, third: boolean) => {
     if (kind === "heatmap") update({ values: [v.name], x: undefined, y: undefined });
-    else if (kind === "curve" && !on && (!fits || third)) update({ values: [v.name], x: undefined, y: undefined, series: undefined, right: undefined });
+    else if (kind === "curve" && !on && (!fits || third)) update({ values: [v.name], x: undefined, y: undefined, series: undefined, right: undefined, select: undefined });
     else if (kind === "histogram" && !fits) update({ values: [v.name], color: undefined, all: undefined, index: undefined });
     else if (kind === "scatter" && !fits) update({ values: [v.name], x: undefined, color: undefined, all: undefined, index: undefined, complex: undefined, ...kindOf(kind).starting?.(info, v) });
     else if (on && values.length > 1) {
       const left = values.filter((n) => n !== v.name);
-      update({ values: left, right: normalRight(left, r.right) });
+      update({ values: left, right: normalRight(left, r.right), ...(left.length === 1 ? { select: undefined } : {}) });
     } else if (!on) {
       // a value joins the side its unit is on (by unit when no side was chosen)
       const added = [...values, v.name];
       const withUnit = (r.right ?? []).some((n) => byName.get(n) && unitOf(byName.get(n)!) === unitOf(v));
-      update({ values: added, right: normalRight(added, r.right && withUnit ? [...r.right, v.name] : r.right) });
+      update({ values: added, right: normalRight(added, r.right && withUnit ? [...r.right, v.name] : r.right), select: undefined });
     }
   };
 
@@ -251,7 +258,7 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
           <span>Axes</span>
           <div className="axes-grid">
             <span className="axes-name">Horizontal</span>
-            <select aria-label="Horizontal axis" value={r.x ?? ""} onChange={(e) => update({ x: e.target.value, y: undefined, series: undefined })}>
+            <select aria-label="Horizontal axis" value={r.x ?? ""} onChange={(e) => update({ x: e.target.value, y: undefined, series: undefined, select: undefined })}>
               {xChoices.map((c) => (
                 <option key={c.name} value={c.name}>
                   {c.text}
@@ -283,7 +290,7 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
       {kind === "curve" && values.length === 1 && seriesChoices.length > 0 && (
         <label className="field">
           <span>One curve per</span>
-          <select aria-label="One curve per" value={r.series ?? "none"} onChange={(e) => update({ series: e.target.value })}>
+          <select aria-label="One curve per" value={r.series ?? "none"} onChange={(e) => update({ series: e.target.value, select: undefined })}>
             <option value="none">(one curve)</option>
             {seriesChoices.map((a) => (
               <option key={a} value={a}>
@@ -318,6 +325,20 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
         ) : (
           <SliceControl key={s.axis} path={info.path} version={info.version} slice={s} onIndex={(i) => update({ index: { ...(r.index ?? {}), [s.axis]: i } })} />
         ),
+      )}
+      {page === "figure" && series && (
+        // which curves of the series are drawn (a matrix's entries: I·I, I·Q …), as Explore's
+        // "Curves shown"; stored as the plot setting `select`, so Save view keeps it
+        <AxisSelect
+          path={info.path}
+          version={info.version}
+          axis={series}
+          title={`Curves shown (${label(series)})`}
+          chosen={r.select?.[series] ?? null}
+          onChange={(chosen) => update({ select: chosen === null ? undefined : { [series]: chosen } })}
+          open={curvesOpen}
+          onOpen={setCurvesOpen}
+        />
       )}
       {afterSlices}
 

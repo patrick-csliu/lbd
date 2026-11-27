@@ -336,6 +336,38 @@ def test_curves_of_a_matrix_are_one_per_entry_all_named():
     assert np.array_equal(render.for_kind(d, "curve").values["cov"].data[:, 1], d.values["cov"].data[:, 0, 1])
 
 
+def test_select_draws_the_chosen_entries_of_a_matrix(tmp_path):
+    """Plan 28 item 21: `select` {series axis: [positions]} draws those curves only, named by
+    their entries; a saved view keeps it; typed wrong it is an error, saved wrong a warning."""
+    from lbd.plot import render
+    from lbd.plot.style import Style
+
+    d = tomography()
+    chosen = {"values": ["cov"], "kind": "curve", "select": {"cov[1·2]": [3, 0, 3]}}
+    spec = render.resolve_spec(d, chosen)
+    assert spec["select"] == {"cov[1·2]": [0, 3]}                   # in order, once each
+    model = render.prepare_curves(render.for_kind(d, "curve"), spec, Style())
+    assert [label for _, label in model.lines] == ["I·I", "Q·Q"] and model.ids == [("cov", 0), ("cov", 3)]
+    ax = lp.plot(d, **{k: v for k, v in chosen.items() if k != "values"}, values="cov").axes[0]
+    assert [t.get_text() for t in ax.get_legend().get_texts()] == ["I·I", "Q·Q"]
+    looks = [{"value": "cov", "index": 1, "color": "red"}]          # a look of a curve not chosen waits for it
+    lp.plot(d, "curve", "cov", select=chosen["select"], curves=looks)
+    with pytest.warns(render.RenderWarning, match="matches no curve"):
+        lp.plot(d, "curve", "cov", select=chosen["select"], curves=[{"value": "cov", "index": 7, "color": "red"}])
+
+    d.plot = chosen
+    d.save(tmp_path / "chosen.lbd")
+    assert render.resolve_spec(lbd.load(tmp_path / "chosen.lbd"), {})["select"] == {"cov[1·2]": [0, 3]}
+
+    for wrong, match in (({"amp": [0]}, "along the series axis"), ({"cov[1·2]": [4]}, "from 0 to 3"),
+                         ({"cov[1·2]": []}, "choose at least one"), ([0, 1], "select must be")):
+        with pytest.raises(render.RenderError, match=match):
+            render.resolve_spec(d, {**chosen, "select": wrong})
+    d.plot = {**chosen, "select": {"cov[1·2]": [9]}}
+    with pytest.warns(render.RenderWarning, match="saved view: select: .* every curve is drawn instead"):
+        assert "select" not in render.resolve_spec(d, {})
+
+
 def test_scatter_of_a_vector_draws_one_element_against_another():
     from lbd.plot import render
 

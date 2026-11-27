@@ -103,7 +103,7 @@ export function changesAnything(c: Changes, savedSpec: Record<string, unknown> |
 
 /** Saved settings made for their plot: left out while another plot is shown. The title stays: it
  *  names the figure, whatever plot draws it (as lbd.plot's KIND_FREE_KEYS). */
-export const PLOT_OWN_KEYS = ["x_label", "y_label", "z_label", "right_label", "annotations", "limits", "ticks", "curves"] as const;
+export const PLOT_OWN_KEYS = ["x_label", "y_label", "z_label", "right_label", "annotations", "limits", "ticks", "curves", "select"] as const;
 /** Saved settings of one plot type: left out while another type is shown (with PLOT_OWN_KEYS).
  *  The values, complex mode, log scales, title and the types' own options stay. */
 const KIND_OWN_KEYS: string[] = ["x", "y", "series", "index", "color", "all", "right", "right_scale", ...PLOT_OWN_KEYS];

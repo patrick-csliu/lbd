@@ -732,6 +732,8 @@ export interface PlotSpec {
   x?: string;
   y?: string;
   series?: string;
+  /** curves: the curves drawn, {series axis: [positions]} (plan 28, item 21); missing: every one */
+  select?: Record<string, number[]>;
   color?: string;
   index?: Record<string, number>;
   x_scale?: "linear" | "log";

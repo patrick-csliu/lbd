@@ -55,6 +55,8 @@ PLOT_SPEC_KEYS = frozenset({"kind", "values", "complex", "x", "y", "series", "co
                             "y_scale", "title", "x_label", "y_label", "z_label", "annotations", "all", "options",
                             # plan 20a §12: positions in the plotted base unit
                             "limits", "ticks", "curves",
+                            # plan 28 item 21: the curves drawn of a series
+                            "select",
                             # plan 20.1: the right-hand axis of curves
                             "right", "right_label", "right_scale"})
 _INT64 = np.iinfo(np.int64)
