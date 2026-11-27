@@ -105,3 +105,49 @@ def test_build_stops_when_the_docs_build_fails(dev, tmp_path, monkeypatch):
     monkeypatch.setattr(dev, "run_viewer", lambda *a: pytest.fail("the viewer must not start"))
     assert dev.main(["--build", str(tmp_path)]) == 1
     assert calls == ["ui", "docs"]
+
+
+def test_the_dev_viewer_has_the_mock_datas_presets(dev, tmp_path, monkeypatch):
+    """plan 28, item 26: the viewer's settings folder is the mock data's `_config`, so the presets
+    the S-files name are on its Styles page; for a FOLDER you name, FOLDER/_config when it has one.
+    The viewer itself is not started: its command and settings are looked at instead."""
+    pytest.importorskip("lbd_viewer")
+    from lbd.plot.presets import PresetStore
+
+    monkeypatch.syspath_prepend(str(REPO / "scripts"))
+    import make_mock_data
+
+    full_make = make_mock_data.make
+    monkeypatch.setattr(make_mock_data, "make",                             # quick: few files, no large ones
+                        lambda folder, files, *args, **kw: full_make(folder, 5, *args, **{**kw, "small": True}))
+    monkeypatch.setattr(dev, "SCRATCH_ROOT", tmp_path)
+    monkeypatch.setattr(dev, "STATIC", Path(__file__))                      # "the UI is built"
+    seen = {}
+
+    def viewer(cmd, env):
+        settings = Path(env["LBD_CONFIG_DIR"])
+        seen.update(settings=settings, folder=Path(cmd[cmd.index("--port") + 2]),
+                    presets=set(PresetStore(settings / "styles").names()))
+        return 0
+
+    monkeypatch.setattr(dev.subprocess, "call", viewer)
+
+    assert dev.main(["--no-browser"]) == 0                                  # new mock data
+    assert seen["settings"] == seen["folder"] / "_config"
+    assert {"lab", "talk", "group"} <= seen["presets"]
+
+    named = tmp_path / "named mock"                                          # a FOLDER made by make_mock_data.py
+    full_make(named, 5, False, small=True)
+    assert dev.main([str(named), "--no-browser"]) == 0
+    assert seen["settings"] == named / "_config"
+    assert {"lab", "talk", "group"} <= seen["presets"]
+
+    plain = tmp_path / "plain"                                               # no _config: a new scratch one
+    plain.mkdir()
+    assert dev.main([str(plain), "--no-browser"]) == 0
+    assert seen["settings"].name == "settings" and seen["settings"].parent.name.startswith("lbd-dev-viewer-")
+
+    kept = tmp_path / "kept"                                                 # --keep-settings wins
+    assert dev.main([str(named), "--keep-settings", str(kept), "--no-browser"]) == 0
+    assert seen["settings"] == kept
+    assert (named / "_config" / "styles").is_dir()                          # a FOLDER you named stays

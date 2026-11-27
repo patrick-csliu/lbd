@@ -9,9 +9,11 @@ never touched).
 The viewer runs in development mode (lbd-view --dev): http://127.0.0.1:8765/?token=dev (or
 --port), it never stops by itself (Ctrl+C stops it), and the Vite dev server can forward to it
 (cd viewer/web && npm run dev, for live UI editing). Its settings and its "running viewer" record
-are in a scratch folder (LBD_CONFIG_DIR, LBD_RUNTIME_DIR), printed at the start; --keep-settings
-FOLDER uses one you keep between runs. Without FOLDER, the mock data is made with
-scripts/make_mock_data.py in the scratch folder (see docs/developers/mock-data.md).
+are in a scratch folder (LBD_CONFIG_DIR, LBD_RUNTIME_DIR), printed at the start. Without FOLDER,
+the mock data is made with scripts/make_mock_data.py in the scratch folder (see docs/developers/
+mock-data.md). The settings folder is the mock data's own `_config`, where make_mock_data.py writes
+the presets its S-files name (for a FOLDER you name: FOLDER/_config when it has one, else a new
+one); --keep-settings FOLDER uses one you keep between runs instead (without those presets).
 
 --build builds the web UI (npm ci when needed) and the docs (mkdocs build --strict into site/,
 which Help shows when the viewer runs from source). Without it, a line says when the docs are
@@ -47,7 +49,8 @@ DOCS_SOURCES = [REPO / "docs", REPO / "mkdocs.yml", REPO / "spec", REPO / "CHANG
 SCRATCH_ROOT = Path(tempfile.gettempdir())   # where the scratch folders are made
 SCRATCH_PREFIX = "lbd-dev-viewer-"
 MARKER = "dev_viewer.pid"                     # in each scratch folder: the PID of the script that made it
-FRESH_SECONDS = 60                            # a folder this young without a marker may be one just being made
+MOCK_CONFIG = "_config"                       # in mock data: the presets it names (make_mock_data.py --config)
+FRESH_SECONDS = 60                           # a folder this young without a marker may be one just being made
 
 
 # --- Building ----------------------------------------------------------------------------------
@@ -215,6 +218,17 @@ def main(argv: Optional[List[str]] = None) -> int:
                   "the next start deletes it.", file=sys.stderr)
 
 
+def settings_folder(keep_settings: Optional[Path], folder: Path, scratch: Path) -> Path:
+    """The viewer's settings folder (LBD_CONFIG_DIR): --keep-settings when given, else the mock
+    data's own `_config` (make_mock_data.py writes the presets its S-files name there), else a new
+    one in the scratch folder."""
+    if keep_settings is not None:
+        return keep_settings
+    if (folder / MOCK_CONFIG).is_dir():
+        return folder / MOCK_CONFIG
+    return scratch / "settings"
+
+
 def run_viewer(a: argparse.Namespace, scratch: Path) -> int:
     """Make the mock data (when no folder is named) and run the viewer until it stops."""
     folder = a.folder
@@ -228,9 +242,12 @@ def run_viewer(a: argparse.Namespace, scratch: Path) -> int:
     elif not folder.is_dir():
         print(f"{folder} isn't a folder", file=sys.stderr)
         return 2
-    settings = a.keep_settings or scratch / "settings"
+    settings = settings_folder(a.keep_settings, folder, scratch)
     env = {**os.environ, "LBD_CONFIG_DIR": str(settings), "LBD_RUNTIME_DIR": str(scratch / "runtime")}
     print(f"Settings (not your real ones): {settings}")
+    if a.keep_settings is not None and (folder / MOCK_CONFIG).is_dir():
+        print(f"The mock files' presets are in {folder / MOCK_CONFIG}, not in your --keep-settings folder, "
+              "so the styles the S-files name are missing (leave --keep-settings out to have them).")
     print(f"Scratch folder (deleted when the viewer stops): {scratch}")
     print(f"The viewer: http://127.0.0.1:{a.port}/?token=dev   (Ctrl+C stops it)")
     cmd = [sys.executable, "-m", "lbd_viewer", "--dev", "--new", "--port", str(a.port), str(folder.resolve())]

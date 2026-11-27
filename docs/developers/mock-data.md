@@ -83,12 +83,13 @@ Some files of `Lab library/` and `Panels/` get a saved view and a style of their
 date, a preset changed since, a deleted or renamed preset, a style file, a base without a name,
 and a base with unknown keys or bad values. The presets they name (`lab`, `talk`, and `group`,
 renamed from `lab-2025`) are written into `_config/styles/`, and the style file is
-`Styles/paper.lbd.json`. To
-see them on the Styles page (**Files using it…**, **Update files saved with it**), use that folder
-as the viewer's settings:
+`Styles/paper.lbd.json`. `dev_viewer.py` uses that folder as the viewer's settings, so they are on
+the Styles page (**Files using it…**, **Update files saved with it**): for the mock data it makes,
+and for a `FOLDER` that has a `_config` (`--keep-settings` uses another folder instead, without
+them):
 
 ```bash
-uv run python scripts/dev_viewer.py FOLDER --keep-settings FOLDER/_config
+uv run python scripts/dev_viewer.py FOLDER
 ```
 
 or set `LBD_CONFIG_DIR=FOLDER/_config` for `lbd-view --dev`.
