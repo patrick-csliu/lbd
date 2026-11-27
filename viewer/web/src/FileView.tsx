@@ -1,12 +1,12 @@
 import { drawnAxesOf } from "./api";
 import { applyOnEnter } from "./overlay";
 import { needsRepair, RepairButton } from "./repair";
-import { ADD, markFrom } from "./AnnotationsSection";
-import type { Annotation, Placing } from "./AnnotationsSection";
+import { ADD, callFrom } from "./AnnotationsSection";
+import type { Placing } from "./AnnotationsSection";
 import { FigureControls, ViewLine } from "./FigureControls";
-import { StyleDiffers } from "./StyleCommon";
+import { StyleDiffers, withLegendAt } from "./StyleCommon";
 import { MemoryAsk, memoryAsk, MemoryQuestion } from "./MemoryQuestion";
-import { changesAnything, leftOut, NO_CHANGES, PLOT_OWN_KEYS, rebase, redo, same, shownSpec, step, styleChanges, styleWith, undo, withPatch } from "./figureState";
+import { changesAnything, leftOut, NO_CHANGES, pathClass, pathNames, rebase, redo, same, shownSpec, step, styleChanges, styleWith, tidy, undo, viewAt, viewChanges, viewWith, withPatch, withPaths, without } from "./figureState";
 import type { Changes, History } from "./figureState";
 import { setAt } from "./styleLayers";
 import type { Json as LayerJson, JsonObject as LayerJsonObject } from "./styleLayers";
@@ -274,11 +274,11 @@ export default function FileView(props: Props) {
   const savedSpec = (info?.plot ?? {}) as Record<string, unknown>;
   const savedStyle = (info?.style ?? {}) as JsonObject;
   // Another plot than the saved one: only another plot type or another horizontal axis (plan 26,
-  // decision 1 b; values are the same plot, compared as a set). The saved labels, annotations,
-  // limits and curve looks were made for that plot, so they are left out, with a note; another
-  // complex mode leaves out the saved vertical and colour limits (figureState.ts `leftOut`, the
-  // same rule as lbd.plot's resolve_spec). The horizontal axis a saved view draws by itself:
-  // from a figure of the saved view's plot type and axis.
+  // decision 1 b; values are the same plot, compared as a set). The saved labels, calls, limits
+  // and curve looks were made for that plot, so they are left out, with a note; another complex
+  // mode leaves out the saved vertical and colour limits (figureState.ts `leftOut`, by the paths of
+  // view_paths.json, the same rule as lbd.plot's resolve_spec). The horizontal axis a saved view
+  // draws by itself: from a figure of the saved view's plot type and axis.
   const savedX = useRef<string | null>(null);
   // the saved view as drawn (its settings with what it leaves automatic filled in), for F-1225
   const savedDrawn = useRef<{ version: string | null; spec: PlotSpec } | null>(null);
@@ -302,7 +302,8 @@ export default function FileView(props: Props) {
   }, [info?.version, plotted]); // eslint-disable-line react-hooks/exhaustive-deps
   const out = leftOut(savedSpec, changes.spec, savedX.current);
   const otherPlot = !!info?.plot && out.otherPlot;
-  const forThatPlot = PLOT_OWN_KEYS.filter((k) => out.keys.includes(k));
+  // the note and Save view's question name what was made for that plot (not its data choices)
+  const forThatPlot = pathNames(out.paths.filter((p) => pathClass(p) === "plot_own"));
   const shownOf = (spec: Record<string, unknown>) => shownSpec<PlotSpec>(savedSpec, spec, leftOut(savedSpec, spec, savedX.current));
   const wholeSpec = useMemo(() => shownOf(changes.spec), [info, changes.spec, JSON.stringify(out)]); // eslint-disable-line react-hooks/exhaustive-deps
   const wholeStyle = useMemo(() => styleWith(savedStyle, changes.override), [info, changes.override]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -371,9 +372,9 @@ export default function FileView(props: Props) {
     if (imgUrl) URL.revokeObjectURL(imgUrl);
   }, [imgUrl]);
 
-  // A change of the plot settings: undefined (automatic) removes the key.
-  // What changes along with a choice is remembered and goes when the choices are the saved ones
-  // again, so a choice set back gives the saved view (F-1404; figureState.ts `withPatch`).
+  // A change of the plot settings (a view's parts, path by path): undefined (automatic) removes a
+  // setting. What changes along with a choice is remembered and goes when the choices are the
+  // saved ones again, so a choice set back gives the saved view (F-1404; figureState.ts `withPatch`).
   const update = (patch: PlotSpec) =>
     change((c) => withPatch(savedSpec, c, patch as Record<string, unknown>, (before, spec) => withLiveLooks(before, spec, patch)));
   // A curve look belongs to its curve (F-003): a change of what is plotted (values, plot type, one
@@ -383,9 +384,9 @@ export default function FileView(props: Props) {
   const withLiveLooks = (before: Record<string, unknown>, spec: Record<string, unknown>, patch: PlotSpec) =>
     withoutStaleParts(withoutDeadLooks(before, spec, patch), patch);
   const withoutDeadLooks = (before: Record<string, unknown>, spec: Record<string, unknown>, patch: PlotSpec) => {
-    if ("curves" in patch || !["values", "kind", "series"].some((k) => k in patch)) return spec;
+    if ("lines" in patch || !["values", "kind", "series"].some((k) => k in patch)) return spec;
     const now = shownOf(spec);
-    const looks = now.curves ?? [];
+    const looks = now.lines ?? [];
     if (!looks.length) return spec;
     const was = shownOf(before);
     const kind = now.kind ?? resolved?.kind;
@@ -396,7 +397,7 @@ export default function FileView(props: Props) {
     const kept = kind === "curve" || kind === undefined || kind === "auto"
       ? looks.filter((l) => values.includes(l.value) && (l.index === undefined || l.index === null || !seriesMoved))
       : [];
-    return kept.length === looks.length ? spec : { ...spec, curves: kept.length ? kept : null };
+    return kept.length === looks.length ? spec : { ...spec, lines: kept.length ? kept : null };
   };
   // Settings of a part the plot no longer has (plan 22, F-021, F-022), dropped in the same step
   // (Undo brings them back): limits and ticks of the right-hand axis or the colour scale, and a
@@ -413,16 +414,20 @@ export default function FileView(props: Props) {
       const values = now.values ?? resolved?.values ?? [];
       const units = new Set(values.map((n) => info?.values.find((v) => v.name === n)?.unit ?? ""));
       const gone: string[] = [];
-      if (kind !== "curve" || (units.size < 2 && !(now.right ?? []).length)) gone.push("right");
-      if (kind === "curve" || kind === "bars" || kind === "histogram" || (kind === "scatter" && !now.color)) gone.push("color");
-      for (const key of ["limits", "ticks"] as const) {
-        const part = now[key] as Record<string, unknown> | undefined;
-        if (!part || !gone.some((g) => g in part)) continue;
-        const kept = Object.fromEntries(Object.entries(part).filter(([axis]) => !gone.includes(axis)));
-        out = { ...out, [key]: Object.keys(kept).length ? kept : null };
-      }
+      if (kind !== "curve" || (units.size < 2 && !(now.right ?? []).length)) gone.push(...STALE_PATHS.right);
+      if (kind === "curve" || kind === "bars" || kind === "histogram" || (kind === "scatter" && !now.color)) gone.push(...STALE_PATHS.color);
+      out = removing(now, out, gone);
     }
     return out;
+  };
+  // View as JSON…: the view as shown, replaced whole; the changes are what turns the saved view into
+  // it (a saved setting left out of the text is removed, so nothing is left out by the plot rule)
+  const viewOnly = (v: PlotSpec) => Object.fromEntries(Object.entries(v).filter(([k]) => k !== "lbd_view" && !DRAWN_ANSWERS.includes(k) && k !== "slices"));
+  const setView = (v: PlotSpec) => change((c) => ({ ...c, spec: tidy(savedSpec, viewChanges(savedSpec, viewOnly(v))), auto: undefined }));
+  // checked as Apply uses it: its calls by the server's check (it names each wrong one), then drawn
+  const checkView = async (v: PlotSpec) => {
+    if (v.calls !== undefined) await api.checkCalls(v.calls);
+    return api.render(path, viewOnly(v) as PlotSpec, changes.preset, wholeStyle, null, true);
   };
   const setStyle = (wanted: JsonObject) => change((c) => ({ ...c, override: styleChanges(savedStyle, wanted) }));
   const setStyleAt = (p: string[], v: unknown) => setStyle(setAt(wholeStyle as LayerJsonObject, p, v as LayerJson | undefined) as JsonObject);
@@ -460,17 +465,18 @@ export default function FileView(props: Props) {
     };
   }, [styles]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Placing a mark (Annotations' Add): a click on the figure is a point in the data's own unit;
-  // when the mark has all its points it is added; Esc cancels.
+  // Placing a call (Annotations' Add): a click on the figure is a point in the file's numbers (the
+  // frame spans ax.get_xlim()); when the call has all its points it is added; Esc cancels.
   useEffect(() => {
     if (!placing) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setPlacing(null);
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [placing]);
-  // Drag the legend (plan 21.2c): press on it, drop it where it should go; the style's legend
-  // position (figure.axes.legend.anchor) gets the point its corner is dropped on, in parts of the
-  // plot area, so it is saved and drawn the same everywhere. The figure is drawn again on drop.
+  // Drag the legend (plan 21.2c; plan 28a §3): press on it, drop it where it should go; the style's
+  // kwargs.legend.bbox_to_anchor gets the point its corner is dropped on, in parts of the plot
+  // area, with rcparams legend.borderaxespad 0, so it is saved and drawn the same everywhere. The
+  // figure is drawn again on drop.
   const [legendDrag, setLegendDrag] = useState<{ x: number; y: number; dx: number; dy: number; img: DOMRect; left: number; top: number } | null>(null);
   const atFraction = (e: { clientX: number; clientY: number }, img: Element) => {
     const r = img.getBoundingClientRect();
@@ -503,17 +509,16 @@ export default function FileView(props: Props) {
     const cx = bx + drag.dx + lb.corner[0] * bw;           // the corner, dropped (picture fractions from the top left)
     const cy = by + drag.dy + lb.corner[1] * bh;
     const round = (v: number) => Math.round(v * 1000) / 1000;
-    setStyleAt(["figure", "axes", "legend", "anchor"], [round((cx - left) / w), round(1 - (cy - top) / h)]);
+    setStyle(withLegendAt(wholeStyle, [round((cx - left) / w), round(1 - (cy - top) / h)]));
   };
 
   const figureClick = (e: MouseEvent<HTMLImageElement>) => {
     const frame = result?.spec.frame;
-    const shown = result?.spec.shown;
     if (!placing) return;
-    if (!frame || !shown?.x || !shown?.y) {
+    if (!frame) {
       // nothing fails silently (F-2200): the figure doesn't say where its axes are
       setPlacing(null);
-      toast("Marks can't be placed by clicking on this plot type: add them with Edit as JSON… (Annotations).", "warning");
+      toast("Calls can't be placed by clicking on this plot type: add them with Edit as JSON… (Annotations).", "warning");
       return;
     }
     const r = e.currentTarget.getBoundingClientRect();
@@ -533,7 +538,7 @@ export default function FileView(props: Props) {
     };
     const sx = round(along(tx, frame.xlim, frame.xscale), frame.xlim, frame.xscale);
     const sy = round(along(ty, frame.ylim, frame.yscale), frame.ylim, frame.yscale);
-    const point: [number, number] = [Number((sx / shown.x.factor).toPrecision(12)), Number((sy / shown.y.factor).toPrecision(12))];
+    const point: [number, number] = [sx, sy];
     // a log axis whose range starts at or below 0 has no number for a click there (F-016)
     if (!point.every(Number.isFinite)) {
       toast("A click here has no position: this log axis starts at or below 0. Set its limits above 0 (Axes), or use a linear scale, to place the mark.", "warning");
@@ -543,7 +548,7 @@ export default function FileView(props: Props) {
     const needs = ADD.find((a) => a.mark === placing.mark)?.clicks ?? 1;
     if (next.points.length < needs) return setPlacing(next);
     setPlacing(null);
-    update({ annotations: [...((resolved?.annotations ?? []) as Annotation[]), markFrom(next)] as PlotSpec["annotations"] });
+    update({ calls: [...(resolved?.calls ?? []), callFrom(next)] });
   };
 
   // Undo / Redo from the keyboard, when not typing in a field (a field has its own undo)
@@ -651,7 +656,7 @@ export default function FileView(props: Props) {
     void _slices;
     // Saving another plot (another type or horizontal axis), or leaving out saved settings, asks
     // first and names what the file loses (F-1405).
-    const losing = [...forThatPlot.map((k) => PLOT_OWN_NAMES[k]), ...partNames(out.parts)];
+    const losing = [...forThatPlot, ...pathNames(out.complexPaths)];
     if (!asked && info.plot && (otherPlot || losing.length)) {
       const label = (n: string | undefined) => (n ? info.axes.find((a) => a.name === n)?.label || info.values.find((v) => v.name === n)?.label || n : "automatic");
       const describe = (s: PlotSpec, x: string | undefined) => `${KIND_NAMES[s.kind ?? "auto"] ?? s.kind} over ${label(x)}`;
@@ -776,10 +781,11 @@ export default function FileView(props: Props) {
     : upToDate || showingLastGood
       ? result.spec
       : (() => {
-          const s: Record<string, unknown> = { ...result.spec, ...wholeSpec };
-          for (const [k, v] of Object.entries(changes.spec)) if (v === null || v === undefined) delete s[k];
-          for (const k of [...out.keys, ...Object.keys(out.parts)]) if (!(k in wholeSpec)) delete s[k];
-          return s as PlotSpec;
+          // the view as shown over the last answer, path by path; what the changes remove and what
+          // is left out goes (the answer's own keys stay those of the last figure)
+          const s = viewWith<PlotSpec>(viewWith(result.spec as Record<string, unknown>, wholeSpec as Record<string, unknown>), changes.spec);
+          const gone = [...out.paths, ...out.complexPaths].filter((p) => viewAt(wholeSpec as Record<string, unknown>, p) === undefined);
+          return without<PlotSpec>(s as Record<string, unknown>, gone);
         })();
   const hasSaved = !!(info.plot || info.style || info.style_name);
   // The figure page: the page doesn't scroll, only the controls (and the File contents panel) do;
@@ -827,8 +833,8 @@ export default function FileView(props: Props) {
       ? `'${info.style_name ?? "the style"}' (saved in the file)`
       : `'${result?.preset || info.style_name || defaultStyle}'`;
   const notes = [
-    ...(forThatPlot.length ? [forAnotherPlot(forThatPlot.map((k) => PLOT_OWN_NAMES[k]))] : []),
-    ...(out.complexWas ? [forAnotherComplexMode(partNames(out.parts), COMPLEX_MODES.find(([m]) => m === out.complexWas)?.[1] ?? out.complexWas)] : []),
+    ...(forThatPlot.length ? [forAnotherPlot(forThatPlot)] : []),
+    ...(out.complexWas ? [forAnotherComplexMode(pathNames(out.complexPaths), COMPLEX_MODES.find(([m]) => m === out.complexWas)?.[1] ?? out.complexWas)] : []),
     ...(presetNote ? [presetNote] : []),
     ...(info.warnings ?? []),
     ...(!renderError && result ? result.warnings : []),
@@ -926,6 +932,9 @@ export default function FileView(props: Props) {
               info={info}
               resolved={resolved}
               update={update}
+              view={wholeSpec}
+              setView={setView}
+              checkView={checkView}
               styles={styles}
               defaultStyle={defaultStyle}
               preset={changes.preset}
@@ -1062,21 +1071,24 @@ export default function FileView(props: Props) {
   );
 }
 
-// The plot settings made for one plot (figureState.ts PLOT_OWN_KEYS), as the notes name them.
+// The plot types as Save view's question names them.
 const KIND_NAMES: Record<string, string> = { auto: "automatic", curve: "curves", heatmap: "heat map", scatter: "scatter", matrix: "matrix", bars: "bars", bars3d: "3D bars", histogram: "histogram" };
-const PLOT_OWN_NAMES: Record<string, string> = {
-  title: "title", x_label: "horizontal label", y_label: "vertical label", z_label: "colour bar label", right_label: "right label",
-  annotations: "annotations", limits: "limits", ticks: "ticks", curves: "curve looks", select: "curves shown",
-};
 /** A drawn figure's settings, without what the drawing found (frame, axes shown …). */
 const DRAWN_ANSWERS = ["frame", "shown", "legend_box", "drawn_curves", "slices", "style_grid", "along", "real_axes", "levels"];
 function drawnSettings(spec: PlotSpec): Record<string, unknown> {
   return Object.fromEntries(Object.entries(spec).filter(([k]) => !DRAWN_ANSWERS.includes(k)));
 }
-const PART_NAMES: Record<string, string> ={ y: "vertical", right: "right", color: "colour" };
-/** {limits: ["y", "color"]} → ["vertical and colour limits"]. */
-function partNames(parts: Record<string, string[]>): string[] {
-  return Object.entries(parts).map(([key, axes]) => `${axes.map((a) => PART_NAMES[a] ?? a).join(" and ")} ${key}`);
+
+/** The limits and ticks of a part a plot may stop having (the right-hand axis, the colour scale). */
+const STALE_PATHS: Record<"right" | "color", string[]> = {
+  right: ["right_axes.ylim", "right_axes.yticks", "right_axes.yticklabels"],
+  color: ["mappable.clim", "kwargs.colorbar.ticks"],
+};
+
+/** The changes that set the parts of `paths` the view as shown has to null (removed), and nothing else. */
+function removing(shown: PlotSpec, changes: Record<string, unknown>, paths: string[]): Record<string, unknown> {
+  const present = paths.filter((p) => viewAt(shown as Record<string, unknown>, p) !== undefined);
+  return present.length ? withPaths(changes, Object.fromEntries(present.map((p) => [p, null]))) : changes;
 }
 
 // ---- file details ---------------------------------------------------------------------------
@@ -1253,6 +1265,7 @@ export function FileDetails({ info, metaFilter = false, layout = "explore", part
             <dd>matplotlib {info.matplotlib}</dd>
           </>
         )}
+        <OlderParts info={info} />
       </dl>}
 
       {tables && <>
@@ -1389,8 +1402,30 @@ export function FileFacts({ info }: { info: FileInfo }) {
               <dd>matplotlib {info.matplotlib}</dd>
             </>
           )}
+          <OlderParts info={info} />
         </dl>
       </details>
+    </>
+  );
+}
+
+/** A saved view or style an older LBD wrote (plan 28a D3): not read, the figure draws without it;
+ *  the line says so in words (the server's text). Nothing for a file without one. */
+function OlderParts({ info }: { info: FileInfo }) {
+  return (
+    <>
+      {info.plot_older && (
+        <>
+          <dt>Saved view</dt>
+          <dd className="older-part">{info.plot_older}</dd>
+        </>
+      )}
+      {info.style_older && (
+        <>
+          <dt>Saved style</dt>
+          <dd className="older-part">{info.style_older}</dd>
+        </>
+      )}
     </>
   );
 }

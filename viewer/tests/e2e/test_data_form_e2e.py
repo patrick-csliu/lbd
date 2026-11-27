@@ -72,7 +72,7 @@ def test_the_figure_page_chooses_the_axis_of_each_value(viewer, new_page):
     answer = rendered(page, lambda: fig.get_by_label("Axis of Current").select_option("auto"))
     assert "right" not in answer["spec"]
     answer = rendered(page, lambda: fig.get_by_role("checkbox", name="Log right").click())
-    assert answer["spec"].get("right_scale") == "log"
+    assert answer["spec"]["right_axes"]["yscale"] == "log"
     frames(page, lambda: fig.get_by_role("button", name="Open in Explore").click())
     ex = explore(page)
     frames(page, lambda: ex.get_by_role("checkbox", name="Voltage").click())

@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import type { CursorType, FileInfo, PlotSpec, ValueInfo } from "./api";
+import type { StyleLook } from "./plotOwn";
 import type { Angle, ViewSettings } from "./ExploreView";
 import { kindRow as bars } from "./BarsControls";
 import { kindRow as bars3d } from "./Bars3dControls";
@@ -24,6 +25,9 @@ export interface KindControlsProps {
   page: "explore" | "figure";
   angle?: Angle | null; // a 3D plot in Explore: its view's angle
   setAngle?: (a: Partial<Angle> | null) => void; // null: the default angle
+  /** The Figure page: the style the figure is drawn with, for the looks that are style settings
+   *  (Grid → rcparams axes.grid, Show points → rcparams lines.marker; plan 28a §6). */
+  look?: StyleLook;
 }
 
 export interface PlotKind {

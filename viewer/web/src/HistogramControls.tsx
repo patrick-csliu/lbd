@@ -2,6 +2,7 @@ import { drawnAxes, drawnAxesOf } from "./api";
 import { useEffect, useState } from "react";
 import { AxesChoice } from "./AxesChoice";
 import type { KindControlsProps, PlotKind } from "./plotKinds";
+import { ownChoices, ownPatch } from "./plotOwn";
 
 /** How many bins a histogram can have (as the server's `count_bins`). */
 const MOST_BINS = 10000;
@@ -51,9 +52,9 @@ function HistogramControls({ info, resolved, update }: KindControlsProps) {
 
 /** How a histogram is drawn: bins, bars or outlines, what the vertical axis counts (Display,
  * 16.47). Its log scale is Display's Log y. */
-function HistogramDisplay({ info, resolved, update }: KindControlsProps) {
-  const options = resolved.options ?? {};
-  const setOption = (patch: Record<string, string | number>) => update({ options: { ...options, ...patch } });
+function HistogramDisplay({ info, resolved, update, page }: KindControlsProps) {
+  const options = ownChoices(resolved, "histogram", page);
+  const setOption = (patch: Record<string, string | number>) => update(ownPatch(resolved, "histogram", page, patch));
   const values = resolved.values ?? [];
   const color = resolved.color ?? "none";
   const steps = axesOf(info, resolved).find((a) => a.name === color)?.length ?? 1;

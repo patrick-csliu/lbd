@@ -967,14 +967,6 @@ export interface PlotCall {
 /** `lbd` of a view: each plot type's own choices: {"matrix": {"numbers": true, "digits": 3}, "bars": {"layout": "stacked"}}. */
 export type PlotOwn = Record<string, JsonObject>;
 
-/** One curve's look, as before plan 28a.
- *  @deprecated 28a: use LineLook (`lines`); removed once lane D lands. */
-export interface CurveLook {
-  value: string;
-  index?: number;
-  [property: string]: unknown;
-}
-
 /** A view (`/plot@spec`, `lbd_view: 2`, 28a §4) as the pages send it, and as /api/render answers it
  *  resolved, with the answers below (what the drawing found: never saved). */
 export interface PlotSpec {
@@ -1019,21 +1011,14 @@ export interface PlotSpec {
   style_grid?: boolean; // answer: whether the style draws a grid (`axes.grid`; where the Grid tick starts, 16.32)
   along?: string; // answer: the axis the points of curves run along, when x is a value
 
-  // -- the view's keys before plan 28a: no longer read or saved (the server refuses them).
-  //    @deprecated 28a: kept only so the pages build until lanes B and D move to the keys above.
-  /** @deprecated 28a: axes.xscale */ x_scale?: "linear" | "log";
-  /** @deprecated 28a: axes.yscale */ y_scale?: "linear" | "log";
-  /** @deprecated 28a: right_axes.yscale */ right_scale?: "linear" | "log";
-  /** @deprecated 28a: right_axes.ylabel */ right_label?: string;
-  /** @deprecated 28a: axes.title */ title?: string;
-  /** @deprecated 28a: axes.xlabel */ x_label?: string;
-  /** @deprecated 28a: axes.ylabel */ y_label?: string;
-  /** @deprecated 28a: kwargs.colorbar.label */ z_label?: string;
-  /** @deprecated 28a: calls */ annotations?: JsonObject[];
-  /** @deprecated 28a: axes.xlim … (file's numbers) */ limits?: Record<string, [number | null, number | null]>;
-  /** @deprecated 28a: axes.xticks + xticklabels */ ticks?: Record<string, { at: number[]; labels?: string[] } | number[]>;
-  /** @deprecated 28a: lines */ curves?: CurveLook[];
-  /** @deprecated 28a: lbd.<kind>; points → rcparams lines.marker, grid → axes.grid, equal → axes.aspect */ options?: JsonObject;
+  // -- Explore's own plot state only, which keeps these keys until lane B moves it to the view's
+  //    paths (the server refuses them in a view; the Figure page uses the keys above).
+  /** @deprecated 28a: axes.xscale (Explore's state only, until lane B) */ x_scale?: "linear" | "log";
+  /** @deprecated 28a: axes.yscale (Explore's state only, until lane B) */ y_scale?: "linear" | "log";
+  /** @deprecated 28a: lbd.<kind>; points → rcparams lines.marker, grid → axes.grid, equal → axes.aspect
+   *  (Explore's state only, until lane B) */ options?: JsonObject;
+  /** @deprecated 28a: axes.xlim, axes.ylim, mappable.clim (Explore's Open in Figure hand-over only,
+   *  until lane B) */ limits?: Record<string, [number | null, number | null]>;
 }
 
 /** A plot type for a file (POST /api/kinds): `why` it can't draw the first value, the values it can. */
@@ -1052,8 +1037,6 @@ export interface EditorWords {
   targets: CallTarget[];
   methods: Record<string, string[]>;
   patches: string[];
-  /** @deprecated 28a: marks are gone (calls); always empty, removed once lane D lands */
-  marks: string[];
   /** the rcParams a style's `rcparams` may set */
   rcparams: string[];
   /** the view's groups: the properties `axes`, `right_axes`, `lines` take; `mappable`'s keys;
@@ -1743,16 +1726,11 @@ export const api = {
   updateStyleFiles: (name: string, paths: string[]) =>
     call<{ updated: string[]; skipped: { path: string; reason: string }[] }>("POST", `/api/styles/${encodeURIComponent(name)}/files`, { paths }),
   /** What the JSON editor suggests (plan 20a §7.4). */
-  editorWords: async () => {
-    const words = await call<Omit<EditorWords, "marks">>("GET", "/api/editor/words");
-    return { ...words, marks: [] } as EditorWords; // marks are gone (28a): an empty list until lane D lands
-  },
+  editorWords: () => call<EditorWords>("GET", "/api/editor/words"),
   /** A style or a view's calls checked as Apply uses them; refused: an ApiError with `problems`
    *  (paths such as "rcparams.font.size", "calls[2]"). */
   checkStyle: (style: JsonObject | StyleData) => call<{ ok: true }>("POST", "/api/check/style", { style }),
   checkCalls: (calls: unknown) => call<{ ok: true }>("POST", "/api/check/calls", { calls }),
-  /** @deprecated 28a: checkCalls (marks are gone, annotations are calls); removed once lane D lands */
-  checkAnnotations: (annotations: unknown) => call<{ ok: true }>("POST", "/api/check/calls", { calls: annotations }),
   /** Every rcParam, the calls' arguments and LBD's own parts, for the style forms (28a §6). */
   styleCatalogue: () => call<StyleCatalogue>("GET", "/api/style-catalogue"),
   /** The preset files made by an older LBD: not read; to delete (deleteStyle) or make again. */

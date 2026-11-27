@@ -1,4 +1,4 @@
-"""The Curves section of the Figure page (plan 20a §12, 20.20; CurvesSection.tsx): a row per curve
+"""The Curves section of the Figure page (plan 20a §12, 20.20; the view's `lines`, plan 28a; CurvesSection.tsx): a row per curve
 drawn, with its colour, legend name, line and marker; empty takes the style's."""
 
 import numpy as np
@@ -32,16 +32,16 @@ def test_a_row_per_curve_and_a_change_goes_to_that_curve(viewer, new_page):
     expect(fig.locator("details.figure-section summary", has_text="Curves")).to_contain_text("3 curves")
     middle = curves.get_by_role("group", name="Curve Power = −30 dBm")
     answer = rendered(page, lambda: middle.get_by_label("Line of Power = −30 dBm").select_option("--"))
-    assert answer["spec"]["curves"] == [{"value": "v", "index": 1, "linestyle": "--"}]
+    assert answer["spec"]["lines"] == [{"value": "v", "index": 1, "linestyle": "--"}]
     answer = rendered(page, lambda: middle.get_by_label("Legend name of Power = −30 dBm").fill("at -30"))
-    assert answer["spec"]["curves"] == [{"value": "v", "index": 1, "linestyle": "--", "label": "at -30"}]
+    assert answer["spec"]["lines"] == [{"value": "v", "index": 1, "linestyle": "--", "label": "at -30"}]
     assert "at -30" in answer["svg"]
     middle.get_by_role("button", name="Change the colour of Power = −30 dBm").click()
     answer = rendered(page, lambda: middle.get_by_role("textbox", name="Colour of Power = −30 dBm").fill("tab:red"))
     assert answer["spec"]["drawn_curves"][1]["color"] == "#d62728"
     expect(fig.locator("details.figure-section summary", has_text="Curves")).to_contain_text("1 changed")
     answer = rendered(page, lambda: middle.get_by_label("Line of Power = −30 dBm").select_option(""))
-    assert answer["spec"]["curves"] == [{"value": "v", "index": 1, "label": "at -30", "color": "tab:red"}]
+    assert answer["spec"]["lines"] == [{"value": "v", "index": 1, "label": "at -30", "color": "tab:red"}]
     page.get_by_role("group", name="View").get_by_role("button", name="Save view").click()
     page.wait_for_timeout(500)
-    assert lbd.load(path).plot["curves"] == [{"value": "v", "index": 1, "label": "at -30", "color": "tab:red"}]
+    assert lbd.load(path).plot["lines"] == [{"value": "v", "index": 1, "label": "at -30", "color": "tab:red"}]

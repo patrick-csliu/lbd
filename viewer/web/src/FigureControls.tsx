@@ -1,23 +1,28 @@
-// The Figure page's controls (plan 20.20, mockup planning/mockups/20-figure-page.html): five folding
-// sections — Data, Axes, Curves, Annotations, Style — and the View line above them. Data and Axes
-// open by default; the others remember whether they are open (in this browser).
+// The Figure page's controls (plan 20.20, mockup planning/mockups/20-figure-page.html; plan 28a §6):
+// five folding sections — Data, Axes, Curves, Annotations, Style — and the View line above them.
+// Data and Axes open by default; the others remember whether they are open (in this browser). Each
+// field is bound to one stored setting of the view (lbd_view 2) or of the file's style (lbd_style
+// 4); View as JSON… shows the same view, and an edit in either is an edit of both.
 
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { applyOnEnter } from "./overlay";
 import type { ReactNode } from "react";
 
 import { api } from "./api";
-import type { FileInfo, JsonObject, PlotSpec, RenderResult } from "./api";
+import type { FileInfo, JsonObject, PlotCall, PlotSpec, RenderResult } from "./api";
 import { AnnotationsSection } from "./AnnotationsSection";
 import type { Placing } from "./AnnotationsSection";
-import { AxesRanges } from "./AxesRanges";
+import { AxesRanges, pathPatch } from "./AxesRanges";
 import { CurvesSection, curvesBadge } from "./CurvesSection";
 import { DataForm } from "./DataForm";
+import { viewAt } from "./figureState";
 import { HelpLink } from "./help";
-import { JsonWindow } from "./JsonWindow";
+import { JsonWindow, useEditorWords, useStyleCatalogue } from "./JsonWindow";
 import { kindOf } from "./plotKinds";
-import { useEditorWords } from "./JsonWindow";
+import type { StyleLook } from "./plotOwn";
 import { StyleCommon } from "./StyleCommon";
+import { matplotlibLayer } from "./styleFields";
+import { sourceOf } from "./styleLayers";
 import { StyleWindow, useBaseLayers } from "./StyleWindow";
 
 // ---- folding sections ---------------------------------------------------------------------
@@ -61,12 +66,19 @@ function Section({ name, title, badge, open, onToggle, children }: { name: strin
   );
 }
 
+
 // ---- the controls ---------------------------------------------------------------------------
 
 export interface FigureControlsProps {
   info: FileInfo;
   resolved: PlotSpec | undefined;
   update: (p: PlotSpec) => void;
+  /** The view as shown (the saved one with this page's changes, what is left out left out). */
+  view: PlotSpec;
+  /** Replace the view as shown (View as JSON…). */
+  setView: (v: PlotSpec) => void;
+  /** Check a whole view before View as JSON… applies it (refused: why). */
+  checkView: (v: PlotSpec) => Promise<unknown>;
   styles: string[];
   defaultStyle: string;
   /** The preset picked here, or null: the file's own look. */
@@ -78,12 +90,21 @@ export interface FigureControlsProps {
   /** Set one style setting (undefined: remove it). */
   setStyleAt: (path: string[], value: unknown) => void;
   result: RenderResult | null;
-  /** A mark being placed by clicking on the figure (Annotations' Add), or null. */
+  /** A call being placed by clicking on the figure (Annotations' Add), or null. */
   placing: Placing | null;
   onPlace: (p: Placing | null) => void;
 }
 
-export function FigureControls({ info, resolved, update, styles, defaultStyle, preset, setPreset, style, setStyle, setStyleAt, result, placing, onPlace }: FigureControlsProps) {
+/** The label fields of the Axes section: the view's path, and the axis whose unit it shows. */
+const LABELS: { path: string; label: string; axis: string | null }[] = [
+  { path: "axes.title", label: "Title", axis: null },
+  { path: "axes.xlabel", label: "Horizontal label", axis: "x" },
+  { path: "axes.ylabel", label: "Vertical label", axis: "y" },
+  { path: "right_axes.ylabel", label: "Right label", axis: "right" },
+  { path: "kwargs.colorbar.label", label: "Colour bar label", axis: "color" },
+];
+
+export function FigureControls({ info, resolved, update, view, setView, checkView, styles, defaultStyle, preset, setPreset, style, setStyle, setStyleAt, result, placing, onPlace }: FigureControlsProps) {
   const [open, setOpen] = useSections();
   const controlsRef = useRef<HTMLDivElement>(null);
   // the Curves section's link to where the legend is placed and shown: open Style, show its Legend row
@@ -92,52 +113,55 @@ export function FigureControls({ info, resolved, update, styles, defaultStyle, p
     window.setTimeout(() => controlsRef.current?.querySelector("[role=group][aria-label=Legend]")?.scrollIntoView({ block: "center" }), 50);
   };
   const [jsonStyle, setJsonStyle] = useState(false);
-  const [jsonAnn, setJsonAnn] = useState(false);
+  const [jsonCalls, setJsonCalls] = useState(false);
+  const [jsonView, setJsonView] = useState(false);
   const [allStyle, setAllStyle] = useState(false);
   const words = useEditorWords();
+  const { catalogue, problem: noCatalogue } = useStyleCatalogue();
   const { layers } = useBaseLayers(preset, defaultStyle, info.style_name, info.style_base ?? null);
+  const all = useMemo(() => (catalogue ? [matplotlibLayer(catalogue), ...layers] : layers), [catalogue, layers]);
+  // the style as drawn, for the looks that are style settings (Grid, Show points) and new calls' look
+  const look: StyleLook = {
+    at: (p) => sourceOf(all, style, p).value,
+    below: (p) => sourceOf(all, {}, p).value,
+    set: (p, v) => setStyleAt(p, v),
+  };
 
   if (!resolved) return <div className="controls muted small">Preparing…</div>;
   const kind = resolved.kind ?? "auto";
   const KindDisplay = kindOf(kind).display; // the plot type's look options (16.47)
-  const annotations = resolved.annotations ?? [];
-  const look = preset ?? (result?.style_saved ? `${info.style_name ?? "the file's"} (saved in the file)` : info.style_name ?? defaultStyle);
-
+  const calls = resolved.calls ?? [];
+  const shown = resolved.shown ?? {};
+  const look_ = preset ?? (result?.style_saved ? `${info.style_name ?? "the file's"} (saved in the file)` : info.style_name ?? defaultStyle);
+  const labels = LABELS.filter((l) => {
+    if (l.axis === "right") return kind === "curve" && !!shown.right;
+    if (l.axis === "color") return !!shown.color || kind === "heatmap" || kind === "matrix" || (kind === "scatter" && !!resolved.color);
+    return true;
+  });
+  const newLook = { frame: look.at(["rcparams", "axes.edgecolor"]), frameWidth: look.at(["rcparams", "axes.linewidth"]) };
 
   return (
     <div className="controls figure-controls" ref={controlsRef}>
+      <div className="row view-json-row">
+        <span className="spacer" />
+        <button className="link small" onClick={() => setJsonView(true)} title="Every setting of this view as JSON: the same settings the controls edit">
+          View as JSON…
+        </button>
+      </div>
       <Section name="data" title={<>Data <HelpLink page="viewer/plotting.html" topic="plot controls" /></>} open={!!open.data} onToggle={setOpen}>
-        <DataForm page="figure" info={info} kind={kind} spec={resolved} update={update} scales />
+        <DataForm page="figure" info={info} kind={kind} spec={resolved} update={update} scales kindProps={{ look }} />
         {KindDisplay && (
           // the plot type's look options; empty for most maps, then not shown at all
           <div className="kind-display" role="group" aria-label="Display">
-            <KindDisplay info={info} spec={resolved} resolved={resolved} update={update} page="figure" />
+            <KindDisplay info={info} spec={resolved} resolved={resolved} update={update} page="figure" look={look} />
           </div>
         )}
       </Section>
 
       <Section name="axes" title="Axes" badge="labels · limits · ticks" open={!!open.axes} onToggle={setOpen}>
-        {(
-          [
-            ["title", "Title"],
-            ["x_label", "Horizontal label"],
-            ["y_label", "Vertical label"],
-            ...(kind === "curve" && (resolved.values ?? []).length > 1 ? [["right_label", "Right label"]] : []),
-            ...(kind === "heatmap" || kind === "matrix" || (kind === "scatter" && resolved.color) ? [["z_label", "Colour bar label"]] : []),
-          ] as [keyof PlotSpec, string][]
-        ).map(([key, label]) => (
-          // keyed on the current value so Undo and Back to saved view refresh the uncontrolled input
-          <label key={`${key}:${(resolved[key] as string | undefined) ?? ""}`} className="field">
-            <span>{label}</span>
-            <input
-              defaultValue={(resolved[key] as string | undefined) ?? ""}
-              placeholder="automatic"
-              onBlur={(e) => e.target.value !== ((resolved[key] as string | undefined) ?? "") && update({ [key]: e.target.value || undefined } as PlotSpec)}
-              onKeyDown={(e) => e.key === "Enter" && applyOnEnter(e)}
-            />
-          </label>
+        {labels.map((l) => (
+          <LabelField key={`${l.path}:${JSON.stringify(viewAt(resolved, l.path) ?? "")}`} path={l.path} label={l.label} unit={l.axis ? shown[l.axis]?.unit : undefined} value={viewAt(resolved, l.path)} update={update} />
         ))}
-        <p className="muted small">Units are added automatically.</p>
         <AxesRanges spec={resolved} update={update} />
       </Section>
 
@@ -147,11 +171,11 @@ export function FigureControls({ info, resolved, update, styles, defaultStyle, p
         </Section>
       )}
 
-      <Section name="annotations" title="Annotations" badge={annotations.length || undefined} open={!!open.annotations || !!placing} onToggle={setOpen}>
-        <AnnotationsSection spec={resolved} update={update} placing={placing} onPlace={onPlace} onJson={() => setJsonAnn(true)} canPlace={!!resolved.frame && !!resolved.shown?.x && !!resolved.shown?.y} />
+      <Section name="annotations" title="Annotations" badge={calls.length || undefined} open={!!open.annotations || !!placing} onToggle={setOpen}>
+        <AnnotationsSection spec={resolved} update={update} placing={placing} onPlace={onPlace} onJson={() => setJsonCalls(true)} look={newLook} canPlace={!!resolved.frame} />
       </Section>
 
-      <Section name="style" title={<>Style <HelpLink page="styles/settings.html" topic="style settings" /></>} badge={look} open={!!open.style} onToggle={setOpen}>
+      <Section name="style" title={<>Style <HelpLink page="styles/settings.html" topic="style settings" /></>} badge={look_} open={!!open.style} onToggle={setOpen}>
         <label className="field">
           <span>Preset or the file's style</span>
           <select value={preset ?? ""} onChange={(e) => setPreset(e.target.value || null)}>
@@ -164,7 +188,12 @@ export function FigureControls({ info, resolved, update, styles, defaultStyle, p
             ))}
           </select>
         </label>
-        <StyleCommon kind={kind} style={style} layers={layers} schema={words?.schema ?? null} lists={words?.words ?? null} setStyleAt={setStyleAt} />
+        {noCatalogue && <div className="error-text small" role="alert">{noCatalogue}</div>}
+        {catalogue ? (
+          <StyleCommon kind={kind} catalogue={catalogue} style={style} layers={layers} lists={words?.words ?? null} setStyle={setStyle} />
+        ) : (
+          !noCatalogue && <p className="muted small">Loading the settings…</p>
+        )}
         <div className="row">
           <button className="link" onClick={() => setAllStyle(true)} title="Every style setting, with where its value comes from">
             All style settings…
@@ -200,22 +229,58 @@ export function FigureControls({ info, resolved, update, styles, defaultStyle, p
           }}
           onApply={(v) => setStyle(v as JsonObject)}
           onClose={() => setJsonStyle(false)}
-          hint="This file's own settings, on top of the preset (the Styles page's keys). Ctrl+Space suggests."
+          hint="This file's own settings, on top of the preset (rcparams, kwargs, lbd, quantities). Ctrl+Space suggests."
         />
       )}
-      {jsonAnn && (
+      {jsonCalls && (
         <JsonWindow
-          id="file-annotations-json"
-          title="Annotations"
-          holds="annotations"
-          value={annotations}
-          check={(v) => api.checkAnnotations(v)}
-          onApply={(v) => update({ annotations: (v as unknown[]).length ? (v as PlotSpec["annotations"]) : undefined })}
-          onClose={() => setJsonAnn(false)}
-          hint="matplotlib methods or patches (units shown on the axes), or marks (the data's own unit). Ctrl+Space suggests."
+          id="file-calls-json"
+          title="Annotations (calls)"
+          holds="calls"
+          value={calls}
+          check={(v) => api.checkCalls(v)}
+          onApply={(v) => update({ calls: Array.isArray(v) && v.length ? (v as PlotCall[]) : undefined })}
+          onClose={() => setJsonCalls(false)}
+          hint="matplotlib calls on the plot, their numbers in the file's numbers (Hz, not GHz). Ctrl+Space suggests."
+        />
+      )}
+      {jsonView && (
+        <JsonWindow
+          id="file-view-json"
+          title="This view as JSON"
+          holds="view"
+          value={{ lbd_view: 2, ...view }}
+          check={(v) => {
+            if (typeof v !== "object" || v === null || Array.isArray(v)) return Promise.reject(new Error("The view must be a JSON object { … }"));
+            return checkView(v as PlotSpec);
+          }}
+          onApply={(v) => setView(v as PlotSpec)}
+          onClose={() => setJsonView(false)}
+          hint="The view saved in the file (lbd_view 2): LBD's data choices and matplotlib's settings, numbers in the file's numbers. The controls edit the same settings. Ctrl+Space suggests calls."
         />
       )}
     </div>
+  );
+}
+
+/** A label of the Axes section: empty is automatic (the value's label with its unit as drawn);
+ *  typed text is matplotlib's whole label, nothing added (plan 28a D2, §6). */
+function LabelField({ path, label, unit, value, update }: { path: string; label: string; unit: string | undefined; value: unknown; update: (p: PlotSpec) => void }) {
+  const typed = typeof value === "string" ? value : "";
+  const inJson = value !== undefined && typeof value !== "string";
+  return (
+    // keyed (by the list) on the current value, so Undo and Back to saved view refresh the input
+    <label className="field">
+      <span>{label}</span>
+      <input
+        defaultValue={typed}
+        placeholder={unit ? `automatic, with ${unit}` : "automatic"}
+        onBlur={(e) => e.target.value !== typed && update(pathPatch({ [path]: e.target.value || null }))}
+        onKeyDown={(e) => e.key === "Enter" && applyOnEnter(e)}
+      />
+      {typed && unit !== undefined && <small className="muted label-note">Units aren't added to typed text; this axis shows {unit || "no unit"} now.</small>}
+      {inJson && <small className="set-in-json">set in JSON: {JSON.stringify(value)}</small>}
+    </label>
   );
 }
 

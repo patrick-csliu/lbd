@@ -1,5 +1,6 @@
 import { axisChoices, ComplexSelect, useValuesFor, ValueSelect } from "./KindFields";
 import type { FileInfo, PlotSpec } from "./api";
+import { ownChoices, ownPatch } from "./plotOwn";
 import type { KindControlsProps, PlotKind } from "./plotKinds";
 
 /** Matrix's controls: which value, rows and columns, the numbers, the colour range. */
@@ -57,12 +58,8 @@ function MatrixControls({ info, resolved: r, update }: KindControlsProps) {
 
 /** The numbers in the cells, row sums, the colour range (Display, 16.47). */
 function MatrixDisplay({ info, resolved: r, update, page }: KindControlsProps) {
-  const options = (r.options ?? {}) as { numbers?: boolean; digits?: number; range?: string; row_sums?: boolean };
-  const set = (patch: { numbers?: boolean; digits?: number; range?: string; row_sums?: boolean }) => {
-    const next = { ...(r.options ?? {}), ...patch };
-    if (next.range === undefined) delete next.range;
-    update({ options: next });
-  };
+  const options = ownChoices(r, "matrix", page) as { numbers?: boolean; digits?: number; range?: string; row_sums?: boolean };
+  const set = (patch: { numbers?: boolean; digits?: number; range?: string; row_sums?: boolean }) => update(ownPatch(r, "matrix", page, patch));
   const complex = info.values.find((v) => v.name === r.values?.[0])?.complex;
   const reIm = !!complex && r.complex === "re_im";
   return (

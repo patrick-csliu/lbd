@@ -15,15 +15,15 @@ test("the left / right choice is named, with what to do", () => {
 
 test("a curve look names the curve by its label", () => {
   assert.equal(
-    inPageWords("curves[0] (P_still) matches no curve of this plot; not applied", labels),
+    inPageWords("lines[0] (P_still) matches no curve of this plot; not applied", labels),
     "Curves: the look set for Still pressure isn't used: that curve isn't drawn.",
   );
-  assert.match(inPageWords("curves[1] (P_main at 2) matches no curve of this plot; not applied", labels), /Main pressure \(curve 3\)/);
+  assert.match(inPageWords("lines[1] (P_main at 2) matches no curve of this plot; not applied", labels), /Main pressure \(curve 3\)/);
 });
 
 test("a style value out of range names the field and its limit", () => {
-  assert.equal(inPageWords("invalid style: figure.dpi: Input should be greater than or equal to 50", {}), "Style: DPI must be at least 50.");
-  assert.equal(inPageWords("invalid style: figure.foo.bar: Input should be less than or equal to 3", {}), "Style: the style setting figure.foo.bar must be at most 3.");
+  assert.equal(inPageWords("invalid style: rcparams.savefig.dpi: from 50 to 2400 dots per inch, not 10", {}), "Style: DPI (PNG/JPG): from 50 to 2400 dots per inch, not 10.");
+  assert.equal(inPageWords("invalid style: rcparams.xtick.minor.ndivs: at most 10, not 30", {}), "Style: the style setting rcparams.xtick.minor.ndivs: at most 10, not 30.");
 });
 
 test("other messages stay as they are", () => {

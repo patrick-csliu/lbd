@@ -63,10 +63,9 @@ interface Props {
   check?: (v: unknown) => Promise<unknown>;
   onApply: (v: unknown) => void;
   onClose: () => void;
-  /** What the box holds: "style" (a style's settings) or "calls" (a view's list of matplotlib
-   * calls). "annotations": calls whose problems the server names under `annotations` (the Figure
-   * page until lane D moves it to `calls`). */
-  holds: "style" | "calls" | "annotations";
+  /** What the box holds: "style" (a style's settings), "calls" (a view's list of matplotlib
+   * calls) or "view" (a whole view, its calls suggested as in "calls"). */
+  holds: "style" | "calls" | "view";
   hint?: string;
 }
 
@@ -79,6 +78,12 @@ export function JsonWindow({ id, title, value, check, onApply, onClose, holds, h
     if (holds === "style") {
       const schema = (cat?.lbd_schema as SchemaNode | undefined) ?? lists?.schema;
       return schema ? styleSuggestions(schema, cat, where) : [];
+    }
+    if (holds === "view") {
+      // inside the view's calls: as in a list of calls
+      if (where.path[0] !== "calls" || !lists) return [];
+      const calls = items && typeof items === "object" && !Array.isArray(items) ? (items as { calls?: unknown }).calls : undefined;
+      return callSuggestions(lists.words, { ...where, path: where.path.slice(1) }, calls);
     }
     return lists ? callSuggestions(lists.words, where, items) : [];
   };
@@ -111,7 +116,7 @@ export function JsonWindow({ id, title, value, check, onApply, onClose, holds, h
           setAsking(false);
           onApply(v);
         }}
-        pathPrefix={holds === "style" ? "" : holds}
+        pathPrefix={holds === "calls" ? "calls" : ""}
         suggest={suggest}
         onDirtyChange={setDirty}
         hint={hint}

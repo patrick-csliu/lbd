@@ -15,7 +15,7 @@
 // layer, `changes`. An empty field takes the layers below; its value shows as a grey placeholder.
 // A stored value a field can't show stays as it is, shown as "set in JSON: <value>" (rule 3).
 
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 
 import type { CallEntry, RcParamEntry, StyleCatalogue } from "./api";
 import type { SchemaNode } from "./jsonTools";
@@ -319,7 +319,8 @@ export function CommonSetting({ field, layers, changes, onChange, lists, changed
     setProblem(null);
     onChange(applyWrites(changes, w));
   };
-  const id = `common-${field.id}`;
+  // one id per field on the page: the Figure page shows this field in each open tab (labels find their own)
+  const id = `common-${field.id}-${useId()}`;
   const mineValue = mine && "value" in mine ? mine.value : null;
   let control: React.ReactNode;
   if (field.input === "number") {

@@ -43,12 +43,12 @@ def test_a_look_goes_with_its_curve_and_undo_brings_it_back(viewer, new_page):
     page, fig = open_figure(viewer, new_page)
     curves = section(fig, "Curves")
     answer = rendered(page, lambda: curves.get_by_label("Marker of Value b").select_option("o"))
-    assert answer["spec"]["curves"] == [{"value": "b", "marker": "o"}]
+    assert answer["spec"]["lines"] == [{"value": "b", "marker": "o"}]
     answer = rendered(page, lambda: value_box(fig, "Value b").click())
-    assert "curves" not in answer["spec"]
+    assert "lines" not in answer["spec"]
     expect(notes(fig)).to_have_count(0)                               # no "matches no curve"
     answer = rendered(page, lambda: fig.get_by_role("group", name="View").get_by_role("button", name="Undo").click())
-    assert answer["spec"]["curves"] == [{"value": "b", "marker": "o"}]
+    assert answer["spec"]["lines"] == [{"value": "b", "marker": "o"}]
 
 
 def test_a_look_of_one_curve_of_a_series_doesnt_move_to_another_series(viewer, new_page):
@@ -57,9 +57,9 @@ def test_a_look_of_one_curve_of_a_series_doesnt_move_to_another_series(viewer, n
     rendered(page, lambda: fig.get_by_label("One curve per").select_option("p"))
     curves = section(fig, "Curves")
     answer = rendered(page, lambda: curves.locator("select[aria-label^='Marker of']").nth(1).select_option("s"))
-    assert answer["spec"]["curves"] == [{"value": "a", "index": 1, "marker": "s"}]
+    assert answer["spec"]["lines"] == [{"value": "a", "index": 1, "marker": "s"}]
     answer = rendered(page, lambda: fig.get_by_label("One curve per").select_option("f"))
-    assert "curves" not in answer["spec"]
+    assert "lines" not in answer["spec"]
     expect(notes(fig)).to_have_count(0)
 
 
@@ -77,5 +77,5 @@ def test_save_view_doesnt_write_a_look_for_a_curve_that_isnt_there(viewer, new_p
             page.get_by_role("dialog").get_by_role("button", name="Replace").click()
     expect(view).not_to_contain_text("changed")
     saved = lbd.load(viewer.data / "looks.lbd").plot
-    for look in saved.get("curves", []):
+    for look in saved.get("lines", []):
         assert look["value"] in saved["values"]

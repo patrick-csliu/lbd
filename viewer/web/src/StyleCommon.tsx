@@ -1,159 +1,89 @@
-// The Style section's common settings (20a §7.3, 20.20): the settings most figures change, each
-// showing the file's own value or, in grey, the one below it (the preset, or the style saved in
-// the file) and where it comes from. Empty takes the value below. Everything else: All settings…
-// and Edit as JSON…; and the window that says how the style saved in the file differs from the
-// preset of that name on this computer (20a §11.11).
+// The Figure page's Style section (20a §7.3, 20.20; plan 28a §6): the settings most figures change
+// (styleFields.ts COMMON, in LBD's words over matplotlib's values, the same fields as the Styles
+// page's Common group), each showing the file's own value or, in grey, the one below it (the
+// preset, or the style saved in the file, over LBD's built-in style and matplotlib's defaults) and
+// where it comes from. Empty takes the value below. The legend's position (the drag on the figure)
+// is shown with its row. Everything else: All style settings… and Style changes as JSON…; and the
+// window that says how the style saved in the file differs from the preset of that name on this
+// computer (20a §11.11).
 
-import type { JsonObject, PlotSpec, RenderResult } from "./api";
+import { useMemo } from "react";
+
+import type { JsonObject, PlotSpec, RenderResult, StyleCatalogue } from "./api";
 import { FloatingWindow } from "./FloatingWindow";
-import type { SchemaNode } from "./jsonTools";
-import { schemaAt } from "./jsonTools";
-import { NumberInput, PairInput } from "./StyleForm";
-import { getAt, sourceOf } from "./styleLayers";
+import { COMMON, cycleColours, matplotlibLayer } from "./styleFields";
+import type { CommonField } from "./styleFields";
+import { CommonSetting } from "./StyleForm";
+import { getAt, setAt, sourceOf } from "./styleLayers";
 import type { Json, Layer } from "./styleLayers";
 
-type Kind = "number" | "text" | "bool" | "choice" | "pair";
-interface Common {
-  path: string[];
-  label: string;
-  kind: Kind;
-  list?: "cmaps" | "markers";
-  /** Shown only for these plot types (missing: all). */
-  kinds?: string[];
-  /** Fields of one row with this title (the legend: show, where, position). */
-  row?: string;
-}
+/** The legend's position set by dragging it (plan 28a §3): both settings, written and cleared together. */
+export const LEGEND_ANCHOR = ["kwargs", "legend", "bbox_to_anchor"];
+export const LEGEND_PAD = ["rcparams", "legend.borderaxespad"];
 
-const COMMON: Common[] = [
-  { path: ["figure", "width_mm"], label: "Width (mm)", kind: "number" },
-  { path: ["figure", "height_mm"], label: "Height (mm)", kind: "number" },
-  { path: ["figure", "font", "family"], label: "Font", kind: "text" },
-  { path: ["figure", "font", "size_pt"], label: "Font size (pt)", kind: "number" },
-  { path: ["figure", "axes", "lines", "width_pt"], label: "Line width (pt)", kind: "number", kinds: ["curve"] },
-  { path: ["figure", "axes", "lines", "marker"], label: "Markers", kind: "choice", list: "markers", kinds: ["curve"] },
-  { path: ["figure", "axes", "axis", "ticks", "direction"], label: "Ticks", kind: "choice" },
-  { path: ["figure", "axes", "grid", "visible"], label: "Grid", kind: "bool" },
-  { path: ["figure", "axes", "image", "cmap"], label: "Colour map", kind: "choice", list: "cmaps", kinds: ["heatmap", "matrix", "scatter", "bars3d"] },
-  { path: ["figure", "dpi"], label: "DPI (PNG/JPG)", kind: "number" },
-  { path: ["figure", "axes", "legend", "show"], label: "Show", kind: "choice", row: "Legend" },
-  { path: ["figure", "axes", "legend", "location"], label: "Where", kind: "choice", row: "Legend" },
-  { path: ["figure", "axes", "legend", "anchor"], label: "Position", kind: "pair", row: "Legend" },
-];
-
-function shown(v: Json | undefined): string {
-  if (v === undefined || v === null) return "automatic";
-  if (typeof v === "boolean") return v ? "on" : "off";
-  return String(v);
+/** The file's own style with the legend at `point` (parts of the plot area from its lower left),
+ *  or back where its place puts it (null). */
+export function withLegendAt(style: JsonObject, point: [number, number] | null): JsonObject {
+  if (point === null) return setAt(setAt(style, LEGEND_ANCHOR, undefined), LEGEND_PAD, undefined);
+  return setAt(setAt(style, LEGEND_ANCHOR, point), LEGEND_PAD, 0);
 }
 
 interface Props {
   kind: string;
-  style: JsonObject;                       // the file's own style as shown
-  layers: Layer[];                         // below it
-  schema: SchemaNode | null;
+  catalogue: StyleCatalogue;
+  /** The file's own style as shown (saved, with this page's changes). */
+  style: JsonObject;
+  /** The layers below it (built-in, the preset or the style saved in the file); matplotlib's
+   *  defaults go under them here. */
+  layers: Layer[];
   lists: { cmaps: string[]; markers: string[] } | null;
-  setStyleAt: (path: string[], value: unknown) => void;
+  setStyle: (s: JsonObject) => void;
 }
 
-export function StyleCommon({ kind, style, layers, schema, lists, setStyleAt }: Props) {
-  const fields = COMMON.filter((c) => !c.kinds || c.kinds.includes(kind));
-  const field = (c: Common) => <CommonField key={c.path.join("-")} c={c} style={style} layers={layers} schema={schema} lists={lists} setStyleAt={setStyleAt} />;
-  const rows = Array.from(new Set(fields.map((c) => c.row).filter((r): r is string => !!r)));
+export function StyleCommon({ kind, catalogue, style, layers: below, lists, setStyle }: Props) {
+  const layers = useMemo(() => [matplotlibLayer(catalogue), ...below], [catalogue, below]);
+  const fields = COMMON.filter((f) => !f.kinds || f.kinds.includes(kind));
+  const cycle = cycleColours(sourceOf(layers, style, ["rcparams", "axes.prop_cycle"]).value) ?? [];
+  const one = (f: CommonField) => (
+    <CommonSetting key={f.id} field={f} layers={layers} changes={style} onChange={setStyle} lists={lists} changedLabel="this file" cycle={cycle} />
+  );
+  const rows = Array.from(new Set(fields.map((f) => f.row).filter((r): r is string => !!r)));
   return (
     <div className="style-common">
-      {fields.filter((c) => !c.row).map(field)}
+      {fields.filter((f) => !f.row).map(one)}
       {rows.map((r) => (
         <div key={r} className="common-row" role="group" aria-label={r}>
           <span className="common-row-title">{r}</span>
-          {fields.filter((c) => c.row === r).map(field)}
+          {fields.filter((f) => f.row === r).map(one)}
+          {r === "Legend" && <LegendPosition style={style} layers={layers} setStyle={setStyle} />}
         </div>
       ))}
     </div>
   );
 }
 
-/** One common setting: its control, the value below as placeholder or first choice, and its source. */
-function CommonField({ c, style, layers, schema, lists, setStyleAt }: { c: Common } & Omit<Props, "kind">) {
-  const mine = getAt(style as Json, c.path);
-  const below = sourceOf(layers, {}, c.path);
-  const chip = mine !== undefined ? "this file" : below.from.startsWith("preset") ? "preset" : below.from || "built-in";
-  const id = `common-${c.path.join("-")}`;
-  let control: React.ReactNode;
-  if (c.kind === "bool") {
-    control = (
-      <select id={id} value={mine === undefined ? "" : String(mine)} onChange={(e) => setStyleAt(c.path, e.target.value === "" ? undefined : e.target.value === "true")}>
-        <option value="">{`${chip === "this file" ? below.from : chip}: ${shown(below.value)}`}</option>
-        <option value="true">on</option>
-        <option value="false">off</option>
-      </select>
-    );
-  } else if (c.kind === "choice") {
-    const fromSchema = schema ? schemaAt(schema, c.path) : undefined;
-    const options = c.list ? (lists?.[c.list] ?? []) : ((fromSchema?.enum ?? []) as string[]);
-    control = (
-      <select id={id} value={mine === undefined ? "" : String(mine)} onChange={(e) => setStyleAt(c.path, e.target.value === "" ? undefined : e.target.value)}>
-        <option value="">{`${chip === "this file" ? (below.from.startsWith("preset") ? "preset" : below.from) : chip}: ${shown(below.value) || "none"}`}</option>
-        {options.map((o) => (
-          <option key={o} value={o}>
-            {o === "" ? "none" : o}
-          </option>
-        ))}
-      </select>
-    );
-  } else if (c.kind === "pair") {
-    const node = schema ? schemaAt(schema, c.path) : undefined;
-    const base = node?.anyOf?.find((x) => x.type === "array") ?? node;
-    const items = (base?.prefixItems ?? []) as SchemaNode[];
-    const names = (node?.["x-item-names"] as string[] | undefined) ?? items.map((_, i) => String(i + 1));
-    const under = Array.isArray(below.value) ? (below.value as Json[]) : [];
-    control = (
-      <PairInput
-        title={c.row ? `${c.row} ${c.label.toLowerCase()}` : c.label}
-        names={names}
-        items={items}
-        value={Array.isArray(mine) ? (mine as number[]) : undefined}
-        placeholders={names.map((_, i) => (under[i] === undefined ? "auto" : String(under[i])))}
-        onChange={(v) => setStyleAt(c.path, v)}
-      />
-    );
-  } else if (c.kind === "number") {
-    const node = schema ? schemaAt(schema, c.path) : undefined;
-    control = (
-      <NumberInput
-        id={id}
-        spin
-        title={c.label}
-        node={node?.anyOf?.find((x) => x.type === "number" || x.type === "integer") ?? node}
-        value={typeof mine === "number" ? mine : undefined}
-        placeholder={shown(below.value)}
-        onChange={(v) => setStyleAt(c.path, v)}
-      />
-    );
-  } else {
-    control = (
-      <input
-        id={id}
-        type="text"
-        value={mine === undefined || mine === null ? "" : String(mine)}
-        placeholder={shown(below.value)}
-        onChange={(e) => setStyleAt(c.path, e.target.value === "" ? undefined : e.target.value)}
-      />
-    );
-  }
-  const tag = <span className={`src-chip${chip === "this file" ? " changed" : ""}`}>{chip}</span>;
-  const help = schema ? String(schemaAt(schema, c.path)?.description ?? "") || undefined : undefined;   // the setting's note, on hover
+/** Where the legend was dragged to: matplotlib's kwargs.legend.bbox_to_anchor with
+ *  rcparams legend.borderaxespad 0, cleared together. */
+function LegendPosition({ style, layers, setStyle }: { style: JsonObject; layers: Layer[]; setStyle: (s: JsonObject) => void }) {
+  const mine = getAt(style as Json, LEGEND_ANCHOR);
+  const below = sourceOf(layers, {}, LEGEND_ANCHOR);
+  const at = mine ?? below.value;
+  const text = Array.isArray(at) ? at.map((v) => (typeof v === "number" ? Number(v.toPrecision(3)) : JSON.stringify(v))).join(", ") : at === undefined ? "" : JSON.stringify(at);
   return (
-    <div className={`common-field${c.kind === "pair" ? " pair" : ""}`}>
-      {c.kind === "pair" ? (
-        <span className="common-label" title={help}>
-          {c.label} {tag}
-        </span>
-      ) : (
-        <label htmlFor={id} title={help}>
-          {c.label} {tag}
-        </label>
-      )}
-      {control}
+    <div className="style-field" data-common="legend-position">
+      <span className="style-field-name" title="Drag the legend on the figure to place it. Stored as matplotlib's kwargs.legend.bbox_to_anchor (parts of the plot area) with rcparams legend.borderaxespad 0">
+        Position
+      </span>
+      <span className="style-field-control">
+        {at === undefined ? <span className="muted small">where its place puts it (drag it on the figure)</span> : <span className="small">{text}</span>}
+        {mine !== undefined && (
+          <button className="link small" onClick={() => setStyle(withLegendAt(style, null))} title="Back to where its place puts it: removes kwargs.legend.bbox_to_anchor and legend.borderaxespad">
+            Clear
+          </button>
+        )}
+      </span>
+      <span className={`src-chip${mine !== undefined ? " changed" : ""}`}>{mine !== undefined ? "this file" : below.from || "matplotlib"}</span>
+      <small className="muted style-field-help">matplotlib's kwargs.legend.bbox_to_anchor and legend.borderaxespad: 0, set by dragging the legend</small>
     </div>
   );
 }

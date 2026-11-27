@@ -42,23 +42,22 @@ function Bars3dControls({ info, resolved: r, update }: KindControlsProps) {
 }
 
 /** The angle the bars are seen from (Display, 16.47). */
-function Bars3dDisplay({ resolved: r, update, page, angle, setAngle }: KindControlsProps) {
-  const options = (r.options ?? {}) as { elev?: number; azim?: number };
+function Bars3dDisplay({ resolved: r, update, page, angle, setAngle, look }: KindControlsProps) {
   const onFigure = page === "figure";
-  const elev = (onFigure ? options.elev : angle?.elev) ?? 35;
-  const azim = (onFigure ? options.azim : angle?.azim) ?? -50;
+  // the Figure page: the view's kwargs.view_init over the style's (plan 28a §4); Explore: its view's angle
+  const styleAngle = (k: "elev" | "azim") => look?.at(["kwargs", "view_init", k]);
+  const fromView = (k: "elev" | "azim") => r.kwargs?.view_init?.[k] ?? styleAngle(k);
+  const number = (v: unknown, otherwise: number) => (typeof v === "number" && Number.isFinite(v) ? v : otherwise);
+  const elev = number(onFigure ? fromView("elev") : angle?.elev, 35);
+  const azim = number(onFigure ? fromView("azim") : angle?.azim, -50);
   const set = (patch: { elev?: number; azim?: number }) => {
-    if (onFigure) update({ options: { ...(r.options ?? {}), ...patch } });
+    if (onFigure) update({ kwargs: { view_init: patch } });
     else setAngle?.(patch);
   };
   const toDefault = () => {
-    if (onFigure) {
-      const rest = { ...(r.options ?? {}) };
-      delete rest.elev;
-      delete rest.azim;
-      delete rest.zoom;
-      update({ options: rest });
-    } else setAngle?.(null);
+    // the style's angle and LBD's zoom: the view's own go
+    if (onFigure) update({ kwargs: { view_init: undefined, set_box_aspect: { zoom: undefined } } });
+    else setAngle?.(null);
   };
   return (
     <>

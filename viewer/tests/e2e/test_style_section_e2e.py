@@ -1,13 +1,17 @@
-"""The Style section of the Figure page (20a §7.3, §11.11; StyleCommon.tsx): the common settings
-with where each comes from, and the ⚠ when the style saved in the file differs from the preset
-of that name on this computer (its window: the differences, and which one draws)."""
+"""The Style section of the Figure page (20a §7.3, §11.11; plan 28a §6; StyleCommon.tsx): the common
+settings (the Styles page's Common fields, in LBD's words over matplotlib's values) with where each
+comes from, the legend row, and the ⚠ when the style saved in the file differs from the preset of
+that name on this computer (its window: the differences, and which one draws)."""
 
 import numpy as np
+import pytest
 from playwright.sync_api import expect
 
 import lbd
 from pageui import row, section
 from test_histogram_e2e import rendered
+
+MM = 1 / 25.4
 
 
 def ramp(viewer, style=None, style_name=None, base=False):
@@ -30,28 +34,38 @@ def open_style(page):
     return fig, section(fig, "Style")
 
 
+def field(style, common):
+    return style.locator(f"[data-common='{common}']")
+
+
 def test_common_settings_show_where_their_value_comes_from(viewer, new_page):
-    ramp(viewer, style={"figure": {"width_mm": 120}})
+    path = ramp(viewer, style={"rcparams": {"font.size": 12}})
     page = new_page("Figure")
     fig, style = open_style(page)
-    width = style.locator(".common-field", has_text="Width (mm)")
-    expect(width.locator(".src-chip")).to_have_text("this file")
-    expect(width.get_by_role("spinbutton")).to_have_value("120")
-    height = style.locator(".common-field", has_text="Height (mm)")
-    expect(height.locator(".src-chip")).to_have_text("preset")
-    expect(height.get_by_role("spinbutton")).to_have_attribute("placeholder", "64")
-    answer = rendered(page, lambda: (height.get_by_role("spinbutton").fill("50"), height.get_by_role("spinbutton").press("Enter")))
-    assert answer["size_mm"] == [120, 50]
-    answer = rendered(page, lambda: (width.get_by_role("spinbutton").fill(""), width.get_by_role("spinbutton").press("Enter")))
-    assert answer["size_mm"][0] == 85                                # the preset's
-    expect(width.locator(".src-chip")).to_have_text("preset")
-    answer = rendered(page, lambda: style.locator(".common-field", has_text="Grid").get_by_role("combobox").select_option("true"))
-    assert answer["svg"].count("gridline") >= 0                     # drawn (the grid is the style's business)
+    size = field(style, "font-size")
+    expect(size.locator(".src-chip")).to_contain_text("this file")
+    expect(size.get_by_label("Font size (pt)")).to_have_value("12")
+    height = field(style, "height")
+    expect(height.locator(".src-chip")).to_contain_text("preset")
+    expect(height.get_by_label("Height (mm)")).to_have_attribute("placeholder", "64")
+    box = height.get_by_label("Height (mm)")
+    answer = rendered(page, lambda: (box.fill("50"), box.press("Enter")))
+    assert answer["size_mm"] == [85, 50]                               # the width as shown, written with it
+    box = size.get_by_label("Font size (pt)")
+    rendered(page, lambda: (box.fill(""), box.press("Enter")))
+    expect(size.locator(".src-chip")).to_contain_text("preset")
+    grid = field(style, "grid").get_by_label("Grid")
+    rendered(page, lambda: grid.select_option("true"))
+    page.get_by_role("group", name="View").get_by_role("button", name="Save view").click()
+    page.wait_for_timeout(500)
+    saved = lbd.load(path).style["rcparams"]                           # matplotlib's names and values
+    assert saved["axes.grid"] is True and "font.size" not in saved
+    assert saved["figure.figsize"] == pytest.approx([85 * MM, 50 * MM])
 
 
 def test_a_differing_preset_is_shown_and_either_can_draw(viewer, new_page, cfg):
     store = cfg.store
-    store.save("paper", {"figure": {"width_mm": 91}})
+    store.save("paper", {"lbd_style": 4, "rcparams": {"figure.figsize": [91 * MM, 64 * MM]}})
     import os
 
     os.environ["LBD_CONFIG_DIR"] = str(cfg.dir)
@@ -59,7 +73,7 @@ def test_a_differing_preset_is_shown_and_either_can_draw(viewer, new_page, cfg):
         ramp(viewer, style_name="paper", base=True)
     finally:
         del os.environ["LBD_CONFIG_DIR"]
-    store.save("paper", {"figure": {"width_mm": 70}})                  # changed here since
+    store.save("paper", {"lbd_style": 4, "rcparams": {"figure.figsize": [70 * MM, 64 * MM]}})   # changed here since
     page = new_page("Figure")
     fig, style = open_style(page)
     view = fig.get_by_role("group", name="View")
@@ -67,7 +81,7 @@ def test_a_differing_preset_is_shown_and_either_can_draw(viewer, new_page, cfg):
     expect(warn).to_be_visible()
     warn.click()
     w = page.get_by_role("dialog", name="'paper': saved in the file and on this computer")
-    expect(w).to_contain_text("figure.width_mm")
+    expect(w).to_contain_text("figure.figsize")
     answer = rendered(page, lambda: w.get_by_role("radio", name="on this computer").check())
     assert answer["size_mm"][0] == 70
     expect(view).to_contain_text("changed")
@@ -76,8 +90,9 @@ def test_a_differing_preset_is_shown_and_either_can_draw(viewer, new_page, cfg):
 
 
 def test_the_legend_row_shows_places_and_saves_the_legend(viewer, new_page):
-    """21.2: Show on gives one curve a legend; Where outside right makes room beside the plot;
-    Position across / up moves it; Save view keeps it in the file, and it reopens so."""
+    """21.2, plan 28a D4: Show on gives one curve a legend; Where outside right makes room beside the
+    plot (matplotlib's figure legend, kwargs.legend.loc); Save view keeps it in the file, and it
+    reopens so; back inside, the figure legend goes."""
     path = ramp(viewer)
     page = new_page("Figure")
     fig, style = open_style(page)
@@ -86,25 +101,21 @@ def test_the_legend_row_shows_places_and_saves_the_legend(viewer, new_page):
     assert "legend_1" not in answer["svg"]
     answer = rendered(page, lambda: legend.get_by_label("Show").select_option("on"))
     assert "legend_1" in answer["svg"]                                 # also for one curve
-    expect(legend.locator(".common-field", has_text="Show").locator(".src-chip")).to_have_text("this file")
+    expect(field(legend, "legend-show").locator(".src-chip")).to_contain_text("this file")
     inside = answer["spec"]["frame"]["box"][2]
     answer = rendered(page, lambda: legend.get_by_label("Where").select_option("outside right"))
     assert answer["spec"]["frame"]["box"][2] < inside - 0.05           # the plot made room beside it
-    across = legend.get_by_role("spinbutton", name="Legend position across")
-    up = legend.get_by_role("spinbutton", name="Legend position up")
-    across.fill("0.5")
-    up.fill("0.5")
-    moved = rendered(page, lambda: up.press("Enter"))
-    assert moved["svg"] != answer["svg"]
     page.get_by_role("group", name="View").get_by_role("button", name="Save view").click()
     page.wait_for_timeout(500)
-    saved = lbd.load(path).style["figure"]["axes"]["legend"]
-    assert saved == {"show": "on", "location": "outside right", "anchor": [0.5, 0.5]}
+    saved = lbd.load(path).style
+    assert saved["lbd"]["legend"] == {"show": "on"}
+    assert saved["kwargs"]["legend"] == {"loc": "outside right upper"}
     page.get_by_role("button", name="Close ramp.lbd").click()
     fig, style = open_style(page)
     legend = style.get_by_role("group", name="Legend")
     expect(legend.get_by_label("Where")).to_have_value("outside right")
-    expect(legend.get_by_role("spinbutton", name="Legend position up")).to_have_value("0.5")
+    answer = rendered(page, lambda: legend.get_by_label("Where").select_option("upper left"))
+    assert answer["spec"]["frame"]["box"][2] > inside - 0.05           # inside again: no room beside it
 
 
 def renders_sent(page):
@@ -128,7 +139,7 @@ def test_a_number_applies_when_you_leave_the_field_as_one_step(viewer, new_page)
     assert sent == []                                                  # nothing while typing
     expect(dpi).not_to_have_attribute("aria-invalid", "true")
     rendered(page, lambda: dpi.press("Enter"))
-    assert [s["figure"]["dpi"] for s in sent] == [150]
+    assert [s["rcparams"]["savefig.dpi"] for s in sent] == [150]
     expect(fig.locator(".error-text, [role=alert]")).to_have_count(0)
     undo = fig.get_by_role("group", name="View").get_by_role("button", name="Undo")
     rendered(page, lambda: undo.click())
@@ -147,7 +158,7 @@ def test_a_number_outside_its_range_is_marked_and_not_sent(viewer, new_page):
     width.press("Enter")
     width.blur()
     expect(width).to_have_attribute("aria-invalid", "true")
-    expect(width).to_have_attribute("title", "Outside the range: above 10 to 1000")
+    expect(width).to_have_attribute("title", "Outside the range: from 10 to 1000")
     page.wait_for_timeout(800)
     assert sent == []
     width.press("Escape")                                              # back to what it was

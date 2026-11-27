@@ -21,6 +21,7 @@ import type { FileInfo, PlotSpec, ValueInfo } from "./api";
 import { COMPLEX_MODES, SliceControl } from "./FileView";
 import { kindOf } from "./plotKinds";
 import type { KindControlsProps } from "./plotKinds";
+import { scaleOf, scalePatch } from "./plotOwn";
 import { PlotKindSelect } from "./PlotKindSelect";
 import { useRefused } from "./useRefused";
 
@@ -146,8 +147,8 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
       series: undefined,
       color: undefined,
       all: undefined,
-      // `options` stay: each plot type reads its own and leaves the others alone, so a type's
-      // options come back with the type (F-1412)
+      // each plot type's own choices stay (`lbd.<kind>`; Explore: `options`): each type reads its own and leaves the others alone, so a type's
+      // choices come back with the type (F-1412)
       right: undefined,
       select: undefined,
       // slider positions belong to the old type's axes (the docs: they start from the new type's
@@ -346,19 +347,19 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
         <div className="field inline" role="group" aria-label="Log scales">
           {logScales.includes("x") && (
             <label className="check">
-              <input type="checkbox" checked={r.x_scale === "log"} onChange={(e) => update({ x_scale: e.target.checked ? "log" : undefined })} />
+              <input type="checkbox" checked={scaleOf(r, "x") === "log"} onChange={(e) => update(scalePatch("x", e.target.checked))} />
               Log x
             </label>
           )}
           {logScales.includes("y") && (
             <label className="check">
-              <input type="checkbox" checked={r.y_scale === "log"} onChange={(e) => update({ y_scale: e.target.checked ? "log" : undefined })} />
+              <input type="checkbox" checked={scaleOf(r, "y") === "log"} onChange={(e) => update(scalePatch("y", e.target.checked))} />
               Log y
             </label>
           )}
           {twoSides && values.some((n) => byName.get(n) && sideOf(byName.get(n)!) === "right") && (
             <label className="check">
-              <input type="checkbox" checked={r.right_scale === "log"} onChange={(e) => update({ right_scale: e.target.checked ? "log" : undefined })} />
+              <input type="checkbox" checked={scaleOf(r, "right") === "log"} onChange={(e) => update(scalePatch("right", e.target.checked))} />
               Log right
             </label>
           )}
