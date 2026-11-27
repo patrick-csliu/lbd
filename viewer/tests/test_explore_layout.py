@@ -46,7 +46,14 @@ def test_two_values_with_labels_of_other_lengths_get_the_same_box(values_files, 
 
 
 def test_a_label_too_long_for_its_room_is_shortened_not_cut_off(values_files, data_dir):
-    s = ExploreSession(data_dir / "6 rabi.lbd", "v", {"x_label": "A very long label " * 12}, lp.load_style(), 300, 300, 1)
+    import lbd
+    import numpy as np
+
+    d = lbd.Dataset("long")
+    d.add_axis("t", np.linspace(0, 1, 20), unit="s", label="A very long label " * 12)  # (Explore takes no typed label)
+    d.add_value("v", np.linspace(0, 1, 20), axes="t", unit="V")
+    p = d.save(data_dir / "long label.lbd")
+    s = ExploreSession(p, "v", {}, lp.load_style(), 300, 300, 1)
     s.render(None, None)
     label = s.ax.xaxis.label
     assert label.get_text().endswith("…")
@@ -147,7 +154,7 @@ def test_equal_curves_widen_the_view_in_stored_units(tmp_path):
     m = s.model
     per_x = box.width / ((meta["xlim"][1] - meta["xlim"][0]) / m.xf)
     per_y = box.height / ((meta["ylim"][1] - meta["ylim"][0]) / m.yf)
-    assert per_x == pytest.approx(per_y, rel=1e-3) and m.xf != m.yf
+    assert per_x == pytest.approx(per_y, rel=1e-3) and m.prefix["x"] != m.prefix["y"]
     s.close()
 
 

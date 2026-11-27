@@ -326,9 +326,13 @@ def _saved_part(d, key: str, saved: Any, check: Callable[[Any], Any], quiet: boo
                 kept.update(check({**kept, k: item}))
         except RenderError as e:
             if not quiet:
-                part = f"{key}[{k}]" if isinstance(saved, list) else f"{key}.{k}"
-                why = str(e).split(": ", 1)[-1] if str(e).startswith(part) else str(e)
-                _warn(f"{_where(d)}saved view: {part}: {why}; left out", RenderWarning)
+                said = str(e)
+                if isinstance(saved, list):              # checked alone, the item was [0]: say which it is
+                    said = re.sub(rf"^{key}\[0\]", f"{key}[{k}]", said)
+                    said = said if said.startswith(f"{key}[{k}]") else f"{key}[{k}]: {said}"
+                elif not said.startswith(f"{key}."):
+                    said = f"{key}.{k}: {said}"
+                _warn(f"{_where(d)}saved view: {said}; left out", RenderWarning)
     if not parts:
         if not quiet:
             _warn(f"{_where(d)}saved view: {whole_why}; left out", RenderWarning)

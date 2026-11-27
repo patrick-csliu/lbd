@@ -202,10 +202,10 @@ def test_saved_calls_are_drawn(tmp_path):
 def test_broken_saved_calls_warn_and_are_left_out(tmp_path):
     p = tmp_path / "s.lbd"
     d = sweep()
-    d.plot = {"kind": "curve", "values": ["trace"], "calls": [{"method": "no_such_method"},
-                                                               {"method": "axvline", "args": [7e9]}]}
+    d.plot = {"kind": "curve", "values": ["trace"], "calls": [{"method": "axvline", "args": [7e9]},
+                                                               {"method": "no_such_method"}]}
     d.save(p)
-    with pytest.warns(RenderWarning, match=r"calls\[0\].*no_such_method.*left out"):
+    with pytest.warns(RenderWarning, match=r"saved view: calls\[1\]: .*no_such_method.*left out"):
         fig = lp.plot(p)
     assert any(list(line.get_xdata()) == [7e9, 7e9] for line in fig.axes[0].lines)
 

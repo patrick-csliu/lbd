@@ -323,7 +323,7 @@ def test_memory_stays_small(tmp_path, monkeypatch):
     d.add_value("x", np.random.default_rng(6).normal(size=(200, n // 200)), axes=["a", "b"])
     d.save(tmp_path / "m.lbd")
     monkeypatch.setattr(hist, "BLOCK", 2 ** 14)
-    spec = rnd.resolve_spec(lbd.info(tmp_path / "m.lbd"), {**BIG, "options": {"bins": 100}}, warn_unused=False)
+    spec = rnd.resolve_spec(lbd.info(tmp_path / "m.lbd"), {**BIG, "lbd": {"histogram": {"bins": 100}}}, warn_unused=False)
     tracemalloc.start()
     try:
         opened = rnd.flat(lbd.open(tmp_path / "m.lbd", hold=False))

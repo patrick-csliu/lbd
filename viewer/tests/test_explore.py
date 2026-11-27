@@ -458,25 +458,24 @@ def test_explore_never_uses_a_preset_or_the_files_style(client, cfg, data_dir):
     assert o["spec"]["style_grid"] is False                 # the built-in style's grid (off)
     state = client.get("/api/state").json()
     assert state["explore_first_view"] == ["values", "kind", "complex", "x", "y", "series", "index", "all",
-                                           "color", "x_scale", "y_scale"]
+                                           "color", "axes.xscale", "axes.yscale"]
 
 
 def test_explore_takes_only_the_data_choices_of_the_saved_view(client, data_dir):
-    """F-615 (a user's file): Explore drew the saved view's annotations and axis labels, and warned
-    about the unit prefix the annotations depend on. It takes only the data choices
-    (FIRST_VIEW_KEYS): never the title, labels, annotations or looks."""
+    """F-615 (a user's file): Explore drew the saved view's calls and axis labels. It takes only the
+    data choices and the scales (FIRST_VIEW_KEYS, by the view's paths): never the title, labels,
+    calls or looks."""
     d = lbd.Dataset("Gain of each design")
     x = np.linspace(-3e8, 3e8, 201)
     d.add_axis("detuning", x, unit="Hz", label="Detuning")
     d.add_value("gain_1", 16 - (x / 1e8) ** 2, axes="detuning", unit="dB", label="max 3dB")
     d.add_value("gain_2", 16 - (x / 1e8) ** 2, axes="detuning", unit="dB", label="flat")
-    d.plot = {"kind": "curve", "values": ["gain_1", "gain_2"], "title": "Gain of each design", "y_label": "Gain",
-              "annotations": [{"method": "axhline", "args": [13.2], "kwargs": {"label": "G(0) - 3 dB", "ls": "--"}}]}
+    d.plot = {"kind": "curve", "values": ["gain_1", "gain_2"], "axes": {"title": "Gain of each design", "ylabel": "Gain"},
+              "calls": [{"method": "axhline", "args": [13.2], "kwargs": {"label": "G(0) - 3 dB", "ls": "--"}}]}
     d.style = {"quantities": {"detuning": {"prefix": "M"}}}
     p = data_dir / "designs.lbd"
     d.save(p)
     o = open_view(client, p, {})
     assert o["spec"]["values"] == ["gain_1", "gain_2"]                 # the data choices are taken
-    for key in ("annotations", "title", "y_label"):
+    for key in ("calls", "axes"):
         assert key not in o["spec"], key
-    assert not any("annotations use the units" in w for w in o["warnings"])

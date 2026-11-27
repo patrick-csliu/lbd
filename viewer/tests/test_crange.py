@@ -138,10 +138,10 @@ def test_the_colour_bar_keeps_its_unit_prefix_across_slices(tmp_path):
     spec = {"kind": "heatmap", "values": ["v"], "x": "x", "y": "y", "index": {"power": 0}}
     s = ExploreSession(tmp_path / "scales.lbd", "v", spec, lp.load_style(), 300, 200, 1)
     s.apply({"crange": "slice"})
-    assert s.model.zf == 1000                                         # this slice alone: mV
+    assert s.model.prefix["color"] == 1000                             # this slice alone: mV (D1: the prefix)
     wait(s, {"crange": "all"})
-    zf = s.model.zf
+    zf = s.model.prefix["color"]
     s.set_spec({**spec, "index": {"power": 1}})
     s.settings = {}
     s.apply({"crange": "all"})
-    assert s.model.zf == zf == 1                                       # V at both steps
+    assert s.model.prefix["color"] == zf == 1                          # V at both steps

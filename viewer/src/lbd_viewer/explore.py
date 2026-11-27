@@ -342,7 +342,7 @@ class ExploreSession:
         if new["kind"] not in KINDS:
             raise ExploreError(f"Explore can't show {rnd.kinds.KINDS[new['kind']].title} plots yet; use the Figure page")
         self.looks_on = self._start_looks(new["kind"])
-        self.spec, self.base_kind = new, new["kind"]
+        self.spec, self.base_kind = {**new, **self._state_keys(new)}, new["kind"]
         # A map with more cells (curves with more points) than the memory available holds is shown
         # from its summary, made once (and kept on disk) by reading the file part by part
         # (summaries.py, plan 6d).
@@ -647,6 +647,21 @@ class ExploreSession:
             return chosen
         on = [k for k, v in (self.looks().get(kind) or {}).items() if v]
         return {**{k: True for k in on if k not in chosen}, **chosen}
+
+    def _state_keys(self, resolved: Dict[str, Any]) -> Dict[str, Any]:
+        """The resolved plot in the keys of Explore's state as well (`x_scale`, `y_scale`,
+        `right_scale`, `options` with the looks), which the page reads; the drawing reads the view's."""
+        out: Dict[str, Any] = {}
+        for key, (group, prop) in _STATE_SCALES.items():
+            scale = (resolved.get(group) or {}).get(prop)
+            if scale:
+                out[key] = scale
+            elif key != "right_scale":
+                out[key] = "linear"
+        options = {**(self.asked.get("options") or {}), **rnd.own_choices(resolved, resolved["kind"]), **self.looks_on}
+        if options:
+            out["options"] = options
+        return out
 
     def _looks_on_axes(self) -> None:
         """Grid and Equal axes (16.32), Explore's looks: Grid (true or false) over the style's grid;
