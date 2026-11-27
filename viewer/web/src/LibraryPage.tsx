@@ -1,6 +1,6 @@
 import type React from "react";
 import { useAskFirst } from "./askFirst";
-import { CSSProperties, Dispatch, FormEvent, KeyboardEvent, MouseEvent, ReactNode, SetStateAction, useCallback, useEffect, useRef, useState } from "react";
+import { CSSProperties, Dispatch, FormEvent, KeyboardEvent, MouseEvent, ReactNode, SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   api,
   ApiError,
@@ -45,8 +45,8 @@ import { LabelChip } from "./LabelChip";
 import { Setting } from "./settingsUi";
 import { labelPath, shortLabel } from "./labelText";
 import { whereItGoes } from "./labelPath";
-import { cellText, chosenColumns as chosenColumnsOf, COLUMNS, createdTip, dateZoneName, DEFAULT_COLUMNS, writtenText, fittingColumns, gridTemplate, localTime, Widths } from "./libraryColumns";
-import { columnWidthQuestion, reorder, startResize, useColumnMove } from "./columnDrag";
+import { cellText, chosenColumns as chosenColumnsOf, COLUMNS, createdTip, dateZoneName, DEFAULT_COLUMNS, writtenText, gridTemplate, localTime, MIN_COL, Widths, withWidth } from "./libraryColumns";
+import { columnWidthQuestion, reorder, useColumnMove } from "./columnDrag";
 import { DRAWER_MEDIA, ONE_PANE_MEDIA, useMedia } from "./useMedia";
 import { useFocusReturn, useFocusTrap } from "./overlay";
 import { useResizable, widestContent } from "./resizable";
@@ -369,8 +369,8 @@ export default function LibraryPage(props: Props) {
   const cardH = CARD_BASE + CARD_LINE * cardFields.length; // the same for every card: only those in view are drawn
   const lineH = pictures ? cardH : ROW_H;
   const head = pictures ? 0 : ROW_H; // the column titles above the rows
-  const columns = fittingColumns(chosenColumns, view.width, widths);
-  const hiddenColumns = chosenColumns.filter((c) => !columns.includes(c)).map((c) => c.title);
+  // every chosen column, always: they share the list's width (plan 28, item 14)
+  const columns = chosenColumns;
   // the file name beside a title that differs from it (F-1212), unless its own column shows it
   const fileColumnShown = columns.some((c) => c.id === "file");
 
@@ -689,20 +689,53 @@ export default function LibraryPage(props: Props) {
     setColumns(settings.columns.map((c) => (shown.includes(c) ? next[k++] : c)));
   };
   const columnMove = useColumnMove(headRef, moveColumn);
-  const resizeColumn = (e: React.PointerEvent<HTMLElement>, c: (typeof COLUMNS)[number]) => {
-    const cell = (e.currentTarget.parentElement as HTMLElement).getBoundingClientRect().width;
-    startResize(
-      e,
-      Math.round(cell),
-      (w) => setLiveWidths({ ...widths, [c.id]: w }),
-      (w) => setLibraryColumns({ column_widths: { ...(settings.column_widths ?? {}), [c.id]: Math.max(c.min, w) } }),
-      c.min,
-    );
+  /** Each column's smallest width: its title's first letter and the title's padding, so a
+   *  narrow column still says which it is and its border can be found (plan 28, item 14). */
+  const titleMins = useMemo((): Widths => {
+    const ctx = document.createElement("canvas").getContext("2d");
+    if (!ctx) return {};
+    ctx.font = `600 12px ${getComputedStyle(document.body).fontFamily}`; // as .library-head
+    return Object.fromEntries(COLUMNS.map((c) => [c.id, Math.ceil(16 + ctx.measureText(c.title.slice(0, 1)).width + 3)]));
+  }, []);
+  const minsNow = () => columns.map((c) => titleMins[c.id] ?? MIN_COL);
+  /** Every shown column's width in px now, as the titles are drawn. */
+  const widthsNow = (): number[] =>
+    columns.map((c) => headRef.current?.querySelector<HTMLElement>(`[data-col="${c.id}"]`)?.getBoundingClientRect().width ?? c.min);
+  const asWidths = (ws: number[]): Widths => Object.fromEntries(columns.map((c, k) => [c.id, Math.max(1, Math.round(ws[k]))]));
+  /** Column `i` made `want` px wide: the border with its neighbour moves (withWidth), saved. */
+  const setColumnWidth = (i: number, want: number) =>
+    setLibraryColumns({ column_widths: { ...(settings.column_widths ?? {}), ...asWidths(withWidth(widthsNow(), i, want, minsNow())) } });
+  /** Drag a column's right edge: the border between it and the next column moves; the last
+   *  column's right edge is the list's, so it doesn't move (a double-click still works). */
+  const resizeColumn = (e: React.PointerEvent<HTMLElement>, i: number) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (i >= columns.length - 1) return;
+    const start = widthsNow();
+    const x0 = e.clientX;
+    let now = start;
+    const move = (ev: PointerEvent) => {
+      now = withWidth(start, i, start[i] + ev.clientX - x0, minsNow());
+      setLiveWidths({ ...widths, ...asWidths(now) });
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      document.body.classList.remove("resizing");
+      if (now !== start) void setLibraryColumns({ column_widths: { ...(settings.column_widths ?? {}), ...asWidths(now) } });
+    };
+    document.body.classList.add("resizing");
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
   };
-  const resetWidth = (c: LibraryColumn) => {
-    const { [c]: _gone, ...rest } = settings.column_widths ?? {};
-    void _gone;
-    setLibraryColumns({ column_widths: rest });
+  /** Double-click an edge: the column as wide as its title (text, sort arrow, padding), not its
+   *  contents, which differ from row to row. */
+  const titleWidth = (i: number) => {
+    const cell = headRef.current?.querySelector<HTMLElement>(`[data-col="${columns[i].id}"]`);
+    const button = cell?.querySelector<HTMLElement>("button");
+    if (!cell || !button) return;
+    const css = getComputedStyle(cell);
+    setColumnWidth(i, Math.ceil(button.scrollWidth + parseFloat(css.paddingLeft) + parseFloat(css.paddingRight) + 2));
   };
 
   /** ⋯ in the picture view: what each picture shows (a setting: the same in every browser tab) */
@@ -738,7 +771,7 @@ export default function LibraryPage(props: Props) {
               onClick: () => {
                 const c = columns[i];
                 const now = headRef.current?.querySelector<HTMLElement>(`[data-col="${c.id}"]`)?.getBoundingClientRect().width ?? c.min;
-                setConfirm(columnWidthQuestion(title(c.id), now, c.min, (w) => setLibraryColumns({ column_widths: { ...(settings.column_widths ?? {}), [c.id]: w } })));
+                setConfirm(columnWidthQuestion(title(c.id), now, titleMins[c.id] ?? MIN_COL, (w) => setColumnWidth(i, w)));
               },
             },
             "-",
@@ -807,7 +840,7 @@ export default function LibraryPage(props: Props) {
   const filtered = !!q;
   // the filters of the search (its parts with a field), on the button that shows the boxes
   const filterCount = parse ? parse.parts.filter((p) => p.field !== null).length : 0;
-  const gridColumns = gridTemplate(columns, widths);
+  const gridColumns = gridTemplate(columns, widths, titleMins);
 
   return (
     <div
@@ -1007,7 +1040,7 @@ export default function LibraryPage(props: Props) {
             role="row"
             style={{ gridTemplateColumns: gridColumns }}
             onContextMenu={columnMenu}
-            title={"Click: sort · drag a title: move the column · drag its edge: its width · right-click (or Shift+F10): choose the columns" + (hiddenColumns.length ? `\nNot shown, the list is too narrow: ${hiddenColumns.join(", ")}` : "")}
+            title={"Click: sort · drag a title: move the column · drag its edge: its width · right-click (or Shift+F10): choose the columns"}
           >
             {columns.map((c, i) => (
               <div
@@ -1024,21 +1057,12 @@ export default function LibraryPage(props: Props) {
                 </button>
                 <span
                   className="col-resize"
-                  title="Drag to change the width; double-click: its own width again"
-                  onPointerDown={(e) => resizeColumn(e, c)}
-                  onDoubleClick={() => resetWidth(c.id)}
+                  title={i < columns.length - 1 ? "Drag to move the border with the next column; double-click: as wide as its title" : "Double-click: as wide as its title"}
+                  onPointerDown={(e) => resizeColumn(e, i)}
+                  onDoubleClick={() => titleWidth(i)}
                 />
               </div>
             ))}
-            {hiddenColumns.length > 0 && (
-              <button
-                className="hidden-columns small"
-                onClick={columnMenu}
-                title={`Not shown, the list is too narrow: ${hiddenColumns.join(", ")}. Make the window wider, or choose fewer columns.`}
-              >
-                +{hiddenColumns.length}
-              </button>
-            )}
           </div>
           <div className="library-rows" style={{ height: (total ?? 0) * ROW_H }}>
             {Array.from({ length: Math.max(0, Math.min(total ?? 0, (lastPage + 1) * PAGE) - firstPage * PAGE) }, (_, k) => {

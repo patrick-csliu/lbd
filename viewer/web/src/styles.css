@@ -544,7 +544,6 @@ details.group fieldset > .group-fields { margin-top: -4px; }
 .library-head { position: sticky; top: 0; z-index: 1; display: grid; height: 28px; align-items: center; background: var(--panel); border-bottom: 1px solid var(--border); font-size: 12px; font-weight: 600; }
 .library-head > div { padding: 0 8px; white-space: nowrap; overflow: hidden; }
 .library-head button { color: var(--text); font-weight: 600; }
-.library-head .hidden-columns { position: absolute; right: 4px; top: 4px; height: 20px; padding: 0 6px; font-weight: 600; color: var(--muted); background: var(--panel-2); border-radius: 10px; }
 .library-rows { position: relative; }
 .library-row { position: absolute; left: 0; right: 0; height: 28px; display: grid; align-items: center; font-size: 13px; cursor: default; border-bottom: 1px solid var(--border-soft, transparent); user-select: none; }
 .library-row > div { padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -963,8 +962,14 @@ details.group fieldset > .group-fields { margin-top: -4px; }
 /* Library list titles: drag one to move its column (a line shows where), drag its edge to resize */
 .library-head > [role=columnheader] { position: relative; min-width: 0; touch-action: none; }
 .library-head > [role=columnheader] > button { cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.library-head .col-resize { position: absolute; top: 2px; bottom: 2px; right: 0; width: 7px; cursor: col-resize; z-index: 1; border-radius: 2px; touch-action: none; }
-.library-head .col-resize:hover { background: var(--accent); opacity: 0.45; }
+/* each column title's right edge: a thin line always shown, so a border can be found and dragged
+   even between columns too narrow to show their text (plan 28, item 14) */
+.library-head .col-resize { position: absolute; top: 0; bottom: 0; right: 0; width: 8px; cursor: col-resize; z-index: 1; touch-action: none; }
+.library-head .col-resize::after { content: ""; position: absolute; top: 6px; bottom: 6px; right: 0; width: 1px; background: var(--muted); opacity: 0.45; }
+.library-head .col-resize:hover { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+.library-head .col-resize:hover::after { background: var(--accent); opacity: 1; width: 2px; }
+.library-head > [role=columnheader]:last-child .col-resize::after { display: none; }
+.library-head > [role=columnheader]:last-child .col-resize { cursor: default; }
 .library-head.moving, body.moving-column, body.moving-column * { cursor: grabbing !important; user-select: none; }
 .library-head .col-dragging { opacity: 0.45; }
 .library-head .col-drop-before::before, .library-head .col-drop-after::after { content: ""; position: absolute; top: 0; bottom: 0; width: 3px; background: var(--accent); border-radius: 2px; }

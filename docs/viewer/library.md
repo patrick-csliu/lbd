@@ -169,12 +169,13 @@ and names every folder or file it couldn't read, with why.
 - *Choose the columns:* right-click the titles (or Shift+F10 on one); **Reset columns** gives
   the first order and widths.
 - *Move a column:* drag its title, or right-click it → **Move … left / right / to the start**.
-- *Change a width:* drag the right edge of its title (double-click: its own width again), or
-  right-click it → **Width of …**.
+- *Change a width:* drag the line at the right edge of its title: the border with the next
+  column moves, one gets wider and the other narrower. Double-click the line: the column as wide
+  as its title. Or right-click it → **Width of …**.
 
-The columns, their order and widths are remembered. When the list is too narrow, the columns
-least needed to tell files apart are left out (Modified first; Name always stays), and +N at
-the end of the titles says how many: point at it for which, click it to choose.
+The columns, their order and widths are remembered. Every chosen column is always shown: the
+columns share the list's width, so a narrower window makes each narrower in proportion, and the
+list never scrolls sideways. A column gets no narrower than the first letter of its title.
 
 ## Keys and mouse
 

@@ -7,6 +7,15 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+**What the user found** (plan 28)
+
+- **Library: every chosen column is always shown.** Changing a column's width no longer hides
+  other columns (the "+N" at the end of the titles is gone): dragging the line at a title's right
+  edge moves the border with the next column, the columns share the list's width (a narrower window
+  makes each narrower in proportion), and a column gets no narrower than its title's first letter.
+  Double-click the line: the column as wide as its title. The line is shown at every title's edge,
+  so a narrow column's border can be found.
+
 **Mock data** (plan 27)
 
 - **Mock data: `Broken/format/` and `Broken/saved-views/`.** `make_mock_data.py` now writes every

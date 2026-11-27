@@ -327,8 +327,22 @@ def test_columns_are_moved_and_resized_by_dragging_their_titles(viewer, library_
     shows(page, every_file(viewer), 20_000)
     expect(titles).to_have_text(["★", re.compile("^Date"), re.compile("^Name")])     # kept
     width_near(titles.nth(1), before + 80)
-    titles.nth(1).locator(".col-resize").dblclick()                                    # its own width again
-    width_near(titles.nth(1), before)
+    # double-click the edge: as wide as its title (its text, the sort arrow and padding), not its contents
+    titles.nth(1).locator(".col-resize").dblclick()
+    title = titles.nth(1).evaluate("c => c.querySelector('button').scrollWidth + parseFloat(getComputedStyle(c).paddingLeft) + parseFloat(getComputedStyle(c).paddingRight)")
+    width_near(titles.nth(1), title + 2)
+    # every chosen column stays shown, however far an edge is dragged (plan 28, item 14): the
+    # border moves, the next column shrinks to its title's first letter, nothing hidden or scrolled
+    edge = titles.nth(1).locator(".col-resize").bounding_box()
+    page.mouse.move(edge["x"] + edge["width"] / 2, edge["y"] + edge["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(edge["x"] + 3000, edge["y"] + edge["height"] / 2, steps=8)
+    page.mouse.up()
+    expect(titles).to_have_text(["★", re.compile("^Date"), re.compile("^Name")])
+    assert 20 <= titles.nth(2).bounding_box()["width"] <= 40                          # "N" still shows
+    head = page.locator(".library-head")
+    assert head.evaluate("h => h.parentElement.scrollWidth <= h.parentElement.clientWidth + 1")   # no sideways scroll
+    expect(page.locator(".library-head .hidden-columns")).to_have_count(0)
     # the menu: move without the mouse, and reset
     titles.nth(2).click(button="right")
     page.get_by_role("menuitem", name="Move Name to the start").click()

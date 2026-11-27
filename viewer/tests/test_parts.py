@@ -76,7 +76,7 @@ def test_config_settings_roundtrip(tmp_path):
     # the columns' order is the one chosen (★ first, say), and dragged widths are kept and checked
     assert cfg.set_library({"columns": ["star", "name", "date", "star"]})["columns"] == ["star", "name", "date"]
     assert cfg.set_library({"column_widths": {"name": 300, "date": 150}})["column_widths"] == {"name": 300, "date": 150}
-    for bad in ({"colour": 100}, {"name": 5}, {"name": 99999}, {"name": "wide"}, {"name": True}):
+    for bad in ({"colour": 100}, {"name": 0}, {"name": 99999}, {"name": "wide"}, {"name": True}):
         with pytest.raises(ConfigError, match="column_widths"):
             cfg.set_library({"column_widths": bad})
     cfg.set_library({"columns": ["name", "values"], "column_widths": {}})

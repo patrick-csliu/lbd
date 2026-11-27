@@ -557,8 +557,8 @@ def _check_library(library: Dict[str, Any]) -> Dict[str, Any]:
     library = {**library, "columns": list(dict.fromkeys(cols))}                    # once each, in the order chosen
     widths = library.get("column_widths")
     if (not isinstance(widths, dict) or any(k not in LIBRARY_COLUMNS for k in widths)
-            or any(isinstance(w, bool) or not isinstance(w, int) or not 24 <= w <= 2000 for w in widths.values())):
-        raise ConfigError(f"Library 'column_widths' must map columns to widths of 24 to 2000 pixels, not {widths!r}")
+            or any(isinstance(w, bool) or not isinstance(w, int) or not 1 <= w <= 10000 for w in widths.values())):
+        raise ConfigError(f"Library 'column_widths' must map columns to widths of 1 to 10000 pixels, not {widths!r}")
     scopes = library.get("sidebar_scopes")
     if not isinstance(scopes, list) or "library" not in scopes or any(x not in SIDEBAR_SCOPES for x in scopes):
         raise ConfigError(f"Library 'sidebar_scopes' must be a list of {', '.join(SIDEBAR_SCOPES)} with library in it, "
