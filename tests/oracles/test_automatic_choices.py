@@ -1,6 +1,6 @@
 """Class C7 of check 2: automatic choices must suit real data, not only tidy data. The bins of a
-histogram resolve the data's shape: a cluster with a few outliers, whole numbers, a constant, two
-clouds side by side. Checked on the drawing code's own functions (`lbd.plot`), which Explore and
+histogram cover the data: a cluster with a few outliers (every number), whole numbers, a constant,
+two clouds side by side. Checked on the drawing code's own functions (`lbd.plot`), which Explore and
 the Figure page both use.
 """
 
@@ -24,13 +24,15 @@ def edges_of(path, value):
     return np.asarray(histogram.count(d, spec).edges)
 
 
-def test_bins_resolve_a_cluster_with_outliers(files):
-    """C7.2: the main cluster gets at least 8 bins across its width. Caught F-1303: with 1 % far
-    outliers, Auto spread 200 bins over the whole range, so the body (|x| < 4) got about 2.4."""
+def test_bins_with_outliers_cover_every_number(files):
+    """C7.2, as the user decided in plan 28 (item 20): the histogram is a simple tool, so Auto's
+    bins run from the lowest number to the highest (Freedman-Diaconis, at most 200) even with 1 %
+    far outliers, and every number is counted. F-1303's central-99 % bins were taken back."""
+    d = rnd.flat(lbd.load(files["families"]))
+    numbers = d.values["outliers"].data
     edges = edges_of(files["families"], "outliers")
-    width = np.diff(edges).max()
-    across = 8 / width                                      # the body spans about −4 … 4 V
-    assert across >= 8, f"the cluster gets {across:.1f} bins ({len(edges) - 1} bins of {width:.3g})"
+    assert edges[0] == pytest.approx(numbers.min()) and edges[-1] == pytest.approx(numbers.max())
+    assert len(edges) - 1 == histogram.auto_bins(numbers)
 
 
 def test_whole_numbers_get_a_bin_each(files):

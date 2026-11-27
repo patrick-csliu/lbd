@@ -134,12 +134,8 @@ of its own.
 
 **Bins** (Display). Empty means *Auto*, chosen from the numbers:
 
-- Freedman-Diaconis, at most 200 bins. Whole numbers in a range of at most 200 get a bin each,
+- Freedman-Diaconis, at most 200 bins, from the lowest number to the highest. Whole numbers in a range of at most 200 get a bin each,
   centred on the number (also when stored as decimals, as counts often are).
-- Clusters (numbers further apart than a bin, with an empty bin between them) holding at least 5 %
-  of the numbers each get their own width, and the finest is used.
-- When a few numbers lie so far out that 200 bins couldn't show the rest, the bins cover the
-  central 99 %; a note says how many are left out and how far the numbers run.
 - When every number is the same, the bins span 1 % of it each way (0.5 for 0).
 
 A number from 2 to 10000 gives that many bins, from the lowest number to the highest, so every

@@ -374,8 +374,6 @@ def _which_numbers(s: Any, m: hist.HistModel) -> str:
     parts.append(f"{m.edges.size - 1} bins" + (" (auto)" if bins == "auto" else ""))
     if m.left_out:
         parts.append(f"{m.left_out} numbers not finite: not counted")
-    if m.outside:
-        parts.append(f"{m.outside} numbers far from the rest outside the bins: not counted")
     return "counted: " + ", ".join(parts)
 
 

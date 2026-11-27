@@ -41,7 +41,7 @@ finding that showed it was needed.
 | `test_messages.py` | no page action on a valid file gives a server error (C12.1); no programmer's text reaches the user (C9.3); Explore opens every saved view (C12.1); a script and the Figure page say each note once (C9.4); the annotations' prefix warning shows where it helps and only there (C9.6) |
 | `test_units_and_facts.py` | one prefix rule for names and axes (C10.3, C11.3); a saved cut is named by where it was cut (C10.1, C10.4); the pages show the file's facts (C11.1); the search finds a file by them (C11.1) |
 | `test_saved_settings_rule.py` | two spellings of one choice draw one figure, on the Figure page and in Explore (C2.2); another complex mode or another horizontal axis leaves out what was made for the saved one (C1); annotations stay on their data when the prefix changes (C10.5) |
-| `test_automatic_choices.py` | histogram bins resolve a cluster with outliers, give whole numbers a bin each, show a constant at its size; a scatter's side histograms have alike bins (C7.1, C7.2) |
+| `test_automatic_choices.py` | histogram bins cover every number (also with outliers), give whole numbers a bin each, show a constant at its size; a scatter's side histograms have alike bins (C7.1, C7.2) |
 
 One exception to [the rules the Python tests follow](testing.md#rules-the-python-tests-follow): in
 `tests/oracles/` an LBD warning is not turned into an error. The oracles run the viewer as a user
