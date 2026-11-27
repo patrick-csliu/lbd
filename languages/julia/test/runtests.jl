@@ -126,24 +126,83 @@ end
     @testset "plot and style" begin
         d = make_sweep()
         d.plot = Dict{String,Any}("kind" => "heatmap", "values" => ["S21"], "complex" => "db")
-        d.style = Dict{String,Any}("figure" => Dict{String,Any}("width_mm" => 120))
+        d.style = Dict{String,Any}("rcparams" => Dict{String,Any}("font.size" => 9))
         d.style_name = "thesis"
         d.matplotlib = "3.10.1"
-        r = LBD.load(LBD.save(joinpath(dir, "p.lbd"), d))
+        # set by a program: this LBD's view and style versions first (spec §1.5)
+        @test first(keys(d.plot)) == "lbd_view" && d.plot["lbd_view"] == 2
+        @test first(keys(d.style)) == "lbd_style" && d.style["lbd_style"] == 4
+        p = LBD.save(joinpath(dir, "p.lbd"), d)
+        h5open(p) do f
+            @test startswith(attr_string(f["plot"], "spec"), """{"lbd_view":2,""")
+            @test startswith(attr_string(f["plot"], "style"), """{"lbd_style":4,""")
+        end
+        r = LBD.load(p)
         @test r.plot["kind"] == "heatmap"
         @test r.plot["values"] == ["S21"]
-        @test r.style["figure"]["width_mm"] == 120
+        @test r.style["rcparams"]["font.size"] == 9
         @test r.style_name == "thesis"
         @test r.matplotlib == "3.10.1"            # kept as is through a Julia save
         @test LBD.load(LBD.save(joinpath(dir, "p2.lbd"), r)).matplotlib == "3.10.1"
+        # a version given is kept; a view of an older version is not written
+        d.style = Dict{String,Any}("lbd_style" => 5)
+        @test d.style["lbd_style"] == 5
+        @test_throws LBDError (d.plot = Dict{String,Any}("lbd_view" => 1, "kind" => "curve"))
+        @test_throws LBDError (d.plot = Dict{String,Any}("lbd_view" => "2"))
+    end
+
+    @testset "a view and style of an older LBD: kept, not read (spec §1.5)" begin
+        spec = """{"kind": "curve", "values": ["S21"], "curves": [{"color": "red"}]}"""
+        style = """{"lbd_style": 3, "figure": {"width_mm": 120}}"""
+        base = """{"figure": {"width_mm": 85}}"""
+        p = joinpath(dir, "older.lbd")
+        d = make_sweep()
+        d.style_name = "thesis"
+        LBD.save(p, d)
+        h5open(p, "r+") do f
+            g = f["plot"]
+            write_attribute(g, "spec", spec)
+            write_attribute(g, "style", style)
+            write_attribute(g, "style_base", base)
+        end
+        r = @test_logs((:warn, r"older\.lbd: its saved view was made by an older LBD \(no view version; this LBD reads version 2\) and is not read"),
+                       (:warn, r"its own style changes \(/plot style\) were made by an older LBD \(style version 3;"),
+                       (:warn, r"its complete style \(/plot style_base\) .* the style named by style_name \(\"thesis\"\)"),
+                       LBD.load(p))
+        @test r.plot === nothing && r.style === nothing && r.style_base === nothing
+        @test r.style_name == "thesis"
+        q = LBD.save(joinpath(dir, "older2.lbd"), r)                   # written back unchanged
+        h5open(q) do f
+            @test attr_string(f["plot"], "spec") == spec
+            @test attr_string(f["plot"], "style") == style
+            @test attr_string(f["plot"], "style_base") == base
+        end
+        o = @test_logs (:warn,) (:warn,) (:warn,) LBD.open(p; mode="r+")   # in place: the same
+        o.title = "renamed"
+        LBD.save(o)
+        close(o)
+        h5open(p) do f
+            @test attr_string(f["plot"], "spec") == spec
+        end
+        # a new view replaces the older one whole; removing the style removes the older one
+        r.plot = Dict{String,Any}("kind" => "heatmap", "values" => ["S21"])
+        r.style = nothing
+        q = LBD.save(joinpath(dir, "older3.lbd"), r)
+        h5open(q) do f
+            @test attr_string(f["plot"], "spec") == """{"lbd_view":2,"kind":"heatmap","values":["S21"]}"""
+            @test !haskey(attributes(f["plot"]), "style")
+            @test attr_string(f["plot"], "style_base") == base             # not set: still kept
+        end
+        r2 = @test_logs (:warn, r"/plot style_base") LBD.load(q)     # only the older complete style is left
+        @test r2.plot["kind"] == "heatmap"
     end
 
     @testset "saved view kept exactly (plan 20.17)" begin
         # A saved view written by another language: dotted keys, one-item lists, a key this LBD
         # doesn't know, an unknown /plot attribute. Read and saved again: the same JSON, keys
         # in the same order (matplotlib applies some settings in order).
-        spec = """{"values": ["signal"], "kind": "curve", "zzz": {"a": 1}}"""
-        style = """{"quantities": {"S21.db": {"vmin": -20}}, "rcparams": {"xtick.major.pad": 2}}"""
+        spec = """{"lbd_view": 2, "values": ["signal"], "kind": "curve", "zzz": {"a": 1}}"""
+        style = """{"lbd_style": 4, "quantities": {"S21.db": {"vmin": -20}}, "rcparams": {"xtick.major.pad": 2}}"""
         compact(s) = replace(s, r"\s" => "")
         p = joinpath(dir, "rawplot.lbd")
         d = make_sweep()
@@ -168,7 +227,7 @@ end
         r.plot["kind"] = "heatmap"
         q = LBD.save(joinpath(dir, "rawplot3.lbd"), r)
         h5open(q) do f
-            @test attr_string(f["plot"], "spec") == """{"values":["signal"],"kind":"heatmap","zzz":{"a":1}}"""
+            @test attr_string(f["plot"], "spec") == """{"lbd_view":2,"values":["signal"],"kind":"heatmap","zzz":{"a":1}}"""
         end
         # saved in place (LBD.open): the same
         o = LBD.open(p; mode="r+")

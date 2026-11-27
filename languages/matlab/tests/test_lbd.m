@@ -183,17 +183,109 @@ end
 function testPlotAndStyle(tc)
 d = makeSweep();
 d.Plot = struct('kind', "heatmap", 'values', {{"S21"}}, 'complex', "db");
-d.Style = struct('figure', struct('width_mm', 120));
+d.Style = '{"rcparams": {"font.size": 9}}';               % a key that isn't a MATLAB name: JSON text
 d.StyleName = "thesis";
 d.Matplotlib = "3.10.1";
-r = lbd.load(d.save(fullfile(tc.TestData.dir, "p.lbd")));
+% set by the user: this LBD's view and style versions first (spec 1.5)
+tc.verifyEqual(fieldnames(d.Plot), {'lbd_view'; 'kind'; 'values'; 'complex'});
+tc.verifyEqual(d.Plot.lbd_view, 2);
+tc.verifyEqual(string(d.Style), string('{"lbd_style":4,"rcparams": {"font.size": 9}}'));
+p = d.save(fullfile(tc.TestData.dir, "p.lbd"));
+tc.verifyTrue(startsWith(string(h5readatt(p, '/plot', 'spec')), '{"lbd_view":2,'));
+tc.verifyTrue(startsWith(string(h5readatt(p, '/plot', 'style')), '{"lbd_style":4,'));
+r = lbd.load(p);
 tc.verifyEqual(string(r.Plot.kind), "heatmap");
 tc.verifyEqual(string(r.Plot.values), "S21");
-tc.verifyEqual(r.Style.figure.width_mm, 120);
+tc.verifyEqual(r.Style.rcparams.font_size, 9);
 tc.verifyEqual(r.StyleName, "thesis");
 tc.verifyEqual(r.Matplotlib, "3.10.1");        % kept as is through a MATLAB save
 r2 = lbd.load(r.save(fullfile(tc.TestData.dir, "p2.lbd")));
 tc.verifyEqual(r2.Matplotlib, "3.10.1");
+% JSON text gets the version too; a version given is kept; an older view is not written
+d.Plot = '{"kind": "curve"}';
+tc.verifyEqual(string(d.Plot), string('{"lbd_view":2,"kind": "curve"}'));
+d.Plot = '{}';
+tc.verifyEqual(string(d.Plot), string('{"lbd_view":2}'));
+d.Style = struct('lbd_style', 5);
+tc.verifyEqual(d.Style.lbd_style, 5);
+tc.verifyError(@() setProp(d, 'Plot', struct('lbd_view', 1, 'kind', "curve")), 'lbd:invalid');
+tc.verifyError(@() setProp(d, 'Plot', '{"lbd_view": "2"}'), 'lbd:invalid');
+end
+
+function testOlderViewAndStyleKeptNotRead(tc)
+% A view and style of an older LBD (spec 1.5): not read, said in words, written back unchanged
+% until a new one replaces it.
+spec = '{"kind": "curve", "values": ["S21"], "curves": [{"color": "red"}]}';
+style = '{"lbd_style": 3, "figure": {"width_mm": 120}}';
+base = '{"figure": {"width_mm": 85}}';
+d = makeSweep();
+d.StyleName = "thesis";
+p = d.save(fullfile(tc.TestData.dir, "older.lbd"));
+h5writeatt(p, '/plot', 'spec', spec);
+h5writeatt(p, '/plot', 'style', style);
+h5writeatt(p, '/plot', 'style_base', base);
+tc.verifyWarning(@() lbd.load(p), 'lbd:olderView');
+tc.verifyWarning(@() lbd.load(p), 'lbd:olderStyle');
+[r, msg, id] = loadLastWarning(p);                             % the last: the complete style's
+tc.verifyEqual(id, "lbd:olderStyle");
+tc.verifyTrue(startsWith(msg, "older.lbd: its complete style (/plot style_base) was made by an older LBD " + ...
+    "(no style version; this LBD reads version 4) and is not read"));
+tc.verifyTrue(contains(msg, "the style named by StyleName (""thesis"") if there is one, else the default style"));
+tc.verifyEmpty(r.Plot);
+tc.verifyEmpty(r.Style);
+tc.verifyEmpty(r.StyleBase);
+tc.verifyEqual(r.StyleName, "thesis");
+q = r.save(fullfile(tc.TestData.dir, "older2.lbd"));           % written back unchanged
+tc.verifyEqual(string(h5readatt(q, '/plot', 'spec')), string(spec));
+tc.verifyEqual(string(h5readatt(q, '/plot', 'style')), string(style));
+tc.verifyEqual(string(h5readatt(q, '/plot', 'style_base')), string(base));
+state = warning('off', 'lbd:olderView');
+restoreView = onCleanup(@() warning(state));
+state2 = warning('off', 'lbd:olderStyle');
+restoreStyle = onCleanup(@() warning(state2));
+o = lbd.open(p, Mode="r+");                                    % in place: the same
+o.Title = "renamed";
+o.save();
+o.close();
+tc.verifyEqual(string(h5readatt(p, '/plot', 'spec')), string(spec));
+% a new view replaces the older one whole; removing the style removes the older one
+r.Plot = struct('kind', "heatmap", 'values', {{"S21"}});
+r.Style = [];
+q = r.save(fullfile(tc.TestData.dir, "older3.lbd"));
+tc.verifyEqual(string(h5readatt(q, '/plot', 'spec')), string('{"lbd_view":2,"kind":"heatmap","values":["S21"]}'));
+tc.verifyFalse(any(string({h5info(q, '/plot').Attributes.Name}) == "style"));
+tc.verifyEqual(string(h5readatt(q, '/plot', 'style_base')), string(base));   % not set: still kept
+tc.verifyEqual(string(lbd.load(q).Plot.kind), "heatmap");
+end
+
+function testOlderViewAndStyleSaidInWords(tc)
+% Each older part says what it is, which version it has and what to do.
+d = makeSweep();
+d.StyleName = "thesis";                                        % so the file has a /plot group
+p = d.save(fullfile(tc.TestData.dir, "olderview.lbd"));
+h5writeatt(p, '/plot', 'spec', '{"lbd_view": 1, "kind": "curve"}');
+[~, msg, id] = loadLastWarning(p);
+tc.verifyEqual(id, "lbd:olderView");
+tc.verifyEqual(msg, "olderview.lbd: its saved view was made by an older LBD (view version 1; this LBD " + ...
+    "reads version 2) and is not read: d.Plot is empty, and LBD draws the file as one without a saved " + ...
+    "view. The older view stays in the file until a new one replaces it (d.Plot = ..., or Save view in LBD Viewer)");
+q = d.save(fullfile(tc.TestData.dir, "olderstyle.lbd"));
+h5writeatt(q, '/plot', 'style', '{"figure": {"width_mm": 120}}');
+[r, msg, id] = loadLastWarning(q);
+tc.verifyEqual(id, "lbd:olderStyle");
+tc.verifyEqual(msg, "olderstyle.lbd: its own style changes (/plot style) were made by an older LBD (no " + ...
+    "style version; this LBD reads version 4) and are not read: d.Style is empty; older styles are not " + ...
+    "converted. They stay in the file until d.Style is set");
+tc.verifyEmpty(r.Style);
+end
+
+function [r, msg, id] = loadLastWarning(p)
+% lbd.load(P) and the last warning it gave.
+lastwarn('', '');
+r = lbd.load(p);
+[msg, id] = lastwarn;
+msg = string(msg);
+id = string(id);
 end
 
 function p = writeRawPlot(tc, name)
@@ -202,8 +294,8 @@ function p = writeRawPlot(tc, name)
 d = makeSweep();
 d.StyleName = "thesis";
 p = d.save(fullfile(tc.TestData.dir, name));
-h5writeatt(p, '/plot', 'spec', '{"values": ["signal"], "kind": "curve", "zzz": {"a": 1}}');
-h5writeatt(p, '/plot', 'style', '{"quantities": {"S21.db": {"vmin": -20}}, "rcparams": {"xtick.major.pad": 2}}');
+h5writeatt(p, '/plot', 'spec', '{"lbd_view": 2, "values": ["signal"], "kind": "curve", "zzz": {"a": 1}}');
+h5writeatt(p, '/plot', 'style', '{"lbd_style": 4, "quantities": {"S21.db": {"vmin": -20}}, "rcparams": {"xtick.major.pad": 2}}');
 h5writeatt(p, '/plot', 'zzz_attr', 'kept');
 end
 
@@ -219,9 +311,9 @@ tc.verifyEqual(string(r.Plot.values), "signal");          % decoded for reading,
 tc.verifyEqual(r.Style.quantities.S21_db.vmin, -20);
 q = r.save(fullfile(tc.TestData.dir, "rawplot2.lbd"));
 tc.verifyEqual(string(h5readatt(q, '/plot', 'spec')), ...
-    "{""values"": [""signal""], ""kind"": ""curve"", ""zzz"": {""a"": 1}}");
+    "{""lbd_view"": 2, ""values"": [""signal""], ""kind"": ""curve"", ""zzz"": {""a"": 1}}");
 tc.verifyEqual(string(h5readatt(q, '/plot', 'style')), ...
-    "{""quantities"": {""S21.db"": {""vmin"": -20}}, ""rcparams"": {""xtick.major.pad"": 2}}");
+    "{""lbd_style"": 4, ""quantities"": {""S21.db"": {""vmin"": -20}}, ""rcparams"": {""xtick.major.pad"": 2}}");
 tc.verifyEqual(string(h5readatt(q, '/plot', 'zzz_attr')), "kept");
 tc.verifyEqual(string(h5readatt(q, '/plot', 'style_name')), "thesis");
 end
@@ -235,14 +327,14 @@ r.Plot.title = "T";                                       % a key the user adds
 r.Style.quantities.S21_db.vmin = -30;
 q = r.save(fullfile(tc.TestData.dir, "rawplot4.lbd"));
 tc.verifyEqual(compact(h5readatt(q, '/plot', 'spec')), ...
-    "{""values"":[""signal""],""kind"":""heatmap"",""zzz"":{""a"":1},""title"":""T""}");
+    "{""lbd_view"":2,""values"":[""signal""],""kind"":""heatmap"",""zzz"":{""a"":1},""title"":""T""}");
 tc.verifyEqual(compact(h5readatt(q, '/plot', 'style')), ...
-    "{""quantities"":{""S21.db"":{""vmin"":-30}},""rcparams"":{""xtick.major.pad"":2}}");
+    "{""lbd_style"":4,""quantities"":{""S21.db"":{""vmin"":-30}},""rcparams"":{""xtick.major.pad"":2}}");
 r.Plot.values = {'signal', 'other'};                      % a list changed keeps being a list
 r.Plot = rmfield(r.Plot, 'zzz');                           % a key the user removes
 q = r.save(fullfile(tc.TestData.dir, "rawplot5.lbd"));
 tc.verifyEqual(compact(h5readatt(q, '/plot', 'spec')), ...
-    "{""values"":[""signal"",""other""],""kind"":""heatmap"",""title"":""T""}");
+    "{""lbd_view"":2,""values"":[""signal"",""other""],""kind"":""heatmap"",""title"":""T""}");
 end
 
 function testSavedViewKeptInPlace(tc)
@@ -253,7 +345,7 @@ o.Title = "renamed";
 o.save();
 o.close();
 tc.verifyEqual(string(h5readatt(p, '/plot', 'spec')), ...
-    "{""values"": [""signal""], ""kind"": ""curve"", ""zzz"": {""a"": 1}}");
+    "{""lbd_view"": 2, ""values"": [""signal""], ""kind"": ""curve"", ""zzz"": {""a"": 1}}");
 tc.verifyEqual(string(h5readatt(p, '/plot', 'zzz_attr')), "kept");
 end
 

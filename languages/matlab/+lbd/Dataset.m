@@ -27,8 +27,12 @@ classdef Dataset < handle
         Title (1,1) string = ""
         Description (1,1) string = ""
         Meta (1,1) struct = struct()   % free metadata; nested structs become sub-groups
-        Plot = []                      % struct: default plot spec, stored as JSON
-        Style = []                     % struct: per-file style override, stored as JSON
+        % struct: the saved view (default plot spec), stored as JSON; one set gets "lbd_view": 2
+        % first when it has none (spec 1.5). A file's view of an older LBD isn't read (empty).
+        Plot = []
+        % struct: per-file style changes, stored as JSON; one set gets "lbd_style": 4 first when it
+        % has none. A file's style of an older LBD isn't read (empty).
+        Style = []
         StyleName string = string.empty
         % struct: the complete style the view was made with (every setting, LBD's built-in
         % defaults included), stored as JSON; set by setStyle, read from a file as it is
@@ -97,6 +101,10 @@ classdef Dataset < handle
         % text and decoded struct, so writing loses nothing (lbd_plot_json); /plot attributes
         % this LBD doesn't know, written back as they were
         PlotFromFile (1,1) struct = struct('spec', [], 'style', [], 'style_base', [])
+        % /plot spec, style and style_base of an older LBD (no "lbd_view" 2 / "lbd_style" 4,
+        % spec 1.5) as their JSON text ("" for none): not read (Plot, Style, StyleBase stay
+        % empty), written back unchanged until a new view or style replaces them
+        PlotOlder (1,1) struct = struct('spec', "", 'style', "", 'style_base', "")
         PlotExtras = struct('Name', {}, 'Value', {}, 'AsArray', {})
         % the metadata as read from a file (lbd_read_meta): each field's key and how it was
         % stored, so a save writes the same keys back (also ones that aren't MATLAB names)
@@ -142,17 +150,17 @@ classdef Dataset < handle
             if ~obj.LabelsFromFile, lbd_check_meta(v, obj.MetaFromFile); end %#ok<MCSUP>
             obj.Meta = v;
         end
+        % A view or style set by the user gets this LBD's version first when it gives none
+        % ("lbd_view": 2, "lbd_style": 4; spec 1.5), and replaces an older one read from the
+        % file whole (setting it empty removes that one too).
         function set.Plot(obj, v)
-            if ~isempty(v) && ~obj.LabelsFromFile, lbd_to_json(v, "Plot"); end %#ok<MCSUP>
-            obj.Plot = v;
+            obj.Plot = obj.userSetting(v, "Plot", "spec");
         end
         function set.Style(obj, v)
-            if ~isempty(v) && ~obj.LabelsFromFile, lbd_to_json(v, "Style"); end %#ok<MCSUP>
-            obj.Style = v;
+            obj.Style = obj.userSetting(v, "Style", "style");
         end
         function set.StyleBase(obj, v)
-            if ~isempty(v) && ~obj.LabelsFromFile, lbd_to_json(v, "StyleBase"); end %#ok<MCSUP>
-            obj.StyleBase = v;
+            obj.StyleBase = obj.userSetting(v, "StyleBase", "style_base");
         end
         function set.StyleName(obj, v)
             if ~isempty(v) && ~obj.LabelsFromFile && (~isscalar(v) || strlength(v) == 0) %#ok<MCSUP>
@@ -197,7 +205,8 @@ classdef Dataset < handle
             %   Style (this file's own changes) stays as it is.
             %   d.setStyle("thesis.lbd.json"); d.save("sweep.lbd");
             %   Style files are made on LBD Viewer's Styles page or with Python's lbd.plot
-            %   (Style.save). Their settings are checked when the file is drawn.
+            %   (Style.save). Their settings are checked when the file is drawn. A style file of
+            %   an older LBD (without "lbd_style": 4) is refused: older styles are not converted.
             [name, text] = lbd_style_complete(file);
             base = jsondecode(text);
             obj.StyleBase = base;
@@ -823,6 +832,17 @@ classdef Dataset < handle
     end
 
     methods (Access = private)
+        function v = userSetting(obj, v, name, key)
+            % Plot, Style or StyleBase (NAME, the /plot attribute KEY) as set: from a file, as
+            % read; by the user, checked, with this LBD's version, replacing an older one.
+            if obj.LabelsFromFile, return; end
+            if ~isempty(v)
+                lbd_to_json(v, name);                        % a JSON object, or refused
+                v = lbd_versions("stamp", v, name);
+            end
+            obj.PlotOlder.(key) = "";
+        end
+
         function checkNewName(obj, name)
             if isempty(regexp(name, '^[A-Za-z][A-Za-z0-9_]{0,62}$', 'once'))
                 error('lbd:invalid', ['invalid name "%s": must start with a letter and contain only ' ...

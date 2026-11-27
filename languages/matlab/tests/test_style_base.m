@@ -30,31 +30,36 @@ d.addValue("y", (0:4) .^ 2, "x");
 end
 
 function p = paper(tc)
-% A partial style file: a key that isn't a MATLAB name, a one-item list, a nested setting.
-p = styleFile(tc, "paper.lbd.json", ['{"lbd_style": 3, "name": "Paper ü", "figure": {"width_mm": 120, ' ...
-    '"axes": {"colors": ["#123456"], "grid": {"visible": true}}}, "rcparams": {"xtick.major.pad": 2}}']);
+% A partial style file: keys that aren't MATLAB names, a one-item list, a nested setting.
+p = styleFile(tc, "paper.lbd.json", ['{"lbd_style": 4, "name": "Paper ü", "rcparams": {"figure.figsize": ' ...
+    '[4.72, 3.0], "font.family": ["DejaVu Sans"], "xtick.major.pad": 2}, "kwargs": {"scatter": {"alpha": 0.5}}}']);
+end
+
+function testTheBuiltinStyleIsLbdsStyleVersion(tc)
+tc.verifyEqual(jsondecode(fileread(tc.TestData.builtin)).lbd_style, 4);
 end
 
 function testSetStyleSavesTheCompleteStyle(tc)
 d = small();
-d.Style = struct('figure', struct('height_mm', 50));      % the file's own changes stay
+d.Style = '{"rcparams": {"font.size": 9}}';                 % the file's own changes stay
 d.setStyle(paper(tc));
 tc.verifyEqual(d.StyleName, "Paper ü");
-tc.verifyEqual(d.StyleBase.figure.width_mm, 120);
+tc.verifyEqual(d.StyleBase.rcparams.xtick_major_pad, 2);
 f = d.save(fullfile(tc.TestData.dir, "styled.lbd"));
 raw = string(h5readatt(f, '/plot', 'style_base'));
 got = jsondecode(raw);
 want = jsondecode(fileread(tc.TestData.builtin));
-want.figure.width_mm = 120;                                % the file's settings over the defaults
-want.figure.axes.colors = {'#123456'};                     % a list is replaced, not merged
-want.figure.axes.grid.visible = true;
-want.rcparams = struct('xtick_major_pad', 2);
+want.rcparams.figure_figsize = [4.72; 3];                   % the file's settings over the defaults
+want.rcparams.font_family = {'DejaVu Sans'};                % a list is replaced, not merged
+want.rcparams.xtick_major_pad = 2;
+want.kwargs.scatter.alpha = 0.5;                            % objects are merged key by key
 tc.verifyEqual(got, want);
 tc.verifyFalse(isfield(got, 'name'));
+tc.verifyTrue(startsWith(raw, '{"lbd_style":4,'));
 tc.verifyTrue(contains(raw, '"xtick.major.pad":2'));      % keys as written
-tc.verifyTrue(contains(raw, '"colors":["#123456"]'));     % a one-item list stays a list
+tc.verifyTrue(contains(raw, '"font.family":["DejaVu Sans"]'));   % a one-item list stays a list
 tc.verifyEqual(string(h5readatt(f, '/plot', 'style_name')), "Paper ü");
-tc.verifyEqual(jsondecode(string(h5readatt(f, '/plot', 'style'))), struct('figure', struct('height_mm', 50)));
+tc.verifyEqual(string(h5readatt(f, '/plot', 'style')), "{""lbd_style"":4,""rcparams"": {""font.size"": 9}}");
 end
 
 function testStyleBaseReadAndKeptExactly(tc)
@@ -63,16 +68,17 @@ d.setStyle(paper(tc));
 f = d.save(fullfile(tc.TestData.dir, "kept.lbd"));
 raw = string(h5readatt(f, '/plot', 'style_base'));
 r = lbd.load(f);
-tc.verifyEqual(r.StyleBase.figure.width_mm, 120);
+tc.verifyEqual(r.StyleBase.kwargs.scatter.alpha, 0.5);
 tc.verifyEqual(r.StyleBase.rcparams.xtick_major_pad, 2);
 tc.verifyEqual(r.StyleName, "Paper ü");
 g = r.save(fullfile(tc.TestData.dir, "kept2.lbd"));
 tc.verifyEqual(string(h5readatt(g, '/plot', 'style_base')), raw);
-r.StyleBase.figure.dpi = 300;                              % changed: the rest stays as written
+r.StyleBase.kwargs.scatter.alpha = 0.3;                     % changed: the rest stays as written
 h = r.save(fullfile(tc.TestData.dir, "kept3.lbd"));
 raw3 = string(h5readatt(h, '/plot', 'style_base'));
-tc.verifyEqual(jsondecode(raw3).figure.dpi, 300);
+tc.verifyEqual(jsondecode(raw3).kwargs.scatter.alpha, 0.3);
 tc.verifyTrue(contains(raw3, '"xtick.major.pad":2'));
+tc.verifyTrue(startsWith(raw3, '{"lbd_style":4,'));
 end
 
 function testStyleBaseKeptInPlace(tc)
@@ -89,20 +95,40 @@ end
 
 function testNameFromTheFileName(tc)
 d = small();
-d.setStyle(styleFile(tc, "thesis-wide.lbd.json", '{"figure": {"width_mm": 170}}'));
+d.setStyle(styleFile(tc, "thesis-wide.lbd.json", '{"lbd_style": 4, "rcparams": {"font.size": 12}}'));
 tc.verifyEqual(d.StyleName, "thesis-wide");
-d.setStyle(styleFile(tc, "plain.json", '{"name": "", "description": "no name"}'));
+d.setStyle(styleFile(tc, "plain.json", '{"lbd_style": 4, "name": "", "description": "no name"}'));
 tc.verifyEqual(d.StyleName, "plain");
 tc.verifyEqual(string(d.StyleBase.description), "no name");
-tc.verifyEqual(d.StyleBase.figure.width_mm, 85);           % LBD's built-in default
+tc.verifyEqual(d.StyleBase.rcparams.font_size, 10);         % LBD's built-in default
+end
+
+function testOlderStyleFilesAreRefused(tc)
+% A style file of an older LBD is not read: older styles are not converted (spec 1.5).
+d = small();
+files = {"old3.lbd.json", '{"lbd_style": 3, "figure": {"width_mm": 120}}', "style version 3"; ...
+         "old.lbd.json", '{"figure": {"width_mm": 120}}', "no style version"};
+for k = 1:size(files, 1)
+    p = styleFile(tc, files{k, 1}, files{k, 2});
+    try
+        d.setStyle(p);
+        tc.verifyFail("an older style file was read");
+    catch err
+        tc.verifyEqual(string(err.identifier), "lbd:olderStyle");
+        tc.verifyTrue(startsWith(string(err.message), files{k, 1} + ": this style was made by an older LBD (" + ...
+            files{k, 3} + "; this LBD reads version 4) and is not read: older styles are not converted"));
+    end
+end
+tc.verifyEmpty(d.StyleBase);                               % nothing set
+tc.verifyEmpty(d.StyleName);
 end
 
 function testUnreadableStyleFiles(tc)
 d = small();
 tc.verifyError(@() d.setStyle(fullfile(tc.TestData.dir, "missing.lbd.json")), 'lbd:notFound');
-tc.verifyError(@() d.setStyle(styleFile(tc, "bad.lbd.json", '{"figure": ')), 'lbd:invalid');
+tc.verifyError(@() d.setStyle(styleFile(tc, "bad.lbd.json", '{"lbd_style": ')), 'lbd:invalid');
 tc.verifyError(@() d.setStyle(styleFile(tc, "list.lbd.json", '[1, 2]')), 'lbd:invalid');
-tc.verifyError(@() d.setStyle(styleFile(tc, "num.lbd.json", '{"name": 3}')), 'lbd:invalid');
+tc.verifyError(@() d.setStyle(styleFile(tc, "num.lbd.json", '{"lbd_style": 4, "name": 3}')), 'lbd:invalid');
 tc.verifyEmpty(d.StyleBase);                               % nothing set by a failed call
 tc.verifyEmpty(d.StyleName);
 end
@@ -117,6 +143,6 @@ w.write(x=1, y=5);
 w.close();
 r = lbd.load(f);
 tc.verifyEqual(r.StyleName, "Paper ü");
-tc.verifyEqual(r.StyleBase.figure.width_mm, 120);
-tc.verifyEqual(r.StyleBase.figure.font.size_pt, 10);
+tc.verifyEqual(r.StyleBase.kwargs.scatter.alpha, 0.5);
+tc.verifyEqual(r.StyleBase.rcparams.font_size, 10);
 end

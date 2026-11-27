@@ -132,7 +132,9 @@ mutable struct Dataset
     values::OrderedDict{String,Value}
     meta::OrderedDict{String,Any}
     # The saved view's spec and style. Read from a file they are OrderedDicts, so a save writes
-    # their keys in the order the file had (matplotlib applies some settings in order).
+    # their keys in the order the file had (matplotlib applies some settings in order). One set
+    # by a program gets this LBD's version first when it has none: "lbd_view": 2 on a view,
+    # "lbd_style": 4 on a style (spec §1.5).
     plot::Union{AbstractDict{String,Any},Nothing}
     style::Union{AbstractDict{String,Any},Nothing}
     style_name::Union{String,Nothing}
@@ -151,7 +153,11 @@ mutable struct Dataset
     lookups::Dict{String,Any}      # each group level's points by (parent, coordinate)
     source::Any                    # LBD.open: the file its values are read from (a LazySource), or nothing
     plot_extras::Vector{Pair{String,Any}}   # /plot attributes this LBD doesn't know, written back as read
-    extras::Any                    # what the file holds beyond what LBD reads (a FileExtras), or nothing
+    # /plot spec, style and style_base of an older LBD (no "lbd_view" 2 / "lbd_style" 4, spec §1.5),
+    # by attribute name, as their JSON text: not read (`plot`, `style`, `style_base` are nothing),
+    # written back unchanged until a new view or style replaces them
+    plot_older::Dict{String,String}
+    extras::Any                   # what the file holds beyond what LBD reads (a FileExtras), or nothing
     # The version of `path` as loaded or last saved (`file_version`), or nothing: a save back to
     # `path` compares it, so a change made meanwhile is never replaced (spec §7.1).
     version::Any
@@ -164,7 +170,7 @@ Dataset(title::AbstractString=""; description::AbstractString="", created=nothin
     String(title), String(description), created === nothing ? nothing : created_text(created), nothing, GRID_VERSION,
     OrderedDict{String,Axis}(), OrderedDict{String,Group}(), OrderedDict{String,Value}(), OrderedDict{String,Any}(),
     nothing, nothing, nothing, nothing, nothing, Labels(), nothing, nothing, nothing, false, String[], Dict{String,Any}(), nothing,
-    Pair{String,Any}[], nothing, nothing, nothing,
+    Pair{String,Any}[], Dict{String,String}(), nothing, nothing, nothing,
 )
 
 # Settings are checked when they are set, so a mistake shows before measuring (plan 17):
@@ -179,13 +185,18 @@ function Base.setproperty!(d::Dataset, s::Symbol, x)
     elseif s === :meta
         check_meta(x, meta_as_read(d))
         return setfield!(d, :meta, x isa OrderedDict{String,Any} ? x : OrderedDict{String,Any}(string(k) => v for (k, v) in x))
-    elseif s in (:plot, :style, :style_base) && x !== nothing
-        x isa AbstractDict || throw(LBDError("$s must be a Dict, not $(typeof(x))"))
-        text = json_or_error(x, String(s))
-        s === :style_base && check_style_size(text, "style_base")
-        # a Dict{String,Any} or OrderedDict{String,Any} is kept as given; other key/value types
-        # are converted to one, keeping an OrderedDict's order
-        x isa AbstractDict{String,Any} || (x = x isa OrderedDict ? OrderedDict{String,Any}(x) : Dict{String,Any}(x))
+    elseif s in (:plot, :style, :style_base)
+        if x !== nothing
+            x isa AbstractDict || throw(LBDError("$s must be a Dict, not $(typeof(x))"))
+            x = stamped(x, s)          # with this LBD's view or style version (spec §1.5)
+            text = json_or_error(x, String(s))
+            s === :style_base && check_style_size(text, "style_base")
+            # a Dict{String,Any} or OrderedDict{String,Any} is kept as given; other key/value types
+            # are converted to one, keeping an OrderedDict's order
+            x isa AbstractDict{String,Any} || (x = x isa OrderedDict ? OrderedDict{String,Any}(x) : Dict{String,Any}(x))
+        end
+        # a new view or style (or none) replaces an older one whole
+        delete!(getfield(d, :plot_older), PLOT_ATTR_OF[s])
     elseif s === :created && x !== nothing
         created_text(x)
     elseif s === :style_name && x !== nothing
@@ -1397,18 +1408,78 @@ end
 
 # The /plot attributes this LBD reads; others are kept as they are (`plot_extras`).
 const PLOT_ATTRS = ("spec", "style", "style_name", "style_base", "matplotlib")
+const PLOT_ATTR_OF = Dict(:plot => "spec", :style => "style", :style_base => "style_base")
+
+# The versions of the saved view and the style this LBD writes (spec §1.5): a view carries
+# "lbd_view": 2, a style "lbd_style": 4. One without them (or with a lower one) is of an older LBD.
+const VIEW_VERSION = 2
+const STYLE_VERSION = 4
+
+# Whether a whole number `v` (from JSON) is `version` or later; a Bool or 2.0 is not.
+is_version(v, version) = v isa Integer && !(v isa Bool) && v >= version
+is_older_view(spec::AbstractDict) = !is_version(get(spec, "lbd_view", nothing), VIEW_VERSION)
+is_older_style(style::AbstractDict) = !is_version(get(style, "lbd_style", nothing), STYLE_VERSION)
+
+# A view or style set by a program, with this LBD's version first when it gives none. A view that
+# gives an older version is refused (older views are not written); a style keeps the version it
+# gives (as Python's lbd does).
+function stamped(x::AbstractDict, s::Symbol)
+    key, version = s === :plot ? ("lbd_view", VIEW_VERSION) : ("lbd_style", STYLE_VERSION)
+    if !haskey(x, key)
+        out = OrderedDict{String,Any}(key => version)
+        for (k, v) in x
+            out[string(k)] = v
+        end
+        return out
+    end
+    if s === :plot
+        v = x[key]
+        v isa Integer && !(v isa Bool) ||
+            throw(LBDError("plot: lbd_view is the view's version, a whole number ($VIEW_VERSION), not $(repr(v))"))
+        v < VIEW_VERSION && throw(LBDError("plot: lbd_view $v is a view of an older LBD, which this LBD doesn't " *
+            "write; leave lbd_view out (it is set to $VIEW_VERSION) and give the settings of LBD's plot settings page"))
+    end
+    return x
+end
+
+version_words(v, what) = v === nothing ? "no $what version" : "$what version $(JSON3.write(v))"
+
+# The words for a /plot attribute of an older LBD, which is not read (spec §1.5), read from `path`.
+function older_plot_text(path, key, x::AbstractDict, style_name)
+    pre = "$(basename(path)): "
+    if key == "spec"
+        return pre * "its saved view was made by an older LBD ($(version_words(get(x, "lbd_view", nothing), "view")); " *
+            "this LBD reads version $VIEW_VERSION) and is not read: d.plot is nothing, and LBD draws the file as one " *
+            "without a saved view. The older view stays in the file until a new one replaces it (d.plot = ..., or " *
+            "Save view in LBD Viewer)"
+    end
+    made = "($(version_words(get(x, "lbd_style", nothing), "style")); this LBD reads version $STYLE_VERSION)"
+    if key == "style"
+        return pre * "its own style changes (/plot style) were made by an older LBD $made and are not read: d.style " *
+            "is nothing; older styles are not converted. They stay in the file until d.style is set"
+    end
+    drawn = style_name === nothing ? "the default style" :
+        "the style named by style_name (\"$style_name\") if there is one, else the default style"
+    return pre * "its complete style (/plot style_base) was made by an older LBD $made and is not read: " *
+        "d.style_base is nothing, and LBD draws the file with $drawn. It stays in the file until set_style! " *
+        "replaces it"
+end
 
 # The saved view (/plot) into `f`, which has none: spec and style as their JSON text, the style's
 # name, the complete style, the matplotlib version, and the attributes this LBD doesn't know, as
 # they were read.
 function write_plot(f, d::Dataset, plot, style)
-    plot === nothing && style === nothing && d.style_name === nothing && d.style_base === nothing &&
+    older = d.plot_older                 # an older LBD's view or style: written back unchanged
+    plot === nothing && (plot = get(older, "spec", nothing))
+    style === nothing && (style = get(older, "style", nothing))
+    base = d.style_base === nothing ? get(older, "style_base", nothing) : JSON3.write(d.style_base)
+    plot === nothing && style === nothing && d.style_name === nothing && base === nothing &&
         isempty(d.plot_extras) && return
     gp = create_group(f, "plot")
     plot !== nothing && write_str_attr(gp, "spec", plot)
     style !== nothing && write_str_attr(gp, "style", style)
     d.style_name !== nothing && write_str_attr(gp, "style_name", d.style_name)
-    d.style_base !== nothing && write_str_attr(gp, "style_base", JSON3.write(d.style_base))
+    base !== nothing && write_str_attr(gp, "style_base", base)
     d.matplotlib !== nothing && !isempty(d.matplotlib) && write_str_attr(gp, "matplotlib", d.matplotlib)
     for (name, x) in d.plot_extras
         x isa AbstractString ? write_str_attr(gp, name, x) : write_attribute(gp, name, x)
@@ -2081,10 +2152,17 @@ function read_header(f, path)
     haskey(f, "meta") && setfield!(d, :meta, read_meta(f["meta"]))
     if haskey(f, "plot")
         g = f["plot"]
-        setfield!(d, :plot, attr_json(g, "spec", path))
-        setfield!(d, :style, attr_json(g, "style", path))
-        setfield!(d, :style_base, attr_json(g, "style_base", path))
         s = attr_str(g, "style_name"); d.style_name = isempty(s) ? nothing : s
+        # a view or style of an older LBD is not read: kept as its text, said in words (spec §1.5)
+        for (field, key) in ((:plot, "spec"), (:style, "style"), (:style_base, "style_base"))
+            x = attr_json(g, key, path)
+            if x !== nothing && (key == "spec" ? is_older_view(x) : is_older_style(x))
+                getfield(d, :plot_older)[key] = attr_str(g, key)
+                @warn older_plot_text(path, key, x, d.style_name)
+                x = nothing
+            end
+            setfield!(d, field, x)
+        end
         m = attr_str(g, "matplotlib"); d.matplotlib = isempty(m) ? nothing : m
         for name in keys(attributes(g))
             name in PLOT_ATTRS || push!(d.plot_extras, name => read_attribute(g, name))

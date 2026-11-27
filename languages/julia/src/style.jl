@@ -20,7 +20,8 @@ also where that style is missing or different. `d.style` (this file's own change
 is.
 
 Style files are made on LBD Viewer's Styles page or with Python's `lbd.plot` (`Style.save`).
-Their settings are checked when the file is drawn.
+Their settings are checked when the file is drawn. A style file of an older LBD (without
+`"lbd_style": 4`) is refused: older styles are not converted.
 
 ```julia
 set_style!(d, "thesis.lbd.json")
@@ -38,6 +39,10 @@ end
 function complete_style(file::AbstractString)
     isfile(file) || throw(LBDError("style file not found: $file"))
     over = read_style_file(file, basename(file))
+    # a style file of an older LBD is not read: older styles are not converted (spec §1.5)
+    is_older_style(over) && throw(LBDError("$(basename(file)): this style was made by an older LBD " *
+        "($(version_words(get(over, "lbd_style", nothing), "style")); this LBD reads version $STYLE_VERSION) and is " *
+        "not read: older styles are not converted. Make it again on LBD Viewer's Styles page"))
     name = get(over, "name", nothing)
     name === nothing || name isa AbstractString || throw(LBDError("$(basename(file)): \"name\" must be text"))
     if name === nothing || isempty(strip(name))
@@ -60,7 +65,7 @@ function read_style_file(path::AbstractString, what::AbstractString)
         throw(LBDError("$what $msg"))
     end
     parsed isa JSON3.Object ||
-        throw(LBDError("$what: a style file must contain a JSON object, e.g. {\"figure\": {\"width_mm\": 120}}"))
+        throw(LBDError("$what: a style file must contain a JSON object, e.g. {\"lbd_style\": 4, \"rcparams\": {\"font.size\": 9}}"))
     return to_plain(parsed)
 end
 

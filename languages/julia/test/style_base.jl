@@ -17,33 +17,39 @@ function small_dataset()
 end
 
 # A partial style file: a key with dots, a one-item list, nested settings.
-paper_style(dir) = style_file(dir, "paper.lbd.json", """{"lbd_style": 3, "name": "Paper ü", "figure": {"width_mm": 120,
-    "axes": {"colors": ["#123456"], "grid": {"visible": true}}}, "rcparams": {"xtick.major.pad": 2}}""")
+paper_style(dir) = style_file(dir, "paper.lbd.json", """{"lbd_style": 4, "name": "Paper ü",
+    "rcparams": {"figure.figsize": [4.72, 3.0], "font.family": ["DejaVu Sans"], "xtick.major.pad": 2},
+    "kwargs": {"scatter": {"alpha": 0.5}}}""")
 
 builtin_style() = JSON3.read(read(joinpath(pkgdir(LBD), "src", "builtin-style.json"), String), Dict{String,Any})
 
 @testset "the complete style saved with the data" begin
     dir = mktempdir()
 
+    @testset "the built-in style is LBD's style version" begin
+        @test builtin_style()["lbd_style"] == LBD.STYLE_VERSION == 4
+    end
+
     @testset "set_style! saves the complete style" begin
         d = small_dataset()
-        d.style = Dict{String,Any}("figure" => Dict{String,Any}("height_mm" => 50))   # the file's own changes stay
+        d.style = Dict{String,Any}("rcparams" => Dict{String,Any}("font.size" => 9))   # the file's own changes stay
         @test set_style!(d, paper_style(dir)) === d
         @test d.style_name == "Paper ü"
-        @test d.style_base["figure"]["width_mm"] == 120
+        @test d.style_base["rcparams"]["xtick.major.pad"] == 2
         p = LBD.save(joinpath(dir, "styled.lbd"), d)
         got, style, name = h5open(p) do f
             attr_string(f["plot"], "style_base"), attr_string(f["plot"], "style"), attr_string(f["plot"], "style_name")
         end
         want = builtin_style()
-        want["figure"]["width_mm"] = 120                       # the file's settings over the defaults
-        want["figure"]["axes"]["colors"] = ["#123456"]         # a list is replaced, not merged
-        want["figure"]["axes"]["grid"]["visible"] = true
-        want["rcparams"] = Dict{String,Any}("xtick.major.pad" => 2)
+        want["rcparams"]["figure.figsize"] = [4.72, 3.0]       # the file's settings over the defaults
+        want["rcparams"]["font.family"] = ["DejaVu Sans"]      # a list is replaced, not merged
+        want["rcparams"]["xtick.major.pad"] = 2
+        want["kwargs"]["scatter"]["alpha"] = 0.5               # objects are merged key by key
         @test JSON3.read(got, Dict{String,Any}) == want
         @test !haskey(JSON3.read(got), :name)
+        @test startswith(got, """{"lbd_style":4,""")
         @test name == "Paper ü"
-        @test JSON3.read(style, Dict{String,Any}) == Dict("figure" => Dict("height_mm" => 50))
+        @test JSON3.read(style, Dict{String,Any}) == Dict("lbd_style" => 4, "rcparams" => Dict("font.size" => 9))
     end
 
     @testset "read back and kept" begin
@@ -52,7 +58,7 @@ builtin_style() = JSON3.read(read(joinpath(pkgdir(LBD), "src", "builtin-style.js
         p = LBD.save(joinpath(dir, "kept.lbd"), d)
         raw = h5open(f -> attr_string(f["plot"], "style_base"), p)
         r = LBD.load(p)
-        @test r.style_base["figure"]["width_mm"] == 120 && r.style_base["rcparams"]["xtick.major.pad"] == 2
+        @test r.style_base["kwargs"]["scatter"]["alpha"] == 0.5 && r.style_base["rcparams"]["xtick.major.pad"] == 2
         @test r.style_name == "Paper ü"
         q = LBD.save(joinpath(dir, "kept2.lbd"), r)
         @test h5open(f -> attr_string(f["plot"], "style_base"), q) == raw
@@ -65,12 +71,24 @@ builtin_style() = JSON3.read(read(joinpath(pkgdir(LBD), "src", "builtin-style.js
 
     @testset "the name from the file name" begin
         d = small_dataset()
-        set_style!(d, style_file(dir, "thesis-wide.lbd.json", """{"figure": {"width_mm": 170}}"""))
+        set_style!(d, style_file(dir, "thesis-wide.lbd.json", """{"lbd_style": 4, "rcparams": {"font.size": 12}}"""))
         @test d.style_name == "thesis-wide"
-        set_style!(d, style_file(dir, "plain.json", """{"name": "", "description": "no name"}"""))
+        set_style!(d, style_file(dir, "plain.json", """{"lbd_style": 4, "name": "", "description": "no name"}"""))
         @test d.style_name == "plain"
         @test d.style_base["description"] == "no name"
-        @test d.style_base["figure"]["width_mm"] == 85         # LBD's built-in default
+        @test d.style_base["rcparams"]["font.size"] == 10      # LBD's built-in default
+    end
+
+    @testset "a style file of an older LBD is refused" begin
+        d = small_dataset()
+        for (name, text, made) in (("old3.lbd.json", """{"lbd_style": 3, "figure": {"width_mm": 120}}""", "style version 3"),
+                                   ("old.lbd.json", """{"figure": {"width_mm": 120}}""", "no style version"))
+            e = try set_style!(d, style_file(dir, name, text)); nothing catch e; e end
+            @test e isa LBDError
+            @test occursin("$name: this style was made by an older LBD ($made; this LBD reads version 4)", e.msg)
+            @test occursin("not converted", e.msg)
+        end
+        @test d.style_base === nothing && d.style_name === nothing   # nothing set
     end
 
     @testset "unreadable style files" begin
@@ -78,7 +96,7 @@ builtin_style() = JSON3.read(read(joinpath(pkgdir(LBD), "src", "builtin-style.js
         @test_throws LBDError set_style!(d, joinpath(dir, "missing.lbd.json"))
         @test_throws LBDError set_style!(d, style_file(dir, "bad.lbd.json", """{"figure": """))
         @test_throws LBDError set_style!(d, style_file(dir, "list.lbd.json", "[1, 2]"))
-        @test_throws LBDError set_style!(d, style_file(dir, "num.lbd.json", """{"name": 3}"""))
+        @test_throws LBDError set_style!(d, style_file(dir, "num.lbd.json", """{"lbd_style": 4, "name": 3}"""))
         @test d.style_base === nothing && d.style_name === nothing   # nothing set by a failed call
         @test_throws LBDError (d.style_base = Dict("big" => repeat("x", 70_000)))
     end
@@ -93,6 +111,6 @@ builtin_style() = JSON3.read(read(joinpath(pkgdir(LBD), "src", "builtin-style.js
         close(w)
         r = LBD.load(p)
         @test r.style_name == "Paper ü"
-        @test r.style_base["figure"]["width_mm"] == 120 && r.style_base["figure"]["font"]["size_pt"] == 10
+        @test r.style_base["kwargs"]["scatter"]["alpha"] == 0.5 && r.style_base["rcparams"]["font.size"] == 10
     end
 end

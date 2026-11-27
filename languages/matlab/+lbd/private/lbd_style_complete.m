@@ -7,7 +7,8 @@ function [name, text] = lbd_style_complete(file)
 % written by scripts/write_builtin_style.py. Merged as in Python: objects key by key (deeply),
 % lists and single values replaced. The merge works on the JSON text itself (lbd_json_nodes), so
 % keys that aren't MATLAB names ("xtick.major.pad") and one-item lists are kept exactly.
-% Settings are not checked here; LBD checks them when it draws the file.
+% Settings are not checked here; LBD checks them when it draws the file. A style file of an older
+% LBD (without "lbd_style": 4) is refused (lbd:olderStyle): older styles are not converted.
 file = string(file);
 if ~isscalar(file) || strlength(file) == 0
     error('lbd:invalid', 'the style file must be one file name, e.g. "thesis.lbd.json"');
@@ -24,7 +25,12 @@ catch err
     error('lbd:invalid', '%s is not a valid style file (JSON): %s', fileName, err.message);
 end
 if ~isstruct(decoded) || ~isscalar(decoded)
-    error('lbd:invalid', '%s: a style file must contain a JSON object, e.g. {"figure": {"width_mm": 120}}', fileName);
+    error('lbd:invalid', '%s: a style file must contain a JSON object, e.g. {"lbd_style": 4, "rcparams": {"font.size": 9}}', fileName);
+end
+if lbd_versions("older", decoded, "file")      % older styles are not read, never converted (spec 1.5)
+    error('lbd:olderStyle', ['%s: this style was made by an older LBD (%s; this LBD reads version %d) ' ...
+        'and is not read: older styles are not converted. Make it again on LBD Viewer''s Styles page'], ...
+        fileName, lbd_versions("words", decoded, "file"), lbd_versions("style"));
 end
 
 name = string.empty;
