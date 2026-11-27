@@ -63,6 +63,53 @@ def test_the_names_are_distinct_and_in_words(made):
         assert r.path.stem == r.words and " " in r.words and "_" not in r.words, r.path.name
 
 
+def test_each_file_is_its_own_measurement(made):
+    """Plan 28, item 5: every file of Broken/format/ and Broken/saved-views/ has an id of its own,
+    so the Library never shows them as copies of one measurement that differ; the case about the
+    id itself keeps its broken one. (Copies are tested in Lab library/.)"""
+    import h5py
+
+    owners = {}
+    for r in made[1].values():
+        with h5py.File(r.path, "r") as f:
+            file_id = f.attrs.get("id")
+        if r.case == "id_not_uuid":
+            assert file_id == "hello"
+            continue
+        assert file_id, f"{r.path.name} has no id"
+        assert file_id not in owners, f"{r.path.name} has the id of {owners.get(file_id)}"
+        owners[file_id] = r.path.name
+    assert broken.BASE_ID not in owners                         # none is a copy of broken.base's file
+
+
+def test_the_crosslang_files_have_ids_of_their_own(tmp_path):
+    """broken.make_all: each case's file has its own id (a version 7 UUID, the same every run),
+    except the damaged files cut from valid.lbd and the case about the id; the cases' meaning is
+    unchanged (the table is as before)."""
+    import uuid
+
+    import h5py
+
+    import shutil
+
+    table = broken.make_all(tmp_path / "made")
+    seen = {}
+    for name in table:
+        if name.startswith("damaged_") or name == "id_not_uuid.lbd":
+            continue
+        path = tmp_path / name                                   # a copy: the marked ones are opened unmarked
+        shutil.copyfile(tmp_path / "made" / name, path)
+        if name in ("stuck.lbd.writing", "marked.lbd"):
+            broken.set_superblock_flags(path, 0)
+        with h5py.File(path, "r") as f:
+            file_id = f.attrs["id"]
+        assert uuid.UUID(file_id).version == 7 and file_id == file_id.lower(), name
+        assert file_id not in seen, f"{name} has the id of {seen.get(file_id)}"
+        seen[file_id] = name
+    assert seen[broken.BASE_ID] == "valid.lbd"
+    assert broken.case_id("axis_nan") == broken.case_id("axis_nan") != broken.case_id("axis_2d")
+
+
 def test_the_readmes_list_every_file(made):
     top, _ = made
     for sub in ("format", "saved-views"):

@@ -32,10 +32,12 @@ Julia from their own tests, after `python tests/crosslang/broken.py <scratch fol
 
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 import struct
 import sys
+import uuid
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
@@ -48,12 +50,26 @@ VSTR = h5py.string_dtype("utf-8")
 # ---- the valid file every case starts from ------------------------------------------------
 
 
-def base(path: Path, libver=None) -> Path:
+BASE_ID = "0199dc2a-4b7e-7f30-8a41-5c6d7e8f9a0b"   # valid.lbd's id; every other file has its own
+
+
+def case_id(name: str) -> str:
+    """A UUID version 7 of its own for the file of case `name`, the same every time: the base id's
+    time with bits from the name. Each broken file is its own measurement, never a copy of another
+    (a Library would show files that share an id as copies of one measurement that differ)."""
+    bits = int.from_bytes(hashlib.sha256(name.encode("utf-8")).digest()[:10], "big")       # 80 bits
+    millis = int(BASE_ID.replace("-", "")[:12], 16)
+    rand_a, rand_b = bits >> 68, bits & ((1 << 62) - 1)
+    return str(uuid.UUID(int=millis << 80 | 7 << 76 | rand_a << 64 | 0b10 << 62 | rand_b))
+
+
+def base(path: Path, libver=None, file_id: str = BASE_ID) -> Path:
     """A valid LBD 2.0 file: fixed axes power (3) and freq (4), a group G (A → B), values S
-    (power, freq), h (on the group's level 2) and n (int32, power), metadata and labels."""
+    (power, freq), h (on the group's level 2) and n (int32, power), metadata and labels. `file_id`: its
+    id (default BASE_ID, valid.lbd's)."""
     kw = {} if libver is None else {"libver": libver}
     with h5py.File(path, "w", **kw) as f:
-        _root(f)
+        _root(f, file_id=file_id)
         ax = f.create_group("axes")
         a = ax.create_dataset("power", data=np.arange(3.0))
         a.attrs.create("unit", "dBm", dtype=VSTR)
@@ -80,10 +96,9 @@ def base(path: Path, libver=None) -> Path:
     return path
 
 
-def _root(f, version: str = "2.0") -> None:
+def _root(f, version: str = "2.0", file_id: str = BASE_ID) -> None:
     for k, v in dict(lbd_format="LBD", lbd_version=version, title="t", description="",
-                     created="2026-10-13T16:09:00+08:00", writer="broken.py",
-                     id="0199dc2a-4b7e-7f30-8a41-5c6d7e8f9a0b").items():
+                     created="2026-10-13T16:09:00+08:00", writer="broken.py", id=file_id).items():
         f.attrs.create(k, v, dtype=VSTR)
 
 
@@ -314,19 +329,19 @@ def set_superblock_flags(path: Path, flags: int) -> int:
 def stuck_writing(path: Path) -> Path:
     """`path` (`name.lbd.writing`): a measurement killed while its writer finished it. A file
     in HDF5 1.10's format (as every Writer makes) whose superblock says "open for writing"."""
-    return _marked(path)
+    return _marked(path, case_id("stuck_writing"))
 
 
 def marked_finished(path: Path) -> Path:
     """`path` (`name.lbd`): a finished file (as a Writer makes it, HDF5 1.10's format) whose
     program was killed while it changed the file in place: its superblock says "open for
     writing" (MARKED_FINISHED)."""
-    return _marked(path)
+    return _marked(path, case_id("marked_finished"))
 
 
-def _marked(path: Path) -> Path:
+def _marked(path: Path, file_id: str) -> Path:
     with h5py.File(path, "w", libver=("v110", "v110")) as f:
-        _root(f, "1.2")
+        _root(f, "1.2", file_id)
         ax = f.create_group("axes")
         for name, data, unit in (("power", np.arange(3.0), "dBm"), ("freq", np.linspace(1, 2, 4), "Hz")):
             a = ax.create_dataset(name, data=data)
@@ -344,7 +359,8 @@ def _marked(path: Path) -> Path:
 
 
 def make_all(out: Path) -> Dict[str, dict]:
-    """Every case's file in `out`; returns the table written to `out/cases.json`."""
+    """Every case's file in `out`; returns the table written to `out/cases.json`. Each file has an
+    id of its own (case_id), except the damaged ones, cut from valid.lbd's bytes."""
     out.mkdir(parents=True, exist_ok=True)
     valid = base(out / "valid.lbd")
     table: Dict[str, dict] = {"valid.lbd": {"expect": "read", "words": []}}
@@ -352,9 +368,10 @@ def make_all(out: Path) -> Dict[str, dict]:
         p = out / f"{name}.lbd"
         shutil.copyfile(valid, p)
         with h5py.File(p, "r+") as f:
+            _attr(f, "id", case_id(name))         # its own measurement; a case about the id changes it next
             case.change(f)
         table[p.name] = _entry(case)
-    base(out / "newest_format.lbd", libver="latest")
+    base(out / "newest_format.lbd", libver="latest", file_id=case_id("newest_format"))
     table["newest_format.lbd"] = _entry(NEWEST_FORMAT)
     raw = valid.read_bytes()
     for name, (cut, words) in DAMAGED.items():

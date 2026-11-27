@@ -20,6 +20,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   makes each narrower in proportion), and a column gets no narrower than its title's first letter.
   Double-click the line: the column as wide as its title. The line is shown at every title's edge,
   so a narrow column's border can be found.
+- **Mock data: each broken file is its own measurement.** The files of `Broken/format/` (and the
+  cross-language tests' broken files they are made from) each have an id of their own, so the
+  Library no longer shows them as copies of one measurement that differ; the case about the id
+  keeps its broken one. Copies stay where a case tests copies.
 - **Developers: `dev_viewer.py` has the mock data's presets.** It starts the viewer with the mock
   data's own `_config` as its settings folder (`LBD_CONFIG_DIR`), so the presets the S-files name
   (`lab`, `talk`, `group`) are on the Styles page; for a folder you name, its `_config` when it has one.
