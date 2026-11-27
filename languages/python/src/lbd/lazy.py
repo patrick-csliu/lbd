@@ -40,7 +40,8 @@ from .io import (
     _read_structure,
     _reading,
     _same_target,
-    _style_json,
+    _base_style_json,
+    _own_style_json,
     _validate_loaded,
     _has_labels,
     _raise_version_for_labels,
@@ -315,9 +316,9 @@ def save_in_place(d: Dataset) -> Path:
     _check_text(d.title, "title")
     _check_text(d.description, "description")
     plot_json = _view_json(d)
-    style_json = None if d.style is None else _style_json(d.style, "style")
+    style_json = _own_style_json(d)
     style_name = None if d.style_name is None else _check_style_name(d.style_name)
-    base_json = None if d.style_base is None else _style_json(d.style_base, "style_base")
+    base_json = _base_style_json(d)
     with h5py.File(f"lbd-meta-check-{id(d)}", "w", driver="core", backing_store=False) as scratch:
         _write_meta(scratch, d.meta, "meta")      # refused before anything changes
     viewed = any(x is not None for x in (plot_json, style_json, style_name, base_json))

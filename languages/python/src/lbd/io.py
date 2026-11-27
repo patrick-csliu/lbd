@@ -416,14 +416,17 @@ class Dataset:
         Default view for LBD Viewer and `lbd.plot.plot`: a plot spec such as
         `{"kind": "heatmap", "complex": "db"}`.
     style : dict or None
-        Style changes for this file only, e.g. `{"figure": {"width_mm": 120}}`.
+        Style changes for this file only, e.g. `{"rcparams": {"font.size": 9}}`. A file's own
+        style changes of an older LBD (without `"lbd_style": 4`) are not read: `style` is None
+        and `style_older` is True.
     style_name : str or None
         Name of a style preset to use for this file.
     style_base : dict or None
         The complete style the figure was made with (every setting, LBD's built-in defaults
         included), so the file draws the same figure on any computer and with any later LBD;
         `style` is applied on top. Set it with [`set_style`][lbd.Dataset.set_style] (which also
-        sets `style_name`); LBD Viewer's Save view writes it.
+        sets `style_name`); LBD Viewer's Save view writes it. One of an older LBD is not read:
+        `style_base` is None and `style_base_older` is True.
     matplotlib : str or None
         The matplotlib version that last wrote the saved view (`plot`, `style`), e.g. `"3.11.2"`.
         Set by `save` and `lbd.set_plot` when matplotlib is installed; only informational (it
@@ -491,6 +494,10 @@ class Dataset:
         self._style: Optional[Dict[str, Any]] = None
         self._style_name: Optional[str] = None
         self._style_base: Optional[Dict[str, Any]] = None
+        # A file's own style changes and complete style of an older LBD (no `lbd_style` 4): not
+        # read (`style`, `style_base` are None, spec §1.5), written back unchanged until replaced
+        self._style_older: Optional[Dict[str, Any]] = None
+        self._style_base_older: Optional[Dict[str, Any]] = None
         self.matplotlib: Optional[str] = None
         self.path: Optional[Path] = None
         self._id: Optional[str] = None
@@ -592,7 +599,22 @@ class Dataset:
         if value is not None:
             value = _stamped_style(value, "style")
             _style_json(value, "style")
+        self._style_older = None           # a new style (or none) replaces an older one whole
         self._style = value
+
+    @property
+    def style_older(self) -> bool:
+        """Whether the file holds its own style changes of an older LBD (no `"lbd_style": 4`):
+        they are not read, so `style` is None (spec §1.5). They stay in the file until `style`
+        is set."""
+        return self._style_older is not None
+
+    @property
+    def style_base_older(self) -> bool:
+        """Whether the file holds a complete style of an older LBD (no `"lbd_style": 4`): it is
+        not read, so `style_base` is None and LBD draws the file with the preset named by
+        `style_name` (spec §1.5). It stays in the file until `style_base` is set (`set_style`)."""
+        return self._style_base_older is not None
 
     @property
     def style_name(self) -> Optional[str]:
@@ -611,6 +633,7 @@ class Dataset:
         if value is not None:
             value = _stamped_style(value, "style_base")
             _style_json(value, "style_base")
+        self._style_base_older = None      # a new complete style (or none) replaces an older one whole
         self._style_base = value
 
     def set_style(self, style: Any) -> None:
@@ -1377,7 +1400,8 @@ class Dataset:
         left = s["left_out"]
         plot_json, style_json, style_name = s["plot"], s["style"], s["style_name"]
         mpl = None
-        if plot_json is not None or style_json is not None or style_name is not None or self.style_base is not None:
+        if (plot_json is not None or style_json is not None or style_name is not None or self.style_base is not None
+                or self.style_base_older):
             mpl = _matplotlib_version() or self.matplotlib
 
         created = s["created"]
@@ -1528,7 +1552,8 @@ class Dataset:
         out["created"] = created or _dt.datetime.now().astimezone().isoformat(timespec="seconds")
         out["plot"] = (checked("plot", self.plot, lambda v: _plot_json(v, "plot", self._plot_unknown))
                        if self.plot is not None else _view_json(self))
-        out["style"] = checked("style", self.style, lambda v: _style_json(v, "style"))
+        out["style"] = (checked("style", self.style, lambda v: _style_json(v, "style"))
+                        if self.style is not None else _own_style_json(self))
         out["style_name"] = checked("style_name", self.style_name, _check_style_name)
         with h5py.File(f"lbd-meta-check-{id(self)}", "w", driver="core", backing_store=False) as scratch, \
                 warnings.catch_warnings():
@@ -1711,7 +1736,7 @@ class Dataset:
         _write_meta(f, self.meta if meta is None else meta, "meta")
 
         _write_plot(f, plot_json, style_json, style_name,
-                    None if self.style_base is None else _style_json(self.style_base, "style_base"), mpl,
+                    _base_style_json(self), mpl,
                     self._plot_extras)
 
         _labels.write(f, self._labels)
@@ -2493,9 +2518,9 @@ def _read_header(f: h5py.File, path: Path) -> Dataset:
         g = f["plot"]
         spec = _attr_json(g, "spec", path)
         d._plot, d._plot_unknown, d._plot_older = _split_spec(spec, path)
-        d._style = _attr_json(g, "style", path)
+        d._style, d._style_older = _split_style(_attr_json(g, "style", path))
         d._style_name = _attr_str(g, "style_name", "", path) or None
-        d._style_base = _attr_json(g, "style_base", path)
+        d._style_base, d._style_base_older = _split_style(_attr_json(g, "style_base", path))
         d.matplotlib = _attr_str(g, "matplotlib", "", path) or None
         d._plot_extras = {k: g.attrs[k] for k in g.attrs if k not in PLOT_ATTRS}
     if "labels" in f:
@@ -3109,6 +3134,36 @@ def _stamped_style(style: Any, what: str) -> Any:
     if isinstance(style, Mapping) and "lbd_style" not in style:
         return {"lbd_style": STYLE_VERSION, **dict(style)}
     return style
+
+
+def is_older_style(style: Any) -> bool:
+    """Whether a stored style (a dict) is of an older LBD: without `lbd_style`, or below 4 (spec
+    §1.5). The same rule as `lbd.plot.style.is_older`, without needing matplotlib."""
+    if not isinstance(style, Mapping):
+        return False
+    v = style.get("lbd_style")
+    return not (isinstance(v, int) and not isinstance(v, bool) and v >= STYLE_VERSION)
+
+
+def _split_style(style: Optional[Dict[str, Any]]) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
+    """A style read from a file: (the style, None), or (None, the style) when an older LBD wrote
+    it: it is not read, and is written back unchanged until a new one replaces it (spec §1.5)."""
+    return (None, style) if is_older_style(style) else (style, None)
+
+
+def _own_style_json(d: "Dataset") -> Optional[str]:
+    """The file's own style changes as the text to write: its style (checked), else an older
+    style read from the file, written back unchanged, else None."""
+    if d.style is not None:
+        return _style_json(d.style, "style")
+    return None if d._style_older is None else _json_text(d._style_older, "style")
+
+
+def _base_style_json(d: "Dataset") -> Optional[str]:
+    """The complete style as the text to write, as `_own_style_json`."""
+    if d.style_base is not None:
+        return _style_json(d.style_base, "style_base")
+    return None if d._style_base_older is None else _json_text(d._style_base_older, "style_base")
 
 
 def _style_json(style: Any, what: str) -> str:

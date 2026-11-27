@@ -573,6 +573,58 @@ def test_a_new_view_replaces_an_older_one_whole(tmp_path):
     assert _saved_spec(tmp_path / "new.lbd") == {"lbd_view": 2, "kind": "curve"}
 
 
+OLDER_STYLE = {"lbd_style": 3, "figure": {"width_mm": 120}}
+OLDER_BASE = {"figure": {"width_mm": 85}}                      # no version: an older LBD's
+
+
+def _with_older_styles(tmp_path):
+    p = _with_unknown_spec(tmp_path, {"lbd_view": 2, "kind": "curve"})
+    with h5py.File(p, "r+") as f:
+        f["plot"].attrs["style"] = json.dumps(OLDER_STYLE)
+        f["plot"].attrs["style_base"] = json.dumps(OLDER_BASE)
+        f["plot"].attrs["style_name"] = "thesis"
+    return p
+
+
+def _saved_attr(p, key):
+    with h5py.File(p, "r") as f:
+        return json.loads(f["plot"].attrs[key]) if key in f["plot"].attrs else None
+
+
+def test_an_older_style_is_not_read_and_kept_unchanged(tmp_path):
+    """Spec §1.5: a style or style_base without lbd_style 4 is not read (None, with a flag) and
+    written back unchanged by every save until it is replaced."""
+    p = _with_older_styles(tmp_path)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")                           # reading says nothing: drawing does
+        d = lbd.load(p)
+    assert d.style is None and d.style_older
+    assert d.style_base is None and d.style_base_older
+    assert d.style_name == "thesis" and d.plot is not None and not d.plot_older
+    d.title = "renamed"
+    out = d.save(tmp_path / "out.lbd")
+    assert _saved_attr(out, "style") == OLDER_STYLE and _saved_attr(out, "style_base") == OLDER_BASE
+    with lbd.open(p, mode="r+") as d2:                          # saved in place: the same
+        assert d2.style is None and d2.style_older
+        d2.title = "x"
+        d2.save()
+    assert _saved_attr(p, "style") == OLDER_STYLE and _saved_attr(p, "style_base") == OLDER_BASE
+    i = lbd.info(p)
+    assert i.style is None and i.style_older and i.style_base_older
+
+
+def test_a_new_style_replaces_an_older_one_whole(tmp_path):
+    d = lbd.load(_with_older_styles(tmp_path))
+    d.style = {"rcparams": {"font.size": 9}}
+    d.style_base = None                                          # removing it removes the older one too
+    assert not d.style_older and not d.style_base_older
+    out = d.save(tmp_path / "new.lbd")
+    assert _saved_attr(out, "style") == {"lbd_style": 4, "rcparams": {"font.size": 9}}
+    assert _saved_attr(out, "style_base") is None
+    r = lbd.load(out)
+    assert r.style["lbd_style"] == 4 and not r.style_older
+
+
 def test_every_python_writer_stamps_the_view_version(tmp_path):
     d = base()
     d.plot = {"kind": "curve"}
