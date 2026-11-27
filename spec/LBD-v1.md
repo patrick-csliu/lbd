@@ -165,13 +165,39 @@ again writes the entry back as it was, while it is unchanged.
 
 | Attribute | Type | Meaning |
 |---|---|---|
-| `spec` | JSON string | Default plot for this file, e.g. `{"kind": "heatmap", "values": ["S21"], "complex": "db"}`. |
-| `style` | JSON string | Per-file style override, deep-merged on top of the style below (`style_base`, else the selected style preset). |
+| `spec` | JSON string | The saved view: the default plot for this file, e.g. `{"lbd_view": 2, "kind": "heatmap", "values": ["S21"], "complex": "db"}`. |
+| `style` | JSON string | Per-file style changes, e.g. `{"lbd_style": 4, "rcparams": {"font.size": 9}}`, deep-merged on top of the style below (`style_base`, else the selected style preset). |
 | `style_name` | string | Name of the style preset (or style file) the view was made with. With `style_base`, information: where the look came from. Without it (files of older writers), the preset to use. |
-| `style_base` | JSON string, optional | The complete style the view was made with: every setting, the writer's built-in defaults included, so the file draws the same figure everywhere. Written together with `style_name` when a view is saved with a style; readers draw with it (plus `style`) unless a style is chosen when drawing. |
-| `matplotlib` | string, optional | The matplotlib version that last wrote the saved view, e.g. `"3.11.2"`. Informational: the view may contain matplotlib calls (annotations), and this says which matplotlib they were written for. Writers that don't use matplotlib (MATLAB, Julia) keep the value they read. |
+| `style_base` | JSON string, optional | The complete style the view was made with (`"lbd_style": 4`): LBD's built-in settings and the ones the user set, so the file draws the same figure everywhere. Written together with `style_name` when a view is saved with a style; readers draw with it (plus `style`) unless a style is chosen when drawing. |
+| `matplotlib` | string, optional | The matplotlib version that last wrote the saved view, e.g. `"3.11.2"`. Informational: the view may contain matplotlib calls (`calls`), and this says which matplotlib they were written for. Writers that don't use matplotlib (MATLAB, Julia) keep the value they read. |
 
-The meaning of the JSON keys is defined by the viewer, not by this spec. Readers must preserve them as opaque JSON.
+The meaning of the JSON keys is defined by LBD (the "Plot settings" and "Style settings" pages of
+the documentation), not by this spec. Readers that don't draw must preserve them as opaque JSON.
+
+**The versions of the saved view and the style.** The views and styles of LBD 3 hold matplotlib's
+own settings by matplotlib's names. Each carries its version as a JSON key:
+
+- a view (`spec`): `"lbd_view": 2`;
+- a style (`style`, `style_base`, and style files `.lbd.json`): `"lbd_style": 4`.
+
+Writers:
+
+- **Every writer stamps the version** on a view or style it writes. A program that sets a view or
+  a style without the key gets it added (Python always; MATLAB and Julia on a view or style the
+  user sets). A view or style read from the file and written back unchanged keeps what it has.
+- **A new view replaces an older one whole**: none of the older view's keys are kept in it.
+- Between views of the new format, keys a writer doesn't know are kept as they are (another LBD
+  wrote them).
+
+Readers:
+
+- **A `spec` without `"lbd_view"` 2 or more is an older view** (LBD 2 and before). It is not read
+  and not merged with anything: the file draws as a file without a saved view, and the reader says
+  so in words. It stays in the file until a new view replaces it.
+- **A `style` or `style_base` without `"lbd_style"` 4 or more is an older style**: it is not read.
+  For an older `style_base`, the preset named by `style_name` draws if there is one, else the
+  default style.
+- Older views and styles are never converted.
 
 ### 1.6 Extra — `/extra` (optional)
 
