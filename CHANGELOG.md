@@ -43,6 +43,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   entries by name (I·I, I·Q …, also in Explore's list, which showed their positions). The choice is
   the new plot setting `select` (`{"cov[1·2]": [0, 3]}`), kept by **Save view** and drawn the same
   by `lp.plot`. Before, the Figure page always drew every curve of the series.
+- **Scatter: a slider step keeps Colour by.** On a new scatter plot (such as I/Q plane of single
+  shots), a step of a slider dropped the colours and put every point in; now it changes only the
+  slider, in Explore, on the Figure page and in `lp.plot` (an `index` of the starting choice's
+  sliders keeps that choice).
 
 **Mock data** (plan 27)
 

@@ -76,6 +76,25 @@ def test_iq_starts_with_two_clouds_at_one_power(viewer, new_page):
     after = [m for m in got if m.get("equal")][-1]                 # this scatter's picture (the slider moves every panel)
     assert after["full"] == meta["full"]                           # the same limits at every step (16.49)
     assert after["plot"] == meta["plot"]
+    # a slider step changes only the slider (plan 28 item 2): the colours and All stay
+    expect(view.get_by_label("Colour by")).to_have_value("state")
+    expect(view.get_by_role("checkbox", name="All of Shot")).to_be_checked()
+    expect(view.get_by_role("checkbox", name="All of Prepared state")).to_have_count(0)   # it gives the colours
+
+
+def test_a_slider_step_keeps_the_colours_on_the_figure_page(viewer, new_page):
+    """Plan 28 item 2, the Figure page: a step of the readout power slider keeps Colour by."""
+    shots(viewer)
+    page = new_page("Figure")
+    rendered(page, lambda: row(page, "iq.lbd").dblclick())
+    fig = page.locator("main:not([hidden]) .tab-body:not([hidden])")
+    answer = rendered(page, lambda: plot_type(page).select_option("scatter"))
+    expect(fig.get_by_label("Complex values")).to_have_value("iq")
+    assert answer["spec"]["color"] == "state"
+    answer = rendered(page, lambda: fig.get_by_role("slider").press("ArrowRight"))
+    assert answer["spec"]["color"] == "state" and answer["spec"]["all"] == ["shot"]
+    assert answer["spec"]["index"]["readout_power"] == 1
+    expect(fig.get_by_label("Colour by")).to_have_value("state")
 
 
 def test_colour_by_none(viewer, new_page):

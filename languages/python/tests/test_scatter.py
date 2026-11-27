@@ -389,6 +389,17 @@ def test_a_new_scatter_starts_as_the_viewer_does():
     assert spec.get("color") is None and "all" not in spec
 
 
+def test_a_slider_step_keeps_the_starting_choice():
+    """Plan 28 item 2: a slider position of the starting choice's slider (the viewer's slider step)
+    keeps its colours and All; an index fixing an axis it colours or draws whole is the older choice."""
+    d = shots()
+    _, spec = model_of(d, values="IQ", complex="iq", index={"readout_power": 1})
+    assert spec["color"] == "state" and spec["all"] == ["shot"] and spec["index"] == {"readout_power": 1}
+    _, spec = model_of(d, values="IQ", complex="iq", index={"readout_power": 1, "state": 0})
+    assert spec.get("color") is None and "all" not in spec
+    assert spec["index"] == {"readout_power": 1, "state": 0}
+
+
 def _explore_plot(data, kind=None, values=None, style=None, **spec):
     """Draw as Explore does: computed plots (statistics, histograms, row sums, side histograms)
     are Explore only (plan 20.18), so these tests draw without the figure filter of lp.plot."""

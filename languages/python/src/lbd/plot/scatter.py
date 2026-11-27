@@ -705,15 +705,21 @@ def resolve(d, out, values, pick, spec, index_in, warn_unused, file_spec=None) -
     # Only for a new scatter plot: nothing about colours, All or slider positions given, and no
     # scatter view saved in the file (a saved view from before `all` keeps every point, as it drew).
     saved_scatter = file_spec.get("kind") == "scatter"
-    # (an empty `index` gives no slider position; an empty `all` is a choice: every axis a slider)
+    # (an empty `all` is a choice: every axis a slider)
     nothing_chosen = (not saved_scatter and spec.get("color") is None and spec.get("all") is None
-                      and not spec.get("index") and file_spec.get("color") is None and file_spec.get("all") is None)
+                      and file_spec.get("color") is None and file_spec.get("all") is None)
     if nothing_chosen and not (vector_x or element):
         drawn = [] if out["complex"] == "iq" else [out.get("x")]
         free = [a for a in axes if a not in drawn and getattr(d.axes[a], "group", None) is None]
         start_color = next((a for a in free if getattr(d.axes[a], "elements", None) and len(d.axes[a]) <= SHORT_FOR_COLOURS), None)
         rest = [a for a in free if a != start_color]
         start_all = [max(rest, key=lambda a: len(d.axes[a]))] if rest else []
+        # Slider positions of this starting choice's sliders keep it (plan 28 item 2: a slider step
+        # on a new scatter plot changes only that slider). An index that fixes an axis this choice
+        # would colour, draw whole or put along x is the older choice (every point but those fixed).
+        sliders = [a for a in rest if a not in start_all]
+        if any(a in axes and a not in sliders for a in (spec.get("index") or {})):
+            start_color, start_all = None, None
     default_color = axes[-1] if (vector_x or element) and axes else start_color
     color = pick("color", check_color, default_color)
     if color:
