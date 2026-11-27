@@ -71,10 +71,11 @@ def prefix_scale(values, unit: str, to: str = "auto", warn: bool = True) -> Tupl
         return 10.0 ** -PREFIXES[to], to + unit
     if unit not in AUTO_UNITS:
         if warn and unit:
-            warnings.warn(
-                f"no automatic prefix for the unit {unit!r} (only {', '.join(sorted(AUTO_UNITS))}); "
-                f"the values are unchanged. Pass to='k', 'm', ... to choose a prefix, or to='' to "
-                "keep the unit without this warning", UnitWarning, stacklevel=3)
+            text = (f"no automatic prefix for the unit {unit!r} (only {', '.join(sorted(AUTO_UNITS))}); "
+                    f"the values are unchanged. Pass to='k', 'm', ... to choose a prefix, or to='' to "
+                    "keep the unit without this warning")
+            if not lbd.io._heard(text, UnitWarning):
+                warnings.warn(text, UnitWarning, stacklevel=3)
         return 1.0, unit
     if arr.size == 0:
         return 1.0, unit

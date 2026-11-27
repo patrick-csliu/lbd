@@ -2814,7 +2814,8 @@ class _matplotlib_notes:
             text = str(w.message)
             # matplotlib warns with a plain UserWarning, placed at the caller (outside matplotlib)
             if w.category is not UserWarning:
-                warnings.warn_explicit(w.message, w.category, w.filename, w.lineno)
+                if not (issubclass(w.category, lbd.LBDWarning) and lbd.io._heard(text, w.category)):
+                    warnings.warn_explicit(w.message, w.category, w.filename, w.lineno)
                 continue
             note = next((n for start, n in MATPLOTLIB_NOTES if text.startswith(start)), None) \
                 or self._missing_glyph(text) or f"matplotlib: {text}"

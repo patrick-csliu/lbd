@@ -8,6 +8,7 @@ Nothing is dropped or altered without one of the two.
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import copy
 import dataclasses
 import datetime as _dt
@@ -21,7 +22,7 @@ import uuid as _uuid
 import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Tuple, Union
 
 import h5py
 import numpy as np
@@ -98,8 +99,27 @@ class LBDWarning(UserWarning):
     """
 
 
+# Who hears LBD's warnings in this context (this thread, this task) before Python's warnings
+# module does: a function (message, category) -> True when it took the warning. A program that
+# serves several requests at once (LBD Viewer) gathers each request's own warnings this way;
+# Python's `warnings.catch_warnings` is shared by every thread, so requests at once would get each
+# other's. Unset (the default), every warning goes to Python's warnings module as usual.
+_HEARING: "contextvars.ContextVar[Optional[Callable[[str, type], bool]]]" = contextvars.ContextVar(
+    "lbd_hearing", default=None)
+
+
+def _heard(message: str, category: type) -> bool:
+    """Whether this context's hearing (`_HEARING`) took the warning; else it is for Python's
+    warnings module."""
+    hear = _HEARING.get()
+    return hear is not None and hear(message, category)
+
+
 def _warn(message: str, category: type = LBDWarning) -> None:
-    """Warn, attributing the warning to the first caller outside the lbd package."""
+    """Warn, attributing the warning to the first caller outside the lbd package (or give it to
+    this context's hearing, `_HEARING`, when one is set and takes it)."""
+    if _heard(message, category):
+        return
     level, frame = 2, sys._getframe(1)   # stacklevel 2 = the caller of _warn
     while frame is not None and os.path.abspath(frame.f_code.co_filename).startswith(_PACKAGE_DIR):
         frame = frame.f_back

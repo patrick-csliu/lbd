@@ -466,8 +466,8 @@ def test_collect_warnings_only_lbd_warnings():
     import warnings
 
     with collect_warnings() as found:
-        warnings.warn("a", lbd.LBDWarning)
-        warnings.warn("a", lbd.LBDWarning)         # duplicates are shown once
+        lbd.io._warn("a", lbd.LBDWarning)
+        lbd.io._warn("a")                           # duplicates are shown once
         warnings.warn("other", DeprecationWarning)
     assert found == ["a"]
 

@@ -24,7 +24,7 @@ import threading
 import time
 import warnings
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Literal, Optional, Set, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Literal, Optional, Set, Tuple
 
 import matplotlib
 
@@ -289,14 +289,59 @@ def _is_relative_to(p: Path, root: Path) -> bool:
 
 # ---- warnings ------------------------------------------------------------------------
 
-_WARN_LOCK = threading.RLock()
+# LBD's warnings are gathered per request (plan 28, item 25): lbd gives each warning to the
+# hearing set in the request's own context (lbd.io._HEARING, a context variable), so requests
+# served at once by different threads each get only their own. Python's warnings.catch_warnings
+# can't do this: its filters and its recording are shared by every thread.
+
+WRITING_NOTE = "is still being written"     # lbd's note on a file being measured: its status line says so
+
+
+def _matches(f: Tuple[Any, ...], text: str, category: type) -> bool:
+    """Whether a filter of Python's warnings module (action, message, category, module, line)
+    applies to this warning (a filter for one module counts as applying: its module isn't known)."""
+    _, message, cat, _, _ = f
+    return (message is None or bool(message.match(text))) and issubclass(category, cat)
+
+
+@contextlib.contextmanager
+def _hearing(take: Callable[[str], bool]) -> Iterator[None]:
+    """LBD's warnings raised in this context inside the block go to `take(text)` (True: taken;
+    False: to the hearing around this one, or else to Python's warnings module).
+
+    A block inside that sets Python's warning filters for itself (`catch_warnings` to leave some
+    out, to record them, to make them errors) is respected: a warning such a filter applies to goes
+    to Python's warnings module, as that block asked."""
+    outer = lbd.io._HEARING.get()
+    before = {id(f): f for f in warnings.filters}       # by identity: a filter set again inside is new
+
+    def hear(text: str, category: type) -> bool:
+        if any(_matches(f, text, category) for f in warnings.filters if id(f) not in before):
+            return False
+        if issubclass(category, lbd.LBDWarning) and take(text):
+            return True
+        return outer is not None and outer(text, category)
+
+    token = lbd.io._HEARING.set(hear)
+    try:
+        yield
+    finally:
+        lbd.io._HEARING.reset(token)
 
 
 @contextlib.contextmanager
 def quiet_writing() -> Iterator[None]:
-    """Leave out lbd's "still being written" warning (the viewer shows a file's status instead)."""
-    with _WARN_LOCK, warnings.catch_warnings():
-        warnings.filterwarnings("ignore", message=r".*is still being written", category=lbd.LBDWarning)
+    """Leave out lbd's "still being written" warning (the viewer shows a file's status instead);
+    other warnings go on as without this block."""
+    with _hearing(lambda text: WRITING_NOTE in text):
+        yield
+
+
+@contextlib.contextmanager
+def leave_out_warnings() -> Iterator[None]:
+    """Leave out LBD's warnings raised in this request inside the block: they are said where the
+    same thing is read or drawn again (the route's collect_warnings)."""
+    with _hearing(lambda text: True):
         yield
 
 
@@ -318,21 +363,20 @@ def refuse_figure(p: Path) -> None:
 
 @contextlib.contextmanager
 def collect_warnings() -> Iterator[List[str]]:
-    """Collect LBD warnings raised inside the block into a list (filled when the block ends).
+    """Collect the LBD warnings raised inside the block by this request into a list, each once.
 
-    The viewer shows them as notices instead of letting them vanish in the server log.
+    The viewer shows them as notices instead of letting them vanish in the server log. Only this
+    request's: another request's warnings, at the same time in another thread, are its own.
     """
     found: List[str] = []
-    with _WARN_LOCK, warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always", lbd.LBDWarning)
+
+    def take(text: str) -> bool:
+        if WRITING_NOTE not in text and text not in found:     # a file being measured: its status says so
+            found.append(text)
+        return True
+
+    with _hearing(take):
         yield found
-    for w in caught:
-        if issubclass(w.category, lbd.LBDWarning):
-            text = str(w.message)
-            if "is still being written" in text:      # a file being measured: its status line says so
-                continue
-            if text not in found:
-                found.append(text)
 
 
 # ---- request bodies ---------------------------------------------------------------
@@ -872,7 +916,8 @@ def draw_figure(p: Path, spec: Any, style: Style, fmt: str, display: bool, saved
       each part asking the rule first (more than the maximum set: refused, naming the setting;
       more than the free memory: the page asks Try anyway). Kept parts of other files are
       dropped first (F-213).
-    Call it outside `collect_warnings` (that holds a lock every request shares)."""
+    The worker's warnings are returned (the third item), not given to the request's
+    collect_warnings: the caller merges them with its own."""
     with collect_warnings() as early:                  # the header's notes (said again by the worker)
         names = _figure_values(p, spec, style, saved)
         nbytes = memory.values_bytes(lbd.info(p), names)
@@ -1904,8 +1949,7 @@ def create_app(state: AppState) -> FastAPI:
         spec = changes.get("spec")
         if spec is None and "style" not in changes:
             return                                       # removing the view: nothing to draw
-        with warnings.catch_warnings():                  # said when the view is shown
-            warnings.simplefilter("ignore")
+        with leave_out_warnings():                       # said when the view is shown
             header = lbd.info(p)
             base = changes.get("style_base", header.style_base if "style_base" not in changes else None)
             own = changes.get("style", header.style)
@@ -1929,8 +1973,7 @@ def create_app(state: AppState) -> FastAPI:
             if changes.get("style_name", "") is None:
                 changes["style_base"] = None
             return
-        with warnings.catch_warnings():                 # the file's own problems: said when it is shown
-            warnings.simplefilter("ignore")
+        with leave_out_warnings():                       # the file's own problems: said when it is shown
             header = lbd.info(p) if p.is_file() else None
             usable = header is not None and saved_style(header) is not None
         asked = changes.get("style_name") if "style_name" in changes else (header.style_name if header else None)
@@ -1975,17 +2018,16 @@ def create_app(state: AppState) -> FastAPI:
         if body.format.lower() != "svg":
             raise HTTPException(400, "/api/render always returns SVG; use /api/export for other formats")
         notes: List[str] = []
-        with collect_warnings() as warns:
+        with collect_warnings() as warns:              # reading the file and drawing it (plan 28, item 25)
             style, preset = _style_for(body, p, notes)
-        # The UI only shows the controls that apply, so settings left over from another plot
-        # type are expected here and not reported (warn_unused=False in the worker).
-        svg, spec, drawn = draw_figure(p, body.spec, style, "svg", True, saved=not body.whole)
+            # The UI only shows the controls that apply, so settings left over from another plot
+            # type are expected here and not reported (warn_unused=False in the worker).
+            svg, spec, drawn = draw_figure(p, body.spec, style, "svg", True, saved=not body.whole)
+            header = lbd.info(p)
         warns = _merged(warns, drawn)
         spec = {**spec, "style_grid": style.figure.axes.grid.visible}   # where the Grid tick starts (16.32)
         # drawn with the style saved in the file, and how it differs from the preset of that name here
-        header = lbd.info(p)
-        with warnings.catch_warnings():                 # said above, while drawing
-            warnings.simplefilter("ignore")
+        with leave_out_warnings():                     # said above, while drawing
             from_file = not body.preset and not body.style_file and saved_style(header) is not None
             differences = saved_differences(header, cfg.store) if from_file else []
         # the preset's version as drawn: Save view sends it back (F-2004); none for a style file
@@ -2011,7 +2053,8 @@ def create_app(state: AppState) -> FastAPI:
         p = state.check_allowed(body.path)
         if not p.is_file():
             raise HTTPException(404, f"not a file: {body.path}")
-        d = rnd.flat(lbd.info(p))
+        with collect_warnings() as warns:               # the header's notes, as /api/file says them
+            d = rnd.flat(lbd.info(p))
         names = list(d.values)
         asked = (body.spec or {}).get("values") or []
         first = next((n for n in asked if n in d.values), None) or next(
@@ -2024,7 +2067,7 @@ def create_app(state: AppState) -> FastAPI:
             out.append({"name": k.name, "title": k.title, "why": why, "explore": k.name in EXPLORE_KINDS,
                         "values": [n for n in names if each[n] is None],
                         "refused": {n: w for n, w in each.items() if w is not None}})
-        return {"kinds": out}
+        return {"kinds": out, "warnings": warns}
 
     @app.post("/api/explore")
     def explore_open(body: ExploreBody):
@@ -2335,7 +2378,7 @@ def create_app(state: AppState) -> FastAPI:
         notes: List[str] = []
         with collect_warnings() as warns:
             style, _ = _style_for(body, p, notes)
-        data, spec, drawn = draw_figure(p, body.spec, style, fmt, False, saved=not body.whole)
+            data, spec, drawn = draw_figure(p, body.spec, style, fmt, False, saved=not body.whole)
         warns = _merged(warns, drawn)
         name = rnd.safe_filename(f"{p.stem}_{'_'.join(spec['values'])}") + f".{fmt}"
         return p, fmt, data, name, notes + warns

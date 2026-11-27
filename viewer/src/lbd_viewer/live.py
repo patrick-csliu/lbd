@@ -32,7 +32,6 @@ import re
 import socket
 import threading
 import time
-import warnings
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -266,8 +265,9 @@ class LiveWatch:
             self._ids.pop(path, None)
         self._gone.discard(path)
         try:
-            with warnings.catch_warnings():          # "still being written": known
-                warnings.simplefilter("ignore", lbd.LBDWarning)
+            from .server import leave_out_warnings   # (server imports this module)
+
+            with leave_out_warnings():               # only its id: its notes are said when it is shown
                 self._ids[path] = (lbd.info(path).id, sig)
         except Exception:                            # being written: read again next time
             pass

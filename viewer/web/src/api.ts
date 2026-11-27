@@ -1338,7 +1338,7 @@ export const api = {
   permitOnce,
   exploreClose: (session: string) => call<{ ok: boolean }>("DELETE", `/api/explore/${encodeURIComponent(session)}`),
   /** Cursors snapped to the stored data, their read-outs and (maps) the cuts through cursor 1. */
-  kinds: (path: string, spec: PlotSpec) => call<{ kinds: KindInfo[] }>("POST", "/api/kinds", { path, spec }),
+  kinds: (path: string, spec: PlotSpec) => call<{ kinds: KindInfo[]; /** what LBD said reading the file */ warnings: string[] }>("POST", "/api/kinds", { path, spec }),
   exploreCursors: (    session: string,
     body: { cursors: CursorAsk[]; type: CursorType; xlim: number[]; ylim: number[]; width: number; height: number; cuts: boolean; every: boolean; at_line: AtLine; together: boolean },
   ) => call<CursorsAnswer>("POST", `/api/explore/${encodeURIComponent(session)}/cursors`, body),

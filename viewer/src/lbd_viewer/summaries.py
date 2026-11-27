@@ -43,6 +43,7 @@ import h5py
 import numpy as np
 
 from lbd import _durable
+from lbd.io import _warn
 from lbd.plot import render as rnd
 from lbd.plot.reduce import CurvePyramid, MapPyramid, ReduceError, curve_levels, map_levels
 
@@ -619,7 +620,7 @@ class SummaryCache:
                 if self.jobs.get(path) is job:
                     del self.jobs[path]
         for message in said:                             # each said once, not once per strip
-            warnings.warn(message, rnd.RenderWarning)
+            _warn(message, rnd.RenderWarning)   # to this request's notes (server.collect_warnings)
 
     def _disk_free(self) -> str:
         try:
@@ -644,8 +645,8 @@ class SummaryCache:
             return
         for p in list(self.folder.glob("*.h5")) + list(self.folder.glob("*.part")):
             if not self._remove(p):
-                warnings.warn(f"the old summary {p} can't be deleted now (open in another program?); "
-                              "it is tried again when the viewer stops", rnd.RenderWarning)
+                _warn(f"the old summary {p} can't be deleted now (open in another program?); "
+                      "it is tried again when the viewer stops", rnd.RenderWarning)
 
     def close(self) -> None:
         """At the viewer's exit: every summary deleted (views still open let go first)."""

@@ -78,6 +78,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   and the box grows downward over the list (its top and width stay; the list doesn't move); a click
   elsewhere puts it back on one line, ending in "…". Enter makes no new line; the suggestions and
   the note about a mistake open under the grown box.
+- **Viewer: each page gets only its own file's warnings.** Two pages (or tabs) opening files at the
+  same time could get each other's warnings, because the viewer gathered them in Python's warnings
+  store, which every thread shares. Each request now gathers its own (lbd gives a warning to the
+  request that read the file), and the Figure page's picture and its list of plot types say the
+  warnings of reading the file, which they used to lose.
 
 **Mock data** (plan 27)
 
