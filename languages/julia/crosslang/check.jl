@@ -63,6 +63,7 @@ function check(path)
     @test d.matplotlib isa String && !isempty(d.matplotlib)
     if basename(dirname(path)) == "plotolder"           # an older LBD's view and styles: not read (spec §1.5)
         @test d.plot === nothing && d.style === nothing && d.style_base === nothing
+        @test d.plot_older && d.style_older && d.style_base_older
         return
     end
     # the writer's view and style, with their versions (spec §1.5)

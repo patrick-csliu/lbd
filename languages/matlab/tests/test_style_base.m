@@ -32,7 +32,8 @@ end
 function p = paper(tc)
 % A partial style file: keys that aren't MATLAB names, a one-item list, a nested setting.
 p = styleFile(tc, "paper.lbd.json", ['{"lbd_style": 4, "name": "Paper ü", "rcparams": {"figure.figsize": ' ...
-    '[4.72, 3.0], "font.family": ["DejaVu Sans"], "xtick.major.pad": 2}, "kwargs": {"scatter": {"alpha": 0.5}}}']);
+    '[4.72, 3.0], "font.family": ["DejaVu Sans"], "xtick.major.pad": 2}, "kwargs": {"scatter": {"alpha": 0.5}}, ' ...
+    '"quantities": {"signal.db": {"vmin": -20, "vmax": 0}}}']);
 end
 
 function testTheBuiltinStyleIsLbdsStyleVersion(tc)
@@ -53,10 +54,12 @@ want.rcparams.figure_figsize = [4.72; 3];                   % the file's setting
 want.rcparams.font_family = {'DejaVu Sans'};                % a list is replaced, not merged
 want.rcparams.xtick_major_pad = 2;
 want.kwargs.scatter.alpha = 0.5;                            % objects are merged key by key
+want.quantities = struct('signal_db', struct('vmin', -20, 'vmax', 0, 'cmap', [], 'scale', 'linear', 'prefix', []));   % each complete
 tc.verifyEqual(got, want);
 tc.verifyFalse(isfield(got, 'name'));
 tc.verifyTrue(startsWith(raw, '{"lbd_style":4,'));
 tc.verifyTrue(contains(raw, '"xtick.major.pad":2'));      % keys as written
+tc.verifyTrue(contains(raw, '"signal.db":{"vmin":-20,"vmax":0,"cmap":null,"scale":"linear","prefix":null}'));
 tc.verifyTrue(contains(raw, '"font.family":["DejaVu Sans"]'));   % a one-item list stays a list
 tc.verifyEqual(string(h5readatt(f, '/plot', 'style_name')), "Paper ü");
 tc.verifyEqual(string(h5readatt(f, '/plot', 'style')), "{""lbd_style"":4,""rcparams"": {""font.size"": 9}}");

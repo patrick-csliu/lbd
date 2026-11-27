@@ -170,6 +170,7 @@ end
                        (:warn, r"its complete style \(/plot style_base\) .* the style named by style_name \(\"thesis\"\)"),
                        LBD.load(p))
         @test r.plot === nothing && r.style === nothing && r.style_base === nothing
+        @test r.plot_older && r.style_older && r.style_base_older        # said by a flag too
         @test r.style_name == "thesis"
         q = LBD.save(joinpath(dir, "older2.lbd"), r)                   # written back unchanged
         h5open(q) do f
@@ -187,6 +188,7 @@ end
         # a new view replaces the older one whole; removing the style removes the older one
         r.plot = Dict{String,Any}("kind" => "heatmap", "values" => ["S21"])
         r.style = nothing
+        @test !r.plot_older && !r.style_older && r.style_base_older
         q = LBD.save(joinpath(dir, "older3.lbd"), r)
         h5open(q) do f
             @test attr_string(f["plot"], "spec") == """{"lbd_view":2,"kind":"heatmap","values":["S21"]}"""

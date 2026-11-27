@@ -50,6 +50,16 @@ classdef Dataset < handle
             'Tags', strings(1, 0), 'Comment', "", 'Written', "")
     end
 
+    properties (Dependent, SetAccess = private)
+        % Whether the file holds a saved view (PlotOlder), own style changes (StyleOlder) or a
+        % complete style (StyleBaseOlder) of an older LBD, without "lbd_view": 2 / "lbd_style": 4
+        % (spec 1.5): it is not read (Plot, Style or StyleBase is empty) and stays in the file
+        % until that property is set.
+        PlotOlder
+        StyleOlder
+        StyleBaseOlder
+    end
+
     properties (SetAccess = private)
         % Axes.<name> = struct(Name, Data, Unit, Label, Elements, Grows, Group, Parent): the
         % sweep axes. Elements, a text per position (string.empty: numbered); Grows, true for an
@@ -104,7 +114,7 @@ classdef Dataset < handle
         % /plot spec, style and style_base of an older LBD (no "lbd_view" 2 / "lbd_style" 4,
         % spec 1.5) as their JSON text ("" for none): not read (Plot, Style, StyleBase stay
         % empty), written back unchanged until a new view or style replaces them
-        PlotOlder (1,1) struct = struct('spec', "", 'style', "", 'style_base', "")
+        OlderTexts (1,1) struct = struct('spec', "", 'style', "", 'style_base', "")
         PlotExtras = struct('Name', {}, 'Value', {}, 'AsArray', {})
         % the metadata as read from a file (lbd_read_meta): each field's key and how it was
         % stored, so a save writes the same keys back (also ones that aren't MATLAB names)
@@ -153,6 +163,9 @@ classdef Dataset < handle
         % A view or style set by the user gets this LBD's version first when it gives none
         % ("lbd_view": 2, "lbd_style": 4; spec 1.5), and replaces an older one read from the
         % file whole (setting it empty removes that one too).
+        function v = get.PlotOlder(obj), v = obj.OlderTexts.spec ~= ""; end
+        function v = get.StyleOlder(obj), v = obj.OlderTexts.style ~= ""; end
+        function v = get.StyleBaseOlder(obj), v = obj.OlderTexts.style_base ~= ""; end
         function set.Plot(obj, v)
             obj.Plot = obj.userSetting(v, "Plot", "spec");
         end
@@ -840,7 +853,7 @@ classdef Dataset < handle
                 lbd_to_json(v, name);                        % a JSON object, or refused
                 v = lbd_versions("stamp", v, name);
             end
-            obj.PlotOlder.(key) = "";
+            obj.OlderTexts.(key) = "";
         end
 
         function checkNewName(obj, name)

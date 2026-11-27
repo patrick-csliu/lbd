@@ -219,6 +219,7 @@ STYLE_FILE = {   # a partial style file (README.md, "The style saved with the da
                  "xtick.direction": "out", "xtick.major.pad": 2},
     "kwargs": {"scatter": {"alpha": 0.5}, "legend": {"ncols": 2}},
     "lbd": {"legend": {"max_entries": 3}},
+    "quantities": {"signal.db": {"vmin": -20, "vmax": 0}, "phase": {"scale": "log", "vmin": 0.1}},
 }
 
 

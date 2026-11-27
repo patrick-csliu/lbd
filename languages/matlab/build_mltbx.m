@@ -14,7 +14,7 @@ opts.Description = "LBD is an HDF5-based file format for measurement and simulat
     "and lbd.Writer to write a file while measuring.";
 opts.AuthorName = "Patrick Liu";
 opts.MinimumMatlabRelease = "R2021b";
-% the code, and the data files it reads (private/builtin-style.json: LBD's built-in style)
+% the code, and the data files it reads (private/builtin-style.json and builtin-quantity.json: LBD's built-in style)
 files = [dir(fullfile(srcDir, '+lbd', '**', '*.m')); dir(fullfile(srcDir, '+lbd', '**', '*.json'))];
 opts.ToolboxFiles = string(fullfile({files.folder}, {files.name}));
 opts.ToolboxMatlabPath = string(srcDir);

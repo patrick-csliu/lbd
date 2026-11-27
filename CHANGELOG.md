@@ -188,9 +188,12 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **Every language module writes the new versions.** A saved view or style set from any
   programming language (the view, the file's own style changes, the complete style of a style
   file) is stamped `"lbd_view": 2` / `"lbd_style": 4`, so LBD Viewer and `lbd.plot` read it. In
-  the modules that don't draw, a file's view or style of an older LBD is left empty, with a warning
-  in words, and a save writes it back unchanged until a new one replaces it. A style file of an
-  older LBD is refused when it is set. Each module's copy of LBD's built-in style is version 4.
+  every module, a file's view, own style changes or complete style of an older LBD is not read: it
+  is empty, a flag says so (Python `d.plot_older`, `d.style_older`, `d.style_base_older`; the
+  same names in each module's own spelling), and a save writes it back unchanged until a new one
+  replaces it. Modules that don't draw also warn in words when they read one. A style file of an
+  older LBD is refused when it is set. The complete style a module saves from a style file is
+  Python's exactly, each quantity with all its settings.
 
 **Mock data** (plan 27)
 

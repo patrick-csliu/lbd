@@ -2,7 +2,7 @@ function lbd_plot_read(gid, d, base)
 % The saved view (/plot) of a file into D. Plot, Style and StyleBase are decoded for reading;
 % their raw JSON text is kept (d.PlotFromFile) so that writing loses nothing (lbd_plot_json).
 % A view or style of an older LBD (no "lbd_view" 2 / "lbd_style" 4, spec 1.5) is not read: its
-% text is kept (d.PlotOlder) and written back unchanged until a new one replaces it, and a
+% text is kept (d.OlderTexts) and written back unchanged until a new one replaces it, and a
 % warning says so (lbd:olderView, lbd:olderStyle).
 % Attributes this LBD doesn't know are kept as they are (d.PlotExtras) and written back.
 d.StyleName = lbd_attr_or(gid, 'style_name', string.empty);
@@ -27,7 +27,7 @@ for key = ["spec" "style" "style_base"]
     end
 end
 d.PlotFromFile = from;
-d.PlotOlder = older;
+d.OlderTexts = older;
 d.Matplotlib = lbd_attr_or(gid, 'matplotlib', string.empty);
 if d.Matplotlib == "", d.Matplotlib = string.empty; end
 extras = struct('Name', {}, 'Value', {}, 'AsArray', {});

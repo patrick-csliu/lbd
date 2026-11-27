@@ -156,7 +156,7 @@ mutable struct Dataset
     # /plot spec, style and style_base of an older LBD (no "lbd_view" 2 / "lbd_style" 4, spec §1.5),
     # by attribute name, as their JSON text: not read (`plot`, `style`, `style_base` are nothing),
     # written back unchanged until a new view or style replaces them
-    plot_older::Dict{String,String}
+    older_texts::Dict{String,String}
     extras::Any                   # what the file holds beyond what LBD reads (a FileExtras), or nothing
     # The version of `path` as loaded or last saved (`file_version`), or nothing: a save back to
     # `path` compares it, so a change made meanwhile is never replaced (spec §7.1).
@@ -196,7 +196,7 @@ function Base.setproperty!(d::Dataset, s::Symbol, x)
             x isa AbstractDict{String,Any} || (x = x isa OrderedDict ? OrderedDict{String,Any}(x) : Dict{String,Any}(x))
         end
         # a new view or style (or none) replaces an older one whole
-        delete!(getfield(d, :plot_older), PLOT_ATTR_OF[s])
+        delete!(getfield(d, :older_texts), PLOT_ATTR_OF[s])
     elseif s === :created && x !== nothing
         created_text(x)
     elseif s === :style_name && x !== nothing
@@ -204,6 +204,18 @@ function Base.setproperty!(d::Dataset, s::Symbol, x)
     end
     return setfield!(d, s, convert(fieldtype(Dataset, s), x))
 end
+
+# Whether the file holds a view, own style changes or complete style of an older LBD (spec §1.5):
+# `d.plot_older`, `d.style_older`, `d.style_base_older`. Such a part is not read (`d.plot`,
+# `d.style` or `d.style_base` is nothing) and stays in the file until it is set.
+function Base.getproperty(d::Dataset, s::Symbol)
+    s === :plot_older && return haskey(getfield(d, :older_texts), "spec")
+    s === :style_older && return haskey(getfield(d, :older_texts), "style")
+    s === :style_base_older && return haskey(getfield(d, :older_texts), "style_base")
+    return getfield(d, s)
+end
+Base.propertynames(d::Dataset, private::Bool=false) =
+    (fieldnames(Dataset)..., :plot_older, :style_older, :style_base_older)
 
 # ---- the measurement's identity ----------------------------------------------
 
@@ -1469,7 +1481,7 @@ end
 # name, the complete style, the matplotlib version, and the attributes this LBD doesn't know, as
 # they were read.
 function write_plot(f, d::Dataset, plot, style)
-    older = d.plot_older                 # an older LBD's view or style: written back unchanged
+    older = getfield(d, :older_texts)                # an older LBD's view or style: written back unchanged
     plot === nothing && (plot = get(older, "spec", nothing))
     style === nothing && (style = get(older, "style", nothing))
     base = d.style_base === nothing ? get(older, "style_base", nothing) : JSON3.write(d.style_base)
@@ -2157,7 +2169,7 @@ function read_header(f, path)
         for (field, key) in ((:plot, "spec"), (:style, "style"), (:style_base, "style_base"))
             x = attr_json(g, key, path)
             if x !== nothing && (key == "spec" ? is_older_view(x) : is_older_style(x))
-                getfield(d, :plot_older)[key] = attr_str(g, key)
+                getfield(d, :older_texts)[key] = attr_str(g, key)
                 @warn older_plot_text(path, key, x, d.style_name)
                 x = nothing
             end

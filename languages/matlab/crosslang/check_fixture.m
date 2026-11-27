@@ -235,6 +235,7 @@ expect(isscalar(d.Matplotlib) && strlength(d.Matplotlib) > 0, "matplotlib versio
 [~, folder] = fileparts(fileparts(p));
 if folder == "plotolder"                         % an older LBD's view and styles: not read (spec 1.5)
     expect(isempty(d.Plot) && isempty(d.Style) && isempty(d.StyleBase), "an older view and styles are not read");
+    expect(d.PlotOlder && d.StyleOlder && d.StyleBaseOlder, "flagged as older");
     return
 end
 % the writer's view and style, with their versions (spec 1.5)

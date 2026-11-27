@@ -85,9 +85,8 @@ def check(path: Path) -> None:
     assert d.style_name == "thesis"
     assert isinstance(d.matplotlib, str) and d.matplotlib, "plot matplotlib version"
     if path.parent.name == "plotolder":                  # an older LBD's view and styles: not read (spec §1.5)
-        from lbd.plot.style import is_older
         assert d.plot is None and d.plot_older, "an older view is not read"
-        assert is_older(d.style) and is_older(d.style_base), "older styles"
+        assert d.style is None and d.style_older and d.style_base is None and d.style_base_older, "older styles"
         return
     # the writer's view and style, with their versions (spec §1.5), read and drawn by lbd.plot
     assert d.plot == {"lbd_view": 2, "kind": "heatmap", "values": ["M"]} and not d.plot_older, d.plot

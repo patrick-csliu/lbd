@@ -44,6 +44,16 @@ def test_the_copies_are_the_ones_the_manifests_name(script):
     assert all(p.is_file() for p in named)
 
 
+def test_beside_each_copy_one_quantitys_defaults(script):
+    # each quantity of a style file is made complete as Python's complete_style makes it
+    from lbd.plot.style import QuantityStyle
+
+    for p in script.COPIES:
+        data = json.loads(p.with_name(script.QUANTITY_FILE).read_text(encoding="utf-8"))
+        assert set(data) == set(QuantityStyle.model_fields)
+        assert QuantityStyle.model_validate(data) == QuantityStyle()
+
+
 def test_the_copy_is_this_lbds_style_version(script):
     # MATLAB and Julia write the copy (merged with a style file) as /plot style_base: it must carry
     # the style version, or LBD reads it as a style of an older LBD (spec §1.5)

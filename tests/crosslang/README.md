@@ -54,7 +54,7 @@ with a notice. See [languages/README.md](../../languages/README.md) for adding o
 | value `K(state)` | `[1, 0, 1]` (integers), categories `["off", "on"]` (what its numbers stand for); **check**: the categories and the numbers |
 | value `C(a)` | each data point a 2×2 matrix (shape `(2, 2)`, format 3.0): `C[i, r, c] = 100·i + 10·r + c`; elements `["I", "Q"]` for the first dimension, the second numbered; **check**: its axes are `a` only, its point shape (2, 2), no axis `C_dim1`; in the file (Python's check) `lbd_version="3.0"`, `axes="a"`, `point_shape=[2, 2]` |
 | meta | `sample="chip – é"`, `T_mK=12` (int), `names=["a","b"]`, `vec=[1,2,3]`, `mat=[[0,1,2],[3,4,5]]` (2×3), `vna.ifbw_Hz=1000.0`, `vna.averages=4` (int) |
-| plot (kept) | **check**'s load-and-save-again step: the saved file's `/plot` attributes equal the fixture's (JSON compared as data; `matplotlib` left out). `run_all.py` also writes two copies of one fixture, which every check reads as fixtures: `plotkeep/fixture.lbd`, whose `/plot` holds what an older reader could lose: a setting it doesn't know (`zzz`), keys that aren't names in every language (`S21.db`, `xtick.major.pad`), one-item lists and an attribute it doesn't know (`zzz_attr`) (plan 20.17); and `plotolder/fixture.lbd`, whose `spec`, `style` and `style_base` an older LBD wrote (no `lbd_view` 2, no `lbd_style` 4): **check** reads no view and no style from it (spec §1.5; a language that keeps an older style's settings readable, as Python does, finds it older), and saving it again keeps them as written |
+| plot (kept) | **check**'s load-and-save-again step: the saved file's `/plot` attributes equal the fixture's (JSON compared as data; `matplotlib` left out). `run_all.py` also writes two copies of one fixture, which every check reads as fixtures: `plotkeep/fixture.lbd`, whose `/plot` holds what an older reader could lose: a setting it doesn't know (`zzz`), keys that aren't names in every language (`S21.db`, `xtick.major.pad`), one-item lists and an attribute it doesn't know (`zzz_attr`) (plan 20.17); and `plotolder/fixture.lbd`, whose `spec`, `style` and `style_base` an older LBD wrote (no `lbd_view` 2, no `lbd_style` 4): **check** reads no view and no style from it, and each is flagged as older (spec §1.5), and saving it again keeps them as written |
 | plot | `spec={"kind":"heatmap","values":["M"]}` and `style={"rcparams":{"font.size":9}}`, each set without its version, so the file holds `"lbd_view": 2` and `"lbd_style": 4` first (spec §1.5); **check** reads both with their versions, and Python's also draws the file with `lbd.plot` (the built-in style chosen) without a warning. `style_name="thesis"`, `matplotlib` a non-empty version text (Python writes the installed matplotlib version; the other languages write `"3.9.0"`) |
 
 ## Live fixture definition (written with the Writer; 0-based indices)
@@ -151,7 +151,8 @@ setting whose key has dots, a one-item list, nested settings). Every language wi
 dataset, `x` = `[0, 1, 2]`, `y(x)`) and `{out}/styled-live.lbd` (the same with its Writer); the
 style file is `{file}`. `run_all.py` then reads `/plot` of each: `style_name` is the style's
 name and `style_base`, parsed, equals what Python's `lbd.plot` makes of the file (the built-in
-defaults with the file's settings merged in, `name` left out). Numbers compare by value
+defaults with the file's settings merged in, each of its `quantities` over a quantity's
+defaults, `name` left out). Numbers compare by value
 (`120 == 120.0`); key order doesn't matter.
 
 ## Metadata over 64 KB (spec §1.4)

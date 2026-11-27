@@ -3,9 +3,11 @@
 # Julia doesn't draw figures, but a file it writes can carry the style LBD draws it with: a
 # style file's settings merged over LBD's built-in defaults. The defaults are
 # builtin-style.json next to this file, a copy of Python's Style model written by
-# scripts/write_builtin_style.py (the tests check that it is up to date).
+# scripts/write_builtin_style.py (the tests check that it is up to date); each quantity gets the
+# defaults in builtin-quantity.json, written by the same script.
 
 const BUILTIN_STYLE_FILE = joinpath(@__DIR__, "builtin-style.json")
+const BUILTIN_QUANTITY_FILE = joinpath(@__DIR__, "builtin-quantity.json")   # one quantity's defaults
 const STYLE_SUFFIX = ".lbd.json"
 const STYLE_MAX_BYTES = 60_000   # an HDF5 attribute holds at most 64 KB (in the object header)
 
@@ -51,6 +53,14 @@ function complete_style(file::AbstractString)
     end
     base = style_merge(read_style_file(BUILTIN_STYLE_FILE, "LBD's built-in style"), over)
     delete!(base, "name")
+    # every quantity complete too: its settings over a quantity's defaults, as Python's lbd does
+    quantities = get(base, "quantities", nothing)
+    if quantities isa AbstractDict
+        defaults = read_style_file(BUILTIN_QUANTITY_FILE, "LBD's built-in quantity settings")
+        for (k, q) in quantities
+            q isa AbstractDict && (quantities[k] = style_merge(defaults, q))
+        end
+    end
     check_style_size(JSON3.write(base), "$(basename(file)) makes a style that")
     return String(name), base
 end

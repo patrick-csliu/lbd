@@ -234,6 +234,7 @@ tc.verifyTrue(contains(msg, "the style named by StyleName (""thesis"") if there 
 tc.verifyEmpty(r.Plot);
 tc.verifyEmpty(r.Style);
 tc.verifyEmpty(r.StyleBase);
+tc.verifyEqual([r.PlotOlder r.StyleOlder r.StyleBaseOlder], [true true true]);   % said by a flag too
 tc.verifyEqual(r.StyleName, "thesis");
 q = r.save(fullfile(tc.TestData.dir, "older2.lbd"));           % written back unchanged
 tc.verifyEqual(string(h5readatt(q, '/plot', 'spec')), string(spec));
@@ -251,6 +252,7 @@ tc.verifyEqual(string(h5readatt(p, '/plot', 'spec')), string(spec));
 % a new view replaces the older one whole; removing the style removes the older one
 r.Plot = struct('kind', "heatmap", 'values', {{"S21"}});
 r.Style = [];
+tc.verifyEqual([r.PlotOlder r.StyleOlder r.StyleBaseOlder], [false false true]);
 q = r.save(fullfile(tc.TestData.dir, "older3.lbd"));
 tc.verifyEqual(string(h5readatt(q, '/plot', 'spec')), string('{"lbd_view":2,"kind":"heatmap","values":["S21"]}'));
 tc.verifyFalse(any(string({h5info(q, '/plot').Attributes.Name}) == "style"));

@@ -19,7 +19,7 @@ end
 # A partial style file: a key with dots, a one-item list, nested settings.
 paper_style(dir) = style_file(dir, "paper.lbd.json", """{"lbd_style": 4, "name": "Paper ü",
     "rcparams": {"figure.figsize": [4.72, 3.0], "font.family": ["DejaVu Sans"], "xtick.major.pad": 2},
-    "kwargs": {"scatter": {"alpha": 0.5}}}""")
+    "kwargs": {"scatter": {"alpha": 0.5}}, "quantities": {"signal.db": {"vmin": -20, "vmax": 0}}}""")
 
 builtin_style() = JSON3.read(read(joinpath(pkgdir(LBD), "src", "builtin-style.json"), String), Dict{String,Any})
 
@@ -45,6 +45,8 @@ builtin_style() = JSON3.read(read(joinpath(pkgdir(LBD), "src", "builtin-style.js
         want["rcparams"]["font.family"] = ["DejaVu Sans"]      # a list is replaced, not merged
         want["rcparams"]["xtick.major.pad"] = 2
         want["kwargs"]["scatter"]["alpha"] = 0.5               # objects are merged key by key
+        want["quantities"] = Dict{String,Any}("signal.db" => Dict{String,Any}(   # each quantity complete
+            "vmin" => -20, "vmax" => 0, "cmap" => nothing, "scale" => "linear", "prefix" => nothing))
         @test JSON3.read(got, Dict{String,Any}) == want
         @test !haskey(JSON3.read(got), :name)
         @test startswith(got, """{"lbd_style":4,""")

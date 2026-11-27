@@ -48,14 +48,41 @@ if isempty(name) || strlength(strtrim(name)) == 0
     end
 end
 
-base = readText(fullfile(fileparts(mfilename('fullpath')), 'builtin-style.json'));
-text = string(merge(lbd_json_nodes(base), lbd_json_nodes(over), true));
+here = fileparts(mfilename('fullpath'));
+base = readText(fullfile(here, 'builtin-style.json'));
+text = merge(lbd_json_nodes(base), lbd_json_nodes(over), true);
+% every quantity complete too: its settings over a quantity's defaults, as Python's lbd does
+quantity = lbd_json_nodes(readText(fullfile(here, 'builtin-quantity.json')));
+text = string(completeQuantities(lbd_json_nodes(text), quantity));
 bytes = numel(unicode2native(char(text), 'UTF-8'));
 if bytes > 60000
     error('lbd:invalid', ['%s makes a style of %d KB as text; a file holds at most 60 KB of it ' ...
         '(an HDF5 attribute''s limit): use fewer settings (e.g. fewer quantities or colours)'], ...
         fileName, floor(bytes / 1000));
 end
+end
+
+function t = completeQuantities(style, quantity)
+% STYLE (the merged style's nodes) as compact JSON text, each entry of its "quantities" merged
+% over QUANTITY (one quantity's defaults).
+parts = cell(1, numel(style.Keys));
+for k = 1:numel(style.Keys)
+    child = style.Children{k};
+    if keyNames(style, k) == "quantities" && child.Kind == "object"
+        entries = cell(1, numel(child.Keys));
+        for q = 1:numel(child.Keys)
+            if child.Children{q}.Kind == "object"
+                entries{q} = [char(child.Keys(q)) ':' merge(quantity, child.Children{q}, false)];
+            else
+                entries{q} = [char(child.Keys(q)) ':' compact(child.Children{q})];
+            end
+        end
+        parts{k} = [char(style.Keys(k)) ':{' strjoin(entries, ',') '}'];
+    else
+        parts{k} = [char(style.Keys(k)) ':' compact(child)];
+    end
+end
+t = ['{' strjoin(parts, ',') '}'];
 end
 
 function t = merge(base, over, top)
