@@ -7,9 +7,8 @@ import pytest
 
 import lbd
 import lbd.plot as lp
-from lbd.plot.presets import PresetStore
 from lbd.plot.render import RenderError, RenderWarning
-from lbd.plot.style import Style, StyleError, StyleWarning, from_dict
+from lbd.plot.style import Style, StyleError, from_dict
 
 
 def curves(n: int) -> lbd.Dataset:
