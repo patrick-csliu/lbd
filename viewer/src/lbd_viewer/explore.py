@@ -733,7 +733,7 @@ class ExploreSession:
 
         # what stands to the right of the plot: a right-hand axis, a colour bar (its own axes, or
         # inside the plot's as matrices have it)
-        cb_style = self.style.figure.axes.image.colorbar
+        cb_style = self.style.kw("colorbar")
         beside: List[Any] = []
         for other in [*ax.child_axes, *(a for a in fig.axes if a is not ax and a not in ax.child_axes)]:
             if isinstance(other, SecondaryAxis):
@@ -743,8 +743,8 @@ class ExploreSession:
                     right += label_room(other.yaxis.label) + other.yaxis.labelpad * px
             elif hasattr(other, "_colorbar"):
                 size, out, _ = ticks(other.yaxis)
-                bar_w = cb_style.size_pct / 100 * W * 0.6   # as wide as matplotlib's own fraction gives
-                gap = cb_style.pad_pct / 100 * W * 0.6
+                bar_w = cb_style.get("fraction", rnd.COLORBAR_FRACTION) * W * 0.6   # as matplotlib's fraction gives
+                gap = cb_style.get("pad", rnd.COLORBAR_PAD) * W * 0.6
                 room = gap + bar_w + size_of(COLORBAR_TICK, size)[0] + out
                 if label_room(other.yaxis.label):
                     room += label_room(other.yaxis.label) + other.yaxis.labelpad * px

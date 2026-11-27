@@ -90,7 +90,7 @@ def read_grid(d, spec, style: Style) -> Grid:
         shown, label, unit = r.apply_complex(z, v.label, v.unit, "abs" if mode == "re_im" else mode, axis=1)
         raws = [("", shown)]
     q = r.find_quantity(style, name, v.label, mode if np.iscomplexobj(z) else None)
-    auto = style.axis_style("y").label.auto_prefix and q.vmin is None and q.vmax is None
+    auto = style.lbd.labels.auto_prefix and q.vmin is None and q.vmax is None
     zf, shown_unit = r._unit_scale(np.concatenate([np.ravel(a) for _, a in raws]), unit, q, auto)
     return Grid(value=name, row_axis=spec["y"], col_axis=spec["x"],
                 row_labels=position_labels(d.axes[spec["y"]]), col_labels=position_labels(d.axes[spec["x"]]),
@@ -250,17 +250,16 @@ def starting_range(raw: np.ndarray, unit: str) -> str:
 
 def colours(grid: Grid, q, chosen: Optional[str], style: Style) -> Tuple[mcolors.Normalize, str, str]:
     """(norm, colour map, range in use). A range set in the style for this quantity wins, as on a map."""
-    a = style.figure.axes
     raw = np.concatenate([np.ravel(b.raw) for b in grid.blocks]).astype(float)
     fixed = q.vmin is not None or q.vmax is not None
     use = "auto" if fixed else chosen or starting_range(raw, grid.unit)
     if use == "signed":
-        return mcolors.Normalize(-grid.zf, grid.zf), q.cmap or a.matrix.cmap_signed, use
+        return mcolors.Normalize(-grid.zf, grid.zf), q.cmap or style.lbd.matrix.cmap_signed, use
     if use == "unit":
-        return mcolors.Normalize(0, grid.zf), q.cmap or a.image.cmap, use
+        return mcolors.Normalize(0, grid.zf), q.cmap or style.rc("image.cmap"), use
     norm = r._norm(q, grid.zf)
     norm.autoscale_None(np.ma.masked_invalid(raw * grid.zf))
-    return norm, q.cmap or a.image.cmap, use
+    return norm, q.cmap or style.rc("image.cmap"), use
 
 
 def prepare(d, spec, style: Style, **kw) -> MatrixModel:
@@ -288,14 +287,13 @@ def prepare(d, spec, style: Style, **kw) -> MatrixModel:
     wanted = options.get("numbers", True)
     note = (f"Numbers are shown up to {MATRIX_NUMBERS} × {MATRIX_NUMBERS}; this has {rows} × {columns} cells."
             if many and wanted else None)
-    xs, ys = style.axis_style("x"), style.axis_style("y")
     xa, ya = d.axes[spec["x"]], d.axes[spec["y"]]
     return MatrixModel(
         grid=grid, x=np.arange(z.shape[1], dtype=float), y=rows - 1.0 - np.arange(rows), z=z, starts=starts,
         extent=((-0.5, z.shape[1] - 0.5 + (sums is not None)), (-0.5, rows - 0.5)), sums=sums, zf=grid.zf, norm=norm, cmap=cmap, range=use,
-        x_label=axis_label(spec.get("x_label") or xa.label, "" if xa.elements is not None else xa.unit, xs.label.unit_format),
-        y_label=axis_label(spec.get("y_label") or ya.label, "" if ya.elements is not None else ya.unit, ys.label.unit_format),
-        z_label=axis_label(spec.get("z_label") or grid.label, grid.unit, ys.label.unit_format),
+        x_label=axis_label(spec.get("x_label") or xa.label, "" if xa.elements is not None else xa.unit, style.lbd.labels.unit_format),
+        y_label=axis_label(spec.get("y_label") or ya.label, "" if ya.elements is not None else ya.unit, style.lbd.labels.unit_format),
+        z_label=axis_label(spec.get("z_label") or grid.label, grid.unit, style.lbd.labels.unit_format),
         number_digits=options.get("digits", DIGITS), numbers=wanted and not many, note=note)
 
 
@@ -325,14 +323,17 @@ def _ticks(axis, places: np.ndarray, texts: List[str]) -> None:
 
 def draw(fig, ax, m: MatrixModel, d, spec, style: Style):
     """Draw a MatrixModel; returns the mappable. A line between the cells, equal cells, row 0 on top."""
-    a = style.figure.axes
     rows, block_columns = m.grid.blocks[0].z.shape
-    line = a.matrix.line_width_pt if max(rows, block_columns) <= MATRIX_NUMBERS else 0
+    cells = style.kw("matrix_cells")
+    if max(rows, block_columns) > MATRIX_NUMBERS:      # too many cells for lines between them
+        for name in ("linewidth", "linewidths", "lw"):
+            cells.pop(name, None)
+        cells["linewidth"] = 0
     mappable = None
     for start, block in zip(m.starts, m.grid.blocks):
         mesh = ax.pcolormesh(start - 0.5 + np.arange(block_columns + 1), np.arange(rows + 1) - 0.5, block.z[::-1],
-                             norm=m.norm, cmap=m.cmap, edgecolors=a.matrix.line_color, linewidth=line,
-                             rasterized=line == 0)
+                             norm=m.norm, cmap=m.cmap, rasterized=max(rows, block_columns) > MATRIX_NUMBERS,
+                             **cells)
         mappable = mappable or mesh
     ax.set_aspect("equal", adjustable="box")
     ax.set_xlim(*m.extent[0])
@@ -361,7 +362,8 @@ def draw(fig, ax, m: MatrixModel, d, spec, style: Style):
 
 
 def _numbers(ax, m: MatrixModel, style: Style) -> CellNumbers:
-    size = style.figure.axes.matrix.number_size_pt or style.figure.font.size_pt
+    look = style.kw("matrix_numbers")
+    size = _points(look.pop("fontsize", style.font_size))
     finite = m.z[np.isfinite(m.z)]
     largest = float(np.abs(finite).max()) if finite.size else 0.0
     cmap = matplotlib.colormaps[m.cmap]
@@ -371,18 +373,26 @@ def _numbers(ax, m: MatrixModel, style: Style) -> CellNumbers:
             v = m.z[i, j]
             if np.isfinite(v):
                 texts.append(Text(x, y, number_text(float(v), m.number_digits, largest), ha="center", va="center",
-                                  fontsize=size, color=text_colour(cmap(m.norm(v))), clip_on=True))
+                                  color=text_colour(cmap(m.norm(v))), clip_on=True, **look, fontsize=size))
     return CellNumbers(ax, texts, usual_length(texts), size)
 
 
 def _sums(ax, m: MatrixModel, style: Style) -> CellNumbers:
     """Each row's sum beside it, outside the colours, from the numbers before rounding."""
-    size = style.figure.axes.matrix.number_size_pt or style.figure.font.size_pt
+    look = style.kw("matrix_numbers")
+    size = _points(look.pop("fontsize", style.font_size))
     shown = m.sums * m.zf
     largest = float(np.abs(shown).max()) if shown.size else 0.0
-    texts = [Text(len(m.x), y, number_text(float(v), m.number_digits, largest), ha="center", va="center", fontsize=size,
-                  clip_on=True) for y, v in zip(m.y, shown)]
+    texts = [Text(len(m.x), y, number_text(float(v), m.number_digits, largest), ha="center", va="center",
+                  clip_on=True, **look, fontsize=size) for y, v in zip(m.y, shown)]
     return CellNumbers(ax, texts, usual_length(texts), size)
+
+
+def _points(size: Any) -> float:
+    """A font size in pt (a name such as "small" is read with the current font size)."""
+    from matplotlib.font_manager import FontProperties
+
+    return float(FontProperties(size=size).get_size_in_points())
 
 
 KIND = Kind("matrix", "Matrix", fits, resolve, prepare, draw,

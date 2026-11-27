@@ -259,7 +259,7 @@ def read_bars(d, spec, style: Style) -> BarSet:
     unit_of = np.where(units_each == units[0], 0, 1)
     first = d.values[spec["values"][0]]
     q = r.find_quantity(style, first.name, first.label, spec["complex"] if first.dtype.startswith("complex") else None)
-    auto = style.axis_style("y").label.auto_prefix
+    auto = style.lbd.labels.auto_prefix
     factors, shown_units, texts, auto_axes = [], [], [], []
     scale = np.ones_like(raw)                            # drawn height per stored unit, per bar
     many = STATS[(spec.get("options") or {}).get("stat", "mean")][0] if spec.get("all") else ""
@@ -352,7 +352,7 @@ def prepare(d, spec, style: Style, **kw) -> BarsModel:
     bars = read_bars(d, spec, style)
     options = spec.get("options") or {}
     stacked = options.get("layout") == "stacked"
-    a = style.figure.axes.bars
+    a = style.lbd.bars
     count, groups = bars.heights.shape
     x = np.arange(groups, dtype=float)
     width = a.width if stacked else a.width / count
@@ -369,7 +369,6 @@ def prepare(d, spec, style: Style, **kw) -> BarsModel:
     numbers = options.get("numbers", False)
     errors = bars.spread if errors_of(options) else None           # only with All: one bar, many numbers
     ylim = _vertical_limits(bars.heights, bottom, q, bars.factors[0], y_scale == "log", numbers, errors)
-    xs, ys = style.axis_style("x"), style.axis_style("y")
     xa = d.axes[spec["x"]] if spec.get("x") else None
     named = xa is not None and not r._is_point(d, spec["x"])      # a data point's axis: its value says it
     x_text = spec.get("x_label") or (xa.label if named else "")
@@ -377,9 +376,9 @@ def prepare(d, spec, style: Style, **kw) -> BarsModel:
     return BarsModel(
         bars=bars, left=left, width=width, bottom=bottom, x=x, y=np.ravel(bars.heights), z=bars.heights,
         yf=bars.factors[0], zf=bars.factors[0], limits=((-0.5, groups - 0.5), ylim),
-        x_label=axis_label(x_text, x_unit, xs.label.unit_format) if x_text else "",
-        y_label=axis_label(spec.get("y_label") or bars.labels[0], bars.shown_units[0], ys.label.unit_format),
-        right_label=(axis_label(bars.labels[1], bars.shown_units[1], ys.label.unit_format)
+        x_label=axis_label(x_text, x_unit, style.lbd.labels.unit_format) if x_text else "",
+        y_label=axis_label(spec.get("y_label") or bars.labels[0], bars.shown_units[0], style.lbd.labels.unit_format),
+        right_label=(axis_label(bars.labels[1], bars.shown_units[1], style.lbd.labels.unit_format)
                      if len(bars.units) == 2 else ""),
         y_scale=y_scale, numbers=numbers, stacked=stacked, errors=errors, units={"x": "", "y": bars.shown_units[0]})
 
@@ -412,8 +411,8 @@ def _labels(ax, m: BarsModel, style: Style) -> None:
     shown = groups[::step]
     ax.xaxis.set_ticks(m.x[::step], shown)
     ax.xaxis.set_minor_locator(NullLocator())
-    room_pt = style.figure.width_mm / 25.4 * 72 * 0.7 / max(len(shown), 1)
-    if max((len(t) for t in shown), default=0) * 0.6 * style.figure.font.size_pt > room_pt:
+    room_pt = style.size_mm[0] / 25.4 * 72 * 0.7 / max(len(shown), 1)
+    if max((len(t) for t in shown), default=0) * 0.6 * style.font_size > room_pt:
         ax.tick_params(axis="x", labelrotation=30)
         for t in ax.get_xticklabels():
             t.set_ha("right")
@@ -421,7 +420,7 @@ def _labels(ax, m: BarsModel, style: Style) -> None:
 
 def _numbers(ax, m: BarsModel, style: Style) -> Optional[CellNumbers]:
     """Each bar's number at its end."""
-    size = style.figure.font.size_pt
+    size = style.font_size
     stored = m.bars.raw * np.array(m.bars.factors)[m.bars.unit_of]    # the number on its own axis
     finite = stored[np.isfinite(stored)]
     largest = float(np.abs(finite).max()) if finite.size else 0.0
@@ -439,27 +438,27 @@ def _numbers(ax, m: BarsModel, style: Style) -> Optional[CellNumbers]:
 
 def draw(fig, ax, m: BarsModel, d, spec, style: Style) -> List[Any]:
     """Draw a BarsModel: returns one container of bars per name."""
-    a = style.figure.axes
     cycle = _colours(m, style)
+    look = style.kw("bars")
     count = m.z.shape[0]
     drawn = []
     for k in range(count):
-        colours = [a.colors[int(c) % len(a.colors)] for c in cycle[k]]
+        colours = [style.colors[int(c) % len(style.colors)] for c in cycle[k]]
         name = m.bars.names[k]
-        drawn.append(ax.bar(m.left[k], m.z[k], m.width * (1 - a.bars.gap), bottom=m.bottom[k], align="edge", color=colours,
-                            edgecolor=a.frame.color, linewidth=a.bars.edge_width_pt, label=name or None))
+        drawn.append(ax.bar(m.left[k], m.z[k], m.width * (1 - style.lbd.bars.gap), bottom=m.bottom[k], align="edge",
+                            color=colours, label=name or None, **look))
     if m.errors is not None:                             # at each bar's end, in the frame's colour
         ok = np.isfinite(m.z) & np.isfinite(m.errors)
         centres, ends = (m.left + m.width / 2)[ok], (m.bottom + m.z)[ok]
-        lw = style.to_rcparams()["axes.linewidth"]
-        drawn_errors = ax.errorbar(centres, ends, yerr=m.errors[ok], fmt="none", ecolor=a.frame.color,
+        lw = style.rc("axes.linewidth")
+        drawn_errors = ax.errorbar(centres, ends, yerr=m.errors[ok], fmt="none", ecolor=style.rc("axes.edgecolor"),
                                    elinewidth=lw, capthick=lw, capsize=3, zorder=2.5)
         # a halo in the plot's background colour: seen on a bar of the frame's own colour too (19.11)
-        halo = [patheffects.withStroke(linewidth=lw + 2, foreground=a.facecolor)]
+        halo = [patheffects.withStroke(linewidth=lw + 2, foreground=style.rc("axes.facecolor"))]
         for artist in [*drawn_errors.lines[1], *drawn_errors.lines[2]]:
             artist.set_path_effects(halo)
         m.artists["errors"] = drawn_errors
-    ax.axhline(0, color=a.frame.color, linewidth=style.to_rcparams()["axes.linewidth"], zorder=1.5)
+    ax.axhline(0, color=style.rc("axes.edgecolor"), linewidth=style.rc("axes.linewidth"), zorder=1.5)
     ax.set_axisbelow(True)
     ax.set_xlabel(m.x_label)
     ax.set_ylabel(m.y_label)
@@ -470,7 +469,7 @@ def draw(fig, ax, m: BarsModel, d, spec, style: Style) -> List[Any]:
     if m.right_label:
         scale = m.bars.right_scale
         right = ax.secondary_yaxis("right", functions=(lambda v: v / scale, lambda n: n * scale))
-        colour = a.colors[int(cycle[m.bars.unit_of == 1][0]) % len(a.colors)]
+        colour = style.colors[int(cycle[m.bars.unit_of == 1][0]) % len(style.colors)]
         right.set_ylabel(m.right_label, color=colour)
         right.tick_params(colors=colour)
         m.artists["right"] = right
@@ -478,7 +477,7 @@ def draw(fig, ax, m: BarsModel, d, spec, style: Style) -> List[Any]:
         m.artists["numbers"] = _numbers(ax, m, style)
     r._annotate(ax, d, spec, m.bars.auto_axes)
     handles, _ = ax.get_legend_handles_labels()
-    if a.legend.shown_for(len(handles)):      # above the bars: they fill the plot
+    if style.lbd.legend.shown_for(len(handles)):      # above the bars: they fill the plot
         ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.0), ncols=min(len(handles), 4), frameon=False)
     return drawn
 

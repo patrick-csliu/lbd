@@ -506,7 +506,7 @@ def model_of(s, base: Grid, g: Grid) -> Tuple[Any, Shown]:
     from lbd.plot.render import CurveModel, MapModel
 
     m = s.base_model
-    fmt = s.style.axis_style("y").label.unit_format
+    fmt = s.style.lbd.labels.unit_format
     x_changed = g.x is not base.x
     t_changed = g.t is not base.t
     vf, vu, vlabel = shown(g.a, g.value, fmt)

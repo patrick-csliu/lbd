@@ -3,7 +3,9 @@
 Presets live in the LBD settings folder (LBD_CONFIG_DIR overrides it):
     Windows  %APPDATA%\\lbd\\styles\\<name>.lbd.json
     Linux    ~/.config/lbd/styles/<name>.lbd.json
-A preset file stores only the settings that differ from the built-in defaults.
+A preset file stores only the settings that differ from LBD's built-in style, with
+`"lbd_style": 4`. A preset file of an older LBD (style version 3 or before) is not read: it is
+listed by `older_names()`, to delete or make again (plan 28a, D3); nothing is converted.
 """
 
 from __future__ import annotations
@@ -19,15 +21,12 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Union
 from lbd import _durable
 from lbd.io import _warn
 
-from .style import (STYLE_SUFFIX, STYLE_VERSION, Style, StyleError, StyleWarning, _only_unknown, deep_merge, from_dict,
-                    renamed_settings, split_unusable)
+from .style import (BUILTIN_DESCRIPTION, STYLE_SUFFIX, STYLE_VERSION, OlderStyleError, Style, StyleError,
+                    StyleWarning, deep_merge, from_dict, is_older, older_style_text, split_unusable)
 
+# The built-in presets: their settings over LBD's built-in style (style.BUILTIN_RCPARAMS …)
 BUILTIN_PRESETS: Dict[str, Dict[str, Any]] = {
-    "default": {
-        "description": "Journal figure for APS and AIP (Physical Review, Applied Physics Letters, …): one "
-                       "column 85 × 64 mm, Arial 10 pt for all text, 600 dpi, every line ≥ 0.5 pt, colours that "
-                       "stay apart in greyscale. For a two-column figure set the width to 170 mm.",
-    },
+    "default": {"description": BUILTIN_DESCRIPTION},
 }
 
 # A preset file's list of the names the preset had before (Rename), beside "name": not a style setting.
@@ -127,9 +126,9 @@ class PresetStore:
     Examples
     --------
     >>> store = lp.PresetStore()
-    >>> store.save("paper", {"figure": {"width_mm": 90, "font": {"size_pt": 9}}})
-    >>> lp.load_style("paper").figure.width_mm
-    90.0
+    >>> store.save("paper", {"rcparams": {"figure.figsize": [90 / 25.4, 64 / 25.4], "font.size": 9}})
+    >>> lp.load_style("paper").rc("font.size")
+    9.0
     """
 
     def __init__(self, directory: Union[str, Path, None] = None):
@@ -175,6 +174,22 @@ class PresetStore:
             a name that can't be a preset name); they are not listed.
         """
         names = set(BUILTIN_PRESETS)
+        names.update(n for n, older in self._stored().items() if not older)
+        return sorted(names, key=lambda n: (n != "default", n.lower()))
+
+    def older_names(self) -> List[str]:
+        """Names of the preset files made by an older LBD (style version 3 or before): they are not
+        read and not converted (plan 28a, D3). LBD Viewer's Styles page lists them as "made by an
+        older LBD, not used", to delete or make again. A built-in name among them draws as built in."""
+        return sorted((n for n, older in self._stored().items() if older), key=str.lower)
+
+    def is_older(self, name: str) -> bool:
+        """Whether the preset file of `name` was made by an older LBD (so it is not read)."""
+        return self._stored().get(check_name(name), False)
+
+    def _stored(self) -> Dict[str, bool]:
+        """Each preset file's name → whether it was made by an older LBD."""
+        found: Dict[str, bool] = {}
         skipped = []
         if self.dir.is_dir():
             for p in self.dir.glob("*.json"):
@@ -184,13 +199,15 @@ class PresetStore:
                     skipped.append(p.name)
                     continue
                 try:
-                    names.add(check_name(p.name[: -len(STYLE_SUFFIX)]))
+                    name = check_name(p.name[: -len(STYLE_SUFFIX)])
                 except StyleError:
                     skipped.append(p.name)
+                    continue
+                found[name] = _older_file(p)
         if skipped:
             _warn(f"{self.dir}: these files are not listed as presets (a preset file is <name>{STYLE_SUFFIX} "
                   f"with a valid name): {', '.join(sorted(skipped))}", StyleWarning)
-        return sorted(names, key=lambda n: (n != "default", n.lower()))
+        return found
 
     def is_builtin(self, name: str) -> bool:
         """Whether `name` is a built-in preset (only `default`)."""
@@ -212,17 +229,25 @@ class PresetStore:
         Returns
         -------
         dict
-            Partial settings, e.g. `{"figure": {"width_mm": 90}}`.
+            Partial settings, e.g. `{"lbd_style": 4, "rcparams": {"font.size": 9}}`.
 
         Raises
         ------
         KeyError
             No preset with that name.
+        OlderStyleError
+            The preset file was made by an older LBD (it is not read).
         StyleError
             Invalid name, or the preset file can't be read or isn't a JSON object.
         """
         check_name(name)
         path = self._existing(name)
+        if path and _older_file(path):
+            if name in BUILTIN_PRESETS:
+                _warn(f"{older_style_text(_file_version(path), path.name)}; the built-in {name!r} is used (delete "
+                      "the file to stop this note)", StyleWarning)
+                return {"lbd_style": STYLE_VERSION, **copy.deepcopy(BUILTIN_PRESETS[name])}
+            raise OlderStyleError(older_style_text(_file_version(path), path.name))
         if path:
             try:
                 data = json.loads(path.read_text(encoding="utf-8"))
@@ -289,7 +314,7 @@ class PresetStore:
         Returns
         -------
         dict
-            What was stored: `{"lbd_style": 2, "name": ..., <changed settings>}`.
+            What was stored: `{"lbd_style": 4, "name": ..., <changed settings>}`.
 
         Raises
         ------
@@ -301,12 +326,14 @@ class PresetStore:
 
         Examples
         --------
-        >>> lp.PresetStore().save("paper", {"figure": {"width_mm": 90}})
+        >>> lp.PresetStore().save("paper", {"rcparams": {"font.size": 9}})
         """
         check_name(name)
         if not isinstance(data, Mapping):
             raise StyleError(f"a style must be a dict (JSON object), not {type(data).__name__}")
-        partial = {k: v for k, v in data.items() if k not in ("name", RENAMED_FROM)}
+        if "lbd_style" in data and is_older(data):
+            raise OlderStyleError(older_style_text(data.get("lbd_style"), f"the style {name!r}"))
+        partial = {k: v for k, v in data.items() if k not in ("name", RENAMED_FROM, "lbd_style")}
         with self._lock:
             existing = self._canonical(name)
             if new and existing is not None:
@@ -422,7 +449,7 @@ class PresetStore:
         """
         check_name(name)
         path = self._existing(name)
-        if path is None:
+        if path is None or _older_file(path):     # an older preset is not read: nothing of it is kept
             return {}
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
@@ -434,10 +461,9 @@ class PresetStore:
         data.pop("lbd_style", None)
         data.pop(RENAMED_FROM, None)
         try:
-            # an old name is known, not kept
-            return split_unusable(renamed_settings(data, warn=False))[1]
+            return split_unusable(data)[1]
         except StyleError:
-            return _only_unknown(data, Style)   # values that don't fit together: the style itself says so
+            return {}                              # values that don't fit together: the style itself says so
 
     def delete(self, name: str) -> None:
         """Delete a user preset, or reset a changed built-in preset to its original settings.
@@ -468,6 +494,8 @@ class PresetStore:
 
         Raises
         ------
+        OlderStyleError
+            The style was made by an older LBD (no `lbd_style` 4): it is not read.
         StyleError
             A preset with that name exists (ignoring case) and `overwrite` is false, or the
             settings are invalid.
@@ -487,15 +515,17 @@ class PresetStore:
             raise TypeError("overwrite must be True or False")
         if not isinstance(data, Mapping):
             raise StyleError(f"a style must be a dict (JSON object), not {type(data).__name__}")
+        if is_older(data):
+            raise OlderStyleError(older_style_text(data.get("lbd_style"), "the imported style"))
         with self._lock:
             existing = self._canonical(name)
             if existing is not None and not overwrite:
                 raise StyleError(f"a style named {existing!r} already exists")
             name = existing or name
-            partial = {k: v for k, v in data.items() if k != "name"}
+            partial = {k: v for k, v in data.items() if k not in ("name", RENAMED_FROM)}
             full = from_dict(partial, unknown="warn", where="the imported style")
             stored = {"lbd_style": STYLE_VERSION, "name": name, **full.diff()}
-            kept = split_unusable(renamed_settings(partial, warn=False))[1]
+            kept = split_unusable(partial)[1]
             if kept:
                 stored = deep_merge(kept, stored)
             self._write(name, stored)
@@ -533,7 +563,8 @@ class PresetStore:
             style, the viewer uses that preset if it exists here, else the default preset).
         file_style : dict, optional
             Style changes saved in an `.lbd` file (`d.style`). Settings this version doesn't
-            know are ignored with a warning, because the file may come from a newer LBD.
+            know are ignored with a warning, because the file may come from a newer LBD; changes
+            made by an older LBD (no `lbd_style` 4) are not read, with a warning.
         override : dict, optional
             Further changes on top (in the viewer: unsaved edits). Unknown settings are errors.
 
@@ -564,9 +595,12 @@ class PresetStore:
             preset = self.preset(name)
         except KeyError:
             raise StyleError(f"no style preset named {name!r}; available: {', '.join(self.names())}") from None
-        base = from_dict(preset, unknown="warn", where=f"preset {name!r}").model_dump()
-        if file_style is not None:
-            base = from_dict(file_style, base=base, unknown="warn", where="the file's own style").model_dump()
+        base = from_dict(preset, unknown="warn", where=f"preset {name!r}").model_dump(mode="json")
+        if file_style is not None and is_older(file_style):
+            _warn(older_style_text(file_style.get("lbd_style"), "the file's own style changes") + "; drawn without them",
+                  StyleWarning)
+        elif file_style is not None:
+            base = from_dict(file_style, base=base, unknown="warn", where="the file's own style").model_dump(mode="json")
         s = from_dict(override, base=base)
         s.name = name
         return s
@@ -596,8 +630,30 @@ def default_preset_name(config: Optional[Path] = None) -> str:
         return "default"
     store = PresetStore(folder / "styles")
     if name not in store.names():
-        _warn(f"the default style {name!r} (chosen on the Styles page) no longer exists; using 'default'",
-              StyleWarning)
+        if name in store.older_names():
+            _warn(f"the default style {name!r} (chosen on the Styles page) was made by an older LBD and is not read; "
+                  "using 'default'. Make it again on the Styles page", StyleWarning)
+        else:
+            _warn(f"the default style {name!r} (chosen on the Styles page) no longer exists; using 'default'",
+                  StyleWarning)
         return "default"
     return name
+
+
+def _file_version(path: Path) -> Any:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data.get("lbd_style") if isinstance(data, dict) else None
+
+
+def _older_file(path: Path) -> bool:
+    """Whether a preset file was made by an older LBD (style version 3 or before). A file that
+    can't be read isn't older: reading it says what is wrong."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(data, dict) and is_older(data)
 

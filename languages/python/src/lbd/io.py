@@ -579,6 +579,7 @@ class Dataset:
     @style.setter
     def style(self, value: Optional[Dict[str, Any]]) -> None:
         if value is not None:
+            value = _stamped_style(value, "style")
             _style_json(value, "style")
         self._style = value
 
@@ -597,6 +598,7 @@ class Dataset:
     @style_base.setter
     def style_base(self, value: Optional[Dict[str, Any]]) -> None:
         if value is not None:
+            value = _stamped_style(value, "style_base")
             _style_json(value, "style_base")
         self._style_base = value
 
@@ -2006,11 +2008,12 @@ def _plot_changes(spec: Any = _UNSET, style: Any = _UNSET, style_name: Any = _UN
     if spec is not _UNSET:
         changes["spec"] = None if spec is None else _plot_json(spec, "spec")
     if style is not _UNSET:
-        changes["style"] = None if style is None else _style_json(style, "style")
+        changes["style"] = None if style is None else _style_json(_stamped_style(style, "style"), "style")
     if style_name is not _UNSET:
         changes["style_name"] = None if style_name is None else _check_style_name(style_name)
     if style_base is not _UNSET:
-        changes["style_base"] = None if style_base is None else _style_json(style_base, "style_base")
+        changes["style_base"] = (None if style_base is None
+                                 else _style_json(_stamped_style(style_base, "style_base"), "style_base"))
     return changes
 
 
@@ -3035,6 +3038,17 @@ def _plot_json(spec: Any, what: str, kept: Optional[Mapping[str, Any]] = None) -
 
 
 STYLE_MAX_BYTES = 60_000   # an HDF5 attribute holds at most 64 KB (in the object header)
+# The style version this LBD writes (lbd.plot.style.STYLE_VERSION): every style a program sets is
+# stamped with it, so a reader can tell it from a style an older LBD wrote (plan 28a, D3)
+STYLE_VERSION = 4
+
+
+def _stamped_style(style: Any, what: str) -> Any:
+    """A style set by a program, with this LBD's style version (`"lbd_style": 4`) when it gives
+    none. A style that gives its version keeps it (an older one is then not read: lbd.plot says so)."""
+    if isinstance(style, Mapping) and "lbd_style" not in style:
+        return {"lbd_style": STYLE_VERSION, **dict(style)}
+    return style
 
 
 def _style_json(style: Any, what: str) -> str:

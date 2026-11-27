@@ -283,14 +283,13 @@ def prepare(d: Any, spec: Dict[str, Any], style: Style, big: Optional[Counted] =
     d = flat(d)
     counted = big if big is not None else count(d, spec)
     first = d.values[spec["values"][0]]
-    xs, ys = style.axis_style("x"), style.axis_style("y")
     shown = [counted.shown] if counted.shown else [_shown(d.values[n], spec["complex"]) for n in spec["values"]]
     labels = {label for label, _ in shown}
     unit = shown[0][1]
     q = find_quantity(style, first.name, first.label, spec["complex"] if first.dtype.startswith("complex") else None)
-    xf, xunit = _unit_scale(counted.edges[[0, -1]], unit, q, xs.label.auto_prefix)
-    auto_axes = [(first.name, xunit)] if _auto_prefix(q, unit, xs.label.auto_prefix) else []
-    colours = style.figure.axes.colors
+    xf, xunit = _unit_scale(counted.edges[[0, -1]], unit, q, style.lbd.labels.auto_prefix)
+    auto_axes = [(first.name, xunit)] if _auto_prefix(q, unit, style.lbd.labels.auto_prefix) else []
+    colours = style.colors
     named = series_of(d, spec)
     series = [HistSeries(label, c, colours[k % len(colours)]) for k, ((_, _, label), c) in enumerate(zip(named, counted.counts))]
     options = spec["options"]
@@ -307,8 +306,8 @@ def prepare(d: Any, spec: Dict[str, Any], style: Style, big: Optional[Counted] =
         notes.append(f"{many} {_number(counted.ends[0], xf, xunit)}")
     return HistModel(
         edges=counted.edges * xf, series=series, xf=xf,
-        x_label=axis_label(spec.get("x_label") or (shown[0][0] if len(labels) == 1 else "Value"), xunit, xs.label.unit_format),
-        x_unit=xunit, y_label=axis_label(spec.get("y_label") or y_mode.capitalize(), y_unit, ys.label.unit_format),
+        x_label=axis_label(spec.get("x_label") or (shown[0][0] if len(labels) == 1 else "Value"), xunit, style.lbd.labels.unit_format),
+        x_unit=xunit, y_label=axis_label(spec.get("y_label") or y_mode.capitalize(), y_unit, style.lbd.labels.unit_format),
         y_mode=y_mode, y_scale=spec["y_scale"], style="outline" if len(series) > 1 else options["hist_style"],
         left_out=counted.left_out, auto_axes=auto_axes, notes=notes,
         label=shown[0][0] if len(labels) == 1 else "Value", unit=unit, units={"x": xunit, "y": y_unit})
@@ -389,7 +388,7 @@ def draw(fig: Any, ax: Any, model: HistModel, d: Any, spec: Dict[str, Any], styl
     ax.set_xlim(model.edges[0], model.edges[-1])
     ax.set_ylim(*y_limits(model, log))
     _annotate(ax, d, spec, model.auto_axes)
-    _legend(ax, style.figure.axes)
+    _legend(ax, style)
     if not quiet:
         for note in notes_of(model):
             _warn(note, RenderWarning)

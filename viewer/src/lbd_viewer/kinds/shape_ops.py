@@ -42,7 +42,7 @@ class ShapeOps(Interaction):
             result = self._run(ops_mod, ops)
             if result.applied:
                 factor, unit, label = ops_mod.shown(result.grid.a, result.grid.value,
-                                                    s.style.axis_style("y").label.unit_format)
+                                                    s.style.lbd.labels.unit_format)
                 shown = ops_mod.Shown(factor, unit, False, False)
                 model = self.after(result.grid, shown, label)
         s.ops_result, s.ops_shown = result, shown

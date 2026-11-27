@@ -2196,7 +2196,7 @@ def create_app(state: AppState) -> FastAPI:
             svg, spec, drawn = draw_figure(p, body.spec, style, "svg", True, saved=not body.whole)
             header = lbd.info(p)
         warns = _merged(warns, drawn)
-        spec = {**spec, "style_grid": style.figure.axes.grid.visible}   # where the Grid tick starts (16.32)
+        spec = {**spec, "style_grid": bool(style.rc("axes.grid"))}   # where the Grid tick starts (16.32)
         # drawn with the style saved in the file, and how it differs from the preset of that name here
         with leave_out_warnings():                     # said above, while drawing
             from_file = not body.preset and not body.style_file and saved_style(header) is not None
@@ -2204,7 +2204,7 @@ def create_app(state: AppState) -> FastAPI:
         # the preset's version as drawn: Save view sends it back (F-2004); none for a style file
         preset_version = cfg.store.version(preset) if preset and not body.style_file and preset in cfg.style_names() else None
         return {"svg": svg.decode("utf-8"), "spec": spec, "preset": preset, "preset_version": preset_version,
-                "size_mm": [style.figure.width_mm, style.figure.height_mm], "warnings": notes + warns,
+                "size_mm": list(style.size_mm), "warnings": notes + warns,
                 "style_saved": from_file,
                 "style_differences": differences}
 
@@ -2259,7 +2259,7 @@ def create_app(state: AppState) -> FastAPI:
             nothing_measured(p, header)                # nothing measured yet: said (refused once stopped, item 24)
             reader_checks(p, header)                   # the reader's warnings on values not drawn yet (item 22)
         state.explore.add(s)
-        return {"session": s.id, "spec": {**s.spec, "style_grid": s.style.figure.axes.grid.visible}, "kind": s.kind, "cells": getattr(s.model, "cells", None), "preset": preset,
+        return {"session": s.id, "spec": {**s.spec, "style_grid": bool(s.style.rc("axes.grid"))}, "kind": s.kind, "cells": getattr(s.model, "cells", None), "preset": preset,
                 "full": [list(s.full[0]), list(s.full[1])], "data_labels": s.data_labels(), "warnings": notes + warns + s.take_notes()}
 
     @app.post("/api/explore/{session_id}/render")
@@ -2323,7 +2323,7 @@ def create_app(state: AppState) -> FastAPI:
         s = _session(session_id)
         with collect_warnings() as warns:
             s.set_spec(body.spec)
-        return {"session": s.id, "spec": {**s.spec, "style_grid": s.style.figure.axes.grid.visible}, "kind": s.kind, "cells": getattr(s.model, "cells", None),
+        return {"session": s.id, "spec": {**s.spec, "style_grid": bool(s.style.rc("axes.grid"))}, "kind": s.kind, "cells": getattr(s.model, "cells", None),
                 "full": [list(s.full[0]), list(s.full[1])], "data_labels": s.data_labels(), "warnings": warns + s.take_notes()}
 
     @app.post("/api/explore/{session_id}/extend")
@@ -2722,7 +2722,7 @@ def create_app(state: AppState) -> FastAPI:
         with collect_warnings() as warns:
             style = style_from_dict(body.style or {})
             svg, spec = rnd.render_dataset(d, None, style, fmt="svg", display=True, creator=CREATOR)
-        return {"svg": svg.decode("utf-8"), "spec": spec, "size_mm": [style.figure.width_mm, style.figure.height_mm],
+        return {"svg": svg.decode("utf-8"), "spec": spec, "size_mm": list(style.size_mm),
                 "warnings": warns}
 
     @app.get("/api/styles/{name}")

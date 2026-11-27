@@ -84,8 +84,9 @@ class Bars3d(Matrix):
         return f"{len(m.y)} × {len(m.x)} bars", False
 
     def meta(self) -> Dict[str, Any]:
-        m = self.s.style.figure.axes.bars3d
-        return {"angle": dict(self.angle), "default_angle": {"elev": m.elev, "azim": m.azim, "zoom": 1.0}}
+        view = self.s.style.kw("view_init")
+        return {"angle": dict(self.angle),
+                "default_angle": {"elev": view.get("elev", 30), "azim": view.get("azim", -60), "zoom": 1.0}}
 
     def read(self, cursor, kind, geo) -> Optional[Dict[str, Any]]:
         return None                                      # no cursors in 3D: `pick` reads a bar

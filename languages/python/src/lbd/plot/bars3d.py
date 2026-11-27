@@ -122,8 +122,8 @@ def _panels(d, spec, style: Style) -> Tuple[matrix.Grid, List[Panel]]:
 
 def prepare(d, spec, style: Style, **kw) -> Bars3dModel:
     d = r.flat(d)
-    a = style.figure.axes
     g, panels = _panels(d, spec, style)
+    view = style.kw("view_init")
     rows, columns = panels[0].height.shape
     why = too_many(rows, columns)
     if why:
@@ -138,19 +138,19 @@ def prepare(d, spec, style: Style, **kw) -> Bars3dModel:
     options = spec.get("options") or {}
     v = d.values[g.value]
     q = r.find_quantity(style, g.value, v.label, spec["complex"] if v.dtype.startswith("complex") else None)
-    xs, ys = style.axis_style("x"), style.axis_style("y")
     xa, ya = d.axes[spec["x"]], d.axes[spec["y"]]
     phase = panels[0].colour is not None
     norm = mcolors.Normalize(-np.pi, np.pi) if phase else mcolors.Normalize(low, high if high > low else low + 1)
-    cmap = a.bars3d.phase_cmap if phase else q.cmap or a.bars3d.cmap or a.image.cmap
-    colour_label = axis_label(f"arg {v.label}", "rad", ys.label.unit_format) if phase else None
+    cmap = style.lbd.bars3d.phase_cmap if phase else q.cmap or style.lbd.bars3d.cmap or style.rc("image.cmap")
+    colour_label = axis_label(f"arg {v.label}", "rad", style.lbd.labels.unit_format) if phase else None
     return Bars3dModel(
         grid=g, panels=panels, x=np.arange(columns, dtype=float), y=rows - 1.0 - np.arange(rows), z=panels[0].height,
         zf=g.zf, zlim=zlim, norm=norm, cmap=cmap, colour_label=colour_label,
-        x_label=axis_label(spec.get("x_label") or xa.label, "" if xa.elements is not None else xa.unit, xs.label.unit_format),
-        y_label=axis_label(spec.get("y_label") or ya.label, "" if ya.elements is not None else ya.unit, ys.label.unit_format),
-        z_label=axis_label(spec.get("z_label") or g.label, g.unit, ys.label.unit_format),
-        elev=options.get("elev", a.bars3d.elev), azim=options.get("azim", a.bars3d.azim), zoom=options.get("zoom", 1.0),
+        x_label=axis_label(spec.get("x_label") or xa.label, "" if xa.elements is not None else xa.unit, style.lbd.labels.unit_format),
+        y_label=axis_label(spec.get("y_label") or ya.label, "" if ya.elements is not None else ya.unit, style.lbd.labels.unit_format),
+        z_label=axis_label(spec.get("z_label") or g.label, g.unit, style.lbd.labels.unit_format),
+        elev=options.get("elev", view.get("elev", 30)), azim=options.get("azim", view.get("azim", -60)),
+        zoom=options.get("zoom", 1.0),
         note=f"{empty} cell{'s' * (empty != 1)} {'are' if empty != 1 else 'is'} empty" if empty else None)
 
 
@@ -263,7 +263,7 @@ def fit_texts(m: Bars3dModel, style: Style, renderer) -> None:
         _thin_numbers(a.zaxis, renderer, gap)
         obstacles = np.vstack([_boxes(_tick_texts(axis, renderer), renderer) for axis in (a.xaxis, a.yaxis, a.zaxis)])
         for name, axis in (("x", a.xaxis), ("y", a.yaxis)):
-            title_gap = max(style.axis_style(name).label.pad_pt, 1.0) * pt
+            title_gap = max(style.rc("axes.labelpad"), 1.0) * pt
             obstacles = np.vstack([obstacles, _place_title(axis, obstacles, renderer, title_gap)])
 
 
@@ -300,16 +300,17 @@ def _bar_colours(m: Bars3dModel, p: Panel) -> np.ndarray:
 def _draw_bars(ax, m: Bars3dModel, p: Panel, style: Style) -> List[Any]:
     """A collection per bar: whole bars can be put in order, one behind the other. `bar3d` alone
     sorts the faces of all bars by their mean depth, which can show a far side in front of a near bar."""
-    s = style.figure.axes.bars3d
+    width, look = style.lbd.bars3d.width, style.kw("bars3d")
+    alpha = look.pop("alpha", 1.0)
     colours = _bar_colours(m, p)
     bars = []
     for i, y in enumerate(m.y):
         for j, x in enumerate(m.x):
             h = p.height[i, j]
             if np.isfinite(h):
-                faces = BOX * (s.width, s.width, h) + (x - s.width / 2, y - s.width / 2, 0.0)
-                shaded = np.c_[colours[i, j][None, :3] * SHADE[:, None], np.full(6, s.alpha)]
-                bar = Poly3DCollection(faces, facecolors=shaded, edgecolors=s.edge_color, linewidths=s.edge_width_pt)
+                faces = BOX * (width, width, h) + (x - width / 2, y - width / 2, 0.0)
+                shaded = np.c_[colours[i, j][None, :3] * SHADE[:, None], np.full(6, alpha)]
+                bar = Poly3DCollection(faces, facecolors=shaded, **look)
                 ax.add_collection3d(bar, autolim=False)
                 bars.append(bar)
     return bars
@@ -317,12 +318,12 @@ def _draw_bars(ax, m: Bars3dModel, p: Panel, style: Style) -> List[Any]:
 
 def _quick_bars(ax, m: Bars3dModel, p: Panel, style: Style) -> Any:
     """All bars in one collection, for the moments of turning: quicker, its faces sorted one by one."""
-    s = style.figure.axes.bars3d
+    width = style.lbd.bars3d.width
     x, y = np.meshgrid(m.x, m.y)
     ok = np.isfinite(p.height)
-    half = s.width / 2
-    quick = ax.bar3d(x[ok] - half, y[ok] - half, np.zeros(int(ok.sum())), s.width, s.width, p.height[ok],
-                     color=_bar_colours(m, p)[ok], edgecolor="none", alpha=s.alpha)
+    half = width / 2
+    quick = ax.bar3d(x[ok] - half, y[ok] - half, np.zeros(int(ok.sum())), width, width, p.height[ok],
+                     color=_bar_colours(m, p)[ok], edgecolor="none", alpha=style.kw("bars3d").get("alpha", 1.0))
     quick.set_visible(False)
     return quick
 
@@ -397,7 +398,7 @@ def draw(fig, ax, m: Bars3dModel, d, spec, style: Style):
             corner.append(p.title)                       # (above the plot it would take height, which is short)
         elif p.title:
             a.set_title(p.title, loc="left")             # (the centre is the figure's own title)
-        if m.colour_label or not style.figure.axes.image.colorbar.visible:     # the colour bar doesn't say the height
+        if m.colour_label or not style.lbd.colorbar.visible:     # the colour bar doesn't say the height
             corner.append(m.z_label)
         if corner:
             a.text2D(0.0, 1.0, "\n".join(corner), transform=a.transAxes, ha="left", va="top")

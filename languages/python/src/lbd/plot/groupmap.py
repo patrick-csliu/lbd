@@ -129,8 +129,6 @@ def _option(spec: Dict[str, Any]) -> str:
 def prepare(d, spec, style, zspan: Optional[Tuple[float, float]] = None) -> GroupMapModel:
     d = rnd.flat(d)
     src = _source(d)
-    a = style.figure.axes
-    xs, ys = style.axis_style("x"), style.axis_style("y")
     name = spec["values"][0]
     v = d.values[name]
     names = levels(d, name)
@@ -148,14 +146,14 @@ def prepare(d, spec, style, zspan: Optional[Tuple[float, float]] = None) -> Grou
     xa, ya = src.axes[spec["x"]], src.axes[spec["y"]]
     x_raw, y_raw = coords[spec["x"]], coords[spec["y"]]
     xq, yq = rnd._axis_quantity(style, src, spec["x"]), rnd._axis_quantity(style, src, spec["y"])
-    xf, xunit = rnd._unit_scale(x_raw, xa.unit, xq, xs.label.auto_prefix)
-    yf, yunit = rnd._unit_scale(y_raw, ya.unit, yq, ys.label.auto_prefix)
-    auto_axes = [(n, u) for n, q, unit_, auto, u in ((spec["x"], xq, xa.unit, xs.label.auto_prefix, xunit),
-                                                     (spec["y"], yq, ya.unit, ys.label.auto_prefix, yunit))
+    xf, xunit = rnd._unit_scale(x_raw, xa.unit, xq, style.lbd.labels.auto_prefix)
+    yf, yunit = rnd._unit_scale(y_raw, ya.unit, yq, style.lbd.labels.auto_prefix)
+    auto_axes = [(n, u) for n, q, unit_, auto, u in ((spec["x"], xq, xa.unit, style.lbd.labels.auto_prefix, xunit),
+                                                     (spec["y"], yq, ya.unit, style.lbd.labels.auto_prefix, yunit))
                  if rnd._auto_prefix(q, unit_, auto)]
     q = rnd.find_quantity(style, name, v.label, spec["complex"] if np.iscomplexobj(v.data) else None)
     span = np.asarray(zspan if zspan is not None else z, dtype=float)
-    zf, zunit = rnd._unit_scale(span, unit, q, ys.label.auto_prefix and q.vmin is None and q.vmax is None)
+    zf, zunit = rnd._unit_scale(span, unit, q, style.lbd.labels.auto_prefix and q.vmin is None and q.vmax is None)
     if q.scale == "log":
         rnd._check_log(span, f"the colour scale of {rnd._label_of(d, name)}")
     x_scale = rnd.map_axis_scale(spec["x_scale"], x_raw, "x_scale", xa)
@@ -171,10 +169,10 @@ def prepare(d, spec, style, zspan: Optional[Tuple[float, float]] = None) -> Grou
         x=x_raw * xf, y=y_raw * yf, z=np.asarray(z, dtype=float) * zf, point=keep, row=row,
         row_at=row_at * (yf if spec["y"] == outer else xf),
         cells=auto_cells(row) if chosen == "auto" else chosen, rows_on="y" if spec["y"] == outer else "x",
-        xf=xf, yf=yf, zf=zf, norm=rnd._norm(q, zf), cmap=q.cmap or a.image.cmap,
-        x_label=axis_label(spec.get("x_label") or xa.label, xunit, xs.label.unit_format),
-        y_label=axis_label(spec.get("y_label") or ya.label, yunit, ys.label.unit_format),
-        z_label=axis_label(spec.get("z_label") or label, zunit, ys.label.unit_format),
+        xf=xf, yf=yf, zf=zf, norm=rnd._norm(q, zf), cmap=q.cmap or style.rc("image.cmap"),
+        x_label=axis_label(spec.get("x_label") or xa.label, xunit, style.lbd.labels.unit_format),
+        y_label=axis_label(spec.get("y_label") or ya.label, yunit, style.lbd.labels.unit_format),
+        z_label=axis_label(spec.get("z_label") or label, zunit, style.lbd.labels.unit_format),
         x_scale=x_scale, y_scale=y_scale, auto_axes=auto_axes, units={"x": xunit, "y": yunit, "color": zunit})
     if model.cells != "rows" and _triangles(model) is None:
         model.cells = "rows"                                 # on one line: no outline to fill

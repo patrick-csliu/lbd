@@ -297,7 +297,7 @@ class Scatter(Interaction):
         s = self.s
         scales = (s.ax.get_xscale(), s.ax.get_yscale())
         xlim, ylim = (float(pxe[0]), float(pxe[-1])), (float(pye[0]), float(pye[-1]))
-        colours = s.style.figure.axes.colors
+        colours = s.style.colors
         if not self._big():
             self.sides = sc.sides(s.model, xlim, ylim, scales, colours, self.bins)
         if self.image is None:

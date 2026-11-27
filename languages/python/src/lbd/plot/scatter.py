@@ -162,8 +162,6 @@ def prepare_scatter(d: Any, spec: Dict[str, Any], style: Style, big: Optional[Sp
     def points_of(d_: Any, spec_: Dict[str, Any], name: str) -> Points:
         return _no_points(d_.values[name]) if big is not None else read_points(d_, spec_, name)
 
-    a = style.figure.axes
-    xs, ys = style.axis_style("x"), style.axis_style("y")
     mode = spec["complex"]
     first = d.values[spec["values"][0]]
     raw: List[Tuple[np.ndarray, np.ndarray, str]] = []
@@ -218,16 +216,16 @@ def prepare_scatter(d: Any, spec: Dict[str, Any], style: Style, big: Optional[Sp
         all_x, all_y = np.array(whole[0]), np.array(whole[1])
     if mode == "iq":  # one scale for both axes keeps the I/Q plane undistorted
         base = xunit
-        both = xs.label.auto_prefix and ys.label.auto_prefix
+        both = style.lbd.labels.auto_prefix and style.lbd.labels.auto_prefix
         xf, xunit = _unit_scale(np.concatenate([all_x, all_y]), xunit, xq, both)
         yf, yunit = xf, xunit
         auto_axes = [(first.name, xunit)] if _auto_prefix(xq, base, both) else []
     else:
         xbase, ybase = xunit, yunit
-        xf, xunit = _unit_scale(all_x, xunit, xq, xs.label.auto_prefix)
-        yf, yunit = _unit_scale(all_y, yunit, yq, ys.label.auto_prefix)
-        auto_axes = [(n, u) for n, q, unit, auto, u in ((spec["x"], xq, xbase, xs.label.auto_prefix, xunit),
-                                                       (first.name, yq, ybase, ys.label.auto_prefix, yunit))
+        xf, xunit = _unit_scale(all_x, xunit, xq, style.lbd.labels.auto_prefix)
+        yf, yunit = _unit_scale(all_y, yunit, yq, style.lbd.labels.auto_prefix)
+        auto_axes = [(n, u) for n, q, unit, auto, u in ((spec["x"], xq, xbase, style.lbd.labels.auto_prefix, xunit),
+                                                       (first.name, yq, ybase, style.lbd.labels.auto_prefix, yunit))
                      if _auto_prefix(q, unit, auto)]
 
     cvals = cnorm = cmap = groups = None
@@ -238,7 +236,7 @@ def prepare_scatter(d: Any, spec: Dict[str, Any], style: Style, big: Optional[Sp
     if c and c != "none":
         cq = _axis_quantity(style, d, c)
         fixed_scale = cq.vmin is not None or cq.vmax is not None or cq.cmap is not None
-        if c in d.axes and len(d.axes[c].data) <= len(a.colors) and not fixed_scale:
+        if c in d.axes and len(d.axes[c].data) <= len(style.colors) and not fixed_scale:
             ca = d.axes[c]
             groups = [(points.stored[c] == k, _legend_label(ca, val, k)) for k, val in enumerate(ca.data)]
         else:
@@ -254,13 +252,13 @@ def prepare_scatter(d: Any, spec: Dict[str, Any], style: Style, big: Optional[Sp
             q = find_quantity(style, cname, clab, cmode)
             c_text = (clab, cunit)
             cspan = cvals if big is None else np.asarray(big.c)
-            cf, cunit = _unit_scale(cspan, cunit, q, ys.label.auto_prefix and q.vmin is None and q.vmax is None)
+            cf, cunit = _unit_scale(cspan, cunit, q, style.lbd.labels.auto_prefix and q.vmin is None and q.vmax is None)
             cvals = cvals * cf
             cnorm = _norm(q, cf)
             if big is not None:
                 cnorm.autoscale_None(cspan * cf)
-            cmap = q.cmap or a.image.cmap
-            clabel = axis_label(spec.get("z_label") or clab, cunit, ys.label.unit_format)
+            cmap = q.cmap or style.rc("image.cmap")
+            clabel = axis_label(spec.get("z_label") or clab, cunit, style.lbd.labels.unit_format)
 
     y_scale = "log" if yq.scale == "log" and mode != "iq" else spec["y_scale"]
     if spec["x_scale"] == "log":
@@ -272,8 +270,8 @@ def prepare_scatter(d: Any, spec: Dict[str, Any], style: Style, big: Optional[Sp
         ylim = (None if yq.vmin is None else yq.vmin * yf, None if yq.vmax is None else yq.vmax * yf)
     return ScatterModel(
         series=[(x * xf, y * yf, lab) for x, y, lab in raw], index=index, groups=groups, cvals=cvals, cnorm=cnorm, cmap=cmap,
-        xf=xf, yf=yf, x_label=axis_label(spec.get("x_label") or xlab, xunit, xs.label.unit_format),
-        y_label=axis_label(spec.get("y_label") or ylab, yunit, ys.label.unit_format), c_label=clabel,
+        xf=xf, yf=yf, x_label=axis_label(spec.get("x_label") or xlab, xunit, style.lbd.labels.unit_format),
+        y_label=axis_label(spec.get("y_label") or ylab, yunit, style.lbd.labels.unit_format), c_label=clabel,
         x_scale=spec["x_scale"], y_scale=y_scale, equal=bool((spec.get("options") or {}).get("equal", False)),
         auto_axes=auto_axes, ylim=ylim, x_text=(xlab, stored_x), y_text=(ylab, stored_y), c_text=c_text, cf=cf,
         units={"x": xunit, "y": yunit},
@@ -290,9 +288,7 @@ def draw_scatter(fig: Any, ax: Any, model: ScatterModel, d: Any, spec: Dict[str,
         label = (model.c_label if model.cvals is not None else "Points per pixel") if bar is not None else ""
         _finish(fig, ax, model, d, spec, style, bar, label)
         return drawn, bar
-    a = style.figure.axes
-    sc = a.scatter
-    kw = dict(s=sc.size_pt ** 2, alpha=sc.alpha, marker=sc.marker, edgecolors=sc.edgecolor, linewidths=sc.edgewidth_pt)
+    kw = style.kw("scatter")            # the marker and its edge colour: rcParams scatter.*
     mappable = None
     drawn = []
     several = len(model.series) > 1
@@ -300,7 +296,7 @@ def draw_scatter(fig: Any, ax: Any, model: ScatterModel, d: Any, spec: Dict[str,
         raster = x.size > SCATTER_RASTER_ABOVE
         if model.groups is not None:
             for k, (mask, glab) in enumerate(model.groups):
-                drawn.append(ax.scatter(x[mask], y[mask], color=a.colors[k], rasterized=raster,
+                drawn.append(ax.scatter(x[mask], y[mask], color=style.colors[k], rasterized=raster,
                                         label=f"{lab}, {glab}" if several else glab, **kw))
         elif model.cvals is not None:
             mappable = ax.scatter(x, y, c=model.cvals, cmap=model.cmap, norm=model.cnorm, label=lab, rasterized=raster, **kw)
@@ -326,7 +322,7 @@ def _finish(fig: Any, ax: Any, model: ScatterModel, d: Any, spec: Dict[str, Any]
     if mappable is not None:
         _colorbar(fig, mappable, ax, style, label)
     else:
-        _legend(ax, style.figure.axes)
+        _legend(ax, style)
 
 
 # ---- many points: how many are in each pixel --------------------------------------------------
@@ -525,11 +521,10 @@ def sides(model: ScatterModel, xlim: Tuple[float, float], ylim: Tuple[float, flo
 def draw_sides(fig: Any, ax: Any, model: ScatterModel, spec: Dict[str, Any], style: Style) -> Tuple[Any, Any]:
     """Histograms of the points in the figure's limits, above and beside the plot, on its axes:
     bars for one group, outlines for several. Returns the two axes."""
-    a = style.figure.axes
     if model.equal:                                      # (matplotlib: no datalim on axes shared both ways)
         ax.set_aspect("equal", adjustable="box", anchor="SW")     # (the strips go above and to the right of it)
     ax.apply_aspect()
-    found = sides(model, ax.get_xlim(), ax.get_ylim(), (ax.get_xscale(), ax.get_yscale()), a.colors)
+    found = sides(model, ax.get_xlim(), ax.get_ylim(), (ax.get_xscale(), ax.get_yscale()), style.colors)
     width_mm, height_mm = (v / MM for v in fig.get_size_inches())
     top = ax.inset_axes([0, 1.03, 1, SIDES_SIZE_MM / height_mm * 1.3], sharex=ax)
     right = ax.inset_axes([1.03, 0, SIDES_SIZE_MM / width_mm * 1.3, 1], sharey=ax)
@@ -540,7 +535,7 @@ def draw_sides(fig: Any, ax: Any, model: ScatterModel, spec: Dict[str, Any], sty
                 strip.stairs(counts, bins["edges"], orientation=orientation, fill=True, color=colour, alpha=SIDES_ALPHA,
                              linewidth=0)
             else:
-                strip.stairs(counts, bins["edges"], orientation=orientation, color=colour, linewidth=a.lines.width_pt)
+                strip.stairs(counts, bins["edges"], orientation=orientation, color=colour, linewidth=style.rc("lines.linewidth"))
     top.tick_params(labelbottom=False, labelleft=False, left=False, bottom=False, top=False, right=False, which="both")
     right.tick_params(labelbottom=False, labelleft=False, left=False, bottom=False, top=False, right=False, which="both")
     top.set_ylim(bottom=0)
@@ -596,10 +591,9 @@ def density_image(model: ScatterModel, found: Density) -> np.ndarray:
 def _draw_density(fig: Any, ax: Any, model: ScatterModel, style: Style, image: np.ndarray, top: int) -> Tuple[Any, Any]:
     """The picture on the axes box (as a map's), a legend for groups, or a colour bar: the value's,
     or Points per pixel. Returns the picture and the colour bar's mappable (None: a legend)."""
-    a = style.figure.axes
     drawn = ax.imshow(image, extent=(0, 1, 0, 1), transform=ax.transAxes, origin="lower",
                       interpolation="nearest", aspect="auto", zorder=1)
-    colours = groups_of(model, a.colors)
+    colours = groups_of(model, style.colors)
     if model.cvals is not None:
         return drawn, ScalarMappable(norm=model.cnorm, cmap=model.cmap)
     if len(colours) > 1:

@@ -1158,23 +1158,23 @@ def _draw_mark(ax, item: Dict[str, Any], f: Dict[str, float], style: "Style") ->
     """A mark (MARKS) drawn with its positions converted from the base unit."""
     mark = item["mark"]
     look = {k: item[k] for k in ("color", "linestyle", "linewidth", "label", "alpha") if k in item}
-    a = style.figure.axes
+    frame = style.rc("axes.edgecolor")
     if mark == "vline":
-        ax.axvline(item["x"] * f["x"], **{"linestyle": ":", "color": a.frame.color, **look})
+        ax.axvline(item["x"] * f["x"], **{"linestyle": ":", "color": frame, **look})
     elif mark == "hline":
-        ax.axhline(item["y"] * f["y"], **{"linestyle": ":", "color": a.frame.color, **look})
+        ax.axhline(item["y"] * f["y"], **{"linestyle": ":", "color": frame, **look})
     elif mark == "span":
         axis = "x" if "x" in item else "y"
         lo, hi = (v * f[axis] for v in item[axis])
-        (ax.axvspan if axis == "x" else ax.axhspan)(lo, hi, **{"alpha": 0.15, "color": a.frame.color, "linewidth": 0, **look})
+        (ax.axvspan if axis == "x" else ax.axhspan)(lo, hi, **{"alpha": 0.15, "color": frame, "linewidth": 0, **look})
     elif mark == "text":
         ax.annotate(mathsafe(item["text"]), (item["x"] * f["x"], item["y"] * f["y"]),
                     **{k: item[k] for k in ("color", "fontsize") if k in item})
     elif mark == "arrow":
         ax.annotate(mathsafe(item["text"]), (item["x"] * f["x"], item["y"] * f["y"]),
                     xytext=(item["text_x"] * f["x"], item["text_y"] * f["y"]),
-                    arrowprops={"arrowstyle": "->", "color": item.get("color", a.frame.color),
-                                "linewidth": a.frame.linewidth_pt},
+                    arrowprops={"arrowstyle": "->", "color": item.get("color", frame),
+                                "linewidth": style.rc("axes.linewidth")},
                     **{k: item[k] for k in ("color", "fontsize") if k in item})
     elif mark == "letter":
         ax.annotate(mathsafe(item["text"]), (0.02, 0.98), xycoords="axes fraction", va="top", ha="left",
@@ -1475,45 +1475,54 @@ def readable_dots(legend: Any) -> None:
             h.set_markersize(max(h.get_markersize(), LEGEND_DOT_PT))
 
 
-# The places beside the plot (plan 21.2b): (matplotlib's place for a figure legend, the corner that
-# sits at a chosen position). A figure legend with constrained layout goes beyond everything at that
-# side (a right-hand axis, a colour bar, the title) and the plot area gets smaller to make room.
+# The places beside the plot (plan 28a, D4): matplotlib's figure legend's own `loc` values (in the
+# style's `kwargs.legend.loc`), and the corner that faces the plot when a position is given. A
+# figure legend with constrained layout goes beyond everything at that side (a right-hand axis, a
+# colour bar, the title) and the plot area gets smaller to make room.
 LEGEND_OUTSIDE_PLACES = {
-    "outside right": ("outside right upper", "upper left"),
-    "outside top": ("outside upper center", "lower left"),
+    "outside right upper": "upper left",
+    "outside upper center": "lower left",
 }
 LEGEND_TOP_COLUMNS = 4         # at most this many entries side by side in a legend above the plot
 # Without constrained layout (a figure that isn't LBD's own), a legend beside the plot is an Axes
 # legend at these points (parts of the plot area): it may then cover a right-hand axis or a title.
-LEGEND_OUTSIDE_ANCHORS = {"outside right": (1.02, 1.0), "outside top": (0.0, 1.02)}
+LEGEND_OUTSIDE_ANCHORS = {"outside right upper": (1.02, 1.0), "outside upper center": (0.0, 1.02)}
 
 
-def legend_place(legend, entries: int, constrained: bool = True) -> Tuple[str, Dict[str, Any]]:
-    """Where the style's legend (LegendStyle) goes: ("axes" or "figure", the legend's keywords).
+def legend_place(style: Style, entries: int, constrained: bool = True) -> Tuple[str, Dict[str, Any]]:
+    """Where the style's legend goes: ("axes" or "figure", the legend's keywords).
 
-    `location` alone; with `anchor` the legend's `location` corner at that point of the plot area
-    (parts of it); "best" has no corner, so with an anchor it is the upper-right one (plan 21.2a).
-    "outside right" / "outside top" without an anchor: a figure legend beside or above everything
-    (constrained layout makes room); with one, the corner facing the plot at the anchor (21.2b).
+    Inside the plot: an Axes legend with the style's `kwargs.legend`, its place the rcParam
+    `legend.loc`; with `bbox_to_anchor` (a position, the Figure page's drag) the legend's `loc`
+    corner at that point of the plot area, and "best", which has no corner, as the upper-right
+    one. Beside the plot (`kwargs.legend.loc` "outside right upper" / "outside upper center"):
+    a figure legend beyond everything (constrained layout makes room); with a position, or
+    without constrained layout, an Axes legend whose corner facing the plot is at that point.
+    A legend above the plot without `ncols` gets LBD's automatic columns.
     """
-    columns = {"ncols": min(entries, LEGEND_TOP_COLUMNS)} if legend.location == "outside top" else {}
-    outside = LEGEND_OUTSIDE_PLACES.get(legend.location)
-    if outside is not None:
-        figure_loc, corner = outside
-        if legend.anchor is None and constrained:
-            return "figure", {"loc": figure_loc, **columns}
-        anchor = legend.anchor if legend.anchor is not None else LEGEND_OUTSIDE_ANCHORS[legend.location]
-        return "axes", {"loc": corner, "bbox_to_anchor": tuple(anchor), **columns, **_on_the_point(legend)}
-    if legend.anchor is None:
-        return "axes", {"loc": legend.location}
-    loc = "upper right" if legend.location == "best" else legend.location
-    return "axes", {"loc": loc, "bbox_to_anchor": tuple(legend.anchor), "borderaxespad": 0.0}
+    kw = style.kw("legend")
+    loc = kw.pop("loc", None)
+    anchor = kw.pop("bbox_to_anchor", None)
+    if loc in LEGEND_OUTSIDE_PLACES:
+        if loc == "outside upper center" and "ncols" not in kw:
+            kw["ncols"] = min(entries, LEGEND_TOP_COLUMNS)
+        if anchor is None and constrained:
+            return "figure", {"loc": loc, **kw}
+        anchor = anchor if anchor is not None else LEGEND_OUTSIDE_ANCHORS[loc]
+        return "axes", {"loc": LEGEND_OUTSIDE_PLACES[loc], "bbox_to_anchor": tuple(anchor), **kw}
+    if anchor is None:
+        return "axes", kw
+    inside = style.rc("legend.loc")
+    return "axes", {"loc": "upper right" if inside == "best" else inside, "bbox_to_anchor": tuple(anchor), **kw}
 
 
-def _on_the_point(legend) -> Dict[str, Any]:
-    """A position puts the legend's corner exactly on its point (no padding between them), so a
-    legend dragged on the Figure page lands where it was dropped (plan 21.2c)."""
-    return {"borderaxespad": 0.0} if legend.anchor is not None else {}
+def legend_corner(style: Style) -> str:
+    """The legend's corner a position (`kwargs.legend.bbox_to_anchor`) puts on its point."""
+    loc = style.kw("legend").get("loc")
+    if loc in LEGEND_OUTSIDE_PLACES:
+        return LEGEND_OUTSIDE_PLACES[loc]
+    inside = style.rc("legend.loc")
+    return "upper right" if inside == "best" else inside if isinstance(inside, str) else "center"
 
 
 def _standard_legend(fig, ax):
@@ -1531,26 +1540,28 @@ def _remove_standard_legend(ax) -> None:
             legend.remove()
 
 
-def _legend(ax, a) -> None:
+def _legend(ax, style: Style) -> None:
     """The legend of the labelled entries (curves, and annotations with a label), when the style's
-    `legend.show` wants one for that many (LegendStyle.shown_for), where `legend_place` says."""
+    `lbd.legend.show` wants one for that many (LegendChoices.shown_for), where `legend_place` says."""
     _remove_standard_legend(ax)                        # made again: never two
     handles, labels = ax.get_legend_handles_labels()
     right = right_axis(ax)
     if right is not None:                              # one legend for both sides (20.1)
         h, lab = right.get_legend_handles_labels()
         handles, labels = handles + h, labels + lab
-    if a.legend.shown_for(len(handles)):
+    if style.lbd.legend.shown_for(len(handles)):
         from matplotlib.layout_engine import ConstrainedLayoutEngine
 
         fig = ax.figure
         engine = fig.get_layout_engine() if fig is not None else None
         constrained = isinstance(engine, ConstrainedLayoutEngine)
-        on, keywords = legend_place(a.legend, len(handles), constrained)
+        on, keywords = legend_place(style, len(handles), constrained)
         legend = (fig if on == "figure" else ax).legend(handles, labels, **keywords)
-        if on == "figure" and a.legend.location == "outside top":
+        if on == "figure" and keywords["loc"] == "outside upper center" and "ncols" not in style.kw("legend"):
             legend = _fit_width(fig, legend, handles, labels, keywords)
-        if on == "axes" and keywords.get("loc") == "best" and "bbox_to_anchor" not in keywords and not a.legend.frame:
+        at_best = keywords.get("loc", style.rc("legend.loc")) == "best"
+        if on == "axes" and at_best and "bbox_to_anchor" not in keywords and not keywords.get(
+                "frameon", style.rc("legend.frameon")):
             _background_where_crowded(legend, ax)
         legend._lbd_standard = True                    # made by this rule: build_figure makes it again (20a §12)
         readable_dots(legend)
@@ -1890,9 +1901,7 @@ def _check_log(values: np.ndarray, what: str) -> None:
 
 def new_figure(style: Style) -> Figure:
     """A Figure of the style's size (no pyplot involved; safe in servers and threads)."""
-    from .style import MM
-
-    return Figure(figsize=(style.figure.width_mm * MM, style.figure.height_mm * MM), layout="constrained")
+    return Figure(figsize=style.figsize, layout="constrained")
 
 
 def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
@@ -1949,9 +1958,9 @@ def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
     legend = _standard_legend(fig, ax) or ax.get_legend()
     if legend is not None and getattr(legend, "_lbd_standard", False):
         legend.remove()
-        _legend(ax, style.figure.axes)
+        _legend(ax, style)
     elif legend is None and any((c.get("kwargs") or {}).get("label") or c.get("label") for c in calls) and kind.name != "bars":
-        _legend(ax, style.figure.axes)
+        _legend(ax, style)
     # 4. the calls on the legend.
     _calls(fig, ax, d, [c for c in calls if c.get("on", "axes") == "legend"], [])
     _plain_bad_math(fig)
@@ -2066,27 +2075,19 @@ def _check_title_width(fig: Figure, ax) -> None:
 
 
 def _right_look(ax, style: Style) -> None:
-    """The right-hand axis (20.1): its ticks, label size and colour like the y axis' (`yaxis`),
-    the left axes' right side left to it, and with `right_axis.match_color` and one curve on it
-    its axis line, ticks and label in that curve's colour."""
+    """The right-hand axis (20.1): its ticks like the y axis' (`ytick.*`), the left axes' right
+    side left to it, and with `lbd.right_axis.match_color` and one curve on it its axis line,
+    ticks and label in that curve's colour."""
     rax = right_axis(ax)
     if rax is None:
         return
-    s, rc = style.axis_style("y"), style.to_rcparams()
     ax.tick_params(axis="y", which="both", right=False, labelright=False)
     ax.spines["right"].set_visible(False)
     for side in ("left", "top", "bottom"):
         rax.spines[side].set_visible(False)
-    if s.label.size_pt:
-        rax.yaxis.label.set_size(s.label.size_pt)
-    rax.yaxis.labelpad = s.label.pad_pt
-    common = dict(direction=s.ticks.direction, color=style.figure.axes.frame.color,
-                  labelfontfamily=rc["font.family"][0], left=False, labelleft=False, right=True, labelright=True)
-    rax.tick_params(axis="y", which="major", length=s.ticks.length_pt, width=rc["ytick.major.width"],
-                    labelsize=s.ticks.label_size_pt or style.figure.font.size_pt, **common)
-    rax.tick_params(axis="y", which="minor", length=s.minor.length_pt, width=rc["ytick.minor.width"], **common)
+    _pin_ticks(rax, "y", style, left=False, labelleft=False, right=True, labelright=True)
     lines = rax.get_lines()
-    if style.figure.axes.right_axis.match_color and len(lines) == 1:
+    if style.lbd.right_axis.match_color and len(lines) == 1:
         c = lines[0].get_color()
         rax.yaxis.label.set_color(c)
         rax.tick_params(axis="y", which="both", colors=c)
@@ -2179,48 +2180,51 @@ def _call_one(fig, ax, item: Dict[str, Any], i: int, factors: Optional[Dict[str,
         raise err from e
 
 
+def _pin_ticks(ax, name: Optional[str], style: Style, **sides: Any) -> None:
+    """Pin the style's tick settings (`xtick.*` / `ytick.*`) on an Axes' axis `name` (None: both
+    axes, with the y axis' settings: a colour bar)."""
+    rc = style.rc
+    t = f"{name or 'y'}tick"
+    common = dict(direction=rc(f"{t}.direction"), color=rc(f"{t}.color"), labelfontfamily=rc("font.family")[0],
+                  **sides)
+    where = {"axis": name} if name else {}
+    ax.tick_params(which="major", length=rc(f"{t}.major.size"), width=rc(f"{t}.major.width"),
+                   labelsize=rc(f"{t}.labelsize"), **where, **common)
+    ax.tick_params(which="minor", length=rc(f"{t}.minor.size"), width=rc(f"{t}.minor.width"), **where, **common)
+
+
 def apply_axis_text(ax, style: Style) -> None:
-    """Per-axis label size and padding (rcParams only have one setting for both axes), and the
-    tick settings pinned on the Axes.
+    """The tick settings pinned on the Axes.
 
     matplotlib creates tick marks lazily while drawing and gives new ticks the *current*
     rcParams. Pinning them with tick_params keeps a figure identical when it is saved later
     outside the style (e.g. a plain fig.savefig after lp.plot)."""
-    rc = style.to_rcparams()
-    font = style.figure.font
-    for name, axis, s in (("x", ax.xaxis, style.axis_style("x")), ("y", ax.yaxis, style.axis_style("y"))):
-        if s.label.size_pt:
-            axis.label.set_size(s.label.size_pt)
-        axis.labelpad = s.label.pad_pt
-        side = {"top": s.ticks.mirror, "bottom": True} if name == "x" else {"right": s.ticks.mirror, "left": True}
-        common = dict(direction=s.ticks.direction, color=style.figure.axes.frame.color,
-                      labelfontfamily=rc["font.family"][0], **side)
-        ax.tick_params(axis=name, which="major", length=s.ticks.length_pt, width=rc[f"{name}tick.major.width"],
-                       labelsize=s.ticks.label_size_pt or font.size_pt, **common)
-        ax.tick_params(axis=name, which="minor", length=s.minor.length_pt, width=rc[f"{name}tick.minor.width"],
-                       **common)
+    rc = style.rc
+    _pin_ticks(ax, "x", style, top=rc("xtick.top"), bottom=rc("xtick.bottom"))
+    _pin_ticks(ax, "y", style, right=rc("ytick.right"), left=rc("ytick.left"))
+
+
+# matplotlib's own place for a colour bar (fig.colorbar's defaults), when the style gives none
+COLORBAR_FRACTION, COLORBAR_PAD = 0.15, 0.05
+# The colour bar's arguments about its own place: with `cax=` (a colour bar beside equal cells)
+# LBD places it, from `fraction` and `pad` only
+COLORBAR_PLACE = ("fraction", "pad", "shrink", "aspect", "anchor", "panchor", "location", "orientation")
 
 
 def _colorbar(fig, mappable, ax, style: Style, label: str, beside: bool = False):
-    """`beside`: as tall as the axes box, for axes with equal cells (the layout doesn't know about those)."""
-    cb_style = style.figure.axes.image.colorbar
-    if not cb_style.visible:
+    """The colour bar, when the style shows one (`lbd.colorbar.visible`), with the style's
+    `kwargs.colorbar`. `beside`: as tall as the axes box, for axes with equal cells (the layout
+    doesn't know about those): placed by LBD from `fraction` and `pad`."""
+    if not style.lbd.colorbar.visible:
         return
+    kw = style.kw("colorbar")
+    fraction, pad = kw.get("fraction", COLORBAR_FRACTION), kw.get("pad", COLORBAR_PAD)
     if beside:
-        cax = ax.inset_axes([1 + cb_style.pad_pct / 100, 0, cb_style.size_pct / 100, 1])
-        cb = fig.colorbar(mappable, cax=cax, label=label)
+        cax = ax.inset_axes([1 + pad, 0, fraction, 1])
+        cb = fig.colorbar(mappable, cax=cax, label=label, **{k: v for k, v in kw.items() if k not in COLORBAR_PLACE})
     else:
-        cb = fig.colorbar(mappable, ax=ax, fraction=cb_style.size_pct / 100, pad=cb_style.pad_pct / 100, label=label)
-    # Pin the colour bar's ticks like the plot's (see apply_axis_text).
-    rc = style.to_rcparams()
-    s = style.axis_style("y")
-    common = dict(direction=s.ticks.direction, color=style.figure.axes.frame.color,
-                  labelfontfamily=rc["font.family"][0])
-    cb.ax.tick_params(which="major", length=s.ticks.length_pt, width=rc["ytick.major.width"],
-                      labelsize=s.ticks.label_size_pt or style.figure.font.size_pt, **common)
-    cb.ax.tick_params(which="minor", length=s.minor.length_pt, width=rc["ytick.minor.width"], **common)
-    if s.label.size_pt:
-        cb.ax.yaxis.label.set_size(s.label.size_pt)
+        cb = fig.colorbar(mappable, ax=ax, label=label, **{**kw, "fraction": fraction, "pad": pad})
+    _pin_ticks(cb.ax, None, style)                       # like the plot's (see apply_axis_text)
     return cb
 
 
@@ -2306,8 +2310,6 @@ def prepare_curves(d, spec, style: Style, big: Optional[Any] = None, whole_span:
     16.49); the model's `whole` then holds their range (plot units). `two_axes`: a second unit
     gets its own right-hand axis (Explore), so there is no note that the axis shows no unit."""
     d = for_kind(d, "curve")
-    a = style.figure.axes
-    xs, ys = style.axis_style("x"), style.axis_style("y")
     # x is an axis (shared by every curve) or a value (its own x for each curve, see resolve_spec)
     x_is_value = spec["x"] in d.values
     along = spec.get("along", spec["x"])
@@ -2315,8 +2317,8 @@ def prepare_curves(d, spec, style: Style, big: Optional[Any] = None, whole_span:
     xa = d.values[spec["x"]] if x_is_value else d.axes[spec["x"]]
     x_raw = np.asarray(_take(xa, keep, spec["index"]) if x_is_value else xa.data, dtype=float)
     xq = _axis_quantity(style, d, spec["x"])
-    xf, xunit = _unit_scale(x_raw, xa.unit, xq, xs.label.auto_prefix)
-    auto_axes = [(spec["x"], xunit)] if _auto_prefix(xq, xa.unit, xs.label.auto_prefix) else []
+    xf, xunit = _unit_scale(x_raw, xa.unit, xq, style.lbd.labels.auto_prefix)
+    auto_axes = [(spec["x"], xunit)] if _auto_prefix(xq, xa.unit, style.lbd.labels.auto_prefix) else []
     x_shown = x_raw * xf
     lines: List[Tuple[np.ndarray, str]] = []
     line_x: List[np.ndarray] = []
@@ -2344,9 +2346,9 @@ def prepare_curves(d, spec, style: Style, big: Optional[Any] = None, whole_span:
             # the curves chosen (`select`, plan 28 item 21), else every one
             drawn = (spec.get("select") or {}).get(spec["series"], range(n))
             not_chosen = set(range(n)) - set(drawn)
-            if n > len(a.colors):
+            if n > len(style.colors):
                 # a colour per position along the colour map, the same whichever curves are chosen
-                cmap = matplotlib.colormaps[a.image.cmap]
+                cmap = matplotlib.colormaps[style.rc("image.cmap")]
                 series_colors = cmap(np.linspace(0, 1, n))[list(drawn)]
                 norm = mcolors.Normalize(float(np.min(sa.data)), float(np.max(sa.data)))
                 series_mappable = (ScalarMappable(norm=norm, cmap=cmap), sa)
@@ -2384,8 +2386,8 @@ def prepare_curves(d, spec, style: Style, big: Optional[Any] = None, whole_span:
     whole = None
     if whole_span and big is None:
         whole = whole_range([whole_numbers(d.values[n], spec["complex"]) for n in spec["values"]])
-    yf, yunit = _unit_scale(np.array(whole) if whole else yall, common_unit, quantity, ys.label.auto_prefix)
-    if _auto_prefix(quantity, common_unit, ys.label.auto_prefix):
+    yf, yunit = _unit_scale(np.array(whole) if whole else yall, common_unit, quantity, style.lbd.labels.auto_prefix)
+    if _auto_prefix(quantity, common_unit, style.lbd.labels.auto_prefix):
         auto_axes.append((left_values[0], yunit))
     # Several values: the legend names them, so the axis gets a generic label.
     ylabel = spec.get("y_label") or (left_labels[0] if len(set(left_labels)) == 1 else "Value")
@@ -2396,8 +2398,8 @@ def prepare_curves(d, spec, style: Style, big: Optional[Any] = None, whole_span:
         rq = find_quantity(style, r0.name, r0.label, spec["complex"] if np.iscomplexobj(r0.data) else None)
         rall = np.concatenate([np.ravel(lines[k][0]) for k in sorted(on_right)])
         runit = units[spec["values"].index(right_values[0])]
-        rf, rshown = _unit_scale(rall, runit, rq, ys.label.auto_prefix)
-        if _auto_prefix(rq, runit, ys.label.auto_prefix):
+        rf, rshown = _unit_scale(rall, runit, rq, style.lbd.labels.auto_prefix)
+        if _auto_prefix(rq, runit, style.lbd.labels.auto_prefix):
             auto_axes.append((right_values[0], rshown))
         rlabels = [lab for n, lab in zip(spec["values"], labels) if n in right_values]
         rscale = "log" if rq.scale == "log" else spec.get("right_scale", "linear")
@@ -2405,7 +2407,7 @@ def prepare_curves(d, spec, style: Style, big: Optional[Any] = None, whole_span:
             _check_log(rall, "the right-hand axis")
         right = {"lines": sorted(on_right), "yf": rf, "scale": rscale,
                  "label": axis_label(spec.get("right_label") or (rlabels[0] if len(set(rlabels)) == 1 else "Value"),
-                                     rshown, ys.label.unit_format),
+                                     rshown, style.lbd.labels.unit_format),
                  "ylim": None if rq.vmin is None and rq.vmax is None else
                  (None if rq.vmin is None else rq.vmin * rf, None if rq.vmax is None else rq.vmax * rf)}
     y_scale = "log" if quantity.scale == "log" else spec["y_scale"]
@@ -2420,13 +2422,13 @@ def prepare_curves(d, spec, style: Style, big: Optional[Any] = None, whole_span:
     series_bar = None
     if series_mappable is not None:
         sm, sa = series_mappable
-        series_bar = (sm, axis_label(sa.label, sa.unit, ys.label.unit_format))
+        series_bar = (sm, axis_label(sa.label, sa.unit, style.lbd.labels.unit_format))
     return CurveModel(
         xs=line_x, lines=[((np.asarray(y) if big is None else y) * (right["yf"] if k in on_right else yf), lab)
                           for k, (y, lab) in enumerate(lines)], colors=series_colors,
         xf=xf, yf=yf,
-        x_label=axis_label(spec.get("x_label") or xa.label, xunit, xs.label.unit_format),
-        y_label=axis_label(ylabel, yunit, ys.label.unit_format), x_scale=spec["x_scale"], y_scale=y_scale,
+        x_label=axis_label(spec.get("x_label") or xa.label, xunit, style.lbd.labels.unit_format),
+        y_label=axis_label(ylabel, yunit, style.lbd.labels.unit_format), x_scale=spec["x_scale"], y_scale=y_scale,
         ylim=ylim, series_bar=series_bar, auto_axes=auto_axes,
         x_ticks=None if x_is_value else _element_ticks(xa, xf),
         y_ticks=None if y_scale == "log" else _category_ticks(d, spec, yf),
@@ -2472,7 +2474,7 @@ def draw_curves(fig: Figure, ax, model: CurveModel, d, spec, style: Style,
             kw.setdefault("color", cycle[j % len(cycle)])
             if j in right["lines"]:
                 target = rax
-                kw["linestyle"] = style.figure.axes.right_axis.linestyle
+                kw.update(style.kw("right_lines"))
         x, y = (model.xs[j], y) if data is None else data[j]
         drawn += target.plot(x, y, label=lab, **kw)
     if rax is not None:
@@ -2495,7 +2497,7 @@ def draw_curves(fig: Figure, ax, model: CurveModel, d, spec, style: Style,
     if model.series_bar is not None:
         _colorbar(fig, model.series_bar[0], ax, style, model.series_bar[1])
     else:
-        _legend(ax, style.figure.axes)
+        _legend(ax, style)
     return drawn
 
 
@@ -2512,8 +2514,6 @@ def prepare_map(d, spec, style: Style, big: Optional[Any] = None,
         from . import groupmap
 
         return groupmap.prepare(d, spec, style, zspan)
-    a = style.figure.axes
-    xs, ys = style.axis_style("x"), style.axis_style("y")
     name = spec["values"][0]
     v = d.values[name]
     xa, ya = d.axes[spec["x"]], d.axes[spec["y"]]
@@ -2528,24 +2528,24 @@ def prepare_map(d, spec, style: Style, big: Optional[Any] = None,
     x_raw = np.asarray(xa.data, dtype=float)
     y_raw = np.asarray(ya.data, dtype=float)
     xq, yq = _axis_quantity(style, d, spec["x"]), _axis_quantity(style, d, spec["y"])
-    xf, xunit = _unit_scale(x_raw, xa.unit, xq, xs.label.auto_prefix)
-    yf, yunit = _unit_scale(y_raw, ya.unit, yq, ys.label.auto_prefix)
-    auto_axes = [(n, u) for n, q, unit, auto, u in ((spec["x"], xq, xa.unit, xs.label.auto_prefix, xunit),
-                                                   (spec["y"], yq, ya.unit, ys.label.auto_prefix, yunit))
+    xf, xunit = _unit_scale(x_raw, xa.unit, xq, style.lbd.labels.auto_prefix)
+    yf, yunit = _unit_scale(y_raw, ya.unit, yq, style.lbd.labels.auto_prefix)
+    auto_axes = [(n, u) for n, q, unit, auto, u in ((spec["x"], xq, xa.unit, style.lbd.labels.auto_prefix, xunit),
+                                                   (spec["y"], yq, ya.unit, style.lbd.labels.auto_prefix, yunit))
                  if _auto_prefix(q, unit, auto)]
     # With fixed limits, the colour bar keeps the value's own unit so the limits read as entered.
     if zspan is not None:
         span = np.asarray(zspan, dtype=float)
-    zf, zunit = _unit_scale(span, unit, q, ys.label.auto_prefix and q.vmin is None and q.vmax is None)
+    zf, zunit = _unit_scale(span, unit, q, style.lbd.labels.auto_prefix and q.vmin is None and q.vmax is None)
     if q.scale == "log":
         _check_log(np.asarray(span, dtype=float), f"the colour scale of {_label_of(d, name)}")
     x_scale = map_axis_scale(spec["x_scale"], x_raw, "x_scale", xa)
     y_scale = map_axis_scale(spec["y_scale"], y_raw, "y_scale", ya)
     return MapModel(
-        x=x_raw * xf, y=y_raw * yf, z=z * zf, xf=xf, yf=yf, zf=zf, norm=_norm(q, zf), cmap=q.cmap or a.image.cmap,
-        x_label=axis_label(spec.get("x_label") or xa.label, xunit, xs.label.unit_format),
-        y_label=axis_label(spec.get("y_label") or ya.label, yunit, ys.label.unit_format),
-        z_label=axis_label(spec.get("z_label") or label, zunit, ys.label.unit_format),
+        x=x_raw * xf, y=y_raw * yf, z=z * zf, xf=xf, yf=yf, zf=zf, norm=_norm(q, zf), cmap=q.cmap or style.rc("image.cmap"),
+        x_label=axis_label(spec.get("x_label") or xa.label, xunit, style.lbd.labels.unit_format),
+        y_label=axis_label(spec.get("y_label") or ya.label, yunit, style.lbd.labels.unit_format),
+        z_label=axis_label(spec.get("z_label") or label, zunit, style.lbd.labels.unit_format),
         x_scale=x_scale, y_scale=y_scale, auto_axes=auto_axes,
         x_ticks=_element_ticks(xa, xf), y_ticks=_element_ticks(ya, yf), z_ticks=_category_ticks(d, spec, zf),
         units={"x": xunit, "y": yunit, "color": zunit},
@@ -2598,14 +2598,14 @@ def check_export_size(width_in: float, height_in: float, dpi: float) -> None:
     if max(w, h) > EXPORT_MOST_SIDE or w * h > EXPORT_MOST_PIXELS:
         raise RenderError(f"this export would be {w:,} × {h:,} px ({w * h / 1e6:,.0f} Mpx) at {dpi:g} dpi, more than "
                           f"can be made (at most {EXPORT_MOST_SIDE:,} px a side and {EXPORT_MOST_PIXELS // 10**6} Mpx): "
-                          "make the figure smaller (figure.width_mm, figure.height_mm) or lower figure.dpi")
+                          "make the figure smaller (figure.figsize) or lower savefig.dpi")
 
 
 def figure_bytes(fig: Figure, style: Style, fmt: str, display: bool, metadata: Dict[str, Any]) -> bytes:
     """Save a figure built with build_figure. `display` lowers the raster dpi for on-screen SVG."""
     fmt = check_format(fmt)
     buf = io.BytesIO()
-    dpi = DISPLAY_RASTER_DPI if display and fmt == "svg" else style.figure.dpi
+    dpi = DISPLAY_RASTER_DPI if display and fmt == "svg" else style.dpi
     check_export_size(*fig.get_size_inches(), dpi)
     with ticks_as_on_screen(fig, fmt):
         if fmt == "jpg":          # JPEG has no room for matplotlib's metadata; high quality keeps text readable
@@ -2695,8 +2695,7 @@ def legend_box(fig, ax, style: Style) -> Optional[Dict[str, Any]]:
     bb = legend.get_window_extent()
     w, h = fig.bbox.width, fig.bbox.height
     # the corner once a position is set (an outside place's corner faces the plot)
-    placed = style.figure.axes.legend.model_copy(update={"anchor": (0.5, 0.5)})
-    loc = legend_place(placed, len(legend.texts))[1]["loc"]
+    loc = legend_corner(style)
     across = 0.0 if "left" in loc else 1.0 if "right" in loc else 0.5
     down = 0.0 if "upper" in loc else 1.0 if "lower" in loc else 0.5
     return {"box": [float(bb.x0 / w), float(1 - bb.y1 / h), float(bb.width / w), float(bb.height / h)],
