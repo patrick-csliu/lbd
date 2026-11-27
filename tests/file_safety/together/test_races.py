@@ -131,7 +131,7 @@ def test_a_scripts_save_after_a_save_view_keeps_both(tmp_path, viewer, lang):
     assert "f.lbd changed since it was loaded" in " ".join(said.split()), said      # the warning
     assert "Both are kept" in " ".join(said.split()), said
     viewers, scripts = lbd.load(p), lbd.load(folder / "f (2).lbd")
-    assert viewers.plot == {"kind": "curve"} and viewers.title == "prepared"
+    assert viewers.plot == {"lbd_view": 2, "kind": "curve"} and viewers.title == "prepared"   # stamped (spec §1.5)
     assert scripts.title == "saved by the script"
     assert list(viewers["y"].data) == list(scripts["y"].data) == Y
 
