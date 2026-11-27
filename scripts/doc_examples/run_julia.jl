@@ -21,7 +21,7 @@ const VALUES = """add_value!(d, "S21", s21, ["power", "freq"]); add_value!(d, "t
 
 blocks = JSON3.read(read(ARGS[1], String))
 cd(mktempdir())
-write("thesis.lbd.json", """{"lbd_style": 3, "name": "thesis", "figure": {"width_mm": 120}}""")   # a style file
+write("thesis.lbd.json", """{"lbd_style": 4, "name": "thesis", "rcparams": {"figure.figsize": [4.72, 3.54]}}""")   # a style file
 fails = 0
 for b in blocks
     code = String(b.code)

@@ -4,7 +4,7 @@ function run_matlab(jsonFile, langDir)
 addpath(langDir);
 blocks = jsondecode(fileread(jsonFile));
 work = tempname; mkdir(work); cd(work);
-fid = fopen("thesis.lbd.json", "w"); fprintf(fid, '%s', '{"lbd_style": 3, "name": "thesis", "figure": {"width_mm": 120}}'); fclose(fid);
+fid = fopen("thesis.lbd.json", "w"); fprintf(fid, '%s', '{"lbd_style": 4, "name": "thesis", "rcparams": {"figure.figsize": [4.72, 3.54]}}'); fclose(fid);
 fails = 0;
 for k = 1:numel(blocks)
     b = blocks(k);
