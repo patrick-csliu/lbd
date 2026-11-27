@@ -28,3 +28,24 @@ test("tabs with equal texts are told apart by their file names, then their folde
   assert.equal(t["D:/b/run.lbd"], "run.lbd · b");
   assert.equal(t["D:/c/run.lbd"], "run.lbd · c");
 });
+
+test("with Tab names: File name, tabs show file names, equal ones with their folders (28.27)", () => {
+  const tabs = [
+    { path: "D:/a/series 057.lbd", title: "Sweep" },
+    { path: "D:/a/series 207.lbd", title: "Sweep" },
+    { path: "D:/b/run.lbd", title: "First" },
+    { path: "D:/c/run.lbd", title: "Second" },
+    { path: "D:/c/notitle.lbd" },
+  ];
+  const t = tabTexts(tabs, "file_name");
+  assert.equal(t["D:/a/series 057.lbd"], "series 057.lbd");
+  assert.equal(t["D:/a/series 207.lbd"], "series 207.lbd");
+  assert.equal(t["D:/b/run.lbd"], "run.lbd · b");
+  assert.equal(t["D:/c/run.lbd"], "run.lbd · c");
+  assert.equal(t["D:/c/notitle.lbd"], "notitle.lbd");
+  // the default is the title, the file name for a file without one
+  const byTitle = tabTexts(tabs);
+  assert.equal(byTitle["D:/b/run.lbd"], "First");
+  assert.equal(byTitle["D:/c/notitle.lbd"], "notitle.lbd");
+  assert.deepEqual(byTitle, tabTexts(tabs, "title"));
+});

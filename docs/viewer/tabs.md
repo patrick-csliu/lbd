@@ -16,6 +16,12 @@ Each tab keeps its own settings while it is open. To act on several tabs, select
 (⌘+click on macOS) adds or removes a tab, Shift+click selects a range. (On a file in the Files
 sidebar, Ctrl+click opens it in a new browser tab instead.)
 
+A tab shows the file's title, and its file name when it has no title or when another open file has
+the same title; the tooltip has the rest. **⚙ Settings → Display → Tab names** switches every tab,
+on both pages and in every browser tab, to the file name instead
+([Settings](settings.md#file-tabs-tab-names)). When there are more tabs than fit, a thin scroll
+bar shows under them, and the mouse wheel over the tabs scrolls them sideways.
+
 ### The tab menu
 
 Right-click a tab (or the file's name above its plot):

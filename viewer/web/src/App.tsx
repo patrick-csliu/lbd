@@ -212,11 +212,13 @@ function Shell() {
   const figureStrip = useRef<HTMLDivElement>(null);
   const [libraryPath, setLibraryPath] = useState<string | null>(null);
   const [tabs, setTabs] = useState<Tab[]>([]);
-  // the tabs' texts: one name rule on every page, tabs of equal titles told apart (F-1212)
-  // (the Figure page's tabs keep the file name, its title in the tooltip)
+  // the tabs' texts: one rule for both pages, chosen in ⚙ Settings → Display (28.27): the title
+  // (tabs of equal titles told apart by their file names) or the file name; the other one is in
+  // the tooltip. Every browser tab follows the setting (it is the viewer's).
+  const tabNames = state?.display?.tab_names ?? "title";
   const figureTitles = useFileTitles(tabs.map((t) => t.path));
-  const exploreTabText = tabTexts(exploreTabs.map((t) => ({ path: t.path, title: exploreTitles[t.path] })));
-  const figureTabText = tabTexts(tabs.map((t) => ({ path: t.path })));
+  const exploreTabText = tabTexts(exploreTabs.map((t) => ({ path: t.path, title: exploreTitles[t.path] })), tabNames);
+  const figureTabText = tabTexts(tabs.map((t) => ({ path: t.path, title: figureTitles[t.path] })), tabNames);
   const [active, setActive] = useState<string | null>(null);
   const [styleRevision, setStyleRevision] = useState(0);
   const [tabMenu, setTabMenu] = useState<TabMenu | null>(null);
@@ -1317,6 +1319,7 @@ function Shell() {
               {exploreTabs.map((t) => (
                 <div
                   key={t.path}
+                  data-file={baseName(t.path)}
                   className={"tab" + (t.path === exploreActive ? " active" : "") + (t.pinned ? "" : " preview")}
                   title={`${exploreTitles[t.path] ? `${exploreTitles[t.path]}\n` : ""}${t.path}${t.pinned ? "" : "\nPreview: double-click to keep it open"}\nRight-click: close, open in Figure`}
                   onContextMenu={(e) => {
@@ -1385,6 +1388,7 @@ function Shell() {
                 return (
                   <div
                     key={t.path}
+                    data-file={baseName(t.path)}
                     className={
                       "tab" +
                       (t.path === active ? " active" : "") +

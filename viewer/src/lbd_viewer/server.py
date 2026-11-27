@@ -552,7 +552,7 @@ class SettingsBody(_Body):
     explore: Optional[Dict[str, Any]] = None  # {line_traces?} (config.EXPLORE_DEFAULTS)
     first_start_done: Optional[bool] = None   # the first start's questions answered (18.8)
     check_updates: Optional[bool] = None      # ask GitHub for a newer version at a real start (18.8)
-    display: Optional[Dict[str, Any]] = None  # {screens?: {key: physical px per mm, or null}} (config.DISPLAY_DEFAULTS)
+    display: Optional[Dict[str, Any]] = None  # {screens?: {key: physical px per mm, or null}, tab_names?} (config.DISPLAY_DEFAULTS)
 
 
 class SectionBody(_Body):

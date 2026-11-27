@@ -12,7 +12,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-from pageui import row, tab_names
+from pageui import row, tab, tab_names
 from random_walk import Walk, change_a_control, seeds, steps, write_files
 
 # serial, as the other tests of several pages (test_pages_robust_e2e.py): their short page
@@ -52,7 +52,7 @@ def move_a_tab(walk):
     if not names:
         return None
     name = walk.pick(names)
-    page.locator(".tab").filter(has=page.locator(".tab-label", has_text=re.compile(rf"{re.escape(name)}$"))).click(button="right")
+    tab(page, name).click(button="right")
     entries = [e for e in page.locator(".context-menu").get_by_role("menuitem", name=re.compile(r"^Move to Page")).all() if e.is_enabled()]
     entry = walk.pick(entries)
     if entry is None:
@@ -69,7 +69,7 @@ def close_a_tab(walk):
     if not names:
         return None
     name = walk.pick(names)
-    page.locator(".tab").filter(has=page.locator(".tab-label", has_text=re.compile(rf"{re.escape(name)}$"))).click(button="right")
+    tab(page, name).click(button="right")
     page.locator(".context-menu").get_by_role("menuitem", name=re.compile(r"^Close$")).click()
     return f"Page {number(page)}: close {name}"
 

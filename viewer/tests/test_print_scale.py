@@ -11,7 +11,7 @@ from lbd_viewer.config import ConfigError
 
 
 def test_calibrations_are_kept_per_screen_and_merged(cfg):
-    assert cfg.settings()["display"] == {"screens": {}}
+    assert cfg.settings()["display"] == {"screens": {}, "tab_names": "title"}
     cfg.set_display({"screens": {"1920x1080": 4.2}})
     cfg.set_display({"screens": {"2560x1440": 6.0}})           # another screen: both kept
     assert cfg.settings()["display"]["screens"] == {"1920x1080": 4.2, "2560x1440": 6.0}
@@ -67,10 +67,47 @@ def test_a_broken_display_setting_in_the_file_says_where(cfg):
 
 def test_settings_over_http(client):
     s = client.put("/api/settings", json={"display": {"screens": {"1920x1080": 4.5}}})
-    assert s.status_code == 200 and s.json()["display"] == {"screens": {"1920x1080": 4.5}}
-    assert client.get("/api/state").json()["defaults"]["display"] == {"display.screens": {}}
+    assert s.status_code == 200 and s.json()["display"] == {"screens": {"1920x1080": 4.5}, "tab_names": "title"}
+    assert client.get("/api/state").json()["defaults"]["display"] == {"display.screens": {}, "display.tab_names": "title"}
     bad = client.put("/api/settings", json={"display": {"screens": {"1920x1080": 0}}})
     assert bad.status_code == 400 and "pixels per mm" in bad.json()["detail"]
+
+
+# ---- the file tabs' names (28.27), also a display setting
+
+def test_tab_names_are_titles_by_default_and_kept_beside_the_calibrations(cfg):
+    assert cfg.settings()["display"]["tab_names"] == "title"
+    cfg.set_display({"screens": {"1920x1080": 4.2}})
+    cfg.set_display({"tab_names": "file_name"})
+    assert cfg.settings()["display"] == {"screens": {"1920x1080": 4.2}, "tab_names": "file_name"}
+    cfg.set_display({"screens": {"2560x1440": 6.0}})                  # a calibration keeps the choice
+    assert cfg.settings()["display"]["tab_names"] == "file_name"
+    cfg.reset_section("display")
+    assert cfg.settings()["display"] == {"screens": {}, "tab_names": "title"}
+
+
+@pytest.mark.parametrize("value", ["path", "", None, 1, ["title"]])
+def test_other_tab_names_are_refused(cfg, value):
+    with pytest.raises(ConfigError, match="tab_names.*title, file_name"):
+        cfg.set_display({"tab_names": value})
+    assert cfg.settings()["display"]["tab_names"] == "title"
+
+
+def test_a_settings_file_from_before_tab_names_reads_as_titles(cfg):
+    cfg.settings_path.parent.mkdir(parents=True, exist_ok=True)
+    cfg.settings_path.write_text('{"display": {"screens": {"1920x1080": 4.0}}}', encoding="utf-8")
+    assert cfg.settings()["display"] == {"screens": {"1920x1080": 4.0}, "tab_names": "title"}
+    cfg.settings_path.write_text('{"display": {"screens": {}, "tab_names": "name"}}', encoding="utf-8")
+    with pytest.raises(ConfigError, match="settings.json.*tab_names.*fix or delete"):
+        cfg.settings()
+
+
+def test_tab_names_over_http(client):
+    r = client.put("/api/settings", json={"display": {"tab_names": "file_name"}})
+    assert r.status_code == 200 and r.json()["display"]["tab_names"] == "file_name"
+    assert client.get("/api/state").json()["display"]["tab_names"] == "file_name"
+    bad = client.put("/api/settings", json={"display": {"tab_names": "path"}})
+    assert bad.status_code == 400 and "tab_names" in bad.json()["detail"]
 
 
 def test_the_screen_answers_a_size_or_null(client):

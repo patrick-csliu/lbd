@@ -62,6 +62,12 @@ either. Calibrating the screen replaces it.
   that zoom (steadily, not changing with later zooms) until you calibrate the screen, or set the
   browser's zoom to 100 % and press **Reset**.
 
+### File tabs: Tab names
+
+| Setting | What it does |
+|---|---|
+| **Tab names** | What the file tabs of Explore and the Figure page show. *Title* (the default): the file's title, with the file name in the tab's tooltip; two open files with the same title show their file names beside it. *File name*: the file name, with the title in the tooltip. A file without a title shows its file name either way. Every open browser tab follows at once. |
+
 ## Library
 
 | Setting | What it does |

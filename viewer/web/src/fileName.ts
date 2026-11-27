@@ -35,10 +35,14 @@ function folderName(path: string): string {
   return parts.length > 1 ? parts[parts.length - 2] : "";
 }
 
-/** Each tab's text: the file's main name; tabs whose texts are equal get their file name beside
- *  it ("Power sweep · series 057.lbd"), or, with the same file name too, their folder. */
-export function tabTexts(tabs: { path: string; title?: string | null }[]): Record<string, string> {
-  const main = tabs.map((t) => mainName(t.title, t.path));
+/** What the file tabs show (⚙ Settings → Display, "Tab names", 28.27; config.TAB_NAMES). */
+export type TabNames = "title" | "file_name";
+
+/** Each tab's text. "title" (the default): the file's main name; tabs whose texts are equal get
+ *  their file name beside it ("Sweep · series 057.lbd"), or, with the same file name too, their
+ *  folder. "file_name": the file name; equal ones get their folder beside it. */
+export function tabTexts(tabs: { path: string; title?: string | null }[], names: TabNames = "title"): Record<string, string> {
+  const main = tabs.map((t) => (names === "file_name" ? nameOf(t.path) : mainName(t.title, t.path)));
   const out: Record<string, string> = {};
   tabs.forEach((t, i) => {
     let text = main[i];

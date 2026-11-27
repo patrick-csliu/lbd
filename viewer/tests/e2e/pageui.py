@@ -36,12 +36,15 @@ def row(page: Page, name: str):
 
 
 def tab(page: Page, name: str):
-    """The tab of a file (its label may start with a lock sign while it is being moved)."""
-    return page.locator(".tab").filter(has=page.locator(".tab-label", has_text=re.compile(rf"{re.escape(name)}$")))
+    """The tab of a file, by its file name or the end of its text (a tab shows the file's title by
+    default, 28.27; its text may start with a lock sign while it is being moved)."""
+    by_text = page.locator(".tab").filter(has=page.locator(".tab-label", has_text=re.compile(rf"{re.escape(name)}$")))
+    return page.locator(f'.tab[data-file="{name}"]').or_(by_text)
 
 
 def tab_names(page: Page) -> list:
-    return [t.removeprefix("⇢ ").removeprefix("🔒 ") for t in page.locator(".tab-label").all_inner_texts()]
+    """The file names of the open tabs, in their order (whatever the tabs show: 28.27)."""
+    return [t.get_attribute("data-file") for t in page.locator(".tab").all()]
 
 
 def open_file(page: Page, name: str):

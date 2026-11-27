@@ -9,13 +9,35 @@
 import { useEffect, useState } from "react";
 import { api, AppState, ScreenSize } from "./api";
 import { APPROX_PX_PER_MM, calibration, CARD_MM, currentScreenKey, physicalPxPerMm, printLabel, usePrintScale, validPhysical } from "./printScale";
-import { Setting, SettingsGroup } from "./settingsUi";
+import type { TabNames } from "./fileName";
+import { Segmented, Setting, SettingsGroup } from "./settingsUi";
 import { useToast } from "./toast";
 
 /** The bar's lengths the slider allows, in CSS px. */
 const BAR_MIN = 120, BAR_MAX = 640;
 
-export function DisplaySettings({ onSettings }: { onSettings: (s: AppState) => void }) {
+/** "Tab names" (28.27): what the Explore and Figure pages' file tabs show, for every browser tab. */
+function TabNamesSetting({ value, onSettings }: { value: TabNames; onSettings: (s: AppState) => void }) {
+  const toast = useToast();
+  const choose = async (names: TabNames) => {
+    try {
+      onSettings(await api.setDisplay({ tab_names: names }));
+    } catch (e) {
+      toast((e as Error).message, "error");
+    }
+  };
+  return (
+    <Setting
+      id="display.tab_names"
+      name="Tab names"
+      help="What the file tabs of Explore and the Figure page show; the other name is in the tab's tooltip. A file without a title shows its file name, and two open files with the same title show their file names too."
+    >
+      <Segmented<TabNames> name="tab-names" label="Tab names" value={value} onChange={choose} options={[["title", "Title"], ["file_name", "File name"]]} />
+    </Setting>
+  );
+}
+
+export function DisplaySettings({ tabNames, onSettings }: { tabNames: TabNames; onSettings: (s: AppState) => void }) {
   const toast = useToast();
   const scale = usePrintScale();
   const [system, setSystem] = useState<ScreenSize | null | undefined>(undefined); // undefined: still asking
@@ -141,6 +163,9 @@ export function DisplaySettings({ onSettings }: { onSettings: (s: AppState) => v
             </button>
           </div>
         </div>
+      </SettingsGroup>
+      <SettingsGroup title="File tabs">
+        <TabNamesSetting value={tabNames} onSettings={onSettings} />
       </SettingsGroup>
     </>
   );

@@ -103,7 +103,10 @@ UPDATES_DEFAULTS: Dict[str, Any] = {"last_check": None, "latest": None, "url": N
 # here, not in a browser, so every browser on this computer shares it. A screen seen without a
 # calibration gets an automatic one marked "approximate": 96 dpi at the pixel ratio of that moment
 # (28.19), so the browser's zoom and the display scaling cancel out there too.
-DISPLAY_DEFAULTS: Dict[str, Any] = {"screens": {}}
+# `tab_names` (28.27): what the Explore and Figure pages' file tabs show, the file's title (the
+# file name when it has none, or beside it when two open files have the same title) or its file name.
+TAB_NAMES = ("title", "file_name")
+DISPLAY_DEFAULTS: Dict[str, Any] = {"screens": {}, "tab_names": "title"}
 SCREEN_KEY = re.compile(r"^\d{1,6}x\d{1,6}$")
 PHYSICAL_PX_PER_MM = (0.5, 100.0)            # from a projector to a dense phone (printScale.ts the same)
 # The sections of the Settings dialog (SettingsDialog.tsx) and the settings in each, as
@@ -116,7 +119,7 @@ SETTINGS_SECTIONS: Dict[str, List[str]] = {
     "memory": [f"memory.{k}" for k in MEMORY_DEFAULTS],
     "measurements": [f"measurements.{k}" for k in MEASUREMENTS_DEFAULTS],
     "explore": [f"explore.{k}" for k in EXPLORE_DEFAULTS],
-    "display": ["display.screens"],
+    "display": ["display.screens", "display.tab_names"],
 }
 
 
@@ -176,7 +179,8 @@ class Config:
                     "theme": "system", "library": dict(LIBRARY_DEFAULTS), "memory": dict(MEMORY_DEFAULTS),
                     "measurements": dict(MEASUREMENTS_DEFAULTS), "explore": dict(EXPLORE_DEFAULTS),
                     "last_version": None, "updates": dict(UPDATES_DEFAULTS),
-                    "first_start_done": False, "check_updates": None, "display": {"screens": {}}}
+                    "first_start_done": False, "check_updates": None,
+                    "display": {"screens": {}, "tab_names": DISPLAY_DEFAULTS["tab_names"]}}
         if not isinstance(data, dict):
             raise ConfigError(f"{self.settings_path} must contain a JSON object; fix or delete the file")
         roots = data.get("roots", [])
@@ -230,7 +234,7 @@ class Config:
         except ConfigError as e:
             raise ConfigError(f"{self.settings_path}: {e}; fix or delete the file") from None
         try:
-            display = _check_display({"screens": {}, **section("display")})
+            display = _check_display({"screens": {}, "tab_names": DISPLAY_DEFAULTS["tab_names"], **section("display")})
         except ConfigError as e:
             raise ConfigError(f"{self.settings_path}: {e}; fix or delete the file") from None
         # The first start's questions (18.8): asked until answered. Settings from before them with
@@ -405,7 +409,7 @@ class Config:
     def set_display(self, changes: Dict[str, Any]) -> Dict[str, Any]:
         """Change the screens' calibrations for "100% (print size)": `{"screens": {key: physical px
         per mm, or None to forget that screen}}`, merged into those kept (other screens stay);
-        returns them all."""
+        and/or `{"tab_names": one of TAB_NAMES}`; returns the display settings."""
         unknown = sorted(set(changes) - set(DISPLAY_DEFAULTS))
         if unknown:
             raise ConfigError(f"unknown display setting(s) {unknown}; known: {sorted(DISPLAY_DEFAULTS)}")
@@ -420,7 +424,7 @@ class Config:
                     screens.pop(key, None)
                 else:
                     screens[key] = value
-            s["display"] = _check_display({"screens": screens})
+            s["display"] = _check_display({**s["display"], **changes, "screens": screens})
             self._save_settings(s)
             return s["display"]
 
@@ -671,7 +675,10 @@ def _check_display(d: Dict[str, Any]) -> Dict[str, Any]:
             out[key] = float(value)
         else:
             out[key] = {"px_per_mm": float(value), "physical": physical, **({"approximate": True} if approximate else {})}
-    return {"screens": out}
+    tab_names = d.get("tab_names", DISPLAY_DEFAULTS["tab_names"])
+    if tab_names not in TAB_NAMES:
+        raise ConfigError(f"display setting 'tab_names' must be one of {', '.join(TAB_NAMES)}, not {tab_names!r}")
+    return {"screens": out, "tab_names": tab_names}
 
 
 def _check_measurements(m: Dict[str, Any]) -> Dict[str, Any]:

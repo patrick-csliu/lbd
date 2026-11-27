@@ -39,6 +39,7 @@ export const SECTIONS: { id: SettingsSection; title: string; settings: { id: str
     title: "Display",
     settings: [
       { id: "display.calibration", name: "Print size on this screen", words: "100% real size calibrate calibration approximate ruler card mm zoom scale dpi screen monitor" },
+      { id: "display.tab_names", name: "Tab names", words: "tab tabs name names title file name explore figure open files" },
     ],
   },
   {
@@ -366,7 +367,7 @@ export function SettingsDialog({
               </SettingsGroup>
             </>
           )}
-          {section === "display" && <DisplaySettings onSettings={onSettings} />}
+          {section === "display" && <DisplaySettings tabNames={state.display?.tab_names ?? "title"} onSettings={onSettings} />}
           {section === "sidebar" && <SidebarScopeSettings state={state} onSettings={onSettings} />}
           {section === "explore" && <ExploreSettings settings={state.explore} onSettings={onSettings} />}
           {section === "memory" && <MemorySettings settings={state.memory} onSettings={onSettings} />}

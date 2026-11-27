@@ -1,6 +1,7 @@
 // Typed client for the viewer's HTTP API (python/src/lbd/viewer/server.py).
 
 import type { View, ViewSettings } from "./ExploreView";
+import type { TabNames } from "./fileName";
 
 export interface AppState {
   version: string;
@@ -43,6 +44,8 @@ export interface AppState {
  * with the physical screen size it was made on (plan 23), or a plain number from before. */
 export interface DisplaySettings {
   screens: Record<string, ScreenCalibration>;
+  /** what the Explore and Figure pages' file tabs show (plan 28.27; fileName.ts tabTexts) */
+  tab_names: TabNames;
 }
 
 /** A screen's physical pixels per mm and its physical size; `approximate`: the automatic 96 dpi kept
@@ -1622,8 +1625,9 @@ export const api = {
   repairFile: (path: string) => call<{ path: string }>("POST", "/api/file/repair", { path }),
   live: (path: string, value?: string) => call<LiveStatus>("GET", "/api/live", undefined, value ? { path, value } : { path }),
   setMeasurements: (changes: Partial<MeasurementSettings>) => call<AppState>("PUT", "/api/settings", { measurements: changes }),
-  /** Calibrations of screens: {key: physical px per mm}, or null to forget that screen (others stay). */
-  setDisplay: (changes: { screens: Record<string, ScreenCalibration | null> }) => call<AppState>("PUT", "/api/settings", { display: changes }),
+  /** Calibrations of screens: {key: physical px per mm}, or null to forget that screen (others stay);
+   *  and/or what the file tabs show. */
+  setDisplay: (changes: { screens?: Record<string, ScreenCalibration | null>; tab_names?: TabNames }) => call<AppState>("PUT", "/api/settings", { display: changes }),
   screen: () => call<ScreenSize | null>("GET", "/api/screen"),
 
   /** Export a figure with the system's "Save as" dialog (data file's folder, name filled in).

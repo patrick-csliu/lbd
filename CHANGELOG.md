@@ -108,6 +108,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   page's Real size behave as "100% (print size)" does, only less accurately. A calibration
   replaces it; Settings → Display says *Not calibrated: about 96 dpi*, and its **Reset** keeps it
   again at the zoom of that moment.
+- **One name for a file on both pages' tabs: a setting, Title by default.** The Figure page's tabs
+  showed file names and Explore's titles; now both follow **⚙ Settings → Display → Tab names**:
+  *Title* (the file name in the tooltip, and beside the title when two open files have the same
+  one) or *File name* (the title in the tooltip). A file without a title shows its file name.
 
 **Mock data** (plan 27)
 
