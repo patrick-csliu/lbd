@@ -18,7 +18,7 @@ def ramp(data_dir):
 
 def test_the_render_names_the_preset_version_it_drew_with(client, cfg, data_dir):
     p = ramp(data_dir)
-    cfg.store.save("lab", {"figure": {"width_mm": 80}})
+    cfg.store.save("lab", {"rcparams": {"savefig.dpi": 80}})
     r = client.post("/api/render", json={"path": str(p), "spec": {}, "preset": "lab", "whole": True})
     r.raise_for_status()
     assert r.json()["preset_version"] == cfg.store.version("lab")
@@ -26,9 +26,9 @@ def test_the_render_names_the_preset_version_it_drew_with(client, cfg, data_dir)
 
 def test_save_view_with_an_old_preset_version_is_refused(client, cfg, data_dir):
     p = ramp(data_dir)
-    cfg.store.save("lab", {"figure": {"width_mm": 80}})
+    cfg.store.save("lab", {"rcparams": {"savefig.dpi": 80}})
     drawn = client.post("/api/render", json={"path": str(p), "spec": {}, "preset": "lab", "whole": True}).json()
-    cfg.store.save("lab", {"figure": {"width_mm": 123}})                 # another page saved it
+    cfg.store.save("lab", {"rcparams": {"savefig.dpi": 123}})                 # another page saved it
     before = p.read_bytes()
     r = client.put("/api/file/plot", json={"path": str(p), "spec": {"kind": "curve"}, "style_name": "lab",
                                            "style_from": "computer", "preset_version": drawn["preset_version"]})
@@ -37,4 +37,4 @@ def test_save_view_with_an_old_preset_version_is_refused(client, cfg, data_dir):
     again = client.put("/api/file/plot", json={"path": str(p), "spec": {"kind": "curve"}, "style_name": "lab",
                                                "style_from": "computer", "preset_version": cfg.store.version("lab")})
     assert again.status_code == 200, again.json()
-    assert lbd.info(p).style_base["figure"]["width_mm"] == 123
+    assert lbd.info(p).style_base["rcparams"]["savefig.dpi"] == 123

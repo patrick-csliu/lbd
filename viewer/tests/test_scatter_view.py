@@ -291,7 +291,7 @@ def test_a_big_file_is_counted_by_parts(tight):
     spec = rnd.resolve_spec(d, TIGHT, warn_unused=False)
     m = sc.prepare_scatter(d, spec, s.style)
     w, h = meta["plot"][2:]
-    pic = sc.density_image(m, sc.density(m, tuple(meta["xlim"]), tuple(meta["ylim"]), w, h, ("linear", "linear"), s.style.figure.axes.colors))
+    pic = sc.density_image(m, sc.density(m, tuple(meta["xlim"]), tuple(meta["ylim"]), w, h, ("linear", "linear"), s.style.colors))
     assert np.array_equal(np.asarray(s.view.image.get_array()), pic)
 
 

@@ -19,20 +19,20 @@ def wait_listed(client, name, n):
 
 
 def test_files_saved_with_a_preset_and_updating_them(client, data_dir):
-    client.put("/api/styles/talk", json={"preset": {"figure": {"width_mm": 160}}}).raise_for_status()
+    client.put("/api/styles/talk", json={"preset": {"rcparams": {"savefig.dpi": 160}}}).raise_for_status()
     a, b = data_dir / "curve.lbd", data_dir / "sub" / "sweep.lbd"
     saved_with(client, a, "talk")
     saved_with(client, b, "talk")
     files = wait_listed(client, "talk", 2)
     assert {f["name"] for f in files} == {"curve.lbd", "sweep.lbd"}
     before = lbd.load(a)
-    client.put("/api/styles/talk", json={"preset": {"figure": {"width_mm": 120}}}).raise_for_status()
+    client.put("/api/styles/talk", json={"preset": {"rcparams": {"savefig.dpi": 120}}}).raise_for_status()
     r = client.post("/api/styles/talk/files", json={"paths": [str(a)]}).json()
     assert len(r["updated"]) == 1 and r["skipped"] == []
     after = lbd.load(a)
-    assert after.style_base["figure"]["width_mm"] == 120
+    assert after.style_base["rcparams"]["savefig.dpi"] == 120
     assert after.plot == before.plot and after.style == before.style
-    assert lbd.load(b).style_base["figure"]["width_mm"] == 160          # not chosen: as it was
+    assert lbd.load(b).style_base["rcparams"]["savefig.dpi"] == 160          # not chosen: as it was
 
 
 def test_a_file_whose_calls_the_new_prefix_would_move_is_skipped_with_why(client, data_dir):

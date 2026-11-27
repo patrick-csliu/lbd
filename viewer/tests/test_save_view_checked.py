@@ -23,7 +23,7 @@ def test_a_style_the_figure_refuses_is_not_saved(client, data_dir):
     p = two_values(data_dir)
     before = p.read_bytes()
     r = client.put("/api/file/plot", json={"path": str(p), "spec": {"kind": "curve", "values": ["a"]},
-                                           "style": {"figure": {"dpi": 20}}})
+                                           "style": {"rcparams": {"savefig.dpi": 20}}})
     assert r.status_code == 400 and "dpi" in r.json()["detail"]
     assert p.read_bytes() == before
 

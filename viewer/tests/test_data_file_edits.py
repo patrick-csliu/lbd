@@ -138,7 +138,7 @@ def test_save_view_and_update_to_the_preset_pass_the_version_they_checked(client
     client.put("/api/file/plot", json={"path": str(p), "spec": {"kind": "curve"}, "style_name": "talk",
                                        "if_version": shown}).raise_for_status()
     assert expected == [shown]
-    client.put("/api/styles/talk", json={"preset": {"figure": {"width_mm": 120}}}).raise_for_status()
+    client.put("/api/styles/talk", json={"preset": {"rcparams": {"savefig.dpi": 120}}}).raise_for_status()
     before = file_version(p)
     r = client.post("/api/styles/talk/files", json={"paths": [str(p)]}).json()
     assert r["updated"] == [str(p)]

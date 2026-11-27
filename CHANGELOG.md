@@ -120,6 +120,41 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   *Title* (the file name in the tooltip, and beside the title when two open files have the same
   one) or *File name* (the title in the tooltip). A file without a title shows its file name.
 
+**Settings: matplotlib's own** (plan 28a)
+
+- **A style holds matplotlib's own settings (style version 4).** A setting matplotlib has is
+  stored as matplotlib's, by its name and in its value: `rcparams` (`"font.size": 9`,
+  `"figure.figsize": [3.35, 2.52]`, `"xtick.direction": "in"` …, nearly every rcParam works), and
+  `kwargs`, the arguments of the calls LBD makes (`kwargs.scatter.s`, `kwargs.colorbar.pad`,
+  `kwargs.legend.ncols`, `kwargs.view_init.elev` …). LBD's own choices are in `lbd` (when the
+  legend shows, the unit format, automatic prefixes, whether there is a colour bar, bar groups, the
+  colour maps LBD picks from the data); `quantities` are as before. The built-in style is the same
+  journal figure as before, written this way.
+- **Styles, presets and saved styles of an older LBD are not read.** A style without
+  `"lbd_style": 4` (`figure.width_mm` …) is refused with a message saying it was made by an older
+  LBD; nothing is converted. A preset file of an older LBD is listed apart (`PresetStore.older_names()`),
+  a file's saved style or own style changes of an older LBD are left out with a warning (the preset
+  named by the file draws). Make such styles again. Every style a program sets (`d.style`,
+  `d.style_base`, `lbd.set_plot`, presets, style files) is stamped `"lbd_style": 4`.
+- **Every rcParam is classified, with upper bounds.** A style may set it, or it is refused with its
+  reason (settings that could run programs or name files, the program's own settings, global or
+  computer-dependent ones, the layout and export LBD controls), or LBD sets it for every figure.
+  Font sizes 3–60 pt, the figure 10–1000 mm a side, 50–2400 dpi, at most 10 minor ticks between
+  major ones, dash lengths and counts are bounded. `axes.prop_cycle` is read by LBD before
+  matplotlib (only `cycler(...)` / `concat(...)` of written-out lists, at most 100 entries): a text
+  such as `cycler('color', ['k']) * 100000000` no longer stops the viewer.
+- **Figures draw from matplotlib's own defaults.** A `matplotlibrc` on the computer or a
+  `plt.style.use` earlier in the session no longer changes `lp.plot`, `lp.use` or an export.
+- **The legend beside the plot is matplotlib's figure legend:** `kwargs.legend.loc` is
+  `"outside right upper"` or `"outside upper center"`; a place inside the plot is the rcParam
+  `legend.loc`; a position is `kwargs.legend.bbox_to_anchor` with `legend.borderaxespad` 0.
+- **`.mplstyle` both ways:** `Style.to_mplstyle()` writes the `rcparams`; `lbd.plot.style.from_mplstyle`
+  reads a file's settings into a style, listing the lines it can't use.
+- **Python:** `lp.subplots(figsize=(w, h))` in inches, as matplotlib (no more `width_mm` /
+  `height_mm`); `lp.prefix` and `lp.axis_label` have no `axis=` (one setting for both axes);
+  `lp.apply` sets an existing figure's look from the style's rcParams; `Style.rc(key)`,
+  `Style.kw(call)`, `Style.colors`, `Style.size_mm`; `lp.OlderStyleError`.
+
 **Mock data** (plan 27)
 
 - **Mock data: `Broken/format/` and `Broken/saved-views/`.** `make_mock_data.py` now writes every

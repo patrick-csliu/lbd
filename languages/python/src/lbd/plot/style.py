@@ -807,7 +807,7 @@ class Style(_Model):
     def size_mm(self) -> Tuple[float, float]:
         """The figure's size in mm (from `figure.figsize`)."""
         w, h = self.figsize
-        return w * 25.4, h * 25.4
+        return round(w * 25.4, 9), round(h * 25.4, 9)      # 85 mm, not 84.99999999999999
 
     @property
     def dpi(self) -> float:
