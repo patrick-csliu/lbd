@@ -9,6 +9,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 **What the user found** (plan 28)
 
+- **Security: a style can no longer run a function when Python draws.** matplotlib's `figure.hooks`
+  names functions pyplot calls when a figure is made, and `lp.plot` makes its figures with pyplot, so a
+  data file's own style, a preset or a style file could run any importable function on the reader's
+  computer. It is refused when set and dropped with a warning when read, as LBD's other settings that
+  could run programs.
 - **Library: every chosen column is always shown.** Changing a column's width no longer hides
   other columns (the "+N" at the end of the titles is gone): dragging the line at a title's right
   edge moves the border with the next column, the columns share the list's width (a narrower window

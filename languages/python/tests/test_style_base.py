@@ -42,6 +42,22 @@ def width(fig):
     return round(fig.get_size_inches()[0] * 25.4)
 
 
+def test_a_files_style_never_runs_a_figure_hook(tmp_path, capsys):
+    """Plan 28 item 11: `figure.hooks` names functions pyplot calls when lp.plot makes its figure.
+    A data file's own style with one is drawn without it, with a warning; nothing is called."""
+    import h5py
+    import json
+
+    p = tmp_path / "ramp.lbd"
+    data().save(p)
+    with h5py.File(p, "a") as f:
+        f["plot"].attrs["style"] = json.dumps({"rcparams": {"figure.hooks": ["builtins:print"]}})
+    with pytest.warns(StyleWarning, match="figure.hooks"):
+        fig = lp.plot(p)
+    assert "Figure" not in capsys.readouterr().out             # print(fig) was not called
+    assert fig is not None
+
+
 def test_set_style_stores_the_name_and_the_complete_style(tmp_path):
     p = saved(tmp_path)
     d = lbd.load(p)

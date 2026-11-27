@@ -710,8 +710,11 @@ def _submodel(annotation: Any) -> Tuple[Optional[type], bool]:
 # let a file run programs or change files (LaTeX, backends, saving) are refused anyway.
 RCPARAM_GROUPS = ("font.", "lines.", "axes.", "xtick.", "ytick.", "legend.", "grid.", "patch.", "hatch.",
                   "image.", "markers.", "errorbar.", "boxplot.", "contour.", "scatter.", "mathtext.", "figure.")
+# figure.hooks names functions pyplot calls when a figure is made (lp.plot makes its figures with
+# pyplot): from a data file's style, any importable function would run on the reader's computer
 RCPARAM_REFUSED = ("text.usetex", "text.latex.preamble", "pgf.", "backend", "savefig.", "svg.", "pdf.", "ps.",
-                   "animation.", "figure.figsize", "figure.dpi", "interactive", "keymap.", "webagg.", "tk.", "macosx.")
+                   "animation.", "figure.figsize", "figure.dpi", "figure.hooks", "interactive", "keymap.",
+                   "webagg.", "tk.", "macosx.")
 # matplotlib settings LBD's drawing code sets itself (not from to_rcparams): an rcparam can't change them
 RCPARAM_SET_BY_DRAWING = ("xtick.color", "ytick.color", "xtick.labelcolor", "ytick.labelcolor",
                           "figure.constrained_layout.use", "axes.unicode_minus", "mathtext.fontset",

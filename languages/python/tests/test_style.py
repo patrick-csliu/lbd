@@ -262,6 +262,7 @@ def test_rcparams_reach_matplotlib_after_lbds_own_settings():
     ({"xtick.major.padd": 2}, "did you mean 'xtick.major.pad'"),
     ({"text.usetex": True}, "could run programs"),
     ({"savefig.directory": "/tmp"}, "could run programs"),
+    ({"figure.hooks": ["builtins:print"]}, "could run programs"),
     ({"font.size": 9}, "'font.size' is LBD's style setting figure.font.size_pt: change it there"),
     ({"xtick.major.size": 9}, "is LBD's style setting figure.axes.axis.ticks.length_pt"),
     ({"xtick.color": "red"}, "LBD sets 'xtick.color' itself"),
