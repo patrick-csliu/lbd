@@ -43,6 +43,7 @@ from matplotlib.figure import Figure
 import lbd
 from lbd.plot import render as rnd
 from lbd.plot import scatter as scatter_mod
+from lbd.plot import ticks as lbd_ticks
 from lbd.plot.reduce import (STATS, CurvePyramid, MapPyramid, ReduceError, cell_edges, curve_minmax, grown, in_view,
                               occupied_points, thin_in_order)
 from lbd.plot.style import Style
@@ -1753,6 +1754,9 @@ class ExploreSession:
             pxe, pye = self._pixel_edges(dw, dh)
             note, reduced = self.view.picture(pxe, pye, stat, draft, dw, dh)
             t2 = time.perf_counter()
+            # LBD's ticks (plan 28 item 16): again here, since a new scale or colour norm puts
+            # matplotlib's own back
+            lbd_ticks.use_lbd_ticks(self.fig.axes)
             self.fig.canvas.draw()                    # (the layout never changes here: 16.37)
             rgba = np.asarray(self.fig.canvas.buffer_rgba())
             t3 = time.perf_counter()

@@ -251,6 +251,22 @@ def test_colour_map_scales_and_limits(client, big_map):
         assert r.status_code == 400 and match in r.json()["detail"], (bad, r.json())
 
 
+def test_log_x_over_less_than_a_decade_has_plain_ticks(client, data_dir):
+    """Plan 28 item 16, in Explore: Log x over 6.99–7.01 GHz gives plain numbers, no "× 10⁰"."""
+    d = lbd.Dataset(title="narrow")
+    d.add_axis("p", np.linspace(-30, 0, 5), unit="dBm")
+    d.add_axis("freq", np.linspace(6.99e9, 7.01e9, 41), unit="Hz", label="Frequency")
+    d.add_value("S", np.random.default_rng(1).random((5, 41)), axes=["p", "freq"])
+    d.save(data_dir / "narrow.lbd")
+    o = open_view(client, data_dir / "narrow.lbd", spec={"kind": "heatmap", "values": ["S"], "x": "freq", "y": "p"})
+    render(client, o["session"], settings={"xscale": "log"})
+    sess = client.app.state.lbd.explore.get(o["session"])
+    lo, hi = sorted(sess.ax.get_xlim())
+    labels = [t.label1.get_text() for t in sess.ax.xaxis.get_major_ticks() if lo <= t.get_loc() <= hi]
+    minor = [t.label1.get_text() for t in sess.ax.xaxis.get_minor_ticks() if t.label1.get_text()]
+    assert len(labels) >= 2 and not any("^" in s or "times" in s for s in labels) and minor == []
+
+
 def test_many_curves_are_one_picture_with_one_axis(client, data_dir):
     """Above 30 curves on screen they are drawn as one picture (fast); there is no colour bar for
     the traces in Explore, so the plot has a single vertical axis."""

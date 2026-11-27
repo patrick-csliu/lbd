@@ -9,6 +9,13 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 **What the user found** (plan 28)
 
+- **A log axis over less than a decade gets plain numbers.** A log axis with no power of ten in
+  view (e.g. 6.99–7.01 GHz) was labelled "6.99 × 10⁰ 6.9925 × 10⁰ …", written over each other; it
+  is now labelled as a linear axis would be, a few plain numbers ("6.99 7.00 7.01") with plain minor
+  ticks between them, and the scale stays log. With a power of ten in view, the log ticks are as
+  before. Also, where LBD chose the ticks, labels that would run into each other (long numbers on a
+  narrow figure) are thinned to fewer ticks until they don't; typed ticks are never changed. In
+  figures, Explore and exports alike.
 - **Library: choose several folders, dates and labels, with Ctrl and Shift.** Every filter list
   (Folders, Dates, Project, Users, Tags) takes the same keys as the list of files: a click chooses
   one entry, Ctrl+click (⌘ on macOS) adds one or takes it away, Shift+click chooses the range from

@@ -34,7 +34,7 @@ import lbd
 from lbd.io import PLOT_SPEC_KEYS, _warn
 from lbd.io import _flat_view as flat   # drawing sees one axis per dimension (a data point's too)
 
-from . import kinds
+from . import kinds, ticks
 from .style import QuantityStyle, Style
 from .units import AUTO_UNITS, PREFIXES, UnitWarning, axis_label, mathsafe, prefix_scale
 
@@ -1920,7 +1920,10 @@ def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
     calls = [{**c, "_index": i} for i, c in enumerate(spec.get("annotations") or [])]
     if saved_view is not None:
         calls = _calls_for_shown_units(d, spec, calls, model, style, saved_view)
+    before = list(fig.axes)
     drawn = kind.draw(fig, ax, model, d, {**spec, "annotations": []}, style)
+    # LBD's ticks (plan 28 item 16), after the scales and norms, before typed ticks and the calls
+    ticks.use_lbd_ticks(ticks.lbd_axes(fig, ax, before))
     _quick_dense_points(ax)
     for a in ax.artists:                                  # numbers that don't fit: a note in a figure (F-1421)
         if hasattr(a, "say") and hasattr(a, "fit"):
