@@ -54,6 +54,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   buttons says where they search, and Peak's median is that of what is searched.
 - **Explore: Max · Min · Peak at the top of the Cursors panel**, right below the cursor type
   buttons and before the cursors' numbers, with the line saying where they search.
+- **Explore: drag in a map's cuts to move a cursor along one direction.** In the cut above the map
+  the cursor nearest the mouse moves across only, in the cut beside it up and down only; a click
+  there moves it there. A vertical line moves only in the cut above, a horizontal one only in the
+  cut beside; the pointer shows ↔ or ↕ where a drag would move a cursor, and Move both cursors
+  together applies. Scatter's side histograms don't move cursors.
 
 **Mock data** (plan 27)
 

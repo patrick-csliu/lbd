@@ -96,6 +96,13 @@ a cut has more points than pixels, each pixel shows its lowest and highest value
 cursors each cut shows two curves, in the cursors' colours. Hover a cut to read it. **Cuts** above
 the plot (or C) turns them off.
 
+Drag in a cut to move a cursor along one direction only: in the cut above the map across (its y
+stays), in the cut beside it up and down (its x stays); a click there moves it there. It moves the
+cursor whose mark in that cut is nearest the mouse, snapped to the stored data as a drag on the
+map. A vertical line moves in the cut above only, a horizontal line in the cut beside only; the
+pointer shows ↔ or ↕ where a drag would move a cursor. **Move both cursors together** applies.
+A scatter plot's side histograms show counts, not cuts: they don't move cursors.
+
 To cut at a given position, type it in the **Cursors** tab; the cuts move there.
 
 ## Take a cut out

@@ -276,6 +276,9 @@ const STRIPS_NEED_PX = 120; // the plot's height below which the cuts or side hi
 const GRAB_PX = 7; // how near a cursor the mouse must be to drag it
 
 const askOf = (c: CursorRead): CursorAsk => ({ x: c.x, y: c.y, ...(c.trace !== undefined ? { trace: c.trace } : {}), ...(c.free ? { free: true } : {}) });
+/** Moving two cursors together (at a and b) by `want`: as far as both stay within lo…hi. */
+const shiftWithin = (want: number, lo: number, hi: number, a: number, b: number) =>
+  Math.min(Math.max(want, Math.max(Math.min(lo, hi) - a, Math.min(lo, hi) - b)), Math.min(Math.max(lo, hi) - a, Math.max(lo, hi) - b));
 const cursorsKey = (type: string, at: CursorAsk[], cuts: boolean, on: boolean, every?: boolean, atLine?: string) =>
   JSON.stringify({ type, cuts, on, every: every !== false, atLine: atLine ?? "interpolated", at: at.map((a) => [a.x, a.y, a.trace ?? null, !!a.free]) });
 
@@ -1376,10 +1379,8 @@ export default function ExploreView({
       // both move: the same shift from where the drag began, stopping at the data's edge
       const [[x0, x1], [y0, y1]] = frame.current?.meta.full ?? [[-Infinity, Infinity], [-Infinity, Infinity]];
       const type = cursorsRef.current.type;
-      const shift = (want: number, lo: number, hi: number, a: number, b: number) =>
-        Math.min(Math.max(want, Math.max(Math.min(lo, hi) - a, Math.min(lo, hi) - b)), Math.min(Math.max(lo, hi) - a, Math.max(lo, hi) - b));
-      const sx = type === "horizontal" ? 0 : shift(dx - from[i].x, x0, x1, from[0].x, from[1].x);
-      const sy = type === "vertical" ? 0 : shift(dy - from[i].y, y0, y1, from[0].y, from[1].y);
+      const sx = type === "horizontal" ? 0 : shiftWithin(dx - from[i].x, x0, x1, from[0].x, from[1].x);
+      const sy = type === "vertical" ? 0 : shiftWithin(dy - from[i].y, y0, y1, from[0].y, from[1].y);
       moveCursors(from.map((c) => ({ ...c, x: c.x + sx, y: c.y + sy })));
       return;
     }
@@ -1391,6 +1392,83 @@ export default function ExploreView({
     if (i === 1) onCursorsRef.current({ ...cursorsRef.current, active: 1 });
     else if (at.length < 2) onCursorsRef.current({ ...cursorsRef.current, active: 0 });
     moveCursors(at.slice(0, 2));
+  };
+
+  // ---- a map's cuts: a drag (or a click) in the cut above moves a cursor across only (x), in the
+  // cut beside it up and down only (y) (plan 28 item 18). Scatter's side histograms move nothing.
+
+  /** The cursors a drag in the cut along `along` can move: none, or which (a vertical line moves
+   *  only along x, a horizontal one only along y, a crosshair both). */
+  const cutMovable = (along: "x" | "y"): boolean => {
+    const r = readingRef.current, st = cursorsRef.current;
+    if (!r || !st.on || frame.current?.meta.sides || kindOf(kindRef.current).strips !== "cuts") return false;
+    if (!r.cursors.some((c) => !!c)) return false;
+    return r.type === "cross" || (r.type === "vertical") === (along === "x");
+  };
+
+  /** The mouse's place along a cut (plot units), and in that cut's pixels. */
+  const alongCut = (e: { clientX: number; clientY: number; currentTarget: HTMLCanvasElement }, along: "x" | "y") => {
+    const m = current();
+    if (!m) return null;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const lim = along === "x" ? m.view.xlim : m.view.ylim, scale = along === "x" ? m.xscale : m.yscale;
+    const len = along === "x" ? rect.width : rect.height;
+    const px = along === "x" ? e.clientX - rect.left : rect.bottom - e.clientY; // from the low end
+    const a = fwd(scale, lim[0]), b = fwd(scale, lim[1]);
+    const toPxAlong = (v: number) => ((fwd(scale, v) - a) / (b - a)) * len;
+    return { value: back(scale, a + (px / len) * (b - a)), px, toPxAlong };
+  };
+
+  /** Cursor i to `value` along x or y, the other coordinate kept (snapped by the server). With
+   *  Move both cursors together, both by the same amount, stopping at the data's edge. */
+  const moveAlongCut = (i: number, along: "x" | "y", value: number) => {
+    const now = (readingRef.current?.cursors ?? []).filter((c): c is CursorRead => !!c).map((c) => ({ x: c.x, y: c.y }));
+    if (!now[i]) return;
+    const from = dragFrom.current;
+    if (from?.length === 2 && cursorsRef.current.together) {
+      const [[x0, x1], [y0, y1]] = frame.current?.meta.full ?? [[-Infinity, Infinity], [-Infinity, Infinity]];
+      const [lo, hi] = along === "x" ? [x0, x1] : [y0, y1];
+      const s = shiftWithin(value - from[i][along], lo, hi, from[0][along], from[1][along]);
+      moveCursors(from.map((c) => ({ x: c.x, y: c.y, [along]: c[along] + s })));
+      return;
+    }
+    now[i] = { ...now[i], [along]: value };
+    moveCursors(now.slice(0, 2));
+  };
+
+  const cutDrag = useRef<{ i: number; along: "x" | "y" } | null>(null);
+
+  const onCutPointerDown = (along: "x" | "y") => (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (e.button !== 0 || !cutMovable(along)) return;
+    const place = alongCut(e, along), r = readingRef.current;
+    if (!place || !r) return;
+    // the cursor whose mark in this cut is nearest the mouse
+    let i = 0, best = Infinity;
+    r.cursors.forEach((c, k) => {
+      if (!c) return;
+      const d = Math.abs(place.toPxAlong(along === "x" ? c.x : c.y) - place.px);
+      if (d < best) [i, best] = [k, d];
+    });
+    e.currentTarget.setPointerCapture(e.pointerId);
+    cutDrag.current = { i, along };
+    dragFrom.current = r.cursors.filter((c): c is CursorRead => !!c).map((c) => ({ x: c.x, y: c.y }));
+    onCursorsRef.current((cursorsRef.current = { ...cursorsRef.current, active: i as 0 | 1 }));
+    moveAlongCut(i, along, place.value); // a click moves it there, as a drag would
+  };
+
+  const onCutPointerMove = (along: "x" | "y") => (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    const d = cutDrag.current;
+    if (d && d.along === along) {
+      const place = alongCut(e, along);
+      if (place) moveAlongCut(d.i, along, place.value);
+      return;
+    }
+    e.currentTarget.style.cursor = cutMovable(along) ? (along === "x" ? "ew-resize" : "ns-resize") : "";
+  };
+
+  const onCutPointerUp = () => {
+    cutDrag.current = null;
+    dragFrom.current = null;
   };
 
   const onPointerDown = (e: ReactPointerEvent<HTMLCanvasElement>) => {
@@ -1986,6 +2064,9 @@ export default function ExploreView({
               ref={topCut}
               style={plotCss ? { left: plotCss[0], width: plotCss[2], height: "calc(100% - 6px)" } : {}}
               onMouseMove={(e) => setCutHover(frame.current?.meta.sides ? sideValue(e, "x", current(), frame.current.meta.sides) : cutValue("row", e, "x", current(), reading))}
+              onPointerDown={onCutPointerDown("x")}
+              onPointerMove={onCutPointerMove("x")}
+              onPointerUp={onCutPointerUp}
               onMouseLeave={() => setCutHover(null)}
             />
             {!c1 && stripsNow === "cuts" && <span className="muted small">Click the map: its row shows here</span>}
@@ -2046,6 +2127,9 @@ export default function ExploreView({
               ref={rightCut}
               style={plotCss ? { top: plotCss[1], height: plotCss[3], width: "calc(100% - 6px)" } : {}}
               onMouseMove={(e) => setCutHover(frame.current?.meta.sides ? sideValue(e, "y", current(), frame.current.meta.sides) : cutValue("column", e, "y", current(), reading))}
+              onPointerDown={onCutPointerDown("y")}
+              onPointerMove={onCutPointerMove("y")}
+              onPointerUp={onCutPointerUp}
               onMouseLeave={() => setCutHover(null)}
             />
           </div>
