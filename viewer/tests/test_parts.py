@@ -35,7 +35,7 @@ def test_config_settings_roundtrip(tmp_path):
                                   "cursor_options": False}, "when_data_changes": "follow", "point_size": "small"},
                               "last_version": None,
                               "updates": {"last_check": None, "latest": None, "url": None, "remind": None},
-                              "first_start_done": False, "check_updates": None, "display": {"screens": {}}}
+                              "first_start_done": False, "check_updates": None, "display": {"screens": {}, "tab_names": "title"}}
     assert cfg.problems() == []
     # panels for a new file (16.45): 1 to 6
     assert cfg.set_explore({"new_panels": 6})["new_panels"] == 6
