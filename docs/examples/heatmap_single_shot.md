@@ -1,5 +1,8 @@
 # Heat map: single-shot qubit readout with the two states marked
 
+!!! info "Drawing from code is Python only"
+    The code below draws with `lbd.plot`, LBD's Python module. From another language, save the data in an `.lbd` file (as the other tabs do) and open it in LBD Viewer, which draws the same figure.
+
 A 2-D histogram of many single-shot I/Q measurements. Annotations mark the centre of each state,
 a 2σ circle around it, and the threshold between them.
 

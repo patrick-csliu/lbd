@@ -1,9 +1,12 @@
 # Plotting from your code (Python)
 
+!!! info "Drawing from code is Python only"
+    This page is about `lbd.plot`, LBD's Python module. From another language, save the data in an
+    `.lbd` file and open it in LBD Viewer, which draws the same figure.
+
 Make figures in Python that look exactly like LBD Viewer's, with `lbd.plot` (`import lbd.plot as
 lp`): the same styles (presets from the viewer's Styles page, or `.lbd.json` style files) and the
-same drawing code. From another language, save the file and open it in LBD Viewer, or draw it
-from Python; it looks the same. There are two ways to use it:
+same drawing code. There are two ways to use it:
 
 1. *Your own matplotlib figures, in the tool's style.* The viewer can't offer every figure
    type, so you draw anything you like with matplotlib, and `lbd.plot` gives it the same size,

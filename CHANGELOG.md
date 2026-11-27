@@ -20,6 +20,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   makes each narrower in proportion), and a column gets no narrower than its title's first letter.
   Double-click the line: the column as wide as its title. The line is shown at every title's edge,
   so a narrow column's border can be found.
+- **Docs: drawing from code is Python only, said where you start copying.** Each gallery page, the
+  examples index, the Quick start's drawing step and Plotting from your code open with a note:
+  drawing from code is `lbd.plot` (Python); from another language, save the data in an `.lbd` file
+  and open it in LBD Viewer, which draws the same figure.
 - **Mock data: each broken file is its own measurement.** The files of `Broken/format/` (and the
   cross-language tests' broken files they are made from) each have an id of their own, so the
   Library no longer shows them as copies of one measurement that differ; the case about the id

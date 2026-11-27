@@ -1,6 +1,7 @@
 # Log scale: a noise spectrum in your own matplotlib code
 
-Python only: this draws with matplotlib through `lbd.plot`; from another language, save the file and plot it in LBD Viewer.
+!!! info "Drawing from code is Python only"
+    The code below draws with `lbd.plot`, LBD's Python module. From another language, save the data in an `.lbd` file and open it in LBD Viewer, which draws the same figure.
 
 Your own figure, written with plain matplotlib, in the same style as the viewer's plots: a noise
 power spectral density on log-log axes with guide lines for the 1/f and the white noise.

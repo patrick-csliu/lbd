@@ -1,6 +1,7 @@
 # Statistics and other computed plots: mean ± standard deviation and a histogram
 
-Python only: this draws with matplotlib through `lbd.plot`; from another language, save the file and plot it in LBD Viewer.
+!!! info "Drawing from code is Python only"
+    The code below draws with `lbd.plot`, LBD's Python module. From another language, save the data in an `.lbd` file and open it in LBD Viewer, which draws the same figure.
 
 Figures draw the stored numbers. A statistic (a mean with error bars, a histogram) is computed from
 them: Explore shows these while you look at the data; for a figure, compute them with numpy and

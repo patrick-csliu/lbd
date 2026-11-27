@@ -1,6 +1,7 @@
 # Two panels with a shared axis: a Wigner function and its projection
 
-Python only: this draws with matplotlib through `lbd.plot`; from another language, save the file and plot it in LBD Viewer.
+!!! info "Drawing from code is Python only"
+    The code below draws with `lbd.plot`, LBD's Python module. From another language, save the data in an `.lbd` file and open it in LBD Viewer, which draws the same figure.
 
 A cat state's Wigner function W(x, p) as a heat map, and above it the probability P(x) of the
 position, the projection of W onto the x axis. Both panels share the x axis.

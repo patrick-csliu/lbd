@@ -145,6 +145,10 @@ with a preset when you change it (**Choose files…**). See [Styles](../viewer/s
 
 ## 7. The same figure from Python (5 min)
 
+!!! info "Drawing from code is Python only"
+    The code below draws with `lbd.plot`, LBD's Python module. From another language, save the data
+    in an `.lbd` file (step 1) and open it in LBD Viewer, which draws the same figure.
+
 `lbd.plot` draws exactly what the viewer draws, with the same style:
 
 ```python
@@ -172,8 +176,6 @@ with lp.use("default"):               # your preset's name, or a .lbd.json style
     ax.set_ylabel(lp.axis_label("|signal|", ""))
     fig.savefig("my_figure.pdf")
 ```
-
-From another language, open the file in LBD Viewer: it draws the same figure.
 
 ## Next
 

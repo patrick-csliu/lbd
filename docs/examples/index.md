@@ -7,6 +7,9 @@ Each example runs as it is in an empty folder and saves its `.lbd` files there: 
 in LBD Viewer's Library to look at them. (The repository's `examples/make_examples.py` writes a few
 more sample files.)
 
+!!! info "Drawing from code is Python only"
+    The gallery's figures are drawn with `lbd.plot`, LBD's Python module. From another language, save the data in an `.lbd` file and open it in LBD Viewer, which draws the same figure.
+
 ## Find an example by task
 
 | I want to … | Example | Languages |

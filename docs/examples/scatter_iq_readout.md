@@ -1,5 +1,8 @@
 # Scatter: single-shot readout in the I/Q plane
 
+!!! info "Drawing from code is Python only"
+    The code below draws with `lbd.plot`, LBD's Python module. From another language, save the data in an `.lbd` file (as the other tabs do) and open it in LBD Viewer, which draws the same figure.
+
 Every single-shot measurement of a qubit is one point in the I/Q plane. Prepared in |0⟩ or in
 |1⟩, the points form two clouds; colouring them by the prepared state shows how well they separate.
 

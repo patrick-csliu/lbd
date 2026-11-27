@@ -1,6 +1,7 @@
 # Quick look: plot numpy arrays in one call
 
-Python only: this draws with matplotlib through `lbd.plot`; from another language, save the file and plot it in LBD Viewer.
+!!! info "Drawing from code is Python only"
+    The code below draws with `lbd.plot`, LBD's Python module. From another language, save the data in an `.lbd` file and open it in LBD Viewer, which draws the same figure.
 
 For a fast look at arrays, for example right after a fit, lp.quick draws them in the same style
 as the viewer, without a Dataset or a file. Here: a Rabi oscillation with its fit.

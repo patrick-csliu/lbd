@@ -74,8 +74,9 @@ Matching names and ranges: [Fixed scales and unit prefixes](../styles/scales-and
 
 ## The code that draws them
 
-Python only: this draws with matplotlib through `lbd.plot`; from another language, save the file
-and plot it in LBD Viewer.
+!!! info "Drawing from code is Python only"
+    The code below draws with `lbd.plot`, LBD's Python module. From another language, save the data
+    in an `.lbd` file and open it in LBD Viewer, which draws the same figure with these styles.
 
 ??? example "styles_gallery.py"
 

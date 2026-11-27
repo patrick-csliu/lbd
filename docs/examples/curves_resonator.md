@@ -1,5 +1,8 @@
 # Curves: a resonator measured at several powers
 
+!!! info "Drawing from code is Python only"
+    The code below draws with `lbd.plot`, LBD's Python module. From another language, save the data in an `.lbd` file (as the other tabs do) and open it in LBD Viewer, which draws the same figure.
+
 One curve per drive power, with the frequency in MHz and the legend in the empty corner.
 
 Figure

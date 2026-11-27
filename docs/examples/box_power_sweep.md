@@ -1,5 +1,8 @@
 # A box around a region, saved with the file
 
+!!! info "Drawing from code is Python only"
+    The code below draws with `lbd.plot`, LBD's Python module. From another language, save the data in an `.lbd` file (as the other tabs do) and open it in LBD Viewer, which draws the same figure.
+
 A power sweep of a resonator: above about −20 dBm the resonance moves. A box and a label mark
 that region. The view, its style and the box are stored in the .lbd file, so the file opens the
 same way in LBD Viewer and with lp.plot(path).

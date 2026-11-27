@@ -16,7 +16,8 @@ The docstring's `Section:` line says what the example is:
 - `gallery`: a figure, docs/examples/<name>.md. The script saves its figure as <name>.png. With
   files in other languages, the page has a tab per language: they write the same data with the
   figure's settings saved in the file, and this script checks that lp.plot draws that file the
-  same as the Python picture. Without, the page says it is Python only.
+  same as the Python picture. Every gallery page (and the index) starts with a note that drawing
+  from code is Python only, and what to do from another language (drawing_note).
 - `styles`: pictures for the hand-written Style gallery (docs/examples/style-gallery.md): every
   <name>_*.png the script saves.
 
@@ -105,8 +106,20 @@ TASKS = [
     "Statistics and computed plots (mean ± std, histogram)",
 ]
 
-PYTHON_ONLY = ("Python only: this draws with matplotlib through `lbd.plot`; from another language, "
-               "save the file and plot it in LBD Viewer.")
+def drawing_note(other_tabs: bool) -> str:
+    """The note at the top of a page that draws from code (plan 28, item 1): a reader who starts
+    copying from another language learns there that drawing from code is Python's, and what to do
+    instead. `other_tabs`: the page has tabs for the other languages, which save the file."""
+    save = "save the data in an `.lbd` file" + (" (as the other tabs do)" if other_tabs else "")
+    return ('!!! info "Drawing from code is Python only"\n'
+            "    The code below draws with `lbd.plot`, LBD's Python module. From another language, "
+            f"{save} and open it in LBD Viewer, which draws the same figure.")
+
+
+INDEX_NOTE = ('!!! info "Drawing from code is Python only"\n'
+              "    The gallery's figures are drawn with `lbd.plot`, LBD's Python module. From another "
+              "language, save the data in an `.lbd` file and open it in LBD Viewer, which draws the same "
+              "figure.")
 
 # Runs one example like a user would, but with LBD's warnings as errors: an example must be clean.
 RUNNER = ("import runpy, sys, warnings, lbd; warnings.simplefilter('error', lbd.LBDWarning); "
@@ -287,10 +300,9 @@ from `examples/*/{self.name}.*` by `scripts/make_gallery.py`.</small>
                              f"LBD Viewer, or {drawn}, draws the figure below from it.\n\n"
                              + self._other_tab(o)))
             code = self._tabs(tabs)
-            first = self.text
         else:
             code = self._python_tab(check=False)
-            first = f"{PYTHON_ONLY}\n\n{self.text}"
+        first = f"{drawing_note(other_tabs=bool(self.others))}\n\n{self.text}"
         uses = self._python_uses() + "".join(f"\n\n{self._other_uses(o, '../')}" for o in self.others)
         return f"""# {self.title}
 
@@ -381,6 +393,8 @@ that draws them.
 Each example runs as it is in an empty folder and saves its `.lbd` files there: open that folder
 in LBD Viewer's Library to look at them. (The repository's `examples/make_examples.py` writes a few
 more sample files.)
+
+""" + INDEX_NOTE + """
 
 ## Find an example by task
 
