@@ -114,6 +114,24 @@ def test_max_min_peak(tmp_path):
     assert (p["x"], p["y"]) == (s.model.x[i], s.model.y[i])
 
 
+def test_max_along_a_cursors_row(tmp_path):
+    """Plan 28 item 10: a horizontal line searches its row's own points; a scattered map has none."""
+    s = session(tmp_path, mock_values.triangle)
+    m = s.model
+    (x0, x1), (y0, y1) = s.full
+    i = int(np.flatnonzero(m.row == 20)[3])
+    c = read(s, [{"x": float(m.x[i]), "y": float(m.y[i])}])["cursors"][0]
+    p = reading.find(s, "max", [x0, x1], [y0, y1], at=c["at"], cuts=["row"])
+    own = np.flatnonzero(m.row == 20)
+    best = own[int(np.nanargmax(m.z[own]))]
+    assert (p["x"], p["y"]) == (m.x[best], m.y[best]) and "scattered" not in c
+    scattered = session(tmp_path, mock_values.adaptive_map)
+    c = read(scattered, [{"x": float(scattered.model.x[3]), "y": float(scattered.model.y[3])}])["cursors"][0]
+    assert c["scattered"] is True
+    with pytest.raises(ExploreError, match="no rows and columns"):
+        reading.find(scattered, "max", *scattered.full, at=c["at"], cuts=["row"])
+
+
 def test_keys_step_along_a_row(tmp_path):
     s = session(tmp_path, mock_values.triangle)
     m = s.model

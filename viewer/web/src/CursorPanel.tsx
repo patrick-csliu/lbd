@@ -1,6 +1,6 @@
 import { KeyboardEvent, MutableRefObject, useEffect, useState } from "react";
 import { api, ApiError, BinRow, CursorRead, CursorsAnswer, CursorType, ReadItem, TraceStep } from "./api";
-import { between, columnSi, CursorsState, differenceUnit, digitsOf, item, si } from "./cursors";
+import { between, columnSi, CursorsState, differenceUnit, digitsOf, findRange, item, si } from "./cursors";
 import { ExploreActions } from "./ExploreView";
 import { kindOf } from "./plotKinds";
 import { Segmented } from "./settingsUi";
@@ -535,8 +535,7 @@ export default function CursorPanel({ kind, cursors, onCursors, reading, actions
           </button>
         </span>
         <div className="muted small cursor-find-where">
-          {c1 && c2 ? "Between the cursors" : "In what is in view"}
-          {kind === "curve" && c1 ? `, on ${c1.label ?? "the cursor's trace"}` : ""}. Peak: farthest from the median, a dip or a spike.
+          {findRange(kind, reading?.type ?? cursors.type, c1, c2).text}. Peak: farthest from the median, a dip or a spike.
         </div>
       </div>}
       {kind === "heatmap" && (

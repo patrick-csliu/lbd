@@ -35,7 +35,7 @@ import {
   isLive,
   LIVE_FIGURE_TIP,
 } from "./api";
-import { labelPlaces, between, CursorsState, HELP, item, readText, si } from "./cursors";
+import { labelPlaces, between, CursorsState, findRange, HELP, item, readText, si } from "./cursors";
 import { ConfirmDialog, ConfirmRequest, ContextMenu, MenuAt, MenuEntry, Popover } from "./menu";
 import type { ExportSource } from "./ExportDialog";
 import type { PictureWhat } from "./clipboard";
@@ -1529,13 +1529,11 @@ export default function ExploreView({
       if (!sid || !m) return;
       const [c1, c2] = r?.cursors ?? [];
       if (which === 1 && !c1) which = 0; // cursor 2 needs cursor 1
-      let xlim = m.view.xlim as number[], ylim = m.view.ylim as number[];
-      if (c1 && c2 && which === 0) {
-        // between the cursors: their x range (curves), the rectangle between them (maps)
-        xlim = [Math.min(c1.x, c2.x), Math.max(c1.x, c2.x)];
-        if (kindRef.current === "heatmap") ylim = [Math.min(c1.y, c2.y), Math.max(c1.y, c2.y)];
-      }
-      onSession(sid, (id) => api.exploreFind(id, what, xlim, ylim, kindRef.current === "curve" ? c1?.trace : undefined))
+      // by the cursors' shape (cursors.ts `findRange`); cursor 2 (Shift) searches as if it weren't there
+      const range = findRange(kindRef.current ?? "", r?.type ?? cursorsRef.current.type, c1 ?? null, which === 0 ? (c2 ?? null) : null);
+      const xlim = range.x === "between" ? [Math.min(c1!.x, c2!.x), Math.max(c1!.x, c2!.x)] : (m.view.xlim as number[]);
+      const ylim = range.y === "between" ? [Math.min(c1!.y, c2!.y), Math.max(c1!.y, c2!.y)] : (m.view.ylim as number[]);
+      onSession(sid, (id) => api.exploreFind(id, what, xlim, ylim, range.trace, range.cuts.length ? { at: range.at!, cuts: range.cuts } : undefined))
         .then(([, p]) => {
           const found = { x: p.x, y: p.y, ...(p.trace !== undefined ? { trace: p.trace } : {}) };
           if (which === 1) {

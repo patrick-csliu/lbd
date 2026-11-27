@@ -646,22 +646,61 @@ def _cut(pos: np.ndarray, vals: np.ndarray, lim, scale: str, n: int, fixed: str,
 # -- max, min, peak --------------------------------------------------------------------------------
 
 def find(s: "ExploreSession", what: str, xlim: Sequence[float], ylim: Sequence[float],
-         trace: Optional[int] = None) -> Dict[str, Any]:
+         trace: Optional[int] = None, at: Optional[Sequence[int]] = None,
+         cuts: Sequence[str] = ()) -> Dict[str, Any]:
     """The stored point (curves) or cell (maps) with the highest (max) or lowest (min) value, or
     the one farthest from the median (peak: a dip or a spike), in this x range (curves: of `trace`,
-    else of every visible trace) or this rectangle (maps). Returns its position in plot units."""
+    else of every visible trace) or this rectangle (maps). On a map, `cuts` ("row", "column")
+    searches only the row and/or the column through the cell `at` ([column, row], as a cursor's
+    `at`) inside the rectangle: each cut on its own (peak: from its own median), the best of them
+    (plan 28 item 10). Returns its position in plot units."""
     if what not in FIND:
         raise ExploreError(f"unknown search {what!r}; use one of {', '.join(FIND)}")
-    return s.view.find(what, xlim, ylim, trace)
+    wrong = [c for c in cuts if c not in ("row", "column")]
+    if wrong:
+        raise ExploreError(f"unknown cut {wrong[0]!r}; use row or column")
+    if cuts and (at is None or len(at) != 2):
+        raise ExploreError("searching along a cursor's cuts needs the cell they go through (at)")
+    return s.view.find(what, xlim, ylim, trace, at, list(cuts))
 
 
-def _find_map(s: "ExploreSession", what: str, xlim: Sequence[float], ylim: Sequence[float]) -> Dict[str, Any]:
+def best_of(what: str, parts: Sequence[Tuple[np.ndarray, Sequence[Any]]]) -> Any:
+    """Each part (its values, and where each value is) searched on its own (peak: from its own
+    median): where the best of them is. None when no part has a stored value."""
+    best: Optional[Tuple[float, Any]] = None
+    for values, where in parts:
+        values = np.asarray(values, dtype=float)
+        if not np.isfinite(values).any():
+            continue
+        score = _score(values, what)
+        n = int(np.argmax(score))
+        if best is None or score[n] > best[0]:
+            best = (float(score[n]), where[n])
+    return None if best is None else best[1]
+
+
+def _find_map(s: "ExploreSession", what: str, xlim: Sequence[float], ylim: Sequence[float],
+              at: Optional[Sequence[int]] = None, cuts: Sequence[str] = ()) -> Dict[str, Any]:
     x0, x1 = sorted(float(v) for v in xlim)
     y0, y1 = sorted(float(v) for v in ylim)
     m = s.model
     ii = np.flatnonzero((m.x >= x0) & (m.x <= x1))
     jj = np.flatnonzero((m.y >= y0) & (m.y <= y1))
-    part = _map_z(s)[np.ix_(jj, ii)] if ii.size and jj.size else np.empty((0, 0))
+    z = _map_z(s)
+    if cuts:
+        i, j = (int(v) for v in at)
+        if not (0 <= i < z.shape[1] and 0 <= j < z.shape[0]):
+            raise ExploreError("the cursor's cell is outside the map; click the map to place it again")
+        parts = []
+        if "row" in cuts:                                # along x, through the cursor's row
+            parts.append((z[j, ii], [(int(c), j) for c in ii]))
+        if "column" in cuts:                             # along y, through the cursor's column
+            parts.append((z[jj, i], [(i, int(r)) for r in jj]))
+        found = best_of(what, parts)
+        if found is None:
+            raise ExploreError("no stored values in view along the cursor's cuts to search")
+        return {"x": float(m.x[found[0]]), "y": float(m.y[found[1]])}
+    part = z[np.ix_(jj, ii)] if ii.size and jj.size else np.empty((0, 0))
     if not np.isfinite(part).any():
         raise ExploreError("no stored values in this range to search")
     score = _score(part, what)

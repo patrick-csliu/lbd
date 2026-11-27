@@ -73,9 +73,20 @@ both by the same amount; each stays on its own trace, and both stop at the data'
 ## Max, min and peak
 
 **Move cursor 1 to:** **Max**, **Min** or **Peak** (the point farthest from the median: a dip or
-a spike, whichever stands out more). They search between the two cursors when there are two, else
-what is in view; on curves, cursor 1's trace if it is on one. They search the stored data, not
-the picture. Keys: M, N, P for cursor 1; with Shift, cursor 2 (in the view).
+a spike, whichever stands out more). Where they search follows the cursors, and the line under
+the buttons says it:
+
+| Cursors | On a map | On curves |
+|---|---|---|
+| none | what is in view | what is in view, every trace shown |
+| one vertical line | its column (the cut beside the map), in view | cursor 1's trace, in view |
+| one horizontal line | its row (the cut above the map), in view | cursor 1's trace, in view |
+| one crosshair | its row and its column: the best of both | cursor 1's trace, in view |
+| two cursors | between them: two vertical lines, the band between; two horizontal lines, the band between; two crosshairs, their rectangle | between them on x, on cursor 1's trace |
+
+They search the stored data, not the picture. Peak's median is that of what is searched (along a
+cut: that cut's values). Keys: M, N, P for cursor 1; with Shift, cursor 2 (searching as if it
+weren't there: by cursor 1 alone).
 
 ## Cuts
 

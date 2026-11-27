@@ -110,6 +110,43 @@ export function between(a: CursorRead, b: CursorRead): { role: string; label: st
   return out.map((o) => (twice(o.label) && (o.role === "x" || o.role === "y") ? { ...o, label: `${o.label} (${o.role === "x" ? "column" : "row"})` } : o));
 }
 
+/** Where Max, Min and Peak search for cursor 1, by the cursors' shape (plan 28 item 10). `x`, `y`:
+ *  the range along each direction ("view": what is in view, "between": between the two cursors);
+ *  `cuts`: on a map, only along these cuts through cursor 1's cell (`at`), in view; `trace`: on
+ *  curves, only cursor 1's trace. `text` says it, for the line under the buttons. */
+export interface FindRange {
+  x: "view" | "between";
+  y: "view" | "between";
+  cuts: ("row" | "column")[];
+  at?: [number, number];
+  trace?: number;
+  text: string;
+}
+
+export function findRange(kind: string, type: CursorType, c1: CursorRead | null, c2: CursorRead | null): FindRange {
+  const view: Omit<FindRange, "text"> = { x: "view", y: "view", cuts: [] };
+  if (kind === "curve") {
+    const on = c1 ? `, on ${c1.label ?? "cursor 1's trace"}` : ", every trace shown";
+    if (c1 && c2) return { ...view, x: "between", trace: c1.trace, text: `Between the cursors${on}` };
+    return { ...view, trace: c1?.trace, text: `In what is in view${on}` };
+  }
+  if (kind === "heatmap") {
+    if (c1 && c2) {
+      if (type === "vertical") return { ...view, x: "between", text: "Between the two lines, every row in view" };
+      if (type === "horizontal") return { ...view, y: "between", text: "Between the two lines, every column in view" };
+      return { ...view, x: "between", y: "between", text: "In the rectangle between the cursors" };
+    }
+    if (c1?.at && !c1.scattered) {
+      const cuts: ("row" | "column")[] = type === "vertical" ? ["column"] : type === "horizontal" ? ["row"] : ["row", "column"];
+      const along = type === "vertical" ? "its column" : type === "horizontal" ? "its row" : "its row and its column";
+      return { ...view, cuts, at: c1.at, text: `Along cursor 1's cuts (${along}), in view` };
+    }
+  } else if (c1 && c2) {
+    return { ...view, x: "between", y: "between", text: "In the rectangle between the cursors" };
+  }
+  return { ...view, text: "In what is in view" };
+}
+
 /** The mouse and keys of the Explore view, for the "?" list. */
 export const HELP: [string, string][] = [
   ["Click", "cursor 1 there, on the nearest stored point (maps: the cell)"],

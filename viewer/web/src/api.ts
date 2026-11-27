@@ -1216,6 +1216,7 @@ export interface CursorRead {
   /** a variable sweep's map: why its rows and columns can't be shown or saved */
   cuts_why?: string;
   at?: [number, number]; // maps: the cell's column and row in the map as shown
+  scattered?: boolean; // a map of scattered points: no row or column through the cursor
   bin?: { lo: number; hi: number; unit: string; rows: BinRow[] }; // a histogram: the bin at the cursor
 }
 
@@ -1342,8 +1343,9 @@ export const api = {
   /** Where the max, min or peak (farthest from the median) is, in a range of the stored data. */
   explorePick: (session: string, x: number, y: number) =>
     call<{ pick: BarPick | null }>("POST", `/api/explore/${encodeURIComponent(session)}/pick`, { x, y }),
-  exploreFind: (session: string, what: "max" | "min" | "peak", xlim: number[], ylim: number[], trace?: number) =>
-    call<{ x: number; y: number; trace?: number }>("POST", `/api/explore/${encodeURIComponent(session)}/find`, { what, xlim, ylim, trace }),
+  /** On a map, `along`: only the cuts ("row", "column") through the cell `at` (plan 28 item 10). */
+  exploreFind: (session: string, what: "max" | "min" | "peak", xlim: number[], ylim: number[], trace?: number, along?: { at: [number, number]; cuts: ("row" | "column")[] }) =>
+    call<{ x: number; y: number; trace?: number }>("POST", `/api/explore/${encodeURIComponent(session)}/find`, { what, xlim, ylim, trace, ...(along ?? {}) }),
   /** The map's values counted, with these view settings (chosen rows, colour scale). */
   exploreHistogram: (session: string, settings: object) =>
     call<Histogram>("POST", `/api/explore/${encodeURIComponent(session)}/histogram`, { settings }),

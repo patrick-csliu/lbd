@@ -620,6 +620,8 @@ class FindBody(_Body):
     xlim: List[float]                     # where to search (the view, or between the cursors)
     ylim: List[float]
     trace: Optional[int] = None           # curves: only this trace
+    at: Optional[List[int]] = None        # maps: the cursor's cell [column, row], for `cuts`
+    cuts: List[str] = []                  # maps: search only along these cuts through `at` ("row", "column")
 
 
 class HistogramBody(_Body):
@@ -2136,7 +2138,7 @@ def create_app(state: AppState) -> FastAPI:
         """Where the maximum, minimum or peak is, in a range of the stored data."""
         s = _session(session_id)
         with s.lock:
-            return reading.find(s, body.what, body.xlim, body.ylim, body.trace)
+            return reading.find(s, body.what, body.xlim, body.ylim, body.trace, body.at, body.cuts)
 
     @app.post("/api/explore/{session_id}/histogram")
     def explore_histogram(session_id: str, body: HistogramBody):

@@ -386,3 +386,15 @@ def test_a_vertical_and_a_horizontal_cursor_read_every_trace(sweep, new_page):
     assert "crossings" in a["cursors"][0]
     expect(panel).to_contain_text("Where the traces cross")
     expect(panel.locator(".cursor-table")).to_contain_text("doesn't cross")
+
+
+def test_a_crosshairs_max_lands_on_the_higher_of_its_two_cuts(small_map, new_page):
+    """Plan 28 item 10: one crosshair on a map: Max searches its row and its column (in view)."""
+    page = new_page("Explore")
+    meta = frames(page, lambda: row(page, "small_map.lbd").dblclick())
+    cursor_answer(page, lambda: page.mouse.click(*at(page, meta, 8, 20)))
+    insp = explore(page).locator(".explore-inspector")
+    expect(insp.locator(".cursor-find-where")).to_contain_text("Along cursor 1's cuts (its row and its column), in view")
+    # row y = 20 goes up to 9 (at x = 16), column x = 8 up to 18 (at y = 40): the column's
+    cursor_answer(page, lambda: insp.get_by_role("button", name="Max").click())
+    expect(readout(page).first).to_contain_text("value = 18 at x = 8, y = 40")

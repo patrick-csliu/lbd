@@ -96,8 +96,9 @@ class Interaction:
     def pick(self, px: float, py: float) -> Optional[Dict[str, Any]]:
         return None
 
-    def find(self, what: str, xlim: Any, ylim: Any, trace: Optional[int]) -> Dict[str, Any]:
-        """Max, Min, Peak."""
+    def find(self, what: str, xlim: Any, ylim: Any, trace: Optional[int], at: Any = None,
+             cuts: Optional[List[str]] = None) -> Dict[str, Any]:
+        """Max, Min, Peak (maps: along `cuts` through the cell `at`, reading.find)."""
         from ..explore import ExploreError
 
         raise ExploreError("searching isn't available on this plot")

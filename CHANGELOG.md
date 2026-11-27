@@ -47,6 +47,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   shots), a step of a slider dropped the colours and put every point in; now it changes only the
   slider, in Explore, on the Figure page and in `lp.plot` (an `index` of the starting choice's
   sliders keeps that choice).
+- **Explore: Max, Min and Peak search by the cursors' shape.** On a map, one vertical line searches
+  its column, one horizontal line its row, one crosshair both (the best of the two); two vertical
+  or horizontal lines the band between them, two crosshairs their rectangle; no cursor what is in
+  view. On curves as before: cursor 1's trace, between two cursors on x. The line under the
+  buttons says where they search, and Peak's median is that of what is searched.
 
 **Mock data** (plan 27)
 

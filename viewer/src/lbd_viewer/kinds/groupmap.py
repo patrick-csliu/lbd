@@ -231,6 +231,8 @@ class GroupMap(Interaction):
             out["curves"] = {w: self.curve_cut(w, point) for w in ("row", "column")}
         else:
             out["cuts_why"] = self.no_cuts()
+        if m.cells != "rows":
+            out["scattered"] = True                    # no rows or columns through it (Max, Min, Peak: the view)
         box = self._box(i)
         if box:
             out["cell"] = box
@@ -252,18 +254,42 @@ class GroupMap(Interaction):
                 "value": value, "value_unit": s.data.values[s.spec["values"][0]].unit,
                 "shown": {"x": float(m.x[i]), "y": float(m.y[i]), "value": None if value is None else float(m.z[i])}}
 
-    def find(self, what, xlim, ylim, trace):
+    def find(self, what, xlim, ylim, trace, at=None, cuts=None):
+        """In the rectangle; with `cuts`, only along the cuts through the point `at` (each on its own)."""
         from .. import reading
         from ..explore import ExploreError
 
         m = self.s.model
         x0, x1 = sorted(float(v) for v in xlim)
         y0, y1 = sorted(float(v) for v in ylim)
-        sel = np.flatnonzero((m.x >= x0) & (m.x <= x1) & (m.y >= y0) & (m.y <= y1) & np.isfinite(m.z))
+        inside = (m.x >= x0) & (m.x <= x1) & (m.y >= y0) & (m.y <= y1) & np.isfinite(m.z)
+        if cuts:
+            if m.cells != "rows":
+                raise ExploreError("this map has no rows and columns to search along; remove the cursors "
+                                   "to search what is in view")
+            _, own, nearest, names = self._cut_points(int(at[0]))
+            sets = {names[0]: own, names[1]: nearest}
+            parts = [(m.z[p[inside[p]]], p[inside[p]]) for p in (sets[c] for c in cuts)]
+            i = reading.best_of(what, parts)
+            if i is None:
+                raise ExploreError("no stored values in view along the cursor's cuts to search")
+            return {"x": float(m.x[i]), "y": float(m.y[i])}
+        sel = np.flatnonzero(inside)
         if not sel.size:
             raise ExploreError("no stored values in this range to search")
         i = int(sel[int(np.argmax(reading._score(m.z[sel], what)))])
         return {"x": float(m.x[i]), "y": float(m.y[i])}
+
+    def _cut_points(self, i: int):
+        """The cuts through point i: the rows in order, its row's points (along), each row's point
+        nearest it (across), and which of these is the map's row and which its column."""
+        m = self.s.model
+        rows, points = self._order()
+        where = int(np.flatnonzero(rows == m.row[i])[0])
+        pos = m.x if m.rows_on == "y" else m.y
+        nearest = np.array([p[int(np.argmin(np.abs(pos[p] - pos[i])))] for p in points])
+        names = ("row", "column") if m.rows_on == "y" else ("column", "row")
+        return (rows, where), points[where], nearest, names
 
     def cuts(self, cursor, kind, geo):
         """Rows only. Along a row: its own stored points. Across the rows: each row's point nearest
@@ -275,20 +301,15 @@ class GroupMap(Interaction):
             return None
         xlim, ylim, w, h, (xscale, yscale) = geo
         i = cursor["at"][0]
-        rows, points = self._order()
-        where = int(np.flatnonzero(rows == m.row[i])[0])
-        own = points[where]
+        (rows, where), own, nearest, names = self._cut_points(i)
         pos = m.x if m.rows_on == "y" else m.y
-        nearest = np.array([p[int(np.argmin(np.abs(pos[p] - pos[i])))] for p in points])
         fixed_row, fixed_col = s.spec["y"], s.spec["x"]
         if m.rows_on == "y":
             along = reading._cut(m.x[own], m.z[own], xlim, xscale, w, fixed_row, where)
             across = reading._cut(m.row_at[rows], m.z[nearest], ylim, yscale, h, fixed_col, int(m.point[i]))
-            names = ("row", "column")
         else:
             along = reading._cut(m.y[own], m.z[own], ylim, yscale, h, fixed_col, where)
             across = reading._cut(m.row_at[rows], m.z[nearest], xlim, xscale, w, fixed_row, int(m.point[i]))
-            names = ("column", "row")
         if len(across["pos"]) == nearest.size:
             across["at"] = [float(v) for v in pos[nearest]]
         out: Dict[str, Any] = {"zf": m.zf}

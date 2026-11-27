@@ -203,6 +203,91 @@ def test_max_on_a_map_searches_the_rectangle(client, small_map):
     assert find(client, o, "max", xlim=[1.5, 3.5], ylim=[150, 250]).json() == {"x": 3.0, "y": 200.0}
 
 
+# Plan 28 item 10: where Max, Min and Peak search, by the cursors' shape. The page chooses the
+# range (cursors.ts `findRange`): the view, between two cursors (a band or a rectangle), or on a map
+# the cuts through cursor 1 (`at` [column, row], `cuts`), inside the view.
+
+def find_along(client, o, what, at, cuts, xlim=None, ylim=None):
+    (x0, x1), (y0, y1) = o["full"]
+    return client.post(f"/api/explore/{o['session']}/find",
+                       json={"what": what, "xlim": xlim or [x0, x1], "ylim": ylim or [y0, y1], "at": at, "cuts": cuts})
+
+
+MAP = {"kind": "heatmap", "x": "x", "y": "y"}       # small_map: z = column + 10 * row
+
+
+def test_find_on_a_map_without_cursors_searches_the_view(client, small_map):
+    o = open_view(client, small_map, spec=MAP)
+    assert find(client, o, "min").json() == {"x": 1.0, "y": 100.0}
+    assert find(client, o, "max", xlim=[1, 3], ylim=[100, 300]).json() == {"x": 3.0, "y": 300.0}   # zoomed in
+
+
+def test_find_along_a_vertical_line_searches_its_column(client, small_map):
+    o = open_view(client, small_map, spec=MAP)
+    assert find_along(client, o, "max", [1, 1], ["column"]).json() == {"x": 2.0, "y": 400.0}
+    assert find_along(client, o, "min", [1, 1], ["column"]).json() == {"x": 2.0, "y": 100.0}
+    assert find_along(client, o, "max", [1, 1], ["column"], ylim=[150, 350]).json() == {"x": 2.0, "y": 300.0}  # in view
+
+
+def test_find_along_a_horizontal_line_searches_its_row(client, small_map):
+    o = open_view(client, small_map, spec=MAP)
+    assert find_along(client, o, "max", [1, 1], ["row"]).json() == {"x": 5.0, "y": 200.0}
+    assert find_along(client, o, "max", [1, 1], ["row"], xlim=[1, 3]).json() == {"x": 3.0, "y": 200.0}
+
+
+def test_find_at_a_crosshair_searches_its_two_cuts_the_best_of_both(client, small_map):
+    o = open_view(client, small_map, spec=MAP)
+    # row 1 goes up to 14, column 1 up to 31: the column's
+    assert find_along(client, o, "max", [1, 1], ["row", "column"]).json() == {"x": 2.0, "y": 400.0}
+    # at column 4, row 0: row 0 up to 4, column 4 up to 34
+    assert find_along(client, o, "min", [4, 3], ["row", "column"]).json() == {"x": 5.0, "y": 100.0}
+
+
+def test_peak_along_a_cut_is_from_that_cuts_median(client, data_dir):
+    """The whole map's median is 0: its peak is a 10 of column 1. That column's own median is 10:
+    its peak is the 3."""
+    z = np.zeros((5, 4))
+    z[:, 1] = [10, 10, 10, 10, 3]
+    d = lbd.Dataset(title="peak")
+    d.add_axis("y", np.arange(5.0))
+    d.add_axis("x", np.arange(4.0))
+    d.add_value("z", z, axes=["y", "x"])
+    d.save(data_dir / "peak.lbd")
+    o = open_view(client, data_dir / "peak.lbd", spec=MAP)
+    assert find(client, o, "peak").json()["x"] == 1.0 and find(client, o, "peak").json()["y"] != 4.0
+    assert find_along(client, o, "peak", [1, 0], ["column"]).json() == {"x": 1.0, "y": 4.0}
+
+
+def test_find_between_two_cursors_on_a_map(client, small_map):
+    o = open_view(client, small_map, spec=MAP)
+    full_y = o["full"][1]
+    # two vertical lines at x 2 and 3: the band between them, every row in view
+    assert find(client, o, "max", xlim=[2, 3], ylim=full_y).json() == {"x": 3.0, "y": 400.0}
+    # two horizontal lines at y 200 and 300: every column in view
+    assert find(client, o, "min", xlim=o["full"][0], ylim=[200, 300]).json() == {"x": 1.0, "y": 200.0}
+    # two crosshairs: their rectangle
+    assert find(client, o, "max", xlim=[2, 3], ylim=[100, 200]).json() == {"x": 3.0, "y": 200.0}
+
+
+def test_find_on_curves_by_the_cursors(client, traces):
+    o = open_view(client, traces, spec=SPEC)
+    assert find(client, o, "max").json()["trace"] == 2                               # none: every trace
+    assert find(client, o, "max", trace=1).json()["x"] == pytest.approx(0.3)         # one: its trace in view
+    assert find(client, o, "max", trace=1, xlim=[0.5, 1]).json()["y"] == 10.0         # two: between, on its trace
+
+
+def test_find_along_cuts_refuses_what_it_cant_search(client, small_map):
+    o = open_view(client, small_map, spec=MAP)
+    r = find_along(client, o, "max", None, ["row"])
+    assert r.status_code == 400 and "needs the cell" in r.json()["detail"]
+    r = find_along(client, o, "max", [1, 1], ["diagonal"])
+    assert r.status_code == 400 and "unknown cut" in r.json()["detail"]
+    r = find_along(client, o, "max", [9, 1], ["row"])
+    assert r.status_code == 400 and "outside the map" in r.json()["detail"]
+    r = find_along(client, o, "max", [1, 1], ["row"], xlim=[10, 20])                 # none of its row in view
+    assert r.status_code == 400 and "in view along the cursor's cuts" in r.json()["detail"]
+
+
 def test_the_histogram_counts_every_shown_cell(client, data_dir):
     z = np.random.default_rng(1).normal(0, 1, (200, 300))
     z[0, 0], z[5, 5] = 1000.0, np.nan                      # an outlier and an empty cell
