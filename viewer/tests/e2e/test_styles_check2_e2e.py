@@ -57,7 +57,7 @@ def test_duplicate_keeps_the_settings_kept_from_a_newer_lbd(cfg, viewer, new_pag
     """F-1701: Duplicate of a preset from a newer LBD: the copy keeps them, with the form's unsaved change."""
     folder = cfg.store.dir
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / "newer.lbd.json").write_text(json.dumps({"lbd_style": 2, "figure": {"width_mm": 90, "future_knob": 3},
+    (folder / "newer.lbd.json").write_text(json.dumps({"lbd_style": 5, "rcparams": {"font.size": 9, "future.knob": 3},
                                                        "future_section": {"a": 1}}), encoding="utf-8")
     page = new_page()
     open_styles(page, "newer")
@@ -67,8 +67,8 @@ def test_duplicate_keeps_the_settings_kept_from_a_newer_lbd(cfg, viewer, new_pag
     dialog.get_by_role("textbox").fill("newer dup")
     dialog.get_by_role("button", name="OK").click()
     expect(page.locator(".style-editor h2")).to_contain_text("newer dup")
-    expect(page.locator(".kept-settings")).to_contain_text("future_knob")
-    assert cfg.store.kept("newer dup") == cfg.store.kept("newer") == {"figure": {"future_knob": 3}, "future_section": {"a": 1}}
+    expect(page.locator(".kept-settings")).to_contain_text("future.knob")
+    assert cfg.store.kept("newer dup") == cfg.store.kept("newer") == {"rcparams": {"future.knob": 3}, "future_section": {"a": 1}}
     assert cfg.preset("newer dup")["description"] == "unsaved here"
     assert "description" not in cfg.preset("newer")
 
@@ -77,14 +77,14 @@ def test_the_differs_window_shows_its_three_columns(viewer, new_page, cfg):
     """F-1711: a list of colours made the table 884 px wide: "On this computer" was off the window."""
     from test_style_section_e2e import open_style, ramp
 
-    cfg.store.save("paper", {"figure": {"width_mm": 91}})
+    cfg.store.save("paper", {"rcparams": {"font.size": 9}})
     os.environ["LBD_CONFIG_DIR"] = str(cfg.dir)
     try:
         ramp(viewer, style_name="paper", base=True)
     finally:
         del os.environ["LBD_CONFIG_DIR"]
-    cfg.store.save("paper", {"figure": {"width_mm": 70, "axes": {"colors": ["#111111", "#222222", "#333333", "#444444",
-                                                                               "#555555", "#666666"]}}})
+    cfg.store.save("paper", {"rcparams": {"font.size": 11, "axes.prop_cycle": "cycler('color', ['#111111', '#222222', "
+                                                                    "'#333333', '#444444', '#555555', '#666666'])"}})
     page = new_page("Figure")
     page.set_viewport_size({"width": 1440, "height": 900})
     fig, _ = open_style(page)
@@ -92,7 +92,7 @@ def test_the_differs_window_shows_its_three_columns(viewer, new_page, cfg):
     for width in (1440, 960):
         page.set_viewport_size({"width": width, "height": 900})
         fig.get_by_role("group", name="View").get_by_role("button", name="⚠ 'paper' saved in this file differs from 'paper' on this computer").click()
-        expect(w).to_contain_text("figure.axes.colors")
+        expect(w).to_contain_text("axes.prop_cycle")
         box = w.bounding_box()
         for head in w.locator(".differs-table th").all():
             b = head.bounding_box()
@@ -183,11 +183,14 @@ def test_the_preset_json_window_holds_only_settings(cfg, viewer, new_page):
     page.get_by_role("button", name="Save", exact=True).click()
     expect(page.get_by_role("button", name="Save", exact=True)).to_be_disabled()
     assert cfg.preset("empty")["description"] == "set by JSON"
-    assert json.loads((cfg.store.dir / "empty.lbd.json").read_text(encoding="utf-8"))["lbd_style"] == 3
+    assert json.loads((cfg.store.dir / "empty.lbd.json").read_text(encoding="utf-8"))["lbd_style"] == 4
 
 
-def test_a_refused_matplotlib_setting_says_where_to_look_and_which_setting(cfg, viewer, new_page):
-    """F-1710 (1), (2): "(Apply says why)" on a page without Apply; the refusal named no setting."""
+def test_a_refused_matplotlib_setting_says_why_and_which_setting(cfg, viewer, new_page):
+    """F-1710 (1), (2), on style version 4: a refused rcParam is shown with its reason and has no
+    input; given in JSON it is refused there, naming it."""
+    from pageui import type_json
+
     page = new_page()
     open_styles(page)
     page.get_by_role("button", name="+ New").first.click()   # a fresh preset to change
@@ -195,18 +198,25 @@ def test_a_refused_matplotlib_setting_says_where_to_look_and_which_setting(cfg, 
     confirm_dialog(page).get_by_role("button", name="OK").click()
     expect(page.locator(".style-editor h2")).to_contain_text("rc")
     form = page.locator(".styles-form")
-    form.locator("details").evaluate_all("ds => ds.forEach(d => d.open = true)")
-    form.get_by_label("New matplotlib setting").fill("font.size")
-    form.get_by_label("New matplotlib setting").press("Enter")
-    expect(form.locator(".rc-row").first).to_contain_text("not a setting a style may set (the preview says why)")
-    expect(page.locator(".styles-preview .error-box")).to_contain_text("figure.font.size_pt")
+    form.get_by_role("searchbox", name="Search settings").fill("usetex")
+    usetex = form.locator(".style-field[data-rcparam='text.usetex']")
+    expect(usetex).to_contain_text("not allowed")
+    expect(usetex).to_contain_text("it runs LaTeX")
+    expect(usetex.locator("input, select")).to_have_count(0)
+    page.get_by_role("button", name="Edit as JSON…").click()
+    w = page.locator(".floating")
+    type_json(w, '{"rcparams": {"text.usetex": true}}')
+    w.get_by_role("button", name="Apply").click()
+    expect(w.get_by_role("alert")).to_contain_text("text.usetex")
+    assert w.locator(".cm-lintRange-error").inner_text() == '"text.usetex"'      # marked at matplotlib's name
+    expect(page.get_by_role("button", name="Save", exact=True)).to_be_disabled()
 
 
 def test_import_as_preset_asks_the_name_in_lbd_s_dialog(cfg, viewer, new_page):
     """F-1710 (3): Open a .lbd.json → Import as preset asked with the browser's window.prompt."""
     from pageui import row
 
-    (viewer.data / "talk.lbd.json").write_text(json.dumps({"lbd_style": 3, "figure": {"width_mm": 120}}), encoding="utf-8")
+    (viewer.data / "talk.lbd.json").write_text(json.dumps({"lbd_style": 4, "rcparams": {"font.size": 12}}), encoding="utf-8")
     page = new_page()
     row(page, "talk.lbd.json").dblclick()
     page.get_by_role("button", name="Import as preset").click()
@@ -219,7 +229,7 @@ def test_import_as_preset_asks_the_name_in_lbd_s_dialog(cfg, viewer, new_page):
     dialog.get_by_role("textbox").fill("talk")
     dialog.get_by_role("button", name="Import").click()
     expect(page.locator(".toast").filter(has_text='Imported "talk"')).to_be_visible()
-    assert cfg.preset("talk")["figure"] == {"width_mm": 120}
+    assert cfg.preset("talk")["rcparams"] == {"font.size": 12}
 
 
 def test_the_quantities_table_shows_whole_names_and_auto(cfg, viewer, new_page):
@@ -258,7 +268,7 @@ def test_files_using_it_writes_dates_as_the_library_does(viewer, new_page, cfg):
 
     from test_style_users_e2e import saved_with
 
-    cfg.store.save("paper", {"figure": {"width_mm": 91}})
+    cfg.store.save("paper", {"rcparams": {"font.size": 9}})
     saved_with(viewer, "paper", cfg, "one")
     mtime = (viewer.data / "one.lbd").stat().st_mtime
     page = new_page("Library")
@@ -276,7 +286,7 @@ def test_files_using_it_writes_dates_as_the_library_does(viewer, new_page, cfg):
 
 def rename_in_another_page(cfg, new_page):
     """Page b shows "lab" with an unsaved description; page a renames "lab" to "group"."""
-    cfg.save_preset("lab", {"figure": {"width_mm": 90}})
+    cfg.save_preset("lab", {"rcparams": {"font.size": 9}})
     a, b = new_page(), new_page()
     open_styles(a, "lab")
     open_styles(b, "lab")
@@ -313,3 +323,27 @@ def test_show_the_new_name_after_a_rename_elsewhere(cfg, viewer, new_page):
     b.locator(".style-list").get_by_role("button", name=re.compile("^default")).click()
     expect(b.locator(".style-editor h2")).to_contain_text("default")
     expect(confirm_dialog(b)).to_have_count(0)
+
+
+def test_older_presets_are_listed_as_older_and_only_deleted(cfg, viewer, new_page):
+    """Plan 28a §6, D3: a preset file of an older LBD (style version 3) is listed as "made by an older
+    LBD, not used", is never read or drawn, and can be deleted; nothing is converted."""
+    folder = cfg.store.dir
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "thesis.lbd.json").write_text(json.dumps({"lbd_style": 3, "figure": {"width_mm": 120}}), encoding="utf-8")
+    page = new_page()
+    open_styles(page)
+    item = page.locator(".style-list li", has_text="thesis")
+    expect(item).to_contain_text("older LBD, not used")
+    asked = []
+    page.on("request", lambda r: asked.append(r.url) if "/api/styles/thesis" in r.url else None)
+    item.get_by_role("button").click()
+    older = page.get_by_role("status", name="Made by an older LBD")
+    expect(older).to_contain_text("is not read and no figure uses it")
+    expect(page.get_by_role("button", name="Save", exact=True)).to_have_count(0)
+    expect(page.locator(".styles-preview img")).to_have_count(0)
+    assert not asked                                               # never read
+    page.get_by_role("button", name="Delete").click()
+    confirm_dialog(page).get_by_role("button", name="Delete").click()
+    expect(page.locator(".style-list li", has_text="thesis")).to_have_count(0)
+    assert not (folder / "thesis.lbd.json").exists()

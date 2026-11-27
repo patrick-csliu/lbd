@@ -41,15 +41,16 @@ def test_opening_a_group_shows_its_sample_until_one_is_picked_by_hand(viewer, ne
     page = new_page("Figure")
     s = styles(page)
     expect(s.locator(".styles-preview img")).to_be_visible()
-    group(s, "Axes").click()
+    group(s, "LBD's own choices (lbd)").click()
     group(s, "Right axis").click()
     expect(picks(s).get_by_role("button", name="Two axes")).to_have_attribute("aria-pressed", "true")
     with page.expect_response(lambda r: r.url.endswith("/api/style-preview") and r.request.method == "POST") as answer:
-        group(s, "Image").click()                                      # colour map and colour bar
+        group(s, "matplotlib settings (rcparams)").click()
+        group(s, "image").click()                                      # colour map (and the colour bar)
     assert answer.value.request.post_data_json["sample"] == "map"
     expect(picks(s).get_by_role("button", name="Heat map")).to_have_attribute("aria-pressed", "true")
     picks(s).get_by_role("button", name="Scatter").click()               # by hand: it stays
-    group(s, "Legend").click()
+    group(s, "legend").click()
     page.wait_for_timeout(400)
     expect(picks(s).get_by_role("button", name="Scatter")).to_have_attribute("aria-pressed", "true")
     page.reload()                                                       # remembered per browser
@@ -72,7 +73,7 @@ def test_the_figure_page_file_gets_its_own_button(viewer, new_page):
 
 
 def test_real_size_draws_the_style_width_in_mm(viewer, new_page, cfg):
-    cfg.store.save("wide", {"figure": {"width_mm": 120, "height_mm": 70}})
+    cfg.store.save("wide", {"rcparams": {"figure.figsize": [120 / 25.4, 70 / 25.4]}})
     page = new_page("Figure")
     s = styles(page)
     s.locator(".style-list").get_by_role("button", name=re.compile("^wide")).click()

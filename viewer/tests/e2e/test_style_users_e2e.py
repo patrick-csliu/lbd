@@ -26,7 +26,7 @@ def saved_with(viewer, name, cfg, *files):
 
 
 def test_the_banner_and_the_checklist_update_only_the_ticked_files(viewer, new_page, cfg):
-    cfg.store.save("paper", {"figure": {"width_mm": 91}})
+    cfg.store.save("paper", {"rcparams": {"figure.figsize": [91 / 25.4, 64 / 25.4]}})
     saved_with(viewer, "paper", cfg, "one", "two")
     page = new_page("Library")
     expect(page.get_by_role("gridcell", name="one")).to_be_visible()     # indexed
@@ -47,5 +47,5 @@ def test_the_banner_and_the_checklist_update_only_the_ticked_files(viewer, new_p
     w.get_by_role("checkbox", name="two.lbd").uncheck()                  # e.g. a published paper's
     w.get_by_role("button", name="Update 1 file").click()
     expect(w).to_contain_text("Updated 1 file")
-    assert lbd.load(viewer.data / "one.lbd").style_base["figure"]["width_mm"] == 70
-    assert lbd.load(viewer.data / "two.lbd").style_base["figure"]["width_mm"] == 91
+    assert round(lbd.load(viewer.data / "one.lbd").style_base["rcparams"]["figure.figsize"][0] * 25.4, 6) == 70
+    assert round(lbd.load(viewer.data / "two.lbd").style_base["rcparams"]["figure.figsize"][0] * 25.4, 6) == 91

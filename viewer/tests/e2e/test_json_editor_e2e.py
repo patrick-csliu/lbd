@@ -62,12 +62,12 @@ def test_the_window_moves_resizes_and_opens_where_it_was(viewer, new_page):
 def test_apply_and_ctrl_enter_redraw(viewer, new_page):
     page, figure = open_figure(viewer, new_page)
     w = style_window(page, figure)
-    type_json(w, '{"figure": {"width_mm": 70}}')
+    type_json(w, '{"rcparams": {"figure.figsize": [3, 2]}}')
     answer = rendered(page, lambda: w.get_by_role("button", name="Apply").click())
-    assert answer["size_mm"][0] == 70
-    type_json(w, '{"figure": {"width_mm": 75}}')
+    assert answer["size_mm"][0] == 76.2
+    type_json(w, '{"rcparams": {"figure.figsize": [4, 2]}}')
     answer = rendered(page, lambda: w.locator(".cm-content").press("Control+Enter"))
-    assert answer["size_mm"][0] == 75
+    assert answer["size_mm"][0] == 101.6
 
 
 def test_a_json_error_and_a_setting_error_are_marked_and_nothing_applied(viewer, new_page):
@@ -75,40 +75,40 @@ def test_a_json_error_and_a_setting_error_are_marked_and_nothing_applied(viewer,
     w = style_window(page, figure)
     asked = []
     page.on("request", lambda r: asked.append(r.url) if "/api/check/" in r.url or r.url.endswith("/api/render") else None)
-    type_json(w, '{\n  "figure": {\n    "width_mm": 70,\n  }\n}')
+    type_json(w, '{\n  "rcparams": {\n    "font.size": 9,\n  }\n}')
     page.wait_for_timeout(300)
     assert not asked                                               # nothing checked before Apply
     w.get_by_role("button", name="Apply").click()
     expect(w.get_by_role("alert")).to_contain_text("Line 4")
     expect(w.get_by_role("alert")).to_contain_text("comma before the end")
     assert not asked                                               # not JSON: the server isn't asked
-    type_json(w, '{\n  "figure": {\n    "font": {"sise_pt": 9}\n  }\n}')
+    type_json(w, '{\n  "rcparams": {\n    "font.sise": 9\n  }\n}')
     with page.expect_response(lambda r: r.url.endswith("/api/check/style")) as answer:
         w.get_by_role("button", name="Apply").click()
     assert answer.value.status == 400
-    expect(w.get_by_role("alert")).to_contain_text("sise_pt")
+    expect(w.get_by_role("alert")).to_contain_text("font.sise")
     expect(w.locator(".cm-lintRange-error")).to_have_count(1)
-    assert w.locator(".cm-lintRange-error").inner_text() == '"sise_pt"'      # marked at the key itself
+    assert w.locator(".cm-lintRange-error").inner_text() == '"font.sise"'    # marked at matplotlib's name itself
     assert not [u for u in asked if u.endswith("/api/render")]     # nothing applied
 
 
 def test_format_keeps_key_order_and_short_lists_and_leaves_bad_json_alone(viewer, new_page):
     page, figure = open_figure(viewer, new_page)
     w = style_window(page, figure)
-    type_json(w, '{"figure":{"width_mm":70,"axes":{"colors":["#000000","#0072B2"]}}}')
+    type_json(w, '{"rcparams":{"font.size":9,"figure.figsize":[3,2]}}')
     w.get_by_role("button", name="Format").click()
     text = w.locator(".cm-content").inner_text()
-    assert text.index("width_mm") < text.index("axes") and '["#000000", "#0072B2"]' in text
-    type_json(w, '{"figure": {"width_mm": 70')
+    assert text.index("font.size") < text.index("figure.figsize") and '[3, 2]' in text
+    type_json(w, '{"rcparams": {"font.size": 9')
     w.get_by_role("button", name="Format").click()
-    assert w.locator(".cm-content").inner_text() == '{"figure": {"width_mm": 70'
+    assert w.locator(".cm-content").inner_text() == '{"rcparams": {"font.size": 9'
     expect(w.get_by_role("alert")).to_be_visible()
 
 
 def test_esc_with_unapplied_text_asks(viewer, new_page):
     page, figure = open_figure(viewer, new_page)
     w = style_window(page, figure)
-    type_json(w, '{"figure": {"width_mm": 70}}')
+    type_json(w, '{"rcparams": {"font.size": 9}}')
     w.locator(".cm-content").press("Escape")
     expect(w.get_by_role("alert")).to_contain_text("applied")
     w.get_by_role("button", name="Keep editing").click()
@@ -122,17 +122,21 @@ def test_a_change_made_elsewhere_shows_in_the_open_window(viewer, new_page):
     page, figure = open_figure(viewer, new_page)
     w = style_window(page, figure)
     rendered(page, lambda: (section(figure, "Style").get_by_label("Width (mm)").fill("66"), section(figure, "Style").get_by_label("Width (mm)").press("Enter")))
-    expect(w.locator(".cm-content")).to_contain_text("66")
+    expect(w.locator(".cm-content")).to_contain_text("figure.figsize")
 
 
 def test_suggestions_for_a_style_key_an_rcparams_key_and_a_method(viewer, new_page):
     page, figure = open_figure(viewer, new_page)
     w = style_window(page, figure)
     content = w.locator(".cm-content")
-    type_json(content, '{"figure": {"fo')
+    type_json(content, '{"lbd": {"le')
     content.press("End")
     content.press("Control+Space")
-    expect(page.locator(".cm-tooltip-autocomplete")).to_contain_text("font")
+    expect(page.locator(".cm-tooltip-autocomplete")).to_contain_text("legend")
+    type_json(content, '{"kwargs": {"scatter": {"alp')
+    content.press("End")
+    content.press("Control+Space")
+    expect(page.locator(".cm-tooltip-autocomplete")).to_contain_text("alpha")
     type_json(content, '{"rcparams": {"xtick.major.p')
     content.press("End")
     content.press("Control+Space")
@@ -200,7 +204,7 @@ def test_the_page_does_not_grow_while_an_editor_is_open(viewer, new_page):
     """Plan 26 item 3: the suggestions' container on the body had the editor's height (100 %)."""
     page, figure = open_figure(viewer, new_page)
     height = page.viewport_size["height"]
-    for opener, start in ((annotations_window, '[{"m'), (style_window, '{"figure": {"fo')):
+    for opener, start in ((annotations_window, '[{"m'), (style_window, '{"rcparams": {"fo')):
         w = opener(page, figure)
         assert page.evaluate("document.documentElement.scrollHeight") == height
         c = w.locator(".cm-content")

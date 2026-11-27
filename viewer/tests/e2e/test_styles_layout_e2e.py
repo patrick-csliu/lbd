@@ -36,7 +36,7 @@ def test_the_preview_stays_in_view(viewer, new_page, width):
     s = styles(page)
     expect(s.locator(".style-editor h2")).to_contain_text("default")
     # many groups open: a long form
-    for summary in s.locator(".styles-form details.group > summary").all()[:6]:
+    for summary in s.locator(".styles-form details.style-group > summary").all()[:6]:
         summary.click()
     preview_in_view(page, width)
     page.locator(".page.single").evaluate("el => el.scrollTop = el.scrollHeight")   # the form's end
@@ -45,7 +45,7 @@ def test_the_preview_stays_in_view(viewer, new_page, width):
 
 
 def test_the_preset_list_becomes_a_drop_down_when_space_is_short(viewer, new_page, cfg):
-    cfg.store.save("mine", {"figure": {"width_mm": 99}})
+    cfg.store.save("mine", {"rcparams": {"font.size": 11}})
     page = new_page("Figure")
     page.set_viewport_size({"width": 960, "height": 760})
     s = styles(page)

@@ -31,7 +31,7 @@ def confirm_dialog(page: Page):
 
 
 def test_unsaved_changes_ask_before_another_preset_or_page(cfg, viewer, new_page):
-    cfg.save_preset("paper", {"figure": {"width_mm": 90}})
+    cfg.save_preset("paper", {"rcparams": {"font.size": 9}})
     page = new_page()
     open_styles(page)
     change_description(page, "my change")
@@ -50,7 +50,7 @@ def test_unsaved_changes_ask_before_another_preset_or_page(cfg, viewer, new_page
 
 
 def test_save_from_the_question_saves_then_goes_on(cfg, viewer, new_page):
-    cfg.save_preset("paper", {"figure": {"width_mm": 90}})
+    cfg.save_preset("paper", {"rcparams": {"font.size": 9}})
     page = new_page()
     open_styles(page, "paper")
     change_description(page, "kept")
@@ -61,7 +61,7 @@ def test_save_from_the_question_saves_then_goes_on(cfg, viewer, new_page):
 
 
 def test_a_save_in_another_tab_is_seen_and_never_overwritten_silently(cfg, viewer, new_page):
-    cfg.save_preset("paper", {"figure": {"width_mm": 90}})
+    cfg.save_preset("paper", {"rcparams": {"font.size": 9}})
     a, b = new_page(), new_page()
     open_styles(a, "paper")
     open_styles(b, "paper")

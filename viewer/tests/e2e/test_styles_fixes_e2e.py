@@ -13,13 +13,13 @@ def test_a_preset_from_a_newer_lbd_can_be_previewed_and_saved(cfg, viewer, new_p
     folder = cfg.store.dir
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / "newer.lbd.json"
-    path.write_text(json.dumps({"lbd_style": 2, "figure": {"width_mm": 90, "future_knob": 3},
+    path.write_text(json.dumps({"lbd_style": 5, "rcparams": {"font.size": 9, "future.knob": 3},
                                 "future_section": {"a": 1}}), encoding="utf-8")
     page = new_page()
     open_styles(page, "newer")
     kept = page.locator(".kept-settings")
     expect(kept).to_contain_text("Kept from a newer LBD")
-    expect(kept).to_contain_text("future_knob")
+    expect(kept).to_contain_text("future.knob")
     expect(page.locator(".styles-preview img")).to_be_visible()
     expect(page.locator(".styles-preview .error-box")).to_have_count(0)
     page.get_by_label("Description").fill("changed here")
@@ -27,13 +27,13 @@ def test_a_preset_from_a_newer_lbd_can_be_previewed_and_saved(cfg, viewer, new_p
     expect(page.locator(".toast").filter(has_text='Saved style "newer"')).to_be_visible()
     on_disk = json.loads(path.read_text(encoding="utf-8"))
     assert on_disk["description"] == "changed here"
-    assert on_disk["figure"]["future_knob"] == 3 and on_disk["future_section"] == {"a": 1}
-    assert on_disk["figure"]["width_mm"] == 90
+    assert on_disk["rcparams"]["future.knob"] == 3 and on_disk["future_section"] == {"a": 1}
+    assert on_disk["rcparams"]["font.size"] == 9
 
 
 def test_renaming_the_default_preset_keeps_it_the_default(cfg, viewer, new_page):
     """F-703: the badge stayed with nothing; `default` became the default style."""
-    cfg.save_preset("paper", {"figure": {"width_mm": 90}})
+    cfg.save_preset("paper", {"rcparams": {"font.size": 9}})
     cfg.set_default_style("paper")
     page = new_page()
     open_styles(page, "paper")
@@ -71,8 +71,9 @@ def test_a_group_no_sample_shows_says_where_to_see_it(cfg, viewer, new_page):
     """F-706: Bars, 3D bars and Matrix change no sample figure: opening one says so."""
     page = new_page()
     open_styles(page)
-    group = page.locator(".styles-form details").filter(has=page.locator(":scope > summary", has_text=re.compile(r"^Matrix")))
-    group.first.evaluate("d => { let p = d; while (p) { if (p.tagName === 'DETAILS') p.open = true; p = p.parentElement; } }")
+    page.locator(".styles-form details[data-group='lbd'] > summary").click()     # LBD's own choices
+    group = page.locator(".styles-form details[data-group='lbd.matrix']")
+    group.first.evaluate("d => { d.open = true; }")
     expect(page.locator(".no-sample")).to_contain_text("No sample here shows the Matrix settings")
     group.first.evaluate("d => { d.open = false; }")
     expect(page.locator(".no-sample")).to_have_count(0)
@@ -82,12 +83,12 @@ def test_a_new_preset_made_meanwhile_in_another_tab_is_not_replaced(cfg, viewer,
     """F-708: the name question checks this page's list; another tab made that name since."""
     page = new_page()
     open_styles(page)
-    cfg.save_preset("other", {"figure": {"width_mm": 99}})      # made elsewhere after the list was read
+    cfg.save_preset("other", {"rcparams": {"font.size": 11}})      # made elsewhere after the list was read
     page.get_by_role("button", name="+ New").first.click()
     confirm_dialog(page).get_by_role("textbox").fill("other")
     confirm_dialog(page).get_by_role("button", name="OK").click()
     expect(page.locator(".toast.error")).to_contain_text("already exists")
-    assert cfg.preset("other")["figure"]["width_mm"] == 99
+    assert cfg.preset("other")["rcparams"]["font.size"] == 11
 
 
 def test_a_fixed_scale_takes_decimals_and_minus_typed_key_by_key(cfg, viewer, new_page):

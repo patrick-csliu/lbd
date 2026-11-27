@@ -9,6 +9,8 @@ from playwright.sync_api import expect
 import lbd
 from pageui import row
 
+MM = 1 / 25.4
+
 
 def styles(page):
     page.locator("nav.pages.secondary").get_by_role("button", name="Styles", exact=True).click()
@@ -17,7 +19,7 @@ def styles(page):
 
 
 def test_opens_on_the_default_and_the_preview_shows_a_removal(viewer, new_page, cfg):
-    cfg.store.save("paper", {"figure": {"width_mm": 120}})
+    cfg.store.save("paper", {"rcparams": {"figure.figsize": [120 * MM, 64 * MM]}})
     cfg.set_default_style("paper")
     d = lbd.Dataset("ramp")
     d.add_axis("t", np.linspace(0, 1, 20))
@@ -36,7 +38,7 @@ def test_opens_on_the_default_and_the_preview_shows_a_removal(viewer, new_page, 
     def after_removal(r):
         if not (r.url.endswith("/api/style-preview") and r.request.method == "POST"):
             return False
-        return r.request.post_data_json["style"]["figure"]["width_mm"] != 120
+        return r.request.post_data_json["style"]["rcparams"]["figure.figsize"][0] != 120 * MM
 
     with page.expect_response(after_removal) as answer:
         width.locator("button.src-chip").click()                           # back to the built-in value
@@ -44,7 +46,7 @@ def test_opens_on_the_default_and_the_preview_shows_a_removal(viewer, new_page, 
 
 
 def test_rename_and_edit_as_json(viewer, new_page, cfg):
-    cfg.store.save("mine", {"figure": {"width_mm": 99}})
+    cfg.store.save("mine", {"rcparams": {"font.size": 11}})
     page = new_page("Figure")
     s = styles(page)
     s.locator(".style-list").get_by_role("button", name=re.compile("^mine")).click()
@@ -55,7 +57,7 @@ def test_rename_and_edit_as_json(viewer, new_page, cfg):
     dialog.get_by_role("button", name="OK").click()
     expect(s.locator(".style-editor h2")).to_contain_text("ours")
     expect(s.locator("aside.style-list")).not_to_contain_text("mine")
-    assert cfg.store.preset("ours")["figure"] == {"width_mm": 99}
+    assert cfg.store.preset("ours")["rcparams"] == {"font.size": 11}
     s.get_by_role("button", name="Edit as JSON…").click()
     w = page.locator(".floating")
-    expect(w.locator(".cm-content")).to_contain_text("99")
+    expect(w.locator(".cm-content")).to_contain_text('"font.size": 11')
