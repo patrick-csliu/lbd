@@ -1928,6 +1928,14 @@ function SelectedFile({
           </details>
         </div>
       )}
+      {/* what LBD's reader said reading it, in its words (plan 28, item 22) */}
+      {shown && shown.warnings?.length > 0 && (
+        <ul className="warn-box file-warnings" aria-label="What LBD said reading this file">
+          {shown.warnings.map((w) => (
+            <li key={w}>{w}</li>
+          ))}
+        </ul>
+      )}
       {status}
       <div className="file-top">
         {preview && !row?.error && <PreviewBox path={path} version={`${version}-${generation}`} stopped={row?.writing === "stopped"} />}

@@ -165,6 +165,8 @@ changed one is read again, usually within a second or two, while your selection 
 
 - *A file that can't be read* (damaged, not an LBD file, or from a newer LBD) stays in the list,
   greyed and marked ⚠; select it to see why.
+- *A file read with a warning* (a value's numbers outside its categories, a part LBD ignores):
+  its box says what LBD's reader said, in its words, above the preview; Explore's note says it too.
 - *A file a program stopped while changing it* is still marked by HDF5 as open for writing, and
   every program refuses it, though its data is most likely intact. Its box has **Repair**: LBD
   copies the file, clears the mark on the copy, checks that it reads, and puts it in the file's

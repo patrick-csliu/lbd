@@ -30,6 +30,7 @@ import matplotlib
 
 matplotlib.use("Agg")  # a server: never open windows
 
+import h5py
 import numpy as np  # noqa: E402
 from fastapi import Body, FastAPI, HTTPException, Query, Request  # noqa: E402
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response  # noqa: E402
@@ -881,6 +882,39 @@ def file_summary(d: "lbd.Dataset") -> Dict[str, Any]:
     }
 
 
+# Values read when a file is shown, together at most this many bytes, so LBD's reader checks them
+# (reader_checks); larger ones are checked when they are drawn.
+READ_CHECKS_LIMIT = 16 * 2**20
+
+
+def reader_checks(p: Path, d: "lbd.Dataset") -> None:
+    """Read what LBD's reader checks only when a value's data is read, so its warnings are said
+    when the file is shown (its summary, Explore's note), not only once that value is drawn (plan
+    28, item 22): a value's numbers against its categories, the shape of a value's measured mask.
+    The warnings go to the request's collect_warnings, in the reader's words. Values together
+    larger than READ_CHECKS_LIMIT are checked when they are read to be drawn; a file being
+    measured is read as it grows, in Explore."""
+    if scan.is_writing(p.name):
+        return
+    names = [n for n, v in d.values.items() if v.categories]
+    with lbd.io._reading(p, False) as f:              # the values that have a measured mask
+        masks = f.get("measured")
+        names += [n for n in (masks if isinstance(masks, h5py.Group) else []) if n in d.values and n not in names]
+    if names and memory.values_bytes(d, names) <= READ_CHECKS_LIMIT:
+        lbd.load(p, values=names)
+
+
+def read_summary(p: Path) -> Dict[str, Any]:
+    """A file's summary as the pages show it (/api/file, the Library's index, which keeps it),
+    with `warnings`: what LBD's reader said reading the file, in its words, also what it says only
+    when a value is read (reader_checks). Raises the reading error."""
+    with collect_warnings() as said:
+        d = lbd.info(p)
+        summary = file_summary(d)
+        reader_checks(p, d)
+    return {**summary, "warnings": said}
+
+
 RENDER_LIMIT = 60.0     # seconds a Figure-page picture or export may take to draw (plan 23, decision 7)
 
 
@@ -1615,8 +1649,10 @@ def create_app(state: AppState) -> FastAPI:
             raise HTTPException(404, f"not a file: {path}")
         with collect_warnings() as warns:
             summary = state.library.file(str(p))
-        # its row (labels), for Explore's Labels tab (16.31); None outside the Library's folders
-        return {**summary, **state.labels_note(str(p)), "row": state.library.row(str(p)), "warnings": warns}
+        # its row (labels), for Explore's Labels tab (16.31); None outside the Library's folders;
+        # the reader's warnings, kept with the summary when it was read (plan 28, item 22)
+        return {**summary, **state.labels_note(str(p)), "row": state.library.row(str(p)),
+                "warnings": _merged(summary.get("warnings") or [], warns)}
 
     def _labels_follow(action) -> None:
         """Labels follow a file LBD renamed or recycled (when the Library is in use)."""
@@ -1872,9 +1908,7 @@ def create_app(state: AppState) -> FastAPI:
         p = state.check_allowed(path)
         if not p.is_file():
             raise HTTPException(404, f"not a file: {path}")
-        with collect_warnings() as warns:
-            summary = file_summary(lbd.info(p))
-        return {**summary, "warnings": warns}
+        return read_summary(p)
 
     @app.get("/api/axis")
     def get_axis(path: str = Query(...), name: str = Query(...)):
@@ -1939,8 +1973,8 @@ def create_app(state: AppState) -> FastAPI:
                                      expect=body.if_version)
             except files.DataEditError as e:
                 raise HTTPException(409, str(e))
-            summary = file_summary(lbd.info(p))
-        return {**summary, "warnings": warns}
+            summary = read_summary(p)
+        return {**summary, "warnings": _merged(warns, summary["warnings"])}
 
     def _check_drawable(p: Path, changes: Dict[str, Any]) -> None:
         """Draw the view about to be saved, without showing it (F-004): settings or a style the
@@ -2083,6 +2117,7 @@ def create_app(state: AppState) -> FastAPI:
                                looks=lambda: cfg.settings()["explore"]["looks"],
                                point_px=lambda: POINT_SIZES[cfg.settings()["explore"]["point_size"]],
                                view_keys=FIRST_VIEW_KEYS)
+            reader_checks(p, lbd.info(p))              # the reader's warnings on values not drawn yet (item 22)
         state.explore.add(s)
         return {"session": s.id, "spec": {**s.spec, "style_grid": s.style.figure.axes.grid.visible}, "kind": s.kind, "cells": getattr(s.model, "cells", None), "preset": preset,
                 "full": [list(s.full[0]), list(s.full[1])], "data_labels": s.data_labels(), "warnings": notes + warns + s.take_notes()}

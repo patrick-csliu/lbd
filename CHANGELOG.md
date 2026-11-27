@@ -83,6 +83,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   store, which every thread shares. Each request now gathers its own (lbd gives a warning to the
   request that read the file), and the Figure page's picture and its list of plot types say the
   warnings of reading the file, which they used to lose.
+- **Library and Explore: what LBD's reader says about a file is shown.** A value whose numbers lie
+  outside its categories, or a measured mask of the wrong shape, used to be said only when that
+  value was drawn; the file's box in the Library and Explore's note now say it, in the reader's
+  words, as soon as the file is shown.
 
 **Mock data** (plan 27)
 

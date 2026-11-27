@@ -44,10 +44,10 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 from . import library_watch, scan, search, search_functions, versions, workers
 from .library_watch import is_inside
 
-# 8: a variable sweep's axes with their stored units (F-1601); 7: a large array's summary marked by
+# 9: the reader's warnings kept with a file's summary (plan 28, item 22); 8: a variable sweep's axes with their stored units (F-1601); 7: a large array's summary marked by
 # ARRAY_SUMMARY (F-1302); 6: nested metadata keys searchable as written (F-511); 5: items and meta
 # tables for the search's fields (plan 22); 4: file_labels (plan 17)
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 # The key that marks a large metadata array's summary (server.jsonable): it starts with a NUL
 # character, which no HDF5 name (so no metadata key of a file) can hold (F-1302).
 ARRAY_SUMMARY = "\x00array"
@@ -855,11 +855,8 @@ class LibraryIndex:
     def _summary(self, path: Path) -> Dict[str, Any]:
         if self._summarize is not None:
             return self._summarize(path)
-        import lbd
-
-        from .server import file_summary, quiet_writing   # the same summary as /api/file
-        with quiet_writing():                     # a file being written: its status is shown instead
-            return file_summary(lbd.info(path))
+        from .server import read_summary          # the same summary as /api/file, its reader's warnings too
+        return read_summary(path)
 
     def _read(self, path: Path, root: str, st: os.stat_result) -> Dict[str, Any]:
         try:
