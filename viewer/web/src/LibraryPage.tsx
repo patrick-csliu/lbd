@@ -357,8 +357,10 @@ export default function LibraryPage(props: Props) {
   const head = pictures ? 0 : ROW_H; // the column titles above the rows
   // every chosen column, always: they share the list's width (plan 28, item 14)
   const columns = chosenColumns;
-  // the file name beside a title that differs from it (F-1212), unless its own column shows it
+  // the file name beside a title that differs from it (F-1212), unless its own column shows it or
+  // the column titles' menu turned it off (plan 28, item 9)
   const fileColumnShown = columns.some((c) => c.id === "file");
+  const fileAfterTitle = settings.file_beside && !fileColumnShown;
 
   // a new query: from the top
   useEffect(() => {
@@ -784,6 +786,13 @@ export default function LibraryPage(props: Props) {
         }),
         "-",
         {
+          // the grey file name after a title that differs from it; the File name column shows it instead
+          label: `${settings.file_beside ? "✓" : "\u2003"} File name after the title`,
+          disabled: settings.columns.includes("file"),
+          onClick: () => setLibraryColumns({ file_beside: !settings.file_beside }),
+        },
+        "-",
+        {
           label: "Reset columns (order and widths)",
           onClick: () => setLibraryColumns({ columns: [...DEFAULT_COLUMNS], column_widths: {} }),
         },
@@ -1127,7 +1136,7 @@ export default function LibraryPage(props: Props) {
                       {c.id === "name" && r.star ? <span className="mark-star" aria-label="starred">★ </span> : null}
                       {c.id === "name" && madeFromSearched(r, q) ? <span className="mark-made-from muted small" title="This file was made from the file with the id searched for">made from this file · </span> : null}
                       {c.id === "project" || c.id === "users" || c.id === "tags" ? <LabelCells labels={c.id === "project" ? (r.project ? [r.project] : []) : r[c.id]} /> : cellText(r, c.id)}
-                      {c.id === "name" && !fileColumnShown && fileBeside(r.title, r.path) ? (
+                      {c.id === "name" && fileAfterTitle && fileBeside(r.title, r.path) ? (
                         <span className="mark-file muted small" title="The file name (the title differs from it)">
                           {" "}
                           · {r.name}

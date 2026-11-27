@@ -183,7 +183,7 @@ and names every folder or file it couldn't read, with why.
 
 | Column | Shows |
 |---|---|
-| **Name** (shown) | the file's title, with the file name beside it where they differ (unless **File name** is shown); the file name when it has none |
+| **Name** (shown) | the file's title, with the file name beside it in grey where they differ (unless **File name** is shown, or **File name after the title** is off); the file name when it has none |
 | **Date** (shown) | when the data was created (see [Dates](#dates)) |
 | **Sweep size** (shown) | the swept axes' points, e.g. `401×31`; empty for a file of single numbers |
 | **Values** | the names of the values in the file |
@@ -191,7 +191,8 @@ and names every folder or file it couldn't read, with why.
 | **File size**, **File name**, **Modified** | from the disk |
 
 - *Choose the columns:* right-click the titles (or Shift+F10 on one); **Reset columns** gives
-  the first order and widths.
+  the first order and widths. **File name after the title** in the same menu shows or hides the
+  grey file name after a title (on at first).
 - *Move a column:* drag its title, or right-click it → **Move … left / right / to the start**.
 - *Change a width:* drag the line at the right edge of its title: the border with the next
   column moves, one gets wider and the other narrower. Double-click the line: the column as wide

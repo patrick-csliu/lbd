@@ -69,6 +69,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **Library: what wrote a file is with its other facts.** The fold **File (written by, format)**
   moved from under METADATA, where it looked like one more metadata group, to the file's facts
   (Created, Size, Id) beside the preview; METADATA holds only the file's metadata.
+- **Library: the grey file name after a title can be turned off.** Right-click the column titles
+  (or Shift+F10 on one) → **File name after the title**. On at first; kept like the columns, the
+  same in every browser tab.
 
 **Mock data** (plan 27)
 

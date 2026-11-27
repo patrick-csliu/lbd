@@ -23,7 +23,7 @@ def test_config_settings_roundtrip(tmp_path):
     assert cfg.settings() == {"roots": [], "default_style": "default", "open_files_in": "viewer",
                               "open_data_in": "explore", "theme": "system",
                               "library": {"read_headers": True, "notice_seen": False, "columns": ["name", "date", "sweep"],
-                                          "column_widths": {}, "previews": "all", "list_view": "list", "sidebar_scopes": ["library"],
+                                          "column_widths": {}, "file_beside": True, "previews": "all", "list_view": "list", "sidebar_scopes": ["library"],
                                           "sidebar_layout": "two", "sidebar_main": "title",
                                           "sidebar_fields": ["date", "sweep", "project", "tags"], "date_zone": "local", "card_main": "title", "card_fields": ["date"],
                                           "data_file_edits": "in_place"},
@@ -66,7 +66,11 @@ def test_config_settings_roundtrip(tmp_path):
     assert cfg.set_library({"card_main": "file", "card_fields": ["sweep", "tags"], "date_zone": "Europe/Paris"})["card_fields"] == ["sweep", "tags"]
     assert cfg.set_library({"card_main": "title", "card_fields": ["date"], "date_zone": "local"})["date_zone"] == "local"
     assert cfg.set_library({"data_file_edits": "copy_and_swap"})["data_file_edits"] == "copy_and_swap"
-    for bad in ({"card_fields": ["name"]}, {"card_main": "x"}, {"date_zone": ""}, {"data_file_edits": "sideways"}):
+    assert cfg.set_library({"file_beside": False})["file_beside"] is False      # the grey file name after a title
+    assert Config(tmp_path / "c").settings()["library"]["file_beside"] is False
+    assert cfg.set_library({"file_beside": True})["file_beside"] is True
+    for bad in ({"card_fields": ["name"]}, {"card_main": "x"}, {"date_zone": ""}, {"data_file_edits": "sideways"},
+                {"file_beside": "no"}):
         with pytest.raises(ConfigError):
             cfg.set_library(bad)
     assert cfg.set_library({"read_headers": False, "columns": ["name", "values"]})["read_headers"] is False

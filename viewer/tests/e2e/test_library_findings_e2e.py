@@ -93,3 +93,28 @@ def test_what_wrote_the_file_is_with_its_facts_not_its_metadata(viewer, library_
     written.locator("summary").click()
     expect(written).to_contain_text("Written by")
     expect(written).to_contain_text("file format")
+
+
+def test_the_file_name_after_a_title_can_be_turned_off(viewer, library_files, new_page):
+    page = new_page("Library")
+    marks = page.locator(".library-row .mark-file")
+    expect(marks.first).to_be_visible(timeout=20_000)            # shown by default
+    other = new_page("Library")                                 # a second browser tab: the same setting
+    expect(other.locator(".library-row .mark-file").first).to_be_visible(timeout=20_000)
+    page.locator(".library-head").click(button="right")
+    entry = page.locator(".context-menu").get_by_role("menuitem", name=re.compile("File name after the title"))
+    expect(entry).to_contain_text("✓")
+    entry.click()
+    expect(marks).to_have_count(0)
+    expect(other.locator(".library-row .mark-file")).to_have_count(0, timeout=10_000)
+    assert viewer.state.config.settings()["library"]["file_beside"] is False
+    page.reload()
+    expect(rows(page).first).to_be_visible(timeout=20_000)
+    expect(marks).to_have_count(0)
+    # from the keys too (Shift+F10 on a title), and on again
+    page.locator(".library-head button").first.focus()
+    page.keyboard.press("Shift+F10")
+    entry = page.locator(".context-menu").get_by_role("menuitem", name=re.compile("File name after the title"))
+    expect(entry).not_to_contain_text("✓")
+    entry.click()
+    expect(marks.first).to_be_visible()

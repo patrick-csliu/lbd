@@ -52,8 +52,10 @@ SIDEBAR_SCOPES = ("library", "folders", "starred", "recent")
 SIDEBAR_LAYOUTS = ("one", "two", "columns")
 SIDEBAR_MAIN = ("title", "file")
 SIDEBAR_FIELDS = tuple(c for c in LIBRARY_COLUMNS if c != "name")
+# `file_beside`: the list shows a row's file name in grey after its title where the two differ
+# (and the File name column is off), plan 28 item 9.
 LIBRARY_DEFAULTS: Dict[str, Any] = {"read_headers": True, "notice_seen": False, "columns": ["name", "date", "sweep"],
-                                    "column_widths": {},
+                                    "column_widths": {}, "file_beside": True,
                                     "previews": "all", "list_view": "list", "sidebar_scopes": ["library"],
                                     "sidebar_layout": "two", "sidebar_main": "title",
                                     "sidebar_fields": ["date", "sweep", "project", "tags"],
@@ -548,7 +550,7 @@ class Config:
 
 
 def _check_library(library: Dict[str, Any]) -> Dict[str, Any]:
-    for key in ("read_headers", "notice_seen"):
+    for key in ("read_headers", "notice_seen", "file_beside"):
         if not isinstance(library.get(key), bool):
             raise ConfigError(f"Library setting '{key}' must be true or false, not {library.get(key)!r}")
     cols = library.get("columns")

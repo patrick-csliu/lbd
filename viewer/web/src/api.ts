@@ -236,6 +236,8 @@ export interface LibrarySettings {
   columns: LibraryColumn[];
   /** widths (px) of the columns whose edge was dragged; the others keep their own */
   column_widths: Partial<Record<LibraryColumn, number>>;
+  /** the list shows a row's file name in grey after its title where they differ (and the File name column is off) */
+  file_beside: boolean;
   /** previews drawn without being asked: every file, the rows near the selection, or none ("all" needs read_headers) */
   previews: PreviewMode;
   /** the list as rows or as pictures */
