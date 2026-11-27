@@ -6,8 +6,8 @@ import { test } from "node:test";
 import { checkFormat, formatJson, lineCol, parsePath, placeProblems, whereAt } from "../src/jsonTools.ts";
 
 test("good JSON is read", () => {
-  const r = checkFormat('{"figure": {"width_mm": 85}}');
-  assert.deepEqual(r.value, { figure: { width_mm: 85 } });
+  const r = checkFormat('{"rcparams": {"font.size": 9}}');
+  assert.deepEqual(r.value, { rcparams: { "font.size": 9 } });
   assert.equal(r.marks.length, 0);
 });
 
@@ -51,8 +51,22 @@ test("the server's problems are marked at their key, or the nearest one there", 
   const [n] = placeProblems(text, [{ path: "figure.axes.nothing", message: "x" }]);
   assert.equal(text.slice(n.from, n.to), '"figure"');
   const list = '[\n  {"method": "axhline"},\n  {"method": "nope"}\n]';
-  const [a] = placeProblems(list, [{ path: "annotations[1]", message: "no method" }], "annotations");
+  const [a] = placeProblems(list, [{ path: "calls[1]", message: "no method" }], "calls");
   assert.equal(lineCol(list, a.from).line, 3);
+});
+
+test("a problem in rcparams is marked at matplotlib's name, dots and all", () => {
+  const text = '{\n  "rcparams": {\n    "font.size": 900,\n    "xtick.major.size": 3\n  }\n}';
+  const [m] = placeProblems(text, [{ path: "rcparams.font.size", message: "too big" }]);
+  assert.equal(text.slice(m.from, m.to), '"font.size"');
+  const [x] = placeProblems(text, [{ path: "rcparams.xtick.major.size", message: "x" }]);
+  assert.equal(text.slice(x.from, x.to), '"xtick.major.size"');
+  // a name the text doesn't have: at the nearest key there
+  const [n] = placeProblems(text, [{ path: "rcparams.font.sise", message: "unknown" }]);
+  assert.equal(text.slice(n.from, n.to), '"rcparams"');
+  const kw = '{"kwargs": {"scatter": {"sizes": 4}}}';
+  const [k] = placeProblems(kw, [{ path: "kwargs.scatter.sizes", message: "no" }]);
+  assert.equal(kw.slice(k.from, k.to), '"sizes"');
 });
 
 test("format: every object one key per line, keys in their order (plan 26 item 2)", () => {
@@ -106,35 +120,49 @@ test("where the cursor is: the object's path and whether a key is typed", () => 
   assert.equal(v.key, false);
 });
 
-import { annotationSuggestions, schemaAt, styleSuggestions } from "../src/jsonTools.ts";
+import { callSuggestions, schemaAt, styleSuggestions } from "../src/jsonTools.ts";
 
 const SCHEMA = {
   type: "object",
   properties: {
-    figure: { $ref: "#/$defs/Fig", description: "The figure" },
+    description: { type: "string", description: "Free text" },
     rcparams: { type: "object", additionalProperties: true },
+    lbd: { $ref: "#/$defs/Lbd", description: "LBD's own" },
     quantities: { type: "object", additionalProperties: { $ref: "#/$defs/Q" } },
   },
   $defs: {
-    Fig: { type: "object", properties: { width_mm: { type: "number", description: "Width" }, legend: { $ref: "#/$defs/Leg" } } },
-    Leg: { type: "object", properties: { location: { type: "string", enum: ["best", "upper right"], description: "Where" } } },
+    Lbd: { type: "object", properties: { legend: { $ref: "#/$defs/Leg" } } },
+    Leg: { type: "object", properties: { show: { type: "string", enum: ["automatic", "on", "off"], description: "When" } } },
     Q: { type: "object", properties: { vmin: { anyOf: [{ type: "number" }, { type: "null" }], description: "Lowest" } } },
   },
 };
+const WORDS = {
+  rcparams: [
+    { key: "xtick.major.pad", kind: "number", class: "allowed", help: "distance to the label" },
+    { key: "xtick.direction", kind: "choice", class: "allowed", choices: ["in", "inout", "out"], help: "", common: "Ticks in or out (x)" },
+    { key: "text.usetex", kind: "bool", class: "refused", help: "" },
+  ],
+  kwargs: [{ call: "scatter", what: "the points of a scatter plot", arguments: ["alpha", "s"] }, { call: "legend", what: "the legend", arguments: ["loc", "ncols"] }],
+};
 
-test("style suggestions: keys with descriptions, enum values, rcParams names, map entries", () => {
-  assert.deepEqual(styleSuggestions(SCHEMA, [], { path: ["figure"], key: true }).map((s) => s.label), ["width_mm", "legend"]);
-  assert.equal(styleSuggestions(SCHEMA, [], { path: ["figure"], key: true })[0].detail, "Width");
-  assert.deepEqual(styleSuggestions(SCHEMA, [], { path: ["figure", "legend", "location"], key: false }).map((s) => s.label), ["best", "upper right"]);
-  assert.deepEqual(styleSuggestions(SCHEMA, ["xtick.major.pad"], { path: ["rcparams"], key: true }).map((s) => s.label), ["xtick.major.pad"]);
-  assert.deepEqual(styleSuggestions(SCHEMA, [], { path: ["quantities", "S21"], key: true }).map((s) => s.label), ["vmin"]);
-  assert.equal(schemaAt(SCHEMA, ["figure", "nothing"]), undefined);
+test("style suggestions: rcParams by name, their choices; calls and their arguments; LBD's schema", () => {
+  assert.deepEqual(styleSuggestions(SCHEMA, WORDS, { path: ["rcparams"], key: true }).map((s) => s.label), ["xtick.major.pad", "xtick.direction"]);
+  assert.equal(styleSuggestions(SCHEMA, WORDS, { path: ["rcparams"], key: true })[1].detail, "Ticks in or out (x)");
+  assert.deepEqual(styleSuggestions(SCHEMA, WORDS, { path: ["rcparams", "xtick.direction"], key: false }).map((s) => s.label), ["in", "inout", "out"]);
+  assert.deepEqual(styleSuggestions(SCHEMA, WORDS, { path: ["kwargs"], key: true }).map((s) => s.label), ["scatter", "legend"]);
+  assert.deepEqual(styleSuggestions(SCHEMA, WORDS, { path: ["kwargs", "scatter"], key: true }).map((s) => s.label), ["alpha", "s"]);
+  assert.deepEqual(styleSuggestions(SCHEMA, WORDS, { path: ["kwargs", "legend", "loc"], key: false }).map((s) => s.label), ["outside right upper", "outside upper center"]);
+  assert.deepEqual(styleSuggestions(SCHEMA, WORDS, { path: [], key: true }).map((s) => s.label), ["description", "rcparams", "lbd", "quantities"]);
+  assert.deepEqual(styleSuggestions(SCHEMA, WORDS, { path: ["lbd", "legend", "show"], key: false }).map((s) => s.label), ["automatic", "on", "off"]);
+  assert.deepEqual(styleSuggestions(SCHEMA, WORDS, { path: ["quantities", "S21"], key: true }).map((s) => s.label), ["vmin"]);
+  assert.equal(schemaAt(SCHEMA, ["lbd", "nothing"]), undefined);
 });
 
-test("annotation suggestions: item keys, targets, the methods of the item's target", () => {
-  const words = { targets: ["axes", "legend"], methods: { axes: ["axhline"], legend: ["set_title"] }, patches: ["Rectangle"], marks: ["vline"] };
-  assert.ok(annotationSuggestions(words, { path: [0], key: true }, []).some((s) => s.label === "method"));
-  assert.deepEqual(annotationSuggestions(words, { path: [0, "on"], key: false }, []).map((s) => s.label), ["axes", "legend"]);
-  assert.deepEqual(annotationSuggestions(words, { path: [0, "method"], key: false }, [{ on: "legend" }]).map((s) => s.label), ["set_title"]);
-  assert.deepEqual(annotationSuggestions(words, { path: [0, "method"], key: false }, [{}]).map((s) => s.label), ["axhline"]);
+test("call suggestions: item keys (no marks), targets, the methods of the item's target", () => {
+  const words = { targets: ["axes", "legend"], methods: { axes: ["axhline"], legend: ["set_title"] }, patches: ["Rectangle"] };
+  const keys = callSuggestions(words, { path: [0], key: true }, []).map((s) => s.label);
+  assert.ok(keys.includes("method") && !keys.includes("mark"));
+  assert.deepEqual(callSuggestions(words, { path: [0, "on"], key: false }, []).map((s) => s.label), ["axes", "legend"]);
+  assert.deepEqual(callSuggestions(words, { path: [0, "method"], key: false }, [{ on: "legend" }]).map((s) => s.label), ["set_title"]);
+  assert.deepEqual(callSuggestions(words, { path: [0, "method"], key: false }, [{}]).map((s) => s.label), ["axhline"]);
 });

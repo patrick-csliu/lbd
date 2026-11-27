@@ -1,4 +1,4 @@
-// The JSON editor's checks and helpers (plan 20a §7.4, §11.12), kept apart from the editor so they
+// The JSON editor's checks and helpers (plan 20a 禮7.4, 禮11.12), kept apart from the editor so they
 // can be tested with plain Node (tests/jsonTools.test.mjs).
 //
 // Apply checks in two steps and applies nothing when either finds a problem:
@@ -108,13 +108,40 @@ export function parsePath(path: string, prefix = ""): (string | number)[] {
   return out;
 }
 
+/** A path split at every dot, joined again where the text has a key with dots in it: in
+ * `rcparams.font.size` the key under `rcparams` is "font.size" (matplotlib's names have dots).
+ * At each object the longest run of parts that is one of its keys is taken. */
+function keysInText(tree: Node, parts: (string | number)[]): (string | number)[] {
+  const out: (string | number)[] = [];
+  let node: Node | undefined = tree;
+  let i = 0;
+  while (i < parts.length) {
+    const here = node;
+    const part = parts[i];
+    if (here?.type === "object" && typeof part === "string") {
+      const keys = new Set((here.children ?? []).map((p) => String(p.children?.[0]?.value)));
+      let j = parts.length;
+      while (j > i + 1 && !(parts.slice(i, j).every((x) => typeof x === "string") && keys.has(parts.slice(i, j).join(".")))) j--;
+      const key = parts.slice(i, j).join(".");
+      out.push(key);
+      node = findNodeAtLocation(here, [key]);
+      i = j;
+    } else {
+      out.push(part);
+      node = here ? findNodeAtLocation(here, [part]) : undefined;
+      i++;
+    }
+  }
+  return out;
+}
+
 /** The server's problems marked where they are: at the key named by the path, or at the nearest
  * part of the path that exists (a misspelt key: at the key itself). */
 export function placeProblems(text: string, problems: Problem[], prefix = ""): Mark[] {
   const tree = parseTree(text, [], { disallowComments: true });
   return problems.map((pr) => {
     if (!tree) return { from: 0, to: 0, message: pr.message };
-    let path = parsePath(pr.path, prefix);
+    let path = keysInText(tree, parsePath(pr.path, prefix));
     while (path.length) {
       const node = findNodeAtLocation(tree, path);
       if (node) {
@@ -228,12 +255,35 @@ export function schemaAt(schema: SchemaNode, path: (string | number)[]): SchemaN
   return deref(node, defs);
 }
 
-/** Suggestions in a style: its settings' names (with their descriptions) where a key is typed, the
- * allowed values (an `enum`) where a value is, matplotlib's setting names in `rcparams`. */
-export function styleSuggestions(schema: SchemaNode, rcparams: string[], where: { path: (string | number)[]; key: boolean }): Suggestion[] {
+/** What the style suggestions need of the catalogue (`StyleCatalogue`): every rcParam, the calls. */
+export interface StyleWords {
+  rcparams: { key: string; kind: string; class: string; choices?: string[]; common?: string; help: string }[];
+  kwargs: { call: string; what: string; arguments: string[] }[];
+}
+
+/** The places beside the plot `kwargs.legend.loc` takes (D4), for suggestions. */
+const LEGEND_BESIDE = ["outside right upper", "outside upper center"];
+
+/** Suggestions in a style: matplotlib's setting names where a key of `rcparams` is typed (LBD's
+ * words or the help beside them) and a setting's choices where its value is; LBD's calls and their
+ * arguments in `kwargs`; elsewhere (`lbd`, `quantities` …) the schema's names with their
+ * descriptions and allowed values (an `enum`). */
+export function styleSuggestions(schema: SchemaNode, words: StyleWords | null, where: { path: (string | number)[]; key: boolean }): Suggestion[] {
   const { path, key } = where;
-  if (key && path.length === 1 && path[0] === "rcparams") return rcparams.map((k) => ({ label: k }));
-  const node = schemaAt(schema, key ? path : path);
+  if (words && path[0] === "rcparams") {
+    if (key && path.length === 1)
+      return words.rcparams.filter((r) => r.class === "allowed").map((r) => ({ label: r.key, detail: r.common ?? r.help }));
+    const item = !key && path.length === 2 ? words.rcparams.find((r) => r.key === path[1]) : undefined;
+    return (item?.choices ?? []).map((c) => ({ label: c }));
+  }
+  if (words && path[0] === "kwargs") {
+    if (key && path.length === 1) return words.kwargs.map((c) => ({ label: c.call, detail: c.what }));
+    const call = words.kwargs.find((c) => c.call === path[1]);
+    if (key && path.length === 2) return (call?.arguments ?? []).map((a) => ({ label: a, detail: call?.what }));
+    if (!key && path.length === 3 && path[1] === "legend" && path[2] === "loc") return LEGEND_BESIDE.map((l) => ({ label: l }));
+    return [];
+  }
+  const node = schemaAt(schema, path);
   if (!node) return [];
   if (key) {
     let props = node.properties;
@@ -250,13 +300,12 @@ const CALL_KEYS: Suggestion[] = [
   { label: "args", detail: "its positional arguments, a list" },
   { label: "kwargs", detail: "its keyword arguments, an object" },
   { label: "on", detail: "what it is called on (default: axes)" },
-  { label: "mark", detail: "a mark LBD draws: vline, hline, span, text, arrow, letter" },
 ];
 
-/** Suggestions in `annotations` (a list of calls and marks): the keys of an item, `on`'s targets,
- * the methods of the item's target, patch classes, mark kinds. `items`: the list as far as it
- * can be read (to know an item's `on`). */
-export function annotationSuggestions(words: { targets: string[]; methods: Record<string, string[]>; patches: string[]; marks: string[] },
+/** Suggestions in a view's `calls` (a list of matplotlib calls): the keys of an item, `on`'s
+ * targets, the methods of the item's target, patch classes. `items`: the list as far as it can be
+ * read (to know an item's `on`). */
+export function callSuggestions(words: { targets: string[]; methods: Record<string, string[]>; patches: string[] },
   where: { path: (string | number)[]; key: boolean }, items: unknown): Suggestion[] {
   const { path, key } = where;
   if (typeof path[0] !== "number") return [];
@@ -271,8 +320,6 @@ export function annotationSuggestions(words: { targets: string[]; methods: Recor
       return (words.methods[target] ?? []).map((m) => ({ label: m, detail: `on ${target}` }));
     case "patch":
       return words.patches.map((p) => ({ label: p }));
-    case "mark":
-      return words.marks.map((m) => ({ label: m }));
   }
   return [];
 }

@@ -1,8 +1,10 @@
-// The value layers of the style form (StyleForm.tsx, plan 20.21a, 20a §7.3, §11.10), kept apart
-// so they can be tested with plain Node (tests/styleLayers.test.mjs).
+// The value layers of the style form (StyleForm.tsx, plan 20.21a, 20a §7.3, §11.10, 28a §6), kept
+// apart so they can be tested with plain Node (tests/styleLayers.test.mjs).
 //
-// A figure's style is built from layers, each over the one before: LBD's built-in defaults, the
-// preset (or the style saved in the file), the file's own changes, and the changes being made now.
+// A figure's style is built from layers, each over the one before: matplotlib's own defaults,
+// LBD's built-in style, the preset (or the style saved in the file), the file's own changes, and
+// the changes being made now. Paths are lists of keys: `["rcparams", "font.size"]` (matplotlib's
+// names have dots in them, so a path is never written as one dotted text).
 // The form shows each setting's value and where it comes from; a setting left empty takes the
 // layers below ("from preset"), while `null` written in the changes means "automatic" (for
 // settings that have an automatic value, such as a title's size: the font size).
@@ -45,8 +47,7 @@ export function setAt(obj: JsonObject, path: string[], value: Json | undefined):
 }
 
 /** Where a setting's value comes from: the changes (`changed`), else the highest layer that has
- * it; `inherited` is what it would be without the changes. `fallback`: a second path to look at
- * in every layer when a layer lacks `path` (an x-axis setting falls back on the shared axis'). */
+ * it; `inherited` is what it would be without the changes. */
 export interface Source {
   value: Json | undefined;
   from: string;               // "changed", a layer's name, or "" (nowhere)
@@ -54,17 +55,9 @@ export interface Source {
   inheritedFrom: string;
 }
 
-export function sourceOf(layers: Layer[], changes: JsonObject, path: string[], fallback?: string[]): Source {
+export function sourceOf(layers: Layer[], changes: JsonObject, path: string[]): Source {
   let inherited: Json | undefined;
   let inheritedFrom = "";
-  // the shared setting first (lowest), then the specific one, layer by layer from the bottom
-  for (const layer of layers) {
-    const shared = fallback ? getAt(layer.value, fallback) : undefined;
-    if (shared !== undefined) {
-      inherited = shared;
-      inheritedFrom = layer.name;
-    }
-  }
   for (const layer of layers) {
     const own = getAt(layer.value, path);
     if (own !== undefined) {
@@ -91,10 +84,15 @@ export function matches(query: string, path: string[], title: string, descriptio
   return words.every((w) => text.includes(w.replace(/_/g, " ")));
 }
 
-const NAMES: Record<string, string> = { dpi: "DPI", xaxis: "X axis", yaxis: "Y axis", facecolor: "Background", rcparams: "Other matplotlib settings (rcparams)", bars3d: "3D bars", cmap: "Colour map", anchor: "Position" };
+// LBD's own settings (`lbd`, `quantities`) in words; the others read from their key
+const NAMES: Record<string, string> = {
+  bars3d: "3D bars", cmap: "Colour map", colorbar: "Colour bar", right_axis: "Right axis", match_color: "Match colour",
+  cmap_signed: "Colour map of -1 to 1", phase_cmap: "Colour map of a phase", auto_prefix: "Automatic unit prefix",
+  vmin: "Lowest", vmax: "Highest",
+};
 
-/** A setting's name for people, from its key ("size_pt" → "Size (pt)"); the schema's titles are
- * pydantic's own spelling of the key ("Width Mm"), so they aren't used. */
+/** A setting's name for people, from its key ("max_entries" → "Max entries", "size_pt" → "Size (pt)");
+ * the schema's titles are pydantic's own spelling of the key ("Max Entries"), so they aren't used. */
 export function titleOf(key: string): string {
   if (NAMES[key]) return NAMES[key];
   const units: Record<string, string> = { pt: "pt", mm: "mm", pct: "%" };

@@ -1,13 +1,14 @@
 // A JSON box in a floating window (plan 20a §7.4): closing it with text that wasn't applied asks
-// first. The suggestions' lists (style schema, matplotlib's names) are fetched once per page.
+// first. The suggestions' lists (style schema, matplotlib's names, the style catalogue) are
+// fetched once per page.
 
 import { useEffect, useState } from "react";
 
-import { api } from "./api";
-import type { EditorWords } from "./api";
+import { api, styleCatalogue } from "./api";
+import type { EditorWords, StyleCatalogue } from "./api";
 import { FloatingWindow } from "./FloatingWindow";
 import { JsonEditor } from "./JsonEditor";
-import { annotationSuggestions, styleSuggestions } from "./jsonTools";
+import { callSuggestions, styleSuggestions } from "./jsonTools";
 import type { SchemaNode, Suggestion } from "./jsonTools";
 
 let words: Promise<{ words: EditorWords; schema: SchemaNode }> | null = null;
@@ -31,6 +32,30 @@ export function useEditorWords(): { words: EditorWords; schema: SchemaNode } | n
   return w;
 }
 
+let catalogue: Promise<StyleCatalogue> | null = null;
+
+/** The style forms' catalogue (every rcParam, the calls' arguments, LBD's schema), fetched once;
+ * `problem` says why it can't be had (the forms say so instead of showing nothing). */
+export function useStyleCatalogue(): { catalogue: StyleCatalogue | null; problem: string | null } {
+  const [state, setState] = useState<{ catalogue: StyleCatalogue | null; problem: string | null }>({ catalogue: null, problem: null });
+  useEffect(() => {
+    if (!catalogue) {
+      catalogue = styleCatalogue();
+      catalogue.catch(() => {
+        catalogue = null;            // asked again when a form opens next
+      });
+    }
+    let live = true;
+    catalogue
+      .then((c) => live && setState({ catalogue: c, problem: null }))
+      .catch((e) => live && setState({ catalogue: null, problem: `Can't load the list of style settings: ${(e as Error).message}` }));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return state;
+}
+
 interface Props {
   id: string;
   title: string;
@@ -38,8 +63,10 @@ interface Props {
   check?: (v: unknown) => Promise<unknown>;
   onApply: (v: unknown) => void;
   onClose: () => void;
-  /** What the box holds: "style" (a style's settings) or "annotations" (a list of calls and marks). */
-  holds: "style" | "annotations";
+  /** What the box holds: "style" (a style's settings) or "calls" (a view's list of matplotlib
+   * calls). "annotations": calls whose problems the server names under `annotations` (the Figure
+   * page until lane D moves it to `calls`). */
+  holds: "style" | "calls" | "annotations";
   hint?: string;
 }
 
@@ -47,9 +74,13 @@ export function JsonWindow({ id, title, value, check, onApply, onClose, holds, h
   const [dirty, setDirty] = useState(false);
   const [asking, setAsking] = useState(false);
   const lists = useEditorWords();
+  const { catalogue: cat } = useStyleCatalogue();
   const suggest = (where: { path: (string | number)[]; key: boolean }, items: unknown): Suggestion[] => {
-    if (!lists) return [];
-    return holds === "style" ? styleSuggestions(lists.schema, lists.words.rcparams, where) : annotationSuggestions(lists.words, where, items);
+    if (holds === "style") {
+      const schema = (cat?.lbd_schema as SchemaNode | undefined) ?? lists?.schema;
+      return schema ? styleSuggestions(schema, cat, where) : [];
+    }
+    return lists ? callSuggestions(lists.words, where, items) : [];
   };
   // with text not applied it asks first; asked already (a second Esc): closes
   const close = () => (dirty && !asking ? setAsking(true) : onClose());
@@ -80,7 +111,7 @@ export function JsonWindow({ id, title, value, check, onApply, onClose, holds, h
           setAsking(false);
           onApply(v);
         }}
-        pathPrefix={holds === "annotations" ? "annotations" : ""}
+        pathPrefix={holds === "style" ? "" : holds}
         suggest={suggest}
         onDirtyChange={setDirty}
         hint={hint}

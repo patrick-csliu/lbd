@@ -1397,6 +1397,15 @@ button.src-chip.changed, .src-chip.changed { background: var(--accent-soft); col
 .rc-row { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .rc-row code { min-width: 12em; }
 .style-field.wide > table, .style-field.wide > button, .style-field.wide > .error-text { grid-column: 1 / -1; justify-self: start; }
+/* plan 28a §6: LBD's words beside matplotlib's name, a value only JSON can show, refused settings */
+.style-field > .style-field-words, .style-field > .set-in-json, .style-field > .error-text { grid-column: 1 / -1; font-size: 12px; }
+.style-field-words { color: var(--accent); }
+.set-in-json { color: var(--muted); font-style: italic; }
+.style-field.refused .style-field-name { color: var(--muted); }
+.src-chip.refused-chip { border-style: dashed; }
+.style-group-body > .common-row { display: block; padding: 4px 0; }
+.style-group-body > .common-row > .common-row-title { display: block; padding: 2px 0; }
+.older-style { border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; background: var(--panel-2); }
 @media (max-width: 560px) {
   .style-field, .style-field.wide { grid-template-columns: minmax(0, 1fr) auto; }
   .style-field-control { grid-column: 1 / -1; grid-row: 2; }

@@ -12,8 +12,9 @@
 import { ChangeEvent, MutableRefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { api, ApiError, baseName, JsonObject, StyleEntry, StyleSample } from "./api";
+import type { StyleListEntry } from "./api";
 import { HelpLink } from "./help";
-import { JsonWindow, useEditorWords } from "./JsonWindow";
+import { JsonWindow, useEditorWords, useStyleCatalogue } from "./JsonWindow";
 import { ConfirmDialog, ConfirmRequest } from "./menu";
 import { StyleForm } from "./StyleForm";
 import { newPresetNameProblem } from "./styleNames";
@@ -34,6 +35,12 @@ interface Props {
   leaveGuard?: MutableRefObject<((go: () => void) => boolean) | null>;
 }
 
+/** A preset only an older LBD's file holds (style version 3 or before): not read, shown as older,
+ * to delete or make again (plan 28a D3). A built-in name with such a file draws as built in. */
+function isOlderOnly(entry: StyleListEntry | undefined): boolean {
+  return !!entry?.older && !entry.builtin;
+}
+
 /** A preset's settings without what is about the file, not a setting: `lbd_style` and `name`
  * (F-1708: the JSON window showed them, and {} and {"lbd_style": 3} counted as a change). */
 function settingsOnly(p: JsonObject | null): JsonObject | null {
@@ -52,19 +59,27 @@ type PreviewPick = string;
 const FILE_PICK = "file";
 const PICK_KEY = "lbd-styles-preview";
 
-/** The sample that shows a group of settings: opening the group switches to it (plan 21.4), by
- * the group's title as the form shows it. Groups not listed keep the sample shown. */
+/** The sample that shows a group of settings: opening the group switches to it (plan 21.4), by the
+ * group's key in the form (`data-group`: "rcparams.image", "kwargs.colorbar", "lbd.right_axis" …).
+ * Groups not listed keep the sample shown. */
 const SAMPLE_FOR_GROUP: Record<string, string> = {
-  Image: "map",
-  Colorbar: "map",
-  "Right axis": "two_axes",
-  Scatter: "scatter",
-  Legend: "curves",
-  Lines: "curves",
+  "rcparams.image": "map",
+  "kwargs.colorbar": "map",
+  "lbd.colorbar": "map",
+  "lbd.right_axis": "two_axes",
+  "kwargs.right_lines": "two_axes",
+  "rcparams.scatter": "scatter",
+  "kwargs.scatter": "scatter",
+  "rcparams.legend": "curves",
+  "kwargs.legend": "curves",
+  "lbd.legend": "curves",
+  "rcparams.lines": "curves",
 };
 
-/** Groups no sample figure shows (F-706): opening one says where to see them. */
-const NO_SAMPLE = ["Bars", "3D bars", "Matrix"];
+/** Groups no sample figure shows (F-706): opening one says where to see them, by its title. */
+const NO_SAMPLE = ["lbd.bars", "lbd.bars3d", "lbd.matrix", "kwargs.bars", "kwargs.bars3d", "kwargs.matrix_cells", "kwargs.matrix_numbers", "kwargs.view_init"];
+/** The plot type a group without a sample is for, as the Figure page names it. */
+const PLOT_TYPE_OF: Record<string, string> = { bars: "Bars", bars3d: "3D bars", matrix: "Matrix", matrix_cells: "Matrix", matrix_numbers: "Matrix", view_init: "3D bars" };
 
 /** The remembered preview choice of this browser ({pick, real}); defaults when there is none. */
 function rememberedPreview(): { pick: PreviewPick; real: boolean } {
@@ -88,7 +103,11 @@ function rememberPreview(v: { pick: PreviewPick; real: boolean }) {
 export default function StylesPage({ previewPath, onChanged, styleRevision = 0, leaveGuard }: Props) {
   const toast = useToast();
   const lists = useEditorWords();
-  const [list, setList] = useState<StyleEntry[]>([]);
+  const { catalogue, problem: noCatalogue } = useStyleCatalogue();
+  const [list, setList] = useState<StyleListEntry[]>([]);
+  // the list as last read, for `load` (an older preset is not read: it is shown as older)
+  const listRef = useRef<StyleListEntry[]>([]);
+  listRef.current = list;
   const [selected, setSelected] = useState<string | null>(null);
   const [defaults, setDefaults] = useState<JsonObject | null>(null);
   // the preset as stored (only what differs from the built-in values) and as being edited
@@ -123,7 +142,8 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
   const listAsMenu = useMedia(LIST_AS_MENU_MEDIA);
 
   const reloadList = useCallback(async () => {
-    const l = await api.styles();
+    const l = (await api.styles()) as StyleListEntry[];
+    listRef.current = l;
     setList(l);
     return l;
   }, []);
@@ -141,6 +161,15 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
 
   const load = useCallback(
     async (name: string) => {
+      if (isOlderOnly(listRef.current.find((x) => x.name === name))) {
+        // made by an older LBD: not read, nothing to edit (plan 28a D3); the page says so
+        setSaved({});
+        setWorking({});
+        setKept({});
+        setVersion(null);
+        setElsewhere(null);
+        return;
+      }
       const s = await api.style(name);
       setSaved(s.known);
       setWorking(s.known);
@@ -234,10 +263,11 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
     const onToggle = (e: Event) => {
       const group = e.target as HTMLDetailsElement;
       if (!(group instanceof HTMLDetailsElement)) return;
-      const title = group.querySelector(":scope > summary")?.firstChild?.textContent?.trim() ?? "";
-      if (NO_SAMPLE.includes(title)) setNoSample((t) => (group.open ? title : t === title ? null : t));
+      const key = group.dataset.group ?? "";
+      const plotType = PLOT_TYPE_OF[key.split(".").pop() ?? ""] ?? "";
+      if (NO_SAMPLE.includes(key)) setNoSample((t) => (group.open ? plotType : t === plotType ? null : t));
       if (!group.open || handPicked.current) return;
-      const sample = SAMPLE_FOR_GROUP[title];
+      const sample = SAMPLE_FOR_GROUP[key];
       if (sample) choosePreviewRef.current(sample, false);
     };
     form.addEventListener("toggle", onToggle, true);
@@ -246,8 +276,9 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
 
   // The preview: the preset as edited, complete (removals show, bug 4), drawn on a sample figure,
   // or on the Figure page's file, alone or with that file's own style
+  const olderSelected = isOlderOnly(list.find((s) => s.name === selected));
   useEffect(() => {
-    if (!working || !defaults) return;
+    if (!working || !defaults || olderSelected) return;
     let cancelled = false;
     const id = window.setTimeout(async () => {
       try {
@@ -271,7 +302,7 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
       cancelled = true;
       window.clearTimeout(id);
     };
-  }, [shown, previewPath, working, defaults, withFile, fileStyle]);
+  }, [shown, previewPath, working, defaults, withFile, fileStyle, olderSelected]);
   useEffect(() => () => {
     if (preview) URL.revokeObjectURL(preview.url);
   }, [preview]);
@@ -296,6 +327,7 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
 
   if (!defaults || !working || !selected) return <div className="pad muted">Loading…</div>;
   const entry = list.find((s) => s.name === selected);
+  const builtinLayers = [{ name: "built-in", value: defaults }];
 
   /** Do `go` now if nothing is unsaved (true), else ask first: Save, Discard (then go) or Cancel. */
   const whenLeft = (go: () => void): boolean => {
@@ -471,8 +503,10 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
     setConfirm({
       title: entry?.builtin ? `Reset "${selected}"` : `Delete "${selected}"`,
       text: entry?.builtin
-        ? `Back to the built-in settings of "${selected}"?`
-        : `Delete the style "${selected}"? Files saved with it keep their look (they carry the style). Files from older versions that only name it use the default style instead.`,
+        ? `Back to the built-in settings of "${selected}"?${entry.older ? " This deletes the older LBD's file of it too." : ""}`
+        : olderSelected
+          ? `Delete the style "${selected}"? An older LBD made it; this LBD doesn't use it (files made since carry their own style).`
+          : `Delete the style "${selected}"? Files saved with it keep their look (they carry the style). Files from older versions that only name it use the default style instead.`,
       action: entry?.builtin ? "Reset" : "Delete",
       danger: true,
       onConfirm: async () => {
@@ -563,6 +597,11 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
               </span>
               {s.default && <span className="badge accent">default</span>}
               {s.builtin && <span className="badge">{s.customized ? "built-in, changed" : "built-in"}</span>}
+              {isOlderOnly(s) && (
+                <span className="badge warning" title="Made by an older LBD: not read, not used. Delete it or make it again.">
+                  older LBD, not used
+                </span>
+              )}
             </button>
           </li>
         ))}
@@ -587,6 +626,7 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
             {s.name}
             {s.default ? " (default)" : ""}
             {s.builtin ? (s.customized ? " · built-in, changed" : " · built-in") : ""}
+            {isOlderOnly(s) ? " · older LBD, not used" : ""}
             {s.name === selected && dirty ? " •" : ""}
           </option>
         ))}
@@ -638,6 +678,13 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
           <h2>
             {selected} <HelpLink page="styles/settings.html" topic="every style setting" />
           </h2>
+          {olderSelected ? (
+            <div className="actions">
+              <button className="subtle" onClick={remove}>
+                Delete
+              </button>
+            </div>
+          ) : (
           <div className="actions">
             <button className="primary" disabled={!dirty} onClick={() => save()}>
               Save
@@ -659,7 +706,7 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
             </button>
             <button
               onClick={() => exportStyle("mpl")}
-              title="matplotlib's own style format: plt.style.use('file.mplstyle'). LBD-only settings (unit format, unit prefixes, fixed scales, colour bar size) are not included."
+              title="matplotlib's own style format: plt.style.use('file.mplstyle'), with the style's matplotlib settings (rcparams). LBD's call arguments (kwargs), its own choices (lbd) and fixed scales are not matplotlib settings and are not included."
             >
               Export .mplstyle
             </button>
@@ -669,26 +716,49 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
               </button>
             )}
           </div>
+          )}
         </div>
+        {entry?.builtin && entry.older && (
+          <div className="notice-bar" role="status">
+            {`An older LBD's file of "${selected}" is on this computer: it is not read (older styles aren't converted), so "${selected}" draws with its built-in settings. Reset deletes that file.`}
+          </div>
+        )}
 
         <div className="editor-body">
           <div className="form styles-form" ref={formRef}>
-            {lists ? (
+            {olderSelected ? (
+              <section className="older-style" role="status" aria-label="Made by an older LBD">
+                <h3>Made by an older LBD, not used</h3>
+                <p className="small">
+                  {`"${selected}" was made by an older LBD (style version ${list.find((s) => s.name === selected)?.older_version ?? "3 or before"}; this LBD reads version 4). It is not read and no figure uses it: older styles are not converted, because this LBD stores matplotlib's own settings instead.`}
+                </p>
+                <p className="small">
+                  Make it again: <strong>+ New</strong> (or Duplicate a preset like it) and set what it set. Then delete this one, or keep it for an older LBD on this
+                  computer.
+                </p>
+              </section>
+            ) : catalogue ? (
               <StyleForm
-                schema={lists.schema}
-                layers={[{ name: "built-in", value: defaults }]}
+                catalogue={catalogue}
+                layers={builtinLayers}
                 changes={working}
                 onChange={setWorking}
-                lists={lists.words}
-                changedLabel={`this preset`}
+                lists={lists?.words ?? null}
+                changedLabel="this preset"
                 refusedSays="the preview says why"
               />
+            ) : noCatalogue ? (
+              <div className="error-box" role="alert">
+                {noCatalogue}
+              </div>
             ) : (
               <p className="muted small">Loading the settings…</p>
             )}
-            <p className="muted small">
-              {n ? `${n} setting${n === 1 ? " differs" : "s differ"} from LBD's built-in values.` : "All settings are LBD's built-in values."}
-            </p>
+            {!olderSelected && (
+              <p className="muted small">
+                {n ? `${n} setting${n === 1 ? " differs" : "s differ"} from LBD's built-in values.` : "All settings are LBD's built-in values."}
+              </p>
+            )}
             {Object.keys(kept).length > 0 && (
               <section className="kept-settings" aria-label="Settings kept from a newer LBD">
                 <h3>Kept from a newer LBD</h3>
@@ -761,7 +831,8 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
               </label>
             )}
             {previewError && <div className="error-box">{previewError}</div>}
-            {preview && (
+            {olderSelected && <p className="muted small">An older LBD's style is not drawn.</p>}
+            {preview && !olderSelected && (
               <div className={realSize ? "sticky-picture real-size" : "sticky-picture"}>
                 <img
                   src={preview.url}
