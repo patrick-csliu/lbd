@@ -20,13 +20,23 @@ axis with element names and a user's `set_major_formatter` keep theirs.
 
 The classes are subclasses of matplotlib's (`AutoLocator`, `LogLocator`,
 `LogFormatterSciNotation`), so everything matplotlib does with its own (autoscaling, the
-offset text, `nonsingular`) works as before. Plan 28a (D1) builds its prefix formatters next to
-these: the plain numbers of a short log range are then its prefix `ScalarFormatter`'s.
+offset text, `nonsingular`) works as before.
+
+**The unit prefix (plan 28a, D1).** LBD draws the file's numbers (Hz, V, s as stored) and shows
+the unit prefix in the tick labels: `PrefixFormatter` (a `ScalarFormatter`) and `LogLabels` write
+each number × the prefix's factor (6.99e9 Hz as "6.99" under "Frequency (GHz)"). They scale only
+`set_locs` and `__call__`, through a view of the axis whose intervals read × the factor, so the
+offset text, `ticklabel_format` and `axes.formatter.*` work as on any axis (`format_data`, which
+writes the offset text, is not scaled: it would be scaled twice). The drawing marks each axis
+with its `Prefix` (`mark_prefix`); `use_prefixes` puts the formatters on, after LBD's ticks, and
+again after any later scale or colour norm (Explore), on axes whose formatter is still
+matplotlib's default or LBD's.
 """
 
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from typing import Any, Callable, Iterable, List, Optional, Sequence
 
 import matplotlib
@@ -218,20 +228,66 @@ class LogMinorTicks(mticker.LogLocator):
         return self.raise_if_exceeds(locs[locs > 0])
 
 
-class LogLabels(mticker.LogFormatterSciNotation):
+class _ScaledView:
+    """An axis whose view and data intervals read × `factor`: what a prefix formatter's matplotlib
+    parent sees, so it works out offset, order of magnitude and precision in the numbers shown."""
+
+    def __init__(self, axis: Any, factor: float):
+        self._axis, self._factor = axis, factor
+
+    def get_view_interval(self):
+        return tuple(np.asarray(self._axis.get_view_interval(), dtype=float) * self._factor)
+
+    def get_data_interval(self):
+        return tuple(np.asarray(self._axis.get_data_interval(), dtype=float) * self._factor)
+
+    def __getattr__(self, name):
+        return getattr(self._axis, name)
+
+
+class _Scaling:
+    """Runs a formatter's matplotlib method with `self.axis` seen × the factor."""
+
+    factor = 1.0
+
+    def _scaled(self, method, *args):
+        axis = self.axis
+        if axis is None or self.factor == 1.0:
+            return method(*args)
+        self.axis = _ScaledView(axis, self.factor)
+        try:
+            return method(*args)
+        finally:
+            self.axis = axis
+
+
+class PrefixFormatter(_Scaling, mticker.ScalarFormatter):
+    """matplotlib's ScalarFormatter writing the axis' numbers × `factor` (the unit prefix: Hz
+    drawn, GHz shown), so the data stay the file's numbers (plan 28a, D1). Being matplotlib's own
+    class, the offset text, `ticklabel_format` and `axes.formatter.*` work as on any axis."""
+
+    def __init__(self, factor: float = 1.0, **kwargs):
+        super().__init__(**kwargs)
+        self.factor = float(factor)
+
+    def set_locs(self, locs):
+        self._scaled(super().set_locs, np.asarray(locs, dtype=float) * self.factor)
+
+    def __call__(self, x, pos=None):
+        return super().__call__(x * self.factor, pos)
+
+
+class LogLabels(_Scaling, mticker.LogFormatterSciNotation):
     """matplotlib's log tick labels ("10⁹", "2 × 10⁹"), or over less than a decade plain numbers
-    as a linear axis has them, by matplotlib's ScalarFormatter (offset text included); minor
-    ticks are then not labelled (item 16)."""
+    as a linear axis has them, by LBD's PrefixFormatter (offset text included); minor ticks are
+    then not labelled (item 16). Both write the numbers × `factor` (the unit prefix, D1)."""
 
     def __init__(self, base: float = 10.0, labelOnlyBase: bool = False, minor_thresholds: Any = None,
-                 linthresh: Any = None, minor: bool = False):
+                 linthresh: Any = None, minor: bool = False, factor: float = 1.0):
         super().__init__(base, labelOnlyBase, minor_thresholds, linthresh)
         self.minor = minor
-        self.plain = self._plain_formatter()
-
-    def _plain_formatter(self) -> mticker.ScalarFormatter:
-        """The formatter of a short range's plain numbers (D1 puts its prefix formatter here)."""
-        return mticker.ScalarFormatter()
+        self.factor = float(factor)
+        self.plain = PrefixFormatter(self.factor)
 
     def set_axis(self, axis):
         super().set_axis(axis)
@@ -245,12 +301,12 @@ class LogLabels(mticker.LogFormatterSciNotation):
             if not self.minor:
                 self.plain.set_locs(locs)
             return
-        super().set_locs(locs)
+        self._scaled(super().set_locs, locs)
 
     def __call__(self, x, pos=None):
         if self.short():
             return "" if self.minor else self.plain(x, pos)
-        return super().__call__(x, pos)
+        return self._scaled(super().__call__, x * self.factor, pos)
 
     def get_offset(self):
         return self.plain.get_offset() if self.short() and not self.minor else super().get_offset()
@@ -296,6 +352,80 @@ def use_lbd_ticks(axes: Iterable[Any]) -> None:
                     if type(f) is mticker.LogFormatterSciNotation:
                         _setter(ax, axis, which)(LogLabels(f._base, f.labelOnlyBase, f.minor_thresholds, f._linthresh,
                                                            minor=which == "minorformatter"))
+
+
+# ---- the unit prefix on the tick labels (plan 28a, D1) --------------------------------------
+
+
+@dataclass(frozen=True)
+class Prefix:
+    """An axis' unit prefix, as LBD's drawing marks it (`mark_prefix`): `factor`, the numbers shown
+    per file number (1e-9: Hz drawn, GHz shown); `unit`, the unit shown ("GHz"); `plain_label`,
+    the automatic axis label with the stored unit, shown when the axis no longer shows LBD's
+    prefix (a call set another formatter: plan 28a §5 step 5), or None when the label was typed
+    (it stays as typed)."""
+
+    factor: float
+    unit: str = ""
+    plain_label: Optional[str] = None
+
+
+def mark_prefix(axis: Any, factor: float, unit: str, plain_label: Optional[str]) -> None:
+    """Mark `axis` (an Axis, a colour bar's long axis) with its unit prefix, for `use_prefixes`."""
+    axis._lbd_prefix = Prefix(float(factor), unit, plain_label)
+
+
+def prefix_of(axis: Any) -> Optional[Prefix]:
+    return getattr(axis, "_lbd_prefix", None)
+
+
+def use_prefix(ax: Any, axis: Any, factor: float) -> bool:
+    """LBD's prefix formatter showing `axis`' numbers × `factor`, where its major formatter is
+    still matplotlib's default (`ScalarFormatter`) or LBD's (a colour bar's axis through the colour
+    bar). False when the axis has another formatter (typed tick labels, element names, a call's
+    `set_major_formatter`): it then shows the file's numbers."""
+    done = False
+    major = axis.get_major_formatter()
+    if type(major) is mticker.ScalarFormatter:
+        new = PrefixFormatter(factor)
+        new.__dict__.update({k: v for k, v in major.__dict__.items() if k != "factor"})   # its rcParams' choices
+        _setter(ax, axis, "formatter")(new)
+        done = True
+    elif isinstance(major, PrefixFormatter):
+        major.factor, done = float(factor), True
+    for f in (axis.get_major_formatter(), axis.get_minor_formatter()):
+        if isinstance(f, LogLabels):
+            f.factor = f.plain.factor = float(factor)
+            done = True
+    return done
+
+
+def shows_prefix(axis: Any) -> bool:
+    """Whether `axis` writes its numbers with LBD's prefix formatter (or has no prefix to show)."""
+    p = prefix_of(axis)
+    if p is None or p.factor == 1.0:
+        return True
+    return isinstance(axis.get_major_formatter(), (PrefixFormatter, LogLabels))
+
+
+def _prefixed_axes(ax: Any) -> List[Any]:
+    """The axes of `ax` that may carry a prefix: its x and y axes, a colour bar's long axis."""
+    cb = getattr(ax, "_colorbar", None)
+    return [cb.long_axis] if cb is not None else [ax.xaxis, ax.yaxis]
+
+
+def use_prefixes(axes: Iterable[Any]) -> None:
+    """The prefix formatters (`use_prefix`) on every axis of `axes` (and their child axes) that the
+    drawing marked with a prefix. Call after `use_lbd_ticks`, and again after a scale or a colour
+    norm is set (that puts matplotlib's own formatter back)."""
+    for ax in axes:
+        if getattr(ax, "name", "") == "3d":
+            continue
+        for axis in _prefixed_axes(ax):
+            p = prefix_of(axis)
+            if p is not None and p.factor != 1.0:
+                use_prefix(ax, axis, p.factor)
+        use_prefixes(getattr(ax, "child_axes", []))
 
 
 def lbd_axes(fig: Any, ax: Any, before: Optional[Iterable[Any]] = None) -> List[Any]:
