@@ -38,7 +38,7 @@ from the list onto a label get it (onto a project: it becomes their project), af
 ## Find files by their labels
 
 The boxes on the left, under **Labels** (**Project**, **Users**, **Tags**, **★ Starred only**),
-filter the list. Several choices in one box show files with any of them; choices in different
+filter the list. Several choices in one box (Ctrl+click or Shift+click, see [Choose several](library.md#choose-several)) show files with any of them; choices in different
 boxes must all match. Each choice is written into the search (`tag:"paper","draft"`): see
 [Filters write into the search](library.md#filters-write-into-the-search). The search also finds
 labels and comments.

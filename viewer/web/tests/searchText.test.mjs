@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { andTexts, filtersText, hasTopOr, isInside, quoted, readBox, samePath, withEdits, withPart, withoutPart, withPartReplaced, withValues, writtenQuoted } from "../src/searchText.ts";
+import { andTexts, choiceText, datesChosen, datesText, filtersText, hasTopOr, isInside, quoted, readBox, samePath, withChoice, withEdits, withPart, withoutPart, withPartReplaced, withValues, writtenQuoted } from "../src/searchText.ts";
 
 /** A part as the server gives it, found in `text` by its written form. */
 function part(text, written, extra = {}) {
@@ -131,6 +131,72 @@ test("a box shows the parts that mean exactly what its clicks write", () => {
   assert.deepEqual(readBox(parse, "in").ticked, ["D:/Data"]);
   assert.equal(readBox(parse, "user").own, null);
   assert.equal(readBox(null, "tag").own, null);
+});
+
+test("a box shows an OR of its own parts as several ticks, the whole OR its own part (plan 28)", () => {
+  const t = 'rabi (in:"D:/A" OR in:"D:/B") date:2026-03-03..2026-03-10 tag:"x" OR tag:"y"';
+  const g = { start: t.indexOf("("), end: t.indexOf(")") + 1 };
+  const parts = [
+    part(t, "rabi", { values: ["rabi"] }),
+    part(t, 'in:"D:/A"', { field: "in", values: ["D:/A"], top: false, group: g }),
+    part(t, 'in:"D:/B"', { field: "in", values: ["D:/B"], top: false, group: g }),
+    part(t, "date:2026-03-03..2026-03-10", { field: "date", op: "..", values: ["2026-03-03", "2026-03-10"] }),
+    // `a b OR c` is (a b) OR c: these sides aren't joined to the rest by AND, no group
+    part(t, 'tag:"x"', { field: "tag", values: ["x"], top: false }),
+    part(t, 'tag:"y"', { field: "tag", values: ["y"], top: false }),
+  ];
+  const parse = { parts, problems: [] };
+  const folders = readBox(parse, "in");
+  assert.deepEqual(folders.ticked, ["D:/A", "D:/B"]);
+  assert.deepEqual([folders.own?.start, folders.own?.end], [g.start, g.end]);
+  assert.equal(folders.typed, 0);
+  assert.deepEqual(readBox(parse, "date").ticked, ["2026-03-03..2026-03-10"]);
+  assert.equal(readBox(parse, "tag").own, null);
+  assert.equal(readBox(parse, "tag").typed, 2);
+  // an OR with a side the box can't show: every side about the box is a typed filter
+  const u = 'in:"D:/A" OR in:D';
+  const h = { start: 0, end: u.length };
+  const mixed = { parts: [part(u, 'in:"D:/A"', { field: "in", values: ["D:/A"], top: false, group: h }), part(u, "in:D", { field: "in", values: ["D"], top: false, group: h })], problems: [] };
+  assert.equal(readBox(mixed, "in").own, null);
+  assert.equal(readBox(mixed, "in").typed, 2);
+  // several dates any of them
+  const v = "date:2026-03-03,2026-03-05";
+  assert.deepEqual(readBox({ parts: [part(v, v, { field: "date", values: ["2026-03-03", "2026-03-05"] })], problems: [] }, "date").ticked, ["2026-03-03", "2026-03-05"]);
+});
+
+test("a list's chosen entries are one part joined by OR, in brackets beside other parts", () => {
+  assert.equal(choiceText("in", ["D:\\A", "D:\\B"]), 'in:"D:\\A" OR in:"D:\\B"');
+  assert.equal(choiceText("tag", ["a", "b"]), 'tag:"a","b"');
+  assert.equal(choiceText("project", ["p", "q"]), 'project:"p","q"');
+  assert.equal(choiceText("user", []), null);
+  assert.equal(withChoice("", null, 'in:"A" OR in:"B"'), 'in:"A" OR in:"B"');
+  assert.equal(withChoice("rabi", null, 'in:"A" OR in:"B"'), 'rabi (in:"A" OR in:"B")');
+  // the own OR replaced: its brackets are in its place, the new OR gets them again
+  const t = 'rabi (in:"A" OR in:"B") x';
+  const own = { ...part(t, '(in:"A" OR in:"B")', { field: "in" }) };
+  assert.equal(withChoice(t, own, 'in:"C"'), 'rabi in:"C" x');
+  assert.equal(withChoice(t, own, 'in:"A" OR in:"C"'), 'rabi (in:"A" OR in:"C") x');
+  assert.equal(withChoice(t, own, null), "rabi x");
+  // alone it needs no brackets
+  const s = 'in:"A"';
+  assert.equal(withChoice(s, part(s, s, { field: "in" }), 'in:"A" OR in:"B"'), 'in:"A" OR in:"B"');
+});
+
+test("dates: a range when they are one, else any of them; a range chooses the entries inside it", () => {
+  const days = ["2026-03-03", "2026-03-05", "2026-03-10", "2026-02-20", "2025-12-01"];
+  assert.equal(datesText([], days), null);
+  assert.equal(datesText(["2026-03"], days), "date:2026-03");
+  assert.equal(datesText(["2026-03-10", "2026-03-05", "2026-03-03"], days), "date:2026-03-03..2026-03-10");
+  // 03-05 has files and isn't chosen: any of them, in the list's order
+  assert.equal(datesText(["2026-03-10", "2026-03-03"], days), "date:2026-03-10,2026-03-03");
+  // a month and days next to it
+  assert.equal(datesText(["2026-03-05", "2026-03-03", "2026-02"], days), "date:2026-02..2026-03-05");
+  // a month holds the day chosen in it
+  assert.equal(datesText(["2026-03", "2026-03-05"], days), "date:2026-03");
+  const entries = ["2026", "2026-03", "2026-03-10", "2026-03-05", "2026-03-03", "2026-02", "2026-02-20", "2025", "2025-12", "2025-12-01"];
+  assert.deepEqual(datesChosen(["2026-02..2026-03-05"], entries), ["2026-03-05", "2026-03-03", "2026-02"]);
+  assert.deepEqual(datesChosen(["2025..2026-03-03"], entries), ["2026-03-03", "2026-02", "2025"]);
+  assert.deepEqual(datesChosen(["2026-03-10", "2026-03-03"], entries), ["2026-03-10", "2026-03-03"]);
 });
 
 test("folders compare as paths: either slash, no slash at the end, case on Windows", () => {

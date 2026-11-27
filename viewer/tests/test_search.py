@@ -305,6 +305,32 @@ def test_top_parts_are_joined_by_and_at_the_top_level():
     assert [p["top"] for p in search.parts(parse("-(a b)"))] == [False, False]
 
 
+def test_an_or_of_plain_terms_at_the_top_level_is_one_group():
+    """A filter list writes several entries as one OR (`in:"A" OR in:"B"`, plan 28 item 8): each of
+    its terms says where the whole OR is (its brackets included), so the list can show and replace it."""
+    def groups(q):
+        return [(p["text"], p.get("group")) for p in search.parts(parse(q))]
+
+    assert groups('in:"A" OR in:"B"') == [('in:"A"', {"start": 0, "end": 16}), ('in:"B"', {"start": 0, "end": 16})]
+    q = 'x (in:"A" OR in:"B") y'
+    g = groups(q)
+    assert g[0] == ("x", None) and g[3] == ("y", None)
+    assert q[g[1][1]["start"]:g[1][1]["end"]] == '(in:"A" OR in:"B")' and g[2][1] == g[1][1]
+    # not an OR of plain terms joined by AND at the top: no group
+    for q in ["(a OR b) OR c", "-(a OR b)", "a OR (b c)", "x (y (a OR b))", "a OR -b"]:
+        assert all(group is None for _, group in groups(q)), q
+
+
+def test_without_leaves_out_an_or_of_the_fields_terms():
+    """A box's counts leave out its own field, also written as an OR (`date:a OR date:b`)."""
+    def left(q):
+        return search.to_text(search.without(parse(q).tree, lambda t: t.field == "date"))
+
+    assert left("rabi (date:2026-03-03 OR date:2026-03-05)") == "rabi"
+    assert left("date:2026-03-03 OR date:2026-03-05") == ""
+    assert left("rabi (date:2026-03-03 OR tag:a)") == "rabi (date:2026-03-03 OR tag:a)"
+
+
 def test_chips():
     assert chips("points:>1000") == ["points > 1000"]
     assert chips("points:>=10 points:<=20 points:10..20 points:10..* points:*..20") == [

@@ -120,6 +120,7 @@ class And:
 class Or:
     items: List["Node"]
     brackets: bool = False
+    span: Optional[Tuple[int, int]] = None   # in brackets: where they are, the brackets included
 
 
 Node = Union[Term, Not, And, Or]
@@ -242,16 +243,21 @@ def size_step(text: str) -> Tuple[float, float]:
 
 
 def without(node: Optional[Node], leave_out) -> Optional[Node]:
-    """The tree without its top-level parts (joined to the rest by AND, alone or after `-`) for
-    which `leave_out(term)` is true: a filter box's counts leave out its own field."""
+    """The tree without its top-level parts (joined to the rest by AND, alone or after `-`, or an
+    OR of them only) for which `leave_out(term)` is true: a filter box's counts leave out its own
+    field."""
     def drop(n: Node) -> bool:
         t = n.item if isinstance(n, Not) else n
         return isinstance(t, Term) and bool(leave_out(t))
 
-    if node is None or drop(node):
+    def drop_or(n: Node) -> bool:
+        # an OR of such terms only (`in:"A" OR in:"B"`, as a filter list writes several) goes too
+        return isinstance(n, Or) and all(isinstance(i, Term) and leave_out(i) for i in n.items)
+
+    if node is None or drop(node) or drop_or(node):
         return None
     if isinstance(node, And) and not node.brackets:
-        kept = [i for i in node.items if not drop(i)]
+        kept = [i for i in node.items if not drop(i) and not drop_or(i)]
         return None if not kept else kept[0] if len(kept) == 1 else And(kept)
     return node
 
@@ -475,6 +481,8 @@ class _Parser:
             return inner
         if isinstance(inner, (And, Or)) and not inner.brackets:
             inner.brackets = True
+            if isinstance(inner, Or):
+                inner.span = (start, self.i)
             return inner
         return And([inner], brackets=True)
 
@@ -798,10 +806,13 @@ def parts(q: Query) -> List[Dict[str, Any]]:
     """Every term in text order, for the page (the API contract of `GET /api/library/parse`):
     text, start, end, field (None for a word; "meta.<key>" for one entry, with `key` its parts),
     op, values, negated, regex, top (joined to the rest by AND at the top level, so the left boxes
-    may show it), chip."""
+    may show it), chip; and `group` ({start, end}) for a term that is one side of an OR of plain
+    terms joined to the rest by AND at the top level (`x (in:"A" OR in:"B")`): the OR's place, its
+    brackets included, so a filter list can show and replace the whole OR as its several entries."""
     out: List[Dict[str, Any]] = []
 
-    def walk(node: Node, top: bool, negated: bool, start: Optional[int]) -> None:
+    def walk(node: Node, top: bool, negated: bool, start: Optional[int],
+             group: Optional[Dict[str, int]] = None) -> None:
         if isinstance(node, Term):
             s = node.start if start is None else start
             out.append({
@@ -810,6 +821,7 @@ def parts(q: Query) -> List[Dict[str, Any]]:
                 **({"key": node.key} if node.key is not None else {}),
                 "op": node.op, "values": list(node.values), "negated": negated, "regex": node.regex,
                 "top": top, "chip": _chip(node, negated),
+                **({"group": group} if group is not None else {}),
             })
         elif isinstance(node, Not):
             # `-term` is one part (its start is the '-'); `-(…)` makes what is inside not top
@@ -821,8 +833,14 @@ def parts(q: Query) -> List[Dict[str, Any]]:
             for i in node.items:
                 walk(i, top and not node.brackets, False, None)
         else:
+            # an OR: its sides are not top; an OR of plain terms joined by AND at the top level is
+            # one group (a filter list's several entries)
+            group = None
+            if top and all(isinstance(i, Term) for i in node.items):
+                begin, end = node.span or (node.items[0].start, node.items[-1].end)
+                group = {"start": begin, "end": end}
             for i in node.items:
-                walk(i, False, False, None)
+                walk(i, False, False, None, group)
 
     if q.tree is not None:
         walk(q.tree, True, False, None)

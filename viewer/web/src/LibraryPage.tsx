@@ -27,7 +27,8 @@ import {
   SearchParse,
   SearchPart,
 } from "./api";
-import { BoxReading, quoted, readBox, samePath, withEdits, withoutPart, withPart, withValues } from "./searchText";
+import { BoxReading, choiceText, datesChosen, datesText, isInside, readBox, samePath, withChoice, withEdits, withoutPart, withPart, withValues } from "./searchText";
+import { ChoiceKeys, choiceKeys, clickChoice } from "./listChoice";
 import { SearchBox, SearchChips, TypedFilters } from "./SearchBox";
 import { docsUrl } from "./help";
 import { FileDetails, FileFacts } from "./FileView";
@@ -278,7 +279,6 @@ export default function LibraryPage(props: Props) {
     starred: readBox(shownParse, "starred"),
     conflict: readBox(shownParse, "conflict"),
   };
-  const date = boxes.date.ticked[0] ?? "";
   // ★ and ⚠ follow a click at once (a check box can't wait for the server to read the new text)
   const [wantIs, setWantIs] = useState<{ starred?: boolean; conflict?: boolean }>({});
   useEffect(() => {
@@ -303,42 +303,28 @@ export default function LibraryPage(props: Props) {
       live = false;
     };
   }, [q, generation, state.roots, toast]);
-  // the folder the search is in (in:"…"), as the folder tree writes it: that folder in the tree
-  const inFolder = boxes.in.ticked[0] ?? null;
+  // the folders the search is in (in:"…" or several joined by OR), as the folder tree writes them
   const treeFolder = (path: string): string => {
     const seen = facets ? findPath(facets.folders, (p) => samePath(p, path, windows)) : null;
     return seen ?? path;
   };
-  const folder = inFolder === null ? null : treeFolder(inFolder);
+  const folders = boxes.in.ticked.map(treeFolder);
 
-  // ---- the left boxes write into the search (and untick: remove their part)
-  /** A label clicked in Project, Users or Tags: ticked (any of the ticked ones; one project), ticked
-   *  again: unticked; a crossed-out one (typed -tag:"x"): its part removed. */
-  const pickLabel = (kind: "project" | "user" | "tag", label: string) =>
+  // ---- the left boxes write into the search (and untick: remove their part). Each filter list
+  // chooses its entries by one rule (listChoice.ts) and writes them as one part (plan 28 items 7, 8).
+  /** The labels chosen in Project, Users or Tags: any of them (a file has one project: any of those). */
+  const setLabels = (kind: "project" | "user" | "tag", labels: string[]) =>
+    editSearch((text, parts) => withChoice(text, readBox(parts, kind).own, choiceText(kind, labels)));
+  /** A crossed-out label clicked (typed -tag:"x"): its part removed. */
+  const uncrossLabel = (kind: "project" | "user" | "tag", label: string) =>
     editSearch((text, parts) => {
-      const r = readBox(parts, kind);
-      const crossed = r.crossed.find((c) => c.value === label);
-      if (crossed) return withValues(text, crossed.part, crossed.part.values.filter((v) => v !== label));
-      if (r.own && r.ticked.includes(label)) return withValues(text, r.own, r.ticked.filter((v) => v !== label));
-      const values = kind === "project" ? [label] : [...r.ticked, label];
-      return r.own ? withValues(text, r.own, values) : withPart(text, `${kind}:${values.map(quoted).join(",")}`);
+      const crossed = readBox(parts, kind).crossed.find((c) => c.value === label);
+      return crossed ? withValues(text, crossed.part, crossed.part.values.filter((v) => v !== label)) : text;
     });
-  /** The folder tree: a folder (and the ones inside it), or every folder (null). */
-  const setFolder = (f: string | null) =>
-    editSearch((text, parts) => {
-      const own = readBox(parts, "in").own;
-      const written = f === null ? null : `in:${quoted(f)}`;
-      if (own) return withEdits(text, [{ part: own, written }]);
-      return written ? withPart(text, written) : text;
-    });
-  /** The date tree: a year, month or day; "" any date. */
-  const setDate = (d: string) =>
-    editSearch((text, parts) => {
-      const own = readBox(parts, "date").own;
-      const written = d ? `date:${d}` : null;
-      if (own) return withEdits(text, [{ part: own, written }]);
-      return written ? withPart(text, written) : text;
-    });
+  /** The folders chosen in the folder tree (each with the folders inside it); none: every folder. */
+  const setFolders = (chosen: string[]) => editSearch((text, parts) => withChoice(text, readBox(parts, "in").own, choiceText("in", chosen)));
+  /** The years, months and days chosen in the date tree (`days`: every day it has); none: any date. */
+  const setDates = (chosen: string[], days: string[]) => editSearch((text, parts) => withChoice(text, readBox(parts, "date").own, datesText(chosen, days)));
   /** ★ Starred only, ⚠ Copies that differ: `is:starred`, `is:conflict`. */
   const setIs = (word: "starred" | "conflict", on: boolean) => {
     setWantIs((w) => ({ ...w, [word]: on }));
@@ -835,8 +821,14 @@ export default function LibraryPage(props: Props) {
   };
 
   // ---- the status line
-  const shownFolder = folder && facets ? findFolder(facets.folders, folder) : null;
-  const all = folder ? shownFolder?.count : facets?.folders.reduce((n, f) => n + f.count, 0);
+  // the files in the chosen folders (a folder chosen inside another chosen one counts once), else in all
+  const outerFolders = folders.filter((f) => !folders.some((g) => g !== f && isInside(f, g, windows)));
+  const folderCounts = facets ? outerFolders.map((f) => findFolder(facets.folders, f)?.count) : [];
+  const all = !folders.length
+    ? facets?.folders.reduce((n, f) => n + f.count, 0)
+    : folderCounts.every((n) => n !== undefined)
+      ? folderCounts.reduce<number>((n, c) => n + (c ?? 0), 0)
+      : undefined;
   const filtered = !!q;
   // the filters of the search (its parts with a field), on the button that shows the boxes
   const filterCount = parse ? parse.parts.filter((p) => p.field !== null).length : 0;
@@ -864,11 +856,11 @@ export default function LibraryPage(props: Props) {
           hideButton={<SidebarToggle open onToggle={toggleFilters} what="folders, dates, labels" />}
           roots={state.roots}
           facets={facets}
-          folder={folder}
+          chosen={folders}
           typed={boxes.in.typed}
-          onFolder={(f) => {
-            setFolder(f);
-            setFiltersOpen(false);
+          onFolders={(f, keys) => {
+            setFolders(f);
+            if (!keys.add && !keys.range) setFiltersOpen(false);
           }}
           onRootsChanged={onRootsChanged}
           platform={state.platform}
@@ -877,12 +869,12 @@ export default function LibraryPage(props: Props) {
         />
         <DateTree
           dates={facets?.dates ?? {}}
-          date={date}
+          ticked={boxes.date.ticked}
           filtered={!!q}
           typed={boxes.date.typed}
-          onDate={(d) => {
-            setDate(d);
-            setFiltersOpen(false);
+          onDates={(d, days, keys) => {
+            setDates(d, days);
+            if (!keys.add && !keys.range) setFiltersOpen(false);
           }}
         />
         <LabelFilters
@@ -890,7 +882,8 @@ export default function LibraryPage(props: Props) {
           boxes={boxes}
           starred={starred}
           conflicts={conflicts}
-          onPick={pickLabel}
+          onLabels={setLabels}
+          onUncross={uncrossLabel}
           onStarred={(on) => setIs("starred", on)}
           onConflicts={(on) => setIs("conflict", on)}
           onMissing={() => setShowMissing(true)}
@@ -1297,13 +1290,43 @@ export default function LibraryPage(props: Props) {
 
 // ---- left: the open folders, with counts
 
+/** How every filter list chooses, said where a name is pointed at. */
+const CHOICE_TIP = "Click: only this · Ctrl+click (⌘ on macOS): add or take away · Shift+click: from the last clicked to here";
+
+/** A filter list's clicks by the one rule (listChoice.ts). `entry(k)` gives an entry's name button
+ *  its props and puts the entry into the list's order as it is drawn: a name is drawn before the
+ *  entries inside it, and folded entries' insides aren't drawn, so the order is the order shown. */
+function useListClick(chosen: string[], onChoose: (chosen: string[], keys: ChoiceKeys) => void) {
+  const anchor = useRef<string | null>(null);
+  const order: string[] = [];
+  const entry = (k: string, instead?: () => void) => {
+    order.push(k);
+    return {
+      // Shift+click on a name would also select the text up to it: not in a filter list
+      onMouseDown: (e: MouseEvent) => e.shiftKey && e.preventDefault(),
+      onClick: (e: MouseEvent) => {
+        if (instead) return instead();
+        const keys = choiceKeys(e);
+        const next = clickChoice(chosen, order, anchor.current, k, keys);
+        anchor.current = next.anchor;
+        onChoose(next.chosen, keys);
+      },
+    };
+  };
+  /** Every entry unchosen (All folders, Any date): the next Shift+click starts afresh. */
+  const clear = () => {
+    anchor.current = null;
+  };
+  return { entry, clear };
+}
+
 function LibraryFolders({
   hideButton,
   roots,
   facets,
-  folder,
+  chosen,
   typed,
-  onFolder,
+  onFolders,
   onRootsChanged,
   platform,
   onMenu,
@@ -1313,10 +1336,12 @@ function LibraryFolders({
   hideButton: ReactNode;
   roots: string[];
   facets: LibraryFacets | null;
-  folder: string | null;
+  /** the chosen folders, as the tree writes their paths (none: all folders) */
+  chosen: string[];
   /** parts of the search about folders this tree can't show (typed: "+ 1 typed filter") */
   typed: number;
-  onFolder: (f: string | null) => void;
+  /** the folders chosen now (none: all), and the keys held at the click */
+  onFolders: (chosen: string[], keys: ChoiceKeys) => void;
   onRootsChanged: (roots: string[]) => void;
   platform: string;
   onMenu: (m: MenuAt) => void;
@@ -1328,6 +1353,11 @@ function LibraryFolders({
   const [open, setOpen] = useState<Set<string>>(new Set());
   const trees = facets?.folders ?? roots.map((r) => ({ path: r, name: baseName(r), count: 0, children: [] }));
   const total = facets?.total ?? 0;
+  const windows = platform === "win32";
+  const list = useListClick(chosen, onFolders);
+  const none: ChoiceKeys = { add: false, range: false };
+  const isChosen = (path: string) => chosen.includes(path);
+  const only = (path: string) => chosen.length === 1 && chosen[0] === path;
 
   const addRoot = async (path: string) => {
     try {
@@ -1349,7 +1379,9 @@ function LibraryFolders({
   };
   const removeRoot = async (path: string) => {
     onRootsChanged((await api.removeRoot(path)).roots);
-    if (folder && (folder === path || folder.startsWith(path))) onFolder(null);
+    // the chosen folders in it leave the search with it
+    const kept = chosen.filter((c) => !isInside(c, path, windows));
+    if (kept.length < chosen.length) onFolders(kept, none);
   };
   /** Ask first, saying what leaves the Library with it (nothing on disk changes). */
   const askRemove = async (f: LibraryFolder) => {
@@ -1394,7 +1426,7 @@ function LibraryFolders({
     onMenu(
       menuAt(e, [
         ...fileEntries(f.path, platform, toast),
-        { label: folder === f.path ? "Show all folders" : "Show only this folder", onClick: () => onFolder(folder === f.path ? null : f.path) },
+        { label: only(f.path) ? "Show all folders" : "Show only this folder", onClick: () => onFolders(only(f.path) ? [] : [f.path], none) },
         ...(isRoot ? (["-", { label: "Remove from the Library…", danger: true, onClick: () => askRemove(f) }] as MenuEntry[]) : []),
       ]),
     );
@@ -1414,9 +1446,9 @@ function LibraryFolders({
   // open folders start unfolded (their key in `open` folds them); the folders inside start folded
   const unfolded = (f: LibraryFolder, isRoot: boolean) => (isRoot ? !open.has("-" + f.path) : open.has(f.path));
   const node = (f: LibraryFolder, depth: number, isRoot: boolean) => (
-    <li key={f.path} role="treeitem" aria-expanded={f.children.length ? unfolded(f, isRoot) : undefined} aria-selected={folder === f.path}>
+    <li key={f.path} role="treeitem" aria-expanded={f.children.length ? unfolded(f, isRoot) : undefined} aria-selected={isChosen(f.path)}>
       <div
-        className={"library-folder" + (folder === f.path ? " active" : "") + (isRoot ? " root" : "")}
+        className={"library-folder" + (isChosen(f.path) ? " active" : "") + (isRoot ? " root" : "")}
         style={indent(depth)}
         onContextMenu={(e) => folderMenu(e, f, isRoot)}
         onKeyDown={(e) => isMenuKey(e) && folderMenu(e, f, isRoot)}
@@ -1428,7 +1460,7 @@ function LibraryFolders({
         ) : (
           <span className="twisty" />
         )}
-        <button className="link folder-name" title={`${f.path}\nRight-click (or ⋯) for more`} onClick={() => onFolder(folder === f.path ? null : f.path)}>
+        <button className="link folder-name" title={`${f.path}\n${CHOICE_TIP}\nRight-click (or ⋯) for more`} {...list.entry(f.path)}>
           {isRoot && <FolderIcon />}
           {f.name}
         </button>
@@ -1468,11 +1500,17 @@ function LibraryFolders({
           </div>
         </form>
       )}
-      <ul className="library-tree" role="tree" aria-label="Folders">
-        <li role="treeitem" aria-selected={folder === null}>
-          <div className={"library-folder" + (folder === null ? " active" : "")} style={{ paddingLeft: 8 }}>
+      <ul className="library-tree" role="tree" aria-label="Folders" aria-multiselectable="true">
+        <li role="treeitem" aria-selected={chosen.length === 0}>
+          <div className={"library-folder" + (chosen.length === 0 ? " active" : "")} style={{ paddingLeft: 8 }}>
             <span className="twisty" />
-            <button className="link folder-name" onClick={() => onFolder(null)}>
+            <button
+              className="link folder-name"
+              onClick={() => {
+                list.clear();
+                onFolders([], none);
+              }}
+            >
               All folders
             </button>
             <span className="row-more" aria-hidden="true" />
@@ -1518,17 +1556,54 @@ function withDate(dates: LibraryFacets["dates"], date: string): LibraryFacets["d
   return out;
 }
 
-function DateTree({ dates: found, date, filtered, typed, onDate }: { dates: LibraryFacets["dates"]; date: string; filtered: boolean; typed: number; onDate: (d: string) => void }) {
+/** Every year, month and day of the date tree, newest first as it shows them (folded or not). */
+function dateEntries(dates: LibraryFacets["dates"]): string[] {
+  const out: string[] = [];
+  const newest = (o: object) => Object.keys(o).sort().reverse();
+  for (const y of newest(dates)) {
+    out.push(y);
+    for (const m of newest(dates[y])) {
+      out.push(`${y}-${m}`);
+      for (const d of newest(dates[y][m])) out.push(`${y}-${m}-${d}`);
+    }
+  }
+  return out;
+}
+
+function DateTree({
+  dates: found,
+  ticked,
+  filtered,
+  typed,
+  onDates,
+}: {
+  dates: LibraryFacets["dates"];
+  /** the date box's ticks (searchText.ts readBox): entries, or a range `from..to` */
+  ticked: string[];
+  filtered: boolean;
+  typed: number;
+  /** the entries chosen now (none: any date), every day the tree has, and the keys held at the click */
+  onDates: (chosen: string[], days: string[], keys: ChoiceKeys) => void;
+}) {
   const [open, setOpen] = useState<Set<string>>(new Set());
-  // the chosen year, month or day stays in the tree, with 0, when no file of the search has it
+  // a chosen year, month or day stays in the tree, with 0, when no file of the search has it
   // (F-1209): it can be seen, and unticked, where it was ticked
-  const dates = withDate(found, date);
-  // the chosen date's year and month are unfolded
+  const dates = ticked.filter((t) => !t.includes("..")).reduce(withDate, found);
+  const entries = dateEntries(dates);
+  const chosen = datesChosen(ticked, entries);
+  const days = entries.filter((e) => e.length === 10);
+  const list = useListClick(chosen, (next, keys) => onDates(next, days, keys));
+  // the year and month a chosen entry is in are unfolded, so it is seen (not a chosen month
+  // itself: a click doesn't change the order a Shift+click's range counts in)
+  const chosenKey = chosen.join(" ");
   useEffect(() => {
-    if (!date) return;
-    const [y, m] = date.split("-");
-    setOpen((o) => new Set([...o, y, ...(m ? [`${y}-${m}`] : [])]));
-  }, [date]);
+    if (!chosenKey) return;
+    const outer = chosenKey.split(" ").flatMap((c) => {
+      const [y, m, d] = c.split("-");
+      return [...(m ? [y] : []), ...(d ? [`${y}-${m}`] : [])];
+    });
+    setOpen((o) => new Set([...o, ...outer]));
+  }, [chosenKey]);
   const toggle = (k: string) =>
     setOpen((o) => {
       const n = new Set(o);
@@ -1536,7 +1611,8 @@ function DateTree({ dates: found, date, filtered, typed, onDate }: { dates: Libr
       else n.add(k);
       return n;
     });
-  const pick = (k: string) => onDate(date === k ? "" : k);
+  const pick = (k: string) => ({ title: CHOICE_TIP, ...list.entry(k) });
+  const isChosen = (k: string) => chosen.includes(k);
   const years = Object.keys(dates).sort().reverse();
   const sum = (o: { [k: string]: number | { [k: string]: number } }): number =>
     Object.values(o).reduce<number>((n, v) => n + (typeof v === "number" ? v : sum(v)), 0);
@@ -1546,8 +1622,14 @@ function DateTree({ dates: found, date, filtered, typed, onDate }: { dates: Libr
         <h2>
           Date <TypedFilters count={typed} />
         </h2>
-        {date && (
-          <button className="link small" onClick={() => onDate("")}>
+        {ticked.length > 0 && (
+          <button
+            className="link small"
+            onClick={() => {
+              list.clear();
+              onDates([], days, { add: false, range: false });
+            }}
+          >
             Any date
           </button>
         )}
@@ -1555,14 +1637,14 @@ function DateTree({ dates: found, date, filtered, typed, onDate }: { dates: Libr
       {years.length === 0 ? (
         <p className="muted small pad">{filtered ? "None in these results." : "No dates here."}</p>
       ) : (
-        <ul className="library-tree" role="tree" aria-label="Dates">
+        <ul className="library-tree" role="tree" aria-label="Dates" aria-multiselectable="true">
           {years.map((y) => (
-            <li key={y} role="treeitem" aria-expanded={open.has(y)} aria-selected={date === y}>
-              <div className={"library-folder" + (date === y ? " active" : "")} style={indent(0)}>
+            <li key={y} role="treeitem" aria-expanded={open.has(y)} aria-selected={isChosen(y)}>
+              <div className={"library-folder" + (isChosen(y) ? " active" : "")} style={indent(0)}>
                 <button className="link twisty" aria-label={(open.has(y) ? "Fold " : "Unfold ") + y} onClick={() => toggle(y)}>
                   {open.has(y) ? "▾" : "▸"}
                 </button>
-                <button className="link folder-name" onClick={() => pick(y)}>
+                <button className="link folder-name" {...pick(y)}>
                   {y}
                 </button>
                 <span className="count">{sum(dates[y])}</span>
@@ -1575,12 +1657,12 @@ function DateTree({ dates: found, date, filtered, typed, onDate }: { dates: Libr
                     .map((m) => {
                       const ym = `${y}-${m}`;
                       return (
-                        <li key={ym} role="treeitem" aria-expanded={open.has(ym)} aria-selected={date === ym}>
-                          <div className={"library-folder" + (date === ym ? " active" : "")} style={indent(1)}>
+                        <li key={ym} role="treeitem" aria-expanded={open.has(ym)} aria-selected={isChosen(ym)}>
+                          <div className={"library-folder" + (isChosen(ym) ? " active" : "")} style={indent(1)}>
                             <button className="link twisty" aria-label={(open.has(ym) ? "Fold " : "Unfold ") + `${MONTHS[Number(m) - 1]} ${y}`} onClick={() => toggle(ym)}>
                               {open.has(ym) ? "▾" : "▸"}
                             </button>
-                            <button className="link folder-name" onClick={() => pick(ym)}>
+                            <button className="link folder-name" {...pick(ym)}>
                               {MONTHS[Number(m) - 1]}
                             </button>
                             <span className="count">{sum(dates[y][m])}</span>
@@ -1593,10 +1675,10 @@ function DateTree({ dates: found, date, filtered, typed, onDate }: { dates: Libr
                                 .map((d) => {
                                   const ymd = `${ym}-${d}`;
                                   return (
-                                    <li key={ymd} role="treeitem" aria-selected={date === ymd}>
-                                      <div className={"library-folder" + (date === ymd ? " active" : "")} style={indent(2)}>
+                                    <li key={ymd} role="treeitem" aria-selected={isChosen(ymd)}>
+                                      <div className={"library-folder" + (isChosen(ymd) ? " active" : "")} style={indent(2)}>
                                         <span className="twisty" />
-                                        <button className="link folder-name" aria-label={`${Number(d)} ${MONTHS[Number(m) - 1]} ${y}`} onClick={() => pick(ymd)}>
+                                        <button className="link folder-name" aria-label={`${Number(d)} ${MONTHS[Number(m) - 1]} ${y}`} {...pick(ymd)}>
                                           {Number(d)}
                                         </button>
                                         <span className="count">{dates[y][m][d]}</span>
@@ -2203,8 +2285,10 @@ function LabelFilters(props: {
   /** ★ Starred only and ⚠ Copies that differ ticked (at once after a click) */
   starred: boolean;
   conflicts: boolean;
-  /** a label clicked: ticked, unticked, or its crossed-out part removed */
-  onPick: (kind: "project" | "user" | "tag", label: string) => void;
+  /** the labels chosen now in one tree (none: no filter of that kind) */
+  onLabels: (kind: "project" | "user" | "tag", labels: string[]) => void;
+  /** a crossed-out label clicked (typed -tag:"x"): its part removed */
+  onUncross: (kind: "project" | "user" | "tag", label: string) => void;
   onStarred: (s: boolean) => void;
   onConflicts: (c: boolean) => void;
   onMissing: () => void;
@@ -2264,9 +2348,9 @@ function LabelFilters(props: {
           <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find a label…" aria-label="Find a label" />
         </div>
       )}
-      <LabelTree kind="project" title="Project" empty={filtered ? "" : "No projects yet"} nodes={facets?.projects ?? []} box={boxes.project} onPick={(l) => props.onPick("project", l)} manage={manage} {...foldProps("project")} />
-      <LabelTree kind="users" title="Users" empty={filtered ? "" : "No users yet"} nodes={facets?.users ?? []} box={boxes.user} onPick={(l) => props.onPick("user", l)} manage={manage} {...foldProps("users")} />
-      <LabelTree kind="tags" title="Tags" empty={filtered ? "" : "No tags yet"} nodes={facets?.tags ?? []} box={boxes.tag} onPick={(l) => props.onPick("tag", l)} manage={manage} {...foldProps("tags")} />
+      <LabelTree kind="project" title="Project" empty={filtered ? "" : "No projects yet"} nodes={facets?.projects ?? []} box={boxes.project} onLabels={(l) => props.onLabels("project", l)} onUncross={(l) => props.onUncross("project", l)} manage={manage} {...foldProps("project")} />
+      <LabelTree kind="users" title="Users" empty={filtered ? "" : "No users yet"} nodes={facets?.users ?? []} box={boxes.user} onLabels={(l) => props.onLabels("user", l)} onUncross={(l) => props.onUncross("user", l)} manage={manage} {...foldProps("users")} />
+      <LabelTree kind="tags" title="Tags" empty={filtered ? "" : "No tags yet"} nodes={facets?.tags ?? []} box={boxes.tag} onLabels={(l) => props.onLabels("tag", l)} onUncross={(l) => props.onUncross("tag", l)} manage={manage} {...foldProps("tags")} />
     </div>
   );
 }
@@ -2282,7 +2366,8 @@ function LabelTree({
   empty,
   nodes,
   box,
-  onPick,
+  onLabels,
+  onUncross,
   manage,
   find,
   folded,
@@ -2295,7 +2380,10 @@ function LabelTree({
   nodes: LabelNode[];
   /** what this box shows of the search: ticked labels, crossed-out ones (⊘), typed parts it can't show */
   box: BoxReading;
-  onPick: (label: string) => void;
+  /** the labels chosen now (none: no filter of this kind) */
+  onLabels: (labels: string[]) => void;
+  /** a crossed-out label clicked: its typed "without" part removed */
+  onUncross: (label: string) => void;
   manage: LabelManagement;
   /** the "Find a label" text: only matching labels (and the ones they are in) are shown */
   find: string;
@@ -2344,6 +2432,7 @@ function LabelTree({
   const matches = (n: LabelNode): boolean => !needle || n.label.toLowerCase().includes(needle) || n.children.some(matches);
   const chosen = box.ticked;
   const crossed = box.crossed.map((c) => c.value);
+  const choice = useListClick(chosen, onLabels);
   const holdsChosen = (n: LabelNode): boolean => [...chosen, ...crossed].some((c) => c === n.label || c.startsWith(n.label + "/"));
   const isOpen = (n: LabelNode) => (needle ? n.children.some(matches) : open.has(n.label));
   /** At most SHOWN rows per level (the most used, kept A→Z; chosen ones always), then "Show N more…". */
@@ -2389,8 +2478,8 @@ function LabelTree({
         )}
         <button
           className={"link folder-name" + (crossed.includes(n.label) ? " crossed" : "")}
-          onClick={() => onPick(n.label)}
-          title={crossed.includes(n.label) ? `Without this ${word} (typed in the search) — click to remove that part` : undefined}
+          {...choice.entry(n.label, crossed.includes(n.label) ? () => onUncross(n.label) : undefined)}
+          title={crossed.includes(n.label) ? `Without this ${word} (typed in the search) — click to remove that part` : CHOICE_TIP}
         >
           {chosen.includes(n.label) && <span className="tree-check" aria-hidden="true">✓ </span>}
           {crossed.includes(n.label) && <span className="tree-without" aria-hidden="true">⊘ </span>}
@@ -2431,16 +2520,16 @@ function LabelTree({
         chosen.length + crossed.length > 0 && (
           <div className="label-tree-chosen">
             {chosen.map((c) => (
-              <LabelChip key={c} label={c} max={30} removeLabel={`Not only ${word} ${c}`} onRemove={() => onPick(c)} />
+              <LabelChip key={c} label={c} max={30} removeLabel={`Not only ${word} ${c}`} onRemove={() => onLabels(chosen.filter((l) => l !== c))} />
             ))}
             {crossed.map((c) => (
-              <LabelChip key={"⊘" + c} prefix="⊘" label={c} max={30} removeLabel={`Not without ${word} ${c}`} onRemove={() => onPick(c)} />
+              <LabelChip key={"⊘" + c} prefix="⊘" label={c} max={30} removeLabel={`Not without ${word} ${c}`} onRemove={() => onUncross(c)} />
             ))}
           </div>
         )
       ) : nodes.length ? (
         nodes.some(matches) ? (
-          <ul className="library-tree" role="tree" aria-label={title}>
+          <ul className="library-tree" role="tree" aria-label={title} aria-multiselectable="true">
             {level(nodes, "", 0)}
           </ul>
         ) : (

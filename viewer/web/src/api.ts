@@ -163,6 +163,9 @@ export interface SearchPart {
   regex: boolean;
   /** joined to the rest by AND at the top level (not inside OR or brackets): the left boxes may show it */
   top: boolean;
+  /** one side of an OR of plain terms joined to the rest by AND at the top level (`in:"A" OR
+   *  in:"B"`): where the whole OR is, its brackets included (a filter list shows it as several entries) */
+  group?: { start: number; end: number };
   /** the chip's text in plain words: "tag: paper or draft", "without user: alex" */
   chip: string;
 }

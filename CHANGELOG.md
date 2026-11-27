@@ -9,6 +9,13 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 **What the user found** (plan 28)
 
+- **Library: choose several folders, dates and labels, with Ctrl and Shift.** Every filter list
+  (Folders, Dates, Project, Users, Tags) takes the same keys as the list of files: a click chooses
+  one entry, Ctrl+click (⌘ on macOS) adds one or takes it away, Shift+click chooses the range from
+  the last clicked to this one, Ctrl+Shift+click adds that range. The list marks every chosen entry,
+  and the search box shows them as one part: `in:"A" OR in:"B"`, `tag:"a","b"`, a range of dates
+  as `date:2026-03-03..2026-03-10` when it is one. Typed that way (also with `OR`), the lists mark
+  them. A click on a tag now chooses that tag alone (Ctrl+click adds one, as before a plain click did).
 - **Security: a style can no longer run a function when Python draws.** matplotlib's `figure.hooks`
   names functions pyplot calls when a figure is made, and `lp.plot` makes its figures with pyplot, so a
   data file's own style, a preset or a style file could run any importable function on the reader's

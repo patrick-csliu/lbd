@@ -74,15 +74,15 @@ def test_words_without_and_the_tags_box_both_ways(viewer, new_page):
     lists(page, ["Beta", "Beta again"])
     expect(page.locator(".library-status .search-chip .chip-text")).to_have_text(["Beta", "without Alpha"])
     box(page).fill("")
-    # a tick writes the quoted label; a second tag in the box: any of them
+    # a tick writes the quoted label; a second tag added (Ctrl+click): any of them
     tags_tree(page).get_by_role("button", name="paper", exact=True).click()
     expect(box(page)).to_have_value('tag:"paper"')
     lists(page, ["Alpha", "Beta"])
-    tags_tree(page).get_by_role("button", name="old", exact=True).click()
-    expect(box(page)).to_have_value('tag:"paper","old"')
+    tags_tree(page).get_by_role("button", name="old", exact=True).click(modifiers=["ControlOrMeta"])
+    expect(box(page)).to_have_value('tag:"old","paper"')                 # in the list's order
     lists(page, ["Alpha", "Beta", "Alpha and Beta"])
     # the chip's × removes the part, and the box unticks
-    page.get_by_role("button", name='Remove tag:"paper","old" from the search').click()
+    page.get_by_role("button", name='Remove tag:"old","paper" from the search').click()
     expect(box(page)).to_have_value("")
     expect(tags_tree(page).locator(".library-folder.active")).to_have_count(0)
     # typed the way a click writes it: ticked

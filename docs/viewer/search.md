@@ -137,6 +137,8 @@ pages and searches keep answering meanwhile.
 | files nobody labelled yet | `no:labels` |
 | the files made from a file | `from:9348c47b47da` (the end of its id) |
 | one of two samples, in one folder | `in:"D:/Data/2026" (meta.sample:A12 OR meta.sample:A13)` |
+| files in either of two folders (as Ctrl+click in Folders writes it) | `in:"D:/Data/A" OR in:"D:/Data/B"` |
+| one week of files | `date:2026-03-03..2026-03-09` |
 | colder than 20 mK | `meta.fridge.T_mxc:<20mK` |
 
 ## Mistakes

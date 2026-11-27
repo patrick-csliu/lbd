@@ -8,7 +8,8 @@ date, labels and search, and the file you select is described on the right.
 1. **Folders:** the folders you added, with the number of data files below each. **All
    folders** lists everything in all of them; a folder lists everything below it, at any depth.
 2. **Dates:** year → month → day, with the number of files on each. Click one to see only those
-   files; click it again to see all dates.
+   files; click it again to see all dates. Ctrl+click and Shift+click choose several, as in every
+   filter list (see [Choose several](#choose-several)).
 3. **Search:** words, fields and comparisons (`tag:paper -user:alex`, `points:>1000`); the box
    suggests what can come next. See [Searching the Library](search.md).
 4. *The list:* one row per data file, newest first. Click a column title to sort by it; click
@@ -43,14 +44,37 @@ always shows everything the list is narrowed by.
 |---|---|
 | a folder | `in:"D:\Data\2026"` (that folder and the folders inside it; **All folders** removes it) |
 | a year, month or day | `date:2026`, `date:2026-03`, `date:2026-03-14` |
-| a project, user or tag | `project:"Project A"`, `user:"alex"`, `tag:"paper"`; a second tag: `tag:"paper","draft"` (any of them) |
+| a project, user or tag | `project:"Project A"`, `user:"alex"`, `tag:"paper"` |
 | ★ Starred only | `is:starred` |
 | ⚠ Copies that differ | `is:conflict` |
 
-It works the other way round too: a part typed the way a click writes it ticks its box. A label
-typed as "without" (`-tag:"old"`) shows crossed out, ⊘ old. A part a box can't show
-(`tag:pap`, a date range, anything inside `OR` or brackets) leaves the box as it is, and its
-heading says **+ 1 typed filter**.
+### Choose several
+
+Every filter list (Folders, Dates, Project, Users, Tags) takes the same keys, as the list of
+files does:
+
+| Key | Chooses |
+|---|---|
+| a click | that entry alone (a click on the only chosen one: none) |
+| **Ctrl**+click (**⌘**+click on macOS) | adds that entry, or takes it away |
+| **Shift**+click | every entry from the one you last clicked to this one, in the order the list shows them (the insides of folded entries don't count) |
+| **Ctrl**+**Shift**+click | adds that range to the chosen ones |
+
+The list marks everything chosen, and the search box shows a list's chosen entries as one part,
+any of them:
+
+| Chosen | Writes |
+|---|---|
+| two folders | `in:"D:\Data\A" OR in:"D:\Data\B"` (in brackets when the search has more) |
+| days, months or years next to each other | a range: `date:2026-03-03..2026-03-10` (no day with files lies between them unchosen) |
+| other dates | any of them: `date:2026-03-10,2026-03-03` |
+| two projects, users or tags | `project:"A","B"`, `user:"alex","sam"`, `tag:"paper","draft"` (a file has one project: either of them) |
+
+It works the other way round too: a part typed the way a click writes it ticks its box, also
+several typed with `OR` (`in:"A" OR in:"B"`, `tag:"a" OR tag:"b"`) and a range of dates. A
+label typed as "without" (`-tag:"old"`) shows crossed out, ⊘ old. A part a box can't show
+(`tag:pap`, `date:>=2026-03`, an `OR` with other kinds of parts, anything in brackets with other parts)
+leaves the box as it is, and its heading says **+ 1 typed filter**.
 
 The counts in each box are for the rest of the search, so they say what a click there would
 give; each file is counted once. A chosen date with no file in the search stays with 0, and an
@@ -191,7 +215,7 @@ tab**, **Rename…** and **Move to Recycle Bin…** (Trash on macOS and Linux).
 ## Narrow windows
 
 Below about 1280 pixels (half a screen, a laptop), the filters slide over the list when you click
-◧›, and close when you choose a folder or a date, press Esc or click beside them. Below about 900
+◧›, and close when you click a folder or a date (not with Ctrl or Shift: you are choosing several), press Esc or click beside them. Below about 900
 pixels the Library shows the list or the file you clicked, with **← Back to the list** (or Esc).
 
 ## How the Library notices new files

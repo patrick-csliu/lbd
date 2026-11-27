@@ -187,28 +187,121 @@ function about(part: SearchPart, box: BoxKind): boolean {
 }
 
 /** Whether a part means exactly what a click in this box writes (a whole label, folder or date, or
- *  the ★ / ⚠ word, joined to the rest by AND at the top level). */
+ *  the ★ / ⚠ word), leaving aside how it is joined to the rest: whole labels (`tag:"a","b"`),
+ *  folders (`in:"D:\Data"`), dates (`date:2026-03`, `date:2026-03-03,2026-03-05`, or a range of
+ *  them, `date:2026-03-03..2026-03-10`). */
 function clickable(part: SearchPart, box: BoxKind): boolean {
-  if (!part.top || part.negated || part.op !== ":" || part.regex) return false;
+  if (part.negated || part.regex) return false;
+  if (box === "date" && part.op === "..") return part.values.every((v) => DAY.test(v));
+  if (part.op !== ":") return false;
   if (LABEL_BOXES.includes(box)) return writtenQuoted(part);
-  if (box === "in") return part.field === "in" && part.values.length === 1 && writtenQuoted(part);
-  if (box === "date") return part.values.length === 1 && DAY.test(part.values[0]);
+  if (box === "in") return part.field === "in" && writtenQuoted(part);
+  if (box === "date") return part.values.every((v) => DAY.test(v));
   return part.values.length === 1;
 }
 
-/** What a box shows of the search: its ticks, crossed-out labels, and how many typed parts it can't show. */
+/** A part's values as its box ticks them: a range of dates is one tick, `from..to`. */
+function tickedValues(part: SearchPart): string[] {
+  return part.op === ".." ? [`${part.values[0]}..${part.values[1]}`] : [...part.values];
+}
+
+/** What a box shows of the search: its ticks, crossed-out labels, and how many typed parts it can't
+ *  show. Its own part is a part as a click writes it, joined to the rest by AND at the top level, or
+ *  an OR of such parts (`in:"A" OR in:"B"`, as the Folders list writes several entries); `own` is
+ *  then the whole OR, its brackets included. */
 export function readBox(parse: SearchParse | null, box: BoxKind): BoxReading {
   const reading: BoxReading = { own: null, ticked: [], crossed: [], typed: 0 };
-  for (const part of parse?.parts ?? []) {
+  const all = parse?.parts ?? [];
+  const groupsSeen = new Set<number>();
+  for (const part of all) {
     if (!about(part, box)) continue;
-    if (!reading.own && clickable(part, box)) {
+    if (part.group) {
+      // one side of an OR: the box shows the whole OR when every side is one of its own parts
+      const { start, end } = part.group;
+      if (groupsSeen.has(start)) continue;
+      groupsSeen.add(start);
+      const sides = all.filter((p) => p.group?.start === start);
+      if (!reading.own && sides.every((p) => about(p, box) && clickable(p, box))) {
+        reading.own = { ...part, text: sides.map((p) => p.text).join(" OR "), start, end, values: sides.flatMap((p) => p.values), top: true };
+        reading.ticked = [...new Set(sides.flatMap(tickedValues))];
+      } else reading.typed += sides.filter((p) => about(p, box)).length;
+    } else if (!reading.own && part.top && clickable(part, box)) {
       reading.own = part;
-      reading.ticked = [...part.values];
+      reading.ticked = tickedValues(part);
     } else if (LABEL_BOXES.includes(box) && part.top && part.negated && part.op === ":" && !part.regex && writtenQuoted(part)) {
       for (const value of part.values) reading.crossed.push({ value, part });
     } else reading.typed++;
   }
   return reading;
+}
+
+/** The part a filter list writes for its chosen entries (null: none): one part, the entries joined
+ *  by OR (plan 28 item 8). Labels: `tag:"a","b"` (any of them; several projects too, a file has
+ *  one); folders: `in:"A" OR in:"B"`; dates: `datesText`. */
+export function choiceText(box: "project" | "user" | "tag" | "in", values: string[]): string | null {
+  if (!values.length) return null;
+  if (box === "in") return values.map((v) => "in:" + quoted(v)).join(" OR ");
+  return `${box}:${values.map(quoted).join(",")}`;
+}
+
+/** The text with a box's own part (or OR of parts) replaced by `written`, or `written` added at the
+ *  end when the box has none; null: the box's part removed. An OR goes in brackets when the text
+ *  has more than it, so it stays one part joined to the rest by AND. */
+export function withChoice(text: string, own: SearchPart | null, written: string | null): string {
+  if (written === null) return own ? withoutPart(text, own) : text;
+  const rest = own ? (text.slice(0, own.start) + text.slice(own.end)).trim() : text.trim();
+  const side = hasTopOr(written) && rest ? `(${written})` : written;
+  return own ? withPartReplaced(text, own, side) : withPart(text, side);
+}
+
+// ---- dates: the date tree's entries are years, months and days ("2026", "2026-03", "2026-03-14")
+
+/** An entry's first and last day ("2026-03": "2026-03-01" and "2026-03-31"; days compare as text). */
+function firstDay(entry: string): string {
+  return (entry + "-01-01").slice(0, 10);
+}
+function lastDay(entry: string): string {
+  return entry.length === 4 ? entry + "-12-31" : entry.length === 7 ? entry + "-31" : entry;
+}
+/** The year of a month, the month of a day; null for a year. */
+function dateParent(entry: string): string | null {
+  return entry.length > 4 ? entry.slice(0, entry.length - 3) : null;
+}
+
+/** The date tree's chosen entries for the date box's ticks. A tick is an entry, or a range
+ *  `from..to`, which chooses the entries inside it (the outermost ones: a month wholly inside, not
+ *  also its days). `entries`: every year, month and day the tree has, in its order. */
+export function datesChosen(ticked: string[], entries: string[]): string[] {
+  const out: string[] = [];
+  for (const t of ticked) {
+    const range = t.split("..");
+    if (range.length !== 2) {
+      out.push(t);
+      continue;
+    }
+    const inside = (e: string) => firstDay(e) >= firstDay(range[0]) && lastDay(e) <= lastDay(range[1]);
+    for (const e of entries) {
+      const parent = dateParent(e);
+      if (inside(e) && !(parent && inside(parent))) out.push(e);
+    }
+  }
+  return [...new Set(out)];
+}
+
+/** The date part for chosen entries (null: none). One entry as it is (`date:2026-03`); several as a
+ *  range when they are one, that is when no day with files lies between them unchosen
+ *  (`date:2026-03-03..2026-03-10`), else as any of them (`date:2026-03-10,2026-03-03`, in the
+ *  list's order). `days`: every day the tree has ("YYYY-MM-DD"). */
+export function datesText(chosen: string[], days: string[]): string | null {
+  if (!chosen.length) return null;
+  if (chosen.length === 1) return `date:${chosen[0]}`;
+  const from = chosen.reduce((a, b) => (firstDay(b) < firstDay(a) ? b : a));
+  const to = chosen.reduce((a, b) => (lastDay(b) > lastDay(a) ? b : a));
+  const covered = (d: string) => chosen.some((e) => firstDay(e) <= d && d <= lastDay(e));
+  const between = days.filter((d) => firstDay(from) <= d && d <= lastDay(to));
+  if (!between.every(covered)) return `date:${chosen.join(",")}`;
+  if (lastDay(from) >= lastDay(to)) return `date:${from}`; // one of them holds all the others
+  return `date:${from}..${to}`;
 }
 
 /** Whether a file path is inside a folder (or is it), compared as samePath does. */
