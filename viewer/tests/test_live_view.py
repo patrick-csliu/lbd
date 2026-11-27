@@ -300,6 +300,7 @@ ELSEWHERE = {   # write only beside the file (the labels file), into LBD's datab
     "/api/library/check",   # only reads the folders, into the index
     "/api/library/text",    # changes nothing: turns stored filters into a search text
     "/api/library/left-behind/trash",   # only temporary files beside the data (never a .lbd or .lbd.writing)
+    "/api/file/recover-rescue",         # only a rescue file (400 for any other), into a new .lbd file
 }
 
 
