@@ -91,6 +91,13 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   whose measurement wrote no point used to be listed as "being written"; it now says "nothing was
   measured yet", as LBD's reader does, and once no measurement on this computer writes it, that
   there is nothing to recover and the file can be deleted.
+- **Library: a rescue file is listed, and Recover… offers it back.** A save that fails because its
+  data can't make a valid file keeps everything in `name.lbd.rescue`; the Library didn't list it,
+  and its summary said "not an LBD file". It is now listed with a note (a save that failed: this
+  is the data that couldn't be saved), what went wrong and what it holds, and **Recover…** makes
+  it `name.lbd` again when its data can make a valid file (beside an existing `name.lbd`, both
+  are kept: `name (rescued).lbd`). Nothing is deleted: the rescue file goes to the Recycle Bin
+  once the new file reads back.
 
 **Mock data** (plan 27)
 

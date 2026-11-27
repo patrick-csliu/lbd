@@ -8,6 +8,7 @@ import {
   baseName,
   finishedName,
   isLive,
+  isRescue,
   LIVE_FIGURE_TIP,
   FileInfo,
   formatBytes,
@@ -1750,6 +1751,8 @@ function folderOf(path: string): string {
 }
 
 /** What a file being written is: its status line (MeasuringStatus: progress, Recover). */
+const RESCUE_TIP = "A rescue file isn't an .lbd file: Recover… makes it one, then it opens like any file";
+
 function WritingBox({ row, onRecovered }: { row: LibraryRow; onRecovered: (path: string) => void }) {
   return (
     <div className={`writing-box ${row.writing}`}>
@@ -1778,6 +1781,64 @@ function WritingBox({ row, onRecovered }: { row: LibraryRow; onRecovered: (path:
           </>
         )}
       </p>
+    </div>
+  );
+}
+
+/** A rescue file (name.lbd.rescue): what it is, and Recover…, which makes it an .lbd file again
+ *  when its data can make one (plan 28, item 23). Nothing is deleted: the rescue file goes to the
+ *  Recycle Bin once the new file reads back. */
+function RescueBox({ path, rescue, onRecovered }: { path: string; rescue: NonNullable<FileInfo["rescue"]>; onRecovered: (path: string) => void }) {
+  const toast = useToast();
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const can = rescue.problems.length === 0;
+  const recover = async () => {
+    setBusy(true);
+    try {
+      const r = await api.recoverRescue(path);
+      toast(`Recovered as ${baseName(r.path)}` + (r.beside ? `, beside ${baseName(r.path).replace(/ \(rescued( \d+)?\)\.lbd$/, ".lbd")}` : ""));
+      if (r.kept) toast(r.kept, "warning");
+      r.warnings.forEach((w) => toast(w, "warning"));
+      onRecovered(r.path);
+    } catch (e) {
+      toast((e as Error).message, "error");
+    } finally {
+      setBusy(false);
+      setAsking(false);
+    }
+  };
+  return (
+    <div className="warn-box rescue-box" role="status">
+      <p>
+        <strong>A save that failed:</strong> this is the data that couldn't be saved.
+      </p>
+      <p className="small">{rescue.note}</p>
+      <div className="error-actions">
+        {asking ? (
+          <>
+            <span className="small">
+              Make it <code>{rescue.becomes}</code>
+              {rescue.beside ? " (the existing file is kept)" : ""}? The rescue file then goes to the Recycle Bin.
+            </span>{" "}
+            <button className="primary" disabled={busy} onClick={recover}>
+              {busy ? "Recovering…" : "Recover"}
+            </button>
+            <button disabled={busy} onClick={() => setAsking(false)}>
+              Cancel
+            </button>
+          </>
+        ) : (
+          <button
+            className="primary"
+            disabled={!can}
+            title={can ? `Makes it ${rescue.becomes}, an .lbd file with everything it holds` : "Its data can't make an .lbd file as it is: fix it in a script (see above)"}
+            onClick={() => setAsking(true)}
+          >
+            Recover…
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -1888,13 +1949,13 @@ function SelectedFile({
         <h1>{mainName(shown?.title || row?.title, path)}</h1>
         <div className="actions">
           {/* a file that can't be read can't be opened either: said, not offered (F-1211) */}
-          <button className="primary" onClick={() => onOpenIn(path, "explore")} disabled={!!row?.error} title={row?.error ? UNREADABLE_TIP : undefined}>
+          <button className="primary" onClick={() => onOpenIn(path, "explore")} disabled={!!row?.error || isRescue(path)} title={row?.error ? UNREADABLE_TIP : isRescue(path) ? RESCUE_TIP : undefined}>
             Open in Explore
           </button>
           <button
             onClick={() => onOpenIn(path, "figure")}
-            disabled={isLive(path) || !!row?.error}
-            title={row?.error ? UNREADABLE_TIP : isLive(path) ? LIVE_FIGURE_TIP : undefined}
+            disabled={isLive(path) || !!row?.error || isRescue(path)}
+            title={row?.error ? UNREADABLE_TIP : isRescue(path) ? RESCUE_TIP : isLive(path) ? LIVE_FIGURE_TIP : undefined}
           >
             Open in Figure
           </button>
@@ -1938,9 +1999,10 @@ function SelectedFile({
           ))}
         </ul>
       )}
+      {shown?.rescue && <RescueBox path={path} rescue={shown.rescue} onRecovered={(p) => onFollow?.(p)} />}
       {status}
       <div className="file-top">
-        {preview && !row?.error && <PreviewBox path={path} version={`${version}-${generation}`} stopped={row?.writing === "stopped"} />}
+        {preview && !row?.error && !isRescue(path) && <PreviewBox path={path} version={`${version}-${generation}`} stopped={row?.writing === "stopped"} />}
         <div className="file-facts">
           {shown && <FileFacts info={shown} />}
           {labels}

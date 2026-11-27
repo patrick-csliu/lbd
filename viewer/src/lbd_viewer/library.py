@@ -314,9 +314,10 @@ _TEXT_COLUMNS = {         # each text field's text
 }
 _LABEL_COLUMNS = {"project": "COALESCE(files.project, '')", "user": "COALESCE(files.users, '')",
                   "tag": "COALESCE(files.tags, '')"}
-# the file name without .lbd / .lbd.writing: a name pattern is tried on it too, so `/shot$/` finds
-# "big_shot.lbd" (F-024)
+# the file name without .lbd / .lbd.writing / .lbd.rescue: a name pattern is tried on it too, so
+# `/shot$/` finds "big_shot.lbd" (F-024)
 _STEM = ("CASE WHEN lower(files.name) LIKE '%.lbd.writing' THEN substr(files.name, 1, length(files.name) - 12) "
+         "WHEN lower(files.name) LIKE '%.lbd.rescue' THEN substr(files.name, 1, length(files.name) - 11) "
          "WHEN lower(files.name) LIKE '%.lbd' THEN substr(files.name, 1, length(files.name) - 4) ELSE files.name END")
 _NAME_LINES = f"(files.name || char(10) || {_STEM})"
 # everything a plain word searches, one piece per line as written (for patterns and phrases)
@@ -949,9 +950,9 @@ class LibraryIndex:
         for folder, root, deep in places:
             if folders is not None and not os.path.isdir(folder):
                 continue                             # removed since: what was in it is gone
-            files = scan.walk_files(Path(folder), errors, also=left_behind_name) if deep else _files_in(folder, errors)
+            files = scan.walk_files(Path(folder), errors, also=_also_listed) if deep else _files_in(folder, errors)
             for p in files:
-                if not scan.is_lbd(p.name):
+                if not scan.is_indexed(p.name):
                     if left_behind_name(p.name):
                         try:
                             st = p.stat()
@@ -1686,6 +1687,12 @@ class LibraryIndex:
 # ---- files left behind after a program stopped (plan 24 decision 14) ---------------------------
 
 LEFT_BEHIND_AGE = 3600.0          # seconds: younger temporary files may belong to a program working now
+
+
+def _also_listed(name: str) -> bool:
+    """Files a scan looks at besides those the folder panel shows: rescue files (listed) and
+    files left behind (named in a note)."""
+    return scan.is_rescue(name) or left_behind_name(name)
 
 
 def left_behind_name(name: str) -> bool:

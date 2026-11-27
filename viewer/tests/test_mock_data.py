@@ -9,7 +9,8 @@ for a file with a saved view. Each is checked against the row's `expect`:
 - warn: the warning shows, and never twice in one answer;
 - read: it draws, with no warning;
 - repair / recover: the summary offers Repair (a finished file HDF5 marks as open for writing) or
-  Recover (a file being written that stopped, or that its writer left marked).
+  Recover (a file being written that stopped, or that its writer left marked; a rescue file of a
+  save that failed: its note, with the row's words).
 Then a coverage check: every plot type, each of the three ways to set a style, S1-S18 and each
 Broken/ folder have rows. MOCK-INDEX.md (mock_index.py) is checked here too.
 
@@ -146,6 +147,7 @@ def _check(c: TestClient, case: MockCase, row: Optional[Dict[str, Any]], top: Pa
 
     path = str(case.path)
     writing = case.path.name.endswith(".writing")
+    rescue = case.path.name.endswith(".rescue")                    # a save that failed (item 23)
     r = ask("the file summary", "GET", "/api/file", params={"path": path})
     summary = answer(r)
     error = summary.get("detail") if r.status_code != 200 else None
@@ -169,6 +171,15 @@ def _check(c: TestClient, case: MockCase, row: Optional[Dict[str, Any]], top: Pa
                        f"for writing): {error!r}")
         elif not _holds(error, case.message):
             out.append(f"{where}: the summary doesn't say {case.message}: {error!r}")
+    elif case.expect == "recover" and rescue:
+        # listed, read, and offered back: its note says what it is and how to read it back
+        note = (summary.get("rescue") or {}).get("note")
+        if error is not None or not note:
+            out.append(f"{where}: Recover isn't offered (a rescue file): {error!r}")
+        elif not _holds(note, case.message):
+            out.append(f"{where}: its note doesn't say {case.message}: {note!r}")
+        if row is not None and row_error:
+            out.append(f"{where}: the Library row has an error: {row_error!r}")
     elif case.expect == "recover":
         live = answer(ask("its measuring state", "GET", "/api/live", params={"path": path})) if writing else {}
         # MeasuringStatus offers Recover once it stopped, or no sign came from the computer measuring
@@ -183,7 +194,7 @@ def _check(c: TestClient, case: MockCase, row: Optional[Dict[str, Any]], top: Pa
     elif row_error:
         out.append(f"{where}: the Library row has an error: {row_error!r}")
 
-    if error is None and r.status_code == 200:                        # readable: Explore draws it
+    if error is None and r.status_code == 200 and not rescue:         # readable: Explore draws it
         e = ask("Explore", "POST", "/api/explore", json={"path": path, "width": 400, "height": 300})
         if e.status_code == 200:
             warned["Explore"] = list(answer(e).get("warnings") or [])
@@ -267,17 +278,13 @@ def mock(tmp_path_factory):
 # Files whose row says what LBD's reader does, where the viewer doesn't do it yet: gaps plan 27's
 # mock data found (planning/notes.md, "Found by plan 27's mock data"). Strict, as the check-2
 # oracles' marks: each must still fail, and once fixed the test fails until it leaves this list.
-KNOWN = {
-    "Broken/while-measuring/failed save.lbd.rescue": "the viewer neither lists a rescue file nor says how to read it back",
-}
+KNOWN: Dict[str, str] = {}             # (plan 28 items 22-24 fixed the four plan 27 found)
 
 
 def test_every_special_file_opens_as_its_row_says(mock):
     folder, cases, c = mock
     started = time.monotonic()
     rows = library_rows(c)
-    # one file at a time: the routes gather a file's warnings with Python's warnings module, whose
-    # catching is shared by all threads, so files opened at once can get each other's warnings
     problems = [p for case in cases for p in check(c, case, rows.get(os.path.normcase(str(case.path))), folder)]
     known = {k for k in KNOWN if any(p.startswith(k + ":") for p in problems)}
     fixed = sorted(set(KNOWN) - known)

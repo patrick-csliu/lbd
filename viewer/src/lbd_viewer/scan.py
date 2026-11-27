@@ -1,11 +1,12 @@
 """List folders and files for the folder panel: .lbd data (also .lbd.writing: being written),
-.lbd.json styles and images."""
+.lbd.json styles and images. The Library also lists rescue files (name.lbd.rescue)."""
 
 from __future__ import annotations
 
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Optional
 
@@ -27,6 +28,26 @@ def is_writing(name: str) -> bool:
 
 def is_lbd(name: str) -> bool:
     return name.lower().endswith(".lbd") or is_writing(name)
+
+
+# A save that failed keeps what it was given in `name.lbd.rescue` (or `name.lbd.2.rescue` …, when
+# that name is taken), as LBD's modules write it (spec: data that can't make a valid file).
+_RESCUE = re.compile(r"\.lbd(\.\d+)?\.rescue$", re.IGNORECASE)
+
+
+def is_rescue(name: str) -> bool:
+    """The rescue file of a save that failed (plan 28, item 23)."""
+    return bool(_RESCUE.search(name))
+
+
+def rescued_name(name: str) -> str:
+    """The .lbd name a rescue file was meant to be saved as: "name.lbd"."""
+    return _RESCUE.sub(".lbd", name)
+
+
+def is_indexed(name: str) -> bool:
+    """A file the Library lists: data files (also being written) and rescue files."""
+    return is_lbd(name) or is_rescue(name)
 
 
 def file_type(name: str) -> Optional[str]:

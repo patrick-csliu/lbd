@@ -176,7 +176,7 @@ class Watcher:
             if any(scan._skip_dir(p) for p in parts[:-1]):
                 continue
             name = parts[-1] if parts else ""
-            listed = scan.is_lbd(name) or name.lower().startswith(LABEL_FILES)
+            listed = scan.is_indexed(name) or name.lower().startswith(LABEL_FILES)
             if event.is_directory:
                 if kind != "modified" and parts and not scan._skip_dir(name):
                     wanted[path] = True                  # a folder made, removed or moved: all inside it

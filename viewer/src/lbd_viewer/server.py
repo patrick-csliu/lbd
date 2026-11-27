@@ -353,10 +353,20 @@ def refuse_writing(p: Path, what: str) -> None:
                                  f"LBD doesn't {what} it. When it stopped, Recover makes it an .lbd file.")
 
 
+def refuse_rescue(p: Path, what: str) -> None:
+    """A rescue file (name.lbd.rescue, a save that failed) isn't an LBD file: it is read in the
+    Library, and Recover makes it one (plan 28, item 23)."""
+    if scan.is_rescue(p.name):
+        raise HTTPException(409, f"{p.name} is the rescue file of a save that failed, not an .lbd file, so LBD can't "
+                                 f"{what} it. Select it in the Library to see what it holds; Recover… makes it an "
+                                 ".lbd file when its data can make one.")
+
+
 def refuse_figure(p: Path) -> None:
     """A file being measured (name.lbd.writing: measuring, measured elsewhere, silent, stopped)
     never becomes a Figure file: no page owns it, no figure is drawn or exported from it. Explore
     shows it. The browser already sends it there; this is the server's backstop (409)."""
+    refuse_rescue(p, "draw")
     if scan.is_writing(p.name):
         raise HTTPException(409, f"{p.name} is a measurement that hasn't finished: open it in Explore. It can go to the "
                                  f"Figure page once it has finished (a stopped one after Recover).")
@@ -933,13 +943,103 @@ def nothing_measured(p: Path, d: "lbd.Dataset") -> None:
                            "stopped, there is nothing to recover and the file can be deleted")
 
 
+def _given(x: Any) -> Any:
+    """A rescue file's setting, or None when it was not given (lbd writes a missing text as "None")."""
+    return None if x in (None, "", "None") else x
+
+
+def _rescued(r: Dict[str, Any]) -> Tuple[Optional["lbd.Dataset"], List[str]]:
+    """The dataset a rescue file's content (lbd.recover) makes, and what keeps it from being a
+    valid file (empty: it can be saved), in lbd's words."""
+    problems: List[str] = []
+    try:
+        created = _given(r["created"])
+        d = lbd.Dataset(title=r["title"], description=r["description"], created=created)
+    except (lbd.LBDError, TypeError, ValueError) as e:
+        return None, [str(e)]
+    for key in ("meta", "plot", "style", "style_name", "labels"):
+        if _given(r.get(key)) is not None:
+            try:
+                setattr(d, key, r[key])
+            except (lbd.LBDError, TypeError, ValueError) as e:
+                problems.append(str(e))
+    for kind, items in (("axis", r["axes"]), ("value", r["values"])):
+        for name, item in items.items():
+            try:
+                if kind == "axis":
+                    d.add_axis(name, item["data"], unit=item["unit"], label=item["label"])
+                else:
+                    d.add_value(name, item["data"], axes=item["axes"] or None, unit=item["unit"], label=item["label"])
+            except (lbd.LBDError, TypeError, ValueError) as e:
+                problems.append(str(e))
+    with leave_out_warnings():                       # only whether it saves: its notes come when it is read
+        problems += [p.what for p in d.check() if p.where == "data"]
+    return (None if problems else d), problems
+
+
+def rescue_target(p: Path) -> Tuple[Path, bool]:
+    """Where Recover puts a rescue file's data: name.lbd; when that exists, both are kept and it
+    is "name (rescued).lbd" (or "name (rescued 2).lbd" …). Also whether that is beside name.lbd."""
+    plain = p.with_name(scan.rescued_name(p.name))
+    if not plain.exists():
+        return plain, False
+    target, k = plain.with_name(f"{plain.stem} (rescued).lbd"), 2
+    while target.exists():
+        target, k = plain.with_name(f"{plain.stem} (rescued {k}).lbd"), k + 1
+    return target, True
+
+
+def rescue_summary(p: Path) -> Dict[str, Any]:
+    """A rescue file's summary (plan 28, item 23): what it holds, as lbd.recover reads it back,
+    in the shape of a file's summary, and `rescue`: the error of the save that failed, the name
+    Recover makes, and what keeps its data from making a valid file (`problems`)."""
+    r = lbd.recover(p)
+    _, problems = _rescued(r)
+    target, beside = rescue_target(p)
+
+    def axis(name: str, a: Dict[str, Any]) -> Dict[str, Any]:
+        data = np.asarray(a["data"])
+        numbers = data.dtype.kind in "iuf" and data.ndim == 1
+        finite = data[np.isfinite(data)] if numbers and data.dtype.kind == "f" else (data if numbers else data[:0])
+        ends = {k: (jsonable(f) if finite.size else None) for k, f in
+                (("min", finite.min() if finite.size else 0), ("max", finite.max() if finite.size else 0),
+                 ("first", finite[0] if finite.size else 0), ("last", finite[-1] if finite.size else 0))}
+        return {"name": name, "unit": a["unit"], "label": a["label"], "length": int(data.size), "dtype": str(data.dtype),
+                "elements": None, "group": None, **ends}
+
+    values = []
+    for name, v in r["values"].items():
+        data = np.asarray(v["data"])
+        values.append({"name": name, "unit": v["unit"], "label": v["label"], "axes": list(v["axes"] or []),
+                       "shape": list(data.shape), "point": None, "dtype": str(data.dtype),
+                       "complex": data.dtype.kind == "c", "categories": None})
+    stat = p.stat()
+    note = (f"A save that failed: this is the data that couldn't be saved as {scan.rescued_name(p.name)}"
+            + (f" ({r['error']})" if r["error"] else "") + ". "
+            + (f"Recover… makes it {target.name}" + (f", beside {scan.rescued_name(p.name)}" if beside else "") + "."
+               if not problems else
+               f"As it is, its data can't make an .lbd file: {'; '.join(problems)}.")
+            + f" In Python, lbd.recover({str(p)!r}) reads it back, to fix and save.")
+    return {
+        "path": str(p), "name": p.name, "title": r["title"], "description": r["description"],
+        "created": _given(r["created"]), "writer": None, "recovered_by": None, "id": None, "parent_id": None,
+        "lbd_version": None, "size": stat.st_size, "read_by": {"version": VERSION_SHOWN, "format": lbd.FORMAT_VERSION},
+        "axes": [axis(n, a) for n, a in r["axes"].items()], "values": values, "meta": jsonable(r["meta"] or {}),
+        "groups": {}, "plot": None, "style": None, "style_name": None, "style_base": None, "matplotlib": None,
+        "labels": None, "version": file_version(p), "writing": None, "warnings": [],
+        "rescue": {"error": r["error"], "becomes": target.name, "beside": beside, "problems": problems, "note": note},
+    }
+
+
 def read_summary(p: Path) -> Dict[str, Any]:
     """A file's summary as the pages show it (/api/file, the Library's index, which keeps it),
     with `warnings`: what LBD's reader said reading the file, in its words, also what it says only
     when a value is read (reader_checks). Raises the reading error, and for a file being written
     that stopped before anything was measured, the reader's words (nothing_measured);
     `nothing_measured` marks one that is measured but has no point yet (its state may change
-    without the file changing)."""
+    without the file changing). A rescue file: rescue_summary."""
+    if scan.is_rescue(p.name):
+        return rescue_summary(p)
     with collect_warnings() as said:
         d = lbd.info(p)
         nothing_measured(p, d)
@@ -1836,6 +1936,9 @@ def create_app(state: AppState) -> FastAPI:
         {state: "drawing" | "off" | "error", reason}. Not drawn yet: asked for (`now`: the selected
         file; else after it, as a picture in view)."""
         p = str(state.check_allowed(path))
+        if scan.is_rescue(Path(p).name):
+            return {"state": "off", "reason": "A rescue file (a save that failed) has no preview; Recover… makes it an "
+                                              ".lbd file when its data can make one."}
         chosen = state.chosen_preview(p)
         if chosen is not None:
             try:
@@ -2142,6 +2245,7 @@ def create_app(state: AppState) -> FastAPI:
         p = state.check_allowed(body.path)
         if not p.is_file():
             raise HTTPException(404, f"not a file: {body.path}")
+        refuse_rescue(p, "show")
         notes: List[str] = []
         with collect_warnings() as warns:
             # Explore's own look: LBD's built-in style, never a preset, a style file or the file's
@@ -2988,6 +3092,44 @@ def create_app(state: AppState) -> FastAPI:
         recovered[str(p)] = str(new)
         _follow_rename(p, new)
         return {"path": str(new), "copy": False}
+
+    @app.post("/api/file/recover-rescue")
+    def recover_rescue(body: PathBody):
+        """Make a rescue file (name.lbd.rescue, left by a save that failed) an .lbd file again, when
+        its data can make one (plan 28, item 23): name.lbd, or "name (rescued).lbd" beside an
+        existing name.lbd (both kept). The new file is read back and checked; only then the rescue
+        file goes to the Recycle Bin (where there is none, it stays). Nothing is ever deleted: a
+        refusal (409) says why and changes nothing."""
+        p = state.check_allowed(body.path)
+        if not scan.is_rescue(p.name):
+            raise HTTPException(400, f"{p.name} is not a rescue file (name.lbd.rescue)")
+        if not p.is_file():
+            raise HTTPException(404, f"not a file: {p}")
+        try:
+            d, problems = _rescued(lbd.recover(p))
+        except (lbd.LBDError, OSError) as e:
+            raise HTTPException(409, f"{p.name} can't be read back ({e}); nothing was changed.")
+        if d is None:
+            raise HTTPException(409, f"{p.name} can't be made an .lbd file as it is: {'; '.join(problems)}. Nothing was "
+                                     f"changed. In Python, lbd.recover({str(p)!r}) reads it back, to fix and save.")
+        target, beside = rescue_target(p)
+        with collect_warnings() as warns:
+            try:
+                d.save(target)
+                back = lbd.load(target)
+            except (lbd.LBDError, OSError) as e:
+                raise HTTPException(409, f"{target.name} couldn't be made from {p.name} ({e}); {p.name} is kept as it "
+                                         "is. Check that the folder can be written, then try again.")
+        if {k: v.shape for k, v in back.values.items()} != {k: np.shape(v.data) for k, v in d.values.items()}:
+            raise HTTPException(409, f"{target.name} doesn't read back as {p.name} holds it; both are kept: compare them")
+        try:
+            files.send_to_trash(p)
+            kept = None
+        except OSError as e:                          # no Recycle Bin there, or in use: it stays
+            kept = f"{p.name} stays where it is ({e}); once you have checked {target.name}, it can go."
+        if state._library is not None:
+            state.library.wake()
+        return {"path": str(target), "beside": beside, "kept": kept, "warnings": warns}
 
     @app.get("/api/live")
     def live_status(path: str = Query(...), value: Optional[str] = Query(None)):

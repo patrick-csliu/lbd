@@ -171,6 +171,14 @@ changed one is read again, usually within a second or two, while your selection 
 
 - *A file that can't be read* (damaged, not an LBD file, or from a newer LBD) stays in the list,
   greyed and marked ⚠; select it to see why.
+- *A rescue file* (`name.lbd.rescue`): a save from a program failed because its data couldn't
+  make a valid file (a value whose shape no longer fits its axis), and LBD kept everything it was
+  given there. The Library lists it with a note (*a save that failed: this is the data that
+  couldn't be saved*), what went wrong and what it holds. It isn't an `.lbd` file, so it doesn't
+  open in Explore or Figure. **Recover…** makes it `name.lbd` again when its data can make a
+  valid file; if `name.lbd` exists, both are kept (the rescue's as `name (rescued).lbd`). The new
+  file is read back first; only then the rescue file goes to the Recycle Bin. When its data still
+  can't make a file, the note says why: read it back in a script (`lbd.recover`), fix it and save.
 - *A file read with a warning* (a value's numbers outside its categories, a part LBD ignores):
   its box says what LBD's reader said, in its words, above the preview; Explore's note says it too.
 - *A file a program stopped while changing it* is still marked by HDF5 as open for writing, and

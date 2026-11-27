@@ -636,6 +636,10 @@ export interface FileInfo {
   /** a file being written (name.lbd.writing): "measuring" or "stopped"; else null */
   writing?: Writing;
   warnings: string[];
+  /** a rescue file (name.lbd.rescue, a save that failed): the save's error, the name Recover
+   *  makes (`beside`: kept beside an existing name.lbd), what keeps its data from making a valid
+   *  file (empty: Recover can), and the note in words */
+  rescue?: { error: string; becomes: string; beside: boolean; problems: string[]; note: string };
 }
 
 export interface Slice {
@@ -666,6 +670,11 @@ export function fileKind(path: string): FileKind {
  *  refuses it there too: 409). */
 export function isLive(path: string): boolean {
   return /\.lbd\.writing$/i.test(path);
+}
+
+/** The rescue file of a save that failed: name.lbd.rescue (or name.lbd.2.rescue …). */
+export function isRescue(path: string): boolean {
+  return /\.lbd(\.\d+)?\.rescue$/i.test(path);
 }
 
 /** The name a file being measured gets when it finishes: name.lbd. */
@@ -1601,6 +1610,10 @@ export const api = {
   /** a file whose measurement stopped before finishing (name.lbd.writing) becomes an .lbd file */
   /** `copy`: made as "name (recovered).lbd" and the file being written left (another computer's) */
   recoverFile: (path: string) => call<{ path: string; copy: boolean }>("POST", "/api/file/recover", { path }),
+  /** a rescue file (name.lbd.rescue) made an .lbd file again: name.lbd, or "name (rescued).lbd" beside an existing one;
+   *  the rescue file goes to the Recycle Bin (`kept`: why it stayed) */
+  recoverRescue: (path: string) =>
+    call<{ path: string; beside: boolean; kept: string | null; warnings: string[] }>("POST", "/api/file/recover-rescue", { path }),
   /** a finished file HDF5 still marks as open for writing (its program stopped) repaired in its place (lbd.recover) */
   repairFile: (path: string) => call<{ path: string }>("POST", "/api/file/repair", { path }),
   live: (path: string, value?: string) => call<LiveStatus>("GET", "/api/live", undefined, value ? { path, value } : { path }),
