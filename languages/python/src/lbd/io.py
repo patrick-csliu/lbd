@@ -51,15 +51,14 @@ _ALLOWED_DTYPES = (
 )
 # Arrays smaller than this are never compressed; chunking overhead isn't worth it.
 _COMPRESS_MIN_SIZE = 1024
-# The keys a saved plot spec may have (see the "Plot settings" documentation page).
-PLOT_SPEC_KEYS = frozenset({"kind", "values", "complex", "x", "y", "series", "color", "index", "x_scale",
-                            "y_scale", "title", "x_label", "y_label", "z_label", "annotations", "all", "options",
-                            # plan 20a §12: positions in the plotted base unit
-                            "limits", "ticks", "curves",
-                            # plan 28 item 21: the curves drawn of a series
-                            "select",
-                            # plan 20.1: the right-hand axis of curves
-                            "right", "right_label", "right_scale"})
+# The version of the saved views this LBD writes and reads (spec §1.5, plan 28a D3): every view
+# written gets `"lbd_view": 2`; a view without it (or below 2) is an older one, never read.
+VIEW_VERSION = 2
+# The keys a saved view (plot spec) may have (see the "Plot settings" documentation page): LBD's
+# data choices, then matplotlib's groups (`axes`, `right_axes`, `mappable`, the arguments of LBD's
+# calls `kwargs`, the curves' `lines`, matplotlib `calls`) and each plot type's own choices (`lbd`).
+PLOT_SPEC_KEYS = frozenset({"lbd_view", "kind", "values", "x", "y", "series", "color", "index", "all", "complex",
+                            "right", "select", "axes", "right_axes", "mappable", "kwargs", "lines", "calls", "lbd"})
 _INT64 = np.iinfo(np.int64)
 
 PathLike = Union[str, "os.PathLike[str]"]
@@ -481,9 +480,12 @@ class Dataset:
         self._meta = Meta()
         self._labels = Labels()
         self._plot: Optional[Dict[str, Any]] = None
-        # Saved-view settings read from the file that this LBD doesn't know (a newer LBD wrote them):
+        # Saved-view settings read from the file that this LBD doesn't know (another LBD wrote them):
         # kept and written back unchanged, never drawn (plan 20.17). Not part of `plot`.
         self._plot_unknown: Dict[str, Any] = {}
+        # A saved view of an older LBD (no `lbd_view` 2) read from the file: not read (`plot` is None,
+        # spec §1.5), written back unchanged until a new view replaces it
+        self._plot_older: Optional[Dict[str, Any]] = None
         # /plot attributes this LBD doesn't know, as read (written back with the saved view, 20.17)
         self._plot_extras: Dict[str, Any] = {}
         self._style: Optional[Dict[str, Any]] = None
@@ -567,10 +569,19 @@ class Dataset:
     @plot.setter
     def plot(self, value: Optional[Dict[str, Any]]) -> None:
         if value is not None:
+            value = _stamped_view(value, "plot")
             _plot_json(value, "plot")
         else:
             self._plot_unknown = {}        # no saved view: nothing of it is kept
+        self._plot_older = None            # a new view (or none) replaces an older one whole
         self._plot = value
+
+    @property
+    def plot_older(self) -> bool:
+        """Whether the file holds a saved view of an older LBD (no `"lbd_view": 2`): it is not read,
+        so `plot` is None and the file draws as having no saved view (spec §1.5). It stays in the
+        file until a new view replaces it (`d.plot = {...}`)."""
+        return self._plot_older is not None
 
     @property
     def style(self) -> Optional[Dict[str, Any]]:
@@ -1515,7 +1526,8 @@ class Dataset:
         else:
             created = checked("created", self.created, _created_text)
         out["created"] = created or _dt.datetime.now().astimezone().isoformat(timespec="seconds")
-        out["plot"] = checked("plot", self.plot, lambda v: _plot_json(v, "plot", self._plot_unknown))
+        out["plot"] = (checked("plot", self.plot, lambda v: _plot_json(v, "plot", self._plot_unknown))
+                       if self.plot is not None else _view_json(self))
         out["style"] = checked("style", self.style, lambda v: _style_json(v, "style"))
         out["style_name"] = checked("style_name", self.style_name, _check_style_name)
         with h5py.File(f"lbd-meta-check-{id(self)}", "w", driver="core", backing_store=False) as scratch, \
@@ -1940,10 +1952,11 @@ def set_plot(path: PathLike, *, spec: Any = _UNSET, style: Any = _UNSET, style_n
     path : str or path-like
         An existing `.lbd` file.
     spec : dict or None, optional
-        The default plot spec, e.g. `{"kind": "heatmap", "values": ["S21"], "complex": "db"}`.
-        Only the plot setting keys are allowed (see the plot settings page).
+        The default plot (the saved view), e.g. `{"kind": "heatmap", "values": ["S21"], "complex":
+        "db"}`. Only the plot setting keys are allowed (see the plot settings page). It is saved
+        with `"lbd_view": 2` and replaces an older view whole.
     style : dict or None, optional
-        Style changes for this file, e.g. `{"figure": {"width_mm": 120}}`.
+        Style changes for this file, e.g. `{"rcparams": {"figure.figsize": [4.7, 2.5]}}`.
     style_name : str or None, optional
         Name of a style preset for this file.
     style_base : dict or None, optional
@@ -2006,7 +2019,7 @@ def _plot_changes(spec: Any = _UNSET, style: Any = _UNSET, style_name: Any = _UN
     """set_plot's arguments, checked, as the texts to store (None: remove)."""
     changes: Dict[str, Optional[str]] = {}
     if spec is not _UNSET:
-        changes["spec"] = None if spec is None else _plot_json(spec, "spec")
+        changes["spec"] = None if spec is None else _plot_json(_stamped_view(spec, "spec"), "spec")
     if style is not _UNSET:
         changes["style"] = None if style is None else _style_json(_stamped_style(style, "style"), "style")
     if style_name is not _UNSET:
@@ -2021,12 +2034,14 @@ def _apply_plot(f: h5py.File, changes: Mapping[str, Optional[str]]) -> None:
     """Change the saved view of an open file (`_plot_changes`); LBD Viewer uses it too."""
     g = f.require_group("plot")
     if changes.get("spec") is not None and "spec" in g.attrs:
-        # settings of the saved view this LBD doesn't know (a newer LBD wrote them): kept (20.17)
+        # settings of the saved view this LBD doesn't know (another LBD wrote them): kept (20.17),
+        # only between views of this format; an older view is replaced whole (spec §1.5)
         try:
             old = json.loads(_attr_str(g, "spec", "", Path(f.filename)) or "{}")
         except json.JSONDecodeError:
             old = {}
-        kept = {k: v for k, v in old.items() if k not in PLOT_SPEC_KEYS} if isinstance(old, dict) else {}
+        kept = ({k: v for k, v in old.items() if k not in PLOT_SPEC_KEYS}
+                if isinstance(old, dict) and not is_older_view(old) else {})
         if kept:
             new = json.loads(changes["spec"])
             changes = {**changes, "spec": _json_text({**kept, **new}, "spec")}
@@ -2477,7 +2492,7 @@ def _read_header(f: h5py.File, path: Path) -> Dataset:
     if "plot" in f:
         g = f["plot"]
         spec = _attr_json(g, "spec", path)
-        d._plot, d._plot_unknown = _split_spec(spec, path)
+        d._plot, d._plot_unknown, d._plot_older = _split_spec(spec, path)
         d._style = _attr_json(g, "style", path)
         d._style_name = _attr_str(g, "style_name", "", path) or None
         d._style_base = _attr_json(g, "style_base", path)
@@ -3022,19 +3037,64 @@ def _json_text(obj: Any, what: str) -> str:
         raise LBDError(f"{what} can't be stored as JSON: {e}") from None
 
 
+def is_older_view(spec: Any) -> bool:
+    """Whether a saved view (a dict) is of an older LBD: without `lbd_view`, or below 2 (spec §1.5)."""
+    if not isinstance(spec, Mapping):
+        return False
+    v = spec.get("lbd_view")
+    return not (isinstance(v, int) and not isinstance(v, bool) and v >= VIEW_VERSION)
+
+
+def older_view_text(spec: Mapping[str, Any], where: str = "") -> str:
+    """The words for a saved view of an older LBD, which is not read (plan 28a, D3)."""
+    pre = f"{where}: " if where else ""
+    v = spec.get("lbd_view")
+    made = f"view version {v}" if v is not None else "no view version"
+    return (f"{pre}its saved view was made by an older LBD ({made}; this LBD reads version {VIEW_VERSION}) and is "
+            "not read: it is drawn as a file without a saved view. Save a view again to replace it")
+
+
+def _stamped_view(spec: Any, what: str) -> Any:
+    """A view set by a program, with this LBD's view version (`"lbd_view": 2`) first when it gives
+    none. One that gives an older version is refused: older views are not written (spec §1.5)."""
+    if not isinstance(spec, Mapping):
+        return spec
+    if "lbd_view" not in spec:
+        return {"lbd_view": VIEW_VERSION, **dict(spec)}
+    v = spec["lbd_view"]
+    if isinstance(v, bool) or not isinstance(v, int):
+        raise LBDError(f"{what}: lbd_view is the view's version, a whole number ({VIEW_VERSION}), not {v!r}")
+    if v < VIEW_VERSION:
+        raise LBDError(f"{what}: lbd_view {v} is a view of an older LBD, which this LBD doesn't write; leave lbd_view "
+                       f"out (it is set to {VIEW_VERSION}) and give the settings of the plot settings page")
+    return spec
+
+
 def _plot_json(spec: Any, what: str, kept: Optional[Mapping[str, Any]] = None) -> str:
-    """The saved view as JSON text, checked. `kept`: settings read from the file that this LBD
-    doesn't know (plan 20.17); written back as they were, unless `spec` sets the same key."""
+    """The saved view as JSON text, checked, with its version (`lbd_view`). `kept`: settings read
+    from the file that this LBD doesn't know (plan 20.17); written back as they were, unless
+    `spec` sets the same key."""
     if not isinstance(spec, Mapping):
         raise LBDError(f"{what} must be a dict of plot settings, not {type(spec).__name__}")
+    spec = _stamped_view(spec, what)
     unknown = sorted(str(k) for k in spec if k not in PLOT_SPEC_KEYS)
     if unknown:
         raise LBDError(f"{what}: unknown plot setting(s) {unknown}; allowed: {sorted(PLOT_SPEC_KEYS)}")
-    ann = spec.get("annotations")
-    if ann is not None and not (isinstance(ann, list) and all(isinstance(a, Mapping) for a in ann)):
-        raise LBDError(f"{what}: annotations must be a list of objects such as "
-                       '{"method": "axvline", "args": [1.0]}')
+    calls = spec.get("calls")
+    if calls is not None and not (isinstance(calls, list) and all(isinstance(a, Mapping) for a in calls)):
+        raise LBDError(f"{what}: calls must be a list of objects such as "
+                       '{"method": "axvline", "args": [7e9]}')
     return _json_text({**dict(kept or {}), **dict(spec)}, what)
+
+
+def _view_json(d: "Dataset") -> Optional[str]:
+    """The saved view of `d` as the text to write: its view (checked, with its version), else an
+    older view read from the file, written back unchanged (it isn't read, spec §1.5), else None."""
+    if d.plot is not None:
+        return _plot_json(d.plot, "plot", d._plot_unknown)
+    if d._plot_older is not None:
+        return _json_text(d._plot_older, "plot")
+    return None
 
 
 STYLE_MAX_BYTES = 60_000   # an HDF5 attribute holds at most 64 KB (in the object header)
@@ -3783,17 +3843,25 @@ def _write_plot_extras(g: h5py.Group, extras: Mapping[str, Any]) -> None:
             g.attrs[key] = value
 
 
-def _split_spec(spec: Optional[Dict[str, Any]], path: Path) -> Tuple[Optional[Dict[str, Any]], Dict[str, Any]]:
-    """A saved view read from a file: (the settings this LBD knows, the ones it doesn't). The
-    unknown ones (written by a newer LBD) are kept and written back unchanged, never drawn
-    (plan 20.17: a view saved by an older LBD must not lose them)."""
+def _split_spec(spec: Optional[Dict[str, Any]],
+                path: Path) -> Tuple[Optional[Dict[str, Any]], Dict[str, Any], Optional[Dict[str, Any]]]:
+    """A saved view read from a file: (the settings this LBD knows, the ones it doesn't, an older
+    view). The unknown ones (another LBD wrote them) are kept and written back unchanged, never
+    drawn (plan 20.17: a view saved by an older LBD must not lose them). A view of an older LBD (no
+    `lbd_view` 2) is not read at all (spec §1.5): it is kept to be written back unchanged, and
+    drawing it says so (lbd.plot)."""
     if spec is None:
-        return None, {}
+        return None, {}, None
+    if not isinstance(spec, dict):
+        _warn(f"{path.name}: the saved view is not a JSON object but {type(spec).__name__}; it is not read")
+        return None, {}, None
+    if is_older_view(spec):
+        return None, {}, spec
     unknown = {k: v for k, v in spec.items() if k not in PLOT_SPEC_KEYS}
     if unknown:
         _warn(f"{path.name}: the saved view has setting(s) {sorted(unknown)} that this LBD doesn't know "
-              "(a newer LBD wrote them); they are kept in the file but not used")
-    return {k: v for k, v in spec.items() if k in PLOT_SPEC_KEYS}, unknown
+              "(another LBD wrote them); they are kept in the file but not used")
+    return {k: v for k, v in spec.items() if k in PLOT_SPEC_KEYS}, unknown, None
 
 
 def _contiguous(arr: np.ndarray) -> np.ndarray:

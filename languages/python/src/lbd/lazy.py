@@ -34,7 +34,7 @@ from .io import (
     _mask_fits,
     _matplotlib_version,
     _open,
-    _plot_json,
+    _view_json,
     _rewrite_meta,
     _write_plot,
     _read_structure,
@@ -314,7 +314,7 @@ def save_in_place(d: Dataset) -> Path:
     source = d._source
     _check_text(d.title, "title")
     _check_text(d.description, "description")
-    plot_json = None if d.plot is None else _plot_json(d.plot, "plot", d._plot_unknown)
+    plot_json = _view_json(d)
     style_json = None if d.style is None else _style_json(d.style, "style")
     style_name = None if d.style_name is None else _check_style_name(d.style_name)
     base_json = None if d.style_base is None else _style_json(d.style_base, "style_base")

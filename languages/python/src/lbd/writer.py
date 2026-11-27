@@ -52,7 +52,7 @@ from .io import (
     _file_axes,
     _write_point,
     _normalize_dtype,
-    _plot_json,
+    _view_json,
     _style_json,
     _check_style_name,
     _check_text,
@@ -1089,7 +1089,7 @@ class Writer:
         _check_text(d.description, "description")
         with h5py.File(f"lbd-meta-check-{id(self)}", "w", driver="core", backing_store=False) as scratch:
             _write_meta(scratch, d.meta, "meta")
-        return (None if d.plot is None else _plot_json(d.plot, "plot", d._plot_unknown),
+        return (_view_json(d),
                 None if d.style is None else _style_json(d.style, "style"),
                 None if d.style_name is None else _check_style_name(d.style_name))
 
