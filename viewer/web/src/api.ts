@@ -631,11 +631,18 @@ export interface FileInfo {
   /** axis groups (format 2.0): their axes, outer to inner */
   groups?: Record<string, string[]>;
   meta: JsonObject;
+  /** the saved view (`lbd_view` 2), or null: none, or one of an older LBD (`plot_older`) */
   plot: PlotSpec | null;
+  /** the file's own style changes (`lbd_style` 4), or null: none, or of an older LBD (`style_older`) */
   style: JsonObject | null;
   style_name: string | null;
-  /** The complete style saved in the file (plan 20a §11.11), or null. */
+  /** The complete style saved in the file (plan 20a §11.11), or null (also when an older LBD's: `style_older`). */
   style_base: JsonObject | null;
+  /** The file holds a saved view of an older LBD, which is not read (28a D3): File contents' line, in
+   *  words; null: none. The figure draws as for a file without a saved view; Save view replaces it. */
+  plot_older?: string | null;
+  /** The file's own style or its saved complete style is an older LBD's (not read): the line, in words; null: none. */
+  style_older?: string | null;
   /** matplotlib version that last wrote the saved view, if any */
   matplotlib: string | null;
   /** changes when the file is written; sent back when saving, so a changed file isn't overwritten */
@@ -736,14 +743,243 @@ export interface RealAxes {
   coordinates: string[];
 }
 
-/** One curve's look (plot setting `curves`): which curve, and matplotlib Line2D properties. */
+// ---- plan 28a: the style (lbd_style 4), the view (lbd_view 2), the catalogue, calls ----------
+// Frozen by lane C (28a §3, §4, §6) for lanes B, D and E; the server's side: lbd.plot.style
+// (the style), lbd.plot.view (the view), style.catalogue() (GET /api/style-catalogue).
+// Every setting matplotlib has is stored as matplotlib's: its name, its shape, its value. Numbers
+// in a view are the file's numbers (Hz, V …, after the complex mode), whatever prefix is shown.
+
+/** The style version this viewer writes and reads (`lbd_style`); a style without it, or below, is older (not read). */
+export const STYLE_VERSION = 4;
+/** The view version this viewer writes and reads (`lbd_view`); a view without it, or below, is older (not read). */
+export const VIEW_VERSION = 2;
+
+/** A setting's value as stored: matplotlib's value in JSON (a number, text, true/false, a list …). */
+export type RcValue = Json;
+
+/** The calls LBD makes whose arguments a style gives (`kwargs.<call>`), one name per look. */
+export type StyleCall =
+  | "scatter"
+  | "colorbar"
+  | "legend"
+  | "right_lines"
+  | "bars"
+  | "bars3d"
+  | "matrix_cells"
+  | "matrix_numbers"
+  | "view_init";
+
+/** `kwargs.legend.loc` takes only these: matplotlib's figure legend beside the plot (D4); the
+ *  form says "outside right" / "outside top". A place inside the plot is the rcParam `legend.loc`. */
+export const LEGEND_OUTSIDE = ["outside right upper", "outside upper center"] as const;
+export type LegendOutside = (typeof LEGEND_OUTSIDE)[number];
+
+/** LBD's own choices in a style (`lbd`, rule 2): only what matplotlib has no setting for. */
+export interface StyleLbd {
+  legend?: { show?: "automatic" | "on" | "off"; max_entries?: number };
+  labels?: { unit_format?: "paren" | "bracket" | "slash"; auto_prefix?: boolean };
+  right_axis?: { match_color?: boolean };
+  colorbar?: { visible?: boolean };
+  /** LBD's group width (a part of the room for a group) and the gap between bars (a part of a bar) */
+  bars?: { width?: number; gap?: number };
+  bars3d?: { width?: number; cmap?: string | null; phase_cmap?: string };
+  matrix?: { cmap_signed?: string };
+}
+
+/** A fixed scale for one quantity (`quantities[<value name> | <value>.<complex mode> | <label>]`). */
+export interface QuantityStyle {
+  vmin?: number | null;
+  vmax?: number | null;
+  cmap?: string | null;
+  scale?: "linear" | "log";
+  prefix?: string | null;
+}
+
+/** A style (`lbd_style: 4`), complete or a part of one (a preset as stored, a file's own style). */
+export interface StyleData {
+  lbd_style?: number;
+  name?: string | null;
+  description?: string;
+  /** every rcParam by matplotlib's name, in matplotlib's value: {"font.size": 10, "figure.figsize": [3.35, 2.52]} */
+  rcparams?: Record<string, RcValue>;
+  /** arguments of the calls LBD makes, by call, in the call's own argument names: {"scatter": {"s": 6.25}} */
+  kwargs?: Partial<Record<StyleCall, JsonObject>>;
+  lbd?: StyleLbd;
+  quantities?: Record<string, QuantityStyle>;
+}
+
+/** The kind of value an rcParam takes (from matplotlib's check), for a form's input. */
+export type RcKind =
+  | "choice"
+  | "bool"
+  | "number"
+  | "number_or_none"
+  | "integer"
+  | "integer_or_none"
+  | "color"
+  | "fontsize"
+  | "fontweight"
+  | "text_list"
+  | "number_list"
+  | "integer_list"
+  | "cycler"
+  | "cmap"
+  | "marker"
+  | "linestyle"
+  | "text";
+
+/** One rcParam of this matplotlib, as the forms show it (lbd.plot.rcparams.rcparams_catalogue). */
+export interface RcParamEntry {
+  key: string;
+  /** its first part: "axes", "font", "xtick" … */
+  group: string;
+  kind: RcKind;
+  /** kind "choice": the values matplotlib takes */
+  choices?: Json[];
+  /** matplotlib's own default (`rcParamsDefault`): the forms' lowest layer */
+  default: RcValue;
+  /** "allowed"; "refused" (not allowed), "set_by_lbd": shown, not editable, with `why` */
+  class: "allowed" | "refused" | "set_by_lbd" | "unclassified";
+  why?: string;
+  /** help, from the comments of matplotlib's matplotlibrc template */
+  help: string;
+  /** the built-in style's value, where it sets one */
+  builtin?: RcValue;
+  /** LBD's bounds [lowest, highest] (font sizes in pt, figure.figsize in inches, dpi, counts) */
+  bounds?: [number, number];
+  /** one of the common settings, shown first: its name in LBD's words ("Font size") */
+  common?: string;
+}
+
+/** One call LBD makes whose arguments a style gives (lbd.plot.style.kwargs_catalogue). */
+export interface CallEntry {
+  call: StyleCall;
+  /** what it draws, in words: "the points of a scatter plot" */
+  what: string;
+  /** matplotlib's call: "Axes.scatter" */
+  matplotlib: string;
+  /** the argument names a style may give */
+  arguments: string[];
+  /** the built-in style's arguments */
+  builtin: JsonObject;
+  /** rcParam groups that hold some of its settings instead ("legend": `legend.fontsize`, not kwargs.legend.fontsize) */
+  rc_groups: string[];
+}
+
+/** Everything a style form needs (GET /api/style-catalogue; lbd.plot.style.catalogue()). */
+export interface StyleCatalogue {
+  version: number;
+  rcparams: RcParamEntry[];
+  kwargs: CallEntry[];
+  /** the JSON schema of the whole style (LBD's own parts `lbd`, `quantities` in it) */
+  lbd_schema: JsonObject;
+  /** the built-in style, complete */
+  builtin: StyleData;
+}
+
+/** A preset file made by an older LBD (style version 3 or before): not read, not converted;
+ *  listed to delete or make again (GET /api/older-styles; DELETE /api/styles/{name} deletes it). */
+export interface OlderStyle {
+  name: string;
+  /** in words: what it is and what to do */
+  text: string;
+}
+
+/** A range [from, to] in the file's numbers; null: automatic. */
+export type Limits = [number | null, number | null];
+export type Scale = "linear" | "log";
+
+/** `axes` of a view: matplotlib's Axes properties (`Axes.set`), the file's numbers. A label left
+ *  out is automatic (LBD's, with the unit as shown); typed text is the whole label (D2). */
+export interface AxesProps {
+  title?: string;
+  xlabel?: string;
+  ylabel?: string;
+  xscale?: Scale;
+  yscale?: Scale;
+  xlim?: Limits;
+  ylim?: Limits;
+  xticks?: number[];
+  yticks?: number[];
+  /** one text per tick of xticks */
+  xticklabels?: string[];
+  yticklabels?: string[];
+  /** Equal axes: "equal" with adjustable "datalim" (the form ticks only that pair) */
+  aspect?: "auto" | "equal" | number;
+  adjustable?: "box" | "datalim";
+  /** every other Axes property: facecolor, frame_on, xmargin … */
+  [property: string]: Json | undefined;
+}
+
+/** `right_axes`: the right-hand axis' own vertical axis (it shares the horizontal axis and box). */
+export interface RightAxesProps {
+  ylabel?: string;
+  ylim?: Limits;
+  yscale?: Scale;
+  yticks?: number[];
+  yticklabels?: string[];
+  ymargin?: number;
+  autoscaley_on?: boolean;
+}
+
+/** `mappable`: the colours from the data (a heat map's mesh, coloured points). Nothing else. */
+export interface Mappable {
+  clim?: Limits;
+  norm?: Scale;
+  cmap?: string;
+  alpha?: number;
+}
+
+/** `kwargs` of a view: arguments of LBD's calls, over the style's. The legend is the style's. */
+export interface ViewKwargs {
+  /** fig.colorbar's arguments (ticks in the file's numbers), plus its label */
+  colorbar?: JsonObject & { ticks?: number[]; label?: string; extend?: "neither" | "both" | "min" | "max"; format?: string };
+  /** the 3D view (the drag writes it) */
+  view_init?: { elev?: number; azim?: number; roll?: number };
+  /** the 3D box: zoom (the drag writes it); aspect null: LBD's box from the data */
+  set_box_aspect?: { zoom?: number; aspect?: [number, number, number] | null };
+}
+
+/** One curve's look (`lines[i]`): which curve, and matplotlib Line2D properties (full names: color, linestyle …). */
+export interface LineLook {
+  value: string;
+  /** its position on the series axis */
+  index?: number;
+  [property: string]: Json | undefined;
+}
+
+/** The matplotlib objects a call can go to; `axes` by default. */
+export type CallTarget = "axes" | "xaxis" | "yaxis" | "right_axes" | "colorbar" | "legend";
+export const CALL_TARGETS: CallTarget[] = ["axes", "xaxis", "yaxis", "right_axes", "colorbar", "legend"];
+
+/** A matplotlib call on the plot (`calls[i]`), its numbers in the file's numbers: a method of the
+ *  target ({"method": "axvline", "args": [7e9], "kwargs": {"linestyle": ":"}}) or a patch drawn on
+ *  the axes ({"patch": "Rectangle", "args": [[x, y], w, h]}). The Figure page's add-buttons write
+ *  axvline, axhline, axvspan, axhspan and annotate calls. */
+export interface PlotCall {
+  method?: string;
+  patch?: string;
+  args?: Json[];
+  kwargs?: JsonObject;
+  on?: CallTarget;
+}
+
+/** `lbd` of a view: each plot type's own choices: {"matrix": {"numbers": true, "digits": 3}, "bars": {"layout": "stacked"}}. */
+export type PlotOwn = Record<string, JsonObject>;
+
+/** One curve's look, as before plan 28a.
+ *  @deprecated 28a: use LineLook (`lines`); removed once lane D lands. */
 export interface CurveLook {
   value: string;
   index?: number;
   [property: string]: unknown;
 }
 
+/** A view (`/plot@spec`, `lbd_view: 2`, 28a §4) as the pages send it, and as /api/render answers it
+ *  resolved, with the answers below (what the drawing found: never saved). */
 export interface PlotSpec {
+  lbd_view?: number;
+  // -- LBD's data choices (rule 2)
   kind?: string; // auto, or a plot type (plotKinds.ts)
   values?: string[];
   complex?: string;
@@ -754,40 +990,50 @@ export interface PlotSpec {
   select?: Record<string, number[]>;
   color?: string;
   index?: Record<string, number>;
-  x_scale?: "linear" | "log";
-  y_scale?: "linear" | "log";
   right?: string[]; // curves: the values on the right-hand axis (20.1); missing: by unit
-  right_scale?: "linear" | "log";
-  right_label?: string;
-  title?: string;
-  x_label?: string;
-  y_label?: string;
-  z_label?: string;
-  /** Extra matplotlib drawing: {"method": "axvline", "args": [...], "kwargs": {...}} or {"patch": "Rectangle", ...} */
-  annotations?: JsonObject[];
-  slices?: Slice[];
   all?: string[]; // axes whose points all go in (no slider)
+  // -- matplotlib's groups
+  axes?: AxesProps;
+  right_axes?: RightAxesProps;
+  mappable?: Mappable;
+  kwargs?: ViewKwargs;
+  lines?: LineLook[];
+  calls?: PlotCall[];
+  lbd?: PlotOwn;
+
+  // -- answers (lbd.plot.render.ANSWER_KEYS; `slices` too): sent back, they are left out
+  slices?: Slice[];
   levels?: string[]; // answer: a variable sweep's levels, when drawn as a map
   real_axes?: RealAxes; // answer: a variable sweep's curves on their real axes (16.41)
-  /** The range shown, per axis (x, y, right, color), in the plotted base unit; null: automatic. */
-  limits?: Record<string, [number | null, number | null]>;
-  /** Ticks at chosen positions (base unit), with optional texts. */
-  /** Per axis: the positions with their own texts, or (as a script may write it) the positions alone. */
-  ticks?: Record<string, { at: number[]; labels?: string[] } | number[]>;
-  /** Each curve's look: Line2D properties for a value (and its position on the series axis). */
-  curves?: CurveLook[];
-  /** answer: per axis shown, its unit as shown, shown numbers per base-unit number, a fixed range. */
+  /** answer: per axis shown (x, y, right, color): its unit as shown (with its prefix), `factor`
+   *  the numbers shown per file number (GHz per Hz: 1e-9), a quantity's fixed range (file's numbers).
+   *  The forms show limits and ticks × factor and store them ÷ factor. */
   shown?: Record<string, { factor: number; unit: string; fixed: [number | null, number | null] | null }>;
   /** answer: the curves drawn (value, position on the series axis), their legend text and colour as drawn. */
   drawn_curves?: { value: string; index: number | null; label: string; color: string }[];
   /** answer: where the plot area is in the picture (fractions from the top left) and what its axes
-   *  span (units shown), to place marks by clicking (2D plots). */
+   *  span (the file's numbers, `ax.get_xlim()`), to place calls by clicking (2D plots). */
   frame?: { box: [number, number, number, number]; xlim: [number, number]; ylim: [number, number]; xscale: string; yscale: string };
   /** Where the style's legend is (fractions of the picture from its top left) and the corner a position puts on a point. */
   legend_box?: { box: [number, number, number, number]; corner: [number, number] };
-  style_grid?: boolean; // answer: whether the style draws a grid (where the Grid tick starts, 16.32)
+  style_grid?: boolean; // answer: whether the style draws a grid (`axes.grid`; where the Grid tick starts, 16.32)
   along?: string; // answer: the axis the points of curves run along, when x is a value
-  options?: JsonObject; // a plot type's own choices
+
+  // -- the view's keys before plan 28a: no longer read or saved (the server refuses them).
+  //    @deprecated 28a: kept only so the pages build until lanes B and D move to the keys above.
+  /** @deprecated 28a: axes.xscale */ x_scale?: "linear" | "log";
+  /** @deprecated 28a: axes.yscale */ y_scale?: "linear" | "log";
+  /** @deprecated 28a: right_axes.yscale */ right_scale?: "linear" | "log";
+  /** @deprecated 28a: right_axes.ylabel */ right_label?: string;
+  /** @deprecated 28a: axes.title */ title?: string;
+  /** @deprecated 28a: axes.xlabel */ x_label?: string;
+  /** @deprecated 28a: axes.ylabel */ y_label?: string;
+  /** @deprecated 28a: kwargs.colorbar.label */ z_label?: string;
+  /** @deprecated 28a: calls */ annotations?: JsonObject[];
+  /** @deprecated 28a: axes.xlim … (file's numbers) */ limits?: Record<string, [number | null, number | null]>;
+  /** @deprecated 28a: axes.xticks + xticklabels */ ticks?: Record<string, { at: number[]; labels?: string[] } | number[]>;
+  /** @deprecated 28a: lines */ curves?: CurveLook[];
+  /** @deprecated 28a: lbd.<kind>; points → rcparams lines.marker, grid → axes.grid, equal → axes.aspect */ options?: JsonObject;
 }
 
 /** A plot type for a file (POST /api/kinds): `why` it can't draw the first value, the values it can. */
@@ -802,11 +1048,23 @@ export interface KindInfo {
 }
 
 export interface EditorWords {
-  targets: string[];
+  /** calls: the targets (`on`), each target's methods that may be called, the patch classes */
+  targets: CallTarget[];
   methods: Record<string, string[]>;
   patches: string[];
+  /** @deprecated 28a: marks are gone (calls); always empty, removed once lane D lands */
   marks: string[];
+  /** the rcParams a style's `rcparams` may set */
   rcparams: string[];
+  /** the view's groups: the properties `axes`, `right_axes`, `lines` take; `mappable`'s keys;
+   *  each view call's arguments (`kwargs.colorbar` …) */
+  axes: string[];
+  right_axes: string[];
+  lines: string[];
+  mappable: string[];
+  view_kwargs: Record<string, string[]>;
+  /** the style's calls (`kwargs.<call>`) and the arguments each takes */
+  style_kwargs: Record<string, string[]>;
   /** Lists a style form offers (the schema's `x-choices`; fixed scales' unit prefixes). */
   cmaps: string[];
   markers: string[];
@@ -1440,8 +1698,11 @@ export const api = {
   axis: (path: string, name: string) => call<AxisValues>("GET", "/api/axis", undefined, { path, name }),
   imageInfo: (path: string) => call<ImageInfo>("GET", "/api/image/info", undefined, { path }),
   styleFile: (path: string) => call<StyleFileInfo>("GET", "/api/stylefile", undefined, { path }),
-  importStyle: (name: string, content: unknown, overwrite = false) =>
-    call<StyleDetail>("POST", "/api/styles/import", { name, content, overwrite }),
+  /** Import a style file as a preset: `content` is a .lbd.json file's JSON (object or text), or with
+   *  format "mpl" an .mplstyle file's text (its rcParams; the lines that can't be used come back in
+   *  `warnings`, each naming its setting). An older LBD's style is refused (400, in words). */
+  importStyle: (name: string, content: unknown, overwrite = false, format: "lbd" | "mpl" = "lbd") =>
+    call<StyleDetail>("POST", "/api/styles/import", { name, content, overwrite, format }),
   /** Save the view into the file. With `if_version`, a file changed since then gives 409. */
   saveFilePlot: (path: string, changes: { spec?: PlotSpec | null; style?: JsonObject | null; style_name?: string | null; if_version?: string | null; style_from?: "file" | "computer" | null; preset_version?: string | null }) =>
     call<FileInfo>("PUT", "/api/file/plot", { path, ...changes }),
@@ -1482,10 +1743,20 @@ export const api = {
   updateStyleFiles: (name: string, paths: string[]) =>
     call<{ updated: string[]; skipped: { path: string; reason: string }[] }>("POST", `/api/styles/${encodeURIComponent(name)}/files`, { paths }),
   /** What the JSON editor suggests (plan 20a §7.4). */
-  editorWords: () => call<EditorWords>("GET", "/api/editor/words"),
-  /** A style or annotations checked as Apply uses them; refused: an ApiError with `problems`. */
-  checkStyle: (style: JsonObject) => call<{ ok: true }>("POST", "/api/check/style", { style }),
-  checkAnnotations: (annotations: unknown) => call<{ ok: true }>("POST", "/api/check/annotations", { annotations }),
+  editorWords: async () => {
+    const words = await call<Omit<EditorWords, "marks">>("GET", "/api/editor/words");
+    return { ...words, marks: [] } as EditorWords; // marks are gone (28a): an empty list until lane D lands
+  },
+  /** A style or a view's calls checked as Apply uses them; refused: an ApiError with `problems`
+   *  (paths such as "rcparams.font.size", "calls[2]"). */
+  checkStyle: (style: JsonObject | StyleData) => call<{ ok: true }>("POST", "/api/check/style", { style }),
+  checkCalls: (calls: unknown) => call<{ ok: true }>("POST", "/api/check/calls", { calls }),
+  /** @deprecated 28a: checkCalls (marks are gone, annotations are calls); removed once lane D lands */
+  checkAnnotations: (annotations: unknown) => call<{ ok: true }>("POST", "/api/check/calls", { calls: annotations }),
+  /** Every rcParam, the calls' arguments and LBD's own parts, for the style forms (28a §6). */
+  styleCatalogue: () => call<StyleCatalogue>("GET", "/api/style-catalogue"),
+  /** The preset files made by an older LBD: not read; to delete (deleteStyle) or make again. */
+  olderStyles: () => call<{ older: OlderStyle[] }>("GET", "/api/older-styles"),
   setDefaultStyle: (name: string) => call<AppState>("PUT", "/api/settings", { default_style: name }),
   setOpenFilesIn: (where: OpenFilesIn) => call<AppState>("PUT", "/api/settings", { open_files_in: where }),
   setOpenDataIn: (where: OpenDataIn) => call<AppState>("PUT", "/api/settings", { open_data_in: where }),
