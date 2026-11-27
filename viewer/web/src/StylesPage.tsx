@@ -12,7 +12,7 @@
 import { ChangeEvent, MutableRefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { api, ApiError, baseName, JsonObject, StyleEntry, StyleSample } from "./api";
-import type { StyleListEntry } from "./api";
+import type { OlderStyle } from "./api";
 import { HelpLink } from "./help";
 import { JsonWindow, useEditorWords, useStyleCatalogue } from "./JsonWindow";
 import { ConfirmDialog, ConfirmRequest } from "./menu";
@@ -37,6 +37,11 @@ interface Props {
 
 /** A preset only an older LBD's file holds (style version 3 or before): not read, shown as older,
  * to delete or make again (plan 28a D3). A built-in name with such a file draws as built in. */
+/** A preset in the page's list: the presets this LBD reads, and those only an older LBD's file
+ * holds (GET /api/older-styles, a list of its own, so the preset pickers never offer them);
+ * `older`: the words the server gives for it (an older file of a built-in name included). */
+type StyleListEntry = StyleEntry & { older?: string };
+
 function isOlderOnly(entry: StyleListEntry | undefined): boolean {
   return !!entry?.older && !entry.builtin;
 }
@@ -142,11 +147,25 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
   const listAsMenu = useMedia(LIST_AS_MENU_MEDIA);
 
   const reloadList = useCallback(async () => {
-    const l = (await api.styles()) as StyleListEntry[];
+    const [presets, older] = await Promise.all([
+      api.styles(),
+      api.olderStyles().then(
+        (r) => r.older,
+        (e) => {
+          toast(`Can't list the presets of an older LBD: ${(e as Error).message}`, "error");
+          return [] as OlderStyle[];
+        },
+      ),
+    ]);
+    const words = new Map(older.map((o) => [o.name, o.text]));
+    const l: StyleListEntry[] = [
+      ...presets.map((s) => (words.has(s.name) ? { ...s, older: words.get(s.name) } : s)),
+      ...older.filter((o) => !presets.some((s) => s.name === o.name)).map((o) => ({ name: o.name, builtin: false, customized: false, default: false, renamed_from: [], older: o.text })),
+    ];
     listRef.current = l;
     setList(l);
     return l;
-  }, []);
+  }, [toast]);
 
   // opens on the current default preset (bug 10)
   useEffect(() => {
@@ -730,7 +749,7 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
               <section className="older-style" role="status" aria-label="Made by an older LBD">
                 <h3>Made by an older LBD, not used</h3>
                 <p className="small">
-                  {`"${selected}" was made by an older LBD (style version ${list.find((s) => s.name === selected)?.older_version ?? "3 or before"}; this LBD reads version 4). It is not read and no figure uses it: older styles are not converted, because this LBD stores matplotlib's own settings instead.`}
+                  {entry?.older}
                 </p>
                 <p className="small">
                   Make it again: <strong>+ New</strong> (or Duplicate a preset like it) and set what it set. Then delete this one, or keep it for an older LBD on this

@@ -17,7 +17,7 @@
 
 import { useMemo, useState } from "react";
 
-import type { CallItem, RcItem, StyleCatalogue } from "./api";
+import type { CallEntry, RcParamEntry, StyleCatalogue } from "./api";
 import type { SchemaNode } from "./jsonTools";
 import { applyWrites, argsShown, argText, argValue, choicesOf, COMMON, cycleColours, found, jsonText, matplotlibLayer, rcGroups, rcMatches, rcRefusal, rcText, rcValue, resetField } from "./styleFields";
 import type { CommonField, Shown } from "./styleFields";
@@ -208,7 +208,7 @@ function matchesCommon(f: CommonField, query: string): boolean {
 
 /** Keys in `rcparams` of a layer or the changes that matplotlib doesn't have (a typo in JSON, or a
  * setting of a newer matplotlib): shown with why they can't draw. */
-function unknownKeys(layers: Layer[], changes: JsonObject, items: RcItem[]): string[] {
+function unknownKeys(layers: Layer[], changes: JsonObject, items: RcParamEntry[]): string[] {
   const known = new Set(items.map((i) => i.key));
   const out: string[] = [];
   for (const v of [...layers.map((l) => l.value), changes]) {
@@ -218,7 +218,7 @@ function unknownKeys(layers: Layer[], changes: JsonObject, items: RcItem[]): str
   return out;
 }
 
-function callShown(c: CallItem, query: string, onlyChanged: boolean, layers: Layer[], changes: JsonObject): boolean {
+function callShown(c: CallEntry, query: string, onlyChanged: boolean, layers: Layer[], changes: JsonObject): boolean {
   const args = argsShown(c, layers, changes).filter((a) => !onlyChanged || getAt(changes, ["kwargs", c.call, a]) !== undefined);
   if (onlyChanged && !args.length) return false;
   const words = `${c.call} ${c.what} ${c.matplotlib}`;
@@ -561,7 +561,7 @@ export function PairInput({ title, names, items, value, placeholders, onChange }
 /** One rcParam: its name (matplotlib's), LBD's words for it if it is a common one, matplotlib's
  * help, its value or the one below, and where it comes from. "not allowed" / "set by LBD" with the
  * reason instead of an input. */
-function RcField({ item, ctx }: { item: RcItem; ctx: Ctx }) {
+function RcField({ item, ctx }: { item: RcParamEntry; ctx: Ctx }) {
   const path = ["rcparams", item.key];
   const src = sourceOf(ctx.layers, ctx.changes, path);
   const mine = getAt(ctx.changes, path);
@@ -573,9 +573,12 @@ function RcField({ item, ctx }: { item: RcItem; ctx: Ctx }) {
   const placeholder = src.inherited === undefined ? "" : belowText ?? `set in JSON: ${jsonText(src.inherited)}`;
   if (!refusal) {
     if (item.kind === "bool" || item.kind === "choice") {
-      const options = item.kind === "bool" ? ["true", "false"] : (item.choices ?? []);
+      // a choice's values as matplotlib takes them (texts mostly); the box shows each as text
+      const values: Json[] = item.kind === "bool" ? [true, false] : (item.choices ?? []);
+      const options = values.map((v) => String(v));
+      const chosen = (text: string): Json => values[options.indexOf(text)];
       control = (
-        <select aria-label={item.key} value={mine === undefined ? "" : mineText === null ? "__json" : mineText} onChange={(e) => (e.target.value === "__json" ? undefined : set(e.target.value === "" ? undefined : item.kind === "bool" ? e.target.value === "true" : e.target.value))}>
+        <select aria-label={item.key} value={mine === undefined ? "" : mineText === null ? "__json" : mineText} onChange={(e) => (e.target.value === "__json" ? undefined : set(e.target.value === "" ? undefined : chosen(e.target.value)))}>
           <option value="">{`(${src.inheritedFrom || "matplotlib"}: ${placeholder || "not set"})`}</option>
           {mine !== undefined && mineText === null && <option value="__json">{`set in JSON: ${jsonText(mine)}`}</option>}
           {options.map((o) => (
@@ -663,7 +666,7 @@ function UnknownRcField({ name, ctx }: { name: string; ctx: Ctx }) {
 
 /** One call LBD makes: the arguments set (in a layer or here), each with its value as JSON or
  * text and where it comes from; + Argument adds one of the call's arguments. */
-function CallGroup({ call, ctx, query, onlyChanged, forceOpen }: { call: CallItem; ctx: Ctx; query: string; onlyChanged: boolean; forceOpen: boolean }) {
+function CallGroup({ call, ctx, query, onlyChanged, forceOpen }: { call: CallEntry; ctx: Ctx; query: string; onlyChanged: boolean; forceOpen: boolean }) {
   const [adding, setAdding] = useState<string[]>([]);
   const [newArg, setNewArg] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
@@ -714,7 +717,7 @@ function CallGroup({ call, ctx, query, onlyChanged, forceOpen }: { call: CallIte
   );
 }
 
-function ArgField({ call, arg, ctx, onDropped }: { call: CallItem; arg: string; ctx: Ctx; onDropped: () => void }) {
+function ArgField({ call, arg, ctx, onDropped }: { call: CallEntry; arg: string; ctx: Ctx; onDropped: () => void }) {
   const path = ["kwargs", call.call, arg];
   const src = sourceOf(ctx.layers, ctx.changes, path);
   const mine = getAt(ctx.changes, path);

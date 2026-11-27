@@ -4,7 +4,7 @@
 
 import { useEffect, useState } from "react";
 
-import { api, styleCatalogue } from "./api";
+import { api } from "./api";
 import type { EditorWords, StyleCatalogue } from "./api";
 import { FloatingWindow } from "./FloatingWindow";
 import { JsonEditor } from "./JsonEditor";
@@ -40,7 +40,7 @@ export function useStyleCatalogue(): { catalogue: StyleCatalogue | null; problem
   const [state, setState] = useState<{ catalogue: StyleCatalogue | null; problem: string | null }>({ catalogue: null, problem: null });
   useEffect(() => {
     if (!catalogue) {
-      catalogue = styleCatalogue();
+      catalogue = api.styleCatalogue();
       catalogue.catch(() => {
         catalogue = null;            // asked again when a form opens next
       });

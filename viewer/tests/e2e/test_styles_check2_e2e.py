@@ -339,7 +339,7 @@ def test_older_presets_are_listed_as_older_and_only_deleted(cfg, viewer, new_pag
     page.on("request", lambda r: asked.append(r.url) if "/api/styles/thesis" in r.url else None)
     item.get_by_role("button").click()
     older = page.get_by_role("status", name="Made by an older LBD")
-    expect(older).to_contain_text("is not read and no figure uses it")
+    expect(older).to_contain_text("made by an older LBD and is not used")         # the server's words
     expect(page.get_by_role("button", name="Save", exact=True)).to_have_count(0)
     expect(page.locator(".styles-preview img")).to_have_count(0)
     assert not asked                                               # never read

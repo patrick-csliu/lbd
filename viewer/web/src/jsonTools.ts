@@ -257,7 +257,7 @@ export function schemaAt(schema: SchemaNode, path: (string | number)[]): SchemaN
 
 /** What the style suggestions need of the catalogue (`StyleCatalogue`): every rcParam, the calls. */
 export interface StyleWords {
-  rcparams: { key: string; kind: string; class: string; choices?: string[]; common?: string; help: string }[];
+  rcparams: { key: string; kind: string; class: string; choices?: unknown[]; common?: string; help: string }[];
   kwargs: { call: string; what: string; arguments: string[] }[];
 }
 
@@ -274,7 +274,7 @@ export function styleSuggestions(schema: SchemaNode, words: StyleWords | null, w
     if (key && path.length === 1)
       return words.rcparams.filter((r) => r.class === "allowed").map((r) => ({ label: r.key, detail: r.common ?? r.help }));
     const item = !key && path.length === 2 ? words.rcparams.find((r) => r.key === path[1]) : undefined;
-    return (item?.choices ?? []).map((c) => ({ label: c }));
+    return (item?.choices ?? []).filter((c): c is string => typeof c === "string").map((c) => ({ label: c }));
   }
   if (words && path[0] === "kwargs") {
     if (key && path.length === 1) return words.kwargs.map((c) => ({ label: c.call, detail: c.what }));

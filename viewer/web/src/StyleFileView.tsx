@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, baseName, StyleFileInfo } from "./api";
 import { ConfirmDialog, ConfirmRequest } from "./menu";
+import { mmOf } from "./styleFields";
 import { newPresetNameProblem } from "./styleNames";
 import { useToast } from "./toast";
 import { useDiskVersion, useLatestVersion } from "./watch";
@@ -87,7 +88,10 @@ export default function StyleFileView({ path, previewPath, onImported, onError }
     );
   }
   if (!info) return <div className="file-view muted pad">Loading…</div>;
-  const fig = info.resolved.figure as { width_mm: number; height_mm: number; dpi: number; font: { family: string; size_pt: number } };
+  // the style's matplotlib settings (style version 4): size in inches, shown in mm as the forms do
+  const rc = (info.resolved.rcparams ?? {}) as Record<string, unknown>;
+  const size = Array.isArray(rc["figure.figsize"]) ? (rc["figure.figsize"] as number[]) : null;
+  const family = Array.isArray(rc["font.family"]) ? (rc["font.family"] as string[]).join(", ") : String(rc["font.family"] ?? "matplotlib's default");
 
   return (
     <div className="file-view">
@@ -116,11 +120,11 @@ export default function StyleFileView({ path, previewPath, onImported, onError }
       <dl className="props">
         <dt>Figure</dt>
         <dd>
-          {fig.width_mm} × {fig.height_mm} mm, {fig.dpi} dpi
+          {size ? `${mmOf(size[0])} × ${mmOf(size[1])} mm` : "matplotlib's default size"}, {String(rc["savefig.dpi"] ?? "matplotlib's default")} dpi
         </dd>
         <dt>Font</dt>
         <dd>
-          {fig.font.family}, {fig.font.size_pt} pt
+          {family}, {String(rc["font.size"] ?? "matplotlib's default")} pt
         </dd>
       </dl>
 
