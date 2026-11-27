@@ -144,6 +144,16 @@ interface TabMenu {
   pages: PageEntry[];
 }
 
+/** The mouse wheel over a tab strip that doesn't fit scrolls it sideways (28.15); a sideways
+ *  wheel or touchpad gesture scrolls it as the browser does. */
+function scrollSideways(e: WheelEvent) {
+  const strip = e.currentTarget as HTMLElement;
+  if (strip.scrollWidth <= strip.clientWidth || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+  const LINE_PX = 16; // a wheel that counts in lines (deltaMode 1)
+  strip.scrollLeft += e.deltaMode === 1 ? e.deltaY * LINE_PX : e.deltaY;
+  e.preventDefault();
+}
+
 /** A promise with its resolve function: "wait until this page is registered". */
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -199,6 +209,7 @@ function Shell() {
   const [exploreTitles, setExploreTitles] = useState<Record<string, string>>({});
   const [exploreList, setExploreList] = useState<MenuAt | null>(null);
   const exploreStrip = useRef<HTMLDivElement>(null);
+  const figureStrip = useRef<HTMLDivElement>(null);
   const [libraryPath, setLibraryPath] = useState<string | null>(null);
   const [tabs, setTabs] = useState<Tab[]>([]);
   // the tabs' texts: one name rule on every page, tabs of equal titles told apart (F-1212)
@@ -524,6 +535,12 @@ function Shell() {
     [openTab, showInExplore],
   );
 
+  // the wheel over either page's tab strip scrolls it sideways (not passive: it replaces the page's scrolling)
+  useEffect(() => {
+    const strips = [exploreStrip.current, figureStrip.current].filter((s): s is HTMLDivElement => !!s);
+    for (const s of strips) s.addEventListener("wheel", scrollSideways, { passive: false });
+    return () => strips.forEach((s) => s.removeEventListener("wheel", scrollSideways));
+  }, []);
   // the active Explore tab (a new preview tab too) is scrolled into view in the tab strip
   useEffect(() => {
     exploreStrip.current?.querySelector(".tab.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -1351,7 +1368,7 @@ function Shell() {
               or the ⋯ button (always visible, outside the part that scrolls): the menu for all tabs. */}
           <div className="tabbar" onContextMenu={(e) => tabs.length > 0 && openTabMenu(e, null)}>
             {!sidebarShown && <SidebarToggle open={false} onToggle={toggleFolders} what="Files: the Library selection" className="folders-toggle" />}
-            <div className="tabs" role="tablist">
+            <div className="tabs" role="tablist" ref={figureStrip}>
               {tabs.map((t) => {
                 const lock = locks.get(t.path);
                 return (

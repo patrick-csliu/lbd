@@ -98,6 +98,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   it `name.lbd` again when its data can make a valid file (beside an existing `name.lbd`, both
   are kept: `name (rescued).lbd`). Nothing is deleted: the rescue file goes to the Recycle Bin
   once the new file reads back.
+- **File tabs: a thin scroll bar that leaves the tabs their height.** When more files are open
+  than fit, the strip of tabs on the Explore and Figure pages shows a thin scroll bar in a row it
+  always keeps under the tabs, so the tabs no longer get lower; the mouse wheel over the tabs
+  scrolls them sideways.
 
 **Mock data** (plan 27)
 
