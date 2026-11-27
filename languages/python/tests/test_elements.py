@@ -351,9 +351,9 @@ def test_select_draws_the_chosen_entries_of_a_matrix(tmp_path):
     ax = lp.plot(d, **{k: v for k, v in chosen.items() if k != "values"}, values="cov").axes[0]
     assert [t.get_text() for t in ax.get_legend().get_texts()] == ["I·I", "Q·Q"]
     looks = [{"value": "cov", "index": 1, "color": "red"}]          # a look of a curve not chosen waits for it
-    lp.plot(d, "curve", "cov", select=chosen["select"], curves=looks)
+    lp.plot(d, "curve", "cov", select=chosen["select"], lines=looks)
     with pytest.warns(render.RenderWarning, match="matches no curve"):
-        lp.plot(d, "curve", "cov", select=chosen["select"], curves=[{"value": "cov", "index": 7, "color": "red"}])
+        lp.plot(d, "curve", "cov", select=chosen["select"], lines=[{"value": "cov", "index": 7, "color": "red"}])
 
     d.plot = chosen
     d.save(tmp_path / "chosen.lbd")

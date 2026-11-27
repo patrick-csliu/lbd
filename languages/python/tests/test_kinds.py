@@ -76,16 +76,16 @@ def test_an_unknown_kind_is_refused_with_its_message():
 
 def test_all_and_options_survive_a_saved_view(tmp_path):
     d = two_axes()
-    d.plot = {"kind": "heatmap", "all": ["a"], "options": {"cells": "rows"}}
+    d.plot = {"kind": "heatmap", "all": ["a"], "lbd": {"heatmap": {"cells": "rows"}}}
     d.save(tmp_path / "x.lbd")
     again = lbd.load(tmp_path / "x.lbd")
-    assert again.plot["all"] == ["a"] and again.plot["options"] == {"cells": "rows"}
+    assert again.plot["all"] == ["a"] and again.plot["lbd"] == {"heatmap": {"cells": "rows"}}
     out = render.resolve_spec(again, None)
-    assert out["all"] == ["a"] and out["options"] == {"cells": "rows"}
+    assert out["all"] == ["a"] and out["lbd"] == {"heatmap": {"cells": "rows"}}
 
 
 def test_a_wrong_all_says_why():
     with pytest.raises(render.RenderError, match="no axis 'nope'"):
         render.resolve_spec(two_axes(), {"all": ["nope"]})
-    with pytest.raises(render.RenderError, match="options must be a dict"):
-        render.resolve_spec(two_axes(), {"options": "rows"})
+    with pytest.raises(render.RenderError, match="lbd must be an object"):
+        render.resolve_spec(two_axes(), {"lbd": "rows"})

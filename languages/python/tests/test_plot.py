@@ -220,7 +220,8 @@ def test_scatter_iq_plane():
     fig = lp.plot(sweep(), "scatter", "S21", complex="iq", color="T")
     ax = fig.axes[0]
     assert ax.get_aspect() == "auto"                            # equal axes only when asked (16.32)
-    assert lp.plot(sweep(), "scatter", "S21", complex="iq", color="T", options={"equal": True}).axes[0].get_aspect() == 1.0
+    equal = {"aspect": "equal", "adjustable": "datalim"}
+    assert lp.plot(sweep(), "scatter", "S21", complex="iq", color="T", axes=equal).axes[0].get_aspect() == 1.0
     assert ax.get_xlabel().startswith("Re S21") and ax.get_ylabel().startswith("Im S21")
 
 
@@ -277,15 +278,13 @@ def _ms_and_volts():
     return d
 
 
-def test_grid_follows_the_style_unless_asked():
-    """16.32: options.grid overrides the style's grid; nothing asked: the style's."""
+def test_the_grid_is_the_styles_axes_grid():
+    """The grid is matplotlib's rcParam axes.grid (plan 28a §4: options.grid went)."""
     def shown(fig):
         return any(line.get_visible() for line in fig.axes[0].xaxis.get_gridlines())
     d = _ms_and_volts()
     assert not shown(lp.plot(d, "curve", "v"))
-    assert shown(lp.plot(d, "curve", "v", options={"grid": True}))
-    assert not shown(lp.plot(d, "curve", "v", style={"rcparams": {"axes.grid": True}},
-                             options={"grid": False}))
+    assert shown(lp.plot(d, "curve", "v", style={"rcparams": {"axes.grid": True}}))
 
 
 def test_equal_axes_on_curves_count_stored_units():
@@ -293,17 +292,14 @@ def test_equal_axes_on_curves_count_stored_units():
     (here 1 ms on x and 1 V on y would differ a thousand times if plot units counted)."""
     from matplotlib.backends.backend_agg import FigureCanvasAgg
 
-    fig = lp.plot(_ms_and_volts(), "curve", "v", options={"equal": True})
+    fig = lp.plot(_ms_and_volts(), "curve", "v", axes={"aspect": "equal", "adjustable": "datalim"})
     FigureCanvasAgg(fig).draw()
     ax = fig.axes[0]
     assert "ms" in ax.get_xlabel()
     box = ax.get_window_extent()
-    per_s = box.width / (np.ptp(ax.get_xlim()) / 1e3)                 # pixels per stored second
+    per_s = box.width / np.ptp(ax.get_xlim())                         # pixels per stored second
     per_v = box.height / np.ptp(ax.get_ylim())                        # pixels per volt
-    assert per_s == pytest.approx(per_v, rel=1e-3)
-    with pytest.warns(lp.RenderWarning, match="log scale"):                  # (the point at 0)
-        log = lp.plot(_ms_and_volts(), "curve", "v", options={"equal": True}, y_scale="log")
-    assert log.axes[0].get_aspect() == "auto"                         # linear axes only
+    assert per_s == pytest.approx(per_v, rel=1e-3)                    # the file's numbers are drawn (D1)
 
 
 def test_plot_of_a_file_from_a_newer_lbd_warns_once(tmp_path):

@@ -44,7 +44,7 @@ def test_two_units_get_a_right_hand_axis_each_with_its_own_prefix():
     assert right.get_ylabel() == "Current (mA)"
     assert [ln.get_label() for ln in left.get_lines()] == ["Voltage"]
     assert [ln.get_label() for ln in right.get_lines()] == ["Current"]
-    np.testing.assert_allclose(right.get_lines()[0].get_ydata(), d.values["I"].data * 1e3)
+    np.testing.assert_allclose(right.get_lines()[0].get_ydata(), d.values["I"].data)     # the file's numbers (D1)
     assert right.get_lines()[0].get_linestyle() == "--"        # the style's right_axis.linestyle
 
 
@@ -120,42 +120,43 @@ def test_match_color_colours_the_right_axis_like_its_one_curve():
 
 
 def test_a_log_scale_on_one_side_only():
-    fig = lp.plot(two_units(), "curve", ["V", "I"], right_scale="log")
+    fig = lp.plot(two_units(), "curve", ["V", "I"], right_axes={"yscale": "log"})
     left, right = drawn(fig)
     assert (left.get_yscale(), right.get_yscale()) == ("linear", "log")
-    fig = lp.plot(two_units(), "curve", ["V", "I"], y_scale="log")
+    fig = lp.plot(two_units(), "curve", ["V", "I"], axes={"yscale": "log"})
     left, right = drawn(fig)
     assert (left.get_yscale(), right.get_yscale()) == ("log", "linear")
 
 
 def test_right_label_and_the_grid_from_the_left_axis():
-    fig = lp.plot(two_units(), "curve", ["V", "I"], right_label="Bias current", options={"grid": True})
+    fig = lp.plot(two_units(), "curve", ["V", "I"], right_axes={"ylabel": "Bias current"}, style={"rcparams": {"axes.grid": True}})
     left, right = drawn(fig)
-    assert right.get_ylabel() == "Bias current (mA)"
+    assert right.get_ylabel() == "Bias current"                  # typed: the whole label (D2)
     assert any(g.get_visible() for g in left.get_ygridlines())
     assert not any(g.get_visible() for g in right.get_ygridlines())
 
 
-def test_limits_and_ticks_of_the_right_axis_in_its_base_unit():
-    fig = lp.plot(two_units(), "curve", ["V", "I"], limits={"right": [0, 4e-3]}, ticks={"right": [0, 2e-3, 4e-3]})
+def test_limits_and_ticks_of_the_right_axis_in_the_files_numbers():
+    fig = lp.plot(two_units(), "curve", ["V", "I"], right_axes={"ylim": [0, 4e-3], "yticks": [0, 2e-3, 4e-3]})
     _, right = drawn(fig)
-    np.testing.assert_allclose(right.get_ylim(), (0, 4))           # shown in mA
-    np.testing.assert_allclose(right.get_yticks(), [0, 2, 4])
+    np.testing.assert_allclose(right.get_ylim(), (0, 4e-3))       # the file's numbers (A) ...
+    np.testing.assert_allclose(right.get_yticks(), [0, 2e-3, 4e-3])
+    labels = [t.replace("$\\mathdefault{", "").rstrip("}$") for t in right.yaxis.get_major_formatter().format_ticks([0, 2e-3, 4e-3])]
+    assert labels == ["0", "2", "4"] and right.get_ylabel() == "Current (mA)"     # ... shown in mA
 
 
 def test_limits_right_without_a_right_axis_warns():
     with pytest.warns(RenderWarning, match="no right-hand axis"):
-        lp.plot(two_units(), "curve", ["V"], limits={"right": [0, 1]})
+        lp.plot(two_units(), "curve", ["V"], right_axes={"ylim": [0, 1]})
 
 
 def test_an_annotation_on_the_right_axis_and_the_error_without_one():
-    with pytest.warns(RenderWarning, match="units shown on the axes"):     # mA: chosen automatically
-        fig = lp.plot(two_units(), "curve", ["V", "I"],
-                      annotations=[{"method": "axhline", "args": [2.5], "on": "right_axes"}])
+    fig = lp.plot(two_units(), "curve", ["V", "I"],             # 2.5 mA, in the file's numbers: no note
+                  calls=[{"method": "axhline", "args": [2.5e-3], "on": "right_axes"}])
     _, right = drawn(fig)
-    assert any(np.allclose(ln.get_ydata(), 2.5) for ln in right.get_lines())
+    assert any(np.allclose(ln.get_ydata(), 2.5e-3) for ln in right.get_lines())
     with pytest.raises(RenderError, match="no right-hand axis"):          # (no right axis: no prefix note)
-        lp.plot(two_units(), "curve", ["V"], annotations=[{"method": "axhline", "args": [1], "on": "right_axes"}])
+        lp.plot(two_units(), "curve", ["V"], calls=[{"method": "axhline", "args": [1], "on": "right_axes"}])
 
 
 def test_right_is_a_setting_of_curves_only():
@@ -185,16 +186,16 @@ def test_export_has_the_right_axis(fmt):
 
 def test_the_spec_keys_are_saved_and_read_back(tmp_path):
     d = two_units()
-    d.plot = {"kind": "curve", "values": ["V", "I"], "right": ["I"], "right_label": "Bias", "right_scale": "log"}
+    d.plot = {"kind": "curve", "values": ["V", "I"], "right": ["I"], "right_axes": {"ylabel": "Bias", "yscale": "log"}}
     p = tmp_path / "bias.lbd"
     d.save(p)
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         back = lbd.load(p)
-    assert back.plot["right"] == ["I"] and back.plot["right_scale"] == "log"
+    assert back.plot["right"] == ["I"] and back.plot["right_axes"]["yscale"] == "log"
     fig = lp.plot(p)
     _, right = drawn(fig)
-    assert right.get_ylabel() == "Bias (mA)" and right.get_yscale() == "log"
+    assert right.get_ylabel() == "Bias" and right.get_yscale() == "log"
     buf = io.BytesIO()
     fig.savefig(buf, format="svg")
 

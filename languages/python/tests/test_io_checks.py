@@ -298,9 +298,9 @@ def test_save_refuses_unloaded_values(tmp_path):
 
 @pytest.mark.parametrize("plot, match", [
     ({"kind": "curve", "xscale": "log"}, "unknown plot setting"),
-    ({"title": float("nan")}, "NaN"),
+    ({"axes": {"xlim": [float("nan"), 1]}}, "NaN"),
     (["curve"], "must be a dict"),
-    ({"title": object()}, "JSON"),
+    ({"axes": {"title": object()}}, "JSON"),
 ])
 def test_save_checks_the_saved_view(tmp_path, plot, match):
     d = base()
@@ -479,7 +479,7 @@ def test_load_warnings(tmp_path):
         ds.attrs["lbd_bool"] = np.int64(1)
         f["meta"].create_dataset("table", data=[1, 2, 3])
         g = f.create_group("plot")
-        g.attrs["spec"] = json.dumps({"kind": "curve", "colour": "x"})
+        g.attrs["spec"] = json.dumps({"lbd_view": 2, "kind": "curve", "colour": "x"})
         g.attrs["style"] = json.dumps([1, 2])
     with pytest.warns(LBDWarning) as rec:
         d = lbd.load(_raw(tmp_path, odd))
@@ -488,7 +488,7 @@ def test_load_warnings(tmp_path):
     assert "/meta/table is a dataset" in text
     assert "setting(s) ['colour'] that this LBD doesn't know" in text
     assert "must be a JSON object" in text
-    assert d.plot == {"kind": "curve"} and d.style is None
+    assert d.plot == {"lbd_view": 2, "kind": "curve"} and d.style is None
 
 
 # ---- saved-view settings this LBD doesn't know (plan 20.17) ---------------------------------
@@ -509,21 +509,21 @@ def _saved_spec(path):
 
 def test_unknown_saved_view_settings_survive_save(tmp_path):
     """A view saved by a newer LBD (here `later_setting`, `zzz`) loses nothing when this LBD saves the file."""
-    spec = {"kind": "curve", "values": ["v"], "later_setting": {"x": [1, 2]}, "zzz": [1, {"a": None}]}
+    spec = {"lbd_view": 2, "kind": "curve", "values": ["v"], "later_setting": {"x": [1, 2]}, "zzz": [1, {"a": None}]}
     p = _with_unknown_spec(tmp_path, spec)
     with pytest.warns(LBDWarning, match="kept in the file but not used"):
         d = lbd.load(p)
-    assert d.plot == {"kind": "curve", "values": ["v"]}          # what this LBD can use
+    assert d.plot == {"lbd_view": 2, "kind": "curve", "values": ["v"]}          # what this LBD can use
     out = tmp_path / "out.lbd"
     d.save(out)
     assert _saved_spec(out) == spec
-    d.plot = {**d.plot, "title": "T"}                             # a change of a known setting
+    d.plot = {**d.plot, "axes": {"title": "T"}}                            # a change of a known setting
     d.save(tmp_path / "out2.lbd")
-    assert _saved_spec(tmp_path / "out2.lbd") == {**spec, "title": "T"}
+    assert _saved_spec(tmp_path / "out2.lbd") == {**spec, "axes": {"title": "T"}}
 
 
 def test_unknown_saved_view_settings_go_with_the_view(tmp_path):
-    p = _with_unknown_spec(tmp_path, {"kind": "curve", "zzz": 1})
+    p = _with_unknown_spec(tmp_path, {"lbd_view": 2, "kind": "curve", "zzz": 1})
     with pytest.warns(LBDWarning):
         d = lbd.load(p)
     d.plot = None                                                # the saved view removed: all of it
@@ -534,9 +534,57 @@ def test_unknown_saved_view_settings_go_with_the_view(tmp_path):
 
 def test_set_plot_keeps_unknown_settings(tmp_path):
     """lbd.set_plot (and LBD Viewer's Save view, which uses the same code) keeps them too."""
-    p = _with_unknown_spec(tmp_path, {"kind": "curve", "zzz": 1})
+    p = _with_unknown_spec(tmp_path, {"lbd_view": 2, "kind": "curve", "zzz": 1})
     lbd.set_plot(p, spec={"kind": "heatmap"})
-    assert _saved_spec(p) == {"kind": "heatmap", "zzz": 1}
+    assert _saved_spec(p) == {"lbd_view": 2, "kind": "heatmap", "zzz": 1}
+
+
+# ---- older saved views (plan 28a, D3; spec §1.5) -----------------------------------------------
+
+OLDER = {"kind": "curve", "values": ["v"], "title": "Old", "x_scale": "log", "annotations": [{"mark": "vline", "x": 1}]}
+
+
+def test_an_older_view_is_not_read_and_kept_unchanged(tmp_path):
+    p = _with_unknown_spec(tmp_path, OLDER)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")                           # reading says nothing: drawing does
+        d = lbd.load(p)
+    assert d.plot is None and d.plot_older
+    d.title = "renamed"
+    d.save(tmp_path / "out.lbd")
+    assert _saved_spec(tmp_path / "out.lbd") == OLDER           # not read, not lost
+    with lbd.open(p, mode="r+") as d2:
+        d2.title = "x"
+        d2.save()
+    assert _saved_spec(p) == OLDER
+
+
+def test_a_new_view_replaces_an_older_one_whole(tmp_path):
+    """B2 of the review: none of an older view's keys are kept in a new one (d.plot, set_plot and
+    LBD Viewer's Save view)."""
+    p = _with_unknown_spec(tmp_path, OLDER)
+    lbd.set_plot(p, spec={"kind": "heatmap"})
+    assert _saved_spec(p) == {"lbd_view": 2, "kind": "heatmap"}
+    with h5py.File(p, "r+") as f:
+        f["plot"].attrs["spec"] = json.dumps(OLDER)
+    d = lbd.load(p)
+    d.plot = {"kind": "curve"}
+    d.save(tmp_path / "new.lbd")
+    assert _saved_spec(tmp_path / "new.lbd") == {"lbd_view": 2, "kind": "curve"}
+
+
+def test_every_python_writer_stamps_the_view_version(tmp_path):
+    d = base()
+    d.plot = {"kind": "curve"}
+    assert d.plot == {"lbd_view": 2, "kind": "curve"}
+    p = d.save(tmp_path / "s.lbd")
+    assert _saved_spec(p)["lbd_view"] == 2
+    lbd.set_plot(p, spec={"kind": "heatmap"})
+    assert _saved_spec(p)["lbd_view"] == 2
+    with pytest.raises(LBDError, match="lbd_view 1 is a view of an older LBD"):
+        d.plot = {"lbd_view": 1, "kind": "curve"}
+    with pytest.raises(LBDError, match="lbd_view is the view's version"):
+        lbd.set_plot(p, spec={"lbd_view": "2"})
 
 
 def test_a_typed_unknown_setting_is_still_an_error(tmp_path):
@@ -582,7 +630,7 @@ def test_set_plot_arguments(tmp_path):
     with pytest.raises(LBDError, match="unknown plot setting"):
         lbd.set_plot(p, spec={"knd": "curve"})
     with pytest.raises(LBDError, match="NaN"):
-        lbd.set_plot(p, spec={"title": float("inf")})
+        lbd.set_plot(p, spec={"axes": {"xlim": [0, float("inf")]}})
     with pytest.raises(LBDError, match="style must be a dict"):
         lbd.set_plot(p, style=[1])
     with pytest.raises(LBDError, match="empty"):
@@ -595,9 +643,9 @@ def test_set_plot_set_and_remove(tmp_path):
     p = saved(tmp_path)
     lbd.set_plot(p, spec={"kind": "curve"}, style={"rcparams": {"font.size": 9}}, style_name="thesis")
     d = lbd.info(p)
-    assert d.plot == {"kind": "curve"} and d.style_name == "thesis" and d.style["rcparams"]["font.size"] == 9
+    assert d.plot == {"lbd_view": 2, "kind": "curve"} and d.style_name == "thesis" and d.style["rcparams"]["font.size"] == 9
     lbd.set_plot(p, style_name=None)
-    assert lbd.info(p).style_name is None and lbd.info(p).plot == {"kind": "curve"}
+    assert lbd.info(p).style_name is None and lbd.info(p).plot == {"lbd_view": 2, "kind": "curve"}
     lbd.set_plot(p, spec=None, style=None)
     with h5py.File(p) as f:
         assert "plot" not in f
@@ -631,17 +679,17 @@ def test_errors_are_value_errors():
 
 
 def test_unknown_settings_survive_saving_in_place(tmp_path):
-    p = _with_unknown_spec(tmp_path, {"kind": "curve", "zzz": 1})
+    p = _with_unknown_spec(tmp_path, {"lbd_view": 2, "kind": "curve", "zzz": 1})
     with pytest.warns(LBDWarning):
         d = lbd.open(p, mode="r+")
     with d:
         d.title = "renamed"
         d.save()
-    assert _saved_spec(p) == {"kind": "curve", "zzz": 1}
+    assert _saved_spec(p) == {"lbd_view": 2, "kind": "curve", "zzz": 1}
 
 
 def test_unknown_plot_attributes_survive_save(tmp_path):
-    p = _with_unknown_spec(tmp_path, {"kind": "curve"})
+    p = _with_unknown_spec(tmp_path, {"lbd_view": 2, "kind": "curve"})
     with h5py.File(p, "r+") as f:
         f["plot"].attrs["zzz_attr"] = "kept"
     d = lbd.load(p)

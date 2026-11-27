@@ -90,8 +90,8 @@ def test_colour_none_axis_value():
 
 def test_equal_axes_is_a_choice():
     d = shots()
-    assert model_of(d, values="IQ", complex="iq", options={"equal": False})[0].equal is False
-    assert model_of(d, values="Q", x="I", options={"equal": True})[0].equal is True
+    assert model_of(d, values="IQ", complex="iq")[0].equal is False
+    assert model_of(d, values="Q", x="I", axes={"aspect": "equal", "adjustable": "datalim"})[0].equal is True
 
 
 def test_a_group_has_its_real_coordinates(tmp_path):
@@ -306,7 +306,7 @@ def figure(d, **spec):
 
 
 def test_sides_share_the_axes():
-    fig, ax = figure(shots(), values="Q", x="I", color="state", options={"sides": True})
+    fig, ax = figure(shots(), values="Q", x="I", color="state", lbd={"scatter": {"sides": True}})
     top, right = ax.child_axes
     assert top.get_shared_x_axes().joined(top, ax) and right.get_shared_y_axes().joined(right, ax)
     assert top.get_xlim() == ax.get_xlim() and right.get_ylim() == ax.get_ylim()
@@ -315,20 +315,20 @@ def test_sides_share_the_axes():
 
 def test_sides_with_one_group_are_bars_of_the_points_in_the_limits():
     d = shots()
-    fig, ax = figure(d, values="Q", x="I", color="none", options={"sides": True})
+    fig, ax = figure(d, values="Q", x="I", color="none", lbd={"scatter": {"sides": True}})
     top = ax.child_axes[0]
     assert len(top.patches) == 1 and top.patches[0].get_fill()
     assert top.patches[0].get_data().values.sum() == d.values["I"].data.size
 
 
 def test_sides_with_a_colour_bar():
-    fig, ax = figure(shots(), values="Q", x="I", color="shot", options={"sides": True})
+    fig, ax = figure(shots(), values="Q", x="I", color="shot", lbd={"scatter": {"sides": True}})
     assert len(fig.axes) == 2 and fig.axes[1].get_ylabel().startswith("Shot")
     assert len(ax.child_axes) == 2
 
 
 def test_sides_keep_equal_axes():
-    fig, ax = figure(shots(), values="IQ", complex="iq", color="state", options={"sides": True, "equal": True})
+    fig, ax = figure(shots(), values="IQ", complex="iq", color="state", lbd={"scatter": {"sides": True}}, axes={"aspect": "equal", "adjustable": "datalim"})
     FigureCanvasAgg(fig).draw()                         # (with the figure's layout)
     box = ax.get_window_extent()
     per_x = box.width / np.ptp(ax.get_xlim())
@@ -337,20 +337,20 @@ def test_sides_keep_equal_axes():
 
 @pytest.mark.parametrize("fmt", ["svg", "pdf", "png", "jpg"])
 def test_sides_in_every_format(fmt):
-    data, _ = rnd.render_dataset(shots(), {"kind": "scatter", "values": "Q", "x": "I", "options": {"sides": True}}, Style(), fmt=fmt, figure=False)
+    data, _ = rnd.render_dataset(shots(), {"kind": "scatter", "values": "Q", "x": "I", "lbd": {"scatter": {"sides": True}}}, Style(), fmt=fmt, figure=False)
     assert len(data) > 1000
 
 
 def test_the_sides_have_explores_look():
     """The histograms beside a scatter plot are Explore only (plan 20.18): their look is Explore's."""
     d = shots()
-    spec = rnd.resolve_spec(d, {"kind": "scatter", "values": "Q", "x": "I", "color": "none", "options": {"sides": True}}, warn_unused=False)
+    spec = rnd.resolve_spec(d, {"kind": "scatter", "values": "Q", "x": "I", "color": "none", "lbd": {"scatter": {"sides": True}}}, warn_unused=False)
     fig, ax = rnd.build_figure(d, spec, Style())
     assert ax.child_axes[0].patches[0].get_alpha() == sc.SIDES_ALPHA
 
 
 def test_a_legend_goes_under_the_sides():
-    fig, ax = figure(shots(), values="Q", x="I", color="state", options={"sides": True})
+    fig, ax = figure(shots(), values="Q", x="I", color="state", lbd={"scatter": {"sides": True}})
     assert ax.get_legend() is None and len(fig.legends) == 1
 
 
@@ -363,7 +363,7 @@ def test_legend_dots_are_readable_whatever_the_points_size():
 
     style = {"kwargs": {"scatter": {"s": 2.5 ** 2}}}
     for options in ({}, {"sides": True}):
-        fig = _explore_plot(shots(), "scatter", "IQ", complex="iq", color="state", style=style, options=options)
+        fig = _explore_plot(shots(), "scatter", "IQ", complex="iq", color="state", style=style, lbd={"scatter": options})
         legend = fig.axes[0].get_legend() or fig.legends[0]
         sizes = [float(np.sqrt(h.get_sizes()[0])) for h in legend.legend_handles]
         assert len(sizes) == 2 and min(sizes) >= LEGEND_DOT_PT

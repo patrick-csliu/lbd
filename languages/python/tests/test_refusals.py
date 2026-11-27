@@ -35,20 +35,19 @@ def test_a_colour_cycle_reference_is_refused_as_a_cycle_colour():
         from_dict({"rcparams": {"axes.prop_cycle": "cycler('color', ['C3'])"}})
 
 
-@pytest.mark.parametrize("annotation", [
-    {"mark": "span", "x": [0, 1]},
-    {"mark": "vline", "x": 1},
-    {"mark": "hline", "y": 1},
+@pytest.mark.parametrize("call", [
     {"method": "axvspan", "args": [0, 1]},
+    {"method": "axvline", "args": [1]},
+    {"method": "axhline", "args": [1]},
 ])
-def test_flat_shapes_on_3d_bars_are_refused_naming_the_annotations(tmp_path, annotation):
-    with pytest.raises(render.RenderError, match=r"annotations.*3D bars"):
-        viewer(tmp_path, mock_values.assignment_matrix(True), {"kind": "bars3d", "annotations": [annotation]})
+def test_flat_shapes_on_3d_bars_are_refused_naming_the_call(tmp_path, call):
+    with pytest.raises(render.RenderError, match=r"calls\[0\].*3D bars"):
+        viewer(tmp_path, mock_values.assignment_matrix(True), {"kind": "bars3d", "calls": [call]})
 
 
 def test_a_limit_too_large_for_the_axis_is_refused_naming_it(tmp_path):
-    with pytest.warns(render.RenderWarning, match="log scale"), pytest.raises(render.RenderError, match=r"limits\.x"):
-        viewer(tmp_path, mock_values.uneven_map(True), {"kind": "heatmap", "x_scale": "log", "limits": {"x": [35, 1e300]}})
+    with pytest.warns(render.RenderWarning, match="log scale"), pytest.raises(render.RenderError, match=r"axes\.xlim"):
+        viewer(tmp_path, mock_values.uneven_map(True), {"kind": "heatmap", "axes": {"xscale": "log", "xlim": [35, 1e300]}})
 
 
 @pytest.mark.parametrize("key", ["legend.numpoints", "legend.scatterpoints"])
@@ -81,17 +80,17 @@ def test_an_error_inside_matplotlib_says_so_instead_of_a_python_error(tmp_path, 
 
 # ---- F-215: matplotlib's messages name the setting -------------------------------------------------
 
-@pytest.mark.parametrize("key", ["title", "x_label", "y_label"])
+@pytest.mark.parametrize("key", ["title", "xlabel", "ylabel"])
 @pytest.mark.parametrize("text", [r"$\frac{1$", "$$"])
 def test_math_text_matplotlib_cannot_read_is_refused_naming_the_setting(tmp_path, key, text):
-    with pytest.raises(render.RenderError, match=rf"^{key}: .*isn't valid math text"):
-        viewer(tmp_path, mock_values.uneven_map(True), {"kind": "heatmap", key: text})
+    with pytest.raises(render.RenderError, match=rf"^axes\.{key}: .*isn't valid math text"):
+        viewer(tmp_path, mock_values.uneven_map(True), {"kind": "heatmap", "axes": {key: text}})
 
 
-def test_math_text_in_an_annotation_is_refused_naming_it(tmp_path):
-    with pytest.raises(render.RenderError, match=r"^annotations\[0\]\.text: .*isn't valid math text"):
+def test_math_text_in_the_colour_bar_label_is_refused_naming_it(tmp_path):
+    with pytest.raises(render.RenderError, match=r"^kwargs\.colorbar\.label: .*isn't valid math text"):
         viewer(tmp_path, mock_values.uneven_map(True),
-               {"kind": "heatmap", "annotations": [{"mark": "text", "x": 1, "y": 1, "text": r"$\frac{1$"}]})
+               {"kind": "heatmap", "kwargs": {"colorbar": {"label": r"$\frac{1$"}}})
 
 
 def test_a_label_from_the_file_that_isnt_math_text_is_shown_as_typed_with_a_note(tmp_path):
@@ -102,10 +101,10 @@ def test_a_label_from_the_file_that_isnt_math_text_is_shown_as_typed_with_a_note
     assert svg.startswith(b"<?xml")
 
 
-@pytest.mark.parametrize("limits", [{"y": [0, 10]}, {"y": [-5, None]}])
-def test_a_limit_at_or_below_zero_on_a_log_axis_is_refused_naming_it(tmp_path, limits):
-    with pytest.warns(render.RenderWarning, match="log scale"), pytest.raises(render.RenderError, match=r"limits\.y.*log"):
-        viewer(tmp_path, mock_values.uneven_map(True), {"kind": "heatmap", "y_scale": "log", "limits": limits})
+@pytest.mark.parametrize("ylim", [[0, 10], [-5, None]])
+def test_a_limit_at_or_below_zero_on_a_log_axis_is_refused_naming_it(tmp_path, ylim):
+    with pytest.warns(render.RenderWarning, match="log scale"), pytest.raises(render.RenderError, match=r"axes\.ylim.*log"):
+        viewer(tmp_path, mock_values.uneven_map(True), {"kind": "heatmap", "axes": {"yscale": "log", "ylim": ylim}})
 
 
 # ---- F-216: rcparams that would make the export and lp.save differ ---------------------------------
@@ -228,14 +227,14 @@ def test_3d_bars_draw_letters_without_a_note_that_they_are_ignored():
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         fig = lp.plot(mock_values.assignment_matrix(True), "bars3d", "probability",
-                      annotations=[{"mark": "letter", "text": "(a)"}])
+                      calls=[{"method": "annotate", "args": ["(a)"], "kwargs": {"xy": [0.02, 0.98], "xycoords": "axes fraction"}}])
     try:
         assert any(t.get_text() == "(a)" for t in fig.texts + fig.axes[0].texts)
     finally:
         plt.close(fig)
 
 
-@pytest.mark.parametrize("key, empty", [("annotations", []), ("limits", {}), ("ticks", {})])
+@pytest.mark.parametrize("key, empty", [("calls", []), ("axes", {}), ("lines", [])])
 def test_an_empty_setting_is_no_setting(key, empty):
     import matplotlib.pyplot as plt
 
@@ -258,14 +257,14 @@ def test_a_log_axis_without_positive_values_gets_one_note_in_lbds_words(tmp_path
     d = lbd.Dataset()
     d.add_axis("state", np.arange(3.0), elements=["a", "b", "c"])
     d.add_value("v", [-1.0, -2.0, -3.0], axes="state")
-    notes = _notes(tmp_path, d, {"kind": "bars", "values": ["v"], "y_scale": "log"})
+    notes = _notes(tmp_path, d, {"kind": "bars", "values": ["v"], "axes": {"yscale": "log"}})
     assert [n for n in notes if "log" in n], notes
     assert not [n for n in notes if "UserWarning" in n or "Data has no positive values" in n], notes
 
 
 def test_a_layout_that_cannot_be_made_is_said_in_lbds_words(tmp_path):
-    # (an annotation's text takes no room in the layout since plan 26, F-1226: an axis label does)
-    spec = {"kind": "heatmap", "annotations": [{"on": "xaxis", "method": "set_tick_params",
+    # (a call's text takes no room in the layout since plan 26, F-1226: an axis label does)
+    spec = {"kind": "heatmap", "calls": [{"on": "xaxis", "method": "set_tick_params",
                                                 "kwargs": {"labelsize": 2000}}]}
     notes = _notes(tmp_path, mock_values.uneven_map(True), spec)
     assert not [n for n in notes if "UserWarning" in n], notes
@@ -280,7 +279,7 @@ def test_a_fixed_scale_at_or_below_0_on_a_log_axis_gets_lbds_note_only(tmp_path)
     style = lp.load_style({"quantities": {"v": {"vmin": -15, "vmax": 1}}})
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        viewer(tmp_path, d, {"kind": "curve", "values": ["v"], "y_scale": "log"}, style)
+        viewer(tmp_path, d, {"kind": "curve", "values": ["v"], "axes": {"yscale": "log"}}, style)
     notes = [f"{w.category.__name__}: {w.message}" for w in caught]
     assert [n for n in notes if "log scale" in n], notes
     assert not [n for n in notes if "non-positive" in n or "matplotlib:" in n], notes
@@ -292,7 +291,7 @@ def test_a_character_the_font_lacks_is_noted_in_words(tmp_path):
     d.add_axis("f", np.linspace(4.995e9, 5.005e9, 21), unit="Hz")
     d.add_value("v", np.linspace(1, 2, 21), axes="f", unit="V")
     style = lp.load_style({"rcparams": {"font.family": ["cmr10"]}})            # shipped with matplotlib
-    spec = {"kind": "curve", "ticks": {"x": {"at": [4.996e9, 5e9, 5.004e9], "labels": ["a", "f₀", "b"]}}}
+    spec = {"kind": "curve", "axes": {"xticks": [4.996e9, 5e9, 5.004e9], "xticklabels": ["a", "f₀", "b"]}}
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         viewer(tmp_path, d, spec, style)
@@ -302,6 +301,8 @@ def test_a_character_the_font_lacks_is_noted_in_words(tmp_path):
     assert not [n for n in notes if n.startswith("matplotlib: Glyph")], notes
 
 
-def test_the_ticks_note_gives_the_range_with_its_unit(tmp_path):
-    notes = _notes(tmp_path, mock_values.one_value(True), {"kind": "curve", "x": "frequency", "ticks": {"x": [1, 2]}})
-    assert any("typed ticks are outside the range shown (6.99 … 7.01 GHz)" in n for n in notes), notes
+def test_the_ticks_note_gives_the_range_in_the_numbers_and_unit_shown(tmp_path):
+    """The spike's point: a note writing a number with the shown unit multiplies by the prefix's factor."""
+    spec = {"kind": "curve", "x": "frequency", "axes": {"xticks": [1, 7e9], "xlim": [6.99e9, 7.01e9]}}
+    notes = _notes(tmp_path, mock_values.one_value(True), spec)
+    assert any("1 of 2 typed ticks are outside axes.xlim (the range shown: 6.99 … 7.01 GHz)" in n for n in notes), notes

@@ -61,14 +61,14 @@ def test_a_cell_is_one_stored_number():
 def test_nothing_is_drawn_where_nothing_was_measured():
     m = model(group({1.0: [1.0], 2.0: [1.0, 2.0], 3.0: [1.0, 2.0, 3.0], 4.0: [1.0, 2.0, 3.0, 4.0]}))
     assert m.cells == "rows" or np.isfinite(pixels(m)).any()
-    m = model(group({1.0: [1.0], 2.0: [1.0, 2.0], 3.0: [1.0, 2.0, 3.0], 4.0: [1.0, 2.0, 3.0, 4.0]}), options={"cells": "rows"})
+    m = model(group({1.0: [1.0], 2.0: [1.0, 2.0], 3.0: [1.0, 2.0, 3.0], 4.0: [1.0, 2.0, 3.0, 4.0]}), lbd={"heatmap": {"cells": "rows"}})
     shown = pixels(m)
     assert np.isnan(shown[-1 if m.rows_on == "x" else 0, -1])          # a = 1 has no point at b = 4
     assert np.isfinite(shown[-1, -1]) or np.isfinite(shown[-1, 0])
 
 
 def test_the_outline_stops_nearest():
-    m = model(mock_values.adaptive_map(False), options={"cells": "nearest"})
+    m = model(mock_values.adaptive_map(False), lbd={"heatmap": {"cells": "nearest"}})
     (x0, x1), (y0, y1) = groupmap.bounds(m)
     outside = groupmap.raster(m, np.array([x1 + 1, x1 + 2, x1 + 3]), np.array([y1 + 1, y1 + 2, y1 + 3]))
     assert np.isnan(outside).all()
@@ -77,14 +77,14 @@ def test_the_outline_stops_nearest():
 def test_smooth_is_only_smooth_when_asked():
     d = mock_values.adaptive_map(False)
     assert model(d).cells == "nearest"
-    m = model(d, options={"cells": "smooth"})
+    m = model(d, lbd={"heatmap": {"cells": "smooth"}})
     shown = pixels(m)
     assert len(set(np.round(shown[np.isfinite(shown)], 9)) - set(np.round(m.z, 9))) > 0
 
 
 def test_a_wrong_cells_says_why():
     with pytest.raises(render.RenderError, match="cells must be"):
-        model(mock_values.triangle(True), options={"cells": "hexagons"})
+        model(mock_values.triangle(True), lbd={"heatmap": {"cells": "hexagons"}})
 
 
 def test_swap_makes_strips_upright():
@@ -133,14 +133,14 @@ def test_points_on_a_line_fall_back():
 
 def test_log_axes():
     d = group({1.0: [1.0, 10.0, 100.0], 10.0: [1.0, 10.0, 100.0]})
-    m = model(d, x_scale="log")
+    m = model(d, axes={"xscale": "log"})
     (x0, x1), _ = groupmap.bounds(m)
     assert x0 > 0 and x1 > 100
     assert np.isfinite(pixels(m)).any()
 
 
 def test_a_row_with_one_point_is_seen():
-    m = model(group({1.0: [1.0, 2.0, 3.0], 2.0: [2.0], 3.0: [1.0, 2.0, 3.0]}), options={"cells": "rows"})
+    m = model(group({1.0: [1.0, 2.0, 3.0], 2.0: [2.0], 3.0: [1.0, 2.0, 3.0]}), lbd={"heatmap": {"cells": "rows"}})
     shown = pixels(m)
     assert np.isfinite(shown[60]).any()
 
@@ -167,7 +167,7 @@ def test_units_and_prefixes_as_a_map():
 @pytest.mark.parametrize("cells", ["rows", "nearest", "smooth"])
 def test_export(fmt, cells):
     data, _ = render.render_dataset(mock_values.adaptive_map(True) if cells != "rows" else mock_values.triangle(True),
-                                    {"kind": "heatmap", "options": {"cells": cells}}, lp.load_style(), fmt=fmt)
+                                    {"kind": "heatmap", "lbd": {"heatmap": {"cells": cells}}}, lp.load_style(), fmt=fmt)
     assert len(data) > 500
 
 
@@ -178,7 +178,7 @@ def test_no_scipy():
 def test_a_curved_grid_on_a_log_axis_leaves_out_rows_at_zero_with_a_note():
     """Log y on a grid whose rows start at 0 draws the others (plan 21, F-016), as curves do."""
     with pytest.warns(render.RenderWarning, match="log scale but has values <= 0"):
-        fig = lp.plot(mock_values.curved_grid(True), "heatmap", y_scale="log")
+        fig = lp.plot(mock_values.curved_grid(True), "heatmap", axes={"yscale": "log"})
     y0, y1 = fig.axes[0].get_ylim()
     assert 0 < y0 < y1
 
@@ -188,19 +188,19 @@ def test_an_axis_entirely_at_or_below_zero_on_a_log_scale_is_drawn_linear_with_a
     asked for by a script) on an axis with no place above 0 draws that axis linear and says so."""
     d = group({0.0: [-2, -1], -1.0: [-2, -1]})
     with pytest.warns(render.RenderWarning) as caught:
-        fig = lp.plot(d, "heatmap", y_scale="log", x_scale="log")
+        fig = lp.plot(d, "heatmap", axes={"yscale": "log", "xscale": "log"})
     notes = [str(w.message) for w in caught]
-    assert "x_scale: every place of the axis b is at or below 0, so it is drawn on a linear scale" in notes
-    assert "y_scale: every place of the axis a is at or below 0, so it is drawn on a linear scale" in notes
+    assert "axes.xscale: every place of the axis b is at or below 0, so it is drawn on a linear scale" in notes
+    assert "axes.yscale: every place of the axis a is at or below 0, so it is drawn on a linear scale" in notes
     assert fig.axes[0].get_xscale() == fig.axes[0].get_yscale() == "linear"
 
 
 @pytest.mark.parametrize("make, spec", [
     # Figure round D1 seeds 26 and 39: Scatter with Log x and Log y, then Heat map (power in dBm: all ≤ 0)
-    (mock_values.variable_sweep, {"values": ["S21"], "x_scale": "log", "y_scale": "log"}),
+    (mock_values.variable_sweep, {"values": ["S21"], "axes": {"xscale": "log"}, "axes": {"yscale": "log"}}),
     # seeds 24 and 80: Log x on a curved grid and on an adaptive map (places on both sides of 0)
-    (mock_values.curved_grid, {"x_scale": "log"}),
-    (mock_values.adaptive_map, {"x_scale": "log"}),
+    (mock_values.curved_grid, {"axes": {"xscale": "log"}}),
+    (mock_values.adaptive_map, {"axes": {"xscale": "log"}}),
 ])
 def test_log_scales_carried_over_to_a_heat_map_draw(tmp_path, make, spec):
     p = tmp_path / "f.lbd"
@@ -215,12 +215,12 @@ def test_log_x_on_a_curved_grid_draws_the_cells_above_zero():
     """Log x where every row also has places at or below 0 (plan 22, F-016 reopened): the cells
     above 0 are drawn, not refused because each row has some at or below 0."""
     with pytest.warns(render.RenderWarning, match="log scale but has values <= 0"):
-        fig = lp.plot(mock_values.curved_grid(True), "heatmap", x_scale="log")
+        fig = lp.plot(mock_values.curved_grid(True), "heatmap", axes={"xscale": "log"})
     x0, x1 = fig.axes[0].get_xlim()
     assert 0 < x0 < x1
 
 
 def test_the_rows_axis_on_a_log_scale_leaves_out_the_rows_at_zero():
     with pytest.warns(render.RenderWarning, match="log scale but has values <= 0"):
-        fig = lp.plot(mock_values.curved_grid(True), "heatmap", x="y", y="x", x_scale="log")
+        fig = lp.plot(mock_values.curved_grid(True), "heatmap", x="y", y="x", axes={"xscale": "log"})
     assert fig.axes[0].get_xlim()[0] > 0

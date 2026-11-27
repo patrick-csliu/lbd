@@ -215,7 +215,7 @@ def test_integer_values_get_a_bin_each():
     m, _ = model_of(d, values="n")
     assert m.edges.tolist() == [2.5, 3.5, 4.5, 5.5, 6.5, 7.5]
     assert m.series[0].counts.tolist() == [2, 1, 0, 0, 3]
-    m, _ = model_of(d, values="n", options={"bins": 2})
+    m, _ = model_of(d, values="n", lbd={"histogram": {"bins": 2}})
     assert m.edges.size == 3
     d.values["n"].data = np.array([0, 1, 2, 3, 4, 1000])
     m, _ = model_of(d, values="n")
@@ -318,13 +318,13 @@ def test_by_parts_equals_whole(tmp_path):
 
 
 def test_fraction_sums_to_one():
-    m, _ = model_of(shots(), values="I", all=["shot"], options={"hist_y": "fraction"})
+    m, _ = model_of(shots(), values="I", all=["shot"], lbd={"histogram": {"hist_y": "fraction"}})
     assert all(hist.heights(m, s).sum() == pytest.approx(1) for s in m.series)
     assert m.y_label == "Fraction"
 
 
 def test_density_integrates_to_one():
-    m, _ = model_of(shots(), values="I", all=["shot"], options={"hist_y": "density"})
+    m, _ = model_of(shots(), values="I", all=["shot"], lbd={"histogram": {"hist_y": "density"}})
     assert all((hist.heights(m, s) * np.diff(m.edges)).sum() == pytest.approx(1) for s in m.series)
     assert m.y_label == f"Density (1/{m.x_unit})"
 
@@ -333,7 +333,7 @@ def test_log_axis_draws_with_empty_bins():
     d = lbd.Dataset()
     d.add_axis("t", np.arange(5.0))
     d.add_value("x", np.array([0.0, 0.0, 0.0, 0.0, 10.0]), axes="t")
-    m, spec = model_of(d, values="x", y_scale="log", options={"bins": 5})
+    m, spec = model_of(d, values="x", axes={"yscale": "log"}, lbd={"histogram": {"bins": 5}})
     assert m.series[0].counts.tolist() == [4, 0, 0, 0, 1]
     fig = rnd.new_figure(Style())
     ax = fig.add_subplot()
@@ -346,7 +346,7 @@ def test_log_axis_draws_with_empty_bins():
 def test_drawing_has_explores_look(style):
     """Histograms are Explore only (plan 20.18): their look is Explore's, not a style setting."""
     d = shots()
-    resolved = rnd.resolve_spec(d, {"kind": "histogram", "values": "I", "color": "none", "options": {"hist_style": style}},
+    resolved = rnd.resolve_spec(d, {"kind": "histogram", "values": "I", "color": "none", "lbd": {"histogram": {"hist_style": style}}},
                                 warn_unused=False)
     m = hist.prepare(d, resolved, Style())
     fig = rnd.new_figure(Style())
@@ -360,7 +360,7 @@ def test_drawing_has_explores_look(style):
 @pytest.mark.parametrize("bins", ["x", 1, 10_001, 2.5, True])
 def test_bad_bins_say_so(bins):
     with pytest.raises(rnd.RenderError, match="bins must be"):
-        model_of(shots(), values="I", options={"bins": bins})
+        model_of(shots(), values="I", lbd={"histogram": {"bins": bins}})
 
 
 def test_a_single_number_is_not_offered():

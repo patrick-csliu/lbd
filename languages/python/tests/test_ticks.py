@@ -49,19 +49,20 @@ def test_short_log_range(lo, hi, short):
 def test_a_log_axis_over_less_than_a_decade_gets_plain_ticks():
     """The user's case: Frequency (GHz), log x, 6.99–7.01 GHz. matplotlib alone labelled every
     minor tick "6.9925 × 10⁰" … over each other."""
-    fig = lp.plot(heat(6.99e9, 7.01e9), "heatmap", "S", x="freq", y="p", x_scale="log")
+    fig = lp.plot(heat(6.99e9, 7.01e9), "heatmap", "S", x="freq", y="p", axes={"xscale": "log"})
     ax = fig.axes[0]
     assert ax.get_xscale() == "log" and ax.get_xlabel() == "Frequency (GHz)"
     at, labels = shown(ax.xaxis)
     assert len(labels) >= 2 and not any("times" in s or "^" in s for s in labels)
-    assert [float(s.replace("$\\mathdefault{", "").rstrip("}$")) for s in labels] == pytest.approx(at)
+    # the file's numbers (Hz) at the ticks, written in GHz (plan 28a, D1)
+    assert [float(s.replace("$\\mathdefault{", "").rstrip("}$")) for s in labels] == pytest.approx([a * 1e-9 for a in at])
     assert shown(ax.xaxis, minor=True)[1] == []                         # no minor labels
     assert len(ax.xaxis.get_minorticklocs()) > len(at)                  # but plain minor ticks
     assert not ticks.labels_overlap(ax.xaxis, at, labels)
 
 
 def test_a_log_axis_over_decades_keeps_matplotlibs_ticks():
-    fig = lp.plot(heat(1e6, 1e10), "heatmap", "S", x="freq", y="p", x_scale="log")
+    fig = lp.plot(heat(1e6, 1e10), "heatmap", "S", x="freq", y="p", axes={"xscale": "log"})
     _, labels = shown(fig.axes[0].xaxis)
     assert labels and all("10^{" in s for s in labels)
 
@@ -77,7 +78,7 @@ def test_a_short_log_colour_bar_and_vertical_axis_too():
     d2 = lbd.Dataset()
     d2.add_axis("t", np.arange(10.0))
     d2.add_value("v", np.linspace(3, 8, 10), axes="t", unit="V")
-    fig = lp.plot(d2, "curve", "v", y_scale="log")
+    fig = lp.plot(d2, "curve", "v", axes={"yscale": "log"})
     _, labels = shown(fig.axes[0].yaxis)
     assert len(labels) >= 2 and not any("^" in s for s in labels)
 
@@ -110,12 +111,12 @@ def test_ticks_that_fit_are_matplotlibs():
 def test_typed_ticks_are_never_thinned():
     d = counts(123000, 129000)
     typed = [123000.0, 124000.0, 125000.0, 126000.0, 127000.0, 128000.0, 129000.0]
-    fig = lp.plot(d, "curve", "v", ticks={"x": {"at": typed}})
+    fig = lp.plot(d, "curve", "v", axes={"xticks": typed})
     assert shown(fig.axes[0].xaxis)[0] == typed
 
 
 def test_a_users_locator_or_formatter_is_kept():
-    ax = lp.plot(heat(6.99e9, 7.01e9), "heatmap", "S", x="freq", y="p", x_scale="log").axes[0]
+    ax = lp.plot(heat(6.99e9, 7.01e9), "heatmap", "S", x="freq", y="p", axes={"xscale": "log"}).axes[0]
     ax.xaxis.set_major_formatter(matplotlib.ticker.LogFormatterSciNotation())
     ticks.use_lbd_ticks([ax])                                          # e.g. at Explore's next picture
     assert type(ax.xaxis.get_major_formatter()) is matplotlib.ticker.LogFormatterSciNotation
@@ -133,7 +134,7 @@ def test_a_new_scale_gets_lbds_ticks_again():
 
 
 def test_zooming_out_past_a_decade_gives_log_ticks():
-    ax = lp.plot(heat(6.99e9, 7.01e9), "heatmap", "S", x="freq", y="p", x_scale="log").axes[0]
+    ax = lp.plot(heat(6.99e9, 7.01e9), "heatmap", "S", x="freq", y="p", axes={"xscale": "log"}).axes[0]
     ax.set_xlim(0.5, 50)
     _, labels = shown(ax.xaxis)
     assert labels and all("10^{" in s for s in labels)

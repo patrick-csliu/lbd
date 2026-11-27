@@ -91,7 +91,7 @@ def test_numbers_in_the_cells():
     d = two_axes(np.array([[0.123456, 2.5], [3.0, -4.0], [1200.0, 0.0]]))
     _, _, numbers = drawn(d, values="p")
     assert [t.get_text() for t in numbers.texts] == ["0.123", "2.5", "3", "−4", "1.2e+03", "0"]
-    _, _, numbers = drawn(d, values="p", options={"digits": 5})
+    _, _, numbers = drawn(d, values="p", lbd={"matrix": {"digits": 5}})
     assert numbers.texts[0].get_text() == "0.12346"
 
 
@@ -129,11 +129,11 @@ def test_the_range_starts_from_the_data():
 
 def test_a_fixed_range_is_kept():
     d = two_axes(np.array([[0, 3], [0.5, 0.5], [0.2, 0.8]]))
-    spec = render.resolve_spec(d, {"kind": "matrix", "values": "p", "options": {"range": "signed"}})
+    spec = render.resolve_spec(d, {"kind": "matrix", "values": "p", "lbd": {"matrix": {"range": "signed"}}})
     m = matrix.prepare(d, spec, lp.load_style())
     assert (m.norm.vmin, m.norm.vmax) == (-1, 1)
     with pytest.raises(render.RenderError, match="range must be one of"):
-        render.resolve_spec(d, {"kind": "matrix", "values": "p", "options": {"range": "wide"}})
+        render.resolve_spec(d, {"kind": "matrix", "values": "p", "lbd": {"matrix": {"range": "wide"}}})
     style = lp.load_style({"quantities": {"p": {"vmin": -5, "vmax": 5}}})
     m = matrix.prepare(d, spec, style)                      # the style's own range wins, as on a map
     assert (m.norm.vmin, m.norm.vmax) == (-5, 5)
@@ -159,7 +159,7 @@ def test_numbers_are_left_out_when_a_cell_is_too_small():
     d = square(30, 30)
     d.values["v"].data[0, 0] = 0.1234567
     with pytest.warns(render.RenderWarning, match="The numbers don't fit the cells, so they aren't shown"):
-        _, _, numbers = drawn(d, values="v", options={"digits": 6})
+        _, _, numbers = drawn(d, values="v", lbd={"matrix": {"digits": 6}})
     assert not numbers.fit()
 
 
@@ -209,7 +209,7 @@ def assignment():
 
 
 def test_row_sums_are_shown():
-    ax = _explore_plot(assignment(), "matrix", values="p", x="measured", y="prepared", options={"row_sums": True}).axes[0]
+    ax = _explore_plot(assignment(), "matrix", values="p", x="measured", y="prepared", lbd={"matrix": {"row_sums": True}}).axes[0]
     sums = next(a for a in ax.artists if isinstance(a, matrix.CellNumbers) and a.texts[0].get_position()[0] == 2)
     assert [t.get_text() for t in sums.texts] == ["1", "1", "1"]
     assert "Σ" in [t.get_text() for t in ax.texts]
@@ -220,14 +220,14 @@ def test_row_sums_use_the_stored_numbers():
     # 0.1 twice, shown with 1 digit, but the sum of the numbers before rounding
     d = two_axes(np.array([[0.14, 0.14], [0.0, 0.0], [0.0, 0.0]]))
     spec = render.resolve_spec(d, {"kind": "matrix", "values": "p", "x": "measured", "y": "prepared",
-                                   "options": {"row_sums": True, "digits": 1}})
+                                   "lbd": {"matrix": {"row_sums": True, "digits": 1}}})
     m = matrix.prepare(d, spec, lp.load_style())
     assert m.sums[0] == pytest.approx(0.28)
 
 
 def test_no_row_sums_for_re_and_im():
     d = complex_matrix()
-    spec = render.resolve_spec(d, {"kind": "matrix", "values": "rho", "options": {"row_sums": True}})
+    spec = render.resolve_spec(d, {"kind": "matrix", "values": "rho", "lbd": {"matrix": {"row_sums": True}}})
     with pytest.warns(render.RenderWarning, match="row sums aren't shown for Re and Im"):
         m = matrix.prepare(d, spec, lp.load_style())
     assert m.sums is None
@@ -244,10 +244,10 @@ def test_svg_and_png_export(tmp_path):
 
 def test_a_saved_view_keeps_the_matrix(tmp_path):
     d = two_axes()
-    d.plot = {"kind": "matrix", "values": ["p"], "x": "prepared", "y": "measured", "options": {"digits": 2, "range": "auto"}}
+    d.plot = {"kind": "matrix", "values": ["p"], "x": "prepared", "y": "measured", "lbd": {"matrix": {"digits": 2, "range": "auto"}}}
     d.save(tmp_path / "m.lbd")
     spec = render.resolve_spec(lbd.load(tmp_path / "m.lbd"), {})
-    assert spec["kind"] == "matrix" and spec["options"] == {"digits": 2, "range": "auto"} and spec["x"] == "prepared"
+    assert spec["kind"] == "matrix" and spec["lbd"]["matrix"] == {"digits": 2, "range": "auto"} and spec["x"] == "prepared"
 
 
 def density_matrix() -> lbd.Dataset:
@@ -261,8 +261,8 @@ def density_matrix() -> lbd.Dataset:
 
 
 def test_numbers_that_dont_fit_their_cells_are_noted_and_the_title_clears_re_and_im(tmp_path):
-    fig = lp.plot(density_matrix(), "matrix", "rho", complex="re_im", title="Density matrix at t = 0",
-                  options={"numbers": True, "digits": 2, "range": "signed"}, style=lp.Style())
+    fig = lp.plot(density_matrix(), "matrix", "rho", complex="re_im", axes={"title": "Density matrix at t = 0"},
+                  lbd={"matrix": {"numbers": True, "digits": 2, "range": "signed"}}, style=lp.Style())
     with pytest.warns(render.RenderWarning, match="The numbers don't fit the cells"):
         lp.save(fig, tmp_path / "m.svg", style=lp.Style())
     renderer = fig.canvas.get_renderer()

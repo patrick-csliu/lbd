@@ -138,15 +138,15 @@ def test_the_position_goes_through_json():
 
 @pytest.mark.parametrize("method", ["set_bbox_to_anchor", "set_loc"])
 def test_legend_calls_doing_the_positions_job_are_refused(method):
-    with pytest.raises(RenderError, match="legend position"):
-        lp.plot(curves(2), "curve", ["v0", "v1"], annotations=[{"on": "legend", "method": method, "args": ["center"]}])
+    with pytest.raises(RenderError, match="the style.s .*legend"):
+        lp.plot(curves(2), "curve", ["v0", "v1"], calls=[{"on": "legend", "method": method, "args": ["center"]}])
 
 
 def test_a_saved_legend_position_call_is_left_out_with_a_warning():
     d = curves(2)
     d.plot = {"kind": "curve", "values": ["v0", "v1"],
-              "annotations": [{"on": "legend", "method": "set_bbox_to_anchor", "args": [[0.5, 0.5]]}]}
-    with pytest.warns(RenderWarning, match=r"annotations\[0\].*left out"):
+              "calls": [{"on": "legend", "method": "set_bbox_to_anchor", "args": [[0.5, 0.5]]}]}
+    with pytest.warns(RenderWarning, match=r"calls\[0\].*left out"):
         fig = lp.plot(d)
     assert anchor_point(fig.axes[0].get_legend()) == (0.0, 0.0)
 
@@ -202,9 +202,9 @@ def test_a_legend_beside_the_plot_covers_nothing_and_stays_in_the_figure(where, 
     if case == "right axis":
         fig = lp.plot(two_units(), "curve", ["V", "I"], style=style)
     elif case == "colour bar":
-        fig = lp.plot(a_map(), "heatmap", "z", annotations=MARKS, style=style)
+        fig = lp.plot(a_map(), "heatmap", "z", calls=MARKS, style=style)
     else:
-        fig = lp.plot(curves(3), "curve", ["v0", "v1", "v2"], style=style, **({"title": "A title"} if case == "title" else {}))
+        fig = lp.plot(curves(3), "curve", ["v0", "v1", "v2"], style=style, **({"axes": {"title": "A title"}} if case == "title" else {}))
     size = tuple(fig.get_size_inches())
     legend, others, page = outside(fig)
     assert page.x0 <= legend.x0 and legend.x1 <= page.x1 + 0.5 and page.y0 <= legend.y0 and legend.y1 <= page.y1 + 0.5
@@ -229,13 +229,13 @@ def test_a_position_wins_over_the_place_beside_the_plot(where, corner):
 
 
 def test_the_legend_beside_the_plot_is_made_once_with_a_labelled_annotation():
-    fig = lp.plot(curves(2), "curve", ["v0", "v1"], annotations=MARKS[:1],
+    fig = lp.plot(curves(2), "curve", ["v0", "v1"], calls=MARKS[:1],
                   style=legend_style(location="outside right"))
     assert len(fig.legends) == 1 and [t.get_text() for t in fig.legends[0].get_texts()] == ["v0", "v1", "first"]
 
 
 def test_legend_calls_reach_a_legend_beside_the_plot():
-    fig = lp.plot(curves(2), "curve", ["v0", "v1"], annotations=[{"on": "legend", "method": "set_title", "args": ["Values"]}],
+    fig = lp.plot(curves(2), "curve", ["v0", "v1"], calls=[{"on": "legend", "method": "set_title", "args": ["Values"]}],
                   style=legend_style(location="outside right"))
     assert fig.legends[0].get_title().get_text() == "Values"
 
@@ -287,7 +287,7 @@ def the_legend(fig):
 def test_each_legend_entry_looks_like_its_curve(where):
     from matplotlib.colors import to_hex
 
-    fig = lp.plot(power_series(), "curve", "v", x="t", series="power", curves=LOOKS,
+    fig = lp.plot(power_series(), "curve", "v", x="t", series="power", lines=LOOKS,
                   style=legend_style(location=where, **WIDE))
     legend = the_legend(fig)
     lines = fig.axes[0].lines
@@ -302,7 +302,7 @@ def test_each_legend_entry_looks_like_its_curve(where):
 def test_automatic_colours_are_not_those_the_looks_use():
     from matplotlib.colors import to_hex
 
-    fig = lp.plot(power_series(), "curve", "v", x="t", series="power", curves=LOOKS)
+    fig = lp.plot(power_series(), "curve", "v", x="t", series="power", lines=LOOKS)
     colours = [to_hex(ln.get_color()) for ln in fig.axes[0].lines]
     assert colours[0] == "#0072b2" and colours[2] == "#d55e00" and colours[4] == "#009e73"
     assert len(set(colours)) == 5                       # no two curves share a colour
@@ -314,7 +314,7 @@ def test_the_legend_follows_the_looks_on_screen_in_the_export_and_in_lp_plot(whe
     from lbd.plot.render import render_file
 
     d = power_series()
-    d.plot = {"kind": "curve", "values": ["v"], "x": "t", "series": "power", "curves": LOOKS}
+    d.plot = {"kind": "curve", "values": ["v"], "x": "t", "series": "power", "lines": LOOKS}
     style = legend_style(location=where, **WIDE)
     path = tmp_path / "s.lbd"
     d.save(path)

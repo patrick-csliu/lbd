@@ -16,21 +16,21 @@ sys.path.insert(0, str(Path(__file__).parents[3] / "viewer" / "tests"))
 import mock_values  # noqa: E402
 
 
-def test_ticks_outside_the_range_are_left_out_and_the_figure_draws(tmp_path):
+def test_typed_ticks_far_from_the_data_widen_the_range_and_the_figure_draws(tmp_path):
+    """D5: typed ticks may widen the range when no limits are set (matplotlib's own)."""
     p = tmp_path / "mixed.lbd"
     mock_values.mixed_axes(False).save(p)
-    spec = {"kind": "heatmap", "x": "power", "values": ["S21"], "index": {}, "ticks": {"y": {"at": [0, 1e9, 2e9]}}}
+    spec = {"kind": "heatmap", "x": "power", "values": ["S21"], "index": {}, "axes": {"yticks": [0, 1e9, 2e9]}}
     start = time.monotonic()
-    with pytest.warns(rnd.RenderWarning, match=r"ticks\.y: 3 of 3 typed ticks are outside the range shown"):
-        svg, _ = rnd.render_file(str(p), spec, lp.load_style(), fmt="svg", display=True, warn_unused=False, saved=False)
+    svg, _ = rnd.render_file(str(p), spec, lp.load_style(), fmt="svg", display=True, warn_unused=False, saved=False)
     assert svg.startswith(b"<?xml") and time.monotonic() - start < 10
 
 
-def test_one_tick_in_view_draws_without_minor_ticks(tmp_path):
+def test_typed_ticks_outside_typed_limits_are_noted_and_draw(tmp_path):
     p = tmp_path / "mixed.lbd"
     mock_values.mixed_axes(False).save(p)
-    spec = {"kind": "heatmap", "x": "power", "values": ["S21"], "ticks": {"y": {"at": [0, 7e9]}}}
-    with pytest.warns(rnd.RenderWarning, match="1 of 2 typed ticks"):
+    spec = {"kind": "heatmap", "x": "power", "values": ["S21"], "axes": {"yticks": [0, 7e9], "ylim": [6e9, 8e9]}}
+    with pytest.warns(rnd.RenderWarning, match="1 of 2 typed ticks are outside axes.ylim"):
         rnd.render_file(str(p), spec, lp.load_style(), fmt="svg", display=True, warn_unused=False, saved=False)
 
 
@@ -63,10 +63,10 @@ def test_few_typed_ticks_on_a_wide_axis_draw_with_both_routes(tmp_path):
     import matplotlib.pyplot as plt
 
     p = _mixed(tmp_path)
-    spec = {"kind": "curve", "values": ["Q_i"], "ticks": {"y": [1, 1.5]}}
+    spec = {"kind": "curve", "values": ["Q_i"], "axes": {"yticks": [1, 1.5]}}
     svg, _ = rnd.render_file(str(p), spec, lp.load_style(), fmt="svg", display=True, warn_unused=False, saved=False)
     assert svg.startswith(b"<?xml")
-    fig = lp.plot(rnd.without_saved_view(lbd.load(p)), "curve", ["Q_i"], file_style=False, ticks={"y": [1, 1.5]})
+    fig = lp.plot(rnd.without_saved_view(lbd.load(p)), "curve", ["Q_i"], file_style=False, axes={"yticks": [1, 1.5]})
     try:
         minor = fig.axes[0].yaxis.get_minor_locator()()      # (matplotlib hides those this close to a major tick)
         assert np.allclose(minor, [1.1, 1.2, 1.3, 1.4])              # between the typed ticks only
@@ -80,7 +80,7 @@ def test_evenly_typed_ticks_get_minor_ticks_between_them(tmp_path):
     import matplotlib.pyplot as plt
 
     fig = lp.plot(rnd.without_saved_view(lbd.load(_mixed(tmp_path))), "curve", ["Q_i"], file_style=False,
-                  ticks={"y": [0, 50000, 100000, 150000]})
+                  axes={"yticks": [0, 50000, 100000, 150000]})
     try:
         minor = _minor_ticks(fig)
         assert np.allclose(minor, [x for x in range(10000, 150000, 10000) if x % 50000])   # 5 parts a step
@@ -93,7 +93,7 @@ def test_unevenly_typed_ticks_get_no_minor_ticks(tmp_path):
     import matplotlib.pyplot as plt
 
     fig = lp.plot(rnd.without_saved_view(lbd.load(_mixed(tmp_path))), "curve", ["Q_i"], file_style=False,
-                  ticks={"y": [0, 30000, 100000]})
+                  axes={"yticks": [0, 30000, 100000]})
     try:
         assert _minor_ticks(fig) == []
     finally:
@@ -118,12 +118,10 @@ print("DONE", round(time.monotonic() - t, 1))
 
 
 @pytest.mark.parametrize("spec", [
-    {"kind": "curve", "values": ["Q_i"], "ticks": {"y": [1, 1.001]}},
-    {"kind": "heatmap", "values": ["S21"], "ticks": {"color": [1, 1.001]}},
-    # the same through an annotation call (engine round: density matrix seed 344, one value seed 385)
-    {"kind": "curve", "values": ["Q_i"], "annotations": [{"method": "set_ticks", "args": [[1, 1.001]], "on": "yaxis"}]},
-    {"kind": "curve", "values": ["Q_i"], "annotations": [{"method": "set_ticks", "args": [[1, 1.001]], "on": "yaxis"},
-                                                       {"method": "minorticks_on"}]},
+    {"kind": "curve", "values": ["Q_i"], "axes": {"yticks": [1, 1.001]}},
+    {"kind": "heatmap", "values": ["S21"], "kwargs": {"colorbar": {"ticks": [1, 1.001]}}},
+    # with a call after them (engine round: one value seed 385); a call can't set ticks (one home: axes.yticks)
+    {"kind": "curve", "values": ["Q_i"], "axes": {"yticks": [1, 1.001]}, "calls": [{"method": "minorticks_on"}]},
 ])
 def test_two_close_typed_ticks_draw_at_once(tmp_path, spec):
     """F-204: ticks 1, 1.001 on an axis 200 000 wide made matplotlib build ~10^9 minor ticks

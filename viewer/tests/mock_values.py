@@ -301,7 +301,7 @@ def log_axis_map(small: bool) -> lbd.Dataset:
     d.add_axis("a", a, label="Setting")
     d.add_axis("f", f, unit="Hz", label="Frequency")
     d.add_value("gain", 10 * np.log10(roll), axes=["a", "f"], unit="dB", label="Gain")
-    d.plot = {"kind": "heatmap", "x": "f", "y": "a", "x_scale": "log"}
+    d.plot = {"kind": "heatmap", "x": "f", "y": "a", "axes": {"xscale": "log"}}
     return d
 
 

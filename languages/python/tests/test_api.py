@@ -241,7 +241,7 @@ def test_plot_file_style_with_unknown_keys_warns():
 
 def test_quick_kinds():
     x = np.linspace(0, 1, 20)
-    fig = lp.quick(x, x ** 2, x_label="t", x_unit="s", title="T", complex="abs", y_scale="linear")
+    fig = lp.quick(x, x ** 2, x_label="t", x_unit="s", title="T", complex="abs", axes={"yscale": "linear"})
     assert fig.axes[0].get_title() == "T"
     fig = lp.quick(x, {"a": x, "b": x ** 2})
     assert fig.axes[0].get_legend() is not None
