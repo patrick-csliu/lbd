@@ -1343,23 +1343,6 @@ export function FileDetails({ info, metaFilter = false, layout = "explore", part
         <MetaTree value={meta} fold={metaFilter} />
       )}
       </>}
-      {library && tables && (
-        <details className="file-written">
-          <summary>File (written by, format)</summary>
-          <dl className="props">
-            <dt>Written by</dt>
-            <dd>{writtenBy(info)}</dd>
-            <dt>Format</dt>
-            <dd>{formatLine(info)}</dd>
-            {info.matplotlib && (
-              <>
-                <dt>View saved with</dt>
-                <dd>matplotlib {info.matplotlib}</dd>
-              </>
-            )}
-          </dl>
-        </details>
-      )}
     </div>
   );
 }
@@ -1379,8 +1362,9 @@ function writtenBy(info: FileInfo): string {
   return info.recovered_by ? `${by}; recovered by ${info.recovered_by}` : by;
 }
 
-/** The Library's selected file beside its preview: its description, when it was created and its
- * size (what the "explore" layout of FileDetails shows above its tables). */
+/** The Library's selected file beside its preview: its description, when it was created, its
+ * size, and folded what wrote it and its format (what the "explore" layout of FileDetails shows
+ * above its tables). The file's own facts stay here, apart from its metadata (plan 28, item 6). */
 export function FileFacts({ info }: { info: FileInfo }) {
   return (
     <>
@@ -1392,6 +1376,21 @@ export function FileFacts({ info }: { info: FileInfo }) {
         <dd>{formatBytes(info.size)}</dd>
         <FileId info={info} />
       </dl>
+      <details className="file-written">
+        <summary>File (written by, format)</summary>
+        <dl className="props">
+          <dt>Written by</dt>
+          <dd>{writtenBy(info)}</dd>
+          <dt>Format</dt>
+          <dd>{formatLine(info)}</dd>
+          {info.matplotlib && (
+            <>
+              <dt>View saved with</dt>
+              <dd>matplotlib {info.matplotlib}</dd>
+            </>
+          )}
+        </dl>
+      </details>
     </>
   );
 }

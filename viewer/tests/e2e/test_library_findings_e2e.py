@@ -78,3 +78,18 @@ def test_a_file_clicked_while_the_missing_files_show_is_shown(viewer, library_fi
     page.locator(".library-list").focus()
     page.keyboard.press("ArrowDown")
     expect(detail(page)).not_to_contain_text("Labels of files that can't be found")
+
+
+def test_what_wrote_the_file_is_with_its_facts_not_its_metadata(viewer, library_files, new_page):
+    page = new_page("Library")
+    find(page, "Late resonator sweep")
+    facts = detail(page).locator(".file-facts")
+    written = facts.locator(".file-written")                 # with Created, Size, Id
+    expect(written).to_contain_text("File (written by, format)")
+    assert written.evaluate("e => e.open") is False
+    expect(detail(page).locator(".details .file-written")).to_have_count(0)   # nothing of it under METADATA
+    metadata = detail(page).locator(".details h3", has_text="Metadata")
+    assert written.bounding_box()["y"] < metadata.bounding_box()["y"]
+    written.locator("summary").click()
+    expect(written).to_contain_text("Written by")
+    expect(written).to_contain_text("file format")

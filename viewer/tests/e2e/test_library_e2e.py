@@ -231,8 +231,8 @@ def test_the_panes_are_dragged_wider_and_the_sidebar_hidden(viewer, new_page):
 
 def test_the_selected_file_fits_its_pane(viewer, new_page):
     """The selected file's pane chooses its layout by its own width: the preview and the file's
-    facts side by side when wide, one column when narrow; what wrote the file is folded at the
-    end; columns empty in every row are left out of the tables."""
+    facts side by side when wide, one column when narrow; what wrote the file is folded with its
+    facts; columns empty in every row are left out of the tables."""
     page = new_page("Library")
     page.set_viewport_size({"width": 1920, "height": 1080})
     rows(page).filter(has_text="sweep").first.click(timeout=20_000)
@@ -241,7 +241,7 @@ def test_the_selected_file_fits_its_pane(viewer, new_page):
     assert top.evaluate("e => getComputedStyle(e).flexDirection") == "row"
     preview, facts = page.locator(".library-detail .file-top > .library-preview"), page.locator(".library-detail .file-facts")
     assert facts.bounding_box()["x"] > preview.bounding_box()["x"] + preview.bounding_box()["width"] - 1   # beside it
-    written = page.locator(".library-detail .file-written")
+    written = page.locator(".library-detail .file-facts .file-written")
     expect(written).to_contain_text("File (written by, format)")
     assert written.evaluate("e => e.open") is False                    # folded
     page.set_viewport_size({"width": 960, "height": 1080})

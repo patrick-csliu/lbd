@@ -873,8 +873,8 @@ details.group fieldset > .group-fields { margin-top: -4px; }
 /* entries in columns, with a line between the columns: two entries side by side never read as one
    line ("averages 6 … ifbw_Hz 100", F-1219) */
 .details.library .meta-plain { columns: 220px; column-gap: 33px; column-rule: 1px solid var(--border); }
-.details.library .file-written { margin-top: 14px; font-size: 13px; }
-.details.library .file-written summary { cursor: pointer; color: var(--muted); }
+.library-file .file-facts .file-written { margin: 0 0 8px; font-size: 13px; }
+.library-file .file-facts .file-written summary { cursor: pointer; color: var(--muted); }
 
 /* ---- the Files sidebar's layouts (⋯): one line, two lines, columns ---- */
 .files-list.layout-two .files-row { flex-direction: column; align-items: stretch; justify-content: center; gap: 0; }

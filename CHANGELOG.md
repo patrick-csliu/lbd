@@ -66,6 +66,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **Library: a file clicked while the missing files are shown is shown.** The list of labels whose
   file can't be found no longer stays on the right until **Close**: a click on a file (or the arrow
   keys) shows that file, as always.
+- **Library: what wrote a file is with its other facts.** The fold **File (written by, format)**
+  moved from under METADATA, where it looked like one more metadata group, to the file's facts
+  (Created, Size, Id) beside the preview; METADATA holds only the file's metadata.
 
 **Mock data** (plan 27)
 

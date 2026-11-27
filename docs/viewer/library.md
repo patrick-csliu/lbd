@@ -101,14 +101,14 @@ The right side shows as much as it can without scrolling, laid out for its own w
 - *The header:* ☆ / ★ (click to star), the title, **Open in Explore** and **Open in Figure**;
   then the date and the path (⧉ copies it; point at it for the whole path).
 - **The [preview](previews.md) and the file's facts** side by side when there is room (about 650
-  pixels), else one under the other: the description, when it was created, its size, and its
-  [labels](labels.md): **Project**, **Users**, **Tags** and **Comment**.
+  pixels), else one under the other: the description, when it was created, its size, folded
+  **File (written by, format)**, and its [labels](labels.md): **Project**, **Users**, **Tags** and
+  **Comment**.
 - **Values** and **Axes:** the tables of what the file holds. An axis's **From** and **To** are
   its first and last points, with a unit prefix (5120310000 Hz is 5.12031 GHz); a variable
   sweep's give its range. A file of single numbers says *None* under Axes.
 - **Metadata**, with a filter box: the plain entries in columns, then each group under its
   heading (**▾ group** · 2 entries).
-- At the end, folded: **File (written by, format)**.
 
 A search that leaves the selected file out of the list keeps it selected, and says so; a label
 changed there still reaches every selected file. A selected file renamed or moved outside LBD is
