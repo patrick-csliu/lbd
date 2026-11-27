@@ -154,6 +154,29 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   `height_mm`); `lp.prefix` and `lp.axis_label` have no `axis=` (one setting for both axes);
   `lp.apply` sets an existing figure's look from the style's rcParams; `Style.rc(key)`,
   `Style.kw(call)`, `Style.colors`, `Style.size_mm`; `lp.OlderStyleError`.
+- **A saved view holds matplotlib's own settings too (`"lbd_view": 2`).** Besides LBD's data
+  choices (`kind`, `values`, `x`, `series`, `index`, `complex`, `right`, `select` …): `axes`
+  (matplotlib's Axes properties: `title`, `xlabel`, `xlim`, `xticks`, `xticklabels`, `xscale`,
+  `aspect`, `facecolor` …), `right_axes`, `mappable` (`clim`, `norm`, `cmap`, `alpha`), `kwargs`
+  (the colour bar's arguments and label, `view_init`, `set_box_aspect`), `lines` (each curve's
+  look, as `curves` was) and `calls` (matplotlib calls, as `annotations` were). Each plot type's own
+  choices are in `lbd.<type>` (`lbd.matrix.numbers` …). Show points is the style's `lines.marker`,
+  the grid its `axes.grid`, equal axes `axes.aspect: "equal"` with `axes.adjustable: "datalim"`. A
+  call that does a setting's job is refused, naming the setting (also on the right-hand axis).
+- **Saved views of an older LBD are not read.** A view without `"lbd_view": 2` (`x_scale`,
+  `annotations`, `limits` …) draws as a file without a saved view, with a note; it stays in the
+  file until a new view replaces it whole. Every view a program sets is stamped `"lbd_view": 2`.
+  `spec/LBD-v1.md` §1.5 says so for every language.
+- **Figures draw the file's numbers; the unit prefix is on the tick labels.** A frequency axis
+  draws Hz and writes "7.00" under "Frequency (GHz)", by matplotlib's own formatter classes (the
+  offset text, `ticklabel_format` and `axes.formatter.*` work as on any axis). Limits, ticks and a
+  call's positions are the file's numbers (`axes.xlim: [6.99e9, 7.01e9]`, `axvline(7e9)`), so they
+  stay on the same data whatever prefix a style or the data gives: the notes that calls may move
+  with the prefix, the calls left out for another prefix and the refused restyles are gone. An
+  axis whose formatter a call replaces shows its label with the stored unit (Hz).
+- **A typed axis label is the whole label;** an empty one is automatic ("Frequency (GHz)"). Typed
+  ticks may widen the range when no limits are set, as matplotlib's do; typed limits win, and ticks
+  outside them are noted with the range in the unit shown.
 
 **Mock data** (plan 27)
 
