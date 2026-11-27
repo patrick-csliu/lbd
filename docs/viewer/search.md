@@ -7,6 +7,10 @@ dates. The rules are the ones of GitHub's search bar, so they may already be fam
 
 Case never matters: `Rabi`, `rabi` and `RABI` find the same files.
 
+A long search stays readable: while the Library's box has the focus, a text longer than one line
+wraps and the box grows downward over the list (the list doesn't move); a click elsewhere puts it
+back on one line, ending in "…". A search is one line of text: Enter makes no new line.
+
 ## The rules
 
 | Write | Finds files … | Example |
@@ -154,7 +158,8 @@ part is searched as plain text, so the list still answers. For example:
 - `OR` or `NOT` with nothing on one side, more than 5 levels of brackets;
 - `in:` with a path that isn't a full one (`folder:` finds any part of a path).
 
-Esc closes the suggestions; it never empties the box (its × does).
+Esc closes the suggestions; it never empties the box (**Clear all** under the Library's box does,
+and the × of the Files sidebar's box).
 
 A colon after something that isn't a field name, as in `12:30`, is plain text without a note.
 

@@ -72,6 +72,12 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **Library: the grey file name after a title can be turned off.** Right-click the column titles
   (or Shift+F10 on one) → **File name after the title**. On at first; kept like the columns, the
   same in every browser tab.
+- **Library: a wider search box that shows all its text.** **List / Pictures** (with the pictures'
+  sort buttons and **⋯**) moved to the right end of the line below the search ("N files"), so the
+  box takes the whole search row. While the box has the focus, a search longer than one line wraps
+  and the box grows downward over the list (its top and width stay; the list doesn't move); a click
+  elsewhere puts it back on one line, ending in "…". Enter makes no new line; the suggestions and
+  the note about a mistake open under the grown box.
 
 **Mock data** (plan 27)
 

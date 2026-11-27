@@ -916,9 +916,54 @@ export default function LibraryPage(props: Props) {
             more={typed.trim() === q ? listProblems : undefined}
             placeholder={settings.read_headers ? "Search names, descriptions, values, metadata… (ⓘ: fields, without, or)" : "Search file names…"}
             label="Search the files"
+            grows
           />
           {folderCheck.button}
-          {/* in the search row, which never changes: the notes below come and go without moving it (F-1220) */}
+        </div>
+        {/* the status notes wrap on the left; List / Pictures stay at the row's right end, at its
+            first line, as the notes come and go (plan 28, item 13; the search row never moves, F-1220) */}
+        <div className="library-status-row">
+          <div className="library-status small" role="status">
+            <span>
+              {total === null ? "…" : filtered && all !== undefined && total !== all ? `${total} of ${all} files` : `${total} file${total === 1 ? "" : "s"}`}
+            </span>
+            {!pictures && !columns.some((c) => c.id === sort) && (
+              // the list is sorted by a column it can't show now (too narrow): it says so (F-1215)
+              <span className="muted library-order" title="Click a column title to sort by it; make the list wider to see this column">
+                by {COLUMNS.find((c) => c.id === sort)?.title ?? sort}, {orderWords(sort, order)}
+              </span>
+            )}
+            <SearchChips parts={parse?.parts ?? []} onRemove={removePart} />
+            {filtered && (
+              <button className="link small" onClick={clearAll}>
+                Clear all
+              </button>
+            )}
+            {chosen.length > 1 && <span className="muted">{chosen.length} selected</span>}
+            {!settings.read_headers && <span className="muted">names only: reading files' details is off in ⚙</span>}
+            {saving && (
+              <span className="muted" title="A change waits its turn (up to 15 s) while another program changes labels in the same folder">
+                Saving labels…
+              </span>
+            )}
+            {status?.indexing && (
+              <span className="muted">
+                Indexing {status.done.toLocaleString()} of {status.total.toLocaleString()}…
+              </span>
+            )}
+            {status?.previews && status.previews.mode === "all" && status.previews.drawing > 0 && status.previews.total > 0 && (
+              <span className="muted" title="Previews of every file are drawn in the background (⚙ Settings → Library)">
+                Drawing previews {status.previews.drawn.toLocaleString()} of {status.previews.total.toLocaleString()}…
+              </span>
+            )}
+            <WatchingNote watching={status?.watching} />
+            <LeftBehindNote left={status?.left_behind} watching={status?.watching} platform={state.platform} setConfirm={setConfirm} onMoved={refresh} />
+            {status && status.errors.length > 0 && (
+              <span className="warn" title={status.errors.map((e) => `${e.path}: ${e.error}`).join("\n")}>
+                {status.errors.length} folder(s) or file(s) couldn't be read (point here for which)
+              </span>
+            )}
+          </div>
           <span className="list-view-tools">
             {pictures && <SortButtons sort={sort} order={order} onSort={sortBy} />}
             {pictures && (
@@ -935,47 +980,6 @@ export default function LibraryPage(props: Props) {
               </button>
             </span>
           </span>
-        </div>
-        <div className="library-status small" role="status">
-          <span>
-            {total === null ? "…" : filtered && all !== undefined && total !== all ? `${total} of ${all} files` : `${total} file${total === 1 ? "" : "s"}`}
-          </span>
-          {!pictures && !columns.some((c) => c.id === sort) && (
-            // the list is sorted by a column it can't show now (too narrow): it says so (F-1215)
-            <span className="muted library-order" title="Click a column title to sort by it; make the list wider to see this column">
-              by {COLUMNS.find((c) => c.id === sort)?.title ?? sort}, {orderWords(sort, order)}
-            </span>
-          )}
-          <SearchChips parts={parse?.parts ?? []} onRemove={removePart} />
-          {filtered && (
-            <button className="link small" onClick={clearAll}>
-              Clear all
-            </button>
-          )}
-          {chosen.length > 1 && <span className="muted">{chosen.length} selected</span>}
-          {!settings.read_headers && <span className="muted">names only: reading files' details is off in ⚙</span>}
-          {saving && (
-            <span className="muted" title="A change waits its turn (up to 15 s) while another program changes labels in the same folder">
-              Saving labels…
-            </span>
-          )}
-          {status?.indexing && (
-            <span className="muted">
-              Indexing {status.done.toLocaleString()} of {status.total.toLocaleString()}…
-            </span>
-          )}
-          {status?.previews && status.previews.mode === "all" && status.previews.drawing > 0 && status.previews.total > 0 && (
-            <span className="muted" title="Previews of every file are drawn in the background (⚙ Settings → Library)">
-              Drawing previews {status.previews.drawn.toLocaleString()} of {status.previews.total.toLocaleString()}…
-            </span>
-          )}
-          <WatchingNote watching={status?.watching} />
-          <LeftBehindNote left={status?.left_behind} watching={status?.watching} platform={state.platform} setConfirm={setConfirm} onMoved={refresh} />
-          {status && status.errors.length > 0 && (
-            <span className="warn" title={status.errors.map((e) => `${e.path}: ${e.error}`).join("\n")}>
-              {status.errors.length} folder(s) or file(s) couldn't be read (point here for which)
-            </span>
-          )}
         </div>
         {/* over the list's top, not above it: closing it moves no row under the pointer (F-1220) */}
         {folderCheck.result && <div className="library-float-note">{folderCheck.result}</div>}

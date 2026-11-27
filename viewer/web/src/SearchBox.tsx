@@ -1,4 +1,4 @@
-import { KeyboardEvent, ReactNode, useEffect, useId, useRef, useState } from "react";
+import { ChangeEvent, KeyboardEvent, ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { api, baseName, SearchParse, SearchPart, SearchProblem, SearchSuggestions } from "./api";
 import { docsUrl } from "./help";
 import "./search.css";
@@ -9,7 +9,11 @@ import "./search.css";
  *   part is searched as plain text (the server's `as_text`);
  * - suggestions while typing (GET /api/library/suggest): ↑ ↓ choose, Enter or Tab takes one,
  *   Esc closes;
- * - ⓘ: the rules in a short table, each example a button that puts it in the box.
+ * - ⓘ: the rules in a short table, each example a button that puts it in the box;
+ * - `grows` (the Library's search, plan 28 item 13): while it has the focus, a text longer than one
+ *   line wraps at word ends and the box grows downward, floating over what lies below (its top and
+ *   width stay; nothing below moves); without the focus it is one line again, ending in "…".
+ *   Enter never makes a new line (a search is one line of text).
  * The rules themselves are the server's (search.py): this box shows its answers, never re-reads
  * the text. Also here: the chips of a search's parts, and a box heading's "+ 1 typed filter".
  */
@@ -31,11 +35,16 @@ export function SearchBox(props: {
   label: string;
   placeholder: string;
   className?: string;
+  /** the box grows downward over what lies below while it has the focus (see above) */
+  grows?: boolean;
 }) {
   const { value, onChange, parsed } = props;
-  const input = useRef<HTMLInputElement>(null);
+  // an <input>, or with `grows` a one-line <textarea> (both have what is used here)
+  const input = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const marks = useRef<HTMLDivElement>(null);
   const listId = useId();
+  const [focused, setFocused] = useState(false);
+  const grown = !!props.grows && focused;
 
   // ---- the mistakes: marked in the box (its own parse only: the places are in its text) and said
   const offset = value.length - value.trimStart().length;
@@ -44,9 +53,36 @@ export function SearchBox(props: {
   const problems = [...own, ...(props.more ?? []).filter((p) => !said.has(p.message))];
   const marked = own.filter((p) => p.end > p.start).map((p) => [p.start + offset, p.end + offset] as const);
   const keepMarksAligned = () => {
-    if (marks.current && input.current) marks.current.scrollLeft = input.current.scrollLeft;
+    if (!marks.current || !input.current) return;
+    marks.current.scrollLeft = input.current.scrollLeft;
+    marks.current.scrollTop = input.current.scrollTop;
   };
   useEffect(keepMarksAligned);
+
+  // ---- `grows`: the box as tall as its text while it has the focus, one line without it
+  const fit = () => {
+    const el = input.current;
+    if (!props.grows || !el) return;
+    el.style.height = "";
+    if (!grown) {
+      el.scrollTop = 0;
+      el.scrollLeft = 0;
+      return;
+    }
+    const borders = el.offsetHeight - el.clientHeight;
+    el.style.height = `${Math.max(el.offsetHeight, el.scrollHeight + borders)}px`;
+  };
+  useLayoutEffect(fit);
+  const fitNow = useRef(fit);
+  fitNow.current = fit;
+  useEffect(() => {
+    // a wider or narrower box wraps its text again (the window, the panels beside the list)
+    const el = input.current;
+    if (!props.grows || !el) return;
+    const ro = new ResizeObserver(() => fitNow.current());
+    ro.observe(el.closest(".search-field") ?? el);
+    return () => ro.disconnect();
+  }, [props.grows]);
 
   // ---- suggestions
   const [sug, setSug] = useState<Suggestions | null>(null);
@@ -89,11 +125,15 @@ export function SearchBox(props: {
     if (more) ask(next, caret, 0);
     else close();
   };
-  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
+  const onKey = (e: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const items = sug?.items ?? [];
     if (e.key === "Escape" && !(sug || sugError)) {
       // the browser's own Escape empties a search box: a long search is kept (the box's × empties it)
       e.preventDefault();
+      return;
+    }
+    if (e.key === "Enter" && !items.length) {
+      e.preventDefault(); // a search is one line: Enter never makes a new line in the growing box
       return;
     }
     if (e.key === "Escape") close();
@@ -120,59 +160,94 @@ export function SearchBox(props: {
   };
 
   const items = sug?.items ?? [];
+  const field = {
+    ref: input,
+    role: "combobox",
+    "aria-label": props.label,
+    "aria-expanded": items.length > 0,
+    "aria-controls": listId,
+    "aria-autocomplete": "list" as const,
+    "aria-activedescendant": items.length ? `${listId}-${active}` : undefined,
+    "aria-invalid": problems.length > 0 || undefined,
+    value,
+    placeholder: props.placeholder,
+    spellCheck: false,
+    autoComplete: "off",
+    onChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      // one line of text: a line break pasted into the growing box becomes a space
+      const text = e.target.value.replace(/[\r\n]+/g, " "), at = e.target.selectionStart ?? text.length;
+      onChange(text);
+      // while a word is being typed (not after a space, nor in an emptied box: ↓ asks then)
+      if (at > 0 && !/\s/.test(text[at - 1])) ask(text, at);
+      else close();
+    },
+    onKeyDown: onKey,
+    onScroll: keepMarksAligned,
+    onSelect: keepMarksAligned,
+    onFocus: () => setFocused(true),
+    onBlur: () => {
+      close();
+      setFocused(false);
+    },
+  };
+  const problemsNote = (problems.length > 0 || props.error) && (
+    <>
+      {problems.map((p, i) => (
+        <div key={i}>
+          {p.message}
+          {p.as_text && <span> — that part is searched as plain text</span>}
+        </div>
+      ))}
+      {props.error && <div>{props.error}</div>}
+    </>
+  );
   return (
     <div className={"search-box " + (props.className ?? "")}>
       <div className="search-row">
-        <div className="search-field">
-          <div className="search-marks" ref={marks} aria-hidden="true">
-            {markedText(value, marked)}
-          </div>
-          <input
-            ref={input}
-            type="search"
-            role="combobox"
-            aria-label={props.label}
-            aria-expanded={items.length > 0}
-            aria-controls={listId}
-            aria-autocomplete="list"
-            aria-activedescendant={items.length ? `${listId}-${active}` : undefined}
-            aria-invalid={problems.length > 0 || undefined}
-            value={value}
-            placeholder={props.placeholder}
-            spellCheck={false}
-            autoComplete="off"
-            onChange={(e) => {
-              const text = e.target.value, at = e.target.selectionStart ?? text.length;
-              onChange(text);
-              // while a word is being typed (not after a space, nor in an emptied box: ↓ asks then)
-              if (at > 0 && !/\s/.test(text[at - 1])) ask(text, at);
-              else close();
-            }}
-            onKeyDown={onKey}
-            onScroll={keepMarksAligned}
-            onSelect={keepMarksAligned}
-            onBlur={close}
-          />
-          {(items.length > 0 || sugError) && (
-            <ul className="search-suggestions" id={listId} role="listbox" aria-label="Suggestions">
-              {items.map((item, i) => (
-                <li
-                  key={item.insert + i}
-                  id={`${listId}-${i}`}
-                  role="option"
-                  aria-selected={i === active}
-                  className={i === active ? "active" : ""}
-                  onMouseDown={(e) => e.preventDefault()} // keeps the focus in the box
-                  onMouseEnter={() => setActive(i)}
-                  onClick={() => take(item)}
-                >
-                  <span className="suggestion-label">{item.label}</span>
-                  {item.detail && <span className="suggestion-detail">{item.detail}</span>}
-                </li>
-              ))}
-              {sugError && <li className="suggestion-error">{sugError}</li>}
-            </ul>
+        <div className={"search-field" + (props.grows ? " grows" : "")}>
+          {/* with `grows`: this one line keeps the box's place, the box floats over it and grows */}
+          {props.grows && (
+            <div className="search-sizer" aria-hidden="true">
+              {" "}
+            </div>
           )}
+          <div className={"search-float" + (grown ? " grown" : "")}>
+            <div className="search-marks" ref={marks} aria-hidden="true">
+              {markedText(value, marked)}
+            </div>
+            {props.grows ? <textarea {...field} rows={1} className={value ? "has-text" : ""} /> : <input {...field} type="search" />}
+            {/* without the focus: the text on one line, ending in "…" where it is longer */}
+            {props.grows && !grown && value && (
+              <div className="search-folded" aria-hidden="true">
+                {value}
+              </div>
+            )}
+            {grown && problemsNote && (
+              <div className="search-problems" role="alert">
+                {problemsNote}
+              </div>
+            )}
+            {(items.length > 0 || sugError) && (
+              <ul className="search-suggestions" id={listId} role="listbox" aria-label="Suggestions">
+                {items.map((item, i) => (
+                  <li
+                    key={item.insert + i}
+                    id={`${listId}-${i}`}
+                    role="option"
+                    aria-selected={i === active}
+                    className={i === active ? "active" : ""}
+                    onMouseDown={(e) => e.preventDefault()} // keeps the focus in the box
+                    onMouseEnter={() => setActive(i)}
+                    onClick={() => take(item)}
+                  >
+                    <span className="suggestion-label">{item.label}</span>
+                    {item.detail && <span className="suggestion-detail">{item.detail}</span>}
+                  </li>
+                ))}
+                {sugError && <li className="suggestion-error">{sugError}</li>}
+              </ul>
+            )}
+          </div>
         </div>
         <button
           className="icon subtle search-help-button"
@@ -185,15 +260,10 @@ export function SearchBox(props: {
         </button>
       </div>
       {help && <SearchRules onExample={putExample} onClose={() => setHelp(false)} />}
-      {(problems.length > 0 || props.error) && (
-        <div className="search-problems" role="alert">
-          {problems.map((p, i) => (
-            <div key={i}>
-              {p.message}
-              {p.as_text && <span> — that part is searched as plain text</span>}
-            </div>
-          ))}
-          {props.error && <div>{props.error}</div>}
+      {/* while the box is grown the note is said under it, and here only keeps its room (nothing moves) */}
+      {problemsNote && (
+        <div className={"search-problems" + (grown ? " kept-room" : "")} role={grown ? undefined : "alert"} aria-hidden={grown || undefined}>
+          {problemsNote}
         </div>
       )}
     </div>

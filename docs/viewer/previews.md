@@ -21,7 +21,7 @@ ahead.
 
 ![The picture view](img/library-pictures.png)
 
-**Pictures** (above the list, next to **List**) shows the files as a grid of pictures, with their
+**Pictures** (above the list at the right, next to **List**, on the line that says how many files) shows the files as a grid of pictures, with their
 name, date and state (*measuring…*, *stopped*). **Name** and **Date** beside it sort them, one
 order with the list; **⋯** chooses what each picture shows (the title or file name, and any of the
 fields). Clicks, selecting several, right-click and the keys work as in the list. The selected

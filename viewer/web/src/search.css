@@ -39,10 +39,33 @@
 .search-example { font-family: var(--mono); font-size: 12px; padding: 0 6px; margin: 1px 4px 1px 0; }
 @media (max-width: 600px) { .search-rules th { display: block; padding-top: 6px; } .search-rules tr { display: block; } }
 
-/* the Library's search row: the buttons beside the box stay at its line when a note shows under it;
-   in a narrow window the box keeps room to read a search, and the buttons go under it (F-514) */
-.library-middle .library-search-row { align-items: flex-start; flex-wrap: wrap; }
-.library-middle .library-search-row .library-search { flex: 1 1 16em; }
+/* the Library's search row: the buttons beside the box stay at its line when a note shows under it */
+.library-middle .library-search-row { align-items: flex-start; }
+.library-middle .library-search-row .library-search { flex: 1 1 auto; }
+
+/* `grows` (the Library's search, plan 28 item 13): one line (.search-sizer) keeps the box's place;
+   the box floats over it, and while it has the focus grows downward over the list, its text
+   wrapped at word ends. Without the focus its text is drawn on one line, ending in "…". */
+.search-field.grows { --search-line: 1.4; }
+.search-sizer { visibility: hidden; padding: 4px 6px; border: 1px solid transparent; line-height: var(--search-line); white-space: nowrap; }
+.search-float { position: relative; }
+.search-field.grows .search-float { position: absolute; top: 0; left: 0; right: 0; bottom: 0; border-radius: var(--radius); }
+.search-field.grows .search-float.grown { bottom: auto; z-index: 6; background: var(--panel); box-shadow: 0 4px 14px rgb(0 0 0 / 0.16); }
+.search-field.grows textarea {
+  position: relative; z-index: 1; display: block; width: 100%; height: 100%; margin: 0; resize: none; overflow: hidden;
+  font: inherit; line-height: var(--search-line); background: transparent; white-space: pre; overflow-wrap: normal;
+}
+.search-field.grows .search-float:not(.grown) textarea.has-text { color: transparent; }
+.search-field.grows .grown textarea { height: auto; max-height: 50vh; overflow-y: auto; white-space: pre-wrap; overflow-wrap: break-word; }
+.search-field.grows .search-marks { display: block; line-height: var(--search-line); }
+.search-field.grows .grown .search-marks { white-space: pre-wrap; overflow-wrap: break-word; }
+.search-folded {
+  position: absolute; inset: 0; z-index: 2; padding: 4px 6px; border: 1px solid transparent; line-height: var(--search-line);
+  white-space: pre; overflow: hidden; text-overflow: ellipsis; pointer-events: none; color: var(--text);
+}
+.search-field.grows textarea[aria-invalid="true"] { border-color: var(--danger); }
+.search-float .search-problems { padding: 2px 6px 4px; }
+.search-problems.kept-room { visibility: hidden; }
 
 .search-chip.without .chip-text { color: var(--danger); }
 .search-chip.inside { border-style: dashed; }

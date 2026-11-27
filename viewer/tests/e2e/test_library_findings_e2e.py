@@ -118,3 +118,60 @@ def test_the_file_name_after_a_title_can_be_turned_off(viewer, library_files, ne
     expect(entry).not_to_contain_text("✓")
     entry.click()
     expect(marks.first).to_be_visible()
+
+
+LONG = " ".join(f"word{i:02d}" for i in range(60))      # several lines in the box
+
+
+def elsewhere(page: Page):
+    """A click outside the search box (the grown box covers the rows under it): the right pane."""
+    page.locator(".library-detail").click(position={"x": 10, "y": 10})
+
+
+def test_the_search_box_grows_while_focused_and_list_pictures_sit_in_the_status_row(viewer, library_files, new_page):
+    page = new_page("Library")
+    expect(rows(page).first).to_be_visible(timeout=20_000)
+    box = page.get_by_label("Search the files")
+    # List / Pictures: at the right end of the status row, not in the search row
+    switch = page.locator(".library-status-row .list-view-switch")
+    expect(switch).to_be_visible()
+    expect(page.locator(".library-search-row .list-view-switch")).to_have_count(0)
+    before, at = box.bounding_box(), switch.bounding_box()
+
+    box.fill(LONG)                                                          # focused: grows downward
+    page.wait_for_timeout(100)
+    grown = box.bounding_box()
+    assert grown["height"] > 2.5 * before["height"]
+    assert abs(grown["y"] - before["y"]) < 1 and abs(grown["width"] - before["width"]) < 1
+    assert "\n" not in box.input_value()
+    expect(page.locator(".library-status .search-chip")).to_have_count(60)       # the search is searched
+    assert abs(switch.bounding_box()["y"] - at["y"]) < 1                         # notes came: it stays
+    # the grown box floats over the list: one line again (a click elsewhere), the list hasn't moved
+    list_top = page.locator(".library-list").bounding_box()["y"]
+    elsewhere(page)
+    assert abs(box.bounding_box()["height"] - before["height"]) < 1
+    assert abs(page.locator(".library-list").bounding_box()["y"] - list_top) < 1
+    box.click()
+    # Enter makes no new line; suggestions open under the grown box
+    box.press("Control+End")                                           # (End: the end of a line)
+    box.press("Enter")
+    assert "\n" not in box.input_value()
+    page.keyboard.type(" is:")
+    suggestions = page.get_by_role("listbox", name="Suggestions")
+    expect(suggestions).to_be_visible()
+    assert suggestions.bounding_box()["y"] >= box.bounding_box()["y"] + box.bounding_box()["height"] - 1
+    page.keyboard.press("Escape")
+
+    elsewhere(page)                    # a click elsewhere: one line again
+    folded = box.bounding_box()
+    assert abs(folded["height"] - before["height"]) < 1 and abs(folded["y"] - before["y"]) < 1
+    shown = page.locator(".library-search .search-folded")
+    assert shown.evaluate("e => e.scrollWidth > e.clientWidth && getComputedStyle(e).textOverflow === 'ellipsis'")
+    box.click()                                                             # focused again: grown again
+    assert box.bounding_box()["height"] > 2.5 * before["height"]
+
+    elsewhere(page)
+    switch.get_by_role("button", name="Pictures", exact=True).click()       # still switches
+    expect(page.locator(".library-list.pictures")).to_be_visible()
+    switch.get_by_role("button", name="List", exact=True).click()
+    expect(page.locator(".library-list.pictures")).to_have_count(0)

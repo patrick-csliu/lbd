@@ -537,7 +537,8 @@ details.group fieldset > .group-fields { margin-top: -4px; }
 .library-notice .notice-more { margin-top: 2px; }
 .library-notice .notice-more summary { cursor: pointer; color: var(--accent); }
 .library-search { width: 100%; }
-.library-status { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; min-height: 22px; }
+.library-status-row { display: flex; align-items: flex-start; gap: 10px; }
+.library-status { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; min-height: 22px; }
 .library-status .warn { color: var(--danger); }
 .library-list { position: relative; flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius); outline: none; }
 .library-list:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
@@ -770,7 +771,7 @@ details.group fieldset > .group-fields { margin-top: -4px; }
 .path-line .path-folder { flex: 0 1 auto; min-width: 2ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .path-line .path-name { flex: 0 0 auto; max-width: calc(100% - 6ch); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .path-line .icon { flex: none; margin-left: 4px; padding: 0 4px; font-size: 12px; line-height: 18px; }
-.list-view-tools { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+.list-view-tools { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 22px; }
 .list-view-switch { display: inline-flex; }
 .list-view-switch button { padding: 1px 8px; font-size: 12px; border-radius: 0; }
 .list-view-switch button:first-child { border-radius: var(--radius) 0 0 var(--radius); }
