@@ -7,6 +7,8 @@ requirements = "Julia 1.9 or newer. Installs HDF5.jl and JSON3.jl if missing."
 example = "example.jl"
 check = "using LBD; LBD.version()"
 notes = ["Run the install once per Julia environment (project) that should use LBD."]
+# The module's copy of LBD's built-in style (written by scripts/write_builtin_style.py)
+builtin_style = "src/builtin-style.json"
 
 [[version]]
 file = "Project.toml"

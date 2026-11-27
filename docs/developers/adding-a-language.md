@@ -109,6 +109,8 @@ requirements = "..."       # shown on the Language modules page
 example = "example.py"     # example file (must exist)
 check = "python -c ..."    # command users run to check the install
 notes = ["..."]            # extra remarks for users
+builtin_style = "src/builtin-style.json"   # optional: where a module that doesn't draw keeps its copy
+                           # of LBD's built-in style (scripts/write_builtin_style.py writes it)
 ```
 
 ### `[[version]]` and `[format_version]`

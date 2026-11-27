@@ -1,14 +1,15 @@
-"""Write LBD's built-in default style into the MATLAB and Julia modules, or check the copies.
+"""Write LBD's built-in default style into the language modules that keep a copy, or check them.
 
     uv run python scripts/write_builtin_style.py           # write the copies
     uv run python scripts/write_builtin_style.py --check   # exit 1 if a copy differs
 
-MATLAB and Julia don't draw figures, but they save the complete style with the data (`/plot`
+A module that doesn't draw figures still saves the complete style with the data (`/plot`
 `style_base`, spec §1.5): a style file's settings merged over LBD's built-in defaults. The
-defaults are Python's `lbd.plot.style.Style()` (every setting, without `name`); each module
-carries a copy (COPIES), written by this script from the model. The test suite runs `--check`
-(tests/scripts/test_builtin_style.py), so a change to the Style model that isn't copied fails
-the tests: run this script and commit the copies with the change.
+defaults are Python's `lbd.plot.style.Style()`: every setting, without `name`, with the style
+version (`"lbd_style": 4`) first. Each such module names its copy in its `language.toml`
+(`builtin_style`, a path in the module's folder); this script writes them all from the model
+(COPIES). The test suite runs `--check` (tests/scripts/test_builtin_style.py), so a change to the
+Style model that isn't copied fails the tests: run this script and commit the copies with it.
 """
 
 import argparse
@@ -18,10 +19,10 @@ from pathlib import Path
 from typing import List
 
 REPO = Path(__file__).resolve().parents[1]
-COPIES = [
-    REPO / "languages" / "matlab" / "+lbd" / "private" / "builtin-style.json",
-    REPO / "languages" / "julia" / "src" / "builtin-style.json",
-]
+sys.path.insert(0, str(REPO / "scripts"))
+from languages import discover  # noqa: E402
+
+COPIES = [lang.dir / lang.data["builtin_style"] for lang in discover() if lang.data.get("builtin_style")]
 
 
 def builtin_style_text() -> str:

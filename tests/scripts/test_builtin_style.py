@@ -35,3 +35,19 @@ def test_the_copy_is_the_complete_style_without_its_name(script):
     data = json.loads(script.builtin_style_text())
     assert "name" not in data
     assert Style.model_validate(data) == Style()
+
+
+def test_the_copies_are_the_ones_the_manifests_name(script):
+    # no list of languages here: each module that keeps a copy names it (language.toml builtin_style)
+    named = [lang.dir / lang.data["builtin_style"] for lang in script.discover() if "builtin_style" in lang.data]
+    assert named and script.COPIES == named
+    assert all(p.is_file() for p in named)
+
+
+def test_the_copy_is_this_lbds_style_version(script):
+    # MATLAB and Julia write the copy (merged with a style file) as /plot style_base: it must carry
+    # the style version, or LBD reads it as a style of an older LBD (spec §1.5)
+    from lbd.plot.style import STYLE_VERSION
+
+    data = json.loads(script.builtin_style_text())
+    assert next(iter(data)) == "lbd_style" and data["lbd_style"] == STYLE_VERSION == 4
