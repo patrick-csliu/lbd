@@ -465,6 +465,23 @@ export default function CursorPanel({ kind, cursors, onCursors, reading, actions
           Remove cursors
         </button>
       </div>
+      {kindOf(kind).findButtons && <div className="cursor-find" role="group" aria-label="Move cursor 1 to the highest, lowest or farthest value">
+        <span className="small">Move cursor 1 to:</span>
+        <span className="cursor-find-buttons">
+          <button onClick={act((a) => a.find("max"))} title="The highest stored value. Key M">
+            Max
+          </button>
+          <button onClick={act((a) => a.find("min"))} title="The lowest stored value. Key N">
+            Min
+          </button>
+          <button onClick={act((a) => a.find("peak"))} title="Farthest from the median, up or down (a dip or a spike). Key P">
+            Peak
+          </button>
+        </span>
+        <div className="muted small cursor-find-where">
+          {findRange(kind, reading?.type ?? cursors.type, c1, c2).text}. Peak: farthest from the median, a dip or a spike.
+        </div>
+      </div>}
       {!c1 && (
         <p className="muted small">
           {kindOf(kind).axes === "3d" ? "Click a bar to read it." : kindOf(kind).cursorMark === "cell" ? "Click a cell or bar to read it; Shift+click for a second." : "Click the plot for cursor 1, Shift+click for cursor 2."}
@@ -521,23 +538,6 @@ export default function CursorPanel({ kind, cursors, onCursors, reading, actions
         </table>
       )}
       {c1 && others.length > 0 && <OtherPanels others={others} two={!!c2} />}
-      {kindOf(kind).findButtons && <div className="cursor-find" role="group" aria-label="Move cursor 1 to the highest, lowest or farthest value">
-        <span className="small">Move cursor 1 to:</span>
-        <span className="cursor-find-buttons">
-          <button onClick={act((a) => a.find("max"))} title="The highest stored value. Key M">
-            Max
-          </button>
-          <button onClick={act((a) => a.find("min"))} title="The lowest stored value. Key N">
-            Min
-          </button>
-          <button onClick={act((a) => a.find("peak"))} title="Farthest from the median, up or down (a dip or a spike). Key P">
-            Peak
-          </button>
-        </span>
-        <div className="muted small cursor-find-where">
-          {findRange(kind, reading?.type ?? cursors.type, c1, c2).text}. Peak: farthest from the median, a dip or a spike.
-        </div>
-      </div>}
       {kind === "heatmap" && (
         <>
           <div className="row-controls">

@@ -52,6 +52,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   or horizontal lines the band between them, two crosshairs their rectangle; no cursor what is in
   view. On curves as before: cursor 1's trace, between two cursors on x. The line under the
   buttons says where they search, and Peak's median is that of what is searched.
+- **Explore: Max · Min · Peak at the top of the Cursors panel**, right below the cursor type
+  buttons and before the cursors' numbers, with the line saying where they search.
 
 **Mock data** (plan 27)
 
