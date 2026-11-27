@@ -22,8 +22,10 @@ from .units import axis_label as _axis_label
 from .units import prefix_scale
 
 StyleLike = Union[None, str, "os.PathLike[str]", Mapping[str, Any], Style]
-SPEC_KEYS = frozenset(_r.SPEC_KEYS - {"kind", "values"})
-_QUICK_SPEC_KEYS = frozenset({"complex", "x_scale", "y_scale", "annotations"})
+# lp.plot's keywords: the view's keys (lbd.plot.view) but kind and values (its own arguments) and
+# lbd_view (the version a file's view is saved with)
+SPEC_KEYS = frozenset(_r.SPEC_KEYS - {"kind", "values", "lbd_view"})
+_QUICK_SPEC_KEYS = frozenset({"complex", "axes", "calls"})
 
 
 # ---- styles ---------------------------------------------------------------------
@@ -627,11 +629,18 @@ def plot(data, kind: Optional[str] = None, values: Union[None, str, Sequence[str
         viewer does (default); changes made by an older LBD are not read, with a warning.
         `False` uses `style` alone.
     **spec
-        Plot settings: `complex` (`abs`, `db`, `phase`, `phase_deg`, `phase_unwrap`,
-        `phase_deg_unwrap`, `real`, `imag`, and `iq` for scatter), `x`, `y`, `series`, `color`, `index`, `x_scale`, `y_scale`, `title`,
-        `x_label`, `y_label`, `z_label`, and for curves `right` (the values on a right-hand axis;
-        default: those of a second unit), `right_label`, `right_scale`. See the plot settings page
-        of the documentation.
+        Plot settings, as a saved view has them (see the plot settings page of the
+        documentation). LBD's data choices: `complex` (`abs`, `db`, `phase`, `phase_deg`,
+        `phase_unwrap`, `phase_deg_unwrap`, `real`, `imag`, and `iq` for scatter), `x`, `y`,
+        `series`, `select`, `color`, `index`, `all`, and for curves `right` (the values on a
+        right-hand axis; default: those of a second unit). matplotlib's own: `axes` (Axes
+        properties: `{"title": "…", "xlabel": "…", "xscale": "log", "xlim": [6.99e9, 7.01e9]}`),
+        `right_axes`, `mappable` (`clim`, `norm`, `cmap`, `alpha`), `kwargs` (`colorbar`,
+        `view_init`, `set_box_aspect`), `lines` (each curve's look) and `calls` (matplotlib calls,
+        e.g. `[{"method": "axvline", "args": [7e9]}]`). Each plot type's own: `lbd`. Positions
+        are the file's numbers (Hz, also where the axis shows GHz); a label typed is the whole
+        label (no unit added). A group given here goes over the saved view's property by
+        property.
 
     Returns
     -------
@@ -659,6 +668,7 @@ def plot(data, kind: Optional[str] = None, values: Union[None, str, Sequence[str
     >>> fig = lp.plot("sweep.lbd")                                   # the file's saved view
     >>> fig = lp.plot(d, "heatmap", "S21", complex="db", style="thesis")
     >>> fig = lp.plot(d, "curve", "S21", complex="phase_deg", series="power")
+    >>> fig = lp.plot(d, "curve", "S21", axes={"xscale": "log", "xlim": [1e9, 1e10]})
     """
     unknown = set(spec) - SPEC_KEYS
     if unknown:
@@ -682,9 +692,7 @@ def plot(data, kind: Optional[str] = None, values: Union[None, str, Sequence[str
             warnings.simplefilter("ignore", lbd.LBDWarning)
             header = lbd.info(data)
             resolved = _r.resolve_spec(header, full_spec)
-        names = _r.needed_values(header, resolved)
-        names += [n for n in _r.reference_values(header, header.plot) if n not in names]
-        d = lbd.load(data, values=names)
+        d = lbd.load(data, values=_r.needed_values(header, resolved))
     elif isinstance(data, lbd.Dataset):
         d = data
     else:
@@ -702,14 +710,14 @@ def plot(data, kind: Optional[str] = None, values: Union[None, str, Sequence[str
             import matplotlib.pyplot as plt
 
             fig = plt.figure(figsize=s.figsize, layout="constrained")
-            _r.build_figure(d, resolved, s, fig=fig, saved_view=d.plot)
+            _r.build_figure(d, resolved, s, fig=fig)
             _saved_as_drawn(fig, s)
             return fig
         from matplotlib.axes import Axes
 
         if not isinstance(ax, Axes):
             raise TypeError(f"ax must be a matplotlib Axes, not {type(ax).__name__}")
-        _r.build_figure(d, resolved, s, ax=ax, saved_view=d.plot)
+        _r.build_figure(d, resolved, s, ax=ax)
         return ax
 
 
@@ -897,9 +905,8 @@ def restyle(paths: Union[str, os.PathLike, Sequence[Union[str, os.PathLike]]], s
     -------
     list of Path
         The files updated. A file that can't be (being measured, read-only, not an LBD file) is
-        left as it is, with a warning naming it and why; so is a file whose annotation calls
-        (written in the numbers an axis shows) would be somewhere else in the data because the
-        new style shows that axis with another prefix (e.g. a fixed MHz instead of GHz).
+        left as it is, with a warning naming it and why. (A view's calls are in the file's
+        numbers, so another style's unit prefix doesn't move them.)
 
     Examples
     --------
@@ -911,35 +918,11 @@ def restyle(paths: Union[str, os.PathLike, Sequence[Union[str, os.PathLike]]], s
     done: List[Path] = []
     for p in items:
         try:
-            why = restyle_problem(p, new)
-            if why:
-                _warn(f"{Path(p).name}: not restyled: {why}", StyleWarning)
-                continue
             lbd.set_plot(p, style_name=name, style_base=base)
             done.append(Path(p))
         except (lbd.LBDError, OSError) as e:
             _warn(f"{Path(p).name}: not restyled: {e}", StyleWarning)
     return done
-
-
-def restyle_problem(path: Union[str, os.PathLike], style: Style) -> Optional[str]:
-    """Why the file at `path` shouldn't be given the complete style `style` (plan 26, F-1700): its
-    saved view's annotation calls are written in the numbers an axis shows, and with `style` that
-    axis would show another prefix, so they would be somewhere else in the data. None: nothing in
-    the way (no calls, or the same units). Reads the header, and the saved view's values only when
-    it has calls."""
-    import warnings
-
-    header = lbd.info(path)
-    names = _r.reference_values(header, header.plot)
-    if not names:
-        return None
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")              # the file's own notes: said when it is drawn
-        d = lbd.load(path, values=names)
-        old = _style_for(d, None, True)
-        new = _style_for(d, style, True)
-    return _r.calls_moved(d, old, new)
 
 
 def _style_for(d: "lbd.Dataset", style: StyleLike, file_style: bool) -> Style:
@@ -1001,7 +984,8 @@ def quick(x, y=None, kind: Optional[str] = None, *, z=None, color=None,
     style, ax
         As for [`plot`][lbd.plot.plot].
     **spec
-        `complex`, `x_scale`, `y_scale`, `annotations` (see the plot settings page).
+        `complex`, `axes` (matplotlib's Axes properties: `{"xscale": "log"}`) and `calls` (see
+        the plot settings page).
 
     Returns
     -------
@@ -1031,7 +1015,10 @@ def quick(x, y=None, kind: Optional[str] = None, *, z=None, color=None,
     if y is None:
         raise TypeError("quick() needs y (and z for a heat map)")
     kind = kind or ("heatmap" if z is not None else "curve")
-    extra = {"title": title} if title else {}
+    spec = dict(spec)
+    if title:
+        spec["axes"] = {**(spec.get("axes") or {}), "title": title}
+    extra: Dict[str, Any] = {}
     d = lbd.Dataset(title=title or "")
     x = _numeric(x, "x")
 
@@ -1090,9 +1077,14 @@ def quick(x, y=None, kind: Optional[str] = None, *, z=None, color=None,
         plot_spec["color"] = "c"
     if kind == "scatter":
         plot_spec["x"] = "x"
-    if len(names) > 1:
-        plot_spec["y_label"] = y_label
-    return plot(d, kind, names, style=style, ax=ax, file_style=False, **extra, **plot_spec)
+    s = load_style(style)
+    out = plot(d, kind, names, style=s, ax=ax, file_style=False, **extra, **plot_spec)
+    if len(names) > 1 and "ylabel" not in (spec.get("axes") or {}):
+        # several series: the axis is named by y_label (the legend names the series), with the unit shown
+        drawn = out if ax is not None else out.axes[0]
+        p = _r.ticks.prefix_of(drawn.yaxis)
+        drawn.set_ylabel(_axis_label(y_label, p.unit if p is not None else y_unit, s.lbd.labels.unit_format))
+    return out
 
 
 def _numeric(a: Any, what: str) -> np.ndarray:

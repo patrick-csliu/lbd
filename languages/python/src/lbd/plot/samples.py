@@ -26,7 +26,7 @@ def _curves() -> "lbd.Dataset":
     d.add_axis("time", t, unit="s", label="Time")
     signal = np.array([np.exp(-t / (2 + k)) * np.cos(t * (0.6 + 0.15 * k)) * (1 + 0.2 * k) for k in setting])
     d.add_value("signal", signal, axes=("setting", "time"), unit="V", label="Signal")
-    d.plot = {"kind": "curve", "values": ["signal"], "x": "time", "series": "setting", "title": "Curves"}
+    d.plot = {"kind": "curve", "values": ["signal"], "x": "time", "series": "setting", "axes": {"title": "Curves"}}
     return d
 
 
@@ -41,7 +41,7 @@ def _map() -> "lbd.Dataset":
     level = (np.exp(-((xx - 3) ** 2 + (yy - 5) ** 2) / 4) + 0.6 * np.exp(-((xx - 7) ** 2 + (yy - 2.5) ** 2) / 6)
              + 0.05 * np.sin(xx) * np.cos(yy))
     d.add_value("level", level, axes=("y", "x"), unit="V", label="Level")
-    d.plot = {"kind": "heatmap", "values": ["level"], "x": "x", "y": "y", "title": "Heat map"}
+    d.plot = {"kind": "heatmap", "values": ["level"], "x": "x", "y": "y", "axes": {"title": "Heat map"}}
     return d
 
 
@@ -60,7 +60,7 @@ def _scatter() -> "lbd.Dataset":
     py = np.array([cy + s * r * np.sin(angle) for cx, cy, s in centres])
     d.add_value("x_position", px, axes=("group", "point"), unit="mm", label="Position x")
     d.add_value("y_position", py, axes=("group", "point"), unit="mm", label="Position y")
-    d.plot = {"kind": "scatter", "values": ["y_position"], "x": "x_position", "color": "group", "title": "Scatter"}
+    d.plot = {"kind": "scatter", "values": ["y_position"], "x": "x_position", "color": "group", "axes": {"title": "Scatter"}}
     return d
 
 
@@ -72,7 +72,7 @@ def _two_axes() -> "lbd.Dataset":
     d.add_value("signal", 2 + np.sin(0.8 * t), axes="time", unit="V", label="Signal")
     d.add_value("current", (3 + np.cos(0.5 * t)) * 1e-3, axes="time", unit="A", label="Current")
     d.plot = {"kind": "curve", "values": ["signal", "current"], "x": "time", "right": ["current"],
-              "title": "Two axes"}
+              "axes": {"title": "Two axes"}}
     return d
 
 

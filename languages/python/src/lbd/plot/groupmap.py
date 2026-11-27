@@ -25,6 +25,8 @@ from .reduce import cell_edges
 from .units import axis_label
 
 CELLS = ("auto", "rows", "nearest", "smooth")
+# A heat map's own choices (the view's lbd.heatmap): how a group map fills its cells
+OPTIONS = {"cells": (lambda v: v in CELLS, f"cells must be one of {CELLS}")}
 ROWS_FROM = 3               # points per row (the median) from which a group is drawn as rows
 FIGURE_PIXELS = 1200        # the picture of a nearest-point map in a figure, on each side
 
@@ -111,6 +113,9 @@ def resolve(d, out, values, pick, spec, index_in, warn_unused, file_spec) -> Dic
     out["x"], out["y"], out["levels"] = x, y, names
     sliders = names[-3:-2] + [a for a in d.values[name].axes if a != inner]
     out["index"], out["slices"] = rnd._slices(_real_axes(d, names[-3:-2]), sliders, index_in, spec)
+    from .matrix import checked_options
+
+    checked_options(d, out, spec, OPTIONS)
     return out
 
 
@@ -120,7 +125,7 @@ def auto_cells(row: np.ndarray) -> str:
 
 
 def _option(spec: Dict[str, Any]) -> str:
-    cells = (spec.get("options") or {}).get("cells", "auto")
+    cells = rnd.own_choices(spec, "heatmap").get("cells", "auto")
     if cells not in CELLS:
         raise rnd.RenderError(f"cells must be one of {', '.join(CELLS)}, not {cells!r}")
     return cells
@@ -156,8 +161,8 @@ def prepare(d, spec, style, zspan: Optional[Tuple[float, float]] = None) -> Grou
     zf, zunit = rnd._unit_scale(span, unit, q, style.lbd.labels.auto_prefix and q.vmin is None and q.vmax is None)
     if q.scale == "log":
         rnd._check_log(span, f"the colour scale of {rnd._label_of(d, name)}")
-    x_scale = rnd.map_axis_scale(spec["x_scale"], x_raw, "x_scale", xa)
-    y_scale = rnd.map_axis_scale(spec["y_scale"], y_raw, "y_scale", ya)
+    x_scale = rnd.map_axis_scale(rnd.view_scale(spec, "axes", "xscale") or "linear", x_raw, "axes.xscale", xa)
+    y_scale = rnd.map_axis_scale(rnd.view_scale(spec, "axes", "yscale") or "linear", y_raw, "axes.yscale", ya)
     shown = np.ones(z.shape, dtype=bool)                     # a log axis can't place points at or below 0:
     for scale, raw in ((x_scale, x_raw), (y_scale, y_raw)):  # left out (map_axis_scale's note said so)
         if scale == "log":
@@ -334,8 +339,7 @@ def draw(fig, ax, m: GroupMapModel, d, spec, style):
     ax.set_yscale(m.y_scale)
     ax.set_xlim(x0, x1)
     ax.set_ylim(y0, y1)
-    rnd._annotate(ax, d, spec, m.auto_axes)
-    rnd._colorbar(fig, mappable, ax, style, m.z_label)
+    rnd._colorbar(fig, mappable, ax, style, m.z_label, spec=spec)
     return mappable
 
 

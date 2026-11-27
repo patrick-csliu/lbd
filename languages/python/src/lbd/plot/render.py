@@ -4,15 +4,22 @@ LBD Viewer and `lbd.plot` both use these functions, so a figure looks the same w
 made in the viewer or in a Python script. This module is internal: use `lbd.plot.plot` and
 `lbd.plot.quick`.
 
-Plot settings given explicitly are checked strictly: anything invalid raises RenderError, and
-settings that don't apply to the chosen plot type give a RenderWarning. A dataset's *saved*
-view (d.plot) may be older than the data; its invalid parts are ignored with a warning.
+A plot is set by a view (`lbd.plot.view`: LBD's data choices and matplotlib's own groups, `axes`,
+`right_axes`, `mappable`, `kwargs`, `lines`, `calls`, and each plot type's `lbd`). Settings given
+explicitly are checked strictly: anything invalid raises RenderError, and settings that don't
+apply to the chosen plot type give a RenderWarning. A dataset's *saved* view (d.plot) may be
+older than the data; its invalid parts are left out with a warning. A saved view of an older LBD
+(no `"lbd_view": 2`) is not read at all (spec §1.5).
+
+LBD draws the file's numbers (as stored, after the complex mode) and shows the unit prefix in
+the tick labels (`ticks.PrefixFormatter`, plan 28a D1): a limit, a tick or a call's position is
+the file's number (Hz) whatever prefix (GHz) the axis shows. It applies a view in one order,
+never the JSON's key order (`build_figure`, plan 28a §5).
 """
 
 from __future__ import annotations
 
 import contextlib
-import difflib
 import functools
 import io
 import math
@@ -31,36 +38,33 @@ from matplotlib.cm import ScalarMappable
 from matplotlib.figure import Figure
 
 import lbd
-from lbd.io import PLOT_SPEC_KEYS, _warn
+from lbd.io import _warn, is_older_view, older_view_text
 from lbd.io import _flat_view as flat   # drawing sees one axis per dimension (a data point's too)
 
 from . import kinds, ticks
+from . import view as views
 from .style import QuantityStyle, Style
-from .units import AUTO_UNITS, PREFIXES, UnitWarning, axis_label, mathsafe, prefix_scale
+from .units import AUTO_UNITS, UnitWarning, axis_label, mathsafe, prefix_scale
+from .view import RenderError, RenderWarning, call_words, check_calls, check_lines  # noqa: F401 - part of this module's interface
 
 COMPLEX_MODES = ("abs", "db", "phase", "phase_deg", "phase_unwrap", "phase_deg_unwrap", "real", "imag", "iq")
-SCALES = ("linear", "log")
+SCALES = views.SCALES
 FORMATS = {"svg": "image/svg+xml", "pdf": "application/pdf", "png": "image/png", "jpg": "image/jpeg"}
 DISPLAY_RASTER_DPI = 200  # raster layers (heat-map pixels, dense scatter) in the on-screen SVG
 SCATTER_RASTER_ABOVE = 5000  # rasterize scatter plots with more points than this (vector files stay small)
 EXPORT_MOST_SIDE = 20_000          # px: the largest export (check_export_size, plan 23 F-206)
 EXPORT_MOST_PIXELS = 200 * 10**6   # px in all (200 Mpx: about 800 MB while it is made)
-SPEC_KEYS = PLOT_SPEC_KEYS
-# Saved-view settings that mean the same for every plot type: kept when another type is chosen
-# (resolve_spec). Axes, series, colours, slices, axis labels and annotations belong to the plot
-# they were made for.
+# The keys a view may have (lbd.plot.view): the same as a saved view's (lbd.io.PLOT_SPEC_KEYS)
+SPEC_KEYS = views.VIEW_KEYS
 # Keys of a resolved spec that are answers (what the drawing found), not settings: they are left
 # out when a spec comes back. `levels`: a variable sweep's levels drawn as a map; `real_axes`: the
 # axes and values of a variable sweep's curves (16.41), see `for_kind`; `style_grid`: whether the
-# style draws a grid (LBD Viewer: where the Grid tick starts, 16.32).
+# style draws a grid (LBD Viewer: where the Grid tick starts, 16.32); `shown`: each axis' unit and
+# prefix as drawn (shown_axes).
 ANSWER_KEYS = frozenset({"levels", "real_axes", "style_grid", "shown", "drawn_curves", "frame", "along", "legend_box"})
-# `options`: each plot type reads its own and leaves the others alone, so they come back with the
-# type (plan 26, F-1412).
-KIND_FREE_KEYS = frozenset({"values", "complex", "x_scale", "y_scale", "title", "options"})
-# Saved-view settings made for the plot drawn (its horizontal axis): left out with another
-# horizontal axis (plan 26, decision 1 b); the Figure page's PLOT_OWN_KEYS (figureState.ts).
-PLOT_OWN_KEYS = frozenset({"x_label", "y_label", "z_label", "right_label", "annotations", "limits", "ticks", "curves",
-                           "select"})
+# The dict groups of a view: a group given with a call (lp.plot's keywords) goes over the saved
+# view's property by property (`kwargs` and `lbd` one call / plot type deeper)
+DICT_GROUPS = ("axes", "right_axes", "mappable", "kwargs", "lbd")
 
 # rcParams are global in matplotlib, so renders are serialized.
 RENDER_LOCK = threading.RLock()
@@ -100,20 +104,6 @@ class _drawing:
     def __exit__(self, *exc):
         _DRAWING.on = self.before
         return False
-
-
-class RenderError(ValueError):
-    """The requested plot can't be made from this data (e.g. a heat map of a 1-D value, an unknown axis).
-
-    The message says what is wrong and lists the valid choices.
-    """
-
-
-class RenderWarning(lbd.LBDWarning):
-    """A plot was drawn, but a setting was ignored (it doesn't apply to this plot type, or the
-    file's saved view refers to something that no longer exists).
-    """
-
 
 # ---- spec resolution ----------------------------------------------------------
 
@@ -169,7 +159,8 @@ def matrix_entries(d: "lbd.Dataset") -> "lbd.Dataset":
 
 
 # Computed plots are Explore only (plan 20.18): figures (the Figure page, its exports, lp.plot) draw
-# the stored numbers. A spec asking for one is refused; a saved view using one is drawn without it.
+# the stored numbers. A spec asking for one (a plot type's own choice in `lbd`) is refused; a saved
+# view using one is drawn without it.
 FIGURE_REFUSED_OPTIONS = {
     "stat": "a statistic over All (Bar shows)", "errors": "error bars of a statistic",
     "row_sums": "row sums", "sides": "histograms beside the plot",
@@ -178,44 +169,72 @@ COMPUTED_PLOTS_HINT = ("compute it yourself (e.g. numpy.histogram, numpy.mean, n
                        "or with matplotlib on lp.subplots() (e.g. ax.stairs for a histogram); Explore shows it")
 
 
+def own_choices(spec: Dict[str, Any], kind: Optional[str] = None) -> Dict[str, Any]:
+    """A view's `lbd`: every plot type's own choices, or with `kind` that type's (`{}`: none)."""
+    own = spec.get("lbd") if isinstance(spec, dict) else None
+    own = own if isinstance(own, dict) else {}
+    if kind is None:
+        return own
+    mine = own.get(kind)
+    return mine if isinstance(mine, dict) else {}
+
+
+def _computed_in(spec: Dict[str, Any]) -> List[Tuple[str, str]]:
+    """(plot type, choice) for each computed plot (FIGURE_REFUSED_OPTIONS) the view's `lbd` asks for."""
+    return [(kind, k) for kind, own in own_choices(spec).items() if isinstance(own, dict)
+            for k in own if k in FIGURE_REFUSED_OPTIONS]
+
+
+def _without_computed(own: Dict[str, Any], drop: List[Tuple[str, str]]) -> Dict[str, Any]:
+    return {kind: ({k: v for k, v in o.items() if (kind, k) not in drop} if isinstance(o, dict) else o)
+            for kind, o in own.items()}
+
+
+def _named(found: List[Tuple[str, str]]) -> str:
+    return ", ".join(dict.fromkeys(FIGURE_REFUSED_OPTIONS[k] for _, k in found))
+
+
 def figure_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], saved_view: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """The spec for a figure (the Figure page, its exports, lp.plot): computed plots refused.
     Asked for in `spec`: a RenderError saying what to do. From the file's saved view: drawn
-    without it, with a RenderWarning (the saved view keeps it, for Explore).
+    without it, with a RenderWarning (the saved view keeps it, for Explore). A saved view of an
+    older LBD: a RenderWarning saying it isn't read.
 
     `saved_view`: `spec` is the whole plot setting as the Figure page shows it, and this is the
     file's saved view: a refused setting it has with the same value came from the file (a note),
     not from the page (an error)."""
     spec = dict(spec or {})
+    if getattr(d, "plot_older", False):
+        _warn(older_view_text(d._plot_older, d.path.name if getattr(d, "path", None) else "this dataset"),
+              RenderWarning)
     saved = d.plot if isinstance(d.plot, dict) else {}
     if saved_view is not None:
         saved = saved_view
         if spec.get("kind") == "histogram" and saved.get("kind") == "histogram":
             del spec["kind"]                               # the saved one: the note below
-        so, ss = spec.get("options"), saved.get("options")
-        if isinstance(so, dict) and isinstance(ss, dict):
-            from_file = [k for k in so if k in FIGURE_REFUSED_OPTIONS and ss.get(k) == so[k]]
-            if from_file:
-                _warn(f"{_where(d)}the saved view uses {', '.join(FIGURE_REFUSED_OPTIONS[k] for k in from_file)}, which "
-                      "figures don't draw (Explore does); drawn without", RenderWarning)
-                spec["options"] = {k: v for k, v in so.items() if k not in from_file}
+        from_file = [(kind, k) for kind, k in _computed_in(spec)
+                     if own_choices(saved, kind).get(k, object()) == own_choices(spec, kind)[k]]
+        if from_file:
+            _warn(f"{_where(d)}the saved view uses {_named(from_file)}, which figures don't draw (Explore does); "
+                  "drawn without", RenderWarning)
+            spec["lbd"] = _without_computed(own_choices(spec), from_file)
     if spec.get("kind") == "histogram":
         raise RenderError(f"histograms aren't drawn in figures (they count the values): {COMPUTED_PLOTS_HINT}")
-    asked = [k for k in (spec.get("options") or {}) if k in FIGURE_REFUSED_OPTIONS]
+    asked = _computed_in(spec)
     if asked:
-        what = ", ".join(FIGURE_REFUSED_OPTIONS[k] for k in asked)
-        raise RenderError(f"{what} {'is' if len(asked) == 1 else 'are'} computed, and figures draw the stored numbers: "
+        many = len({k for _, k in asked}) > 1
+        raise RenderError(f"{_named(asked)} {'are' if many else 'is'} computed, and figures draw the stored numbers: "
                           f"{COMPUTED_PLOTS_HINT}")
     if "kind" not in spec and saved.get("kind") == "histogram":
         _warn(f"{_where(d)}the saved view is a histogram, which figures don't draw (Explore does); "
               "the automatic plot type is shown", RenderWarning)
         spec["kind"] = "auto"
-    if "options" not in spec and isinstance(saved.get("options"), dict):
-        left = [k for k in saved["options"] if k in FIGURE_REFUSED_OPTIONS]
+    if "lbd" not in spec:
+        left = _computed_in(saved)
         if left:
-            _warn(f"{_where(d)}the saved view uses {', '.join(FIGURE_REFUSED_OPTIONS[k] for k in left)}, which figures "
-                  "don't draw (Explore does); drawn without", RenderWarning)
-            spec["options"] = {k: v for k, v in saved["options"].items() if k not in FIGURE_REFUSED_OPTIONS}
+            _warn(f"{_where(d)}the saved view uses {_named(left)}, which figures don't draw (Explore does); "
+                  "drawn without", RenderWarning)
+            spec["lbd"] = _without_computed(own_choices(saved), left)
     return spec
 
 
@@ -238,19 +257,118 @@ def _saved_x(d: "lbd.Dataset") -> Optional[str]:
             return None
 
 
+def _saved_view(d: "lbd.Dataset") -> Dict[str, Any]:
+    """The dataset's saved view as resolve_spec reads it: {} for none (an older LBD's isn't read)."""
+    saved = d.plot if isinstance(getattr(d, "plot", None), dict) else {}
+    return {k: v for k, v in saved.items() if k != "lbd_view"}
+
+
+def _leave_out(d, file_spec: Dict[str, Any], spec: Dict[str, Any], other_x: bool, complex_mode: str) -> Dict[str, Any]:
+    """The saved view less what was made for another plot (the leave-out rule, view_paths.json;
+    another plot type: resolve_spec): with another horizontal axis without its plot-own paths;
+    with another complex mode without the paths made for one (a note: a saved setting is not
+    used)."""
+    if other_x:
+        file_spec = views.without(file_spec, lambda p: views.path_class(p) == "plot_own")
+    saved_mode = file_spec.get("complex") or "abs"
+    if saved_mode != complex_mode:
+        given = set(views.paths({k: v for k, v in spec.items() if not _empty(v)}))
+        dropped = [p for p in views.paths(file_spec) if views.made_for_one_complex_mode(p) and p not in given]
+        if dropped:
+            _warn(f"{_where(d)}saved view: {', '.join(dropped)} {'was' if len(dropped) == 1 else 'were'} made for "
+                  f"complex={saved_mode}; not used", RenderWarning)
+            file_spec = views.without(file_spec, lambda p: p in dropped)
+    return file_spec
+
+
+def _checked_group(d, key: str, spec: Dict[str, Any], file_spec: Dict[str, Any], quiet: bool) -> Any:
+    """A group of the view (`axes`, `lines` …): the saved one with the given one over it (dicts
+    property by property, `kwargs` and `lbd` one call or plot type deeper; lists whole). Given
+    wrong: a RenderError. Saved wrong: that part left out with a note (none when the saved view was
+    made for another plot, `quiet`)."""
+    check: Callable[[Any], Any] = {
+        "axes": views.check_axes, "right_axes": lambda v: views.check_axes(v, "right_axes"),
+        "mappable": views.check_mappable, "kwargs": views.check_kwargs, "lines": views.check_lines,
+        "calls": views.check_calls, "lbd": lambda v: views.check_own(v, list(kinds.KINDS)),
+    }[key]
+    given = spec.get(key)
+    if given is not None:
+        given = check(given)
+    saved = file_spec.get(key)
+    if saved is not None:
+        saved = _saved_part(d, key, saved, check, quiet)
+    if given is None:
+        return saved
+    if saved is None or not isinstance(given, dict):
+        return given
+    if key in ("kwargs", "lbd"):
+        return {k: {**saved.get(k, {}), **given.get(k, {})} for k in {**saved, **given}}
+    return {**saved, **given}
+
+
+def _saved_part(d, key: str, saved: Any, check: Callable[[Any], Any], quiet: bool) -> Any:
+    """The parts of a saved group that pass its check: each property (or list item) on its own."""
+    try:
+        return check(saved)
+    except RenderError as e:
+        whole_why = e
+    if isinstance(saved, list):
+        kept, parts = [], list(enumerate(saved))
+    elif isinstance(saved, dict):
+        kept, parts = {}, list(saved.items())
+    else:
+        parts = []
+    for k, item in parts:
+        try:
+            if isinstance(saved, list):
+                kept.append(check([item])[0])
+            else:
+                kept.update(check({**kept, k: item}))
+        except RenderError as e:
+            if not quiet:
+                part = f"{key}[{k}]" if isinstance(saved, list) else f"{key}.{k}"
+                why = str(e).split(": ", 1)[-1] if str(e).startswith(part) else str(e)
+                _warn(f"{_where(d)}saved view: {part}: {why}; left out", RenderWarning)
+    if not parts:
+        if not quiet:
+            _warn(f"{_where(d)}saved view: {whole_why}; left out", RenderWarning)
+        return None
+    return kept or None
+
+
+def _typed_texts(spec: Dict[str, Any]) -> List[Tuple[str, str]]:
+    """(path, text) of each text typed in a view's groups: the title, labels, tick labels."""
+    out = []
+    for group in ("axes", "right_axes"):
+        props = spec.get(group) or {}
+        for k in ("title", "xlabel", "ylabel"):
+            if isinstance(props.get(k), str):
+                out.append((f"{group}.{k}", props[k]))
+        for k in ("xticklabels", "yticklabels"):
+            for i, t in enumerate(props.get(k) or []):
+                out.append((f"{group}.{k}[{i}]", t))
+    label = ((spec.get("kwargs") or {}).get("colorbar") or {}).get("label")
+    if isinstance(label, str):
+        out.append(("kwargs.colorbar.label", label))
+    return out
+
+
 def resolve_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], warn_unused: bool = True) -> Dict[str, Any]:
-    """Fill in defaults and check a plot spec against a dataset. `d` may be header-only.
+    """Fill in defaults and check a plot spec (a view, lbd.plot.view) against a dataset. `d` may be
+    header-only.
 
-    Keys in `spec` win over the dataset's saved view (d.plot). Invalid explicit settings raise
-    RenderError; invalid saved settings are ignored with a RenderWarning. With `warn_unused`,
-    explicit settings that the chosen plot type doesn't use give a RenderWarning.
+    Keys in `spec` win over the dataset's saved view (d.plot); a group goes over the saved one
+    property by property. Invalid explicit settings raise RenderError; invalid saved settings are
+    left out with a RenderWarning. With `warn_unused`, explicit settings that the chosen plot type
+    doesn't use give a RenderWarning.
 
-    When `spec` asks for another plot kind than the saved view's, only the settings that mean the
-    same for every kind are taken from the saved view (KIND_FREE_KEYS: the values, complex mode,
-    scales, title); its axes, series, colours, slices, axis labels and annotations belong to that
-    plot and are not used. When `spec` asks for another kind or other values, a saved setting
-    that doesn't fit is left out quietly: the saved view isn't wrong, it was made for another
-    plot.
+    When `spec` asks for another plot kind than the saved view's, only the saved settings that
+    mean the same for every kind are taken (the leave-out rule, `view_paths.json`: the values,
+    complex mode, scales, title, looks, each type's own choices); its axes, series, positions,
+    texts, lines and calls belong to that plot and are not used. With another horizontal axis its
+    plot-own settings are left out; with another complex mode the ones made for that mode. A
+    saved setting that doesn't fit the kind or values chosen now is left out quietly: the saved
+    view isn't wrong, it was made for another plot.
 
     Axes with a single point are fixed parameters (a setting that wasn't swept): they don't count
     as dimensions for the automatic kind or a heat map, and are not chosen as the horizontal
@@ -265,20 +383,22 @@ def resolve_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], warn_unused: 
     unknown = sorted(str(k) for k in spec if k not in SPEC_KEYS)
     if unknown:
         raise RenderError(f"unknown plot setting(s) {unknown}; allowed: {sorted(SPEC_KEYS)}")
-    if (spec.get("kind") or (getattr(d, "plot", None) or {}).get("kind")) == "scatter":
+    if "lbd_view" in spec and is_older_view(spec):
+        raise RenderError(f"lbd_view {spec['lbd_view']!r}: a view of an older LBD isn't read; leave lbd_view out and "
+                          "give the settings of the plot settings page")
+    spec = {k: v for k, v in spec.items() if k != "lbd_view"}
+    if (spec.get("kind") or _saved_view(d).get("kind")) == "scatter":
         d = for_kind(d, "scatter")     # a vector's elements may be named: bloch.x (19.16)
-    file_spec = d.plot if isinstance(d.plot, dict) else {}
+    file_spec = _saved_view(d)
     saved_kind = file_spec.get("kind")
     other_kind = (spec.get("kind") not in (None, "") and saved_kind not in (None, "", "auto")
                   and spec.get("kind") != saved_kind)
     if other_kind:
-        file_spec = {k: v for k, v in file_spec.items() if k in KIND_FREE_KEYS}
+        file_spec = views.without(file_spec, lambda p: views.path_class(p) != "kind_free")
     # Another horizontal axis is another plot too (plan 26, decision 1 b; the Figure page has the
     # same rule): what the saved view made for its axis is left out. Other values are the same plot.
     other_x = (not other_kind and spec.get("x") not in (None, "") and bool(file_spec)
                and spec["x"] != (file_spec.get("x") or _saved_x(d)))
-    if other_x:
-        file_spec = {k: v for k, v in file_spec.items() if k not in PLOT_OWN_KEYS}
     # The saved view was made for its own kind and values: a saved setting that doesn't fit the
     # kind or values chosen now is left out quietly (it isn't an error of the view). Values are
     # compared as a set: the same values in another order are the saved ones.
@@ -384,59 +504,15 @@ def resolve_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], warn_unused: 
 
     out: Dict[str, Any] = {"kind": kind, "values": values, "complex": complex_mode}
 
-    def check_scale(v: Any) -> str:
-        if v not in SCALES:
-            raise RenderError(f"scale must be 'linear' or 'log', not {v!r}")
-        return v
-
-    for key in ("x_scale", "y_scale"):
-        out[key] = pick(key, check_scale, "linear")
-    right_scale = pick("right_scale", check_scale, None)          # curves: the right-hand axis (20.1)
-    if right_scale:
-        out["right_scale"] = right_scale
-    # limits and ticks (plan 20a §12): in the plotted base unit (after the complex mode, before the
-    # unit prefix), so they mean the same whatever prefix or style draws them
-    curves = pick("curves", check_curves, None)
-    if curves:
-        out["curves"] = curves
-    for key, check in (("limits", check_limits), ("ticks", check_ticks)):
-        val = pick(key, check, None)
-        if val:
-            same_complex = explicit(key) or (file_spec.get("complex") or "abs") == complex_mode
-            if not same_complex:
-                # made for another way of showing the complex numbers (dB, phase …): their vertical and
-                # colour positions mean something else now
-                dropped = [a for a in ("y", "right", "color") if a in val]
-                if dropped:
-                    _warn(f"{_where(d)}saved view: {key} for {', '.join(dropped)} were made for complex={file_spec.get('complex') or 'abs'}; "
-                          "not used", RenderWarning)
-                val = {a: v for a, v in val.items() if a not in dropped}
-            if val:
-                out[key] = val
-    if explicit("annotations"):
-        annotations = check_annotations(spec["annotations"])
-    elif isinstance(file_spec.get("annotations"), list):
-        annotations = check_annotations(file_spec["annotations"], saved=True, where_from=_where(d))
-    else:
-        annotations = pick("annotations", check_annotations, [])
-    if annotations:
-        out["annotations"] = annotations
-    for key in ("title", "x_label", "y_label", "z_label", "right_label"):
-        val = spec[key] if key in spec else file_spec.get(key)
-        if val is None or val == "":
-            continue
-        if not isinstance(val, str):
-            if key in spec:
-                raise RenderError(f"{key} must be text, not {type(val).__name__}")
-            _warn(f"{_where(d)}saved view: {key} is not text; ignored", RenderWarning)
-            continue
-        if key in spec:                                  # typed: say which (a saved one: see _plain_bad_math)
-            _refuse_bad_math(val, key)
-        out[key] = val
-    if explicit("annotations"):
-        for k, a in enumerate(annotations):
-            if "mark" in a and isinstance(a.get("text"), str):
-                _refuse_bad_math(a["text"], f"annotations[{k}].text")
+    # matplotlib's groups and the plot types' own choices: the saved view's less what was made for
+    # another plot (the leave-out rule, by paths), the given ones over them
+    file_spec = _leave_out(d, file_spec, spec, other_x, complex_mode)
+    for key in views.GROUPS:
+        group = _checked_group(d, key, spec, file_spec, quiet)
+        if group:
+            out[key] = group
+    for path, text in _typed_texts({k: spec[k] for k in ("axes", "right_axes", "kwargs") if k in spec}):
+        _refuse_bad_math(text, path)                    # typed: say which (a saved one: see _plain_bad_math)
 
     def check_index(v: Any) -> Dict[str, int]:
         if not isinstance(v, dict):
@@ -456,22 +532,13 @@ def resolve_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], warn_unused: 
             raise RenderError(f"all: '{first.name}' has no axis {', '.join(map(repr, wrong))}; its axes: {list(first.axes)}")
         return list(v)
 
-    def check_options(v: Any) -> Dict[str, Any]:
-        if not isinstance(v, dict):
-            raise RenderError(f"options must be a dict of a plot type's own choices, not {type(v).__name__}")
-        return dict(v)
-
     whole = pick("all", check_all, [])
     if whole:
         out["all"] = whole
-    options = pick("options", check_options, {})
-    if options:
-        out["options"] = options
 
     if warn_unused:
         unused = sorted(k for k in spec if explicit(k) and not _empty(spec[k])           # [] / {}: nothing set (F-210)
-                        and k not in {"kind", "values", "complex", "title", "all", "options", "limits", "ticks"}
-                        and k not in kinds.KINDS[kind].applies)
+                        and k not in views.EVERY_KIND and k not in kinds.KINDS[kind].applies)
         if unused:
             _warn(f"{unused} {'is' if len(unused) == 1 else 'are'} not used by a {kind} plot; ignored", RenderWarning)
 
@@ -587,10 +654,10 @@ def _resolve_curve_or_map(d, out, values, pick, spec, index_in, warn_unused, fil
     variable = [a for a in all_axes if getattr(d.axes[a], "group", None) is not None]
     if getattr(d, "_curve_view", False):
         out["real_axes"] = real_axes(d, out["values"])
-    if kind == "curve":
-        from .matrix import checked_options
+    from .groupmap import OPTIONS as MAP_OPTIONS
+    from .matrix import checked_options
 
-        checked_options(d, out, spec, CURVE_OPTIONS)
+    checked_options(d, out, spec, {} if kind == "curve" else MAP_OPTIONS)      # lbd.curve / lbd.heatmap
     if variable:
         _warn(f"{_where(d)}{', '.join(variable)} {'is' if len(variable) == 1 else 'are'} part of a variable sweep "
               "(its values differ from point to point) of more than two levels: drawn against the point number",
@@ -705,188 +772,13 @@ def real_axes(d, values: List[str]) -> Dict[str, Any]:
     }
 
 
-# ---- annotations ------------------------------------------------------------------
-
-# Axes methods that would wreck the plot instead of drawing on it (get_* only read, so they are
-# refused as well: they would do nothing).
-BLOCKED_METHODS = frozenset({"clear", "cla", "remove", "draw", "draw_artist", "redraw_in_frame"})
-_ANNOTATION_KEYS = {"method", "patch", "args", "kwargs", "on"}
-
-# Marks placed on the Figure page by clicking (plan 20a §11.4): LBD's own items, their positions in the
-# plotted base unit (converted when drawn, so they stay on the same data whatever prefix is shown);
-# raw calls (method / patch) keep the units shown on the axes. Look keys: matplotlib's words.
-MARKS: Dict[str, Tuple[Tuple[str, ...], Tuple[str, ...]]] = {   # mark: (needed keys, optional keys)
-    "vline": (("x",), ("color", "linestyle", "linewidth", "label")),
-    "hline": (("y",), ("color", "linestyle", "linewidth", "label")),
-    "span": ((), ("x", "y", "color", "alpha", "label")),        # x: [from, to] or y: [from, to]
-    "text": (("x", "y", "text"), ("color", "fontsize")),
-    "arrow": (("x", "y", "text", "text_x", "text_y"), ("color", "fontsize")),
-    "letter": (("text",), ("fontsize",)),                      # a panel letter, top left inside the plot
-}
-
-# Where a call goes (plan 20a §12): matplotlib's objects of the plot. `axes` is the default.
-TARGETS = ("axes", "xaxis", "yaxis", "right_axes", "colorbar", "legend")
-# Each LBD setting that does a method's job: the method is refused on its target, naming the setting,
-# so a setting has one home (20a §4.2, §11.9, §12). Generated lists below; add here with a new field.
-FIELD_METHODS: Dict[str, Tuple[str, List[str]]] = {
-    "title": ("axes", ["set_title"]),
-    "x_label": ("axes", ["set_xlabel"]),
-    "y_label": ("axes", ["set_ylabel"]),
-    "x_scale": ("axes", ["set_xscale"]),
-    "y_scale": ("axes", ["set_yscale"]),
-    "the style's legend (figure.axes.legend)": ("axes", ["legend"]),
-    "the style's legend position (figure.axes.legend.anchor, location)": ("legend", ["set_bbox_to_anchor", "set_loc"]),
-    "right (the right-hand axis)": ("axes", ["twinx", "twiny", "secondary_xaxis", "secondary_yaxis"]),
-    "limits": ("axes", ["set_xlim", "set_ylim", "set_xbound", "set_ybound"]),
-    "ticks": ("axes", ["set_xticks", "set_yticks", "set_xticklabels", "set_yticklabels"]),
-}
-# Methods that would break the plot or its file rather than draw on it, per target.
-TARGET_BLOCKED: Dict[str, frozenset] = {
-    "axes": BLOCKED_METHODS,
-    "xaxis": frozenset({"remove", "clear", "set_visible", "set_units", "set_converter", "set_label_text"}),
-    "yaxis": frozenset({"remove", "clear", "set_visible", "set_units", "set_converter", "set_label_text"}),
-    "right_axes": BLOCKED_METHODS,
-    "colorbar": frozenset({"remove", "update_normal", "set_label"}),
-    "legend": frozenset({"remove", "set_visible"}),
-}
+# ---- the view's groups on the drawn plot (plan 28a §5, steps 3 to 5) ----------------------------
 
 
-def _refused(target: str, name: str) -> Optional[str]:
-    """Why method `name` can't be called on `target`, or None."""
-    if name in TARGET_BLOCKED.get(target, frozenset()) or name.startswith("get_"):
-        return f"'{name}' can't be used in annotations (it doesn't draw anything or would remove the plot)"
-    for field, (t, methods) in FIELD_METHODS.items():
-        if t == target and name in methods:
-            return f"'{name}' does what the plot setting {field} does: use that instead"
-    return None
-
-
-def _target_class(target: str):
-    """The matplotlib class of a target, for checking a method exists before drawing."""
-    from matplotlib.axes import Axes
-    from matplotlib.axis import XAxis, YAxis
-    from matplotlib.colorbar import Colorbar
-    from matplotlib.legend import Legend
-
-    return {"axes": Axes, "right_axes": Axes, "xaxis": XAxis, "yaxis": YAxis, "colorbar": Colorbar,
-            "legend": Legend}[target]
-
-
-def _axes_methods() -> List[str]:
-    from matplotlib.axes import Axes
-
-    return sorted(n for n in dir(Axes) if not n.startswith("_") and n not in BLOCKED_METHODS
-                  and not n.startswith("get_") and callable(getattr(Axes, n, None)))
-
-
-def _patch_classes() -> List[str]:
-    import matplotlib.patches as mpatches
-
-    return sorted(n for n, c in vars(mpatches).items()
-                  if isinstance(c, type) and issubclass(c, mpatches.Patch) and not n.startswith("_"))
-
-
-def call_words() -> Dict[str, Any]:
-    """The names an editor suggests in `annotations` (plan 20a §7.4): the targets (`on`), each
-    target's methods that may be called, the patch classes and LBD's marks."""
-    methods = {}
-    for t in TARGETS:
-        names = _axes_methods() if t in ("axes", "right_axes") else sorted(
-            n for n in dir(_target_class(t)) if not n.startswith("_") and callable(getattr(_target_class(t), n, None)))
-        methods[t] = [n for n in names if _refused(t, n) is None]
-    return {"targets": list(TARGETS), "methods": methods, "patches": _patch_classes(), "marks": list(MARKS)}
-
-
-def _suggest(name: str, choices: List[str]) -> str:
-    close = difflib.get_close_matches(name, choices, n=3)
-    return f"; did you mean {', '.join(close)}?" if close else ""
-
-
-def check_annotations(v: Any, saved: bool = False, where_from: str = "") -> List[Dict[str, Any]]:
-    """Check the `annotations` setting: a list of {"method" or "patch", "args", "kwargs", "on"?}.
-
-    `on`: the object the method is called on (TARGETS; `axes` by default). Checks that matplotlib
-    has the method (or the patch class) and that no plot setting does its job (FIELD_METHODS);
-    the arguments are matplotlib's business and are checked when drawing. `saved`: from a file's
-    saved view: an item that can't be used is left out with a warning (the others are drawn);
-    typed: an error, whose `problems` name the item.
-    """
-    if not isinstance(v, list):
-        raise RenderError(f"annotations must be a list, not {type(v).__name__}")
-    if saved:
-        out = []
-        for i, item in enumerate(v):
-            try:
-                out += check_annotations([item])
-            except RenderError as e:
-                _warn(f"{where_from}saved view: annotations[{i}]: {str(e).split(': ', 1)[-1]}; left out", RenderWarning)
-        return out
-    out = []
-    for i, item in enumerate(v):
-        where = f"annotations[{i}]"
-        try:
-            out.append(_check_annotation(item, where))
-        except RenderError as e:
-            e.problems = [{"path": where, "message": str(e)}]
-            raise
-    return out
-
-
-LIMIT_AXES = ("x", "y", "right", "color")
-
-# A curve's look (plan 20a §12): matplotlib's Line2D properties, by their own names. These would
-# replace the data, break the figure or its file, or can't come from a JSON file:
-CURVE_REFUSED = frozenset({"data", "xdata", "ydata", "transform", "figure", "axes", "clip_box", "clip_on",
-                           "clip_path", "path_effects", "agg_filter", "sketch_params", "picker", "pickradius",
-                           "gid", "url", "animated", "mouseover", "in_layout", "rasterized", "snap", "visible",
-                           "drawstyle", "ds", "markevery", "dash_joinstyle", "solid_joinstyle", "dashes"})
-
-
-@functools.lru_cache(maxsize=1)
-def curve_properties() -> frozenset:
-    """Line2D's setter names (generated from matplotlib, no copy kept), less CURVE_REFUSED."""
-    from matplotlib.artist import ArtistInspector
-    from matplotlib.lines import Line2D
-
-    return frozenset(ArtistInspector(Line2D).get_setters()) - CURVE_REFUSED
-
-
-def check_curves(v: Any) -> List[Dict[str, Any]]:
-    """`curves`: [{"value": name, "index"?: position on the series axis, <Line2D property>: …}].
-    Aliases (c, lw, ls …) are written in full (one spelling)."""
-    from matplotlib import cbook
-    from matplotlib.lines import Line2D
-
-    if not isinstance(v, list):
-        raise RenderError(f"curves must be a list of records like {{\"value\": \"v\", \"color\": \"red\"}}, not {type(v).__name__}")
-    out = []
-    for i, rec in enumerate(v):
-        where = f"curves[{i}]"
-        if not isinstance(rec, dict) or not isinstance(rec.get("value"), str):
-            raise RenderError(f"{where} must be a record with the value it is for: {{\"value\": \"v\", …}}")
-        index = rec.get("index")
-        if index is not None and (not isinstance(index, int) or isinstance(index, bool) or index < 0):
-            raise RenderError(f"{where}: index is the curve's position on the series axis: 0, 1, 2 …")
-        props = {k: val for k, val in rec.items() if k not in ("value", "index")}
-        try:
-            props = cbook.normalize_kwargs(props, Line2D)
-        except TypeError as e:                                # an alias and its full name both given
-            raise RenderError(f"{where}: {e}") from None
-        allowed = curve_properties()
-        for k in props:
-            if k in CURVE_REFUSED:
-                raise RenderError(f"{where}: '{k}' can't be set for a curve (it would replace the data, break the figure "
-                                  "or its file, or needs a Python object)")
-            if k not in allowed:
-                raise RenderError(f"{where}: a curve has no property '{k}'{_suggest(k, sorted(allowed))}")
-        out.append({"value": rec["value"], **({"index": index} if index is not None else {}), **props})
-    return out
-
-
-def _apply_curves(ax, model, drawn_lines, spec: Dict[str, Any]) -> None:
-    """Each `curves` record on the curve it names (value, and position on the series axis);
+def _apply_lines(ax, model, drawn_lines, spec: Dict[str, Any]) -> None:
+    """Each `lines` record on the curve it names (value, and position on the series axis);
     a record that matches no curve: not applied, a warning."""
-    records = spec.get("curves") or []
+    records = spec.get("lines") or []
     ids = getattr(model, "ids", None)
     if not records or not ids:
         return
@@ -899,14 +791,14 @@ def _apply_curves(ax, model, drawn_lines, spec: Dict[str, Any]) -> None:
         if not hits:
             if rec.get("index") in not_chosen:
                 continue                                 # a curve not chosen (`select`): its look waits for it
-            _warn(f"curves[{i}] ({rec['value']}{'' if rec.get('index') is None else ' at ' + str(rec['index'])}) "
+            _warn(f"lines[{i}] ({rec['value']}{'' if rec.get('index') is None else ' at ' + str(rec['index'])}) "
                   "matches no curve of this plot; not applied", RenderWarning)
             continue
         for line in hits:
             try:
                 line.set(**props)
             except (ValueError, TypeError, AttributeError) as e:
-                raise RenderError(f"curves[{i}]: {e}") from None
+                raise RenderError(f"lines[{i}]: {e}") from None
             if "color" in props:
                 coloured.add(line)
     if coloured and getattr(model, "colors", None) is None:
@@ -931,146 +823,89 @@ def _free_cycle_colours(lines, coloured) -> None:
         taken.add(own)
 
 
-def check_limits(v: Any) -> Dict[str, List[Optional[float]]]:
-    """`limits`: {axis: [from, to]} for x, y, right, color, in the plotted base unit; null: automatic."""
-    if not isinstance(v, dict):
-        raise RenderError(f"limits must be an object like {{\"x\": [0, 1]}}, not {type(v).__name__}")
-    out = {}
-    for axis, lim in v.items():
-        if axis not in LIMIT_AXES:
-            raise RenderError(f"limits: {axis!r} is not one of {', '.join(LIMIT_AXES)}")
-        if not (isinstance(lim, (list, tuple)) and len(lim) == 2
-                and all(x is None or (isinstance(x, (int, float)) and not isinstance(x, bool) and np.isfinite(x)) for x in lim)):
-            raise RenderError(f"limits.{axis} must be [from, to]: numbers or null (automatic), not {lim!r}")
-        if lim[0] is not None and lim[1] is not None and lim[0] == lim[1]:
-            raise RenderError(f"limits.{axis}: from and to are the same ({lim[0]})")
-        out[axis] = [None if x is None else float(x) for x in lim]
-    return out
+def _apply_axes(ax, props: Dict[str, Any], where: str) -> None:
+    """Step 3 of the order for one Axes (`axes` or `right_axes`, `where`): aspect with adjustable;
+    ticks with their labels together; limits; the title and the labels; every other property. The
+    scales are not set again: they were set when the artists were made (setting a scale puts
+    matplotlib's own formatter back, without the unit prefix). Typed ticks may widen the range
+    when no limits are set; limits, applied after them, win (D5)."""
+    props = {k: v for k, v in props.items() if k not in ("xscale", "yscale")}
+    if "aspect" in props or "adjustable" in props:
+        ax.set_aspect(props.pop("aspect", ax.get_aspect()), adjustable=props.pop("adjustable", None))
+    for axis in ("x", "y"):
+        at, labels = props.pop(f"{axis}ticks", None), props.pop(f"{axis}ticklabels", None)
+        if at is not None:
+            target = ax.xaxis if axis == "x" else ax.yaxis
+            target.set_ticks(at, labels=[mathsafe(t) for t in labels] if labels is not None else None)
+            _set_minor_between(target, list(at))
+    for axis in ("x", "y"):
+        lim = props.pop(f"{axis}lim", None)
+        if lim is not None:
+            _set_limits(ax, axis, list(lim), f"{where}.{axis}lim")
+            _ticks_outside(ax, axis, where)
+    title = props.pop("title", None)
+    if title:
+        room = getattr(ax, "_lbd_title_room_pt", 0.0)     # captions above the plot (a matrix's Re / Im)
+        ax.set_title(mathsafe(title), **({"pad": matplotlib.rcParams["axes.titlepad"] + room} if room else {}))
+    for axis in ("x", "y"):
+        text = props.pop(f"{axis}label", None)
+        if text is not None:                             # typed: matplotlib's whole label, nothing added (D2)
+            target = ax.xaxis if axis == "x" else ax.yaxis
+            target.set_label_text(mathsafe(text))
+            p = ticks.prefix_of(target)
+            if p is not None:
+                ticks.mark_prefix(target, p.factor, p.unit, None)
+    if props:
+        try:
+            ax.set(**props)
+        except (ValueError, TypeError, AttributeError) as e:
+            raise RenderError(f"{where}: {e}") from None
 
 
-def check_ticks(v: Any) -> Dict[str, Dict[str, Any]]:
-    """`ticks`: {axis: [positions]} or {axis: {"at": [positions], "labels": [texts]}}, in the
-    plotted base unit."""
-    if not isinstance(v, dict):
-        raise RenderError(f"ticks must be an object like {{\"y\": [0, 0.5, 1]}}, not {type(v).__name__}")
-    out = {}
-    for axis, t in v.items():
-        if axis not in LIMIT_AXES:
-            raise RenderError(f"ticks: {axis!r} is not one of {', '.join(LIMIT_AXES)}")
-        at, labels = (t, None) if isinstance(t, list) else ((t or {}).get("at"), (t or {}).get("labels")) if isinstance(t, dict) else (None, None)
-        if not (isinstance(at, list) and all(isinstance(x, (int, float)) and not isinstance(x, bool) and np.isfinite(x) for x in at)):
-            raise RenderError(f"ticks.{axis} must be a list of numbers, or {{\"at\": [numbers], \"labels\": [texts]}}")
-        if isinstance(t, dict) and set(t) - {"at", "labels"}:
-            raise RenderError(f"ticks.{axis}: use at and labels, not {sorted(set(t) - {'at', 'labels'})}")
-        if labels is not None and not (isinstance(labels, list) and len(labels) == len(at) and all(isinstance(x, str) for x in labels)):
-            raise RenderError(f"ticks.{axis}.labels must be a text for each position ({len(at)})")
-        out[axis] = {"at": [float(x) for x in at], **({"labels": labels} if labels is not None else {})}
-    return out
+def _ticks_outside(ax, axis: str, where: str) -> None:
+    """Typed ticks outside typed limits aren't shown (the limits win, D5): a note, with the range in
+    the numbers and unit the axis shows."""
+    target = ax.xaxis if axis == "x" else ax.yaxis
+    from matplotlib.ticker import FixedLocator
 
-
-def _apply_positions(fig, ax, model, spec: Dict[str, Any]) -> None:
-    """The spec's limits and ticks (base unit) on the drawn plot: converted with the model's unit
-    factors (plot units per stored unit). Automatic < the quantity's fixed scale < these."""
-    limits, ticks = spec.get("limits") or {}, spec.get("ticks") or {}
-    if not limits and not ticks:
+    locator = target.get_major_locator()
+    if not isinstance(locator, FixedLocator):
         return
-    factor = {"x": getattr(model, "xf", None), "y": getattr(model, "yf", None), "color": getattr(model, "zf", None)}
-    if ax.name == "3d":
-        if limits or ticks:
-            _warn("limits and ticks aren't used on 3D bars", RenderWarning)
-        return
-    for axis, lim in limits.items():
-        f = factor.get(axis)
-        if axis == "right":
-            rax = _right_for(ax, model, "limits")
-            if rax is not None:
-                _set_limits(rax, "y", lim, *(None if x is None else x * model.right["yf"] for x in lim), key="limits.right")
-            continue
-        if f is None:
-            _warn(f"limits.{axis} isn't used by this plot type", RenderWarning)
-            continue
-        lo, hi = (None if x is None else x * f for x in lim)
-        if axis in ("x", "y"):
-            _set_limits(ax, axis, lim, lo, hi)
-        else:
-            mappables = [m for m in ax.collections + ax.images if getattr(m, "get_array", lambda: None)() is not None]
-            if not mappables:
-                _warn("limits.color isn't used: this plot has no colours from a value", RenderWarning)
-            for m in mappables:
-                m.set_clim(lo, hi)
-    units = getattr(model, "units", None) or {}          # as shown, for the notes
-    for axis, t in ticks.items():
-        f = factor.get(axis)
-        if axis == "right":
-            rax = _right_for(ax, model, "ticks")
-            if rax is not None:
-                _ticks_keeping_range(rax.yaxis, rax.get_ylim, rax.set_ylim, [x * model.right["yf"] for x in t["at"]], t.get("labels"), "right", units.get("right", ""))
-            continue
-        if f is None:
-            _warn(f"ticks.{axis} isn't used by this plot type", RenderWarning)
-            continue
-        at = [x * f for x in t["at"]]
-        if axis == "color":
-            bars = [a._colorbar for a in fig.axes if getattr(a, "_colorbar", None) is not None]
-            for cb in bars:
-                cb.set_ticks(at, labels=t.get("labels"))
-                long_axis = cb.ax.yaxis if cb.orientation == "vertical" else cb.ax.xaxis
-                if long_axis.get_scale() != "log":          # minor ticks between the typed ones (F-204)
-                    cb.set_ticks(_minor_between(at, long_axis.axis_name), minor=True)
-            continue
-        if axis == "x":
-            _ticks_keeping_range(ax.xaxis, ax.get_xlim, ax.set_xlim, at, t.get("labels"), "x", units.get("x", ""))
-        else:
-            _ticks_keeping_range(ax.yaxis, ax.get_ylim, ax.set_ylim, at, t.get("labels"), "y", units.get("y", ""))
+    lo, hi = sorted(ax.get_xlim() if axis == "x" else ax.get_ylim())
+    at = list(locator.locs)
+    outside = [x for x in at if not lo <= x <= hi]
+    if outside:
+        p = ticks.prefix_of(target)
+        f, unit = (p.factor, p.unit) if p is not None else (1.0, "")
+        shown = f"{lo * f:.6g} … {hi * f:.6g}" + (f" {unit}" if unit else "")
+        _warn(f"{where}.{axis}ticks: {len(outside)} of {len(at)} typed ticks are outside {where}.{axis}lim (the range "
+              f"shown: {shown}), so they aren't shown", RenderWarning)
 
 
-LIMIT_MOST = 1e200     # as shown: beyond it matplotlib's tick labels overflow (plan 23, F-214)
+LIMIT_MOST = 1e200     # beyond it matplotlib's tick labels overflow (plan 23, F-214)
 
 
-def _set_limits(ax, axis: str, typed: List[Optional[float]], lo: Optional[float], hi: Optional[float],
-                key: str = "") -> None:
-    """limits.x / limits.y (`key`: limits.right) on the plot, or a RenderError naming the setting
-    (plan 23, F-214, F-215): a log axis shows numbers above 0 only; a limit larger than LIMIT_MOST
-    as shown can't be labelled; matplotlib's own refusals (from ≥ to on a log axis once the
+def _set_limits(ax, axis: str, typed: List[Optional[float]], key: str) -> None:
+    """A typed limit (`key`: axes.xlim, right_axes.ylim …) on the plot, or a RenderError naming the
+    setting (plan 23, F-214, F-215): a log axis shows numbers above 0 only; a limit larger than
+    LIMIT_MOST can't be labelled; matplotlib's own refusals (from ≥ to on a log axis once the
     automatic end is placed) say which limit."""
-    key = key or f"limits.{axis}"
     log = (ax.get_xscale() if axis == "x" else ax.get_yscale()) == "log"
     if log and any(v is not None and v <= 0 for v in typed):
         raise RenderError(f"{key}: a log axis shows only numbers above 0, not {typed}; change the limit, "
                           "or use a linear scale")
-    if any(v is not None and abs(v) > LIMIT_MOST for v in (lo, hi)):
-        raise RenderError(f"{key}: {typed} is beyond what an axis can label (at most {LIMIT_MOST:g} as shown); "
+    if any(v is not None and abs(v) > LIMIT_MOST for v in typed):
+        raise RenderError(f"{key}: {typed} is beyond what an axis can label (at most {LIMIT_MOST:g}); "
                           "change the limit")
     try:
-        (ax.set_xlim if axis == "x" else ax.set_ylim)(lo, hi)
+        (ax.set_xlim if axis == "x" else ax.set_ylim)(*typed)
     except ValueError as e:
         raise RenderError(f"{key} {typed}: {e}; change the limit") from None
 
 
-def _ticks_keeping_range(axis, get_lim, set_lim, at: List[float], labels: Optional[List[str]],
-                         name: str = "", unit: str = "") -> None:
-    """Ticks at chosen positions without widening the range shown: matplotlib's set_ticks widens
-    the view to show every tick; a tick outside the range (limits or automatic) is left out, with a
-    note giving the range as shown, with its `unit`. The minor ticks go only between the typed
-    ticks (`_minor_between`)."""
-    lo, hi = get_lim()
-    low, high = min(lo, hi), max(lo, hi)
-    keep = [i for i, x in enumerate(at) if low <= x <= high]
-    if len(keep) < len(at):
-        shown = f"{low:.6g} … {high:.6g}" + (f" {unit}" if unit else "")
-        _warn(f"ticks.{name or axis.axis_name}: {len(at) - len(keep)} of {len(at)} typed ticks are outside the "
-              f"range shown ({shown}), so they are left out", RenderWarning)
-    if not keep:
-        return                                          # the automatic ticks stay
-    kept = [at[i] for i in keep]
-    axis.set_ticks(kept, labels=[labels[i] for i in keep] if labels else None)
-    _set_minor_between(axis, kept)
-    set_lim(lo, hi)
-
-
 def _bound_minor_ticks(fig) -> None:
-    """Every axis of the figure with ticks at chosen positions (a typed `ticks`, or an annotation
-    call such as `set_ticks`) and matplotlib's automatic minor ticks gets the minor ticks of
+    """Every axis of the figure with ticks at chosen positions (typed ticks, or a call such as
+    `set_major_locator`) and matplotlib's automatic minor ticks gets the minor ticks of
     `_set_minor_between` instead, before anything is drawn (plan 23, F-204)."""
     from matplotlib.ticker import AutoMinorLocator, FixedLocator
 
@@ -1101,10 +936,10 @@ def _minor_between(at: List[float], axis_name: str = "y") -> List[float]:
     get none, since their minor ticks wouldn't be evenly spaced. At most (ticks − 1) × (parts − 1)."""
     import matplotlib as mpl
 
-    ticks = sorted(set(float(x) for x in at))
-    if len(ticks) < 2:
+    ticks_ = sorted(set(float(x) for x in at))
+    if len(ticks_) < 2:
         return []
-    steps = np.diff(ticks)
+    steps = np.diff(ticks_)
     step = float(steps[0])
     if not np.allclose(steps, step, rtol=1e-6, atol=0):
         return []
@@ -1113,351 +948,27 @@ def _minor_between(at: List[float], axis_name: str = "y") -> List[float]:
         mantissa = 10 ** (np.log10(step) % 1)
         ndivs = 5 if np.isclose(mantissa, [1, 2.5, 5, 10]).any() else 4
     ndivs = max(int(ndivs), 1)
-    return [ticks[0] + step * k / ndivs for k in range(1, ndivs * (len(ticks) - 1)) if k % ndivs]
+    return [ticks_[0] + step * k / ndivs for k in range(1, ndivs * (len(ticks_) - 1)) if k % ndivs]
 
 
-def _right_for(ax, model, key: str):
-    rax = right_axis(ax)
-    if rax is None or getattr(model, "right", None) is None:
-        _warn(f"{key}.right isn't used: this plot has no right-hand axis", RenderWarning)
-        return None
-    return rax
+def _plain_units(axes: Sequence[Any]) -> None:
+    """Step 5's label rule: an axis whose formatter is no longer LBD's (a call's
+    `set_major_formatter`, typed tick labels) writes the file's numbers, so its automatic label
+    shows the stored unit, without a prefix; a typed label stays as typed."""
+    for ax in axes:
+        for axis in ticks._prefixed_axes(ax):
+            p = ticks.prefix_of(axis)
+            if p is not None and p.plain_label is not None and not ticks.shows_prefix(axis):
+                axis.set_label_text(p.plain_label)
 
 
-def _check_mark(item: Dict[str, Any], where: str) -> Dict[str, Any]:
-    mark = item["mark"]
-    if mark not in MARKS:
-        raise RenderError(f"{where}: mark must be one of {', '.join(MARKS)}, not {mark!r}")
-    needed, optional = MARKS[mark]
-    missing = [k for k in needed if k not in item]
-    if missing:
-        raise RenderError(f"{where}: a {mark} needs {', '.join(missing)}")
-    extra = sorted(set(item) - set(needed) - set(optional) - {"mark"})
-    if extra:
-        raise RenderError(f"{where}: a {mark} has no {', '.join(extra)}")
-
-    def number(k):
-        v = item[k]
-        if isinstance(v, bool) or not isinstance(v, (int, float)) or not np.isfinite(v):
-            raise RenderError(f"{where}: {k} must be a number (in the data's own unit), not {v!r}")
-
-    for k in ("x", "y", "text_x", "text_y"):
-        if k in item and not (mark == "span" and k in ("x", "y")):
-            number(k)
-    if mark == "span":
-        ranges = [k for k in ("x", "y") if k in item]
-        if len(ranges) != 1 or not (isinstance(item[ranges[0]], list) and len(item[ranges[0]]) == 2
-                                    and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in item[ranges[0]])):
-            raise RenderError(f"{where}: a span needs x: [from, to] or y: [from, to]")
-    if "text" in item and not isinstance(item["text"], str):
-        raise RenderError(f"{where}: text must be text")
-    return dict(item)
-
-
-def _draw_mark(ax, item: Dict[str, Any], f: Dict[str, float], style: "Style") -> None:
-    """A mark (MARKS) drawn with its positions converted from the base unit."""
-    mark = item["mark"]
-    look = {k: item[k] for k in ("color", "linestyle", "linewidth", "label", "alpha") if k in item}
-    frame = style.rc("axes.edgecolor")
-    if mark == "vline":
-        ax.axvline(item["x"] * f["x"], **{"linestyle": ":", "color": frame, **look})
-    elif mark == "hline":
-        ax.axhline(item["y"] * f["y"], **{"linestyle": ":", "color": frame, **look})
-    elif mark == "span":
-        axis = "x" if "x" in item else "y"
-        lo, hi = (v * f[axis] for v in item[axis])
-        (ax.axvspan if axis == "x" else ax.axhspan)(lo, hi, **{"alpha": 0.15, "color": frame, "linewidth": 0, **look})
-    elif mark == "text":
-        ax.annotate(mathsafe(item["text"]), (item["x"] * f["x"], item["y"] * f["y"]),
-                    **{k: item[k] for k in ("color", "fontsize") if k in item})
-    elif mark == "arrow":
-        ax.annotate(mathsafe(item["text"]), (item["x"] * f["x"], item["y"] * f["y"]),
-                    xytext=(item["text_x"] * f["x"], item["text_y"] * f["y"]),
-                    arrowprops={"arrowstyle": "->", "color": item.get("color", frame),
-                                "linewidth": style.rc("axes.linewidth")},
-                    **{k: item[k] for k in ("color", "fontsize") if k in item})
-    elif mark == "letter":
-        ax.annotate(mathsafe(item["text"]), (0.02, 0.98), xycoords="axes fraction", va="top", ha="left",
-                    fontweight="bold", **{k: item[k] for k in ("fontsize",) if k in item})
-
-
-def _check_annotation(item: Any, where: str) -> Dict[str, Any]:
-    """One annotation item checked (see check_annotations)."""
-    if isinstance(item, dict) and "mark" in item:
-        return _check_mark(item, where)
-    if not isinstance(item, dict):
-        raise RenderError(f"{where} must be an object like {{\"method\": \"axvline\", \"args\": [1.0]}}, "
-                          f"not {type(item).__name__}")
-    extra = sorted(str(k) for k in item if k not in _ANNOTATION_KEYS)
-    if extra:
-        raise RenderError(f"{where}: unknown key(s) {extra}; use method or patch, args, kwargs, on")
-    if ("method" in item) == ("patch" in item):
-        raise RenderError(f"{where} needs exactly one of 'method' (an Axes method, e.g. axvline) "
-                          "or 'patch' (a matplotlib.patches class, e.g. Rectangle)")
-    if not isinstance(item.get("args", []), list):
-        raise RenderError(f"{where}: args must be a list, not {type(item['args']).__name__}")
-    if not isinstance(item.get("kwargs", {}), dict):
-        raise RenderError(f"{where}: kwargs must be an object, not {type(item['kwargs']).__name__}")
-    target = item.get("on", "axes")
-    if target not in TARGETS:
-        raise RenderError(f"{where}: on must be one of {', '.join(TARGETS)}, not {target!r}")
-    if "method" in item:
-        name = item["method"]
-        if not isinstance(name, str):
-            raise RenderError(f"{where}: method must be text, not {type(name).__name__}")
-        why = _refused(target, name)
-        if why:
-            raise RenderError(f"{where}: {why}")
-        cls = _target_class(target)
-        methods = _axes_methods() if target in ("axes", "right_axes") else sorted(
-            n for n in dir(cls) if not n.startswith("_") and callable(getattr(cls, n, None)))
-        if name not in methods:
-            raise RenderError(f"{where}: matplotlib's {cls.__name__} has no method {name!r}{_suggest(name, methods)}")
-    else:
-        if target not in ("axes", "right_axes"):
-            raise RenderError(f"{where}: a patch is drawn on the axes (on: axes or right_axes)")
-        name = item["patch"]
-        if not isinstance(name, str):
-            raise RenderError(f"{where}: patch must be text, not {type(name).__name__}")
-        patches = _patch_classes()
-        if name not in patches:
-            raise RenderError(f"{where}: matplotlib.patches has no shape {name!r}{_suggest(name, patches)}")
-    return dict(item)
+def _call_name(item: Dict[str, Any]) -> str:
+    return item.get("method") or item.get("patch") or "?"
 
 
 def _auto_prefix(q: QuantityStyle, unit: str, auto: bool) -> bool:
     """Whether _unit_scale picks this axis' unit prefix automatically (so it may change)."""
     return auto and q.prefix is None and unit in AUTO_UNITS
-
-
-def _annotate(ax, d, spec, auto_axes: List[Tuple[str, str]]) -> None:
-    """Draw the spec's annotations: each calls one Axes method, or adds one patch."""
-    items = spec.get("annotations") or []
-    if not items:
-        return
-    _prefix_note(items, auto_axes, None)
-    saved = getattr(d, "matplotlib", None)
-    for i, item in enumerate(items):
-        args, kwargs = list(item.get("args", [])), dict(item.get("kwargs", {}))
-        try:
-            if "patch" in item:
-                import matplotlib.patches as mpatches
-
-                name = item["patch"]
-                ax.add_patch(getattr(mpatches, name)(*args, **kwargs))
-            else:
-                name = item["method"]
-                getattr(ax, name)(*args, **kwargs)
-        except Exception as e:
-            versions = (f" (the view was saved with matplotlib {saved}; this is {matplotlib.__version__})"
-                        if saved and saved != matplotlib.__version__ else "")
-            raise RenderError(f"annotations[{i}] ({name}): {type(e).__name__}: {e}{versions}") from e
-
-
-# ---- calls and the units their numbers are in (plan 26, F-1408, F-1409, F-1700) --------------------
-
-# Axes methods whose numbers are on one axis only; any other call on the axes: both x and y.
-ONE_AXIS_METHODS = {"axvline": ("x",), "axvspan": ("x",), "axhline": ("y",), "axhspan": ("y",)}
-AXIS_NAMES = {"x": "horizontal axis", "y": "vertical axis", "right": "right-hand axis", "color": "colour bar"}
-# Plot settings that never change what an axis shows (its unit and prefix).
-_LOOK_KEYS = frozenset({"annotations", "title", "x_label", "y_label", "z_label", "curves", "limits", "ticks"})
-
-
-def call_axes(item: Dict[str, Any]) -> Tuple[str, ...]:
-    """The axes (x, y, right, color) whose shown numbers a call's numbers are in: `axhline(1.5)`
-    is 1.5 of what the vertical axis shows. A mark (its numbers are in the data's own unit), a
-    call on the legend, and an `annotate` placed in fractions of the axes or figure: none."""
-    if "mark" in item:
-        return ()
-    on = item.get("on", "axes")
-    if on in ("xaxis", "yaxis"):
-        return (on[0],)
-    if on == "colorbar":
-        return ("color",)
-    if on not in ("axes", "right_axes"):
-        return ()
-    name = item.get("method") or ""
-    kwargs = item.get("kwargs") or {}
-    if name == "annotate":
-        where = kwargs.get("xycoords", "data")
-        text = kwargs.get("textcoords", where)
-        if where != "data" and text != "data":
-            return ()
-    axes = ONE_AXIS_METHODS.get(name, ("x", "y"))
-    return tuple("right" if a == "y" else a for a in axes) if on == "right_axes" else axes
-
-
-def _prefix_of(shown: str) -> Optional[str]:
-    """The automatic prefix in a shown unit ("G" in GHz), or None ("" for a unit without one)."""
-    if shown in AUTO_UNITS:
-        return ""
-    for p in sorted(PREFIXES, key=len, reverse=True):
-        if p and shown.startswith(p) and shown[len(p):] in AUTO_UNITS:
-            return p
-    return None
-
-
-def _prefix_note(items: List[Dict[str, Any]], auto_axes: List[Tuple[str, str]],
-                 units: Optional[Dict[str, str]]) -> None:
-    """The note that calls on an axis whose unit prefix is chosen automatically may move with it:
-    only for the axes the calls are on (F-1408: calls on a dB axis say nothing about the
-    frequency axis' GHz), naming the prefix shown now, the one the calls are written for. Without
-    `units` (what each axis shows), every automatic axis is named when a call is on any axis."""
-    on = {a for c in items for a in call_axes(c)}
-    if not auto_axes or not on:
-        return
-    if units:
-        auto_axes = [(n, u) for n, u in auto_axes if any(units.get(a) == u for a in on)]
-        if not auto_axes:
-            return
-    names = ", ".join(f"'{n}' (now {u})" for n, u in auto_axes)
-    first, shown = auto_axes[0]
-    now = _prefix_of(shown)
-    example = f'quantities.{first}.prefix: "{now}"' if now is not None else f"quantities.{first}.prefix"
-    _warn(f"annotations use the units shown on the axes, but the unit prefix of {names} is chosen "
-          "automatically and may change with the data or style; set a fixed prefix "
-          f"(style quantities, e.g. {example}, the prefix they are written for)", RenderWarning)
-
-
-def _call_name(item: Dict[str, Any]) -> str:
-    return item.get("method") or item.get("patch") or item.get("mark") or "?"
-
-
-def _numbered(items: List[Tuple[int, Dict[str, Any]]]) -> str:
-    """annotations[0] (axhspan 'drive band') and [1] (axhline): a call's legend label, when it has
-    one, says which line or band it is (the index alone doesn't, to a reader of the figure)."""
-    def name(c: Dict[str, Any]) -> str:
-        label = (c.get("kwargs") or {}).get("label")
-        return f"{_call_name(c)} '{label}'" if isinstance(label, str) and label and not label.startswith("_")             else _call_name(c)
-
-    parts = [f"[{i}] ({name(c)})" for i, c in items]
-    joined = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
-    return "annotations" + joined
-
-
-def _bare(item: Dict[str, Any]) -> Dict[str, Any]:
-    return {k: v for k, v in item.items() if k != "_index"}
-
-
-def view_units(d: "lbd.Dataset", view: Any, style: Style) -> Optional[Dict[str, str]]:
-    """What each axis shows (unit with its prefix) when the view `view` (a saved plot spec) is
-    drawn from `d` with `style`; None when it can't be worked out (the view can't be drawn, or
-    the data of one of its values isn't loaded)."""
-    if not isinstance(view, dict):
-        return None
-    base = without_saved_view(flat(d))
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            resolved = resolve_spec(base, figure_spec(base, dict(view)), warn_unused=False)
-            if any(base.values[n].data is None for n in needed_values(base, resolved)):
-                return None
-            with matplotlib.rc_context(style.to_rcparams()):
-                model = kinds.KINDS[resolved["kind"]].prepare(base, resolved, style)
-    except (RenderError, KeyError, ValueError, TypeError):
-        return None
-    return dict(getattr(model, "units", None) or {})
-
-
-def _view_calls(view: Any) -> List[Dict[str, Any]]:
-    """A saved view's annotation calls (not marks) that are on an axis, as checked."""
-    items = (view or {}).get("annotations") if isinstance(view, dict) else None
-    if not isinstance(items, list):
-        return []
-    try:
-        checked = check_annotations(items)
-    except RenderError:
-        return []
-    return [c for c in checked if call_axes(c)]
-
-
-def _moved(calls: List[Tuple[int, Dict[str, Any]]], before: Dict[str, str], after: Dict[str, str]):
-    """{(axis, unit before, unit after): [(index, call)]} for the calls on an axis whose shown
-    unit differs between `before` and `after`."""
-    out: Dict[Tuple[str, str, str], List[Tuple[int, Dict[str, Any]]]] = {}
-    for i, c in calls:
-        for axis in call_axes(c):
-            if axis in before and axis in after and before[axis] != after[axis]:
-                out.setdefault((axis, before[axis], after[axis]), []).append((i, c))
-                break
-    return out
-
-
-def _unit_words(unit: str) -> str:
-    return unit or "no unit"
-
-
-def _calls_for_shown_units(d, spec: Dict[str, Any], calls: List[Dict[str, Any]], model, style: Style,
-                           saved_view: Any) -> List[Dict[str, Any]]:
-    """The calls to draw: a call of the saved view whose axis now shows another unit or prefix
-    than the saved view does (a value left out: V becomes mV) is left out, with a note naming it
-    (F-1409): its numbers would be somewhere else in the data. A call that isn't the saved view's
-    (added or changed since) is written for the axes as shown now and is drawn."""
-    saved = [_bare(c) for c in _view_calls(saved_view)]
-    from_view = [(c["_index"], c) for c in calls if "mark" not in c and call_axes(c) and _bare(c) in saved]
-    if not from_view:
-        return calls
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        try:
-            view = resolve_spec(without_saved_view(flat(d)), figure_spec(d, dict(saved_view)), warn_unused=False)
-        except RenderError:
-            return calls
-    if {k: v for k, v in view.items() if k not in _LOOK_KEYS} == {k: v for k, v in spec.items() if k not in _LOOK_KEYS}:
-        return calls                                     # drawn as saved: the same units
-    before = view_units(d, saved_view, style)
-    now = dict(getattr(model, "units", None) or {})
-    if before is None:
-        return calls
-    moved = _moved(from_view, before, now)
-    left_out = set()
-    for (axis, old, new), items in moved.items():
-        one = len(items) == 1
-        _warn(f"{_numbered(items)} {'is' if one else 'are'} left out: {'it was' if one else 'they were'} written for "
-              f"the {AXIS_NAMES[axis]} in {_unit_words(old)}, which now shows {_unit_words(new)}, so "
-              f"{'its numbers' if one else 'their numbers'} would be somewhere else in the data. Fix that axis' "
-              f"prefix (style quantities) to show {_unit_words(old)}, or change {'it' if one else 'them'} for "
-              f"{_unit_words(new)}", RenderWarning)
-        left_out |= {i for i, _ in items}
-    return [c for c in calls if c.get("_index") not in left_out]
-
-
-def calls_moved(d: "lbd.Dataset", old: Style, new: Style) -> Optional[str]:
-    """Why the saved view's calls would be somewhere else in the data if `d` were drawn with the
-    style `new` instead of `old` (an axis they are on shows another prefix), or None (F-1700).
-    `d` needs the data of the saved view's values."""
-    calls = list(enumerate(check_annotations((d.plot or {}).get("annotations") or []))) \
-        if isinstance(d.plot, dict) and isinstance(d.plot.get("annotations"), list) else []
-    calls = [(i, c) for i, c in calls if call_axes(c)]
-    if not calls:
-        return None
-    before, after = view_units(d, d.plot, old), view_units(d, d.plot, new)
-    if before is None or after is None:
-        return None
-    moved = _moved(calls, before, after)
-    if not moved:
-        return None
-    parts = []
-    for (axis, was, will), items in moved.items():
-        parts.append(f"{_numbered(items)} {'is' if len(items) == 1 else 'are'} written for the {AXIS_NAMES[axis]} in "
-                     f"{_unit_words(was)}; with this style it shows {_unit_words(will)}")
-    many = sum(len(v) for v in moved.values()) > 1
-    return (f"its {'; '.join(parts)}, so the call{'s' if many else ''} would be somewhere else in the data: open the "
-            "file on the Figure page to change the call or the style")
-
-
-def reference_values(header: "lbd.Dataset", view: Any) -> List[str]:
-    """The values a saved view with calls reads, so that the units its calls were written for can
-    be worked out while another view is drawn (F-1409); [] for a view without calls."""
-    if not _view_calls(view):
-        return []
-    base = without_saved_view(flat(header))
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            return needed_values(base, resolve_spec(base, figure_spec(base, dict(view)), warn_unused=False))
-    except (RenderError, KeyError, ValueError, TypeError):
-        return []
 
 
 LEGEND_DOT_PT = 6.0        # a legend's dots are at least this wide, whatever the plotted points' size (16.11)
@@ -1541,7 +1052,7 @@ def _remove_standard_legend(ax) -> None:
 
 
 def _legend(ax, style: Style) -> None:
-    """The legend of the labelled entries (curves, and annotations with a label), when the style's
+    """The legend of the labelled entries (curves, and calls with a label), when the style's
     `lbd.legend.show` wants one for that many (LegendChoices.shown_for), where `legend_place` says."""
     _remove_standard_legend(ax)                        # made again: never two
     handles, labels = ax.get_legend_handles_labels()
@@ -1730,7 +1241,7 @@ def _pick(requested: Any, choices: List[str], role: str) -> str:
 
 
 def _empty(v: Any) -> bool:
-    """An empty list or object: no setting given (e.g. annotations=[])."""
+    """An empty list or object: no setting given (e.g. calls=[])."""
     return isinstance(v, (list, tuple, dict)) and not v
 
 
@@ -1905,13 +1416,24 @@ def new_figure(style: Style) -> Figure:
 
 
 def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
-                 fig: Optional[Figure] = None, ax=None, saved_view: Any = None):
+                 fig: Optional[Figure] = None, ax=None):
     """Draw a resolved spec. Call inside `matplotlib.rc_context(style.to_rcparams())`.
 
     `d` must have the data of the plotted values loaded (and of `x`/`color` if they are values).
-    `saved_view`: the file's saved view, whose calls were written for the axes as it shows them
-    (a call whose axis now shows another prefix is left out, with a note; F-1409); its values'
-    data is needed too. Returns (figure, axes).
+    The view is applied in LBD's order (plan 28a §5), never the JSON's key order:
+
+    2. LBD draws: the scales (`axes.xscale` …) and the colours (`mappable`) are set once, when the
+       artists are made; the colour bar after the norm; the automatic labels; LBD's ticks; last,
+       the unit prefix on the tick labels (where the settings give no formatter);
+    3. `axes`, then `right_axes`: aspect, ticks with their labels, limits, title and labels, the
+       other properties;
+    4. `lines`, then the right-hand axis' colour (it takes a line's colour from `lines`);
+    5. the calls on the axes, axis, right axes and colour bar, in list order; an axis whose
+       formatter is no longer LBD's shows its automatic label with the stored unit;
+    6. the legend (LBD's automatic rule), from every labelled artist;
+    7. the calls on the legend.
+
+    Returns (figure, axes).
     """
     d = flat(d)
     if ax is None:
@@ -1922,47 +1444,49 @@ def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
     model = kind.prepare(d, spec, style)
     if ax is None:
         fig._lbd_model = model                            # what shown_axes reads (the Figure page)
-    if ax is None:
         ax = kind.make_axes(fig, model)
-    # The order by target (plan 20a §12), so nothing the user sets is overwritten by LBD:
-    # 1. LBD draws (without the calls), then the title and the tick setup;
-    calls = [{**c, "_index": i} for i, c in enumerate(spec.get("annotations") or [])]
-    if saved_view is not None:
-        calls = _calls_for_shown_units(d, spec, calls, model, style, saved_view)
+    calls = [{**c, "_index": i} for i, c in enumerate(spec.get("calls") or [])]
+    # 2. LBD draws (without the calls): scales, norms, colour bar, automatic labels; then its ticks
+    #    (plan 28 item 16) and the unit prefix on the tick labels (D1)
     before = list(fig.axes)
-    drawn = kind.draw(fig, ax, model, d, {**spec, "annotations": []}, style)
-    # LBD's ticks (plan 28 item 16), after the scales and norms, before typed ticks and the calls
-    ticks.use_lbd_ticks(ticks.lbd_axes(fig, ax, before))
+    drawn = kind.draw(fig, ax, model, d, {**spec, "calls": []}, style)
+    drawn_axes = ticks.lbd_axes(fig, ax, before)
+    ticks.use_lbd_ticks(drawn_axes)
+    ticks.use_prefixes(drawn_axes)
     _quick_dense_points(ax)
     for a in ax.artists:                                  # numbers that don't fit: a note in a figure (F-1421)
         if hasattr(a, "say") and hasattr(a, "fit"):
             a.say = True
+    apply_axis_text(ax, style)
+    # 3. axes, then right_axes
+    rax = right_axis(ax)
+    if spec.get("axes"):
+        _apply_axes(ax, spec["axes"], "axes")
+    if spec.get("right_axes"):
+        if rax is None:
+            _warn("right_axes isn't used: this plot has no right-hand axis", RenderWarning)
+        else:
+            _apply_axes(rax, spec["right_axes"], "right_axes")
+    # 4. lines, then the right-hand axis' look and colour
     if kind.name == "curve" and isinstance(drawn, list):
-        _apply_curves(ax, model, drawn, spec)              # each curve's look, before the legend is made
+        _apply_lines(ax, model, drawn, spec)
         if fig is not None:                                # the curves as drawn: the Figure page's Curves rows
             fig._lbd_curves = _drawn_curves(model, drawn)
-    if spec.get("title"):
-        room = getattr(ax, "_lbd_title_room_pt", 0.0)     # captions above the plot (a matrix's Re / Im)
-        ax.set_title(mathsafe(spec["title"]), **({"pad": matplotlib.rcParams["axes.titlepad"] + room} if room else {}))
-    apply_axis_text(ax, style)
     _right_look(ax, style)
-    _apply_positions(fig, ax, model, spec)
-    auto = getattr(model, "auto_axes", None) or getattr(getattr(model, "bars", None), "auto_axes", None) or []
-    # 2. the calls on the axes, axis, right axes, colour bar, in list order;
-    factors = {"x": getattr(model, "xf", 1.0) or 1.0, "y": getattr(model, "yf", 1.0) or 1.0}
-    _calls(fig, ax, d, [c for c in calls if c.get("on", "axes") != "legend"], auto, factors, style,
-           getattr(model, "units", None))
-    _bound_minor_ticks(fig)                              # also after a call's set_ticks (F-204)
-    # 3. the legend, made from every labelled artist (also the calls' own: an axvline with a label)
-    #    and from the curves as they look now: on the axes, or beside the plot on the figure (F-1202);
+    # 5. the calls on the axes, axis, right axes, colour bar, in list order; then the label rule
+    _calls(fig, ax, d, [c for c in calls if c.get("on", "axes") != "legend"])
+    _bound_minor_ticks(fig)                              # also after a call's set_major_locator (F-204)
+    _plain_units(drawn_axes)
+    # 6. the legend, made from every labelled artist (also the calls' own: an axvline with a label)
+    #    and from the curves as they look now: on the axes, or beside the plot on the figure (F-1202)
     legend = _standard_legend(fig, ax) or ax.get_legend()
     if legend is not None and getattr(legend, "_lbd_standard", False):
         legend.remove()
         _legend(ax, style)
-    elif legend is None and any((c.get("kwargs") or {}).get("label") or c.get("label") for c in calls) and kind.name != "bars":
+    elif legend is None and any((c.get("kwargs") or {}).get("label") for c in calls) and kind.name != "bars":
         _legend(ax, style)
-    # 4. the calls on the legend.
-    _calls(fig, ax, d, [c for c in calls if c.get("on", "axes") == "legend"], [])
+    # 7. the calls on the legend
+    _calls(fig, ax, d, [c for c in calls if c.get("on", "axes") == "legend"])
     _plain_bad_math(fig)
     _check_title_width(fig, ax)
     if getattr(ax, "name", "") != "3d":
@@ -1987,8 +1511,8 @@ def _quick_dense_points(ax) -> None:
 class _TextsInTheFigure(Artist):
     """At each drawing, once the layout is made and before the axes draw their ticks (F-1226):
     the first tick label of the vertical axis is hidden where it runs into the first one of the
-    horizontal axis in the corner they share, and an annotation text that runs off the figure
-    (annotation texts take no room in the layout, so a long one can't squeeze the plot) is noted
+    horizontal axis in the corner they share, and a call's text that runs off the figure
+    (those texts take no room in the layout, so a long one can't squeeze the plot) is noted
     once: it is cut off there."""
 
     def __init__(self, ax, texts: List[Tuple[int, str, Any]]):
@@ -2019,7 +1543,7 @@ class _TextsInTheFigure(Artist):
             box = t.get_window_extent(renderer)
             if box.x0 < page.x0 - 0.5 or box.x1 > page.x1 + 0.5 or box.y0 < page.y0 - 0.5 or box.y1 > page.y1 + 0.5:
                 self.said.add(i)
-                _warn(f"annotations[{i}] ({name}): its text runs off the figure, so it is cut off there: shorten it, "
+                _warn(f"calls[{i}] ({name}): its text runs off the figure, so it is cut off there: shorten it, "
                       "or place it further inside", RenderWarning)
 
 
@@ -2050,7 +1574,7 @@ def _refuse_bad_math(text: str, key: str) -> None:
 
 def _plain_bad_math(fig) -> None:
     """Any other text in the figure whose math matplotlib can't read (a label from the file, a
-    saved view's title, an annotation call's text) is shown as typed, with a note, instead of
+    saved view's title, a call's text) is shown as typed, with a note, instead of
     stopping the figure (plan 23, F-215)."""
     from matplotlib.text import Text
 
@@ -2120,46 +1644,35 @@ def _target(fig, ax, on: str):
     raise RenderError(f"unknown target {on!r}")
 
 
-def _calls(fig, ax, d, items: List[Dict[str, Any]], auto_axes: List[Tuple[str, str]],
-           factors: Optional[Dict[str, float]] = None, style: Optional["Style"] = None,
-           units: Optional[Dict[str, str]] = None) -> None:
-    """Run calls (the spec's annotations) on their targets, in order; marks (MARKS) are drawn with
-    their positions converted from the base unit."""
+def _calls(fig, ax, d, items: List[Dict[str, Any]]) -> None:
+    """Run the view's calls on their targets, in order. Their numbers are the file's numbers
+    (D1): an `axvline(7e9)` is at 7 GHz whatever prefix the axis shows."""
     if not items:
         return
-    _prefix_note(items, auto_axes, units)
     saved = getattr(d, "matplotlib", None)
     for item in items:
         i = item.get("_index", 0)
         before = set(ax.patches) | set(ax.collections) | set(ax.lines)
         texts_before = set(ax.texts)
-        _call_one(fig, ax, item, i, factors, style, saved)
+        _call_one(fig, ax, item, i, saved)
         for t in ax.texts:                                # a long text doesn't squeeze the plot (F-1226)
             if t not in texts_before:
                 t.set_in_layout(False)
                 if fig is not None:
                     fig.__dict__.setdefault("_lbd_call_texts", []).append((i, _call_name(item), t))
-        flat = [a for a in (set(ax.patches) | set(ax.collections) | set(ax.lines)) - before
-                if not hasattr(a, "do_3d_projection")]
-        if ax.name == "3d" and flat:                     # matplotlib fails on them, or draws them flat (F-214)
-            for a in flat:
+        flat_ = [a for a in (set(ax.patches) | set(ax.collections) | set(ax.lines)) - before
+                 if not hasattr(a, "do_3d_projection")]
+        if ax.name == "3d" and flat_:                    # matplotlib fails on them, or draws them flat (F-214)
+            for a in flat_:
                 a.remove()
-            what = f"the mark {item['mark']}" if "mark" in item else item.get("method") or item.get("patch")
-            raise RenderError(f"annotations[{i}] ({what}): a flat shape ({type(flat[0]).__name__}) can't be drawn on "
-                              "3D bars; on them use the marks letter and text")
+            raise RenderError(f"calls[{i}] ({_call_name(item)}): a flat shape ({type(flat_[0]).__name__}) can't be "
+                              "drawn on 3D bars; on them use annotate with xycoords \"axes fraction\"")
 
 
-def _call_one(fig, ax, item: Dict[str, Any], i: int, factors: Optional[Dict[str, float]],
-              style: Optional["Style"], saved: Optional[str]) -> None:
-    """One annotation: a mark, or a call on its target (see _calls)."""
-    if "mark" in item:
-        try:
-            _draw_mark(ax, item, factors or {"x": 1.0, "y": 1.0}, style or Style())
-        except Exception as e:
-            raise RenderError(f"annotations[{i}] ({item['mark']}): {type(e).__name__}: {e}") from e
-        return
-    name = item.get("method") or item.get("patch")
-    where = f"annotations[{i}]"
+def _call_one(fig, ax, item: Dict[str, Any], i: int, saved: Optional[str]) -> None:
+    """One call on its target (see _calls)."""
+    name = _call_name(item)
+    where = f"calls[{i}]"
     try:
         target = _target(fig, ax, item.get("on", "axes"))
     except RenderError as e:
@@ -2211,19 +1724,47 @@ COLORBAR_FRACTION, COLORBAR_PAD = 0.15, 0.05
 COLORBAR_PLACE = ("fraction", "pad", "shrink", "aspect", "anchor", "panchor", "location", "orientation")
 
 
-def _colorbar(fig, mappable, ax, style: Style, label: str, beside: bool = False):
-    """The colour bar, when the style shows one (`lbd.colorbar.visible`), with the style's
-    `kwargs.colorbar`. `beside`: as tall as the axes box, for axes with equal cells (the layout
-    doesn't know about those): placed by LBD from `fraction` and `pad`."""
+def call_kwargs(spec: Optional[Dict[str, Any]], style: Style, call: str) -> Dict[str, Any]:
+    """The arguments of LBD's call `call`: the style's `kwargs.<call>` with the view's over them."""
+    own = dict(((spec or {}).get("kwargs") or {}).get(call) or {})
+    base = style.kw(call) if call in _style_calls() else {}
+    return {**base, **own}
+
+
+@functools.lru_cache(maxsize=1)
+def _style_calls() -> frozenset:
+    from .style import CALLS
+
+    return frozenset(CALLS)
+
+
+def _colorbar(fig, mappable, ax, style: Style, label: str, beside: bool = False,
+              spec: Optional[Dict[str, Any]] = None, prefix: Optional[Tuple[float, str, str]] = None):
+    """The colour bar, when the style shows one (`lbd.colorbar.visible`), made after the norm, with
+    the style's `kwargs.colorbar` and the view's over them. Its label: the view's
+    `kwargs.colorbar.label` as typed, else `label` (automatic). `prefix`: (factor, unit shown, the
+    automatic label with the stored unit) of the colours' unit prefix (D1). `beside`: as tall as
+    the axes box, for axes with equal cells (the layout doesn't know about those): placed by LBD
+    from `fraction` and `pad`."""
     if not style.lbd.colorbar.visible:
-        return
-    kw = style.kw("colorbar")
+        return None
+    kw = call_kwargs(spec, style, "colorbar")
+    typed = kw.pop("label", None)
     fraction, pad = kw.get("fraction", COLORBAR_FRACTION), kw.get("pad", COLORBAR_PAD)
-    if beside:
-        cax = ax.inset_axes([1 + pad, 0, fraction, 1])
-        cb = fig.colorbar(mappable, cax=cax, label=label, **{k: v for k, v in kw.items() if k not in COLORBAR_PLACE})
-    else:
-        cb = fig.colorbar(mappable, ax=ax, label=label, **{**kw, "fraction": fraction, "pad": pad})
+    text = mathsafe(typed) if typed is not None else label
+    try:
+        if beside:
+            cax = ax.inset_axes([1 + pad, 0, fraction, 1])
+            cb = fig.colorbar(mappable, cax=cax, label=text, **{k: v for k, v in kw.items() if k not in COLORBAR_PLACE})
+        else:
+            cb = fig.colorbar(mappable, ax=ax, label=text, **{**kw, "fraction": fraction, "pad": pad})
+    except (ValueError, TypeError) as e:
+        raise RenderError(f"kwargs.colorbar: {e}") from None
+    if prefix is not None:
+        factor, unit, plain = prefix
+        ticks.mark_prefix(cb.long_axis, factor, unit, None if typed is not None else plain)
+    if kw.get("ticks") is not None and cb.long_axis.get_scale() != "log":
+        cb.set_ticks(_minor_between(list(kw["ticks"]), cb.long_axis.axis_name), minor=True)   # F-204
     _pin_ticks(cb.ax, None, style)                       # like the plot's (see apply_axis_text)
     return cb
 
@@ -2233,26 +1774,27 @@ def _axis_quantity(style: Style, d, name: str) -> QuantityStyle:
     return find_quantity(style, name, a.label, None)
 
 
-# Curves' own choices (`options`), checked as lbd.plot.matrix.checked_options does
-CURVE_OPTIONS = {
-    "points": (lambda v: isinstance(v, bool), "points must be true or false"),
-    "grid": (lambda v: isinstance(v, bool), "grid must be true or false"),
-    "equal": (lambda v: isinstance(v, bool), "equal must be true or false"),
-}
+def view_scale(spec: Dict[str, Any], group: str, prop: str) -> Optional[str]:
+    """A scale the view gives (`axes.xscale`, `right_axes.yscale` …), or None: automatic."""
+    return ((spec.get(group) or {}).get(prop)) or None
 
 
 @dataclass
 class CurveModel:
     """A curve plot worked out from the full data (prepare_curves): what draw_curves draws.
 
-    Everything is in plot units (the axes' unit prefixes applied), so a reduced copy of the lines
-    (lbd.plot.reduce, for the Explore view) is drawn with the same labels, prefixes and scales.
+    The numbers are the file's (as stored, after the complex mode: D1); `prefix` holds, per axis
+    (x, y, right), the unit prefix the tick labels show (numbers shown per file number), so a
+    reduced copy of the lines (lbd.plot.reduce, for the Explore view) is drawn with the same
+    labels, prefixes and scales.
     """
 
     xs: List[np.ndarray]                                # each line's x (one shared array when x is an axis)
     lines: List[Tuple[np.ndarray, str]]                 # (y, legend label)
     colors: Optional[np.ndarray]                        # per line (many series), or None: the colour cycle
-    xf: float                                           # plot units per stored unit
+    # drawn numbers per stored number: 1 here (the file's numbers are drawn, D1); an operated copy
+    # (LBD Viewer's Explore) may draw others
+    xf: float
     yf: float
     x_label: str
     y_label: str
@@ -2260,29 +1802,33 @@ class CurveModel:
     y_scale: str
     ylim: Optional[Tuple[Optional[float], Optional[float]]]
     series_bar: Optional[Tuple[ScalarMappable, str]]    # many series: a colour bar instead of a legend
-    auto_axes: List[Tuple[str, str]]
     x_ticks: Optional[Tuple[np.ndarray, List[str]]] = None   # an axis with elements: its texts as ticks
     y_ticks: Optional[Tuple[np.ndarray, List[str]]] = None   # a value with categories: its names (19.6)
-    whole: Optional[Tuple[float, float]] = None        # the values' range at every slider position (plot units)
+    whole: Optional[Tuple[float, float]] = None        # the values' range at every slider position
     ids: Optional[List[Tuple[str, Optional[int]]]] = None   # each line: (value, its position on the series axis)
     not_chosen: Set[int] = field(default_factory=set)   # positions on the series axis left out by `select`
-    # the right-hand axis (20.1): {"lines": indices of its lines, "yf", "label", "scale", "ylim"}; its
-    # lines are in its own plot units (yf). None: one vertical axis (and always in Explore, `two_axes`).
+    # the right-hand axis (20.1): {"lines": indices of its lines, "yf", "label", "scale", "ylim"}.
+    # None: one vertical axis (and always in Explore, `two_axes`).
     right: Optional[Dict[str, Any]] = None
-    # each axis' unit as shown (with its prefix) and a quantity's fixed range there (base unit), for
-    # the Figure page's limits (shown_axes)
+    # each axis' unit as shown (with its prefix) and a quantity's fixed range there (file's
+    # numbers), for the Figure page's limits (shown_axes)
     units: Dict[str, str] = field(default_factory=dict)
     fixed: Dict[str, Tuple[Optional[float], Optional[float]]] = field(default_factory=dict)
+    # per axis (x, y, right): the numbers shown per file number (the unit prefix, D1), and the
+    # automatic label with the stored unit (shown when a call gives the axis another formatter)
+    prefix: Dict[str, float] = field(default_factory=dict)
+    plain: Dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
 class MapModel:
-    """A heat map worked out from the full data (prepare_map): what draw_map draws, in plot units."""
+    """A heat map worked out from the full data (prepare_map): what draw_map draws, in the file's
+    numbers (D1), with the unit prefixes of its axes and colour bar in `prefix`."""
 
     x: np.ndarray                                       # cell centres
     y: np.ndarray
     z: np.ndarray                                       # rows = y, columns = x
-    xf: float
+    xf: float                                           # drawn numbers per stored number: 1 (D1)
     yf: float
     zf: float
     norm: mcolors.Normalize
@@ -2292,24 +1838,35 @@ class MapModel:
     z_label: str
     x_scale: str
     y_scale: str
-    auto_axes: List[Tuple[str, str]]
     x_ticks: Optional[Tuple[np.ndarray, List[str]]] = None   # an axis with elements: its texts as ticks
     y_ticks: Optional[Tuple[np.ndarray, List[str]]] = None
     z_ticks: Optional[Tuple[np.ndarray, List[str]]] = None   # a value with categories: its names (19.6)
     units: Dict[str, str] = field(default_factory=dict)     # as CurveModel's
     fixed: Dict[str, Tuple[Optional[float], Optional[float]]] = field(default_factory=dict)
+    prefix: Dict[str, float] = field(default_factory=dict)  # as CurveModel's (x, y, color)
+    plain: Dict[str, str] = field(default_factory=dict)
+    alpha: Optional[float] = None                       # the view's mappable.alpha
+
+
+def _prefixed(values, unit: str, q: QuantityStyle, auto: bool, text: str, style: Style) -> Tuple[float, str, str, str]:
+    """(numbers shown per file number, the unit shown, the automatic label, the same label with the
+    stored unit) of one axis or colour scale: the quantity's fixed prefix, else automatic (D1)."""
+    factor, shown = _unit_scale(values, unit, q, auto)
+    fmt = style.lbd.labels.unit_format
+    return factor, shown, axis_label(text, shown, fmt), axis_label(text, unit, fmt)
 
 
 def prepare_curves(d, spec, style: Style, big: Optional[Any] = None, whole_span: bool = False,
                    two_axes: bool = False) -> CurveModel:
     """`big`: stands for the curves when they are too big to read whole (LBD Viewer's
     summaries.BigCurves, one value): `big.trace(j)` for each line, `big.range()` their lowest and
-    highest number, `trace * factor` scaled; the model's lines are then read part by part.
-    `whole_span`: the vertical unit prefix is chosen from the values' numbers at every slider
-    position, not only the ones shown, so it stays the same while a slider moves (Explore,
-    16.49); the model's `whole` then holds their range (plot units). `two_axes`: a second unit
-    gets its own right-hand axis (Explore), so there is no note that the axis shows no unit."""
+    highest number; the model's lines are then read part by part. `whole_span`: the vertical unit
+    prefix is chosen from the values' numbers at every slider position, not only the ones shown,
+    so it stays the same while a slider moves (Explore, 16.49); the model's `whole` then holds
+    their range. `two_axes`: a second unit gets its own right-hand axis (Explore), so there is no
+    note that the axis shows no unit."""
     d = for_kind(d, "curve")
+    auto = style.lbd.labels.auto_prefix
     # x is an axis (shared by every curve) or a value (its own x for each curve, see resolve_spec)
     x_is_value = spec["x"] in d.values
     along = spec.get("along", spec["x"])
@@ -2317,9 +1874,7 @@ def prepare_curves(d, spec, style: Style, big: Optional[Any] = None, whole_span:
     xa = d.values[spec["x"]] if x_is_value else d.axes[spec["x"]]
     x_raw = np.asarray(_take(xa, keep, spec["index"]) if x_is_value else xa.data, dtype=float)
     xq = _axis_quantity(style, d, spec["x"])
-    xf, xunit = _unit_scale(x_raw, xa.unit, xq, style.lbd.labels.auto_prefix)
-    auto_axes = [(spec["x"], xunit)] if _auto_prefix(xq, xa.unit, style.lbd.labels.auto_prefix) else []
-    x_shown = x_raw * xf
+    xp, xunit, x_label, x_plain = _prefixed(x_raw, xa.unit, xq, auto, xa.label, style)
     lines: List[Tuple[np.ndarray, str]] = []
     line_x: List[np.ndarray] = []
     ids: List[Tuple[str, Optional[int]]] = []
@@ -2356,11 +1911,11 @@ def prepare_curves(d, spec, style: Style, big: Optional[Any] = None, whole_span:
                 legend = (f"point {j} of each step" if spec["series"] in getattr(d, "_in_step", {})   # 16.41
                           else _legend_label(sa, sa.data[j], j))
                 lines.append((arr[:, j] if big is None else big.trace(j), legend))
-                line_x.append(x_shown[:, j] if x_is_value else x_shown)
+                line_x.append(x_raw[:, j] if x_is_value else x_raw)
                 ids.append((name, j))
         else:
             lines.append((arr if big is None else big.trace(0), label))
-            line_x.append(x_shown)
+            line_x.append(x_raw)
             ids.append((name, None))
     quantity = quantity or QuantityStyle()
 
@@ -2386,80 +1941,56 @@ def prepare_curves(d, spec, style: Style, big: Optional[Any] = None, whole_span:
     whole = None
     if whole_span and big is None:
         whole = whole_range([whole_numbers(d.values[n], spec["complex"]) for n in spec["values"]])
-    yf, yunit = _unit_scale(np.array(whole) if whole else yall, common_unit, quantity, style.lbd.labels.auto_prefix)
-    if _auto_prefix(quantity, common_unit, style.lbd.labels.auto_prefix):
-        auto_axes.append((left_values[0], yunit))
     # Several values: the legend names them, so the axis gets a generic label.
-    ylabel = spec.get("y_label") or (left_labels[0] if len(set(left_labels)) == 1 else "Value")
+    ytext = left_labels[0] if len(set(left_labels)) == 1 else "Value"
+    yp, yunit, y_label, y_plain = _prefixed(np.array(whole) if whole else yall, common_unit, quantity, auto, ytext, style)
     right = None
     rq, rshown = QuantityStyle(), ""
+    plain = {"x": x_plain, "y": y_plain}
+    prefix = {"x": xp, "y": yp}
     if on_right:
         r0 = d.values[right_values[0]]
         rq = find_quantity(style, r0.name, r0.label, spec["complex"] if np.iscomplexobj(r0.data) else None)
         rall = np.concatenate([np.ravel(lines[k][0]) for k in sorted(on_right)])
         runit = units[spec["values"].index(right_values[0])]
-        rf, rshown = _unit_scale(rall, runit, rq, style.lbd.labels.auto_prefix)
-        if _auto_prefix(rq, runit, style.lbd.labels.auto_prefix):
-            auto_axes.append((right_values[0], rshown))
         rlabels = [lab for n, lab in zip(spec["values"], labels) if n in right_values]
-        rscale = "log" if rq.scale == "log" else spec.get("right_scale", "linear")
+        rtext = rlabels[0] if len(set(rlabels)) == 1 else "Value"
+        rp, rshown, r_label, plain["right"] = _prefixed(rall, runit, rq, auto, rtext, style)
+        prefix["right"] = rp
+        rscale = view_scale(spec, "right_axes", "yscale") or ("log" if rq.scale == "log" else "linear")
         if rscale == "log":
             _check_log(rall, "the right-hand axis")
-        right = {"lines": sorted(on_right), "yf": rf, "scale": rscale,
-                 "label": axis_label(spec.get("right_label") or (rlabels[0] if len(set(rlabels)) == 1 else "Value"),
-                                     rshown, style.lbd.labels.unit_format),
-                 "ylim": None if rq.vmin is None and rq.vmax is None else
-                 (None if rq.vmin is None else rq.vmin * rf, None if rq.vmax is None else rq.vmax * rf)}
-    y_scale = "log" if quantity.scale == "log" else spec["y_scale"]
-    if spec["x_scale"] == "log":
+        right = {"lines": sorted(on_right), "yf": 1.0, "scale": rscale, "label": r_label,
+                 "ylim": None if rq.vmin is None and rq.vmax is None else (rq.vmin, rq.vmax)}
+    x_scale = view_scale(spec, "axes", "xscale") or "linear"
+    y_scale = view_scale(spec, "axes", "yscale") or ("log" if quantity.scale == "log" else "linear")
+    if x_scale == "log":
         _check_log(x_raw, f"the horizontal axis ({xa.label or xa.name})")
     if y_scale == "log":
         _check_log(yall.real if np.iscomplexobj(yall) else yall, "the vertical axis")
     ylim = None
     if quantity.vmin is not None or quantity.vmax is not None:
-        ylim = (None if quantity.vmin is None else quantity.vmin * yf,
-                None if quantity.vmax is None else quantity.vmax * yf)
+        ylim = (quantity.vmin, quantity.vmax)
     series_bar = None
     if series_mappable is not None:
         sm, sa = series_mappable
         series_bar = (sm, axis_label(sa.label, sa.unit, style.lbd.labels.unit_format))
     return CurveModel(
-        xs=line_x, lines=[((np.asarray(y) if big is None else y) * (right["yf"] if k in on_right else yf), lab)
-                          for k, (y, lab) in enumerate(lines)], colors=series_colors,
-        xf=xf, yf=yf,
-        x_label=axis_label(spec.get("x_label") or xa.label, xunit, style.lbd.labels.unit_format),
-        y_label=axis_label(ylabel, yunit, style.lbd.labels.unit_format), x_scale=spec["x_scale"], y_scale=y_scale,
-        ylim=ylim, series_bar=series_bar, auto_axes=auto_axes,
-        x_ticks=None if x_is_value else _element_ticks(xa, xf),
-        y_ticks=None if y_scale == "log" else _category_ticks(d, spec, yf),
+        xs=line_x, lines=[(np.asarray(y) if big is None else y, lab) for y, lab in lines], colors=series_colors,
+        xf=1.0, yf=1.0, x_label=x_label, y_label=y_label, x_scale=x_scale, y_scale=y_scale,
+        ylim=ylim, series_bar=series_bar,
+        x_ticks=None if x_is_value else _element_ticks(xa, 1.0),
+        y_ticks=None if y_scale == "log" else _category_ticks(d, spec, 1.0),
         units={"x": xunit, "y": yunit, **({"right": rshown} if right else {})},
         fixed={k: v for k, v in (("y", (quantity.vmin, quantity.vmax)), ("right", (rq.vmin, rq.vmax) if right else (None, None)))
                if v != (None, None)},
-        whole=None if whole is None else (whole[0] * yf, whole[1] * yf), ids=ids, right=right,
-        not_chosen=not_chosen)
-
-
-def look_options(ax, spec: Dict[str, Any], xf: float = 1.0, yf: float = 1.0) -> None:
-    """Grid and Equal axes (16.32), for curves and scatter plots: `options.grid` (True or False)
-    overrides the style's grid; `options.equal` gives one stored unit the same length on both
-    axes (also when the axes show other prefixes), on linear axes only. The viewer's Explore
-    widens its view itself instead (kinds.Interaction.frame)."""
-    options = spec.get("options") or {}
-    if options.get("grid") is not None:
-        if options["grid"]:
-            ax.grid(True, which=matplotlib.rcParams["axes.grid.which"])
-        else:
-            ax.grid(False, which="both")
-    if options.get("equal") and ax.get_xscale() == ax.get_yscale() == "linear":
-        ax.set_aspect(xf / yf, adjustable="datalim")
+        whole=whole, ids=ids, right=right, not_chosen=not_chosen, prefix=prefix, plain=plain)
 
 
 def draw_curves(fig: Figure, ax, model: CurveModel, d, spec, style: Style,
                 data: Optional[List[Tuple[np.ndarray, np.ndarray]]] = None) -> List[Any]:
     """Draw a CurveModel; `data` replaces each line's (x, y), e.g. by a reduced copy. Returns the lines."""
     drawn = []
-    # Show points (16.39): matplotlib's small dot on every stored point
-    dots = {"marker": "."} if (spec.get("options") or {}).get("points") else {}
     right, rax = model.right, None
     if right is not None:                               # the right-hand axis (20.1): matplotlib's second Axes
         rax = ax.twinx()
@@ -2468,7 +1999,7 @@ def draw_curves(fig: Figure, ax, model: CurveModel, d, spec, style: Style,
         ax.patch.set_visible(False)
         cycle = matplotlib.rcParams["axes.prop_cycle"].by_key().get("color") or ["C0"]
     for j, (y, lab) in enumerate(model.lines):
-        kw = {"color": model.colors[j], **dots} if model.colors is not None else dict(dots)
+        kw = {"color": model.colors[j]} if model.colors is not None else {}
         target = ax
         if right is not None:                           # one colour cycle over both sides
             kw.setdefault("color", cycle[j % len(cycle)])
@@ -2483,32 +2014,52 @@ def draw_curves(fig: Figure, ax, model: CurveModel, d, spec, style: Style,
         if right["ylim"] is not None:
             rax.set_ylim(*right["ylim"])
         rax.grid(False, which="both")                   # the grid: the left axis' only
+        if "right" in model.prefix:
+            ticks.mark_prefix(rax.yaxis, model.prefix["right"], model.units.get("right", ""), model.plain.get("right"))
     ax.set_xlabel(model.x_label)
     ax.set_ylabel(model.y_label)
     ax.set_xscale(model.x_scale)
     ax.set_yscale(model.y_scale)
+    _mark_axes(ax, model)
     if model.ylim is not None:
         ax.set_ylim(*model.ylim)
     _element_axis(ax.xaxis, model.x_ticks)
     _element_axis(ax.yaxis, model.y_ticks)
     ax.margins(x=0)
-    look_options(ax, spec, model.xf, model.yf)
-    _annotate(ax, d, spec, model.auto_axes)
     if model.series_bar is not None:
-        _colorbar(fig, model.series_bar[0], ax, style, model.series_bar[1])
+        _colorbar(fig, model.series_bar[0], ax, style, model.series_bar[1], spec=spec)
     else:
         _legend(ax, style)
     return drawn
 
 
+def _mark_axes(ax, model) -> None:
+    """The unit prefixes of a model's x and y axes on them (ticks.use_prefixes puts them on). A
+    model of another plot type (a group map's) draws the numbers shown and has none."""
+    prefix, units, plain = (getattr(model, k, None) or {} for k in ("prefix", "units", "plain"))
+    for name, axis in (("x", ax.xaxis), ("y", ax.yaxis)):
+        if name in prefix:
+            ticks.mark_prefix(axis, prefix[name], units.get(name, ""), plain.get(name))
+
+
+def _map_norm(q: QuantityStyle, spec: Dict[str, Any]) -> mcolors.Normalize:
+    """The colour norm of a map (file's numbers): the view's `mappable` (clim, norm) over the
+    quantity's fixed scale (vmin, vmax, scale)."""
+    m = spec.get("mappable") or {}
+    lo, hi = m.get("clim") or (None, None)
+    vmin = lo if lo is not None else q.vmin
+    vmax = hi if hi is not None else q.vmax
+    log = m.get("norm", q.scale) == "log"
+    return mcolors.LogNorm(vmin=vmin, vmax=vmax) if log else mcolors.Normalize(vmin=vmin, vmax=vmax)
+
+
 def prepare_map(d, spec, style: Style, big: Optional[Any] = None,
                 zspan: Optional[Tuple[float, float]] = None) -> MapModel:
     """`big`: stands for the map when it is too big to read whole (LBD Viewer's
-    summaries.BigMap): `big.range()` gives its lowest and highest drawn number, `big * factor`
-    the same map scaled; the model's `z` is then `big` scaled, read part by part. `zspan`: the
-    numbers the colour bar's unit prefix is chosen for, instead of this map's (LBD Viewer: the
-    range of every slider position, so the prefix stays while the slider moves). A value on an
-    axis group gives a groupmap.GroupMapModel."""
+    summaries.BigMap): `big.range()` gives its lowest and highest drawn number; the model's `z`
+    is then `big`, read part by part. `zspan`: the numbers the colour bar's unit prefix is chosen
+    for, instead of this map's (LBD Viewer: the range of every slider position, so the prefix
+    stays while the slider moves). A value on an axis group gives a groupmap.GroupMapModel."""
     d = flat(d)
     if _on_levels(d, spec["values"][0]):
         from . import groupmap
@@ -2527,29 +2078,29 @@ def prepare_map(d, spec, style: Style, big: Optional[Any] = None,
     q = find_quantity(style, name, v.label, spec["complex"] if np.iscomplexobj(v.data) else None)
     x_raw = np.asarray(xa.data, dtype=float)
     y_raw = np.asarray(ya.data, dtype=float)
+    auto = style.lbd.labels.auto_prefix
     xq, yq = _axis_quantity(style, d, spec["x"]), _axis_quantity(style, d, spec["y"])
-    xf, xunit = _unit_scale(x_raw, xa.unit, xq, style.lbd.labels.auto_prefix)
-    yf, yunit = _unit_scale(y_raw, ya.unit, yq, style.lbd.labels.auto_prefix)
-    auto_axes = [(n, u) for n, q, unit, auto, u in ((spec["x"], xq, xa.unit, style.lbd.labels.auto_prefix, xunit),
-                                                   (spec["y"], yq, ya.unit, style.lbd.labels.auto_prefix, yunit))
-                 if _auto_prefix(q, unit, auto)]
+    xp, xunit, x_label, x_plain = _prefixed(x_raw, xa.unit, xq, auto, xa.label, style)
+    yp, yunit, y_label, y_plain = _prefixed(y_raw, ya.unit, yq, auto, ya.label, style)
     # With fixed limits, the colour bar keeps the value's own unit so the limits read as entered.
     if zspan is not None:
         span = np.asarray(zspan, dtype=float)
-    zf, zunit = _unit_scale(span, unit, q, style.lbd.labels.auto_prefix and q.vmin is None and q.vmax is None)
-    if q.scale == "log":
+    zp, zunit, z_label, z_plain = _prefixed(span, unit, q, auto and q.vmin is None and q.vmax is None, label, style)
+    norm = _map_norm(q, spec)
+    if isinstance(norm, mcolors.LogNorm):
         _check_log(np.asarray(span, dtype=float), f"the colour scale of {_label_of(d, name)}")
-    x_scale = map_axis_scale(spec["x_scale"], x_raw, "x_scale", xa)
-    y_scale = map_axis_scale(spec["y_scale"], y_raw, "y_scale", ya)
+    x_scale = map_axis_scale(view_scale(spec, "axes", "xscale") or "linear", x_raw, "axes.xscale", xa)
+    y_scale = map_axis_scale(view_scale(spec, "axes", "yscale") or "linear", y_raw, "axes.yscale", ya)
+    mappable = spec.get("mappable") or {}
     return MapModel(
-        x=x_raw * xf, y=y_raw * yf, z=z * zf, xf=xf, yf=yf, zf=zf, norm=_norm(q, zf), cmap=q.cmap or style.rc("image.cmap"),
-        x_label=axis_label(spec.get("x_label") or xa.label, xunit, style.lbd.labels.unit_format),
-        y_label=axis_label(spec.get("y_label") or ya.label, yunit, style.lbd.labels.unit_format),
-        z_label=axis_label(spec.get("z_label") or label, zunit, style.lbd.labels.unit_format),
-        x_scale=x_scale, y_scale=y_scale, auto_axes=auto_axes,
-        x_ticks=_element_ticks(xa, xf), y_ticks=_element_ticks(ya, yf), z_ticks=_category_ticks(d, spec, zf),
+        x=x_raw, y=y_raw, z=z, xf=1.0, yf=1.0, zf=1.0, norm=norm,
+        cmap=mappable.get("cmap") or q.cmap or style.rc("image.cmap"),
+        x_label=x_label, y_label=y_label, z_label=z_label, x_scale=x_scale, y_scale=y_scale,
+        x_ticks=_element_ticks(xa, 1.0), y_ticks=_element_ticks(ya, 1.0), z_ticks=_category_ticks(d, spec, 1.0),
         units={"x": xunit, "y": yunit, "color": zunit},
-        fixed={"color": (q.vmin, q.vmax)} if (q.vmin, q.vmax) != (None, None) else {})
+        fixed={"color": (q.vmin, q.vmax)} if (q.vmin, q.vmax) != (None, None) else {},
+        prefix={"x": xp, "y": yp, "color": zp}, plain={"x": x_plain, "y": y_plain, "color": z_plain},
+        alpha=mappable.get("alpha"))
 
 
 def draw_map(fig: Figure, ax, model: MapModel, d, spec, style: Style, image: Optional[np.ndarray] = None):
@@ -2560,20 +2111,23 @@ def draw_map(fig: Figure, ax, model: MapModel, d, spec, style: Style, image: Opt
 
     if isinstance(model, groupmap.GroupMapModel) and image is None:
         return groupmap.draw(fig, ax, model, d, spec, style)
+    alpha = {"alpha": model.alpha} if getattr(model, "alpha", None) is not None else {}
     if image is None:
         mappable = ax.pcolormesh(model.x, model.y, model.z, shading="nearest", norm=model.norm,
-                                 cmap=model.cmap, rasterized=True)
+                                 cmap=model.cmap, rasterized=True, **alpha)
     else:
         mappable = ax.imshow(image, extent=(0, 1, 0, 1), transform=ax.transAxes, origin="lower",
-                             interpolation="nearest", aspect="auto", norm=model.norm, cmap=model.cmap)
+                             interpolation="nearest", aspect="auto", norm=model.norm, cmap=model.cmap, **alpha)
     ax.set_xlabel(model.x_label)
     ax.set_ylabel(model.y_label)
     ax.set_xscale(model.x_scale)
     ax.set_yscale(model.y_scale)
+    _mark_axes(ax, model)
     _element_axis(ax.xaxis, model.x_ticks)
     _element_axis(ax.yaxis, model.y_ticks)
-    _annotate(ax, d, spec, model.auto_axes)
-    cb = _colorbar(fig, mappable, ax, style, model.z_label)
+    colour = (model.prefix["color"], model.units.get("color", ""), model.plain.get("color")) \
+        if "color" in getattr(model, "prefix", {}) else None
+    cb = _colorbar(fig, mappable, ax, style, model.z_label, spec=spec, prefix=colour)
     if cb is not None and getattr(model, "z_ticks", None) is not None:   # a value with categories: named colours
         _element_axis(cb.ax.yaxis, model.z_ticks)
     return mappable
@@ -2713,13 +2267,17 @@ def _drawn_curves(model: Any, drawn: List[Any]) -> List[Dict[str, Any]]:
 
 
 def shown_axes(model: Any) -> Dict[str, Dict[str, Any]]:
-    """Per axis a plot shows (x, y, right, color): `factor` (shown numbers per base-unit number),
-    `unit` (as shown, with its prefix) and `fixed` (a quantity's fixed range, base unit, or None).
-    The Figure page shows and takes limits and ticks in these units and stores them in the base
-    unit (plan 20a §12). Plot types without it: empty."""
+    """Per axis a plot shows (x, y, right, color): `factor` (numbers shown per file number: the
+    unit prefix of its tick labels), `unit` (as shown, with its prefix) and `fixed` (a quantity's
+    fixed range, in the file's numbers, or None). The Figure page shows limits and ticks in these
+    units and stores them as the file's numbers (`axes.xlim` …). Plot types without it: empty."""
     units = getattr(model, "units", None) or {}
-    factors = {"x": getattr(model, "xf", None), "y": getattr(model, "yf", None), "color": getattr(model, "zf", None),
-               "right": (getattr(model, "right", None) or {}).get("yf")}
+    prefix = getattr(model, "prefix", None)
+    if prefix:
+        factors = dict(prefix)
+    else:                                                # a plot type that still draws the numbers shown
+        factors = {"x": getattr(model, "xf", None), "y": getattr(model, "yf", None),
+                   "color": getattr(model, "zf", None), "right": (getattr(model, "right", None) or {}).get("yf")}
     out = {}
     for axis, unit in units.items():
         f = factors.get(axis)
@@ -2731,14 +2289,10 @@ def shown_axes(model: Any) -> Dict[str, Dict[str, Any]]:
 
 def render_dataset(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], style: Style, fmt: str = "svg",
                    display: bool = False, creator: Optional[str] = None,
-                   warn_unused: bool = True, figure: bool = True,
-                   saved_view: Any = "file") -> Tuple[bytes, Dict[str, Any]]:
+                   warn_unused: bool = True, figure: bool = True) -> Tuple[bytes, Dict[str, Any]]:
     """Render an in-memory (fully loaded) dataset. Returns (image bytes, resolved spec).
-    `figure`: computed plots are refused (figure_spec); False only for Explore's own pictures.
-    `saved_view`: the view the annotation calls were written for (build_figure); "file": `d`'s."""
+    `figure`: computed plots are refused (figure_spec); False only for Explore's own pictures."""
     d = flat(d)
-    if saved_view == "file":
-        saved_view = d.plot if figure else None
     fmt = check_format(fmt)
     if figure:
         spec = figure_spec(d, spec)
@@ -2746,7 +2300,7 @@ def render_dataset(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], style: Styl
     meta = metadata(fmt, d, creator)
     with RENDER_LOCK, _drawing(), _matplotlib_notes() as notes, _from_matplotlib_as_render_error():
         with matplotlib.rc_context(style.to_rcparams()):
-            fig, ax = build_figure(d, resolved, style, saved_view=saved_view)
+            fig, ax = build_figure(d, resolved, style)
             notes.figure = fig
             shown = shown_axes(getattr(fig, "_lbd_model", None))
             if shown:
@@ -2852,7 +2406,7 @@ def without_saved_view(d: "lbd.Dataset") -> "lbd.Dataset":
     import copy
 
     out = copy.copy(d)
-    out._plot, out._plot_unknown = None, {}
+    out._plot, out._plot_unknown, out._plot_older = None, {}, None
     return out
 
 
@@ -2866,7 +2420,6 @@ def render_file(path, spec: Optional[Dict[str, Any]], style: Style, fmt: str = "
     the saved view itself, so a setting it removes is gone)."""
     fmt = check_format(fmt)
     header = lbd.info(path)
-    file_view = header.plot if isinstance(header.plot, dict) else None
     if not saved:
         if figure:                                         # the saved view's refused settings: a note
             spec = figure_spec(header, spec, saved_view=header.plot if isinstance(header.plot, dict) else {})
@@ -2877,13 +2430,10 @@ def render_file(path, spec: Optional[Dict[str, Any]], style: Style, fmt: str = "
         _w.simplefilter("ignore", RenderWarning)
         resolved = resolve_spec(header, figure_spec(header, spec) if figure else spec, warn_unused=warn_unused)
     names = needed_values(header, resolved)
-    view = file_view if figure else None
-    names += [n for n in reference_values(header, view) if n not in names]    # what the calls were written for
     d = load(path, names) if load else lbd.load(path, values=names)
     if not saved:
         d = without_saved_view(d)
-    return render_dataset(d, spec, style, fmt, display, creator, warn_unused=warn_unused, figure=figure,
-                          saved_view=view)
+    return render_dataset(d, spec, style, fmt, display, creator, warn_unused=warn_unused, figure=figure)
 
 
 def needed_values(d: "lbd.Dataset", resolved: Dict[str, Any]) -> List[str]:
@@ -2946,11 +2496,10 @@ def _fits_map(d, name: str) -> Optional[str]:
 
 kinds.register(kinds.Kind(
     "curve", "Curves", _fits_curve, _resolve_curve_or_map, prepare_curves, draw_curves,
-    frozenset({"x", "series", "select", "index", "x_scale", "y_scale", "x_label", "y_label", "annotations", "curves",
-               "right", "right_label", "right_scale"})))
+    frozenset({"x", "series", "select", "index", "right", "right_axes", "lines", "kwargs"})))
 kinds.register(kinds.Kind(
     "heatmap", "Heat map", _fits_map, _resolve_curve_or_map, prepare_map, draw_map,
-    frozenset({"x", "y", "index", "x_scale", "y_scale", "x_label", "y_label", "z_label", "annotations"})))
+    frozenset({"x", "y", "index", "mappable", "kwargs"})))
 kinds.load_types()
 KINDS = ("auto", *kinds.KINDS)
 

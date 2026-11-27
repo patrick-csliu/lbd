@@ -21,8 +21,8 @@ from . import kinds
 from .histogram import BLOCK, _parts, auto_bins, count_bins
 from .points import Points, _fixed
 from .points import points_of as read_points
-from .render import look_options, readable_dots
-from .render import (SCATTER_RASTER_ABOVE, RenderError, RenderWarning, _annotate, _auto_prefix, _axis_quantity, _check_log,
+from .render import own_choices, readable_dots, view_scale
+from .render import (SCATTER_RASTER_ABOVE, RenderError, RenderWarning, _auto_prefix, _axis_quantity, _check_log,
                      _colorbar, _fits_curve, _is_point, _legend, _legend_label, _norm, _slices, _swept, _unit_scale,
                      apply_complex, find_quantity, flat, whole_numbers, whole_range)
 from .style import MM, Style
@@ -260,8 +260,9 @@ def prepare_scatter(d: Any, spec: Dict[str, Any], style: Style, big: Optional[Sp
             cmap = q.cmap or style.rc("image.cmap")
             clabel = axis_label(spec.get("z_label") or clab, cunit, style.lbd.labels.unit_format)
 
-    y_scale = "log" if yq.scale == "log" and mode != "iq" else spec["y_scale"]
-    if spec["x_scale"] == "log":
+    x_scale = view_scale(spec, "axes", "xscale") or "linear"
+    y_scale = view_scale(spec, "axes", "yscale") or ("log" if yq.scale == "log" and mode != "iq" else "linear")
+    if x_scale == "log":
         _check_log(all_x, "the horizontal axis")
     if y_scale == "log":
         _check_log(all_y, "the vertical axis")
@@ -272,7 +273,8 @@ def prepare_scatter(d: Any, spec: Dict[str, Any], style: Style, big: Optional[Sp
         series=[(x * xf, y * yf, lab) for x, y, lab in raw], index=index, groups=groups, cvals=cvals, cnorm=cnorm, cmap=cmap,
         xf=xf, yf=yf, x_label=axis_label(spec.get("x_label") or xlab, xunit, style.lbd.labels.unit_format),
         y_label=axis_label(spec.get("y_label") or ylab, yunit, style.lbd.labels.unit_format), c_label=clabel,
-        x_scale=spec["x_scale"], y_scale=y_scale, equal=bool((spec.get("options") or {}).get("equal", False)),
+        x_scale=x_scale, y_scale=y_scale,
+        equal=(spec.get("axes") or {}).get("aspect") == "equal" and (spec.get("axes") or {}).get("adjustable") == "datalim",
         auto_axes=auto_axes, ylim=ylim, x_text=(xlab, stored_x), y_text=(ylab, stored_y), c_text=c_text, cf=cf,
         units={"x": xunit, "y": yunit},
         iq=mode == "iq", whole=None if whole is None else ((whole[0][0] * xf, whole[0][1] * xf), (whole[1][0] * yf, whole[1][1] * yf)))
@@ -304,7 +306,7 @@ def draw_scatter(fig: Any, ax: Any, model: ScatterModel, d: Any, spec: Dict[str,
         else:
             drawn.append(ax.scatter(x, y, label=lab, rasterized=raster, **kw))
     _finish(fig, ax, model, d, spec, style, mappable, model.c_label)
-    if (spec.get("options") or {}).get("sides"):
+    if own_choices(spec, "scatter").get("sides"):
         draw_sides(fig, ax, model, spec, style)
     return drawn
 
@@ -317,10 +319,8 @@ def _finish(fig: Any, ax: Any, model: ScatterModel, d: Any, spec: Dict[str, Any]
     ax.set_yscale(model.y_scale)
     if model.ylim is not None:
         ax.set_ylim(*model.ylim)
-    look_options(ax, spec, model.xf, model.yf)         # grid, equal axes (16.32)
-    _annotate(ax, d, spec, model.auto_axes)
     if mappable is not None:
-        _colorbar(fig, mappable, ax, style, label)
+        _colorbar(fig, mappable, ax, style, label, spec=spec)
     else:
         _legend(ax, style)
 
@@ -749,4 +749,4 @@ def resolve(d, out, values, pick, spec, index_in, warn_unused, file_spec=None) -
 
 
 KIND = kinds.Kind("scatter", "Scatter", _fits_curve, resolve, prepare_scatter, draw_scatter,
-                  frozenset({"x", "color", "index", "x_scale", "y_scale", "x_label", "y_label", "z_label", "annotations"}))
+                  frozenset({"x", "color", "index", "mappable", "kwargs"}))

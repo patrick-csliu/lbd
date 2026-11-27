@@ -1,0 +1,44 @@
+{
+  "about": "The leave-out rule of a saved view (plan 26 decision 1 b, plan 28a §4), by the paths of a view of lbd_view 2. Read by lbd.plot (render.resolve_spec) and by LBD Viewer's Figure page (figureState.ts). A path is a key of the view, or a group's key and one of its properties ('axes.xlim'); a group alone ('right_axes') stands for everything in it. 'kind_free': kept when another plot type is chosen. 'plot_own': made for the plot drawn, left out with another plot type or another horizontal axis. 'one_complex_mode': made for one way of showing complex numbers (dB, phase ...), left out when another one is chosen. A path in neither of the first two lists is a plot type's own data choice: left out with another plot type, kept with another horizontal axis. 'axes.*': every other property of the axes group (its looks: facecolor, frame_on ...).",
+  "kind_free": [
+    "values",
+    "complex",
+    "lbd",
+    "axes.title",
+    "axes.xscale",
+    "axes.yscale",
+    "axes.*",
+    "mappable.norm",
+    "mappable.cmap",
+    "mappable.alpha"
+  ],
+  "plot_own": [
+    "select",
+    "axes.xlim",
+    "axes.ylim",
+    "axes.xticks",
+    "axes.yticks",
+    "axes.xticklabels",
+    "axes.yticklabels",
+    "axes.xlabel",
+    "axes.ylabel",
+    "axes.aspect",
+    "axes.adjustable",
+    "right_axes",
+    "mappable.clim",
+    "kwargs",
+    "lines",
+    "calls"
+  ],
+  "one_complex_mode": [
+    "axes.ylim",
+    "axes.yticks",
+    "axes.yticklabels",
+    "right_axes.ylim",
+    "right_axes.yticks",
+    "right_axes.yticklabels",
+    "mappable.clim",
+    "mappable.norm",
+    "kwargs.colorbar.ticks"
+  ]
+}

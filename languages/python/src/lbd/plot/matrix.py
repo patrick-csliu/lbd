@@ -111,17 +111,25 @@ OPTIONS = {
 
 
 def checked_options(d, out: Dict[str, Any], spec: Dict[str, Any], rules: Dict[str, Tuple[Any, str]]) -> None:
-    """Check a plot type's own choices in `out["options"]`. Another type's are left alone: a panel
-    keeps them for when it goes back. A wrong one raises, or from a saved view is dropped with a warning."""
-    options = out.get("options")
-    if not options:
-        return
-    for key, (good, text) in rules.items():
-        if key in options and not good(options[key]):
-            if "options" in spec:
-                raise r.RenderError(f"options: {text}, not {options[key]!r}")
-            _warn(f"{r._where(d)}saved view: options: {text}; using the default instead", r.RenderWarning)
-            del options[key]
+    """Check the plot type's own choices (the view's `lbd.<kind>`, in `out`) by `rules`
+    ({choice: (check, text)}). Another type's are left alone: a panel keeps them for when it goes
+    back. A wrong or unknown one raises when given, or from a saved view is dropped with a warning."""
+    kind = out["kind"]
+    own = r.own_choices(out, kind)
+    given = r.own_choices(spec, kind)
+    for key in list(own):
+        if key not in rules:
+            title = r.kinds.KINDS[kind].title
+            text = (f"lbd.{kind}: {key!r} is not a choice of {title} "
+                    f"({'its choices: ' + ', '.join(rules) if rules else 'it has no choices of its own'})")
+        elif not rules[key][0](own[key]):
+            text = f"lbd.{kind}: {rules[key][1]}, not {own[key]!r}"
+        else:
+            continue
+        if key in given:
+            raise r.RenderError(text)
+        _warn(f"{r._where(d)}saved view: {text}; left out", r.RenderWarning)
+        del own[key]
 
 
 def starting_axes(d, value) -> Tuple[str, str]:
@@ -265,7 +273,7 @@ def colours(grid: Grid, q, chosen: Optional[str], style: Style) -> Tuple[mcolors
 def prepare(d, spec, style: Style, **kw) -> MatrixModel:
     d = r.flat(d)
     grid = read_grid(d, spec, style)
-    options = spec.get("options") or {}
+    options = r.own_choices(spec, spec["kind"])
     name, v = grid.value, d.values[grid.value]
     q = r.find_quantity(style, name, v.label, spec["complex"] if v.dtype.startswith("complex") else None)
     norm, cmap, use = colours(grid, q, options.get("range"), style)
@@ -356,8 +364,7 @@ def draw(fig, ax, m: MatrixModel, d, spec, style: Style):
         m.artists["titles"].append(ax.text(len(m.x), 1.01, "Σ", ha="center", va="bottom", transform=ax.get_xaxis_transform()))
     if m.note:
         _warn(m.note, r.RenderWarning)
-    r._annotate(ax, d, spec, [])
-    r._colorbar(fig, mappable, ax, style, m.z_label, beside=True)
+    r._colorbar(fig, mappable, ax, style, m.z_label, beside=True, spec=spec)
     return mappable
 
 
@@ -396,4 +403,4 @@ def _points(size: Any) -> float:
 
 
 KIND = Kind("matrix", "Matrix", fits, resolve, prepare, draw,
-            frozenset({"x", "y", "index", "x_label", "y_label", "z_label", "annotations", "re_im"}))
+            frozenset({"x", "y", "index", "kwargs", "re_im"}))

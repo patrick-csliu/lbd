@@ -14,8 +14,8 @@ from lbd.io import _warn
 
 from . import kinds
 from .points import _fixed
-from .render import (RenderError, RenderWarning, _annotate, _auto_prefix, _legend, _legend_label, _slices, _unit_scale,
-                     apply_complex, find_quantity, flat, position_text)
+from .render import (RenderError, RenderWarning, _auto_prefix, _legend, _legend_label, _slices, _unit_scale,
+                     apply_complex, find_quantity, flat, own_choices, position_text, view_scale)
 from .style import Style
 from .units import axis_label, mathsafe
 
@@ -264,7 +264,7 @@ def count(d: Any, spec: Dict[str, Any], block: int = BLOCK) -> Counted:
     span = Span()
     for _, numbers in blocks(d, spec, block):
         span.add(numbers)
-    edges = span.edges(spec["options"]["bins"])
+    edges = span.edges(own_choices(spec, "histogram")["bins"])
     counts = [np.zeros(edges.size - 1, dtype=np.int64) for _ in series_of(d, spec)]
     for k, numbers in blocks(d, spec, block):
         counts[k] += count_bins(numbers, edges)[1]
@@ -292,7 +292,7 @@ def prepare(d: Any, spec: Dict[str, Any], style: Style, big: Optional[Counted] =
     colours = style.colors
     named = series_of(d, spec)
     series = [HistSeries(label, c, colours[k % len(colours)]) for k, ((_, _, label), c) in enumerate(zip(named, counted.counts))]
-    options = spec["options"]
+    options = own_choices(spec, "histogram")
     y_mode = options["hist_y"]
     y_unit = f"1/{xunit}" if y_mode == "density" and xunit else ""
     notes = []
@@ -308,7 +308,7 @@ def prepare(d: Any, spec: Dict[str, Any], style: Style, big: Optional[Counted] =
         edges=counted.edges * xf, series=series, xf=xf,
         x_label=axis_label(spec.get("x_label") or (shown[0][0] if len(labels) == 1 else "Value"), xunit, style.lbd.labels.unit_format),
         x_unit=xunit, y_label=axis_label(spec.get("y_label") or y_mode.capitalize(), y_unit, style.lbd.labels.unit_format),
-        y_mode=y_mode, y_scale=spec["y_scale"], style="outline" if len(series) > 1 else options["hist_style"],
+        y_mode=y_mode, y_scale=view_scale(spec, "axes", "yscale") or "linear", style="outline" if len(series) > 1 else options["hist_style"],
         left_out=counted.left_out, auto_axes=auto_axes, notes=notes,
         label=shown[0][0] if len(labels) == 1 else "Value", unit=unit, units={"x": xunit, "y": y_unit})
 
@@ -387,7 +387,6 @@ def draw(fig: Any, ax: Any, model: HistModel, d: Any, spec: Dict[str, Any], styl
     ax.set_yscale(model.y_scale)
     ax.set_xlim(model.edges[0], model.edges[-1])
     ax.set_ylim(*y_limits(model, log))
-    _annotate(ax, d, spec, model.auto_axes)
     _legend(ax, style)
     if not quiet:
         for note in notes_of(model):
@@ -414,8 +413,9 @@ def fits(d: Any, name: str) -> Optional[str]:
 
 
 def _check_options(raw: Any) -> Dict[str, Any]:
+    """A histogram's own choices (the view's lbd.histogram), every one filled in."""
     if not isinstance(raw, dict):
-        raise RenderError(f"options must be a dict of a plot type's own choices, not {type(raw).__name__}")
+        raise RenderError(f"lbd.histogram must be a dict of a histogram's own choices, not {type(raw).__name__}")
     bins = raw.get("bins", "auto")
     if bins != "auto" and (isinstance(bins, bool) or not isinstance(bins, numbers.Real) or int(bins) != bins
                            or not 2 <= bins <= MOST_BINS):
@@ -473,7 +473,7 @@ def resolve(d, out, values, pick, spec, index_in, warn_unused, file_spec) -> Dic
     whole = [a for a in out.get("all", []) if a != colour] if given else _starting_all(d, first, colour, sliders)
     whole += [a for a in first.axes if a in on_group and a not in whole]
     out["all"] = whole
-    out["options"] = pick("options", _check_options, _check_options({}))
+    out["lbd"] = {**(out.get("lbd") or {}), "histogram": _check_options(own_choices(out, "histogram"))}
     all_axes: List[str] = []
     for name in values:
         all_axes += [a for a in d.values[name].axes if a not in all_axes]
@@ -487,4 +487,4 @@ def resolve(d, out, values, pick, spec, index_in, warn_unused, file_spec) -> Dic
 
 
 KIND = kinds.Kind("histogram", "Histogram", fits, resolve, prepare, draw,
-                  frozenset({"color", "index", "y_scale", "x_label", "y_label", "annotations"}))
+                  frozenset({"color", "index"}))

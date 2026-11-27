@@ -121,8 +121,9 @@ def resolve(d, out, values, pick, spec, index_in, warn_unused, file_spec) -> Dic
     """`x`: the groups; `series`: the bars in a group (one value only); every other axis gets a slider,
     or with `all` its points all go into each bar (16.48)."""
     checked_options(d, out, spec, OPTIONS)
-    if (out.get("options") or {}).get("errors") is True:             # LBD 2.0: N, as it drew
-        out["options"]["errors"] = "sd_n"
+    own = r.own_choices(out, "bars")
+    if own.get("errors") is True:                                     # LBD 2.0: N, as it drew
+        own["errors"] = "sd_n"
     single = [n for n in values if not d.values[n].shape]
     if single:
         if len(single) < len(values):
@@ -221,8 +222,8 @@ def _rows(d, spec) -> Tuple[List[str], List[_Row]]:
         return [mathsafe(v.label) for v in values], rows
     x, series = spec["x"], spec.get("series")
     groups = position_labels(d.axes[x])
-    stat = (spec.get("options") or {}).get("stat", "mean")
-    ddof = ERRORS[errors_of(spec.get("options")) or "sd"][1]
+    stat = r.own_choices(spec, "bars").get("stat", "mean")
+    ddof = ERRORS[errors_of(r.own_choices(spec, "bars")) or "sd"][1]
     rows = []
     for v in values:
         whole = [a for a in spec.get("all", []) if a in v.axes]     # after the groups: each bar's many numbers
@@ -254,7 +255,7 @@ def read_bars(d, spec, style: Style) -> BarSet:
     if len(units) > 2:
         raise r.RenderError(f"these values have {len(units)} units ({', '.join(u or 'no unit' for u in units)}); a chart "
                             "shows two (left and right axis): choose fewer values")
-    if len(units) == 2 and (spec.get("options") or {}).get("layout") == "stacked":
+    if len(units) == 2 and r.own_choices(spec, "bars").get("layout") == "stacked":
         raise r.RenderError(f"stacked bars need one unit; these have two ({', '.join(u or 'no unit' for u in units)})")
     unit_of = np.where(units_each == units[0], 0, 1)
     first = d.values[spec["values"][0]]
@@ -262,7 +263,7 @@ def read_bars(d, spec, style: Style) -> BarSet:
     auto = style.lbd.labels.auto_prefix
     factors, shown_units, texts, auto_axes = [], [], [], []
     scale = np.ones_like(raw)                            # drawn height per stored unit, per bar
-    many = STATS[(spec.get("options") or {}).get("stat", "mean")][0] if spec.get("all") else ""
+    many = STATS[r.own_choices(spec, "bars").get("stat", "mean")][0] if spec.get("all") else ""
     for k, unit in enumerate(units):
         mine = unit_of == k
         f, shown = r._unit_scale(raw[mine], unit, q if k == 0 else r.QuantityStyle(), auto)
@@ -350,7 +351,7 @@ def _vertical_limits(heights: np.ndarray, bottom: np.ndarray, q, f: float, log: 
 def prepare(d, spec, style: Style, **kw) -> BarsModel:
     d = r.flat(d)
     bars = read_bars(d, spec, style)
-    options = spec.get("options") or {}
+    options = r.own_choices(spec, "bars")
     stacked = options.get("layout") == "stacked"
     a = style.lbd.bars
     count, groups = bars.heights.shape
@@ -363,7 +364,7 @@ def prepare(d, spec, style: Style, **kw) -> BarsModel:
         bottom = np.zeros_like(bars.heights)
     first = d.values[spec["values"][0]]
     q = r.find_quantity(style, first.name, first.label, spec["complex"] if first.dtype.startswith("complex") else None)
-    y_scale = "log" if q.scale == "log" else spec["y_scale"]
+    y_scale = r.view_scale(spec, "axes", "yscale") or ("log" if q.scale == "log" else "linear")
     if y_scale == "log":
         r._check_log(bars.heights, "the vertical axis")
     numbers = options.get("numbers", False)
@@ -475,7 +476,6 @@ def draw(fig, ax, m: BarsModel, d, spec, style: Style) -> List[Any]:
         m.artists["right"] = right
     if m.numbers:
         m.artists["numbers"] = _numbers(ax, m, style)
-    r._annotate(ax, d, spec, m.bars.auto_axes)
     handles, _ = ax.get_legend_handles_labels()
     if style.lbd.legend.shown_for(len(handles)):      # above the bars: they fill the plot
         ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.0), ncols=min(len(handles), 4), frameon=False)
@@ -483,4 +483,4 @@ def draw(fig, ax, m: BarsModel, d, spec, style: Style) -> List[Any]:
 
 
 KIND = Kind("bars", "Bars", fits, resolve, prepare, draw,
-            frozenset({"x", "series", "index", "all", "y_scale", "x_label", "y_label", "annotations", "re_im"}))
+            frozenset({"x", "series", "index", "all", "re_im"}))

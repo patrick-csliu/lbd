@@ -42,11 +42,9 @@ def _number(v: Any) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool) and bool(np.isfinite(v))
 
 
-OPTIONS = {
-    "elev": (lambda v: _number(v) and -90 <= v <= 90, "elev must be a number from -90 to 90"),
-    "azim": (_number, "azim must be a number"),
-    "zoom": (lambda v: _number(v) and 0.5 <= v <= 3, "zoom must be a number from 0.5 to 3"),
-}
+# 3D bars' own choices (the view's lbd.bars3d): none; the 3D view is matplotlib's own call arguments,
+# kwargs.view_init (elev, azim, roll) and kwargs.set_box_aspect (zoom)
+OPTIONS: dict = {}
 
 
 def too_many(rows: int, columns: int) -> Optional[str]:
@@ -123,7 +121,8 @@ def _panels(d, spec, style: Style) -> Tuple[matrix.Grid, List[Panel]]:
 def prepare(d, spec, style: Style, **kw) -> Bars3dModel:
     d = r.flat(d)
     g, panels = _panels(d, spec, style)
-    view = style.kw("view_init")
+    view = r.call_kwargs(spec, style, "view_init")
+    zoom = r.call_kwargs(spec, style, "set_box_aspect").get("zoom", 1.0)
     rows, columns = panels[0].height.shape
     why = too_many(rows, columns)
     if why:
@@ -135,7 +134,6 @@ def prepare(d, spec, style: Style, **kw) -> Bars3dModel:
     zlim = (min(low, 0.0), max(high, 0.0))
     if zlim[0] == zlim[1]:
         zlim = (0.0, 1.0)
-    options = spec.get("options") or {}
     v = d.values[g.value]
     q = r.find_quantity(style, g.value, v.label, spec["complex"] if v.dtype.startswith("complex") else None)
     xa, ya = d.axes[spec["x"]], d.axes[spec["y"]]
@@ -149,8 +147,7 @@ def prepare(d, spec, style: Style, **kw) -> Bars3dModel:
         x_label=axis_label(spec.get("x_label") or xa.label, "" if xa.elements is not None else xa.unit, style.lbd.labels.unit_format),
         y_label=axis_label(spec.get("y_label") or ya.label, "" if ya.elements is not None else ya.unit, style.lbd.labels.unit_format),
         z_label=axis_label(spec.get("z_label") or g.label, g.unit, style.lbd.labels.unit_format),
-        elev=options.get("elev", view.get("elev", 30)), azim=options.get("azim", view.get("azim", -60)),
-        zoom=options.get("zoom", 1.0),
+        elev=view.get("elev", 30), azim=view.get("azim", -60), zoom=zoom,
         note=f"{empty} cell{'s' * (empty != 1)} {'are' if empty != 1 else 'is'} empty" if empty else None)
 
 
@@ -407,7 +404,7 @@ def draw(fig, ax, m: Bars3dModel, d, spec, style: Style):
     if m.note:
         _warn(m.note, r.RenderWarning)
     scale = ScalarMappable(norm=m.norm, cmap=m.cmap)
-    bar = r._colorbar(fig, scale, m.axes, style, m.colour_label or m.z_label)
+    bar = r._colorbar(fig, scale, m.axes, style, m.colour_label or m.z_label, spec=spec)
     for a in m.axes:
         a.set_anchor("C")                                # (a colour bar of several axes pushes them to its side)
     if bar is not None and m.colour_label:
@@ -416,5 +413,5 @@ def draw(fig, ax, m: Bars3dModel, d, spec, style: Style):
 
 
 KIND = Kind("bars3d", "3D bars", fits, resolve, prepare, draw,
-            frozenset({"x", "y", "index", "x_label", "y_label", "z_label", "re_im", "abs_phase", "annotations"}),
+            frozenset({"x", "y", "index", "kwargs", "re_im", "abs_phase"}),
             make_axes=make_axes)
