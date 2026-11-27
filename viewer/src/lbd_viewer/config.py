@@ -100,7 +100,9 @@ MOST_PANELS = 6                                   # (ExploreTab.tsx MAX_PANELS)
 UPDATES_DEFAULTS: Dict[str, Any] = {"last_check": None, "latest": None, "url": None, "remind": None}
 # "100% (print size)" (plan 22.11, the page's printScale.ts): each calibrated screen's PHYSICAL
 # pixels per mm, under the screen's key ("1920x1080", its size as the browser reports it). Kept
-# here, not in a browser, so every browser on this computer shares it.
+# here, not in a browser, so every browser on this computer shares it. A screen seen without a
+# calibration gets an automatic one marked "approximate": 96 dpi at the pixel ratio of that moment
+# (28.19), so the browser's zoom and the display scaling cancel out there too.
 DISPLAY_DEFAULTS: Dict[str, Any] = {"screens": {}}
 SCREEN_KEY = re.compile(r"^\d{1,6}x\d{1,6}$")
 PHYSICAL_PX_PER_MM = (0.5, 100.0)            # from a projector to a dense phone (printScale.ts the same)
@@ -645,11 +647,18 @@ def _check_display(d: Dict[str, Any]) -> Dict[str, Any]:
             raise ConfigError(f"display setting 'screens': {key!r} is no screen size (width x height, e.g. 1920x1080)")
         # since plan 23 (F-705): {"px_per_mm", "physical": the screen's size in physical pixels when
         # it was calibrated}, found again after a display-scaling change; a plain number (before) still works
+        # since plan 28 (28.19) also "approximate": true, the automatic 96 dpi kept when the page first
+        # saw the screen without a calibration (printScale.ts); a calibration replaces it
         physical = None
+        approximate = False
         if isinstance(value, dict):
-            if set(value) != {"px_per_mm", "physical"}:
-                raise ConfigError(f"display setting 'screens': the screen {key} must be {{px_per_mm, physical}} or a "
-                                  f"number, not {value!r}; calibrate it again")
+            if set(value) not in ({"px_per_mm", "physical"}, {"px_per_mm", "physical", "approximate"}):
+                raise ConfigError(f"display setting 'screens': the screen {key} must be {{px_per_mm, physical}} "
+                                  f"(and approximate: true) or a number, not {value!r}; calibrate it again")
+            approximate = value.get("approximate", False)
+            if not isinstance(approximate, bool):
+                raise ConfigError(f"display setting 'screens': the screen {key}'s 'approximate' must be true or "
+                                  f"false, not {approximate!r}; reset it in Settings → Display")
             physical, value = value["physical"], value["px_per_mm"]
             if not (isinstance(physical, str) and SCREEN_KEY.match(physical)):
                 raise ConfigError(f"display setting 'screens': the screen {key}'s physical size {physical!r} is no "
@@ -658,7 +667,10 @@ def _check_display(d: Dict[str, Any]) -> Dict[str, Any]:
                 or not low <= value <= high:
             raise ConfigError(f"display setting 'screens': the screen {key} must have {low:g} to {high:g} "
                               f"pixels per mm, not {value!r}; calibrate it again")
-        out[key] = float(value) if physical is None else {"px_per_mm": float(value), "physical": physical}
+        if physical is None:
+            out[key] = float(value)
+        else:
+            out[key] = {"px_per_mm": float(value), "physical": physical, **({"approximate": True} if approximate else {})}
     return {"screens": out}
 
 

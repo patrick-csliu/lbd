@@ -34,7 +34,8 @@ memory limit is only warned about, under its field.
 
 **Print size on this screen** makes 100 % of a figure its real printed size (the Figure page's
 zoom, the Styles page's **Real size**). A browser can't know how big its screen is, so until the
-screen is calibrated, 100 % is 96 pixels per inch and says **100% (approximate)**.
+screen is calibrated, 100 % is about 96 pixels per inch and says **100% (approximate)**; this
+section then says *Not calibrated: about 96 dpi*.
 
 1. **⚙ → Display**. The bar starts at the width the computer reports for the screen, if it does
    (the system reports its main monitor: on another monitor the bar starts at 96 pixels per inch).
@@ -51,6 +52,15 @@ every browser on this computer uses it.
 - A zoom and a new display scaling at the same time may say approximate until you calibrate
   again. In Firefox, whose screen size changes with its zoom, a zoomed page may too.
 - **Reset** forgets this screen's calibration; **Reset this section…** forgets every screen's.
+
+**Not calibrated** works the same way, only less accurately. The first time the viewer sees a
+screen without a calibration, it keeps 96 pixels per inch at the browser's zoom and display
+scaling of that moment, so a later zoom or display scaling doesn't change the size of 100 %
+either. Calibrating the screen replaces it.
+
+- Known limit: if the browser was zoomed when the viewer first saw the screen, every size is off by
+  that zoom (steadily, not changing with later zooms) until you calibrate the screen, or set the
+  browser's zoom to 100 % and press **Reset**.
 
 ## Library
 

@@ -42,8 +42,12 @@ export interface AppState {
 /** "100% (print size)" (plan 22.11): physical pixels per mm of each calibrated screen, by its key ("1920x1080"),
  * with the physical screen size it was made on (plan 23), or a plain number from before. */
 export interface DisplaySettings {
-  screens: Record<string, number | { px_per_mm: number; physical: string }>;
+  screens: Record<string, ScreenCalibration>;
 }
+
+/** A screen's physical pixels per mm and its physical size; `approximate`: the automatic 96 dpi kept
+ * when the screen was first seen without a calibration (plan 28.19); a plain number from before plan 23. */
+export type ScreenCalibration = number | { px_per_mm: number; physical: string; approximate?: boolean };
 
 /** The primary screen's physical size as the system reports it (GET /api/screen), or null. */
 export interface ScreenSize {
@@ -1619,7 +1623,7 @@ export const api = {
   live: (path: string, value?: string) => call<LiveStatus>("GET", "/api/live", undefined, value ? { path, value } : { path }),
   setMeasurements: (changes: Partial<MeasurementSettings>) => call<AppState>("PUT", "/api/settings", { measurements: changes }),
   /** Calibrations of screens: {key: physical px per mm}, or null to forget that screen (others stay). */
-  setDisplay: (changes: { screens: Record<string, number | { px_per_mm: number; physical: string } | null> }) => call<AppState>("PUT", "/api/settings", { display: changes }),
+  setDisplay: (changes: { screens: Record<string, ScreenCalibration | null> }) => call<AppState>("PUT", "/api/settings", { display: changes }),
   screen: () => call<ScreenSize | null>("GET", "/api/screen"),
 
   /** Export a figure with the system's "Save as" dialog (data file's folder, name filled in).

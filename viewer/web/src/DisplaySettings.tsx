@@ -2,7 +2,9 @@
 // is matched against a card or measured with a ruler; Save keeps this screen's physical pixels per
 // mm in the viewer's settings (config.DISPLAY_DEFAULTS), so every browser on this computer shares
 // it (printScale.ts uses it). The size the system reports for the screen is offered as the bar's
-// starting length, never saved without the check.
+// starting length, never saved without the check. A screen not calibrated has the automatic
+// approximate value kept when it was first seen (28.19, printScale.ts); Reset removes either, and
+// a screen without a value gets the approximate one again at once.
 
 import { useEffect, useState } from "react";
 import { api, AppState, ScreenSize } from "./api";
@@ -40,9 +42,9 @@ export function DisplaySettings({ onSettings }: { onSettings: (s: AppState) => v
   const guess = system && isThisScreen ? screen.width / system.width_mm : null;
   useEffect(() => {
     if (touched) return;
-    const perMm = scale.calibrated ? scale.pxPerMm : guess ?? APPROX_PX_PER_MM;
+    const perMm = scale.calibrated ? scale.pxPerMm : guess ?? (scale.kept ? scale.pxPerMm : APPROX_PX_PER_MM);
     setBar(Math.min(BAR_MAX, Math.max(BAR_MIN, Math.round(CARD_MM * perMm))));
-  }, [scale.calibrated, scale.pxPerMm, guess, touched]);
+  }, [scale.calibrated, scale.kept, scale.pxPerMm, guess, touched]);
 
   const mm = Number(measured.replace(",", "."));
   const mmOk = Number.isFinite(mm) && mm > 0;
@@ -74,8 +76,12 @@ export function DisplaySettings({ onSettings }: { onSettings: (s: AppState) => v
     <>
       <p className="settings-intro">
         A browser can't know how big its screen is, so 100 % of a figure (the Figure page's Zoom, the Styles page's Real size) is only approximate
-        until this screen is calibrated once. The browser's zoom and a change of the system's display scaling are then taken into account by
-        themselves (both changed at once need a new calibration).
+        (about 96 pixels per inch) until this screen is calibrated once. Either way the browser's zoom and a change of the system's display
+        scaling are taken into account by themselves (both changed at once need a new calibration).
+      </p>
+      <p className="settings-intro">
+        Without a calibration, the size is kept from the first time the viewer saw this screen. If the browser was zoomed then, every size is off
+        by that zoom until the screen is calibrated, or reset here at the browser's 100 % zoom.
       </p>
       <SettingsGroup title="Print size">
         <Setting
@@ -84,7 +90,7 @@ export function DisplaySettings({ onSettings }: { onSettings: (s: AppState) => v
           help={
             scale.calibrated
               ? `Calibrated: ${printLabel(true)} (${scale.pxPerMm.toFixed(2)} pixels per mm at this zoom). Each screen is kept by its size (${scale.key.replace("x", " × ")}).`
-              : `Not calibrated: ${printLabel(false)} (96 pixels per inch). Each screen is kept by its size (${scale.key.replace("x", " × ")}).`
+              : `Not calibrated: about 96 dpi, ${printLabel(false)}. Each screen is kept by its size (${scale.key.replace("x", " × ")}).`
           }
         >
           <span className={scale.calibrated ? "calibration-state ok" : "calibration-state"}>{printLabel(scale.calibrated)}</span>
@@ -120,7 +126,17 @@ export function DisplaySettings({ onSettings }: { onSettings: (s: AppState) => v
             <button className="primary" onClick={save} disabled={!physicalOk}>
               Save for this screen
             </button>
-            <button onClick={forget} disabled={!scale.calibrated} title={scale.calibrated ? "Back to the approximate 96 pixels per inch on this screen" : "This screen isn't calibrated"}>
+            <button
+              onClick={forget}
+              disabled={!scale.kept}
+              title={
+                scale.calibrated
+                  ? "Back to the approximate 96 pixels per inch on this screen"
+                  : scale.kept
+                    ? "Keep the approximate 96 pixels per inch again, at the browser's zoom now"
+                    : "This screen isn't calibrated"
+              }
+            >
               Reset
             </button>
           </div>

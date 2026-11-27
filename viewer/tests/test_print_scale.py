@@ -27,6 +27,27 @@ def test_a_calibration_outside_what_screens_have_is_refused(cfg, screens):
     assert cfg.settings()["display"]["screens"] == {}
 
 
+def test_an_automatic_approximate_calibration_is_kept_with_its_mark(cfg):
+    """28.19: the page keeps 96 dpi at the pixel ratio it first saw a screen at, marked approximate;
+    a calibration of that screen replaces it."""
+    auto = {"px_per_mm": 96 / 25.4 * 1.5, "physical": "2880x1620", "approximate": True}
+    cfg.set_display({"screens": {"1920x1080": auto}})
+    assert cfg.settings()["display"]["screens"] == {"1920x1080": auto}
+    cfg.set_display({"screens": {"1920x1080": {"px_per_mm": 5.0, "physical": "2880x1620"}}})
+    assert cfg.settings()["display"]["screens"] == {"1920x1080": {"px_per_mm": 5.0, "physical": "2880x1620"}}
+    # "approximate": false is a calibration (not stored as a mark)
+    cfg.set_display({"screens": {"1920x1080": {"px_per_mm": 5.0, "physical": "2880x1620", "approximate": False}}})
+    assert cfg.settings()["display"]["screens"] == {"1920x1080": {"px_per_mm": 5.0, "physical": "2880x1620"}}
+
+
+@pytest.mark.parametrize("value", [{"px_per_mm": 4.0, "physical": "1920x1080", "approximate": "yes"},
+                                   {"px_per_mm": 4.0, "physical": "1920x1080", "guess": True}])
+def test_a_wrong_approximate_mark_is_refused(cfg, value):
+    with pytest.raises(ConfigError, match="1920x1080"):
+        cfg.set_display({"screens": {"1920x1080": value}})
+    assert cfg.settings()["display"]["screens"] == {}
+
+
 def test_unknown_display_settings_are_refused(cfg):
     with pytest.raises(ConfigError, match="unknown display setting"):
         cfg.set_display({"zoom": 2})

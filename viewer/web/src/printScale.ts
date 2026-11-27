@@ -16,9 +16,17 @@
 // physical}}, or a plain number from before), so every browser tab and browser on this computer
 // shares them; App.tsx hands them over with setCalibrations().
 //
+// A screen without a calibration (28.19) behaves the same, only less accurately: the first time
+// the viewer sees it, it keeps an automatic calibration of the web's 96 dpi at that moment's pixel
+// ratio (physical px per mm = APPROX_PX_PER_MM × devicePixelRatio), marked `approximate: true`
+// (takeFirstSight(); App.tsx stores it). From then on zoom and display scaling cancel out as with
+// a calibration. Its limit: when the browser was zoomed at that first sight, every size is off by
+// that zoom (steadily) until the screen is calibrated, or reset (⚙ Settings → Display) unzoomed.
+//
 // For the Figure page's Zoom and the Styles page's Real size:
-//   cssPxPerMm()       CSS px per mm on this screen now (96 dpi when it isn't calibrated)
-//   usePrintScale()    {pxPerMm, calibrated, key}, again when the screen, the zoom or a calibration changes
+//   cssPxPerMm()       CSS px per mm on this screen now (about 96 dpi when it isn't calibrated)
+//   usePrintScale()    {pxPerMm, calibrated, kept, key, physical}, again when the screen, the zoom or a calibration changes
+//   takeFirstSight()   the automatic approximate calibration to store for a screen seen for the first time
 //   printLabel(c)      "100% (print size)" or "100% (approximate)"
 
 import { useSyncExternalStore } from "react";
@@ -58,13 +66,24 @@ export function printLabel(calibrated: boolean): string {
   return calibrated ? "100% (print size)" : "100% (approximate)";
 }
 
-/** A stored calibration: physical px per mm and the physical screen size it was made on; a plain
- *  number is the shape from before plan 23 (no physical size kept). */
-export type Calibration = number | { px_per_mm: number; physical: string };
+/** A stored calibration: physical px per mm and the physical screen size it was made on, with
+ *  `approximate: true` for the automatic one of a screen not calibrated (28.19); a plain number is
+ *  the shape from before plan 23 (no physical size kept). */
+export type Calibration = number | { px_per_mm: number; physical: string; approximate?: boolean };
 
 /** A calibration to store: `physical` px per mm, made on a screen of `physicalKey` physical pixels. */
 export function calibration(pxPerMm: number, physicalKey: string): Calibration {
   return { px_per_mm: pxPerMm, physical: physicalKey };
+}
+
+/** The automatic calibration of a screen not calibrated: 96 dpi at pixel ratio `dpr` (28.19). */
+export function approximateCalibration(dpr: number, physicalKey: string): Calibration {
+  return { px_per_mm: APPROX_PX_PER_MM * (dpr > 0 ? dpr : 1), physical: physicalKey, approximate: true };
+}
+
+/** Whether a stored calibration is the automatic approximate one. */
+export function isApproximate(c: unknown): boolean {
+  return !!c && typeof c === "object" && (c as { approximate?: unknown }).approximate === true;
 }
 
 /** Physical px per mm of a stored calibration (either shape), or NaN. */
@@ -84,15 +103,18 @@ function sameSize(a: string, b: string, slack = 2): boolean {
 // ---- the calibrations and this screen, kept here for every component
 
 let calibrations: Record<string, Calibration> = {};
+let known = false; // the viewer's settings have arrived (until then nothing is kept for a screen)
 const listeners = new Set<() => void>();
 let snapshot: PrintScale | null = null;
 
 export interface PrintScale {
   /** CSS px per mm at 100 % on this screen now */
   pxPerMm: number;
-  /** this screen has a calibration (else pxPerMm is the 96 dpi approximation) */
+  /** this screen has a real calibration (else pxPerMm is about 96 dpi) */
   calibrated: boolean;
-  /** the key of the calibration used ("2560x1440"), else this screen's key: what Save and Reset use */
+  /** this screen has a kept value, a calibration or the automatic approximate one: what Reset removes */
+  kept: boolean;
+  /** the key of the value used ("2560x1440"), else this screen's key: what Save and Reset use */
   key: string;
   /** this screen's physical size now (CSS size × devicePixelRatio), kept with a new calibration */
   physical: string;
@@ -102,12 +124,28 @@ function changed(): void {
   for (const f of listeners) f();
 }
 
-/** The calibrations from the viewer's settings (`display.screens`: {key: physical px per mm}). */
+/** The calibrations from the viewer's settings (`display.screens`: {key: physical px per mm}); null
+ *  or undefined while the settings haven't arrived. */
 export function setCalibrations(screens: Record<string, Calibration> | null | undefined): void {
+  known = screens != null;
   const next = screens ?? {};
   if (JSON.stringify(next) === JSON.stringify(calibrations)) return;
   calibrations = { ...next };
   changed();
+}
+
+/** The first sight of a screen without a calibration (28.19): its automatic approximate
+ *  calibration, used here at once, for the caller to store in the viewer's settings; null when
+ *  this screen has a value already, or the settings haven't arrived. */
+export function takeFirstSight(): { key: string; calibration: Calibration } | null {
+  if (!known) return null;
+  const now = compute();
+  if (now.kept) return null;
+  const c = approximateCalibration(typeof window === "undefined" ? 1 : window.devicePixelRatio || 1, now.physical);
+  if (!validPhysical(calibrationValue(c))) return null; // a pixel ratio no screen has: 96 dpi, nothing kept
+  calibrations = { ...calibrations, [now.key]: c };
+  changed();
+  return { key: now.key, calibration: c };
 }
 
 /** This screen's key now. */
@@ -129,20 +167,20 @@ function compute(): PrintScale {
     if (same) key = same[0];
   }
   const stored = calibrationValue(calibrations[key]);
-  if (!validPhysical(stored)) return { pxPerMm: APPROX_PX_PER_MM, calibrated: false, key: own, physical };
-  return { pxPerMm: cssFromPhysical(stored, dpr), calibrated: true, key, physical };
+  if (!validPhysical(stored)) return { pxPerMm: APPROX_PX_PER_MM, calibrated: false, kept: false, key: own, physical };
+  return { pxPerMm: cssFromPhysical(stored, dpr), calibrated: !isApproximate(calibrations[key]), kept: true, key, physical };
 }
 
 /** The print scale on this screen now (always worked out afresh; the same object while nothing
  *  changed, as React's useSyncExternalStore needs). */
 export function printScale(): PrintScale {
   const now = compute();
-  if (!snapshot || snapshot.key !== now.key || snapshot.physical !== now.physical || snapshot.pxPerMm !== now.pxPerMm || snapshot.calibrated !== now.calibrated)
+  if (!snapshot || snapshot.key !== now.key || snapshot.physical !== now.physical || snapshot.pxPerMm !== now.pxPerMm || snapshot.calibrated !== now.calibrated || snapshot.kept !== now.kept)
     snapshot = now;
   return snapshot;
 }
 
-/** CSS px per mm at 100 % on this screen now (96 dpi when it isn't calibrated). */
+/** CSS px per mm at 100 % on this screen now (about 96 dpi when it isn't calibrated). */
 export function cssPxPerMm(): number {
   return printScale().pxPerMm;
 }

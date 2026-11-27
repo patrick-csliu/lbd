@@ -274,7 +274,7 @@ script and the viewer draw the same figure.
 | Option | Meaning |
 |---|---|
 | **Fit** | The whole figure, in the room beside the controls (and File contents, when open). |
-| **100% (print size)** | The figure at its real printed size, on a screen calibrated once ([Settings → Display](settings.md#display)), at any browser zoom. On a screen not calibrated it says **100% (approximate)**: 96 pixels per inch. |
+| **100% (print size)** | The figure at its real printed size, on a screen calibrated once ([Settings → Display](settings.md#display)), at any browser zoom. On a screen not calibrated it says **100% (approximate)**: about 96 pixels per inch, also at any browser zoom ([Not calibrated](settings.md#print-size-calibrate-the-screen)). |
 | 150 % / 200 % | Enlarges it. |
 
 The figure's real size in mm is shown next to the zoom box.

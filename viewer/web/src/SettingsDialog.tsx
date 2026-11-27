@@ -14,6 +14,7 @@ import { MeasurementSettings } from "./MeasurementSettings";
 import { SidebarScopeSettings } from "./FilesSidebar";
 import { DateZoneSetting } from "./DateZoneSetting";
 import { DisplaySettings } from "./DisplaySettings";
+import { isApproximate } from "./printScale";
 import { PreviewSettings } from "./LibraryPage";
 import { Segmented, Setting, SettingsGroup, Switch } from "./settingsUi";
 import { useToast } from "./toast";
@@ -37,7 +38,7 @@ export const SECTIONS: { id: SettingsSection; title: string; settings: { id: str
     id: "display",
     title: "Display",
     settings: [
-      { id: "display.calibration", name: "Print size on this screen", words: "100% real size calibrate calibration ruler card mm zoom scale dpi screen monitor" },
+      { id: "display.calibration", name: "Print size on this screen", words: "100% real size calibrate calibration approximate ruler card mm zoom scale dpi screen monitor" },
     ],
   },
   {
@@ -133,11 +134,19 @@ function valueAt(state: AppState, key: string): unknown {
   return key.split(".").reduce<unknown>((o, k) => (o && typeof o === "object" ? (o as Record<string, unknown>)[k] : undefined), state);
 }
 
+/** A setting's value as the section's "changed" dot sees it: the screens' automatic approximate
+ * values (28.19) are kept by the viewer itself, not chosen, so only real calibrations count. */
+function chosenValue(state: AppState, key: string): unknown {
+  const value = valueAt(state, key);
+  if (key !== "display.screens" || !value || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value).filter(([, c]) => !isApproximate(c)));
+}
+
 /** Sections with a setting not at its default (from the viewer's `defaults`). */
 function changedSections(state: AppState): Set<string> {
   const out = new Set<string>();
   for (const [section, keys] of Object.entries(state.defaults ?? {}))
-    if (Object.entries(keys).some(([k, d]) => JSON.stringify(valueAt(state, k)) !== JSON.stringify(d))) out.add(section);
+    if (Object.entries(keys).some(([k, d]) => JSON.stringify(chosenValue(state, k)) !== JSON.stringify(d))) out.add(section);
   return out;
 }
 
@@ -217,7 +226,7 @@ export function SettingsDialog({
 
   // a reset that would switch a setting that asks first says so (18.7)
   const reset = () => {
-    const big = BIG_SETTINGS.filter(([key]) => (state.defaults?.[section] ?? {})[key] !== undefined && JSON.stringify(valueAt(state, key)) !== JSON.stringify(state.defaults?.[section]?.[key]));
+    const big = BIG_SETTINGS.filter(([key]) => (state.defaults?.[section] ?? {})[key] !== undefined && JSON.stringify(chosenValue(state, key)) !== JSON.stringify(state.defaults?.[section]?.[key]));
     setConfirm({
       title: `Reset the ${title} settings?`,
       text: "They go back to how LBD starts. Your folders, presets and the Library's columns aren't changed.",

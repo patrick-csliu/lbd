@@ -1,8 +1,10 @@
 """'100% (print size)' the same real size on every screen (plan 22.11): a screen is calibrated
 once in ⚙ Settings → Display (physical pixels per mm, kept in the viewer's settings, so every
-browser shares it); a screen without a calibration says "approximate"."""
+browser shares it); a screen without a calibration says "approximate", and keeps 96 dpi at the
+pixel ratio it was first seen at (28.19), so a zoom cancels out there too."""
 
 import re
+import time
 
 import pytest
 from playwright.sync_api import expect
@@ -28,6 +30,20 @@ def open_page(browser, viewer, dpr, screen=SCREEN):
     page.goto(viewer.url)
     expect(page).to_have_title(re.compile(r"Page \d+$"))
     return c, page
+
+
+def real_calibrations(cfg):
+    """The screens calibrated by hand: without the automatic approximate values (28.19)."""
+    return {k: v for k, v in cfg.settings()["display"]["screens"].items()
+            if not (isinstance(v, dict) and v.get("approximate"))}
+
+
+def wait_for(condition, timeout=10):
+    deadline = time.monotonic() + timeout
+    while not condition():
+        if time.monotonic() > deadline:
+            raise AssertionError("the viewer's settings didn't change in time")
+        time.sleep(0.05)
 
 
 def display_settings(page):
@@ -115,7 +131,7 @@ def test_the_systems_size_is_the_bars_starting_length_never_saved_by_itself(view
         expect(d.locator("[data-setting='display.calibration']")).to_contain_text("100% (approximate)")
     finally:
         c.close()
-    assert cfg.settings()["display"]["screens"] == {}
+    assert real_calibrations(cfg) == {}
 
 
 def test_a_wrong_length_is_said_and_not_saved(viewer, browser, cfg):
@@ -131,7 +147,7 @@ def test_a_wrong_length_is_said_and_not_saved(viewer, browser, cfg):
         expect(d.get_by_role("button", name="Save for this screen")).to_be_disabled()
     finally:
         c.close()
-    assert cfg.settings()["display"]["screens"] == {}
+    assert real_calibrations(cfg) == {}
 
 
 def test_reset_forgets_this_screen_only(viewer, browser, cfg):
@@ -143,7 +159,10 @@ def test_reset_forgets_this_screen_only(viewer, browser, cfg):
         expect(state).to_contain_text("100% (print size)")
         d.locator(".calibration-actions").get_by_role("button", name="Reset", exact=True).click()
         expect(state).to_contain_text("100% (approximate)")
-        assert cfg.settings()["display"]["screens"] == {"2560x1440": 6.0}
+        # the other screen's calibration stays; this one has its approximate value again (28.19)
+        wait_for(lambda: "1920x1080" in cfg.settings()["display"]["screens"])
+        assert real_calibrations(cfg) == {"2560x1440": 6.0}
+        assert cfg.settings()["display"]["screens"]["1920x1080"]["approximate"] is True
     finally:
         c.close()
 
@@ -217,6 +236,40 @@ def test_on_a_screen_without_a_calibration_real_size_is_approximate(viewer, brow
         expect(d.get_by_role("tab", name="Display")).to_have_attribute("aria-selected", "true")
     finally:
         c.close()
+
+
+def test_on_a_screen_not_calibrated_a_zoom_leaves_real_size_unchanged(viewer, browser, cfg):
+    """28.19: the first sight of a screen keeps 96 dpi at that pixel ratio (marked approximate), so a
+    later browser zoom (an emulated pixel ratio) leaves the picture's size × ratio unchanged, as on
+    a calibrated screen; it still says approximate."""
+    cfg.store.save("wide", {"figure": {"width_mm": 120, "height_mm": 70}})
+    device_px = []
+    for dpr in (1, 1.5, 2):
+        c, page = open_page(browser, viewer, dpr)
+        try:
+            wait_for(lambda: "1920x1080" in cfg.settings()["display"]["screens"])
+            s = real_size(page)
+            expect(s.locator(".print-scale")).to_contain_text("100% (approximate)")
+            # the picture once the page has the kept value (it first draws at 96 dpi of this zoom)
+            page.wait_for_function(
+                "([d, w]) => Math.abs(parseFloat(getComputedStyle(document.querySelector('.styles-preview img')).width) * d - w) < 1",
+                arg=[dpr, 120 * 96 / 25.4])
+            device_px.append(s.locator(".styles-preview img").evaluate("e => parseFloat(getComputedStyle(e).width)") * dpr)
+        finally:
+            c.close()
+    assert max(device_px) - min(device_px) < 1, device_px
+    kept = cfg.settings()["display"]["screens"]["1920x1080"]
+    assert kept["approximate"] is True and abs(kept["px_per_mm"] - 96 / 25.4) < 1e-6 and kept["physical"] == "1920x1080"
+    # Settings → Display says so; a calibration replaces it
+    c, page = open_page(browser, viewer, 1)
+    try:
+        d = display_settings(page)
+        expect(d.locator("[data-setting='display.calibration']")).to_contain_text("Not calibrated: about 96 dpi")
+        d.get_by_role("button", name="Close the settings").click()
+        calibrate(page)
+    finally:
+        c.close()
+    assert "approximate" not in cfg.settings()["display"]["screens"]["1920x1080"]
 
 
 def test_the_figure_pages_100_percent_is_the_printed_size(viewer, browser, cfg):

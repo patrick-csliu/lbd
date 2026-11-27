@@ -102,6 +102,12 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   than fit, the strip of tabs on the Explore and Figure pages shows a thin scroll bar in a row it
   always keeps under the tabs, so the tabs no longer get lower; the mouse wheel over the tabs
   scrolls them sideways.
+- **100 % on a screen not calibrated no longer changes with the browser's zoom.** The first time
+  the viewer sees a screen without a calibration, it keeps about 96 pixels per inch at that
+  moment's zoom and display scaling, so "100% (approximate)" on the Figure page and the Styles
+  page's Real size behave as "100% (print size)" does, only less accurately. A calibration
+  replaces it; Settings → Display says *Not calibrated: about 96 dpi*, and its **Reset** keeps it
+  again at the zoom of that moment.
 
 **Mock data** (plan 27)
 

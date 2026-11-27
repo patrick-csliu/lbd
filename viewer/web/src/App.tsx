@@ -1,7 +1,7 @@
 import { FirstStart, firstStartNeeded } from "./FirstStart";
 import { setDateZone } from "./libraryColumns";
 import { setAutoUnits } from "./units";
-import { onOpenCalibration, setCalibrations } from "./printScale";
+import { onOpenCalibration, setCalibrations, takeFirstSight, usePrintScale } from "./printScale";
 import { ClipboardEvent, CSSProperties, DragEvent, FormEvent, KeyboardEvent, MouseEvent, SyntheticEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_MEASUREMENTS, MeasurementsContext, notifyInBackground, useLiveState } from "./MeasuringStatus";
 import { onFinished } from "./watch";
@@ -257,6 +257,17 @@ function Shell() {
   }, [openSettings]);
   // "100% (print size)" (printScale.ts): the screens' calibrations, and "Calibrate this screen" links
   useEffect(() => setCalibrations(state?.display?.screens), [state?.display]);
+  // a screen seen for the first time without a calibration keeps the automatic approximate one
+  // (28.19), so 100 % stays the same size through a zoom there too; again after a Reset
+  const printScreen = usePrintScale();
+  useEffect(() => {
+    const first = takeFirstSight();
+    if (!first) return;
+    api
+      .setDisplay({ screens: { [first.key]: first.calibration } })
+      .then(setState)
+      .catch((e) => toast(`This screen's approximate size for 100 % couldn't be kept: ${(e as Error).message}`, "error"));
+  }, [printScreen.key, printScreen.physical, printScreen.kept, state?.display, toast]);
   useEffect(() => onOpenCalibration(() => openSettings("display")), [openSettings]);
   useEffect(() => {
     const onHash = () => {
