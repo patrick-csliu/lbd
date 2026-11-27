@@ -63,6 +63,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   differ" lists one row per copy instead of a column per copy: its place on one line (the folder
   shortened in the middle, the whole path on hover), then only what differs from this file; every
   copy is listed (the list scrolls), with **Show it** on each.
+- **Library: a file clicked while the missing files are shown is shown.** The list of labels whose
+  file can't be found no longer stays on the right until **Close**: a click on a file (or the arrow
+  keys) shows that file, as always.
 
 **Mock data** (plan 27)
 

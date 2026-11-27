@@ -2,12 +2,14 @@
 missing files panel giving way to a clicked file, the file's own facts apart from its metadata, the
 grey file name after a title as an option, and a search box that grows while it has the focus."""
 
+import re
 import shutil
 
 import lbd
 from playwright.sync_api import Page, expect
 from test_library_e2e import rows
-from test_library_labels_e2e import detail
+from pageui import as_another_program
+from test_library_labels_e2e import api_rows, detail, eventually, find, pick
 
 
 def make_copies_that_differ(viewer, n: int):
@@ -52,3 +54,27 @@ def test_copies_that_differ_are_one_row_each_with_the_place_on_one_line(viewer, 
     copies.nth(1).get_by_role("button", name="Show it").click()
     expect(detail(page).locator(".path-line")).to_have_attribute("title", other)
     expect(box.get_by_role("button", name="They are the same measurement")).to_be_visible()
+
+
+def test_a_file_clicked_while_the_missing_files_show_is_shown(viewer, library_files, new_page):
+    page = new_page("Library")
+    find(page, "Late resonator sweep")
+    pick(page, "Add a tag", "keep me")
+    eventually(lambda: len(api_rows(viewer, tags="keep me")), 1)
+    target = next(viewer.data.rglob("late resonator.lbd"))
+    as_another_program(target.unlink)
+    missing = page.locator(".library-labels").get_by_role("button", name=re.compile(r"Missing files: 1"))
+    expect(missing).to_be_visible(timeout=15_000)
+    missing.click()
+    expect(detail(page)).to_contain_text("Labels of files that can't be found")
+    page.get_by_label("Search the files").fill("")
+    expect(rows(page).first).to_be_visible()
+    rows(page).first.click()                                 # another file: shown, the panel gives way
+    expect(detail(page)).not_to_contain_text("Labels of files that can't be found")
+    expect(detail(page).locator(".path-line")).to_be_visible()
+    # the panel opens again, and the keys move to a file the same way
+    missing.click()
+    expect(detail(page)).to_contain_text("Labels of files that can't be found")
+    page.locator(".library-list").focus()
+    page.keyboard.press("ArrowDown")
+    expect(detail(page)).not_to_contain_text("Labels of files that can't be found")

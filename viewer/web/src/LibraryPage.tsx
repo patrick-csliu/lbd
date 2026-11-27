@@ -410,6 +410,7 @@ export default function LibraryPage(props: Props) {
   const leftOut = chosen.length > 1 ? chosen.filter((p) => outside.leftOut.has(p)).length : selected && outside.leftOut.has(selected) ? 1 : 0;
   const chosenRows = (): LibraryRow[] => chosen.map(rowOf).filter((r): r is LibraryRow => r !== null);
   const clickRow = (e: MouseEvent, r: LibraryRow) => {
+    setShowMissing(false); // a file clicked is shown, as always, even over the missing files (plan 28, item 4)
     if (e.ctrlKey || e.metaKey) {
       setChosen((c) => (c.includes(r.path) ? c.filter((x) => x !== r.path) : [...c, r.path]));
       onSelect(r.path);
@@ -462,6 +463,7 @@ export default function LibraryPage(props: Props) {
   const selectIndex = (i: number) => {
     if (total === null || i < 0 || i >= total) return;
     const r = rowAt(i);
+    setShowMissing(false);
     if (r) onSelect(r.path);
     const el = scroller.current;
     if (el) {
@@ -517,6 +519,7 @@ export default function LibraryPage(props: Props) {
     const many = chosen.includes(r.path) && chosen.length > 1;
     if (!many) {
       setChosen([r.path]);
+      setShowMissing(false);
       onSelect(r.path);
     }
     setMenu(menuAt(e, menuEntries(many ? chosenRows() : [r], r)));
