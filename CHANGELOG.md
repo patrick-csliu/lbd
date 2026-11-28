@@ -179,6 +179,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   `annotations`, `limits` …) draws as a file without a saved view, with a note; it stays in the
   file until a new view replaces it whole. Every view a program sets is stamped `"lbd_view": 2`.
   `spec/LBD-v1.md` §1.5 says so for every language.
+- **Python's `lbd.load` and `lbd.info` say it once when a file's view or style is an older LBD's,**
+  as MATLAB and Julia do: one warning in words for each of the view, the file's own style changes
+  and its complete style (which preset draws instead). `lp.plot` doesn't say it again for the same
+  file, so drawing a file like this gives each note once.
 - **Figures draw the file's numbers; the unit prefix is on the tick labels.** A frequency axis
   draws Hz and writes "7.00" under "Frequency (GHz)", by matplotlib's own formatter classes (the
   offset text, `ticklabel_format` and `axes.formatter.*` work as on any axis). Limits, ticks and a

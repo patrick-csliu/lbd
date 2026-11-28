@@ -224,8 +224,27 @@ def test_an_unknown_setting_in_the_saved_style_is_said_once(tmp_path):
 def test_an_older_saved_style_is_not_read_the_preset_draws(tmp_path):
     p = saved(tmp_path)
     lbd.set_plot(p, style_base={"lbd_style": 3, "figure": {"width_mm": 70}})
-    with pytest.warns(StyleWarning, match="style saved in the file.*older LBD.*preset named by the file"):
-        assert width(lp.plot(p)) == 91
+    said = older_said(lambda: width(lp.plot(p)), 91)
+    assert len(said) == 1, said                                 # by the reading, not again by the drawing
+    assert "complete style (/plot style_base) was made by an older LBD (style version 3" in said[0]
+    assert "the preset named by the file ('paper')" in said[0]
+
+
+def older_said(draw, want):
+    """The older-LBD warnings `draw()` gives, checking that it returns `want`."""
+    with warnings.catch_warnings(record=True) as rec:
+        warnings.simplefilter("always")
+        assert draw() == want
+    return [str(w.message) for w in rec if "older LBD" in str(w.message)]
+
+
+def test_a_style_base_an_older_program_sets_is_said_when_drawn():
+    """One set in code with an older version: nothing read it, so drawing says so (once)."""
+    d = data()
+    d.style_name = "paper"
+    d.style_base = {"lbd_style": 3, "figure": {"width_mm": 70}}
+    said = older_said(lambda: width(lp.plot(d)), 91)
+    assert len(said) == 1 and "style saved in the file" in said[0] and "preset named by the file" in said[0], said
 
 
 def test_an_older_files_own_style_is_not_read(tmp_path):
@@ -235,8 +254,10 @@ def test_an_older_files_own_style_is_not_read(tmp_path):
     p = saved(tmp_path)
     with h5py.File(p, "a") as f:
         f["plot"].attrs["style"] = json.dumps({"figure": {"width_mm": 70}})       # no lbd_style: an older LBD's
-    with pytest.warns(StyleWarning, match="own style changes.*older LBD.*drawn without them"):
-        assert width(lp.plot(p)) == 91
+    said = older_said(lambda: width(lp.plot(p)), 91)
+    assert len(said) == 1, said                                 # by the reading, not again by the drawing
+    assert "own style changes (/plot style) were made by an older LBD (no style version" in said[0]
+    assert "drawn without them" in said[0]
 
 
 def test_a_style_a_program_sets_is_stamped_with_the_version(tmp_path):

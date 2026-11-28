@@ -542,13 +542,21 @@ def test_set_plot_keeps_unknown_settings(tmp_path):
 # ---- older saved views (plan 28a, D3; spec §1.5) -----------------------------------------------
 
 OLDER = {"kind": "curve", "values": ["v"], "title": "Old", "x_scale": "log", "annotations": [{"mark": "vline", "x": 1}]}
+# Reading a file with an older view or style says so (checked by the tests that read it first);
+# the tests' later readings of the same file hear it again
+OLDER_SAID = pytest.mark.filterwarnings("ignore:.*made by an older LBD:lbd.LBDWarning")
 
 
+@OLDER_SAID
 def test_an_older_view_is_not_read_and_kept_unchanged(tmp_path):
+    """Spec §1.5: an older view is not read (None, with a flag) and written back unchanged. Reading
+    says so once, in words (as MATLAB and Julia do)."""
     p = _with_unknown_spec(tmp_path, OLDER)
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")                           # reading says nothing: drawing does
+    with warnings.catch_warnings(record=True) as said:
+        warnings.simplefilter("always")
         d = lbd.load(p)
+    texts = [str(w.message) for w in said]
+    assert len(texts) == 1 and "its saved view was made by an older LBD (no view version" in texts[0], texts
     assert d.plot is None and d.plot_older
     d.title = "renamed"
     d.save(tmp_path / "out.lbd")
@@ -559,6 +567,7 @@ def test_an_older_view_is_not_read_and_kept_unchanged(tmp_path):
     assert _saved_spec(p) == OLDER
 
 
+@OLDER_SAID
 def test_a_new_view_replaces_an_older_one_whole(tmp_path):
     """B2 of the review: none of an older view's keys are kept in a new one (d.plot, set_plot and
     LBD Viewer's Save view)."""
@@ -591,13 +600,20 @@ def _saved_attr(p, key):
         return json.loads(f["plot"].attrs[key]) if key in f["plot"].attrs else None
 
 
+@OLDER_SAID
 def test_an_older_style_is_not_read_and_kept_unchanged(tmp_path):
     """Spec §1.5: a style or style_base without lbd_style 4 is not read (None, with a flag) and
-    written back unchanged by every save until it is replaced."""
+    written back unchanged by every save until it is replaced. Reading says so once each, in
+    words (as MATLAB and Julia do)."""
     p = _with_older_styles(tmp_path)
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")                           # reading says nothing: drawing does
+    with warnings.catch_warnings(record=True) as said:
+        warnings.simplefilter("always")
         d = lbd.load(p)
+    texts = [str(w.message) for w in said]
+    assert len(texts) == 2, texts
+    assert "own style changes (/plot style) were made by an older LBD (style version 3" in texts[0]
+    assert "complete style (/plot style_base) was made by an older LBD (no style version" in texts[1]
+    assert "the preset named by the file ('thesis')" in texts[1]
     assert d.style is None and d.style_older
     assert d.style_base is None and d.style_base_older
     assert d.style_name == "thesis" and d.plot is not None and not d.plot_older
@@ -613,6 +629,7 @@ def test_an_older_style_is_not_read_and_kept_unchanged(tmp_path):
     assert i.style is None and i.style_older and i.style_base_older
 
 
+@OLDER_SAID
 def test_a_new_style_replaces_an_older_one_whole(tmp_path):
     d = lbd.load(_with_older_styles(tmp_path))
     d.style = {"rcparams": {"font.size": 9}}

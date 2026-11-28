@@ -2523,6 +2523,7 @@ def _read_header(f: h5py.File, path: Path) -> Dataset:
         d._style_base, d._style_base_older = _split_style(_attr_json(g, "style_base", path))
         d.matplotlib = _attr_str(g, "matplotlib", "", path) or None
         d._plot_extras = {k: g.attrs[k] for k in g.attrs if k not in PLOT_ATTRS}
+        _say_older_parts(d, path)
     if "labels" in f:
         d._labels = _labels.read(f["labels"], path)
     return d
@@ -3077,6 +3078,35 @@ def older_view_text(spec: Mapping[str, Any], where: str = "") -> str:
     made = f"view version {v}" if v is not None else "no view version"
     return (f"{pre}its saved view was made by an older LBD ({made}; this LBD reads version {VIEW_VERSION}) and is "
             "not read: it is drawn as a file without a saved view. Save a view again to replace it")
+
+
+def older_style_part_text(key: str, style: Mapping[str, Any], style_name: Optional[str], where: str = "") -> str:
+    """The words for a file's own style changes (`key` "style") or complete style ("style_base")
+    of an older LBD, which are not read (plan 28a, D3)."""
+    pre = f"{where}: " if where else ""
+    v = style.get("lbd_style")
+    made = (f"({'style version ' + json.dumps(v) if v is not None else 'no style version'}; "
+            f"this LBD reads version {STYLE_VERSION})")
+    if key == "style":
+        return (f"{pre}its own style changes (/plot style) were made by an older LBD {made} and are not read: "
+                "d.style is None, and the file is drawn without them; older styles are not converted. They stay "
+                "in the file until d.style is set")
+    drawn = ("the default preset" if style_name is None
+             else f"the preset named by the file ({style_name!r}) if there is one here, else the default preset")
+    return (f"{pre}its complete style (/plot style_base) was made by an older LBD {made} and is not read: "
+            f"d.style_base is None, and the file is drawn with {drawn}. It stays in the file until d.set_style "
+            "replaces it")
+
+
+def _say_older_parts(d: "Dataset", path: Path) -> None:
+    """Reading a file says once, in words, what of its saved view and style an older LBD wrote
+    and is not read (spec §1.5), as MATLAB and Julia do. Drawing it doesn't say it again."""
+    if d._plot_older is not None:
+        _warn(older_view_text(d._plot_older, path.name))
+    if d._style_older is not None:
+        _warn(older_style_part_text("style", d._style_older, d._style_name, path.name))
+    if d._style_base_older is not None:
+        _warn(older_style_part_text("style_base", d._style_base_older, d._style_name, path.name))
 
 
 def _stamped_view(spec: Any, what: str) -> Any:

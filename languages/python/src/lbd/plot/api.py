@@ -797,12 +797,11 @@ def saved_style(d: "lbd.Dataset") -> Optional[Style]:
     """The style saved whole in the file (`style_base`), or None (none saved, or it can't be read:
     a warning says so and the file is drawn as if it had none)."""
     where = f"{d.path.name + ': ' if getattr(d, 'path', None) else ''}the style saved in the file"
-    # an older LBD's complete style read from the file is not read (d.style_base is None, spec §1.5)
-    older = getattr(d, "_style_base_older", None)
-    if older is None and getattr(d, "style_base", None) and is_older(d.style_base):
-        older = d.style_base                 # one set by a program with an older version
-    if older is not None:
-        _warn(f"{older_style_text(older.get('lbd_style'), where)}; drawn with the preset named by the file",
+    # an older LBD's complete style read from the file is not read (d.style_base is None, spec §1.5);
+    # reading the file said so (lbd.load), so it isn't said again here
+    if getattr(d, "style_base", None) and is_older(d.style_base):
+        # one set by a program with an older version: said here, as nothing read it
+        _warn(f"{older_style_text(d.style_base.get('lbd_style'), where)}; drawn with the preset named by the file",
               StyleWarning)
         return None
     if not getattr(d, "style_base", None):
@@ -932,13 +931,12 @@ def restyle(paths: Union[str, os.PathLike, Sequence[Union[str, os.PathLike]]], s
 def _style_for(d: "lbd.Dataset", style: StyleLike, file_style: bool) -> Style:
     store = PresetStore()
     own = d.style if file_style else None
-    # an older LBD's own style changes read from the file are not read (d.style is None, spec §1.5)
-    older = getattr(d, "_style_older", None) if file_style else None
-    if older is None and own and is_older(own):
-        older = own                          # set by a program with an older version
-    if older is not None:
+    # an older LBD's own style changes read from the file are not read (d.style is None, spec §1.5);
+    # reading the file said so (lbd.load), so it isn't said again here
+    if own and is_older(own):
+        # set by a program with an older version: said here, as nothing read it
         where = f"{d.path.name + ': ' if d.path else ''}the file's own style changes"
-        _warn(f"{older_style_text(older.get('lbd_style'), where)}; drawn without them", StyleWarning)
+        _warn(f"{older_style_text(own.get('lbd_style'), where)}; drawn without them", StyleWarning)
         own = None
     if style is None:
         saved = saved_style(d)              # the file's complete style (20a §11.11, case 2)

@@ -104,6 +104,7 @@ def test_a_preview_never_draws_the_saved_views_calls_or_looks(data_dir, style):
     assert np.array_equal(np.asarray(picture(chosen)), np.asarray(picture(twin_chosen)))
 
 
+@pytest.mark.filterwarnings("ignore:.*made by an older LBD:lbd.LBDWarning")     # reading it says so (lbd.load)
 def test_a_file_with_an_older_saved_view_is_previewed_as_one_without(data_dir, style):
     """Plan 28a, D3: a view of an older LBD is not read, so the automatic picture is drawn."""
     import h5py

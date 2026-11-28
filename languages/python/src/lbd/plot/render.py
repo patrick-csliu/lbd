@@ -38,7 +38,7 @@ from matplotlib.cm import ScalarMappable
 from matplotlib.figure import Figure
 
 import lbd
-from lbd.io import _warn, is_older_view, older_view_text
+from lbd.io import _warn, is_older_view
 from lbd.io import _flat_view as flat   # drawing sees one axis per dimension (a data point's too)
 
 from . import kinds, ticks
@@ -199,15 +199,12 @@ def figure_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], saved_view: Op
     """The spec for a figure (the Figure page, its exports, lp.plot): computed plots refused.
     Asked for in `spec`: a RenderError saying what to do. From the file's saved view: drawn
     without it, with a RenderWarning (the saved view keeps it, for Explore). A saved view of an
-    older LBD: a RenderWarning saying it isn't read.
+    older LBD isn't read: reading the file says so once (lbd.load), not this.
 
     `saved_view`: `spec` is the whole plot setting as the Figure page shows it, and this is the
     file's saved view: a refused setting it has with the same value came from the file (a note),
     not from the page (an error)."""
     spec = dict(spec or {})
-    if getattr(d, "plot_older", False):
-        _warn(older_view_text(d._plot_older, d.path.name if getattr(d, "path", None) else "this dataset"),
-              RenderWarning)
     saved = d.plot if isinstance(d.plot, dict) else {}
     if saved_view is not None:
         saved = saved_view

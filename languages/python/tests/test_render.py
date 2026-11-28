@@ -1034,8 +1034,19 @@ def test_an_older_saved_view_is_not_read_and_said_so(tmp_path):
     _volts(1.0).save(p)
     with h5py.File(p, "r+") as f:
         f.require_group("plot").attrs["spec"] = '{"kind": "curve", "title": "Old", "x_scale": "log"}'
-    d = lbd.load(p)
+    with pytest.warns(lbd.LBDWarning, match="its saved view was made by an older LBD .no view version.*not read"):
+        d = lbd.load(p)
     assert d.plot is None and d.plot_older
-    with pytest.warns(RenderWarning, match="its saved view was made by an older LBD .no view version.*not read"):
+    import warnings
+
+    # lp.plot reads the file: said once, by the reading, and not again by the drawing
+    with warnings.catch_warnings(record=True) as said:
+        warnings.simplefilter("always")
         ax = lp.plot(p).axes[0]
+    older = [str(w.message) for w in said if "older LBD" in str(w.message)]
+    assert len(older) == 1 and "old.lbd: its saved view was made by an older LBD" in older[0], older
     assert ax.get_title() == "" and ax.get_xscale() == "linear"
+    with warnings.catch_warnings(record=True) as said:           # the dataset already read: not said again
+        warnings.simplefilter("always")
+        lp.plot(d)
+    assert not [str(w.message) for w in said if "older LBD" in str(w.message)]
