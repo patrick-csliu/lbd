@@ -30,6 +30,7 @@ import math
 import os
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 MM = 1 / 25.4
@@ -608,14 +609,27 @@ def matplotlibrc_help() -> Dict[str, str]:
     return out
 
 
+@functools.lru_cache(maxsize=1)
+def lbd_help() -> Dict[str, str]:
+    """LBD's own help words (`rcparams_help.json` beside this module), for the rcParams that
+    matplotlib's `matplotlibrc` template gives none."""
+    data = json.loads(Path(__file__).with_name("rcparams_help.json").read_text(encoding="utf-8"))
+    return dict(data["help"])
+
+
+def rcparam_help(key: str) -> str:
+    """The help of the rcParam `key`: matplotlib's own words (its `matplotlibrc` template), else
+    LBD's (`lbd_help`); "" when neither has any (a test checks every allowed rcParam has help)."""
+    return matplotlibrc_help().get(key) or lbd_help().get(key, "")
+
+
 def rcparams_catalogue(builtin: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Every rcParam of this matplotlib, for the forms: its key and group, the kind of value
     (from matplotlib's check), matplotlib's default, LBD's built-in value (where the built-in
-    style sets it), its class (allowed, refused, set by LBD) with the reason, and its help (from
-    matplotlib's `matplotlibrc` template)."""
+    style sets it), its class (allowed, refused, set by LBD) with the reason, and its help
+    (`rcparam_help`: matplotlib's `matplotlibrc` template, else LBD's own words)."""
     import matplotlib
 
-    help_texts = matplotlibrc_help()
     out = []
     for key in sorted(matplotlib.rcParams):
         if key == "backend":
@@ -625,7 +639,7 @@ def rcparams_catalogue(builtin: Dict[str, Any]) -> List[Dict[str, Any]]:
         c = rcparam_class(key)
         item: Dict[str, Any] = {
             "key": key, "group": key.split(".")[0], **_validator_kind(key), "default": default,
-            "class": c.kind, "help": help_texts.get(key, ""),
+            "class": c.kind, "help": rcparam_help(key),
         }
         if c.why:
             item["why"] = c.why

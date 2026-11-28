@@ -509,6 +509,23 @@ def test_the_catalogue_has_every_rcparam_and_call():
     json.dumps(c)                                        # the server sends it as JSON
 
 
+def test_every_allowed_rcparam_has_help():
+    """The forms show help for every setting a style may set: matplotlib's own words (its
+    matplotlibrc template), else LBD's (rcparams_help.json); LBD's file names only such settings."""
+    import matplotlib
+
+    from lbd.plot import rcparams as rcp
+
+    allowed = [k for k in matplotlib.rcParams if rcp.rcparam_class(k).kind == "allowed"]
+    assert [k for k in allowed if not rcp.rcparam_help(k).strip()] == []
+    own = rcp.lbd_help()
+    assert [k for k in own if k not in matplotlib.rcParams or rcp.rcparam_class(k).kind != "allowed"] == []
+    assert all(isinstance(t, str) and t.strip() for t in own.values())
+    mpl = rcp.matplotlibrc_help()
+    assert all(rcp.rcparam_help(k) == own[k] for k in own if not mpl.get(k))   # LBD's words where matplotlib has none
+    assert rcp.rcparam_help("lines.linewidth") == rcp.matplotlibrc_help()["lines.linewidth"]
+
+
 def test_every_example_style_file_loads_without_a_warning(example_files):
     """The shipped example styles hold only settings LBD knows (plan 23, F-209)."""
     import warnings
