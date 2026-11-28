@@ -235,7 +235,7 @@ export function FigureControls({ info, resolved, update, view, setView, checkVie
       {jsonCalls && (
         <JsonWindow
           id="file-calls-json"
-          title="Annotations (calls)"
+          title="Annotations"
           holds="calls"
           value={calls}
           check={(v) => api.checkCalls(v)}

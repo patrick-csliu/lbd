@@ -181,7 +181,7 @@ def test_a_style_setting_for_histograms_is_refused_on_the_figure_page(viewer, ne
     figure = page.locator("main:not([hidden]) .tab-body:not([hidden])")
     section(figure, "Style").get_by_role("button", name="Style changes as JSON…").click()
     window = page.get_by_role("dialog", name="Style changes for this file")
-    type_json(window, '{"figure": {"axes": {"histogram": {"fill_alpha": 0.25}}}}')
+    type_json(window, '{"kwargs": {"histogram": {"alpha": 0.25}}}')                   # not a call LBD makes (28a)
     with page.expect_response(lambda r: r.url.endswith("/api/check/style")) as answer:
         window.get_by_role("button", name="Apply").click()
     assert answer.value.status == 400 and "histogram" in answer.value.text()
