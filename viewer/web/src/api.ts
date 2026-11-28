@@ -643,6 +643,9 @@ export interface FileInfo {
   plot_older?: string | null;
   /** The file's own style or its saved complete style is an older LBD's (not read): the line, in words; null: none. */
   style_older?: string | null;
+  /** what of the file's /plot an older LBD wrote, in words ("its saved view", "its own style
+   *  changes", "the style saved in it whole"): Save view replaces them, so it asks first */
+  older_parts?: string[];
   /** matplotlib version that last wrote the saved view, if any */
   matplotlib: string | null;
   /** changes when the file is written; sent back when saving, so a changed file isn't overwritten */

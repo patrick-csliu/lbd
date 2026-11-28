@@ -236,6 +236,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   sets itself (a matrix's limits and ticks and its grid, the bars' legend place …) reads "set by
   LBD for Matrix: …" with no input; on the Styles page such a field keeps its input and says which
   plot types set it. The style catalogue (`/api/style-catalogue`) lists them under `kinds`.
+- **Save view asks before it replaces what an older LBD saved in the file** (its saved view, its
+  own style changes, the style saved in it whole), naming them, and says afterwards what it
+  replaced; the file's summary lists them (`older_parts`). The viewer's notes on them say what to
+  do in the viewer's words (Save view), not Python's (`d.style`).
 - **Explore draws the file's numbers too,** with the unit prefix on the tick labels: cursors, Max /
   Min / Peak, cuts, the contrast histogram, Calculate and Save as CSV all work in the file's own
   numbers, so a read-out is the stored number exactly and a new prefix (V → mV, after an operation

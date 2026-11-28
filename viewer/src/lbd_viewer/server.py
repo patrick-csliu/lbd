@@ -852,6 +852,13 @@ def older_parts(d: "lbd.Dataset") -> Tuple[Optional[str], Optional[str], Optiona
     return plot_older, ("; ".join(texts) or None), own, base
 
 
+def older_part_names(d: "lbd.Dataset") -> List[str]:
+    """The parts of a file's /plot an older LBD wrote, which are not read and which Save view
+    replaces, in words ("its saved view", "its own style changes", "the style saved in it whole")."""
+    return [name for name, older in (("its saved view", d.plot_older), ("its own style changes", d.style_older),
+                                     ("the style saved in it whole", d.style_base_older)) if older]
+
+
 def _page_style(style: Any) -> Any:
     """A file's own style as a page sends it (the Figure page's whole state, Save view): this
     LBD's (`lbd_style` 4) when it gives no version, as a style set by a program is (plan 28a,
@@ -970,6 +977,8 @@ def file_summary(d: "lbd.Dataset") -> Dict[str, Any]:
         "plot": d.plot, "style": own_style, "style_name": d.style_name, "style_base": style_base, "matplotlib": d.matplotlib,
         # an older LBD's saved view or style, not read (plan 28a, D3): File contents' line for each
         "plot_older": plot_older, "style_older": style_older,
+        # what of them Save view replaces, in words, so the page asks first and says so (recheck R-8)
+        "older_parts": older_part_names(d),
         # the labels the file holds (/labels, plan 17), or None; the Library may show newer ones
         "labels": {**d.labels.as_dict(), "written": d.labels.written} if d.labels.written else None,
         "version": file_version(d.path) if d.path else None,
@@ -1111,7 +1120,7 @@ def rescue_summary(p: Path) -> Dict[str, Any]:
         "lbd_version": None, "size": stat.st_size, "read_by": {"version": VERSION_SHOWN, "format": lbd.FORMAT_VERSION},
         "axes": [axis(n, a) for n, a in r["axes"].items()], "values": values, "meta": jsonable(r["meta"] or {}),
         "groups": {}, "plot": None, "style": None, "style_name": None, "style_base": None, "matplotlib": None,
-        "plot_older": None, "style_older": None,
+        "plot_older": None, "style_older": None, "older_parts": [],
         "labels": None, "version": file_version(p), "writing": None, "warnings": [],
         "rescue": {"error": r["error"], "becomes": target.name, "beside": beside, "problems": problems, "note": note},
     }

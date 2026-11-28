@@ -46,6 +46,11 @@ def test_a_curve_s_fields_keep_their_inputs(viewer, new_page):
 def test_the_bars_legend_place_is_set_by_lbd_on_the_figure_page(viewer, new_page):
     page = figure_as(viewer, new_page, mock.bars, "18 bars.lbd", "bars")
     body = page.locator(".tab-body:not([hidden])")
+    axes = section(body, "Axes")                         # recheck R-6: the x limits and ticks the server refuses
+    for row in ("Limits x", "Ticks x"):
+        expect(axes.get_by_role("group", name=row)).to_contain_text("set by LBD for Bars:")
+        expect(axes.get_by_role("group", name=row).locator("input")).to_have_count(0)
+    expect(axes.get_by_role("group", name="Limits y").locator("input")).to_have_count(2)
     where = section(body, "Style").locator("[data-common=legend-where]")
     expect(where).to_contain_text("set by LBD for Bars:")
     expect(where.locator("select")).to_have_count(0)
@@ -61,3 +66,12 @@ def test_the_styles_page_says_which_plot_types_set_a_setting_and_keeps_its_input
     common = page.locator(".style-form [data-common=grid]")
     expect(common).to_contain_text("set by LBD for Matrix:")
     expect(common.locator("select")).to_have_count(1)
+
+
+def test_3d_bars_limits_and_ticks_are_set_by_lbd_on_the_figure_page(viewer, new_page):
+    """Recheck R-6: the Figure page offered 3D bars' limits and ticks, which the server refuses."""
+    page = figure_as(viewer, new_page, mock.density_matrix, "16 density matrix.lbd", "bars3d")
+    axes = section(page.locator(".tab-body:not([hidden])"), "Axes")
+    for row in ("Limits x", "Limits y", "Ticks x", "Ticks y"):
+        expect(axes.get_by_role("group", name=row)).to_contain_text("set by LBD for 3D bars:")
+        expect(axes.get_by_role("group", name=row).locator("input")).to_have_count(0)

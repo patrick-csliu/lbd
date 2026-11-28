@@ -659,17 +659,25 @@ export default function FileView(props: Props) {
     // Saving another plot (another type or horizontal axis), or leaving out saved settings, asks
     // first and names what the file loses (F-1405).
     const losing = [...forThatPlot, ...pathNames(out.complexPaths)];
-    if (!asked && info.plot && (otherPlot || losing.length)) {
+    // what an older LBD saved in the file (not read, not shown): saving replaces it, so it asks
+    // first and says so after (recheck R-8)
+    const older = info.older_parts ?? [];
+    const replacing = !!info.plot && (otherPlot || losing.length > 0);
+    if (!asked && (replacing || older.length)) {
       const label = (n: string | undefined) => (n ? info.axes.find((a) => a.name === n)?.label || info.values.find((v) => v.name === n)?.label || n : "automatic");
       const describe = (s: PlotSpec, x: string | undefined) => `${KIND_NAMES[s.kind ?? "auto"] ?? s.kind} over ${label(x)}`;
       const was = info.plot as PlotSpec;
       setConfirm({
-        title: "Replace the saved view?",
-        text:
-          (otherPlot
-            ? `The file's saved view is another plot (${describe(was, was.x ?? savedX.current ?? undefined)}). Replace it with this one (${describe(savedNow, savedNow.x)})?`
-            : "Replace the file's saved view with this one?") +
-          (losing.length ? ` The saved ${losing.join(", ")} will be removed from the file.` : ""),
+        title: replacing ? "Replace the saved view?" : "Replace what an older LBD saved?",
+        text: [
+          replacing
+            ? (otherPlot
+                ? `The file's saved view is another plot (${describe(was, was.x ?? savedX.current ?? undefined)}). Replace it with this one (${describe(savedNow, savedNow.x)})?`
+                : "Replace the file's saved view with this one?") +
+              (losing.length ? ` The saved ${losing.join(", ")} will be removed from the file.` : "")
+            : "",
+          older.length ? olderText(older) : "",
+        ].filter(Boolean).join(" "),
         action: "Replace",
         onConfirm: () => saveToFile(overwrite, true),
       });
@@ -699,7 +707,8 @@ export default function FileView(props: Props) {
           preset: now.preset !== sent.preset ? now.preset : null,
           override: same(now.override, sent.override) ? {} : styleChanges(unstamped(updated.style, "lbd_style") as JsonObject, styleWith(savedStyle, now.override)),
         });
-      toast("Saved this view into the file. It opens like this from now on, on any computer.");
+      toast("Saved this view into the file. It opens like this from now on, on any computer." +
+            (older.length ? ` It replaced ${wordsAnd(older)}, made by an older LBD.` : ""));
     } catch (e) {
       if (e instanceof ApiError && e.status === 409 && e.message.includes("changed since you opened it")) {
         setConfirm({
@@ -1076,6 +1085,18 @@ export default function FileView(props: Props) {
 // The plot types as Save view's question names them.
 const KIND_NAMES: Record<string, string> = { auto: "automatic", curve: "curves", heatmap: "heat map", scatter: "scatter", matrix: "matrix", bars: "bars", bars3d: "3D bars", histogram: "histogram" };
 /** A drawn figure's settings, without what the drawing found (frame, axes shown …). */
+/** "a", "a and b", "a, b and c". */
+function wordsAnd(items: string[]): string {
+  return items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+/** Save view's question on what an older LBD saved in the file (recheck R-8): it isn't read, so
+ *  it isn't shown either; saving replaces it for good. */
+function olderText(older: string[]): string {
+  const [them, they] = older.length > 1 ? ["them", "they"] : ["it", "it"];
+  return `An older LBD saved ${wordsAnd(older)} in this file. This LBD doesn't read ${them}, and saving this view replaces ${them}: ${they} can't be brought back.`;
+}
+
 const DRAWN_ANSWERS = ["frame", "shown", "legend_box", "drawn_curves", "slices", "style_grid", "along", "real_axes", "levels"];
 function drawnSettings(spec: PlotSpec): Record<string, unknown> {
   return Object.fromEntries(Object.entries(spec).filter(([k]) => !DRAWN_ANSWERS.includes(k)));

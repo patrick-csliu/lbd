@@ -299,6 +299,10 @@ they are used again.
 label, annotations will be removed from the file"). `lbd.plot.plot` follows the same rule, so a
 script and the viewer draw the same figure.
 
+A file can hold a saved view or style an older LBD made, which this LBD doesn't read (File
+contents says so). **Save view** replaces it, so it asks first, naming what the older LBD saved,
+and says afterwards what it replaced.
+
 ## Notes and errors under the figure
 
 - A *yellow note:* the figure was drawn but something was adjusted or ignored (the file names a

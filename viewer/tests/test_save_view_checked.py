@@ -108,3 +108,24 @@ def test_the_notes_on_an_older_own_style_are_in_the_viewer_s_words(client, data_
         assert any("until d.style is set" in str(w.message) for w in caught)
     finally:
         lbd.io.OLDER_PART_WORDS = "viewer"
+
+
+def test_the_summary_names_the_older_parts_save_view_replaces(client, data_dir):
+    """Recheck R-8: Save view replaced an older LBD's view and style without a word, as the page
+    didn't know they were there. The summary names them; after Save view they are gone."""
+    import h5py
+    import json
+
+    p = two_values(data_dir)
+    assert client.get("/api/file", params={"path": str(p)}).json()["older_parts"] == []
+    with h5py.File(p, "r+") as f:
+        f["plot"].attrs["spec"] = json.dumps({"kind": "curve", "values": ["a"], "x_scale": "log"})
+        f["plot"].attrs["style"] = json.dumps({"figure": {"width_mm": 90}})
+        f["plot"].attrs["style_base"] = json.dumps({"lbd_style": 3, "figure": {"width_mm": 90}})
+    info = client.get("/api/file", params={"path": str(p)}).json()
+    assert info["plot"] is None
+    assert info["older_parts"] == ["its saved view", "its own style changes", "the style saved in it whole"]
+    r = client.put("/api/file/plot", json={"path": str(p), "spec": {"kind": "curve", "values": ["a"]},
+                                           "style": None, "style_name": None})      # as the page sends it
+    assert r.status_code == 200, r.json()
+    assert r.json()["older_parts"] == []
