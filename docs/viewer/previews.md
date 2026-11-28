@@ -10,7 +10,7 @@ Figure page, `lbd.set_plot` in a script), as Explore first shows it; otherwise o
 that isn't a single number, as curves over one swept axis or a heat map over two. A file of single
 numbers only has no picture, and says so.
 
-A preview is *the data only*: no title, notes or marks of the saved view, no axes, numbers,
+A preview is *the data only*: no title, notes or calls of the saved view, no axes, numbers,
 colour bar or legend (those are in the file's details next to it). It is drawn as Explore draws,
 with Explore's own look (never a preset or the file's style), sharp enough for high-density
 screens. So every preview looks alike, and changing a preset never makes them out of date. Step

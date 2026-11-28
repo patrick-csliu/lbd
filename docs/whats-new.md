@@ -22,6 +22,14 @@ before an upgrade.
 - One metadata entry holds at most 64 KB in every language; synced folders need a sync tool that
   keeps both copies ([Several computers](getting-started/several-computers.md)).
 - These docs: a new order by what you do, About these docs, a Glossary and this page.
+- Settings are matplotlib's own: a style holds matplotlib's settings (rcParams) by their names,
+  every one of them settable and listed with its help ([matplotlib's settings](styles/rcparams.md)),
+  and a view holds matplotlib's Axes properties and calls, in the file's numbers (Hz, also where
+  the axis shows GHz). The Figure page and the Styles page show them in LBD's words; **View as
+  JSON…** shows the same view.
+- *No longer read:* saved views, styles and presets made by LBD 2.0 and before are not read and
+  not converted. Such a file draws with its preset (or the default) and no saved view, saying so;
+  save its view again. The Styles page lists older presets, to delete or make again.
 
 ## 2.0.0 (2026-11-16)
 

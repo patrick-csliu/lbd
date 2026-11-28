@@ -31,7 +31,7 @@ For working on LBD itself: in the [HTTP API](http-api.md), the routes of the run
 |---|---|---|
 | `GET /api/styles` | | `[{name, builtin, customized, default, renamed_from}]`; `default` first, then alphabetical; `renamed_from`: each preset's old names (a page showing an old name finds the new one) |
 | `GET /api/fonts` | | `{installed, generic}`: the font families installed on this computer (sorted) and the generic ones; the Styles page offers these |
-| `GET /api/style-defaults` | | `{defaults, schema}`: the built-in defaults and the JSON schema of `Style` |
+| `GET /api/style-defaults` | | `{defaults, schema}`: the built-in style and the JSON schema of `Style` (LBD's own parts; the forms use `/api/style-catalogue`) |
 | `GET /api/style-preview` | | `{samples: [{name, title, shows}]}`: the built-in sample figures of the Styles page's preview (`lbd.plot.samples`) |
 | `POST /api/style-preview` | `{sample, style?}` | `{svg, spec, size_mm, warnings}` as `/api/render`: the sample drawn with `style` (over the built-in values). 400 with the reason for an unknown sample (the message lists them) or an invalid style. |
 | `GET /api/style-catalogue` | | What the style forms show (`lbd.plot.style.catalogue()`): `{version, rcparams: [{key, group, kind, choices?, default, class, why?, help, builtin?, bounds?, common?}], kwargs: [{call, what, matplotlib, arguments, builtin, rc_groups}], lbd_schema, builtin}`: every rcParam of this matplotlib (allowed, refused or set by LBD, with why), the calls' arguments, the schema of LBD's own parts |

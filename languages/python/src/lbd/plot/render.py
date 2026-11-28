@@ -2269,8 +2269,8 @@ def _from_matplotlib(e: BaseException) -> bool:
 
 def plot_frame(ax) -> Optional[Dict[str, Any]]:
     """Where the plot area is in the saved picture (fractions of its width and height from the top
-    left) and what its axes span, in the numbers shown: the Figure page turns a click into a data
-    position (placing marks). None for 3D plots."""
+    left) and what its axes span, in the file's numbers (as drawn, plan 28a D1): the Figure page turns a click into a data
+    position (placing a call). None for 3D plots."""
     if ax is None or getattr(ax, "name", "") == "3d":
         return None
     p = ax.get_position()

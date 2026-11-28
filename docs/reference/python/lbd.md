@@ -44,7 +44,7 @@ Every public name of the `lbd` package, generated from the code. How to use them
 |---|---|
 | `lbd.__version__` | The package's version (`"2.0.0"`; between releases `"X.Y.Z.dev0"`), shared by the viewer and every language module. |
 | `lbd.FORMAT_VERSION` | The newest file format this package reads and writes (`"3.0"`); a file is written with the lowest version its content needs ([Versions](../../getting-started/concepts.md#versions-and-compatibility)). |
-| `lbd.PLOT_SPEC_KEYS` | The settings a saved view's plot spec may hold (`kind`, `values`, `x`, `complex`, …): the [Plot settings](../../styles/plot-settings.md). |
+| `lbd.PLOT_SPEC_KEYS` | The keys a saved view (`"lbd_view": 2`) may hold (`kind`, `values`, `x`, `complex`, …): the [Plot settings](../../styles/plot-settings.md). |
 
 `lbd.version()` gives the first two as a dict.
 

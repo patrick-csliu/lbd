@@ -15,7 +15,7 @@ two layers:
 
 | Layer | Where | What | When |
 |---|---|---|---|
-| Fast oracles | `tests/oracles/` [`oracles`] | 30 oracles over 36 files the tests write themselves (`fixtures.py`: the check's shapes: saved views with every key, marks and matplotlib calls, curve looks, ticks in both forms, newer-LBD keys, odd units, metadata groups, "loud" views), with a viewer in the same process and `lp.plot`. About 2–3 minutes in `test_all.py` (2 processes). | every run, also `--fast` |
+| Fast oracles | `tests/oracles/` [`oracles`] | 30 oracles over 37 files the tests write themselves (`fixtures.py`: the check's shapes: saved views (`"lbd_view": 2`) with every key and matplotlib calls, curve looks (`lines`), a view and styles an older LBD wrote (R18), ticks in both forms, newer-LBD keys, odd units, metadata groups, "loud" views), with a viewer in the same process and `lp.plot`. About 2–3 minutes in `test_all.py` (2 processes). | every run, also `--fast` |
 | Random browser runs | `viewer/tests/e2e/test_random_*_e2e.py`, `random_walk.py` [`random`] | Library, Explore, Figure, Styles and two pages at once: 5 fixed seeds × 20 random steps each, in Chromium, and after every step the shared browser oracles. About 2–5 minutes with five browsers side by side, about 10 one by one. | `--perf` (before a release), `--only random`, or when their files changed |
 
 ```bash
@@ -84,7 +84,7 @@ the case runs on its own as a strict xfail. When it passes, the file goes back i
 2. Calibrate it: it must fail on a known case before its passing counts, on the code before a
    fix, or on a file made to break the rule. Note the case in its docstring.
 3. If it needs a shape of file the set lacks, add one to `tests/oracles/fixtures.py` with its tags
-   (`saved_view`, `marks`, `calls`, …); `fixtures.ids(*tags)` picks files by them.
+   (`saved_view`, `calls`, `older`, …); `fixtures.ids(*tags)` picks files by them.
 4. Write it in the module of its group: a test with a docstring that says the rule, the class and
    the finding, using the helpers in `helpers.py` (comparing figures and pictures, a file's data
    twin, `programmer_text`).

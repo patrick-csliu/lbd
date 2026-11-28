@@ -26,18 +26,27 @@ Finally, write the language's docs pages. The full checklist, those pages and th
 reference are in [Adding a language](adding-a-language.md).
 
 ## Add a style setting
-1. Add a field with a default, limits and a `description` to the right model in
-   `languages/python/src/lbd/plot/style.py`, at the place in the Figure → Axes → … tree where
-   matplotlib has it.
-2. Map it to matplotlib in `Style.to_rcparams()` if matplotlib has an rcParam for it (then
-   `lbd.plot.use()` and the `.mplstyle` export get it for free). Otherwise use it in
-   `lbd/plot/render.py` and in `lbd.plot.apply()`.
-3. The Styles page form picks it up from the schema automatically. Add a friendly title to
-   `TITLES` in `viewer/web/src/StylesPage.tsx` (it holds the names of fields and of sections).
-4. The tables in [Style settings](../styles/settings.md) are generated from the model, so the
-   field's `description` is its documentation. A new model also needs a
-   `{{ style_table("NewModel") }}` line there. Add a test in
-   `languages/python/tests/test_plot.py`.
+A setting matplotlib has is matplotlib's: every rcParam is already a style setting
+(`lbd/plot/rcparams.py` classifies each one: allowed, refused with its reason, or set by LBD; a
+test fails while a newer matplotlib has a key left unclassified), and every argument of a call LBD
+makes is one in `kwargs` (`CALLS` in `lbd/plot/style.py`). So:
+
+1. *A newer matplotlib's rcParam*: classify it in `rcparams.py` (`ALLOWED`, `REFUSED` with the
+   reason). If matplotlib's `matplotlibrc` template gives it no help, add LBD's words to
+   `rcparams_help.json` (a test checks every allowed rcParam has help).
+2. *A new call LBD makes* whose arguments a style should give: a `CallRule` in `CALLS` (its
+   argument names come from matplotlib's signature and artist; name the rcParam groups that
+   hold some of them, and what LBD passes itself).
+3. *LBD's own choice* (only what matplotlib has no setting for: plan 28a, rule 2): a field with a
+   default, limits and a `description` in the right model under `LbdChoices`, used in
+   `lbd/plot/render.py` (or the plot type's file).
+4. The forms are made from the catalogue (`/api/style-catalogue`: every rcParam, the calls'
+   arguments, LBD's schema), so they need no code; a setting most figures change can get a
+   field in LBD's words in `COMMON` (`viewer/web/src/styleFields.ts`). The tables in
+   [Style settings](../styles/settings.md) and [matplotlib's settings](../styles/rcparams.md)
+   are generated too; a new model of LBD's own needs a `{{ style_table("NewChoices") }}` line
+   there. Add a test in `languages/python/tests/test_style.py`, and run
+   `scripts/write_builtin_style.py` (the copies in the other languages).
 
 ## Add a plot kind or plot-spec key
 1. `languages/python/src/lbd/plot/render.py`:

@@ -122,141 +122,124 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 **Settings: matplotlib's own** (plan 28a)
 
-- **A style holds matplotlib's own settings (style version 4).** A setting matplotlib has is
-  stored as matplotlib's, by its name and in its value: `rcparams` (`"font.size": 9`,
-  `"figure.figsize": [3.35, 2.52]`, `"xtick.direction": "in"` …, nearly every rcParam works), and
+- **No longer read: views, styles and presets of an older LBD.** A saved view without
+  `"lbd_view": 2` (`x_scale`, `limits`, `curves`, `annotations`, `options` …) and a style without
+  `"lbd_style": 4` (`figure.width_mm`, `font.size_pt` …) were made by LBD 2.0 or before: they are
+  not read and not converted. A file with an older saved view draws as one without a saved view, a
+  file with an older saved style draws with the preset it names (or the default), and each says so
+  in words: once when the file is read (`lbd.load`, `lbd.info`; MATLAB and Julia too: one note each
+  for the view, the own style changes and the complete style, saying which preset draws instead;
+  `lp.plot` doesn't say it again), in the Figure page's File contents and under the picture. The older part
+  stays in the file until a new view or style replaces it whole. A style file of an older LBD is
+  refused in words when it is loaded, imported, previewed or drawn with; presets of an older LBD
+  are listed apart, as "older LBD, not used", to delete or make again
+  (`PresetStore.older_names()`, `is_older()`). Make such views and styles again in this LBD.
+- **A style holds matplotlib's own settings (style version 4).** A setting matplotlib has is stored
+  as matplotlib's, by its name and in its value: `rcparams` (`"font.size": 9`,
+  `"figure.figsize": [3.35, 2.52]`, `"xtick.direction": "in"` …: nearly every rcParam works), and
   `kwargs`, the arguments of the calls LBD makes (`kwargs.scatter.s`, `kwargs.colorbar.pad`,
   `kwargs.legend.ncols`, `kwargs.view_init.elev` …). LBD's own choices are in `lbd` (when the
-  legend shows, the unit format, automatic prefixes, whether there is a colour bar, bar groups, the
-  colour maps LBD picks from the data); `quantities` are as before. The built-in style is the same
-  journal figure as before, written this way.
-- **Styles, presets and saved styles of an older LBD are not read.** A style without
-  `"lbd_style": 4` (`figure.width_mm` …) is refused with a message saying it was made by an older
-  LBD; nothing is converted. A preset file of an older LBD is listed apart (`PresetStore.older_names()`),
-  a file's saved style or own style changes of an older LBD are left out with a warning (the preset
-  named by the file draws). Make such styles again. Every style a program sets (`d.style`,
+  legend shows, the unit format, automatic prefixes, whether there is a colour bar, bar groups,
+  the colour maps LBD picks from the data); `quantities` are as before. The built-in style is the
+  same journal figure as before, written this way. Every style a program sets (`d.style`,
   `d.style_base`, `lbd.set_plot`, presets, style files) is stamped `"lbd_style": 4`.
-- **Every rcParam is classified, with upper bounds.** A style may set it, or it is refused with its
-  reason (settings that could run programs or name files, the program's own settings, global or
-  computer-dependent ones, the layout and export LBD controls), or LBD sets it for every figure.
-  Font sizes 3–60 pt, the figure 10–1000 mm a side, 50–2400 dpi, at most 10 minor ticks between
-  major ones, dash lengths and counts are bounded. `axes.prop_cycle` is read by LBD before
-  matplotlib (only `cycler(...)` / `concat(...)` of written-out lists, at most 100 entries): a text
-  such as `cycler('color', ['k']) * 100000000` no longer stops the viewer.
+- **Every rcParam is classified, with upper bounds.** A style may set it; or it is refused with
+  its reason (settings that could run programs or name files, the program's own settings, global
+  or computer-dependent ones, the layout and export LBD controls); or LBD sets it for every
+  figure. Font sizes 3–60 pt, the figure 10–1000 mm a side, 50–2400 dpi, at most 10 minor ticks
+  between major ones, dash lengths and counts are bounded. `axes.prop_cycle` is read by LBD before
+  matplotlib (only `cycler(...)` / `concat(...)` of written-out lists, at most 100 entries): a
+  text such as `cycler('color', ['k']) * 100000000` no longer stops the viewer.
+- **Every setting a style may set has help:** matplotlib's own words from its `matplotlibrc`
+  template, and LBD's words for the ones it has none for (`font.size`, `legend.loc`, the box plot
+  settings …), in the forms and on the new docs page *matplotlib's settings*.
 - **Figures draw from matplotlib's own defaults.** A `matplotlibrc` on the computer or a
   `plt.style.use` earlier in the session no longer changes `lp.plot`, `lp.use` or an export.
-- **The legend beside the plot is matplotlib's figure legend:** `kwargs.legend.loc` is
-  `"outside right upper"` or `"outside upper center"`; a place inside the plot is the rcParam
-  `legend.loc`; a position is `kwargs.legend.bbox_to_anchor` with `legend.borderaxespad` 0.
-  `kwargs.legend.loc: null` puts the legend back inside the plot (at `legend.loc`) over a style that
-  puts it beside the plot.
-- **LBD Viewer's Styles page and "All style settings…" on style version 4.** "Common" comes first,
-  in LBD's words and units (Width and Height in mm, Font, Ticks for both axes, the legend's place,
-  Point size as a diameter, Colours …), each saying which matplotlib setting it stores; then every
-  rcParam of matplotlib by group, with matplotlib's default, LBD's built-in value and matplotlib's
-  help (refused ones show "not allowed" or "set by LBD" with the reason, never an input); then the
-  arguments of LBD's calls (`kwargs`, added by name), LBD's own choices and fixed scales. Form and
-  JSON edit the same stored settings; a value a field can't show is shown as "set in JSON: …" and
-  kept until the field is changed. The JSON window suggests rcParams, calls and their arguments,
-  and marks a problem at matplotlib's name (`"font.size"`). Presets of an older LBD are listed as
-  "older LBD, not used", to delete or make again.
-- **`.mplstyle` both ways:** `Style.to_mplstyle()` writes the `rcparams`; `lbd.plot.style.from_mplstyle`
-  reads a file's settings into a style, listing the lines it can't use.
-- **Python:** `lp.subplots(figsize=(w, h))` in inches, as matplotlib (no more `width_mm` /
-  `height_mm`); `lp.prefix` and `lp.axis_label` have no `axis=` (one setting for both axes);
-  `lp.apply` sets an existing figure's look from the style's rcParams; `Style.rc(key)`,
-  `Style.kw(call)`, `Style.colors`, `Style.size_mm`; `lp.OlderStyleError`.
+- **The legend:** a place inside the plot is the rcParam `legend.loc`; beside the plot it is
+  matplotlib's figure legend, `kwargs.legend.loc` `"outside right upper"` or `"outside upper
+  center"` (`null` puts it back inside, over a style that puts it beside the plot); a position is
+  `kwargs.legend.bbox_to_anchor` with `legend.borderaxespad` 0.
 - **A saved view holds matplotlib's own settings too (`"lbd_view": 2`).** Besides LBD's data
   choices (`kind`, `values`, `x`, `series`, `index`, `complex`, `right`, `select` …): `axes`
   (matplotlib's Axes properties: `title`, `xlabel`, `xlim`, `xticks`, `xticklabels`, `xscale`,
   `aspect`, `facecolor` …), `right_axes`, `mappable` (`clim`, `norm`, `cmap`, `alpha`), `kwargs`
   (the colour bar's arguments and label, `view_init`, `set_box_aspect`), `lines` (each curve's
-  look, as `curves` was) and `calls` (matplotlib calls, as `annotations` were). Each plot type's own
-  choices are in `lbd.<type>` (`lbd.matrix.numbers` …). Show points is the style's `lines.marker`,
-  the grid its `axes.grid`, equal axes `axes.aspect: "equal"` with `axes.adjustable: "datalim"`. A
-  call that does a setting's job is refused, naming the setting (also on the right-hand axis).
-- **Saved views of an older LBD are not read.** A view without `"lbd_view": 2` (`x_scale`,
-  `annotations`, `limits` …) draws as a file without a saved view, with a note; it stays in the
-  file until a new view replaces it whole. Every view a program sets is stamped `"lbd_view": 2`.
-  `spec/LBD-v1.md` §1.5 says so for every language.
-- **Python's `lbd.load` and `lbd.info` say it once when a file's view or style is an older LBD's,**
-  as MATLAB and Julia do: one warning in words for each of the view, the file's own style changes
-  and its complete style (which preset draws instead). `lp.plot` doesn't say it again for the same
-  file, so drawing a file like this gives each note once.
+  look, as `curves` was) and `calls` (matplotlib calls, as `annotations` were; the marks are gone).
+  Each plot type's own choices are in `lbd.<type>` (`lbd.matrix.numbers` …). Show points is the
+  style's `lines.marker`, the grid its `axes.grid`, equal axes `axes.aspect: "equal"` with
+  `axes.adjustable: "datalim"`. A call that does a setting's job is refused, naming the setting
+  (also on the right-hand axis). Every view a program sets is stamped `"lbd_view": 2`;
+  `spec/LBD-v1.md` §1.5 says all this for every language.
 - **Figures draw the file's numbers; the unit prefix is on the tick labels.** A frequency axis
   draws Hz and writes "7.00" under "Frequency (GHz)", by matplotlib's own formatter classes (the
   offset text, `ticklabel_format` and `axes.formatter.*` work as on any axis). Limits, ticks and a
   call's positions are the file's numbers (`axes.xlim: [6.99e9, 7.01e9]`, `axvline(7e9)`), so they
   stay on the same data whatever prefix a style or the data gives: the notes that calls may move
   with the prefix, the calls left out for another prefix and the refused restyles are gone. An
-  axis whose formatter a call replaces shows its label with the stored unit (Hz).
+  axis whose formatter a call replaces shows its label with the stored unit (Hz). Every plot type
+  does this: scatter (its colours too), bars (and their right axis), 3D bars' heights, matrices
+  and bar charts with numeric rows, columns or groups ("4.5" under "Frequency (GHz)", or a
+  quantity's fixed prefix, not "4.5e+09"), maps of variable sweeps and histograms.
 - **A typed axis label is the whole label;** an empty one is automatic ("Frequency (GHz)"). Typed
-  ticks may widen the range when no limits are set, as matplotlib's do; typed limits win, and ticks
-  outside them are noted with the range in the unit shown.
-- **LBD Viewer reads and saves the new style and view.** Pictures, exports and Save view take the
-  new keys; a view's calls are checked as calls (with their paths for the JSON editor). The file
-  summary says in words when a file's saved view or style is an older LBD's (File contents' line),
-  and the picture and Save view draw without it and say so. Styles can be imported from a
-  matplotlib `.mplstyle` file (the lines LBD can't use are listed by name) and exported as one; a
-  style file of an older LBD is refused in words when it is imported, previewed or drawn with.
-  Presets of an older LBD are listed apart, to delete or make again. Updating files to a preset no
-  longer checks whether their calls would move (they are in the file's numbers).
-- **Every language module writes the new versions.** A saved view or style set from any
-  programming language (the view, the file's own style changes, the complete style of a style
-  file) is stamped `"lbd_view": 2` / `"lbd_style": 4`, so LBD Viewer and `lbd.plot` read it. In
-  every module, a file's view, own style changes or complete style of an older LBD is not read: it
-  is empty, a flag says so (Python `d.plot_older`, `d.style_older`, `d.style_base_older`; the
-  same names in each module's own spelling), and a save writes it back unchanged until a new one
-  replaces it. Modules that don't draw also warn in words when they read one. A style file of an
-  older LBD is refused when it is set. The complete style a module saves from a style file is
-  Python's exactly, each quantity with all its settings.
+  ticks may widen the range when no limits are set, as matplotlib's do; typed limits win, and
+  ticks outside them are noted with the range in the unit shown.
+- **What a plot type sets itself is refused, naming it.** A matrix's aspect, limits and ticks, 3D
+  bars' cell limits, ticks and box, a bar chart's group places and names (`axes.xlim`,
+  `axes.xticks` …): "axes.xlim is set by LBD for Matrix: …"; from a file's saved view they are
+  left out with a note. A style's colour bar place a matrix can't use (`kwargs.colorbar.shrink` …)
+  and a style's legend place on bars are said, not dropped without a word; `lbd.heatmap.cells` on
+  a map on a grid is refused (it is for maps of variable sweeps); a scatter plot's own choices are
+  checked. The view's `mappable` now colours a scatter plot and a map of a variable sweep too;
+  given where the points aren't coloured by numbers, a note says so.
+- **Bars stand in the middle of their slot,** under their error bars and numbers (they sat a
+  little to the left). The bars' legend is made after the calls, so a labelled line joins it; it
+  takes the style's legend settings but its place (above the bars). A bar chart's right axis takes
+  the view's `right_axes` label and ticks, as curves' does (its range and scale follow the left
+  axis, so they are refused, naming it).
+- **3D bars:** a view's calls may use Axes3D's own methods (`text2D`); `kwargs.set_box_aspect.aspect`
+  replaces LBD's box; `kwargs.colorbar.ticks` is used for the phase colours too; 3D bars of Re and
+  Im take the view's `axes` on both panels. A scatter plot's side histograms come after the view's
+  limits, and keep equal axes equal.
+- **LBD Viewer's Styles page and "All style settings…".** "Common" comes first, in LBD's words and
+  units (Width and Height in mm, Font, Ticks for both axes, the legend's place, Point size as a
+  diameter, Colours …), each saying which matplotlib setting it stores; then every rcParam of
+  matplotlib by group, with matplotlib's default, LBD's built-in value and its help (refused ones
+  show "not allowed" or "set by LBD" with the reason, never an input); then the arguments of LBD's
+  calls (`kwargs`, added by name), LBD's own choices and fixed scales. Form and JSON edit the same
+  stored settings; a value a field can't show is shown as "set in JSON: …" and kept until the
+  field is changed. The JSON window suggests rcParams, calls and their arguments, and marks a
+  problem at matplotlib's name (`"font.size"`).
 - **LBD Viewer's Figure page edits the new view and style.** Each field writes one stored setting:
-  Title and the labels `axes.title`, `axes.xlabel` … (empty: automatic; a typed label is whole, and
-  the page says which unit the axis shows now), Limits and Ticks the file's numbers typed in the
-  units shown (`axes.xlim`, `axes.xticks`, `right_axes.ylim`, `mappable.clim`,
+  Title and the labels `axes.title`, `axes.xlabel` … (empty: automatic; a typed label is whole,
+  and the page says which unit the axis shows now), Limits and Ticks the file's numbers typed in
+  the units shown (`axes.xlim`, `axes.xticks`, `right_axes.ylim`, `mappable.clim`,
   `kwargs.colorbar.ticks`), Log x `axes.xscale`, Equal axes `axes.aspect` with `axes.adjustable`,
   the 3D angle `kwargs.view_init`, Curves `lines`, a plot type's own choices `lbd.<type>`. Grid and
   Show points are the file's style (`axes.grid`, `lines.marker`). The Style section has the Styles
   page's Common fields; dragging the legend sets `kwargs.legend.bbox_to_anchor` with
   `legend.borderaxespad` 0 (Clear in the Legend row takes both back). Annotations are matplotlib
-  calls: the Add buttons write `axvline`, `axhline`, `axvspan`, `axhspan` and `annotate` calls with
-  their look (the frame's colour as the style has it), ✎ changes their positions in the units
-  shown and their common arguments, every other argument stays. **View as JSON…** shows the whole
-  view; the controls and the JSON edit the same settings. Another plot type, horizontal axis or
-  complex mode leaves out the saved settings made for the old one by the same paths as `lbd.plot`.
-- **Scatter, bars, 3D bars, matrices, maps of variable sweeps and histograms draw the file's
-  numbers too,** with the unit prefix on their tick labels and colour bars: a bar chart's right
-  axis, the heights of 3D bars, a scatter plot's colours. A matrix's or bar chart's numeric rows,
-  columns and groups are written with their unit prefix ("4.5" under "Frequency (GHz)", or a
-  quantity's fixed prefix), not "4.5e+09". The view's `mappable` (`clim`, `norm`, `cmap`,
-  `alpha`) now colours a scatter plot and a map of a variable sweep; given where the points aren't
-  coloured by numbers, a note says so.
-- **What a plot type sets itself is refused, naming it.** A matrix's aspect, limits and ticks, 3D
-  bars' cell limits, ticks and box, a bar chart's group places and names (`axes.xlim`,
-  `axes.xticks` …): "axes.xlim is set by LBD for Matrix: …"; from a file's saved view they are left
-  out with a note. A style's colour bar place a matrix can't use (`kwargs.colorbar.shrink` …) and a
-  style's legend place on bars are said, not dropped without a word; `lbd.heatmap.cells` on a map on
-  a grid is refused (it is for maps of variable sweeps). A scatter plot's own choices are checked.
-- **Bars stand in the middle of their slot,** under their error bars and numbers (they sat a little
-  to the left). **The bars' legend is made after the calls,** so a labelled line joins it, and it
-  takes the style's legend settings but its place (above the bars).
-- **A bar chart's right axis takes the view's `right_axes`** label and ticks, as curves' does (its range
-  and scale follow the left axis, so they are refused, naming it). **3D bars of Re and Im** take the
-  view's `axes` on both panels.
-- **3D bars:** a view's calls may use Axes3D's own methods (`text2D`); `kwargs.set_box_aspect.aspect`
-  replaces LBD's box; `kwargs.colorbar.ticks` is used for the phase colours too. A scatter plot's
-  side histograms come after the view's limits, and keep equal axes equal.
+  calls: the Add buttons (│ line, ─ line, ▭ band, ▬ band, T text, → arrow, (a) letter) write
+  `axvline`, `axhline`, `axvspan`, `axhspan` and `annotate` calls with their look (the frame's
+  colour as the style has it), ✎ changes their positions in the units shown and their common
+  arguments, every other argument stays. **View as JSON…** shows the whole view; the controls and
+  the JSON edit the same settings. Another plot type, horizontal axis or complex mode leaves out
+  the saved settings made for the old one by the same paths as `lbd.plot`.
+- **LBD Viewer reads and saves the new style and view.** Pictures, exports and Save view take the
+  new keys; a view's calls are checked as calls (with their paths for the JSON editor). Styles can
+  be read from a matplotlib `.mplstyle` file (the lines LBD can't use are listed by name) and
+  exported as one. Updating files to a preset no longer checks whether their calls would move
+  (they are in the file's numbers).
 - **Explore draws the file's numbers too,** with the unit prefix on the tick labels: cursors, Max /
   Min / Peak, cuts, the contrast histogram, Calculate and Save as CSV all work in the file's own
-  numbers, so a read-out is the stored number exactly and a new prefix (V → mV, after an
-  operation or another value) never moves the view or the cursors. Panels follow each other's zoom
-  when their quantities and stored units match, whatever prefix each shows. A second unit's
-  right-hand axis gets its own prefix. Typed limits and the colour range are still typed in the
-  units the axes show.
+  numbers, so a read-out is the stored number exactly and a new prefix (V → mV, after an operation
+  or another value) never moves the view or the cursors. Panels follow each other's zoom when
+  their quantities and stored units match, whatever prefix each shows. A second unit's right-hand
+  axis gets its own prefix. Typed limits and the colour range are still typed in the units the
+  axes show.
 - **Explore's plots are views of the new format:** each plot type's own choices in `lbd.<kind>`,
   Equal axes as `axes.aspect` "equal" with `axes.adjustable` "datalim", Grid and Show points as
-  matplotlib's `axes.grid` and `lines.marker` over Explore's style (Settings → Explore → New
-  plots start with sets the ones under them). Open in Figure hands over the view's own paths:
+  matplotlib's `axes.grid` and `lines.marker` over Explore's style (Settings → Explore → New plots
+  start with sets the ones under them). Open in Figure hands over the view's own paths:
   `axes.xscale`, `axes.xlim` / `ylim`, `mappable.clim`, `kwargs.view_init` with
   `kwargs.set_box_aspect.zoom`, `lbd.matrix.range`, `axes.aspect`. An Explore view remembered by an
   older LBD starts afresh, with a note.
@@ -264,6 +247,30 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   place as `rcparams["legend.loc"]`, typed axis labels and titles as `axes`, the marks as `calls`
   placed in the file's numbers (Hz, V), figure sizes as `figsize` in inches. The task "Mark points,
   lines and regions" now says "(matplotlib calls)".
+- **Python:** `lp.subplots(figsize=(w, h))` in inches, as matplotlib (no more `width_mm` /
+  `height_mm`); `lp.prefix` and `lp.axis_label` have no `axis=` (one setting for both axes);
+  `lp.apply` sets an existing figure's look from the style's rcParams; `Style.rc(key)`,
+  `Style.kw(call)`, `Style.colors`, `Style.size_mm`; `lp.OlderStyleError`; `.mplstyle` both ways:
+  `Style.to_mplstyle()` writes the `rcparams`, `lbd.plot.style.from_mplstyle` reads a file's
+  settings into a style, listing the lines it can't use.
+- **Every language module writes the new versions.** A saved view or style set from any
+  programming language (the view, the file's own style changes, the complete style of a style
+  file) is stamped `"lbd_view": 2` / `"lbd_style": 4`, so LBD Viewer and `lbd.plot` read it. In
+  every module a file's older view, own style changes or complete style is empty, a flag says so
+  (Python `d.plot_older`, `d.style_older`, `d.style_base_older`; the same names in each module's
+  own spelling), and a save writes it back unchanged until a new one replaces it. A style file of
+  an older LBD is refused when it is set. The complete style a module saves from a style file is
+  Python's exactly, each quantity with all its settings.
+- **Docs:** Plot settings and Style settings rewritten for the new view and style (each plot
+  type's own choices, what each type sets itself, the one home of each setting, the order LBD
+  applies a view); a new page *matplotlib's settings* lists every rcParam with its help,
+  matplotlib's default and LBD's built-in value, or why a style can't set it; Fixed scales and
+  unit prefixes explains the file's numbers, the prefix on the tick labels and the ticks LBD
+  chooses. Old addresses of moved sections are sent on.
+- **Mock data and the oracles on the new view and style:** the looks, S1–S19 (S19: what an older
+  LBD saved, never read), a preset of an older LBD (`older-look`) on the Styles page, and the
+  oracles' files (R18: a view and styles as LBD 2 wrote them); the examples are made over an older
+  view.
 
 **Mock data** (plan 27)
 

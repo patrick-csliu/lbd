@@ -43,7 +43,7 @@ Options:
 The mock data is made for testing, so it holds files and labels
 that are broken or in conflict on purpose (listed below). `--healthy` leaves all of them out: no
 `Broken/`, no damaged file, no copies or copies in conflict, no files without an id, no missing file, no
-sync conflict copy of a labels file, no style combination that warns (S11, S16–S18), and with `--live`
+sync conflict copy of a labels file, no style combination that warns (S11, S16–S19), and with `--live`
 no measurement that stopped before finishing. The looks and the other style combinations stay. The labels, the examples,
 the panel files and (without `--small`) the large files stay:
 
@@ -61,7 +61,7 @@ words.
 | Folder | What it holds | Made from |
 |---|---|---|
 | `Broken/format/` | files broken one way at a time: the format and version, the required groups, axes, values, categories and data points, variable sweeps, labels, the saved view, damaged files | `tests/crosslang/broken.py` (the table every language's tests use) |
-| `Broken/saved-views/` | saved views with every key, marks and calls, keys only a newer LBD writes, odd units, and views that draw loudly | `tests/oracles/fixtures.py` (the check-2 files) |
+| `Broken/saved-views/` | saved views (`"lbd_view": 2`) with every key and matplotlib calls, keys only a newer LBD writes, odd units, views that draw loudly, and a view and styles an older LBD wrote (R18: not read) | `tests/oracles/fixtures.py` (the check-2 files) |
 | `Broken/while-measuring/` | W1–W10, what a stopped or killed writer leaves. To recover: a stopped `.writing` file, one killed while it was finished, a variable sweep stopped in a row, another computer's with an old heartbeat. To repair: a finished file killed while it was changed. Also a rescue file, a save that kept both copies (`name (2).lbd`), a read-only file, an empty `.writing` | `viewer/tests/mock_broken_live.py` (with the file-safety tests' writer) |
 | `Broken/limits/` | L1–L5, files at the edge of the format: metadata entries just under and over 64 KB, a recovered file, a valid file with every format 3.0 feature, what a save left out | `viewer/tests/mock_broken_live.py` |
 
@@ -73,15 +73,19 @@ Some files of `Lab library/` and `Panels/` get a saved view and a style of their
 (`viewer/tests/mock_looks.py`), so the Figure page has something to show:
 - every plot type has a file with its saved view;
 - styles are set in each of three ways: the Figure page's Style section, **All style settings…**,
-  and JSON only. "JSON only" groups the settings most easily written as JSON (`rcparams`, limits,
-  ticks, `curves`); some of them can also be set in **All style settings…** or the Figure page's
-  other sections;
-- annotations: marks and calls, with and without labels.
+  and JSON only. "JSON only" means view settings no Figure page field edits (an `axes` property
+  such as `xmargin` or `facecolor`, `mappable.alpha`), set in **View as JSON…**; the same files
+  have the view settings the page's fields edit too (`lines`, `axes.yticks`, limits);
+- calls (`axvline`, `annotate` …, as the Annotations section writes them, and others), with and
+  without labels, their numbers in the file's numbers.
 
 `viewer/tests/mock_styles.py` writes `Styles/`: a file for each combination of a saved view's
-`style_name`, `style_base` and `style` (S1–S18), at least two per preset name. They cover up to
+`style_name`, `style_base` and `style` (S1–S19), at least two per preset name. They cover up to
 date, a preset changed since, a deleted or renamed preset, a style file, a base without a name,
-and a base with unknown keys or bad values. The presets they name (`lab`, `talk`, and `group`,
+a base with unknown keys or bad values, and what an older LBD saved (S19: its own changes and
+complete style of style version 3, never read). Beside them a preset of an older LBD,
+`older-look`, is left in the settings folder: the Styles page lists it as made by an older LBD,
+not used. The presets they name (`lab`, `talk`, and `group`,
 renamed from `lab-2025`) are written into `_config/styles/`, and the style file is
 `Styles/paper.lbd.json`. `dev_viewer.py` uses that folder as the viewer's settings, so they are on
 the Styles page (**Files using it…**, **Update files saved with it**): for the mock data it makes,
@@ -111,7 +115,7 @@ The Library's search finds them: `meta.mock.case:S5` lists the S5 files,
 the viewer's routes: the file summary, its Library row, Explore and the Figure page. It checks that
 no answer is a server error and that each file is read, warned about, refused, or offered Repair or
 Recover as its row says, and that the rows cover every plot type, the three ways to set a style,
-S1–S18 and each `Broken/` folder.
+S1–S19 and each `Broken/` folder.
 
 ## The Library and its labels
 

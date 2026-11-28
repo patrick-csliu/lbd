@@ -10,7 +10,7 @@ elsewhere in the docs are names the viewer shows.
 
 ## Annotation
 
-A line, text, arrow or shape drawn on a figure, saved with the view. [Plot settings](../styles/plot-settings.md)
+A line, band, text, arrow or shape drawn on a figure: a matplotlib call, saved with the view. [Plot settings](../styles/plot-settings.md#calls)
 
 ## Automatic view
 
@@ -150,7 +150,7 @@ One plot inside an Explore tab; several panels show side by side. [Explore](../v
 
 ## Plot settings
 
-What to plot and how (plot type, value, axes, options): the data side of a view. [Plot settings](../styles/plot-settings.md)
+What to plot and how: LBD's data choices (plot type, values, axes) and matplotlib's settings for this one plot (limits, labels, a curve's look, calls). [Plot settings](../styles/plot-settings.md)
 
 ## Plot type
 
@@ -186,7 +186,7 @@ A value with no axes, such as a fitted result; shown, not plotted. [Concepts](co
 
 ## Style
 
-Every visual setting of a figure: size, fonts, lines, colours, scales. [How styles work](../styles/index.md)
+Every visual setting of a figure: size, fonts, lines, colours, scales, mostly matplotlib's own settings (rcParams). [How styles work](../styles/index.md)
 
 ## Style file (`.lbd.json`)
 

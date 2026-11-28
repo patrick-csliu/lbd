@@ -55,9 +55,12 @@ languages/                  one folder per language module, same shape, plus a l
   _template/                  starting point for a new language
   python/                     package `lbd`: src/lbd/io.py (files), tests/, crosslang/, example.py
     src/lbd/plot/               lbd.plot (extra [plot]): styles and the plotting engine, used by the viewer too
-      style.py                    Style schema (matplotlib tree), to_rcparams, font check, .lbd.json, .mplstyle
+      style.py                    Style (version 4): rcparams, kwargs (CALLS), lbd, quantities; to_rcparams, font check, .lbd.json, the catalogue
+      rcparams.py                 every rcParam classified (allowed, refused, set by LBD), bounds, prop_cycle reader, .mplstyle, help
+      view.py, view_paths.json    the saved view (version 2): groups, checks, one home (CALL_HOMES), the leave-out paths
+      ticks.py                    LBD's ticks and the unit prefix in tick labels (PrefixFormatter, LogLabels)
       presets.py                  preset store shared by viewer and Python (<config dir>/styles)
-      render.py                   plot specs -> matplotlib figures: curve, scatter, heatmap
+      render.py                   views -> matplotlib figures, in LBD's order: curve, heatmap (other types: a file each, kinds.py)
       units.py                    unit prefixes and axis labels
       api.py                      public functions: use, activate, subplots, apply, si, axis_label, save, plot, quick
   matlab/                     package `+lbd`: +lbd/ (private/ = HDF5 helpers), tests/, crosslang/, build_mltbx.m
@@ -77,7 +80,7 @@ viewer/                     LBD Viewer
     src/App.tsx                 shell: pages, tabs, heartbeat
     src/FolderPanel.tsx         folder tree, add/remove, search
     src/FileView.tsx            file details, plot controls, figure, export, save view
-    src/StylesPage.tsx          preset editor (form generated from the Style JSON schema)
+    src/StylesPage.tsx          preset editor (StyleForm.tsx: the form made from /api/style-catalogue)
     src/SdkPage.tsx             Language modules page (one tab per language)
     src/api.ts                  typed client for the HTTP API
     src/help.tsx                Help links into /docs/
@@ -116,7 +119,7 @@ CHANGELOG.md                release notes, also shown in the documentation
 | Language manifests | `languages/<id>/language.toml` is how the rest of the repository knows about a language. `scripts/languages.py` discovers and validates them for the test runners, the version check and the SDK packaging. The viewer reads the same files, from `languages/` or from the installed `sdk/` folder, to build its Language modules page. |
 | The viewer | A client of `lbd` and `lbd.plot` like any other program. It never draws in the browser: matplotlib renders every figure on the server, so the screen image and the exported PDF come from the same code with the same style. The browser only shows the resulting SVG. |
 | Drawing | Lives in `lbd.plot`, not in the viewer, so a Python script and the viewer draw with literally the same code and give pixel-identical results (tested). |
-| Styles | Pydantic models (`lbd.plot.style.Style`) shaped like matplotlib's object tree. `Style.to_rcparams()` is the single translation to matplotlib; the renderer, `lbd.plot.use()` and the `.mplstyle` export all use it. The UI builds its form from the model's JSON schema (`GET /api/style-defaults`), so adding a field to an existing section needs no UI code. |
+| Styles | `lbd.plot.style.Style` (style version 4): matplotlib's own settings by name (`rcparams`, checked by `lbd/plot/rcparams.py`), the arguments of LBD's calls (`kwargs`), LBD's own choices (`lbd`, pydantic models) and `quantities`. The forms are made from the catalogue (`/api/style-catalogue`: every rcParam with matplotlib's help, the calls' arguments, LBD's schema). `Style.to_rcparams()` gives the rcParams LBD draws with (matplotlib's own defaults, LBD's fixed settings, the style's over them); the renderer, `lbd.plot.use()` and the `.mplstyle` export all use it. A new rcParam or call argument needs no UI code. The view (`lbd.plot.view`, `"lbd_view": 2`) holds LBD's data choices and matplotlib's groups (`axes`, `right_axes`, `mappable`, `kwargs`, `lines`, `calls`, `lbd`), one home for each setting (`CALL_HOMES`); `view_paths.json` (shared with the Figure page's `figureState.ts`) holds the leave-out rule's paths. Numbers are the file's numbers; `ticks.py` writes the unit prefix in the tick labels (`PrefixFormatter`, `LogLabels`) and chooses LBD's ticks. |
 
 ## Setting up
 
@@ -172,9 +175,12 @@ How the pages are made:
 
 - The Python API reference (`docs/reference/python/`) is generated from the docstrings by
   mkdocstrings. Write docstrings in NumPy style; `[lbd.load][]` links to a documented object.
-- The style settings tables come from the pydantic models in `lbd/plot/style.py`: a line
-  `{{ style_table("FrameStyle") }}` in a page becomes the table of that model's fields, with
-  type, default, limits and the field's `description` (`scripts/mkdocs_hooks.py`).
+- The style settings tables come from the code (`scripts/mkdocs_hooks.py`): a line
+  `{{ style_table("LegendChoices") }}` in a page becomes the table of that model's fields, with
+  type, default, limits and the field's `description`; `{{ rcparams_table() }}` every rcParam
+  from the catalogue (help, matplotlib's default, LBD's built-in value, or why a style can't set
+  it); `{{ calls_table() }}` the calls of `kwargs`; `{{ set_by_lbd_table() }}` what each plot
+  type sets itself (`Kind.set_by_lbd`).
 - The site must work offline: no CDN scripts or web fonts. The search shim the offline plugin
   needs is vendored in `docs/assets/vendor/`.
 - `uv run python scripts/test_all.py` builds the site in strict mode and runs every code

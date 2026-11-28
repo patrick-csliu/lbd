@@ -64,8 +64,12 @@ Folders whose names start with `_` (like `languages/_template/`) are ignored.
      heartbeat file `name.lbd.live` is checked (spec §7);
    - `write_style` (optional): save the style file `{file}` whole with the data, into
      `<out>/styled.lbd` and, with the Writer, `<out>/styled-live.lbd` (spec §1.5). The module
-     merges the file over LBD's built-in style, a copy of which `scripts/write_builtin_style.py`
-     writes into the module (add the module's copy to its `COPIES`).
+     merges the file over LBD's built-in style: a module that doesn't draw keeps a copy of it,
+     named by the manifest's `builtin_style` (below). `scripts/write_builtin_style.py` writes
+     every such copy from Python's `Style()`, and beside it `builtin-quantity.json`, one
+     quantity's defaults (`QuantityStyle()`), so each quantity of a style file is made complete
+     as Python makes it; the tests run it with `--check`. The module stamps `"lbd_view": 2` and
+     `"lbd_style": 4` on a view or style the user sets, and doesn't read an older one (spec §1.5).
    - `big_meta` (optional): refuse a 100 000-number metadata array on a dataset and on the
      Writer, printing each message after `refused: `, and load the older writer's file `{file}`,
      change its title and save it as `<out>/bigmeta.lbd`, keeping that array (spec §1.4).
