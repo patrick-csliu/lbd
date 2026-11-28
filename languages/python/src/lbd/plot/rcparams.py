@@ -285,6 +285,21 @@ MINOR_NDIVS = (0, 10)
 DASH_PT = (0.05, 100.0)          # each length of a dash pattern (in line widths, matplotlib's unit)
 DASH_MOST = 16                   # numbers in a dash pattern
 DASH_PATTERN_KEYS = ("lines.dashed_pattern", "lines.dashdot_pattern", "lines.dotted_pattern")
+# Widths, lengths and distances (28a recheck R-12): (the keys' endings, lowest, highest, what it is).
+# A width of 1e6 pt drew a black picture; these are far beyond any figure's and match the forms'.
+SIZES: Tuple[Tuple[Tuple[str, ...], float, float, str], ...] = (
+    (("linewidth", "markeredgewidth", "tick.major.width", "tick.minor.width"), 0.0, 50.0, "a line width in pt"),
+    (("markersize", "tick.major.size", "tick.minor.size", "errorbar.capsize"), 0.0, 100.0, "a length in pt"),
+    (("axes.labelpad", "axes.titlepad", "tick.major.pad", "tick.minor.pad"), -100.0, 100.0, "a distance in pt"),
+    (("legend.borderpad", "legend.labelspacing", "legend.handlelength", "legend.handleheight",
+      "legend.handletextpad", "legend.borderaxespad", "legend.columnspacing"), -20.0, 20.0,
+     "a distance in font sizes"),
+)
+
+
+def size_bounds(key: str) -> Optional[Tuple[float, float, str]]:
+    """LBD's (lowest, highest, what it is) for a width, length or distance rcParam, or None."""
+    return next(((lo, hi, what) for ends, lo, hi, what in SIZES if key.endswith(ends)), None)
 
 
 def _finite(value: Any) -> bool:
@@ -317,6 +332,11 @@ def bounds_problem(key: str, checked: Any, given: Any) -> Optional[str]:
         lo, hi = FONT_SIZE_PT
         if not lo <= checked <= hi:
             return f"rcparams.{key}: a font size is from {lo:g} to {hi:g} pt, not {given!r}"
+    sized = size_bounds(key)
+    if sized and _number(checked):
+        lo, hi, what = sized
+        if not lo <= checked <= hi:
+            return f"rcparams.{key}: {what}, from {lo:g} to {hi:g}, not {given!r}"
     if key == "figure.figsize":
         lo, hi = FIGURE_SIZE_MM
         if len(checked) != 2 or any(not (lo * MM <= v <= hi * MM) for v in checked):
@@ -671,5 +691,7 @@ def rcparams_catalogue(builtin: Dict[str, Any]) -> List[Dict[str, Any]]:
             item["bounds"] = [FIGURE_SIZE_MM[0] * MM, FIGURE_SIZE_MM[1] * MM]
         elif key.endswith(".minor.ndivs"):
             item["bounds"] = list(MINOR_NDIVS)
+        elif size_bounds(key):
+            item["bounds"] = list(size_bounds(key)[:2])
         out.append(item)
     return out

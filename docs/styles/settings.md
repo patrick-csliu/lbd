@@ -38,7 +38,10 @@ Every rcParam, with its help, matplotlib's default and LBD's built-in value, is 
 
 - *allowed*: matplotlib checks the value, then LBD's bounds: font sizes 3 to 60 pt, the figure
   10 to 1000 mm a side, `savefig.dpi` 50 to 2400 (a number), whole numbers such as
-  `xtick.minor.ndivs` at most 10, dash patterns of at most 16 lengths;
+  `xtick.minor.ndivs` at most 10, dash patterns of at most 16 lengths, line widths
+  (`*linewidth`, `xtick.major.width` …) 0 to 50 pt, marker sizes and tick lengths 0 to 100 pt,
+  label and tick distances (`axes.labelpad`, `xtick.major.pad` …) −100 to 100 pt, the legend's
+  spacings (`legend.handlelength` …) −20 to 20 font sizes;
 - *not allowed*, with the reason: settings that could run programs or name files (`text.usetex`,
   `figure.hooks`, LaTeX preambles, any path), settings of the program rather than the figure
   (`backend`, key maps), settings that depend on the computer (`timezone`, `date.epoch`), and the

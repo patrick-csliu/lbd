@@ -221,6 +221,12 @@ def test_refused_rcparams_say_why(key, words):
     ("lines.dashed_pattern", [1e-9, 1e-9], "dash pattern"), ("lines.dotted_pattern", [1] * 20, "dash pattern"),
     ("grid.linestyle", [0, [1e-9, 1e-9]], "dash pattern"), ("lines.linestyle", [0, [500, 1]], "dash pattern"),
     ("lines.linewidth", float("nan"), "can be drawn"), ("image.lut", 10**6, "2 to 4096"),
+    # 28a recheck R-12: widths, lengths and distances
+    ("lines.linewidth", 1e6, "line width in pt, from 0 to 50"), ("axes.linewidth", -1, "from 0 to 50"),
+    ("xtick.major.width", 51, "from 0 to 50"), ("grid.linewidth", 1e6, "from 0 to 50"),
+    ("lines.markersize", 1e6, "length in pt, from 0 to 100"), ("xtick.major.size", 1e6, "from 0 to 100"),
+    ("ytick.minor.size", 101, "from 0 to 100"), ("axes.labelpad", 1e6, "distance in pt, from -100 to 100"),
+    ("xtick.major.pad", -101, "from -100 to 100"), ("legend.handlelength", 1e3, "font sizes, from -20 to 20"),
 ])
 def test_bounds_have_upper_limits_too(key, value, words):
     with pytest.raises(StyleError, match=words):
@@ -235,6 +241,8 @@ def test_bounds_have_upper_limits_too(key, value, words):
     ("axes.prop_cycle", "cycler(color=['k', 'r']) + cycler(linestyle=['-', '--'])"),
     ("axes.prop_cycle", "cycler('color', ['k', 'r']) * cycler('linestyle', ['-', '--'])"),
     ("axes.prop_cycle", "concat(cycler('color', ['k']), cycler('color', ['r']))"),
+    ("lines.linewidth", 50), ("lines.linewidth", 0), ("xtick.major.size", 100), ("axes.labelpad", -5),
+    ("legend.borderaxespad", 0), ("legend.linewidth", None), ("errorbar.elinewidth", None),
 ])
 def test_good_rcparams_are_stored_as_given(key, value):
     s = from_dict({"rcparams": {key: value}})

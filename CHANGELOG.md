@@ -302,6 +302,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   `lbd.bars3d.phase_cmap` stays.
 - A view's call or colour-bar argument refused for `url`, `gid` and the like now says "a view
   can't hold it" (it said "a style").
+- **Widths, lengths and distances have bounds too:** line widths 0 to 50 pt, marker sizes and
+  tick lengths 0 to 100 pt, label and tick distances −100 to 100 pt, the legend's spacings −20 to
+  20 font sizes (a line width of 1e6 drew a black picture). The forms show the ranges.
 
 **Mock data** (plan 27)
 
