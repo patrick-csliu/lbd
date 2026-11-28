@@ -286,6 +286,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   "6.9905" and "6.991" (they both showed "6.991"); each place gets as many digits as it takes.
 - **`right_axes.ylim` and `right_axes.yticks` no longer widen the horizontal range** (they added
   margins on x); a right-axis setting changes only the right axis.
+- **An unknown colour map in `rcparams["image.cmap"]` is refused when the style is checked**
+  (saving a preset, importing, the Styles page's check), naming the setting and suggesting close
+  names; before, the style was accepted and every map drawn with it failed.
 
 **Mock data** (plan 27)
 

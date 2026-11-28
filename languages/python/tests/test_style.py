@@ -108,6 +108,17 @@ def test_close_colour_map_name_is_suggested():
         from_dict({"lbd": {"bars3d": {"phase_cmap": "virdis"}}})
 
 
+def test_an_unknown_colour_map_rcparam_is_refused_when_the_style_is_checked():
+    """28a recheck R-3: matplotlib's check of image.cmap takes any text; only drawing a map failed."""
+    with pytest.raises(StyleError, match=r"rcparams\.image\.cmap: matplotlib has no colour map 'nonesuch'; use one"):
+        from_dict({"lbd_style": 4, "rcparams": {"image.cmap": "nonesuch"}})
+    with pytest.raises(StyleError, match="did you mean viridis"):
+        from_dict({"lbd_style": 4, "rcparams": {"image.cmap": "virdis"}})
+    style, problems = from_mplstyle("image.cmap: nonesuch\n")
+    assert style["rcparams"] == {} and "image.cmap" in problems[0]
+    assert from_dict({"lbd_style": 4, "rcparams": {"image.cmap": "magma"}}).rc("image.cmap") == "magma"
+
+
 def test_assignments_are_checked():
     s = Style()
     with pytest.raises(StyleError, match="font size"):

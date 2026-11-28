@@ -349,6 +349,19 @@ def bounds_problem(key: str, checked: Any, given: Any) -> Optional[str]:
     return None
 
 
+def cmap_problem(key: str, checked: Any) -> Optional[str]:
+    """A colour map's name that matplotlib doesn't have, said when the style is checked: matplotlib's
+    own check of `image.cmap` takes any text and only drawing a map fails on it."""
+    import matplotlib
+
+    if _validator_kind(key)["kind"] != "cmap" or not isinstance(checked, str) or checked in matplotlib.colormaps:
+        return None
+    close = difflib.get_close_matches(checked, list(matplotlib.colormaps), n=3)
+    hint = f"did you mean {', '.join(close)}?" if close else "e.g. viridis, magma, cividis, RdBu_r"
+    return (f"rcparams.{key}: matplotlib has no colour map {checked!r}; use one of matplotlib's colour maps "
+            f"({hint})")
+
+
 def value_problem(key: str, value: Any) -> Optional[str]:
     """Why `value` can't be the rcParam `key` (an allowed key), or None: a JSON value, LBD's own
     reading of a property cycle, matplotlib's check, then LBD's bounds."""
@@ -365,6 +378,9 @@ def value_problem(key: str, value: Any) -> Optional[str]:
         checked = matplotlib.rcParams.validate[key](value)
     except (ValueError, TypeError, KeyError) as e:
         return f"rcparams.{key}: {e}"
+    why = cmap_problem(key, checked)
+    if why:
+        return why
     try:
         return bounds_problem(key, checked, value)
     except (TypeError, ValueError):
