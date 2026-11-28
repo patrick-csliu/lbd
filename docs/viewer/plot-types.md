@@ -41,7 +41,7 @@ its number, in dark or light text by the colour behind it, with row 0 at the top
 It needs two axes, or a value with a matrix in each data point; the other axes get sliders.
 
 - **Columns** and **Rows** choose the axes. Their named positions name the cells; otherwise the
-  axes' numbers do.
+  axes' numbers do, with as many digits as it takes to tell neighbours apart.
 - **Numbers** turns the numbers off, and **Significant digits** sets them. All cells share one
   unit prefix, shown on the colour bar. Numbers are drawn up to 32 × 32; a larger matrix is drawn
   as cells, with a note. A number that doesn't fit its cell is left out until you zoom in.

@@ -79,7 +79,20 @@ def places(d, name: str, style: Style) -> Tuple[List[str], str]:
     numbers = np.asarray(axis.data, dtype=float)
     q = r._axis_quantity(style, d, name)
     factor, unit = r._unit_scale(numbers, axis.unit, q, style.lbd.labels.auto_prefix)
-    return [f"{v * factor:.4g}".replace("-", "−") for v in numbers], unit
+    return [t.replace("-", "−") for t in distinct_texts(numbers * factor)], unit
+
+
+def distinct_texts(numbers) -> List[str]:
+    """`numbers` as short texts that still tell different numbers apart: 4 significant figures
+    (as before), more where two different neighbours would otherwise read the same (6.9905 and
+    6.9910 GHz are "6.9905" and "6.991", not "6.991" twice). Equal numbers keep equal texts."""
+    numbers = np.asarray(numbers, dtype=float)
+    distinct = len(set(numbers.tolist()))
+    for figures in range(4, 18):
+        texts = [f"{v:.{figures}g}" for v in numbers]
+        if len(set(texts)) == distinct:
+            break
+    return texts
 
 
 def read_grid(d, spec, style: Style) -> Grid:

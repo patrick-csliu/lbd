@@ -303,3 +303,15 @@ def _explore_plot(data, kind=None, values=None, style=None, **spec):
         fig, _ = _rnd.build_figure(d, _rnd.resolve_spec(d, full), s)
     FigureCanvasAgg(fig)                                  # drawn on, as lp.plot's figures
     return fig
+
+
+def test_close_numbers_on_an_axis_get_different_tick_texts():
+    """R-1: places 0.5 MHz apart near 7 GHz read apart, in GHz; equal places stay equal."""
+    d = lbd.Dataset(title="t")
+    d.add_axis("freq", [6.9900e9, 6.9905e9, 6.9910e9, 6.9915e9], unit="Hz")
+    d.add_axis("amp", [1.0, 2.0])
+    d.add_value("s", np.arange(8.0).reshape(4, 2), axes=["freq", "amp"])
+    texts, unit = matrix.places(render.flat(d), "freq", lp.load_style())
+    assert unit == "GHz"
+    assert texts == ["6.99", "6.9905", "6.991", "6.9915"]
+    assert matrix.distinct_texts(np.array([1.0, 1.0, 2.0])) == ["1", "1", "2"]
