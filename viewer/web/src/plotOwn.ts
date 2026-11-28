@@ -52,8 +52,9 @@ export function equalOf(spec: PlotSpec): { on: boolean; json: Json | null } {
   if (aspect === undefined && adjustable === undefined) return { on: false, json: null };
   if (aspect === "equal" && adjustable === "datalim") return { on: true, json: null };
   if (aspect === "auto" && adjustable === undefined) return { on: false, json: null };
-  // a value the tick can't show: said, and left as it is until the tick is changed
-  return { on: false, json: { aspect: aspect ?? null, adjustable: adjustable ?? null } };
+  // a value the tick can't show: said as it is stored (only what is set), and left as it is
+  // until the tick is changed (recheck R-11: a part not set showed as null)
+  return { on: false, json: { ...(aspect !== undefined ? { aspect } : {}), ...(adjustable !== undefined ? { adjustable } : {}) } as Json };
 }
 
 export function equalPatch(on: boolean): PlotSpec {
