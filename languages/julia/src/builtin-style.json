@@ -118,7 +118,6 @@
     },
     "bars3d": {
       "width": 0.8,
-      "cmap": null,
       "phase_cmap": "twilight"
     },
     "matrix": {

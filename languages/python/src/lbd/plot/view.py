@@ -538,7 +538,7 @@ def check_calls(v: Any, three_d: bool = False) -> List[Dict[str, Any]]:
 
 # The style's own choices (`lbd` of a style): never in a view, and the other way round (plan 28a §3)
 STYLE_OWN = {"legend": None, "labels": None, "right_axis": None, "colorbar": None,
-             "bars": ("width", "gap"), "bars3d": ("width", "cmap", "phase_cmap"), "matrix": ("cmap_signed",)}
+             "bars": ("width", "gap"), "bars3d": ("width", "phase_cmap"), "matrix": ("cmap_signed",)}
 
 
 def check_own(v: Any, kinds: List[str]) -> Dict[str, Dict[str, Any]]:

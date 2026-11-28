@@ -142,7 +142,7 @@ def prepare(d, spec, style: Style, **kw) -> Bars3dModel:
     xa, ya = d.axes[spec["x"]], d.axes[spec["y"]]
     phase = panels[0].colour is not None
     norm = mcolors.Normalize(-np.pi, np.pi) if phase else mcolors.Normalize(low, high if high > low else low + 1)
-    cmap = style.lbd.bars3d.phase_cmap if phase else q.cmap or style.lbd.bars3d.cmap or style.rc("image.cmap")
+    cmap = style.lbd.bars3d.phase_cmap if phase else q.cmap or style.rc("image.cmap")
     colour_label = axis_label(f"arg {v.label}", "rad", style.lbd.labels.unit_format) if phase else None
     return Bars3dModel(
         grid=g, panels=panels, x=np.arange(columns, dtype=float), y=rows - 1.0 - np.arange(rows), z=panels[0].height,

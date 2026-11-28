@@ -165,6 +165,8 @@ look is `kwargs.right_lines`.
 {{ style_table("BarsChoices") }}
 
 `lbd.bars3d`: 3D bars (their look is `kwargs.bars3d`, their starting angle `kwargs.view_init`).
+The colour map of the heights is `image.cmap` (in a figure, `mappable.cmap`); a phase gets
+`phase_cmap`.
 
 {{ style_table("Bars3dChoices") }}
 

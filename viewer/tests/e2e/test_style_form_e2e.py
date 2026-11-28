@@ -73,21 +73,6 @@ def test_width_in_mm_stores_figsize_in_inches_and_says_where_it_comes_from(viewe
     assert answer["size_mm"][0] == 85
 
 
-def test_automatic_and_from_the_layers_below_are_two_states(viewer, new_page):
-    page, figure, w = open_form(viewer, new_page)
-    search(w, "bars3d cmap")
-    size = field(w, "Colour map")
-    auto = size.get_by_role("checkbox", name="auto")
-    expect(auto).to_be_checked()                                   # the built-in value is automatic
-    expect(size.locator(".src-chip")).to_contain_text("preset")
-    box = size.get_by_role("combobox")                             # a text box offering the colour maps
-    rendered(page, lambda: box.fill("magma"))
-    expect(auto).not_to_be_checked()
-    rendered(page, lambda: auto.check())
-    expect(size.locator(".src-chip")).to_contain_text("this file")  # automatic, said by this figure
-    expect(box).to_have_attribute("placeholder", "automatic")
-
-
 def test_search_by_matplotlib_name_and_only_changed(viewer, new_page):
     page, figure, w = open_form(viewer, new_page)
     search(w, "legend.frameon")

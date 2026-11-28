@@ -171,9 +171,9 @@ class BarsChoices(_Model):
 
 
 class Bars3dChoices(_Model):
-    """3D bars (`lbd.bars3d`); their look is `kwargs.bars3d`, the view `kwargs.view_init`."""
+    """3D bars (`lbd.bars3d`); their look is `kwargs.bars3d`, the view `kwargs.view_init`, the heights'
+    colour map `image.cmap` (a figure's `mappable.cmap`, D9)."""
     width: float = Field(0.8, gt=0, le=1, description="Width of a bar, as a part of its cell")
-    cmap: Optional[Cmap] = Field(None, description="Colour map of the heights (empty: image.cmap)")
     phase_cmap: Cmap = Field("twilight", description="Colour map of a phase: a cyclic one")
 
 

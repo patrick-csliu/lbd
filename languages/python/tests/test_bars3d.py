@@ -295,3 +295,18 @@ def test_the_colour_bar_is_beside_the_plots():
     plot, = plots(fig)
     bar, = (a for a in fig.axes if not hasattr(a, "get_proj"))
     assert bar.get_window_extent().x0 >= plot.get_tightbbox().x1 - 1
+
+
+def test_the_heights_colour_map_is_image_cmap_and_bars3d_has_none_of_its_own():
+    """D9 (28a recheck R-7): one home for the heights' colour map, image.cmap (for one figure, the
+    file's own style's); lbd.bars3d.cmap is an unknown setting like any other."""
+    from lbd.plot.style import StyleError, from_dict
+
+    d = grid(np.arange(6.0).reshape(2, 3))
+    resolved = render.resolve_spec(d, {"kind": "bars3d"})
+    assert bars3d.prepare(d, resolved, from_dict({"rcparams": {"image.cmap": "magma"}})).cmap == "magma"
+    with pytest.raises(StyleError, match=r"lbd\.bars3d\.cmap"):
+        from_dict({"lbd_style": 4, "lbd": {"bars3d": {"cmap": "magma"}}})
+    with pytest.warns(lbd.LBDWarning, match=r"lbd\.bars3d\.cmap"):
+        stored = from_dict({"lbd_style": 4, "lbd": {"bars3d": {"cmap": "magma"}}}, unknown="warn")
+    assert stored.lbd.bars3d.phase_cmap == "twilight"

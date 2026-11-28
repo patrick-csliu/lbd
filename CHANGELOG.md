@@ -297,6 +297,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   the plot (`kwargs.legend.loc` other than `null`) is refused, naming both (the place inside was
   dropped without a word). Over another style, the upper one's place wins: a `legend.loc` over a
   preset that puts the legend beside the plot brings it back inside.
+- **3D bars' heights take `image.cmap`,** like every other colour map of values: `lbd.bars3d.cmap`
+  (a second home for it in earlier 2.1 test builds) is gone and refused as an unknown setting;
+  `lbd.bars3d.phase_cmap` stays.
 
 **Mock data** (plan 27)
 
