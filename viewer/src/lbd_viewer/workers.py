@@ -133,6 +133,9 @@ def _serve(conn: Any, parent_pid: int, warm: bool) -> None:
     if hasattr(signal, "SIGBREAK"):
         signal.signal(signal.SIGBREAK, signal.SIG_IGN)
     threading.Thread(target=_watch_parent, args=(parent_pid,), name="watch-viewer", daemon=True).start()
+    import lbd.io
+
+    lbd.io.OLDER_PART_WORDS = "viewer"                # the viewer's words for older parts (R-9)
     if warm:
         try:
             _warm()

@@ -3080,6 +3080,12 @@ def older_view_text(spec: Mapping[str, Any], where: str = "") -> str:
             "not read: it is drawn as a file without a saved view. Save a view again to replace it")
 
 
+# Whose words the notes on a file's older own style say what to do in (plan 28a, recheck R-9):
+# "python" (d.style, d.set_style) for lbd.load in a program; LBD Viewer sets "viewer" in its own
+# processes, where the user does it with Save view.
+OLDER_PART_WORDS = "python"
+
+
 def older_style_part_text(key: str, style: Mapping[str, Any], style_name: Optional[str], where: str = "") -> str:
     """The words for a file's own style changes (`key` "style") or complete style ("style_base")
     of an older LBD, which are not read (plan 28a, D3)."""
@@ -3087,15 +3093,19 @@ def older_style_part_text(key: str, style: Mapping[str, Any], style_name: Option
     v = style.get("lbd_style")
     made = (f"({'style version ' + json.dumps(v) if v is not None else 'no style version'}; "
             f"this LBD reads version {STYLE_VERSION})")
+    viewer = OLDER_PART_WORDS == "viewer"
     if key == "style":
         return (f"{pre}its own style changes (/plot style) were made by an older LBD {made} and are not read: "
-                "d.style is None, and the file is drawn without them; older styles are not converted. They stay "
-                "in the file until d.style is set")
+                + ("the file is drawn without them; older styles are not converted. They stay in the file until "
+                   "Save view replaces them" if viewer else
+                   "d.style is None, and the file is drawn without them; older styles are not converted. They "
+                   "stay in the file until d.style is set"))
     drawn = ("the default preset" if style_name is None
              else f"the preset named by the file ({style_name!r}) if there is one here, else the default preset")
     return (f"{pre}its complete style (/plot style_base) was made by an older LBD {made} and is not read: "
-            f"d.style_base is None, and the file is drawn with {drawn}. It stays in the file until d.set_style "
-            "replaces it")
+            + (f"the file is drawn with {drawn}. It stays in the file until Save view replaces it" if viewer else
+               f"d.style_base is None, and the file is drawn with {drawn}. It stays in the file until d.set_style "
+               "replaces it"))
 
 
 def _say_older_parts(d: "Dataset", path: Path) -> None:

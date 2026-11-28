@@ -1525,6 +1525,8 @@ def create_app(state: AppState) -> FastAPI:
     app = FastAPI(title="LBD viewer", version=VERSION, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.lbd = state
     cfg = state.config
+    # notes on a file's older parts say what to do in the viewer's words (Save view), not Python's (R-9)
+    lbd.io.OLDER_PART_WORDS = "viewer"
     with contextlib.suppress(ConfigError):
         apply_memory(cfg.settings()["memory"])
 

@@ -82,3 +82,29 @@ def test_an_older_style_of_the_file_is_not_read_by_save_view(client, data_dir):
     assert any("older LBD" in w for w in body["warnings"]) and body["size_mm"] == [85, 64]
     r = client.put("/api/file/plot", json={"path": str(p), "spec": {"kind": "curve", "values": ["a"]}})
     assert r.status_code == 200, r.json()
+
+
+def test_the_notes_on_an_older_own_style_are_in_the_viewer_s_words(client, data_dir):
+    """Recheck R-9: the viewer's notes said "until d.style is set" (Python's words). In the viewer
+    they say Save view; Python's lbd.load keeps its own words."""
+    import h5py
+    import json
+    import warnings
+
+    p = two_values(data_dir)
+    with h5py.File(p, "r+") as f:
+        f["plot"].attrs["style"] = json.dumps({"figure": {"width_mm": 90}})
+        f["plot"].attrs["style_base"] = json.dumps({"lbd_style": 3, "figure": {"width_mm": 90}})
+    said = client.get("/api/file", params={"path": str(p)}).json()["warnings"] + \
+        client.post("/api/render", json={"path": str(p)}).json()["warnings"]
+    older = [w for w in said if "older LBD" in w]
+    assert any("Save view replaces them" in w for w in older) and any("Save view replaces it" in w for w in older)
+    assert not any("d.style" in w or "d.set_style" in w for w in said), said
+    lbd.io.OLDER_PART_WORDS = "python"                  # as in a program (create_app set the viewer's)
+    try:
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            lbd.load(p)
+        assert any("until d.style is set" in str(w.message) for w in caught)
+    finally:
+        lbd.io.OLDER_PART_WORDS = "viewer"
