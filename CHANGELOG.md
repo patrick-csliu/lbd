@@ -305,6 +305,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **Widths, lengths and distances have bounds too:** line widths 0 to 50 pt, marker sizes and
   tick lengths 0 to 100 pt, label and tick distances −100 to 100 pt, the legend's spacings −20 to
   20 font sizes (a line width of 1e6 drew a black picture). The forms show the ranges.
+- A matplotlib without its `matplotlibrc` template (where the settings' help comes from) is said
+  once, with what to do; the forms then show LBD's own help, or that there is none and why (the
+  help was lost without a word).
 
 **Mock data** (plan 27)
 

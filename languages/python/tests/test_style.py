@@ -572,6 +572,31 @@ def test_every_allowed_rcparam_has_help():
     assert rcp.rcparam_help("lines.linewidth") == rcp.matplotlibrc_help()["lines.linewidth"]
 
 
+def test_without_matplotlibs_template_the_help_says_so(monkeypatch, tmp_path):
+    """28a recheck R-13: a matplotlib without its matplotlibrc template (a packaged app that left it
+    out) is said once; every setting still has words: LBD's own, or why there are none."""
+    import warnings
+
+    import matplotlib
+
+    import lbd
+    from lbd.plot import rcparams as rcp
+
+    monkeypatch.setattr(matplotlib, "get_data_path", lambda: str(tmp_path))
+    rcp.matplotlibrc_help.cache_clear()
+    try:
+        with pytest.warns(lbd.LBDWarning, match="matplotlibrc can't be read.*reinstall matplotlib"):
+            assert rcp.rcparam_help("lines.linewidth") == rcp.NO_TEMPLATE_HELP
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")                 # said once, not for every setting
+            own = next(iter(rcp.lbd_help()))
+            assert rcp.rcparam_help(own) == rcp.lbd_help()[own]
+            allowed = [k for k in matplotlib.rcParams if rcp.rcparam_class(k).kind == "allowed"]
+            assert all(rcp.rcparam_help(k).strip() for k in allowed)
+    finally:
+        rcp.matplotlibrc_help.cache_clear()
+
+
 def test_every_example_style_file_loads_without_a_warning(example_files):
     """The shipped example styles hold only settings LBD knows (plan 23, F-209)."""
     import warnings

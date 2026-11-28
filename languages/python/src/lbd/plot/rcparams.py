@@ -618,14 +618,21 @@ def _validator_kind(key: str) -> Dict[str, Any]:
 
 @functools.lru_cache(maxsize=1)
 def matplotlibrc_help() -> Dict[str, str]:
-    """Each rcParam's help, from the comments of matplotlib's own `matplotlibrc` template."""
+    """Each rcParam's help, from the comments of matplotlib's own `matplotlibrc` template. Without
+    the template (a matplotlib installed without its data files) it says so once, and the forms
+    show LBD's own help, or `NO_TEMPLATE_HELP` (28a recheck R-13)."""
     import matplotlib
+
+    from lbd.io import LBDWarning, _warn
 
     path = os.path.join(matplotlib.get_data_path(), "matplotlibrc")
     try:
         with open(path, encoding="utf-8") as f:
             lines = f.read().splitlines()
-    except OSError:
+    except OSError as e:
+        _warn(f"matplotlib's settings template {path} can't be read ({e.strerror or e}), so the style settings "
+              "show only LBD's own help; reinstall matplotlib (pip install --force-reinstall matplotlib) to get "
+              "matplotlib's help back", LBDWarning)
         return {}
     out: Dict[str, str] = {}
     current: Optional[str] = None
@@ -655,8 +662,15 @@ def lbd_help() -> Dict[str, str]:
 
 def rcparam_help(key: str) -> str:
     """The help of the rcParam `key`: matplotlib's own words (its `matplotlibrc` template), else
-    LBD's (`lbd_help`); "" when neither has any (a test checks every allowed rcParam has help)."""
-    return matplotlibrc_help().get(key) or lbd_help().get(key, "")
+    LBD's (`lbd_help`); "" when neither has any (a test checks every allowed rcParam has help).
+    Without matplotlib's template, a setting LBD has no words for says why it has none."""
+    template = matplotlibrc_help()
+    found = template.get(key) or lbd_help().get(key, "")
+    return found or ("" if template else NO_TEMPLATE_HELP)
+
+
+NO_TEMPLATE_HELP = ("No help here: matplotlib's settings template (matplotlibrc) is missing from this "
+                    "installation; see matplotlib's documentation of rcParams")
 
 
 def rcparams_catalogue(builtin: Dict[str, Any]) -> List[Dict[str, Any]]:
