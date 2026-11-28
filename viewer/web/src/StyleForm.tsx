@@ -1,9 +1,9 @@
-// The style form shared by the Styles page and the Figure page's "All style settings?? window, over
-// a style of version 4 (plan 28a 禮3, 禮6): what is stored is matplotlib's (`rcparams` by name,
+// The style form shared by the Styles page and the Figure page's "All style settings…" window, over
+// a style of version 4 (plan 28a §3, §6): what is stored is matplotlib's (`rcparams` by name,
 // `kwargs` by call) or LBD's own (`lbd`, `quantities`); a form shows it in LBD's words and units.
 //
 // - "Common" first: the settings most figures change, in LBD's words (styleFields.ts COMMON: Width
-//   in mm, Font, Ticks for both axes, the legend's place ??;
+//   in mm, Font, Ticks for both axes, the legend's place …);
 // - every rcParam of matplotlib by group, from the server's catalogue (kind, default, LBD's
 //   built-in value, help from matplotlib's matplotlibrc); "not allowed" and "set by LBD" are shown
 //   with the reason, never as an input;
@@ -258,7 +258,7 @@ function ItemView({ item, ctx, depth, open }: { item: Item; ctx: Ctx; depth: num
   );
 }
 
-/** "built-in: 120" ??a value below the changes, for placeholders and the first option. */
+/** "built-in: 120" — a value below the changes, for placeholders and the first option. */
 function shownValue(v: Json | undefined): string {
   if (v === undefined) return "";
   if (v === null) return "automatic";
@@ -271,7 +271,8 @@ export function SourceChip({ src, onReset, label }: { src: Pick<Source, "from" |
   if (src.from === "changed") {
     return (
       <button className="src-chip changed" title={`Set by ${label}; click to take the value below again (${src.inheritedFrom || "matplotlib"}: ${shownValue(src.inherited)})`} onClick={onReset}>
-        {label} ??      </button>
+        {label} ↺
+      </button>
     );
   }
   return <span className="src-chip">{src.from || "matplotlib"}</span>;

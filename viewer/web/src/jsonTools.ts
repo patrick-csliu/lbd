@@ -1,4 +1,4 @@
-// The JSON editor's checks and helpers (plan 20a 禮7.4, 禮11.12), kept apart from the editor so they
+// The JSON editor's checks and helpers (plan 20a §7.4, §11.12), kept apart from the editor so they
 // can be tested with plain Node (tests/jsonTools.test.mjs).
 //
 // Apply checks in two steps and applies nothing when either finds a problem:
