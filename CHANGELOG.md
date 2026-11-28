@@ -300,6 +300,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **3D bars' heights take `image.cmap`,** like every other colour map of values: `lbd.bars3d.cmap`
   (a second home for it in earlier 2.1 test builds) is gone and refused as an unknown setting;
   `lbd.bars3d.phase_cmap` stays.
+- A view's call or colour-bar argument refused for `url`, `gid` and the like now says "a view
+  can't hold it" (it said "a style").
 
 **Mock data** (plan 27)
 

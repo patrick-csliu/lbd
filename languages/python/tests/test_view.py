@@ -181,3 +181,22 @@ def test_the_shown_answer_gives_the_prefix_factor():
     _, resolved = render.render_dataset(a_curve(), {"kind": "curve"}, lp.Style(), fmt="svg")
     assert resolved["shown"]["x"] == {"factor": 1e-9, "unit": "GHz", "fixed": None}
     assert resolved["shown"]["y"]["factor"] == 1e3
+
+
+@pytest.mark.parametrize("group, value", [
+    ("calls", [{"method": "axvline", "args": [0.5], "kwargs": {"url": "http://x"}}]),
+    ("calls", [{"method": "text", "args": [0, 0, "t"], "kwargs": {"gid": "g"}}]),
+    ("kwargs", {"colorbar": {"url": "http://x"}}),
+])
+def test_an_object_argument_in_a_view_is_said_to_be_the_views(group, value):
+    """28a recheck R-10: a view's call or kwargs with url/gid is refused as a view's, not a style's."""
+    with pytest.raises(RenderError, match="so a view can't hold it") as e:
+        (view.check_calls if group == "calls" else view.check_kwargs)(value)
+    assert "style" not in str(e.value)
+
+
+def test_an_object_argument_in_a_style_is_said_to_be_the_styles():
+    from lbd.plot.style import StyleError, from_dict
+
+    with pytest.raises(StyleError, match=r"kwargs\.scatter\.url: .*so a style can't hold it"):
+        from_dict({"kwargs": {"scatter": {"url": "http://x"}}})

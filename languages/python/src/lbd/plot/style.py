@@ -228,7 +228,9 @@ OBJECT_ARGUMENTS = frozenset({"transform", "path_effects", "picker", "url", "gid
                               "bbox_transform", "draggable", "agg_filter", "clip_path", "clip_box", "figure", "axes",
                               "animated", "mouseover", "in_layout", "title_fontproperties", "fontproperties",
                               "font_properties", "colorizer", "data", "sketch_params", "hatch_linewidth", "urls"})
-OBJECT_WHY = "needs a Python object or reaches outside the figure, so a style can't hold it"
+OBJECT_REASON = "needs a Python object or reaches outside the figure"
+OBJECT_WHY = OBJECT_REASON + ", so a style can't hold it"
+OBJECT_WHY_VIEW = OBJECT_REASON + ", so a view can't hold it"    # a view's calls and kwargs (28a recheck R-10)
 
 
 def _setters(cls: type) -> Tuple[FrozenSet[str], Dict[str, str]]:
@@ -301,15 +303,15 @@ class CallRule:
         full = aliases.get(arg, arg)
         return frozenset({full, *(a for a, f in aliases.items() if f == full)})
 
-    def problem(self, arg: Any) -> Optional[Tuple[str, bool]]:
-        """(why `arg` can't be given, whether a newer LBD might take it), or None."""
+    def problem(self, arg: Any, holder: str = "a style") -> Optional[Tuple[str, bool]]:
+        """(why `arg` can't be given in `holder` ("a style", "a view"), whether a newer LBD might take it), or None."""
         where = f"kwargs.{self.name}"
         if not isinstance(arg, str):
             return f"{where}: argument names are text, not {type(arg).__name__}", False
         names = self._names[0]
         same = self.spellings(arg)
         if same & OBJECT_ARGUMENTS:
-            return f"{where}.{arg}: {OBJECT_WHY}", False
+            return f"{where}.{arg}: {OBJECT_REASON}, so {holder} can't hold it", False
         if same & self.passed:
             return f"{where}.{arg}: LBD passes it itself to {self.call} (from the data and the view)", False
         import matplotlib
@@ -511,8 +513,8 @@ CALLS: Dict[str, CallRule] = {r.name: r for r in (
 )}
 
 
-def kwarg_problems(kwargs: Any, prefix: str = "kwargs") -> List[Tuple[Tuple[str, ...], str, bool]]:
-    """Problems of a style's `kwargs`: (path, message, whether a newer LBD might take it)."""
+def kwarg_problems(kwargs: Any, prefix: str = "kwargs", holder: str = "a style") -> List[Tuple[Tuple[str, ...], str, bool]]:
+    """Problems of a style's `kwargs` (or of a view's: `holder` "a view"): (path, message, whether a newer LBD might take it)."""
     if not isinstance(kwargs, Mapping):
         return [((prefix,), f"{prefix} must be an object of calls ({', '.join(CALLS)}), not {type(kwargs).__name__}",
                  False)]
@@ -537,7 +539,7 @@ def kwarg_problems(kwargs: Any, prefix: str = "kwargs") -> List[Tuple[Tuple[str,
                 continue
             if same:
                 seen[same] = arg
-            found = rule.problem(arg)
+            found = rule.problem(arg, holder)
             if found:
                 out.append(((prefix, call, str(arg)), found[0], found[1]))
                 continue

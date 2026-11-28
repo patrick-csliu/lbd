@@ -297,7 +297,7 @@ def check_kwargs(v: Any) -> Dict[str, Dict[str, Any]]:
             label = args.pop("label", None) if call == "colorbar" else None
             if label is not None and not _text(label):
                 raise RenderError(f"{path}.label: text, not {label!r}")
-            problems = kwarg_problems({call: args})
+            problems = kwarg_problems({call: args}, holder="a view")
             if problems:
                 raise RenderError(problems[0][1])
             if label is not None:
@@ -484,11 +484,11 @@ def _check_call(item: Any, where: str, three_d: bool = False) -> Dict[str, Any]:
     if not _json_like(item.get("args", [])) or not _json_like(item.get("kwargs", {})):
         raise RenderError(f"{where}: its arguments must be values a view can hold (text, numbers, true/false, lists, "
                           "objects)")
-    from .style import OBJECT_ARGUMENTS, OBJECT_WHY
+    from .style import OBJECT_ARGUMENTS, OBJECT_WHY_VIEW
 
     objects = sorted(k for k in item.get("kwargs", {}) if k in OBJECT_ARGUMENTS)
     if objects:
-        raise RenderError(f"{where}: kwargs.{objects[0]} {OBJECT_WHY}")
+        raise RenderError(f"{where}: kwargs.{objects[0]} {OBJECT_WHY_VIEW}")
     target = item.get("on", "axes")
     if target not in TARGETS:
         raise RenderError(f"{where}: on must be one of {', '.join(TARGETS)}, not {target!r}")
