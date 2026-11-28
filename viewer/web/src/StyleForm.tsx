@@ -19,7 +19,7 @@ import { useId, useMemo, useState } from "react";
 
 import type { CallEntry, RcParamEntry, StyleCatalogue } from "./api";
 import type { SchemaNode } from "./jsonTools";
-import { applyWrites, argsShown, argText, argValue, choicesOf, COMMON, cycleColours, found, jsonText, matplotlibLayer, rcGroups, rcMatches, rcRefusal, rcText, rcValue, resetField } from "./styleFields";
+import { applyWrites, argsShown, argText, argValue, choicesOf, COMMON, cycleColours, found, jsonText, matplotlibLayer, rcGroups, rcMatches, rcRefusal, rcText, rcValue, resetField, setByLbd } from "./styleFields";
 import type { CommonField, Shown } from "./styleFields";
 import { countSet, getAt, matches, setAt, sourceOf, swatch, titleOf } from "./styleLayers";
 import type { Json, JsonObject, Layer, Source } from "./styleLayers";
@@ -44,6 +44,10 @@ interface Props {
   changedLabel?: string;
   /** Where a refused setting's reason shows in full: the Styles page's preview, or the figure. */
   refusedSays?: string;
+  /** The plot type in view (the Figure page): a setting it sets itself shows "set by LBD for
+   *  <type>: <why>" with no input. Left out (the Styles page): a style is for every plot type, so
+   *  the field keeps its input and says which types set it themselves. */
+  kind?: string | null;
 }
 
 const SKIP = new Set(["lbd_style", "name"]);
@@ -116,9 +120,13 @@ interface Ctx {
   changedLabel: string;
   refusedSays: string;
   defs: Record<string, SchemaNode>;
+  /** "set by LBD for <type>: <why>" for a style path (the plot type in view, else every type) */
+  lbdSets: (path: string[]) => string[];
+  /** a plot type is in view: what it sets itself has no input */
+  locked: boolean;
 }
 
-export function StyleForm({ catalogue, layers: below, changes, onChange, lists, changedLabel = "changed", refusedSays = "the figure says why" }: Props) {
+export function StyleForm({ catalogue, layers: below, changes, onChange, lists, changedLabel = "changed", refusedSays = "the figure says why", kind = null }: Props) {
   const [query, setQuery] = useState("");
   const [onlyChanged, setOnlyChanged] = useState(false);
   const schema = catalogue.lbd_schema as SchemaNode;
@@ -140,7 +148,8 @@ export function StyleForm({ catalogue, layers: below, changes, onChange, lists, 
   const descNode = schema.properties?.description;
   const n = countSet(Object.fromEntries(Object.entries(changes).filter(([k]) => !SKIP.has(k))) as JsonObject);
   const cycle = cycleColours(sourceOf(layers, changes, ["rcparams", "axes.prop_cycle"]).value) ?? [];
-  const ctx: Ctx = { layers, changes, onChange, set: (path, v) => onChange(setAt(changes, path, v)), lists, cycle, changedLabel, refusedSays, defs };
+  const lbdSets = (path: string[]) => setByLbd(catalogue.kinds, "style", path, kind);
+  const ctx: Ctx = { layers, changes, onChange, set: (path, v) => onChange(setAt(changes, path, v)), lists, cycle, changedLabel, refusedSays, defs, lbdSets, locked: kind !== null };
   const searching = !!query.trim() || onlyChanged;
 
   const common = COMMON.filter((f) => matchesCommon(f, query) && (!onlyChanged || f.paths.some((p) => getAt(changes, p) !== undefined)));
@@ -282,7 +291,7 @@ export function SourceChip({ src, onReset, label }: { src: Pick<Source, "from" |
 
 function CommonFields({ fields, ctx }: { fields: CommonField[]; ctx: Ctx }) {
   const rows = Array.from(new Set(fields.map((f) => f.row).filter((r): r is string => !!r)));
-  const one = (f: CommonField) => <CommonSetting key={f.id} field={f} layers={ctx.layers} changes={ctx.changes} onChange={ctx.onChange} lists={ctx.lists} changedLabel={ctx.changedLabel} cycle={ctx.cycle} />;
+  const one = (f: CommonField) => <CommonSetting key={f.id} field={f} layers={ctx.layers} changes={ctx.changes} onChange={ctx.onChange} lists={ctx.lists} changedLabel={ctx.changedLabel} cycle={ctx.cycle} lbdSets={fieldSetByLbd(f, ctx.lbdSets)} locked={ctx.locked} />;
   return (
     <>
       {fields.filter((f) => !f.row).map(one)}
@@ -296,13 +305,33 @@ function CommonFields({ fields, ctx }: { fields: CommonField[]; ctx: Ctx }) {
   );
 }
 
+/** What the plot types set themselves among a common field's paths (each sentence once). */
+export function fieldSetByLbd(field: CommonField, lbdSets: (path: string[]) => string[]): string[] {
+  return Array.from(new Set(field.paths.flatMap(lbdSets)));
+}
+
+/** "set by LBD for <type>: <why>" under a field, one line per plot type. */
+export function SetByLbdNotes({ texts }: { texts: string[] }) {
+  return (
+    <>
+      {texts.map((t) => (
+        <small key={t} className="muted set-by-lbd">
+          {t}
+        </small>
+      ))}
+    </>
+  );
+}
+
 const shownText = (s: Shown | null): string => (s && "value" in s && s.value !== null ? (Array.isArray(s.value) ? s.value.join(", ") : typeof s.value === "boolean" ? (s.value ? "yes" : "no") : String(s.value)) : "");
 
 /** One common setting (styleFields.ts COMMON): its control in LBD's words and units, the value
  * below as placeholder or first choice, where it comes from, and the matplotlib setting it stores.
  * Used by the style form; the Figure page's Style section may use it too (lane D). `layers`: all
- * the layers below the changes, matplotlib's defaults included. */
-export function CommonSetting({ field, layers, changes, onChange, lists, changedLabel, cycle = [] }: { field: CommonField; layers: Layer[]; changes: JsonObject; onChange: (c: JsonObject) => void; lists: { cmaps: string[]; markers: string[] } | null; changedLabel: string; cycle?: string[] }) {
+ * the layers below the changes, matplotlib's defaults included. `lbdSets`: what the plot types
+ * set themselves among its settings ("set by LBD for Matrix: …"); with `locked` (the plot type in
+ * view sets it) the field has no input, else it keeps its input and says so below it. */
+export function CommonSetting({ field, layers, changes, onChange, lists, changedLabel, cycle = [], lbdSets = [], locked = false }: { field: CommonField; layers: Layer[]; changes: JsonObject; onChange: (c: JsonObject) => void; lists: { cmaps: string[]; markers: string[] } | null; changedLabel: string; cycle?: string[]; lbdSets?: string[]; locked?: boolean }) {
   const [problem, setProblem] = useState<string | null>(null);
   const f = found(layers, changes, field.paths);
   const mine = f.from === "changed" ? field.show(f.values) : null;
@@ -324,7 +353,9 @@ export function CommonSetting({ field, layers, changes, onChange, lists, changed
   const id = `common-${field.id}-${useId()}`;
   const mineValue = mine && "value" in mine ? mine.value : null;
   let control: React.ReactNode;
-  if (field.input === "number") {
+  if (locked && lbdSets.length) {
+    control = <span className="src-chip refused-chip">set by LBD</span>;
+  } else if (field.input === "number") {
     control = (
       <NumberInput
         id={id}
@@ -366,8 +397,8 @@ export function CommonSetting({ field, layers, changes, onChange, lists, changed
     );
   }
   return (
-    <div className={`style-field${f.from === "changed" ? " is-changed" : ""}`} data-common={field.id}>
-      <label className="style-field-name" htmlFor={field.input === "colours" ? undefined : id} title={field.help}>
+    <div className={`style-field${f.from === "changed" ? " is-changed" : ""}${locked && lbdSets.length ? " refused" : ""}`} data-common={field.id} data-set-by-lbd={lbdSets.length ? "" : undefined}>
+      <label className="style-field-name" htmlFor={field.input === "colours" || (locked && lbdSets.length) ? undefined : id} title={field.help}>
         {field.label}
       </label>
       <span className="style-field-control">{control}</span>
@@ -378,6 +409,7 @@ export function CommonSetting({ field, layers, changes, onChange, lists, changed
           {problem}
         </small>
       )}
+      <SetByLbdNotes texts={lbdSets} />
       <small className="muted style-field-help">{field.help}</small>
     </div>
   );
@@ -567,7 +599,10 @@ function RcField({ item, ctx }: { item: RcParamEntry; ctx: Ctx }) {
   const path = ["rcparams", item.key];
   const src = sourceOf(ctx.layers, ctx.changes, path);
   const mine = getAt(ctx.changes, path);
-  const refusal = rcRefusal(item);
+  // the plot type in view sets it itself (Figure page): shown as set by LBD, with no input
+  const typeSets = ctx.lbdSets(path);
+  const refusal = rcRefusal(item) || (ctx.locked && typeSets.length ? "set by LBD" : "");
+  const why = item.class !== "allowed" ? (item.why ?? "") : typeSets.join("; ");
   const set = (v: Json | undefined) => ctx.set(path, v);
   let control: React.ReactNode = null;
   const mineText = rcText(item, mine);
@@ -616,7 +651,7 @@ function RcField({ item, ctx }: { item: RcParamEntry; ctx: Ctx }) {
     }
   }
   return (
-    <div className={`style-field${src.from === "changed" ? " is-changed" : ""}${refusal ? " refused" : ""}`} data-rcparam={item.key}>
+    <div className={`style-field${src.from === "changed" ? " is-changed" : ""}${refusal ? " refused" : ""}`} data-rcparam={item.key} data-set-by-lbd={typeSets.length ? "" : undefined}>
       <span className="style-field-name" title={item.help || undefined}>
         {item.key}
       </span>
@@ -634,10 +669,11 @@ function RcField({ item, ctx }: { item: RcParamEntry; ctx: Ctx }) {
       {!refusal && mine !== undefined && mineText === null && <small className="set-in-json">set in JSON: {jsonText(mine)}; kept until you change it here</small>}
       {refusal && mine !== undefined && (
         <small className="error-text">
-          {jsonText(mine)} is set, but {item.key} {item.why ?? ""} ({ctx.refusedSays})
+          {item.class === "allowed" ? `${jsonText(mine)} is set, but not used: ${item.key} is ${why}` : `${jsonText(mine)} is set, but ${item.key} ${why}`} ({ctx.refusedSays})
         </small>
       )}
-      <small className="muted style-field-help">{refusal ? `${item.why ?? ""}` : item.help}</small>
+      {!refusal && <SetByLbdNotes texts={typeSets} />}
+      <small className="muted style-field-help">{refusal ? why : item.help}</small>
     </div>
   );
 }
@@ -724,10 +760,16 @@ function ArgField({ call, arg, ctx, onDropped }: { call: CallEntry; arg: string;
   const src = sourceOf(ctx.layers, ctx.changes, path);
   const mine = getAt(ctx.changes, path);
   const unknown = !call.arguments.includes(arg);
+  // the plot type in view sets it itself (Figure page): no input; else which types do, below it
+  const typeSets = ctx.lbdSets(path);
+  const locked = ctx.locked && typeSets.length > 0;
   return (
-    <div className={`style-field${src.from === "changed" ? " is-changed" : ""}`} data-argument={`${call.call}.${arg}`}>
+    <div className={`style-field${src.from === "changed" ? " is-changed" : ""}${locked ? " refused" : ""}`} data-argument={`${call.call}.${arg}`} data-set-by-lbd={typeSets.length ? "" : undefined}>
       <span className="style-field-name">{arg}</span>
       <span className="style-field-control">
+        {locked ? (
+          <span className="src-chip refused-chip">set by LBD</span>
+        ) : (
         <TextInput
           title={`${call.call} ${arg}`}
           value={argText(mine)}
@@ -739,6 +781,7 @@ function ArgField({ call, arg, ctx, onDropped }: { call: CallEntry; arg: string;
             } else ctx.set(path, argValue(t));
           }}
         />
+        )}
       </span>
       {src.from === "changed" || src.from === "" ? (
         <button className="icon subtle" aria-label={`Remove ${call.call} ${arg}`} title="Remove it here: the value below again" onClick={() => (onDropped(), ctx.set(path, undefined))}>
@@ -748,6 +791,12 @@ function ArgField({ call, arg, ctx, onDropped }: { call: CallEntry; arg: string;
         <SourceChip src={src} label={ctx.changedLabel} onReset={() => ctx.set(path, undefined)} />
       )}
       {unknown && <small className="error-text">{call.matplotlib} takes no argument {arg} a style may give ({ctx.refusedSays})</small>}
+      {locked && mine !== undefined && (
+        <small className="error-text">
+          {argText(mine)} is set, but not used: kwargs.{call.call}.{arg} is {typeSets.join("; ")} ({ctx.refusedSays})
+        </small>
+      )}
+      <SetByLbdNotes texts={typeSets} />
     </div>
   );
 }

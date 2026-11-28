@@ -21,7 +21,7 @@ import { JsonWindow, useEditorWords, useStyleCatalogue } from "./JsonWindow";
 import { kindOf } from "./plotKinds";
 import type { StyleLook } from "./plotOwn";
 import { StyleCommon } from "./StyleCommon";
-import { matplotlibLayer } from "./styleFields";
+import { matplotlibLayer, setByLbd } from "./styleFields";
 import { sourceOf } from "./styleLayers";
 import { StyleWindow, useBaseLayers } from "./StyleWindow";
 
@@ -162,7 +162,7 @@ export function FigureControls({ info, resolved, update, view, setView, checkVie
         {labels.map((l) => (
           <LabelField key={`${l.path}:${JSON.stringify(viewAt(resolved, l.path) ?? "")}`} path={l.path} label={l.label} unit={l.axis ? shown[l.axis]?.unit : undefined} value={viewAt(resolved, l.path)} update={update} />
         ))}
-        <AxesRanges spec={resolved} update={update} />
+        <AxesRanges spec={resolved} update={update} lbdSets={(path) => setByLbd(catalogue?.kinds, "view", path, kind)} />
       </Section>
 
       {kind === "curve" && (
@@ -215,6 +215,7 @@ export function FigureControls({ info, resolved, update, view, setView, checkVie
           changes={style}
           onChange={setStyle}
           onClose={() => setAllStyle(false)}
+          kind={kind}
         />
       )}
       {jsonStyle && (

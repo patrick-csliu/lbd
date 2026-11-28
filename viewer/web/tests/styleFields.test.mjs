@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { applyWrites, argsShown, argValue, COMMON, cycleColours, cycleText, found, matplotlibLayer, MM, mmOf, rcGroups, rcMatches, rcRefusal, rcText, rcValue, resetField } from "../src/styleFields.ts";
+import { applyWrites, argsShown, argValue, COMMON, cycleColours, cycleText, found, matplotlibLayer, MM, mmOf, rcGroups, rcMatches, rcRefusal, rcText, rcValue, resetField, setByLbd } from "../src/styleFields.ts";
 
 const field = (id) => COMMON.find((f) => f.id === id);
 const MPL = { name: "matplotlib", value: { rcparams: { "figure.figsize": [6.4, 4.8], "font.family": ["sans-serif"], "legend.loc": "best", "xtick.direction": "out", "ytick.direction": "out" } } };
@@ -135,4 +135,20 @@ test("call arguments: JSON where the text is JSON, else the text; the arguments 
   assert.equal(argValue("black"), "black");
   assert.deepEqual(argsShown({ call: "scatter" }, LAYERS, { kwargs: { scatter: { alpha: 0.5 } } }), ["s", "alpha"]);
   assert.deepEqual(argsShown({ call: "legend" }, LAYERS, {}), []);
+});
+
+test("what a plot type sets itself, in words: for the type in view, or for every type (plan 28a fix X1)", () => {
+  const kinds = [
+    { name: "curve", title: "Curves", set_by_lbd: {}, style_set_by_lbd: {} },
+    { name: "matrix", title: "Matrix", set_by_lbd: { "axes.xlim": "the cells' places" }, style_set_by_lbd: { "rcparams.axes.grid": "no grid through the cells" } },
+    { name: "bars", title: "Bars", set_by_lbd: { right_axes: "it follows the left axis" }, style_set_by_lbd: { "kwargs.legend.loc": "above the bars" } },
+  ];
+  assert.deepEqual(setByLbd(kinds, "view", "axes.xlim", "matrix"), ["set by LBD for Matrix: the cells' places"]);
+  assert.deepEqual(setByLbd(kinds, "view", "axes.xlim", "curve"), []);
+  assert.deepEqual(setByLbd(kinds, "view", "axes.xlimit", "matrix"), []);                     // a whole name, not a prefix
+  assert.deepEqual(setByLbd(kinds, "view", "right_axes.ylim", "bars"), ["set by LBD for Bars: it follows the left axis"]);   // a group covers its paths
+  assert.deepEqual(setByLbd(kinds, "style", ["rcparams", "axes.grid"], "matrix"), ["set by LBD for Matrix: no grid through the cells"]);
+  assert.deepEqual(setByLbd(kinds, "style", ["kwargs", "legend", "loc"], null), ["set by LBD for Bars: above the bars"]);   // every type
+  assert.deepEqual(setByLbd(kinds, "style", ["rcparams", "axes.grid"], "bars"), []);
+  assert.deepEqual(setByLbd(undefined, "style", ["rcparams", "axes.grid"], null), []);
 });

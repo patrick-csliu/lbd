@@ -875,6 +875,20 @@ export interface StyleCatalogue {
   lbd_schema: JsonObject;
   /** the built-in style, complete */
   builtin: StyleData;
+  /** what each plot type sets itself, {path or group: why} (lbd.plot's Kind.set_by_lbd for view
+   *  paths, Kind.style_set_by_lbd for style paths): the forms show such a field as "set by LBD" */
+  kinds: KindSetsItself[];
+}
+
+/** One plot type's settings it sets itself (GET /api/style-catalogue `kinds`). */
+export interface KindSetsItself {
+  name: string;
+  /** "Matrix" */
+  title: string;
+  /** the view's paths ("axes.xlim", "right_axes.ylim") */
+  set_by_lbd: Record<string, string>;
+  /** the style's paths ("rcparams.axes.grid", "kwargs.legend.loc") */
+  style_set_by_lbd: Record<string, string>;
 }
 
 /** A preset file made by an older LBD (style version 3 or before): not read, not converted;

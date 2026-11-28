@@ -23,6 +23,8 @@ interface Props {
   changes: JsonObject;
   onChange: (changes: JsonObject) => void;
   onClose: () => void;
+  /** The plot type in view: what it sets itself shows "set by LBD" with no input. */
+  kind?: string | null;
 }
 
 /** The layers below a file's own style (20a §11.11): LBD's built-in defaults, and the preset picked
@@ -62,7 +64,7 @@ export function useBaseLayers(preset: string | null, defaultStyle: string, fileS
   return { layers, problem, ready: !!builtin && (fromFile || !!presetValue) };
 }
 
-export function StyleWindow({ preset, defaultStyle, fileStyleName, fileStyleBase, fileStyle, changes, onChange, onClose }: Props) {
+export function StyleWindow({ preset, defaultStyle, fileStyleName, fileStyleBase, fileStyle, changes, onChange, onClose, kind = null }: Props) {
   const lists = useEditorWords();
   const { catalogue, problem: noCatalogue } = useStyleCatalogue();
   const { layers: base, problem, ready } = useBaseLayers(preset, defaultStyle, fileStyleName, fileStyleBase);
@@ -74,7 +76,7 @@ export function StyleWindow({ preset, defaultStyle, fileStyleName, fileStyleBase
       {problem && <div className="error-text small">{problem}</div>}
       {noCatalogue && <div className="error-text small" role="alert">{noCatalogue}</div>}
       {catalogue && ready ? (
-        <StyleForm catalogue={catalogue} layers={layers} changes={changes} onChange={onChange} lists={lists?.words ?? null} changedLabel="this file" />
+        <StyleForm catalogue={catalogue} layers={layers} changes={changes} onChange={onChange} lists={lists?.words ?? null} changedLabel="this file" kind={kind} />
       ) : (
         !noCatalogue && (
           <p className="muted small" style={{ padding: 12 }}>

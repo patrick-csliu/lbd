@@ -151,9 +151,13 @@ other way round.
 Some settings are made by the drawing of one plot type, so a view can't set them for it: given,
 they are refused ("set by LBD for Matrix: …"); in a saved view, left out with a note. A style is
 for every plot type, so its settings in the last column are not refused, only not used by that
-type (the forms mark them).
+type.
 
 {{ set_by_lbd_table() }}
+
+LBD Viewer's forms mark these settings: on the Figure page such a field reads "set by LBD for
+Matrix: …" with no input, for the plot type shown; on the Styles page the field keeps its input
+and says which plot types set it themselves.
 
 ### Scatter modes
 

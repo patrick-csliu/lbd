@@ -11,9 +11,9 @@ import { useMemo } from "react";
 
 import type { JsonObject, PlotSpec, RenderResult, StyleCatalogue } from "./api";
 import { FloatingWindow } from "./FloatingWindow";
-import { COMMON, cycleColours, matplotlibLayer } from "./styleFields";
+import { COMMON, cycleColours, matplotlibLayer, setByLbd } from "./styleFields";
 import type { CommonField } from "./styleFields";
-import { CommonSetting } from "./StyleForm";
+import { CommonSetting, fieldSetByLbd, SetByLbdNotes } from "./StyleForm";
 import { getAt, setAt, sourceOf } from "./styleLayers";
 import type { Json, Layer } from "./styleLayers";
 
@@ -44,8 +44,10 @@ export function StyleCommon({ kind, catalogue, style, layers: below, lists, setS
   const layers = useMemo(() => [matplotlibLayer(catalogue), ...below], [catalogue, below]);
   const fields = COMMON.filter((f) => !f.kinds || f.kinds.includes(kind));
   const cycle = cycleColours(sourceOf(layers, style, ["rcparams", "axes.prop_cycle"]).value) ?? [];
+  // what this plot type sets itself: "set by LBD for Bars: …", with no input (Kind.style_set_by_lbd)
+  const lbdSets = (path: string[]) => setByLbd(catalogue.kinds, "style", path, kind);
   const one = (f: CommonField) => (
-    <CommonSetting key={f.id} field={f} layers={layers} changes={style} onChange={setStyle} lists={lists} changedLabel="this file" cycle={cycle} />
+    <CommonSetting key={f.id} field={f} layers={layers} changes={style} onChange={setStyle} lists={lists} changedLabel="this file" cycle={cycle} lbdSets={fieldSetByLbd(f, lbdSets)} locked />
   );
   const rows = Array.from(new Set(fields.map((f) => f.row).filter((r): r is string => !!r)));
   return (
@@ -55,7 +57,7 @@ export function StyleCommon({ kind, catalogue, style, layers: below, lists, setS
         <div key={r} className="common-row" role="group" aria-label={r}>
           <span className="common-row-title">{r}</span>
           {fields.filter((f) => f.row === r).map(one)}
-          {r === "Legend" && <LegendPosition style={style} layers={layers} setStyle={setStyle} />}
+          {r === "Legend" && <LegendPosition style={style} layers={layers} setStyle={setStyle} lbdSets={lbdSets(LEGEND_ANCHOR)} />}
         </div>
       ))}
     </div>
@@ -64,18 +66,18 @@ export function StyleCommon({ kind, catalogue, style, layers: below, lists, setS
 
 /** Where the legend was dragged to: matplotlib's kwargs.legend.bbox_to_anchor with
  *  rcparams legend.borderaxespad 0, cleared together. */
-function LegendPosition({ style, layers, setStyle }: { style: JsonObject; layers: Layer[]; setStyle: (s: JsonObject) => void }) {
+function LegendPosition({ style, layers, setStyle, lbdSets }: { style: JsonObject; layers: Layer[]; setStyle: (s: JsonObject) => void; lbdSets: string[] }) {
   const mine = getAt(style as Json, LEGEND_ANCHOR);
   const below = sourceOf(layers, {}, LEGEND_ANCHOR);
   const at = mine ?? below.value;
   const text = Array.isArray(at) ? at.map((v) => (typeof v === "number" ? Number(v.toPrecision(3)) : JSON.stringify(v))).join(", ") : at === undefined ? "" : JSON.stringify(at);
   return (
-    <div className="style-field" data-common="legend-position">
+    <div className={`style-field${lbdSets.length ? " refused" : ""}`} data-common="legend-position" data-set-by-lbd={lbdSets.length ? "" : undefined}>
       <span className="style-field-name" title="Drag the legend on the figure to place it. Stored as matplotlib's kwargs.legend.bbox_to_anchor (parts of the plot area) with rcparams legend.borderaxespad 0">
         Position
       </span>
       <span className="style-field-control">
-        {at === undefined ? <span className="muted small">where its place puts it (drag it on the figure)</span> : <span className="small">{text}</span>}
+        {lbdSets.length ? <span className="src-chip refused-chip">set by LBD</span> : at === undefined ? <span className="muted small">where its place puts it (drag it on the figure)</span> : <span className="small">{text}</span>}
         {mine !== undefined && (
           <button className="link small" onClick={() => setStyle(withLegendAt(style, null))} title="Back to where its place puts it: removes kwargs.legend.bbox_to_anchor and legend.borderaxespad">
             Clear
@@ -83,6 +85,7 @@ function LegendPosition({ style, layers, setStyle }: { style: JsonObject; layers
         )}
       </span>
       <span className={`src-chip${mine !== undefined ? " changed" : ""}`}>{mine !== undefined ? "this file" : below.from || "matplotlib"}</span>
+      <SetByLbdNotes texts={lbdSets} />
       <small className="muted style-field-help">matplotlib's kwargs.legend.bbox_to_anchor and legend.borderaxespad: 0, set by dragging the legend</small>
     </div>
   );

@@ -13,7 +13,7 @@
 // A stored value a field can't show (e.g. `legend.loc: "(0.5, 0.5)"`) is shown as "set in JSON:
 // <value>" and left as it is until the field is changed.
 
-import type { CallEntry, RcParamEntry, StyleCatalogue } from "./api";
+import type { CallEntry, KindSetsItself, RcParamEntry, StyleCatalogue } from "./api";
 // ".ts": these modules are also run by plain Node (the unit tests), which needs the extension
 import { getAt, setAt } from "./styleLayers.ts";
 import type { Json, JsonObject, Layer } from "./styleLayers.ts";
@@ -388,6 +388,23 @@ export function rcValue(item: Pick<RcParamEntry, "kind" | "bounds">, text: strin
 /** "not allowed" / "set by LBD" for an rcParam a style can't set, or "" for one it can. */
 export function rcRefusal(item: Pick<RcParamEntry, "class">): string {
   return item.class === "set_by_lbd" ? "set by LBD" : item.class === "allowed" ? "" : "not allowed";
+}
+
+/** What the plot types set themselves (the catalogue's `kinds`, lbd.plot's Kind.set_by_lbd and
+ *  style_set_by_lbd), in words: "set by LBD for Matrix: <why>", for each type that sets `path` (a
+ *  view path "axes.xlim", or a style path ["rcparams", "axes.grid"]). An entry for a group covers
+ *  its paths. `kind`: only that plot type (the Figure page's, in view); null: every type (the
+ *  Styles page: a style is for every plot type). */
+export function setByLbd(kinds: KindSetsItself[] | undefined, part: "view" | "style", path: string | string[], kind: string | null): string[] {
+  const p = Array.isArray(path) ? path.join(".") : path;
+  const out: string[] = [];
+  for (const k of kinds ?? []) {
+    if (kind !== null && k.name !== kind) continue;
+    const table = part === "view" ? k.set_by_lbd : k.style_set_by_lbd;
+    const entry = Object.keys(table).find((e) => p === e || p.startsWith(`${e}.`));
+    if (entry !== undefined) out.push(`set by LBD for ${k.title}: ${table[entry]}`);
+  }
+  return out;
 }
 
 /** Whether an rcParam matches the search: every word in its key, LBD's words for it or its help. */

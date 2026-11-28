@@ -1403,6 +1403,9 @@ button.src-chip.changed, .src-chip.changed { background: var(--accent-soft); col
 .set-in-json { color: var(--muted); font-style: italic; }
 .style-field.refused .style-field-name { color: var(--muted); }
 .src-chip.refused-chip { border-style: dashed; }
+/* "set by LBD for <type>: <why>": what a plot type sets itself (plan 28a fix X1) */
+.style-field > .set-by-lbd { grid-column: 1 / -1; font-size: 12px; }
+.range-row.set-by-lbd-row { grid-template-columns: minmax(5em, 7em) auto minmax(0, 1fr); }
 .style-group-body > .common-row { display: block; padding: 4px 0; }
 .style-group-body > .common-row > .common-row-title { display: block; padding: 2px 0; }
 .older-style { border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; background: var(--panel-2); }

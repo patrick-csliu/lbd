@@ -378,6 +378,22 @@ def test_the_style_catalogue_for_the_forms(client):
     assert "LegendChoices" in body["lbd_schema"]["$defs"] and body["builtin"]["lbd_style"] == 4
 
 
+def test_the_style_catalogue_says_what_each_plot_type_sets_itself(client):
+    """Plan 28a fix X1: every plot type with Kind.set_by_lbd (view paths) and style_set_by_lbd
+    (style paths), each with why, so the forms mark such a field "set by LBD for <type>"."""
+    from lbd.plot import kinds
+
+    body = client.get("/api/style-catalogue").json()
+    by_name = {k["name"]: k for k in body["kinds"]}
+    assert set(by_name) == set(kinds.KINDS)
+    matrix = by_name["matrix"]
+    assert matrix["title"] == "Matrix"
+    assert matrix["set_by_lbd"] == dict(kinds.KINDS["matrix"].set_by_lbd) and matrix["set_by_lbd"]["axes.xlim"]
+    assert matrix["style_set_by_lbd"]["rcparams.axes.grid"]
+    assert by_name["bars"]["style_set_by_lbd"]["kwargs.legend.loc"]
+    assert by_name["curve"]["set_by_lbd"] == {} and by_name["curve"]["style_set_by_lbd"] == {}
+
+
 def test_older_presets_are_listed_not_used(client, cfg):
     """A version-3 preset file isn't read: not among the styles, listed with what to do, and it can
     be deleted (plan 28a, D3)."""

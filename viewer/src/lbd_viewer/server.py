@@ -901,10 +901,14 @@ def style_file_style(p: Path) -> Style:
 @functools.lru_cache(maxsize=1)
 def _catalogue() -> Dict[str, Any]:
     """The style forms' catalogue (lbd.plot.style.catalogue): the same for the viewer's whole run
-    (this matplotlib's rcParams, the built-in style), so it is made once."""
+    (this matplotlib's rcParams, the built-in style), so it is made once. With `kinds`: what each
+    plot type sets itself (Kind.set_by_lbd: view paths; Kind.style_set_by_lbd: style paths, each
+    {path or group: why}), so the forms show such a field as "set by LBD for <type>: <why>"."""
     from lbd.plot.style import catalogue
 
-    return catalogue()
+    kinds = [{"name": k.name, "title": k.title, "set_by_lbd": dict(k.set_by_lbd),
+              "style_set_by_lbd": dict(k.style_set_by_lbd)} for k in rnd.kinds.KINDS.values()]
+    return {**catalogue(), "kinds": kinds}
 
 
 def file_summary(d: "lbd.Dataset") -> Dict[str, Any]:

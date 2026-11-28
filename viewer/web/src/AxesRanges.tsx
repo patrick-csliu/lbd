@@ -76,7 +76,20 @@ const isRange = (v: unknown): v is Range => Array.isArray(v) && v.length === 2 &
 const isNumbers = (v: unknown): v is number[] => Array.isArray(v) && v.every((x) => typeof x === "number");
 const isTexts = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
 
-export function AxesRanges({ spec, update }: { spec: PlotSpec; update: (p: PlotSpec) => void }) {
+/** "set by LBD for <type>: <why>" in place of a row's inputs: the plot type sets this itself. */
+function SetByLbdRow({ name, label, texts }: { name: string; label: string; texts: string[] }) {
+  return (
+    <div className="range-row set-by-lbd-row" role="group" aria-label={label} data-set-by-lbd="">
+      <span className="range-name">{name}</span>
+      <span className="src-chip refused-chip">set by LBD</span>
+      <small className="muted set-by-lbd">{texts.join("; ")}</small>
+    </div>
+  );
+}
+
+/** `lbdSets(path)`: what the plot type in view sets itself ("set by LBD for Matrix: …", from the
+ *  catalogue's Kind.set_by_lbd); such a row shows that instead of inputs. */
+export function AxesRanges({ spec, update, lbdSets = () => [] }: { spec: PlotSpec; update: (p: PlotSpec) => void; lbdSets?: (path: string) => string[] }) {
   const shown = spec.shown ?? {};
   const axes = ["x", "y", "right", "color"].filter((a) => shown[a]);
   if (!axes.length) return null;
@@ -114,6 +127,8 @@ export function AxesRanges({ spec, update }: { spec: PlotSpec; update: (p: PlotS
       </div>
       {axes.map((a) => {
         const s = shown[a];
+        const typeSets = lbdSets(AXIS_PATHS[a].lim);
+        if (typeSets.length) return <SetByLbdRow key={a} name={NAMES[a]} label={`Limits ${NAMES[a]}`} texts={typeSets} />;
         const stored = viewAt(spec, AXIS_PATHS[a].lim);
         const lim = isRange(stored) ? stored : undefined;
         const fixed = s.fixed;
@@ -140,6 +155,8 @@ export function AxesRanges({ spec, update }: { spec: PlotSpec; update: (p: PlotS
       {axes.map((a) => {
         const s = shown[a];
         const { ticks: tPath, labels: lPath } = AXIS_PATHS[a];
+        const typeSets = lbdSets(tPath);
+        if (typeSets.length) return <SetByLbdRow key={a} name={`${NAMES[a]} at`} label={`Ticks ${NAMES[a]}`} texts={typeSets} />;
         const t = viewAt(spec, tPath);
         const texts = lPath ? viewAt(spec, lPath) : undefined;
         return (
