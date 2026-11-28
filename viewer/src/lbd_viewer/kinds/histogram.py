@@ -239,7 +239,7 @@ def _op_blocks(job: Job, path: Any, version: str, spec: Dict[str, Any], style: A
                 if info["applied"]:
                     job.shown = (info.get("shows") or name, info.get("unit") or "")
                 m = ws.model
-                numbers = np.concatenate([np.ravel(np.asarray(y, dtype=float)) / m.yf for y, _ in m.lines])
+                numbers = np.concatenate([np.ravel(np.asarray(y, dtype=float)) for y, _ in m.lines])
                 yield first + steps.get(spec["color"], 0), numbers
             first += v.shape[v.axes.index(spec["color"])] if spec["color"] in v.axes else 1
     finally:
@@ -471,8 +471,8 @@ class Histogram(Interaction):
         lo, hi = float(m.edges[i]), float(m.edges[i + 1])
         top = max(float(hist.heights(m, s)[i]) for s in m.series)
         return {"x": (lo + hi) / 2, "y": top, "free": False, "index": {"bin": i},
-                "items": [{"role": "x", "name": "bin", "label": m.label, "unit": m.unit, "value": (lo + hi) / 2 / m.xf}],
-                "bin": {"lo": lo / m.xf, "hi": hi / m.xf, "unit": m.unit, "rows": self._rows(i, i)}}
+                "items": [{"role": "x", "name": "bin", "label": m.label, "unit": m.unit, "value": (lo + hi) / 2}],
+                "bin": {"lo": lo, "hi": hi, "unit": m.unit, "rows": self._rows(i, i)}}
 
     def read_all(self, cursors: List[Any], kind: str, geo: Any) -> Dict[str, Any]:
         if len(cursors) < 2 or None in cursors:
@@ -509,7 +509,7 @@ class Histogram(Interaction):
         if info:
             raise ExploreError("the histogram is still being counted: save it when the count is done" if info["state"] == "working"
                                else info["error"])
-        low, high = m.edges[:-1] / m.xf, m.edges[1:] / m.xf
+        low, high = m.edges[:-1], m.edges[1:]
         names = [_column(c.label) for c in m.series]
         columns: List[Tuple[tables.Column, tables.Rows]] = [
             (tables.Column("bin_high", f"{m.label}, bin high", m.unit), tables.Rows(high))]

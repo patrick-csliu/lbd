@@ -1327,6 +1327,8 @@ export interface ExploreFrameMeta {
   /** per axis (x, y; a map's colour): the unit its tick labels show, `factor` the numbers shown per
    *  file number (1e-9: GHz of Hz). Limits are the file's numbers; typed ones are shown × factor. */
   shown?: Record<string, { factor: number; unit: string }>;
+  /** the axes' labels as drawn ("Frequency (GHz)"): what the page names an axis by (sync keys on the stored unit) */
+  labels?: { x: string; y: string };
   strips?: "cuts" | "histograms" | null; // beside the plot, for this picture
   angle?: { elev: number; azim: number; zoom: number }; // a 3D plot: what was drawn
   default_angle?: { elev: number; azim: number; zoom: number };
@@ -1341,13 +1343,12 @@ export interface ExploreFrameMeta {
   crange?: { from: "slice" | "all" | "histogram" | "scatter"; state?: "working" | "failed"; fraction?: number; slices?: number; error?: string | null; grow?: boolean } | null;
 }
 
-/** The points in view counted along one axis: bins in plot units, counts per group. */
+/** The points in view counted along one axis: bins in the file's numbers, counts per group. */
 export interface SideBins {
   edges: number[];
   counts: number[][];
   label: string;
   unit: string; // stored
-  factor: number; // plot units per stored unit
 }
 
 export interface Sides {

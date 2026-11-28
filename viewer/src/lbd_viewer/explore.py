@@ -1852,6 +1852,8 @@ class ExploreSession:
             "full": [list(self._drawable(self.full[0], "x")), list(self._drawable(self.full[1], "y"))],
             "note": note, "reduced": reduced, "stat": stat, "draft": draft, "ops": self.ops_info(),
             "hidden": hidden, "empty": empty, "sync": self.sync_keys(), "shown": self.shown_units(),
+            # the axes' labels as drawn (the unit with its prefix): what the page names an axis by
+            "labels": {"x": full_text(self.ax.xaxis.label), "y": full_text(self.ax.yaxis.label)},
             "crange": self.crange_state(), "clim_shown": self.clim_shown(), "strips": self.view.strips, **self.view.meta(),
             "ms": {"wait": round((t1 - t0) * 1000, 1), "reduce": round((t2 - t1) * 1000, 1),
                    "draw": round((t3 - t2) * 1000, 1), "encode": round((t4 - t3) * 1000, 1)},

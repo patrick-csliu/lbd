@@ -133,10 +133,10 @@ def _count_work(spec: Dict[str, Any], m: sc.ScatterModel, xlim: Any, ylim: Any, 
             if job.cancelled:
                 break
             job.done += x.size
-            ix, iy = sc._pixel(x * m.xf, xlim, w, scales[0]), sc._pixel(y * m.yf, ylim, h, scales[1])
+            ix, iy = sc._pixel(x, xlim, w, scales[0]), sc._pixel(y, ylim, h, scales[1])
             keep = (ix >= 0) & (iy >= 0)
             where = iy[keep] * w + ix[keep]
-            xv, yv = x[keep] * m.xf, y[keep] * m.yf
+            xv, yv = x[keep], y[keep]
             steps = step[keep] if m.groups is not None else np.zeros(where.size, dtype=np.int64)
             for g in range(per):
                 mine = steps == g
@@ -251,7 +251,7 @@ class Scatter(Interaction):
         m = self.s.raw_model
         if what != "rotation" or self.s.spec.get("complex") != "iq" or self._big():
             raise ExploreError("Calculate works on the I/Q plane's points here: type the angle instead")
-        z = np.concatenate([x / m.xf + 1j * y / m.yf for x, y, _ in m.series])
+        z = np.concatenate([x + 1j * y for x, y, _ in m.series])
         return {"value": -float(np.degrees(ops_mod._principal_angle(z))), "unit": "°"}
 
     def setup(self) -> None:
@@ -287,7 +287,7 @@ class Scatter(Interaction):
         xlog, ylog = s.ax.get_xscale() == "log", s.ax.get_yscale() == "log"
         if self._big():
             span = s.scatter_span or sc.Span()
-            return (s._padded(tuple(v * m.xf for v in span.x), xlog), s._padded(tuple(v * m.yf for v in span.y), ylog))
+            return (s._padded(tuple(span.x), xlog), s._padded(tuple(span.y), ylog))
         x = s._padded(s._range([p[0] for p in m.series], xlog), xlog)
         y = s._padded(s._range([p[1] for p in m.series], ylog), ylog)
         if m.ylim and None not in m.ylim and not ylog:
@@ -378,9 +378,9 @@ class Scatter(Interaction):
         k, i = found
         xs, ys, label = m.series[k]
         px, py = float(xs[i]), float(ys[i])
-        items = [{"role": "x", "name": m.x_text[0], "label": m.x_text[0], "unit": m.x_text[1], "value": _num(px / m.xf)},
+        items = [{"role": "x", "name": m.x_text[0], "label": m.x_text[0], "unit": m.x_text[1], "value": _num(px)},
                  {"role": "y", "name": m.y_text[0], "label": label if len(m.series) > 1 else m.y_text[0], "unit": m.y_text[1],
-                  "value": _num(py / m.yf)}]
+                  "value": _num(py)}]
         colour = self._colour_item(k, i)
         if colour is not None:
             items.append(colour)
@@ -401,12 +401,12 @@ class Scatter(Interaction):
             if self.s.ops_result is not None and self.s.ops_result.applied:
                 raise ExploreError("these points are too many to hold, so the file's are saved: turn the operations off")
             return PointsTable.of(s, view)
-        x = m.series[0][0] / m.xf
+        x = m.series[0][0]
         same = [p for p in m.series if p[0].size == x.size]
         columns: List[Tuple[tables.Column, tables.Rows]] = []
         for n, (_, y, label) in enumerate(same):
             name = s.spec["values"][n]
-            columns.append((tables.Column(name, label, m.y_text[1]), tables.Rows(y / m.yf)))
+            columns.append((tables.Column(name, label, m.y_text[1]), tables.Rows(y)))
         if m.cvals is not None:
             columns.append((tables.Column("colour", m.c_text[0], m.c_text[1]), tables.Rows(m.cvals / m.cf)))
         for axis in s.data.values[s.spec["values"][0]].axes:
@@ -451,8 +451,8 @@ class Scatter(Interaction):
             out["sides"] = {
                 "labels": self.sides["labels"], "colours": self.sides["colours"],
                 **{a: {"edges": [float(e) for e in self.sides[a]["edges"]], "counts": [c.tolist() for c in self.sides[a]["counts"]],
-                       "label": text[0], "unit": text[1], "factor": f}
-                   for a, text, f in (("x", m.x_text, m.xf), ("y", m.y_text, m.yf))}}
+                       "label": text[0], "unit": text[1]}
+                   for a, text in (("x", m.x_text), ("y", m.y_text))}}
         return out
 
 
@@ -466,14 +466,14 @@ def turned(m: sc.ScatterModel, op: Dict[str, Any]) -> sc.ScatterModel:
 
     from .. import operations as ops_mod
 
-    z = [x / m.xf + 1j * y / m.yf for x, y, _ in m.series]
+    z = [x + 1j * y for x, y, _ in m.series]
     if op["op"] == "rotation":
         phi = np.radians(float(op.get("phi", 0.0)))
     else:
         both = np.concatenate(z) if z else np.zeros(0, complex)
         phi = -ops_mod._principal_angle(both[np.isfinite(both)])
     turn = np.exp(1j * phi)
-    return replace(m, series=[((w * turn).real * m.xf, (w * turn).imag * m.yf, label) for w, (_, _, label) in zip(z, m.series)],
+    return replace(m, series=[((w * turn).real, (w * turn).imag, label) for w, (_, _, label) in zip(z, m.series)],
                    whole=None)
 
 
@@ -511,11 +511,11 @@ class PointsTable(tables.Table):
 
     def _blocks(self):
         """The rows, a block at a time: an array with one row per point (value index first)."""
-        s, m = self.session, self.session.model
+        s = self.session
         lim = None
         if self.view is not None:
             (xlo, xhi), (ylo, yhi) = sorted(self.view["xlim"]), sorted(self.view["ylim"])
-            lim = (xlo / m.xf, xhi / m.xf, ylo / m.yf, yhi / m.yf)
+            lim = (xlo, xhi, ylo, yhi)
         for k, x, y, step, number in sc.iter_points(s.data, s.spec, block_size()):
             keep = np.ones(x.size, dtype=bool) if lim is None else (x >= lim[0]) & (x <= lim[1]) & (y >= lim[2]) & (y <= lim[3])
             cols = ([np.full(int(keep.sum()), float(k))] if self.several else []) + [x[keep], y[keep]]

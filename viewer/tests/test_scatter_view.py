@@ -387,7 +387,7 @@ def test_sides_per_group(iq):
     sides = frame(s)["sides"]
     assert sides["labels"] == ["Prepared state = ground", "Prepared state = excited"] and len(sides["colours"]) == 2
     assert sum(sides["x"]["counts"][0]) == 200 and sum(sides["x"]["counts"][1]) == 200
-    assert sides["x"]["unit"] == "V" and sides["x"]["factor"] == s.model.xf
+    assert sides["x"]["unit"] == "V" and "factor" not in sides["x"]       # bins in the file's numbers (D1)
     one = frame(session(iq, {**IQ, "color": "none", "all": ["shot", "state"]}))["sides"]
     assert len(one["x"]["counts"]) == 1
 
@@ -503,3 +503,25 @@ def test_scatter_offers_three_operations_and_leaves_out_the_others(iq):
     info = s.ops_info()
     assert info["offered"] == ["rotation", "auto_rotate", "subtract_mean"]
     assert info["notes"] == ["left out: Smooth (not offered on Scatter)"]
+
+
+def test_two_scatter_panels_with_other_prefixes_follow_each_other(tmp_path):
+    """Plan 28a D1: the numbers drawn are the file's, so two scatter plots of the same quantities
+    share their sync keys (the stored units) whatever prefix each axis shows (GHz and MHz, mV and
+    \u00b5V); the labels drawn keep their prefixes."""
+    d = lbd.Dataset("two ranges")
+    d.add_axis("k", np.arange(50.0))
+    d.add_value("a", np.linspace(1e-3, 5e-3, 50), axes="k", unit="V", label="Signal")
+    d.add_value("b", np.linspace(1e-6, 3e-6, 50), axes="k", unit="V", label="Signal")
+    d.add_value("f", np.linspace(4e9, 6e9, 50), axes="k", unit="Hz", label="Frequency")
+    d.add_value("g", np.linspace(4e6, 6e6, 50), axes="k", unit="Hz", label="Frequency")
+    path = d.save(tmp_path / "two.lbd")
+    keys, labels = [], []
+    for value, x in (("a", "f"), ("b", "g")):
+        s = ExploreSession(path, "v", {"kind": "scatter", "values": [value], "x": x}, lp.load_style(), 600, 400, 1)
+        meta = s.render(None, None)[1]
+        keys.append(meta["sync"])
+        labels.append(meta["labels"])
+        s.close()
+    assert keys[0] == keys[1] == {"x": "Frequency (Hz)", "y": "V"}
+    assert labels[0] == {"x": "Frequency (GHz)", "y": "Signal (mV)"} and labels[1]["x"] == "Frequency (MHz)"

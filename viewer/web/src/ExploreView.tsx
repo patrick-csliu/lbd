@@ -217,7 +217,7 @@ interface Props {
   /** The user changed the view here (zoom, pan, typed limits; null: show everything). */
   onUserView?: (v: View | null) => void;
   /** With each picture: what this view must share with another to follow its zoom, and where all its data is. */
-  onSync?: (s: (SyncKeys & { full: [Lim, Lim]; shown?: ExploreFrameMeta["shown"] }) | null) => void;
+  onSync?: (s: (SyncKeys & { full: [Lim, Lim]; shown?: ExploreFrameMeta["shown"]; labels?: ExploreFrameMeta["labels"] }) | null) => void;
   /** With each picture of a map with a slider: where its colours come from (crange.py). */
   onCrange?: (c: ExploreFrameMeta["crange"]) => void;
   /** Getting data out (plan 5): the entries of this panel's Data menu (also in the right-click menu). */
@@ -759,8 +759,9 @@ export default function ExploreView({
         // new size never widens it again and again: 16.49)
         onViewRef.current({ xlim: f.meta.xlim, ylim: f.meta.ylim, ...(f.meta.angle ? { angle: f.meta.angle } : {}) });
         onOpsInfoRef.current(f.meta.ops ?? null);
-        // null: nothing to share; `shown`: the prefixes the axes show (the colour range's boxes)
-        onSyncRef.current?.(f.meta.sync?.x !== undefined ? { ...(f.meta.sync as SyncKeys), full: f.meta.full, shown: f.meta.shown } : null);
+        // null: nothing to share; `shown`: the prefixes the axes show (the colour range's boxes);
+        // `labels`: the axes as drawn (what a note names them by)
+        onSyncRef.current?.(f.meta.sync?.x !== undefined ? { ...(f.meta.sync as SyncKeys), full: f.meta.full, shown: f.meta.shown, labels: f.meta.labels } : null);
         onCrangeRef.current?.(f.meta.crange ?? null);
         if (f.meta.crange?.state === "working" && !crangeTimer.current) {
           // every slice's colour range is being worked out: the same view again in a moment
@@ -2221,7 +2222,7 @@ function sideValue(e: { clientX: number; clientY: number; currentTarget: HTMLCan
   const s = sides[along];
   const i = s.edges.findIndex((edge, k) => k + 1 < s.edges.length && at >= edge && at <= s.edges[k + 1]);
   if (i < 0) return null;
-  const range = `${s.label} ${si(s.edges[i] / s.factor, s.unit, 4)} to ${si(s.edges[i + 1] / s.factor, s.unit, 4)}`;
+  const range = `${s.label} ${si(s.edges[i], s.unit, 4)} to ${si(s.edges[i + 1], s.unit, 4)}`;
   if (s.counts.length === 1) return `${range}: ${s.counts[0][i]} points`;
   return `${range}: ${s.counts.map((c, g) => `${sides.labels[g]} ${c[i]}`).join(", ")} points`;
 }

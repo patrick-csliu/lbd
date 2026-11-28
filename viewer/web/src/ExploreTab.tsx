@@ -197,7 +197,7 @@ interface Live {
   reading: CursorsAnswer | null;
   opsInfo: OpsInfo | null;
   /** With the last picture: what it must share with another panel to follow its zoom, and where its data is. */
-  sync: (SyncKeys & { full: [[number, number], [number, number]]; shown?: ExploreFrameMeta["shown"] }) | null;
+  sync: (SyncKeys & { full: [[number, number], [number, number]]; shown?: ExploreFrameMeta["shown"]; labels?: ExploreFrameMeta["labels"] }) | null;
   /** The panel couldn't open its plot: why (the controls say so instead of "Opening…"). */
   failed?: string | null;
   /** A map with a slider: where its colours come from, and how far every slice's range is. */
@@ -1002,10 +1002,12 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
     .map((p, i) => ({ p, i }))
     .filter(({ p }) => p.id !== act.id && live[p.id]?.sync && live[p.id]?.sync?.x === live[act.id]?.sync?.x)
     .map(({ p, i }) => ({ n: i + 1, title: titleOf(p), reading: live[p.id]?.reading ?? null }));
-  /** Why panel p doesn't follow the active panel's zoom, if it doesn't. */
+  /** Why panel p doesn't follow the active panel's zoom, if it doesn't: decided on the sync keys
+   *  (the stored unit), said with the axes' labels as drawn ("Frequency (GHz)"). */
   const notSynced = (p: PanelState): string | null => {
-    const mine = live[p.id]?.sync?.x, theirs = live[act.id]?.sync?.x;
-    return mine !== undefined && theirs !== undefined && mine !== theirs ? `x not synced: ${mine || "?"}, not ${theirs || "?"}` : null;
+    const mine = live[p.id]?.sync, theirs = live[act.id]?.sync;
+    if (mine?.x === undefined || theirs?.x === undefined || mine.x === theirs.x) return null;
+    return `x not synced: ${mine.labels?.x || mine.x || "?"}, not ${theirs.labels?.x || theirs.x || "?"}`;
   };
   const addMenu = (e: MouseEvent) => {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
