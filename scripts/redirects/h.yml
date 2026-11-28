@@ -4,5 +4,16 @@ anchors:
   styles/settings.html#figure: styles/settings.html#matplotlibs-settings-rcparams
   styles/settings.html#frame: styles/settings.html#matplotlibs-settings-rcparams
   styles/settings.html#legend: styles/settings.html#the-legend
+  styles/settings.html#font: styles/settings.html#matplotlibs-settings-rcparams
+  styles/settings.html#axes: styles/settings.html#matplotlibs-settings-rcparams
+  styles/settings.html#title: styles/settings.html#matplotlibs-settings-rcparams
+  styles/settings.html#axis-label-and-ticks: styles/settings.html#matplotlibs-settings-rcparams
+  styles/settings.html#grid: styles/settings.html#matplotlibs-settings-rcparams
+  styles/settings.html#colours: styles/settings.html#matplotlibs-settings-rcparams
+  styles/settings.html#lines: styles/settings.html#matplotlibs-settings-rcparams
+  # the calls' arguments (the scatter points' size, the colour bar's place) and the types' own choices
+  styles/settings.html#scatter: styles/settings.html#the-calls-lbd-makes-kwargs
+  styles/settings.html#image-and-colour-bar: styles/settings.html#the-calls-lbd-makes-kwargs
+  styles/settings.html#matrix-and-bars: styles/settings.html#lbds-own-choices-lbd
   # plot settings: the options of each plot type are the view's lbd
   styles/plot-settings.html#options-by-plot-type: styles/plot-settings.html#each-plot-types-own-choices-lbd
