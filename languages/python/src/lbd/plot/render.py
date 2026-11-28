@@ -2067,6 +2067,8 @@ def draw_curves(fig: Figure, ax, model: CurveModel, d, spec, style: Style,
     _element_axis(ax.xaxis, model.x_ticks)
     _element_axis(ax.yaxis, model.y_ticks)
     ax.margins(x=0)
+    if rax is not None:                                 # the twin shares x: with its own margin, a right-axis
+        rax.margins(x=0)                                # limit or tick list would widen x when it autoscales
     if model.series_bar is not None:
         _colorbar(fig, model.series_bar[0], ax, style, model.series_bar[1], spec=spec)
     else:

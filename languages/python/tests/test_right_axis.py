@@ -206,3 +206,16 @@ def test_an_empty_right_is_by_unit():
     assert lp.right_axis(fig.axes[0]) is None
     left, right = drawn(lp.plot(two_units(), "curve", ["V", "I"], right=[]))
     assert right is not None and right.get_ylabel() == "Current (mA)"
+
+
+@pytest.mark.parametrize("right_axes", [{"ylim": [-1, 5]}, {"yticks": [0, 1, 2]}, {"ylabel": "Current"}])
+def test_a_right_axis_setting_leaves_the_horizontal_range_alone(right_axes):
+    """28a recheck R-2: a right-axis limit or tick list changes only the right axis;
+    the x range stays the data's, without margins."""
+    plain = lp.plot(two_units(), "curve", ["V", "I"])
+    plain.canvas.draw()
+    fig = lp.plot(two_units(), "curve", ["V", "I"], right_axes=right_axes)
+    fig.canvas.draw()
+    left, right = drawn(fig)
+    assert left.get_xlim() == plain.axes[0].get_xlim() == (0.0, 1.0)
+    assert right.get_xlim() == (0.0, 1.0)

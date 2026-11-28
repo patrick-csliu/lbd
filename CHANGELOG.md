@@ -284,6 +284,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   view.
 - **Close numbers on a matrix's or 3D bars' axis read apart:** 6.9905 and 6.9910 GHz show as
   "6.9905" and "6.991" (they both showed "6.991"); each place gets as many digits as it takes.
+- **`right_axes.ylim` and `right_axes.yticks` no longer widen the horizontal range** (they added
+  margins on x); a right-axis setting changes only the right axis.
 
 **Mock data** (plan 27)
 
