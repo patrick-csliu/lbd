@@ -135,9 +135,10 @@ def test_a_new_equation_shows_its_axis_whole_and_keeps_the_other_zoom(wiggle, ne
     assert after["ylim"] == pytest.approx(zoomed["ylim"])        # y: the zoom kept
 
 
-def test_follow_off_a_prefix_change_converts_the_view_and_the_cursors(viewer, cfg, new_page):
+def test_follow_off_a_prefix_change_keeps_the_view(viewer, cfg, new_page):
     """F-1503 and F-1502: another value of the same quantity in another prefix (V → mV), Follow
-    off: the same numbers stay in view, converted; the cursor stays, converted too."""
+    off: the same numbers stay in view. The plot draws the file's numbers (plan 28a, D1): only the
+    tick labels' prefix changes, so nothing is converted."""
     cfg.set_explore({"new_panels": 1})
     d = lbd.Dataset(title="Two values")
     d.add_axis("t", np.linspace(0, 1, 100), unit="s")
@@ -151,9 +152,8 @@ def test_follow_off_a_prefix_change_converts_the_view_and_the_cursors(viewer, cf
     view = explore(page)
     frames(page, lambda: view.get_by_role("checkbox", name=re.compile(r"^small")).click())
     after = frames(page, lambda: view.get_by_role("checkbox", name=re.compile(r"^big")).click())
-    r = after["factors"]["y"] / first["factors"]["y"]
-    assert r == pytest.approx(1000)
-    assert after["ylim"] == pytest.approx([y * r for y in first["ylim"]])
+    assert after["shown"]["y"]["factor"] / first["shown"]["y"]["factor"] == pytest.approx(1000)   # V, then mV
+    assert after["ylim"] == pytest.approx(first["ylim"])
 
 
 def test_a_cursor_stays_when_only_the_prefix_changes(viewer, cfg, new_page):
@@ -173,7 +173,7 @@ def test_a_cursor_stays_when_only_the_prefix_changes(viewer, cfg, new_page):
     expect(pick).to_contain_text("t = ")
     where = re.search(r"t = [\d.]+ \w?s", pick.inner_text()).group(0)
     off = frames(page, lambda: processing(page).get_by_role("checkbox", name="on", exact=True).click())
-    assert off["factors"]["y"] / mean["factors"]["y"] == pytest.approx(1e-3)
+    assert off["shown"]["y"]["factor"] / mean["shown"]["y"]["factor"] == pytest.approx(1e-3)   # mV, then V
     expect(pick).to_contain_text(where)                                   # the cursor stayed, at the same point
     expect(explore(page).locator(".explore-readout")).not_to_contain_text("Cursors removed")
 

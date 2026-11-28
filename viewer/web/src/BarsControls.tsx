@@ -45,7 +45,7 @@ function BarsControls({ info, resolved: r, update, page }: KindControlsProps) {
   const without = (a: string | undefined) => (all.includes(a ?? "") ? { all: all.filter((x) => x !== a) } : {});
   const setGroups = (a: string) => update(a === r.series ? { x: a, series: r.x } : { x: a, series: undefined, ...without(a) });
   const setAll = (a: string, on: boolean) => update({ all: on ? [...all, a] : all.filter((x) => x !== a) });
-  const stat = String(ownChoices(r, "bars", page).stat ?? "mean");
+  const stat = String(ownChoices(r, "bars").stat ?? "mean");
   // one bar per group, per value and per series point: a value that would go over BARS_MOST isn't
   // offered (D1 seed 28 was refused: "Bars show at most 2,000 bars; this has 4,000")
   const lengthOf = (a: string | undefined) => drawnAxes(info).find((x) => x.name === a)?.length ?? 1;
@@ -111,7 +111,7 @@ function BarsControls({ info, resolved: r, update, page }: KindControlsProps) {
       {statistics && all.length > 0 && (
         <label className="field" title="Each bar stands for many numbers: what it shows of them. Empty points are left out.">
           <span>Bar shows</span>
-          <select aria-label="Bar shows" value={stat} onChange={(e) => update(ownPatch(r, "bars", page, { stat: e.target.value }))}>
+          <select aria-label="Bar shows" value={stat} onChange={(e) => update(ownPatch("bars", { stat: e.target.value }))}>
             {STATS.map(([v, text]) => (
               <option key={v} value={v}>
                 {text}
@@ -127,8 +127,8 @@ function BarsControls({ info, resolved: r, update, page }: KindControlsProps) {
 
 /** Grouped or stacked, the numbers on the bars (Display, 16.47); with All, error bars (16.48). */
 function BarsDisplay({ resolved: r, update, page }: KindControlsProps) {
-  const options = ownChoices(r, "bars", page) as { layout?: string; numbers?: boolean; errors?: boolean | "sd" | "sd_n" };
-  const set = (patch: { layout?: string; numbers?: boolean; errors?: boolean | "sd" | "sd_n" }) => update(ownPatch(r, "bars", page, patch));
+  const options = ownChoices(r, "bars") as { layout?: string; numbers?: boolean; errors?: boolean | "sd" | "sd_n" };
+  const set = (patch: { layout?: string; numbers?: boolean; errors?: boolean | "sd" | "sd_n" }) => update(ownPatch("bars", patch));
   const errors = options.errors === true ? "sd_n" : options.errors || "off"; // true: saved by LBD 2.0, which drew N
   return (
     <>

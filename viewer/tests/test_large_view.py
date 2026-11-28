@@ -49,11 +49,11 @@ def cube(data_dir):
     return path, z
 
 
-def picture(client, path, spec):
+def picture(client, path, spec, settings=None):
     r = client.post("/api/explore", json={"path": str(path), "spec": spec, "width": 400, "height": 300, "dpr": 1})
     r.raise_for_status()
     sid = r.json()["session"]
-    r = client.post(f"/api/explore/{sid}/render", json={"format": "raw"})
+    r = client.post(f"/api/explore/{sid}/render", json={"format": "raw", **({"settings": settings} if settings else {})})
     r.raise_for_status()
     return sid, json.loads(r.headers["X-LBD-Frame"]), r.content
 
@@ -259,7 +259,7 @@ def test_reading_a_summarised_map_reads_the_exact_stored_numbers(client, big, mo
     shown = next(i for i in c["cursors"][0]["items"] if i["role"] == "z")
     assert shown["value"] == pytest.approx(z[700, 300])
     assert len(c["cuts"]["row"]["z"]) > 0 and len(c["cuts"]["column"]["z"]) > 0
-    f = client.post(f"/api/explore/{sid}/find", json={"what": "max", "xlim": [1.2, 1.3], "ylim": [0.3, 0.5]})
+    f = client.post(f"/api/explore/{sid}/find", json={"what": "max", "xlim": [1.2e9, 1.3e9], "ylim": [0.3, 0.5]})   # the file's numbers (Hz)
     f.raise_for_status()
     assert f.json()["y"] == pytest.approx(float(s.model.y[700]))      # the hot cell, read from the file
     h = client.post(f"/api/explore/{sid}/histogram", json={}).json()
@@ -393,13 +393,13 @@ def test_summarised_curves_get_their_dots_from_the_stored_points_in_view(client,
     """Show points (16.39) on curves drawn from their summary: the stored points in view are read
     for the dots; more than the memory holds leaves the dots out, with a note saying why."""
     path, _ = long_traces
-    spec = {**CURVES, "options": {"points": True}}
+    spec, points = CURVES, {"rcparams": {"lines.marker": "."}}          # Show points (plan 28a §6)
     little_room(monkeypatch)
-    sid, meta, _ = picture(client, path, spec)
+    sid, meta, _ = picture(client, path, spec, points)
     s = client.app.state.lbd.explore.get(sid)
     assert s.summarised
     assert "points not shown: this needs" in meta["note"] and "more than the memory available" in meta["note"]
-    f = s.model.xs[0]                                                  # in plot units (GHz)
+    f = s.model.xs[0]                                                  # the file's numbers (Hz)
     view = {"format": "raw", "xlim": [float(f[12000]), float(f[12300])]}
 
     def zoomed(sid):
@@ -410,7 +410,7 @@ def test_summarised_curves_get_their_dots_from_the_stored_points_in_view(client,
     meta, by_summary = zoomed(sid)
     assert "points not shown" not in meta["note"]
     monkeypatch.setitem(memory._shared, "cache", PartCache(Memory(always_whole=0, system=FakeMemory(room=10 * GB))))
-    sid2, _, _ = picture(client, path, spec)
+    sid2, _, _ = picture(client, path, spec, points)
     assert not client.app.state.lbd.explore.get(sid2).summarised
     _, whole = zoomed(sid2)
     differ = np.count_nonzero(np.frombuffer(by_summary, np.uint8) != np.frombuffer(whole, np.uint8))
@@ -476,7 +476,7 @@ def test_a_curve_summary_made_in_several_passes_is_shared_while_open(client, lon
     sid, _, _ = picture(client, path, CURVES)
     s = client.app.state.lbd.explore.get(sid)
     x = s.model.xs[0]
-    whole = CurvePyramid(x, y * s.model.yf)
+    whole = CurvePyramid(x, y)
     for lo, hi in ((x[0], x[-1]), (x[1000], x[9000])):
         pxe = np.linspace(lo, hi, 301)
         (a, _), (b, _) = whole.minmax(pxe), s.pyramids[id(x)].minmax(pxe)

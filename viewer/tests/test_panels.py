@@ -23,15 +23,16 @@ def test_panels_with_the_same_axis_share_their_sync_keys(frame):
     i = frame("6 rabi.lbd", {"values": ["I"]})["sync"]
     q = frame("6 rabi.lbd", {"values": ["Q"]})["sync"]
     pop = frame("6 rabi.lbd", {"values": ["population"]})["sync"]
-    assert i["x"] == q["x"] == pop["x"] == "Drive amplitude (mV)"
-    assert (i["y"], q["y"], pop["y"]) == ("mV", "µV", "")              # y: the unit, prefix included
+    assert i["x"] == q["x"] == pop["x"] == "Drive amplitude (V)"
+    # y: the unit as stored: the numbers drawn are the file's, a prefix is how the ticks write them (D1)
+    assert (i["y"], q["y"], pop["y"]) == ("V", "V", "")
 
 
 def test_another_x_axis_or_a_changed_x_has_another_key(frame):
     s21 = frame("8 mixed axes.lbd", {"values": ["S21"], "kind": "heatmap"})["sync"]
     ref = frame("8 mixed axes.lbd", {"values": ["S21_ref"]})["sync"]
     f0 = frame("8 mixed axes.lbd", {"values": ["f0"]})["sync"]
-    assert s21["x"] == ref["x"] == "Frequency (GHz)" and f0["x"] == "Power (dBm)"
+    assert s21["x"] == ref["x"] == "Frequency (Hz)" and f0["x"] == "Power (dBm)"
     assert s21["y"] == "Power (dBm)"                                    # a map: its vertical axis
     eq = frame("8 mixed axes.lbd", {"values": ["S21_ref"]}, {"equations": {"x": "x * 1e-9"}})["sync"]
     fft = frame("8 mixed axes.lbd", {"values": ["S21_ref"]}, {"ops": [{"op": "fft"}]})["sync"]

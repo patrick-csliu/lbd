@@ -52,9 +52,9 @@ function HistogramControls({ info, resolved, update }: KindControlsProps) {
 
 /** How a histogram is drawn: bins, bars or outlines, what the vertical axis counts (Display,
  * 16.47). Its log scale is Display's Log y. */
-function HistogramDisplay({ info, resolved, update, page }: KindControlsProps) {
-  const options = ownChoices(resolved, "histogram", page);
-  const setOption = (patch: Record<string, string | number>) => update(ownPatch(resolved, "histogram", page, patch));
+function HistogramDisplay({ info, resolved, update }: KindControlsProps) {
+  const options = ownChoices(resolved, "histogram");
+  const setOption = (patch: Record<string, string | number>) => update(ownPatch("histogram", patch));
   const values = resolved.values ?? [];
   const color = resolved.color ?? "none";
   const steps = axesOf(info, resolved).find((a) => a.name === color)?.length ?? 1;

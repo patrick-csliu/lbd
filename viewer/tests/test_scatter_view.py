@@ -82,7 +82,7 @@ def test_limits_are_the_data_with_a_margin(tmp_path):
 
 
 def test_equal_axes_report_the_limits_really_shown(iq):
-    s = session(iq, {**IQ, "options": {"equal": True}})
+    s = session(iq, {**IQ, "axes": {"aspect": "equal", "adjustable": "datalim"}})
     meta = frame(s)
     assert meta["equal"]
     ax = s.ax

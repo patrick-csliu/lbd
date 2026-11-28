@@ -101,11 +101,11 @@ def test_colour_by_splits(iq):
 
 def test_bad_bins_say_so(iq):
     with pytest.raises(ValueError, match="bins must be auto or a whole number"):
-        session(iq, {**WHOLE, "options": {"bins": 1}})
+        session(iq, {**WHOLE, "lbd": {"histogram": {"bins": 1}}})
 
 
 def test_limits(iq):
-    s = session(iq, {**WHOLE, "options": {"bins": 7}, "index": {"readout_power": 1, "state": 0}})
+    s = session(iq, {**WHOLE, "lbd": {"histogram": {"bins": 7}}, "index": {"readout_power": 1, "state": 0}})
     meta = picture(s)
     (x0, x1), (y0, y1) = meta["full"]
     assert (x0, x1) == (s.model.edges[0], s.model.edges[-1])
@@ -128,7 +128,7 @@ def test_another_vertical_axis_needs_no_recount(iq, monkeypatch):
     s = session(iq, WHOLE | {"index": {"readout_power": 1, "state": 0}})
     picture(s)
     monkeypatch.setattr(hist, "blocks", lambda *a, **k: pytest.fail("counted again"))
-    s.set_spec({**WHOLE, "index": {"readout_power": 1, "state": 0}, "options": {"hist_y": "fraction", "hist_style": "outline"}})
+    s.set_spec({**WHOLE, "index": {"readout_power": 1, "state": 0}, "lbd": {"histogram": {"hist_y": "fraction", "hist_style": "outline"}}})
     picture(s)
     assert s.ax.get_ylabel() == "Fraction" and s.full[1][1] < 1
 
@@ -172,7 +172,7 @@ def test_the_server_answers_with_the_resolved_choice(client, data_dir):
     r = client.post(f"/api/explore/{body['session']}/render", json={"format": "raw", "settings": {}})
     r.raise_for_status()
     assert json.loads(r.headers["X-LBD-Frame"])["ms"]
-    bad = client.post(f"/api/explore/{body['session']}/spec", json={"spec": {"kind": "histogram", "options": {"bins": 0}}})
+    bad = client.post(f"/api/explore/{body['session']}/spec", json={"spec": {"kind": "histogram", "lbd": {"histogram": {"bins": 0}}}})
     assert bad.status_code == 400 and "bins must be" in bad.text
 
 
@@ -379,7 +379,7 @@ def test_an_iq_histogram_operation_is_refused(iq):
 
 def test_a_chain_on_all_steps_equals_each_step_counted(iq):
     ops = {"ops": [{"op": "subtract_mean"}]}
-    s = session(iq, {**ONE, "color": "state", "all": ["shot", "readout_power"], "index": {}, "options": {"bins": 9}})
+    s = session(iq, {**ONE, "color": "state", "all": ["shot", "readout_power"], "index": {}, "lbd": {"histogram": {"bins": 9}}})
     finished(s, ops)
     assert [int(c.sum()) for c in counts(s)] == [400, 400]
     data = lbd.load(iq).values["I"].data
@@ -437,7 +437,7 @@ def read(s, xs, kind="vertical", **kw):
 
 
 SPLIT = {"kind": "histogram", "values": ["I"], "color": "state", "all": ["shot"], "index": {"readout_power": 1},
-         "options": {"bins": 10}}
+         "lbd": {"histogram": {"bins": 10}}}
 
 
 def test_a_cursor_reads_its_bin(iq):
@@ -455,7 +455,7 @@ def test_a_cursor_reads_its_bin(iq):
 
 
 def test_the_numbers_stay_counts_on_every_vertical_axis(iq):
-    spec = {**SPLIT, "color": "none", "index": {"readout_power": 1, "state": 0}, "options": {"bins": 10, "hist_y": "density"}}
+    spec = {**SPLIT, "color": "none", "index": {"readout_power": 1, "state": 0}, "lbd": {"histogram": {"bins": 10, "hist_y": "density"}}}
     s = session(iq, spec)
     picture(s)
     row = read(s, [s.model.edges[3]])["cursors"][0]["bin"]["rows"][0]

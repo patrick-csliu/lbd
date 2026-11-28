@@ -106,6 +106,9 @@ export interface ViewSettings {
   equations?: { x?: string; y?: string; z?: string }; // after the operations (equations.py)
   crange?: "slice" | "all"; // a map with a slider: colours from the slice shown or from every slice (crange.py)
   side_bins?: number; // a scatter plot's side histograms: bins on each side, 2 to 100; absent: Auto
+  /** The panel's own looks, by matplotlib's name (plan 28a §6): `axes.grid` (Grid), `lines.marker`
+   *  (Show points: "." or "None"); absent: as the plot type starts (the server's `looks`). */
+  rcparams?: { "axes.grid"?: boolean; "lines.marker"?: string };
 }
 interface Size {
   w: number;
@@ -214,7 +217,7 @@ interface Props {
   /** The user changed the view here (zoom, pan, typed limits; null: show everything). */
   onUserView?: (v: View | null) => void;
   /** With each picture: what this view must share with another to follow its zoom, and where all its data is. */
-  onSync?: (s: (SyncKeys & { full: [Lim, Lim]; factors?: { x: number; y: number } }) | null) => void;
+  onSync?: (s: (SyncKeys & { full: [Lim, Lim]; shown?: ExploreFrameMeta["shown"] }) | null) => void;
   /** With each picture of a map with a slider: where its colours come from (crange.py). */
   onCrange?: (c: ExploreFrameMeta["crange"]) => void;
   /** Getting data out (plan 5): the entries of this panel's Data menu (also in the right-click menu). */
@@ -368,10 +371,10 @@ export default function ExploreView({
   // label or unit): the next picture shows all of it; the other axis keeps its zoom.
   const resetAxes = useRef({ x: false, y: false });
   // What the axes of the last picture handled showed (F-1502, F-1503): every new picture is
-  // compared with it, whatever changed. The same quantity in another unit prefix (V → mV): the view
-  // and the cursors are converted, so the same data stays in view; another quantity (FFT: time →
-  // frequency): the cursors go, and the view follows the switch.
-  const axesSeen = useRef<Pick<ExploreFrameMeta, "sync" | "factors" | "quantities"> | null>(null);
+  // compared with it, whatever changed (its sync keys: each axis' quantity with its stored unit).
+  // Another unit prefix (V → mV) changes nothing: the numbers drawn are the file's (D1); another
+  // quantity (FFT: time → frequency): the cursors go, and the view follows the switch.
+  const axesSeen = useRef<ExploreFrameMeta["sync"] | null>(null);
   // A zoom remembered from before, shown with operations or equations on: whether it lies on the
   // data is known only from the first picture (the session opens on the stored data, F-1513).
   const checkOnData = useRef(false);
@@ -709,44 +712,24 @@ export default function ExploreView({
           }
         }
         // What the axes show, compared with the last picture whatever changed (an operation, an
-        // equation, another value, a slider step, a complex mode: F-1502, F-1503). One rule, decided
-        // on the server's quantities (the axis without its unit prefix), whatever Follow says:
-        // - only the prefix changed (V → mV, exact, 20.14): the same data stays in view and the
-        //   cursors stay on it, their numbers converted;
-        // - another quantity (FFT: time → frequency, normalize): the cursors (at the old numbers)
-        //   go; following the data, that axis is shown whole; keeping the view (Follow off,
-        //   19.13), its numbers stay as they are.
-        const seen = axesSeen.current;
-        axesSeen.current = { sync: f.meta.sync, factors: f.meta.factors, quantities: f.meta.quantities };
-        const was = seen?.sync, now = f.meta.sync, qw = seen?.quantities, qn = f.meta.quantities;
-        if (was && now && qw && qn && was.x !== undefined && now.x !== undefined && (was.x !== now.x || was.y !== now.y)) {
-          const other = { x: qw.x !== qn.x, y: qw.y !== qn.y };
-          const fw = seen?.factors, fn = f.meta.factors;
-          const ratio = (a: "x" | "y") => (fw && fn && was[a] !== now[a] && !other[a] && fw[a] ? fn[a] / fw[a] : 1);
-          const rx = ratio("x"), ry = ratio("y");
-          const at = cursorsRef.current.at;
-          if (at.length && (other.x || other.y)) {
+        // equation, another value, a slider step, a complex mode: F-1502, F-1503), by the server's
+        // sync keys: each axis' quantity with its stored unit. The numbers drawn are the file's, so
+        // another unit prefix (V → mV) changes nothing here: the view and the cursors stay on the
+        // same numbers (plan 28a, D1). Another quantity (FFT: time → frequency, normalize): the
+        // cursors (at the old numbers) go; following the data, that axis is shown whole; keeping
+        // the view (Follow off, 19.13), its numbers stay as they are.
+        const was = axesSeen.current, now = f.meta.sync;
+        axesSeen.current = now;
+        if (was && now && was.x !== undefined && now.x !== undefined && (was.x !== now.x || was.y !== now.y)) {
+          const other = { x: was.x !== now.x, y: was.y !== now.y };
+          if (cursorsRef.current.at.length) {
             clearCursorsRef.current();
             setNote(`Cursors removed: the ${other.x ? "horizontal" : "vertical"} axis shows another quantity now.`);
-          } else if (at.length && (rx !== 1 || ry !== 1)) {
-            const moved = at.map((c) => ({ ...c, x: c.x * rx, y: c.y * ry }));
-            const st = (cursorsRef.current = { ...cursorsRef.current, at: moved });
-            answered.current = cursorsKey(st.type, moved, st.cuts, st.on, st.every, st.at_line); // asked with this picture, below
-            onCursorsRef.current(st);
           }
-          if (!all) {
-            if (followDataRef.current && ((other.x && !reset.x) || (other.y && !reset.y))) {
-              resetAxes.current = { x: resetAxes.current.x || other.x, y: resetAxes.current.y || other.y };
-              dirty.current = true;
-              return; // asked again (finally), with that axis whole
-            }
-            const w = wanted.current, kx = reset.x ? 1 : rx, ky = reset.y ? 1 : ry;
-            if (w && (kx !== 1 || ky !== 1)) {
-              const scaled = (lim: [number, number], r: number) => [lim[0] * r, lim[1] * r] as [number, number];
-              wanted.current = { ...moreOf(w), xlim: scaled(w.xlim, kx), ylim: scaled(w.ylim, ky) };
-              dirty.current = true;
-              return; // asked again with the same numbers in the new prefix
-            }
+          if (!all && followDataRef.current && ((other.x && !reset.x) || (other.y && !reset.y))) {
+            resetAxes.current = { x: resetAxes.current.x || other.x, y: resetAxes.current.y || other.y };
+            dirty.current = true;
+            return; // asked again (finally), with that axis whole
           }
         }
         const whole = { x: !all && view.xlim === null, y: !all && view.ylim === null }; // an axis asked whole
@@ -776,8 +759,8 @@ export default function ExploreView({
         // new size never widens it again and again: 16.49)
         onViewRef.current({ xlim: f.meta.xlim, ylim: f.meta.ylim, ...(f.meta.angle ? { angle: f.meta.angle } : {}) });
         onOpsInfoRef.current(f.meta.ops ?? null);
-        // null: nothing to share; `factors`: plot units per stored unit (Open in Figure's zoom → limits)
-        onSyncRef.current?.(f.meta.sync?.x !== undefined ? { ...(f.meta.sync as SyncKeys), full: f.meta.full, factors: f.meta.factors } : null);
+        // null: nothing to share; `shown`: the prefixes the axes show (the colour range's boxes)
+        onSyncRef.current?.(f.meta.sync?.x !== undefined ? { ...(f.meta.sync as SyncKeys), full: f.meta.full, shown: f.meta.shown } : null);
         onCrangeRef.current?.(f.meta.crange ?? null);
         if (f.meta.crange?.state === "working" && !crangeTimer.current) {
           // every slice's colour range is being worked out: the same view again in a moment
@@ -927,7 +910,7 @@ export default function ExploreView({
           const [x, y] = toPx(m!, p.x, p.y);
           if (Math.hypot(x - (e.clientX - box.left), y - (e.clientY - box.top)) > 6) continue;
           const row = cur!.table?.rows.find((q) => q.trace === p.trace);
-          text = row ? `${p.label}: ${si(row.value, row.unit ?? cur!.table!.unit)}` : `${p.label}: ${si(p.x / (r!.factors.x || 1), cur!.crossings?.x_unit ?? "")}`;
+          text = row ? `${p.label}: ${si(row.value, row.unit ?? cur!.table!.unit)}` : `${p.label}: ${si(p.x, cur!.crossings?.x_unit ?? "")}`;
         }
       }
       c.title = text;
@@ -1406,7 +1389,7 @@ export default function ExploreView({
     return r.type === "cross" || (r.type === "vertical") === (along === "x");
   };
 
-  /** The mouse's place along a cut (plot units), and in that cut's pixels. */
+  /** The mouse's place along a cut (the plot's numbers), and in that cut's pixels. */
   const alongCut = (e: { clientX: number; clientY: number; currentTarget: HTMLCanvasElement }, along: "x" | "y") => {
     const m = current();
     if (!m) return null;
@@ -1588,7 +1571,6 @@ export default function ExploreView({
         const item = (role: "x" | "y", label: string, text: string) => ({ role, name: role, label, unit: "", value: null, text });
         const a: CursorsAnswer | null = p && {
           type: "cross",
-          factors: { x: 1, y: 1, z: 1 },
           cursors: [{ x: 0, y: 0, free: false, index: p.index, items: [item("y", p.row_label, p.row), item("x", p.column_label, p.column), { role: "z", name: "value", label: p.label, unit: p.unit, value: p.value }] }],
         };
         readingRef.current = a;
@@ -1689,8 +1671,7 @@ export default function ExploreView({
       if (!r) return;
       const now = r.cursors.filter((c): c is CursorRead => !!c).map(askOf);
       if (!now[i]) return;
-      const f = r.factors[axis];
-      now[i] = { ...now[i], [axis]: stored * f, free: false };
+      now[i] = { ...now[i], [axis]: stored, free: false }; // the plot draws the file's numbers (D1)
       if (axis === "y") delete now[i].trace; // another height: the nearest trace there
       moveCursors(now);
     },
@@ -1967,12 +1948,14 @@ export default function ExploreView({
               label="Horizontal"
               value={meta.xlim}
               log={meta.xscale === "log"}
+              factor={meta.shown?.x?.factor}
               onChange={(v) => setView({ xlim: [v[0] ?? meta.full[0][0], v[1] ?? meta.full[0][1]], ylim: wanted.current?.ylim ?? meta.ylim })}
             />
             <NumberRange
               label="Vertical"
               value={meta.ylim}
               log={meta.yscale === "log"}
+              factor={meta.shown?.y?.factor}
               onChange={(v) => setView({ xlim: wanted.current?.xlim ?? meta.xlim, ylim: [v[0] ?? meta.full[1][0], v[1] ?? meta.full[1][1]] })}
             />
           </Popover>
@@ -2214,12 +2197,11 @@ function cutValue(which: "row" | "column", e: { clientX: number; clientY: number
   if (best < 0) return null;
   const zi = item(r.cursors[0], "z"), ai = item(r.cursors[0], along);
   if (!zi || !ai) return null;
-  const zf = r.factors.z, af = r.factors[along];
-  const value = (k: Cut, i: number) => `${zi.label} = ${si(k.z[i]! / zf, zi.unit)}`;
+  const value = (k: Cut, i: number) => `${zi.label} = ${si(k.z[i]!, zi.unit)}`;
   // across the rows of a variable sweep each entry has its own place on the other axis
   const other = item(r.cursors[0], along === "x" ? "y" : "x");
   const own = cut.at?.[best];
-  const place = `at ${ai.label} = ${si(cut.pos[best] / af, ai.unit)}` + (own !== undefined && other ? `, ${other.label} = ${si(own / r.factors[along === "x" ? "y" : "x"], other.unit)}` : "");
+  const place = `at ${ai.label} = ${si(cut.pos[best], ai.unit)}` + (own !== undefined && other ? `, ${other.label} = ${si(own, other.unit)}` : "");
   const name = along === "x" ? "Row" : "Column";
   if (!cut2) return `${name}: ${value(cut, best)} ${place}`;
   const best2 = nearest(cut2);
@@ -2398,7 +2380,7 @@ function paintCuts(top: HTMLCanvasElement | null, right: HTMLCanvasElement | nul
     if (zi) {
       ctx.fillStyle = ink;
       ctx.font = "10px system-ui, sans-serif";
-      const t = (v: number) => si(v / r.factors.z, zi.unit, 4);
+      const t = (v: number) => si(v, zi.unit, 4);
       if (along === "x") {
         ctx.fillText(t(hi), 4, 11);
         ctx.fillText(t(lo), 4, h - 4);

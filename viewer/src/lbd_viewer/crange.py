@@ -11,8 +11,8 @@ its own slice's range and the picture's `meta["crange"]` says how far it is. Res
 for the server's run (one per file version, plot settings and operations), so moving the slider,
 reopening the file or another tab showing the same thing is instant.
 
-Numbers are kept as stored (divided by the model's unit factor `zf`), so a slice drawn with
-another unit prefix still gets the same colours.
+Numbers are the file's (as stored after the complex mode and the operations), as the map draws
+them (plan 28a, D1): a unit prefix is only how the colour bar writes them.
 """
 
 from __future__ import annotations
@@ -156,8 +156,7 @@ def _work(key: str, job: Job, path, version: str, spec: Dict[str, Any], style, a
                 index = {**fixed, **{a: int(i) for (a, _), i in zip(axes, positions)}}
                 ws.set_spec({**spec, "index": index})
                 ws.apply(settings)
-                zf = float(getattr(ws.model, "zf", 1.0) or 1.0)
-                z = np.asarray(ws._finite_z(), dtype=float) / zf
+                z = np.asarray(ws._finite_z(), dtype=float)
                 z = z[np.isfinite(z)]
                 if z.size:
                     lo, hi = min(lo, float(z.min())), max(hi, float(z.max()))
@@ -181,10 +180,10 @@ def _work(key: str, job: Job, path, version: str, spec: Dict[str, Any], style, a
             ws.close()
 
 
-def norm_limits(r: Range, zf: float, log: bool) -> Tuple[Optional[float], Optional[float]]:
-    """The range in the plot's units (None where there is no number)."""
+def norm_limits(r: Range, log: bool) -> Tuple[Optional[float], Optional[float]]:
+    """The range for the colour norm (None where there is no number)."""
     lo = r.lo_pos if log else r.lo
     if not np.isfinite(lo) or not np.isfinite(r.hi):
         return None, None
-    return lo * zf, r.hi * zf
+    return lo, r.hi
 

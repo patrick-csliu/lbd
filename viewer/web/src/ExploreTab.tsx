@@ -8,6 +8,11 @@ import { onLabelsChanged } from "./labelEvents";
 import type { LabelChanges, LibraryFacets, LibraryRow } from "./api";
 import { needsRepair, RepairButton } from "./repair";
 import { api, CursorRead, isLive, LIVE_FIGURE_TIP, CursorsAnswer, ExploreFrameMeta, ExploreOpen, FileInfo, OpsInfo, PlotSpec, ReduceStat, SyncKeys } from "./api";
+import type { Json } from "./api";
+import { viewAt, viewWith } from "./figureState";
+import { equalOf, ownChoices } from "./plotOwn";
+import type { StyleLook } from "./plotOwn";
+import { columnSi } from "./units";
 import { PlotKindSelect } from "./PlotKindSelect";
 import Operations, { notApplied, numberSettings, OP_NAMES } from "./Operations";
 import Contrast from "./Contrast";
@@ -96,7 +101,7 @@ export const MAX_PANELS = 6;
  * from the viewer's settings. */
 let newPanels = 1;
 // What Explore takes from a file's saved figure view, the first time only (20.2; the server's list)
-let firstViewKeys: string[] = ["values", "kind", "complex", "x", "y", "series", "index", "all", "color", "x_scale", "y_scale"];
+let firstViewKeys: string[] = ["values", "kind", "complex", "x", "y", "series", "index", "all", "color", "axes.xscale", "axes.yscale"];
 export function setFirstViewKeys(keys: string[] | undefined) {
   if (keys?.length) firstViewKeys = keys;
 }
@@ -192,7 +197,7 @@ interface Live {
   reading: CursorsAnswer | null;
   opsInfo: OpsInfo | null;
   /** With the last picture: what it must share with another panel to follow its zoom, and where its data is. */
-  sync: (SyncKeys & { full: [[number, number], [number, number]]; factors?: { x: number; y: number } }) | null;
+  sync: (SyncKeys & { full: [[number, number], [number, number]]; shown?: ExploreFrameMeta["shown"] }) | null;
   /** The panel couldn't open its plot: why (the controls say so instead of "Opening…"). */
   failed?: string | null;
   /** A map with a slider: where its colours come from, and how far every slice's range is. */
@@ -222,6 +227,11 @@ const CMAPS = ["viridis", "plasma", "magma", "cividis", "gray", "RdBu", "twiligh
 // Plot settings after which earlier chosen traces (and cursor positions) no longer mean the same.
 const RESETS_SELECTION = ["kind", "values", "x", "y", "series"];
 
+/** The paths of the first-view list (the server's) that are Explore's own view settings: the log
+ *  scales. The others are the data choices, taken into the panel's plot. */
+const SCALE_SETTINGS: Record<string, "xscale" | "yscale"> = { "axes.xscale": "xscale", "axes.yscale": "yscale" };
+const dataKeys = () => firstViewKeys.filter((k) => !(k in SCALE_SETTINGS));
+
 /** What to plot first (20.2): the data choices of the file's saved figure view (the server's
  * list), never its looks. The log scales go to Explore's own view settings. A choice Explore can't
  * use is left to the automatic one, with a note. */
@@ -229,8 +239,12 @@ function startView(info: FileInfo): { spec: PlotSpec; settings: ViewSettings; no
   const out: PlotSpec = {};
   const settings: ViewSettings = { crange: "all" };
   const notes: string[] = [];
-  const saved = (info.plot ?? {}) as Record<string, unknown>;
-  for (const k of firstViewKeys) if (saved[k] !== undefined) (out as Record<string, unknown>)[k] = saved[k];
+  const saved = info.plot ?? {};
+  for (const k of dataKeys()) {
+    const v = viewAt(saved, k);
+    if (v !== undefined) (out as Record<string, unknown>)[k] = v;
+  }
+  for (const [path, setting] of Object.entries(SCALE_SETTINGS)) if (viewAt(saved, path) === "log") settings[setting] = "log";
   if (out.kind !== undefined && (out.kind === "auto" || !kindOf(out.kind).explore)) {
     if (out.kind !== "auto") notes.push(`The file's saved view is a ${String(out.kind)} plot, which Explore doesn't show; the automatic plot type is used.`);
     delete out.kind;
@@ -242,33 +256,33 @@ function startView(info: FileInfo): { spec: PlotSpec; settings: ViewSettings; no
     const lengthOf = (a: string) => info.axes.find((x) => x.name === a)?.length ?? 0;
     out.index = Object.fromEntries(Object.entries(out.index).map(([a, i]) => [a, typeof i === "number" && i < 0 && i >= -lengthOf(a) ? lengthOf(a) + i : i]));
   }
-  const scales = out as Record<string, unknown>;
-  if (scales.x_scale === "log") settings.xscale = "log";
-  if (scales.y_scale === "log") settings.yscale = "log";
-  delete scales.x_scale;
-  delete scales.y_scale;
   return { spec: out, settings, notes };
 }
 
-// Options that are looks (the figure's style decides) and their names; options a figure can't draw.
-// (Equal axes is taken: a figure draws `options.equal` too, F-1512)
-const LOOK_NAMES: Record<string, string> = { points: "Show points", grid: "Grid", layout: "bars' layout", numbers: "numbers on the plot", digits: "digits", cells: "cells" };
+// A plot type's own choices (`lbd.<kind>`) that are looks (the figure's style decides) and their
+// names; those a figure can't draw (computed: Explore only, 20.18).
+const OWN_LOOKS: Record<string, string> = { layout: "bars' layout", numbers: "numbers on the plot", digits: "digits", cells: "cells" };
 const COMPUTED: Record<string, string> = { stat: "a statistic over All", errors: "error bars", row_sums: "row sums", sides: "side histograms" };
 const rounded = (v: number) => Number(v.toPrecision(12));
 const short = (v: number) => String(Number(v.toPrecision(4)));
+/** "4.5–5 GHz": a range of the file's numbers with their unit, one prefix for both. */
+const rangeText = (lo: number, hi: number, unit: string) => {
+  const col = columnSi([lo, hi], unit, 4);
+  return `${col.show(lo)}–${col.show(hi)}${col.unit ? ` ${col.unit}` : ""}`;
+};
 
-/** The units the last picture's axes show, prefix included (" GHz", or "" without a unit), from
- *  what the server says each axis is (SyncKeys): x and a map's y as their label "Frequency (GHz)",
- *  the vertical axis of curves and points as the unit alone. */
-function drawnUnits(sync: Live["sync"], kind: string): { x: string; y: string } {
+/** The stored unit of the last picture's axes ("Hz", or "" without a unit), from what the server
+ *  says each axis is (SyncKeys): x and a map's y as their label "Frequency (Hz)", the vertical
+ *  axis of curves and points as the unit alone. */
+function storedUnits(sync: Live["sync"], kind: string): { x: string; y: string } {
   const inBrackets = (label: string | undefined) => /\(([^()]*)\)\s*$/.exec(label ?? "")?.[1] ?? "";
-  const spaced = (u: string) => (u ? ` ${u}` : "");
-  return { x: spaced(inBrackets(sync?.x)), y: spaced(kind === "heatmap" ? inBrackets(sync?.y) : (sync?.y ?? "")) };
+  return { x: inBrackets(sync?.x), y: kind === "heatmap" ? inBrackets(sync?.y) : (sync?.y ?? "") };
 }
 
-/** What Open in Figure hands over (20.2 points 5, 9): the panel's data selection (every key of the
- * first-view list, null where the panel has none, so the file's saved view doesn't fill it in),
- * optional extras in the data's own unit, and what isn't taken, named. */
+/** What Open in Figure hands over (20.2 points 5, 9), as a view's paths (plan 28a §4): the panel's
+ * data selection (every data key of the first-view list, null where the panel has none, so the
+ * file's saved view doesn't fill it in) with its log scales and Equal axes, optional extras (the
+ * file's numbers, as Explore draws them: D1), and what isn't taken, named. */
 function handoverOf(info: FileInfo, r: ExploreOpen, panel: PanelState, live: Live, label: string): Handover {
   const s = r.spec as Record<string, unknown>;
   const settings = panel.settings;
@@ -277,18 +291,19 @@ function handoverOf(info: FileInfo, r: ExploreOpen, panel: PanelState, live: Liv
   // automatic: the resolved spec leaves it out, the panel's own settings have it (B4)
   const asked = panel.spec as Record<string, unknown>;
   const explicitEmpty = (v: unknown) => v === "none" || (Array.isArray(v) && v.length === 0);
-  for (const k of firstViewKeys) spec[k] = s[k] ?? (explicitEmpty(asked[k]) ? asked[k] : null);
+  for (const k of dataKeys()) spec[k] = s[k] ?? (explicitEmpty(asked[k]) ? asked[k] : null);
   spec.kind = r.kind;
-  spec.x_scale = settings.xscale === "log" ? "log" : null;     // Explore's log scales are view settings
-  spec.y_scale = settings.yscale === "log" ? "log" : null;
+  // Explore's log scales are view settings; linear: null, so a saved log scale doesn't stay
+  const axes: Record<string, unknown> = { xscale: settings.xscale === "log" ? "log" : null, yscale: settings.yscale === "log" ? "log" : null };
+  if (equalOf(r.spec).on) Object.assign(axes, { aspect: "equal", adjustable: "datalim" }); // one unit as long both ways: the figure draws it too
+  spec.axes = axes;
   const cannot: string[] = [];
   if (r.kind === "histogram") {
     spec.kind = null;                                           // figures draw the stored numbers (20.18)
     cannot.push("a histogram (it counts the values: the figure shows the file's plot)");
   }
-  const opts = (s.options ?? {}) as Record<string, unknown>;
-  if (opts.equal) spec.options = { equal: true };                 // one unit as long both ways: the figure draws it too
-  for (const [k, name] of Object.entries(COMPUTED)) if (opts[k]) cannot.push(name);
+  const own = ownChoices(r.spec, r.kind) as Record<string, unknown>;
+  for (const [k, name] of Object.entries(COMPUTED)) if (own[k]) cannot.push(name);
   const opsOn = settings.ops_on !== false;
   const ops = opsOn ? (settings.ops ?? []) : [];
   // named as the Processing list names them (F-1512), not by their ids
@@ -298,36 +313,44 @@ function handoverOf(info: FileInfo, r: ExploreOpen, panel: PanelState, live: Liv
   const hidden = Object.entries(settings.select ?? {}).filter(([, v]) => Array.isArray(v));
   if (hidden.length) cannot.push("the traces chosen in Explore (all are shown)");
   if (settings.cscale === "log") cannot.push("the map's log colour scale");
-  const looks = Object.entries(LOOK_NAMES).filter(([k]) => opts[k] !== undefined && opts[k] !== false).map(([, n]) => n);
+  // the looks as drawn: the panel's own Grid and Show points over what the type starts with
+  const look = exploreLook(settings, r.looks, () => undefined);
+  const looks: string[] = [];
+  if (look.at(["rcparams", "axes.grid"]) === true) looks.push("Grid");
+  const marker = look.at(["rcparams", "lines.marker"]);
+  if (typeof marker === "string" && !["", "None", "none", " "].includes(marker)) looks.push("Show points");
+  looks.push(...Object.entries(OWN_LOOKS).filter(([k]) => own[k] !== undefined && own[k] !== false).map(([, n]) => n));
   if (settings.cmap) looks.push(`colour map ${settings.cmap}`);
   if (settings.invert) looks.push("inverted colours");
 
-  // the extras, off at first: in the data's own unit (Explore draws in the units shown)
+  // the extras, off at first: in the file's numbers, as the panel draws them
   const optional: Handover["optional"] = [];
-  const f = live.sync?.factors ?? live.reading?.factors;
   const changed = ops.length > 0 || eqs.length > 0;            // other numbers than the stored ones
   const view = panel.view;
-  if (view && f && !changed && (r.kind === "curve" || r.kind === "heatmap" || r.kind === "scatter")) {
+  if (view && live.sync && !changed && (r.kind === "curve" || r.kind === "heatmap" || r.kind === "scatter")) {
     const [x0, x1] = view.xlim, [y0, y1] = view.ylim;
-    // in the units the axes show, with their prefix (the view's numbers are in those units)
-    const unit = drawnUnits(live.sync, r.kind);
+    const unit = storedUnits(live.sync, r.kind);
     optional.push({
       id: "zoom",
       label: "Zoom → axis limits",
-      detail: `x ${short(x0)}–${short(x1)}${unit.x}, y ${short(y0)}–${short(y1)}${unit.y}`,
-      patch: { limits: { x: [rounded(x0 / f.x), rounded(x1 / f.x)], y: [rounded(y0 / f.y), rounded(y1 / f.y)] } },
+      detail: `x ${rangeText(x0, x1, unit.x)}, y ${rangeText(y0, y1, unit.y)}`,
+      patch: { axes: { xlim: [rounded(x0), rounded(x1)], ylim: [rounded(y0), rounded(y1)] } },
     });
   }
   const clim = settings.clim;
-  const fz = live.reading?.factors?.z;
-  if (r.kind === "heatmap" && clim && clim[0] !== null && clim[1] !== null && fz && !changed) {
-    optional.push({ id: "crange", label: "Colour range → colour limits", detail: `${short(clim[0])}…${short(clim[1])}`, patch: { limits: { color: [rounded(clim[0] / fz), rounded(clim[1] / fz)] } } });
+  if (r.kind === "heatmap" && clim && clim[0] !== null && clim[1] !== null && !changed) {
+    optional.push({ id: "crange", label: "Colour range → colour limits", detail: `${short(clim[0])}…${short(clim[1])}`, patch: { mappable: { clim: [rounded(clim[0]), rounded(clim[1])] } } });
   }
   const angle = view?.angle as Angle | undefined;
   if (r.kind === "bars3d" && angle) {
-    optional.push({ id: "angle", label: "3D angle", detail: `elev ${Math.round(angle.elev)}°, azim ${Math.round(angle.azim)}°`, patch: { options: { elev: angle.elev, azim: angle.azim, zoom: angle.zoom } } });
+    optional.push({
+      id: "angle",
+      label: "3D angle",
+      detail: `elev ${Math.round(angle.elev)}°, azim ${Math.round(angle.azim)}°`,
+      patch: { kwargs: { view_init: { elev: angle.elev, azim: angle.azim }, set_box_aspect: { zoom: angle.zoom } } },
+    });
   }
-  if (r.kind === "matrix" && opts.range) optional.push({ id: "range", label: "The matrix's range", detail: String(opts.range), patch: { options: { range: opts.range as string } } });
+  if (r.kind === "matrix" && own.range) optional.push({ id: "range", label: "The matrix's range", detail: String(own.range), patch: { lbd: { matrix: { range: own.range as string } } } });
 
   // the data in words
   const name = (n: string) => info.values.find((v) => v.name === n)?.label || info.axes.find((a) => a.name === n)?.label || n;
@@ -336,8 +359,8 @@ function handoverOf(info: FileInfo, r: ExploreOpen, panel: PanelState, live: Liv
   if (s.x) parts.push(`against ${name(String(s.x))}`);
   if (s.series && s.series !== "none") parts.push(`one curve per ${name(String(s.series))}`);
   if (s.y && r.kind !== "curve") parts.push(`vertical ${name(String(s.y))}`);
-  if (spec.x_scale === "log") parts.push("log x");
-  if (spec.y_scale === "log") parts.push("log y");
+  if (axes.xscale === "log") parts.push("log x");
+  if (axes.yscale === "log") parts.push("log y");
   return { panel: label, spec, dataText: parts.join(", "), optional, looks, cannot };
 }
 
@@ -635,7 +658,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
           const reset = RESETS_SELECTION.some((k) => k in patch);
           return {
             ...s,
-            spec: { ...s.spec, ...patch },
+            spec: viewWith<PlotSpec>(s.spec, patch), // path by path (`lbd.bars.stat`, `axes.aspect`): undefined removes
             settings: reset ? { ...s.settings, select: undefined } : s.settings,
             cursors: reset ? { ...s.cursors, at: [], active: 0 } : s.cursors,
             back: reset ? undefined : s.back,
@@ -1175,6 +1198,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
               failed={actLive.failed}
               onOpenInFigure={openFigure}
               angle={act.view?.angle as Angle | undefined}
+              colourFactor={actLive.sync?.shown?.color?.factor}
               setAngle={(a) => actActions.current?.setAngle(a)}
               calculate={(what, index) => actActions.current?.calculate(what, index) ?? Promise.reject(new Error("the plot isn't open yet"))}
               onListOpen={actApi.onListOpen}
@@ -1424,6 +1448,34 @@ interface ControlsProps {
   setAngle: (a: Partial<Angle> | null) => void;
   /** The strips beside the plot are shown (a scatter plot: its side histograms). */
   sidesOn?: boolean;
+  /** A map's colour bar: numbers shown per file number (its unit prefix), for the colour range's boxes. */
+  colourFactor?: number;
+}
+
+/** A panel's looks as a StyleLook (plotOwn.ts) for the shared Display controls: `rcparams.<name>`
+ *  read from the panel's own (`settings.rcparams`) over `below` (what the plot type starts with). */
+function exploreLook(settings: ViewSettings, below: ExploreOpen["looks"] | undefined, updateSettings: (patch: ViewSettings) => void): StyleLook {
+  type Own = NonNullable<ViewSettings["rcparams"]>;
+  const name = (path: string[]) => (path[0] === "rcparams" && path.length === 2 ? (path[1] as keyof Own) : null);
+  const lower = (path: string[]) => {
+    const k = name(path);
+    return k ? (below?.[k] as Json | undefined) : undefined;
+  };
+  return {
+    at: (path) => {
+      const k = name(path);
+      return k ? ((settings.rcparams?.[k] as Json | undefined) ?? lower(path)) : undefined;
+    },
+    below: lower,
+    set: (path, value) => {
+      const k = name(path);
+      if (!k) return;
+      const own: Record<string, Json> = { ...(settings.rcparams ?? {}) };
+      if (value === undefined) delete own[k];
+      else own[k] = value;
+      updateSettings({ rcparams: Object.keys(own).length ? (own as Own) : undefined });
+    },
+  };
 }
 
 /** The most bins of a side histogram (as the server's `scatter.SIDE_BINS`: a strip is about this many pixels). */
@@ -1504,7 +1556,7 @@ function Section({ name, title, badge, open, onToggle, children }: { name: strin
   );
 }
 
-function ExploreControls({ heading, info, resolved, asked, settings, updateSpec, updateSettings, children, contrast, listOpen, onListOpen, opsInfo, calculate, onValueMenu, stat, onStat, failed, onOpenInFigure, crange, angle, setAngle, sidesOn }: ControlsProps) {
+function ExploreControls({ heading, info, resolved, asked, settings, updateSpec, updateSettings, children, contrast, listOpen, onListOpen, opsInfo, calculate, onValueMenu, stat, onStat, failed, onOpenInFigure, crange, angle, setAngle, sidesOn, colourFactor }: ControlsProps) {
   const [sections, setSection] = useSections();
   if (!resolved)
     return failed ? (
@@ -1565,6 +1617,9 @@ function ExploreControls({ heading, info, resolved, asked, settings, updateSpec,
   const scales = row.scales ?? ["x", "y"];
   const clim = settings.clim ?? [null, null];
 
+  // Grid and Show points (plan 28a §6): the panel's own looks (its view settings' rcparams), over the
+  // looks this plot type starts with (the server's `looks`: Settings → Explore, else Explore's style)
+  const look = exploreLook(settings, resolved.looks, updateSettings);
   const opsCount = (settings.ops ?? []).length + Object.values(settings.equations ?? {}).filter(Boolean).length;
   // operations and equations that don't run on this plot type (20.15): seen without opening the section
   const notRun = notApplied(settings.ops, settings.ops_on, opsInfo);
@@ -1578,7 +1633,7 @@ function ExploreControls({ heading, info, resolved, asked, settings, updateSpec,
         kind={kind}
         spec={r}
         update={updateSpec}
-        kindProps={{ settings, updateSettings, angle, setAngle }}
+        kindProps={{ settings, updateSettings, angle, setAngle, look }}
         valueProps={(v, why) => ({
           draggable: true,
           onDragStart: (e) => e.dataTransfer.setData(DRAG_VALUE, v.name),
@@ -1612,7 +1667,7 @@ function ExploreControls({ heading, info, resolved, asked, settings, updateSpec,
       {(scales.length > 0 || kind === "heatmap" || Display) && (
       <Section name="display" title="Display" open={!!sections.display} onToggle={setSection}
                badge={settings.xscale === "log" || settings.yscale === "log" || settings.cscale === "log" ? "log" : undefined}>
-      {Display && <Display info={info} spec={r} resolved={r} update={updateSpec} settings={settings} updateSettings={updateSettings} page="explore" angle={angle} setAngle={setAngle} />}
+      {Display && <Display info={info} spec={r} resolved={r} update={updateSpec} settings={settings} updateSettings={updateSettings} page="explore" angle={angle} setAngle={setAngle} look={look} />}
       {kind === "scatter" && sidesOn && <SideBins bins={settings.side_bins} onBins={(b) => updateSettings({ side_bins: b })} />}
       <fieldset className="field">
         <legend>Scales</legend>
@@ -1677,6 +1732,7 @@ function ExploreControls({ heading, info, resolved, asked, settings, updateSpec,
             label="Colour range"
             value={clim}
             log={settings.cscale === "log"}
+            factor={colourFactor}
             onChange={(v) => updateSettings({ clim: v[0] === null && v[1] === null ? undefined : v })}
           />
           {contrast}

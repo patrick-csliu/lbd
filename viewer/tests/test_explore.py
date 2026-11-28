@@ -27,7 +27,7 @@ def render(client, sid, **view):
 
 
 def to_px(meta, x, y):
-    """Data (plot units, linear axes) to picture pixels, as the browser does."""
+    """Data (the file's numbers, linear axes) to picture pixels, as the browser does."""
     left, top, w, h = meta["plot"]
     (x0, x1), (y0, y1) = meta["xlim"], meta["ylim"]
     return left + (x - x0) / (x1 - x0) * w, top + h - (y - y0) / (y1 - y0) * h
@@ -79,9 +79,9 @@ def test_picking_returns_the_stored_value_not_the_picture(client, data_dir):
     meta, _ = render(client, o["session"])
     d = lbd.load(data_dir / "curve.lbd")
     t, a = d.axes["t"].data, d.values["a"].data
-    # the 'a' curve at point 17, in plot units (t is shown in µs, so through the session's factor)
+    # the 'a' curve at point 17: the file's numbers (t is shown in µs, its tick labels say so)
     sess = client.app.state.lbd.explore.get(o["session"])
-    px, py = sess._to_px(np.array([t[17] * sess.model.xf]), np.array([a[17] * sess.model.yf]))
+    px, py = sess._to_px(np.array([t[17]]), np.array([a[17]]))
     p = client.post(f"/api/explore/{o['session']}/pick", json={"x": float(px[0]), "y": float(py[0])}).json()["pick"]
     assert p["kind"] == "point" and p["value_name"] == "a" and p["index"] == {"t": 17}
     assert p["x"]["value"] == t[17] and p["x"]["unit"] == "s"
@@ -191,7 +191,7 @@ def test_a_value_as_x_gives_each_trace_its_own_x(client, data_dir):
     assert meta["note"] == "every point shown"
     sess = client.app.state.lbd.explore.get(o["session"])
     # point 8 of the second trace: at its own frequency, 7 GHz + 3 * 3 MHz
-    px, py = sess._to_px(np.array([f[1, 8] * sess.model.xf]), np.array([19.0 * sess.model.yf]))
+    px, py = sess._to_px(np.array([f[1, 8]]), np.array([19.0]))
     p = client.post(f"/api/explore/{o['session']}/pick", json={"x": float(px[0]), "y": float(py[0])}).json()["pick"]
     assert p["trace"] == 1 and p["index"] == {"point": 8, "power": 1} and p["y"] == 19
     assert p["x"]["axis"] == "freq" and p["x"]["value"] == pytest.approx(f[1, 8]) and p["x"]["unit"] == "Hz"
@@ -455,7 +455,7 @@ def test_explore_never_uses_a_preset_or_the_files_style(client, cfg, data_dir):
     p = data_dir / "sub" / "sweep.lbd"
     lbd.set_plot(p, style={"rcparams": {"axes.grid": True}}, style_name="loud")
     o = open_view(client, p, {"kind": "curve"})
-    assert o["spec"]["style_grid"] is False                 # the built-in style's grid (off)
+    assert o["looks"]["axes.grid"] is False                 # the built-in style's grid (off)
     state = client.get("/api/state").json()
     assert state["explore_first_view"] == ["values", "kind", "complex", "x", "y", "series", "index", "all",
                                            "color", "axes.xscale", "axes.yscale"]

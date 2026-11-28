@@ -172,7 +172,7 @@ def test_the_setting_chooses_how_a_new_panel_starts(viewer, traces, new_page):
 def test_off_no_operation_changes_the_view(viewer, new_page):
     """Found by the user (2026-11-17): with Follow off, operations still rescaled the view. Each
     operation that changed the axis's unit or prefix ("what it measures") showed all of it. Off,
-    the view stays: the same numbers, converted when only the prefix changed (V → mV)."""
+    the view stays: the same numbers (the file's: only the tick labels' prefix changes, V → mV)."""
     d = lbd.Dataset(title="Volts")
     d.add_axis("t", np.linspace(0, 1, 200), unit="s")
     d.add_value("v", 5 + 1e-3 * np.sin(np.linspace(0, 12, 200)), axes="t", unit="V")
@@ -182,9 +182,8 @@ def test_off_no_operation_changes_the_view(viewer, new_page):
     switch(page).click()
     expect(switch(page)).to_have_attribute("aria-pressed", "false")
     mean = add_operation(page, "Subtract the mean")                      # now ±1 mV: shown in mV
-    r = mean["factors"]["y"] / first["factors"]["y"]
-    assert r == pytest.approx(1000)
-    assert mean["ylim"] == pytest.approx([y * r for y in first["ylim"]])  # the same numbers, in mV
+    assert mean["shown"]["y"]["factor"] / first["shown"]["y"]["factor"] == pytest.approx(1000)   # shown in mV
+    assert mean["ylim"] == pytest.approx(first["ylim"])                   # the same numbers
     assert mean["xlim"] == pytest.approx(first["xlim"])
     norm = add_operation(page, "Normalize")                              # another unit: kept as it is
     assert norm["ylim"] == pytest.approx(mean["ylim"]) and norm["xlim"] == pytest.approx(first["xlim"])

@@ -442,8 +442,9 @@ def run(g: Grid, ops: Sequence[Dict[str, Any]], iq_done: bool = False) -> Result
 # -- units --------------------------------------------------------------------------------------------
 
 def shown(values: np.ndarray, q: Quantity, fmt: str) -> Tuple[float, str, str]:
-    """(factor, unit shown, axis label) for numbers in stored units: an SI prefix where the unit
-    takes one (Hz, V, s, …)."""
+    """(numbers shown per stored number, unit shown, axis label) for numbers in stored units: an
+    SI prefix where the unit takes one (Hz, V, s, …). The numbers are drawn as stored; the factor
+    is the prefix the tick labels show (plan 28a, D1)."""
     f, u = prefix_scale(values, q.unit, warn=False) if q.unit else (1.0, "")
     return f, u, axis_label(q.label, u, fmt)
 
@@ -453,7 +454,8 @@ def shown(values: np.ndarray, q: Quantity, fmt: str) -> Tuple[float, str, str]:
 
 @dataclass
 class Shown:
-    """How an operated grid is drawn: factors (plot units per stored unit) and units shown."""
+    """How an operated grid is shown: the value's unit prefix (numbers shown per stored number)
+    and unit as shown, and which axes the operations made anew."""
 
     value_factor: float
     value_unit: str                  # as shown (with its prefix)
@@ -469,15 +471,15 @@ def grid_of(s, chosen: Optional[set]) -> Grid:
     m, spec, d = s.base_model, s.spec, s.data
     if s.base_kind == "heatmap":
         xa, ya = d.axes[spec["x"]], d.axes[spec["y"]]
-        a = np.array(m.z, dtype=float) / m.zf
+        a = np.array(m.z, dtype=float)
         if chosen is not None:
             a[[j for j in range(a.shape[0]) if j not in chosen], :] = np.nan
         label, unit = _plotted(s, spec["values"][0])
-        return Grid(a=a, x=m.x / m.xf, t=m.y / m.yf, value=Quantity(label, unit),
+        return Grid(a=a, x=m.x, t=m.y, value=Quantity(label, unit),
                     xq=Quantity(xa.label or xa.name, xa.unit), tq=Quantity(ya.label or ya.name, ya.unit),
                     kind="heatmap")
     shared = all(x is m.xs[0] for x in m.xs)
-    ys = [np.asarray(y, dtype=float) / m.yf for y, _ in m.lines]
+    ys = [np.asarray(y, dtype=float) for y, _ in m.lines]
     a = np.array(ys) if shared or len({y.size for y in ys}) == 1 else None
     if a is None:
         raise BadOps("these curves have different lengths; operations need traces of one length")
@@ -493,14 +495,35 @@ def grid_of(s, chosen: Optional[set]) -> Grid:
     xname = spec["x"]
     xa = d.values[xname] if xname in d.values else d.axes[xname]
     label, unit = _plotted(s, spec["values"][0])
-    x = m.xs[0] / m.xf if shared else [x / m.xf for x in m.xs]
-    return Grid(a=a, x=x, t=t, value=Quantity(label, unit), xq=Quantity(xa.label or xa.name, xa.unit), tq=tq,
-                ragged=not shared, labels=[lab for _, lab in m.lines])
+    return Grid(a=a, x=m.xs[0] if shared else list(m.xs), t=t, value=Quantity(label, unit),
+                xq=Quantity(xa.label or xa.name, xa.unit), tq=tq, ragged=not shared, labels=[lab for _, lab in m.lines])
+
+
+def _axis_shown(m, axis: str, changed: bool, numbers: Any, q: Optional[Quantity], fmt: str
+                ) -> Tuple[str, Dict[str, Any]]:
+    """An operated model's axis (`axis` "x", "y" or "color"): its label, and its prefix as
+    lbd.plot's models carry it ({prefix, unit, plain}; empty: no prefix). An axis the operations
+    made anew gets the prefix of its own numbers; one they left alone keeps the base model's (as
+    the style made it)."""
+    if not changed:
+        label = {"x": m.x_label, "y": m.y_label}.get(axis, "")
+        keep = {k: getattr(m, k, {}).get(axis) for k in ("prefix", "units", "plain")}
+        return label, {k: v for k, v in keep.items() if v is not None}
+    f, unit, label = shown(np.asarray(numbers, dtype=float) if not isinstance(numbers, list)
+                           else np.concatenate([np.ravel(np.asarray(x, dtype=float)) for x in numbers]), q, fmt)
+    return label, {"prefix": f, "units": unit, "plain": axis_label(q.label, q.unit, fmt)}
+
+
+def _prefixes(parts: Dict[str, Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """{"prefix": {axis: f}, "units": {axis: u}, "plain": {axis: label}} from each axis' part."""
+    return {k: {axis: part[k] for axis, part in parts.items() if k in part} for k in ("prefix", "units", "plain")}
 
 
 def model_of(s, base: Grid, g: Grid) -> Tuple[Any, Shown]:
-    """The plot model (lbd.plot's CurveModel / MapModel, plot units) that draws grid `g`. Axes the
-    operations left alone keep the base model's factor and label (as the style made them)."""
+    """The plot model (lbd.plot's CurveModel / MapModel) that draws grid `g`: the numbers as the
+    operations made them (stored units), each axis with its unit prefix for the tick labels, as
+    every LBD plot (plan 28a, D1). Axes the operations left alone keep the base model's prefix
+    and label (as the style made them)."""
     from matplotlib.colors import Normalize
 
     from lbd.plot.render import CurveModel, MapModel
@@ -510,42 +533,34 @@ def model_of(s, base: Grid, g: Grid) -> Tuple[Any, Shown]:
     x_changed = g.x is not base.x
     t_changed = g.t is not base.t
     vf, vu, vlabel = shown(g.a, g.value, fmt)
+    value = {"prefix": vf, "units": vu, "plain": axis_label(g.value.label, g.value.unit, fmt)}
     if g.kind == "heatmap":
         x_changed = x_changed or s.base_kind != "heatmap"     # curves turned into a map
         t_changed = t_changed or s.base_kind != "heatmap"
-        if x_changed:
-            xf, _, xlabel = shown(np.asarray(g.x), g.xq, fmt)
-        else:
-            xf, xlabel = m.xf, m.x_label
-        if t_changed:
-            tf, _, tlabel = shown(np.asarray(g.t), g.tq, fmt)
-        else:
-            tf, tlabel = m.yf, m.y_label
-        model = MapModel(x=np.asarray(g.x, dtype=float) * xf, y=np.asarray(g.t, dtype=float) * tf, z=g.a * vf,
-                         xf=xf, yf=tf, zf=vf, norm=Normalize(), cmap=getattr(m, "cmap", "viridis"),
+        xlabel, xpart = _axis_shown(m, "x", x_changed, g.x, g.xq, fmt)
+        tlabel, tpart = _axis_shown(m, "y", t_changed, g.t, g.tq, fmt)
+        model = MapModel(x=np.asarray(g.x, dtype=float), y=np.asarray(g.t, dtype=float), z=np.asarray(g.a, dtype=float),
+                         xf=1.0, yf=1.0, zf=1.0, norm=Normalize(), cmap=getattr(m, "cmap", "viridis"),
                          x_label=xlabel, y_label=tlabel,
                          z_label=vlabel, x_scale="linear" if x_changed else m.x_scale,
-                         y_scale="linear" if t_changed else m.y_scale)
+                         y_scale="linear" if t_changed else m.y_scale,
+                         **_prefixes({"x": xpart, "y": tpart, "color": value}))
         return model, Shown(vf, vu, x_changed, t_changed)
-    if x_changed:
-        xf, _, xlabel = shown(np.asarray(g.x), g.xq, fmt)
-    else:
-        xf, xlabel = m.xf, m.x_label
+    xlabel, xpart = _axis_shown(m, "x", x_changed, g.x, g.xq, fmt)
     n = g.a.shape[0]
     if g.ragged:
-        xs = [np.asarray(x, dtype=float) * xf for x in g.x]
+        xs = [np.asarray(x, dtype=float) for x in g.x]
     else:
-        x_plot = np.asarray(g.x, dtype=float) * xf
-        xs = [x_plot] * n                              # one array: the lines are reduced together
+        xs = [np.asarray(g.x, dtype=float)] * n          # one array: the lines are reduced together
     base_lines = getattr(m, "lines", [])               # a map made into one curve (average) has none
     labels = g.labels if g.labels and len(g.labels) == n else [lab for _, lab in base_lines][:n]
     if len(labels) < n:                                 # one curve per point column (histogram across traces)
         labels = [f"{base.xq.label} = {v:g}" for v in np.asarray(base.x, dtype=float)[:n]]
     same = n == len(base_lines)
-    model = CurveModel(xs=xs, lines=[(g.a[k] * vf, labels[k]) for k in range(n)],
-                       colors=m.colors if same else None, xf=xf, yf=vf, x_label=xlabel,
+    model = CurveModel(xs=xs, lines=[(np.asarray(g.a[k], dtype=float), labels[k]) for k in range(n)],
+                       colors=m.colors if same else None, xf=1.0, yf=1.0, x_label=xlabel,
                        y_label=vlabel, x_scale="linear" if x_changed else m.x_scale,
-                       y_scale="linear", ylim=None, series_bar=None)
+                       y_scale="linear", ylim=None, series_bar=None, **_prefixes({"x": xpart, "y": value}))
     return model, Shown(vf, vu, x_changed, t_changed)
 
 

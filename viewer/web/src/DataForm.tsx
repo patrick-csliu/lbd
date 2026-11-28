@@ -147,7 +147,7 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
       series: undefined,
       color: undefined,
       all: undefined,
-      // each plot type's own choices stay (`lbd.<kind>`; Explore: `options`): each type reads its own and leaves the others alone, so a type's
+      // each plot type's own choices stay (`lbd.<kind>`): each type reads its own and leaves the others alone, so a type's
       // choices come back with the type (F-1412)
       right: undefined,
       select: undefined,

@@ -209,7 +209,7 @@ def test_a_panel_of_another_axis_says_it_does_not_follow(values_files, new_page)
     shown(page).locator(".panel-title").nth(1).click()                      # the map over frequency
     notes = shown(page).locator(".panel-note")
     expect(notes).to_have_count(2)                                          # the two curves against power
-    expect(notes.first).to_have_text("x not synced: Power (dBm), not Frequency (GHz)")
+    expect(notes.first).to_have_text("x not synced: Power (dBm), not Frequency (Hz)")
     box = shown(page).locator(".panel .explore-overlay").nth(1).bounding_box()
     page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
     zoomed = per_panel(page, lambda: page.mouse.wheel(0, -600), panels=2)

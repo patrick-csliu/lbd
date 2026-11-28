@@ -1011,14 +1011,6 @@ export interface PlotSpec {
   style_grid?: boolean; // answer: whether the style draws a grid (`axes.grid`; where the Grid tick starts, 16.32)
   along?: string; // answer: the axis the points of curves run along, when x is a value
 
-  // -- Explore's own plot state only, which keeps these keys until lane B moves it to the view's
-  //    paths (the server refuses them in a view; the Figure page uses the keys above).
-  /** @deprecated 28a: axes.xscale (Explore's state only, until lane B) */ x_scale?: "linear" | "log";
-  /** @deprecated 28a: axes.yscale (Explore's state only, until lane B) */ y_scale?: "linear" | "log";
-  /** @deprecated 28a: lbd.<kind>; points → rcparams lines.marker, grid → axes.grid, equal → axes.aspect
-   *  (Explore's state only, until lane B) */ options?: JsonObject;
-  /** @deprecated 28a: axes.xlim, axes.ylim, mappable.clim (Explore's Open in Figure hand-over only,
-   *  until lane B) */ limits?: Record<string, [number | null, number | null]>;
 }
 
 /** A plot type for a file (POST /api/kinds): `why` it can't draw the first value, the values it can. */
@@ -1302,6 +1294,9 @@ export interface ExploreOpen {
   kind: string;
   preset: string;
   full: [[number, number], [number, number]]; // the whole data: x and y limits
+  /** The looks this plot type starts with, by matplotlib's name (`axes.grid`, `lines.marker`):
+   *  what the panel's own (its settings' `rcparams`) go over; only the looks the type offers. */
+  looks: { "axes.grid"?: boolean; "lines.marker"?: string };
   /** each value drawn, named as the plot names it (`|S21| (dB)`) */
   data_labels?: string[];
   warnings: string[];
@@ -1329,6 +1324,9 @@ export interface ExploreFrameMeta {
   hidden?: string[]; // what the scales hide (points ≤ 0 on a log scale, …): kept on screen
   empty?: string | null; // nothing can be shown, and why
   sync?: SyncKeys | Record<string, never>; // what panels must share to follow each other's zoom; empty: nothing to share
+  /** per axis (x, y; a map's colour): the unit its tick labels show, `factor` the numbers shown per
+   *  file number (1e-9: GHz of Hz). Limits are the file's numbers; typed ones are shown × factor. */
+  shown?: Record<string, { factor: number; unit: string }>;
   strips?: "cuts" | "histograms" | null; // beside the plot, for this picture
   angle?: { elev: number; azim: number; zoom: number }; // a 3D plot: what was drawn
   default_angle?: { elev: number; azim: number; zoom: number };
@@ -1338,11 +1336,6 @@ export interface ExploreFrameMeta {
   asked?: [[number, number], [number, number]];
   /** a map's colour range as drawn: sent back as fixed while the panel keeps its view (19.13) */
   clim_shown?: [number, number] | null;
-  /** plot units per stored unit (the axes' prefixes): a kept view is converted when they change */
-  factors?: { x: number; y: number };
-  /** what each axis shows without its unit prefix: equal across two pictures when only the
-   *  prefix changed, so a kept view converts exactly (20.14) */
-  quantities?: { x: string; y: string };
   /** A map with a slider: where its colour range comes from, and while every slice's range is
    *  worked out (crange.py) how far it is, or why it failed. */
   crange?: { from: "slice" | "all" | "histogram" | "scatter"; state?: "working" | "failed"; fraction?: number; slices?: number; error?: string | null; grow?: boolean } | null;
@@ -1512,10 +1505,9 @@ export interface BarPick {
 
 export interface CursorsAnswer {
   type: CursorType;
-  factors: { x: number; y: number; z: number }; // plot units per stored unit
   cursors: (CursorRead | null)[];
-  cuts?: { row?: Cut; column?: Cut; zf: number };
-  cuts2?: { row?: Cut; column?: Cut; zf: number }; // through cursor 2
+  cuts?: { row?: Cut; column?: Cut };
+  cuts2?: { row?: Cut; column?: Cut }; // through cursor 2
   between?: { rows: BinRow[] }; // a histogram with two cursors: from the one's bin to the other's
 }
 

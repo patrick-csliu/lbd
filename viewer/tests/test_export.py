@@ -79,7 +79,7 @@ def test_chosen_traces_and_zoom_in_stored_units(client, sweep):
     sid = open_view(client, path, CURVES)
     render(client, sid, {"select": {"power": [0, 2]}})
     (out,) = save(client, [sid], path.with_name("z.csv"), zoomed=True,
-                  views=[{"xlim": [4.5, 5.0], "ylim": [-100, 100]}])                  # the view: GHz, as drawn
+                  views=[{"xlim": [4.5e9, 5.0e9], "ylim": [-100, 100]}])              # the view: the file's numbers (Hz)
     a = read(out)
     keep = (F >= 4.5e9) & (F <= 5.0e9)
     assert set(a[:, 0]) == {-30, -10} and a.shape[0] == 2 * keep.sum()

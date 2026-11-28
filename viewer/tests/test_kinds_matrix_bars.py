@@ -179,7 +179,7 @@ def test_a_matrix_has_no_cuts_or_sync(tmp_path):
 
 
 def test_the_table_has_the_row_sums(tmp_path):
-    s = session(tmp_path, mock.assignment_matrix, {"kind": "matrix", "options": {"row_sums": True}})
+    s = session(tmp_path, mock.assignment_matrix, {"kind": "matrix", "lbd": {"matrix": {"row_sums": True}}})
     t = export.session_table(s)
     t.to_csv(tmp_path / "t.csv", layout="matrix")
     grid = np.loadtxt(tmp_path / "t.csv", delimiter=",")
@@ -236,7 +236,7 @@ def test_a_grouped_bar(tmp_path):
 
 def test_a_stacked_bar(tmp_path):
     s = session(tmp_path, mock.assignment_matrix, {"kind": "bars", "x": "prepared", "series": "measured",
-                                                   "options": {"layout": "stacked"}})
+                                                   "lbd": {"bars": {"layout": "stacked"}}})
     c = read(s, 0, 0.98)                                    # 'ground' row: 0.97, then 0.025, then 0.005
     assert items(c)["z"]["value"] == 0.025 and c["index"] == {"prepared": 0, "measured": 1}
 
@@ -322,7 +322,7 @@ def power_sweep(small):
 
 def test_all_of_an_axis_on_bars(tmp_path):
     s = session(tmp_path, power_sweep, {"kind": "bars", "x": "power", "series": "none", "all": ["frequency"],
-                                        "options": {"stat": "mean", "errors": True}})
+                                        "lbd": {"bars": {"stat": "mean", "errors": True}}})
     assert s.spec["all"] == ["frequency"] and s.spec["slices"] == []
     got = items(read(s, 1, 1))
     assert got["z"]["value"] == 6.0 and got["z"]["label"] == "Mean of Level"      # 4 and 8: the empty point left out
@@ -341,7 +341,7 @@ def test_a_bar_reads_its_standard_deviation(tmp_path):
     or N as chosen, in the value's unit; without them, none."""
     for errors, ddof in (("sd", 1), ("sd_n", 0)):
         s = session(tmp_path, power_sweep, {"kind": "bars", "x": "power", "series": "none", "all": ["frequency"],
-                                            "options": {"errors": errors}})
+                                            "lbd": {"bars": {"errors": errors}}})
         got = items(read(s, 1, 1))["spread"]
         assert got["value"] == pytest.approx(np.std([4.0, 8.0], ddof=ddof)) and got["unit"] == "V"
         assert got["label"] == f"Standard deviation ({'N−1' if ddof else 'N'})"

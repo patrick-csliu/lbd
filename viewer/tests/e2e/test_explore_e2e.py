@@ -169,7 +169,7 @@ def test_reopening_a_file_shows_what_was_explored(sweep, viewer, new_page):
     frames(page, lambda: row(page, "sweep.lbd").dblclick())
     expect(explore(page).locator(".axis-select legend")).to_contain_text("1 of 5")
     # remembered by LBD, not in the file
-    assert lbd.load(viewer.data / "sweep.lbd").plot == {"kind": "curve", "x": "t", "series": "power"}
+    assert lbd.load(viewer.data / "sweep.lbd").plot == {"lbd_view": 2, "kind": "curve", "x": "t", "series": "power"}
 
 
 def test_a_file_that_grows_keeps_the_zoom(sweep, viewer, new_page):
@@ -305,7 +305,7 @@ def test_the_first_view_takes_the_saved_data_choices_and_log_scales_only(viewer,
     d.add_axis("f", np.logspace(0, 3, 40), unit="Hz")
     d.add_value("a", np.linspace(1, 2, 40), axes="f")
     d.add_value("b", np.linspace(5, 9, 40), axes="f")
-    d.plot = {"kind": "curve", "values": ["b"], "x_scale": "log", "title": "A paper figure"}
+    d.plot = {"kind": "curve", "values": ["b"], "axes": {"xscale": "log", "title": "A paper figure"}}
     d.save(viewer.data / "first_view.lbd")
     cfg.set_explore({"new_panels": 1})                                # one panel: its pictures only
     page = new_page("Explore")

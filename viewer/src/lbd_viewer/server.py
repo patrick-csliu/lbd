@@ -61,7 +61,7 @@ from .previews import PreviewCache, PreviewError, Previewer  # noqa: E402
 from . import live, memory, reading, screen, summaries, versions, workers  # noqa: E402
 from .updates import CheckError, Updates  # noqa: E402
 from . import export as csv_export  # noqa: E402
-from .explore import FIRST_VIEW_KEYS, KINDS as EXPLORE_KINDS, AskFirst, ExploreClosed, explore_style, ExploreError, ExploreSession, Sessions, within_axes  # noqa: E402
+from .explore import FIRST_VIEW_KEYS, KINDS as EXPLORE_KINDS, AskFirst, ExploreClosed, explore_style, ExploreError, ExploreSession, Sessions, older_view, within_axes  # noqa: E402
 from .pages import PageError, Pages, UnknownPage  # noqa: E402
 from .config import (POINT_SIZES, Config, ConfigError, Style, StyleError, _same_path, from_dict,  # noqa: E402
                      previews_mode, section_defaults)
@@ -2346,7 +2346,7 @@ def create_app(state: AppState) -> FastAPI:
             nothing_measured(p, header)                # nothing measured yet: said (refused once stopped, item 24)
             reader_checks(p, header)                   # the reader's warnings on values not drawn yet (item 22)
         state.explore.add(s)
-        return {"session": s.id, "spec": {**s.spec, "style_grid": bool(s.style.rc("axes.grid"))}, "kind": s.kind, "cells": getattr(s.model, "cells", None), "preset": preset,
+        return {"session": s.id, "spec": s.spec, "looks": s.looks_below(), "kind": s.kind, "cells": getattr(s.model, "cells", None), "preset": preset,
                 "full": [list(s.full[0]), list(s.full[1])], "data_labels": s.data_labels(), "warnings": notes + warns + s.take_notes()}
 
     @app.post("/api/explore/{session_id}/render")
@@ -2377,6 +2377,9 @@ def create_app(state: AppState) -> FastAPI:
         rec = state.catalog.view(str(p))
         if rec is None:
             return {"state": None, "note": None}
+        if older_view(rec["state"]):                 # Explore's own keys before plan 28a: not read
+            return {"state": None, "note": f"The Explore view remembered for {p.name} was made by an older LBD, "
+                                            "so it starts afresh."}
         with quiet_writing():                       # a file being measured: its status says so
             now = structure(lbd.info(p))
         kept, reason = fitting(rec["structure"], now, rec["state"])
@@ -2410,7 +2413,7 @@ def create_app(state: AppState) -> FastAPI:
         s = _session(session_id)
         with collect_warnings() as warns:
             s.set_spec(body.spec)
-        return {"session": s.id, "spec": {**s.spec, "style_grid": bool(s.style.rc("axes.grid"))}, "kind": s.kind, "cells": getattr(s.model, "cells", None),
+        return {"session": s.id, "spec": s.spec, "looks": s.looks_below(), "kind": s.kind, "cells": getattr(s.model, "cells", None),
                 "full": [list(s.full[0]), list(s.full[1])], "data_labels": s.data_labels(), "warnings": warns + s.take_notes()}
 
     @app.post("/api/explore/{session_id}/extend")

@@ -242,6 +242,20 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **3D bars:** a view's calls may use Axes3D's own methods (`text2D`); `kwargs.set_box_aspect.aspect`
   replaces LBD's box; `kwargs.colorbar.ticks` is used for the phase colours too. A scatter plot's
   side histograms come after the view's limits, and keep equal axes equal.
+- **Explore draws the file's numbers too,** with the unit prefix on the tick labels: cursors, Max /
+  Min / Peak, cuts, the contrast histogram, Calculate and Save as CSV all work in the file's own
+  numbers, so a read-out is the stored number exactly and a new prefix (V → mV, after an
+  operation or another value) never moves the view or the cursors. Panels follow each other's zoom
+  when their quantities and stored units match, whatever prefix each shows. A second unit's
+  right-hand axis gets its own prefix. Typed limits and the colour range are still typed in the
+  units the axes show.
+- **Explore's plots are views of the new format:** each plot type's own choices in `lbd.<kind>`,
+  Equal axes as `axes.aspect` "equal" with `axes.adjustable` "datalim", Grid and Show points as
+  matplotlib's `axes.grid` and `lines.marker` over Explore's style (Settings → Explore → New
+  plots start with sets the ones under them). Open in Figure hands over the view's own paths:
+  `axes.xscale`, `axes.xlim` / `ylim`, `mappable.clim`, `kwargs.view_init` with
+  `kwargs.set_box_aspect.zoom`, `lbd.matrix.range`, `axes.aspect`. An Explore view remembered by an
+  older LBD starts afresh, with a note.
 
 **Mock data** (plan 27)
 

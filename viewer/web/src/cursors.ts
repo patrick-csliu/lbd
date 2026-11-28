@@ -9,7 +9,8 @@ export { apartDigits, columnSi, differenceUnit, si } from "./units";
  * and how their numbers are written.
  */
 
-/** Remembered with the view (LBD's database, never the file). Positions are in plot units. */
+/** Remembered with the view (LBD's database, never the file). Positions are the file's numbers,
+ *  as the plot draws them (plan 28a, D1). */
 export interface CursorsState {
   type: CursorType;
   at: CursorAsk[]; // 0, 1 or 2 cursors

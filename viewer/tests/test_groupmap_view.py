@@ -171,5 +171,5 @@ def test_save_as_csv_has_every_point(tmp_path):
 
 
 def test_cells_can_be_chosen(tmp_path):
-    s = session(tmp_path, mock_values.triangle, {"options": {"cells": "nearest"}})
+    s = session(tmp_path, mock_values.triangle, {"lbd": {"heatmap": {"cells": "nearest"}}})
     assert s.model.cells == "nearest"

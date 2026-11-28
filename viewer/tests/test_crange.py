@@ -41,7 +41,7 @@ def session(path, index=0):
 
 def norm_of(s):
     n = s.image.norm
-    return n.vmin / s.model.zf, n.vmax / s.model.zf
+    return n.vmin, n.vmax
 
 
 def wait(s, settings):
@@ -94,7 +94,7 @@ def test_typed_limits_win(stack):
     s.apply({"crange": "all", "clim": [1.0, 2.0]})
     assert (s.image.norm.vmin, s.image.norm.vmax) == (1.0, 2.0)
     s.apply({"crange": "all", "clim": [None, 2.0]})                  # one end typed: the other from every slice
-    assert s.image.norm.vmin / s.model.zf == pytest.approx(0) and s.image.norm.vmax == 2.0
+    assert s.image.norm.vmin == pytest.approx(0) and s.image.norm.vmax == 2.0
 
 
 def test_operations_run_on_every_slice(stack):

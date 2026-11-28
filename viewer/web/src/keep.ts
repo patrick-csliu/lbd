@@ -49,9 +49,11 @@ export function kept(saved: Remembered, start: Remembered, keep: KeepParts, vers
     const spec = { ...p.spec };
     const settings = { ...p.settings };
     if (!keep.plot) {
-      for (const k of ["kind", "values", "x", "y", "series", "all", "options", "complex"] as const) delete spec[k];
+      // each plot type's own choices (lbd), Equal axes (axes) and the looks (rcparams) go with the plot
+      for (const k of ["kind", "values", "x", "y", "series", "all", "lbd", "axes", "complex"] as const) delete spec[k];
       Object.assign(spec, i < start.panels.length ? base.spec : { values: p.spec.values });
       delete settings.select; // other traces once the plot is another
+      delete settings.rcparams;
     }
     if (!keep.sliders || !keep.plot) {
       if (i < start.panels.length && base.spec.index) spec.index = base.spec.index;

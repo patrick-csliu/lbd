@@ -54,17 +54,17 @@ class Interaction:
         raise NotImplementedError
 
     def equal(self) -> bool:
-        """Equal axes asked for (Explore's look `equal`, 16.32) and both scales linear."""
+        """Equal axes asked for (the view's `axes.aspect` "equal", 16.32; plan 28a D8) and both
+        scales linear."""
         ax = self.s.ax
-        return bool(getattr(self.s, "looks_on", {}).get("equal")) and ax.get_xscale() == ax.get_yscale() == "linear"
+        return (self.s.spec.get("axes") or {}).get("aspect") == "equal" and ax.get_xscale() == ax.get_yscale() == "linear"
 
     def frame(self, xlim: Tuple[float, float], ylim: Tuple[float, float]) -> None:
-        """Show this view on the axes. Equal axes: one stored unit is as long both ways, by
+        """Show this view on the axes. Equal axes: one unit of the file's numbers is as long both ways, by
         widening the view asked for around its middle, so that all of it is seen (the widening is
         never sent back: the page keeps the view it asked for, 16.49)."""
         if self.equal():
-            xlim, ylim = equal_view(xlim, ylim, self.s.ax.get_window_extent(),
-                                    getattr(self.s.model, "xf", 1.0), getattr(self.s.model, "yf", 1.0))
+            xlim, ylim = equal_view(xlim, ylim, self.s.ax.get_window_extent())
         self.s.ax.set_xlim(*xlim)
         self.s.ax.set_ylim(*ylim)
         self.s._plain_tick_numbers()
@@ -138,14 +138,13 @@ class Interaction:
         return {"equal": True} if self.equal() else {}
 
 
-def equal_view(xlim: Tuple[float, float], ylim: Tuple[float, float], box: Any, xf: float = 1.0,
-               yf: float = 1.0) -> Tuple[Tuple[float, float], Tuple[float, float]]:
-    """The view (plot units) widened so that one stored unit has as many pixels both ways, all of
-    the asked view inside it; `box`: the axes in pixels; `xf`, `yf`: plot units per stored unit
-    (a prefix shown on an axis doesn't change the shape)."""
-    per = max((xlim[1] - xlim[0]) / xf / box.width, (ylim[1] - ylim[0]) / yf / box.height)  # stored units per pixel
+def equal_view(xlim: Tuple[float, float], ylim: Tuple[float, float], box: Any) -> Tuple[Tuple[float, float], Tuple[float, float]]:
+    """The view widened so that one unit of the file's numbers has as many pixels both ways, all
+    of the asked view inside it; `box`: the axes in pixels. (A unit prefix the tick labels show
+    doesn't change the shape: the numbers drawn are the file's, D1.)"""
+    per = max((xlim[1] - xlim[0]) / box.width, (ylim[1] - ylim[0]) / box.height)  # stored units per pixel
     mid_x, mid_y = sum(xlim) / 2, sum(ylim) / 2
-    half_x, half_y = per * xf * box.width / 2, per * yf * box.height / 2
+    half_x, half_y = per * box.width / 2, per * box.height / 2
     return (mid_x - half_x, mid_x + half_x), (mid_y - half_y, mid_y + half_y)
 
 

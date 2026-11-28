@@ -8,6 +8,9 @@ from lbd_viewer import explore
 from mock_large import accuracy
 from test_explore import open_view, render
 
+# Show points: a panel's own look, matplotlib's lines.marker in its view settings (plan 28a §6)
+POINTS = {"rcparams": {"lines.marker": "."}}
+
 
 @pytest.fixture(scope="module")
 def engine_data():
@@ -23,7 +26,7 @@ def engine_test_1(engine_data, data_dir):
 
 def drawn_dots(client, sid, **view):
     """The dots of the one curve as drawn (data units), the picture's meta and the session."""
-    meta, _ = render(client, sid, **view)
+    meta, _ = render(client, sid, settings=POINTS, **view)
     sess = client.app.state.lbd.explore.get(sid)
     [artist] = sess.dot_artists
     assert artist.get_visible()
@@ -33,8 +36,8 @@ def drawn_dots(client, sid, **view):
 
 
 def test_every_dot_is_a_stored_point_one_per_occupied_pixel(client, engine_test_1):
-    o = open_view(client, engine_test_1, spec={"kind": "curve", "options": {"points": True}})
-    assert o["spec"]["options"] == {"points": True}
+    o = open_view(client, engine_test_1, spec={"kind": "curve"})
+    assert o["looks"]["lines.marker"] == "None"                        # what the panel's own Show points goes over
     d = lbd.load(engine_test_1)
     x, y = d.axes["x"].data, d.values["signal"].data
     for view in ({}, {"xlim": [0.2995, 0.3005]}):                   # all million points; about a thousand
@@ -57,7 +60,7 @@ def test_every_dot_is_a_stored_point_one_per_occupied_pixel(client, engine_test_
 
 
 def test_the_spike_and_dip_of_engine_test_1_have_dots(client, engine_test_1):
-    o = open_view(client, engine_test_1, spec={"kind": "curve", "options": {"points": True}})
+    o = open_view(client, engine_test_1, spec={"kind": "curve"})
     xd, yd, meta, _ = drawn_dots(client, o["session"])
     d = lbd.load(engine_test_1)
     x = d.axes["x"].data
@@ -66,7 +69,7 @@ def test_the_spike_and_dip_of_engine_test_1_have_dots(client, engine_test_1):
 
 
 def test_dots_shrink_to_the_line_where_the_curve_is_dense(client, engine_test_1):
-    o = open_view(client, engine_test_1, spec={"kind": "curve", "options": {"points": True}})
+    o = open_view(client, engine_test_1, spec={"kind": "curve"})
     _, _, _, sess = drawn_dots(client, o["session"])                  # a million points in 600 columns
     dense = sess.dot_artists[0].get_markersize()
     _, _, _, sess = drawn_dots(client, o["session"], xlim=[0.3, 0.3001])   # 100 points
@@ -80,7 +83,7 @@ def test_settings_choose_the_size_of_points_and_dense_curves_still_shrink(client
     """Settings → Explore → Size of points (plan 19, 3c): 3 or 4 screen pixels a side (a new
     picture uses the setting at once); a dense curve's dots still shrink to the line."""
     client.put("/api/settings", json={"explore": {"point_size": choice}}).raise_for_status()
-    o = open_view(client, engine_test_1, spec={"kind": "curve", "options": {"points": True}})
+    o = open_view(client, engine_test_1, spec={"kind": "curve"})
     _, _, _, sess = drawn_dots(client, o["session"], xlim=[0.3, 0.3001])   # 100 points
     assert sess.dot_artists[0].get_markersize() == pytest.approx(side * 72 / 96)
     _, _, _, sess = drawn_dots(client, o["session"])                  # a million points
@@ -89,8 +92,8 @@ def test_settings_choose_the_size_of_points_and_dense_curves_still_shrink(client
 
 def test_too_many_points_in_view_leave_the_dots_out_with_a_note(client, engine_test_1, monkeypatch):
     monkeypatch.setattr(explore, "DOTS_LIMIT", 100_000)
-    o = open_view(client, engine_test_1, spec={"kind": "curve", "options": {"points": True}})
-    meta, _ = render(client, o["session"])
+    o = open_view(client, engine_test_1, spec={"kind": "curve"})
+    meta, _ = render(client, o["session"], settings=POINTS)
     sess = client.app.state.lbd.explore.get(o["session"])
     assert "points not shown: 1.0 million stored points in view, more than 0.1 million; zoom in" in meta["note"]
     assert not sess.dot_artists[0].get_visible()
@@ -106,9 +109,8 @@ def test_many_curves_get_their_dots_painted_into_their_picture(client, data_dir)
     d.save(data_dir / "many.lbd")
     painted = []
     for points in (False, True):
-        o = open_view(client, data_dir / "many.lbd", spec={"kind": "curve", "x": "t", "series": "k",
-                                                           "options": {"points": points}})
-        render(client, o["session"])
+        o = open_view(client, data_dir / "many.lbd", spec={"kind": "curve", "x": "t", "series": "k"})
+        render(client, o["session"], settings={"rcparams": {"lines.marker": "." if points else "None"}})
         sess = client.app.state.lbd.explore.get(o["session"])
         assert sess.line_image.get_visible() and not any(a.get_visible() for a in sess.lines + sess.dot_artists)
         painted.append(np.count_nonzero(np.asarray(sess.line_image.get_array())[..., 3]))

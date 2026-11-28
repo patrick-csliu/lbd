@@ -25,7 +25,6 @@ import copy
 import dataclasses
 import functools
 import json
-import math
 import re
 import secrets
 import threading
@@ -46,10 +45,11 @@ from lbd.plot import scatter as scatter_mod
 from lbd.plot import ticks as lbd_ticks
 from lbd.plot.reduce import (STATS, CurvePyramid, MapPyramid, ReduceError, cell_edges, curve_minmax, grown, in_view,
                               occupied_points, thin_in_order)
-from lbd.plot.style import Style
-from lbd.plot.units import PREFIXES, prefix_scale
+from lbd.plot.style import Style, from_dict
+from lbd.plot.units import prefix_scale
 
 from . import crange as crange_mod, equations, kinds, memory, summaries
+from .config import LOOKS_DEFAULTS
 from . import operations as ops_mod
 
 KINDS = tuple(k for k in rnd.kinds.KINDS if k in kinds.interactions())
@@ -59,36 +59,19 @@ KINDS = tuple(k for k in rnd.kinds.KINDS if k in kinds.interactions())
 # the page (/api/state "explore_first_view").
 FIRST_VIEW_KEYS = ("values", "kind", "complex", "x", "y", "series", "index", "all", "color", "axes.xscale",
                    "axes.yscale")
-# Explore's own plot state (the page's) keeps its keys: `x_scale`, `y_scale`, `right_scale` and
-# `options` (each plot type's own choices, and Explore's looks). lbd.plot reads views (plan 28a):
-# `as_view` turns the state into one. Explore's looks (Display: Show points, Grid, Equal axes) are
-# Explore's own and are drawn here (`_looks_on_axes`).
-EXPLORE_LOOKS = ("points", "grid", "equal")
-_STATE_SCALES = {"x_scale": ("axes", "xscale"), "y_scale": ("axes", "yscale"), "right_scale": ("right_axes", "yscale")}
-
-
-def _own_keys(kind: str) -> Tuple[str, ...]:
-    """The own choices of plot type `kind` (the view's lbd.<kind>), from the plot types' rules."""
-    from lbd.plot import bars, bars3d, groupmap, matrix
-
-    rules = {"bars": bars.OPTIONS, "bars3d": bars3d.OPTIONS, "matrix": matrix.OPTIONS, "heatmap": groupmap.OPTIONS,
-             "histogram": ("bins", "hist_style", "hist_y"), "scatter": ("sides",)}
-    return tuple(rules.get(kind, ()))
-
-
-def as_view(state: Dict[str, Any], kind: Optional[str]) -> Dict[str, Any]:
-    """Explore's plot state as a view of lbd.plot: the scales on the view's paths, the options
-    plot type `kind` knows in `lbd.<kind>` (the others wait for their type: a panel keeps them),
-    Explore's looks left out."""
-    view = {k: v for k, v in state.items() if k not in _STATE_SCALES and k != "options"}
-    for key, (group, prop) in _STATE_SCALES.items():
-        if state.get(key) not in (None, ""):
-            view[group] = {**(view.get(group) or {}), prop: state[key]}
-    options = state.get("options") or {}
-    own = {k: v for k, v in options.items() if kind and k in _own_keys(kind)}
-    if own:
-        view["lbd"] = {**(view.get("lbd") or {}), kind: {**rnd.own_choices(view, kind), **own}}
-    return view
+# A panel's plot is a view of lbd.plot (plan 28a §4): the data choices, each plot type's own choices
+# in `lbd.<kind>` (a panel keeps every type's, each type reads its own), Equal axes as
+# `axes.aspect` "equal" with `axes.adjustable` "datalim". The log scales and colours are Explore's
+# view settings (`apply`). Explore's looks (Display: Grid, Show points) are matplotlib settings
+# over Explore's style (plan 28a §6): `LOOKS` names each look's rcParam. A panel's own are its view
+# settings' `rcparams`; under them, the looks Settings → Explore starts each plot type with
+# (config.LOOKS_DEFAULTS: on there is on; off is the style's), then Explore's built-in style.
+LOOKS = {"grid": "axes.grid", "points": "lines.marker"}
+POINT = "."                                     # lines.marker for Show points: a small dot, as on the Figure page
+NO_MARKER = ("None", "none", "", " ")           # lines.marker values that draw no marker
+# The keys of a view remembered by an LBD before plan 28a (Explore's own state then): such a view
+# starts afresh (`older_view`).
+OLDER_KEYS = ("options", "x_scale", "y_scale", "right_scale", "limits")
 
 
 def explore_style() -> Style:
@@ -288,7 +271,10 @@ class ExploreSession:
             raise ExploreError(f"the plot area is too small ({width}×{height} px); make the window larger")
         self.lock = threading.RLock()
         self.id = secrets.token_urlsafe(9)
-        self.path, self.version, self.style = path, version, style
+        self.path, self.version, self.base_style = path, version, style
+        self.style = style                            # with the looks over it (_set_looks)
+        self.own_looks: Dict[str, Any] = {}           # the panel's own looks (its view settings' rcparams)
+        self._styles: Dict[str, Style] = {}
         self.saved_view = saved_view
         # Explore takes only these of the file's saved view (FIRST_VIEW_KEYS: the data choices):
         # never its title, labels, annotations or looks (F-615). None: all of it (previews)
@@ -327,10 +313,12 @@ class ExploreSession:
         spec = _checked_index(self.header, spec)
         self.asked = dict(spec)                      # as asked (a resolved spec leaves out e.g. series "none")
         held = self._summaries()                      # let go once the new plot is set up (20.19)
+        older = [k for k in OLDER_KEYS if k in spec]
+        if older:
+            raise ExploreError(f"this plot's settings were made by an older LBD (they hold {', '.join(older)}), "
+                               "which this LBD doesn't read: close the panel and add it again")
         with warnings.catch_warnings():               # the same checks run again on the loaded data
             warnings.simplefilter("ignore", rnd.RenderWarning)
-            kind = rnd.resolve_spec(self.header, as_view(spec, None), warn_unused=False)["kind"]
-            spec = as_view(spec, kind)
             resolved = rnd.resolve_spec(self.header, spec, warn_unused=False)
         needed = rnd.needed_values(self.header, resolved)
         loaded = [n for n, v in self.flat_data.values.items() if v.data is not None]
@@ -341,8 +329,8 @@ class ExploreSession:
         self.data = rnd.for_kind(self.flat_data, new["kind"])
         if new["kind"] not in KINDS:
             raise ExploreError(f"Explore can't show {rnd.kinds.KINDS[new['kind']].title} plots yet; use the Figure page")
-        self.looks_on = self._start_looks(new["kind"])
-        self.spec, self.base_kind = {**new, **self._state_keys(new)}, new["kind"]
+        self.spec, self.base_kind = new, new["kind"]
+        self._set_looks()
         # A map with more cells (curves with more points) than the memory available holds is shown
         # from its summary, made once (and kept on disk) by reading the file part by part
         # (summaries.py, plan 6d).
@@ -510,7 +498,7 @@ class ExploreSession:
         sub.axes = {**self.data.axes, axis: dataclasses.replace(self.data.axes[axis], data=rows)}
         sub.values = {name: (dataclasses.replace(v, data=new[name], shape=(len(rows), *tuple(v.shape)[1:]))
                              if name in new else v) for name, v in self.data.values.items()}
-        same = ("xf", "yf", "x_label", "y_label", "x_ticks", "y_ticks")
+        same = ("prefix", "x_label", "y_label", "x_ticks", "y_ticks")
         try:
             with warnings.catch_warnings(), rnd.RENDER_LOCK, matplotlib.rc_context(self.style.to_rcparams()):
                 warnings.simplefilter("ignore", rnd.RenderWarning)     # said when the plot was made
@@ -529,7 +517,7 @@ class ExploreSession:
                         or getattr(self, "style_fixed", False) or self.zspan is not None or not isinstance(m, rnd.MapModel):
                     return False
                 nm = rnd.prepare_map(sub, self.spec, self.style, zspan=self.zspan)
-                if (not isinstance(nm, rnd.MapModel) or nm.zf != m.zf or nm.z_label != m.z_label or nm.z_ticks is not None
+                if (not isinstance(nm, rnd.MapModel) or nm.z_label != m.z_label or nm.z_ticks is not None
                         or m.z_ticks is not None or any(getattr(nm, k) is not None for k in ("x_ticks", "y_ticks"))
                         or any(getattr(nm, k) != getattr(m, k) for k in same if k not in ("x_ticks", "y_ticks"))
                         or not np.array_equal(nm.x, m.x)):
@@ -637,44 +625,51 @@ class ExploreSession:
         self._notes.append(f"This computer has little free memory ({available / memory.GB:.1f} GB free): {what} "
                            f"shown from a summary. Close other programs and open the file again to see every {each}.")
 
-    def _start_looks(self, kind: str) -> Dict[str, Any]:
-        """Explore's looks of this plot ({points, grid, equal}: true, false, or absent: the plot's):
-        the ones chosen here (a tick in Display), and those the settings start this plot type
-        with (18.2): one that is on there and not chosen in this plot is on. One that is off there
-        is left to the plot (Grid: the style; Show points: off)."""
-        chosen = {k: v for k, v in (self.asked.get("options") or {}).items() if k in EXPLORE_LOOKS and v is not None}
-        if self.looks is None:
-            return chosen
-        on = [k for k, v in (self.looks().get(kind) or {}).items() if v]
-        return {**{k: True for k in on if k not in chosen}, **chosen}
-
-    def _state_keys(self, resolved: Dict[str, Any]) -> Dict[str, Any]:
-        """The resolved plot in the keys of Explore's state as well (`x_scale`, `y_scale`,
-        `right_scale`, `options` with the looks), which the page reads; the drawing reads the view's."""
+    def looks_below(self) -> Dict[str, Any]:
+        """The looks this plot type starts with, by rcParam (the values a panel's own go over):
+        those Settings → Explore turns on for it (18.2), else Explore's style's. Only the looks
+        the type offers (config.LOOKS_DEFAULTS)."""
+        offered = LOOKS_DEFAULTS.get(self.base_kind, {})
+        on = (self.looks().get(self.base_kind) or {}) if self.looks is not None else {}
         out: Dict[str, Any] = {}
-        for key, (group, prop) in _STATE_SCALES.items():
-            scale = (resolved.get(group) or {}).get(prop)
-            if scale:
-                out[key] = scale
-            elif key != "right_scale":
-                out[key] = "linear"
-        options = {**(self.asked.get("options") or {}), **rnd.own_choices(resolved, resolved["kind"]), **self.looks_on}
-        if options:
-            out["options"] = options
+        if "grid" in offered:
+            out[LOOKS["grid"]] = True if on.get("grid") else bool(self.base_style.rc(LOOKS["grid"]))
+        if "points" in offered:
+            out[LOOKS["points"]] = POINT if on.get("points") else self.base_style.rc(LOOKS["points"])
         return out
 
-    def _looks_on_axes(self) -> None:
-        """Grid and Equal axes (16.32), Explore's looks: Grid (true or false) over the style's grid;
-        Equal axes gives one stored unit the same length on both axes, on linear axes only (its
-        frame: kinds.Interaction.frame)."""
-        ax, looks = self.ax, getattr(self, "looks_on", {})
-        if looks.get("grid") is not None:
-            if looks["grid"]:
-                ax.grid(True, which=matplotlib.rcParams["axes.grid.which"])
-            else:
-                ax.grid(False, which="both")
-        if looks.get("equal") and ax.get_xscale() == ax.get_yscale() == "linear":
-            ax.set_aspect(1.0, adjustable="datalim")
+    def _set_looks(self) -> None:
+        """The looks as drawn now: the panel's own over `looks_below`, for the looks this plot type
+        offers (a panel keeps its own of the others for them). Grid is matplotlib's `axes.grid` in
+        the style the figure is drawn with; Show points (`lines.marker`) Explore draws itself, one
+        dot per pixel that holds stored points (`_dots`): its lines are reduced to pixel columns."""
+        below = self.looks_below()
+        self.looks_now = {**below, **{k: v for k, v in self.own_looks.items() if k in below}}
+        grid = self.looks_now.get(LOOKS["grid"], self.base_style.rc(LOOKS["grid"]))
+        key = json.dumps(grid)
+        if key not in self._styles:
+            self._styles[key] = (self.base_style if grid == self.base_style.rc(LOOKS["grid"]) else
+                                 from_dict({"rcparams": {LOOKS["grid"]: grid}}, base=self.base_style.model_dump(mode="json")))
+        self.style = self._styles[key]
+        self.points = self.looks_now.get(LOOKS["points"], "None") not in NO_MARKER
+
+    @staticmethod
+    def checked_looks(looks: Any) -> Dict[str, Any]:
+        """A panel's own looks (its view settings' `rcparams`), checked: {rcParam: value} of
+        Explore's looks only."""
+        if looks is None:
+            return {}
+        if not isinstance(looks, dict):
+            raise ExploreError("a panel's looks are given as {rcParam: value}, e.g. {\"axes.grid\": true}")
+        for key, value in looks.items():
+            if key not in LOOKS.values():
+                raise ExploreError(f"'{key}' isn't one of Explore's looks: they are {', '.join(LOOKS.values())} "
+                                   "(Grid, Show points)")
+            if key == LOOKS["grid"] and not isinstance(value, bool):
+                raise ExploreError(f"{key} is true or false, not {value!r}")
+            if key == LOOKS["points"] and not isinstance(value, str):
+                raise ExploreError(f"{key} is a marker, \"{POINT}\" or \"None\", not {value!r}")
+        return dict(looks)
 
     @_locked
     def take_notes(self) -> List[str]:
@@ -867,10 +862,11 @@ class ExploreSession:
 
     def _units_apart(self, m: "rnd.CurveModel") -> "rnd.CurveModel":
         """Values of two units in one plot (plan 4): the second unit's curves get a right-hand
-        axis. They are drawn scaled onto the left axis (so zooming, picking and cursors work on
-        one axis) and the right axis shows their own numbers. The model returned carries
-        `units_apart`: per line (scale, offset) with drawn = stored × scale + offset, the right
-        axis' lines, label and mapping; None when the plot has one unit. A third unit can't be
+        axis. They are drawn moved onto the left axis (so zooming, picking and cursors work on
+        one axis) and the right axis shows their own numbers, with their own unit prefix (D1). The
+        model returned carries `units_apart`: per line (scale, offset) with drawn = stored × scale +
+        offset (the left unit's lines: as stored), the right axis' lines, label, prefix and mapping;
+        None when the plot has one unit. A third unit can't be
         shown (an ExploreError says to use another panel). Operations and equations give one
         quantity (no unit), so they show one axis."""
         log = getattr(self, "units_log", False)
@@ -890,17 +886,17 @@ class ExploreSession:
         if len(distinct) > 2:
             raise ExploreError(f"these values have three units ({', '.join(u or 'no unit' for u in distinct)}); a panel "
                                "shows two (left and right axis): show the third value in another panel")
-        stored = [np.asarray(y, dtype=float) / m.yf for y, _ in m.lines]
+        stored = [np.asarray(y, dtype=float) for y, _ in m.lines]
         groups = [[k for k, u in enumerate(units) if u == g] for g in distinct]
-        scaled, names = [], []
+        prefixes, names = [], []
         for g, unit in zip(groups, distinct):
             allv = np.concatenate([stored[k] for k in g])
             f, shown_unit = prefix_scale(allv[np.isfinite(allv)], unit, "auto", warn=False)
-            scaled.append((f, shown_unit))
+            prefixes.append((f, shown_unit))
             names.append(", ".join(m.lines[k][1] for k in g))
-        (f1, u1), (f2, u2) = scaled
-        left = np.concatenate([stored[k] * f1 for k in groups[0]])
-        right = np.concatenate([stored[k] * f2 for k in groups[1]])
+        (f1, u1), (f2, u2) = prefixes
+        left = np.concatenate([stored[k] for k in groups[0]])
+        right = np.concatenate([stored[k] for k in groups[1]])
         left, right = left[np.isfinite(left)], right[np.isfinite(right)]
         a, b = 1.0, 0.0
         if left.size and right.size:
@@ -910,12 +906,18 @@ class ExploreSession:
                 span_l, span_r = np.ptp(left) or 1.0, np.ptp(right) or 1.0
                 a = float(span_l / span_r)
                 b = float(left.min() - a * right.min())
-        per_line = [(f1, 0.0) if k in groups[0] else (f2 * a, b) for k in range(len(m.lines))]
+        per_line = [(1.0, 0.0) if k in groups[0] else (a, b) for k in range(len(m.lines))]
         lines = [(stored[k] * sc + off, label) for k, ((_, label), (sc, off)) in enumerate(zip(m.lines, per_line))]
-        out = dataclasses.replace(m, lines=lines, yf=f1, ylim=None,
-                                  y_label=f"{names[0]} ({u1})" if u1 else names[0])
-        out.units_apart = {"per_line": per_line, "right": groups[1], "a": a, "b": b, "f2": f2,
-                           "label": f"{names[1]} ({u2})" if u2 else names[1], "log": log, "base": m}
+
+        def label(name: str, unit: str) -> str:
+            return f"{name} ({unit})" if unit else name
+
+        out = dataclasses.replace(m, lines=lines, ylim=None, y_label=label(names[0], u1),
+                                  prefix={**m.prefix, "y": f1}, units={**m.units, "y": u1},
+                                  plain={**m.plain, "y": label(names[0], distinct[0])})
+        # the right axis shows the second unit's own numbers, with their own prefix (D1)
+        out.units_apart = {"per_line": per_line, "right": groups[1], "a": a, "b": b, "log": log, "base": m,
+                           "label": label(names[1], u2), "prefix": (f2, u2, label(names[1], distinct[1]))}
         return out
 
     def _plotted_unit(self, name: str) -> str:
@@ -943,13 +945,14 @@ class ExploreSession:
         # One vertical axis: the traces are named in the list and when clicked, so the figure's
         # colour bar for many series (a second axis) is left out here.
         m.series_bar = None
-        self.lines = rnd.draw_curves(self.fig, self.ax, m, self.data, self.spec, self.style,
-                                     data=[(x[:0], y[:0]) for x, (y, _) in zip(m.xs, m.lines)])
-        self._looks_on_axes()
-        # Show points: the lines here are reduced to pixel columns, so their dots come from the
-        # stored points instead (_dots): painted into the picture of many curves, or drawn as
-        # square markers (dot_artists) on few curves. The legend keeps its dot.
-        self.points = bool(self.looks_on.get("points"))
+        # Show points: the lines are drawn with its marker (lines.marker), so the legend shows it;
+        # the lines here are reduced to pixel columns, so their dots come from the stored points
+        # instead (_dots): painted into the picture of many curves, or drawn as square markers
+        # (dot_artists) on few curves.
+        marker = {LOOKS["points"]: self.looks_now[LOOKS["points"]]} if self.points else {}
+        with matplotlib.rc_context(marker):
+            self.lines = rnd.draw_curves(self.fig, self.ax, m, self.data, self.spec, self.style,
+                                         data=[(x[:0], y[:0]) for x, (y, _) in zip(m.xs, m.lines)])
         self.dots_note = ""
         self.dot_artists = []
         if self.points:
@@ -967,6 +970,7 @@ class ExploreSession:
         if apart:
             a, b = apart["a"], apart["b"]
             right = self.ax.secondary_yaxis("right", functions=(lambda d: (d - b) / a, lambda r: r * a + b))
+            lbd_ticks.mark_prefix(right.yaxis, *apart["prefix"])      # put on with the others (render)
             colour = self.lines[apart["right"][0]].get_color()
             right.set_ylabel(apart["label"], color=colour)
             right.tick_params(colors=colour)
@@ -1043,8 +1047,10 @@ class ExploreSession:
         `clim` [from, to]: the colour range (None: from the data). `crange` "all" (a map with a
         slider): that range from every slider position (crange.py), "slice" (or missing): from
         the slice shown. `side_bins` (a scatter plot): its side histograms' bins, a number from
-        2 to 100 on both sides, or "auto"/missing. Missing settings keep the plot's own (its style
-        and saved figure settings)."""
+        2 to 100 on both sides, or "auto"/missing. `rcparams`: the panel's own looks, by
+        matplotlib's name ({"axes.grid": true, "lines.marker": "."}: Grid, Show points; LOOKS).
+        Missing settings keep the plot's own (Explore's style and the looks Settings → Explore
+        starts the plot type with)."""
         settings = dict(settings or {})
         try:
             # operations this plot type doesn't offer (a saved view made on another) are left out (16.50)
@@ -1068,6 +1074,12 @@ class ExploreSession:
         cmap = settings.get("cmap")
         if cmap is not None and cmap not in matplotlib.colormaps:
             raise ExploreError(f"unknown colour map {cmap!r}; for example {', '.join(CMAPS)}")
+        own_looks = self.checked_looks(settings.get("rcparams"))
+        if own_looks != self.own_looks:                  # Grid, Show points: the figure set up again with them
+            self.own_looks = own_looks
+            self._set_looks()
+            self._build()
+            self.settings = {}                           # a new figure: every setting again
         clim = settings.get("clim") or [None, None]
         if (not isinstance(clim, (list, tuple)) or len(clim) != 2
                 or any(v is not None and not isinstance(v, (int, float)) for v in clim)):
@@ -1346,21 +1358,19 @@ class ExploreSession:
 
     @_locked
     def calculate(self, what: str, index: int, xlim: Sequence[float], trace: Optional[int]) -> Dict[str, Any]:
-        """Delay or rotation for operation `index` from the data in x range `xlim` (plot units) of
+        """Delay or rotation for operation `index` from the data in x range `xlim` (the file's numbers) of
         cursor 1's trace (or all shown traces); see operations.calculate."""
         ops = self.ops_list
         if not 0 <= index < len(ops) or ops[index]["op"] != what:
             raise ExploreError(f"operation {index + 1} is not a {what}")
         if self.base_kind == "scatter":                  # the points shown (16.8)
             return self.view.calculate(what, index)
-        m = self.raw_model
-        xf = m.xf
         traces = None
         if trace is not None and self.base_kind == "curve":
             traces = [int(trace) % self._per_value()]
         try:
             out = ops_mod.calculate(self.data, self.spec, self.base_kind, ops, index, what,
-                                    [v / xf for v in xlim], traces)
+                                    list(xlim), traces)
         except ops_mod.BadOps as e:
             raise ExploreError(str(e)) from None
         return out
@@ -1456,7 +1466,7 @@ class ExploreSession:
             lo = clim[0] if clim[0] is not None else (float(z.min()) if z.size else 1.0)
             hi = clim[1] if clim[1] is not None else (float(z.max()) if z.size else 10.0)
             if whole is not None:
-                wlo, whi = crange_mod.norm_limits(whole, float(self.model.zf or 1.0), log)
+                wlo, whi = crange_mod.norm_limits(whole, log)
                 if wlo is not None:
                     lo = clim[0] if clim[0] is not None else wlo
                     hi = clim[1] if clim[1] is not None else whi
@@ -1580,9 +1590,10 @@ class ExploreSession:
         axes keep their math text (10 to a power), whose few labels repeat."""
         from matplotlib.ticker import ScalarFormatter
 
-        for ax in self.fig.axes:
+        for ax in [*self.fig.axes, *(c for a in self.fig.axes for c in a.child_axes)]:
             for axis in (ax.xaxis, ax.yaxis):
                 f = axis.get_major_formatter()
+                f = getattr(f, "plain", f)            # LBD's log labels: plain numbers over less than a decade
                 if isinstance(f, ScalarFormatter) and f.get_useMathText():
                     f.set_useMathText(False)
 
@@ -1819,6 +1830,7 @@ class ExploreSession:
             # matplotlib's own back
             lbd_ticks.use_lbd_ticks(self.fig.axes)
             lbd_ticks.use_prefixes(self.fig.axes)     # the unit prefix on the tick labels (28a D1), after them
+            self._plain_tick_numbers()                # (the formatters they put on, too)
             self.fig.canvas.draw()                    # (the layout never changes here: 16.37)
             rgba = np.asarray(self.fig.canvas.buffer_rgba())
             t3 = time.perf_counter()
@@ -1839,11 +1851,7 @@ class ExploreSession:
             "xscale": self.ax.get_xscale(), "yscale": self.ax.get_yscale(),
             "full": [list(self._drawable(self.full[0], "x")), list(self._drawable(self.full[1], "y"))],
             "note": note, "reduced": reduced, "stat": stat, "draft": draft, "ops": self.ops_info(),
-            "hidden": hidden, "empty": empty, "sync": self.sync_keys(),
-            # plot units per stored unit (the axes' unit prefixes) and what each axis shows without its
-            # prefix: when only the prefix changed (5 V → 5000 mV), a view kept with Follow the data
-            # off is converted with the factors (20.14); worked out from the factor, not from text
-            "factors": self.factors(), "quantities": self.quantities(),
+            "hidden": hidden, "empty": empty, "sync": self.sync_keys(), "shown": self.shown_units(),
             "crange": self.crange_state(), "clim_shown": self.clim_shown(), "strips": self.view.strips, **self.view.meta(),
             "ms": {"wait": round((t1 - t0) * 1000, 1), "reduce": round((t2 - t1) * 1000, 1),
                    "draw": round((t3 - t2) * 1000, 1), "encode": round((t4 - t3) * 1000, 1)},
@@ -1881,33 +1889,31 @@ class ExploreSession:
                            f"±{MAX_LIMIT:g}): show them scaled by an equation in Processing, for example "
                            f"{name} = {name} / 1e10")
 
-    @_locked
-    def factors(self) -> Dict[str, float]:
-        """Plot units per stored unit of each axis (its unit prefix): 1e-9 for GHz of Hz."""
-        return {"x": float(getattr(self.model, "xf", 1.0) or 1.0), "y": float(getattr(self.model, "yf", 1.0) or 1.0)}
-
-    def quantities(self) -> Dict[str, str]:
-        """What each axis shows, without the unit prefix LBD chose for it: the sync key with the
-        prefix taken off the unit (`Frequency (GHz)` → `Frequency (Hz)`). Two pictures whose
-        quantities are equal differ at most by the prefix, so their limits convert exactly
-        (20.14). The prefix comes from the factor, never guessed from the text."""
-        keys, factors = self.sync_keys(), self.factors()
-        return {axis: _without_prefix(keys.get(axis, ""), factors[axis], unit_only=(axis == "y" and self.kind != "heatmap"))
-                for axis in ("x", "y")}
+    def shown_units(self) -> Dict[str, Dict[str, Any]]:
+        """Per axis (x, y; a map's colour too): the unit its tick labels show and `factor`, the
+        numbers shown per file number (1e-9: GHz of Hz; plan 28a, D1). The picture's limits are
+        the file's numbers; the page's typed limits and colour range show them × factor, as the
+        axes do. An axis without a prefix: factor 1."""
+        prefix, units = (getattr(self.model, k, None) or {} for k in ("prefix", "units"))
+        names = ("x", "y", "color") if self.kind == "heatmap" else ("x", "y")
+        return {a: {"factor": float(prefix.get(a, 1.0)), "unit": units.get(a, "")} for a in names}
 
     def sync_keys(self) -> Dict[str, str]:
-        """What panels must share to follow each other's zoom (plan 4): the horizontal axis as
-        drawn (its label, unit prefix included: an equation or an FFT changes it), and the
-        vertical axis (maps: its label; curves: its unit, prefix included)."""
+        """What panels must share to follow each other's zoom (plan 4): the horizontal axis (its
+        label: an equation or an FFT changes it), and the vertical axis (maps: its label; curves:
+        its unit), each with the stored unit: the numbers drawn are the file's, so two panels whose
+        prefixes differ show the same numbers (plan 28a, D1)."""
         if not self.view.syncs:
             return {}
-        ylabel = full_text(self.ax.yaxis.label)
+        plain = getattr(self.model, "plain", None) or {}
+        xlabel = plain.get("x") or full_text(self.ax.xaxis.label)
+        ylabel = plain.get("y") or full_text(self.ax.yaxis.label)
         if self.kind == "heatmap":
             y = ylabel
         else:
             m = re.search(r"\(([^()]*)\)\s*$", ylabel)
             y = m.group(1) if m else ""
-        return {"x": full_text(self.ax.xaxis.label), "y": y}
+        return {"x": xlabel, "y": y}
 
     # -- picking
 
@@ -1937,7 +1943,7 @@ class ExploreSession:
         value = m.z[j, i]
         return {"kind": "cell", "index": {self.spec["x"]: int(i), self.spec["y"]: int(j)},
                 "x": self._stored(self.spec["x"], i), "y": self._stored(self.spec["y"], j),
-                "value": None if not np.isfinite(value) else float(value / m.zf),
+                "value": None if not np.isfinite(value) else float(value),
                 "value_unit": self.data.values[self.spec["values"][0]].unit,
                 "shown": {"x": float(m.x[i]), "y": float(m.y[j]), "value": None if not np.isfinite(value) else float(value)},
                 "rect": [float(min(pxs)), float(min(pys)), float(abs(pxs[1] - pxs[0])), float(abs(pys[1] - pys[0]))]}
@@ -1998,12 +2004,12 @@ class ExploreSession:
         along = self.spec.get("along", self.spec["x"])
         if self.spec["x"] in self.data.values:        # a value as x: its stored number at this point
             xv = self.data.values[self.spec["x"]]
-            x_stored = {"axis": xv.name, "value": x_shown / m.xf, "unit": xv.unit, "label": xv.label}
+            x_stored = {"axis": xv.name, "value": x_shown, "unit": xv.unit, "label": xv.label}
         else:
             x_stored = self._stored(along, i)
         out = {"kind": "point", "trace": int(k), "label": m.lines[k][1], "value_name": name,
                "index": {along: i}, "x": x_stored,
-               "y": float(y_shown / m.yf), "y_unit": self.data.values[name].unit,
+               "y": y_shown, "y_unit": self.data.values[name].unit,
                "shown": {"x": x_shown, "y": y_shown}, "at": [at_x, at_y]}
         if series:
             j = int(k % per_value)
@@ -2077,22 +2083,14 @@ class Sessions:
         return len(self._by_id)
 
 
-def _without_prefix(key: str, factor: float, unit_only: bool = False) -> str:
-    """`key` (an axis label "Frequency (GHz)", or a unit alone "mV") with the unit prefix that
-    `factor` (plot units per stored unit, e.g. 1e-9) stands for taken off: "Frequency (Hz)", "V".
-    Unchanged when the factor is 1 or the unit doesn't start with that prefix."""
-    if not factor or factor == 1.0:
-        return key
-    exponent = -round(math.log10(factor))
-    prefix = next((p for p, e in PREFIXES.items() if e == exponent and p), None)
-    if prefix is None:
-        return key
-    if unit_only:
-        return key[len(prefix):] if key.startswith(prefix) and len(key) > len(prefix) else key
-    m = re.search(r"\(([^()]*)\)\s*$", key)
-    if not m or not m.group(1).startswith(prefix) or len(m.group(1)) == len(prefix):
-        return key
-    return key[:m.start(1)] + m.group(1)[len(prefix):] + key[m.end(1):]
+def older_view(state: Any) -> bool:
+    """Whether a remembered Explore view was made by an LBD before plan 28a: a panel's plot has
+    keys of Explore's own state then (OLDER_KEYS). This LBD doesn't read it: it starts afresh."""
+    panels = state.get("panels") if isinstance(state, dict) else None
+    if not isinstance(panels, list):                 # an older record of one panel: its spec at the top
+        panels = [state] if isinstance(state, dict) else []
+    return any(isinstance(p, dict) and isinstance(p.get("spec"), dict) and any(k in p["spec"] for k in OLDER_KEYS)
+               for p in panels)
 
 
 def within_axes(state: Dict[str, Any], lengths: Dict[str, int]) -> Tuple[Dict[str, Any], List[str]]:

@@ -109,7 +109,7 @@ def test_empty_points_are_gaps_and_a_map_keeps_sorted_axes(client, data_dir):
     legend = {n["name"]: n["means"] for n in info["names"]}
     assert legend["k"].endswith("an axis: one per row") and legend["f"].endswith("an axis")   # the map's y and x
     sess, info = render({"kind": "heatmap", "values": ["v"], "x": "f", "y": "k"}, {"z": "z * k + f"})
-    assert sess.model.z[1] / sess.model.zf == pytest.approx([4 * 2 + 1, 16 * 2 + 2, -1 * 2 + 3])   # k per row, f per column
+    assert sess.model.z[1] == pytest.approx([4 * 2 + 1, 16 * 2 + 2, -1 * 2 + 3])   # k per row, f per column
     sess, info = render({"kind": "heatmap", "values": ["v"], "x": "f", "y": "k"}, {"x": "sin(x * 3)"})
     assert "must stay one sorted row" in info["equations"]["x"]["error"]
     sess, info = render({"kind": "curve", "values": ["v"], "x": "f", "series": "k"}, {"y": "pwr"})

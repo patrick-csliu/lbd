@@ -262,7 +262,6 @@ class Scatter(Interaction):
             self.image, self.bar = sc.draw_scatter(s.fig, s.ax, s.model, s.data, spec, s.style, image=np.zeros((2, 2, 4)))
         else:
             sc.draw_scatter(s.fig, s.ax, s.model, s.data, spec, s.style)
-        s._looks_on_axes()                               # Explore's Grid
         s.ax.set_aspect("auto")                          # equal axes: `frame` widens the view itself
 
     def lay_out(self) -> None:

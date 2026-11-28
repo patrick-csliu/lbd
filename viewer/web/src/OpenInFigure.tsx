@@ -37,7 +37,7 @@ function remembered(): Record<string, boolean> {
   }
 }
 
-/** The spec the figure starts from: the data, and the chosen extras merged in (limits, options). */
+/** The spec the figure starts from: the data, and the chosen extras merged in, group by group (`axes`, `mappable`, `kwargs`, `lbd`). */
 export function handedSpec(h: Handover, chosen: Record<string, boolean>): Record<string, unknown> {
   const out: Record<string, unknown> = { ...h.spec };
   for (const o of h.optional) {

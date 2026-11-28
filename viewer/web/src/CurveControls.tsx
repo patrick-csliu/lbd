@@ -5,9 +5,10 @@ import { equalOf, equalPatch, scaleOf, setLook } from "./plotOwn";
 /**
  * Curves' look options (Display, 16.47). Curves' Data part (values, axes, one curve per …) lives in
  * DataForm. Each option below is its own small component, so that options can be added one at a
- * time. On the Figure page, Grid and Show points are style settings (matplotlib's `axes.grid` and
- * `lines.marker`, in the file's own style: plan 28a §6), the same ones as the Style section's Grid
- * and Markers; Equal axes is the view's `axes.aspect` with `axes.adjustable`.
+ * time. Grid and Show points are matplotlib's settings `axes.grid` and `lines.marker` (plan 28a
+ * §6), read and written through the page's StyleLook: on the Figure page in the file's own style
+ * (the same ones as the Style section's Grid and Markers), in Explore the panel's own looks.
+ * Equal axes is the view's `axes.aspect` with `axes.adjustable`.
  */
 export function CurveDisplay(props: KindControlsProps) {
   const parts = CURVE_LOOKS.map((Part, i) => <Part key={i} {...props} />);
@@ -20,27 +21,28 @@ const MARKER = ["rcparams", "lines.marker"];
 const POINT = ".";
 
 /** Grid lines at the ticks: as the style says until ticked or unticked here. */
-export function GridTick({ resolved, update, look }: KindControlsProps) {
-  const on = look ? look.at(GRID) === true : ((resolved.options?.grid as boolean | undefined) ?? !!resolved.style_grid);
-  const set = (checked: boolean) => (look ? setLook(look, GRID, checked) : update({ options: { ...(resolved.options ?? {}), grid: checked } }));
+export function GridTick({ look, page }: KindControlsProps) {
+  if (!look) return null;
+  const title = page === "figure" ? "Grid lines at the ticks: the style's axes.grid (their colour and width are the style's too)" : "Grid lines at the ticks (matplotlib's axes.grid). Their colour and width are the style's";
   return (
-    <label className="check" title={look ? "Grid lines at the ticks: the style's axes.grid (their colour and width are the style's too)" : "Grid lines at the ticks. Their colour and width are the style's"}>
-      <input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} />
+    <label className="check" title={title}>
+      <input type="checkbox" checked={look.at(GRID) === true} onChange={(e) => setLook(look, GRID, e.target.checked)} />
       Grid
     </label>
   );
 }
 
 /** One stored unit as long both ways; linear axes only. */
-export function EqualAxes({ resolved, update, settings, page }: KindControlsProps) {
-  const xs = page === "explore" ? settings?.xscale ?? resolved.x_scale : scaleOf(resolved, "x");
-  const ys = page === "explore" ? settings?.yscale ?? resolved.y_scale : scaleOf(resolved, "y");
+export function EqualAxes({ resolved, update, settings }: KindControlsProps) {
+  // the log scales: Explore's are its view settings, the Figure page's the view's
+  const xs = settings?.xscale ?? scaleOf(resolved, "x");
+  const ys = settings?.yscale ?? scaleOf(resolved, "y");
   const log = xs === "log" || ys === "log";
-  const equal = equalOf(resolved, page);
+  const equal = equalOf(resolved);
   return (
     <>
       <label className="check" title={log ? "Only on linear axes: untick Log first" : "The same scale both ways, so that a circle looks like a circle (matplotlib's aspect equal, adjustable datalim)"}>
-        <input type="checkbox" checked={equal.on && !log} disabled={log} onChange={(e) => update(equalPatch(resolved, page, e.target.checked))} />
+        <input type="checkbox" checked={equal.on && !log} disabled={log} onChange={(e) => update(equalPatch(e.target.checked))} />
         Equal axes
       </label>
       {equal.json !== null && <small className="set-in-json">set in JSON: {JSON.stringify(equal.json)}; kept until you tick Equal axes</small>}
@@ -49,13 +51,14 @@ export function EqualAxes({ resolved, update, settings, page }: KindControlsProp
 }
 
 /** Show points (16.39): a small marker on the stored points; off by default. */
-function ShowPoints({ resolved, update, look }: KindControlsProps) {
-  const marker = look?.at(MARKER);
-  const on = look ? typeof marker === "string" && !["", "None", "none", " "].includes(marker) : !!resolved.options?.points;
-  const set = (checked: boolean) => (look ? setLook(look, MARKER, checked ? POINT : "None") : update({ options: { ...(resolved.options ?? {}), points: checked } }));
+function ShowPoints({ look, page }: KindControlsProps) {
+  if (!look) return null;
+  const marker = look.at(MARKER);
+  const on = typeof marker === "string" && !["", "None", "none", " "].includes(marker);
+  const title = page === "figure" ? "A marker on every stored point: the style's lines.marker (Markers in Style)" : "A small dot on every stored point (matplotlib's lines.marker). In Explore, one dot per pixel that holds points: dots in one pixel would cover each other";
   return (
-    <label className="check" title={look ? "A marker on every stored point: the style's lines.marker (Markers in Style)" : "A small dot on every stored point. In Explore, one dot per pixel that holds points: dots in one pixel would cover each other"}>
-      <input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} />
+    <label className="check" title={title}>
+      <input type="checkbox" checked={on} onChange={(e) => setLook(look, MARKER, e.target.checked ? POINT : "None")} />
       Show points
     </label>
   );

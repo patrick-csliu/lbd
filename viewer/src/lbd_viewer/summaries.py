@@ -115,7 +115,7 @@ class Lease:
 
 
 class BigMap:
-    """A map too big to read whole, as drawn (complex mode applied, times `factor`): rows along
+    """A map too big to read whole, as drawn (complex mode applied; the file's numbers): rows along
     y, columns along x. `m[j, i]`, `m[j, :]`, `m[:, i]`, `m[np.ix_(rows, cols)]` read only that
     part of the file; `np.asarray(m)` is refused. `range()`: its lowest and highest number."""
 
@@ -123,18 +123,13 @@ class BigMap:
     dtype = np.dtype(float)
 
     def __init__(self, value: Any, x: str, y: str, index: Dict[str, int], mode: str,
-                 factor: float = 1.0, span: Tuple[float, float] = (np.nan, np.nan)):
+                 span: Tuple[float, float] = (np.nan, np.nan)):
         self.value, self.x, self.y, self.index, self.mode = value, x, y, dict(index), mode
-        self.factor, self._span = float(factor), span
+        self._span = span
         self.shape = (value.shape[value.axes.index(y)], value.shape[value.axes.index(x)])
         self.pyramid_levels: Optional[List[Tuple[Any, Any, Any, Any]]] = None    # set by SummaryCache
         self._file: Optional[h5py.File] = None                                   # the summary, open
         self.lease: Optional[Lease] = None                                       # this view's hold on it
-
-    def __mul__(self, f: float) -> "BigMap":
-        out = BigMap(self.value, self.x, self.y, self.index, self.mode, self.factor * f, self._span)
-        out.pyramid_levels, out._file, out.lease = self.pyramid_levels, self._file, self.lease
-        return out
 
     def close(self) -> None:
         """Let go of the summary (a closed view, another plot): deleted when no view shows it."""
@@ -142,11 +137,8 @@ class BigMap:
         if self.lease is not None:
             self.lease.release()
 
-    __rmul__ = __mul__
-
     def range(self) -> Tuple[float, float]:
-        lo, hi = self._span
-        return lo * self.factor, hi * self.factor
+        return self._span
 
     def __array__(self, dtype: Any = None, copy: Any = None) -> np.ndarray:
         """All of it (operations, chosen rows: 20.9), read under the memory rule: asked first when
@@ -158,12 +150,12 @@ class BigMap:
         return z if dtype is None else z.astype(dtype, copy=False)
 
     def rows(self, r0: int, r1: int) -> np.ndarray:
-        """Rows r0 … r1-1, all columns, as drawn but not scaled (for making the summary)."""
-        return self._read(slice(r0, r1), slice(0, self.shape[1]), scaled=False)
+        """Rows r0 … r1-1, all columns, as drawn (for making the summary)."""
+        return self._read(slice(r0, r1), slice(0, self.shape[1]), building=True)
 
     def cols(self, c0: int, c1: int) -> np.ndarray:
-        """Columns c0 … c1-1, all rows, as drawn but not scaled (a long thin map's summary, 20.8)."""
-        return self._read(slice(0, self.shape[0]), slice(c0, c1), scaled=False)
+        """Columns c0 … c1-1, all rows, as drawn (a long thin map's summary, 20.8)."""
+        return self._read(slice(0, self.shape[0]), slice(c0, c1), building=True)
 
     def __getitem__(self, key: Any) -> Any:
         if not isinstance(key, tuple) or len(key) != 2:
@@ -260,8 +252,9 @@ class BigMap:
         self._span = (float(f.attrs["lo"]), float(f.attrs["hi"]))
         self._file = f
 
-    def _read(self, rows: slice, cols: slice, scaled: bool = True, checked: bool = False) -> np.ndarray:
-        """`checked`: the memory rule was asked already (a whole read, __array__)."""
+    def _read(self, rows: slice, cols: slice, building: bool = False, checked: bool = False) -> np.ndarray:
+        """`building`: read for making the summary (once, not kept in the cache). `checked`: the
+        memory rule was asked already (a whole read, __array__)."""
         if self.mode in ("phase_unwrap", "phase_deg_unwrap"):     # a phase is unwrapped along the whole row
             whole_cols, keep = slice(0, self.shape[1]), cols
         else:
@@ -274,7 +267,7 @@ class BigMap:
         v = self.value
         idx = tuple(rows if a == self.y else whole_cols if a == self.x else self.index.get(a, 0) for a in v.axes)
         data = v.data
-        if not scaled and isinstance(data, memory.Cached):  # strips for the summary: read once, not kept
+        if building and isinstance(data, memory.Cached):    # strips for the summary: read once, not kept
             data = data._data
         raw = np.asarray(data[idx] if hasattr(data, "_source") else np.asarray(data)[idx])
         if v.axes.index(self.x) < v.axes.index(self.y):
@@ -285,30 +278,22 @@ class BigMap:
         z = np.asarray(z, dtype=float)
         if keep is not None:
             z = z[:, keep]
-        return z * self.factor if scaled else z
+        return z
 
 
 class BigCurves:
     """Curves too big to read whole: the traces of one value along the axis `along` (sorted,
-    increasing), one per position of the axis `series` (or one), as drawn (complex mode applied,
-    times `factor`). `trace(k)` stands for one of them; `read(traces, points)` reads a part."""
+    increasing), one per position of the axis `series` (or one), as drawn (complex mode applied;
+    the file's numbers). `trace(k)` stands for one of them; `read(traces, points)` reads a part."""
 
-    def __init__(self, value: Any, along: str, series: Optional[str], index: Dict[str, int], mode: str,
-                 factor: float = 1.0):
+    def __init__(self, value: Any, along: str, series: Optional[str], index: Dict[str, int], mode: str):
         self.value, self.along, self.series, self.index, self.mode = value, along, series, dict(index), mode
-        self.factor = float(factor)
         self.points = value.shape[value.axes.index(along)]
         self.traces = value.shape[value.axes.index(series)] if series else 1
         self.pyramid_levels: Optional[List[Tuple[Any, Any]]] = None     # (lo, hi) per level, set by attach
         self._ranges: Optional[np.ndarray] = None                      # (traces, 2): each one's lowest, highest
         self._file: Optional[h5py.File] = None
         self.lease: Optional[Lease] = None
-
-    def __mul__(self, f: float) -> "BigCurves":
-        out = BigCurves(self.value, self.along, self.series, self.index, self.mode, self.factor * f)
-        out.pyramid_levels, out._ranges, out._file = self.pyramid_levels, self._ranges, self._file
-        out.lease = self.lease
-        return out
 
     def close(self) -> None:
         """Let go of the summary (a closed view, another plot): deleted when no view shows it."""
@@ -326,11 +311,12 @@ class BigCurves:
         r = self._ranges if traces is None else self._ranges[list(traces)]
         if not np.isfinite(r).any():
             return np.nan, np.nan
-        return float(np.nanmin(r[:, 0])) * self.factor, float(np.nanmax(r[:, 1])) * self.factor
+        return float(np.nanmin(r[:, 0])), float(np.nanmax(r[:, 1]))
 
-    def read(self, traces: Any, points: slice, scaled: bool = True, checked: bool = False) -> np.ndarray:
+    def read(self, traces: Any, points: slice, building: bool = False, checked: bool = False) -> np.ndarray:
         """Traces (a slice or a list, increasing) × points (a slice), as drawn: (traces, points).
-        `checked`: the memory rule was asked already (a whole trace, BigTrace.__array__)."""
+        `building`: read for making the summary (once, not kept in the cache). `checked`: the
+        memory rule was asked already (a whole trace, BigTrace.__array__)."""
         k = list(range(self.traces)[traces]) if isinstance(traces, slice) else [int(t) for t in traces]
         n = len(k) * max(points.stop - points.start, 0)
         if not checked and n * BYTES_PER_CELL > max(memory.shared().memory.room(), MIN_BUDGET):
@@ -340,7 +326,7 @@ class BigCurves:
         rows = slice(k[0], k[-1] + 1) if k else slice(0, 0)
         idx = tuple(points if a == self.along else rows if a == self.series else self.index.get(a, 0) for a in v.axes)
         data = v.data
-        if not scaled and isinstance(data, memory.Cached):  # stretches for the summary: read once, not kept
+        if building and isinstance(data, memory.Cached):    # stretches for the summary: read once, not kept
             data = data._data
         raw = np.asarray(data[idx] if hasattr(data, "_source") else np.asarray(data)[idx])
         if not self.series:
@@ -352,8 +338,7 @@ class BigCurves:
         with warnings.catch_warnings():                  # said once, when the summary was made
             warnings.simplefilter("ignore", rnd.RenderWarning)
             y, _, _ = rnd.apply_complex(raw, "", "", self.mode, axis=1)
-        y = np.asarray(y, dtype=float)
-        return y * self.factor if scaled else y
+        return np.asarray(y, dtype=float)
 
     # -- its summary (SummaryCache)
 
@@ -383,7 +368,7 @@ class BigCurves:
             return g["lo"][:, b0:b1].astype(float), g["hi"][:, b0:b1].astype(float)
 
         try:
-            top = curve_levels(lambda i0, i1: self.read(slice(None), slice(i0, i1), scaled=False), self.points,
+            top = curve_levels(lambda i0, i1: self.read(slice(None), slice(i0, i1), building=True), self.points,
                                store, load, self.traces, budget, progress=progress)
         except ReduceError as e:
             raise _explore_error(str(e)) from None
@@ -408,7 +393,7 @@ class BigCurves:
 
 class BigTrace:
     """One trace of BigCurves: `t[i]`, `t[a:b]`, `t[index list]` read only that part of the
-    file; `np.asarray(t)` is refused; `t * f` is the same trace scaled."""
+    file; `np.asarray(t)` is refused."""
 
     ndim = 1
     dtype = np.dtype(float)
@@ -420,11 +405,6 @@ class BigTrace:
 
     def __len__(self) -> int:
         return self.curves.points
-
-    def __mul__(self, f: float) -> "BigTrace":
-        return BigTrace(self.curves * f, self.k)
-
-    __rmul__ = __mul__
 
     def __array__(self, dtype: Any = None, copy: Any = None) -> np.ndarray:
         """The whole trace (operations: 20.9), read under the memory rule: asked first when it
@@ -459,12 +439,11 @@ class BigTrace:
 
 
 def curve_pyramid(curves: BigCurves, x: np.ndarray) -> CurvePyramid:
-    """The pyramid of summarised curves (x: the axis in plot units, increasing)."""
+    """The pyramid of summarised curves (x: the axis, increasing)."""
     if curves.pyramid_levels is None:
         raise _explore_error("these curves have no summary yet")
-    f = curves.factor
     return CurvePyramid.from_levels(x, _AllTraces(curves),
-                                    [(_Scaled(lo, f), _Scaled(hi, f)) for lo, hi in curves.pyramid_levels])
+                                    [(_AsFloat(lo), _AsFloat(hi)) for lo, hi in curves.pyramid_levels])
 
 
 class _AllTraces:
@@ -479,15 +458,16 @@ class _AllTraces:
         return self.curves.read(rows, points)
 
 
-class _Scaled:
-    """An array-like read through `[...]`, times a factor (a summary is kept in stored units)."""
+class _AsFloat:
+    """An array-like read through `[...]` as floats (a summary keeps sums as float32 and counts
+    as 16 bits: a pixel adds up many blocks, more than 16 bits hold)."""
 
-    def __init__(self, a: Any, factor: float):
-        self.a, self.factor = a, factor
+    def __init__(self, a: Any):
+        self.a = a
         self.shape = tuple(a.shape)
 
     def __getitem__(self, key: Any) -> np.ndarray:
-        return np.asarray(self.a[key], dtype=float) * self.factor
+        return np.asarray(self.a[key], dtype=float)
 
 
 def pyramid(big: BigMap, x_edges: np.ndarray, y_edges: np.ndarray) -> MapPyramid:
@@ -495,22 +475,20 @@ def pyramid(big: BigMap, x_edges: np.ndarray, y_edges: np.ndarray) -> MapPyramid
     cells from the file."""
     if big.pyramid_levels is None:
         raise _explore_error("this map has no summary yet")
-    f = big.factor
-    # counts read as numbers (a pixel adds up many blocks: more than 16 bits hold)
-    levels = [(_Scaled(a, f), _Scaled(b, f), _Scaled(s, f), _Scaled(c, 1.0)) for a, b, s, c in big.pyramid_levels]
+    levels = [tuple(_AsFloat(a) for a in level) for level in big.pyramid_levels]
     return MapPyramid.from_levels(big, x_edges, y_edges, levels)
 
 
 def histogram_cells(big: BigMap, most: int = 4_000_000) -> Tuple[np.ndarray, int]:
     """For the contrast histogram of a summarised map: the mean of each block of the finest
-    level with at most `most` blocks (scaled), and how many cells they stand for. Approximate."""
+    level with at most `most` blocks, and how many cells they stand for. Approximate."""
     if not big.pyramid_levels:
         raise _explore_error("this map has no summary yet")
     for vmax, vmin, vsum, count in big.pyramid_levels:
         if int(np.prod(vmax.shape)) <= most:
             s, c = np.asarray(vsum[...], dtype=float), np.asarray(count[...])
             ok = c > 0
-            return s[ok] / c[ok] * big.factor, int(c.sum())
+            return s[ok] / c[ok], int(c.sum())
     raise _explore_error("this map's summary is too large for a histogram")
 
 

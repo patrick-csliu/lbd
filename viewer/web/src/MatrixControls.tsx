@@ -58,8 +58,8 @@ function MatrixControls({ info, resolved: r, update }: KindControlsProps) {
 
 /** The numbers in the cells, row sums, the colour range (Display, 16.47). */
 function MatrixDisplay({ info, resolved: r, update, page }: KindControlsProps) {
-  const options = ownChoices(r, "matrix", page) as { numbers?: boolean; digits?: number; range?: string; row_sums?: boolean };
-  const set = (patch: { numbers?: boolean; digits?: number; range?: string; row_sums?: boolean }) => update(ownPatch(r, "matrix", page, patch));
+  const options = ownChoices(r, "matrix") as { numbers?: boolean; digits?: number; range?: string; row_sums?: boolean };
+  const set = (patch: { numbers?: boolean; digits?: number; range?: string; row_sums?: boolean }) => update(ownPatch("matrix", patch));
   const complex = info.values.find((v) => v.name === r.values?.[0])?.complex;
   const reIm = !!complex && r.complex === "re_im";
   return (
