@@ -21,7 +21,7 @@ def notch(viewer):
     d.add_axis("p", p, unit="dBm", label="Power")
     d.add_axis("f", f, unit="Hz", label="Frequency")
     d.add_value("v", np.outer(np.ones(3), 1 - 0.5 / (1 + ((f - 7e9) / 1e6) ** 2)), axes=["p", "f"], unit="V", label="Signal")
-    d.plot = {"kind": "curve", "series": "p", "title": "Saved title"}
+    d.plot = {"kind": "curve", "series": "p", "axes": {"title": "Saved title"}}
     d.save(viewer.data / "notch.lbd")
 
 
@@ -57,8 +57,8 @@ def test_data_always_zoom_when_ticked_and_remembered(viewer, new_page, cfg):
     with page.expect_response(lambda r: r.url.endswith("/api/render")) as answer:
         d.get_by_role("button", name="Open in Figure").click()
     spec = answer.value.json()["spec"]
-    assert "limits" not in spec and spec.get("series") in (None, "none")
-    assert spec.get("title") == "Saved title"                          # the same plot: its saved settings stay
+    assert "xlim" not in spec.get("axes", {}) and spec.get("series") in (None, "none")
+    assert spec["axes"]["title"] == "Saved title"                       # the same plot: its saved settings stay
     fig = page.locator("main:not([hidden]) .tab-body:not([hidden])")
     view = fig.get_by_role("group", name="View")
     expect(view).to_contain_text("from Explore")
@@ -72,7 +72,7 @@ def test_data_always_zoom_when_ticked_and_remembered(viewer, new_page, cfg):
     expect(d).to_contain_text("Open in Figure replaces them")
     with page.expect_response(lambda r: r.url.endswith("/api/render")) as answer:
         d.get_by_role("button", name="Open in Figure").click()
-    lim = answer.value.json()["spec"]["limits"]["x"]
+    lim = answer.value.json()["spec"]["axes"]["xlim"]
     assert 6.98e9 < lim[0] < lim[1] < 7.02e9                           # the zoom, in Hz
     page.get_by_role("tab", name="Explore", exact=True).click()
     explore(page).get_by_role("button", name="Open in Figure").first.click()
@@ -94,7 +94,7 @@ def test_operations_are_named_and_keeping_the_figure_cancels(viewer, new_page, c
     expect(d.get_by_role("checkbox", name=re.compile("Zoom"))).to_have_count(0)    # other numbers than stored
     d.get_by_role("button", name="Open in Figure").click()
     fig = page.locator("main:not([hidden]) .tab-body:not([hidden])")
-    title = fig.get_by_label("Title")
+    title = fig.get_by_label("Title", exact=True)
     rendered(page, lambda: (title.fill("Mine"), title.press("Enter")))
     page.get_by_role("tab", name="Explore", exact=True).click()
     explore(page).get_by_role("button", name="Open in Figure").first.click()
@@ -104,7 +104,7 @@ def test_operations_are_named_and_keeping_the_figure_cancels(viewer, new_page, c
     expect(d.get_by_role("button", name="Open in Figure")).to_be_enabled()
     d.get_by_role("button", name="Cancel").click()
     page.get_by_role("tab", name="Figure", exact=True).click()
-    expect(fig.get_by_label("Title")).to_have_value("Mine")             # Cancel kept the figure's changes
+    expect(fig.get_by_label("Title", exact=True)).to_have_value("Mine")             # Cancel kept the figure's changes
 
 
 def test_replacing_the_figures_changes_can_be_undone(viewer, new_page, cfg):
@@ -113,17 +113,17 @@ def test_replacing_the_figures_changes_can_be_undone(viewer, new_page, cfg):
     explore(page).get_by_role("button", name="Open in Figure").first.click()
     dialog(page).get_by_role("button", name="Open in Figure").click()
     fig = page.locator("main:not([hidden]) .tab-body:not([hidden])")
-    title = fig.get_by_label("Title")
+    title = fig.get_by_label("Title", exact=True)
     rendered(page, lambda: (title.fill("Mine"), title.press("Enter")))
     page.get_by_role("tab", name="Explore", exact=True).click()
     explore(page).get_by_role("button", name="Open in Figure").first.click()
     rendered(page, lambda: dialog(page).get_by_role("button", name="Open in Figure").click())
-    expect(fig.get_by_label("Title")).not_to_have_value("Mine")
+    expect(fig.get_by_label("Title", exact=True)).not_to_have_value("Mine")
     # Explore's panel draws the saved view: the View line says so (F-1225)
     expect(fig.get_by_role("group", name="View")).to_contain_text("saved in the file")
     answer = rendered(page, lambda: fig.get_by_role("group", name="View").get_by_role("button", name="Undo").click())
-    assert answer["spec"]["title"] == "Mine"
-    expect(fig.get_by_label("Title")).to_have_value("Mine")
+    assert answer["spec"]["axes"]["title"] == "Mine"
+    expect(fig.get_by_label("Title", exact=True)).to_have_value("Mine")
 
 
 def test_undo_of_open_in_figure_takes_back_from_explore(viewer, new_page, cfg):
@@ -176,5 +176,6 @@ def test_the_data_is_named_as_the_axis_names_it_and_enter_opens(viewer, new_page
     expect(dlg).not_to_contain_text("Equal axes")
     with page.expect_response(lambda r: r.url.endswith("/api/render")) as answer:
         page.keyboard.press("Enter")
-    assert answer.value.json()["spec"].get("options", {}).get("equal") is True
+    axes = answer.value.json()["spec"]["axes"]
+    assert axes["aspect"] == "equal" and axes["adjustable"] == "datalim"   # plan 28a D8
     expect(page.get_by_role("tab", name="Figure", exact=True)).to_have_attribute("aria-selected", "true")

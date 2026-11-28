@@ -132,4 +132,4 @@ def test_a_double_click_on_save_view_saves_once(viewer, new_page):
     expect(fig.get_by_role("group", name="View")).not_to_contain_text("changed")
     page.wait_for_timeout(500)
     assert len(saves) == 1
-    assert lbd.load(viewer.data / "four.lbd").plot["title"] == "Once"
+    assert lbd.load(viewer.data / "four.lbd").plot["axes"]["title"] == "Once"

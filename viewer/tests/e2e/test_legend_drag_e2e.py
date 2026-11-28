@@ -1,8 +1,7 @@
-"""Drag the legend on the figure (plan 21.2c): the legend goes where it is dropped, as the style's
-legend position (saved with the view), the figure is drawn again, and Undo puts it back; the
+"""Drag the legend on the figure (plan 21.2c; plan 28a §3): the legend goes where it is dropped, as
+the style's kwargs.legend.bbox_to_anchor with rcparams legend.borderaxespad 0 (saved with the
+view), the figure is drawn again, and Undo puts it back; the
 Curves section links to the Legend row of the Style section."""
-
-import re
 
 import numpy as np
 from playwright.sync_api import expect
@@ -42,7 +41,8 @@ def test_dragging_the_legend_moves_it_and_undo_puts_it_back(viewer, new_page):
     moved = rendered(page, drag)["spec"]["legend_box"]["box"]
     assert abs((moved[0] - box[0]) * img["width"] + 40) < 6
     assert abs((moved[1] - box[1]) * img["height"] - 50) < 6
-    expect(section(fig, "Style").get_by_role("group", name="Legend").get_by_label(re.compile("across", re.I))).not_to_have_value("")
+    position = section(fig, "Style").get_by_role("group", name="Legend").locator("[data-common='legend-position']")
+    expect(position.get_by_role("button", name="Clear")).to_be_visible()   # kwargs.legend.bbox_to_anchor, set by the drag
     back = rendered(page, lambda: fig.get_by_role("group", name="View").get_by_role("button", name="Undo").click())
     assert back["spec"]["legend_box"]["box"] == box
 

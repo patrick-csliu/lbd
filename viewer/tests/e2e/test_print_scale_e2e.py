@@ -203,7 +203,7 @@ def real_size(page):
 def test_after_a_calibration_real_size_is_the_same_at_every_pixel_ratio(viewer, browser, cfg):
     """The picture's width in device pixels ÷ the screen's physical pixels per mm is the style's
     width in mm, whatever the pixel ratio (a browser zoom, the system's display scaling)."""
-    cfg.store.save("wide", {"figure": {"width_mm": 120, "height_mm": 70}})
+    cfg.store.save("wide", {"lbd_style": 4, "rcparams": {"figure.figsize": [120 / 25.4, 70 / 25.4]}})
     c, page = open_page(browser, viewer, 1)
     try:
         calibrate(page)
@@ -222,7 +222,7 @@ def test_after_a_calibration_real_size_is_the_same_at_every_pixel_ratio(viewer, 
 
 
 def test_on_a_screen_without_a_calibration_real_size_is_approximate(viewer, browser, cfg):
-    cfg.store.save("wide", {"figure": {"width_mm": 120, "height_mm": 70}})
+    cfg.store.save("wide", {"lbd_style": 4, "rcparams": {"figure.figsize": [120 / 25.4, 70 / 25.4]}})
     cfg.set_display({"screens": {"2560x1440": 6.0}})     # another screen's calibration
     c, page = open_page(browser, viewer, 1)
     try:
@@ -242,7 +242,7 @@ def test_on_a_screen_not_calibrated_a_zoom_leaves_real_size_unchanged(viewer, br
     """28.19: the first sight of a screen keeps 96 dpi at that pixel ratio (marked approximate), so a
     later browser zoom (an emulated pixel ratio) leaves the picture's size × ratio unchanged, as on
     a calibrated screen; it still says approximate."""
-    cfg.store.save("wide", {"figure": {"width_mm": 120, "height_mm": 70}})
+    cfg.store.save("wide", {"lbd_style": 4, "rcparams": {"figure.figsize": [120 / 25.4, 70 / 25.4]}})
     device_px = []
     for dpr in (1, 1.5, 2):
         c, page = open_page(browser, viewer, dpr)
@@ -284,7 +284,7 @@ def test_the_figure_pages_100_percent_is_the_printed_size(viewer, browser, cfg):
     t = np.linspace(0, 1, 20)
     d.add_axis("t", t, unit="s")
     d.add_value("v", t, axes="t", unit="V")
-    d.style = {"figure": {"width_mm": 120, "height_mm": 70}}
+    d.style = {"rcparams": {"figure.figsize": [120 / 25.4, 70 / 25.4]}}
     for n in (1, 2):                                    # a file per page: one page owns an open file
         d.save(viewer.data / f"print{n}.lbd")
     c, page = open_page(browser, viewer, 1)

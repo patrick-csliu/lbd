@@ -225,7 +225,7 @@ def test_enter_in_the_title_applies_and_keeps_the_focus(viewer, new_page):
     title = section(figure, "Axes").get_by_label("Title")
     title.fill("A new title")
     answer = rendered(page, lambda: title.press("Enter"))
-    assert answer["spec"].get("title") == "A new title"
+    assert answer["spec"]["axes"]["title"] == "A new title"
     expect(title).to_be_focused()
 
 

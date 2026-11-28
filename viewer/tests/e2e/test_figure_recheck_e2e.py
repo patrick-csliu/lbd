@@ -69,7 +69,7 @@ def test_f021_right_axis_limits_go_when_the_plot_has_no_right_axis(viewer, new_p
     right = section(fig, "Axes").get_by_role("group", name="Limits right")
     rendered(page, lambda: (right.get_by_label("right from").fill("1"), right.get_by_label("right from").press("Enter")))
     answer = rendered(page, lambda: plot_type(page).select_option("bars"))
-    assert "right" not in (answer["spec"].get("limits") or {})
+    assert "right_axes" not in answer["spec"]
     expect(notes(fig).filter(has_text="isn't used")).to_have_count(0)
 
 
@@ -84,9 +84,9 @@ def test_f003_a_series_curve_look_goes_when_a_second_value_is_ticked(viewer, new
     page, fig = open_figure(viewer, new_page, d, "series.lbd")
     curves = section(fig, "Curves")
     answer = rendered(page, lambda: curves.locator("select[aria-label^='Marker of']").nth(2).select_option("o"))
-    assert answer["spec"]["curves"] == [{"value": "a", "index": 2, "marker": "o"}]
+    assert answer["spec"]["lines"] == [{"value": "a", "index": 2, "marker": "o"}]
     answer = rendered(page, lambda: value_box(fig, "Second").click())
-    assert "curves" not in answer["spec"]
+    assert "lines" not in answer["spec"]
     expect(notes(fig).filter(has_text="isn't used")).to_have_count(0)
 
 

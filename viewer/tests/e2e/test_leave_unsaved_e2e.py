@@ -46,8 +46,8 @@ def test_reload_asks_only_with_unsaved_changes(viewer, new_page):
 
     page.get_by_role("tab", name="Figure", exact=True).click()
     open_file(page, "sweep.lbd")
-    title = fig.get_by_label("Title")
-    with page.expect_response(lambda r: r.url.endswith("/api/render") and json.loads(r.request.post_data)["spec"].get("title") == "Mine"):
+    title = fig.get_by_label("Title", exact=True)
+    with page.expect_response(lambda r: r.url.endswith("/api/render") and json.loads(r.request.post_data)["spec"].get("axes", {}).get("title") == "Mine"):
         title.fill("Mine")
         title.press("Enter")
     expect(fig.get_by_role("group", name="View")).to_contain_text("changed")

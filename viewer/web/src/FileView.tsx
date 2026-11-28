@@ -271,8 +271,10 @@ export default function FileView(props: Props) {
   }, [info, initialState, dropUnsaved]);
 
   // ---- what is shown: the saved view with the changes over it, sent whole (20a §7.2)
-  const savedSpec = (info?.plot ?? {}) as Record<string, unknown>;
-  const savedStyle = (info?.style ?? {}) as JsonObject;
+  // without their versions (lbd_view 2, lbd_style 4): the server stamps them on what is saved, so
+  // a file's own style of no settings is none, and the JSON windows show the settings only
+  const savedSpec = useMemo(() => unstamped(info?.plot, "lbd_view"), [info?.plot]);
+  const savedStyle = useMemo(() => unstamped(info?.style, "lbd_style") as JsonObject, [info?.style]);
   // Another plot than the saved one: only another plot type or another horizontal axis (plan 26,
   // decision 1 b; values are the same plot, compared as a set). The saved labels, calls, limits
   // and curve looks were made for that plot, so they are left out, with a note; another complex
@@ -541,7 +543,7 @@ export default function FileView(props: Props) {
     const point: [number, number] = [sx, sy];
     // a log axis whose range starts at or below 0 has no number for a click there (F-016)
     if (!point.every(Number.isFinite)) {
-      toast("A click here has no position: this log axis starts at or below 0. Set its limits above 0 (Axes), or use a linear scale, to place the mark.", "warning");
+      toast("A click here has no position: this log axis starts at or below 0. Set its limits above 0 (Axes), or use a linear scale, to place the call.", "warning");
       return;
     }
     const next = { ...placing, points: [...placing.points, point] };
@@ -693,9 +695,9 @@ export default function FileView(props: Props) {
       if (now === sent) restart();
       else
         restart({
-          spec: rebase(savedSpec, sent.spec, now.spec, (updated.plot ?? {}) as Record<string, unknown>),
+          spec: rebase(savedSpec, sent.spec, now.spec, unstamped(updated.plot, "lbd_view")),
           preset: now.preset !== sent.preset ? now.preset : null,
-          override: same(now.override, sent.override) ? {} : styleChanges((updated.style ?? {}) as JsonObject, styleWith(savedStyle, now.override)),
+          override: same(now.override, sent.override) ? {} : styleChanges(unstamped(updated.style, "lbd_style") as JsonObject, styleWith(savedStyle, now.override)),
         });
       toast("Saved this view into the file. It opens like this from now on, on any computer.");
     } catch (e) {
@@ -1077,6 +1079,11 @@ const KIND_NAMES: Record<string, string> = { auto: "automatic", curve: "curves",
 const DRAWN_ANSWERS = ["frame", "shown", "legend_box", "drawn_curves", "slices", "style_grid", "along", "real_axes", "levels"];
 function drawnSettings(spec: PlotSpec): Record<string, unknown> {
   return Object.fromEntries(Object.entries(spec).filter(([k]) => !DRAWN_ANSWERS.includes(k)));
+}
+
+/** A saved view or style without its version stamp. */
+function unstamped(v: object | null | undefined, stamp: string): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(v ?? {}).filter(([k]) => k !== stamp));
 }
 
 /** The limits and ticks of a part a plot may stop having (the right-hand axis, the colour scale). */

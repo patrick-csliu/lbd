@@ -206,6 +206,20 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   replaces it. Modules that don't draw also warn in words when they read one. A style file of an
   older LBD is refused when it is set. The complete style a module saves from a style file is
   Python's exactly, each quantity with all its settings.
+- **LBD Viewer's Figure page edits the new view and style.** Each field writes one stored setting:
+  Title and the labels `axes.title`, `axes.xlabel` … (empty: automatic; a typed label is whole, and
+  the page says which unit the axis shows now), Limits and Ticks the file's numbers typed in the
+  units shown (`axes.xlim`, `axes.xticks`, `right_axes.ylim`, `mappable.clim`,
+  `kwargs.colorbar.ticks`), Log x `axes.xscale`, Equal axes `axes.aspect` with `axes.adjustable`,
+  the 3D angle `kwargs.view_init`, Curves `lines`, a plot type's own choices `lbd.<type>`. Grid and
+  Show points are the file's style (`axes.grid`, `lines.marker`). The Style section has the Styles
+  page's Common fields; dragging the legend sets `kwargs.legend.bbox_to_anchor` with
+  `legend.borderaxespad` 0 (Clear in the Legend row takes both back). Annotations are matplotlib
+  calls: the Add buttons write `axvline`, `axhline`, `axvspan`, `axhspan` and `annotate` calls with
+  their look (the frame's colour as the style has it), ✎ changes their positions in the units
+  shown and their common arguments, every other argument stays. **View as JSON…** shows the whole
+  view; the controls and the JSON edit the same settings. Another plot type, horizontal axis or
+  complex mode leaves out the saved settings made for the old one by the same paths as `lbd.plot`.
 
 **Mock data** (plan 27)
 

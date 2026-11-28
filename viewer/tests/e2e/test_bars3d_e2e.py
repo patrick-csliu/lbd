@@ -226,7 +226,7 @@ def test_figure_has_3d_bars_with_angle_boxes(viewer, new_page):
     with page.expect_response(lambda r: "/api/render" in r.url and r.ok) as answer:
         elevation.fill("10")
         elevation.press("Enter")
-    assert answer.value.json()["spec"]["options"]["elev"] == 10
+    assert answer.value.json()["spec"]["kwargs"]["view_init"] == {"elev": 10}       # plan 28a §4
     expect(body.get_by_text("Log x")).to_have_count(0)
 
 

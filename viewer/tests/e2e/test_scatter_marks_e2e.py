@@ -1,5 +1,5 @@
-"""A mark placed by clicking on a Scatter plot (plan 26, F-2200): the scatter's answer says what
-its axes show, so the click becomes a position in the data's own unit."""
+"""A call placed by clicking on a Scatter plot (plan 26, F-2200; plan 28a D1): the scatter's answer says where
+its axes are, so the click becomes a position in the file's numbers."""
 
 import numpy as np
 from playwright.sync_api import expect
@@ -22,7 +22,7 @@ def readout(viewer):
     d.save(viewer.data / "readout.lbd")
 
 
-def test_a_line_placed_by_clicking_on_a_scatter_is_in_the_data_unit(viewer, new_page):
+def test_a_line_placed_by_clicking_on_a_scatter_is_in_the_file_numbers(viewer, new_page):
     readout(viewer)
     page = new_page("Figure")
     first = rendered(page, lambda: row(page, "readout.lbd").dblclick())
@@ -31,6 +31,6 @@ def test_a_line_placed_by_clicking_on_a_scatter_is_in_the_data_unit(viewer, new_
     ann = section(fig, "Annotations")
     ann.get_by_role("button", name="│ line").click()
     expect(ann.get_by_role("status")).to_contain_text("Click where the vertical line goes")
-    answer = rendered(page, lambda: click_at(page, fig, first, 0.5, 0.0))            # mV shown
-    mark = answer["spec"]["annotations"][0]
-    assert mark["mark"] == "vline" and abs(mark["x"] - 0.5e-3) < 2e-5                # V stored
+    answer = rendered(page, lambda: click_at(page, fig, first, 0.5e-3, 0.0))         # the file's numbers (V)
+    call = answer["spec"]["calls"][0]
+    assert call["method"] == "axvline" and abs(call["args"][0] - 0.5e-3) < 2e-5

@@ -34,7 +34,7 @@ def test_a_change_made_while_saving_is_kept(viewer, new_page, monkeypatch):
     title.fill("Second")
     title.press("Enter")
     expect(toast(page, "Saved this view into the file")).to_be_visible()
-    assert lbd.load(path).plot["title"] == "First"
+    assert lbd.load(path).plot["axes"]["title"] == "First"
     expect(section(fig, "Axes").get_by_label("Title")).to_have_value("Second")
     expect(view_line(fig)).to_contain_text("saved in the file · changed")
 
@@ -46,7 +46,7 @@ def test_ctrl_s_saves_the_view_also_from_a_field(viewer, new_page):
     title.fill("By key")
     title.press("ControlOrMeta+s")
     expect(toast(page, "Saved this view into the file")).to_be_visible()
-    assert lbd.load(path).plot["title"] == "By key"
+    assert lbd.load(path).plot["axes"]["title"] == "By key"
     fig.locator(".figure").click()
     page.keyboard.press("ControlOrMeta+s")
     expect(toast(page, "Nothing to save")).to_be_visible()
@@ -67,7 +67,7 @@ def pick_preset(page, fig, name):
 
 def test_a_preset_deleted_in_another_page_falls_back_with_a_note(viewer, new_page, cfg):
     """F-2000: the next change draws, and Save view works."""
-    cfg.store.save("lab", {"figure": {"width_mm": 80}})
+    cfg.store.save("lab", {"lbd_style": 4, "rcparams": {"figure.figsize": [80 / 25.4, 64 / 25.4]}})
     page, fig, path, _ = open_figure(viewer, new_page)
     choice = pick_preset(page, fig, "lab")
     answer = rendered(page, lambda: styles_call(viewer, "DELETE", "/api/styles/lab"))
@@ -76,14 +76,14 @@ def test_a_preset_deleted_in_another_page_falls_back_with_a_note(viewer, new_pag
     expect(choice).to_have_value("")
     title = section(fig, "Axes").get_by_label("Title")
     answer = rendered(page, lambda: (title.fill("After"), title.press("Enter")))
-    assert answer["spec"]["title"] == "After"
+    assert answer["spec"]["axes"]["title"] == "After"
     expect(fig.locator(".error-box")).to_have_count(0)
     view_line(fig).get_by_role("button", name="Save view").click()
     expect(toast(page, "Saved this view into the file")).to_be_visible()
 
 
 def test_a_preset_renamed_in_another_page_is_followed(viewer, new_page, cfg):
-    cfg.store.save("lab", {"figure": {"width_mm": 80}})
+    cfg.store.save("lab", {"lbd_style": 4, "rcparams": {"figure.figsize": [80 / 25.4, 64 / 25.4]}})
     page, fig, _, _ = open_figure(viewer, new_page)
     choice = pick_preset(page, fig, "lab")
     answer = rendered(page, lambda: styles_call(viewer, "POST", "/api/styles/lab/rename", json={"name": "group"}))
