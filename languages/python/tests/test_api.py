@@ -153,6 +153,50 @@ def test_save_formats_and_metadata(tmp_path, ext):
     assert out.exists() and (b"My title" in data or ext == "pdf")
 
 
+def _cells():
+    d = lbd.Dataset(title="cells")
+    d.add_axis("row", np.arange(4.0))
+    d.add_axis("col", np.arange(3.0))
+    d.add_value("p", np.arange(12.0).reshape(4, 3) / 12, axes=["row", "col"])
+    return d
+
+
+def _same_bytes(path):
+    """A saved file without what differs between any two saves: SVG ids (clip paths, markers), PDF dates."""
+    import re
+
+    data = path.read_bytes()
+    data = re.sub(rb"\b(m|p|image)[0-9a-f]{10}\b", b"id", data)
+    return re.sub(rb"/(CreationDate|ModDate) \(D:[^)]*\)", b"", data)
+
+
+@pytest.mark.parametrize("kind, extra", [("bars", {"x": "row"}), ("bars3d", {}), ("curve", {"x": "row"})])
+def test_one_figure_saved_again_gives_the_same_picture(tmp_path, kind, extra):
+    """28a recheck R-4: an lp.plot figure saved twice, in one format or another first, gives the
+    picture of a figure saved once (the viewer's export): the layout isn't redone from the last one."""
+    fresh = lp.plot(_cells(), kind, "p", **extra)
+    lp.save(fresh, tmp_path / "fresh.png")
+    fig = lp.plot(_cells(), kind, "p", **extra)
+    fig.canvas.draw()                                     # a look on screen first
+    for name in ("a.png", "b.png", "a.svg", "b.svg", "a.pdf", "b.pdf", "c.png"):
+        lp.save(fig, tmp_path / name)
+    fig.savefig(tmp_path / "d.png")
+    once = (tmp_path / "fresh.png").read_bytes()
+    assert all((tmp_path / n).read_bytes() == once for n in ("a.png", "b.png", "c.png"))
+    assert _same_bytes(tmp_path / "a.svg") == _same_bytes(tmp_path / "b.svg")
+    assert _same_bytes(tmp_path / "a.pdf") == _same_bytes(tmp_path / "b.pdf")
+    lp.save(fresh, tmp_path / "fresh.svg")
+    assert _same_bytes(tmp_path / "fresh.svg") == _same_bytes(tmp_path / "a.svg")
+
+
+def test_axes_a_program_places_keep_their_place_when_saved_again(tmp_path):
+    fig = lp.plot(_cells(), "curve", "p", x="row")
+    lp.save(fig, tmp_path / "a.png")
+    fig.axes[0].set_position([0.3, 0.3, 0.4, 0.4])        # out of the layout: matplotlib's own rule
+    lp.save(fig, tmp_path / "b.png")
+    assert np.allclose(fig.axes[0].get_position().bounds, [0.3, 0.3, 0.4, 0.4])
+
+
 def test_save_checks(tmp_path):
     fig, ax = lp.subplots()
     with pytest.raises(ValueError, match="no extension"):

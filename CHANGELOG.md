@@ -289,6 +289,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **An unknown colour map in `rcparams["image.cmap"]` is refused when the style is checked**
   (saving a preset, importing, the Styles page's check), naming the setting and suggesting close
   names; before, the style was accepted and every map drawn with it failed.
+- **An `lp.plot` figure saved twice gives the same picture twice** (`lp.save` or `fig.savefig`,
+  in one format or after another, after a look on screen too): each save lays the figure out from
+  where `lp.plot` left it, so every save is the viewer's export. Before, the layout started from the
+  last drawing and a second save could differ (bars, 3D bars, dragged legends).
 
 **Mock data** (plan 27)
 

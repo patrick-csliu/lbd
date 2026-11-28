@@ -564,6 +564,7 @@ def save(fig, path: Union[str, Path], style: StyleLike = None, title: Optional[s
         "svg": {"Creator": creator, "Title": title, "Date": None},
     }.get(fmt)
     extra = {"pil_kwargs": {"quality": 95}} if fmt in ("jpg", "jpeg") else {"metadata": meta}
+    _layout_from_the_start(fig)
     with matplotlib.rc_context(s.to_rcparams()), _r.ticks_as_on_screen(fig, fmt):   # ticks as in an SVG (F-1203)
         getattr(fig, "_lbd_plain_savefig", fig.savefig)(path, dpi=dpi or s.dpi, **extra)
     return path
@@ -578,7 +579,9 @@ def _saved_as_drawn(fig, s: Style) -> None:
       preset (F-1310: 3D axes make their tick labels while they draw, from the settings of that
       moment, so a 30 pt figure saved in the default style placed its box apart);
     - a plain `fig.savefig(...)` also draws inside that style, with the same ticks as on screen in
-      every format (F-1203: a PDF or PNG could get another tick step, 0, −2.5 … for 0, −2 …)."""
+      every format (F-1203: a PDF or PNG could get another tick step, 0, −2.5 … for 0, −2 …);
+    - each save lays it out from where it started (`_layout_from_the_start`), so a second save
+      is the first one's picture."""
     fig._lbd_style = s
     plain = fig._lbd_plain_savefig = fig.savefig          # lp.save calls it: it does both itself
 
@@ -587,13 +590,35 @@ def _saved_as_drawn(fig, s: Style) -> None:
         if fmt is None:
             name = os.fspath(fname) if isinstance(fname, (str, os.PathLike)) else ""
             fmt = os.path.splitext(name)[1][1:].lower() or matplotlib.rcParams["savefig.format"]
+        _layout_from_the_start(fig)
         with matplotlib.rc_context(s.to_rcparams()), _r.ticks_as_on_screen(fig, str(fmt).lower()):
             return plain(fname, *args, **kwargs)
 
     savefig.__doc__ = plain.__doc__
     fig.savefig = savefig
+    fig._lbd_layout_start = [(a, a.get_position(original=True).frozen(), a.get_position().frozen(),
+                              [axis.labelpad for axis in _axes3d_axes(a)]) for a in fig.axes]
 
 
+def _axes3d_axes(a) -> List[Any]:
+    """A 3D Axes' x, y and z axis (their title distances are LBD's, fitted at each drawing), else none."""
+    return [a.xaxis, a.yaxis, a.zaxis] if getattr(a, "name", "") == "3d" else []
+
+
+def _layout_from_the_start(fig) -> None:
+    """Before each save of an `lp.plot` figure, its axes go back to the places they had when
+    `lp.plot` returned it, so saving it again (in any format, after a look on screen) gives the
+    picture of the first save and of the viewer's export (28a recheck R-4). matplotlib's
+    constrained layout measures the tick labels at the axes' current size (and 3D axis titles at
+    the distance the last drawing fitted), and the number of ticks follows that size: started from
+    the last drawing, the layout came out a little different each time. Axes a program places
+    itself (`set_position`, which takes them out of the layout) or adds later are left alone."""
+    for a, original, active, pads in getattr(fig, "_lbd_layout_start", ()):
+        if a.figure is fig and a.get_in_layout():
+            a._set_position(original, which="original")
+            a._set_position(active, which="active")
+            for axis, pad in zip(_axes3d_axes(a), pads):
+                axis.labelpad = pad
 def plot(data, kind: Optional[str] = None, values: Union[None, str, Sequence[str]] = None, *,
          style: StyleLike = None, ax=None, file_style: bool = True, **spec: Any):
     """Draw a dataset the way LBD Viewer does: curves, scatter or a heat map.

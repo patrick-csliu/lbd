@@ -161,6 +161,7 @@ choices in `lbd`. Settings saved in the file's view are used unless you override
 viewer; a group you give goes over the saved one property by property. The result is a normal
 matplotlib figure, drawn in the file's numbers (`ax.get_xlim()` of a frequency stored in Hz is in
 Hz; the tick labels show GHz): add lines, change limits, then `plt.show()` or `lp.save(...)`.
+Saving one figure again, in the same format or another, gives the same picture as the first save.
 
 ```python
 fig = lp.plot("sweep.lbd")                                   # the file's saved view and style
