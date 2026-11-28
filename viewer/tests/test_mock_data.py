@@ -344,7 +344,7 @@ def _samples(top: Path) -> List[MockCase]:
     d = lbd.Dataset(title="sweep")
     d.add_axis("x", np.linspace(0, 1, 20), unit="V")
     d.add_value("y", np.sin(np.linspace(0, 3, 20)), axes="x", unit="A")
-    d.plot = {"kind": "curve", "title": "As saved"}
+    d.plot = {"kind": "curve", "axes": {"title": "As saved"}}
     look = MockCase(d.save(top / "a curve with its view.lbd"), "look-curve-1", "a curve with its view",
                     "A saved curve view.", "read", "look",
                     style={"name": "none", "set_with": "Style section", "own": ["font size 12 pt"]}, view="curve")

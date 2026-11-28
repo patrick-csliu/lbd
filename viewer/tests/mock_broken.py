@@ -196,9 +196,9 @@ def write_format(folder: Path) -> List[MockCase]:
 # ---- Broken/saved-views/ --------------------------------------------------------------------
 
 TAG_WORDS = {
-    "saved_view": "a saved view", "calls": "matplotlib calls", "marks": "marks",
-    "list_ticks": "ticks as a list", "curve_looks": "curve looks", "options": "plot options",
-    "newer": "keys only a newer LBD writes", "metadata": "metadata groups", "odd_units": "odd units",
+    "saved_view": "a saved view", "calls": "matplotlib calls", "ticks": "ticks, some with their texts",
+    "curve_looks": "curve looks", "own_choices": "a plot type's own choices",
+    "newer": "keys only a newer LBD writes", "older": "a view and styles an older LBD wrote", "metadata": "metadata groups", "odd_units": "odd units",
     "numbers": "single numbers", "edge": "an edge case of the data",
     "loud": "a loud saved view, easy to see where it must not be",
 }
@@ -207,12 +207,9 @@ TAG_WORDS = {
 # The other files read and draw with nothing to say. Reading is checked as the file is made,
 # drawing by test_mock_broken.py.
 SAVED_VIEW_NOTES: Dict[str, Dict[str, List[str]]] = {
-    "R01c": {"d": ["unit prefix"]},
-    "R03": {"d": ["unit prefix"]},
-    "R04": {"d": ["unit prefix"]},
-    "R06": {"d": ["unit prefix"]},
-    "poison-curve": {"d": ["unit prefix"]},
-    "R16": {"r": ["future_key"], "d": ["unknown style setting"]},
+    "R18": {"r": ["its saved view was made by an older LBD", "own style changes (/plot style) were made by an older LBD",
+                  "complete style (/plot style_base) was made by an older LBD"]},
+    "R16": {"r": ["future_key"], "d": ["can't use (a newer LBD may have written them)", "future_section"]},
     "R16s": {"r": ["future_key"]},
     "R16b": {"r": ["3.1"]},
     "R23": {"d": ["wider than the figure"]},
@@ -270,9 +267,10 @@ def write_saved_views(folder: Path) -> List[MockCase]:
         rows.append(row)
     _readme(out, "saved-views", rows, (
         "The files of the check-2 oracles (tests/oracles/fixtures.py), under the names the oracles\n"
-        "use: saved views with every key, marks and matplotlib calls, curve looks, ticks in both\n"
-        "forms, keys only a newer LBD writes, odd units, metadata groups and views that draw\n"
-        "loudly. The oracle tests write their own copies; these are to open and look at."))
+        "use: saved views (view version 2, style version 4) with every group, matplotlib calls in\n"
+        "the file's numbers, curve looks, ticks with and without texts, keys only a newer LBD\n"
+        "writes, a view and styles an older LBD wrote, odd units, metadata groups and views that\n"
+        "draw loudly. The oracle tests write their own copies; these are to open and look at."))
     return rows
 
 

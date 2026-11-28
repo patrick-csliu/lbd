@@ -1,5 +1,6 @@
 """Packaging helpers and the example generator."""
 
+import json
 import sys
 
 import pytest
@@ -155,11 +156,31 @@ def test_make_examples(load_module, tmp_path):
 def test_make_examples_keeps_a_saved_view(load_module, tmp_path, capsys):
     mk = load_module("examples/make_examples.py")
     out = mk.main(tmp_path / "ex")
-    lbd.set_plot(out / "temperature_map.lbd", spec={"kind": "curve", "title": "mine"}, style_name="thesis")
+    lbd.set_plot(out / "temperature_map.lbd", spec={"kind": "curve", "axes": {"title": "mine"}}, style_name="thesis")
     mk.main(out)
     d = lbd.info(out / "temperature_map.lbd")
-    assert d.plot == {"kind": "curve", "title": "mine"} and d.style_name == "thesis"
+    assert d.plot == {"lbd_view": 2, "kind": "curve", "axes": {"title": "mine"}} and d.style_name == "thesis"
     assert "kept the saved view of temperature_map.lbd" in capsys.readouterr().out
+
+
+def test_make_examples_replaces_a_view_an_older_lbd_saved(load_module, tmp_path, capsys):
+    """Plan 28a, D3: an older LBD's view isn't read, so the examples are written again with their
+    own views (the language modules' tests read `complex` from them); views of this LBD are kept."""
+    import h5py
+
+    mk = load_module("examples/make_examples.py")
+    out = mk.main(tmp_path / "ex")
+    sweep = out / "2026" / "resonator" / "power_sweep.lbd"
+    with h5py.File(sweep, "r+") as f:
+        f["plot"].attrs["spec"] = json.dumps({"kind": "heatmap", "values": ["S21"], "complex": "db", "x_scale": "log"})
+    lbd.set_plot(out / "rabi.lbd", spec={"kind": "curve", "axes": {"title": "mine"}})
+    assert mk.ensure_examples(out) == out                       # an older view there: written again
+    printed = capsys.readouterr().out
+    assert "power_sweep.lbd saved by an older LBD" in printed and "the example's view replaces it" in printed
+    assert lbd.info(sweep).plot == {"lbd_view": 2, "kind": "heatmap", "values": ["S21"], "complex": "db"}
+    assert lbd.info(out / "rabi.lbd").plot["axes"] == {"title": "mine"}
+    mk.ensure_examples(out)                                     # nothing older left: left as it is
+    assert "older" not in capsys.readouterr().out
 
 
 def test_ensure_examples_writes_a_missing_folder_only(load_module, tmp_path, monkeypatch):

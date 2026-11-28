@@ -61,15 +61,16 @@ def test_the_cases_of_a_plot_type_are_covered():
     specs = [r.spec or {} for r in mock_looks.LOOKS]
     assert {"abs", "db", "phase", "iq"} <= {s.get("complex") for s in specs}
     assert any("right" in s for s in specs)                                     # a right-hand axis
-    assert any("log" in (s.get("x_scale"), s.get("y_scale"), s.get("right_scale")) for s in specs)
+    scales = {(s.get("axes", {}).get("xscale"), s.get("axes", {}).get("yscale"), s.get("right_axes", {}).get("yscale"))
+              for s in specs}
+    assert any("log" in each for each in scales)
     assert any("index" in s and s["kind"] in ("heatmap", "curve") for s in specs)   # a slice
     assert any(s.get("x") in ("f0", "I") for s in specs)                       # a value as x
-    marks = {a["mark"] for s in specs for a in s.get("annotations", []) if "mark" in a}
-    calls = {a["method"] for s in specs for a in s.get("annotations", []) if "method" in a}
-    assert {"hline", "vline", "span", "text", "arrow", "letter"} <= marks
-    assert {"axhline", "axvline", "axvspan", "axhspan", "annotate", "text"} <= calls
-    fractions = [a for s in specs for a in s.get("annotations", []) if "axes fraction" in str(a.get("kwargs"))]
-    labelled = [a for s in specs for a in s.get("annotations", []) if "label" in a or "label" in a.get("kwargs", {})]
+    calls = [a for s in specs for a in s.get("calls", [])]
+    assert {"axhline", "axvline", "axvspan", "axhspan", "annotate", "text", "plot"} <= {a["method"] for a in calls}
+    assert not [s for s in specs if "annotations" in s or "curves" in s or "options" in s]   # view version 2 only
+    fractions = [a for a in calls if "axes fraction" in str(a.get("kwargs"))]
+    labelled = [a for a in calls if "label" in a.get("kwargs", {})]
     assert fractions and labelled
 
 
@@ -77,11 +78,15 @@ def test_each_row_says_how_its_style_was_set():
     for r in mock_looks.LOOKS:
         mock_looks.check_way(r)                           # set_with agrees with the keys it changes
     keys = mock_looks.settings(next(r for r in mock_looks.LOOKS if r.case == "look-curves-1"))
-    assert "rcparams.xtick.major.pad" in keys and "plot.right" in keys and "plot.curves" in keys
-    bad = mock_looks.Look("x.lbd", "look-x", "x", "x", {"kind": "curve"}, {"figure": {"width_mm": 90}},
+    assert keys == ["rcparams.xtick.major.pad", "rcparams.ytick.major.pad", "plot.axes.xmargin"]
+    bad = mock_looks.Look("x.lbd", "look-x", "x", "x", {"kind": "curve"}, {"rcparams": {"figure.figsize": [3, 2]}},
                           mock_looks.ALL_SETTINGS, "", "")
     with pytest.raises(ValueError, match="every setting is in the Style section"):
         mock_looks.check_way(bad)
+    page = mock_looks.Look("x.lbd", "look-x", "x", "x", {"kind": "curve", "axes": {"xlim": [0, 1]}}, {},
+                           mock_looks.JSON_ONLY, "", "")
+    with pytest.raises(ValueError, match="no view setting in it needs JSON"):
+        mock_looks.check_way(page)                        # limits have a Figure page field
 
 
 def test_each_file_with_a_look_draws_and_says_what_it_shows(looks):
@@ -93,7 +98,7 @@ def test_each_file_with_a_look_draws_and_says_what_it_shows(looks):
         assert d.meta["mock"]["case"] == c.case and d.title.startswith(f"{c.case} · ")
         assert d.meta["mock"]["style"]["set_with"] == row.set_with and d.meta["mock"]["view"] == c.view
         assert d.meta["mock"]["style"]["settings"] == mock_looks.settings(row)
-        assert d.style == row.style and d.style_name is None and d.style_base is None
+        assert d.style == {"lbd_style": 4, **row.style} and d.style_name is None and d.style_base is None
         assert d.plot["kind"] == row.spec["kind"]
         with warnings.catch_warnings(record=True) as notes:
             warnings.simplefilter("always")

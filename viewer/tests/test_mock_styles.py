@@ -19,7 +19,7 @@ from lbd.plot.presets import PresetStore
 from lbd_viewer.config import Config
 from lbd_viewer.server import AppState, create_app
 
-ALL = {f"S{i}" for i in range(1, 19)}
+ALL = {f"S{i}" for i in range(1, 20)}
 
 
 @pytest.fixture(scope="module")
@@ -66,7 +66,8 @@ def test_the_presets_are_in_the_mock_config_as_the_styles_page_stores_them(made)
     store = PresetStore(config / "styles")
     assert {"lab", "talk", "group"} <= set(store.names()) and "lab-2025" not in store.names()
     assert store.renamed_from("group") == ["lab-2025"]
-    assert store.preset("lab")["figure"] == mock_styles.LAB[-1]["figure"]
+    assert store.preset("lab")["rcparams"] == mock_styles.LAB[-1]["rcparams"]
+    assert store.older_names() == ["older-look"]                    # an older LBD's preset, not read
     assert (folder / "Styles" / mock_styles.STYLE_FILE).is_file()
 
 
@@ -109,16 +110,16 @@ def test_each_files_attributes_are_as_its_row_says(made):
             if "the same base as S4" in base:
                 assert saved == s4_base, r.case
             if "newer LBD" in base:
-                assert "shadow" in saved["figure"]["axes"] and "animation" in saved
+                assert "shadow" in saved["lbd"] and "animation" in saved
             if "bad value" in base:
-                assert saved["figure"]["font"]["size_pt"] == "large"
+                assert saved["rcparams"]["font.size"] == "huge"
         # its own changes: the settings the row lists, and no others
         if own == "none":
             assert "style" not in a, r.case
             assert r.style["settings"] == "none" and r.style["set_with"].startswith("none")
         else:
-            assert set(flat(json.loads(a["style"]))) == set(r.style["settings"]), r.case
-            assert r.style["set_with"] in ("Style section", "All style settings", "JSON only")
+            assert set(flat(json.loads(a["style"]))) - {"lbd_style"} == set(r.style["settings"]) - {"lbd_style"}, r.case
+            assert r.style["set_with"] in ("Style section", "All style settings", "JSON only", "an older LBD")
         # stamped: the title and the metadata say the case
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", lbd.LBDWarning)          # S18's base, said in the next test
@@ -154,9 +155,10 @@ def wait_listed(client, name, n):
     raise AssertionError(f"{name}: {files}")
 
 
-# the Library reads S18 in its own thread: its note (LBDWarning) is a note there, as in the viewer, not
+# the Library reads S18 and S19 in its own thread: their notes (LBDWarning) are notes there, as in the viewer, not
 # the error pytest makes of it (pyproject's filterwarnings)
 @pytest.mark.filterwarnings(f"ignore:.*{mock_styles.NOT_JSON}:lbd.LBDWarning")
+@pytest.mark.filterwarnings(f"ignore:.*{mock_styles.OLDER}:lbd.LBDWarning")
 def test_the_styles_page_lists_the_files_and_updates_the_old_ones(tmp_path):
     rows = mock_styles.write_all(tmp_path, tmp_path / "_config")
     state = AppState(Config(tmp_path / "_config"), token="t0k")

@@ -7,7 +7,9 @@ developer quick start, the language modules' tests, the smoke test of a built ap
 Scripts and tests call `ensure_examples(folder)`, which makes them only when the folder is missing.
 
 When a file already exists and has a saved view (e.g. one saved in LBD Viewer), that view is
-kept: the script rewrites the data but never throws away a view someone chose.
+kept: the script rewrites the data but never throws away a view someone chose. A view or style an
+older LBD saved is not read (spec §1.5), so it is replaced by the example's own view: the
+language modules' tests read the examples' views (`complex` …).
 """
 
 import sys
@@ -22,9 +24,14 @@ DEFAULT_OUT = Path(__file__).resolve().parent / "data"
 
 def ensure_examples(folder: Optional[Path] = None) -> Path:
     """The examples in `folder` (default examples/data): written by main() when the folder is
-    missing, left as they are when it exists. Returns the folder."""
+    missing, left as they are when it exists, unless a file there has a view or style an older
+    LBD saved (then written again, keeping the views of this LBD). Returns the folder."""
     folder = Path(folder) if folder is not None else DEFAULT_OUT
     if folder.is_dir():
+        older = _older_files(folder)
+        if older:
+            print(f"{folder}: {', '.join(older)} saved by an older LBD (not read); writing the examples again")
+            return main(folder)
         return folder
     try:
         import lbd  # noqa: F401
@@ -35,13 +42,44 @@ def ensure_examples(folder: Optional[Path] = None) -> Path:
     return main(folder)
 
 
-def _save(d: "lbd.Dataset", path: Path, **kwargs) -> None:
-    """Save `d`, keeping the saved view of an existing file at `path`."""
+def _older_files(folder: Path) -> list:
+    """The example files in `folder` whose view or style an older LBD saved (none when this Python
+    can't read them: a bare Python leaves the folder as it is)."""
+    try:
+        import lbd
+    except ImportError:
+        return []
+    out = []
+    for path in sorted(folder.rglob("*.lbd")):
+        try:
+            old = _quiet_info(path)
+        except lbd.LBDError:
+            continue
+        if old.plot_older or old.style_older or old.style_base_older:
+            out.append(str(path.relative_to(folder)))
+    return out
+
+
+def _quiet_info(path: Path) -> "lbd.Dataset":
+    """lbd.info without its notes about an older LBD's view or style: the caller says it in words."""
+    import warnings
+
     import lbd
 
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", lbd.LBDWarning)
+        return lbd.info(path)
+
+
+def _save(d: "lbd.Dataset", path: Path, **kwargs) -> None:
+    """Save `d`, keeping the saved view of an existing file at `path`. One an older LBD saved isn't
+    read (spec §1.5): it is replaced by the example's view."""
     if path.exists():
-        old = lbd.info(path)
-        if old.plot is not None or old.style is not None or old.style_name is not None:
+        old = _quiet_info(path)
+        if old.plot_older or old.style_older or old.style_base_older:
+            print(f"{path.name}: its saved view or style was made by an older LBD (not read); "
+                  "the example's view replaces it")
+        elif old.plot is not None or old.style is not None or old.style_name is not None:
             d.plot, d.style, d.style_name = old.plot, old.style, old.style_name
             print(f"kept the saved view of {path.name}")
     d.save(path, **kwargs)
