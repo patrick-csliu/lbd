@@ -51,9 +51,8 @@ from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
-import numpy as np
-
 import lbd
+import numpy as np
 from lbd.plot.render import flat
 from lbd.plot.style import Style
 
@@ -175,7 +174,9 @@ def draw_automatic(path: Path, style: Style) -> bytes:
     """A file's automatic preview: one panel, of its saved figure view (/plot) if it has one,
     else of its first value that isn't a single number (automatic_panels)."""
     try:
-        header = lbd.info(path)
+        with warnings.catch_warnings():             # its notes are shown where the file is shown
+            warnings.simplefilter("ignore", lbd.LBDWarning)
+            header = lbd.info(path)
     except Exception as e:
         raise PreviewError(_reason(e)) from e
     panels, grid = automatic_panels(header)
