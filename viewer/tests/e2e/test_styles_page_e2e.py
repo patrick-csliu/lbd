@@ -82,3 +82,23 @@ def test_a_save_in_another_tab_is_seen_and_never_overwritten_silently(cfg, viewe
     confirm_dialog(b).get_by_role("button", name="Overwrite").click()
     expect(b.get_by_role("button", name="Save", exact=True)).to_be_disabled()
     assert cfg.preset("paper")["description"] == "from b"
+
+
+def test_import_takes_an_mplstyle_file_and_says_the_lines_it_left_out(cfg, viewer, new_page, tmp_path):
+    """Import… also takes matplotlib's .mplstyle (plan 28a fix X1): its usable settings become the
+    preset's rcparams; each line that can't be used is said in words, naming its setting, once."""
+    f = tmp_path / "thesis.mplstyle"
+    f.write_text("font.size: 11\naxes.grid: True\ntext.usetex: True\nnot.a.setting: 3\n", encoding="utf-8")
+    page = new_page()
+    open_styles(page)
+    page.locator("input[type=file]").set_input_files(str(f))
+    dialog = confirm_dialog(page)
+    expect(dialog.get_by_role("textbox")).to_have_value("thesis")
+    dialog.get_by_role("button", name="OK").click()
+    expect(page.locator(".toast").filter(has_text='Imported "thesis"')).to_be_visible()
+    expect(page.locator(".style-editor h2")).to_contain_text("thesis")
+    usetex = page.locator(".toast").filter(has_text="text.usetex")
+    expect(usetex).to_have_count(1)
+    expect(usetex).to_contain_text("line 3")
+    expect(page.locator(".toast").filter(has_text="not.a.setting")).to_have_count(1)
+    assert cfg.preset("thesis")["rcparams"] == {"font.size": 11.0, "axes.grid": True}

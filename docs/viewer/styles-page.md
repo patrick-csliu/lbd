@@ -8,7 +8,7 @@ Explore and the Library's pictures have their own look and never use them.
 
 1. *The presets.* **default** marks the default preset; **built-in** marks the presets that come
    with the viewer; **•** marks unsaved changes. Click one to edit it.
-2. **+ New** creates a preset, **Import…** adds one from a `.lbd.json` style file.
+2. **+ New** creates a preset, **Import…** adds one from a `.lbd.json` style file or a matplotlib `.mplstyle` file.
 3. **Save** or **Discard changes**, **Edit as JSON…**, **Duplicate**, **Rename…**, **Make
    default**, and **Export** as a `.lbd.json` style file or a matplotlib `.mplstyle` file.
 4. *The settings*: **Common** first (the settings most figures change, in LBD's words), then
@@ -27,7 +27,7 @@ sits on top, at most about 40 % of the window high, and the settings scroll unde
 - **+ New**, then type a name. It starts from the built-in values.
 - **Duplicate**, then type a name: a copy, with its unsaved changes and the settings kept from a
   newer LBD.
-- **Import…**: pick a `.lbd.json` file and give it a name ([below](#import-and-export-a-style-file)).
+- **Import…**: pick a `.lbd.json` or `.mplstyle` file and give it a name ([below](#import-and-export-a-style-file)).
 
 Preset names may contain letters, digits, spaces, `_`, `.` and `-`. Presets are shared with
 Python: `lbd.plot.load_style("name")` uses exactly the same settings.
@@ -116,6 +116,9 @@ After **Save**, a bar says how many files in your Library were saved with this p
 
 - **Import…** next to **+ New**: pick a `.lbd.json` file and give it a name. A style file in the
   Files sidebar has **Import as preset** too ([Style files](files-sidebar.md#style-files)).
+- **Import…** takes a matplotlib `.mplstyle` file too: its settings become the preset's
+  `rcparams`. A line LBD can't use (a setting a style can't set, an unknown one, an invalid value)
+  is left out, and a message names it, its line and why.
 - **Export .lbd.json** downloads the preset as a [style file](../styles/files-and-export.md#style-files)
   (the saved version, complete).
 - **Export .mplstyle** downloads matplotlib's own format, for people without LBD; see

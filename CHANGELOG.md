@@ -229,6 +229,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   be read from a matplotlib `.mplstyle` file (the lines LBD can't use are listed by name) and
   exported as one. Updating files to a preset no longer checks whether their calls would move
   (they are in the file's numbers).
+- **The Styles page's Import… takes a matplotlib `.mplstyle` file too:** its settings become the
+  new preset's `rcparams`, and each line LBD can't use is said in a message naming its setting,
+  its line and why.
 - **Explore draws the file's numbers too,** with the unit prefix on the tick labels: cursors, Max /
   Min / Peak, cuts, the contrast histogram, Calculate and Save as CSV all work in the file's own
   numbers, so a read-out is the stored number exactly and a new prefix (V → mV, after an operation

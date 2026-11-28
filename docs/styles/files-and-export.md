@@ -88,10 +88,11 @@ calls (`kwargs`: the colour bar's size, the scatter points' size, the legend bes
 at a point), LBD's own choices (`lbd`: when the legend shows, the unit format and prefixes) and
 the fixed scales (`quantities`). Use `lbd.plot` to get those too.
 
-The other way, an `.mplstyle` file becomes a style's `rcparams` with
-`lbd.plot.style.from_mplstyle(text)` in Python (texts made into JSON values: numbers, lists,
+The other way, an `.mplstyle` file becomes a style's `rcparams`: **Import…** on the Styles page
+takes it as a preset ([Import and export](../viewer/styles-page.md#import-and-export-a-style-file)),
+and in Python `lbd.plot.style.from_mplstyle(text)` (texts made into JSON values: numbers, lists,
 true/false). A line that can't be used (a setting a style can't set, an unknown one, an invalid
-value) is listed, naming it, and left out:
+value) is left out and said, naming it:
 
 ```python
 from pathlib import Path

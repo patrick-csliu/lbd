@@ -178,6 +178,8 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
       .catch((e) => toast(`Can't load the style settings: ${(e as Error).message}`, "error"));
   }, [reloadList, toast]);
 
+  // the warnings an import just said, so loading the imported preset doesn't say them again
+  const toldOnImport = useRef<{ name: string; warnings: string[] } | null>(null);
   const load = useCallback(
     async (name: string) => {
       if (isOlderOnly(listRef.current.find((x) => x.name === name))) {
@@ -196,7 +198,9 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
       setVersion(s.version);
       setElsewhere(null);
       // a preset from a newer LBD (bug 11): its settings this LBD can't use are shown below the form
-      s.warnings.forEach((w) => toast(w, "warning"));
+      const told = toldOnImport.current?.name === name ? toldOnImport.current.warnings : [];
+      toldOnImport.current = null;
+      s.warnings.filter((w) => !told.includes(w)).forEach((w) => toast(w, "warning"));
     },
     [toast],
   );
@@ -572,10 +576,16 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
       return;
     }
     const text = await file.text();
-    const suggestion = file.name.replace(/\.lbd\.json$/i, "").replace(/\.json$/i, "");
+    // the file's format by its suffix: matplotlib's .mplstyle (its rcParams), else a .lbd.json style file
+    const format = /\.mplstyle$/i.test(file.name) ? "mpl" : "lbd";
+    const suggestion = file.name.replace(/\.lbd\.json$/i, "").replace(/\.json$/i, "").replace(/\.mplstyle$/i, "");
     askName("Import as", suggestion, async (name) => {
       try {
-        await api.importStyle(name, text);
+        const made = await api.importStyle(name, text, false, format);
+        // what the import said (an .mplstyle file's lines that can't be used, each naming its
+        // setting; the settings kept from a newer LBD) is said here once, not again when it loads
+        toldOnImport.current = { name, warnings: made.warnings };
+        made.warnings.forEach((w) => toast(w, "warning"));
         await reloadList();
         setSelected(name);
         await onChanged();
@@ -591,7 +601,10 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
   const newAndImport = (
     <>
       <button onClick={createNew}>+ New</button>
-      <button onClick={() => fileInput.current?.click()} title="Add a .lbd.json style file as a preset">
+      <button
+        onClick={() => fileInput.current?.click()}
+        title="Add a .lbd.json style file, or a matplotlib .mplstyle file (its settings), as a preset"
+      >
         Import…
       </button>
     </>
@@ -657,7 +670,7 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
 
   return (
     <div className={listAsMenu ? "styles-page compact" : "styles-page"}>
-      <input ref={fileInput} type="file" accept=".json,application/json" hidden onChange={importFile} />
+      <input ref={fileInput} type="file" accept=".json,application/json,.mplstyle" hidden onChange={importFile} />
       {!listAsMenu && presetList}
 
       <section className="style-editor">
