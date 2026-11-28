@@ -172,15 +172,43 @@ def hooks(load_module):
 
 
 def test_style_table(hooks):
-    table = hooks.style_table("FigureStyle")
+    table = hooks.style_table("BarsChoices")
     lines = table.splitlines()
     assert lines[0].startswith("| Setting | Type | Default | Allowed | Meaning |")
-    assert any(line.startswith("| `width_mm` | number | `85` | > 10, ≤ 1000 |") for line in lines)
-    assert "group" in table and "*FontStyle*" in table
+    assert any(line.startswith("| `width` | number | `0.8` | > 0, ≤ 1 |") for line in lines)
+    own = hooks.style_table("LbdChoices")
+    assert "group" in own and "*LegendChoices*" in own
     q = hooks.style_table("QuantityStyle")
-    assert "`prefix`" in q and "text or empty" in q
-    label = hooks.style_table("LabelStyle")
+    assert "`prefix`" in q and "text or empty" in q and "| `cmap` | colour map or empty |" in q
+    label = hooks.style_table("LabelChoices")
     assert "`auto_prefix`" in label and "`paren`, `bracket`, `slash`" in label
+    assert "| `cmap_signed` | colour map | `\"RdBu_r\"` |" in hooks.style_table("MatrixChoices")
+    assert "| `rcparams` | object | LBD's built-in style |" in hooks.style_table("Style")
+
+
+def test_the_rcparams_table_is_the_catalogue(hooks):
+    """Every rcParam is in the table: those a style may set with their help, the others with why."""
+    import matplotlib
+
+    from lbd.plot import rcparams as rcp
+
+    table = hooks.rcparams_table()
+    for key in matplotlib.rcParams:
+        assert f"| `{key}` |" in table, key
+    lw = next(line for line in table.splitlines() if line.startswith("| `lines.linewidth` |"))
+    assert "`1.5`" in lw and "`1.0`" in lw and rcp.rcparam_help("lines.linewidth").split()[0] in lw
+    hooks_row = next(line for line in table.splitlines() if line.startswith("| `figure.hooks` |"))
+    assert "run programs" in hooks_row
+    assert "### `axes`" in table and "### Not in a style" in table
+
+
+def test_the_calls_and_set_by_lbd_tables(hooks):
+    from lbd.plot.style import CALLS
+
+    calls = hooks.calls_table()
+    assert all(f"| `{name}` |" in calls for name in CALLS)
+    lbd_sets = hooks.set_by_lbd_table()
+    assert "| Matrix | " in lbd_sets and "`axes.xlim`" in lbd_sets and "`rcparams.legend.loc`" in lbd_sets
 
 
 @pytest.mark.parametrize("name", ["Nope", "StyleError", "MM"])
@@ -190,9 +218,10 @@ def test_style_table_unknown_model(hooks, name):
 
 
 def test_on_page_markdown_replaces_only_outside_code(hooks):
-    md = 'a\n\n{{ style_table("GridStyle") }}\n\nUse `{{ style_table("NewModel") }}` in a page.'
+    md = ('a\n\n{{ style_table("ColorbarChoices") }}\n\n{{ calls_table() }}\n\n'
+          'Use `{{ style_table("NewModel") }}` in a page.')
     out = hooks.on_page_markdown(md, page=None, config=None, files=None)
-    assert "| `visible` |" in out and '`{{ style_table("NewModel") }}`' in out
+    assert "| `visible` |" in out and "| `scatter` |" in out and '`{{ style_table("NewModel") }}`' in out
     assert hooks.on_page_markdown("plain", page=None, config=None, files=None) == "plain"
 
 

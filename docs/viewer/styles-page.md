@@ -11,10 +11,10 @@ Explore and the Library's pictures have their own look and never use them.
 2. **+ New** creates a preset, **Import…** adds one from a `.lbd.json` style file.
 3. **Save** or **Discard changes**, **Edit as JSON…**, **Duplicate**, **Rename…**, **Make
    default**, and **Export** as a `.lbd.json` style file or a matplotlib `.mplstyle` file.
-4. *The settings*, folded like matplotlib's objects: **Figure** (size, resolution, font) →
-   **Axes** → **Frame**, **Title**, **Axis** (label, major and minor ticks), **X axis / Y axis**,
-   **Grid**, **Legend**, **Lines**, … plus **Quantities** (fixed scales per quantity) and **Other
-   matplotlib settings (rcparams)**.
+4. *The settings*: **Common** first (the settings most figures change, in LBD's words), then
+   **matplotlib settings (rcparams)** by group (`axes`, `font`, `legend`, `xtick` …),
+   **Arguments of LBD's calls (kwargs)**, **LBD's own choices (lbd)** and
+   **Fixed scales (quantities)**.
 5. *The preview:* a figure drawn with this preset as you edit it (see [below](#the-preview)).
 
 The page opens on the current default preset. The preview stays in view while you scroll through
@@ -36,11 +36,11 @@ Python: `lbd.plot.load_style("name")` uses exactly the same settings.
 
 | Do | How |
 |---|---|
-| Find a setting | Type in **Search settings** (*tick*, *legend*, *font size*): only the settings that match stay. **Only changed** lists what this preset sets. |
-| Change a setting | Edit its field. Beside it: **this preset** (it sets this value) or **built-in** (LBD's own value, in grey in the field). **this preset ↺** takes the built-in value again. **auto** lets LBD choose, where a setting has an automatic value (a title as large as the font). The preview shows the result at once. |
-| One axis different | Open **X axis** or **Y axis**: its settings show the shared axis' value until you set one. |
-| Colours | Each colour as text with a swatch: matplotlib's names (`C1`, `tab:blue`), `#rrggbb` or `#rrggbbaa` (with transparency). **×** removes one, **+ Add** adds one. Curves and scatter series use them in order. |
-| Other matplotlib settings | Type a matplotlib setting's name (suggested as you type, e.g. `xtick.major.pad`) and its value. Names LBD sets from its own settings are refused, and say which setting to use. |
+| Find a setting | Type in **Search settings** (*tick*, *legend*, `font.size`): only the settings that match stay, in every group. **Only changed** lists what this preset sets. |
+| Change a common setting | **Common** shows the settings most figures change in LBD's words and units, each saying which matplotlib setting it stores: **Width (mm)** and **Height (mm)** write matplotlib's `figure.figsize` (in inches, both numbers), **Ticks** writes `xtick.direction` and `ytick.direction`, **Point size (pt)** the diameter of scatter's `s` (an area), the legend's **Where** `legend.loc` inside the plot or `kwargs.legend.loc` beside it. |
+| Change any matplotlib setting | Open its group under **matplotlib settings (rcparams)**, or search for it: every rcParam is there, with matplotlib's help (or LBD's words where matplotlib has none) and its default; the list is on [matplotlib's settings](../styles/rcparams.md). A setting a style can't set shows *not allowed* or *set by LBD*, with why, and has no field. |
+| Where a value comes from | Beside each field: **this preset** (it sets this value), **built-in** (LBD's built-in style) or **matplotlib** (matplotlib's own default), the value below in grey in the field. **this preset ↺** takes the value below again. A stored value a field can't show (a list where it shows one number, say) is shown as *set in JSON* and kept until you change the field. The preview shows the result at once. |
+| Colours | Each colour as text with a swatch: matplotlib's names (`C1`, `tab:blue`), `#rrggbb` or `#rrggbbaa` (with transparency). **×** removes one, **+ Add** adds one. Curves and bars use them in order (matplotlib's `axes.prop_cycle`). |
 | Edit as JSON | **Edit as JSON…** opens the preset's settings (only those that differ from the built-in values) in a [JSON window](plotting.md#json-windows), checked when you apply. The style format's version (`lbd_style`) and the preset's name are not in it: LBD keeps them. A fixed scale needs a value name. |
 | Save | **Save** stores the changes; **Discard changes** throws them away. Choosing another preset, **+ New** or another page with unsaved changes asks first (Save, Discard or Cancel). |
 
@@ -49,6 +49,11 @@ your changes stay (after a rename: **Show** the new name, or **Save as** it with
 saving over the newer version asks whether to overwrite it or reload. Settings a newer LBD wrote
 into the preset are shown under **Kept from a newer LBD** (read-only) and kept when you save,
 export or import ([more](../styles/files-and-export.md#settings-from-a-newer-lbd)).
+
+*Presets made by an older LBD* (style format 3 and before) are not read and not converted: the
+list marks them *older LBD, not used*, and selecting one says **Made by an older LBD, not used**.
+Make it again (**+ New**, or **Duplicate** a preset like it, and set what it set), then **Delete**
+the older one; a built-in preset's older file goes with **Reset**.
 
 - **Rename…** (your presets; unsaved changes are asked about first): the default stays the default
   under its new name. Files saved with the old name keep their look; the preset remembers its old
@@ -70,10 +75,10 @@ Choose what it draws with the buttons above it:
   settings** to draw the file's own changes on top of the preset, as its figure is drawn.
 
 The samples are made-up data, the same every time, so only the style changes them. Opening a group
-of settings shows the sample made for it (**Colorbar** or **Image** shows **Heat map**, **Right
-axis** shows *Two axes*, **Scatter** shows **Scatter**, **Legend** or **Lines** shows **Curves**)
-until you pick one yourself; this browser remembers your pick. No sample shows the **Bars**, **3D
-bars** and **Matrix** settings: open a file of that plot type on the Figure page and choose its
+of settings shows the sample made for it (the colour bar's and the image's show **Heat map**,
+the right-hand axis' *Two axes*, scatter's **Scatter**, the legend's and the lines' **Curves**)
+until you pick one yourself; this browser remembers your pick. No sample shows the bars', 3D
+bars' and matrices' settings: open a file of that plot type on the Figure page and choose its
 button.
 
 **Fit** scales the figure to the space; **Real size** shows it at the style's width and height in
@@ -89,7 +94,7 @@ own, and by Python's `lbd.plot` when no style is given.
 
 ## Fixed scales
 
-**+ Fixed scale** adds a block under **Quantities**: a quantity's name on its first line (a value
+**+ Fixed scale** adds a block under **Fixed scales (quantities)**: a quantity's name on its first line (a value
 name, a value name plus how complex numbers are shown such as `signal.db`, or an axis), then min,
 max, colour map, linear or log scale and unit prefix (an empty field is automatic: "auto"). A name
 must not be empty or used twice. See

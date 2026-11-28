@@ -5,34 +5,38 @@ search:
 ---
 # Style (`lbd.plot.style`)
 
-A style is a tree of settings shaped like matplotlib's objects. Every setting, with its type,
-default and allowed values, is listed in [Style settings](../../styles/settings.md); how presets,
-files and overrides combine is in [How styles work](../../styles/index.md).
+A style holds matplotlib's own settings and LBD's own choices. Every setting, with its type,
+default and allowed values, is listed in [Style settings](../../styles/settings.md) and
+[matplotlib's settings](../../styles/rcparams.md); how presets, files and overrides combine is in
+[How styles work](../../styles/index.md).
 
 ```
 Style
-├── figure: FigureStyle            size, export resolution, background
-│   ├── font: FontStyle
-│   └── axes: AxesStyle
-│       ├── frame: FrameStyle
-│       ├── title: TitleStyle
-│       ├── axis: AxisStyle       label: LabelStyle, ticks: TicksStyle, minor: MinorTicksStyle
-│       ├── xaxis, yaxis           partial AxisStyle overrides
-│       ├── grid: GridStyle
-│       ├── legend: LegendStyle
-│       ├── colors                 colour cycle
-│       ├── lines: LinesStyle
-│       ├── scatter: ScatterStyle
-│       └── image: ImageStyle     colorbar: ColorbarStyle
+├── lbd_style: 4                   the style's format
+├── rcparams: {name: value}        matplotlib's settings, e.g. {"font.size": 9}
+├── kwargs: {call: {arg: value}}   arguments of the calls LBD makes, e.g. {"scatter": {"s": 9}}
+├── lbd: LbdChoices                legend, labels, right_axis, colorbar, bars, bars3d, matrix
 └── quantities: {name: QuantityStyle}
 ```
 
-Every group is a pydantic model: attribute access (`style.figure.axes.frame.linewidth_pt`),
-validation on assignment, and `model_dump()` for a plain dict.
+`Style()` is LBD's built-in style. Settings are checked when they are set:
+`s.rcparams["font.size"] = 500` raises `StyleError`, and so does a setting that doesn't exist
+(`s.rcparams["font.sise"] = 9`) or one a style can't set (`s.rcparams["text.usetex"] = True`).
+`s.rc("font.size")` reads a value as matplotlib takes it (the style's, else matplotlib's own
+default), and `model_dump()` gives a plain dict.
+
+```python
+import lbd.plot as lp
+
+s = lp.load_style("thesis")
+s.rcparams["figure.figsize"] = [170 / 25.4, 64 / 25.4]     # inches, as matplotlib
+s.kwargs["colorbar"]["pad"] = 0.02
+s.lbd.legend.max_entries = 8
+print(s.size_mm, s.rc("lines.linewidth"))
+```
 
 ::: lbd.plot.style.Style
     options:
       heading_level: 2
-      members: [axis_style, to_rcparams, save, load, to_mplstyle, diff]
+      members: [rc, kw, colors, figsize, size_mm, dpi, font_size, to_rcparams, save, load, to_mplstyle, diff]
       show_bases: false
-

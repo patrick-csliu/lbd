@@ -40,6 +40,7 @@ The content of one file in memory, a mutable struct:
 | `style` | `Dict{String,Any}` or `nothing` | This file's own style changes, drawn on top (read from a file: an `OrderedDict`, as `plot`). |
 | `style_name` | `String` or `nothing` | The name of the style the view was made with (a preset or a style file). |
 | `style_base` | `Dict{String,Any}` or `nothing` | The complete style the file is drawn with: every setting, LBD's built-in defaults included. Set by [`set_style!`](#set_style). |
+| `plot_older`, `style_older`, `style_base_older` | `Bool`, read only | The file holds a saved view, own style changes or a complete style made by an older LBD (without `"lbd_view": 2` / `"lbd_style": 4`): it isn't read (`plot`, `style` or `style_base` is `nothing`; `LBD.load` warns once) and stays in the file until that field is set. A `plot` or `style` you set gets `"lbd_view": 2` / `"lbd_style": 4` first when it has none. |
 | `matplotlib` | `String` or `nothing` | The matplotlib version that last wrote the saved view (set by Python and LBD Viewer); kept when saving. |
 | `labels` | [`Labels`](#labels) | The file's [labels](../programs/labels.md). |
 | `created` | `String`, `DateTime` or `nothing` | When the data was created, ISO-8601 with a UTC offset (`"2026-10-13T16:09:00+08:00"`); a `DateTime`, or a text without an offset, is taken in this computer's time zone. `nothing`: `save` fills in the time of the first save. |

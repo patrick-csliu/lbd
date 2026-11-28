@@ -33,11 +33,12 @@ These can be set; each is checked when it is set:
 | `Title` | string | Short title. |
 | `Description` | string | Free text. |
 | `Meta` | struct | Free metadata; nested structs become groups. Every change, also to one field, is checked ([types](../programs/data-types.md#metadata)). |
-| `Plot` | struct, JSON text, or `[]` | The saved view's [plot settings](../styles/plot-settings.md), e.g. `struct("kind", "heatmap", "complex", "db")`. |
-| `Style` | struct, JSON text, or `[]` | This file's own style changes, drawn on top, e.g. `struct("figure", struct("width_mm", 120))`. |
+| `Plot` | struct, JSON text, or `[]` | The saved view's [plot settings](../styles/plot-settings.md), e.g. `struct("kind", "heatmap", "complex", "db")`. Set, it gets `"lbd_view": 2` first when it has none. |
+| `Style` | struct, JSON text, or `[]` | This file's own style changes, drawn on top, e.g. `'{"rcparams": {"font.size": 9}}'` (matplotlib's setting names have dots, so give them as JSON text). Set, it gets `"lbd_style": 4` first when it has none. |
 | `StyleName` | string or empty | The name of the style the view was made with (a preset or a style file). |
 | `StyleBase` | struct, JSON text, or `[]` | The complete style the file is drawn with: every setting, LBD's built-in defaults included. Set by [`setStyle`](#setstyle). |
 | `Matplotlib` | string or empty | The matplotlib version that last wrote the saved view (set by Python and LBD Viewer); kept when saving. |
+| `PlotOlder`, `StyleOlder`, `StyleBaseOlder` | logical, read only | The file holds a saved view, own style changes or a complete style made by an older LBD (without `"lbd_view": 2` / `"lbd_style": 4`): it isn't read (`Plot`, `Style` or `StyleBase` is empty; `lbd.load` warns `lbd:olderView` / `lbd:olderStyle` once) and stays in the file until that property is set. |
 | `Labels` | struct | The file's [labels](../programs/labels.md): `Star` (true/false), `Project` (text, `""` for none), `Users` and `Tags` (texts), `Comment` (text); `Written` says when they were last set (UTC). |
 | `Created` | string, datetime or empty | When the data was created, ISO-8601 with a UTC offset (`"2026-10-13T16:09:00+08:00"`); a datetime without a time zone, or a text without an offset, is taken in this computer's time zone. Empty: `save` fills in the time of the first save. |
 

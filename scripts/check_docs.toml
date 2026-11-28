@@ -39,8 +39,6 @@
 [allow.julia]
 
 [allow.ui_names]
-"getting-started/about-these-docs.md: bold" = "the page shows what bold means: the word itself, in bold"
-"getting-started/glossary.md: bold" = "the page shows what bold means: the word itself, in bold"
 
 [allow.tabs]
 "examples/style-gallery.md" = "its code is style files (JSON, the same for every language); its one drawing script is marked Python only"

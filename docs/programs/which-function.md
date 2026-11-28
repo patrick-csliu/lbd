@@ -62,14 +62,14 @@ import lbd.plot as lp     # pip install "lbd[plot]"
 | a figure with several panels | [`lp.plot`][lbd.plot.plot] with `ax=` | [Panels](../python/plotting.md#from-a-dataset-or-file) |
 | style a figure I draw with matplotlib | [`lp.use`][lbd.plot.use] | `with lp.use("thesis"): fig, ax = plt.subplots()` |
 | style every figure in a notebook | [`lp.activate`][lbd.plot.activate] | `lp.activate("thesis")` |
-| another size, or a grid of axes | [`lp.subplots`][lbd.plot.subplots] | `lp.subplots(1, 2, width_mm=170)` |
+| another size, or a grid of axes | [`lp.subplots`][lbd.plot.subplots] | `lp.subplots(1, 2, figsize=(170 / 25.4, 64 / 25.4))` |
 | restyle a figure made by other code | [`lp.apply`][lbd.plot.apply] | `lp.apply(fig, "thesis")` |
 | readable units (7e9 Hz → 7 GHz) or a fixed prefix | [`lp.prefix`][lbd.plot.prefix] | `f, unit = lp.prefix(f, "Hz", to="M")` |
 | an axis title with its unit | [`lp.axis_label`][lbd.plot.axis_label] | `lp.axis_label("Frequency", unit)` |
 | save exactly like the viewer exports | [`lp.save`][lbd.plot.save] | `lp.save(fig, "fig.pdf", style="thesis")` |
 | the numbers a plot shows, as CSV | [`lp.table`][lbd.plot.table] | `lp.table("signal.lbd", "curve", "signal").to_csv("s.csv")` |
 | see the preset names | [`lp.list_styles`][lbd.plot.list_styles] | `lp.list_styles()` |
-| read or change settings in Python | [`lp.load_style`][lbd.plot.load_style] | `s = lp.load_style("thesis"); s.figure.width_mm` |
+| read or change settings in Python | [`lp.load_style`][lbd.plot.load_style] | `s = lp.load_style("thesis"); s.rcparams["font.size"]` |
 | see what a style looks like, without data of your own | [`lp.preview`][lbd.plot.preview] | `fig = lp.preview("thesis", sample="map")` |
 | keep a style next to a paper's data | [`Style.save`][lbd.plot.style.Style.save] | `lp.load_style("thesis").save("thesis.lbd.json")` |
 | give a style to someone without LBD | [`Style.to_mplstyle`][lbd.plot.style.Style.to_mplstyle] | [mplstyle recipe](../python/plotting.md#a-style-for-matplotlib-users-without-lbd) |

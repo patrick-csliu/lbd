@@ -104,9 +104,12 @@ def test_docs_name_settings_sections_the_ui_has():
             assert name in sections or name.split()[0] in sections, f"{page.name}: no Settings section {name!r}"
         assert "Memory for data" not in text, f"{page.name}: the section is Memory"
         assert "**x axis only**" not in text and "**Fixed scales per quantity**" not in text, page.name
-    layers = _code("viewer/web/src/styleLayers.ts")
-    assert 'xaxis: "X axis", yaxis: "Y axis"' in layers
-    assert "**Quantities**" in (DOCS / "viewer/styles-page.md").read_text(encoding="utf-8")
+    form = _code("viewer/web/src/StyleForm.tsx")
+    page = (DOCS / "viewer/styles-page.md").read_text(encoding="utf-8")
+    for group in ("Common", "matplotlib settings (rcparams)", "Arguments of LBD's calls (kwargs)",
+                  "LBD's own choices (lbd)", "Fixed scales (quantities)"):
+        assert f'"{group}"' in form, group
+        assert f"**{group}**" in page, f"the Styles page's docs name its group {group!r}"
 
 
 def test_concepts_lists_every_format_number_of_the_spec():

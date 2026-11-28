@@ -143,16 +143,17 @@ def strip_code(md: str) -> str:
 
 
 def _expand_page(text: str) -> str:
-    """The page as mkdocs sees it: style tables expanded, snippets included."""
+    """The page as mkdocs sees it: the tables made from the code expanded, snippets included."""
     import mkdocs_hooks
 
     def table(m):
+        fn = mkdocs_hooks.MACROS[m.group(1)]
         try:
-            return mkdocs_hooks.style_table(m.group(1))
+            return fn(m.group(2)) if m.group(2) else fn()
         except ValueError:
             return m.group(0)
 
-    text = mkdocs_hooks._TABLE.sub(table, text)
+    text = mkdocs_hooks._MACRO.sub(table, text)
 
     def snippet(m):
         name, _, part = m.group(1).partition(":")
@@ -346,29 +347,87 @@ def style_items(docs: Docs, style_cls=None, tabled: Optional[Set[str]] = None) -
             items.append(it)
 
     walk(style_cls, "")
+    if style_cls.__module__ == "lbd.plot.style":       # the real style: its matplotlib parts too
+        items += style_catalogue_items(docs)
     return items
 
 
+def _macro_on(docs: Docs, name: str, within: Sequence[str]) -> List[str]:
+    """The pages (under `within`) that show the table {{ name() }} makes from the code."""
+    pat = re.compile(r"\{\{\s*" + name + r"\(\s*\)\s*\}\}")
+    return [p for p, t in docs.raw.items() if p.startswith(tuple(within)) and pat.search(strip_code(t))]
+
+
+def style_catalogue_items(docs: Docs) -> List[Item]:
+    """A style's matplotlib parts, from the catalogue the Styles form is made from: every rcParam a
+    style may set (documented by {{ rcparams_table() }} on a styles/ page, else named there) and
+    every call whose arguments `kwargs` gives (by {{ calls_table() }}, else `kwargs.<call>`)."""
+    from lbd.plot.style import catalogue
+
+    cat = catalogue()
+    if not cat["rcparams"] or not cat["kwargs"]:
+        raise RuntimeError("lbd.plot.style.catalogue() is empty: the rcParams or calls weren't found")
+    rc_table = _macro_on(docs, "rcparams_table", ("styles/",))
+    calls_table = _macro_on(docs, "calls_table", ("styles/",))
+    items = []
+    for it in cat["rcparams"]:
+        if it["class"] != "allowed":
+            continue
+        key = it["key"]
+        items.append(Item("style", f"rcparams.{key}", "lbd.plot.style.catalogue() (rcparams)",
+                          "a {{ rcparams_table() }} on a styles/ page",
+                          rc_table or docs.find(f"`{key}`", ("styles/",))))
+    for c in cat["kwargs"]:
+        items.append(Item("style", f"kwargs.{c['call']}", "lbd.plot.style.CALLS", "a {{ calls_table() }} on a styles/ page",
+                          calls_table or docs.find(f"`kwargs.{c['call']}`", ("styles/",))))
+    return items
+
+
+def own_choices() -> Dict[str, List[str]]:
+    """Each plot type's own choices (the view's `lbd.<type>`): the OPTIONS of its module, and a
+    histogram's (all of them, as its check fills them in)."""
+    from lbd.plot import bars, bars3d, groupmap, histogram, matrix, scatter
+
+    out = {"matrix": list(matrix.OPTIONS), "bars": list(bars.OPTIONS), "bars3d": list(bars3d.OPTIONS),
+           "scatter": list(scatter.OPTIONS), "heatmap": list(groupmap.OPTIONS),
+           "histogram": list(histogram._check_options({}))}
+    if not any(out.values()):
+        raise RuntimeError("no plot type has choices of its own: the OPTIONS weren't found")
+    return out
+
+
 def plot_items(docs: Docs) -> List[Item]:
-    """Plot spec keys, plot types (KINDS) and the `options` keys lbd.plot reads."""
+    """The view's keys (PLOT_SPEC_KEYS), the plot types (KINDS) and the keys each applies, each
+    type's own choices (`lbd.<type>`), the view's lists of what LBD takes (mappable, kwargs, the
+    calls' targets) and what each type sets itself (Kind.set_by_lbd: by {{ set_by_lbd_table() }},
+    else named)."""
     from lbd.io import PLOT_SPEC_KEYS
-    from lbd.plot import kinds, render  # noqa: F401 - render registers the built-in types
+    from lbd.plot import kinds, render, view  # noqa: F401 - render registers the built-in types
 
     page = ("styles/plot-settings.md",)
     doc = "the table on styles/plot-settings.md"
     items = [Item("plot", k, "lbd.io.PLOT_SPEC_KEYS", doc, docs.find(f"`{k}`", page)) for k in sorted(PLOT_SPEC_KEYS)]
+    if "matrix" not in kinds.KINDS:
+        kinds.load_types()
     if not kinds.KINDS:
         raise RuntimeError("lbd.plot.kinds.KINDS is empty: the plot types weren't found")
     for name, kd in sorted(kinds.KINDS.items()):
         items.append(Item("plot", f"kind {name}", f"lbd.plot.kinds.KINDS ({kd.title})", doc, docs.find(f"`{name}`", page)))
         for k in sorted(set(kd.applies) - set(PLOT_SPEC_KEYS)):
             items.append(Item("plot", f"{name}: {k}", "Kind.applies", doc, docs.find(f"`{k}`", page)))
-    opts: Set[str] = set()
-    for p in (REPO / "languages/python/src/lbd/plot").glob("*.py"):
-        for a, b, c in re.findall(r'options\.get\(\s*"(\w+)"|opts\.get\(\s*"(\w+)"|options\["(\w+)"\]', p.read_text("utf-8")):
-            opts.add(a or b or c)
-    for k in sorted(opts):
-        items.append(Item("plot", f"options.{k}", "lbd.plot (options.get)", doc, docs.find(f"`{k}`", page)))
+    for name, keys in sorted(own_choices().items()):
+        for k in keys:
+            items.append(Item("plot", f"lbd.{name}.{k}", f"lbd.plot ({name}'s own choices)", doc,
+                              docs.find(f"`{k}`", page)))
+    for group, keys in (("mappable", view.MAPPABLE_KEYS), ("kwargs", view.VIEW_CALLS), ("calls on", view.TARGETS)):
+        for k in keys:
+            items.append(Item("plot", f"{group}: {k}", "lbd.plot.view", doc, docs.find(f"`{k}`", page)))
+    table = _macro_on(docs, "set_by_lbd_table", page)
+    for name, kd in sorted(kinds.KINDS.items()):
+        for path in [*kd.set_by_lbd, *kd.style_set_by_lbd]:
+            items.append(Item("plot", f"{name}: set by LBD {path}", "Kind.set_by_lbd",
+                              "a {{ set_by_lbd_table() }} on styles/plot-settings.md",
+                              table or docs.find(f"`{path}`", page)))
     return items
 
 

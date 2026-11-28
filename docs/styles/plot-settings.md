@@ -1,93 +1,174 @@
 # Plot settings
 
-The plot spec says what to draw. Every key is optional; missing keys get defaults, and keys you
-set win over the ones saved in the file.
+The plot settings, the *view*, say what to draw: LBD's own data choices (the plot type, the
+values, the axes, the sliders) and matplotlib's own settings for this one plot (limits, labels,
+ticks, a curve's colour, lines and text drawn on it). A file keeps its view in `/plot` (the
+attribute `spec`), so LBD Viewer and [`lbd.plot.plot`][lbd.plot.plot] draw it again as saved; the
+same keys are `lbd.plot.plot`'s keyword arguments.
+
+```json
+{
+  "lbd_view": 2,
+  "kind": "curve", "values": ["signal", "phase"], "x": "freq", "series": "voltage", "complex": "db",
+  "index": {"voltage": 3}, "right": ["phase"],
+  "axes":       {"title": "Resonance", "xlabel": "Drive frequency (GHz)", "xscale": "log",
+                 "xlim": [6.99e9, 7.01e9], "xticks": [6.99e9, 7e9], "xticklabels": ["−", "f0"]},
+  "right_axes": {"ylim": [null, 0]},
+  "lines":      [{"value": "signal", "index": 2, "color": "C3", "linestyle": "--"}],
+  "calls":      [{"method": "axvline", "args": [6994460000], "kwargs": {"linestyle": ":", "label": "centre"}}]
+}
+```
+
+Every key is optional; missing keys get defaults, and keys you give win over the ones saved in
+the file. A setting matplotlib has is stored as matplotlib's: its name, its shape, its value. How
+a figure *looks* in general (fonts, sizes, ticks, colours) is the [style](settings.md), not the
+view.
+
+!!! tip "The file's numbers"
+    Every number in a view is the file's number, as stored (after the complex mode): a limit,
+    a tick, a call's position. A frequency stored in Hz is written in Hz (`7e9`), also where the
+    axis shows GHz, so a saved view means the same whatever unit prefix the data or the style
+    gives the axis ([unit prefixes](scales-and-units.md#unit-prefixes)).
+
+## LBD's data choices
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
+| `lbd_view` | number | `2` | The view's format (2). Every writer puts it in; a view without it, or with a lower number, was made by an older LBD and is [not read](#a-view-made-by-an-older-lbd). |
 | `kind` | text | `"auto"` | `curve`, `scatter`, `heatmap`, `matrix`, `bars`, `bars3d`, `histogram` (Explore only: computed), or `auto`: `heatmap` when the value has two or more axes with more than one point, else `curve`. Axes with a single point are fixed parameters. |
 | `values` | list of names | the first value with axes, by name | Values to plot. A file has no order of values: read from a file they are listed by name (a dataset made in a script and not yet saved keeps the order the values were added in). Curves, scatter and bars can show several; heat maps and matrices use the first. Single numbers (values without axes) can only be drawn as bars; the viewer lists them with the values. |
 | `complex` | text | `"abs"` | How complex values are shown: `abs` (magnitude), `db` (20·log₁₀\|z\|), `phase` (radians), `phase_deg` (degrees), `phase_unwrap` and `phase_deg_unwrap` (the phase without its 2π jumps along the horizontal axis; missing points are skipped), `real`, `imag`, for scatter only `iq` (the I/Q plane), for matrices, bars and 3D bars `re_im` (both parts side by side, for 3D bars one above the other in a figure narrower than twice its height; matrices and 3D bars of complex numbers start with it), and for 3D bars `abs_phase` (height the magnitude, colour the phase). Real values are shown as they are (with a warning if you asked for another mode). |
 | `x` | name | the value's last axis | Horizontal axis. Heat maps: an axis. Curves and scatter: an axis, or a *value* with the same axes as the plotted one (value against value; for curves each trace is then drawn at its own x, along the value's last swept axis). |
-| `y` | axis name | the last remaining axis | Heat maps: vertical axis. |
-| `series` | axis name or `"none"` | the first other axis | Curves of a single 2-D (or higher) value: one curve per point of this axis. `"none"` draws one curve and uses a slice instead. |
-| `select` | object `{axis: [positions]}` | every curve | Curves of a `series` axis: the curves drawn, by their positions on it (0-based, at least one), e.g. `{"cov[1·2]": [0, 3]}` for a matrix's entries I·I and Q·Q. The axis is the `series` axis. The Figure page's *Curves shown* list. |
-| `color` | name or `"none"` | a new scatter plot: an axis with names for its points (at most 32) | Scatter: colour the points by an axis (its coordinates) or by a value with the same axes. A short axis (e.g. the prepared state) gets one colour per point and a legend; a longer axis or a value gets a colour bar. |
-| `index` | object `{axis: index}` | `0` for each | Curves and heat maps: for every dimension not shown, which point to show (0-based, whole numbers; `-1` is the last point; sliders in the viewer). Scatter: by default *all* points are drawn; an axis listed here is fixed at that index. |
-| `all` | list of axis names | none | Scatter, histogram and bars: axes whose points all go in, instead of a slider (`index`). Bars: each bar then stands for all its numbers, shown as `options.stat`. |
-| `x_scale` | text | `"linear"` | `linear` or `log`. On a log axis, places at or below 0 are left out, with a note; a heat map axis with no place above 0 is drawn linear, with a note. |
-| `y_scale` | text | `"linear"` | `linear` or `log`. A quantity with `"scale": "log"` also makes it log. |
-| `right` | list of names | the values of a second unit | Curves: the values drawn on a *right-hand axis*, a second matplotlib Axes with its own numbers, unit prefix and scale. Missing (or an empty list): automatic, by unit (the first value's unit on the left, another unit on the right, as in Explore); a third unit is an error (plot it in another figure). Chosen, it also puts values of one unit on two axes (very different ranges). Each side shows one unit; at least one value stays on the left. Its curves are dashed and, alone, it takes its curve's colour (style `figure.axes.right_axis`); one legend shows both sides; the grid is the left axis'. In Python, [`lp.right_axis(ax)`][lbd.plot.right_axis] gives that Axes. Explore uses its own rule (by unit) and doesn't read this. |
-| `right_label` | text | the right values' label | Replaces the right-hand axis label; the unit is still added. |
-| `right_scale` | text | `"linear"` | The right-hand axis: `linear` or `log`, each side its own. |
-| `title` | text | none | Title above the plot. Usually left empty for publication figures. |
-| `x_label` | text | the axis/value label | Replaces the horizontal axis label; the unit is still added. |
-| `y_label` | text | the value's label | Replaces the vertical axis label. With several values, the default is `Value`, since the legend names them. |
-| `z_label` | text | the label | Replaces the colour bar label (heat maps, coloured scatter). |
-| `limits` | object | automatic | The range shown: `{"x": [from, to], "y": [...], "color": [...]}` (`right` with the right-hand axis), `null` for automatic at one end. *In the plotted base unit*: after the complex mode, before the unit prefix (Hz, V, dB, rad), so a saved range means the same whatever prefix the data or the style gives the axis. Wins over a quantity's fixed scale (automatic < the quantity's fixed scale < `limits`). Saved for another complex mode: its `y`, `right`, `color` are not used (with a warning). On a log axis a limit must be above 0; at most 10²⁰⁰ as shown. |
-| `ticks` | object | automatic | Ticks at chosen positions, in the base unit: `{"y": [0, 0.5, 1]}`, or with your own texts `{"x": {"at": [0, 9], "labels": ["start", "end"]}}`; for `x`, `y`, `right` (the right-hand axis), `color` (the colour bar). How tick numbers are written and how many there are: the style. A tick outside the range shown is left out, with a note. Minor ticks go only between the typed ticks, and only when they are evenly spaced (a log axis keeps its own). |
-| `curves` | list | none | Curves: each curve's look, by matplotlib's Line2D properties: `[{"value": "S21", "index": 1, "color": "#D55E00", "marker": "o", "linestyle": "--", "label": "at −20 dBm"}]`. `value` and, with one curve per point of an axis, `index` (its position on that axis) say which curve; any Line2D property by its name (`color`, `linewidth`, `linestyle`, `marker`, `markersize`, `alpha`, `zorder`, `label` …; `c`, `lw`, `ls` are written in full). Not: what would replace the data or need a Python object (`xdata`, `transform`, `path_effects` …). A record that matches no curve is not used, with a warning. |
-| `annotations` | list | none | Extra drawing on the plot: lines, text, arrows, shapes. See [Annotations](#annotations). |
-| `options` | object | none | A plot type's own choices: see [Options by plot type](#options-by-plot-type). |
+| `y` | axis name | the last remaining axis | Heat maps, matrices and 3D bars: the vertical axis (the rows). |
+| `series` | axis name or `"none"` | the first other axis | Curves of a single 2-D (or higher) value: one curve per point of this axis. `"none"` draws one curve and uses a slice instead. Bars: the bars in a group. |
+| `select` | object `{axis: [positions]}` | every curve | Curves of a `series` axis: the curves drawn, by their positions on it (0-based, at least one), e.g. `{"cov[1·2]": [0, 3]}` for a matrix's entries I·I and Q·Q. The Figure page's *Curves shown* list. |
+| `color` | name or `"none"` | a new scatter plot: an axis with names for its points (at most 32) | Scatter: colour the points by an axis (its coordinates) or by a value with the same axes. A short axis (e.g. the prepared state) gets one colour per point and a legend; a longer axis or a value gets a colour bar. Histogram: one histogram per point of this axis. |
+| `index` | object `{axis: index}` | `0` for each | For every dimension not shown, which point to show (0-based, whole numbers; `-1` is the last point; sliders in the viewer). Scatter: by default *all* points are drawn; an axis listed here is fixed at that index. |
+| `all` | list of axis names | none | Scatter, histogram and bars: axes whose points all go in, instead of a slider (`index`). Bars: each bar then stands for all its numbers, shown as `stat` (Explore only). |
+| `right` | list of names | the values of a second unit | Curves: the values drawn on a *right-hand axis*, a second matplotlib Axes with its own numbers, unit prefix and scale. Missing (or an empty list): automatic, by unit (the first value's unit on the left, another unit on the right, as in Explore); a third unit is an error (plot it in another figure). Chosen, it also puts values of one unit on two axes (very different ranges). Each side shows one unit; at least one value stays on the left. Its curves are dashed (the style's `kwargs.right_lines`) and, alone, it takes its curve's colour (the style's `lbd.right_axis.match_color`); one legend shows both sides; the grid is the left axis'. In Python, [`lp.right_axis(ax)`][lbd.plot.right_axis] gives that Axes. Explore uses its own rule (by unit) and doesn't read this. |
 
-### Options by plot type
+## matplotlib's settings for this plot
 
-`options` holds the choices of one plot type; a key another type doesn't use is kept while you
-switch types. Figures (`lbd.plot`, the Figure page) refuse the ones marked *Explore only*.
+| Key | What it holds |
+|---|---|
+| `axes` | matplotlib's Axes properties, as `Axes.set` takes them: `title`, `xlabel`, `ylabel`, `xlim`, `ylim`, `xticks`, `xticklabels`, `xscale`, `aspect` … ([below](#axes-and-right_axes)) |
+| `right_axes` | the right-hand axis' own: its `ylabel`, `ylim`, `yscale`, `yticks`, `yticklabels`, `ymargin`, `autoscaley_on` |
+| `mappable` | the colours drawn from the data: `clim` (the colour limits), `norm` (`linear` or `log`), `cmap`, `alpha` |
+| `kwargs` | arguments of the calls LBD makes, over the style's: `colorbar` (with its `label`), `view_init` (the 3D view: `elev`, `azim`, `roll`), `set_box_aspect` (the 3D box: `zoom`, `aspect`) |
+| `lines` | each curve's look: matplotlib's Line2D properties ([below](#lines-each-curves-look)) |
+| `calls` | matplotlib calls on the plot: lines, bands, text, arrows, shapes ([Calls](#calls)) |
+| `lbd` | each plot type's own choices: `{"matrix": {"digits": 2}}` ([below](#each-plot-types-own-choices-lbd)) |
 
-| Curves | Default | Meaning |
-|---|---|---|
-| `points` | `false` | a small dot (matplotlib's `.` marker) on every stored point |
-| `grid` | the style's | `true` or `false` (also Scatter) |
-| `equal` | `false` | one stored unit as long on both axes, linear axes only (also Scatter) |
+### `axes` and `right_axes`
 
-| Scatter | Default | Meaning |
-|---|---|---|
-| `grid`, `equal` | as Curves | |
-| `sides` | off | histograms of the points beside the plot (*Explore only*) |
+Any property `Axes.set` takes, by matplotlib's full name and with one spelling for each setting:
+`xlim`, not `xbound` or `xinverted`. LBD checks the values it gives a meaning to and lets
+matplotlib check the others, so a wrong one is refused naming it.
 
-| Matrix | Default | Meaning |
+- *Labels.* `xlabel`, `ylabel` (and `right_axes.ylabel`, `kwargs.colorbar.label`) left out are
+  automatic: the value's label with its unit as shown, *Frequency (GHz)*. Typed, the text is
+  matplotlib's whole label: nothing is added, so write the unit yourself when you want one.
+  Math is allowed between dollar signs, e.g. `"$|z|$"` or `"$T_1$"`.
+- *Limits* `xlim`, `ylim`: `[from, to]` in the file's numbers, `null` for automatic at one end;
+  from the higher number to the lower one turns the axis round. They win over a quantity's fixed
+  scale (automatic < the quantity's fixed scale < `axes`). On a log axis a limit must be above 0.
+- *Ticks* `xticks`, `yticks` (the file's numbers) with `xticklabels`, `yticklabels` (one text for
+  each tick, whole: no unit added). As in matplotlib, typed ticks may widen the range when no
+  limits are set; limits, applied after the ticks, still win. How tick numbers are written and
+  how many there are otherwise is the style's.
+- *Scales* `xscale`, `yscale`: `linear` or `log` only (LBD's checks and the unit prefix on the
+  tick labels exist for these two). On a log axis, places at or below 0 are left out, with a note;
+  a quantity with `"scale": "log"` makes the vertical axis log too, and `axes.yscale` wins over it.
+- *Equal axes*: `"aspect": "equal"` with `"adjustable": "datalim"`: one stored unit as long both
+  ways. The Figure page's Equal axes writes this pair.
+- *Not in a view*, each refused with the reason: what needs a Python object or reaches outside
+  the figure (`transform`, `url`, `gid`, `picker` …), what LBD lays out itself (`position`,
+  `visible`, `zorder`, `label` …), and the colour cycle (the style's `rcparams` `axes.prop_cycle`).
+
+Every other property works as in matplotlib: `facecolor`, `frame_on`, `xmargin`, `box_aspect` …
+
+### `lines`: each curve's look
+
+`[{"value": "S21", "index": 1, "color": "#D55E00", "marker": "o", "linestyle": "--", "label": "at −20 dBm"}]`:
+`value` and, with one curve per point of an axis, `index` (its position on that axis) say which
+curve; any Line2D property by its name (`color`, `linewidth`, `linestyle`, `marker`, `markersize`,
+`alpha`, `zorder`, `label` …; `c`, `lw`, `ls` are written in full). Not: what would replace the
+data or need a Python object (`xdata`, `transform`, `path_effects` …). A record that matches no
+curve is not used, with a warning. The look of every curve is the style's (`rcparams` `lines.*`).
+
+### `mappable` and `kwargs`
+
+`mappable` takes `clim`, `norm`, `cmap` and `alpha` only: the other settings of the drawn colours
+(the data, the points' places and sizes) would replace the data. `mappable.clim` is in the file's
+numbers; with a log `norm` both ends are above 0.
+
+`kwargs` takes `colorbar` (`fig.colorbar`'s arguments, e.g. `{"ticks": [-20, -10, 0], "extend":
+"min", "label": "|S21| (dB)"}`), `view_init` and `set_box_aspect` (3D bars: the angle and the
+box; dragging the 3D picture in Explore writes them). The view's `kwargs` go over the style's. The
+legend is the style's (`kwargs.legend`, `rcparams` `legend.*`), so every figure drawn with one
+style has it alike: `kwargs.legend` in a view is refused.
+
+### Each plot type's own choices: `lbd`
+
+`lbd` holds one object per plot type, so a choice of one type is kept while you switch to another
+and back. Figures (`lbd.plot`, the Figure page) refuse the ones marked *Explore only*: they
+compute new numbers ([computed plots are Explore's](../viewer/plotting.md#computed-plots-are-explores)).
+
+| Matrix: `lbd.matrix` | Default | Meaning |
 |---|---|---|
 | `numbers` | `true` | each cell's number |
-| `digits` | `3` | significant digits of those numbers |
+| `digits` | `3` | significant digits of those numbers (1 to 9) |
 | `range` | from the numbers | the colour range: `auto`, `unit` (0 to 1), `signed` (−1 to 1) |
 | `row_sums` | `false` | each row's sum (*Explore only*) |
 
-| Bars | Default | Meaning |
+| Bars: `lbd.bars` | Default | Meaning |
 |---|---|---|
 | `layout` | `grouped` | `grouped` or `stacked` |
 | `numbers` | `false` | the numbers at the bars |
 | `stat` | `mean` | with `all` (*Explore only*: computed): `mean`, `median`, `max`, `min`, `sum`; empty points are left out |
-| `errors` | `false` | with `all`: one standard deviation on each bar |
+| `errors` | `false` | with `all` (*Explore only*): error bars of one standard deviation, `sd` (of N − 1) or `sd_n` (of N) |
 
-| 3D bars | Default | Meaning |
+| Heat map: `lbd.heatmap` | Default | Meaning |
 |---|---|---|
-| `elev`, `azim` | the style's | the view's angles, in degrees |
-| `zoom` | `1` | how close the view is |
+| `cells` | `auto` | a map of a variable sweep (a value on an axis group): `auto`, `rows`, `nearest` or `smooth` ([Heat map](../viewer/plot-types.md#heat-map)); on a map on a grid it does nothing, so it is refused there |
 
-| Histogram (*Explore only*) | Default | Meaning |
+| Scatter: `lbd.scatter` | Default | Meaning |
+|---|---|---|
+| `sides` | `false` | histograms of the points beside the plot (*Explore only*) |
+
+| Histogram (*Explore only*): `lbd.histogram` | Default | Meaning |
 |---|---|---|
 | `bins` | `auto` | how many bins: `auto` or a whole number from 2 to 10 000 |
 | `hist_style` | `bars` | `bars` or `outline` (several histograms are always outlines) |
 | `hist_y` | `count` | the height: `count`, `fraction` or `density` |
 
+3D bars have no choices of their own here: their angle is `kwargs.view_init`. The style's own
+choices of a type (`lbd.bars.width` …) are the style's: given in a view they are refused, and the
+other way round.
+
+### What each plot type sets itself
+
+Some settings are made by the drawing of one plot type, so a view can't set them for it: given,
+they are refused ("set by LBD for Matrix: …"); in a saved view, left out with a note. A style is
+for every plot type, so its settings in the last column are not refused, only not used by that
+type (the forms mark them).
+
+{{ set_by_lbd_table() }}
+
 ### Scatter modes
 
-| You want | Spec |
+| You want | View |
 |---|---|
 | Measured points against an axis | `{"kind": "scatter", "values": ["signal"], "x": "freq"}` |
 | One value against another, point by point | `{"kind": "scatter", "values": ["Q"], "x": "I"}` |
 | A complex value in the I/Q plane | `{"kind": "scatter", "values": ["z"], "complex": "iq"}` |
 | …coloured by a third quantity | add `"color": "voltage"` (an axis) or `"color": "T"` (a value) |
 
-### Curve families and coloured scatter plots
-
-Curves of a `series` axis, and scatter points
-coloured by an axis, get one colour of `colors` each and a legend entry (*Voltage = 0.5 V*). When
-the axis has more points than there are colours in `colors`, they are coloured along
-`image.cmap` instead, with a colour bar for that axis. A scatter plot also uses a colour bar when
-the style fixes a colour scale for the axis (`vmin`, `vmax` or `cmap` in its quantity), or when
-it is coloured by a value.
+Curves of a `series` axis, and scatter points coloured by an axis, get one colour of the style's
+colour cycle each and a legend entry (*Voltage = 0.5 V*). When the axis has more points than the
+cycle has colours, they are coloured along `image.cmap` instead, with a colour bar for that axis.
+A scatter plot also uses a colour bar when the style fixes a colour scale for the axis (`vmin`,
+`vmax` or `cmap` in its quantity), or when it is coloured by a value.
 
 ### A slice of a value
 
@@ -98,144 +179,149 @@ point of `a`:
 {"kind": "heatmap", "values": ["T"], "x": "c", "y": "b", "index": {"a": 2}}
 ```
 
-### Labels with symbols
+## Calls
 
-Labels may contain matplotlib math between dollar signs, e.g. `"$|z|$"` or `"$T_1$"`.
-
-## Annotations
-
-`annotations` adds anything matplotlib can draw on the plot: reference lines, shaded bands,
-text, arrows, markers, rectangles. Each entry names a matplotlib function and its arguments,
-exactly as you would call it in Python. LBD only checks that matplotlib has that function and
-calls it after the data is drawn; everything else is matplotlib's. Two complete examples:
-[state centres on a single-shot heat map](../examples/heatmap_single_shot.md) and
-[a box saved with the file](../examples/box_power_sweep.md).
-
-### Kinds of entries
+<span id="annotations"></span>`calls` (called annotations on the Figure page) adds anything matplotlib can draw on the plot: reference lines, shaded bands, text,
+arrows, markers, rectangles. Each entry names a matplotlib method and its arguments, exactly as
+you would call it in Python, with its numbers in the file's numbers. LBD checks that matplotlib
+has that method and that no setting above does its job; the arguments are matplotlib's. Two
+complete examples: [state centres on a single-shot heat map](../examples/heatmap_single_shot.md)
+and [a box saved with the file](../examples/box_power_sweep.md).
 
 | Entry | Calls | Use for |
 |---|---|---|
 | `{"method": "<name>", "args": [...], "kwargs": {...}}` | `ax.<name>(*args, **kwargs)`, any [Axes method](https://matplotlib.org/stable/api/axes_api.html) | `axvline`, `axhline`, `axvspan`, `axhspan`, `text`, `annotate`, `plot`, `fill_between`, `errorbar`, `tick_params`, … |
 | `{"patch": "<name>", "args": [...], "kwargs": {...}}` | `ax.add_patch(matplotlib.patches.<name>(*args, **kwargs))` | `Rectangle`, `Circle`, `Ellipse`, `Polygon`, `FancyArrowPatch`, … |
 | `{"on": "<target>", "method": "<name>", …}` | the method of another of the plot's objects | `"on": "xaxis"` / `"yaxis"`: `set_label_position`, `set_major_formatter` with a format text such as `"{x:.2f}"`; `"colorbar"`: the colour bar; `"legend"`: `set_title`; `"right_axes"`: the right-hand axis |
-| `{"mark": "<kind>", …}` | a mark LBD draws, its positions in the data's own unit | see below |
 
-`args`, `kwargs` and `on` (default `axes`) are optional. A target the plot doesn't have is an error
-that says so ("this plot has no colour bar").
-
-### Marks
-
-Marks are what the Figure page places when you click on the figure. Their positions are in the
-plotted base unit (after the complex mode, before the unit prefix: Hz, V, dB), so a mark stays on
-the same data when the prefix shown changes; matplotlib calls (above) use the numbers shown on the
-axes.
-
-| Mark | Needs | May have |
-|---|---|---|
-| `{"mark": "vline", "x": 4.95e9}` | `x` | `color`, `linestyle`, `linewidth`, `label` |
-| `{"mark": "hline", "y": -3}` | `y` | the same |
-| `{"mark": "span", "x": [4.9e9, 4.92e9]}` | `x` or `y`: [from, to] | `color`, `alpha`, `label` |
-| `{"mark": "text", "x": …, "y": …, "text": "dip"}` | `x`, `y`, `text` | `color`, `fontsize` |
-| `{"mark": "arrow", "x": …, "y": …, "text": "peak", "text_x": …, "text_y": …}` | the point, the text and where the text goes | `color`, `fontsize` |
-| `{"mark": "letter", "text": "(a)"}` | `text` (top left, inside the plot) | `fontsize` |
+`args`, `kwargs` and `on` (`axes`, `xaxis`, `yaxis`, `right_axes`, `colorbar`, `legend`; default
+`axes`) are optional. A target the plot doesn't have is an error that says so ("this plot has no
+colour bar"). The Figure page's **Annotations** section adds `axvline`, `axhline`, `axvspan`,
+`axhspan` and `annotate` calls by clicking on the figure.
 
 ### An example
 
-Lines, a band, an arrow, a box and a text that mark a dip:
+Lines, a band, an arrow, a box and a text that mark a dip at 6.9995 GHz (stored in Hz):
 
 ```json
-"annotations": [
-  {"method": "axvline", "args": [6999.5], "kwargs": {"ls": ":", "color": "0.4"}},
-  {"method": "axvspan", "args": [6999.3, 6999.7], "kwargs": {"alpha": 0.15}},
+"calls": [
+  {"method": "axvline", "args": [6.9995e9], "kwargs": {"linestyle": ":", "color": "0.4"}},
+  {"method": "axvspan", "args": [6.9993e9, 6.9997e9], "kwargs": {"alpha": 0.15}},
   {"method": "annotate", "args": ["$\\omega_\\mathrm{r}$"],
-   "kwargs": {"xy": [6999.5, -15], "xytext": [0.6, 0.3], "textcoords": "axes fraction",
+   "kwargs": {"xy": [6.9995e9, -15], "xytext": [0.6, 0.3], "textcoords": "axes fraction",
               "arrowprops": {"arrowstyle": "->"}}},
-  {"method": "plot", "args": [[6999.5], [-15]], "kwargs": {"marker": "o", "ls": "", "label": "fit"}},
-  {"patch": "Rectangle", "args": [[6999.2, -18], 0.6, 8], "kwargs": {"fill": false}},
+  {"method": "plot", "args": [[6.9995e9], [-15]], "kwargs": {"marker": "o", "linestyle": "", "label": "fit"}},
+  {"patch": "Rectangle", "args": [[6.9992e9, -18], 0.6e6, 8], "kwargs": {"fill": false}},
   {"method": "annotate", "args": ["T = 20 mK"], "kwargs": {"xy": [0.03, 0.92], "xycoords": "axes fraction"}}
 ]
 ```
 
-### Coordinates
+### Coordinates and text
 
-- *Calls use the units shown on the axes.* On a frequency axis shown in MHz, 7 GHz is `7000`. If
-  the unit prefix of an axis is chosen automatically, it may change with the data or the style,
-  and the annotations would land in the wrong place, so LBD warns, naming the axes your calls are
-  on (`axvline` and `axvspan` are on the horizontal axis, `axhline` and `axhspan` on the vertical
-  one, an `annotate` in `"axes fraction"` on none) and the prefix shown now. Fix that prefix for
-  the quantity in the style, e.g. `{"quantities": {"freq": {"prefix": "G"}}}` for calls written
-  for GHz (see [unit prefixes](scales-and-units.md)); fixing another prefix moves the calls.
+- *The file's numbers.* A call's positions are the file's numbers, as the view's limits: 7 GHz
+  stored in Hz is `7e9`, whatever prefix the axis shows. The call stays on its data when the
+  prefix changes.
 - *Text in a corner*, independent of the data: `annotate` with `"xycoords": "axes fraction"`
   (0–1 across the plot), as in the last entry above.
-
-### Text
-
-- *Texts take no room in the layout*: the plot keeps its size whatever an annotation's text is. A
-  text that runs off the figure is cut off there, and a note names the annotation.
+- *Calls widen the automatic range* exactly as matplotlib's calls do: a line outside the data
+  makes room for itself, unless the view's limits are set.
+- *Texts take no room in the layout*: the plot keeps its size whatever a call's text is. A text
+  that runs off the figure is cut off there, and a note names the call.
 - *Only JSON values* can be passed: numbers, text, lists, objects, `true`/`false`/`null`. Python
-  objects such as `transform=ax.transAxes` can't; use the `…coords` options of `annotate` instead.
+  objects such as `transform=ax.transAxes` can't, nor arguments that reach outside the figure
+  (`url`, `gid`, `picker` …); use the `…coords` options of `annotate` instead.
 - *The style applies*: font size, line width and the colour cycle come from the style unless you
   set them; `"color": "C1"` is the second colour of the cycle. An entry with a `"label"` joins
   the legend.
 
 ### What is drawn, and when
 
-- *Order*: LBD draws the plot, its title and tick setup first; then the calls on the axes, the
-  axis objects, the right-hand axis and the colour bar, in the list's order; then the legend, made
-  from everything with a label; then the calls on the legend. So nothing you set is overwritten:
-  `tick_params` really changes the ticks.
-- *On 3D bars* only text goes (the marks `letter` and `text`, calls such as `text` and
-  `annotate`): lines, bands and shapes are flat, so they are refused, naming the entry.
-- *One home for each setting*: a call that does what a plot setting does is refused and names it:
-  `set_title` (use `title`), `set_xlabel` / `set_ylabel` (`x_label`, `y_label`), `set_xscale` /
-  `set_yscale` (`x_scale`, `y_scale`), `legend` (the style's legend), `set_bbox_to_anchor` and
-  `set_loc` on the legend (the style's legend position, `figure.axes.legend.anchor` and
-  `location`), `twinx`, `twiny`, `secondary_xaxis`, `secondary_yaxis` (the right-hand axis),
-  `set_xlim`, `set_ylim`, `set_xbound`, `set_ybound` (`limits`), `set_xticks`, `set_yticks`,
-  `set_xticklabels`, `set_yticklabels` (`ticks`). In a file's saved view such an entry is left out
-  with a warning; the others are drawn.
+- *Order*: LBD draws the plot, its scales, colour bar, labels and ticks first; then `axes`,
+  `right_axes` and `lines`; then the calls on the axes, the axis objects, the right-hand axis and
+  the colour bar, in the list's order; then the legend, made from everything with a label; then
+  the calls on the legend ([the order](#the-order-lbd-applies)). So nothing you call is
+  overwritten: `tick_params` really changes the ticks.
+- *A formatter of your own*: an axis given a `set_major_formatter` call (or typed tick labels)
+  no longer shows LBD's unit prefix, so its automatic label shows the stored unit (*Frequency
+  (Hz)*); a typed label stays as typed.
+- *On 3D bars* only text goes (calls such as `text`, `text2D` and `annotate`): lines, bands and
+  shapes are flat, so they are refused, naming the entry.
+- *One home for each setting*: a call that does what a setting of the view or the style does is
+  refused and names that setting: every `set_…` of an `axes` property (`set_title`, `set_xlabel`,
+  `set_xlim`, `set_xscale`, `set_xticks` …: use `axes`), `set` (the `axes` group), `semilogx`,
+  `semilogy`, `loglog` (`axes.xscale`, `axes.yscale`), `axis` (`axes.xlim`, `ylim`, `aspect`),
+  `margins` (`axes.xmargin`, `ymargin`), `invert_xaxis`, `invert_yaxis`, `set_xbound`,
+  `set_ybound`, `set_xinverted`, `set_yinverted` (`axes.xlim`, `ylim`: from the higher number to
+  the lower), `legend` (the style's legend), `twinx`, `twiny`, `secondary_xaxis`,
+  `secondary_yaxis` (`right`), `view_init` (`kwargs.view_init`), `set_prop_cycle` (the style's
+  `axes.prop_cycle`); on `xaxis` / `yaxis`: `set_ticks`, `set_ticklabels`, `set_label_text`,
+  `set_inverted`, `set_view_interval`, `set_data_interval` (the `axes` ticks, labels and limits);
+  on the colour bar: `set_ticks`, `set_ticklabels` (`kwargs.colorbar.ticks`), `set_label`
+  (`kwargs.colorbar.label`), `set_alpha` (`mappable.alpha`); on the legend: `set_bbox_to_anchor`
+  and `set_loc` (the style's `kwargs.legend.bbox_to_anchor`, `legend.loc`). The same holds on
+  `right_axes`. In a file's saved view such an entry is left out with a warning; the others are
+  drawn.
 - *Not allowed*: `clear`, `cla`, `remove`, `draw`, `draw_artist`, `redraw_in_frame` and the
   `get_…` methods, which would remove the plot or do nothing (on the axis objects also
   `set_visible`, `set_units`, `set_converter`).
 - *Errors*: an unknown name stops the plot with a suggestion (*no method 'axvlin'; did you mean
-  axvline?*); an error from matplotlib names the entry (*annotations[2] (annotate): …*).
-
-### Saved with the file
-
-- *A call of the saved view is left out when its axis shows another prefix.* The saved view's
-  calls were written for its axes as it shows them. When the figure shows one of those axes
-  differently (you leave out a value, and the vertical axis turns from V to mV), such a call would
-  be somewhere else in the data, so it isn't drawn and a note names it ("written for the vertical
-  axis in V, which now shows mV"); a call you add or change is written for the axes as they are
-  now and is drawn. [Moving files to another preset](index.md#moving-files-to-another-preset)
-  leaves a file as it is, saying why, when the preset would show an axis with a call on it with
-  another prefix. Marks (above) don't have this problem: they are in the data's own unit.
-- *The matplotlib version*: annotations are matplotlib calls, so a much newer matplotlib could
-  one day rename an option. Every saved view records the matplotlib version that wrote it
+  'axvline'?*); an error from matplotlib names the entry (*calls[2] (annotate): …*).
+- *The matplotlib version*: calls are matplotlib's, so a much newer matplotlib could one day
+  rename an option. Every saved view records the matplotlib version that wrote it
   (`/plot/matplotlib` in the file); an error message shows it when it differs from yours.
+
+## The order LBD applies
+
+A view is applied in one order, never the JSON's key order:
+
+1. matplotlib's own defaults, then the style's `rcparams`;
+2. LBD draws: the scales (`axes.xscale`, `yscale`, `right_axes.yscale`) and the colours
+   (`mappable.norm`, `clim`) are set once, when the data is drawn; LBD's calls with their
+   `kwargs`; the colour bar after the colour norm; the automatic labels; LBD's ticks; last, the
+   unit prefix on the tick labels, on every axis whose formatter the settings don't give;
+3. `axes`, then `right_axes`, each: `aspect` with `adjustable`; ticks with their labels; limits;
+   title and labels; every other property. Scales are not set again;
+4. `lines`; then the right-hand axis' colour (`lbd.right_axis.match_color`), so it takes a line's
+   colour from `lines`;
+5. the calls on `axes`, `xaxis`, `yaxis`, `right_axes` and `colorbar`, in list order;
+6. the legend (LBD's automatic rule, the style's `lbd.legend`), from every labelled artist;
+7. the calls on the legend.
 
 ## How settings are checked
 
 - *Errors.* A setting that can't work stops the plot with a message that lists the valid
-  choices: an unknown key (`xscale` instead of `x_scale`), a value or axis that doesn't exist,
-  an unknown `kind` or `complex` mode, `iq` for a plot that isn't a scatter plot, an `index`
-  that is out of range or not a whole number, an annotation matplotlib doesn't have or can't
-  draw. Text with math matplotlib can't read (between `$` signs) is refused naming the setting (`title`,
-  `x_label`, `annotations[0].text`); in a label from the file it is shown as typed, with a note.
+  choices: an unknown key (`xscale` at the top instead of in `axes`), a value or axis that
+  doesn't exist, an unknown `kind` or `complex` mode, `iq` for a plot that isn't a scatter plot,
+  an `index` that is out of range or not a whole number, a property or call matplotlib doesn't
+  have or can't take. Text with math matplotlib can't read (between `$` signs) is refused naming
+  the setting (`axes.title`, `calls[0]`); in a label from the file it is shown as typed, with a
+  note.
 - *Warnings.* A setting that is valid but has no effect is ignored with a warning that names
   it: `color` on a curve, `series` when several values are plotted, an `index` for an axis that
   is drawn, a heat map of several values (only the first is shown).
 - *Saved views are lenient.* A file's saved view may be older than its data. If it refers to
   something that no longer exists, that part is ignored with a warning and the default is used,
-  so the file still opens.
-- *Another plot leaves out what was made for the saved one* (another `kind` or `x`): labels,
-  annotations, limits, ticks and curve looks, and with another `kind` its axes and sliders too.
-  Which settings carry over: [What happens when you change the plot type](../viewer/plotting.md#what-happens-when-you-change-the-plot-type);
+  so the file still opens. Keys this LBD doesn't know (a newer LBD wrote them) are kept, with the
+  note "another LBD wrote them".
+- *Another plot leaves out what was made for the saved one* (another `kind` or `x`), path by
+  path: the axes' positions and texts (`axes.xlim`, `axes.xlabel` …), `aspect`, `right_axes`,
+  `mappable.clim`, `kwargs`, `lines` and `calls`; with another `kind` its axes and sliders too.
+  The title, the scales and every other `axes` look carry over. Another complex mode leaves out
+  what was made for the saved one (`axes.ylim`, `yticks`, `mappable.clim`, `norm`,
+  `kwargs.colorbar.ticks` …). Which settings carry over:
+  [What happens when you change the plot type](../viewer/plotting.md#what-happens-when-you-change-the-plot-type);
   `lbd.plot` follows the same rule.
 
-LBD Viewer shows warnings as notes under the figure. It doesn't report a plot type's `options`
-that don't apply to the chosen type, because it keeps them while you switch between types.
+LBD Viewer shows warnings as notes under the figure. It doesn't report a plot type's own choices
+(`lbd`) that don't apply to the chosen type, because it keeps them while you switch between types.
 
+### A view made by an older LBD
+
+A saved view without `"lbd_view": 2` (LBD 2.0 and before wrote `x_scale`, `limits`, `curves`,
+`annotations`, `options` …) is not read and not converted: the file draws as having no saved
+view, reading it says so once, and File contents has a line for it. The next **Save view** (or
+`lbd.set_plot`, `d.plot = …`) replaces it whole. Save the view again in this LBD to keep a
+figure as it was.
 
 ## Limits
 
@@ -246,5 +332,6 @@ at once with the reason and what to change:
 |---|---|---|
 | Bars | 2,000 bars in one chart (groups × bars in a group) | Curves; or a shorter axis for the groups. LBD Viewer doesn't offer Bars for a value whose every axis is longer. |
 | 3D bars | 64 × 64 cells | Matrix |
-| An export | 20,000 px a side and 200 Mpx in all (the figure's size × its dpi, for every format: PDF and SVG draw their maps and dense scatter plots at that dpi too) | A smaller figure or a lower `figure.dpi` |
+| An export | 20,000 px a side and 200 Mpx in all (the figure's size × its dpi, for every format: PDF and SVG draw their maps and dense scatter plots at that dpi too) | A smaller figure or a lower `savefig.dpi` |
 | Histogram | 10,000 bins | Fewer bins |
+| Typed ticks | 1,000 on one axis | Fewer ticks |

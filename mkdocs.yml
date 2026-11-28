@@ -158,6 +158,7 @@ nav:
   - Styles and figures:
       - styles/index.md
       - Style settings: styles/settings.md
+      - "matplotlib's settings": styles/rcparams.md
       - Fixed scales and unit prefixes: styles/scales-and-units.md
       - Style files and export: styles/files-and-export.md
       - Plot settings: styles/plot-settings.md

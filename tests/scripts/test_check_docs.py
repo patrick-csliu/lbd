@@ -59,6 +59,34 @@ def test_the_real_style_is_documented_by_its_tables(cd, allow):
     assert gaps == [], [g.item for g in gaps]
 
 
+def test_the_style_catalogue_is_covered_by_its_tables_or_by_name(cd, allow):
+    """Every rcParam a style may set and every call of `kwargs`: by {{ rcparams_table() }} /
+    {{ calls_table() }} on a styles/ page, else each named there."""
+    docs = cd.Docs({"styles/settings.md": "`lines.linewidth` and `kwargs.scatter`"})
+    names_ = names(cd.gaps_of(cd.style_catalogue_items(docs), allow))
+    assert "rcparams.font.size" in names_ and "kwargs.colorbar" in names_
+    assert "rcparams.lines.linewidth" not in names_ and "kwargs.scatter" not in names_
+    assert "rcparams.text.usetex" not in names_                 # not allowed in a style: not an item
+    docs = cd.Docs({"styles/rcparams.md": "{{ rcparams_table() }}", "styles/settings.md": "{{ calls_table() }}"})
+    assert cd.gaps_of(cd.style_catalogue_items(docs), allow) == []
+    # a table in a code example doesn't count
+    docs = cd.Docs({"styles/settings.md": "```\n{{ calls_table() }}\n```"})
+    assert "kwargs.scatter" in names(cd.gaps_of(cd.style_catalogue_items(docs), allow))
+
+
+def test_the_views_lists_and_each_types_own_choices_are_covered(cd, allow):
+    """plot_items: PLOT_SPEC_KEYS, Kind.applies, each type's own choices (lbd.<type>), the view's
+    lists (mappable, kwargs, the calls' targets) and Kind.set_by_lbd (by its table)."""
+    docs = cd.Docs({"styles/plot-settings.md": "`kind` `numbers`"})
+    gaps = names(cd.gaps_of(cd.plot_items(docs), allow))
+    assert "lbd.matrix.digits" in gaps and "lbd.histogram.bins" in gaps and "lbd.heatmap.cells" in gaps
+    assert "lbd.matrix.numbers" not in gaps and "lbd.bars.numbers" not in gaps
+    assert "mappable: clim" in gaps and "kwargs: view_init" in gaps and "calls on: legend" in gaps
+    assert "matrix: set by LBD axes.xlim" in gaps
+    docs = cd.Docs({"styles/plot-settings.md": "{{ set_by_lbd_table() }}"})
+    assert not any("set by LBD" in g for g in names(cd.gaps_of(cd.plot_items(docs), allow)))
+
+
 def test_an_undocumented_cli_flag_is_a_gap(cd, allow):
     ap = argparse.ArgumentParser()
     ap.add_argument("--port")

@@ -63,8 +63,9 @@ first. See [Writing while measuring](writing-while-measuring.md).
 | A figure shows a red error | The message says what's wrong (a heat map of a 1-D value, an axis the value doesn't have, invalid math in a label). Change the setting, or **Undo it**. See [Notes and errors](../viewer/plotting.md#notes-and-errors-under-the-figure). |
 | A yellow note under a figure | The figure was drawn, but something was adjusted or ignored, e.g. the file asks for a preset that only exists on another computer, or its saved view names a value that no longer exists. The note says what. |
 | A single number isn't plotted | Values without axes (a fitted constant) are listed with their value under **Numbers**, not drawn. |
-| "invalid style: figure.font.size_pt: …" | A style value is out of range. The message names the key; see [Style settings](../styles/settings.md). |
-| "unknown style setting 'figure.widht_mm' (did you mean 'figure.width_mm'?)" | A typo in a style (JSON window, imported file, Python dict). Unknown settings are never ignored silently; fix the name. |
+| "invalid style: rcparams.font.size: a font size is from 3 to 60 pt, …" | A style value is out of range. The message names the setting; see [Style settings](../styles/settings.md). |
+| "rcparams.font.sise: matplotlib … has no setting 'font.sise'; did you mean 'font.size'?" | A typo in a style (JSON window, imported file, Python dict). Unknown settings are never ignored silently; fix the name. |
+| "this style was made by an older LBD … and is not read" | A preset or style file of LBD 2.0 or before: older styles are not converted. Make it again on the Styles page (it lists such presets as made by an older LBD). |
 | Error: the font '…' is not installed | The style's font isn't on this computer. The message lists fonts you can use. The default font, Arial, is on Windows and macOS; on Linux install it (e.g. the `ttf-mscorefonts-installer` package), or set the style's font to DejaVu Sans, which ships with matplotlib and gives identical figures everywhere. |
 
 ## Your programs

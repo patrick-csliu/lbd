@@ -41,8 +41,8 @@ scatter plot coloured by `power` uses the `power` entry. Limits are in the unit 
 file, without a prefix: K, dB, V.
 
 When several values are plotted as curves, the first value's entry sets the vertical axis.
-A quantity with `scale: "log"` makes that axis logarithmic even if the plot settings say
-`linear`.
+A quantity with `scale: "log"` makes that axis logarithmic; a view's `axes.yscale` wins over it.
+A view's limits (`axes.ylim`, `mappable.clim`) win over a quantity's `vmin` and `vmax`.
 
 ## Unit prefixes
 
@@ -50,9 +50,42 @@ LBD shows numbers with a unit prefix so they are readable: `7.0e9 Hz` → `7.0 G
 `2 µs`. It only *adds a prefix* to the unit the data is stored in; it never converts between
 units (newtons to dynes, hertz to rad/s). Store the data in the unit you want to show.
 
+### The file's numbers, written with a prefix
+
+A figure draws the file's numbers, as stored (after the complex mode): a frequency axis stored
+in Hz runs from `6.99e9` to `7.01e9`, and only its tick labels are written in GHz, under the
+label *Frequency (GHz)*. So everything a view stores is in the file's numbers too: limits
+(`axes.xlim`), typed ticks, the colour limits, a call's position (`axvline` at `7e9`). A saved
+view means the same whatever prefix the data or the style gives the axis, and `ax.get_xlim()` of
+a figure from `lbd.plot` reads the file's numbers.
+
+The prefix is written by LBD's tick formatters, kinds of matplotlib's own (`ScalarFormatter`,
+and `LogFormatterSciNotation` on log axes and log colour bars) that write each number times the
+prefix's factor. So matplotlib's own settings of tick numbers work as on any axis: the offset
+text, a `ticklabel_format` call, the `rcparams` `axes.formatter.*` (the built-in style turns the
+offset off, `axes.formatter.useoffset: false`). An axis given a formatter of its own (typed tick
+labels, a `set_major_formatter` call) shows no prefix: its automatic label then shows the stored
+unit, *Frequency (Hz)*. A typed label is always kept as typed.
+
+### The ticks LBD chooses
+
+matplotlib chooses the ticks and writes their numbers; LBD changes two things, only on ticks it
+chose (never on typed ticks or on a locator or formatter a call set):
+
+- *A log axis over less than a decade* (no power of ten in view, e.g. 6.99 to 7.01 GHz) gets a
+  few ticks written as plain numbers (`6.990 6.995 7.000`), with plain minor ticks between them
+  and no minor labels; the scale stays log. With a power of ten in view, matplotlib's own log
+  ticks. (matplotlib on its own labels every minor tick there as *m × 10ⁿ*, and they run
+  together.)
+- *Tick labels that would overlap* (long numbers on a narrow figure) are thinned: LBD asks for
+  fewer ticks until they don't. Where nothing overlaps, the ticks are exactly matplotlib's.
+
+Both are decided at every drawing from what is in view, so zooming in Explore and typed limits
+are followed.
+
 ### Automatic prefixes
 
-With `axis.label.auto_prefix` on (the default), an axis or colour bar gets a prefix
+With `lbd.labels.auto_prefix` on (the default), an axis or colour bar gets a prefix
 automatically:
 
 - The prefix is chosen from the largest absolute value shown, in steps of 1000: … n µ m (none)
@@ -61,8 +94,8 @@ automatically:
 - It applies to these base units only: `Hz s V A W Ω Ohm F H T K m g J C S Pa N eV Wb`.
   The whole unit is compared with this list, exactly; every other unit is shown as stored (see
   [the table below](#which-units-get-a-prefix)).
-- When a colour bar has fixed limits (`vmin`/`vmax`), it gets no automatic prefix, so the
-  limits read exactly as entered.
+- When a colour bar has fixed limits (a quantity's `vmin`/`vmax`), it gets no automatic prefix,
+  so the limits read exactly as entered.
 - In the I/Q plane, both axes use the same prefix, so circles stay circles.
 
 ### Which units get a prefix
@@ -107,7 +140,8 @@ around 7 GHz and one around 900 MHz are both shown in MHz.
 
 ### In your own Python figures
 
-[`lbd.plot.prefix`][lbd.plot.prefix] does the same for your own figures:
+[`lbd.plot.prefix`][lbd.plot.prefix] does the same for your own figures (it scales the numbers
+you draw; `lbd.plot.plot` draws the file's numbers and writes the prefix in the tick labels):
 
 ```python
 import numpy as np

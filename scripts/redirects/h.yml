@@ -1,0 +1,8 @@
+# Plan 28a, lane H: style version 4 (settings.md is by part: rcparams, kwargs, lbd, quantities). Format: README.md here.
+anchors:
+  # the version-3 groups of Style settings: matplotlib's settings now
+  styles/settings.html#figure: styles/settings.html#matplotlibs-settings-rcparams
+  styles/settings.html#frame: styles/settings.html#matplotlibs-settings-rcparams
+  styles/settings.html#legend: styles/settings.html#the-legend
+  # plot settings: the options of each plot type are the view's lbd
+  styles/plot-settings.html#options-by-plot-type: styles/plot-settings.html#each-plot-types-own-choices-lbd

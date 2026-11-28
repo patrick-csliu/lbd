@@ -28,7 +28,7 @@ width, font and sizes ([Styles page](../viewer/styles-page.md)). Or from Python:
 import lbd.plot as lp
 
 lp.PresetStore().save("paper", {
-    "figure": {"width_mm": 85, "height_mm": 60, "font": {"family": "Times New Roman", "size_pt": 9}},
+    "rcparams": {"figure.figsize": [85 / 25.4, 60 / 25.4], "font.family": ["DejaVu Serif"], "font.size": 9},
 })
 ```
 
@@ -64,7 +64,7 @@ between figures. Set it once in the style:
 
 ```python
 lp.PresetStore().save("paper", {
-    "figure": {"width_mm": 85, "height_mm": 60},
+    "rcparams": {"figure.figsize": [85 / 25.4, 60 / 25.4]},
     "quantities": {"S21.db": {"vmin": -30, "vmax": 0}},
 })
 ```
@@ -101,12 +101,13 @@ Figures with several panels combine both: draw each panel with `lp.plot(..., ax=
 
 ## What makes two figures identical
 
-- *Size.* The style sets the size of the whole figure in mm, labels included, and exports
-  are never cropped. Placed at 100 % in the document, 10 pt text is 10 pt on paper.
+- *Size.* The style sets the size of the whole figure (`figure.figsize`), labels included, and
+  exports are never cropped. Placed at 100 % in the document, 10 pt text is 10 pt on paper.
 - *Fonts.* Use a font every computer that makes your figures has (the default, Arial, is on
   Windows and macOS; DejaVu Sans and DejaVu Serif ship with matplotlib), so the same font is used on
   every computer. Fonts are embedded in PDF exports.
 - *Same code.* The viewer and `lbd.plot` share their drawing code; the same data, settings
-  and style give pixel-identical results.
+  and style give pixel-identical results. Both draw from matplotlib's own defaults, so neither a
+  `matplotlibrc` on the computer nor an earlier `plt.style.use` changes a figure.
 - *Saved views.* A view saved into an `.lbd` file opens the same way for everyone, so a
   figure can be redrawn years later.

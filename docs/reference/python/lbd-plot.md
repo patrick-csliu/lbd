@@ -151,13 +151,14 @@ style for a file. For plotting, pass the preset's name as `style=`.
 | settings a newer LBD wrote into a preset (kept unchanged) | [`PresetStore.kept`][lbd.plot.PresetStore.kept] |
 | a preset with a file's own changes on top (a file without a saved style) | [`PresetStore.resolve`][lbd.plot.PresetStore.resolve] |
 | rename a preset (its old names remembered) | [`PresetStore.rename`][lbd.plot.PresetStore.rename] |
+| presets made by an older LBD (not read: delete or make again) | [`PresetStore.older_names`][lbd.plot.PresetStore.older_names], [`PresetStore.is_older`][lbd.plot.PresetStore.is_older] |
 | how a file's saved style differs from the preset here | [`style_differences`][lbd.plot.style_differences] |
 | save a preset into files whole, after changing it | [`restyle`][lbd.plot.restyle] |
 
 ::: lbd.plot.PresetStore
     options:
       heading_level: 3
-      members: [names, is_builtin, is_customized, preset, kept, style, save, version, rename, renamed_from, delete, import_file, resolve]
+      members: [names, is_builtin, is_customized, older_names, is_older, preset, kept, style, save, version, rename, renamed_from, delete, import_file, resolve]
 
 ::: lbd.plot.style_differences
     options:

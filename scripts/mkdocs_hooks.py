@@ -3,9 +3,12 @@
 - Shows the release version in the site name (from scripts/check_versions.py).
 - Links the GitHub repository only in the published site (LBD_DOCS_PUBLISH=1): the Help inside
   the viewer asks nothing online.
-- Replaces {{ style_table("FigureStyle") }} in a page with a table of that style group's
-  settings (type, default, allowed values, description), generated from lbd.plot.style, so the
-  documentation can never disagree with the code.
+- Replaces the tables made from the code, so the documentation can never disagree with it:
+  {{ style_table("LegendChoices") }} (a model of LBD's own style settings: type, default, allowed
+  values, description, from lbd.plot.style), {{ rcparams_table() }} (every rcParam: help,
+  matplotlib's default, LBD's built-in value, or why a style can't set it: the catalogue the
+  Styles form is made from), {{ calls_table() }} (the calls whose arguments a style's `kwargs`
+  gives) and {{ set_by_lbd_table() }} (what each plot type sets itself).
 - Says which version the docs describe in every page's footer.
 - Keeps old addresses working (plan 25): the tables in `scripts/redirects/*.yml` (one file per
   part of the docs, so their writers never edit the same file) send a page that moved, or a
@@ -69,6 +72,12 @@ def _type_and_allowed(annotation):
         nullable = True
         annotation = next(a for a in args if a is not type(None))
         origin, args = typing.get_origin(annotation), typing.get_args(annotation)
+    if origin is typing.Annotated:                       # e.g. Cmap: a text checked as a colour map
+        extra = [m for m in getattr(annotation, "__metadata__", ()) if getattr(m, "json_schema_extra", None)]
+        if any((m.json_schema_extra or {}).get("x-choices") == "cmap" for m in extra):
+            return "colour map" + (" or empty" if nullable else ""), "any of matplotlib's colour maps"
+        annotation = args[0]
+        origin, args = typing.get_origin(annotation), typing.get_args(annotation)
     if origin is typing.Literal:
         return "text", ", ".join(f"`{a}`" for a in args)
     name = {bool: "yes/no", int: "integer", float: "number", str: "text"}.get(annotation)
@@ -102,6 +111,8 @@ def _default(field):
         return f'`"{d}"`' if d else '`""`'
     if isinstance(d, (list, dict)) and not d:
         return "`{}`" if isinstance(d, dict) else "`[]`"
+    if isinstance(d, dict):
+        return "LBD's built-in style"
     if isinstance(d, list):
         return "see below" if len(d) > 3 else f"`{d}`"
     return f"`{d:g}`" if isinstance(d, float) else f"`{d}`"
@@ -120,21 +131,121 @@ def style_table(model_name: str) -> str:
     for name, field in model.model_fields.items():
         ann = field.annotation
         sub = [a for a in (typing.get_args(ann) or (ann,)) if isinstance(a, type) and issubclass(a, BaseModel)]
-        desc = (field.description or "").replace("|", "\\|")
+        desc = _cell(field.description or "")
         if sub:
             rows.append(f"| `{name}` | group | | | {desc} → *{sub[0].__name__}* |")
             continue
-        typ, allowed = _type_and_allowed(ann)
+        if (field.json_schema_extra or {}).get("x-choices") == "cmap":       # Cmap, not optional
+            typ, allowed = "colour map", "any of matplotlib's colour maps"
+        else:
+            typ, allowed = _type_and_allowed(ann)
         limits = _limits(field)
         allowed = ", ".join(x for x in (allowed, limits) if x)
         rows.append(f"| `{name}` | {typ} | {_default(field)} | {allowed} | {desc} |")
     return "\n".join(rows)
 
 
+def _cell(text) -> str:
+    """Text for one cell of a Markdown table: one line, `|` escaped."""
+    return " ".join(str(text).split()).replace("|", "\\|")
+
+
+def _value(v) -> str:
+    """A setting's value as JSON, in `code` (a long one shortened)."""
+    import json
+
+    text = json.dumps(v, ensure_ascii=False)
+    if len(text) > 60:
+        text = text[:57] + "…"
+    return f"`{_cell(text)}`"
+
+
+# ---- matplotlib's settings (rcParams): the catalogue the Styles form is made from ------------
+
+
+def rcparams_table() -> str:
+    """The rcParams a style may set, one table per group (help from matplotlib's `matplotlibrc`
+    template, else LBD's own words; matplotlib's default; LBD's built-in value), then the ones a
+    style can't set, each with why. Made from `lbd.plot.style.catalogue()`, the list the Styles
+    page's form is made from, for the matplotlib this site was built with."""
+    import matplotlib
+
+    from lbd.plot.style import catalogue
+
+    items = catalogue()["rcparams"]
+    out = [f"*matplotlib {matplotlib.__version__}.* Defaults are matplotlib's own; **LBD's built-in** is the "
+           "value of LBD's built-in style (the `default` preset), where it sets one."]
+    groups: dict = {}
+    for it in items:
+        if it["class"] == "allowed":
+            groups.setdefault(it["group"], []).append(it)
+    for group, rows in groups.items():
+        out += ["", f"### `{group}`", "", "| Setting | matplotlib's default | LBD's built-in | Meaning |", "|---|---|---|---|"]
+        for it in rows:
+            builtin = _value(it["builtin"]) if "builtin" in it else ""
+            bounds = f" (LBD allows {it['bounds'][0]:g} to {it['bounds'][1]:g})" if "bounds" in it else ""
+            out.append(f"| `{it['key']}` | {_value(it['default'])} | {builtin} | {_cell(it['help'])}{bounds} |")
+    out += ["", "### Not in a style", "", "| Setting | Why |", "|---|---|"]
+    for it in items:
+        if it["class"] != "allowed":
+            out.append(f"| `{it['key']}` | {_cell(it.get('why', ''))} |")
+    return "\n".join(out)
+
+
+def calls_table() -> str:
+    """The calls LBD makes whose arguments a style's `kwargs` gives (`lbd.plot.style.CALLS`)."""
+    from lbd.plot.style import kwargs_catalogue
+
+    rows = ["| `kwargs.` | Draws | matplotlib's call | LBD's built-in | Settings that are rcParams instead |",
+            "|---|---|---|---|---|"]
+    for c in kwargs_catalogue():
+        groups = ", ".join(f"`{g}.*`" for g in c["rc_groups"])
+        rows.append(f"| `{c['call']}` | {_cell(c['what'])} | `{c['matplotlib']}` | "
+                    f"{_value(c['builtin']) if c['builtin'] else ''} | {groups} |")
+    return "\n".join(rows)
+
+
+def set_by_lbd_table() -> str:
+    """What each plot type's drawing sets itself (`Kind.set_by_lbd`, `Kind.style_set_by_lbd`): a
+    view's such setting is refused (in a saved view left out with a note); a style's is not used
+    by that type."""
+    from lbd.plot import kinds, render  # noqa: F401 - render registers the built-in types
+
+    if "matrix" not in kinds.KINDS:
+        kinds.load_types()
+    def code(paths):
+        return ", ".join(f"`{p}`" for p in paths)
+
+    rows = ["| Plot type | In the view | In the style | Why |", "|---|---|---|---|"]
+    for kind in kinds.KINDS.values():
+        reasons: dict = {}
+        for column, table in enumerate((kind.set_by_lbd, kind.style_set_by_lbd)):
+            for path, why in table.items():
+                reasons.setdefault(why, ([], []))[column].append(path)
+        for why, (view, style) in reasons.items():
+            rows.append(f"| {kind.title} | {code(view)} | {code(style)} | {_cell(why)} |")
+    return "\n".join(rows)
+
+
+MACROS = {"style_table": style_table, "rcparams_table": rcparams_table, "calls_table": calls_table,
+          "set_by_lbd_table": set_by_lbd_table}
+# {{ name("Arg") }} or {{ name() }}, not in `code`
+_MACRO = re.compile(r'(?<!`)\{\{\s*(' + "|".join(MACROS) + r')\(\s*(?:"(\w+)")?\s*\)\s*\}\}(?!`)')
+
+
+def expand_macros(markdown: str) -> str:
+    """The page with each {{ macro(...) }} (MACROS) replaced by what it makes."""
+    def one(m):
+        fn = MACROS[m.group(1)]
+        return fn(m.group(2)) if m.group(2) else fn()
+
+    return _MACRO.sub(one, markdown)
+
+
 def on_page_markdown(markdown, page, config, files, **kwargs):
-    if "style_table(" not in markdown:
+    if "{{" not in markdown:
         return markdown
-    return _TABLE.sub(lambda m: style_table(m.group(1)), markdown)
+    return expand_macros(markdown)
 
 
 # ---- old addresses (plan 25) --------------------------------------------------------------

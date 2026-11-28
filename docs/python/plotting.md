@@ -60,7 +60,7 @@ Every function takes a `style` argument, in any of these forms:
 |---|---|---|
 | preset name | `"thesis"` | A preset from the viewer's Styles page, or the built-in `default`. |
 | file path | `"figs/thesis.lbd.json"` | A [style file](../styles/files-and-export.md#style-files). Any path ending in `.json`, or any existing file, is read as a file. |
-| dict | `{"figure": {"width_mm": 120}}` | Settings merged over the built-in defaults (partial is fine). |
+| dict | `{"rcparams": {"font.size": 9}}` | Settings merged over the built-in style (partial is fine). |
 | `Style` | `lp.load_style("thesis")` | A [style object](../reference/python/style.md). |
 | `None` | | The style saved in the file ([inside the data file](../styles/files-and-export.md#the-style-inside-a-data-file)), else the file's preset, else the *default preset*, as chosen on the viewer's Styles page. |
 
@@ -72,7 +72,7 @@ once. The environment variable `LBD_CONFIG_DIR` moves both. Every setting is lis
 ```python
 lp.list_styles()                          # ['default', 'paper', 'thesis']
 s = lp.load_style("thesis")               # a complete Style
-s.figure.width_mm = 170                   # a wider variant ...
+s.rcparams["figure.figsize"] = [170 / 25.4, 64 / 25.4]   # a wider variant (in inches) ...
 s.save("thesis-wide.lbd.json")            # ... kept as a style file
 lp.PresetStore().save("thesis-wide", s.diff())   # ... or as a preset the viewer shows too
 ```
@@ -87,7 +87,10 @@ lp.PresetStore().save("thesis-wide", s.diff())   # ... or as a preset the viewer
 - lines, markers, colours, fonts, frame, ticks and grid follow the style;
 - `fig.savefig()` uses the style's dpi and embeds fonts.
 
-When the block ends, matplotlib's previous settings come back.
+Inside the block matplotlib draws from its own defaults with the style's `rcparams` over them,
+as LBD does, not from your `matplotlibrc`. When the block ends, matplotlib's previous settings
+come back. A style's `to_rcparams()` gives those rcParams, for a `matplotlib.rc_context` of your
+own.
 
 ```python
 with lp.use("thesis"):
@@ -106,13 +109,14 @@ For another size or a grid of panels, use [`lp.subplots`][lbd.plot.subplots]:
 
 ```python
 with lp.use("thesis"):
-    fig, axs = lp.subplots(2, 1, height_mm=120, sharex=True)
+    fig, axs = lp.subplots(2, 1, figsize=(85 / 25.4, 120 / 25.4), sharex=True)   # in inches, as matplotlib
 ```
 
 ### For a whole notebook
 
 [`lp.activate(style)`][lbd.plot.activate] applies a style globally, like `plt.style.use()`:
-every later figure uses it. Undo it with `plt.rcdefaults()`, or activate another style.
+every later figure uses it, and every other rcParam goes back to matplotlib's own default. Undo
+it with `plt.rcdefaults()`, or activate another style.
 
 <!-- no-check -->
 ```python
@@ -151,28 +155,32 @@ LBD only adds prefixes, it never converts between units. See
 
 [`lp.plot`][lbd.plot.plot] draws a curve, scatter, heat map, matrix, bars or 3D bars exactly like LBD Viewer. `data` is
 a `Dataset` in memory or an `.lbd` path; the other arguments are the
-[plot settings](../styles/plot-settings.md). Settings saved in the file's view are used unless
-you override them, as in the viewer. The result is a normal matplotlib figure: add
-annotations, change limits, then `plt.show()` or `lp.save(...)`.
+[plot settings](../styles/plot-settings.md): LBD's data choices, matplotlib's own groups as
+dicts (`axes`, `right_axes`, `mappable`, `kwargs`, `lines`, `calls`) and each plot type's own
+choices in `lbd`. Settings saved in the file's view are used unless you override them, as in the
+viewer; a group you give goes over the saved one property by property. The result is a normal
+matplotlib figure, drawn in the file's numbers (`ax.get_xlim()` of a frequency stored in Hz is in
+Hz; the tick labels show GHz): add lines, change limits, then `plt.show()` or `lp.save(...)`.
 
 ```python
 fig = lp.plot("sweep.lbd")                                   # the file's saved view and style
 fig = lp.plot(d, "curve", "S21", complex="phase_deg", series="power")
-fig = lp.plot(d, "curve", "S21", series="power", options={"points": True})   # a small dot on every point
+fig = lp.plot(d, "curve", "S21", series="power", style={"rcparams": {"lines.marker": "."}})   # a dot on every point
+fig = lp.plot(d, "curve", "S21", complex="db", series="none", axes={"xscale": "log", "xlim": [5e9, 8e9]})
 fig = lp.plot(d, "scatter", "S21", complex="iq", color="power", style="thesis")
 ```
 
 For few positions, a matrix shows the numbers themselves and bars compare them. A type's own
-choices go in `options`:
+choices go in `lbd`, under the type's name; the 3D bars' angle is matplotlib's `view_init`:
 
 ```python
 m = lbd.Dataset(title="Assignment")
 m.add_axis("prepared", [0.0, 1.0], label="Prepared", elements=["ground", "excited"])
 m.add_axis("measured", [0.0, 1.0], label="Measured", elements=["ground", "excited"])
 m.add_value("p", [[0.97, 0.03], [0.06, 0.94]], axes=["prepared", "measured"], label="Probability")
-fig = lp.plot(m, "matrix", "p", options={"digits": 2})
-fig = lp.plot(m, "bars", "p", x="prepared", series="measured", options={"layout": "stacked", "numbers": True})
-fig = lp.plot(m, "bars3d", "p", options={"elev": 25, "azim": -60})
+fig = lp.plot(m, "matrix", "p", lbd={"matrix": {"digits": 2}})
+fig = lp.plot(m, "bars", "p", x="prepared", series="measured", lbd={"bars": {"layout": "stacked", "numbers": True}})
+fig = lp.plot(m, "bars3d", "p", kwargs={"view_init": {"elev": 25, "azim": -60}})
 ```
 
 A new scatter plot (no `color`, `all` or `index` given, and no scatter view saved in the file)
@@ -180,7 +188,8 @@ starts as LBD Viewer does: an axis with names for its points, at most 32 of them
 colours; the longest other axis keeps all its points; the others are fixed (sliders in the viewer).
 `color="none"` and `all=[...]` choose yourself; a saved scatter view without `all` takes all the
 points, unless `index` fixes an axis. With `all`, the axes listed keep all their points and the
-others not drawn are fixed; `options` holds `equal` (the same scale both ways):
+others not drawn are fixed; `axes={"aspect": "equal", "adjustable": "datalim"}` gives the same
+scale both ways:
 
 ```python
 fig = lp.plot(d, "scatter", "S21", complex="iq", color="none", all=["freq"], index={"power": 0})
@@ -215,19 +224,19 @@ numbers = np.abs(d["S21"].data).ravel()
 edges, counts = count_bins(numbers, auto_bins(numbers))
 ```
 
-Annotations (lines, text, arrows, shapes) can be passed the same way, or stored in the file's
-saved view with `lbd.set_plot`, so the viewer draws them too. They use the units shown on the
-axes, so fix the prefix of those axes ([details](../styles/plot-settings.md#annotations)):
+Lines, text, arrows and shapes are matplotlib calls (`calls`), passed the same way or stored in
+the file's saved view with `lbd.set_plot`, so the viewer draws them too. Their numbers are the
+file's numbers, as stored: 6 GHz stored in Hz is `6e9`, whatever prefix the axis shows
+([details](../styles/plot-settings.md#calls)):
 
 ```python
 fig = lp.plot("sweep.lbd", "curve", "S21", complex="db", series="none",
-              style={"quantities": {"freq": {"prefix": "G"}}},
-              annotations=[
-                  {"method": "axvline", "args": [6.0], "kwargs": {"ls": ":"}},
+              calls=[
+                  {"method": "axvline", "args": [6e9], "kwargs": {"linestyle": ":"}},
                   {"method": "annotate", "args": ["probe tone"],
-                   "kwargs": {"xy": [6.0, 0], "xytext": [0.05, 0.85], "textcoords": "axes fraction",
+                   "kwargs": {"xy": [6e9, 0], "xytext": [0.05, 0.85], "textcoords": "axes fraction",
                               "arrowprops": {"arrowstyle": "->"}}},
-                  {"patch": "Rectangle", "args": [[5.5, -0.5], 1.0, 1.0], "kwargs": {"fill": False}},
+                  {"patch": "Rectangle", "args": [[5.5e9, -0.5], 1e9, 1.0], "kwargs": {"fill": False}},
               ])
 ```
 
@@ -241,7 +250,7 @@ Pass `ax=` to draw into one panel of a larger figure:
 
 ```python
 with lp.use("thesis"):
-    fig, (a, b) = lp.subplots(1, 2, width_mm=170)
+    fig, (a, b) = lp.subplots(1, 2, figsize=(170 / 25.4, 64 / 25.4))
     lp.plot(d, "heatmap", "S21", complex="db", ax=a, style="thesis")
     lp.plot(d, "curve", "S21", complex="db", series="none", index={"power": 0}, ax=b, style="thesis")
     a.set_title("(a)", loc="left")
@@ -353,12 +362,12 @@ worked but ignored or adjusted something gives a warning.
 
 | | When |
 |---|---|
-| [`StyleError`][lbd.plot.StyleError] (a `ValueError`) | Unknown preset, unreadable style file, an unknown setting (the message suggests the closest name: `figure.widht_mm` → *did you mean figure.width_mm?*), an invalid value (the message names it), or drawing with a font that isn't installed (the message lists the fonts you can use). |
-| [`RenderError`][lbd.plot.RenderError] (a `ValueError`) | The plot can't be made: an unknown value or axis, a heat map of a 1-D value, an index out of range… The message lists the valid choices. |
+| [`StyleError`][lbd.plot.StyleError] (a `ValueError`) | Unknown preset, unreadable style file, an unknown setting (the message suggests the closest name: `rcparams.font.sise` → *did you mean 'font.size'?*), a setting a style can't set (the message says why), an invalid value (the message names it), or drawing with a font that isn't installed (the message lists the fonts you can use). A style made by an older LBD raises `OlderStyleError`, a kind of `StyleError`: it is not read. |
+| [`RenderError`][lbd.plot.RenderError] (a `ValueError`) | The plot can't be made: an unknown value or axis, a heat map of a 1-D value, an index out of range, a property or method matplotlib doesn't have, a call that does what a setting does (one home for each setting)… The message lists the valid choices. |
 | `TypeError` / `ValueError` | An argument of the wrong type or shape, e.g. `color=` for a curve, arrays of different lengths in `quick`. |
 | `ImportError` | `lbd.plot` imported without `pip install "lbd[plot]"`. |
 | [`RenderWarning`][lbd.plot.RenderWarning] | A setting doesn't apply to the plot type (`color` on a curve), or the file's saved view refers to a value that no longer exists. The title is wider than the figure, so both its ends are cut off: shorten it or make the figure wider. |
-| [`StyleWarning`][lbd.plot.StyleWarning] | A style *file* (or the style saved in an `.lbd` file) has settings this version doesn't know; they are ignored. The file's style preset doesn't exist on this computer. |
+| [`StyleWarning`][lbd.plot.StyleWarning] | A style *file* (or the style saved in an `.lbd` file) has settings this version doesn't know; they are ignored. The file's style preset doesn't exist on this computer. The file's saved view or style was made by an older LBD and is not read (`lbd.load` says so once). |
 | [`UnitWarning`][lbd.plot.UnitWarning] | An automatic unit prefix was asked for a unit that doesn't get one (e.g. `dBm`). |
 
 ## Notes

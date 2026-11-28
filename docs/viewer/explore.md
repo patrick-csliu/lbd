@@ -132,8 +132,11 @@ the other panels up with the active one.
 
 - *x and y:* with four panels against time, two in mbar and two in K, **x** zooms all four
   horizontally; **y** zooms the two mbar panels together and the two K panels together. Panels
-  are matched by the axis as drawn, prefix included (kPa and Pa don't follow), and a title bar
-  says why one doesn't ("x not synced: …"). On curves, y matches by unit only.
+  are matched by the axis and its unit as stored in the file: every panel draws the file's
+  numbers, so two panels of one frequency stored in Hz follow each other also when one shows GHz
+  and the other MHz (a quantity stored in kPa and one stored in Pa don't). A title bar says why
+  one doesn't follow, with the axes as drawn ("x not synced: Frequency (GHz), not Time (µs)").
+  On curves, y matches by unit only.
 - *sliders:* a signal measured over three axes and shown as a map of two has a slider for the
   third. With **sliders** on, every panel with a slider of that axis shows the same stored step
   (the 5th is the 5th in the others), so two values are always compared at the same setting.
@@ -172,10 +175,12 @@ named positions shows them on its slider; type one into its box to go there.
 
 ## Grid and Equal axes on curves
 
-**Grid** (Display, Curves and Scatter) draws grid lines at the ticks. It starts as the style says,
-or on when [Settings → Explore](settings.md#explore) says so for that plot type (the same for
-**Show points**). It is a look: **Open in Figure** leaves it to the figure's style. **Equal axes**
-works on curves as on a [scatter plot](plot-types.md#scatter).
+**Grid** (Display, Curves and Scatter) draws grid lines at the ticks: matplotlib's `axes.grid`.
+It starts as Explore's built-in style says, or on when [Settings → Explore](settings.md#explore)
+says so for that plot type; **Show points** is `lines.marker` the same way. Both are the panel's
+own looks, kept with its view. They are looks: **Open in Figure** leaves them to the figure's
+style. **Equal axes** (`axes.aspect` equal, with `adjustable` datalim) works on curves as on a
+[scatter plot](plot-types.md#scatter).
 
 ## Files that change
 
@@ -229,7 +234,9 @@ cut as `.lbd`, or copies the picture: see [Getting data out](data-out.md).
 - *Explore has its own look:* LBD's built-in style, the same for every file and computer.
   Presets, style files and a file's own style are for figures only. What you change here: the
   theme, the browser's zoom, and per panel the colour map, colour range, log scales, limits, Show
-  points and Grid.
+  points and Grid (matplotlib's settings, `lines.marker` and `axes.grid`, over Explore's style).
+  Explore draws the file's numbers, as figures do: readings, cursors and typed positions are in
+  the units shown (GHz), and stored as the file's numbers (Hz).
 - *The first time* Explore opens a file, it starts from the data choices of the file's saved view
   (values, plot type, complex mode, axes, curves per, sliders, All, colour by, log scales), never
   its title, labels, annotations or looks. After that, Explore keeps your own view. A choice
@@ -237,13 +244,15 @@ cut as `.lbd`, or copies the picture: see [Getting data out](data-out.md).
 - **Open in Figure** (at the top of an Explore tab) makes a figure of the active panel, asking
   what goes with it:
     - *always taken:* its data: values, plot type, complex mode, axes, curves per, slider
-      positions, All, **Colour by**, log scales;
-    - *to choose* (off at first; the dialog remembers): the zoom as axis limits, a map's colour
-      range as colour limits, a 3D plot's angle, a matrix's range (shown in the axes' units,
-      stored in the data's own unit);
-    - *not taken:* looks (the figure's style decides), and what a figure can't draw (operations,
-      equations, a histogram, statistics over All, the traces chosen, a map's log colour scale),
-      each named;
+      positions, All, **Colour by**, log scales (`axes.xscale`, `axes.yscale`), Equal axes
+      (`axes.aspect` with `adjustable`);
+    - *to choose* (off at first; the dialog remembers): the zoom as axis limits (`axes.xlim`,
+      `axes.ylim`), a map's colour range as colour limits (`mappable.clim`), a 3D plot's angle
+      (`kwargs.view_init`, with its zoom `kwargs.set_box_aspect`), a matrix's range
+      (`lbd.matrix.range`), each shown in the axes' units and stored as the file's numbers;
+    - *not taken:* looks such as Grid and Show points (the figure's style decides), and what a
+      figure can't draw (operations, equations, a histogram, statistics over All, the traces
+      chosen, a map's log colour scale), each named;
     - when the file's Figure tab has unsaved changes, the dialog says Open in Figure replaces
       them, as one step that **Undo** on the Figure page takes back; **Cancel** keeps the figure.
 
