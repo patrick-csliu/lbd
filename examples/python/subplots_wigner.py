@@ -34,7 +34,7 @@ w = np.abs(W).max()
 style = {"quantities": {"W": {"vmin": -w, "vmax": w, "cmap": "RdBu_r"}}}
 
 with lp.use(style):
-    fig, (top, bottom) = lp.subplots(2, 1, style=style, height_mm=90, sharex=True,
+    fig, (top, bottom) = lp.subplots(2, 1, style=style, figsize=(85 / 25.4, 90 / 25.4), sharex=True,
                                      gridspec_kw={"height_ratios": [1, 2]})
     top.plot(x, P_x)                                           # your own plot ...
     top.set_ylabel("$P(x)$")

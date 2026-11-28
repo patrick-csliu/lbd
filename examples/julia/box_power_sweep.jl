@@ -12,13 +12,14 @@ add_axis!(d, "power", power; unit="dBm", label="Power")
 add_axis!(d, "freq", freq; unit="Hz", label="Frequency")
 add_value!(d, "S21", s21, ["power", "freq"]; label="\$S_{21}\$")
 
-# ---- how the file should be plotted: what to draw, the style, and the annotations ----
-d.plot = Dict("kind" => "heatmap", "values" => ["S21"], "complex" => "db", "annotations" => [
+# ---- how the file should be plotted: what to draw, the style, and the calls ----
+# Positions are the file's numbers (Hz and dBm here), whatever unit prefix the axis shows.
+d.plot = Dict("kind" => "heatmap", "values" => ["S21"], "complex" => "db", "calls" => [
     # Rectangle((x, y), width, height): from 6997.5 MHz and -21 dBm, 3 MHz wide, 22 dB high
-    Dict("patch" => "Rectangle", "args" => [[6997.5, -21], 3.0, 22],
+    Dict("patch" => "Rectangle", "args" => [[6997.5e6, -21], 3e6, 22],
          "kwargs" => Dict("fill" => false, "ec" => "white", "lw" => 1.0)),
-    Dict("method" => "text", "args" => [6997.6, -24, "frequency shift"],
+    Dict("method" => "text", "args" => [6997.6e6, -24, "frequency shift"],
          "kwargs" => Dict("color" => "white", "va" => "top")),
 ])
-d.style = Dict("quantities" => Dict("freq" => Dict("prefix" => "M")))   # MHz, so the box stays in place
+d.style = Dict("quantities" => Dict("freq" => Dict("prefix" => "M")))   # show the frequency in MHz
 LBD.save("power_sweep.lbd", d)

@@ -17,7 +17,7 @@ Code
 
     <!-- no-check -->
     ```python title="box_power_sweep.py"
-    --8<-- "examples/python/box_power_sweep.py:14:55"
+    --8<-- "examples/python/box_power_sweep.py:14:57"
     ```
 
 === "MATLAB"
@@ -25,7 +25,7 @@ Code
     The same data, with the figure's settings saved in the file: LBD Viewer, or `lp.plot("power_sweep.lbd")` in Python, draws the figure below from it.
 
     ```matlab title="box_power_sweep.m"
-    --8<-- "examples/matlab/box_power_sweep.m:2:20"
+    --8<-- "examples/matlab/box_power_sweep.m:2:21"
     ```
 
 === "Julia"
@@ -33,7 +33,7 @@ Code
     The same data, with the figure's settings saved in the file: LBD Viewer, or `lp.plot("power_sweep.lbd")` in Python, draws the figure below from it.
 
     ```julia title="box_power_sweep.jl"
-    --8<-- "examples/julia/box_power_sweep.jl:2:24"
+    --8<-- "examples/julia/box_power_sweep.jl:2:25"
     ```
 
 ## Result

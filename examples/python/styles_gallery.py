@@ -46,7 +46,7 @@ for look in ["default", "thesis", "talk", "open-frame", "two-columns"]:
 dataset("Day 1", 1.0, np.linspace(0, 1, 41)).save("day1.lbd")
 dataset("Day 2", 1.5, np.linspace(0, 1, 41)).save("day2.lbd")
 style = STYLES / "fixed-scales.lbd.json"
-fig, (left, right) = lp.subplots(1, 2, style=style, width_mm=170, sharey=True)
-lp.plot("day1.lbd", "heatmap", "signal", style=style, ax=left, title="Day 1")
-lp.plot("day2.lbd", "heatmap", "signal", style=style, ax=right, title="Day 2")
+fig, (left, right) = lp.subplots(1, 2, style=style, figsize=(170 / 25.4, 64 / 25.4), sharey=True)
+lp.plot("day1.lbd", "heatmap", "signal", style=style, ax=left, axes={"title": "Day 1"})
+lp.plot("day2.lbd", "heatmap", "signal", style=style, ax=right, axes={"title": "Day 2"})
 lp.save(fig, "styles_gallery_fixed-scales.png", style=style)

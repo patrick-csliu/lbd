@@ -26,7 +26,7 @@ more sample files.)
 | Plot a file like the viewer | [Curves](curves_resonator.md), [A box around a region, saved with the file](box_power_sweep.md) | Python, MATLAB, Julia |
 | Plot data in memory (without a file) | [Heat map](heatmap_single_shot.md), [Scatter](scatter_iq_readout.md), [Two panels with a shared axis](subplots_wigner.md) | Python, MATLAB, Julia |
 | Plot numpy arrays quickly | [Quick look](quick_look.md) | Python |
-| Mark points, lines and regions (annotations) | [Heat map](heatmap_single_shot.md), [A box around a region, saved with the file](box_power_sweep.md) | Python, MATLAB, Julia |
+| Mark points, lines and regions (matplotlib calls) | [Heat map](heatmap_single_shot.md), [A box around a region, saved with the file](box_power_sweep.md) | Python, MATLAB, Julia |
 | Store the plot with the file (saved view) | [A box around a region, saved with the file](box_power_sweep.md) | Python, MATLAB, Julia |
 | Export PDF, SVG and PNG | [A box around a region, saved with the file](box_power_sweep.md) | Python, MATLAB, Julia |
 | Fix a unit prefix (MHz, mV, …) | [Curves](curves_resonator.md), [Heat map](heatmap_single_shot.md), [Scatter](scatter_iq_readout.md), [A box around a region, saved with the file](box_power_sweep.md) | Python, MATLAB, Julia |
@@ -63,7 +63,7 @@ more sample files.)
 
     [Heat map: single-shot qubit readout with the two states marked](heatmap_single_shot.md)
 
-    annotations: an Axes method with args and kwargs, a patch, text at a fixed place in the plot.
+    calls: an Axes method with args and kwargs, a patch, text at a fixed place in the plot.
 
 -   [![Scatter: single-shot readout in the I/Q plane](img/scatter_iq_readout.png)](scatter_iq_readout.md)
 

@@ -24,22 +24,24 @@ add_axis!(d, "I", centres_mv .* 1e-3; unit="V")     # stored in volts
 add_axis!(d, "Q", centres_mv .* 1e-3; unit="V")
 add_value!(d, "counts", counts, ["Q", "I"]; label="Counts")
 
-# ---- the figure, saved with the data: annotations in the units shown on the axes (mV) ----
-middle = (c0 .+ c1) ./ 2
-slope = -(c1[1] - c0[1]) / (c1[2] - c0[2])          # the threshold is perpendicular to c0 -> c1
+# ---- the figure, saved with the data: matplotlib calls, in the file's numbers (volts) ----
+mV = 1e-3                                           # the numbers above are in mV, the file holds V
+s0, s1, radius = c0 .* mV, c1 .* mV, 2sigma * mV    # the two states' centres and a 2σ radius, in V
+middle = (s0 .+ s1) ./ 2
+slope = -(s1[1] - s0[1]) / (s1[2] - s0[2])          # the threshold is perpendicular to s0 -> s1
 white = Dict("color" => "white")
 circle = Dict("fill" => false, "ec" => "white", "ls" => "--")
-annotations = [
-    Dict("method" => "plot", "args" => [[c0[1], c1[1]], [c0[2], c1[2]]],
+calls = [
+    Dict("method" => "plot", "args" => [[s0[1], s1[1]], [s0[2], s1[2]]],
          "kwargs" => Dict("marker" => "x", "ls" => "", "color" => "white")),
-    Dict("method" => "text", "args" => [c0[1] + 0.05, c0[2] + 0.05, "\$|0\\rangle\$"], "kwargs" => white),
-    Dict("method" => "text", "args" => [c1[1] + 0.05, c1[2] + 0.05, "\$|1\\rangle\$"], "kwargs" => white),
-    Dict("patch" => "Circle", "args" => [c0, 2sigma], "kwargs" => circle),
-    Dict("patch" => "Circle", "args" => [c1, 2sigma], "kwargs" => circle),
+    Dict("method" => "text", "args" => [s0[1] + 0.05mV, s0[2] + 0.05mV, "\$|0\\rangle\$"], "kwargs" => white),
+    Dict("method" => "text", "args" => [s1[1] + 0.05mV, s1[2] + 0.05mV, "\$|1\\rangle\$"], "kwargs" => white),
+    Dict("patch" => "Circle", "args" => [s0, radius], "kwargs" => circle),
+    Dict("patch" => "Circle", "args" => [s1, radius], "kwargs" => circle),
     Dict("method" => "axline", "args" => [middle], "kwargs" => Dict("slope" => slope, "color" => "white", "lw" => 0.8)),
     Dict("method" => "annotate", "args" => ["2000 shots per state"],
          "kwargs" => Dict("xy" => [0.03, 0.04], "xycoords" => "axes fraction", "color" => "white")),
 ]
-d.plot = Dict("kind" => "heatmap", "values" => ["counts"], "annotations" => annotations)
-d.style = Dict("quantities" => Dict("I" => Dict("prefix" => "m"), "Q" => Dict("prefix" => "m")))
+d.plot = Dict("kind" => "heatmap", "values" => ["counts"], "calls" => calls)
+d.style = Dict("quantities" => Dict("I" => Dict("prefix" => "m"), "Q" => Dict("prefix" => "m")))   # show mV
 LBD.save("single_shot.lbd", d)

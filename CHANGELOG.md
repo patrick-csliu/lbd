@@ -260,6 +260,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   `axes.xscale`, `axes.xlim` / `ylim`, `mappable.clim`, `kwargs.view_init` with
   `kwargs.set_box_aspect.zoom`, `lbd.matrix.range`, `axes.aspect`. An Explore view remembered by an
   older LBD starts afresh, with a note.
+- **The examples and the gallery use matplotlib's own settings,** in every language: the legend's
+  place as `rcparams["legend.loc"]`, typed axis labels and titles as `axes`, the marks as `calls`
+  placed in the file's numbers (Hz, V), figure sizes as `figsize` in inches. The task "Mark points,
+  lines and regions" now says "(matplotlib calls)".
 
 **Mock data** (plan 27)
 

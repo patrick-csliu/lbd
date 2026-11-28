@@ -19,11 +19,11 @@ import lbd.plot as lp
 print("styles:", lp.list_styles())
 
 # Start from the default and change what a talk needs: bigger, bolder.
+# matplotlib's own settings go in style.rcparams, by their rcParams names and in their units.
 style = lp.load_style("default")
-style.figure.width_mm = 120
-style.figure.height_mm = 80
-style.figure.font.size_pt = 14
-style.figure.axes.lines.width_pt = 2
+style.rcparams["figure.figsize"] = [120 / 25.4, 80 / 25.4]     # inches, as matplotlib takes it
+style.rcparams["font.size"] = 14                               # pt
+style.rcparams["lines.linewidth"] = 2                          # pt
 style.description = "Slides and talks: 120 × 80 mm, 14 pt text, 2 pt lines"   # shown on the Styles page
 
 # Store it as a preset: the viewer and every Python script can now use the name "talk".

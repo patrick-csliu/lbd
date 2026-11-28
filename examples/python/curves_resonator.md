@@ -6,8 +6,10 @@
    20·log₁₀|S₂₁|. The legend names each curve.
 3. *Override the style for this figure.* The `style` dict changes only what it names, on top of
    the default style. Here it fixes the frequency to MHz
-   ([fixed unit prefixes](../styles/scales-and-units.md)) and moves the legend to the empty
-   corner. [`lp.save`][lbd.plot.save] writes the figure at its exact size.
+   ([fixed unit prefixes](../styles/scales-and-units.md)), and with matplotlib's own setting
+   `legend.loc` in `rcparams` it moves the legend to the empty corner. Every matplotlib setting
+   goes in `rcparams` by its rcParams name, as in a `matplotlibrc` file. [`lp.save`][lbd.plot.save]
+   writes the figure at its exact size.
 4. *From another language* the same settings go into the file (its saved view and style), so
    LBD Viewer and `lp.plot("sweep.lbd")` draw this figure from the file alone.
 

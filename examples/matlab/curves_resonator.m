@@ -12,6 +12,6 @@ d.addValue("S21", s21, ["power" "freq"], Label="$S_{21}$");
 
 % ---- the figure, saved with the data: one curve per power, |S21| in dB ----
 d.Plot = struct("kind", "curve", "values", {{"S21"}}, "complex", "db", "series", "power");
-d.Style = struct("quantities", struct("freq", struct("prefix", "M")), ...
-                 "figure", struct("axes", struct("legend", struct("location", "lower left"))));
+% matplotlib's settings have dots in their names ("legend.loc"), so this style is given as JSON text.
+d.Style = '{"quantities": {"freq": {"prefix": "M"}}, "rcparams": {"legend.loc": "lower left"}}';
 d.save("sweep.lbd");

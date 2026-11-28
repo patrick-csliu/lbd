@@ -16,6 +16,6 @@ d.addValue("IQ", iq, ["state" "shot"], Unit="V", Label="IQ");      % one complex
 
 % ---- the figure, saved with the data: real against imaginary part, coloured by the state ----
 d.Plot = struct("kind", "scatter", "values", {{"IQ"}}, "complex", "iq", "color", "state", ...
-                "x_label", "I", "y_label", "Q");
-d.Style = '{"quantities": {"IQ.iq": {"prefix": "m"}}, "figure": {"axes": {"legend": {"location": "upper right"}}}}';
+                "axes", struct("xlabel", "I (mV)", "ylabel", "Q (mV)"));   % a typed label is the whole label
+d.Style = '{"quantities": {"IQ.iq": {"prefix": "m"}}, "rcparams": {"legend.loc": "upper right"}}';
 d.save("readout.lbd");

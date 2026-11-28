@@ -18,7 +18,7 @@ add_value!(d, "IQ", iq, ["state", "shot"]; unit="V", label="IQ")       # one com
 
 # ---- the figure, saved with the data: real against imaginary part, coloured by the state ----
 d.plot = Dict("kind" => "scatter", "values" => ["IQ"], "complex" => "iq", "color" => "state",
-              "x_label" => "I", "y_label" => "Q")
+              "axes" => Dict("xlabel" => "I (mV)", "ylabel" => "Q (mV)"))   # a typed label is the whole label
 d.style = Dict("quantities" => Dict("IQ.iq" => Dict("prefix" => "m")),
-               "figure" => Dict("axes" => Dict("legend" => Dict("location" => "upper right"))))
+               "rcparams" => Dict("legend.loc" => "upper right"))
 LBD.save("readout.lbd", d)

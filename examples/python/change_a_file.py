@@ -19,7 +19,7 @@ d.save("measured.lbd")
 
 with lbd.open("measured.lbd", "r+") as d:             # "r+": change it in place
     d.meta["checked_by"] = "B"                        # metadata ...
-    d.plot = {"kind": "curve", "values": ["signal"], "y_label": "Signal"}   # ... and a saved view
+    d.plot = {"kind": "curve", "values": ["signal"], "axes": {"title": "Checked"}}   # ... and a saved view
     d.save()                                          # writes those; the data is not rewritten
 
 lbd.set_labels("measured.lbd", star=True, tags=["checked"])   # labels, as the Library shows them

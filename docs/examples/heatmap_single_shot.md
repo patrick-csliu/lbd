@@ -3,20 +3,20 @@
 !!! info "Drawing from code is Python only"
     The code below draws with `lbd.plot`, LBD's Python module. From another language, save the data in an `.lbd` file (as the other tabs do) and open it in LBD Viewer, which draws the same figure.
 
-A 2-D histogram of many single-shot I/Q measurements. Annotations mark the centre of each state,
-a 2σ circle around it, and the threshold between them.
+A 2-D histogram of many single-shot I/Q measurements. matplotlib calls mark the centre of each
+state, a 2σ circle around it, and the threshold between them.
 
 Figure
 :   a heat map of counts in the I/Q plane, with markers, labels, circles and a threshold line.
 
 Code
-:   annotations: an Axes method with args and kwargs, a patch, text at a fixed place in the plot.
+:   calls: an Axes method with args and kwargs, a patch, text at a fixed place in the plot.
 
 === "Python"
 
     <!-- no-check -->
     ```python title="heatmap_single_shot.py"
-    --8<-- "examples/python/heatmap_single_shot.py:13:62"
+    --8<-- "examples/python/heatmap_single_shot.py:13:64"
     ```
 
 === "MATLAB"
@@ -24,7 +24,7 @@ Code
     The same data, with the figure's settings saved in the file: LBD Viewer, or `lp.plot("single_shot.lbd")` in Python, draws the figure below from it.
 
     ```matlab title="heatmap_single_shot.m"
-    --8<-- "examples/matlab/heatmap_single_shot.m:2:40"
+    --8<-- "examples/matlab/heatmap_single_shot.m:2:42"
     ```
 
 === "Julia"
@@ -32,7 +32,7 @@ Code
     The same data, with the figure's settings saved in the file: LBD Viewer, or `lp.plot("single_shot.lbd")` in Python, draws the figure below from it.
 
     ```julia title="heatmap_single_shot.jl"
-    --8<-- "examples/julia/heatmap_single_shot.jl:2:45"
+    --8<-- "examples/julia/heatmap_single_shot.jl:2:47"
     ```
 
 ## Result

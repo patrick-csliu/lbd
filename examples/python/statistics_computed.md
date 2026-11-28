@@ -2,8 +2,8 @@
 2. *Compute.* [`lbd.load`][lbd.load] gives the stored numbers; numpy does the statistics:
    `np.nanmean` and `np.nanstd` over the repeats (`axis=1`; `ddof=1` divides by N − 1, missing
    points left out), `np.histogram` for one setting's spread.
-3. *Draw in the house style.* [`lp.subplots`][lbd.plot.subplots] makes the figure at the style's
-   size; inside `with lp.use():` matplotlib draws with the style's fonts, lines and colours.
+3. *Draw in the house style.* [`lp.subplots`][lbd.plot.subplots] makes the figure, here 170 × 64 mm
+   (`figsize` in inches, as in matplotlib); inside `with lp.use():` matplotlib draws with the style's fonts, lines and colours.
    `ax.errorbar` draws the mean with one standard deviation, `ax.stairs` the histogram (filled,
    then its outline).
 4. *Labels and saving.* [`lp.axis_label`][lbd.plot.axis_label] writes "Signal (V)" in the style's

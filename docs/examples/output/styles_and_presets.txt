@@ -1,2 +1,2 @@
 styles: ['default']
-stored: {'lbd_style': 3, 'description': 'Slides and talks: 120 × 80 mm, 14 pt text, 2 pt lines', 'figure': {'width_mm': 120.0, 'height_mm': 80.0, 'font': {'size_pt': 14.0}, 'axes': {'lines': {'width_pt': 2.0}}}}
+stored: {'lbd_style': 4, 'description': 'Slides and talks: 120 × 80 mm, 14 pt text, 2 pt lines', 'rcparams': {'figure.figsize': [4.724409448818898, 3.1496062992125986], 'font.size': 14, 'lines.linewidth': 2}}

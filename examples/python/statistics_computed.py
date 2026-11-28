@@ -35,7 +35,7 @@ std = np.nanstd(y, axis=1, ddof=1)                              # one standard d
 k = 8                                                           # the setting whose histogram is shown
 counts, edges = np.histogram(y[k], bins=25)
 
-fig, (left, right) = lp.subplots(1, 2, width_mm=170)           # the default style, two panels
+fig, (left, right) = lp.subplots(1, 2, figsize=(170 / 25.4, 64 / 25.4))   # two panels, 170 × 64 mm
 with lp.use():
     left.errorbar(x, mean, yerr=std, marker="o", capsize=2)
     left.set_xlabel(lp.axis_label("Setting", "V"))

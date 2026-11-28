@@ -16,7 +16,7 @@ Code
 
     <!-- no-check -->
     ```python title="scatter_iq_readout.py"
-    --8<-- "examples/python/scatter_iq_readout.py:13:40"
+    --8<-- "examples/python/scatter_iq_readout.py:13:42"
     ```
 
 === "MATLAB"

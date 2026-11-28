@@ -29,8 +29,8 @@ d.save("sweep.lbd")
 # ---- plot: one curve per power, |S21| in dB ----
 # Style changes for this figure: frequency always in MHz, and the legend where the plot is empty.
 style = {
-    "quantities": {"freq": {"prefix": "M"}},
-    "figure": {"axes": {"legend": {"location": "lower left"}}},
+    "quantities": {"freq": {"prefix": "M"}},        # LBD's own: the unit prefix of a quantity
+    "rcparams": {"legend.loc": "lower left"},       # matplotlib's own setting, by its rcParams name
 }
 fig = lp.plot("sweep.lbd", "curve", "S21", complex="db", series="power", style=style)
 lp.save(fig, "curves_resonator.png", style=style)

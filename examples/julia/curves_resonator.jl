@@ -15,5 +15,5 @@ add_value!(d, "S21", s21, ["power", "freq"]; label="\$S_{21}\$")
 # ---- the figure, saved with the data: one curve per power, |S21| in dB ----
 d.plot = Dict("kind" => "curve", "values" => ["S21"], "complex" => "db", "series" => "power")
 d.style = Dict("quantities" => Dict("freq" => Dict("prefix" => "M")),
-               "figure" => Dict("axes" => Dict("legend" => Dict("location" => "lower left"))))
+               "rcparams" => Dict("legend.loc" => "lower left"))   # matplotlib's setting, by its name
 LBD.save("sweep.lbd", d)

@@ -18,8 +18,9 @@ import matplotlib; matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np, lbd
 import lbd.plot as lp
-lp.PresetStore().save("thesis", {"figure": {"width_mm": 120, "font": {"family": "DejaVu Serif"}}})
-lp.PresetStore().save("paper", {"figure": {"width_mm": 90}})
+lp.PresetStore().save("thesis", {"lbd_style": 4, "rcparams": {"figure.figsize": [120 / 25.4, 64 / 25.4],
+                                                              "font.family": ["DejaVu Serif"]}})
+lp.PresetStore().save("paper", {"lbd_style": 4, "rcparams": {"figure.figsize": [90 / 25.4, 64 / 25.4]}})
 Path("figs").mkdir(exist_ok=True); lp.load_style("thesis").save("figs/thesis.lbd.json"); lp.load_style("thesis").save("thesis.lbd.json")
 Path("thesis.mplstyle").write_text(lp.load_style("thesis").to_mplstyle())
 x = np.linspace(0, 1, 20); y = x ** 2; dy = 0.05 * np.ones_like(x)

@@ -11,8 +11,11 @@
    instead ([plot settings](../styles/plot-settings.md)).
 4. *Override the style for this figure.* The I/Q plot has its own quantity key, `IQ.iq`
    (value name and complex mode). `"prefix": "m"` shows it in mV whatever the data
-   ([fixed unit prefixes](../styles/scales-and-units.md)). `x_label` and `y_label` replace the
-   default "Re IQ" and "Im IQ".
+   ([fixed unit prefixes](../styles/scales-and-units.md)), and matplotlib's `legend.loc` in
+   `rcparams` puts the legend in the empty corner.
+5. *Typed axis labels.* `axes={"xlabel": …, "ylabel": …}` are matplotlib's Axes properties
+   (as `ax.set(xlabel=…)`). A typed label is the whole label, so it names its unit: "I (mV)"
+   replaces the automatic "Re IQ (mV)". The prefix is fixed, so the unit in the text stays right.
 
 ### Change it
 

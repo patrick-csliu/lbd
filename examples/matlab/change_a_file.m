@@ -6,7 +6,7 @@ d.save("measured.lbd");
 
 d = lbd.open("measured.lbd", Mode="r+");              % "r+": change it in place
 d.Meta.checked_by = "B";                              % metadata ...
-d.Plot = struct("kind", "curve", "values", {{"signal"}}, "y_label", "Signal");   % ... and a saved view
+d.Plot = struct("kind", "curve", "values", {{"signal"}}, "axes", struct("title", "Checked"));   % ... and a saved view
 d.save();                                             % writes those; the data is not rewritten
 d.close();
 

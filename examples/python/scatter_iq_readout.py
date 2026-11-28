@@ -34,7 +34,9 @@ d.add_value("IQ", iq, axes=["state", "shot"], unit="V", label="IQ")    # one com
 # a value, would get a colour bar instead).
 style = {
     "quantities": {"IQ.iq": {"prefix": "m"}},                          # show mV, whatever the data
-    "figure": {"axes": {"legend": {"location": "upper right"}}},       # the empty corner
+    "rcparams": {"legend.loc": "upper right"},                         # the empty corner
 }
-fig = lp.plot(d, "scatter", "IQ", complex="iq", color="state", x_label="I", y_label="Q", style=style)
+# A typed axis label is the whole label, as with ax.set_xlabel; the prefix is fixed, so "mV" stays right.
+fig = lp.plot(d, "scatter", "IQ", complex="iq", color="state", style=style,
+              axes={"xlabel": "I (mV)", "ylabel": "Q (mV)"})
 lp.save(fig, "scatter_iq_readout.png", style=style)

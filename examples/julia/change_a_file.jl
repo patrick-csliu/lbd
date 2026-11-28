@@ -8,7 +8,7 @@ LBD.save("measured.lbd", d)
 
 LBD.open("measured.lbd"; mode="r+") do d              # "r+": change it in place
     d.meta["checked_by"] = "B"                        # metadata ...
-    d.plot = Dict("kind" => "curve", "values" => ["signal"], "y_label" => "Signal")   # ... and a saved view
+    d.plot = Dict("kind" => "curve", "values" => ["signal"], "axes" => Dict("title" => "Checked"))   # ... and a saved view
     LBD.save(d)                                       # writes those; the data is not rewritten
 end
 

@@ -93,7 +93,7 @@ TASKS = [
     "Plot a file like the viewer",
     "Plot data in memory (without a file)",
     "Plot numpy arrays quickly",
-    "Mark points, lines and regions (annotations)",
+    "Mark points, lines and regions (matplotlib calls)",
     "Store the plot with the file (saved view)",
     "Export PDF, SVG and PNG",
     "Fix a unit prefix (MHz, mV, …)",
