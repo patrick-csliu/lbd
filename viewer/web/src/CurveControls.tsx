@@ -16,8 +16,8 @@ export function CurveDisplay(props: KindControlsProps) {
 
 const GRID = ["rcparams", "axes.grid"];
 const MARKER = ["rcparams", "lines.marker"];
-/** The marker Show points puts on every point (matplotlib's `lines.marker`). */
-const POINT = "o";
+/** The marker Show points puts on every point (matplotlib's `lines.marker`): a small dot, as Show points drew before plan 28a. */
+const POINT = ".";
 
 /** Grid lines at the ticks: as the style says until ticked or unticked here. */
 export function GridTick({ resolved, update, look }: KindControlsProps) {
