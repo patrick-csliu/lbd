@@ -293,6 +293,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   in one format or after another, after a look on screen too): each save lays the figure out from
   where `lp.plot` left it, so every save is the viewer's export. Before, the layout started from the
   last drawing and a second save could differ (bars, 3D bars, dragged legends).
+- **The legend's two places:** one style giving both a place inside (`legend.loc`) and one beside
+  the plot (`kwargs.legend.loc` other than `null`) is refused, naming both (the place inside was
+  dropped without a word). Over another style, the upper one's place wins: a `legend.loc` over a
+  preset that puts the legend beside the plot brings it back inside.
 
 **Mock data** (plan 27)
 

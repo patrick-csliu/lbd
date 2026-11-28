@@ -120,7 +120,10 @@ Where the legend goes and how it looks are matplotlib's:
   matplotlib's figure legend; the forms call them *outside right* and *outside top*. These are the
   only places `kwargs.legend.loc` takes (the rcParam `legend.loc` can't hold them); while it is
   set, `legend.loc` isn't used. `null` puts the legend back inside, at `legend.loc` (over a
-  preset that puts it beside the plot). The plot gets smaller to make room; the figure keeps its size. Above
+  preset that puts it beside the plot). One style can't give both places: a `legend.loc` and a
+  `kwargs.legend.loc` other than `null` together are refused, naming both. Over a preset, the
+  style on top wins: its `legend.loc` brings the legend back inside, its `kwargs.legend.loc` puts
+  it beside the plot. The plot gets smaller to make room; the figure keeps its size. Above
   the plot without `kwargs.legend.ncols`, LBD puts up to 4 entries side by side.
 - *At a point of your choice*: `kwargs.legend.bbox_to_anchor` `[across, up]`, in parts of the plot
   area (`[0, 0]` its bottom left, `[1, 1]` its top right; from −1 to 2), with `rcparams`

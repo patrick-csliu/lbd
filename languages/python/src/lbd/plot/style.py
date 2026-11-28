@@ -1205,6 +1205,13 @@ def from_dict(data: Optional[Mapping[str, Any]], base: Optional[Dict[str, Any]] 
         raise StyleError(f"lbd_style is the style's version, a whole number (4), not {version!r}")
     if version is not None and version < STYLE_VERSION:
         raise OlderStyleError(older_style_text(version, where))
+    base = base or Style().model_dump(mode="json")
+    both = _both_legend_places(data, base)
+    if both and unknown == "error":
+        err = StyleError(f"invalid style: {both}")
+        err.problems = [{"path": "kwargs.legend.loc", "message": both}]
+        raise err
+    data = _legend_place_over(data, base)
     if unknown == "warn":
         style, _, problems = split_unusable(data, base)
         if problems:
@@ -1216,8 +1223,55 @@ def from_dict(data: Optional[Mapping[str, Any]], base: Optional[Dict[str, Any]] 
         err = StyleError(f"invalid style: {'; '.join(p[1] for p in found)}")
         err.problems = [{"path": ".".join(p[0]), "message": p[1]} for p in found]
         raise err
-    merged = deep_merge(base or Style().model_dump(mode="json"), data)
+    merged = deep_merge(base, data)
     return validate(merged)
+
+
+# ---- the legend's place: inside (the rcParam legend.loc) or beside the plot (kwargs.legend.loc, D4) ----
+
+
+def _legend_places(data: Mapping[str, Any], base: Mapping[str, Any]) -> Tuple[bool, bool]:
+    """Which places one layer (`data`, over `base`) gives the legend: (inside, beside). Inside: an
+    rcParam `legend.loc` other than the one under it; beside: a `kwargs.legend.loc` other than null."""
+    rc = _part(data, "rcparams")
+    under = _part(base, "rcparams").get("legend.loc")
+    inside = "legend.loc" in rc and rc["legend.loc"] != under
+    beside = _part(_part(data, "kwargs"), "legend").get("loc") is not None
+    return inside, beside
+
+
+def _part(data: Mapping[str, Any], key: str) -> Mapping[str, Any]:
+    """`data[key]` when it is an object, else an empty one (a wrong type is said where it is checked)."""
+    value = data.get(key)
+    return value if isinstance(value, Mapping) else {}
+
+
+def _both_legend_places(data: Mapping[str, Any], base: Mapping[str, Any]) -> Optional[str]:
+    """D4: one style giving the legend a place inside the plot and one beside it is refused,
+    naming both (a layer over another that puts it elsewhere is not "both": the upper one wins)."""
+    inside, beside = _legend_places(data, base)
+    if not (inside and beside):
+        return None
+    return (f"rcparams.legend.loc ({data['rcparams']['legend.loc']!r}, inside the plot) and kwargs.legend.loc "
+            f"({data['kwargs']['legend']['loc']!r}, beside the plot) are both given; keep one: remove "
+            "kwargs.legend.loc (or set it to null) for the place inside, or remove legend.loc for the place beside")
+
+
+def _legend_place_over(data: Mapping[str, Any], base: Mapping[str, Any]) -> Mapping[str, Any]:
+    """A layer that puts the legend inside the plot (`legend.loc`), over one that puts it beside the
+    plot (`kwargs.legend.loc`), wins: `kwargs.legend.loc` becomes null in the merge (lane E's rule:
+    null is "the axes legend at legend.loc"). A layer that puts it beside the plot wins by itself."""
+    inside, beside = _legend_places(data, base)
+    base_beside = _part(_part(base, "kwargs"), "legend").get("loc") is not None
+    kwargs = data.get("kwargs", {})
+    if not inside or beside or not base_beside or not isinstance(kwargs, Mapping):
+        return data
+    legend = kwargs.get("legend", {})
+    if not isinstance(legend, Mapping) or "loc" in legend:
+        return data
+    if rcp.value_problem("legend.loc", data["rcparams"]["legend.loc"]):
+        return data                                        # an unusable place: said where it is checked
+    return {**data, "kwargs": {**kwargs, "legend": {**legend, "loc": None}}}
 
 
 def validate(data: Dict[str, Any]) -> Style:

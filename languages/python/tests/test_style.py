@@ -354,6 +354,33 @@ def test_a_null_legend_loc_puts_the_legend_back_inside_over_a_place_beside_the_p
     assert back.kw("legend")["loc"] is None
 
 
+def test_one_style_giving_the_legend_both_places_is_refused_naming_both():
+    """D4 (28a recheck R-5): a place inside (legend.loc) and one beside the plot in one style."""
+    with pytest.raises(StyleError) as e:
+        from_dict({"lbd_style": 4, "rcparams": {"legend.loc": "upper left"},
+                   "kwargs": {"legend": {"loc": "outside right upper"}}})
+    assert "rcparams.legend.loc ('upper left'" in str(e.value) and "kwargs.legend.loc ('outside right upper'" in str(e.value)
+    assert e.value.problems[0]["path"] == "kwargs.legend.loc"
+    # not both: null is the place inside; a legend.loc that is the one underneath gives no new place
+    from_dict({"rcparams": {"legend.loc": "upper left"}, "kwargs": {"legend": {"loc": None}}})
+    whole = from_dict({"kwargs": {"legend": {"loc": "outside upper center"}}}).model_dump(mode="json")
+    assert from_dict(whole).kw("legend")["loc"] == "outside upper center"      # a complete style, as saved
+
+
+def test_an_upper_layers_legend_place_wins_over_a_lower_ones():
+    """D4 (28a recheck R-5): in a merge of layers the upper one's place is used, inside or beside."""
+    beside = from_dict({"kwargs": {"legend": {"loc": "outside right upper"}}}).model_dump(mode="json")
+    inside = from_dict({"rcparams": {"legend.loc": "lower right"}}, base=beside)
+    assert inside.kw("legend")["loc"] is None and inside.rc("legend.loc") == "lower right"
+    stored = from_dict({"rcparams": {"legend.loc": "lower right"}}, base=beside, unknown="warn")
+    assert stored.kw("legend")["loc"] is None
+    lower_inside = from_dict({"rcparams": {"legend.loc": "lower right"}}).model_dump(mode="json")
+    over = from_dict({"kwargs": {"legend": {"loc": "outside upper center"}}}, base=lower_inside)
+    assert over.kw("legend")["loc"] == "outside upper center"
+    unchanged = from_dict({"rcparams": {"font.size": 9}}, base=beside)          # no place given: the lower one's
+    assert unchanged.kw("legend")["loc"] == "outside right upper"
+
+
 @pytest.mark.parametrize("call, args", [
     ("scatter", {"s": 4, "alpha": 0.2, "linewidths": 0.5, "zorder": 3}),
     ("colorbar", {"fraction": 0.1, "pad": 0.02, "extend": "both", "ticks": [0, 1], "format": "%.1f"}),
