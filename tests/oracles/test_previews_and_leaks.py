@@ -17,7 +17,7 @@ import json
 import pytest
 
 import fixtures
-from helpers import FIRST_VIEW_KEYS, cases, copy_to, data_twin, loud_share, programmer_text, same_picture, saved_view, wait_for
+from helpers import cases, copy_to, data_twin, first_view, loud_share, programmer_text, same_picture, saved_view, wait_for
 
 SAVED = fixtures.ids("saved_view", without=("numbers",))
 # Fixed in plan 26 (F-1300, F-1001): the preview takes the first view only, and a saved view with
@@ -71,7 +71,7 @@ def test_a_chosen_preview_draws_the_first_view_only(viewer, files, scratch, fid)
     """C6.1: the picture chosen in Explore ("Library preview") is that of Explore's panel, so the
     same as its data twin's. Caught F-1300: the chosen picture drew the saved band too, and failed
     for every file with a mark (422 with F-1001's text)."""
-    first = {k: v for k, v in saved_view(files[fid]).items() if k in FIRST_VIEW_KEYS}
+    first = first_view(saved_view(files[fid]))
     # copies: choosing a picture changes the file's preview for the other oracles
     mine = chosen_preview(viewer, copy_to(files[fid], scratch), first)
     twin = chosen_preview(viewer, data_twin(files[fid], scratch), first)
@@ -117,7 +117,7 @@ def test_explore_takes_the_first_view_only(viewer, files, scratch, fid):
     the saved annotations and labels); check 2 found it holding on 17 files × 9 routes, after the
     same oracle had caught the preview's leak (L1)."""
     twin = data_twin(files[fid], scratch)
-    first = {k: v for k, v in saved_view(files[fid]).items() if k in FIRST_VIEW_KEYS}
+    first = first_view(saved_view(files[fid]))
     for spec in ({}, first):
         mine, theirs = explore_answers(viewer, files[fid], spec), explore_answers(viewer, twin, spec)
         assert mine.pop("picture") == theirs.pop("picture"), f"Explore's picture differs from its data twin's (spec {spec})"

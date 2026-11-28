@@ -15,7 +15,7 @@ from matplotlib.colors import to_hex
 
 import fixtures
 import lbd.plot as lp
-from helpers import cases, copy_to, first_difference, lp_output, same_picture, svg_norm
+from helpers import as_a_script, cases, copy_to, first_difference, lp_output, same_picture, svg_norm
 
 SAVED = fixtures.ids("saved_view", without=("numbers",))
 
@@ -66,6 +66,11 @@ def tick_texts(fig):
 
 def ticks_per_format(path):
     """{format: the tick labels of every axes} of `lp.plot(path)`, laid out by each renderer."""
+    with as_a_script():
+        return _ticks_per_format(path)
+
+
+def _ticks_per_format(path):
     fig = lp.plot(str(path))
     try:
         seen = {}
@@ -98,8 +103,8 @@ def test_ticks_are_the_same_in_every_format(files, scratch, fid):
         paths = {}
         for size in [6 + k / 2 for k in range(13)]:            # 6, 6.5 … 12 pt
             paths[size] = copy_to(files[fid], scratch, f"R01p-{size}pt.lbd")
-            lbd.set_plot(paths[size], style={"figure": {"font": {"size_pt": size},
-                                                        "axes": {"legend": {"location": "outside right"}}}})
+            lbd.set_plot(paths[size], style={"rcparams": {"font.size": size},
+                                             "kwargs": {"legend": {"loc": "outside right upper"}}})
     differ = {}
     for size, path in paths.items():
         seen = ticks_per_format(path)

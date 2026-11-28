@@ -21,7 +21,16 @@ import lbd
 # What Explore's first view takes from a file's saved view (viewer/src/lbd_viewer/explore.py
 # FIRST_VIEW_KEYS, F-615). The Library preview follows Explore (the user's decision on F-1001 /
 # F-1300, 2026-11-25), so it may take these and nothing else.
-FIRST_VIEW_KEYS = ("values", "kind", "complex", "x", "y", "series", "index", "all", "color", "x_scale", "y_scale")
+FIRST_VIEW_KEYS = ("values", "kind", "complex", "x", "y", "series", "index", "all", "color", "axes.xscale",
+                   "axes.yscale")
+
+
+def first_view(saved: Mapping[str, Any]) -> Dict[str, Any]:
+    """Of a saved view, what Explore's first view may take: FIRST_VIEW_KEYS, by the view's paths
+    (`axes.xscale` is the `xscale` of `axes`), as a page sends it (without the view's version)."""
+    from lbd.plot import view as views
+
+    return views.without(saved, lambda p: p not in FIRST_VIEW_KEYS)
 
 
 # ---- known findings ------------------------------------------------------------------------------
@@ -97,20 +106,31 @@ def loud_share(picture: bytes) -> Dict[str, float]:
             "magenta": float(((r > 200) & (g < 60) & (b > 200)).mean())}
 
 
+def as_a_script():
+    """Hold while drawing as a user's script does. A script runs in a process of its own; here
+    the session's viewer runs in this process and draws (Library previews, in threads) under
+    matplotlib's global rcParams, guarded by `RENDER_LOCK`, so the script side takes it too.
+    Without it a picture drawn meanwhile changes the script's settings mid-save."""
+    from lbd.plot import render
+
+    return render.RENDER_LOCK
+
+
 def lp_output(path: Path, fmt: str) -> bytes:
     """What a user's script gets: `lp.plot(path)` saved with `lp.save` (the file's saved view
     and style), as bytes."""
     import lbd.plot as lp
     import matplotlib.pyplot as plt
 
-    fig = lp.plot(str(path))
-    out = path.parent / f"_lp_{path.stem}.{fmt}"
-    try:
-        lp.save(fig, out)
-        return out.read_bytes()
-    finally:
-        plt.close(fig)
-        out.unlink(missing_ok=True)
+    with as_a_script():
+        fig = lp.plot(str(path))
+        out = path.parent / f"_lp_{path.stem}.{fmt}"
+        try:
+            lp.save(fig, out)
+            return out.read_bytes()
+        finally:
+            plt.close(fig)
+            out.unlink(missing_ok=True)
 
 
 # ---- files -----------------------------------------------------------------------------------------
@@ -128,7 +148,7 @@ def data_twin(src: Path, folder: Path) -> Path:
     the check's "data twin")."""
     dst = copy_to(src, folder, f"twin-{src.name}")
     saved = lbd.info(dst).plot or {}
-    first = {k: v for k, v in saved.items() if k in FIRST_VIEW_KEYS}
+    first = first_view(saved)
     lbd.set_plot(dst, spec=first or None, style=None, style_name=None, style_base=None)
     return dst
 

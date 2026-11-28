@@ -1,11 +1,15 @@
 """The small set of files the oracles run over, written by Python on every test run.
 
 Each file stands for a shape that check 2's corpus (R01–R34, `planning/project-check/rounds/
-check-2-corpus/gen_realistic.py`) showed to matter: saved views that fill every key (titles,
-labels, limits, ticks in both forms, curve looks, marks and matplotlib calls), file styles, odd
-units, metadata groups, single numbers, newer-LBD keys and the "loud" files of class C6 (a saved
-view that is easy to see where it must not be). The ids keep the corpus's names, so a finding's
-"R04" is the file `R04-heatmap-db.lbd` here too.
+check-2-corpus/gen_realistic.py`) showed to matter: saved views that fill every group (titles,
+labels, limits, ticks with and without their labels, curve looks, matplotlib calls), file
+styles, odd units, metadata groups, single numbers, newer-LBD keys and the "loud" files of class
+C6 (a saved view that is easy to see where it must not be). The ids keep the corpus's names, so a
+finding's "R04" is the file `R04-heatmap-db.lbd` here too.
+
+The views are of view version 2 and the styles of style version 4 (plan 28a): matplotlib's own
+settings (`axes.title`, `rcparams["font.size"]` …), and every position in the file's numbers (a
+line at 5 GHz is `axvline(5e9)`, whatever prefix the axis shows).
 
 `write_all(folder, only=())` writes them (or those of `only`) and returns {id: path}; the seeded
 random browser runs use them too (`viewer/tests/e2e/random_walk.py`). `FILES` describes each one
@@ -140,35 +144,46 @@ def qubit_bars(d: lbd.Dataset) -> None:
 # ---- saved views -------------------------------------------------------------------------------
 
 R01_VIEW = {
-    "kind": "curve", "values": ["S21_dB", "S11_dB"], "title": "Resonator at 5 GHz", "y_label": "Magnitude",
-    "annotations": [
+    "kind": "curve", "values": ["S21_dB", "S11_dB"],
+    "axes": {"title": "Resonator at 5 GHz", "ylabel": "Magnitude"},
+    "calls": [
         {"method": "axhspan", "args": [-1, 1], "kwargs": {"color": "0.85", "alpha": 0.5, "label": "±1 dB"}},
         {"method": "axhline", "args": [-3], "kwargs": {"color": "C2", "linestyle": "--", "label": "−3 dB"}},
     ],
 }
 R04_VIEW = {
     "kind": "heatmap", "values": ["S21"], "complex": "db", "x": "freq", "y": "power",
-    "limits": {"color": [-20, 0]},
-    "ticks": {"x": {"at": [4.995e9, 5.0e9, 5.005e9], "labels": ["-5 MHz", "f0", "+5 MHz"]}},
-    "z_label": "|S21|",
-    "annotations": [
-        {"mark": "vline", "x": 5.0e9, "color": "white", "linestyle": ":"},
-        {"method": "axvline", "args": [5.0], "kwargs": {"color": "red", "lw": 0.8}},       # in GHz, as shown
+    "mappable": {"clim": [-20, 0]},
+    "axes": {"xticks": [4.995e9, 5.0e9, 5.005e9], "xticklabels": ["-5 MHz", "f0", "+5 MHz"]},
+    "kwargs": {"colorbar": {"label": "|S21|"}},
+    "calls": [
+        {"method": "axvline", "args": [5.0e9], "kwargs": {"color": "white", "linestyle": ":"}},
+        {"method": "axvline", "args": [5.001e9], "kwargs": {"color": "red", "linewidth": 0.8}},   # in Hz, as stored
     ],
 }
 R08_VIEW = {
     "kind": "curve", "values": ["S21"], "series": "power", "complex": "db",
-    "curves": [
+    "lines": [
         {"value": "S21", "index": 0, "color": "#0072B2", "linestyle": "-", "label": "-50 dBm"},
         {"value": "S21", "index": 2, "color": "#D55E00", "linestyle": "--", "label": "-30 dBm"},
         {"value": "S21", "index": 4, "color": "#009E73", "linestyle": ":", "marker": "o", "markersize": 2,
          "label": "-10 dBm"},
     ],
 }
+# The legend beside the plot is matplotlib's figure legend, with its own place (plan 28a, D4)
+OUTSIDE_RIGHT = {"kwargs": {"legend": {"loc": "outside right upper"}}}
+OUTSIDE_TOP = {"kwargs": {"legend": {"loc": "outside upper center"}}}
 
 
 def copy(view: dict) -> dict:
     return json.loads(json.dumps(view))
+
+
+def with_title(view: dict, title: str) -> dict:
+    """`view` with `axes.title` set (the other axes properties kept)."""
+    view = copy(view)
+    view["axes"] = {**view.get("axes", {}), "title": title}
+    return view
 
 
 # ---- the files ---------------------------------------------------------------------------------
@@ -185,38 +200,44 @@ def r01():
 def r01p():
     """R01 as persona P1 had it (F-1203): 8 pt text and the legend outside right."""
     d = r01()
-    d.style = {"figure": {"font": {"size_pt": 8}, "axes": {"legend": {"location": "outside right"}}}}
+    d.style = {"rcparams": {"font.size": 8}, **OUTSIDE_RIGHT}
     return d
 
 
 @fixture("R01c", "two-curves-volts", "saved_view", "calls")
 def r01c():
+    """Its vertical axis shows V; leaving out the 2 V drive makes it mV. The calls are in volts
+    (the file's numbers), so they stay on their data."""
     d = dataset("drive and response")
     two_volt_curves(d)
-    d.plot = {"kind": "curve", "values": ["big", "small"], "title": "Drive and response", "y_label": "Voltage",
-              "annotations": [{"method": "axhspan", "args": [1.9, 2.1], "kwargs": {"color": "0.85", "label": "drive band"}},
-                              {"method": "axhline", "args": [1.5], "kwargs": {"color": "C3", "label": "threshold 1.5 V"}}]}
+    d.plot = {"kind": "curve", "values": ["big", "small"], "axes": {"title": "Drive and response", "ylabel": "Voltage"},
+              "calls": [{"method": "axhspan", "args": [1.9, 2.1], "kwargs": {"color": "0.85", "label": "drive band"}},
+                        {"method": "axhline", "args": [1.5], "kwargs": {"color": "C3", "label": "threshold 1.5 V"}}]}
     return with_default_style(d)
 
 
-@fixture("R02", "two-curves-marks", "saved_view", "marks")
+@fixture("R02","two-curves-page-calls", "saved_view", "calls")
 def r02():
-    d = dataset("two curves marks")
+    """R01's band and line as the Figure page's add-buttons write them (a call with its look in
+    its arguments), and a text placed with annotate."""
+    d = dataset("two curves, the page's calls")
     two_db_curves(d)
     view = copy(R01_VIEW)
-    view["annotations"] = [{"mark": "span", "y": [-1, 1], "color": "0.85", "alpha": 0.5, "label": "±1 dB"},
-                           {"mark": "hline", "y": -3, "color": "C2", "linestyle": "--", "label": "−3 dB"}]
+    view["calls"] = [{"method": "axhspan", "args": [-1, 1], "kwargs": {"color": "0.85", "alpha": 0.5, "label": "±1 dB"}},
+                     {"method": "axhline", "args": [-3], "kwargs": {"color": "C2", "linestyle": "--", "label": "−3 dB"}},
+                     {"method": "annotate", "args": ["dip", [5.0e9, -12]], "kwargs": {"color": "C3"}}]
     d.plot = view
     return with_default_style(d)
 
 
-@fixture("R02c", "two-curves-volts-marks", "saved_view", "marks")
+@fixture("R02c", "two-curves-volts-page-calls", "saved_view", "calls")
 def r02c():
-    d = dataset("drive and response, marks")
+    """R01c with an automatic vertical label (no typed one): it shows the unit with its prefix."""
+    d = dataset("drive and response, the page's calls")
     two_volt_curves(d)
-    d.plot = {"kind": "curve", "values": ["big", "small"], "title": "Drive and response",
-              "annotations": [{"mark": "span", "y": [1.9, 2.1], "color": "0.85", "label": "drive band"},
-                              {"mark": "hline", "y": 1.5, "color": "C3", "label": "threshold 1.5 V"}]}
+    d.plot = {"kind": "curve", "values": ["big", "small"], "axes": {"title": "Drive and response"},
+              "calls": [{"method": "axhspan", "args": [1.9, 2.1], "kwargs": {"color": "0.85", "label": "drive band"}},
+                        {"method": "axhline", "args": [1.5], "kwargs": {"color": "C3", "label": "threshold 1.5 V"}}]}
     return with_default_style(d)
 
 
@@ -227,15 +248,15 @@ def r03():
     d.add_axis("time", t, unit="s", label="Time")
     d.add_value("V_bias", 1e-3 * (1 + 0.2 * np.sin(t / 300)), axes="time", unit="V", label="Bias")
     d.add_value("T_MXC", 0.010 + 2.0 * np.exp(-t / 400), axes="time", unit="K", label="Mixing chamber")
-    d.plot = {"kind": "curve", "values": ["V_bias", "T_MXC"], "right": ["T_MXC"], "right_label": "Temperature",
-              "x_label": "Elapsed time", "right_scale": "log",
-              "annotations": [{"on": "right_axes", "method": "axhspan", "args": [0.009, 0.02],
-                               "kwargs": {"color": "C1", "alpha": 0.15, "label": "base"}}]}
-    d.style = {"figure": {"axes": {"legend": {"location": "outside right"}}}}
+    d.plot = {"kind": "curve", "values": ["V_bias", "T_MXC"], "right": ["T_MXC"],
+              "axes": {"xlabel": "Elapsed time"}, "right_axes": {"ylabel": "Temperature", "yscale": "log"},
+              "calls": [{"on": "right_axes", "method": "axhspan", "args": [0.009, 0.02],
+                         "kwargs": {"color": "C1", "alpha": 0.15, "label": "base"}}]}
+    d.style = copy(OUTSIDE_RIGHT)
     return with_default_style(d)
 
 
-@fixture("R04", "heatmap-db", "saved_view", "marks", "calls")
+@fixture("R04", "heatmap-db", "saved_view", "calls", "ticks")
 def r04():
     d = dataset("heatmap db")
     power_freq_s21(d)
@@ -243,7 +264,7 @@ def r04():
     return with_default_style(d)
 
 
-@fixture("R05", "map-3d-slider", "saved_view", "marks", "list_ticks")
+@fixture("R05", "map-3d-slider", "saved_view", "calls", "ticks")
 def r05():
     d = dataset("map 3d slider")
     phi = np.linspace(-0.5, 0.5, 41)
@@ -258,20 +279,22 @@ def r05():
     d.add_axis("power", p, unit="dBm", label="Power")
     d.add_value("amp", a, axes=["flux", "freq", "power"], unit="V", label="Amplitude")
     d.plot = {"kind": "heatmap", "values": ["amp"], "x": "flux", "y": "freq", "index": {"power": -1},
-              "limits": {"x": [-0.4, 0.4]}, "ticks": {"x": [-0.4, -0.2, 0, 0.2, 0.4]},
-              "title": r"$|S_{21}|$ at the highest power",
-              "annotations": [{"mark": "vline", "x": 0.0, "color": "white", "label": "sweet spot"}]}
+              "axes": {"xlim": [-0.4, 0.4], "xticks": [-0.4, -0.2, 0, 0.2, 0.4],
+                       "title": r"$|S_{21}|$ at the highest power"},
+              "calls": [{"method": "axvline", "args": [0.0], "kwargs": {"color": "white", "label": "sweet spot"}}]}
     return with_default_style(d)
 
 
 @fixture("R06", "iq-two-clouds", "saved_view", "calls")
 def r06():
+    """Equal axes (`aspect` equal with `adjustable` datalim) and two circles placed in volts."""
     d = dataset("iq two clouds")
     iq_clouds(d)
-    d.plot = {"kind": "scatter", "values": ["IQ"], "complex": "iq", "color": "prep", "options": {"equal": True},
-              "annotations": [
-                  {"patch": "Ellipse", "args": [[-1.0, 0.0], 1.8, 1.8], "kwargs": {"fill": False, "color": "C0", "label": "ground"}},
-                  {"patch": "Ellipse", "args": [[1.0, 0.0], 1.8, 1.8], "kwargs": {"fill": False, "color": "C1", "label": "excited"}}]}
+    d.plot = {"kind": "scatter", "values": ["IQ"], "complex": "iq", "color": "prep",
+              "axes": {"aspect": "equal", "adjustable": "datalim"},
+              "calls": [
+                  {"patch": "Ellipse", "args": [[-1.0e-3, 0.0], 1.8e-3, 1.8e-3], "kwargs": {"fill": False, "color": "C0", "label": "ground"}},
+                  {"patch": "Ellipse", "args": [[1.0e-3, 0.0], 1.8e-3, 1.8e-3], "kwargs": {"fill": False, "color": "C1", "label": "excited"}}]}
     return with_default_style(d)
 
 
@@ -294,7 +317,7 @@ def r08():
     d = dataset("series looks")
     series_s21(d)
     d.plot = copy(R08_VIEW)
-    d.style = {"figure": {"axes": {"legend": {"location": "outside top"}}}}
+    d.style = copy(OUTSIDE_TOP)
     return with_default_style(d)
 
 
@@ -302,7 +325,7 @@ def r08():
 def r08i():
     """R08 with the legend inside the plot (F-1202 said inside places were right)."""
     d = r08()
-    d.style = {"figure": {"axes": {"legend": {"location": "upper right"}}}}
+    d.style = {"rcparams": {"legend.loc": "upper right"}}
     return d
 
 
@@ -319,41 +342,44 @@ def r09():
     return with_default_style(d)
 
 
-@fixture("R10", "matrix-density", "saved_view", "options")
+@fixture("R10", "matrix-density", "saved_view", "own_choices")
 def r10():
     d = dataset("matrix density")
     density(d)
     d.plot = {"kind": "matrix", "values": ["rho"], "complex": "re_im",
-              "options": {"numbers": True, "digits": 2, "range": "signed"}, "title": "Density matrix at t = 0"}
+              "lbd": {"matrix": {"numbers": True, "digits": 2, "range": "signed"}},
+              "axes": {"title": "Density matrix at t = 0"}}
     return with_default_style(d)
 
 
-@fixture("R11", "bars-elements", "saved_view", "options")
+@fixture("R11", "bars-elements", "saved_view", "own_choices")
 def r11():
     d = dataset("bars elements")
     qubit_bars(d)
-    d.plot = {"kind": "bars", "values": ["T1", "T2"], "options": {"layout": "grouped", "numbers": True}}
+    d.plot = {"kind": "bars", "values": ["T1", "T2"], "lbd": {"bars": {"layout": "grouped", "numbers": True}}}
     return with_default_style(d)
 
 
-@fixture("R11b", "bars-stacked", "saved_view", "options")
+@fixture("R11b", "bars-stacked", "saved_view", "own_choices")
 def r11b():
     d = dataset("bars elements stacked")
     qubit_bars(d)
-    d.plot = {"kind": "bars", "values": ["T1", "T2"], "options": {"layout": "stacked", "numbers": True}}
+    d.plot = {"kind": "bars", "values": ["T1", "T2"], "lbd": {"bars": {"layout": "stacked", "numbers": True}}}
     return with_default_style(d)
 
 
-@fixture("R12", "bars3d-angle", "saved_view", "marks", "options")
+@fixture("R12", "bars3d-angle", "saved_view", "calls", "own_choices")
 def r12():
+    """The 3D view as the arguments of matplotlib's calls (`kwargs.view_init`, `set_box_aspect`)."""
     d = dataset("bars3d angle")
     density(d)
-    d.plot = {"kind": "bars3d", "values": ["rho"], "complex": "abs", "options": {"elev": 25, "azim": -60, "zoom": 0.9},
-              "annotations": [{"mark": "text", "x": 0, "y": 0, "text": "|00>"}]}
+    d.plot = {"kind": "bars3d", "values": ["rho"], "complex": "abs",
+              "kwargs": {"view_init": {"elev": 25, "azim": -60}, "set_box_aspect": {"zoom": 0.9}},
+              "calls": [{"method": "text2D", "args": [0.02, 0.95, "|00>"]}]}
     return with_default_style(d)
 
 
-@fixture("R13", "variable-sweep", "saved_view", "marks")
+@fixture("R13", "variable-sweep", "saved_view", "calls", "own_choices")
 def r13():
     rng = np.random.default_rng(13)
     d = dataset("variable sweep")
@@ -366,38 +392,38 @@ def r13():
         n = 30 + int(-p / 2)
         f = np.linspace(f0 - 3e6, f0 + 3e6, n)
         d.write(power=p, freq=f, S21=1 - 0.8 / (1 + 2j * (f - f0) / 0.6e6) + 0.01 * rng.normal(size=n))
-    d.plot = {"kind": "heatmap", "values": ["S21"], "complex": "db", "options": {"cells": "rows"},
-              "annotations": [{"mark": "vline", "x": 7.0e9, "color": "white"},
-                              {"mark": "hline", "y": -30, "color": "white", "linestyle": ":"}]}
+    d.plot = {"kind": "heatmap", "values": ["S21"], "complex": "db", "lbd": {"heatmap": {"cells": "rows"}},
+              "calls": [{"method": "axvline", "args": [7.0e9], "kwargs": {"color": "white"}},
+                        {"method": "axhline", "args": [-30], "kwargs": {"color": "white", "linestyle": ":"}}]}
     return with_default_style(d)
 
 
-@fixture("R14", "noise-loglog", "saved_view", "marks", "list_ticks")
+@fixture("R14", "noise-loglog", "saved_view", "calls", "ticks")
 def r14():
     rng = np.random.default_rng(14)
     d = dataset("noise loglog")
     f = np.logspace(0, 6, 601)
     d.add_axis("freq", f, unit="Hz", label="Frequency")
     d.add_value("psd", 1e-15 * (1 + 1e3 / f) * np.exp(0.1 * rng.normal(size=f.size)), axes="freq", unit="V²/Hz", label="Noise")
-    d.plot = {"kind": "curve", "values": ["psd"], "x_scale": "log", "y_scale": "log",
-              "ticks": {"x": [1, 1e2, 1e4, 1e6], "y": {"at": [1e-15, 1e-13, 1e-12], "labels": ["1f", "100f", "1p"]}},
-              "annotations": [{"mark": "hline", "y": 1e-15, "color": "0.5", "label": "white noise"}]}
+    d.plot = {"kind": "curve", "values": ["psd"],
+              "axes": {"xscale": "log", "yscale": "log", "xticks": [1, 1e2, 1e4, 1e6],
+                       "yticks": [1e-15, 1e-13, 1e-12], "yticklabels": ["1f", "100f", "1p"]},
+              "calls": [{"method": "axhline", "args": [1e-15], "kwargs": {"color": "0.5", "label": "white noise"}}]}
     return with_default_style(d)
 
 
 def _newer_keys(path: Path, style_section: bool) -> None:
     """R16: what a newer LBD could have written, put in with h5py (lbd refuses to write it): an
-    unknown setting, an unknown option, an unknown `/plot` attribute, and (R16 only) an unknown
-    section of the file's own style."""
+    unknown setting, an unknown `/plot` attribute, and (R16 only) an unknown section of the file's
+    own style."""
     with h5py.File(path, "r+") as f:
         g = f["plot"]
         spec = json.loads(g.attrs["spec"])
         spec["future_key"] = {"from": "LBD 9"}
-        spec.setdefault("options", {})["future_option"] = 3
         g.attrs["spec"] = json.dumps(spec)
         g.attrs["future_attribute"] = "kept?"
         if style_section:
-            style = json.loads(g.attrs["style"]) if "style" in g.attrs else {}
+            style = json.loads(g.attrs["style"]) if "style" in g.attrs else {"lbd_style": 4}
             style["future_section"] = {"glow": True}
             g.attrs["style"] = json.dumps(style)
 
@@ -431,6 +457,27 @@ def r16b():
     return with_default_style(d)
 
 
+def _older_lbd(path: Path) -> None:
+    """R18: a saved view, own style changes and complete style as LBD 2 wrote them (view version
+    1, style version 3), put in with h5py (lbd writes only this LBD's versions)."""
+    with h5py.File(path, "r+") as f:
+        g = f["plot"]
+        g.attrs["spec"] = json.dumps({"kind": "curve", "values": ["S21_dB"], "title": "Old title", "x_scale": "log",
+                                      "annotations": [{"mark": "vline", "x": 5.0e9}]})
+        g.attrs["style"] = json.dumps({"lbd_style": 3, "figure": {"font": {"size_pt": 8}}})
+        g.attrs["style_base"] = json.dumps({"figure": {"width_mm": 120}})
+
+
+@fixture("R18", "older-lbd-view-and-style", "older", after=_older_lbd)
+def r18():
+    """A file an older LBD saved a view and style in: none of it is read (spec §1.5); it draws as
+    a file without a saved view, with the preset it names, and reading it says so once each."""
+    d = dataset("older lbd view and style")
+    two_db_curves(d)
+    d.plot = {"kind": "curve"}
+    return with_default_style(d)
+
+
 @fixture("R17", "style-name-only", "saved_view", "calls")
 def r17():
     """A saved view with only a preset's name, no complete style (an older writer)."""
@@ -443,16 +490,18 @@ def r17():
 
 @fixture("R20", "style-every-section", "saved_view", "curve_looks")
 def r20():
+    """A file's own style with a setting in every part: rcParams, a call's arguments, quantities."""
     d = dataset("style every section")
     series_s21(d)
     d.plot = copy(R08_VIEW)
+    colors = ["#332288", "#88CCEE", "#44AA99", "#117733", "#999933"]
     d.style = {
-        "figure": {"width_mm": 120, "height_mm": 75, "facecolor": "#fafafa",
-                   "font": {"family": "serif", "size_pt": 8},
-                   "axes": {"frame": {"linewidth_pt": 0.8, "top": False, "right": False},
-                            "grid": {"visible": True, "linestyle": ":"},
-                            "legend": {"location": "outside right", "frame": True},
-                            "colors": ["#332288", "#88CCEE", "#44AA99", "#117733", "#999933"]}},
+        "rcparams": {"figure.figsize": [120 / 25.4, 75 / 25.4], "figure.facecolor": "#fafafa",
+                     "font.family": ["serif"], "font.size": 8,
+                     "axes.linewidth": 0.8, "axes.spines.top": False, "axes.spines.right": False,
+                     "axes.grid": True, "grid.linestyle": ":", "legend.frameon": True,
+                     "axes.prop_cycle": f"cycler('color', {colors!r})"},
+        **copy(OUTSIDE_RIGHT),
         "quantities": {"freq": {"prefix": "M"}, "S21.db": {"vmin": -15, "vmax": 1}},
     }
     return with_default_style(d)
@@ -486,8 +535,9 @@ def r23():
     d.add_value("signal", np.cos(6 * t), axes=axis, unit="a.u.", label="Signal")
     d.add_value("temp_C", 20 + t, axes=axis, unit="°C", label="Temperature")
     d.add_value("R_ohm", 50 + t, axes=axis, unit="Ω", label="Resistance")
-    d.plot = {"kind": "curve", "values": [long1, "temp_C"], "title": ("A title of one hundred characters: " + "x" * 100)[:100],
-              "y_label": r"$E_\parallel$ along the sample"}
+    d.plot = {"kind": "curve", "values": [long1, "temp_C"],
+              "axes": {"title": ("A title of one hundred characters: " + "x" * 100)[:100],
+                       "ylabel": r"$E_\parallel$ along the sample"}}
     return with_default_style(d)
 
 
@@ -505,7 +555,7 @@ def r24():
 def r24c():
     """R24 with a saved view of bars of two numbers, as a script writes it (F-1417)."""
     d = r24()
-    d.plot = {"kind": "bars", "values": ["T1", "T2"], "title": "Coherence times"}
+    d.plot = {"kind": "bars", "values": ["T1", "T2"], "axes": {"title": "Coherence times"}}
     return d
 
 
@@ -560,18 +610,19 @@ def families():
 
 
 def _loud(d: lbd.Dataset, spec: dict, x_range, y_range, prefix_quantity: str, looks: bool) -> lbd.Dataset:
-    """Class C6's "loud" saved view: every key set to something easy to find in a picture: a red
+    """Class C6's "loud" saved view: every group set to something easy to find in a picture: a red
     band over half the plot, a title, limits to 1 % of the range, magenta curve looks, a 30 pt
-    font, a fixed prefix "n" and a dark figure background."""
-    spec = dict(spec, title="LOUD TITLE")
+    font, a fixed prefix "n" and a dark figure background. Ranges are the file's numbers."""
+    spec = dict(spec, axes={"title": "LOUD TITLE"})
     if x_range is not None:
-        spec["limits"] = {"x": [x_range[0], x_range[0] + 0.01 * (x_range[1] - x_range[0])]}
-    spec["annotations"] = [{"method": "axhspan", "args": [y_range[0], (y_range[0] + y_range[1]) / 2],
-                            "kwargs": {"color": "#ff0000", "alpha": 1.0, "label": "LOUD band"}}]
+        spec["axes"]["xlim"] = [x_range[0], x_range[0] + 0.01 * (x_range[1] - x_range[0])]
+    spec["calls"] = [{"method": "axhspan", "args": [y_range[0], (y_range[0] + y_range[1]) / 2],
+                      "kwargs": {"color": "#ff0000", "alpha": 1.0, "label": "LOUD band"}}]
     if looks:
-        spec["curves"] = [{"value": spec["values"][0], "color": "#ff00ff", "linewidth": 4}]
+        spec["lines"] = [{"value": spec["values"][0], "color": "#ff00ff", "linewidth": 4}]
     d.plot = spec
-    d.style = {"figure": {"facecolor": "#202020", "font": {"size_pt": 30}}, "quantities": {prefix_quantity: {"prefix": "n"}}}
+    d.style = {"rcparams": {"figure.facecolor": "#202020", "font.size": 30},
+               "quantities": {prefix_quantity: {"prefix": "n"}}}
     return with_default_style(d)
 
 
@@ -595,17 +646,18 @@ def poison_heatmap():
 def poison_scatter():
     d = dataset("loud scatter")
     iq_clouds(d, n=500)
-    return _loud(d, {"kind": "scatter", "values": ["IQ"], "complex": "iq", "color": "prep"}, (-2e-3, 2e-3), (-1, 1), "IQ", False)
+    return _loud(d, {"kind": "scatter", "values": ["IQ"], "complex": "iq", "color": "prep"}, (-2e-3, 2e-3),
+                 (-2e-3, 2e-3), "IQ", False)
 
 
-@fixture("poison-bars3d", "loud", "saved_view", "marks", "loud")
+@fixture("poison-bars3d", "loud", "saved_view", "calls", "loud")
 def poison_bars3d():
     """3D bars with a 30 pt font: the export and `lp.plot` placed the box differently (F-1310)."""
     d = dataset("loud bars3d")
     density(d)
-    d.plot = {"kind": "bars3d", "values": ["rho"], "complex": "abs", "title": "LOUD TITLE",
-              "annotations": [{"mark": "text", "x": 0, "y": 0, "text": "LOUD", "color": "#ff0000", "fontsize": 30}]}
-    d.style = {"figure": {"facecolor": "#202020", "font": {"size_pt": 30}}}
+    d.plot = {"kind": "bars3d", "values": ["rho"], "complex": "abs", "axes": {"title": "LOUD TITLE"},
+              "calls": [{"method": "text2D", "args": [0.02, 0.95, "LOUD"], "kwargs": {"color": "#ff0000", "fontsize": 30}}]}
+    d.style = {"rcparams": {"figure.facecolor": "#202020", "font.size": 30}}
     return with_default_style(d)
 
 

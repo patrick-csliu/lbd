@@ -1,6 +1,7 @@
 """Rule 5, "nothing fails silently, and a message says what happened and what to do": every page
 action on a valid file answers without a server error, and no answer carries a programmer's text;
-each note is said once; the annotations' prefix warning shows exactly where it can help.
+each note is said once; no note says a call moves with the unit prefix (calls are in the file's
+numbers since plan 28a).
 
 Classes C12.1, C9.3, C9.4 and C9.6 of check 2. One sweep of the routes a page uses per file
 (`route_answers`), shared by the first two oracles.
@@ -18,7 +19,7 @@ import pytest
 
 import fixtures
 import lbd.plot as lp
-from helpers import FIRST_VIEW_KEYS, cases, programmer_text, saved_view, wait_for
+from helpers import cases, first_view, programmer_text, saved_view, wait_for
 
 ALL = list(fixtures.FILES)
 SAVED = fixtures.ids("saved_view", without=("numbers",))
@@ -104,7 +105,7 @@ def test_explore_opens_every_saved_view(viewer, files, fid):
     """C12.1 / C2.2: Explore opens a file with its saved first view (what the page sends). Caught
     F-1002: a saved slider at -1 ("the last point", as the docs say) was refused, 400 "the slider
     position -1 is outside the axis", while the Figure page and lp.plot drew it."""
-    first = {k: v for k, v in saved_view(files[fid]).items() if k in FIRST_VIEW_KEYS}
+    first = first_view(saved_view(files[fid]))
     r = viewer.post("/api/explore", json={"path": str(files[fid]), "spec": first, "width": 600, "height": 400, "dpr": 1})
     assert r.status_code == 200, r.text
     viewer.delete(f"/api/explore/{r.json()['session']}")
@@ -130,6 +131,23 @@ def test_a_script_hears_each_warning_once(files, fid):
     assert not twice(texts), f"said twice: {twice(texts)}"
 
 
+OLDER_NOTES = ("its saved view was made by an older LBD", "its own style changes (/plot style) were made by an older LBD",
+               "its complete style (/plot style_base) was made by an older LBD")
+
+
+def test_an_older_lbds_view_and_style_are_said_once(viewer, files):
+    """C9.4 and rule 5 for plan 28a's D3: a file whose view and styles an older LBD wrote (R18) is
+    drawn without them, and `lp.plot` and the Figure page each say so once per part, in words."""
+    texts = said(lambda: plt.close(lp.plot(str(files["R18"]))))
+    for note in OLDER_NOTES:
+        assert len([t for t in texts if note in t]) == 1, (note, texts)
+    r = viewer.post("/api/render", json={"path": str(files["R18"])})
+    assert r.status_code == 200, r.text
+    for note in OLDER_NOTES[:1]:
+        assert len([t for t in r.json()["warnings"] if note in t]) == 1, (note, r.json()["warnings"])
+    assert not twice(r.json()["warnings"]), f"said twice: {twice(r.json()['warnings'])}"
+
+
 @pytest.mark.parametrize("change", cases(["saved view", "log y"], {}))
 def test_a_figure_page_note_is_said_once(viewer, files, change):
     """C9.4: no note shown twice, by LBD and by matplotlib. Caught F-1415: R20 (its style fixes the
@@ -138,7 +156,9 @@ def test_a_figure_page_note_is_said_once(viewer, files, change):
     import lbd
 
     path = files["R20"]
-    spec = dict(saved_view(path), **({"y_scale": "log"} if change == "log y" else {}))
+    spec = saved_view(path)
+    if change == "log y":
+        spec["axes"] = {**spec.get("axes", {}), "yscale": "log"}
     # as the page sends it: the whole view, and the file's own style as shown
     r = viewer.post("/api/render", json={"path": str(path), "spec": spec, "style": lbd.info(path).style, "whole": True})
     assert r.status_code == 200, r.text
@@ -147,24 +167,25 @@ def test_a_figure_page_note_is_said_once(viewer, files, change):
     assert not [n for n in notes if n.startswith("matplotlib")], f"matplotlib's words beside LBD's: {notes}"
 
 
-PREFIX_WARNING = "annotations use the units shown on the axes"
-# Which files' annotations call matplotlib in units shown on an axis whose prefix is automatic:
-# the warning helps there and only there (C9.6). By hand from fixtures.py: R01's band and line are
-# on the dB axis (no prefix), the loud heat map's band on the dBm axis, the loud scatter's style
-# fixes its prefix; marks are in stored units and never need it.
-PREFIX_MATTERS = {"R01c": True, "R03": True, "R04": True, "R06": True, "poison-curve": True}
+# The note check 2's C9.6 was about ("annotations use the units shown on the axes …"): calls were
+# in the units shown, so a prefix change moved them. Since plan 28a (D1) calls are in the file's
+# numbers and stay on their data whatever prefix an axis shows: no such note is needed anywhere.
+PREFIX_WORDS = ("units shown on the axes", "unit prefix of")
 
 
-@pytest.mark.parametrize("fid", cases(fixtures.ids("calls") + fixtures.ids("marks", without=("calls",)), {}))
-def test_the_prefix_warning_shows_where_it_helps(viewer, files, fid):
-    """C9.6: the annotations' prefix warning shows on the Figure page only for matplotlib calls on
-    an axis with an automatic prefix: never for marks, never in Explore or a preview. Caught
-    F-1408: R01's band and line on the dB axis got it ("the unit prefix of 'freq' (now GHz) …")."""
+def prefix_notes(notes: List[str]) -> List[str]:
+    return [n for n in notes if any(w in n for w in PREFIX_WORDS)]
+
+
+@pytest.mark.parametrize("fid", cases(fixtures.ids("calls"), {}))
+def test_no_note_says_the_calls_move_with_the_prefix(viewer, files, fid):
+    """C9.6 under D1: neither the Figure page nor Explore says a call may move with the unit
+    prefix (calls are in the file's numbers). Check 2 caught F-1408: R01's band and line on the
+    dB axis got that note ("the unit prefix of 'freq' (now GHz) …")."""
     r = viewer.post("/api/render", json={"path": str(files[fid])})
     assert r.status_code == 200, r.text
-    warned = any(PREFIX_WARNING in w for w in r.json()["warnings"])
-    assert warned == PREFIX_MATTERS.get(fid, False), f"warned: {warned}; notes {r.json()['warnings']}"
+    assert not prefix_notes(r.json()["warnings"]), r.json()["warnings"]
     e = viewer.post("/api/explore", json={"path": str(files[fid]), "spec": {}, "width": 600, "height": 400, "dpr": 1})
     if e.status_code == 200:
-        assert not [w for w in e.json()["warnings"] if PREFIX_WARNING in w], "the warning shows in Explore"
+        assert not prefix_notes(e.json()["warnings"]), e.json()["warnings"]
         viewer.delete(f"/api/explore/{e.json()['session']}")

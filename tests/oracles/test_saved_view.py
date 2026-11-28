@@ -29,14 +29,16 @@ def test_save_view_keeps_what_it_did_not_change(viewer, files, scratch, fid):
     (F-1003, "unknown style setting(s) 'future_section'"); without that section (R16s) it passed."""
     path = copy_to(files[fid], scratch)
     before = flat(plot_group(path))
-    spec = dict(saved_view(path), title="A new title")
+    spec = saved_view(path)
+    spec["axes"] = {**spec.get("axes", {}), "title": "A new title"}
     r = save_view(viewer, path, spec)
     assert r.status_code == 200, f"Save view refused: {r.status_code} {r.text}"
     after = flat(plot_group(path))
-    lost = sorted(k for k in before if k not in after and k != "spec.title")
-    changed = sorted(k for k in before if k in after and k != "spec.title" and before[k] != after[k])
+    title = "spec.axes.title"
+    lost = sorted(k for k in before if k not in after and k != title)
+    changed = sorted(k for k in before if k in after and k != title and before[k] != after[k])
     assert not lost and not changed, f"lost {lost}; changed {[(k, before[k], after[k]) for k in changed]}"
-    assert after["spec.title"] == "A new title"
+    assert after[title] == "A new title"
 
 
 BIG = np.arange(100_000, dtype=np.float64)          # 800 KB: over HDF5's 64 KB for an attribute

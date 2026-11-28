@@ -79,7 +79,7 @@ def test_another_complex_mode_leaves_out_limits_made_for_the_saved_one(viewer, f
     # a map's pixels are placed on whole screen pixels on the page (see svg_norm)
     assert svg_norm(answer["svg"], images=False) == svg_norm(script, images=False), \
         "the page's route and lp.plot draw the phase map differently"
-    assert any("color" in w and "complex" in w for w in answer["warnings"]), f"no note: {answer['warnings']}"
+    assert any("clim" in w and "complex" in w for w in answer["warnings"]), f"no note: {answer['warnings']}"
 
 
 def svg_of(fig, path):
@@ -93,14 +93,15 @@ def svg_of(fig, path):
 
 def test_another_horizontal_axis_leaves_out_what_was_made_for_the_old_one(files):
     """C1 (rule b: another horizontal axis is another plot): R05 saved over flux with
-    `limits.x` −0.4…0.4, shown over frequency, shows the frequency axis's data. Caught F-1403
-    (lead L5): −0.4…0.4 of a 4–6 GHz axis, an empty map, no note; `lp.plot(x=…)` alike."""
+    `axes.xlim` −0.4…0.4, shown over frequency, shows the frequency axis's data. Caught F-1403
+    (lead L5): −0.4…0.4 of a 4–6 GHz axis, an empty map, no note; `lp.plot(x=…)` alike. The
+    limits are the file's numbers (Hz, plan 28a D1)."""
     fig = lp.plot(str(files["R05"]), x="freq", y="flux")
     try:
         x0, x1 = fig.axes[0].get_xlim()
     finally:
         plt.close(fig)
-    assert x0 <= 4.1 and x1 >= 5.9, f"x shown {x0:.3g} … {x1:.3g} (GHz) on a 4–6 GHz axis"
+    assert x0 <= 4.1e9 and x1 >= 5.9e9, f"x shown {x0:.3g} … {x1:.3g} Hz on a 4–6 GHz axis"
 
 
 def prefix_factor(label: str, unit: str = "V") -> float:
@@ -113,22 +114,21 @@ def prefix_factor(label: str, unit: str = "V") -> float:
 @pytest.mark.parametrize("fid", cases(["R01c", "R02c"], {}))
 def test_annotations_stay_on_their_data_when_the_prefix_changes(files, fid):
     """C10.5 (lead L4): leaving out the 2 V drive turns the vertical axis from V to mV; the
-    saved "threshold 1.5 V" line stays at 1.5 V of data, or is left out with a note. Caught F-1409:
-    a matplotlib call in units shown landed at 1.5 mV, inside the response; marks (R02c, in stored
-    units) stayed right."""
-    import warnings
-
-    with warnings.catch_warnings(record=True) as said:
-        warnings.simplefilter("always")
-        fig = lp.plot(str(files[fid]), values=["small"])
+    saved "threshold 1.5 V" line stays at 1.5 V of data. Caught F-1409: a matplotlib call in units
+    shown landed at 1.5 mV, inside the response. Since plan 28a (D1) the figure draws the file's
+    numbers and calls are in them, so the line is at 1.5 (V) whatever the axis shows: R02c's
+    automatic label shows the mV, R01c's typed label stays as typed."""
+    fig = lp.plot(str(files[fid]), values=["small"])
     try:
         ax = fig.axes[0]
-        factor = prefix_factor(ax.get_ylabel())
+        fig.canvas.draw()
+        if fid == "R02c":
+            assert prefix_factor(ax.get_ylabel()) == 1e-3, f"the axis doesn't show mV: {ax.get_ylabel()!r}"
+        else:
+            assert ax.get_ylabel() == "Voltage"
         lines = [line for line in ax.get_lines() if line.get_label() == "threshold 1.5 V"]
-        if not lines:                                       # left out: then a note names it
-            assert any("threshold 1.5 V" in str(w.message) for w in said), [str(w.message) for w in said]
-            return
-        at = lines[0].get_ydata()[0] * factor
+        assert lines, "the saved line is not drawn"
+        at = lines[0].get_ydata()[0]
         assert abs(at - 1.5) < 1e-9, f"the 1.5 V line is drawn at {at:g} V of data"
     finally:
         plt.close(fig)
