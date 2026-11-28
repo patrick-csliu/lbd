@@ -54,7 +54,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set,
 import numpy as np
 
 import lbd
-from lbd.plot.render import RenderWarning, flat
+from lbd.plot.render import flat
 from lbd.plot.style import Style
 
 PREVIEW_SIZE = (640, 480)           # drawn as a 640×480 Explore panel (text in proportion), 4:3
@@ -134,10 +134,12 @@ def draw(path: Path, panels: Sequence[Panel], grid: Tuple[int, int], style: Styl
         x0, x1 = c * width // cols + pad, (c + 1) * width // cols - pad
         y0, y1 = r * height // rows + pad, (r + 1) * height // rows - pad
         try:
-            # a preview is a picture: the notices about how a plot is drawn (e.g. a variable sweep
-            # against its point number) are shown when the file is opened, not on its thumbnail
+            # a preview is a picture: LBD's notices, about how a plot is drawn (e.g. a variable sweep
+            # against its point number) or about reading the file (e.g. a view an older LBD saved),
+            # are shown where the file is shown (its details in the Library, Explore, the Figure
+            # page), not on its thumbnail; an error still makes the preview say it can't be drawn
             with warnings.catch_warnings():
-                warnings.simplefilter("ignore", RenderWarning)
+                warnings.simplefilter("ignore", lbd.LBDWarning)
                 # of the saved view only the data choices, as Explore takes them (F-1001, F-1300):
                 # a preview never draws the view's title, calls, looks or a plot type's own choices
                 s = ExploreSession(Path(path), version, dict(panel.get("spec") or {}), style,
