@@ -236,6 +236,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **Bars stand in the middle of their slot,** under their error bars and numbers (they sat a little
   to the left). **The bars' legend is made after the calls,** so a labelled line joins it, and it
   takes the style's legend settings but its place (above the bars).
+- **A bar chart's right axis takes the view's `right_axes`** label and ticks, as curves' does (its range
+  and scale follow the left axis, so they are refused, naming it). **3D bars of Re and Im** take the
+  view's `axes` on both panels.
 - **3D bars:** a view's calls may use Axes3D's own methods (`text2D`); `kwargs.set_box_aspect.aspect`
   replaces LBD's box; `kwargs.colorbar.ticks` is used for the phase colours too. A scatter plot's
   side histograms come after the view's limits, and keep equal axes equal.

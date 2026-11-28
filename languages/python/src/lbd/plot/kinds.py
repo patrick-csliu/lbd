@@ -18,6 +18,10 @@ def _nothing_more(spec: Dict[str, Any]) -> List[str]:
     return []
 
 
+def _one_panel(ax: Any, model: Any) -> List[Any]:
+    return [ax]
+
+
 @dataclass(frozen=True)
 class Kind:
     """A plot type.
@@ -40,6 +44,7 @@ class Kind:
     None: LBD's automatic legend. `after_view(fig, ax, model, spec, style)`: what the type draws
     once the view's groups and calls are on (it needs the final limits). `three_d`: its axes are
     matplotlib's Axes3D, so the view's calls are checked against Axes3D's methods.
+    `panels(ax, model)`: every axes the view's `axes` group goes on (3D bars of Re and Im: two).
     """
 
     name: str
@@ -56,6 +61,7 @@ class Kind:
     legend: Optional[Callable[[Any, Any, Any, Any], None]] = None
     after_view: Optional[Callable[..., None]] = None
     three_d: bool = False
+    panels: Callable[[Any, Any], List[Any]] = _one_panel
 
 
 def set_by_lbd_problems(kind: Kind, paths: List[str]) -> List[Tuple[str, str]]:

@@ -281,3 +281,40 @@ def test_a_resolved_spec_sent_back_is_taken_slices_and_all(kind, data, spec):
     assert "slices" in resolved
     again = render.resolve_spec(d, resolved, warn_unused=False)
     assert again["slices"] == resolved["slices"] and again["index"] == resolved["index"]
+
+
+# ---- one home for the right axis; the axes group on every 3D panel ---------------------------
+
+
+def test_bars_take_the_views_right_axes_label_and_ticks():
+    fig, ax = figure(two_states(), kind="bars", values=["one", "amps"], x="state",
+                     right_axes={"ylabel": "Drive", "yticks": [0.0, 1e-3, 2e-3, 3e-3], "yticklabels": ["0", "a", "b", "c"]})
+    right = ax.child_axes[0]
+    assert right.get_ylabel() == "Drive"
+    assert list(right.get_yticks()) == pytest.approx([0.0, 1e-3, 2e-3, 3e-3])     # the file's numbers (A)
+    assert tick_texts(right.yaxis) == ["0", "a", "b", "c"]
+
+
+def test_bars_right_axis_range_and_scale_are_set_by_lbd():
+    with pytest.raises(RenderError, match="right_axes.ylim is set by LBD for Bars: the right axis follows the left one"):
+        render.resolve_spec(two_states(), {"kind": "bars", "values": ["one", "amps"], "x": "state",
+                                           "right_axes": {"ylim": [0, 1]}})
+
+
+def test_bars_of_one_unit_say_right_axes_is_not_used():
+    with pytest.warns(RenderWarning, match="right_axes isn't used: this plot has no right-hand axis"):
+        figure(two_states(), kind="bars", values="one", x="state", right_axes={"ylabel": "Drive"})
+
+
+def test_the_axes_group_goes_on_both_panels_of_3d_bars():
+    d = lbd.Dataset(title="t")
+    d.add_axis("row", [0.0, 1.0])
+    d.add_axis("col", [0.0, 1.0])
+    d.add_value("rho", np.array([[1 + 2j, 3j], [-3j, 4 - 2j]]), axes=["row", "col"], label="rho")
+    resolved = render.resolve_spec(d, {"kind": "bars3d", "values": "rho", "complex": "re_im",
+                                       "axes": {"xlabel": "Column", "facecolor": "#eeeeee"}})
+    fig, ax = render.build_figure(d, resolved, Style())
+    panels = [a for a in fig.axes if a.name == "3d"]
+    assert len(panels) == 2
+    assert all(p.get_xlabel() == "Column" for p in panels)
+    assert all(matplotlib.colors.to_hex(p.get_facecolor()) == "#eeeeee" for p in panels)

@@ -433,6 +433,11 @@ SET_BY_LBD = {
        for k in ("aspect", "adjustable", "box_aspect")},
 }
 
+def panels(ax, m: Bars3dModel) -> List[Any]:
+    """The axes the view's `axes` group goes on: every panel (Re and Im), not only the first."""
+    return list(m.axes) or [ax]
+
+
 KIND = Kind("bars3d", "3D bars", fits, resolve, prepare, draw,
             frozenset({"x", "y", "index", "kwargs", "re_im", "abs_phase"}),
-            make_axes=make_axes, set_by_lbd=SET_BY_LBD, three_d=True)
+            make_axes=make_axes, set_by_lbd=SET_BY_LBD, three_d=True, panels=panels)

@@ -494,6 +494,7 @@ def draw(fig, ax, m: BarsModel, d, spec, style: Style) -> List[Any]:
         # the right axis' numbers: the drawn heights of its bars / right_scale (the file's numbers)
         scale = m.bars.right_scale
         right = ax.secondary_yaxis("right", functions=(lambda v: v / scale, lambda n: n * scale))
+        right._lbd_right_of, right._lbd_own_look = ax, True       # the view's right_axes (labels, ticks) go here
         colour = style.colors[int(cycle[m.bars.unit_of == 1][0]) % len(style.colors)]
         right.set_ylabel(m.right_label, color=colour)
         right.tick_params(colors=colour)
@@ -533,9 +534,12 @@ def legend(fig, ax, m: BarsModel, style: Style, say: bool = True) -> None:
 
 # What a bar chart's drawing sets itself (plan 28a §3): the groups' places and names on x
 GROUPS_WHY = "the groups stand at their places, with their names as ticks"
-SET_BY_LBD = {f"axes.{k}": GROUPS_WHY for k in ("xlim", "xticks", "xticklabels", "xscale", "xmargin")}
+RIGHT_WHY = ("the right axis follows the left one (the tallest bars of both units are equally tall), so its "
+             "range and scale come from it; its label and ticks may be set")
+SET_BY_LBD = {**{f"axes.{k}": GROUPS_WHY for k in ("xlim", "xticks", "xticklabels", "xscale", "xmargin")},
+              **{f"right_axes.{k}": RIGHT_WHY for k in ("ylim", "yscale", "ymargin", "autoscaley_on")}}
 STYLE_SET_BY_LBD = {k: LEGEND_PLACE_WHY for k in ("rcparams.legend.loc", "kwargs.legend.loc", "kwargs.legend.bbox_to_anchor")}
 
 KIND = Kind("bars", "Bars", fits, resolve, prepare, draw,
-            frozenset({"x", "series", "index", "all", "re_im"}), set_by_lbd=SET_BY_LBD,
+            frozenset({"x", "series", "index", "all", "re_im", "right_axes"}), set_by_lbd=SET_BY_LBD,
             style_set_by_lbd=STYLE_SET_BY_LBD, legend=legend)

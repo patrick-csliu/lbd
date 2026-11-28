@@ -777,8 +777,10 @@ def _right_values(spec: Dict[str, Any], units: List[str]) -> List[str]:
 
 
 def right_axis(ax) -> Optional[Any]:
-    """The right-hand Axes LBD drew beside `ax` (values of a second unit, or `right`), or None."""
-    return next((a for a in ax.figure.axes if a is not ax and getattr(a, "_lbd_right_of", None) is ax), None)
+    """The right-hand Axes LBD drew beside `ax` (values of a second unit, or `right`; a bar chart's
+    `secondary_yaxis`, a child of `ax`), or None."""
+    return next((a for a in [*ax.figure.axes, *getattr(ax, "child_axes", [])]
+                 if a is not ax and getattr(a, "_lbd_right_of", None) is ax), None)
 
 
 def _label(d, name: str) -> str:
@@ -1491,7 +1493,8 @@ def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
     # 3. axes, then right_axes
     rax = right_axis(ax)
     if spec.get("axes"):
-        _apply_axes(ax, spec["axes"], "axes")
+        for panel in kind.panels(ax, model):            # (3D bars of Re and Im: both panels)
+            _apply_axes(panel, spec["axes"], "axes")
     if spec.get("right_axes"):
         if rax is None:
             _warn("right_axes isn't used: this plot has no right-hand axis", RenderWarning)
@@ -1639,7 +1642,7 @@ def _right_look(ax, style: Style) -> None:
     side left to it, and with `lbd.right_axis.match_color` and one curve on it its axis line,
     ticks and label in that curve's colour."""
     rax = right_axis(ax)
-    if rax is None:
+    if rax is None or getattr(rax, "_lbd_own_look", False):     # (a bar chart's: its own look, bars.draw)
         return
     ax.tick_params(axis="y", which="both", right=False, labelright=False)
     ax.spines["right"].set_visible(False)
