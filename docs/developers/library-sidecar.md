@@ -1,11 +1,18 @@
+---
+# Help search (plan 25, decision d): developer pages rank below the user pages for a user's words.
+search:
+  boost: 0.3
+---
 # The Library's label file
+
+For working on LBD itself, or on a program of your own that reads or writes the Library's labels:
+the label file and how it is written and merged.
 
 LBD Viewer's Library keeps the labels people give to data files — a star, a project, users,
 tags and a comment — in a small file in each folder that has labelled files:
 `.lbd-library.json`. The data files hold their labels too (`/labels`, see
 [the file format](../format.md), §1.9); the label file is the
-record of every change, for merging two computers' edits, history and removals. This page
-defines that file, for anyone who wants to read or write it from their own program. To label
+record of every change, for merging two computers' edits, history and removals. To label
 a file from a script, use the language modules' set-labels functions instead
 (`lbd.set_labels`): they write the data file, and the Library takes the labels from there.
 
@@ -49,7 +56,7 @@ a file from a script, use the language modules' set-labels functions instead
 | `comment` | Text (may span lines). |
 | `changed` | When each field was last set: `[UTC time with milliseconds, computer]`. For `users` and `tags`, per label: `[time, computer, true]` when added, `false` when removed (a removal is remembered). |
 | `history` | Values that lost a merge (the latest 50), so nothing is lost silently. |
-| `labels` | Optional, at the top level next to `files`: labels the folder **keeps without a file** (made with **+ New** in the Library, e.g. a project before its first measurement). Per kind (`"project"`, `"users"`, `"tags"`), per label: `[time, computer, true]` while it is kept, `false` once it was removed (remembered, like a removed tag). |
+| `labels` | Optional, at the top level next to `files`: labels the folder *keeps without a file* (made with **+ New** in the Library, e.g. a project before its first measurement). Per kind (`"project"`, `"users"`, `"tags"`), per label: `[time, computer, true]` while it is kept, `false` once it was removed (remembered, like a removed tag). |
 
 Labels can be nested with `/` (`Qubit A/Device 3`; users as `group/sub-group/name`); each part is
 trimmed and must not be empty. An entry whose labels were all removed stays, with the times of the
@@ -71,23 +78,27 @@ Several programs and computers may change one folder's labels (two LBD Viewers, 
 computer through a synced folder). A writer:
 
 1. creates `.lbd-library.lock` in the folder exclusively, holding its own text (computer, process
-   id and a random part). If the lock exists, it waits its turn, up to **15 seconds**; then the
+   id and a random part). If the lock exists, it waits its turn, up to 15 seconds; then the
    change is refused with an error that says it was not made;
-2. while it holds the lock, touches the lock file every **2 seconds**, so a writer that works
+2. while it holds the lock, touches the lock file every 2 seconds, so a writer that works
    long (a slow or busy computer) never looks like one that stopped;
 3. reads the file, applies its changes, recording each in `changed`;
 4. just before writing, checks whether the file changed since it was read; if so, reads it
-   again and **merges** (below) instead of overwriting;
+   again and merges (below) instead of overwriting;
 5. writes a temporary file and renames it over `.lbd-library.json`, then removes the lock, but
    only if it still holds its own text (a lock another writer has taken meanwhile stays).
 
-**A lock left behind** (its writer crashed) is one whose file time **doesn't change for 10
-seconds** while a waiting writer watches it, timed on the waiting writer's own clock; it is then
+### A lock left behind
+
+A lock whose writer crashed is one whose file time doesn't change for 10
+seconds while a waiting writer watches it, timed on the waiting writer's own clock; it is then
 removed. The lock's time is only compared with itself, never with this computer's clock, so on a
 shared folder a clock difference between two computers can't make a working writer's lock look
 old.
 
-**Merging** two versions of an entry: for `star`, `project` and `comment`, the one with the
+### Merging
+
+Two versions of an entry are merged field by field: for `star`, `project` and `comment`, the one with the
 newer `changed` time wins; for every single user and tag, the newer record wins (so an addition
 and a removal made on two computers both survive); a value that lost goes to `history`; an exact
 tie keeps the first value and reports it.
@@ -100,14 +111,14 @@ The Library writes a file's labels into the data file too, about 2 seconds after
 files** (in place, or copy and swap). The data file's version stays the same for the rest of the
 viewer, so nothing open on it is drawn or read again.
 
-- **Which computer writes.** Only the computer that made the newest change (`changed`) writes it
+- Which computer writes: only the computer that made the newest change (`changed`) writes it
   into the data file. Two viewers on one synced folder never both write a data file.
-- **Files that can't be written now** (being measured, read-only, open in another program) are
+- Files that can't be written now (being measured, read-only, open in another program) are
   written later: a file being written gets its labels when it is finished; the others are tried
   again every 30 s or so, and the Library says why they aren't in the file yet.
-- **Labels set before** this (only in the label file) are written into their files once, a few
+- Labels set before this (only in the label file) are written into their files once, a few
   at a time, by the computer that last changed them.
-- **Reading.** Each label in a data file counts as set at the file's `written` time. Where it is
+- Reading: each label in a data file counts as set at the file's `written` time. Where it is
   newer than the entry's record of that field, tag or user (a script's `lbd.set_labels`, another
   viewer's edit whose label file hasn't arrived), the entry takes it, recorded as changed by
   `"the data file"`, and the values it had are kept in `history`. Where the entry's record is
@@ -115,13 +126,15 @@ viewer, so nothing open on it is drawn or read again.
 - One `written` time covers all of a file's labels, so a file can't say which field a script
   changed: if a script changes the labels of a file whose newest Library edit isn't in it yet,
   the script's labels win for every field.
-- **Copies.** Two files with the same id are compared by their data (labels and format version
+- Copies: two files with the same id are compared by their data (labels and format version
   left out), so labels written into one copy don't make them "copies that differ".
 - LBD is not a sync tool: it does nothing special about a sync tool's conflict copies of data
   files. Two files with one id are copies, or copies that differ, as before; nothing is deleted
   or merged automatically.
 
-**Sync conflict copies** — files named like `.lbd-library_<computer>_<date>_Conflict.json`
+### Sync conflict copies
+
+Files named like `.lbd-library_<computer>_<date>_Conflict.json`
 (Synology Drive), `.lbd-library (… conflicted copy …).json` (Dropbox) or `.lbd-library-<computer>.json`
-(OneDrive) — are merged the same way and then moved to the Recycle Bin. A file that can't be read
+(OneDrive) are merged the same way and then moved to the Recycle Bin. A file that can't be read
 as JSON is set aside as `.lbd-library.broken-<time>.json`.

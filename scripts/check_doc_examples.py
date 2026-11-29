@@ -7,6 +7,9 @@ indented ones inside content tabs) is run in a fresh temporary folder after a sm
 defines the sample data the examples use (`f`, `p`, `s21`, `d`, `sweep.lbd`, presets
 `thesis`/`paper`, ...). See scripts/doc_examples/.
 
+A block that only includes a file (`--8<-- "examples/julia/save_and_read.jl:2:20"`, as the
+Examples pages do) runs that file's lines, in an empty folder of its own (as a user would run it).
+
 Blocks that are signatures rather than runnable code (`def f(x) -> T`, `name(args) -> T`) are
 skipped automatically. To skip any other block, put `<!-- no-check -->` on the line before its
 opening fence.
@@ -51,8 +54,23 @@ def extract(lang: str):
             indent = len(m.group("indent"))
             code = "\n".join(line[indent:] for line in m.group("body").split("\n"))
             line = text[: m.start()].count("\n") + 1
-            blocks.append({"where": f"{f.relative_to(REPO).as_posix()}:{line}", "code": code})
+            where = f"{f.relative_to(REPO).as_posix()}:{line}"
+            included = _SNIPPET.fullmatch(code.strip())
+            if included:                       # an example file included into the page: run that file,
+                code, where = include(included), included.group("path")   # in an empty folder of its own
+            blocks.append({"where": where, "code": code, "own_folder": bool(included)})
     return blocks
+
+
+_SNIPPET = re.compile(r'--8<-- "(?P<path>[^":]+)(?::(?P<start>\d+):(?P<end>\d+))?"')
+
+
+def include(m: "re.Match[str]") -> str:
+    """The lines a `--8<-- "path:start:end"` line includes (the whole file without a range)."""
+    lines = (REPO / m.group("path")).read_text(encoding="utf-8").splitlines()
+    if m.group("start"):
+        lines = lines[int(m.group("start")) - 1: int(m.group("end"))]
+    return "\n".join(lines) + "\n"
 
 
 def run_lang(lang: str, blocks, verbose: bool):

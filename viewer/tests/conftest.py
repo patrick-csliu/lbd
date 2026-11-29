@@ -23,6 +23,13 @@ def no_github(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def own_runtime_folder(monkeypatch, tmp_path_factory):
+    """lbd-view's "running viewer" record and start lock in a folder of the tests, never the
+    user's (cli.lock_path, cli.StartLock): a test never meets or blocks a real viewer."""
+    monkeypatch.setenv("LBD_RUNTIME_DIR", str(tmp_path_factory.mktemp("runtime")))
+
+
+@pytest.fixture(autouse=True)
 def plenty_of_memory(monkeypatch):
     """10 GB of room for the viewer, whatever else runs on the computer: with the real memory, a
     computer short of it (suites side by side) has almost none available, and test files above the

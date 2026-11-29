@@ -30,23 +30,27 @@ from .api import (
     list_styles,
     load_style,
     plot,
+    preview,
+    restyle,
+    right_axis,
     prefix,
     quick,
     save,
+    style_differences,
     subplots,
     use,
 )
 from .presets import BUILTIN_PRESETS, PresetStore, config_dir
 from .render import COMPLEX_MODES, KINDS, RenderError, RenderWarning
-from .style import STYLE_SUFFIX, Style, StyleError, StyleWarning
+from .style import STYLE_SUFFIX, OlderStyleError, Style, StyleError, StyleWarning
 from .tables import Column, Table, table
 from .units import PREFIXES, UnitWarning
 from .whole import Group, groups
 
 __all__ = [
-    "activate", "apply", "axis_label", "default_style", "list_styles", "load_style", "plot", "prefix",
+    "activate", "apply", "axis_label", "default_style", "list_styles", "load_style", "plot", "prefix", "preview", "restyle", "right_axis", "style_differences",
     "groups", "quick", "save", "subplots", "table", "use",
     "BUILTIN_PRESETS", "PresetStore", "config_dir", "COMPLEX_MODES", "KINDS", "PREFIXES",
-    "RenderError", "RenderWarning", "STYLE_SUFFIX", "Style", "StyleError", "StyleWarning", "UnitWarning",
+    "RenderError", "RenderWarning", "STYLE_SUFFIX", "OlderStyleError", "Style", "StyleError", "StyleWarning", "UnitWarning",
     "Column", "Group", "Table",
 ]

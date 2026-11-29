@@ -34,7 +34,9 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 # (here, not inside the lock: a first import takes seconds on a busy computer, and other writers
 # would wait for it, 16.3)
-from .files import _while_in_use
+from lbd import LBDFileError, _durable
+
+from .files import _while_in_use, disk_full, disk_full_words
 
 SIDECAR = ".lbd-library.json"
 LOCK = ".lbd-library.lock"
@@ -241,6 +243,9 @@ def merge(a: Dict[str, Any], b: Dict[str, Any], notes: Optional[List[str]] = Non
     accepted = sorted(set(a.get("accepted") or []) | set(b.get("accepted") or []))
     if accepted:                                       # "the same measurement", decided on either side
         out["accepted"] = accepted
+    for key, value in b.items():                       # what only `b` has (a newer LBD's keys): kept
+        if key not in out:
+            out[key] = copy.deepcopy(value)
     return out
 
 
@@ -314,8 +319,16 @@ def merge_docs(a: Dict[str, Any], b: Dict[str, Any], notes: Optional[List[str]] 
     marks = _merge_kept(a, b)
     if marks:
         out["labels"] = marks
+    # an id held by several entries of one side (copies that differ in one folder, each with its
+    # own entry: F-1602) is matched by id and name
+    ids = [e["id"] for side in (a, b) for e in side.get("files", []) if e.get("id")]
+    several = {i for i in ids if sum(1 for e in a.get("files", []) if e.get("id") == i) > 1
+               or sum(1 for e in b.get("files", []) if e.get("id") == i) > 1}
+
     def key(e):
-        return ("id", e["id"]) if e.get("id") else ("name", e.get("name"))
+        if e.get("id"):
+            return ("id", e["id"], e.get("name")) if e["id"] in several else ("id", e["id"])
+        return ("name", e.get("name"))
     index: Dict[Tuple[str, Any], Dict[str, Any]] = {}
     for e in a.get("files", []):
         index[key(e)] = copy.deepcopy(e)
@@ -518,21 +531,30 @@ def _write(p: Path, doc: Dict[str, Any]) -> None:
             _while_in_use(lambda: p.unlink())
         return
     tmp = p.with_name(f"{p.name}.tmp-{os.getpid()}")
+    text = json.dumps(doc, indent=1, ensure_ascii=False)
     try:
-        tmp.write_text(json.dumps(doc, indent=1, ensure_ascii=False), encoding="utf-8")
-        _while_in_use(lambda: os.replace(tmp, p))
+        tmp.write_text(text, encoding="utf-8")
+        _durable.replace(tmp, p)                   # forced to the disk, renamed, the folder forced (plan 24)
+    except LBDFileError as e:                      # held by another program, or read-only: lbd's words
+        raise LabelsError(f"The labels in {p.parent} were not changed: {e}") from None
     except PermissionError:
         raise LabelsError(f"The labels in {p.parent} were not changed: the folder is read-only (or not yours "
                           "to change); copy the files to a folder you can write to.") from None
+    except OSError as e:
+        if not disk_full(e):
+            raise
+        raise LabelsError(f"The labels in {p.parent} were not changed: {disk_full_words(p, len(text.encode('utf-8')))} "
+                          "Free some room, then change them again.") from None
     finally:
         if tmp.exists():
             tmp.unlink()
 
 
-def find(doc: Dict[str, Any], ident: Optional[str], name: str) -> Optional[Dict[str, Any]]:
-    """A file's entry: by id, else (a file without id) by name."""
+def find(doc: Dict[str, Any], ident: Optional[str], name: str, exact: bool = False) -> Optional[Dict[str, Any]]:
+    """A file's entry: by id, else (a file without id) by name. `exact`: by id and name both (a
+    file whose copies in the same folder differ keeps its own entry, F-1602)."""
     for e in doc.get("files", []):
-        if ident and e.get("id") == ident:
+        if ident and e.get("id") == ident and (not exact or e.get("name") == name):
             return e
     if not ident:
         for e in doc.get("files", []):

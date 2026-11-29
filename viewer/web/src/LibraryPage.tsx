@@ -1,11 +1,15 @@
 import type React from "react";
 import { useAskFirst } from "./askFirst";
-import { CSSProperties, Dispatch, FormEvent, KeyboardEvent, MouseEvent, ReactNode, SetStateAction, useCallback, useEffect, useRef, useState } from "react";
+import { CSSProperties, Dispatch, FormEvent, KeyboardEvent, MouseEvent, ReactNode, SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   api,
   ApiError,
   AppState,
   baseName,
+  finishedName,
+  isLive,
+  isRescue,
+  LIVE_FIGURE_TIP,
   FileInfo,
   formatBytes,
   LabelKind,
@@ -21,30 +25,39 @@ import {
   Preview,
   PreviewMode,
   SameId,
+  SearchParse,
+  SearchPart,
 } from "./api";
+import { BoxReading, choiceText, datesChosen, datesText, isInside, readBox, samePath, withChoice, withEdits, withoutPart, withPart, withValues } from "./searchText";
+import { ChoiceKeys, choiceKeys, clickChoice } from "./listChoice";
+import { SearchBox, SearchChips, TypedFilters } from "./SearchBox";
 import { docsUrl } from "./help";
 import { FileDetails, FileFacts } from "./FileView";
 import { SortButtons } from "./SortButtons";
-import { useFolderCheck, WatchingNote } from "./LibraryCheck";
+import { LeftBehindNote, useFolderCheck, WatchingNote } from "./LibraryCheck";
+import { needsRepair, RepairButton } from "./repair";
 import { LabelsEditor } from "./LabelsEditor";
 import { ConfirmDialog, ConfirmRequest, ContextMenu, isMenuKey, MenuAt, menuAt, MenuEntry } from "./menu";
-import { copyPath, fileEntries } from "./fileActions";
+import { fileEntries } from "./fileActions";
 import { useToast } from "./toast";
 import { useFileActions } from "./libraryActions";
+import { PathLine } from "./PathLine";
 import ExportDialog from "./ExportDialog";
-import { Chip, LabelChip } from "./LabelChip";
+import { LabelChip } from "./LabelChip";
 import { Setting } from "./settingsUi";
 import { labelPath, shortLabel } from "./labelText";
 import { whereItGoes } from "./labelPath";
-import { cellText, chosenColumns as chosenColumnsOf, COLUMNS, createdTip, dateZoneName, DEFAULT_COLUMNS, writtenText, fittingColumns, gridTemplate, localTime, Widths } from "./libraryColumns";
-import { reorder, startResize, useColumnMove } from "./columnDrag";
+import { cellText, chosenColumns as chosenColumnsOf, COLUMNS, createdTip, dateZoneName, DEFAULT_COLUMNS, writtenText, gridTemplate, localTime, MIN_COL, Widths, withWidth } from "./libraryColumns";
+import { columnWidthQuestion, reorder, useColumnMove } from "./columnDrag";
 import { DRAWER_MEDIA, ONE_PANE_MEDIA, useMedia } from "./useMedia";
+import { useFocusReturn, useFocusTrap } from "./overlay";
 import { useResizable, widestContent } from "./resizable";
 import { SidebarToggle } from "./SidebarToggle";
-import { NO_FILTERS } from "./libraryQuery";
+import { NO_FILTERS, useSearchParse } from "./libraryQuery";
 import { MeasuringStatus } from "./MeasuringStatus";
 import { useDiskVersion } from "./watch";
 import { PAGE, useLibraryRows, useLibraryStatus } from "./libraryRows";
+import { fileBeside, mainName, placeParts } from "./fileName";
 
 /**
  * The Library workspace: every data file under the open folders, as one list (Labber's Log
@@ -84,19 +97,33 @@ interface Props {
 }
 
 const ROW_H = 28; // px: every row has this height (the list is windowed)
-const CARD_W = 220, CARD_BASE = 188, CARD_LINE = 18; // px: a picture of the picture view with its name (at least this wide), and each line under it
+const CARD_W = 220, CARD_MIN = 180, CARD_BASE = 188, CARD_LINE = 18; // px: a picture of the picture view with its name (at least this wide), and each line under it
 const NEAR = 5; // rows above and below the selection whose previews are drawn ahead
+const DOUBLE_CLICK_MS = 400; // one pane: the selected file opens over the list this long after a click (F-1801)
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 // Whether this browser tab shows the Library's filters in a wide window.
 const FILTERS_KEY = "lbd-library-filters-shown";
 const HELP_COPIES = docsUrl("viewer/library.html", "copies-and-the-same-measurement");
 const CONFLICT_TIP = "Looks like a copy of another file, but the two differ — click for details";
+const UNREADABLE_TIP = "This file can't be read, so it can't be opened: see why below";
 
 
-/** "2026 › Oct › 14" for a date filter "2026-10-14". */
-function dateLabel(date: string): string {
-  const [y, m, d] = date.split("-");
-  return [y, m && MONTHS[Number(m) - 1], d && String(Number(d))].filter(Boolean).join(" › ");
+/** "newest first", "A to Z", "largest first" …: a sort's order in words. */
+function orderWords(sort: string, order: "asc" | "desc"): string {
+  if (sort === "date" || sort === "modified") return order === "desc" ? "newest first" : "oldest first";
+  if (sort === "size" || sort === "sweep" || sort === "copies") return order === "desc" ? "largest first" : "smallest first";
+  if (sort === "star") return order === "desc" ? "starred first" : "starred last";
+  return order === "asc" ? "A to Z" : "Z to A";
+}
+
+/** The path of the first folder in the trees for which `same` holds. */
+function findPath(trees: LibraryFolder[], same: (path: string) => boolean): string | null {
+  for (const t of trees) {
+    if (same(t.path)) return t.path;
+    const inner = findPath(t.children, same);
+    if (inner) return inner;
+  }
+  return null;
 }
 
 function findFolder(trees: LibraryFolder[], path: string): LibraryFolder | null {
@@ -108,7 +135,7 @@ function findFolder(trees: LibraryFolder[], path: string): LibraryFolder | null 
   return null;
 }
 
-/** The id in a search (a whole one, also inside a pasted line, or its start), lower case, or null. */
+/** The id in a search (a whole one, also inside a pasted line, or its start or end), lower case, or null. */
 function idInSearch(q: string): string | null {
   const text = q.toLowerCase();
   const whole = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/.exec(text);
@@ -116,10 +143,15 @@ function idInSearch(q: string): string | null {
   return /^[0-9a-f]{8}[0-9a-f-]*$/.test(text.trim()) ? text.trim() : null;
 }
 
+/** Whether an id is the one searched for (its start or end: the server's rule). */
+function idIs(id: string | null | undefined, searched: string): boolean {
+  return !!id && (id.startsWith(searched) || id.endsWith(searched));
+}
+
 /** Found through its parent's id: the file searched for is the one it was made from. */
 function madeFromSearched(r: LibraryRow, q: string): boolean {
   const id = idInSearch(q);
-  return !!id && !!r.parent_id?.startsWith(id) && !r.id?.startsWith(id);
+  return !!id && idIs(r.parent_id, id) && !idIs(r.id, id);
 }
 
 export default function LibraryPage(props: Props) {
@@ -140,6 +172,7 @@ export default function LibraryPage(props: Props) {
   const [filtersOpen, setFiltersOpen] = useState(false); // the drawer
   useEffect(() => setFiltersOpen(false), [drawerMode]);
   const filtersShown = drawerMode ? filtersOpen : filtersDocked;
+  const detailPane = useRef<HTMLElement>(null);
   // the widths of the filters and of the selected file: dragged at their edges, remembered
   const pageRef = useRef<HTMLDivElement>(null);
   const filtersPane = useRef<HTMLElement>(null);
@@ -153,7 +186,9 @@ export default function LibraryPage(props: Props) {
   });
   const detailWidth = useResizable({
     key: "lbd-library-detail-width",
-    initial: () => Math.round(window.innerWidth * 0.38),
+    // a laptop's window (1366 px, or less at 125 % / 150 %): less for the file, so the list keeps
+    // Name, Date and Sweep size (F-1215)
+    initial: () => Math.round(window.innerWidth * (window.innerWidth < 1400 ? 0.3 : 0.38)),
     min: 300,
     maxShare: 0.7,
     side: "right",
@@ -173,10 +208,15 @@ export default function LibraryPage(props: Props) {
   };
   // one pane at a time: the selected file shows over the list until ← Back (or Esc)
   const [detailOpen, setDetailOpen] = useState(false);
+  // closed (Esc, a click beside it, ← Back): the focus goes back to what opened it (F-1903)
+  useFocusReturn(filtersPane, drawerMode && filtersOpen);
+  useFocusTrap(filtersPane, drawerMode && filtersOpen);        // open: Tab stays in it (F-1910)
+  useFocusReturn(detailPane, onePane && detailOpen);
   useEffect(() => {
     if (!filtersOpen && !(onePane && detailOpen)) return;
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      // an Esc a menu or pop-up inside already used closes only that (F-1903)
+      if (e.key !== "Escape" || e.defaultPrevented) return;
       if (filtersOpen) setFiltersOpen(false);
       else setDetailOpen(false);
     };
@@ -191,32 +231,62 @@ export default function LibraryPage(props: Props) {
 
   // ---- what is listed
   // the filters belong to this browser tab (App): the Files sidebar lists the same files
-  const { folder, q, date, sort, order, project, tags, users, starred, conflicts } = query;
+  // one search state, the text (plan 22.4): the left boxes write their parts into it and show the
+  // parts typed the way they write them (searchText.ts); the server reads it (search.py)
+  const { q, sort, order } = query;
   const patch = (p: Partial<LibraryQuery>) => onQuery((old) => ({ ...old, ...p }));
-  const setFolder = (v: string | null) => patch({ folder: v });
   const setQ = (v: string) => patch({ q: v });
-  const setDate = (v: string) => patch({ date: v });
-  const setProject = (v: string) => patch({ project: v });
-  const setTags = (v: string[]) => patch({ tags: v });
-  const setUsers = (v: string[]) => patch({ users: v });
-  const setStarred = (v: boolean) => patch({ starred: v });
-  const setConflicts = (v: boolean) => patch({ conflicts: v });
   /** every filter off (the sort stays) */
   const clearAll = () => {
     setTyped("");
     onQuery((old) => ({ ...NO_FILTERS, sort: old.sort, order: old.order }));
   };
   const [typed, setTyped] = useState(q); // the search box; `q` follows it a moment after typing stops
+  const typedNow = useRef(typed);
+  typedNow.current = typed;
   useEffect(() => {
     const id = window.setTimeout(() => typed.trim() !== q && setQ(typed.trim()), 200);
     return () => window.clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [typed]);
   useEffect(() => {
-    // the search changed elsewhere (a chip's ×, another page's filters): show it in the box
+    // the search changed elsewhere (a box, a chip's ×, another page's filters): show it in the box
     setTyped((t) => (t.trim() === q ? t : q));
   }, [q]);
   const queryKey = JSON.stringify(query);
+  const { parsed, error: parseError } = useSearchParse(q);
+  const parse = parsed?.text === q ? parsed.parse : null; // (null while the new text is being read)
+  const shownParse = parsed?.parse ?? null; // what the boxes show: the last answer until the new one comes
+  /** Change the search as a box or a chip does: `change` gets the text in the box now (also words
+   *  typed a moment ago) with its parts, and gives the new text. */
+  const editSearch = async (change: (text: string, parts: SearchParse) => string) => {
+    const text = typedNow.current.trim();
+    try {
+      const parts = parsed?.text === text ? parsed.parse : await api.libraryParse(text);
+      const next = change(text, parts).trim();
+      setTyped(next);
+      setQ(next);
+    } catch (e) {
+      toast(`The search couldn't be changed: ${(e as Error).message}`, "error");
+    }
+  };
+  const windows = state.platform === "win32";
+  const boxes = {
+    project: readBox(shownParse, "project"),
+    user: readBox(shownParse, "user"),
+    tag: readBox(shownParse, "tag"),
+    in: readBox(shownParse, "in"),
+    date: readBox(shownParse, "date"),
+    starred: readBox(shownParse, "starred"),
+    conflict: readBox(shownParse, "conflict"),
+  };
+  // ★ and ⚠ follow a click at once (a check box can't wait for the server to read the new text)
+  const [wantIs, setWantIs] = useState<{ starred?: boolean; conflict?: boolean }>({});
+  useEffect(() => {
+    if (parse) setWantIs({}); // the new text read: the boxes show it
+  }, [parse]);
+  const starred = wantIs.starred ?? !!boxes.starred.own;
+  const conflicts = wantIs.conflict ?? !!boxes.conflict.own;
 
   // ---- the index: changes (generation), progress
   const { status, generation, refresh } = useLibraryStatus(true);
@@ -227,13 +297,50 @@ export default function LibraryPage(props: Props) {
   useEffect(() => {
     let live = true;
     api
-      .libraryFacets(folder, q, date)
+      .libraryFacets(q)
       .then((f) => live && setFacets(f))
       .catch((e) => live && toast((e as Error).message, "error"));
     return () => {
       live = false;
     };
-  }, [folder, q, date, generation, state.roots, toast]);
+  }, [q, generation, state.roots, toast]);
+  // the folders the search is in (in:"…" or several joined by OR), as the folder tree writes them
+  const treeFolder = (path: string): string => {
+    const seen = facets ? findPath(facets.folders, (p) => samePath(p, path, windows)) : null;
+    return seen ?? path;
+  };
+  const folders = boxes.in.ticked.map(treeFolder);
+
+  // ---- the left boxes write into the search (and untick: remove their part). Each filter list
+  // chooses its entries by one rule (listChoice.ts) and writes them as one part (plan 28 items 7, 8).
+  /** The labels chosen in Project, Users or Tags: any of them (a file has one project: any of those). */
+  const setLabels = (kind: "project" | "user" | "tag", labels: string[]) =>
+    editSearch((text, parts) => withChoice(text, readBox(parts, kind).own, choiceText(kind, labels)));
+  /** A crossed-out label clicked (typed -tag:"x"): its part removed. */
+  const uncrossLabel = (kind: "project" | "user" | "tag", label: string) =>
+    editSearch((text, parts) => {
+      const crossed = readBox(parts, kind).crossed.find((c) => c.value === label);
+      return crossed ? withValues(text, crossed.part, crossed.part.values.filter((v) => v !== label)) : text;
+    });
+  /** The folders chosen in the folder tree (each with the folders inside it); none: every folder. */
+  const setFolders = (chosen: string[]) => editSearch((text, parts) => withChoice(text, readBox(parts, "in").own, choiceText("in", chosen)));
+  /** The years, months and days chosen in the date tree (`days`: every day it has); none: any date. */
+  const setDates = (chosen: string[], days: string[]) => editSearch((text, parts) => withChoice(text, readBox(parts, "date").own, datesText(chosen, days)));
+  /** ★ Starred only, ⚠ Copies that differ: `is:starred`, `is:conflict`. */
+  const setIs = (word: "starred" | "conflict", on: boolean) => {
+    setWantIs((w) => ({ ...w, [word]: on }));
+    return editSearch((text, parts) => {
+      const own = readBox(parts, word).own;
+      if (on) return own ? text : withPart(text, `is:${word}`);
+      return own ? withoutPart(text, own) : text;
+    });
+  };
+  /** A chip's ×: its part out of the search (the box that showed it unticks). */
+  const removePart = (part: SearchPart) =>
+    editSearch((text, parts) => {
+      const same = parts.parts.find((p) => p.start === part.start && p.text === part.text);
+      return same ? withoutPart(text, same) : text;
+    });
 
   // ---- the rows: pages of PAGE rows, asked for when they come into view
   const scroller = useRef<HTMLDivElement>(null);
@@ -242,13 +349,19 @@ export default function LibraryPage(props: Props) {
   const measure = (el: HTMLElement) => setView({ top: el.scrollTop, height: el.clientHeight, width: el.clientWidth });
   // rows, or pictures in a grid: how many items per line, and a line's height
   const pictures = settings.list_view === "pictures";
-  const perLine = pictures ? Math.max(1, Math.floor(view.width / CARD_W)) : 1;
+  // as many pictures per line as fit at CARD_W, or one more when they then stay at least CARD_MIN
+  // wide: the picture fills its card's width, so no empty strip beside it (F-1220)
+  const perLine = pictures ? Math.max(1, Math.floor(view.width / CARD_W), Math.floor(view.width / CARD_MIN)) : 1;
   const cardFields = settings.card_fields ?? ["date"];
   const cardH = CARD_BASE + CARD_LINE * cardFields.length; // the same for every card: only those in view are drawn
   const lineH = pictures ? cardH : ROW_H;
   const head = pictures ? 0 : ROW_H; // the column titles above the rows
-  const columns = fittingColumns(chosenColumns, view.width, widths);
-  const hiddenColumns = chosenColumns.filter((c) => !columns.includes(c)).map((c) => c.title);
+  // every chosen column, always: they share the list's width (plan 28, item 14)
+  const columns = chosenColumns;
+  // the file name beside a title that differs from it (F-1212), unless its own column shows it or
+  // the column titles' menu turned it off (plan 28, item 9)
+  const fileColumnShown = columns.some((c) => c.id === "file");
+  const fileAfterTitle = settings.file_beside && !fileColumnShown;
 
   // a new query: from the top
   useEffect(() => {
@@ -258,22 +371,49 @@ export default function LibraryPage(props: Props) {
 
   const firstPage = Math.max(0, Math.floor((Math.floor(view.top / lineH) * perLine) / PAGE));
   const lastPage = Math.floor(((Math.floor((view.top + view.height) / lineH) + 1) * perLine) / PAGE) + 1;
-  const { total, rowAt, indexOf, loadedRows, listError, pages } = useLibraryRows(query, generation, firstPage, lastPage);
-  const selectedRow = (() => {
-    const i = indexOf(selected);
-    return i >= 0 ? rowAt(i) ?? null : null;
-  })();
+  const { total, rowAt, indexOf, loadedRows, listError, problems: listProblems, pages } = useLibraryRows(query, generation, firstPage, lastPage);
 
   // ---- several selected files (Ctrl / Shift / Ctrl+A); `selected` is the one last clicked
   const [chosen, setChosen] = useState<string[]>([]);
   useEffect(() => {
     setChosen((c) => (selected && c.includes(selected) ? c : selected ? [selected] : []));
   }, [selected]);
-  const chosenRows = (): LibraryRow[] => {
-    const set = new Set(chosen);
-    return loadedRows().filter((r) => set.has(r.path));
+  // selected files the list doesn't show now (a search took them out, F-1208): their rows are
+  // asked for by path, so their labels stay on the right and a change still reaches them
+  // the selected file was followed to its new name after a rename outside LBD (F-1609)
+  const [followedTo, setFollowedTo] = useState<{ from: string; to: string } | null>(null);
+  const [outside, setOutside] = useState<{ rows: Map<string, LibraryRow>; leftOut: Set<string> }>({ rows: new Map(), leftOut: new Set() });
+  const notListed = [...new Set([...(selected ? [selected] : []), ...chosen])].filter((p) => indexOf(p) < 0);
+  const notListedKey = notListed.join("\n");
+  useEffect(() => {
+    if (!notListed.length) return void setOutside((o) => (o.rows.size || o.leftOut.size ? { rows: new Map(), leftOut: new Set() } : o));
+    let live = true;
+    Promise.all([
+      api.libraryList(query, 0, notListed.length, notListed), // those the search finds (on a page not read yet)
+      api.libraryList({ ...NO_FILTERS, sort, order }, 0, notListed.length, notListed),
+    ])
+      .then(([found, every]) => {
+        if (!live) return;
+        const inSearch = new Set(found.rows.map((x) => x.path));
+        setOutside({ rows: new Map(every.rows.map((x) => [x.path, x])), leftOut: new Set(notListed.filter((p) => !inSearch.has(p))) });
+      })
+      .catch(() => undefined); // the list itself says when the index can't be read
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [notListedKey, queryKey, generation]);
+  const rowOf = (path: string | null): LibraryRow | null => {
+    if (!path) return null;
+    const i = indexOf(path);
+    return (i >= 0 ? rowAt(i) : undefined) ?? outside.rows.get(path) ?? null;
   };
+  const selectedRow = rowOf(selected);
+  /** How many of the selected files the search leaves out of the list (they stay selected). */
+  const leftOut = chosen.length > 1 ? chosen.filter((p) => outside.leftOut.has(p)).length : selected && outside.leftOut.has(selected) ? 1 : 0;
+  const chosenRows = (): LibraryRow[] => chosen.map(rowOf).filter((r): r is LibraryRow => r !== null);
   const clickRow = (e: MouseEvent, r: LibraryRow) => {
+    setShowMissing(false); // a file clicked is shown, as always, even over the missing files (plan 28, item 4)
     if (e.ctrlKey || e.metaKey) {
       setChosen((c) => (c.includes(r.path) ? c.filter((x) => x !== r.path) : [...c, r.path]));
       onSelect(r.path);
@@ -291,8 +431,20 @@ export default function LibraryPage(props: Props) {
     } else {
       setChosen([r.path]);
       onSelect(r.path);
-      setDetailOpen(true); // one pane at a time: the file over the list
+      // one pane at a time: the file over the list, once a double-click's time has passed without
+      // a second click (F-1801): the second click of a double-click explores the file, and never
+      // lands in the panel's fields
+      window.clearTimeout(openTimer.current);
+      if (onePane) openTimer.current = window.setTimeout(() => setDetailOpen(true), DOUBLE_CLICK_MS);
+      else setDetailOpen(true);
     }
+  };
+  const openTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(openTimer.current), []);
+  /** A row's double-click: explore it (the panel a first click would open stays closed). */
+  const exploreRow = (r: LibraryRow) => {
+    window.clearTimeout(openTimer.current);
+    onOpenIn(r.path, "explore");
   };
 
   // ---- labels and identities: what the right column, the menu and the keys change
@@ -314,6 +466,7 @@ export default function LibraryPage(props: Props) {
   const selectIndex = (i: number) => {
     if (total === null || i < 0 || i >= total) return;
     const r = rowAt(i);
+    setShowMissing(false);
     if (r) onSelect(r.path);
     const el = scroller.current;
     if (el) {
@@ -369,6 +522,7 @@ export default function LibraryPage(props: Props) {
     const many = chosen.includes(r.path) && chosen.length > 1;
     if (!many) {
       setChosen([r.path]);
+      setShowMissing(false);
       onSelect(r.path);
     }
     setMenu(menuAt(e, menuEntries(many ? chosenRows() : [r], r)));
@@ -527,20 +681,53 @@ export default function LibraryPage(props: Props) {
     setColumns(settings.columns.map((c) => (shown.includes(c) ? next[k++] : c)));
   };
   const columnMove = useColumnMove(headRef, moveColumn);
-  const resizeColumn = (e: React.PointerEvent<HTMLElement>, c: (typeof COLUMNS)[number]) => {
-    const cell = (e.currentTarget.parentElement as HTMLElement).getBoundingClientRect().width;
-    startResize(
-      e,
-      Math.round(cell),
-      (w) => setLiveWidths({ ...widths, [c.id]: w }),
-      (w) => setLibraryColumns({ column_widths: { ...(settings.column_widths ?? {}), [c.id]: Math.max(c.min, w) } }),
-      c.min,
-    );
+  /** Each column's smallest width: its title's first letter and the title's padding, so a
+   *  narrow column still says which it is and its border can be found (plan 28, item 14). */
+  const titleMins = useMemo((): Widths => {
+    const ctx = document.createElement("canvas").getContext("2d");
+    if (!ctx) return {};
+    ctx.font = `600 12px ${getComputedStyle(document.body).fontFamily}`; // as .library-head
+    return Object.fromEntries(COLUMNS.map((c) => [c.id, Math.ceil(16 + ctx.measureText(c.title.slice(0, 1)).width + 3)]));
+  }, []);
+  const minsNow = () => columns.map((c) => titleMins[c.id] ?? MIN_COL);
+  /** Every shown column's width in px now, as the titles are drawn. */
+  const widthsNow = (): number[] =>
+    columns.map((c) => headRef.current?.querySelector<HTMLElement>(`[data-col="${c.id}"]`)?.getBoundingClientRect().width ?? c.min);
+  const asWidths = (ws: number[]): Widths => Object.fromEntries(columns.map((c, k) => [c.id, Math.max(1, Math.round(ws[k]))]));
+  /** Column `i` made `want` px wide: the border with its neighbour moves (withWidth), saved. */
+  const setColumnWidth = (i: number, want: number) =>
+    setLibraryColumns({ column_widths: { ...(settings.column_widths ?? {}), ...asWidths(withWidth(widthsNow(), i, want, minsNow())) } });
+  /** Drag a column's right edge: the border between it and the next column moves; the last
+   *  column's right edge is the list's, so it doesn't move (a double-click still works). */
+  const resizeColumn = (e: React.PointerEvent<HTMLElement>, i: number) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (i >= columns.length - 1) return;
+    const start = widthsNow();
+    const x0 = e.clientX;
+    let now = start;
+    const move = (ev: PointerEvent) => {
+      now = withWidth(start, i, start[i] + ev.clientX - x0, minsNow());
+      setLiveWidths({ ...widths, ...asWidths(now) });
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      document.body.classList.remove("resizing");
+      if (now !== start) void setLibraryColumns({ column_widths: { ...(settings.column_widths ?? {}), ...asWidths(now) } });
+    };
+    document.body.classList.add("resizing");
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
   };
-  const resetWidth = (c: LibraryColumn) => {
-    const { [c]: _gone, ...rest } = settings.column_widths ?? {};
-    void _gone;
-    setLibraryColumns({ column_widths: rest });
+  /** Double-click an edge: the column as wide as its title (text, sort arrow, padding), not its
+   *  contents, which differ from row to row. */
+  const titleWidth = (i: number) => {
+    const cell = headRef.current?.querySelector<HTMLElement>(`[data-col="${columns[i].id}"]`);
+    const button = cell?.querySelector<HTMLElement>("button");
+    if (!cell || !button) return;
+    const css = getComputedStyle(cell);
+    setColumnWidth(i, Math.ceil(button.scrollWidth + parseFloat(css.paddingLeft) + parseFloat(css.paddingRight) + 2));
   };
 
   /** ⋯ in the picture view: what each picture shows (a setting: the same in every browser tab) */
@@ -560,7 +747,7 @@ export default function LibraryPage(props: Props) {
       ]),
     );
   };
-  const columnMenu = (e: MouseEvent) => {
+  const columnMenu = (e: MouseEvent | KeyboardEvent) => {
     e.preventDefault();
     const at = (e.target as HTMLElement).closest<HTMLElement>("[data-col]")?.dataset.col as LibraryColumn | undefined;
     const i = at ? columns.findIndex((c) => c.id === at) : -1;
@@ -571,11 +758,22 @@ export default function LibraryPage(props: Props) {
             { label: `Move ${title(at!)} left`, disabled: i === 0, onClick: () => moveColumn(at!, i - 1) },
             { label: `Move ${title(at!)} right`, disabled: i === columns.length - 1, onClick: () => moveColumn(at!, i + 1) },
             { label: `Move ${title(at!)} to the start`, disabled: i === 0, onClick: () => moveColumn(at!, 0) },
+            {
+              label: `Width of ${title(at!)}…`,                // the key way to dragging its edge (F-1907)
+              onClick: () => {
+                const c = columns[i];
+                const now = headRef.current?.querySelector<HTMLElement>(`[data-col="${c.id}"]`)?.getBoundingClientRect().width ?? c.min;
+                setConfirm(columnWidthQuestion(title(c.id), now, titleMins[c.id] ?? MIN_COL, (w) => setColumnWidth(i, w)));
+              },
+            },
             "-",
           ]
         : [];
+    // from the keys (Shift+F10 on a title): under that title
+    const under = "key" in e ? (e.target as HTMLElement).getBoundingClientRect() : null;
+    const place = (m: MenuAt): MenuAt => (under ? { ...m, x: under.left, y: under.bottom } : m);
     setMenu(
-      menuAt(e, [
+      place(menuAt(e, [
         ...moves,
         { label: "Columns shown", onClick: () => undefined, disabled: true },
         "-",
@@ -589,10 +787,17 @@ export default function LibraryPage(props: Props) {
         }),
         "-",
         {
+          // the grey file name after a title that differs from it; the File name column shows it instead
+          label: `${settings.file_beside ? "✓" : "\u2003"} File name after the title`,
+          disabled: settings.columns.includes("file"),
+          onClick: () => setLibraryColumns({ file_beside: !settings.file_beside }),
+        },
+        "-",
+        {
           label: "Reset columns (order and widths)",
           onClick: () => setLibraryColumns({ columns: [...DEFAULT_COLUMNS], column_widths: {} }),
         },
-      ]),
+      ])),
     );
   };
 
@@ -602,6 +807,12 @@ export default function LibraryPage(props: Props) {
   };
 
   const onListKey = (e: KeyboardEvent) => {
+    // a key on a column title (a button inside the list) is that button's: Enter sorts, Space too,
+    // the menu key opens the columns menu (F-1902), never the selected file's action
+    if (e.target !== e.currentTarget && (e.target as HTMLElement).closest("button, input, textarea, select")) {
+      if (isMenuKey(e) && (e.target as HTMLElement).closest(".library-head")) columnMenu(e);
+      return;
+    }
     const i = indexOf(selected);
     const page = scroller.current ? Math.max(1, Math.floor(scroller.current.clientHeight / lineH) - 1) * perLine : perLine;
     if (e.key.startsWith("Arrow")) setChosen([]); // keys move one selection
@@ -623,12 +834,18 @@ export default function LibraryPage(props: Props) {
   };
 
   // ---- the status line
-  const shownFolder = folder && facets ? findFolder(facets.folders, folder) : null;
-  const all = folder ? shownFolder?.count : facets?.folders.reduce((n, f) => n + f.count, 0);
-  const filtered = !!(q || date || project || tags.length || users.length || starred || conflicts);
-  // the filters chosen on the left (not the search: it is in view), on the Filters button
-  const filterCount = (folder ? 1 : 0) + (date ? 1 : 0) + (project ? 1 : 0) + tags.length + users.length + (starred ? 1 : 0) + (conflicts ? 1 : 0);
-  const gridColumns = gridTemplate(columns, widths);
+  // the files in the chosen folders (a folder chosen inside another chosen one counts once), else in all
+  const outerFolders = folders.filter((f) => !folders.some((g) => g !== f && isInside(f, g, windows)));
+  const folderCounts = facets ? outerFolders.map((f) => findFolder(facets.folders, f)?.count) : [];
+  const all = !folders.length
+    ? facets?.folders.reduce((n, f) => n + f.count, 0)
+    : folderCounts.every((n) => n !== undefined)
+      ? folderCounts.reduce<number>((n, c) => n + (c ?? 0), 0)
+      : undefined;
+  const filtered = !!q;
+  // the filters of the search (its parts with a field), on the button that shows the boxes
+  const filterCount = parse ? parse.parts.filter((p) => p.field !== null).length : 0;
+  const gridColumns = gridTemplate(columns, widths, titleMins);
 
   return (
     <div
@@ -652,10 +869,11 @@ export default function LibraryPage(props: Props) {
           hideButton={<SidebarToggle open onToggle={toggleFilters} what="folders, dates, labels" />}
           roots={state.roots}
           facets={facets}
-          folder={folder}
-          onFolder={(f) => {
-            patch({ folder: f, date: "" });
-            setFiltersOpen(false);
+          chosen={folders}
+          typed={boxes.in.typed}
+          onFolders={(f, keys) => {
+            setFolders(f);
+            if (!keys.add && !keys.range) setFiltersOpen(false);
           }}
           onRootsChanged={onRootsChanged}
           platform={state.platform}
@@ -664,137 +882,114 @@ export default function LibraryPage(props: Props) {
         />
         <DateTree
           dates={facets?.dates ?? {}}
-          date={date}
-          onDate={(d) => {
-            setDate(d);
-            setFiltersOpen(false);
+          ticked={boxes.date.ticked}
+          filtered={!!q}
+          typed={boxes.date.typed}
+          onDates={(d, days, keys) => {
+            setDates(d, days);
+            if (!keys.add && !keys.range) setFiltersOpen(false);
           }}
         />
         <LabelFilters
           facets={facets}
-          project={project}
-          tags={tags}
-          users={users}
+          boxes={boxes}
           starred={starred}
           conflicts={conflicts}
-          onProject={setProject}
-          onTags={setTags}
-          onUsers={setUsers}
-          onStarred={setStarred}
-          onConflicts={setConflicts}
+          onLabels={setLabels}
+          onUncross={uncrossLabel}
+          onStarred={(on) => setIs("starred", on)}
+          onConflicts={(on) => setIs("conflict", on)}
           onMissing={() => setShowMissing(true)}
           manage={manage}
+          filtered={!!q}
         />
       </aside>
 
       <section className="library-middle" aria-label="Files">
         <div className="library-search-row">
           {!filtersShown && <SidebarToggle open={false} onToggle={toggleFilters} what="folders, dates, labels" count={filterCount} />}
-          <input
+          <SearchBox
             className="library-search"
-            type="search"
             value={typed}
-            onChange={(e) => setTyped(e.target.value)}
-            placeholder={settings.read_headers ? "Search names, descriptions, values, units, metadata…" : "Search file names…"}
-            aria-label="Search the files"
+            onChange={setTyped}
+            parsed={parsed}
+            error={parseError}
+            more={typed.trim() === q ? listProblems : undefined}
+            placeholder={settings.read_headers ? "Search names, descriptions, values, metadata… (ⓘ: fields, without, or)" : "Search file names…"}
+            label="Search the files"
+            grows
           />
           {folderCheck.button}
         </div>
-        <div className="library-status small" role="status">
-          <span>
-            {total === null ? "…" : filtered && all !== undefined ? `${total} of ${all} files` : `${total} file${total === 1 ? "" : "s"}`}
-          </span>
-          {folder && (
-            <Chip removeLabel="Show all folders" onRemove={() => setFolder(null)}>
-              Folder: {shownFolder?.name ?? baseName(folder)}
-            </Chip>
-          )}
-          {date && (
-            <Chip removeLabel="Any date" onRemove={() => setDate("")}>
-              Date: {dateLabel(date)}
-            </Chip>
-          )}
-          {q && (
-            <Chip
-              removeLabel="Clear the search"
-              onRemove={() => {
-                setTyped("");
-                setQ("");
-              }}
-            >
-              Search: "{q}"
-            </Chip>
-          )}
-          {project && (
-            <LabelChip prefix="project" label={project} removeLabel="Any project" onRemove={() => setProject("")} />
-          )}
-          {users.map((u) => (
-            <LabelChip key={"u" + u} prefix="user" label={u} removeLabel={`Not only user ${u}`} onRemove={() => setUsers(users.filter((x) => x !== u))} />
-          ))}
-          {tags.map((t) => (
-            <LabelChip key={"t" + t} prefix="tag" label={t} removeLabel={`Not only tag ${t}`} onRemove={() => setTags(tags.filter((x) => x !== t))} />
-          ))}
-          {starred && (
-            <Chip removeLabel="Starred or not" onRemove={() => setStarred(false)}>
-              ★ starred
-            </Chip>
-          )}
-          {conflicts && (
-            <Chip removeLabel="All files, not only copies that differ" onRemove={() => setConflicts(false)}>
-              ⚠ copies that differ
-            </Chip>
-          )}
-          {(filtered || folder) && (
-            <button className="link small" onClick={clearAll}>
-              Clear all
-            </button>
-          )}
-          {chosen.length > 1 && <span className="muted">{chosen.length} selected</span>}
-          {!settings.read_headers && <span className="muted">names only: reading files' details is off in ⚙</span>}
-          {saving && (
-            <span className="muted" title="A change waits its turn (up to 15 s) while another program changes labels in the same folder">
-              Saving labels…
+        {/* the status notes wrap on the left; List / Pictures stay at the row's right end, at its
+            first line, as the notes come and go (plan 28, item 13; the search row never moves, F-1220) */}
+        <div className="library-status-row">
+          <div className="library-status small" role="status">
+            <span>
+              {total === null ? "…" : filtered && all !== undefined && total !== all ? `${total} of ${all} files` : `${total} file${total === 1 ? "" : "s"}`}
             </span>
-          )}
-          {status?.indexing && (
-            <span className="muted">
-              Indexing {status.done.toLocaleString()} of {status.total.toLocaleString()}…
-            </span>
-          )}
-          {status?.previews && status.previews.mode === "all" && status.previews.drawing > 0 && status.previews.total > 0 && (
-            <span className="muted" title="Previews of every file are drawn in the background (⚙ Settings → Library)">
-              Drawing previews {status.previews.drawn.toLocaleString()} of {status.previews.total.toLocaleString()}…
-            </span>
-          )}
+            {!pictures && !columns.some((c) => c.id === sort) && (
+              // the list is sorted by a column it can't show now (too narrow): it says so (F-1215)
+              <span className="muted library-order" title="Click a column title to sort by it; make the list wider to see this column">
+                by {COLUMNS.find((c) => c.id === sort)?.title ?? sort}, {orderWords(sort, order)}
+              </span>
+            )}
+            <SearchChips parts={parse?.parts ?? []} onRemove={removePart} />
+            {filtered && (
+              <button className="link small" onClick={clearAll}>
+                Clear all
+              </button>
+            )}
+            {chosen.length > 1 && <span className="muted">{chosen.length} selected</span>}
+            {!settings.read_headers && <span className="muted">names only: reading files' details is off in ⚙</span>}
+            {saving && (
+              <span className="muted" title="A change waits its turn (up to 15 s) while another program changes labels in the same folder">
+                Saving labels…
+              </span>
+            )}
+            {status?.indexing && (
+              <span className="muted">
+                Indexing {status.done.toLocaleString()} of {status.total.toLocaleString()}…
+              </span>
+            )}
+            {status?.previews && status.previews.mode === "all" && status.previews.drawing > 0 && status.previews.total > 0 && (
+              <span className="muted" title="Previews of every file are drawn in the background (⚙ Settings → Library)">
+                Drawing previews {status.previews.drawn.toLocaleString()} of {status.previews.total.toLocaleString()}…
+              </span>
+            )}
+            <WatchingNote watching={status?.watching} />
+            <LeftBehindNote left={status?.left_behind} watching={status?.watching} platform={state.platform} setConfirm={setConfirm} onMoved={refresh} />
+            {status && status.errors.length > 0 && (
+              <span className="warn" title={status.errors.map((e) => `${e.path}: ${e.error}`).join("\n")}>
+                {status.errors.length} folder(s) or file(s) couldn't be read (point here for which)
+              </span>
+            )}
+          </div>
           <span className="list-view-tools">
-          {pictures && <SortButtons sort={sort} order={order} onSort={sortBy} />}
-          {pictures && (
-            <button className="icon subtle" title="What each picture shows: the name, and which fields" aria-label="What each picture shows" onClick={cardMenu}>
-              ⋯
-            </button>
-          )}
-          <span className="list-view-switch" role="group" aria-label="Show the files as">
-            <button className={pictures ? "" : "on"} aria-pressed={!pictures} onClick={() => setListView("list")} title="The files as rows">
-              List
-            </button>
-            <button className={pictures ? "on" : ""} aria-pressed={pictures} onClick={() => setListView("pictures")} title="The files as pictures">
-              Pictures
-            </button>
-          </span>
-          </span>
-          <WatchingNote watching={status?.watching} />
-          {status && status.errors.length > 0 && (
-            <span className="warn" title={status.errors.map((e) => `${e.path}: ${e.error}`).join("\n")}>
-              {status.errors.length} folder(s) or file(s) couldn't be read (point here for which)
+            {pictures && <SortButtons sort={sort} order={order} onSort={sortBy} />}
+            {pictures && (
+              <button className="icon subtle" title="What each picture shows: the name, and which fields" aria-label="What each picture shows" onClick={cardMenu}>
+                ⋯
+              </button>
+            )}
+            <span className="list-view-switch" role="group" aria-label="Show the files as">
+              <button className={pictures ? "" : "on"} aria-pressed={!pictures} onClick={() => setListView("list")} title="The files as rows">
+                List
+              </button>
+              <button className={pictures ? "on" : ""} aria-pressed={pictures} onClick={() => setListView("pictures")} title="The files as pictures">
+                Pictures
+              </button>
             </span>
-          )}
+          </span>
         </div>
-        {folderCheck.result}
+        {/* over the list's top, not above it: closing it moves no row under the pointer (F-1220) */}
+        {folderCheck.result && <div className="library-float-note">{folderCheck.result}</div>}
         {listError && <div className="error-box">{listError}</div>}
         {!!facets?.conflicts && !conflicts && (
           <div className="library-conflicts" role="note">
-            ⚠ {facets.conflicts} files look like copies of each other but differ.{" "}
-            <button className="link" onClick={() => setConflicts(true)}>
+            ⚠ {facets.conflicts === 1 ? "1 file looks like a copy of another file but differs" : `${facets.conflicts} files look like copies of each other but differ`}
+            {status?.indexing ? " (still counting: the folders are being read)" : ""}.{" "}
+            <button className="link" onClick={() => setIs("conflict", true)}>
               Show them
             </button>
           </div>
@@ -841,7 +1036,7 @@ export default function LibraryPage(props: Props) {
                       clickRow(e, r);
                       scroller.current?.focus({ preventScroll: true });
                     }}
-                    onDoubleClick={() => onOpenIn(r.path, "explore")}
+                    onDoubleClick={() => exploreRow(r)}
                     onContextMenu={(e) => rowMenu(e, r)}
                   />
                 );
@@ -855,7 +1050,7 @@ export default function LibraryPage(props: Props) {
             role="row"
             style={{ gridTemplateColumns: gridColumns }}
             onContextMenu={columnMenu}
-            title={"Click: sort · drag a title: move the column · drag its edge: its width · right-click: choose the columns" + (hiddenColumns.length ? `\nNot shown, the list is too narrow: ${hiddenColumns.join(", ")}` : "")}
+            title={"Click: sort · drag a title: move the column · drag its edge: its width · right-click (or Shift+F10): choose the columns"}
           >
             {columns.map((c, i) => (
               <div
@@ -872,21 +1067,12 @@ export default function LibraryPage(props: Props) {
                 </button>
                 <span
                   className="col-resize"
-                  title="Drag to change the width; double-click: its own width again"
-                  onPointerDown={(e) => resizeColumn(e, c)}
-                  onDoubleClick={() => resetWidth(c.id)}
+                  title={i < columns.length - 1 ? "Drag to move the border with the next column; double-click: as wide as its title" : "Double-click: as wide as its title"}
+                  onPointerDown={(e) => resizeColumn(e, i)}
+                  onDoubleClick={() => titleWidth(i)}
                 />
               </div>
             ))}
-            {hiddenColumns.length > 0 && (
-              <button
-                className="hidden-columns small"
-                onClick={columnMenu}
-                title={`Not shown, the list is too narrow: ${hiddenColumns.join(", ")}. Make the window wider, or choose fewer columns.`}
-              >
-                +{hiddenColumns.length}
-              </button>
-            )}
           </div>
           <div className="library-rows" style={{ height: (total ?? 0) * ROW_H }}>
             {Array.from({ length: Math.max(0, Math.min(total ?? 0, (lastPage + 1) * PAGE) - firstPage * PAGE) }, (_, k) => {
@@ -925,7 +1111,7 @@ export default function LibraryPage(props: Props) {
                     clickRow(e, r);
                     scroller.current?.focus({ preventScroll: true });
                   }}
-                  onDoubleClick={() => onOpenIn(r.path, "explore")}
+                  onDoubleClick={() => exploreRow(r)}
                   onContextMenu={(e) => rowMenu(e, r)}
                   draggable
                   onDragStart={(e) => {
@@ -955,6 +1141,12 @@ export default function LibraryPage(props: Props) {
                       {c.id === "name" && r.star ? <span className="mark-star" aria-label="starred">★ </span> : null}
                       {c.id === "name" && madeFromSearched(r, q) ? <span className="mark-made-from muted small" title="This file was made from the file with the id searched for">made from this file · </span> : null}
                       {c.id === "project" || c.id === "users" || c.id === "tags" ? <LabelCells labels={c.id === "project" ? (r.project ? [r.project] : []) : r[c.id]} /> : cellText(r, c.id)}
+                      {c.id === "name" && fileAfterTitle && fileBeside(r.title, r.path) ? (
+                        <span className="mark-file muted small" title="The file name (the title differs from it)">
+                          {" "}
+                          · {r.name}
+                        </span>
+                      ) : null}
                       {c.id === "name" && r.writing ? <WritingMark writing={r.writing} /> : null}
                       {c.id === "name" && r.copies > 0 && !r.conflict ? (
                         <span className="mark-copies muted small" title="The same measurement is also elsewhere (labels are shared)">
@@ -973,24 +1165,13 @@ export default function LibraryPage(props: Props) {
           {total === 0 && (
             <div className="library-empty muted">
               {state.roots.length === 0
-                ? "No folders yet: add one under Filters (+ Add folder)."
+                ? "No folders yet: add one under Folders (+ Add folder)."
                 : filtered
                   ? (
                       <>
-                        {idInSearch(q) ? "No file with this id in the open folders. Add the folder that holds it (+ Add folder)." : <>No file matches{q ? <> "{q}"</> : null}.</>}{" "}
-                        {q && (
-                          <button
-                            className="link"
-                            onClick={() => {
-                              setTyped("");
-                              setQ("");
-                            }}
-                          >
-                            Clear the search
-                          </button>
-                        )}{" "}
+                        {idInSearch(q) ? "No file with this id in the open folders. Add the folder that holds it (+ Add folder)." : "No file matches the search."}{" "}
                         <button className="link" onClick={clearAll}>
-                          Clear all filters
+                          Clear the search
                         </button>
                       </>
                     )
@@ -1002,7 +1183,7 @@ export default function LibraryPage(props: Props) {
         </div>
       </section>
 
-      <section className="library-detail" aria-label="The selected file">
+      <section className="library-detail" ref={detailPane} aria-label="The selected file">
         {onePane && (
           <button className="link back" onClick={() => setDetailOpen(false)}>
             ← Back to the list
@@ -1031,6 +1212,12 @@ export default function LibraryPage(props: Props) {
             <div className="file-head">
               <h1>{chosen.length} files selected</h1>
             </div>
+            {leftOut > 0 && (
+              <p className="library-left-out small muted" role="note">
+                {leftOut === chosen.length ? "None of them is" : `${leftOut} of them ${leftOut === 1 ? "isn't" : "aren't"}`} in the list now: the
+                search leaves {leftOut === 1 ? "it" : "them"} out. They stay selected; a change here reaches every one.
+              </p>
+            )}
             <LabelsEditor rows={chosenRows()} facets={facets} login={state.login} onChange={(c) => label(chosenRows().map((r) => r.path), c)} />
           </div>
         ) : selected ? (
@@ -1040,6 +1227,11 @@ export default function LibraryPage(props: Props) {
             generation={generation}
             onOpenIn={onOpenIn}
             preview={!pictures}
+            onFollow={(to) => {
+              setFollowedTo({ from: selected, to });
+              setChosen([to]);
+              onSelect(to);
+            }}
             star={selectedRow && !selectedRow.error ? { on: selectedRow.star, toggle: () => label([selectedRow.path], { star: !selectedRow.star }) } : undefined}
             labels={
               selectedRow && !selectedRow.error ? (
@@ -1058,6 +1250,18 @@ export default function LibraryPage(props: Props) {
               )
             }
           >
+            {followedTo?.to === selected && (
+              <p className="library-followed small" role="note">
+                {folderOf(followedTo.from) === folderOf(followedTo.to) ? "Renamed outside LBD" : "Moved outside LBD"}: it was{" "}
+                <code>{baseName(followedTo.from)}</code>, now <code>{baseName(followedTo.to)}</code>
+                {folderOf(followedTo.from) === folderOf(followedTo.to) ? "" : ` in ${folderOf(followedTo.to)}`}.
+              </p>
+            )}
+            {leftOut > 0 && (
+              <p className="library-left-out small muted" role="note">
+                Not in the list now: the search leaves this file out. It stays selected until you click another one.
+              </p>
+            )}
             {selectedRow && !selectedRow.error && (
               <>
                 {selectedRow.labels_problem && (
@@ -1071,7 +1275,11 @@ export default function LibraryPage(props: Props) {
                     row={selectedRow}
                     generation={generation}
                     onShow={(path) => {
-                      patch({ folder: null, conflicts: false });
+                      // the other copy may be in another folder: every folder, not only copies that differ
+                      editSearch((text, parts) => {
+                        const own = [readBox(parts, "in").own, readBox(parts, "conflict").own];
+                        return withEdits(text, own.filter((p): p is SearchPart => !!p).map((part) => ({ part, written: null })));
+                      });
                       setChosen([path]);
                       onSelect(path);
                     }}
@@ -1099,12 +1307,43 @@ export default function LibraryPage(props: Props) {
 
 // ---- left: the open folders, with counts
 
+/** How every filter list chooses, said where a name is pointed at. */
+const CHOICE_TIP = "Click: only this · Ctrl+click (⌘ on macOS): add or take away · Shift+click: from the last clicked to here";
+
+/** A filter list's clicks by the one rule (listChoice.ts). `entry(k)` gives an entry's name button
+ *  its props and puts the entry into the list's order as it is drawn: a name is drawn before the
+ *  entries inside it, and folded entries' insides aren't drawn, so the order is the order shown. */
+function useListClick(chosen: string[], onChoose: (chosen: string[], keys: ChoiceKeys) => void) {
+  const anchor = useRef<string | null>(null);
+  const order: string[] = [];
+  const entry = (k: string, instead?: () => void) => {
+    order.push(k);
+    return {
+      // Shift+click on a name would also select the text up to it: not in a filter list
+      onMouseDown: (e: MouseEvent) => e.shiftKey && e.preventDefault(),
+      onClick: (e: MouseEvent) => {
+        if (instead) return instead();
+        const keys = choiceKeys(e);
+        const next = clickChoice(chosen, order, anchor.current, k, keys);
+        anchor.current = next.anchor;
+        onChoose(next.chosen, keys);
+      },
+    };
+  };
+  /** Every entry unchosen (All folders, Any date): the next Shift+click starts afresh. */
+  const clear = () => {
+    anchor.current = null;
+  };
+  return { entry, clear };
+}
+
 function LibraryFolders({
   hideButton,
   roots,
   facets,
-  folder,
-  onFolder,
+  chosen,
+  typed,
+  onFolders,
   onRootsChanged,
   platform,
   onMenu,
@@ -1114,8 +1353,12 @@ function LibraryFolders({
   hideButton: ReactNode;
   roots: string[];
   facets: LibraryFacets | null;
-  folder: string | null;
-  onFolder: (f: string | null) => void;
+  /** the chosen folders, as the tree writes their paths (none: all folders) */
+  chosen: string[];
+  /** parts of the search about folders this tree can't show (typed: "+ 1 typed filter") */
+  typed: number;
+  /** the folders chosen now (none: all), and the keys held at the click */
+  onFolders: (chosen: string[], keys: ChoiceKeys) => void;
   onRootsChanged: (roots: string[]) => void;
   platform: string;
   onMenu: (m: MenuAt) => void;
@@ -1127,6 +1370,11 @@ function LibraryFolders({
   const [open, setOpen] = useState<Set<string>>(new Set());
   const trees = facets?.folders ?? roots.map((r) => ({ path: r, name: baseName(r), count: 0, children: [] }));
   const total = facets?.total ?? 0;
+  const windows = platform === "win32";
+  const list = useListClick(chosen, onFolders);
+  const none: ChoiceKeys = { add: false, range: false };
+  const isChosen = (path: string) => chosen.includes(path);
+  const only = (path: string) => chosen.length === 1 && chosen[0] === path;
 
   const addRoot = async (path: string) => {
     try {
@@ -1148,7 +1396,9 @@ function LibraryFolders({
   };
   const removeRoot = async (path: string) => {
     onRootsChanged((await api.removeRoot(path)).roots);
-    if (folder && (folder === path || folder.startsWith(path))) onFolder(null);
+    // the chosen folders in it leave the search with it
+    const kept = chosen.filter((c) => !isInside(c, path, windows));
+    if (kept.length < chosen.length) onFolders(kept, none);
   };
   /** Ask first, saying what leaves the Library with it (nothing on disk changes). */
   const askRemove = async (f: LibraryFolder) => {
@@ -1193,7 +1443,7 @@ function LibraryFolders({
     onMenu(
       menuAt(e, [
         ...fileEntries(f.path, platform, toast),
-        { label: folder === f.path ? "Show all folders" : "Show only this folder", onClick: () => onFolder(folder === f.path ? null : f.path) },
+        { label: only(f.path) ? "Show all folders" : "Show only this folder", onClick: () => onFolders(only(f.path) ? [] : [f.path], none) },
         ...(isRoot ? (["-", { label: "Remove from the Library…", danger: true, onClick: () => askRemove(f) }] as MenuEntry[]) : []),
       ]),
     );
@@ -1213,9 +1463,9 @@ function LibraryFolders({
   // open folders start unfolded (their key in `open` folds them); the folders inside start folded
   const unfolded = (f: LibraryFolder, isRoot: boolean) => (isRoot ? !open.has("-" + f.path) : open.has(f.path));
   const node = (f: LibraryFolder, depth: number, isRoot: boolean) => (
-    <li key={f.path} role="treeitem" aria-expanded={f.children.length ? unfolded(f, isRoot) : undefined} aria-selected={folder === f.path}>
+    <li key={f.path} role="treeitem" aria-expanded={f.children.length ? unfolded(f, isRoot) : undefined} aria-selected={isChosen(f.path)}>
       <div
-        className={"library-folder" + (folder === f.path ? " active" : "") + (isRoot ? " root" : "")}
+        className={"library-folder" + (isChosen(f.path) ? " active" : "") + (isRoot ? " root" : "")}
         style={indent(depth)}
         onContextMenu={(e) => folderMenu(e, f, isRoot)}
         onKeyDown={(e) => isMenuKey(e) && folderMenu(e, f, isRoot)}
@@ -1227,7 +1477,7 @@ function LibraryFolders({
         ) : (
           <span className="twisty" />
         )}
-        <button className="link folder-name" title={`${f.path}\nRight-click (or ⋯) for more`} onClick={() => onFolder(folder === f.path ? null : f.path)}>
+        <button className="link folder-name" title={`${f.path}\n${CHOICE_TIP}\nRight-click (or ⋯) for more`} {...list.entry(f.path)}>
           {isRoot && <FolderIcon />}
           {f.name}
         </button>
@@ -1243,7 +1493,9 @@ function LibraryFolders({
   return (
     <div className="library-folders">
       <div className="panel-head">
-        <h2>Folders</h2>
+        <h2>
+          Folders <TypedFilters count={typed} />
+        </h2>
         <div className="actions">
           <button onClick={() => setAdding((a) => !a)} aria-expanded={adding}>
             + Add folder
@@ -1265,11 +1517,17 @@ function LibraryFolders({
           </div>
         </form>
       )}
-      <ul className="library-tree" role="tree" aria-label="Folders">
-        <li role="treeitem" aria-selected={folder === null}>
-          <div className={"library-folder" + (folder === null ? " active" : "")} style={{ paddingLeft: 8 }}>
+      <ul className="library-tree" role="tree" aria-label="Folders" aria-multiselectable="true">
+        <li role="treeitem" aria-selected={chosen.length === 0}>
+          <div className={"library-folder" + (chosen.length === 0 ? " active" : "")} style={{ paddingLeft: 8 }}>
             <span className="twisty" />
-            <button className="link folder-name" onClick={() => onFolder(null)}>
+            <button
+              className="link folder-name"
+              onClick={() => {
+                list.clear();
+                onFolders([], none);
+              }}
+            >
               All folders
             </button>
             <span className="row-more" aria-hidden="true" />
@@ -1302,14 +1560,67 @@ function guide(depth: number): CSSProperties {
 
 // ---- left: the date tree (year → month → day), from each file's `created`
 
-function DateTree({ dates, date, onDate }: { dates: LibraryFacets["dates"]; date: string; onDate: (d: string) => void }) {
+/** The date tree with the chosen date in it ("2026", "2026-03" or "2026-03-14"), with 0 where no
+ *  file has it. */
+function withDate(dates: LibraryFacets["dates"], date: string): LibraryFacets["dates"] {
+  const [y, m, d] = date.split("-");
+  if (!y || !/^\d{4}$/.test(y)) return dates;
+  const out: LibraryFacets["dates"] = { ...dates, [y]: { ...(dates[y] ?? {}) } };
+  if (m) {
+    out[y][m] = { ...(out[y][m] ?? {}) };
+    if (d && out[y][m][d] === undefined) out[y][m][d] = 0;
+  }
+  return out;
+}
+
+/** Every year, month and day of the date tree, newest first as it shows them (folded or not). */
+function dateEntries(dates: LibraryFacets["dates"]): string[] {
+  const out: string[] = [];
+  const newest = (o: object) => Object.keys(o).sort().reverse();
+  for (const y of newest(dates)) {
+    out.push(y);
+    for (const m of newest(dates[y])) {
+      out.push(`${y}-${m}`);
+      for (const d of newest(dates[y][m])) out.push(`${y}-${m}-${d}`);
+    }
+  }
+  return out;
+}
+
+function DateTree({
+  dates: found,
+  ticked,
+  filtered,
+  typed,
+  onDates,
+}: {
+  dates: LibraryFacets["dates"];
+  /** the date box's ticks (searchText.ts readBox): entries, or a range `from..to` */
+  ticked: string[];
+  filtered: boolean;
+  typed: number;
+  /** the entries chosen now (none: any date), every day the tree has, and the keys held at the click */
+  onDates: (chosen: string[], days: string[], keys: ChoiceKeys) => void;
+}) {
   const [open, setOpen] = useState<Set<string>>(new Set());
-  // the chosen date's year and month are unfolded
+  // a chosen year, month or day stays in the tree, with 0, when no file of the search has it
+  // (F-1209): it can be seen, and unticked, where it was ticked
+  const dates = ticked.filter((t) => !t.includes("..")).reduce(withDate, found);
+  const entries = dateEntries(dates);
+  const chosen = datesChosen(ticked, entries);
+  const days = entries.filter((e) => e.length === 10);
+  const list = useListClick(chosen, (next, keys) => onDates(next, days, keys));
+  // the year and month a chosen entry is in are unfolded, so it is seen (not a chosen month
+  // itself: a click doesn't change the order a Shift+click's range counts in)
+  const chosenKey = chosen.join(" ");
   useEffect(() => {
-    if (!date) return;
-    const [y, m] = date.split("-");
-    setOpen((o) => new Set([...o, y, ...(m ? [`${y}-${m}`] : [])]));
-  }, [date]);
+    if (!chosenKey) return;
+    const outer = chosenKey.split(" ").flatMap((c) => {
+      const [y, m, d] = c.split("-");
+      return [...(m ? [y] : []), ...(d ? [`${y}-${m}`] : [])];
+    });
+    setOpen((o) => new Set([...o, ...outer]));
+  }, [chosenKey]);
   const toggle = (k: string) =>
     setOpen((o) => {
       const n = new Set(o);
@@ -1317,31 +1628,40 @@ function DateTree({ dates, date, onDate }: { dates: LibraryFacets["dates"]; date
       else n.add(k);
       return n;
     });
-  const pick = (k: string) => onDate(date === k ? "" : k);
+  const pick = (k: string) => ({ title: CHOICE_TIP, ...list.entry(k) });
+  const isChosen = (k: string) => chosen.includes(k);
   const years = Object.keys(dates).sort().reverse();
   const sum = (o: { [k: string]: number | { [k: string]: number } }): number =>
     Object.values(o).reduce<number>((n, v) => n + (typeof v === "number" ? v : sum(v)), 0);
   return (
     <div className="library-dates">
       <div className="panel-head">
-        <h2>Date</h2>
-        {date && (
-          <button className="link small" onClick={() => onDate("")}>
+        <h2>
+          Date <TypedFilters count={typed} />
+        </h2>
+        {ticked.length > 0 && (
+          <button
+            className="link small"
+            onClick={() => {
+              list.clear();
+              onDates([], days, { add: false, range: false });
+            }}
+          >
             Any date
           </button>
         )}
       </div>
       {years.length === 0 ? (
-        <p className="muted small pad">No dates here.</p>
+        <p className="muted small pad">{filtered ? "None in these results." : "No dates here."}</p>
       ) : (
-        <ul className="library-tree" role="tree" aria-label="Dates">
+        <ul className="library-tree" role="tree" aria-label="Dates" aria-multiselectable="true">
           {years.map((y) => (
-            <li key={y} role="treeitem" aria-expanded={open.has(y)} aria-selected={date === y}>
-              <div className={"library-folder" + (date === y ? " active" : "")} style={indent(0)}>
+            <li key={y} role="treeitem" aria-expanded={open.has(y)} aria-selected={isChosen(y)}>
+              <div className={"library-folder" + (isChosen(y) ? " active" : "")} style={indent(0)}>
                 <button className="link twisty" aria-label={(open.has(y) ? "Fold " : "Unfold ") + y} onClick={() => toggle(y)}>
                   {open.has(y) ? "▾" : "▸"}
                 </button>
-                <button className="link folder-name" onClick={() => pick(y)}>
+                <button className="link folder-name" {...pick(y)}>
                   {y}
                 </button>
                 <span className="count">{sum(dates[y])}</span>
@@ -1354,12 +1674,12 @@ function DateTree({ dates, date, onDate }: { dates: LibraryFacets["dates"]; date
                     .map((m) => {
                       const ym = `${y}-${m}`;
                       return (
-                        <li key={ym} role="treeitem" aria-expanded={open.has(ym)} aria-selected={date === ym}>
-                          <div className={"library-folder" + (date === ym ? " active" : "")} style={indent(1)}>
+                        <li key={ym} role="treeitem" aria-expanded={open.has(ym)} aria-selected={isChosen(ym)}>
+                          <div className={"library-folder" + (isChosen(ym) ? " active" : "")} style={indent(1)}>
                             <button className="link twisty" aria-label={(open.has(ym) ? "Fold " : "Unfold ") + `${MONTHS[Number(m) - 1]} ${y}`} onClick={() => toggle(ym)}>
                               {open.has(ym) ? "▾" : "▸"}
                             </button>
-                            <button className="link folder-name" onClick={() => pick(ym)}>
+                            <button className="link folder-name" {...pick(ym)}>
                               {MONTHS[Number(m) - 1]}
                             </button>
                             <span className="count">{sum(dates[y][m])}</span>
@@ -1372,10 +1692,10 @@ function DateTree({ dates, date, onDate }: { dates: LibraryFacets["dates"]; date
                                 .map((d) => {
                                   const ymd = `${ym}-${d}`;
                                   return (
-                                    <li key={ymd} role="treeitem" aria-selected={date === ymd}>
-                                      <div className={"library-folder" + (date === ymd ? " active" : "")} style={indent(2)}>
+                                    <li key={ymd} role="treeitem" aria-selected={isChosen(ymd)}>
+                                      <div className={"library-folder" + (isChosen(ymd) ? " active" : "")} style={indent(2)}>
                                         <span className="twisty" />
-                                        <button className="link folder-name" aria-label={`${Number(d)} ${MONTHS[Number(m) - 1]} ${y}`} onClick={() => pick(ymd)}>
+                                        <button className="link folder-name" aria-label={`${Number(d)} ${MONTHS[Number(m) - 1]} ${y}`} {...pick(ymd)}>
                                           {Number(d)}
                                         </button>
                                         <span className="count">{dates[y][m][d]}</span>
@@ -1425,25 +1745,100 @@ function WritingMark({ writing }: { writing: Exclude<LibraryRow["writing"], null
   );
 }
 
+/** The folder a file is in, as written in its path. */
+function folderOf(path: string): string {
+  return path.slice(0, path.length - baseName(path).length).replace(/[\\/]+$/, "");
+}
+
 /** What a file being written is: its status line (MeasuringStatus: progress, Recover). */
+const RESCUE_TIP = "A rescue file isn't an .lbd file: Recover… makes it one, then it opens like any file";
+
 function WritingBox({ row, onRecovered }: { row: LibraryRow; onRecovered: (path: string) => void }) {
   return (
     <div className={`writing-box ${row.writing}`}>
       <MeasuringStatus path={row.path} onRecovered={(p, copy) => !copy && onRecovered(p)} />
+      {row.finished_as && (
+        <p className="small">
+          This measurement is also here finished, as <code>{baseName(row.finished_as)}</code>
+          {folderOf(row.finished_as) === folderOf(row.path) ? "" : ` (in ${folderOf(row.finished_as)})`}: this
+          file is probably what was left of it while it was measured (a synced folder can bring it late). Recover isn't needed; once you
+          have checked the finished file, this one can go.
+        </p>
+      )}
       <p className="small muted">
-        {row.writing === "stopped" ? (
+        {/nothing was measured yet/i.test(row.error ?? "") ? (
+          <>Nothing was measured into it before its measurement stopped: there is nothing to recover, and the file can be deleted.</>
+        ) : row.writing === "stopped" ? (
           <>
             Its measurement ended without finishing it. <strong>Recover…</strong> makes it{" "}
-            <code>{baseName(row.path).replace(/\.writing$/i, "")}</code> with everything it holds.
+            <code>{finishedName(baseName(row.path))}</code> with everything it holds.
           </>
         ) : (
           <>
             This file is being written by a measurement and becomes{" "}
-            <code>{baseName(row.path).replace(/\.writing$/i, "")}</code> when it finishes. LBD doesn't change, rename or recycle it
+            <code>{finishedName(baseName(row.path))}</code> when it finishes. LBD doesn't change, rename or recycle it
             meanwhile.
           </>
         )}
       </p>
+    </div>
+  );
+}
+
+/** A rescue file (name.lbd.rescue): what it is, and Recover…, which makes it an .lbd file again
+ *  when its data can make one (plan 28, item 23). Nothing is deleted: the rescue file goes to the
+ *  Recycle Bin once the new file reads back. */
+function RescueBox({ path, rescue, onRecovered }: { path: string; rescue: NonNullable<FileInfo["rescue"]>; onRecovered: (path: string) => void }) {
+  const toast = useToast();
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const can = rescue.problems.length === 0;
+  const recover = async () => {
+    setBusy(true);
+    try {
+      const r = await api.recoverRescue(path);
+      toast(`Recovered as ${baseName(r.path)}` + (r.beside ? `, beside ${baseName(r.path).replace(/ \(rescued( \d+)?\)\.lbd$/, ".lbd")}` : ""));
+      if (r.kept) toast(r.kept, "warning");
+      r.warnings.forEach((w) => toast(w, "warning"));
+      onRecovered(r.path);
+    } catch (e) {
+      toast((e as Error).message, "error");
+    } finally {
+      setBusy(false);
+      setAsking(false);
+    }
+  };
+  return (
+    <div className="warn-box rescue-box" role="status">
+      <p>
+        <strong>A save that failed:</strong> this is the data that couldn't be saved.
+      </p>
+      <p className="small">{rescue.note}</p>
+      <div className="error-actions">
+        {asking ? (
+          <>
+            <span className="small">
+              Make it <code>{rescue.becomes}</code>
+              {rescue.beside ? " (the existing file is kept)" : ""}? The rescue file then goes to the Recycle Bin.
+            </span>{" "}
+            <button className="primary" disabled={busy} onClick={recover}>
+              {busy ? "Recovering…" : "Recover"}
+            </button>
+            <button disabled={busy} onClick={() => setAsking(false)}>
+              Cancel
+            </button>
+          </>
+        ) : (
+          <button
+            className="primary"
+            disabled={!can}
+            title={can ? `Makes it ${rescue.becomes}, an .lbd file with everything it holds` : "Its data can't make an .lbd file as it is: fix it in a script (see above)"}
+            onClick={() => setAsking(true)}
+          >
+            Recover…
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -1457,6 +1852,7 @@ function SelectedFile({
   star,
   labels,
   status,
+  onFollow,
   children,
 }: {
   path: string;
@@ -1471,10 +1867,14 @@ function SelectedFile({
   labels?: ReactNode;
   /** what is happening to the file (a measurement writing it): shown above its preview */
   status?: ReactNode;
+  /** the file is gone from its place but the list has it (by its id) at `newPath`: select that */
+  onFollow?: (newPath: string) => void;
   children?: ReactNode;
 }) {
   const [info, setInfo] = useState<FileInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const toast = useToast();
+  const [readAgain, setReadAgain] = useState(0); // after Repair: read it again now
   // gone from its place (a measurement finished and was renamed, or the file was moved): not a
   // bad file; the next list says where it is (16.54)
   const [gone, setGone] = useState(false);
@@ -1503,8 +1903,39 @@ function SelectedFile({
       live = false;
     };
     // `generation`: a file read here (headers off) fills its row; asking again is cheap (indexed)
-  }, [path, version, row === null ? generation : 0]);
+  }, [path, version, row === null ? generation : 0, readAgain]);
   const shown = info && info.path === path ? info : null;
+  // the file's id, kept while it is shown: when it is gone from its place, the list may have it
+  // under another name (renamed or moved outside LBD), found by its id (F-1609)
+  const idOf = useRef<{ path: string; id: string | null }>({ path, id: null });
+  if (idOf.current.path !== path) idOf.current = { path, id: null };
+  const knownId = row?.id ?? shown?.id ?? null;
+  if (knownId) idOf.current.id = knownId;
+  const [followed, setFollowed] = useState<"looking" | "none" | null>(null);
+  useEffect(() => {
+    setFollowed(null);
+    if (!gone) return;
+    const id = idOf.current.id;
+    if (!id || !onFollow) return void setFollowed("none");
+    let live = true;
+    setFollowed("looking");
+    api
+      .libraryList({ ...NO_FILTERS, q: `id:${id}`, sort: "name", order: "asc" }, 0, 20)
+      .then((r) => {
+        if (!live) return;
+        const others = r.rows.filter((x) => x.path !== path && x.id === id);
+        // the same folder first (a rename), else elsewhere (a move); a copy elsewhere isn't it
+        const here = others.find((x) => folderOf(x.path) === folderOf(path)) ?? (others.length === 1 ? others[0] : undefined);
+        if (here) onFollow(here.path);
+        else setFollowed("none");
+      })
+      .catch(() => live && setFollowed("none"));
+    return () => {
+      live = false;
+    };
+    // `generation`: the list changed: it may have found the file by now
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gone, path, generation]);
   const date = row ? writtenText(row, true) : shown?.created ?? "";
   return (
     <div className="file-view library-file">
@@ -1514,12 +1945,20 @@ function SelectedFile({
             {star.on ? "★" : "☆"}
           </button>
         )}
-        <h1>{shown?.title || row?.title || baseName(path)}</h1>
+        {/* the file name is beside it, in the path line below (F-1212) */}
+        <h1>{mainName(shown?.title || row?.title, path)}</h1>
         <div className="actions">
-          <button className="primary" onClick={() => onOpenIn(path, "explore")}>
+          {/* a file that can't be read can't be opened either: said, not offered (F-1211) */}
+          <button className="primary" onClick={() => onOpenIn(path, "explore")} disabled={!!row?.error || isRescue(path)} title={row?.error ? UNREADABLE_TIP : isRescue(path) ? RESCUE_TIP : undefined}>
             Open in Explore
           </button>
-          <button onClick={() => onOpenIn(path, "figure")}>Open in Figure</button>
+          <button
+            onClick={() => onOpenIn(path, "figure")}
+            disabled={isLive(path) || !!row?.error || isRescue(path)}
+            title={row?.error ? UNREADABLE_TIP : isRescue(path) ? RESCUE_TIP : isLive(path) ? LIVE_FIGURE_TIP : undefined}
+          >
+            Open in Figure
+          </button>
         </div>
         <div className="file-sub small">
           {date && (
@@ -1534,22 +1973,49 @@ function SelectedFile({
       {(error || row?.error) && (
         <div className="error-box">
           <strong>This file can't be read.</strong> {plainReadError(error ?? row?.error ?? "")}
+          {needsRepair(error ?? row?.error) && (
+            <div className="error-actions">
+              <RepairButton
+                path={path}
+                onRepaired={() => {
+                  toast(`Repaired ${baseName(path)}`);
+                  setReadAgain((n) => n + 1);
+                }}
+                onError={(m) => toast(m, "error")}
+              />
+            </div>
+          )}
           <details className="small">
             <summary>Details</summary>
             <code className="path">{error ?? row?.error}</code>
           </details>
         </div>
       )}
+      {/* what LBD's reader said reading it, in its words (plan 28, item 22) */}
+      {shown && shown.warnings?.length > 0 && (
+        <ul className="warn-box file-warnings" aria-label="What LBD said reading this file">
+          {shown.warnings.map((w) => (
+            <li key={w}>{w}</li>
+          ))}
+        </ul>
+      )}
+      {shown?.rescue && <RescueBox path={path} rescue={shown.rescue} onRecovered={(p) => onFollow?.(p)} />}
       {status}
       <div className="file-top">
-        {preview && !row?.error && <PreviewBox path={path} version={`${version}-${generation}`} stopped={row?.writing === "stopped"} />}
+        {preview && !row?.error && !isRescue(path) && <PreviewBox path={path} version={`${version}-${generation}`} stopped={row?.writing === "stopped"} />}
         <div className="file-facts">
           {shown && <FileFacts info={shown} />}
           {labels}
         </div>
       </div>
       {children}
-      {gone && !error && <p className="muted">This file isn't at this place any more (renamed, moved, or its measurement finished): waiting for the list…</p>}
+      {gone && !error && (
+        <p className="muted" role="status">
+          {followed === "none"
+            ? "It isn't here any more: renamed, moved or deleted outside LBD, and the list has no file with its id. Pick it again in the list once it is back."
+            : "This file isn't at this place any more (renamed, moved, or its measurement finished): looking for it in the list…"}
+        </p>
+      )}
       {!shown && !error && !gone && <p className="muted">Reading…</p>}
       {shown && <FileDetails info={shown} metaFilter layout="library" />}
     </div>
@@ -1558,27 +2024,16 @@ function SelectedFile({
 
 /** What a read error means, in plain words (the technical message stays under Details). */
 function plainReadError(e: string): string {
-  if (/truncated|eof|end of file|unable to (synchronously )?open file/i.test(e)) return "It is damaged or incomplete (it ends early, e.g. a copy that didn't finish).";
+  // a file being written that stopped before its first point: the reader's words (plan 28, item 24)
+  if (/nothing was measured yet/i.test(e)) return e.replace(/^.*?: nothing/, "Nothing") + ".";
+  if (needsRepair(e)) return "A program stopped while changing it, so HDF5 still marks it as open for writing. Its data is most likely intact: Repair puts it right.";
+  if (/is open for writing in/i.test(e)) return "Another program has it open for writing; close it there, then look again.";
+  if (/truncated|eof|end of file|unable to (synchronously )?open file/i.test(e))
+    return "It is damaged or incomplete (it ends early, e.g. a copy that didn't finish): copy it again from where it came from, or use a backup.";
   if (/not inside one of your folders/i.test(e)) return "It is no longer inside one of your folders.";
   if (/no such file|not found|not a file|doesn't exist/i.test(e)) return "It isn't there any more.";
-  if (/permission|access is denied/i.test(e)) return "This computer's user may not read it.";
-  return "It isn't an .lbd file this version of LBD can read.";
-}
-
-/** A path on one line: the folder is cut in the middle when it is too long ("C:\Data\…"),
- * the file's name stays whole; the full path in the tooltip and a copy button. */
-function PathLine({ path }: { path: string }) {
-  const toast = useToast();
-  const cut = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1;
-  return (
-    <div className="path-line small muted" title={path}>
-      <span className="path-folder">{path.slice(0, cut)}</span>
-      <span className="path-name">{path.slice(cut)}</span>
-      <button className="icon subtle" aria-label="Copy the path" title="Copy the path" onClick={() => copyPath(path, toast)}>
-        ⧉
-      </button>
-    </div>
-  );
+  if (/permission|access is denied/i.test(e)) return "This computer's user may not read it: ask whoever manages the folder, or copy it somewhere you may read.";
+  return "It isn't an .lbd file this version of LBD can read: replace it with a good copy (a backup), or move it out of the folder.";
 }
 
 // ---- previews (plan 8c, previews.py)
@@ -1644,6 +2099,12 @@ function PreviewBox({ path, version, stopped = false }: { path: string; version:
       .libraryPreviewReset(path)
       .then(again)
       .catch((e) => toast((e as Error).message, "error"));
+  // the same as the menu's Update preview: drawn again of the file as it is now
+  const update = () =>
+    api
+      .libraryPreviewUpdate([path], true)
+      .then(again)
+      .catch((e) => toast((e as Error).message, "error"));
   let inside: ReactNode;
   if (url) inside = <img src={url} alt="Preview of the file" />;
   else if (error) inside = <span className="warn">The preview couldn't be asked for: {error}</span>;
@@ -1679,25 +2140,54 @@ function PreviewBox({ path, version, stopped = false }: { path: string; version:
       <div className="preview-box" data-state={url ? "picture" : preview && !preview.picture ? preview.state : "asking"}>
         {inside}
       </div>
-      {preview?.picture && (
-        <div className="preview-about small muted">
-          {preview.source === "chosen" ? (
-            <>
-              Chosen in Explore on {dateTime(preview.chosen_at)}
-              {preview.changed_since && <span className="warn"> — before the file last changed; choose again in Explore to show its data now</span>}
-              .{" "}
-              <button className="link" onClick={reset} title="Show the automatic preview again, drawn of the file as it is now">
-                Reset preview
-              </button>
-            </>
-          ) : (
-            <>
-              Drawn on {dateTime(preview.drawn_at)}; it stays when the file changes. Right-click → Update preview draws it again; to show
-              another view here: Explore → ⋯ → Use as Library picture.
-            </>
-          )}
-        </div>
+      {preview?.picture && <PreviewNote preview={preview} onUpdate={update} onReset={reset} />}
+    </div>
+  );
+}
+
+/** "20 Nov 16:00" (with the year when it isn't this year's): short, in the tool's own words
+ *  whatever the browser's language, like every date in the Library. */
+function shortDate(seconds: number, withTime: boolean): string {
+  const d = new Date(seconds * 1000);
+  const year = d.getFullYear() === new Date().getFullYear() ? "" : ` ${d.getFullYear()}`;
+  const time = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; // as localTime writes it
+  return `${d.getDate()} ${MONTHS[d.getMonth()]}${year}${withTime ? ` ${time}` : ""}`;
+}
+
+/** The one line under the selected file's picture (22.10a): when it was drawn or chosen, Update or
+ *  Reset, and an ⓘ; the explanation is the line's tooltip. */
+function PreviewNote({ preview, onUpdate, onReset }: { preview: Preview & { picture: Blob }; onUpdate: () => void; onReset: () => void }) {
+  const chosen = preview.source === "chosen";
+  const tip = chosen
+    ? [
+        `Chosen in Explore on ${dateTime(preview.chosen_at)}.`,
+        preview.changed_since ? "It was chosen before the file last changed: choose again in Explore to show its data now." : "",
+        "It stays however Explore changes. Reset shows the automatic preview again, drawn of the file as it is now.",
+      ]
+    : [
+        `Drawn on ${dateTime(preview.drawn_at)}.`,
+        preview.changed_since ? "The file changed after it was drawn." : "",
+        "It stays when the file changes; Update draws it again (right-click → Update preview does the same).",
+        "To show another view here: Explore → ⋯ → Use as Library picture.",
+      ];
+  const title = tip.filter(Boolean).join(" ");
+  return (
+    <div className="preview-about small muted" title={title} data-drawn-at={chosen ? undefined : preview.drawn_at}>
+      <span className="preview-about-when">{chosen ? `Chosen in Explore ${shortDate(preview.chosen_at, false)}` : `Drawn ${shortDate(preview.drawn_at, true)}`}</span>
+      {preview.changed_since && <span className="warn">file changed since</span>}
+      <span aria-hidden="true">·</span>
+      {chosen ? (
+        <button className="link" onClick={onReset}>
+          Reset
+        </button>
+      ) : (
+        <button className="link" onClick={onUpdate}>
+          Update
+        </button>
       )}
+      <span className="preview-about-info" role="img" aria-label="About this picture" title={title}>
+        ⓘ
+      </span>
     </div>
   );
 }
@@ -1732,7 +2222,7 @@ function PictureCard({
       style={style}
       role="row"
       aria-selected={selected}
-      title={row.error ? `Can't be read: ${row.error}` : row.conflict ? CONFLICT_TIP : row.path}
+      title={row.error ? `Can't be read: ${row.error}` : row.conflict ? CONFLICT_TIP : fileBeside(row.title, row.path) && main === "title" ? `${row.name}\n${row.path}` : row.path}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
       onContextMenu={onContextMenu}
@@ -1746,7 +2236,7 @@ function PictureCard({
           </span>
         )}
       </div>
-      <div className="card-name" role="gridcell">
+      <div className="card-name" role="gridcell" title={typeof name === "string" ? name : undefined}>
         {row.conflict ? <span className="mark-conflict" aria-label="differs from its copy">⚠ </span> : null}
         {row.star ? <span className="mark-star" aria-label="starred">★ </span> : null}
         {name}
@@ -1796,7 +2286,7 @@ export function PreviewSettings({ settings, onSettings }: { settings: LibrarySet
   const choose = (chosen: PreviewMode) => {
     if (chosen !== "all" || settings.previews === "all") return void apply(chosen);
     api
-      .libraryFacets(null, "")
+      .libraryFacets("")
       .then((f) => f.total)
       .catch(() => null)
       .then((total) =>
@@ -1880,22 +2370,24 @@ export const DRAG_FILES = "application/x-lbd-files";
 
 function LabelFilters(props: {
   facets: LibraryFacets | null;
-  project: string;
-  tags: string[];
-  users: string[];
+  /** what each box shows of the search (searchText.ts readBox) */
+  boxes: Record<"project" | "user" | "tag" | "starred" | "conflict", BoxReading>;
+  /** ★ Starred only and ⚠ Copies that differ ticked (at once after a click) */
   starred: boolean;
   conflicts: boolean;
-  onProject: (p: string) => void;
-  onTags: (t: string[]) => void;
-  onUsers: (u: string[]) => void;
+  /** the labels chosen now in one tree (none: no filter of that kind) */
+  onLabels: (kind: "project" | "user" | "tag", labels: string[]) => void;
+  /** a crossed-out label clicked (typed -tag:"x"): its part removed */
+  onUncross: (kind: "project" | "user" | "tag", label: string) => void;
   onStarred: (s: boolean) => void;
   onConflicts: (c: boolean) => void;
   onMissing: () => void;
   manage: LabelManagement;
+  /** a search is on: an empty box says "None in these results", not "No tags yet" */
+  filtered: boolean;
 }) {
-  const { facets, project, tags, users, starred, conflicts, manage } = props;
-  const many = (list: string[], set: (l: string[]) => void) => (label: string) =>
-    set(list.includes(label) ? list.filter((x) => x !== label) : [...list, label]);
+  const { facets, boxes, manage, filtered } = props;
+  const { starred, conflicts } = props;
   const [find, setFind] = useState("");
   const [folded, setFolded] = useState<LabelKind[]>(() => {
     try {
@@ -1919,7 +2411,9 @@ function LabelFilters(props: {
   return (
     <div className="library-labels">
       <div className="panel-head">
-        <h2>Labels</h2>
+        <h2>
+          Labels <TypedFilters count={boxes.starred.typed + boxes.conflict.typed} />
+        </h2>
       </div>
       <div className="library-label-switches">
         <label className="check">
@@ -1938,14 +2432,15 @@ function LabelFilters(props: {
           </button>
         )}
       </div>
-      {labelCount > FIND_FROM && (
+      {/* shown from FIND_FROM labels, and while it holds text: a hidden box never filters (F-1209) */}
+      {(labelCount > FIND_FROM || !!find) && (
         <div className="label-find">
           <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find a label…" aria-label="Find a label" />
         </div>
       )}
-      <LabelTree kind="project" title="Project" empty="No projects yet" nodes={facets?.projects ?? []} chosen={project ? [project] : []} onPick={(l) => props.onProject(project === l ? "" : l)} manage={manage} {...foldProps("project")} />
-      <LabelTree kind="users" title="Users" empty="No users yet" nodes={facets?.users ?? []} chosen={users} onPick={many(users, props.onUsers)} manage={manage} {...foldProps("users")} />
-      <LabelTree kind="tags" title="Tags" empty="No tags yet" nodes={facets?.tags ?? []} chosen={tags} onPick={many(tags, props.onTags)} manage={manage} {...foldProps("tags")} />
+      <LabelTree kind="project" title="Project" empty={filtered ? "" : "No projects yet"} nodes={facets?.projects ?? []} box={boxes.project} onLabels={(l) => props.onLabels("project", l)} onUncross={(l) => props.onUncross("project", l)} manage={manage} {...foldProps("project")} />
+      <LabelTree kind="users" title="Users" empty={filtered ? "" : "No users yet"} nodes={facets?.users ?? []} box={boxes.user} onLabels={(l) => props.onLabels("user", l)} onUncross={(l) => props.onUncross("user", l)} manage={manage} {...foldProps("users")} />
+      <LabelTree kind="tags" title="Tags" empty={filtered ? "" : "No tags yet"} nodes={facets?.tags ?? []} box={boxes.tag} onLabels={(l) => props.onLabels("tag", l)} onUncross={(l) => props.onUncross("tag", l)} manage={manage} {...foldProps("tags")} />
     </div>
   );
 }
@@ -1960,8 +2455,9 @@ function LabelTree({
   title,
   empty,
   nodes,
-  chosen,
-  onPick,
+  box,
+  onLabels,
+  onUncross,
   manage,
   find,
   folded,
@@ -1969,10 +2465,15 @@ function LabelTree({
 }: {
   kind: LabelKind;
   title: string;
+  /** said when there is no label of this kind ("" under a search: "None in these results") */
   empty: string;
   nodes: LabelNode[];
-  chosen: string[];
-  onPick: (label: string) => void;
+  /** what this box shows of the search: ticked labels, crossed-out ones (⊘), typed parts it can't show */
+  box: BoxReading;
+  /** the labels chosen now (none: no filter of this kind) */
+  onLabels: (labels: string[]) => void;
+  /** a crossed-out label clicked: its typed "without" part removed */
+  onUncross: (label: string) => void;
   manage: LabelManagement;
   /** the "Find a label" text: only matching labels (and the ones they are in) are shown */
   find: string;
@@ -2019,7 +2520,10 @@ function LabelTree({
   // a label is shown when it, or a label inside it, matches the "Find a label" text; found ones are unfolded
   const needle = find.trim().toLowerCase();
   const matches = (n: LabelNode): boolean => !needle || n.label.toLowerCase().includes(needle) || n.children.some(matches);
-  const holdsChosen = (n: LabelNode): boolean => chosen.some((c) => c === n.label || c.startsWith(n.label + "/"));
+  const chosen = box.ticked;
+  const crossed = box.crossed.map((c) => c.value);
+  const choice = useListClick(chosen, onLabels);
+  const holdsChosen = (n: LabelNode): boolean => [...chosen, ...crossed].some((c) => c === n.label || c.startsWith(n.label + "/"));
   const isOpen = (n: LabelNode) => (needle ? n.children.some(matches) : open.has(n.label));
   /** At most SHOWN rows per level (the most used, kept A→Z; chosen ones always), then "Show N more…". */
   const level = (list: LabelNode[], parent: string, depth: number): ReactNode[] => {
@@ -2062,9 +2566,14 @@ function LabelTree({
         ) : (
           <span className="twisty" />
         )}
-        <button className="link folder-name" onClick={() => onPick(n.label)}>
+        <button
+          className={"link folder-name" + (crossed.includes(n.label) ? " crossed" : "")}
+          {...choice.entry(n.label, crossed.includes(n.label) ? () => onUncross(n.label) : undefined)}
+          title={crossed.includes(n.label) ? `Without this ${word} (typed in the search) — click to remove that part` : CHOICE_TIP}
+        >
           {chosen.includes(n.label) && <span className="tree-check" aria-hidden="true">✓ </span>}
-          {n.name}
+          {crossed.includes(n.label) && <span className="tree-without" aria-hidden="true">⊘ </span>}
+          <span className="label-name">{n.name}</span>
         </button>
         <span className="count">{n.count}</span>
       </div>
@@ -2076,7 +2585,8 @@ function LabelTree({
     </li>
   );
   const word = kind === "users" ? "user" : kind === "tags" ? "tag" : "project";
-  const total = flatten(nodes).length;
+  // the labels, not the groups they are in (F-1607): 800 tags in 20 groups is "Tags · 800"
+  const total = flatten(nodes).filter(({ node }) => node.children.length === 0).length;
   const hidden = folded && !needle;
   return (
     <div className={"library-label-tree" + (hidden ? " folded" : "")}>
@@ -2090,31 +2600,37 @@ function LabelTree({
             {title}
             <span className="label-tree-count">· {total}</span>
           </button>
+          <TypedFilters count={box.typed} />
         </h3>
         <button className="link small label-new" onClick={() => manage.create(kind)} aria-label={`New ${title.toLowerCase()}`} title={`A new ${word}, kept even before a file has it`}>
           + New
         </button>
       </div>
       {hidden ? (
-        chosen.length > 0 && (
+        chosen.length + crossed.length > 0 && (
           <div className="label-tree-chosen">
             {chosen.map((c) => (
-              <LabelChip key={c} label={c} max={30} removeLabel={`Not only ${word} ${c}`} onRemove={() => onPick(c)} />
+              <LabelChip key={c} label={c} max={30} removeLabel={`Not only ${word} ${c}`} onRemove={() => onLabels(chosen.filter((l) => l !== c))} />
+            ))}
+            {crossed.map((c) => (
+              <LabelChip key={"⊘" + c} prefix="⊘" label={c} max={30} removeLabel={`Not without ${word} ${c}`} onRemove={() => onUncross(c)} />
             ))}
           </div>
         )
       ) : nodes.length ? (
         nodes.some(matches) ? (
-          <ul className="library-tree" role="tree" aria-label={title}>
+          <ul className="library-tree" role="tree" aria-label={title} aria-multiselectable="true">
             {level(nodes, "", 0)}
           </ul>
         ) : (
           <p className="muted small pad label-empty">No {title.toLowerCase()} match.</p>
         )
-      ) : (
+      ) : empty ? (
         <p className="muted small pad label-empty">
           {empty}. <strong>+ New</strong>, or set one on a file.
         </p>
+      ) : (
+        <p className="muted small pad label-empty">None in these results.</p>
       )}
     </div>
   );
@@ -2214,60 +2730,34 @@ function SameIdBox({
       <h3>⚠ Copies of one measurement that differ</h3>
       <p>
         LBD gives every measurement a hidden identity when it is first saved, so it can recognise the same measurement in two places (a backup, a
-        shared folder). These two files have the same identity, but their contents are no longer the same — one was probably changed after it was
-        copied. {help}
+        shared folder). {same.others.length === 1 ? "These two files have" : `These ${same.others.length + 1} files have`} the same identity, but
+        their contents are no longer the same — one was probably changed after it was copied. {help}
       </p>
-      <table className="conflict-files small">
-        <thead>
-          <tr>
-            <th />
-            <th>This file</th>
-            {same.others.map((o) => (
-              <th key={o.path}>The other file</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <th>Where</th>
-            <td className="path">{row.path}</td>
-            {same.others.map((o) => (
-              <td key={o.path} className="path">
-                {o.path}{" "}
-                <button className="link" onClick={() => onShow(o.path)}>
-                  Show it
-                </button>
-              </td>
-            ))}
-          </tr>
-          <tr>
-            <th>Size</th>
-            <td>{formatBytes(row.size)}</td>
-            {same.others.map((o) => (
-              <td key={o.path}>{formatBytes(o.size)}</td>
-            ))}
-          </tr>
-          <tr>
-            <th>Last changed</th>
-            <td>
-              {localTime(row.mtime)}
-              {same.others.every((o) => !o.newer) ? <strong> (newer)</strong> : null}
-            </td>
-            {same.others.map((o) => (
-              <td key={o.path}>
-                {localTime(o.mtime)}
-                {o.newer ? <strong> (newer)</strong> : null}
-              </td>
-            ))}
-          </tr>
-          <tr>
-            <th>What differs</th>
-            <td colSpan={same.others.length + 1} className="conflict-differs">
-              {[...new Set(same.others.flatMap((o) => o.differs))].join(", ")}
-            </td>
-          </tr>
-        </tbody>
-      </table>
+      {/* one row per copy, so any number of copies stays readable (plan 28, item 3): its place on
+          one line, then only what differs from this file */}
+      <ul className="conflict-files small" aria-label="The copies">
+        <li className="conflict-copy this">
+          <div className="conflict-copy-head">
+            <strong>This file</strong>
+            <CopyPlace path={row.path} />
+          </div>
+          <div className="muted">
+            {formatBytes(row.size)} · changed {localTime(row.mtime)}
+            {same.others.every((o) => !o.newer) ? <strong> (the newest)</strong> : null}
+          </div>
+        </li>
+        {same.others.map((o) => (
+          <li key={o.path} className="conflict-copy">
+            <div className="conflict-copy-head">
+              <CopyPlace path={o.path} />
+              <button className="link" onClick={() => onShow(o.path)}>
+                Show it
+              </button>
+            </div>
+            <div className="conflict-differs">{copyDiffers(o, row)}</div>
+          </li>
+        ))}
+      </ul>
       <p className="small">What would you like to do? Nothing changes until you choose.</p>
       <ul className="conflict-actions">
         <li>
@@ -2289,6 +2779,29 @@ function SameIdBox({
       </ul>
     </div>
   );
+}
+
+/** A copy's place on one line: its folder shortened in the middle (the start cut, the last folder
+ *  and the file name kept), the whole path on hover. */
+function CopyPlace({ path }: { path: string }) {
+  const { head, last, name } = placeParts(path);
+  return (
+    <span className="copy-place path" title={path}>
+      <span className="copy-place-head">{head}</span>
+      <span className="copy-place-last">{last}</span>
+      <span className="copy-place-name">{name}</span>
+    </span>
+  );
+}
+
+/** What differs between another copy and this file, in words: the header fields that differ, its
+ *  size where that differs, and when it was changed (and whether it is the newer one). */
+function copyDiffers(o: SameId["others"][number], me: LibraryRow): string {
+  const parts = [];
+  if (o.differs.length) parts.push(`differs in ${o.differs.join(", ")}`);
+  if (o.size !== me.size) parts.push(`size ${formatBytes(o.size)}`);
+  if (o.mtime !== me.mtime) parts.push(`changed ${localTime(o.mtime)}${o.newer ? " (newer)" : " (older)"}`);
+  return parts.join(" · ");
 }
 
 // ---- right: labels whose file can't be found
@@ -2326,7 +2839,8 @@ function MissingPanel({
       </div>
       <p className="small">
         These files were probably renamed, moved or deleted outside LBD. Point each to its file (it may have a new name or folder), or discard its
-        labels. Data files are never changed here.
+        labels. A file you point to gets these labels, in its folder's label file at once and in the file itself about 2 s later, as for any
+        label; its data is never changed.
       </p>
       {error && <div className="error-box">{error}</div>}
       {missing && missing.length === 0 && <p className="muted">None: every labelled file was found.</p>}

@@ -3,6 +3,7 @@
 A cat state's Wigner function W(x, p) as a heat map, and above it the probability P(x) of the
 position, the projection of W onto the x axis. Both panels share the x axis.
 
+Section: gallery
 Figure: two stacked panels, (a) a curve, (b) a heat map with a diverging colour map.
 Code: lp.subplots with a shared axis; lp.plot into one panel (ax=), your own matplotlib code in the other.
 Tasks: Combine panels with a shared axis; Plot data in memory (without a file); Your own matplotlib figure in the house style; Override the style for one figure
@@ -33,7 +34,7 @@ w = np.abs(W).max()
 style = {"quantities": {"W": {"vmin": -w, "vmax": w, "cmap": "RdBu_r"}}}
 
 with lp.use(style):
-    fig, (top, bottom) = lp.subplots(2, 1, style=style, height_mm=90, sharex=True,
+    fig, (top, bottom) = lp.subplots(2, 1, style=style, figsize=(85 / 25.4, 90 / 25.4), sharex=True,
                                      gridspec_kw={"height_ratios": [1, 2]})
     top.plot(x, P_x)                                           # your own plot ...
     top.set_ylabel("$P(x)$")

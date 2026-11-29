@@ -2,15 +2,24 @@
 
     uv run python scripts/test_all.py [--fast] [--changed [REF] | --only SUITE ...] [--jobs N]
                                       [--workers N] [--shard I/N] [--record-durations]
+                                      [--suite-limit MIN]
 
 The suites (names for --only in brackets):
   1. each language's unit tests ([test] in languages/<id>/language.toml) [python, matlab, julia …],
-  2. the viewer's Python tests [viewer], the tests of scripts/ and packaging/ [tools], and the web UI
-     type check [web],
-  3. the documentation: strict site build [docs] and every code example [examples],
-  4. the cross-language round-trip matrix [crosslang] and the viewer's end-to-end tests in a real
-     browser [e2e] (viewer/tests/e2e/, Playwright with Chromium), both skipped with --fast,
-  5. the Explore benchmark [benchmark] (scripts/benchmark_explore.py), only when the drawing code
+  2. the viewer's Python tests [viewer], the check-2 oracles over generated files, no browser
+     (tests/oracles/) [oracles], the tests of scripts/ and packaging/ [tools], and the web UI type
+     check [web],
+  3. the documentation: strict site build [docs], every code example [examples], and the docs
+     check (scripts/check_docs.py on a site of its own: what the code has is on a page, Help
+     targets, UI names, language tabs, pictures) [docs-check],
+  4. the cross-language round-trip matrix [crosslang], file safety in every language (kills at
+     each step, races on one computer, full disk; tests/file_safety/) [safety] and the viewer's
+     end-to-end tests in a real browser [e2e] (viewer/tests/e2e/, Playwright with Chromium), all
+     three skipped with --fast,
+  5. the seeded random browser runs per page [random] (viewer/tests/e2e/test_random_*_e2e.py,
+     marked `slow`, a few minutes): with --perf, with --only random, or when their own files changed;
+     never with --fast,
+  6. the Explore benchmark [benchmark] (scripts/benchmark_explore.py), only when the drawing code
      changed since its last run on this computer, or always with --perf; never with --fast or on
      GitHub. It runs alone, after the others: it measures time.
 
@@ -28,6 +37,9 @@ viewer/tests/e2e/durations.json), as each CI job does; --record-durations rewrit
 this run's times. --changed runs only the suites that the files changed
 since REF (default: the last commit, plus files not committed yet) can affect; --only names them.
 A suite whose required program (e.g. matlab, or Playwright's Chromium) is missing is reported as skipped.
+No suite can hang the run: each of its commands is stopped after --suite-limit minutes (default 90),
+with what it printed so far, and each browser test after LBD_E2E_TEST_LIMIT seconds (default 300,
+viewer/tests/e2e/conftest.py), which prints where every thread was.
 """
 
 import argparse
@@ -51,11 +63,56 @@ def _escape(text: str, title: bool = False) -> str:
     return text.replace(":", "%3A").replace(",", "%2C") if title else text
 
 
-def run(cmd, cwd: Path, env=None):
+# The longest one command of a suite may take (--suite-limit): a hung test run (a browser test
+# waiting for ever, F-109) stops with what it printed so far instead of holding the whole run.
+SUITE_LIMIT = 90 * 60
+
+
+def _kill_tree(pid: int) -> None:
+    """End a process and every process it started (pytest-xdist workers, Chromium, a viewer)."""
+    try:
+        import psutil
+
+        parent = psutil.Process(pid)
+        for p in [*parent.children(recursive=True), parent]:
+            try:
+                p.kill()
+            except psutil.Error:
+                pass
+        return
+    except ImportError:
+        pass
+    except Exception:
+        return                                         # already gone
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True)
+    else:
+        try:
+            os.killpg(pid, 9)
+        except OSError:
+            pass
+
+
+def run(cmd, cwd: Path, env=None, limit: Optional[float] = None):
+    """Run a command and collect its output. After `limit` seconds (default SUITE_LIMIT) it is
+    ended with everything it started, and its output so far is returned with a line saying so
+    (returncode -9)."""
     exe = shutil.which(cmd[0])
     if exe:
         cmd = [exe, *cmd[1:]]
-    return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
+    limit = SUITE_LIMIT if limit is None else limit
+    extra = {"start_new_session": True} if os.name != "nt" else {}
+    p = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                         encoding="utf-8", errors="replace", env=env, **extra)
+    try:
+        out, err = p.communicate(timeout=limit)
+        return subprocess.CompletedProcess(cmd, p.returncode, out, err)
+    except subprocess.TimeoutExpired:
+        _kill_tree(p.pid)
+        out, err = p.communicate()
+        note = (f"\n\ntest_all.py: stopped after {limit / 60:.0f} min (--suite-limit): it was still running "
+                f"with no end in sight. Above is everything it printed until then.\n")
+        return subprocess.CompletedProcess(cmd, -9, out or "", (err or "") + note)
 
 
 E2E_JUNIT = Path(tempfile.gettempdir()) / "lbd-e2e-times.xml"
@@ -82,14 +139,17 @@ def workers_for(asked: str):
     return n, (2 if cores >= 4 else 1)
 
 
-def parallel_pytest(where: List[str], workers: int, env=None, junit: Optional[Path] = None):
-    """pytest in `workers` processes (whole files each), then the tests marked serial one by one."""
+def parallel_pytest(where: List[str], workers: int, env=None, junit: Optional[Path] = None,
+                    marks: Optional[str] = None):
+    """pytest in `workers` processes (whole files each), then the tests marked serial one by one.
+    `marks`: only the tests this marker expression selects (e.g. "not slow")."""
     base = [sys.executable, "-m", "pytest", "-q", *where] + ([f"--junitxml={junit}"] if junit else [])
     if workers <= 1:
-        r = run(base, REPO, env)
+        r = run([*base, *(["-m", marks] if marks else [])], REPO, env)
         return ("passed" if r.returncode in (0, 5) else "FAILED", r.stdout + r.stderr)
-    a = run([*base, "-n", str(workers), "--dist", "loadfile", "-m", "not serial"], REPO, env)
-    b = run([*[x for x in base if not x.startswith("--junitxml")], "-m", "serial"], REPO, env)
+    both = f" and ({marks})" if marks else ""
+    a = run([*base, "-n", str(workers), "--dist", "loadfile", "-m", f"not serial{both}"], REPO, env)
+    b = run([*[x for x in base if not x.startswith("--junitxml")], "-m", f"serial{both}"], REPO, env)
     ok = a.returncode in (0, 5) and b.returncode in (0, 5)      # 5: nothing collected (no serial tests)
     out = a.stdout + a.stderr + ("" if b.returncode == 5 else "\n" + b.stdout + b.stderr)
     return ("passed" if ok else "FAILED", out)
@@ -131,13 +191,22 @@ def _e2e_missing() -> str:
 # folder is handled in `affected`). A path that matches nothing runs everything.
 AFFECTS = [
     ("planning/", set()), ("CLAUDE.md", set()), (".claude/", set()), (".gitignore", set()),
-    ("viewer/tests/e2e/", {"e2e"}), ("viewer/tests/", {"viewer"}), ("viewer/src/", {"viewer", "e2e"}),
-    ("viewer/web/", {"web", "e2e"}),
-    ("docs/", {"docs", "examples"}), ("mkdocs.yml", {"docs"}), ("spec/", {"docs"}),
+    # the seeded random browser runs: their own files run them (else only --perf does)
+    ("viewer/tests/e2e/random_walk.py", {"random"}), ("viewer/tests/e2e/test_random_", {"random"}),
+    ("viewer/tests/e2e/", {"e2e"}), ("viewer/tests/", {"viewer"}),
+    # what the docs check reads: the CLI flags, settings and HTTP routes (scripts/check_docs.py)
+    *((f"viewer/src/lbd_viewer/{f}.py", {"viewer", "e2e", "safety", "oracles", "docs-check"}) for f in ("server", "config", "cli")),
+    ("viewer/src/", {"viewer", "e2e", "safety", "oracles"}),
+    ("viewer/web/src/", {"web", "e2e", "docs-check"}), ("viewer/web/", {"web", "e2e"}),
+    ("docs/", {"docs", "examples", "docs-check"}), ("mkdocs.yml", {"docs", "docs-check"}), ("spec/", {"docs"}),
     ("CHANGELOG.md", {"docs"}), ("README.md", {"docs"}),
     ("tests/crosslang/README.md", {"crosslang", "docs"}), ("tests/crosslang/", {"crosslang"}), ("scripts/languages.py", {"tools", "crosslang"}),
-    ("scripts/check_doc_examples.py", {"tools", "examples"}), ("scripts/", {"tools"}),
-    ("packaging/", {"tools"}), ("tests/", {"tools"}), ("examples/", {"tools", "viewer"}),
+    ("scripts/check_doc_examples.py", {"tools", "examples"}),
+    ("scripts/check_docs", {"tools", "docs-check"}), ("scripts/docs_tasks.json", {"docs-check"}),
+    ("scripts/redirects/", {"tools", "docs", "docs-check"}), ("scripts/mkdocs_hooks.py", {"tools", "docs", "docs-check"}),
+    ("scripts/", {"tools"}),
+    ("packaging/", {"tools"}), ("tests/file_safety/", {"safety"}), ("tests/oracles/", {"oracles"}),
+    ("tests/", {"tools"}), ("examples/", {"tools", "viewer"}),
 ]
 
 
@@ -165,9 +234,11 @@ def affected(paths: List[str], every: Set[str], languages: List[str]) -> Dict[st
             else:
                 # a language module: its tests, the files every language reads, its doc examples;
                 # the viewer and the tools are built on the Python one
-                add({parts[1], "crosslang", "examples"}, p)
+                add({parts[1], "crosslang", "examples", "safety"}, p)
+                if parts[2] not in ("tests", "test"):
+                    add({"docs-check"}, p)    # its manifest's [docs] pages, its public names, lbd.plot.style
                 if parts[1] == "python":
-                    add({"viewer", "e2e", "tools", "docs"}, p)
+                    add({"viewer", "e2e", "tools", "docs", "oracles"}, p)
             continue
         if p == "examples/make_examples.py":
             add(set(languages), p)            # every language's tests read the files it writes
@@ -190,13 +261,15 @@ def make_example_files() -> None:
 
 
 def main(argv=None) -> int:
+    global SUITE_LIMIT
     # Child programs print any character (e.g. Julia's ✓); never crash on a narrow console encoding.
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="replace")
     ap = argparse.ArgumentParser()
     ap.add_argument("--fast", action="store_true", help="skip the cross-language matrix and the browser tests")
-    ap.add_argument("--perf", action="store_true", help="also run the Explore benchmark, changed drawing code or not")
+    ap.add_argument("--perf", action="store_true",
+                    help="also run the seeded random browser runs, and the Explore benchmark changed drawing code or not")
     ap.add_argument("--changed", nargs="?", const="HEAD", metavar="REF",
                     help="only the suites the files changed since REF (default HEAD) can affect")
     ap.add_argument("--only", nargs="+", metavar="SUITE", help="only these suites (names: see the top of this file)")
@@ -206,7 +279,10 @@ def main(argv=None) -> int:
     ap.add_argument("--shard", metavar="I/N", help="only part I of N of the browser tests (CI runs the parts side by side)")
     ap.add_argument("--record-durations", action="store_true",
                     help="write each browser-test file's time to viewer/tests/e2e/durations.json (for --shard)")
+    ap.add_argument("--suite-limit", type=float, default=SUITE_LIMIT / 60, metavar="MIN",
+                    help=f"stop a suite's command after MIN minutes and show its output so far (default {SUITE_LIMIT // 60})")
     args = ap.parse_args(argv)
+    SUITE_LIMIT = max(1.0, args.suite_limit * 60)
     sys.path.insert(0, str(REPO / "viewer" / "tests" / "e2e"))
     import shards
 
@@ -265,6 +341,20 @@ def main(argv=None) -> int:
         r = run([sys.executable, "scripts/check_doc_examples.py"], REPO)
         return ("passed" if r.returncode == 0 else "FAILED", r.stdout + r.stderr)
 
+    def docs_check():
+        import importlib.util
+
+        if importlib.util.find_spec("mkdocs") is None:
+            return ("skipped", "run `uv sync --all-packages --group docs` first")
+        # a site of its own (not strict: the strict build is the docs suite), for its anchors and
+        # the generated reference; the check itself takes seconds
+        with tempfile.TemporaryDirectory() as site:
+            b = run([sys.executable, "-m", "mkdocs", "build", "--no-strict", "-q", "-d", site], REPO)
+            if b.returncode != 0:
+                return ("FAILED", "mkdocs build failed, so the docs check couldn't run:\n" + b.stdout + b.stderr)
+            r = run([sys.executable, "scripts/check_docs.py", "--site", site], REPO)
+        return ("passed" if r.returncode == 0 else "FAILED", r.stdout + r.stderr)
+
     def crosslang():
         r = run([sys.executable, "tests/crosslang/run_all.py"], REPO)
         return ("passed" if r.returncode == 0 else "FAILED", r.stdout + r.stderr)
@@ -273,20 +363,35 @@ def main(argv=None) -> int:
         missing = _e2e_missing()
         if missing:
             return ("skipped", missing)
-        # short tracebacks: a failure's reason fits in the lines shown below the summary
+        # short tracebacks: a failure's reason fits in the lines shown below the summary; the
+        # seeded random runs (marked slow) are a suite of their own
         return parallel_pytest(["--tb=short", "viewer/tests/e2e"], e2e_workers, e2e_env,
-                               E2E_JUNIT if args.record_durations else None)
+                               E2E_JUNIT if args.record_durations else None, marks="not slow")
+
+    def random_runs():
+        missing = _e2e_missing()
+        if missing:
+            return ("skipped", missing)
+        # one page per file: as many processes as the computer holds, at most one per page
+        return parallel_pytest(["--tb=short", "viewer/tests/e2e"], min(e2e_workers, 5), marks="slow")
 
     suites += [
         ("viewer", "Viewer tests", pytest_suite("viewer/tests", "--ignore=viewer/tests/e2e", workers=viewer_workers)),
+        ("oracles", "Check-2 oracles (fast)", pytest_suite("tests/oracles", workers=viewer_workers)),
         ("tools", "Script and packaging tests", pytest_suite("tests/scripts", "tests/packaging")),
         ("web", "Web UI type check and tests", web_typecheck),
         ("docs", "Docs build (strict)", docs_build),
         ("examples", "Doc examples", doc_examples),
+        ("docs-check", "Docs check (check_docs.py)", docs_check),
     ]
     if not args.fast:
         suites += [("crosslang", "Cross-language matrix", crosslang),
+                   ("safety", "File safety: kills, races, full disk (every language)",
+                    pytest_suite("tests/file_safety")),
                    ("e2e", "Viewer in a browser (e2e)", viewer_e2e)]
+        # minutes of browsers: before a release (--perf), when asked, or when their own files changed
+        if args.perf or args.only or args.changed:
+            suites.append(("random", "Seeded random browser runs", random_runs))
 
     names = {name for name, _, _ in suites}
     chosen: Optional[Set[str]] = None
@@ -298,7 +403,8 @@ def main(argv=None) -> int:
     elif args.changed:
         paths = changed_files(args.changed)
         why = affected(paths, names, [n for n, _, _ in suites if n not in
-                                      ("viewer", "tools", "web", "docs", "examples", "crosslang", "e2e")])
+                                      ("viewer", "oracles", "tools", "web", "docs", "examples", "docs-check", "crosslang",
+                                       "safety", "e2e", "random")])
         chosen = set(why)
         print(f"{len(paths)} file(s) changed since {args.changed}; running: "
               + (", ".join(f"{n} ({sorted(why[n])[0]}{' …' if len(why[n]) > 1 else ''})" for n in sorted(why))
@@ -316,8 +422,8 @@ def main(argv=None) -> int:
         return status, time.time() - t0, out
 
     # the longest suites first, so the whole run takes about as long as the longest one
-    longest_first = sorted(run_now, key=lambda s: ["e2e", "viewer", "julia", "crosslang"].index(s[0])
-                           if s[0] in ("e2e", "viewer", "julia", "crosslang") else 9)
+    longest = ["e2e", "random", "viewer", "julia", "crosslang"]
+    longest_first = sorted(run_now, key=lambda s: longest.index(s[0]) if s[0] in longest else 9)
     if args.jobs <= 1:
         for _, title, fn in run_now:
             print(f"... {title}", flush=True)
@@ -331,9 +437,10 @@ def main(argv=None) -> int:
                 results[title] = f.result()
                 print(f"    {title}: {results[title][0]} ({results[title][1]:.0f}s)", flush=True)
 
-    # timing-sensitive suites: their failed tests run again alone after the others (pytest --lf)
+    # timing-sensitive suites: their failed tests run again alone after the others, by name
     rerun = {"Viewer tests": ["viewer/tests", "--ignore=viewer/tests/e2e"],
-             "Viewer in a browser (e2e)": ["--tb=short", "viewer/tests/e2e"]}
+             "Viewer in a browser (e2e)": ["--tb=short", "viewer/tests/e2e"],
+             "Seeded random browser runs": ["--tb=short", "viewer/tests/e2e"]}
     notes: Dict[str, str] = {}
     if args.jobs > 1 or e2e_workers > 1 or viewer_workers > 1:
         for title, where in rerun.items():
@@ -344,9 +451,11 @@ def main(argv=None) -> int:
                 continue
             print(f"... {title}: {len(failed_tests)} failed side by side; running them again alone", flush=True)
             t0 = time.time()
-            # without the shard: --lf already keeps only this run's failures (the shard, worked out
-            # again from those files only, would deselect them)
-            r = run([sys.executable, "-m", "pytest", "-q", "--lf", *where], REPO)
+            # the failed tests by name, without the shard (worked out again from those files only, it
+            # would deselect them). Not --lf: with no cached failures (a cache turned off, a worker
+            # that crashed) it runs the whole suite again, half an hour for the browser tests.
+            flags = [x for x in where if x.startswith("-") and not x.startswith("--ignore")]
+            r = run([sys.executable, "-m", "pytest", "-q", *flags, *dict.fromkeys(failed_tests)], REPO)
             secs = results[title][1] + time.time() - t0
             if r.returncode == 0:
                 results[title] = ("passed", secs, results[title][2])

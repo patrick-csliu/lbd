@@ -46,7 +46,14 @@ def test_two_values_with_labels_of_other_lengths_get_the_same_box(values_files, 
 
 
 def test_a_label_too_long_for_its_room_is_shortened_not_cut_off(values_files, data_dir):
-    s = ExploreSession(data_dir / "6 rabi.lbd", "v", {"x_label": "A very long label " * 12}, lp.load_style(), 300, 300, 1)
+    import lbd
+    import numpy as np
+
+    d = lbd.Dataset("long")
+    d.add_axis("t", np.linspace(0, 1, 20), unit="s", label="A very long label " * 12)  # (Explore takes no typed label)
+    d.add_value("v", np.linspace(0, 1, 20), axes="t", unit="V")
+    p = d.save(data_dir / "long label.lbd")
+    s = ExploreSession(p, "v", {}, lp.load_style(), 300, 300, 1)
     s.render(None, None)
     label = s.ax.xaxis.label
     assert label.get_text().endswith("…")
@@ -60,7 +67,7 @@ def test_a_slider_keeps_the_frame_unit_and_limits(values_files, data_dir):
     limits while not zoomed (every step's points fit, so they compare), the same plot box; and the
     view asked for comes back as asked, not widened by equal axes (it doesn't grow step by step)."""
     base = {"kind": "scatter", "values": ["IQ"], "complex": "iq", "color": "state", "all": ["shot"],
-            "options": {"equal": True}}
+            "axes": {"aspect": "equal", "adjustable": "datalim"}}
     s = ExploreSession(data_dir / "11 single shot iq.lbd", "v", dict(base, index={"readout_power": 0}),
                        lp.load_style(), 600, 500, 1)
     seen = []
@@ -92,11 +99,13 @@ def test_curves_with_a_slider_keep_their_prefix_and_limits(values_files, data_di
 def test_a_label_shortened_at_a_small_size_is_whole_again_at_a_larger_one(values_files, data_dir):
     s = ExploreSession(data_dir / "6 rabi.lbd", "v", {}, lp.load_style(), 120, 300, 1)
     s.render(None, None)
-    whole = s.sync_keys()["x"]
-    assert s.ax.xaxis.label.get_text().endswith("…") and not whole.endswith("…")
+    from lbd_viewer.explore import full_text
+
+    whole, key = full_text(s.ax.xaxis.label), s.sync_keys()["x"]
+    assert s.ax.xaxis.label.get_text().endswith("…") and not whole.endswith("…") and not key.endswith("…")
     s.resize(800, 400, 1)
     s.render(None, None)
-    assert s.ax.xaxis.label.get_text() == whole == s.sync_keys()["x"]
+    assert s.ax.xaxis.label.get_text() == whole and s.sync_keys()["x"] == key
     s.close()
 
 
@@ -139,15 +148,15 @@ def test_equal_curves_widen_the_view_in_stored_units(tmp_path):
     d.add_axis("t", t, unit="s")
     d.add_value("v", t * 1e3, axes="t", unit="V")
     p = d.save(tmp_path / "ramp.lbd")
-    s = ExploreSession(p, "v", {"kind": "curve", "options": {"equal": True}}, lp.load_style(), 600, 400, 1)
+    s = ExploreSession(p, "v", {"kind": "curve", "axes": {"aspect": "equal", "adjustable": "datalim"}}, lp.load_style(), 600, 400, 1)
     asked = s.full
     meta = s.render(*asked)[1]
     assert meta["equal"] and [list(v) for v in meta["asked"]] == [list(asked[0]), list(asked[1])]
     box = s.ax.get_window_extent()
     m = s.model
-    per_x = box.width / ((meta["xlim"][1] - meta["xlim"][0]) / m.xf)
-    per_y = box.height / ((meta["ylim"][1] - meta["ylim"][0]) / m.yf)
-    assert per_x == pytest.approx(per_y, rel=1e-3) and m.xf != m.yf
+    per_x = box.width / (meta["xlim"][1] - meta["xlim"][0])          # the file's numbers, whatever the prefixes
+    per_y = box.height / (meta["ylim"][1] - meta["ylim"][0])
+    assert per_x == pytest.approx(per_y, rel=1e-3) and m.prefix["x"] != m.prefix["y"]
     s.close()
 
 
@@ -157,15 +166,16 @@ def test_new_plots_start_with_the_looks_the_settings_turn_on(values_files, data_
     looks = {"curve": {"grid": True, "points": True}, "scatter": {"grid": False}}
     style = lp.load_style()
     s = ExploreSession(data_dir / "6 rabi.lbd", "v", {}, style, 400, 300, 1, looks=lambda: looks)
-    assert s.spec["options"]["grid"] is True and s.spec["options"]["points"] is True
+    assert s.looks_below() == {"axes.grid": True, "lines.marker": "."} and s.points     # as rcParams (plan 28a)
     assert any(line.get_visible() for line in s.ax.xaxis.get_gridlines())
-    s.set_spec({"options": {"grid": False}})                            # unticked in Display: off
-    assert s.spec["options"]["grid"] is False and not any(line.get_visible() for line in s.ax.xaxis.get_gridlines())
+    s.apply({"rcparams": {"axes.grid": False}})                         # unticked in Display: off
+    assert not any(line.get_visible() for line in s.ax.xaxis.get_gridlines()) and s.points
     s.close()
+    grid = bool(style.rc("axes.grid"))
     plain = ExploreSession(data_dir / "11 single shot iq.lbd", "v", {"kind": "scatter", "values": ["IQ"], "complex": "iq"},
                            style, 400, 300, 1, looks=lambda: looks)
-    assert "grid" not in (plain.spec.get("options") or {})              # off in the settings: the style's
+    assert plain.looks_below() == {"axes.grid": grid}                   # off in the settings: the style's
     plain.close()
-    previews = ExploreSession(data_dir / "6 rabi.lbd", "v", {}, style, 400, 300, 1)   # no settings (previews): nothing added
-    assert "grid" not in (previews.spec.get("options") or {})
+    previews = ExploreSession(data_dir / "6 rabi.lbd", "v", {}, style, 400, 300, 1)   # no settings (previews): the style's
+    assert previews.looks_below() == {"axes.grid": grid, "lines.marker": "None"} and not previews.points
     previews.close()

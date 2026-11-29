@@ -140,3 +140,106 @@ def test_the_display_controls_stay_still_while_a_measurement_grows(viewer, new_p
     finally:
         w.close(stopped=True)
     assert heights and max(heights) - min(heights) <= 2, sorted(set(round(h) for h in heights))
+
+
+
+def test_live_updates_are_paced_and_the_last_one_is_shown(viewer, new_page, monkeypatch):
+    """Plan 19 (19.15): a file written fast is opened again at most every max(2 s, twice as long as
+    the last update took), never while the last update is still being drawn; pictures keep coming,
+    and once writing stops the newest data is shown. An update (the session adding the new rows,
+    19.15 step 2; or opening the file again) is made slow here (1.5 s, as a large file): without
+    the pacing a new version came every 2 s (the page's check for changes)."""
+    import time
+
+    from lbd_viewer.explore import ExploreSession
+
+    opening = ExploreSession.__init__
+
+    def slow(self, *a, **k):
+        time.sleep(1.5)
+        opening(self, *a, **k)
+
+    monkeypatch.setattr(ExploreSession, "__init__", slow)
+    extending = ExploreSession.extend
+
+    def slow_extend(self, *a, **k):
+        time.sleep(1.5)
+        return extending(self, *a, **k)
+
+    monkeypatch.setattr(ExploreSession, "extend", slow_extend)
+
+    w = sweep_writer(viewer, "fast.lbd", rows=400)
+    w.write(power=0, S21=np.zeros(5))
+    w.flush()
+    w._beat_now(force=True)
+    try:
+        page = new_page("Explore")
+        frames(page, lambda: row(page, "fast.lbd.writing").dblclick())
+        opens, metas = [], []
+
+        def seen(r):
+            url = r.url.split("?")[0]
+            if r.request.method == "POST" and (url.endswith("/api/explore") or url.endswith("/extend")):
+                opens.append(time.monotonic())
+            elif "/api/explore/" in url and url.endswith("/render") and r.ok:
+                metas.append(json.loads(r.headers["x-lbd-frame"]))
+
+        page.on("response", seen)
+        start, i = time.monotonic(), 1
+        while time.monotonic() - start < 14:                            # a row every 50 ms for 14 s
+            w.write(power=i, S21=np.full(5, float(i)))
+            w.flush()
+            i += 1
+            page.wait_for_timeout(50)                                   # (lets the page's events in)
+        last = i - 1
+        w._beat_now(force=True)
+        assert len(opens) >= 2, f"pictures stopped coming: {len(opens)} updates in 14 s"
+        gaps = np.diff(opens)
+        assert (gaps > 2.9).all(), f"updates closer than twice the 1.5 s an update takes: {gaps.round(2).tolist()}"
+
+        def shows_last():
+            return any(np.max(np.ravel(m["full"])) >= last for m in metas[-3:])
+
+        deadline = time.monotonic() + 20                                # writing stopped: the newest comes
+        while not shows_last():
+            assert time.monotonic() < deadline, "the newest data wasn't shown after writing stopped"
+            page.wait_for_timeout(200)
+    finally:
+        w.close(stopped=True)
+
+
+def test_a_measured_file_adds_its_new_rows_without_opening_it_again(viewer, new_page):
+    """Plan 19 (19.15 step 2): a new version of a file being measured is added to the session
+    (only the new rows are read), not opened anew; the picture shows the new data."""
+    import time
+
+    w = sweep_writer(viewer, "rows.lbd", rows=100)
+    for i in range(3):
+        w.write(power=i, S21=np.full(5, float(i)))
+    w.flush()
+    w._beat_now(force=True)
+    try:
+        page = new_page("Explore")
+        frames(page, lambda: row(page, "rows.lbd.writing").dblclick())
+        opens, extends, metas = [], [], []
+
+        def seen(r):
+            url = r.url.split("?")[0]
+            if r.request.method == "POST" and url.endswith("/api/explore"):
+                opens.append(url)
+            elif url.endswith("/extend") and r.ok:
+                extends.append(r.json())
+            elif "/api/explore/" in url and url.endswith("/render") and r.ok:
+                metas.append(json.loads(r.headers["x-lbd-frame"]))
+
+        page.on("response", seen)
+        for i in range(3, 30):
+            w.write(power=i, S21=np.full(5, float(i)))
+        w.flush()
+        deadline = time.monotonic() + 20
+        while not any(np.max(np.ravel(m["full"])) >= 29 for m in metas[-3:]):
+            assert time.monotonic() < deadline, "the new rows weren't shown"
+            page.wait_for_timeout(200)
+        assert extends and all(e["extended"] for e in extends) and not opens, (len(extends), len(opens))
+    finally:
+        w.close(stopped=True)

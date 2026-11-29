@@ -267,3 +267,122 @@ def test_the_folder_summary_api(client, data_dir, library_files):
     s = client.get("/api/roots/summary", params={"path": str(data_dir)}).json()
     assert s["files"] == lib.facets()["total"] and s["labelled"] == 0 and s["pages"] == 0 and s["inside"] == []
     assert client.get("/api/roots/summary", params={"path": str(data_dir / "nowhere")}).status_code == 404
+
+
+# ---- a sync tool's conflict copy of the label file (F-507) -------------------------------------
+
+def test_a_conflict_copy_of_the_label_file_is_shown_at_once_and_its_unknown_keys_kept(lib, tmp_path):
+    """The other computer's edits show at once (merged in memory, written at the next edit in that
+    folder); the copy's unknown keys in an entry are kept by the merge."""
+    ix, a, b = lib
+    binned = tmp_path / "bin"
+    binned.mkdir()
+    ix.trash = lambda p: shutil.move(str(p), binned / p.name)
+    ll.set_labels(ix, [str(a / "one.lbd"), str(a / "two.lbd")], {"add_tags": ["base"]})
+    side = a / labels.SIDECAR
+    other = json.loads(side.read_text("utf-8"))
+    later = "2099-01-01T00:00:00.000Z"
+    for e in other["files"]:
+        if e["name"] == "one.lbd":
+            e["tags"].append("from laptop")
+            e["changed"]["tags"]["from laptop"] = [later, "LAPTOP", True]
+        else:
+            e["tags"].remove("base")
+            e["changed"]["tags"]["base"] = [later, "LAPTOP", False]
+            e["entry_from_laptop"] = 42
+    copy = a / ".lbd-library (LAPTOP's conflicted copy 2026-11-23).json"
+    copy.write_text(json.dumps(other), "utf-8")
+    ix.scan()
+    assert sorted(row(ix, "one.lbd")["tags"]) == ["base", "from laptop"] and row(ix, "two.lbd")["tags"] == []
+    assert ix.list(q='tag:"from laptop"')["total"] == 1
+    assert copy.exists()                                              # nothing written yet
+    ll.set_labels(ix, [str(b / "three.lbd")], {"star": True})         # an edit elsewhere: still shown
+    assert sorted(row(ix, "one.lbd")["tags"]) == ["base", "from laptop"]
+    ll.set_labels(ix, [str(a / "one.lbd")], {"add_users": ["bob"]})   # an edit here: merged and written
+    assert not copy.exists() and [p.name for p in binned.iterdir()] == [copy.name]
+    entries = {e["name"]: e for e in json.loads(side.read_text("utf-8"))["files"]}
+    assert sorted(entries["one.lbd"]["tags"]) == ["base", "from laptop"] and entries["two.lbd"]["tags"] == []
+    assert entries["two.lbd"]["entry_from_laptop"] == 42                # an unknown key of the copy's entry
+
+
+def test_merge_keeps_both_sides_unknown_keys():
+    a = labels.new_entry("i", "f.lbd", None)
+    b = dict(labels.new_entry("i", "f.lbd", None), only_b={"x": 1})
+    a["only_a"] = 1
+    merged = labels.merge(a, b)
+    assert merged["only_a"] == 1 and merged["only_b"] == {"x": 1}
+
+
+# ---- a file read again keeps its labels (F-500) and copies share them (F-506) ----------------
+
+@pytest.mark.parametrize("details", [True, False])
+def test_a_file_read_again_when_opened_keeps_its_labels(tmp_path, details):
+    """Opening a file the index must read again (headers off, as for a cloud folder; or changed by
+    a script before the next check) keeps its labels in the list, search and its row (F-500)."""
+    a = tmp_path / "A"
+    make(a, "one.lbd", "One")
+    ix = LibraryIndex(tmp_path / "db", lambda: [str(a)], lambda: details)
+    ix.trash = lambda p: Path(p).unlink()
+    ix.scan()
+    ll.set_labels(ix, [str(a / "one.lbd")], {"star": True, "add_tags": ["keep"]})
+    if details:                                                       # a script saved it: out of date
+        d = lbd.load(a / "one.lbd")
+        d.description = "saved by a script"
+        d.save(a / "one.lbd")
+    ix.file(str(a / "one.lbd"))
+    for _ in range(2):                                                # and after the next check
+        r = row(ix, "one.lbd")
+        assert (r["star"], r["tags"]) == (True, ["keep"])
+        assert ix.list(q='tag:"keep"')["total"] == 1
+        assert ix.row(str(a / "one.lbd"))["tags"] == ["keep"]
+        ix.scan()
+
+
+def test_a_file_read_again_keeps_its_copies(lib):
+    ix, a, b = lib
+    shutil.copy2(a / "one.lbd", b / "one.lbd")
+    ix.scan()
+    ix.file(str(b / "one.lbd"))
+    assert [r["copies"] for r in ix.list(limit=1000)["rows"] if r["name"] == "one.lbd"] == [1, 1]
+
+
+def test_a_copy_saved_in_lbd_stops_sharing_its_original_labels(tmp_path):
+    """I13 seed 267: a labelled file copied by hand, then the copy saved in LBD (Save view): now a
+    conflict, so the copy no longer shows the original's labels, as a fresh index wouldn't (F-506)."""
+    a = tmp_path / "A"
+    make(a, "f3.lbd")
+    ix = LibraryIndex(tmp_path / "db", lambda: [str(a)], lambda: True)
+    ix.trash = lambda p: Path(p).unlink()
+    ix.scan()
+    ll.set_labels(ix, [str(a / "f3.lbd")], {"add_users": ["bob"]})
+    (a / "x y").mkdir()
+    shutil.copy2(a / "f3.lbd", a / "x y" / "f21.lbd")
+    ix.scan()
+    assert row(ix, "f21.lbd")["users"] == ["bob"]                     # an identical copy shares
+    with h5py.File(a / "x y" / "f21.lbd", "a") as f:                 # Save view
+        f.attrs["title"] = "changed"
+    ix.refresh(str(a / "x y" / "f21.lbd"))
+    assert row(ix, "f21.lbd")["users"] == [] and row(ix, "f3.lbd")["users"] == ["bob"]
+    fresh = LibraryIndex(tmp_path / "db2", lambda: [str(a)], lambda: True)
+    fresh.scan()
+    assert row(fresh, "f21.lbd")["users"] == []
+
+
+def test_labels_follow_the_moved_file_not_another_copy(tmp_path):
+    """I13 seed 1125: a labelled file copied, then moved next to its copy: the entry follows the
+    moved file, and both identical copies show the labels, as a fresh index does (F-506)."""
+    a = tmp_path / "A"
+    make(a, "f18.lbd")
+    ix = LibraryIndex(tmp_path / "db", lambda: [str(a)], lambda: True)
+    ix.trash = lambda p: Path(p).unlink()
+    ix.scan()
+    ll.set_labels(ix, [str(a / "f18.lbd")], {"add_tags": ["t"]})
+    (a / "2026").mkdir()
+    shutil.copy2(a / "f18.lbd", a / "2026" / "f7.lbd")
+    os.replace(a / "f18.lbd", a / "2026" / "f8.lbd")
+    ix.scan()
+    assert row(ix, "f7.lbd")["tags"] == ["t"] and row(ix, "f8.lbd")["tags"] == ["t"]
+    assert [e["name"] for e in json.loads((a / "2026" / labels.SIDECAR).read_text())["files"]] == ["f8.lbd"]
+    fresh = LibraryIndex(tmp_path / "db2", lambda: [str(a)], lambda: True)
+    fresh.scan()
+    assert row(fresh, "f7.lbd")["tags"] == ["t"] and row(fresh, "f8.lbd")["tags"] == ["t"]

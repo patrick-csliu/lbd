@@ -1,25 +1,37 @@
 import { useEffect, useState } from "react";
+import { applyOnEnter } from "./overlay";
+import { rangeFromText, shownLimit as shown } from "./rangeText";
+
+type Range = [number | null, number | null];
 
 /** Two number boxes, "from" and "to"; empty means automatic. A wrong entry is said at the box and
- *  the last good value is kept. */
+ *  the last good value is kept. `factor`: the numbers are typed and shown × factor (the unit
+ *  prefix the axis shows: 1e-9 for GHz of the file's Hz, plan 28a D1); `value` and `onChange` are
+ *  the file's numbers. */
 export default function NumberRange({
   label,
   value,
   log,
+  factor = 1,
   onChange,
 }: {
   label: string;
-  value: [number | null, number | null];
+  value: Range;
   log: boolean;
-  onChange: (v: [number | null, number | null]) => void;
+  factor?: number;
+  onChange: (v: Range) => void;
 }) {
-  const shown = (v: number | null) => (v === null ? "" : String(Number(v.toPrecision(7))));
-  const [text, setText] = useState<[string, string]>([shown(value[0]), shown(value[1])]);
+  // as shown: × factor, without float noise (7e9 × 1e-9 = 7, not 6.999999999)
+  const inShown = (v: number | null) => (v === null || factor === 1 ? v : Number((v * factor).toPrecision(12)));
+  const asShown: Range = [inShown(value[0]), inShown(value[1])];
+  const [text, setText] = useState<[string, string]>([shown(asShown[0]), shown(asShown[1])]);
   const [note, setNote] = useState<string | null>(null);
-  useEffect(() => setText([shown(value[0]), shown(value[1])]), [value[0], value[1]]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setText([shown(asShown[0]), shown(asShown[1])]), [asShown[0], asShown[1]]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const commit = () => {
-    const parsed = text.map((t) => (t.trim() === "" ? null : Number(t.trim()))) as [number | null, number | null];
+    const typed = rangeFromText(text, asShown);
+    // a box not changed keeps its value exactly (F-1905)
+    const parsed = typed.map((v, i) => (v === asShown[i] ? value[i] : v === null || factor === 1 ? v : Number((v / factor).toPrecision(12)))) as Range;
     if (parsed.some((v) => v !== null && !Number.isFinite(v))) return fail("Type numbers, or leave a box empty for automatic");
     if (parsed[0] !== null && parsed[1] !== null && parsed[0] >= parsed[1]) return fail("'from' must be lower than 'to'");
     if (log && parsed.some((v) => v !== null && v <= 0)) return fail("A log scale needs numbers above 0");
@@ -28,7 +40,7 @@ export default function NumberRange({
   };
   const fail = (msg: string) => {
     setNote(msg);
-    setText([shown(value[0]), shown(value[1])]);
+    setText([shown(asShown[0]), shown(asShown[1])]);
   };
   const box = (i: 0 | 1, name: string) => (
     <input
@@ -37,7 +49,7 @@ export default function NumberRange({
       placeholder="auto"
       onChange={(e) => setText(i === 0 ? [e.target.value, text[1]] : [text[0], e.target.value])}
       onBlur={commit}
-      onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+      onKeyDown={(e) => e.key === "Enter" && applyOnEnter(e)}
     />
   );
   return (

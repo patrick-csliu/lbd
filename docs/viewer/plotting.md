@@ -1,69 +1,86 @@
-# Plotting
+# Figure
 
-In the **Figure** workspace, double-click a data file to plot it (from Explore: **Open in
-Figure**). The controls are on the left and the figure on the right.
-Every change redraws the figure straight away. The same settings are available in Python as the
-[plot spec](../styles/plot-settings.md) of [`lbd.plot.plot`][lbd.plot.plot].
+**Figure** makes a file's figure to export, in its style: double-click a data file in Figure's
+Files sidebar, or press **Open in Figure** in Explore. Every change redraws the figure at once.
+The same settings are available in Python as the [plot settings](../styles/plot-settings.md) of
+[`lbd.plot.plot`][lbd.plot.plot]: the controls and **View as JSON…** edit the same stored
+settings, matplotlib's own wherever matplotlib has one.
+
+The page has the file's line at the top (name, path, **Open in Explore**, **Show in folder**),
+then [the View line](#the-view-line), **View as JSON…**, the controls in folding sections on
+the left (**Data**, **Axes**, **Curves**, **Annotations**, **Style**) and the figure on the right. Only the controls
+scroll; in a narrow window the figure is on top and the controls scroll under it. **Data** and
+**Axes** start open; the others remember whether you opened them. While a figure is drawn,
+*Drawing…* shows on it; notes about the plot are under it.
+
+[File contents](#file-contents) (the file's description, values, axes and metadata) is a panel of
+its own beside or under the figure.
 
 ## The controls
 
 ![The plot controls of a file with values on two axes and a single number](img/plot-controls.png){ width="340" align=right }
 
-1. **Plot type:** **Curves** (lines), **Scatter** (markers) or **Heat map** (a colour map of a
-   value with two swept axes).
-2. **Values on this axis:** tick several to draw them together, e.g. data and fit.
-3. **On other axes:** values measured over another axis, e.g. a noise spectrum over frequency
-   next to a decay over delay. Click one to plot it instead, on its own axis.
-4. **Numbers:** the file's single numbers (values without axes) with their value, e.g.
-   `T1 = 21 µs`. They are listed, not plotted.
-5. **Horizontal axis:** which axis runs left to right.
-6. **Log x / Log y:** logarithmic axes.
-7. **Labels:** a title, and your own axis and colour bar labels.
-8. **Style:** the preset, the figure size and DPI, and changes for this file only.
+1. **Plot:** **Curves**, **Scatter**, **Heat map** and the other plot types.
+2. **Values:** tick several to draw them together, e.g. data and fit.
+3. **Numbers:** the file's single numbers with their value, e.g. `T = 21 µs`. They are listed,
+   not plotted.
+4. **Axes:** which axis runs left to right.
+5. **Log x / Log y:** logarithmic axes.
+6. **Axes** section: a title, your own labels, limits and ticks.
+7. **Curves** section: one curve's colour, line or markers.
+8. **Annotations** section: lines, bands, text and arrows on the figure (matplotlib calls).
+9. **Style** section: the preset, the common settings and changes for this file only.
+
+A folded section says what it holds.
 
 <div style="clear: both"></div>
 
-### Data
+## Data
 
 | Control | Meaning |
 |---|---|
-| **Plot type** | **Curves** draws lines. **Scatter** draws markers (see [below](#common-tasks)). **Heat map** draws a colour map of a value with at least two axes that have more than one point. **Matrix** draws cells with their numbers, **Bars** bars with labels, and **3D bars** a bar per cell; see [Plot types](explore.md#plot-types) for what each one is for. **Histogram** counts the values: see [below](#histogram). |
-| **Value**, **Columns**, **Rows** (Matrix) | Which value and which of its axes; complex values show **Re and Im** side by side, or the usual choices. **Numbers**, **Significant digits**, **Row sums** (each row's sum beside it) and **Colour range** (0 to 1, −1 to 1, Auto) set what the cells show. |
-| **Elevation**, **Azimuth** (3D bars) | The angle of the picture, in degrees; **Default angle** brings the style's back. A figure is a picture: there is no dragging here. |
+| **Plot** | **Curves** draws lines, **Scatter** markers, **Heat map** a colour map of a value with at least two axes of more than one point, **Matrix** cells with their numbers, **Bars** bars with labels, **3D bars** a bar per cell: see [Plot types](plot-types.md). A **Histogram** is Explore's only, since figures draw the stored numbers ([below](#computed-plots-are-explores)). |
+| **Values** | The values to draw (a heat map shows one); ticked values share the horizontal axis. A value measured over other axes, or of a third unit on curves or bars, replaces the plot when you click it. A value the plot type can't draw is greyed out; point at it for why and which types can show it. With a value as the horizontal axis, only values on its axes can join. |
+| **Numbers** | The file's single numbers with their value, as in Explore. A file of only single numbers shows the list instead of a figure, unless its saved view draws them as bars (`lbd.set_plot`): then the figure is drawn, and the numbers are listed beside it. |
+| **left / right** (curves of two units) | The vertical axis a value is drawn on. **(by unit)**: the first value's unit on the left, the other on the right, as Explore draws them. Choosing a side moves the value's unit there and the other unit to the other side; with one unit, two values of very different sizes can each have their own axis. Saved as `right`. |
+| **Axes: Horizontal** | Which axis runs left to right. For curves and scatter this can also be another value with the same axes: the two are plotted against each other, point by point ([A value as the horizontal axis](plot-types.md#a-value-as-the-horizontal-axis)). |
+| **Axes: Vertical** (heat maps), **⇅** | Which axis runs bottom to top; ⇅ swaps the two. A variable sweep's map: the view's `lbd.heatmap.cells` chooses `rows`, `nearest` or `smooth` ([Heat map](plot-types.md#heat-map)). |
+| **One curve per** | Curves of a 2-D value: one curve per point of this axis. A short axis gets a legend, a long one a colour bar. **(one curve)** draws one curve, with a slider for the other axis. |
+| **Curves shown** | With **One curve per**: which of its curves are drawn (a matrix's entries by name: I·I, I·Q …). Click one to show it alone, Ctrl-click or its box to add or remove one, Shift-click for a run; **All** and **None**. Kept with **Save view** (plot setting `select`). |
+| **Complex values** | Magnitude, magnitude in dB (20·log₁₀), phase in radians or degrees, real part, imaginary part. For scatter also **I/Q plane**: real against imaginary part, with equal scales. |
+| **Colour by** | Scatter: colour the points by an axis or by another value with the same axes. A short axis gets a colour per point and a legend; a longer one or a value gets a colour bar, with the style's fixed scales. |
+| **Log x / Log y / Log right** | Logarithmic axes; **Log right** when values are on the right-hand axis. |
+| **Value**, **Columns**, **Rows** (Matrix) | Which value and which of its axes; complex values show **Re and Im** side by side. **Numbers**, **Significant digits** and **Colour range** (**From the data**: 0 to 1 or −1 to 1 when the numbers have no unit and fit, otherwise Auto; or **0 to 1**, **−1 to 1**, **Auto**). **Row sums** is Explore's only. |
+| **Elevation**, **Azimuth** (3D bars) | The angle, in degrees: matplotlib's `view_init`, saved as `kwargs.view_init`; **Default angle** brings the style's back. A figure is a picture: there is no dragging here. |
 | **Values**, **Groups**, **Bars in a group** (Bars) | What the bars are. **Bars** chooses Grouped or Stacked, **Values on the bars** writes each number at its bar. |
-| **Values** (curves, scatter) | Tick several values to draw them together; they share the horizontal axis. **On other axes** lists values measured over another axis; click one to plot it instead. **Numbers** lists the file's single numbers with their value. A single number isn't plotted: there is nothing to draw. A file with only single numbers shows the list instead of a figure. |
-| **Value** (heat map, I/Q scatter) | The value to show. Heat maps list values with two swept axes; the I/Q plane lists complex values. |
-| **Complex data as** | For complex values: magnitude, magnitude in dB (20·log₁₀), phase in radians or degrees, real part, imaginary part. For scatter also **I/Q plane**: real part against imaginary part, with equal scales. |
-| **Horizontal axis** | Which axis runs left to right. For scatter this can also be another **value** with the same axes: the two values are then plotted against each other, point by point. |
-| **Vertical axis** | Heat maps: which axis runs bottom to top. |
-| **One curve per** | Curves of a 2-D value: one curve per point of this axis, e.g. one curve per power. A short axis gets a legend, a long one a colour bar. Choose **— (single curve)** to draw one curve and pick the other axis's point with a slider instead. |
-| **Colour by** | Scatter: colour the points by an axis (e.g. power) or by another value with the same axes. A short axis (e.g. the prepared state) gets one colour per point and a legend; a longer axis or a value gets a colour bar, with the style's fixed scales. |
-| **Log x / Log y** | Logarithmic axes. |
 
-**Show points** (curves, under **Display**) puts a small dot, matplotlib's `.` marker, on every
-stored point; its size is the style's marker size (`figure.axes.lines.marker_size_pt`), halved.
-Its [plot setting](../styles/plot-settings.md) is `points` in `options`.
+**Display** (curves; scatter has Grid and Equal axes):
+
+- **Grid** is the style's `axes.grid`, and **Show points** puts a small dot, matplotlib's `.`
+  marker, on every stored point: the style's `lines.marker`. Both are style settings of this
+  file, the same as **Grid** and **Markers** in the [Style](#style) section, so a tick here
+  changes them there too.
+- **Equal axes** is the view's `axes.aspect: "equal"` with `axes.adjustable: "datalim"`: one
+  stored unit as long both ways, on linear axes only. It starts off; a value it can't show (an
+  `aspect` of 2, set in JSON) is shown as *set in JSON* and kept until you tick it.
 
 ### Choosing a point on an axis that isn't drawn
 
 ![A slider with the box to type the axis value](img/slider.png){ width="340" align=right }
 
-When a value has more axes than the plot shows, for example a power sweep drawn as a single
-curve, you choose which point of the other axis to show:
+When a value has more axes than the plot shows, you choose which point of the other axis to show:
 
-1. **The slider** steps through the measured points (*point 1 of 13*).
-2. **The box** takes the axis value: type `-42` for Power in dBm and press Enter. It goes to the
-   nearest measured point (−40 dBm) and shows that point's exact value. A value beyond the axis
-   goes to its nearest end, with a note.
+1. *The slider* steps through the measured points (*point 1 of 13*). **‹** and **›** move one
+   point (greyed out at the ends); hold one to walk through the points, as fast as the figure is
+   drawn. A clicked slider takes ← → (one point), Page Up / Page Down and Home / End.
+2. *The box* takes the axis value, in the unit the plots show (GHz for a frequency stored in
+   Hz): type `-0.42` and press Enter. It goes to the nearest measured point and shows that
+   point's exact value; a value beyond the axis goes to its nearest end, with a note.
 
-On a scatter plot each axis not drawn has a choice: **All of …** ticked, all its points go in; unticked,
-it has a slider. A new scatter plot starts with a short axis with named positions as the colours, the
-longest axis All and the others sliders. A figure saved before this choice keeps drawing all its points.
-
-A **variable sweep** (an axis group) is drawn as a heat map with its real coordinates: see
-[Plot types](explore.md#plot-types). The `options` setting `cells` chooses `rows`, `nearest` or `smooth`.
-As curves it is drawn on its real axes too, one curve per outer step: see
-[A value as the horizontal axis](explore.md#a-value-as-the-horizontal-axis).
+On a scatter plot each axis not drawn is **All of …** (all its points go in) or a slider. A new
+scatter plot starts with a short axis with named positions as the colours, the longest axis All
+and the others sliders, as `lbd.plot` does. A figure saved before this choice keeps drawing all
+its points.
 
 <div style="clear: both"></div>
 
@@ -71,96 +88,265 @@ As curves it is drawn on its real axes too, one curve per outer step: see
 
 ![A fixed parameter: an axis with one point](img/fixed-parameter.png){ width="340" align=right }
 
-An axis with a single point was not swept: one power, one temperature. The viewer treats it as
+An axis with a single point was not swept: one voltage, one temperature. The viewer treats it as
 a fixed parameter:
 
-1. it is shown as e.g. *Power = −40 dBm (fixed)*, without a slider;
-2. it is never chosen as the horizontal axis, vertical axis or "one curve per" by itself, so a
-   1 × 401 value is drawn as curves, not as a heat map one row high.
-
-You can still pick it explicitly.
+1. it is shown as e.g. *Voltage = −0.5 V (fixed)*, without a slider;
+2. it is never chosen as an axis or "one curve per" by itself, so a 1 × 401 value is drawn as
+   curves, not as a heat map one row high. You can still pick it explicitly.
 
 <div style="clear: both"></div>
 
-### Labels
+## Axes
 
-Open **Labels** to set a title, or to replace the axis and colour bar labels. Units are added
-automatically. Changes apply when you leave the field or press Enter. Math is allowed between
-dollar signs, e.g. `$|S_{21}|$`.
+A title (`axes.title`), and your own axis, right-hand axis and colour bar labels (`axes.xlabel`,
+`axes.ylabel`, `right_axes.ylabel`, `kwargs.colorbar.label`). Math is allowed between dollar
+signs, e.g. `$|S_{21}|$`.
 
-### Style
+- *A label left empty is automatic*: the value's label with its unit as drawn; the field shows
+  it in grey (*automatic, with GHz*). *Typed text is the whole label*: units aren't added, and a
+  note under it says which unit the axis shows now (the prefix can change with the data or the
+  style).
+- **Limits** set the range shown on each axis (x, y, the right-hand axis, the colour scale):
+  `axes.xlim`, `axes.ylim`, `right_axes.ylim`, `mappable.clim`.
+- **Ticks** put ticks at the values you list (`-20, -10, 0`), with your own texts if you like:
+  `axes.xticks` with `axes.xticklabels` (whole: no unit added). As in matplotlib, typed ticks may
+  widen the range when no limits are set. How ticks are written and how many there are otherwise
+  is the style's.
+- Both are typed in the units the axis shows (GHz, mV) and saved as the file's numbers (Hz, V),
+  so a saved range stays right when the prefix changes. An empty field is automatic.
+- Beside each row: where its range comes from: **automatic**, a **fixed scale** of the style (its
+  range in grey), or **this plot**.
+
+Changes apply when you leave the field or press Enter.
+
+### Log axes: Log x and Log y
+
+**Log x** and **Log y** (in the **Data** section) make the horizontal or vertical axis
+logarithmic (`axes.xscale`, `axes.yscale`); **Log right** the right-hand axis
+(`right_axes.yscale`). Values of 0 or below can't be shown on a log axis: a note under the figure
+says so. A log axis over less than a decade gets a few plain ticks
+([the ticks LBD chooses](../styles/scales-and-units.md#the-ticks-lbd-chooses)).
+
+## Curves
+
+A row per curve drawn: its **colour** (click the swatch; matplotlib's colours: `C1`, `tab:red`,
+`#D55E00`), its **legend name**, its **line** and its **marker**. An empty field takes the
+style's: a curve on the colour cycle never gets a colour you gave another curve. Only what you
+set is saved (the plot setting [`lines`](../styles/plot-settings.md#lines-each-curves-look):
+matplotlib's Line2D properties); the section's title counts the curves and how many you changed.
+With many curves, the first 40 have a row; the others: `lines` in **View as JSON…**.
+
+A curve's settings belong to that curve: when it is no longer drawn (you untick its value, or
+choose another plot type or **One curve per** axis), they go with it, and **Undo** brings them
+back. **Legend: place and show → Style** opens the [Legend](#legend) row.
+
+## Annotations
+
+Lines, bands, text, arrows and shapes on the plot: matplotlib calls, the view's
+[`calls`](../styles/plot-settings.md#calls). The list says what each is, in the units shown;
+**✎** changes its positions and common arguments (text, colour, legend name) in a small form,
+and every other argument of the call stays as it is; **×** removes it.
+
+*Add, then click on the figure:*
+
+| Button | The call | Clicks |
+|---|---|---|
+| **│ line** | `axvline` | where the vertical line goes |
+| **─ line** | `axhline` | where the horizontal line goes |
+| **▭ band** | `axvspan` | its left and right edges |
+| **▬ band** | `axhspan` | its bottom and top edges |
+| **T text** | `annotate` | where the text goes |
+| **→ arrow** | `annotate` with an arrow | the point, then where its text goes |
+| **(a) letter** | `annotate` in parts of the plot | none: a panel letter, top left |
+
+Esc cancels. A call's positions are saved as the file's numbers (Hz, V), so it stays on its data
+when the prefix changes; its look is written into the call's `kwargs` (a dotted line or a light
+band in the style's frame colour as it is when you add it). On a plot type that doesn't take
+clicks (3D bars), the buttons are greyed out: add calls with **Edit as JSON…**.
+
+**Edit as JSON…** opens them all in a [JSON window](#json-windows): any matplotlib call too, e.g.
+`[{"method": "axvline", "args": [7e9], "kwargs": {"linestyle": ":"}}]`, with its numbers in the
+file's numbers.
+
+## Style
 
 | Control | Meaning |
 |---|---|
-| **Preset** | The style preset for this figure. It starts at the file's own preset if it names one, otherwise the default preset. Edit presets on the [Styles page](styles-page.md). |
-| **Width mm / Height mm** | Change the figure size for this file only. Leave empty to use the preset's size. |
-| **DPI (PNG/JPG)** | The resolution of PNG and JPG exports for this file (50–2400). Leave empty to use the preset's (Styles page, "PNG / raster resolution"). PDF and SVG are vector files, and the preview doesn't change. |
-| **Style changes for this file (JSON)** | Any other [style setting](../styles/settings.md) for this file only, applied on top of the preset. Example: `{"figure": {"font": {"size_pt": 9}}, "quantities": {"S21.db": {"vmin": -20, "vmax": 0}}}`. Press **Apply**. |
-| **Annotations (JSON list)** | Lines, text, arrows and shapes drawn on the plot, as matplotlib calls, e.g. `[{"method": "axvline", "args": [7.0], "kwargs": {"ls": ":"}}]`. Press **Apply**. See [Annotations](../styles/plot-settings.md#annotations). |
+| **Preset or the file's style** | What the figure's look starts from: the style saved in the file (or the preset it names, or the default), or a preset you pick. Edit presets on [Styles](styles-page.md). |
+| **Width (mm)**, **Height (mm)**, **Font**, **Font size (pt)**, **Title size**, **Axis label size**, **Line width (pt)**, **Markers**, **Marker size (pt)**, **Point size (pt)**, **Frame width (pt)**, **Ticks**, **Grid**, **Colour map**, **Colours**, **DPI (PNG/JPG)** | The settings most figures change, for this file only, in LBD's words and units over matplotlib's settings (the Width field writes `figure.figsize` in inches; **Point size** is the diameter of scatter's `s`, an area): the same fields as the Styles page's **Common** group; only those of the plot type are shown. Each says where its value comes from: **this file**, the **preset**, the style **saved in file**, or **matplotlib**; an empty field takes the value in grey. A number applies when you leave the field or press Enter (Esc puts it back); one outside its range is marked red and isn't used. A stored value a field can't show is shown as *set in JSON* and kept until you change the field. DPI is the resolution of PNG and JPG exports. |
+| **Legend**: **Show**, **Where**, **Frame**, **Text size**, **Position** | See [Legend](#legend). |
+| **All style settings…** | Every [style setting](../styles/settings.md), in a window over the page: **Common** first, then every [matplotlib setting](../styles/rcparams.md) by group, the arguments of LBD's calls (`kwargs`), LBD's own choices and the fixed scales. Each has its help (matplotlib's words, or LBD's where matplotlib has none) and where its value comes from (**matplotlib**, **built-in**, the **preset**, the style **saved in file**, or **this file**); a setting a style can't set shows *not allowed* or *set by LBD*, with why. **Search** keeps the matching settings; **Only changed** lists this file's; **this file ↺** takes the value below again. |
+| **Style changes as JSON…** | This file's own [style settings](../styles/settings.md), on top of the preset, in a [JSON window](#json-windows); delete a key to remove it. Example: `{"rcparams": {"font.size": 9}, "quantities": {"signal.db": {"vmin": -20, "vmax": 0}}}`. |
 
-These changes are not saved until you use **Save this view to the file**
-([Saving views](saving-and-exporting.md)).
+### Legend
+
+- **Show:** *automatic* (a legend with 2 entries up to Max entries, 6 unless All style settings
+  says otherwise), *on* (whenever there is an entry) or *off*. Its entries are the curves (and the
+  points of a short colour axis) and each annotation with a label.
+- **Where:** matplotlib's places inside the plot (`legend.loc`), or *outside right* / *outside
+  top*, beside everything (a right-hand axis, a colour bar, the title): matplotlib's figure
+  legend, `kwargs.legend.loc`. The plot gets smaller, the figure keeps its size.
+- **Frame** and **Text size**: `legend.frameon` and `legend.fontsize`.
+- **Position:** *drag the legend on the figure* (the pointer shows ✥ over it) to put it where you
+  drop it: the point is matplotlib's `kwargs.legend.bbox_to_anchor` (parts of the plot area), with
+  `legend.borderaxespad: 0`, and Position shows it. **Clear** removes both, and the legend goes
+  back where Where puts it; Undo works too.
+
+## The View line
+
+Above the controls, the View line says what is shown: **View: saved in the file**, **automatic**
+(the *automatic view*: nothing is saved in the file, so LBD chooses the plot; also when the
+file's saved view was made by an older LBD, which isn't read) or **from Explore, panel 2**, with
+*changed* or *not saved*. **Look:** names what
+draws it: the preset (`'thesis'`), or the style saved in the file (`'thesis' (saved in the
+file)`). **↶ / ↷** undo and redo; **Save view**, **Back to saved view** and **Remove saved view**
+are described in [Saving views and exporting](saving-and-exporting.md#saving-a-view-into-the-file).
+
+**⚠ 'thesis' saved in this file differs from 'thesis' on this computer:** the file carries the
+style it was saved with, and the preset of that name here has other settings (a description alone
+doesn't count). Click it to see each difference and choose which one draws: **saved in the file**
+or **on this computer** (an unsaved change; Save view keeps it).
+
+A figure that came from Explore with **Open in Figure** shows what was taken; the question that
+button asks is in [Explore and Figure](explore.md#explore-and-figure).
+
+### View as JSON…
+
+**View as JSON…** (above the sections) opens the whole view in a [JSON window](#json-windows):
+`"lbd_view": 2`, LBD's data choices and matplotlib's settings, every number in the file's numbers
+([Plot settings](../styles/plot-settings.md)). It is the same view the controls edit: an edit in
+either changes both, and **Apply** checks the whole view by drawing it. Use it for what no control
+offers, such as another Axes property (`"axes": {"facecolor": "0.95"}`) or every curve's look.
+
+Changes are kept only with **Save view**. Reloading or closing the browser tab with unsaved
+changes asks first (the browser's own question); a reloaded page shows the same workspace, not its
+open tabs. Closing such a Figure tab (its ×, **Close**, **Close others**, **Close all**) asks too:
+**Close without saving** or **Cancel**.
+
+## File contents
+
+**File contents** shows the file's details: its description, creation time, writing program (and the one that recovered it, if any),
+size and format (*file format 1.2, read by LBD 2.0.0 (it reads formats up to 3.0)*: see
+[Versions and compatibility](../getting-started/concepts.md#versions-and-compatibility)); its id;
+a **Values** table (name, label, unit, axes, shape, type), an **Axes** table (name, label, unit,
+points, first and last value) and **Metadata** as a tree (large arrays summarized). A saved view
+or style made by an older LBD gets a line saying it isn't read.
+
+![The File contents panel beside the figure](img/file-contents.png)
+
+1. **File contents** as a sidebar: drag its left edge to widen it.
+2. **›** closes it.
+
+- With room beside the figure, the round **‹** on the window's right edge opens it as a sidebar.
+- With less room, the **▴ File contents** bar at the bottom opens it under the figure (drag its
+  top edge).
+- Esc closes it while the focus is in it. The figure is drawn to fit what is left; whether it is
+  open, and its size, are remembered in this browser.
 
 ## Common tasks
 
 | To show | Do this |
 |---|---|
 | Data and its fit together | Curves; tick both values under **Values**. |
-| One curve per power | Curves; **One curve per** → Power. |
-| A single power from a sweep | Curves; **One curve per** → — (single curve); then the slider or type the power. |
+| One curve per voltage | Curves; **One curve per** → Voltage. |
+| A single voltage from a sweep | Curves; **One curve per** → *(one curve)*; then the slider or type the voltage. |
 | A 2-D sweep as a map | Heat map; choose the horizontal and vertical axes. |
-| Another value from the same file | Click it under **On other axes**. |
-| A decay over many decades of time | **Log x**. A noise spectrum: **Log x** and **Log y**. |
-| Measured points against frequency | Scatter; Values = `T1`, Horizontal axis = `freq`. |
-| Quadrature against in-phase | Scatter; Values = `Q`, Horizontal axis = `I`. |
-| Readout I/Q blobs per prepared state | Scatter; Value = `IQ`, Complex data as = I/Q plane, Colour by = `prep`. |
-| Magnitude in dB | **Complex data as** → Magnitude (dB). |
+| Another value from the same file | Click it in **Values**: a value measured over other axes replaces the plot. |
+| A decay over many decades of time | **Log x**. A spectrum over decades: **Log x** and **Log y**. |
+| Fitted numbers against a setting | Scatter; Values = the fitted value, Horizontal axis = the setting. |
+| One quadrature against the other | Scatter; Values = `Q`, Horizontal axis = `I`. |
+| Complex points per group | Scatter; Value = the complex value, Complex values = I/Q plane, Colour by = the group's axis. |
+| Magnitude in dB | **Complex values** → Magnitude (dB). |
 
 ## Scatter
 
-Scatter has the same **Colour by** and **All of …** as Explore, plus **Grid** and **Equal axes** (under
-Display, as for curves; Equal axes starts off). In Figure, **Colour by** can also
-be another value with the same axes. **Histograms beside the plot** adds a histogram of the points in the
-figure's limits above and to the right of the plot, on its axes; a legend then goes under the figure. Their
-size and opacity are in the style (`figure.axes.scatter`, `sides_size_mm`, `sides_alpha`).
+Scatter has the same **Colour by** and **All of …** as Explore; in Figure, **Colour by** can also
+be another value with the same axes. A figure always draws every marker (above 5000 they are
+stored as a picture inside SVG and PDF files); the points per pixel and the side histograms are
+Explore's.
 
-A figure is exact: it always draws its markers, however many (above 5000 they are stored as a picture inside
-SVG and PDF files). The points per pixel are only Explore's way of showing very many.
+## Computed plots are Explore's
 
-## Histogram
-
-**Histogram** counts how many numbers fall in each bin. It has the controls it has in Explore: **Colour by**
-(an outline per step of one axis, or None), **All of …** for each other axis (unticked: a slider), **Bins**
-(empty: Auto), **Draw** (Bars or Outline), **Vertical axis** (Count, Fraction or Density) and **Log y**. Values
-of the same unit can be ticked together, as outlines. Complex values are counted after **Complex data as**.
-
-A large file is read part by part while the figure is drawn. The bars' opacity and the outlines' width are
-in the style (`figure.axes.histogram`). A saved view keeps all of this; a viewer older than this version
-says it can't draw the saved view and uses its own default plot.
+A figure draws the stored numbers. What computes new numbers from them is in Explore only: a
+**Histogram**, a bar's statistic over **All** (**Bar shows**) and its **Error bars**, a matrix's
+**Row sums**, the histograms beside a scatter plot. A file whose saved view uses one is drawn
+without it, with a message (the file keeps it, so Explore still shows it), and **Open in Figure**
+from a histogram opens the file's figure and says why. To put a statistic in a figure, compute it
+in Python and draw it with `lbd.plot`'s style: see
+[Statistics and other computed plots](../examples/statistics_computed.md).
 
 ## What happens when you change the plot type
 
-A file's saved view was made for one plot type. When you choose another type, the values,
-complex mode, log scales and title carry over. The axes, series, colours, slider positions,
-axis labels and annotations belong to the saved plot, so they start from the new type's
-defaults. Likewise, when you choose other values, a saved setting that doesn't fit them is left
-out. Neither gives a note: the saved view isn't wrong.
+A file's saved view was made for one plot: its plot type and its horizontal axis. Only *another
+plot type* or *another horizontal axis* is another plot:
+
+- The values, complex mode, log scales, title, the other looks of `axes` and each type's own
+  choices carry over.
+- The saved axis, colour bar and right labels, calls (annotations), limits, ticks, Equal axes and
+  curve looks were made for the saved plot: they are left out, and a note names them ("The saved
+  vertical label, annotations are for another plot: not shown"). With another plot type the saved
+  axes, series, colours and slider positions are left out too.
+- Choose the saved type or axis again and everything comes back (the View line says *saved in the
+  file*, not *changed*).
+
+*Other values are the same plot:* ticking or unticking a value keeps the saved title, labels and
+annotations; the same values in another order are the saved values. *Another complex mode* leaves
+out the saved vertical, right and colour limits and ticks, with a note; back in the saved mode
+they are used again.
+
+**Save view** on another plot asks first and names what the file loses ("The saved vertical
+label, annotations will be removed from the file"). `lbd.plot.plot` follows the same rule, so a
+script and the viewer draw the same figure.
+
+A file can hold a saved view or style an older LBD made, which this LBD doesn't read (File
+contents says so). **Save view** replaces it, so it asks first, naming what the older LBD saved,
+and says afterwards what it replaced.
 
 ## Notes and errors under the figure
 
-A **yellow note** means the figure was drawn but something was adjusted or ignored. For
-example, the file names a style preset that doesn't exist on this computer, its saved view
-refers to a value that was removed, or a log scale hides values ≤ 0.
-
-Settings that can't work at all (an index out of range, an unknown axis) show a **red error**
-instead.
+- A *yellow note:* the figure was drawn but something was adjusted or ignored (the file names a
+  preset that isn't on this computer, its saved view names a value that was removed, a log scale
+  hides values ≤ 0). A title wider than the figure is cut off at both ends, on screen and in every
+  export: the note says so.
+- A *red error:* settings that can't work at all (an index out of range, an unknown axis).
+- **This change can't be drawn**, with **Undo it**: the change you just made can't be drawn. The
+  figure and the controls stay as the last figure that could be, and your next change starts from
+  there.
 
 ## Zoom
 
 | Option | Meaning |
 |---|---|
-| **Fit** | Fits the figure into the window. |
-| **100 % (print size)** | Shows the figure at its real printed size on a standard 96 dpi screen. |
-| **150 % / 200 %** | Enlarges it. |
+| **Fit** | The whole figure, in the room beside the controls (and File contents, when open). |
+| **100% (print size)** | The figure at its real printed size, on a screen calibrated once ([Settings → Display](settings.md#display)), at any browser zoom. On a screen not calibrated it says **100% (approximate)**: about 96 pixels per inch, also at any browser zoom ([Not calibrated](settings.md#print-size-calibrate-the-screen)). |
+| 150 % / 200 % | Enlarges it. |
 
 The figure's real size in mm is shown next to the zoom box.
+
+### See the figure at its printed size
+
+1. Calibrate this screen once: **⚙ Settings** → **Display** → hold a card against the bar and
+   **Save for this screen** ([the steps](settings.md#print-size-calibrate-the-screen)).
+2. Choose **100% (print size)** in the zoom box. The figure is then as large as it will be on
+   paper, at any browser zoom.
+
+## JSON windows
+
+Settings written as JSON open in a window over the page, so the figure stays in view: drag it by
+its title, size it by its edges; it opens where you last left it. Without a mouse: Tab to its
+title, then the arrow keys move it and Shift+arrows size it.
+
+- **Apply** (Ctrl+Enter) checks the text: first that it is JSON (no comments, no comma before a
+  closing bracket, no key given twice), then the settings. Each problem is marked at its line, and
+  nothing is applied until all are fixed. Nothing is checked while you type.
+- **Format** (Shift+Alt+F, and every Apply) writes the JSON readably: two spaces, one key per
+  line, a list of plain numbers or texts on one line when it fits, keys in your order. Numbers are
+  written as JSON writes them (`1e9` becomes `1000000000`). Long lines scroll sideways.
+- **Ctrl+Space** suggests what can go where the cursor is: the style's settings, matplotlib's
+  settings in `rcparams`, and in calls the targets (`on`) and each one's methods.
+- Esc or **✕** closes the window; with text you haven't applied, it asks first (a second Esc
+  closes without applying). Esc closes the suggestions or the search (Ctrl+F) first; in a field of
+  All style settings it puts the value back.
+
+Next: [Saving views and exporting](saving-and-exporting.md).

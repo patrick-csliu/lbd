@@ -73,6 +73,20 @@ def test_another_computers_heartbeat_elsewhere_then_silent_then_back(data_dir):
     assert watch.status(str(s))["state"] == "elsewhere"
 
 
+def test_a_heartbeat_with_an_old_file_time_is_judged_by_when_it_was_seen(data_dir):
+    """F-115 (e): the other computer's clock is 10 min behind and the sync tool keeps file times:
+    the heartbeat arrives with a time 10 min old. On first look it is measuring there (seen now,
+    by this computer), not "No sign since …"; silent only after 10 min without a change seen."""
+    s = stopped(data_dir)
+    clock, wall = Clock(), Clock(1_700_000_000.0)
+    watch = LiveWatch(clock=clock, wall=wall, computer="LAPTOP")
+    touch(heartbeat(s), wall.t - 600)
+    st = watch.status(str(s))
+    assert (st["state"], st["computer"]) == ("elsewhere", "OTHER-PC") and st["since"] == pytest.approx(wall.t)
+    clock.t += 601
+    assert watch.status(str(s))["state"] == "silent"
+
+
 def test_slow_steps_wait_longer_before_silent(data_dir):
     s = stopped(data_dir)
     clock, wall = Clock(), Clock(1_700_000_000.0)
@@ -83,6 +97,18 @@ def test_slow_steps_wait_longer_before_silent(data_dir):
     assert watch.status(str(s))["state"] == "elsewhere"     # 3 × 400 + 60 s: still waiting
     clock.t += 100
     assert watch.status(str(s))["state"] == "silent"
+
+
+def test_a_stopped_measurement_counts_the_points_written_never_100_percent(data_dir):
+    """F-1222: "Stopped before finishing 100 % 400 of 400 points" (a script that rewrites its rows)
+    contradicts itself. A stopped measurement says how many points it wrote, nothing more."""
+    s = stopped(data_dir)
+    heartbeat(s, computer=live.this_computer(), points=400, total=400)
+    st = LiveWatch().status(str(s))
+    assert st["state"] == "stopped"
+    shown = {p["kind"]: p["text"] for p in st["progress"]}
+    assert "percent" not in shown and "time" not in shown
+    assert shown["points"] == "400 points written"
 
 
 def test_this_computers_heartbeat_without_its_writer_is_stopped(data_dir):
@@ -187,6 +213,26 @@ def test_the_finished_file_takes_over(client, data_dir):
     assert again["finished"] == {p: finished}                            # said again; followed once
 
 
+@pytest.mark.parametrize("seen_gone", [True, False])
+def test_a_measurement_made_again_under_the_same_name_finishes_too(client, data_dir, seen_gone):
+    """F-610: the first measurement finished (and its file was then deleted); a second one under
+    the same name is followed to its own finished file, not looked for by the first one's id.
+    `seen_gone` False: no page asked between the two measurements."""
+    p = str(data_dir / "live.lbd.writing")
+    finished = str(data_dir / "live.lbd")
+    for run in range(2):
+        w = measuring(data_dir)
+        client.get("/api/live", params={"path": p})                     # seen while measured (its id)
+        client.put("/api/explore/remembered", json={"path": p, "state": {"panels": [{"spec": {}}], "active": 0}})
+        w.close(stopped=True)
+        if seen_gone or run == 1:
+            out = client.post("/api/changes", json={"files": [p], "dirs": []}).json()
+            assert out["finished"] == {p: finished}, run
+            assert client.app.state.lbd.catalog.view(finished) is not None    # the view followed, each time
+            client.app.state.lbd.catalog.forget(finished)
+        os.remove(finished)                                              # moved away or deleted
+
+
 def test_recover_another_computers_file_makes_a_copy(client, data_dir):
     s = stopped(data_dir)
     beat = heartbeat(s)                                  # it says: measured on another computer
@@ -198,6 +244,19 @@ def test_recover_another_computers_file_makes_a_copy(client, data_dir):
     heartbeat(s, computer=live.this_computer())         # this computer's: recovered in place
     r = client.post("/api/file/recover", json={"path": str(s)})
     assert r.json()["copy"] is False and not s.exists()
+
+
+def test_a_recovered_file_is_said_as_finished_and_its_view_follows(client, data_dir):
+    """F-1207: after Recover the open tab's Explore state was dropped (its zoom and operation): a
+    file Recover made is said as a finished one, so the tab takes its view as it was."""
+    s = stopped(data_dir)
+    heartbeat(s, computer=live.this_computer())
+    client.put("/api/explore/remembered", json={"path": str(s), "state": {"panels": [{"spec": {}}], "active": 0}})
+    r = client.post("/api/file/recover", json={"path": str(s)})
+    new = r.json()["path"]
+    out = client.post("/api/changes", json={"files": [str(s)], "dirs": []}).json()
+    assert out["finished"] == {str(s): new}
+    assert client.app.state.lbd.catalog.view(new) is not None
 
 
 def test_settings_for_the_status(client):
@@ -232,13 +291,16 @@ def test_a_cursor_on_a_cell_not_measured_yet(client, data_dir):
 
 # Every endpoint about files that changes something, sorted by what it does with a file being
 # measured. REFUSED ones are checked in test_writing_view.test_actions_refused.
-REFUSED = {"/api/file/plot", "/api/file/rename", "/api/file/trash", "/api/library/duplicate",
+REFUSED = {"/api/file/plot", "/api/file/rename", "/api/file/trash", "/api/file/repair", "/api/library/duplicate",
            "/api/library/give-ids", "/api/library/resolve"}
 ELSEWHERE = {   # write only beside the file (the labels file), into LBD's database, or a new file
     "/api/library/labels", "/api/library/labels/create", "/api/library/labels/rename", "/api/library/labels/remove",
     "/api/library/missing", "/api/library/preview/want", "/api/library/preview/choose", "/api/library/preview/update",
     "/api/library/preview/clear", "/api/file/recover", "/api/file-csv",
     "/api/library/check",   # only reads the folders, into the index
+    "/api/library/text",    # changes nothing: turns stored filters into a search text
+    "/api/library/left-behind/trash",   # only temporary files beside the data (never a .lbd or .lbd.writing)
+    "/api/file/recover-rescue",         # only a rescue file (400 for any other), into a new .lbd file
 }
 
 

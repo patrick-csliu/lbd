@@ -33,7 +33,7 @@ class GridBlock:
     """One picture of the cells: the whole value, or its real or imaginary part."""
 
     title: str                  # "", "Re" or "Im"
-    z: np.ndarray               # (rows, columns), plot units
+    z: np.ndarray               # (rows, columns), as drawn: the file's numbers (plan 28a, D1)
     raw: np.ndarray             # the same, stored units (for numbers, row sums, tables)
 
 
@@ -50,7 +50,10 @@ class Grid:
     label: str
     unit: str                   # with the prefix, e.g. "S", "mV"
     raw_unit: str               # without it
-    zf: float                   # plot units per stored unit, shared by the blocks
+    zf: float                   # drawn numbers per stored number, shared by the blocks: 1 (D1)
+    row_unit: str = ""          # the unit the rows' and columns' texts are in, with its prefix
+    col_unit: str = ""
+    prefix: float = 1.0         # numbers shown per drawn number: the colours' unit prefix (D1)
 
 
 def fits(d, name: str) -> Optional[str]:
@@ -65,12 +68,31 @@ def fits(d, name: str) -> Optional[str]:
     return None
 
 
-def position_labels(axis) -> List[str]:
-    """The axis's `elements`, otherwise its numbers as short text."""
+def places(d, name: str, style: Style) -> Tuple[List[str], str]:
+    """An axis's places as tick texts, and the unit they are written in: its `elements` (no unit),
+    otherwise its numbers with the unit prefix an axis of them shows (plan 28a, D1): a Hz axis in
+    GHz, a quantity's fixed `prefix` followed, never "4.5e+09"."""
+    axis = d.axes[name]
     elements = getattr(axis, "elements", None)
     if elements is not None:
-        return [mathsafe(e) for e in elements]
-    return [f"{v:.4g}".replace("-", "−") for v in np.asarray(axis.data, dtype=float)]
+        return [mathsafe(e) for e in elements], ""
+    numbers = np.asarray(axis.data, dtype=float)
+    q = r._axis_quantity(style, d, name)
+    factor, unit = r._unit_scale(numbers, axis.unit, q, style.lbd.labels.auto_prefix)
+    return [t.replace("-", "−") for t in distinct_texts(numbers * factor)], unit
+
+
+def distinct_texts(numbers) -> List[str]:
+    """`numbers` as short texts that still tell different numbers apart: 4 significant figures
+    (as before), more where two different neighbours would otherwise read the same (6.9905 and
+    6.9910 GHz are "6.9905" and "6.991", not "6.991" twice). Equal numbers keep equal texts."""
+    numbers = np.asarray(numbers, dtype=float)
+    distinct = len(set(numbers.tolist()))
+    for figures in range(4, 18):
+        texts = [f"{v:.{figures}g}" for v in numbers]
+        if len(set(texts)) == distinct:
+            break
+    return texts
 
 
 def read_grid(d, spec, style: Style) -> Grid:
@@ -90,12 +112,13 @@ def read_grid(d, spec, style: Style) -> Grid:
         shown, label, unit = r.apply_complex(z, v.label, v.unit, "abs" if mode == "re_im" else mode, axis=1)
         raws = [("", shown)]
     q = r.find_quantity(style, name, v.label, mode if np.iscomplexobj(z) else None)
-    auto = style.axis_style("y").label.auto_prefix and q.vmin is None and q.vmax is None
+    auto = style.lbd.labels.auto_prefix and q.vmin is None and q.vmax is None
     zf, shown_unit = r._unit_scale(np.concatenate([np.ravel(a) for _, a in raws]), unit, q, auto)
-    return Grid(value=name, row_axis=spec["y"], col_axis=spec["x"],
-                row_labels=position_labels(d.axes[spec["y"]]), col_labels=position_labels(d.axes[spec["x"]]),
-                blocks=[GridBlock(title, a * zf, a) for title, a in raws], label=label, unit=shown_unit,
-                raw_unit=unit, zf=zf)
+    rows, row_unit = places(d, spec["y"], style)
+    columns, col_unit = places(d, spec["x"], style)
+    return Grid(value=name, row_axis=spec["y"], col_axis=spec["x"], row_labels=rows, col_labels=columns,
+                blocks=[GridBlock(title, a, a) for title, a in raws], label=label, unit=shown_unit,
+                raw_unit=unit, zf=1.0, row_unit=row_unit, col_unit=col_unit, prefix=zf)
 
 
 def _whole_digits(v: Any) -> bool:
@@ -111,17 +134,25 @@ OPTIONS = {
 
 
 def checked_options(d, out: Dict[str, Any], spec: Dict[str, Any], rules: Dict[str, Tuple[Any, str]]) -> None:
-    """Check a plot type's own choices in `out["options"]`. Another type's are left alone: a panel
-    keeps them for when it goes back. A wrong one raises, or from a saved view is dropped with a warning."""
-    options = out.get("options")
-    if not options:
-        return
-    for key, (good, text) in rules.items():
-        if key in options and not good(options[key]):
-            if "options" in spec:
-                raise r.RenderError(f"options: {text}, not {options[key]!r}")
-            _warn(f"{r._where(d)}saved view: options: {text}; using the default instead", r.RenderWarning)
-            del options[key]
+    """Check the plot type's own choices (the view's `lbd.<kind>`, in `out`) by `rules`
+    ({choice: (check, text)}). Another type's are left alone: a panel keeps them for when it goes
+    back. A wrong or unknown one raises when given, or from a saved view is dropped with a warning."""
+    kind = out["kind"]
+    own = r.own_choices(out, kind)
+    given = r.own_choices(spec, kind)
+    for key in list(own):
+        if key not in rules:
+            title = r.kinds.KINDS[kind].title
+            text = (f"lbd.{kind}: {key!r} is not a choice of {title} "
+                    f"({'its choices: ' + ', '.join(rules) if rules else 'it has no choices of its own'})")
+        elif not rules[key][0](own[key]):
+            text = f"lbd.{kind}: {rules[key][1]}, not {own[key]!r}"
+        else:
+            continue
+        if key in given:
+            raise r.RenderError(text)
+        _warn(f"{r._where(d)}saved view: {text}; left out", r.RenderWarning)
+        del own[key]
 
 
 def starting_axes(d, value) -> Tuple[str, str]:
@@ -166,10 +197,13 @@ class CellNumbers(Artist):
 
     Whether they fit is known only at drawing, after the layout, and changes with zooming."""
 
-    def __init__(self, ax, texts: List[Text], chars: int, size_pt: float, cell: Tuple[float, float] = (1.0, 1.0)):
-        """`chars`: the longest text; `cell`: the room for it, in data units (height 0: no limit)."""
+    def __init__(self, ax, texts: List[Text], chars: int, size_pt: float, cell: Tuple[float, float] = (1.0, 1.0),
+                 room: str = "cells"):
+        """`chars`: the longest text; `cell`: the room for it, in data units (height 0: no limit);
+        `room`: what that room is, for the note when they don't fit ("cells", "bars")."""
         super().__init__()
-        self.texts, self.chars, self.size_pt, self.cell = texts, chars, size_pt, cell
+        self.texts, self.chars, self.size_pt, self.cell, self.room = texts, chars, size_pt, cell, room
+        self.say = False                                # a note when they don't fit: figures (build_figure)
         self.set_in_layout(False)
         self.set_zorder(3)
         ax.add_artist(self)
@@ -187,7 +221,15 @@ class CellNumbers(Artist):
         return wide and (not self.cell[1] or box.height / abs(yb - ya) * self.cell[1] >= 1.2 * size)
 
     def draw(self, renderer) -> None:
-        if not self.get_visible() or not self.fit():
+        if not self.get_visible():
+            return
+        if not self.fit():
+            # asked for and not drawn: said once in a figure (F-1421); Explore's panels change size
+            # with the window, and zooming in brings them back, so there it stays quiet
+            if self.say and not getattr(self, "_said", False):
+                self._said = True
+                _warn(f"The numbers don't fit the {self.room}, so they aren't shown: make the figure wider, "
+                      "or show fewer digits", r.RenderWarning)
             return
         (xa, xb), (ya, yb) = sorted(self.axes.get_xlim()), sorted(self.axes.get_ylim())
         for t in self.texts:
@@ -224,6 +266,8 @@ class MatrixModel:
     yf: float = 1.0
     lines: Tuple = ()
     artists: Dict[str, Any] = field(default_factory=dict)    # what `draw` made
+    # x and y are the cells' positions (no unit), for the Figure page (shown_axes; F-2200)
+    units: Dict[str, str] = field(default_factory=lambda: {"x": "", "y": ""})
 
 
 def starting_range(raw: np.ndarray, unit: str) -> str:
@@ -237,23 +281,22 @@ def starting_range(raw: np.ndarray, unit: str) -> str:
 
 def colours(grid: Grid, q, chosen: Optional[str], style: Style) -> Tuple[mcolors.Normalize, str, str]:
     """(norm, colour map, range in use). A range set in the style for this quantity wins, as on a map."""
-    a = style.figure.axes
     raw = np.concatenate([np.ravel(b.raw) for b in grid.blocks]).astype(float)
     fixed = q.vmin is not None or q.vmax is not None
     use = "auto" if fixed else chosen or starting_range(raw, grid.unit)
     if use == "signed":
-        return mcolors.Normalize(-grid.zf, grid.zf), q.cmap or a.matrix.cmap_signed, use
+        return mcolors.Normalize(-grid.zf, grid.zf), q.cmap or style.lbd.matrix.cmap_signed, use
     if use == "unit":
-        return mcolors.Normalize(0, grid.zf), q.cmap or a.image.cmap, use
+        return mcolors.Normalize(0, grid.zf), q.cmap or style.rc("image.cmap"), use
     norm = r._norm(q, grid.zf)
     norm.autoscale_None(np.ma.masked_invalid(raw * grid.zf))
-    return norm, q.cmap or a.image.cmap, use
+    return norm, q.cmap or style.rc("image.cmap"), use
 
 
 def prepare(d, spec, style: Style, **kw) -> MatrixModel:
     d = r.flat(d)
     grid = read_grid(d, spec, style)
-    options = spec.get("options") or {}
+    options = r.own_choices(spec, spec["kind"])
     name, v = grid.value, d.values[grid.value]
     q = r.find_quantity(style, name, v.label, spec["complex"] if v.dtype.startswith("complex") else None)
     norm, cmap, use = colours(grid, q, options.get("range"), style)
@@ -275,14 +318,13 @@ def prepare(d, spec, style: Style, **kw) -> MatrixModel:
     wanted = options.get("numbers", True)
     note = (f"Numbers are shown up to {MATRIX_NUMBERS} × {MATRIX_NUMBERS}; this has {rows} × {columns} cells."
             if many and wanted else None)
-    xs, ys = style.axis_style("x"), style.axis_style("y")
     xa, ya = d.axes[spec["x"]], d.axes[spec["y"]]
     return MatrixModel(
         grid=grid, x=np.arange(z.shape[1], dtype=float), y=rows - 1.0 - np.arange(rows), z=z, starts=starts,
         extent=((-0.5, z.shape[1] - 0.5 + (sums is not None)), (-0.5, rows - 0.5)), sums=sums, zf=grid.zf, norm=norm, cmap=cmap, range=use,
-        x_label=axis_label(spec.get("x_label") or xa.label, "" if xa.elements is not None else xa.unit, xs.label.unit_format),
-        y_label=axis_label(spec.get("y_label") or ya.label, "" if ya.elements is not None else ya.unit, ys.label.unit_format),
-        z_label=axis_label(spec.get("z_label") or grid.label, grid.unit, ys.label.unit_format),
+        x_label=axis_label(xa.label, grid.col_unit, style.lbd.labels.unit_format),
+        y_label=axis_label(ya.label, grid.row_unit, style.lbd.labels.unit_format),
+        z_label=axis_label(grid.label, grid.unit, style.lbd.labels.unit_format),
         number_digits=options.get("digits", DIGITS), numbers=wanted and not many, note=note)
 
 
@@ -312,14 +354,17 @@ def _ticks(axis, places: np.ndarray, texts: List[str]) -> None:
 
 def draw(fig, ax, m: MatrixModel, d, spec, style: Style):
     """Draw a MatrixModel; returns the mappable. A line between the cells, equal cells, row 0 on top."""
-    a = style.figure.axes
     rows, block_columns = m.grid.blocks[0].z.shape
-    line = a.matrix.line_width_pt if max(rows, block_columns) <= MATRIX_NUMBERS else 0
+    cells = style.kw("matrix_cells")
+    if max(rows, block_columns) > MATRIX_NUMBERS:      # too many cells for lines between them
+        for name in ("linewidth", "linewidths", "lw"):
+            cells.pop(name, None)
+        cells["linewidth"] = 0
     mappable = None
     for start, block in zip(m.starts, m.grid.blocks):
         mesh = ax.pcolormesh(start - 0.5 + np.arange(block_columns + 1), np.arange(rows + 1) - 0.5, block.z[::-1],
-                             norm=m.norm, cmap=m.cmap, edgecolors=a.matrix.line_color, linewidth=line,
-                             rasterized=line == 0)
+                             norm=m.norm, cmap=m.cmap, rasterized=max(rows, block_columns) > MATRIX_NUMBERS,
+                             **cells)
         mappable = mappable or mesh
     ax.set_aspect("equal", adjustable="box")
     ax.set_xlim(*m.extent[0])
@@ -333,6 +378,8 @@ def draw(fig, ax, m: MatrixModel, d, spec, style: Style):
     m.artists["titles"] = [ax.text(s + (block_columns - 1) / 2, 1.01, b.title, ha="center", va="bottom",
                                    transform=ax.get_xaxis_transform())
                            for s, b in zip(m.starts, m.grid.blocks) if b.title]
+    if m.artists["titles"]:                              # the plot's title above Re / Im, not over them (F-1421)
+        ax._lbd_title_room_pt = 1.4 * m.artists["titles"][0].get_fontsize()
     if m.numbers:
         m.artists["numbers"] = _numbers(ax, m, style)
     if m.sums is not None:
@@ -340,35 +387,58 @@ def draw(fig, ax, m: MatrixModel, d, spec, style: Style):
         m.artists["titles"].append(ax.text(len(m.x), 1.01, "Σ", ha="center", va="bottom", transform=ax.get_xaxis_transform()))
     if m.note:
         _warn(m.note, r.RenderWarning)
-    r._annotate(ax, d, spec, [])
-    r._colorbar(fig, mappable, ax, style, m.z_label, beside=True)
+    plain = axis_label(m.grid.label, m.grid.raw_unit, style.lbd.labels.unit_format)
+    r._colorbar(fig, mappable, ax, style, m.z_label, beside=True, spec=spec, prefix=(m.grid.prefix, m.grid.unit, plain))
     return mappable
 
 
 def _numbers(ax, m: MatrixModel, style: Style) -> CellNumbers:
-    size = style.figure.axes.matrix.number_size_pt or style.figure.font.size_pt
+    look = style.kw("matrix_numbers")
+    size = _points(look.pop("fontsize", style.font_size))
     finite = m.z[np.isfinite(m.z)]
-    largest = float(np.abs(finite).max()) if finite.size else 0.0
+    largest = float(np.abs(finite).max()) * m.grid.prefix if finite.size else 0.0     # (as shown)
     cmap = matplotlib.colormaps[m.cmap]
     texts = []
     for i, y in enumerate(m.y):
         for j, x in enumerate(m.x):
             v = m.z[i, j]
             if np.isfinite(v):
-                texts.append(Text(x, y, number_text(float(v), m.number_digits, largest), ha="center", va="center",
-                                  fontsize=size, color=text_colour(cmap(m.norm(v))), clip_on=True))
+                texts.append(Text(x, y, number_text(float(v) * m.grid.prefix, m.number_digits, largest), ha="center", va="center",
+                                  color=text_colour(cmap(m.norm(v))), clip_on=True, **look, fontsize=size))
     return CellNumbers(ax, texts, usual_length(texts), size)
 
 
 def _sums(ax, m: MatrixModel, style: Style) -> CellNumbers:
     """Each row's sum beside it, outside the colours, from the numbers before rounding."""
-    size = style.figure.axes.matrix.number_size_pt or style.figure.font.size_pt
-    shown = m.sums * m.zf
+    look = style.kw("matrix_numbers")
+    size = _points(look.pop("fontsize", style.font_size))
+    shown = m.sums * m.zf * m.grid.prefix               # as the cells' numbers show them
     largest = float(np.abs(shown).max()) if shown.size else 0.0
-    texts = [Text(len(m.x), y, number_text(float(v), m.number_digits, largest), ha="center", va="center", fontsize=size,
-                  clip_on=True) for y, v in zip(m.y, shown)]
+    texts = [Text(len(m.x), y, number_text(float(v), m.number_digits, largest), ha="center", va="center",
+                  clip_on=True, **look, fontsize=size) for y, v in zip(m.y, shown)]
     return CellNumbers(ax, texts, usual_length(texts), size)
 
 
+def _points(size: Any) -> float:
+    """A font size in pt (a name such as "small" is read with the current font size)."""
+    from matplotlib.font_manager import FontProperties
+
+    return float(FontProperties(size=size).get_size_in_points())
+
+
+# What a matrix's drawing sets itself (plan 28a §3): the cells are equal squares at their places,
+# named by the rows' and columns' ticks, and its colour bar is placed beside them by LBD (`cax=`)
+CELLS_WHY = "the cells are equal squares at their places, with the rows' and columns' names as ticks"
+PLACED_WHY = "LBD places its colour bar beside the equal cells itself, from kwargs.colorbar.fraction and pad"
+SET_BY_LBD = {
+    **{f"axes.{k}": CELLS_WHY for k in ("aspect", "adjustable", "box_aspect", "xlim", "ylim", "xticks", "yticks",
+                                        "xticklabels", "yticklabels", "xscale", "yscale", "xmargin", "ymargin")},
+    **{f"kwargs.colorbar.{k}": PLACED_WHY for k in ("shrink", "aspect", "anchor", "panchor", "location", "orientation")},
+}
+STYLE_SET_BY_LBD = {
+    "rcparams.axes.grid": "a grid would run through the cells, so a matrix has none",
+    **{f"kwargs.colorbar.{k}": PLACED_WHY for k in ("shrink", "aspect", "anchor", "panchor", "location", "orientation")},
+}
+
 KIND = Kind("matrix", "Matrix", fits, resolve, prepare, draw,
-            frozenset({"x", "y", "index", "x_label", "y_label", "z_label", "annotations", "re_im"}))
+            frozenset({"x", "y", "index", "kwargs", "re_im"}), set_by_lbd=SET_BY_LBD, style_set_by_lbd=STYLE_SET_BY_LBD)

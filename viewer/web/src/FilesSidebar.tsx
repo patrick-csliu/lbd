@@ -1,16 +1,18 @@
 import { CSSProperties, KeyboardEvent, MouseEvent, ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import type React from "react";
-import { api, AppState, baseName, LibraryColumn, LibraryQuery, LibraryRow, LibrarySettings, SidebarScope } from "./api";
+import { api, AppState, baseName, isLive, LibraryColumn, LibraryQuery, LibraryRow, LibrarySettings, LIVE_FIGURE_TIP, SidebarScope } from "./api";
 import { cellText, COLUMNS, createdText } from "./libraryColumns";
 import { SortButtons } from "./SortButtons";
-import { reorder, startResize, useColumnMove } from "./columnDrag";
+import { columnWidthQuestion, reorder, startResize, useColumnMove } from "./columnDrag";
 import { ConfirmDialog, ConfirmRequest, ContextMenu, isMenuKey, MenuAt, menuAt, MenuEntry } from "./menu";
 import { fileEntries } from "./fileActions";
 import { useToast } from "./toast";
 import ExportDialog from "./ExportDialog";
 import { useFileActions } from "./libraryActions";
 import { PAGE, useLibraryRows, useLibraryStatus } from "./libraryRows";
-import { NO_FILTERS } from "./libraryQuery";
+import { NO_FILTERS, useSearchParse } from "./libraryQuery";
+import { andTexts, isInside } from "./searchText";
+import { SearchBox, SearchChips } from "./SearchBox";
 import FolderPanel from "./FolderPanel";
 
 /**
@@ -95,26 +97,27 @@ export default function FilesSidebar(props: Props) {
       ) : scope === "recent" ? (
         <RecentList {...props} paths={recent} />
       ) : (
-        <LibraryList {...props} query={scope === "starred" ? { ...NO_FILTERS, starred: true } : query} showFilters={scope === "library"} />
+        <LibraryList {...props} query={scope === "starred" ? { ...NO_FILTERS, q: "is:starred" } : query} showFilters={scope === "library"} />
       )}
     </div>
   );
 }
 
-/** The filters of the Library selection, read-only, with Edit ↗ to change them in the Library. */
+/** The Library's search (the Library selection), read-only, with Edit ↗ to change it in the Library. */
 function FilterChips({ query, onEdit }: { query: LibraryQuery; onEdit: () => void }) {
-  const chips: string[] = [];
-  if (query.folder) chips.push(baseName(query.folder));
-  if (query.date) chips.push(query.date);
-  if (query.q) chips.push(`"${query.q}"`);
-  if (query.project) chips.push(`project ${query.project}`);
-  for (const u of query.users) chips.push(`user ${u}`);
-  for (const t of query.tags) chips.push(`tag ${t}`);
-  if (query.starred) chips.push("★ starred");
-  if (query.conflicts) chips.push("⚠ copies that differ");
+  const { parsed, error } = useSearchParse(query.q);
+  const parts = parsed?.text === query.q ? parsed.parse.parts : null;
   return (
     <div className="files-filters small">
-      {chips.length ? chips.map((c) => <span key={c} className="chip">{c}</span>) : <span className="muted">All files in the Library</span>}
+      {!query.q.trim() ? (
+        <span className="muted">All files in the Library</span>
+      ) : parts ? (
+        <SearchChips parts={parts} />
+      ) : (
+        <span className="chip" title={error ?? undefined}>
+          {query.q}
+        </span>
+      )}
       <button className="link" onClick={onEdit} title="Change the filters in the Library">
         Edit ↗
       </button>
@@ -133,6 +136,12 @@ function useNarrowing(): [string, string, (v: string) => void] {
   return [typed, words, setTyped];
 }
 
+/** "Search in these files…": the Library's search box (mistakes, suggestions, ⓘ), for the sidebar's own words. */
+function SidebarSearch({ typed, words, onTyped }: { typed: string; words: string; onTyped: (v: string) => void }) {
+  const { parsed, error } = useSearchParse(words);
+  return <SearchBox className="filter" value={typed} onChange={onTyped} parsed={parsed} error={error} label="Search in these files" placeholder="Search in these files…" />;
+}
+
 /** A list of Library rows (the Library selection, or the starred files), windowed like the Library's. */
 function LibraryList(props: Props & { showFilters: boolean }) {
   const { query, state, activePath, onSelect, onOpen } = props;
@@ -144,8 +153,8 @@ function LibraryList(props: Props & { showFilters: boolean }) {
   const [ownSort, setOwnSort] = useState<{ sort: LibraryColumn; order: "asc" | "desc" } | null>(() => loadSort());
   useEffect(() => saveSort(ownSort), [ownSort]);
   const sorted = ownSort ? { sort: ownSort.sort, order: ownSort.order } : {};
-  // the sidebar's words narrow the Library's search (all words must match)
-  const shownQuery: LibraryQuery = { ...(words ? { ...query, q: [query.q, words].filter(Boolean).join(" ") } : query), ...sorted };
+  // the sidebar's search narrows the Library's (both must match: joined by AND)
+  const shownQuery: LibraryQuery = { ...query, q: andTexts(query.q, words), ...sorted };
   const [widths, setWidths] = useState<Record<string, number>>(() => loadWidths());
   const setSetting = (changes: Partial<LibrarySettings>) =>
     api
@@ -228,6 +237,8 @@ function LibraryList(props: Props & { showFilters: boolean }) {
     }
   };
   const onKey = (e: KeyboardEvent) => {
+    // a key on a column title (a button inside the list) is that button's (F-1902)
+    if (e.target !== e.currentTarget && (e.target as HTMLElement).closest("button, input, textarea, select")) return;
     const i = indexOf(activePath);
     const page = scroller.current ? Math.max(1, Math.floor(scroller.current.clientHeight / ROW_H) - 1) : 1;
     const current = activePath ? rowAt(i) : undefined;
@@ -289,7 +300,7 @@ function LibraryList(props: Props & { showFilters: boolean }) {
     <>
       {props.showFilters && <FilterChips query={query} onEdit={props.onEditInLibrary} />}
       <div className="filter-row">
-        <input className="filter" type="search" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Search in these files…" aria-label="Search in these files" />
+        <SidebarSearch typed={typed} words={words} onTyped={setTyped} />
         <button className="icon subtle" title="How each file is shown: one line, two lines or columns; which fields" aria-label="How the files are shown" onClick={layoutMenu}>
           ⋯
         </button>
@@ -317,6 +328,18 @@ function LibraryList(props: Props & { showFilters: boolean }) {
                 className={"files-colcell" + (c === "name" ? " sticky" : "") + (colMove.dragging === c ? " col-dragging" : "") + (colMove.drop === i && i > 0 ? " col-drop-before" : "") + (colMove.drop === colFields.length + 1 && i === colFields.length ? " col-drop-after" : "")}
                 aria-sort={shownSort.sort === c ? (shownSort.order === "asc" ? "ascending" : "descending") : "none"}
                 onPointerDown={c === "name" ? undefined : (e) => colMove.start(e, c, (k) => k === 0)}
+                onContextMenu={(e) => {
+                  // the key way (Shift+F10 on the title) to dragging its edge (F-1907)
+                  e.preventDefault();
+                  const name = c === "name" ? "Name" : FIELD_TITLES[c as LibraryColumn];
+                  setMenu(menuAt(e, [{ label: `Width of ${name}…`, onClick: () => setConfirm(columnWidthQuestion(name, colWidth(c), 40, (w) => {
+                    setWidths((old) => {
+                      const next = { ...old, [c]: w };
+                      saveWidths(next);
+                      return next;
+                    });
+                  })) }]));
+                }}
               >
                 <button className="link" onClick={() => !colMove.wasDrag() && sortBy(c as LibraryColumn)} title={c === "name" ? "Sort the sidebar by this (the Library keeps its own order)" : "Click: sort the sidebar by this · drag: move the column"}>
                   {c === "name" ? (main === "file" ? "File name" : "Name") : FIELD_TITLES[c as LibraryColumn]}
@@ -351,7 +374,8 @@ function LibraryList(props: Props & { showFilters: boolean }) {
                 style={{ top, height: ROW_H }}
                 role="option"
                 aria-selected={r.path === activePath}
-                title={`${r.path}${r.sweep ? `\nSweep: ${r.sweep}` : ""}${r.error ? `\nCan't be read: ${r.error}` : ""}`}
+                // the whole of what the row may cut with … (F-1806): its title, its second line
+                title={`${r.title && main !== "file" ? `${r.title}\n` : ""}${r.path}${r.sweep ? `\nSweep: ${r.sweep}` : ""}${second ? `\n${second}` : ""}${r.error ? `\nCan't be read: ${r.error}` : ""}`}
                 onClick={(e) => {
                   if (e.ctrlKey || e.metaKey) props.onOpenInNewBrowserTab(r.path);
                   else onSelect(r.path);
@@ -457,17 +481,42 @@ function RecentList(props: Props & { paths: string[] }) {
   const { paths, activePath, onSelect, onOpen, state } = props;
   const toast = useToast();
   const [typed, words, setTyped] = useNarrowing();
-  const shown = words ? paths.filter((p) => words.toLowerCase().split(/\s+/).every((w) => p.toLowerCase().includes(w))) : paths;
+  // searched by the server, among these paths (the same rules as the Library's search), kept in
+  // the order they were opened; the server knows only the files of the open folders
+  const [found, setFound] = useState<{ words: string; paths: Set<string> } | null>(null);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const pathsKey = paths.join("\n");
+  useEffect(() => {
+    if (!words || !paths.length) return setFound(null);
+    let live = true;
+    api
+      .libraryList({ q: words, sort: "date", order: "desc" }, 0, Math.max(1, paths.length), paths)
+      .then((r) => {
+        if (!live) return;
+        setFound({ words, paths: new Set(r.rows.map((row) => row.path)) });
+        setSearchError(null);
+      })
+      .catch((e) => live && setSearchError((e as Error).message));
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [words, pathsKey]);
+  const searching = !!words && !!paths.length;
+  // (while the answer comes, the last one stays)
+  const shown = !searching || !found ? paths : paths.filter((p) => found.paths.has(p));
+  const roots = state.roots;
+  const outside = paths.filter((p) => !roots.some((r) => isInside(p, r, state.platform === "win32"))).length;
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const rowMenu = (e: MouseEvent | KeyboardEvent, path: string) => {
     e.preventDefault();
     const items: MenuEntry[] = [
       { label: "Open in Explore", onClick: () => props.onOpenIn(path, "explore") },
-      { label: "Open in Figure", onClick: () => props.onOpenIn(path, "figure") },
+      { label: "Open in Figure", onClick: () => props.onOpenIn(path, "figure"), disabled: isLive(path), title: isLive(path) ? LIVE_FIGURE_TIP : undefined },
       "-",
       ...fileEntries(path, state.platform, toast),
-      { label: "Open in new browser tab", onClick: () => props.onOpenInNewBrowserTab(path) },
+      { label: "Open in a new browser tab", onClick: () => props.onOpenInNewBrowserTab(path) },
     ];
     setMenu(menuAt(e, items));
   };
@@ -482,7 +531,13 @@ function RecentList(props: Props & { paths: string[] }) {
   };
   return (
     <>
-      <input className="filter" type="search" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Search in these files…" aria-label="Search in these files" />
+      <SidebarSearch typed={typed} words={words} onTyped={setTyped} />
+      {searchError && <div className="error-box small">The search didn't answer: {searchError}</div>}
+      {searching && outside > 0 && (
+        <p className="files-note small" role="note">
+          {outside === 1 ? "1 file here is" : `${outside} files here are`} outside the Library's folders: the search can't find {outside === 1 ? "it" : "them"}.
+        </p>
+      )}
       <div className="files-list" tabIndex={0} role="listbox" aria-label="Files opened lately" onKeyDown={onKey}>
         {shown.map((p) => (
           <div

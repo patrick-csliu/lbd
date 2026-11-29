@@ -1,7 +1,7 @@
 """The open-files bar: its menus are within reach however many tabs are open.
 
 - Right-click on the empty part of the bar, or the ⋯ button at its end: the menu for all tabs.
-- Right-click on a tab: that tab, its file (Show in …, Copy path, Rename…), and all tabs.
+- Right-click on a tab: that tab, its file (Show in folder, Copy path, Rename…), and all tabs.
 - Right-click on the file's header: the same as its tab.
 """
 
@@ -47,7 +47,7 @@ def test_a_tab_menu_has_its_file_and_all_tabs(viewer, new_page):
     for label in ("Close", "Close others", "Move to a new browser tab", "Copy path", "Rename…", "Close all",
                   "Move all tabs to a new browser tab"):
         expect(menu(one, exactly(label))).to_be_visible()
-    expect(menu(one, re.compile(r"^Show in "))).to_be_visible()
+    expect(menu(one, "Show in folder")).to_be_visible()
     menu(one, "Rename…").click()
     dialog = one.get_by_role("dialog")
     dialog.get_by_role("textbox").fill("renamed.lbd")
@@ -123,3 +123,25 @@ def test_a_preview_tab_is_as_tall_as_a_kept_one(viewer, new_page):
     expect(preview).to_have_class(re.compile(r"\bpreview\b"))
     assert preview.bounding_box()["height"] == kept.bounding_box()["height"]
     assert preview.locator(".tab-label").bounding_box()["y"] == kept.locator(".tab-label").bounding_box()["y"]
+
+
+def test_tabs_keep_their_height_when_the_strip_scrolls(viewer, new_page):
+    """28.15: the strip keeps a thin row under the tabs for its scroll bar, so many tabs (a scroll
+    bar) don't make them lower; the mouse wheel over the strip scrolls it sideways."""
+    for i in range(20):
+        shutil.copy(viewer.data / "curve.lbd", viewer.data / f"run_{i:02d}.lbd")
+    one = new_page()
+    strip = one.locator("main:not([hidden]) .tabs")
+    open_file(one, "run_00.lbd")
+    height = tab(one, "run_00.lbd").bounding_box()["height"]
+    assert strip.evaluate("s => s.scrollWidth <= s.clientWidth")      # one tab: nothing to scroll
+    for i in range(1, 20):
+        open_file(one, f"run_{i:02d}.lbd")
+    assert strip.evaluate("s => s.scrollWidth > s.clientWidth")       # more than fit: a scroll bar
+    assert tab(one, "run_00.lbd").bounding_box()["height"] == height
+    assert strip.evaluate("s => s.offsetHeight - s.clientHeight") <= 4   # the bar is thin
+    strip.evaluate("s => { s.scrollLeft = 0 }")
+    box = strip.bounding_box()
+    one.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    one.mouse.wheel(0, 200)
+    one.wait_for_function("() => document.querySelector('main:not([hidden]) .tabs').scrollLeft > 0")

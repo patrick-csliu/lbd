@@ -9,6 +9,7 @@ import pytest
 pytest.importorskip("matplotlib")
 
 import lbd  # noqa: E402
+import lbd.plot as lp  # noqa: E402
 from lbd.plot import render as rnd  # noqa: E402
 from lbd.plot.render import RenderError, RenderWarning, resolve_spec  # noqa: E402
 from lbd.plot.style import Style, from_dict  # noqa: E402
@@ -53,7 +54,24 @@ def quiet():
     ({"values": []}, "value name"),
     ({"complex": "dbm"}, "unknown complex mode"),
     ({"complex": "iq"}, "only exists for scatter"),
-    ({"x_scale": "logarithmic"}, "scale must be"),
+    ({"axes": {"xscale": "logarithmic"}}, r"axes.xscale: only 'linear' and 'log'"),
+    ({"axes": {"xbound": [0, 1]}}, "one spelling for a setting: use axes.xlim"),
+    ({"axes": {"transform": 1}}, "needs a Python object"),
+    ({"axes": {"fc": "red"}}, "write it as 'facecolor'"),
+    ({"axes": {"xlimit": [0, 1]}}, "no property 'xlimit'; did you mean 'xlim'"),
+    ({"axes": {"xticklabels": ["a"]}}, "one text for each tick"),
+    ({"axes": {"facecolor": "nocolour"}}, "axes.facecolor"),
+    ({"right_axes": {"xlim": [0, 1]}}, "shares the plot's horizontal axis"),
+    ({"mappable": {"array": [1]}}, "takes clim, norm, cmap, alpha"),
+    ({"mappable": {"norm": "symlog"}}, "only 'linear' and 'log'"),
+    ({"kwargs": {"legend": {"ncols": 2}}}, "the legend is the style's"),
+    ({"kwargs": {"scatter": {"s": 2}}}, "the style's; a view's kwargs are"),
+    ({"kwargs": {"set_box_aspect": {"zoom": 0}}}, "a number above 0"),
+    ({"lbd": {"legend": {"show": "on"}}}, r"lbd.legend is the style's"),
+    ({"lbd": {"bars": {"width": 0.5}}}, r"lbd.bars.width is the style's"),
+    ({"lbd": {"pie": {}}}, "no plot type 'pie'"),
+    ({"lbd_view": 1}, "a view of an older LBD"),
+    ({"x_scale": "log"}, "unknown plot setting"),
     ({"x": "nope"}, "horizontal axis"),
     ({"kind": "heatmap", "y": "freq"}, "vertical axis"),
     ({"kind": "curve", "series": "nope"}, "series"),
@@ -66,7 +84,7 @@ def quiet():
     ({"kind": "scalar"}, "kind='scalar' was removed"),
     ({"values": "Q", "kind": "curve"}, r"'Q' \(7\) is a single number; it can't be plotted"),
     ({"values": ["S21", "Q"]}, "single number"),
-    ({"title": 5}, "title must be text"),
+    ({"axes": {"title": 5}}, "axes.title: text"),
 ])
 def test_invalid_specs_raise(spec, match):
     with pytest.raises(RenderError, match=match):
@@ -117,7 +135,7 @@ def test_resolved_slices_describe_the_fixed_axes():
     ({"kind": "heatmap", "values": ["S21", "T"]}, "one value"),
     ({"kind": "curve", "values": ["S21", "T"], "series": "power"}, "series='power' is ignored"),
     ({"kind": "curve", "index": {"freq": 2}}, r"index for \['freq'\] is ignored"),
-    ({"kind": "scatter", "values": ["T"], "z_label": "x"}, "colour bar label"),
+    ({"kind": "curve", "mappable": {"cmap": "magma"}}, "not used by a curve"),
     ({"kind": "scatter", "values": ["S21"], "complex": "iq", "x": "power"}, "I/Q plane"),
     ({"values": ["T"], "complex": "db"}, "has no effect"),
 ])
@@ -187,7 +205,7 @@ def test_another_plot_kind_takes_only_the_kind_free_settings_of_the_saved_view()
     for name in ("I", "Q"):
         d.add_value(name, np.ones((2, 50)), axes=["prep", "shot"], unit="V")
     d.plot = {"kind": "scatter", "values": ["Q"], "x": "I", "color": "prep", "complex": "abs",
-              "y_scale": "log", "title": "Readout", "x_label": "I (V)", "index": {"shot": 3}}
+              "axes": {"yscale": "log", "title": "Readout", "xlabel": "I (V)", "xlim": [0, 1]}, "index": {"shot": 3}}
     w = quiet()
     try:
         curve = resolve_spec(d, {"kind": "curve"})
@@ -195,11 +213,47 @@ def test_another_plot_kind_takes_only_the_kind_free_settings_of_the_saved_view()
     finally:
         w.__exit__(None, None, None)
     # kept: values, scales, title; dropped: x, colour, slice, axis label (they belong to the scatter)
-    assert curve["values"] == ["Q"] and curve["y_scale"] == "log" and curve["title"] == "Readout"
-    assert curve["x"] == "shot" and curve["series"] == "prep" and "x_label" not in curve
+    assert curve["values"] == ["Q"] and curve["axes"] == {"yscale": "log", "title": "Readout"}
+    assert curve["x"] == "shot" and curve["series"] == "prep"
     assert heat["x"] == "shot" and heat["y"] == "prep"
     # the same kind still uses the whole saved view
     assert resolve_spec(d, {"kind": "scatter"})["x"] == "I"
+
+
+def test_other_values_keep_the_saved_labels_and_marks_another_horizontal_axis_leaves_them_out():
+    """Plan 26, decision 1 b (the same rule as the Figure page): values are the same plot, compared
+    as a set; another horizontal axis is another plot, so what was made for the old one is left
+    out (F-1403). Another plot type keeps the saved options (F-1412)."""
+    d = sweep()
+    d.plot = {"kind": "curve", "values": ["T"], "x": "freq", "series": "power",
+              "axes": {"title": "Saved", "ylabel": "Mine", "xlim": [1, 2], "xticks": [1.5], "facecolor": "#eeeeee"},
+              "calls": [{"method": "axvline", "args": [1.5]}], "lbd": {"matrix": {"numbers": True}}}
+    w = quiet()
+    try:
+        same = resolve_spec(d, {"values": ["T"]})
+        other_x = resolve_spec(d, {"x": "power"})
+        auto_x = dict(d.plot)
+        del auto_x["x"]
+        d.plot = auto_x                                   # no x saved: the one it draws by itself
+        other_auto = resolve_spec(d, {"x": "power"})
+        same_auto = resolve_spec(d, {"x": resolve_spec(d, {})["x"]})
+        d.plot = {**auto_x, "kind": "heatmap"}
+        other_kind = resolve_spec(d, {"kind": "curve"})
+    finally:
+        w.__exit__(None, None, None)
+    assert same["axes"]["xlim"] == [1, 2] and same["calls"] and same["axes"]["ylabel"] == "Mine"
+    for r in (other_x, other_auto):
+        assert r["axes"] == {"title": "Saved", "facecolor": "#eeeeee"} and r["series"] == "freq"   # looks stay
+        assert "calls" not in r
+    assert same_auto["axes"]["xlim"] == [1, 2]
+    assert other_kind["lbd"] == {"matrix": {"numbers": True}} and other_kind["axes"]["title"] == "Saved"
+
+
+def test_values_in_another_order_are_the_saved_values():
+    d = sweep()
+    d.plot = {"kind": "curve", "values": ["T", "S21"], "x": "freq", "index": {"power": 99}}
+    with pytest.warns(RenderWarning, match="out of range"):    # a fault of the saved view: said
+        resolve_spec(d, {"values": ["S21", "T"]})
 
 
 def test_a_saved_value_that_cant_make_the_new_kind_is_left_out_quietly():
@@ -221,13 +275,13 @@ def test_other_values_drop_a_saved_axis_that_doesnt_fit_quietly():
     d.add_axis("f", np.logspace(0, 5, 6), unit="Hz")
     d.add_value("P1", np.ones(5), axes="delay")
     d.add_value("S_V", np.ones(6), axes="f", unit="V²/Hz")
-    d.plot = {"kind": "curve", "values": ["P1"], "x": "delay", "x_scale": "log"}
+    d.plot = {"kind": "curve", "values": ["P1"], "x": "delay", "axes": {"xscale": "log"}}
     w = quiet()
     try:
         r = resolve_spec(d, {"values": ["S_V"]})
     finally:
         w.__exit__(None, None, None)
-    assert r["x"] == "f" and r["x_scale"] == "log"          # the scale still applies
+    assert r["x"] == "f" and r["axes"]["xscale"] == "log"   # the scale still applies
     d.plot = {"kind": "curve", "values": ["P1"], "x": "gone"}
     with pytest.warns(RenderWarning, match="saved view"):       # the view's own plot: still told
         resolve_spec(d, {})
@@ -302,11 +356,11 @@ def draw(d, spec, style=None):
 @pytest.mark.parametrize("spec", [
     {"kind": "curve", "values": ["S21"], "complex": mode} for mode in ("abs", "db", "phase", "phase_deg", "real", "imag")
 ] + [
-    {"kind": "heatmap", "complex": "db", "title": "t", "z_label": "z"},
+    {"kind": "heatmap", "complex": "db", "axes": {"title": "t"}, "kwargs": {"colorbar": {"label": "z"}}},
     {"kind": "scatter", "values": ["S21"], "complex": "iq", "color": "power"},
     {"kind": "scatter", "values": ["T"], "x": "S21", "complex": "abs"},
-    {"kind": "scatter", "values": ["T"], "color": "T", "x_scale": "log"},
-    {"kind": "curve", "values": ["T"], "series": "none", "index": {"power": 2}, "y_scale": "log"},
+    {"kind": "scatter", "values": ["T"], "color": "T", "axes": {"xscale": "log"}},
+    {"kind": "curve", "values": ["T"], "series": "none", "index": {"power": 2}, "axes": {"yscale": "log"}},
 ])
 def test_every_kind_draws(spec):
     draw(sweep(), spec)
@@ -330,17 +384,19 @@ def test_nan_on_series_axis_does_not_crash():
     rnd.build_figure(d, resolve_spec(d, {"kind": "curve"}), Style())
 
 
-def test_mixed_units_warn():
+def test_mixed_units_go_on_two_axes():
     d = sweep()
     d.add_value("V", np.ones((5, 21)), axes=["power", "freq"], unit="V")
-    with pytest.warns(RenderWarning, match="different units"):
-        draw(d, {"kind": "curve", "values": ["T", "V"], "series": "none"})
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")                 # no note that the axis shows no unit
+        fig = lp.plot(d, "curve", ["T", "V"], series="none")
+    assert lp.right_axis(fig.axes[0]) is not None
 
 
 def test_log_scale_with_non_positive_data_warns():
     d = sweep()
     with pytest.warns(RenderWarning, match="values <= 0"):
-        draw(d, {"kind": "curve", "values": ["S21"], "complex": "real", "series": "none", "y_scale": "log"})
+        draw(d, {"kind": "curve", "values": ["S21"], "complex": "real", "series": "none", "axes": {"yscale": "log"}})
 
 
 def test_zeros_in_db_warn():
@@ -356,7 +412,8 @@ def test_fixed_prefix_per_quantity():
     style = from_dict({"quantities": {"freq": {"prefix": "M"}, "T": {"prefix": "p"}}})
     fig, ax = rnd.build_figure(d, resolve_spec(d, {"kind": "curve", "values": ["T"], "series": "none"}), style)
     assert ax.get_xlabel() == "Frequency (MHz)" and ax.get_ylabel() == "T (ps)"
-    assert ax.lines[0].get_xdata()[-1] == pytest.approx(8000.0)
+    assert ax.lines[0].get_xdata()[-1] == pytest.approx(8e9)            # the file's numbers (D1)
+    assert ax.xaxis.get_major_formatter()(8e9) == "8000"                  # shown in MHz
 
 
 def test_prefix_none_and_auto_off():
@@ -364,7 +421,7 @@ def test_prefix_none_and_auto_off():
     style = from_dict({"quantities": {"freq": {"prefix": ""}}})
     _, ax = rnd.build_figure(d, resolve_spec(d, {"kind": "curve", "values": ["T"], "series": "none"}), style)
     assert ax.get_xlabel() == "Frequency (Hz)"
-    off = from_dict({"figure": {"axes": {"axis": {"label": {"auto_prefix": False}}}}})
+    off = from_dict({"lbd": {"labels": {"auto_prefix": False}}})
     _, ax = rnd.build_figure(d, resolve_spec(d, {"kind": "curve", "values": ["T"], "series": "none"}), off)
     assert ax.get_xlabel() == "Frequency (Hz)" and ax.get_ylabel() == "T (s)"
 
@@ -390,7 +447,7 @@ def test_quantity_limits_and_log_scale():
 
 def test_colour_bar_can_be_hidden():
     d = sweep()
-    style = from_dict({"figure": {"axes": {"image": {"colorbar": {"visible": False}}}}})
+    style = from_dict({"lbd": {"colorbar": {"visible": False}}})
     fig, _ = rnd.build_figure(d, resolve_spec(d, {"kind": "heatmap"}), style)
     assert len(fig.axes) == 1
 
@@ -433,9 +490,9 @@ def test_unknown_format_is_rejected_before_drawing():
         rnd.check_format(5)
 
 
-def test_bad_math_in_a_label_is_a_render_error():
-    with pytest.raises(RenderError, match="matplotlib couldn't draw"):
-        rnd.render_dataset(sweep(), {"title": r"$\frac{$"}, Style(), fmt="png")
+def test_bad_math_in_a_title_is_refused_naming_it():
+    with pytest.raises(RenderError, match=r"^axes.title: .*isn.t valid math text"):
+        rnd.render_dataset(sweep(), {"axes": {"title": r"$\frac{$"}}, Style(), fmt="png")
 
 
 def test_render_file_reads_only_needed_values(tmp_path):
@@ -530,9 +587,9 @@ def test_a_value_can_be_the_horizontal_axis_of_curves():
     r = resolve_spec(d, {"kind": "curve", "values": ["S21"], "x": "freq"})
     assert r["x"] == "freq" and r["along"] == "point" and r["series"] == "power"
     m = rnd.prepare_curves(d, r, lp_style())
-    assert len(m.xs) == 3 and m.x_label == "Frequency (GHz)"
-    for j in range(3):                                              # each trace on its own x
-        assert np.allclose(m.xs[j], d["freq"].data[j] * 1e-9)
+    assert len(m.xs) == 3 and m.x_label == "Frequency (GHz)" and m.prefix["x"] == 1e-9
+    for j in range(3):                                              # each trace on its own x, the file's numbers
+        assert np.allclose(m.xs[j], d["freq"].data[j])
     assert not np.allclose(m.xs[0], m.xs[2])
 
 
@@ -542,7 +599,7 @@ def test_a_figure_with_a_value_as_x_draws_each_trace_at_its_x():
     with rnd.matplotlib.rc_context(lp_style().to_rcparams()):
         fig, ax = rnd.build_figure(d, r, lp_style())
     widths = [np.ptp(line.get_xdata()) for line in ax.get_lines()]
-    assert widths == pytest.approx([0.01, 0.02, 0.03])              # GHz: 10, 20, 30 MHz spans
+    assert widths == pytest.approx([1e7, 2e7, 3e7])                 # 10, 20, 30 MHz spans, in Hz (D1)
 
 
 @pytest.mark.parametrize("x, match", [
@@ -599,13 +656,13 @@ def test_histogram_saved_view_round_trip(tmp_path):
     d.add_axis("shot", np.arange(50.0))
     d.add_value("I", np.random.default_rng(1).normal(size=(2, 50)), axes=["state", "shot"], unit="V")
     d.plot = {"kind": "histogram", "values": ["I"], "color": "state", "all": ["shot"],
-              "options": {"bins": 12, "hist_y": "fraction"}}
+              "lbd": {"histogram": {"bins": 12, "hist_y": "fraction"}}}
     d.save(tmp_path / "h.lbd")
     back = lbd.load(tmp_path / "h.lbd")
     spec = rnd.resolve_spec(back, None)
     assert spec["kind"] == "histogram" and spec["color"] == "state" and spec["all"] == ["shot"]
-    assert spec["options"] == {"bins": 12, "hist_style": "bars", "hist_y": "fraction"}
-    png, _ = rnd.render_dataset(back, None, Style(), fmt="png")
+    assert spec["lbd"]["histogram"] == {"bins": 12, "hist_style": "bars", "hist_y": "fraction"}
+    png, _ = rnd.render_dataset(back, None, Style(), fmt="png", figure=False)
     assert png[:4] == b"\x89PNG"
 
 
@@ -613,10 +670,9 @@ def test_histogram_saved_view_with_a_wrong_choice_falls_back_with_a_warning(tmp_
     d = lbd.Dataset()
     d.add_axis("t", np.arange(5.0))
     d.add_value("x", np.arange(5.0), axes="t")
-    d.plot = {"kind": "histogram", "options": {"bins": 1}}
-    with pytest.warns(RenderWarning, match="bins must be"):
-        spec = rnd.resolve_spec(d, None)
-    assert spec["options"]["bins"] == "auto"
+    d.plot = {"kind": "histogram", "lbd": {"histogram": {"bins": 1}}}
+    with pytest.raises(RenderError, match="bins must be"):            # (Explore's own type: it checks its choices)
+        rnd.resolve_spec(d, None)
 
 
 @pytest.mark.parametrize("fmt", ["svg", "pdf", "png", "jpg"])
@@ -624,7 +680,7 @@ def test_histogram_export_formats(fmt):
     d = lbd.Dataset()
     d.add_axis("t", np.arange(5.0))
     d.add_value("x", np.arange(5.0), axes="t")
-    data, _ = rnd.render_dataset(d, {"kind": "histogram"}, Style(), fmt=fmt)
+    data, _ = rnd.render_dataset(d, {"kind": "histogram"}, Style(), fmt=fmt, figure=False)
     assert len(data) > 500
 
 
@@ -642,21 +698,355 @@ def test_old_saved_scatter_view_is_the_same_picture():
     assert hashlib.sha256(a).digest() == hashlib.sha256(b).digest()
 
 
-def test_show_points_puts_a_small_dot_on_every_stored_point():
-    """Show points (16.39): matplotlib's `.` marker on each line, every point; off by default."""
+def test_points_are_the_styles_lines_marker():
+    """Show points is matplotlib's lines.marker (a style setting, plan 28a §4), every point."""
     import lbd.plot as lp
 
-    ax = lp.plot(sweep(), "curve", "T", series="power", options={"points": True}).axes[0]
+    ax = lp.plot(sweep(), "curve", "T", series="power", style={"rcparams": {"lines.marker": "."}}).axes[0]
     assert ax.lines and all(line.get_marker() == "." and line.get_markevery() is None for line in ax.lines)
     assert len(ax.lines[0].get_xdata()) == 21
     ax = lp.plot(sweep(), "curve", "T", series="power").axes[0]
     assert all(line.get_marker() in ("None", "", None) for line in ax.lines)
 
 
-def test_show_points_must_be_true_or_false():
-    with pytest.raises(RenderError, match="points must be true or false, not 'yes'"):
-        resolve_spec(sweep(), {"kind": "curve", "values": "T", "options": {"points": "yes"}})
+def test_curves_have_no_own_choices():
+    with pytest.raises(RenderError, match="'points' is not a choice of Curves"):
+        resolve_spec(sweep(), {"kind": "curve", "values": "T", "lbd": {"curve": {"points": True}}})
     d = sweep()
-    d.plot = {"kind": "curve", "values": ["T"], "options": {"points": 1}}
-    with pytest.warns(RenderWarning, match="points must be true or false; using the default instead"):
-        assert "points" not in resolve_spec(d, {}).get("options", {})
+    d.plot = {"kind": "curve", "values": ["T"], "lbd": {"curve": {"points": 1}}}
+    with pytest.warns(RenderWarning, match="saved view: lbd.curve: 'points' is not a choice of Curves"):
+        assert "curve" not in resolve_spec(d, {}).get("lbd", {}) or not resolve_spec(d, {})["lbd"]["curve"]
+
+
+def _explore_plot(data, kind=None, values=None, style=None, **spec):
+    """Draw as Explore does: computed plots (statistics, histograms, row sums, side histograms)
+    are Explore only (plan 20.18), so these tests draw without the figure filter of lp.plot."""
+    import lbd.plot as lp
+    from lbd.plot import render as _rnd
+    from lbd.plot.style import Style as _Style
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+    full = dict(spec)
+    if kind:
+        full["kind"] = kind
+    if values is not None:
+        full["values"] = [values] if isinstance(values, str) else list(values)
+    s = lp.load_style(style) if style is not None and not isinstance(style, _Style) else (style or _Style())
+    d = _rnd.flat(data)
+    import matplotlib
+    with _rnd.RENDER_LOCK, matplotlib.rc_context(s.to_rcparams()):
+        fig, _ = _rnd.build_figure(d, _rnd.resolve_spec(d, full), s)
+    FigureCanvasAgg(fig)                                  # drawn on, as lp.plot's figures
+    return fig
+
+
+# ---- computed plots are Explore only (plan 20.18) -------------------------------------------------
+
+
+def _two_axes():
+    d = lbd.Dataset(title="t")
+    d.add_axis("state", [0.0, 1.0], elements=["ground", "excited"])
+    d.add_axis("shot", np.arange(20.0))
+    d.add_value("p", np.random.default_rng(1).random((2, 20)), axes=["state", "shot"])
+    return d
+
+
+@pytest.mark.parametrize("kind, options, what", [
+    ("histogram", {}, "histograms aren't drawn in figures"),
+    ("bars", {"stat": "mean"}, "a statistic over All"),
+    ("bars", {"errors": "sd"}, "error bars of a statistic"),
+    ("matrix", {"row_sums": True}, "row sums"),
+    ("scatter", {"sides": True}, "histograms beside the plot"),
+])
+def test_figures_refuse_computed_plots_and_say_what_to_do(kind, options, what):
+    own = {"lbd": {kind: options}} if options else {}
+    with pytest.raises(rnd.RenderError, match=what) as e:
+        lp.plot(_two_axes(), kind, "p", **own)
+    assert "lp.quick" in str(e.value) and "Explore" in str(e.value)
+    with pytest.raises(rnd.RenderError, match=what):
+        rnd.render_dataset(_two_axes(), {"kind": kind, "values": ["p"], **own}, Style(), fmt="svg")
+
+
+def test_a_saved_view_with_computed_plots_is_drawn_without_them_and_keeps_them(tmp_path):
+    d = _two_axes()
+    d.plot = {"kind": "bars", "values": ["p"], "x": "state", "all": ["shot"], "lbd": {"bars": {"stat": "median", "errors": "sd"}}}
+    with pytest.warns(rnd.RenderWarning, match="drawn without"):
+        lp.plot(d)
+    d.plot = {"kind": "histogram", "values": ["p"]}
+    with pytest.warns(rnd.RenderWarning, match="the saved view is a histogram"):
+        fig = lp.plot(d)
+    assert fig.axes
+    assert d.plot == {"lbd_view": 2, "kind": "histogram", "values": ["p"]}    # the saved view itself is unchanged
+
+
+def test_older_style_versions_are_not_read():
+    from lbd.plot.style import STYLE_VERSION, OlderStyleError, from_dict
+
+    assert STYLE_VERSION == 4
+    for version in (2, 3):
+        with pytest.raises(OlderStyleError, match="older LBD"):
+            from_dict({"lbd_style": version, "figure": {"width_mm": 90}})
+
+
+# ---- calls in order, by target (plan 20a §12) ---------------------------------------------------
+
+
+def _curve():
+    d = lbd.Dataset(title="t")
+    d.add_axis("t", np.arange(10.0))                  # no unit: no automatic prefix to warn about
+    d.add_value("v", np.arange(10.0) ** 2, axes="t")
+    return d
+
+
+def test_tick_params_are_no_longer_overwritten_by_lbd():
+    """Before 20a §12 LBD pinned the ticks after the calls, so this drew in / black silently."""
+    fig = lp.plot(_curve(), "curve", "v", calls=[{"method": "tick_params", "kwargs": {"direction": "out", "colors": "red"}}])
+    tick = fig.axes[0].xaxis.get_major_ticks()[0]
+    assert tick._tickdir == "out" and tick.tick1line.get_color() == "red"
+
+
+def test_a_call_that_does_a_groups_job_is_refused_naming_it():
+    with pytest.raises(RenderError, match="does what axes.title does") as e:
+        lp.plot(_curve(), "curve", "v", calls=[{"method": "set_title", "args": ["x"]}])
+    assert e.value.problems[0]["path"] == "calls[0]"
+
+
+def test_a_saved_refused_call_is_left_out_with_a_warning_the_others_drawn():
+    d = _curve()
+    d.plot = {"kind": "curve", "calls": [{"method": "set_title", "args": ["x"]},
+                                          {"method": "axvline", "args": [3.0], "kwargs": {"label": "here"}}]}
+    with pytest.warns(RenderWarning, match=r"calls\[0\].*left out"):
+        fig = lp.plot(d)
+    ax = fig.axes[0]
+    assert ax.get_title() == "" and any(line.get_label() == "here" for line in ax.lines)
+
+
+def test_calls_go_to_their_target_and_a_missing_one_says_so():
+    fig = lp.plot(_curve(), "curve", "v", calls=[{"on": "xaxis", "method": "set_label_position", "args": ["top"]}])
+    assert fig.axes[0].xaxis.get_label_position() == "top"
+    with pytest.raises(RenderError, match="no colour bar"):
+        lp.plot(_curve(), "curve", "v", calls=[{"on": "colorbar", "method": "minorticks_on"}])
+    with pytest.raises(RenderError, match="no legend"):
+        lp.plot(_curve(), "curve", "v", calls=[{"on": "legend", "method": "set_title", "args": ["T"]}])
+    with pytest.raises(RenderError, match="XAxis has no method"):
+        lp.plot(_curve(), "curve", "v", calls=[{"on": "xaxis", "method": "set_lable_position", "args": ["top"]}])
+
+
+def test_a_labelled_call_reaches_the_legend_and_legend_calls_run_last():
+    d = _curve()
+    d.add_value("w", np.arange(10.0), axes="t")
+    fig = lp.plot(d, "curve", ["v", "w"], calls=[{"method": "axvline", "args": [3.0], "kwargs": {"label": "marker"}},
+                                                 {"on": "legend", "method": "set_title", "args": ["Values"]}])
+    legend = fig.axes[0].get_legend()
+    assert "marker" in [t.get_text() for t in legend.get_texts()] and legend.get_title().get_text() == "Values"
+
+
+# ---- limits and ticks: the file's numbers (plan 28a D1) -----------------------------------------
+
+
+def _volts(scale):
+    d = lbd.Dataset(title="t")
+    d.add_axis("t", np.arange(10.0))
+    d.add_value("v", scale * np.arange(10.0), axes="t", unit="V")
+    return d
+
+
+def shown(axis, numbers):
+    """The tick labels `axis` writes for these file's numbers (plain text)."""
+    return [t.replace("$\\mathdefault{", "").replace("}$", "").replace("\u2212", "-")
+            for t in axis.get_major_formatter().format_ticks(numbers)]
+
+
+def test_limits_are_the_files_numbers_whatever_the_prefix_shown():
+    """A saved y limit of 2 mV (0.002) stays 2 mV when the data or the style changes the prefix:
+    the axis draws the file's numbers and shows them with the prefix."""
+    spec = {"kind": "curve", "axes": {"ylim": [0, 0.002], "xlim": [2, None]}}
+    for data, style, unit, labels in ((_volts(1e-3), None, "mV", ["0", "1", "2"]),
+                                      (_volts(1.0), None, "V", ["0.000", "0.001", "0.002"]),
+                                      (_volts(1e-3), from_dict({"quantities": {"v": {"prefix": "µ"}}}), "µV",
+                                       ["0", "1000", "2000"])):
+        ax = lp.plot(data, style=style, **spec).axes[0]
+        assert ax.get_ylim() == pytest.approx((0, 0.002)) and ax.get_xlim()[0] == 2
+        assert ax.get_ylabel() == f"v ({unit})" and shown(ax.yaxis, [0, 0.001, 0.002]) == labels
+
+
+def test_limits_win_over_a_quantitys_fixed_scale():
+    style = from_dict({"quantities": {"v": {"vmin": 0, "vmax": 0.009, "prefix": "m"}}})
+    ax = lp.plot(_volts(1e-3), "curve", style=style, axes={"ylim": [0.001, 0.002]}).axes[0]
+    assert ax.get_ylim() == pytest.approx((0.001, 0.002))
+
+
+def test_ticks_at_chosen_values_with_labels():
+    ax = lp.plot(_volts(1e-3), "curve", axes={"yticks": [0, 0.004, 0.008], "xticks": [0, 9],
+                                              "xticklabels": ["start", "end"]}).axes[0]
+    assert list(ax.get_yticks()) == pytest.approx([0, 0.004, 0.008])
+    assert shown(ax.yaxis, [0, 0.004, 0.008]) == ["0", "4", "8"]                         # shown in mV
+    assert [t.get_text() for t in ax.get_xticklabels()] == ["start", "end"]
+
+
+def test_typed_ticks_may_widen_the_range_when_no_limits_are_set():
+    """D5: matplotlib's own ticks: they widen the automatic range; limits, applied after them, win."""
+    d = lbd.Dataset()
+    d.add_axis("t", np.linspace(0, 1, 11), unit="s")
+    d.add_value("v", np.linspace(0.5, 1, 11), axes="t", unit="V")
+    fig = lp.plot(d, "curve", ["v"], axes={"yticks": [0.2, 0.6, 0.8]})
+    assert fig.axes[0].get_ylim()[0] <= 0.2
+    with pytest.warns(RenderWarning, match=r"axes.yticks: 1 of 3 typed ticks are outside axes.ylim \(the range "
+                                           r"shown: 0.5 … 1 V\), so they aren't shown"):
+        fig = lp.plot(d, "curve", ["v"], axes={"yticks": [0.2, 0.6, 0.8], "ylim": [0.5, 1.0]})
+    assert fig.axes[0].get_ylim() == pytest.approx((0.5, 1.0))
+
+
+def test_bad_limits_and_ticks_say_what_is_wrong_and_calls_doing_their_job_are_refused():
+    with pytest.raises(RenderError, match=r"axes.ylim: \[from, to\]"):
+        lp.plot(_volts(1.0), "curve", axes={"ylim": [0]})
+    with pytest.raises(RenderError, match="one text for each tick"):
+        lp.plot(_volts(1.0), "curve", axes={"xticks": [0, 1], "xticklabels": ["a"]})
+    with pytest.raises(RenderError, match="a log axis shows only numbers above 0"), warnings.catch_warnings():
+        warnings.simplefilter("ignore", RenderWarning)             # (the data's own 0: a note of its own)
+        lp.plot(_volts(1.0), "curve", axes={"yscale": "log", "ylim": [0, 1]})
+    with pytest.raises(RenderError, match="does what axes.ylim does"):
+        lp.plot(_volts(1.0), "curve", calls=[{"method": "set_ylim", "args": [0, 1]}])
+
+
+def test_saved_limits_for_another_complex_mode_are_not_used():
+    d = lbd.Dataset(title="t")
+    d.add_axis("t", np.arange(10.0))
+    d.add_value("z", np.exp(1j * np.arange(10.0)), axes="t")
+    d.plot = {"kind": "curve", "complex": "db", "axes": {"ylim": [-3, 1], "xlim": [1, 5]}}
+    with pytest.warns(RenderWarning, match=r"axes.ylim was made for complex=db; not used"):
+        ax = lp.plot(d, complex="phase").axes[0]
+    assert ax.get_xlim() == pytest.approx((1, 5))              # x still means the same
+
+
+def test_a_typed_label_is_the_whole_label_and_an_empty_one_is_automatic():
+    """D2: typed text is matplotlib's whole label, nothing added."""
+    ax = lp.plot(_volts(1e-3), "curve", axes={"ylabel": "Signal"}).axes[0]
+    assert ax.get_ylabel() == "Signal"
+    ax = lp.plot(_volts(1e-3), "curve").axes[0]
+    assert ax.get_ylabel() == "v (mV)"
+
+
+def test_scales_are_set_once_and_the_prefix_stays():
+    """§5: a scale from the view is set when the artists are made, so the prefix formatter put on
+    last stays (setting it again would put matplotlib's own back: Hz numbers under GHz)."""
+    from lbd.plot import ticks
+
+    d = lbd.Dataset()
+    d.add_axis("f", np.geomspace(1e6, 1e10, 50), unit="Hz", label="Frequency")
+    d.add_value("v", np.linspace(1, 2, 50), axes="f")
+    ax = lp.plot(d, "curve", "v", axes={"xscale": "log", "facecolor": "white"}).axes[0]
+    assert ax.get_xscale() == "log" and isinstance(ax.xaxis.get_major_formatter(), ticks.LogLabels)
+    assert ax.xaxis.get_major_formatter().factor == 1e-9 and ax.get_xlabel() == "Frequency (GHz)"
+
+
+def test_equal_axes_are_aspect_and_adjustable():
+    d = lbd.Dataset()
+    d.add_axis("x", np.linspace(0, 1e-3, 5), unit="m")
+    d.add_value("y", np.linspace(0, 2e-6, 5), axes="x", unit="m")
+    ax = lp.plot(d, "curve", "y", axes={"aspect": "equal", "adjustable": "datalim"}).axes[0]
+    assert ax.get_aspect() == 1.0 and ax.get_adjustable() == "datalim"
+    assert ax.get_xlabel() == "x (mm)" and ax.get_ylabel() == "y (µm)"   # two prefixes, one stored unit each way
+
+
+# ---- each curve's look (lines) ---------------------------------------------------------------
+
+
+def _series():
+    d = lbd.Dataset(title="t")
+    d.add_axis("p", [1.0, 2.0, 3.0], label="P")
+    d.add_axis("t", np.arange(10.0))
+    d.add_value("v", np.arange(30.0).reshape(3, 10), axes=["p", "t"])
+    return d
+
+
+def test_a_curves_look_by_value_and_series_position_reaches_the_legend():
+    fig = lp.plot(_series(), "curve", "v", x="t", series="p",
+                  lines=[{"value": "v", "index": 1, "c": "#D55E00", "marker": "o", "label": "the middle one"}])
+    ax = fig.axes[0]
+    middle = ax.lines[1]
+    assert middle.get_color() == "#D55E00" and middle.get_marker() == "o"
+    assert "the middle one" in [t.get_text() for t in ax.get_legend().get_texts()]
+    assert ax.lines[0].get_marker() != "o"                       # the others as the style draws them
+
+
+def test_lines_are_checked_and_a_record_matching_nothing_is_noted():
+    with pytest.raises(RenderError, match="would replace the data"):
+        lp.plot(_series(), "curve", "v", x="t", series="p", lines=[{"value": "v", "ydata": [1]}])
+    with pytest.raises(RenderError, match="no property 'colr'; did you mean 'color'"):
+        lp.plot(_series(), "curve", "v", x="t", series="p", lines=[{"value": "v", "colr": "red"}])
+    with pytest.raises(RenderError, match=r"lines\[0\]"):
+        lp.plot(_series(), "curve", "v", x="t", series="p", lines=[{"value": "v", "c": "red", "color": "blue"}])
+    with pytest.warns(RenderWarning, match="matches no curve"):
+        lp.plot(_series(), "curve", "v", x="t", series="p", lines=[{"value": "v", "index": 7, "color": "red"}])
+    spec = rnd.resolve_spec(_series(), {"kind": "curve", "x": "t", "series": "p", "lines": [{"value": "v", "lw": 2}]})
+    assert spec["lines"] == [{"value": "v", "linewidth": 2}]      # one spelling
+
+
+# ---- a title wider than the figure (plan 21.5n, F-013) ----------------------------------------
+
+LONG_TITLE = "A very long figure title that goes on and on, much wider than a narrow figure can show"
+
+
+def test_a_title_wider_than_the_figure_gets_a_note():
+    narrow = from_dict({"rcparams": {"figure.figsize": [60 / 25.4, 64 / 25.4]}})
+    with pytest.warns(RenderWarning, match="The title is wider than the figure: shorten it or make the figure wider"):
+        lp.plot(_volts(1.0), "curve", axes={"title": LONG_TITLE}, style=narrow)
+    # the Figure page's render answer carries it as a note (the server records the same warning)
+    with pytest.warns(RenderWarning, match="The title is wider than the figure"):
+        rnd.render_dataset(_volts(1.0), {"kind": "curve", "axes": {"title": LONG_TITLE}}, narrow)
+
+
+def test_a_title_that_fits_and_no_title_give_no_note():
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        lp.plot(_volts(1.0), "curve", axes={"title": "Fits"})
+        lp.plot(_volts(1.0), "curve")
+        lp.plot(_volts(1.0), "curve", axes={"title": LONG_TITLE},
+                style=from_dict({"rcparams": {"figure.figsize": [400 / 25.4, 64 / 25.4]}}))
+
+
+def test_a_heat_map_axis_entirely_at_or_below_zero_on_a_log_scale_is_drawn_linear_with_a_note():
+    """Plan 23, F-016: a log scale kept from another plot type (or asked for by a script) on an
+    axis that has no place above 0: drawn linear, with a note naming the setting."""
+    import matplotlib.pyplot as plt
+
+    d = lbd.Dataset()
+    d.add_axis("power", np.linspace(-60, 0, 4), unit="dBm", label="Power")
+    d.add_axis("f", np.linspace(1, 2, 5))
+    d.add_value("s", np.ones((4, 5)), axes=["power", "f"])
+    with pytest.warns(RenderWarning, match="axes.yscale: every place of the axis Power is at or below 0, so it is "
+                                           "drawn on a linear scale"):
+        fig = lp.plot(d, "heatmap", "s", axes={"yscale": "log", "xscale": "log"})
+    try:
+        assert fig.axes[0].get_yscale() == "linear" and fig.axes[0].get_xscale() == "log"
+    finally:
+        plt.close(fig)
+
+
+# ---- older views (plan 28a, D3) -----------------------------------------------------------------
+
+
+def test_an_older_saved_view_is_not_read_and_said_so(tmp_path):
+    import h5py
+
+    p = tmp_path / "old.lbd"
+    _volts(1.0).save(p)
+    with h5py.File(p, "r+") as f:
+        f.require_group("plot").attrs["spec"] = '{"kind": "curve", "title": "Old", "x_scale": "log"}'
+    with pytest.warns(lbd.LBDWarning, match="its saved view was made by an older LBD .no view version.*not read"):
+        d = lbd.load(p)
+    assert d.plot is None and d.plot_older
+    import warnings
+
+    # lp.plot reads the file: said once, by the reading, and not again by the drawing
+    with warnings.catch_warnings(record=True) as said:
+        warnings.simplefilter("always")
+        ax = lp.plot(p).axes[0]
+    older = [str(w.message) for w in said if "older LBD" in str(w.message)]
+    assert len(older) == 1 and "old.lbd: its saved view was made by an older LBD" in older[0], older
+    assert ax.get_title() == "" and ax.get_xscale() == "linear"
+    with warnings.catch_warnings(record=True) as said:           # the dataset already read: not said again
+        warnings.simplefilter("always")
+        lp.plot(d)
+    assert not [str(w.message) for w in said if "older LBD" in str(w.message)]

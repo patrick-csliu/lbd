@@ -146,6 +146,79 @@ def test_a_log_axis_says_what_it_hides_or_stays_linear(client, matrix_file):
     assert meta["yscale"] == "linear" and any("stays linear" in h for h in meta["hidden"])
 
 
+def test_malformed_explore_requests_are_refused_with_the_reason(cfg, data_dir):
+    """F-603 (the check's c_fuzz.py): requests only a page sends, malformed (a stale page, a
+    remembered view of a changed file), were answered 500, or silently wrong (a cut at −1 saved
+    the last row; `true` chosen as position 1). Each is refused (4xx) with what is wrong."""
+    d = lbd.Dataset(title="fuzz")
+    d.add_axis("b", np.arange(9.0))
+    d.add_axis("f", np.arange(5.0))
+    d.add_value("V", np.arange(45.0).reshape(9, 5), axes=["b", "f"])
+    d.save(data_dir / "fuzz.lbd")
+    client = TestClient(create_app(AppState(cfg, token="t")), base_url="http://127.0.0.1:8000",
+                        raise_server_exceptions=False)
+    client.headers["X-LBD-Token"] = "t"
+    client.post("/api/roots", json={"path": str(data_dir)}).raise_for_status()
+    spec = {"kind": "heatmap", "values": ["V"], "x": "f", "y": "b"}
+
+    def opened():
+        o = client.post("/api/explore", json={"path": str(data_dir / "fuzz.lbd"), "spec": spec, "width": 400, "height": 300})
+        assert o.status_code == 200, o.text
+        return o.json()["session"]
+
+    sid = opened()
+
+    def post(url, body):                          # as text: httpx's json= refuses NaN
+        return client.post(url, content=json.dumps(body), headers={"content-type": "application/json"})
+
+    cursor = {"type": "cross", "xlim": [0, 4], "ylim": [0, 8], "width": 400, "height": 300}
+    asks = {
+        "select a number": ("render", {"settings": {"select": 3}}),
+        "select a list": ("render", {"settings": {"select": [1, 2]}}),
+        "select positions not a list": ("render", {"settings": {"select": {"b": 3}}}),
+        "select true": ("render", {"settings": {"select": {"b": [True]}}}),
+        "dpr NaN": ("render", {"width": 400, "height": 300, "dpr": float("nan")}),
+        "step a string": ("cursors", {**cursor, "cursors": [{"x": 1, "y": 1, "step": ["a", 1]}]}),
+        "step one number": ("cursors", {**cursor, "cursors": [{"x": 1, "y": 1, "step": [1]}]}),
+        "cut past the end": ("save-cut", {"which": "row", "index": {"b": 999, "f": 0}}),
+        "cut at -1": ("save-cut", {"which": "row", "index": {"b": -1, "f": 0}}),
+        "cut without its place": ("save-cut", {"which": "row", "index": {}}),
+        "slider past the end": ("spec", {"spec": {"kind": "curve", "values": ["V"], "x": "f", "index": {"b": 99}}}),
+        "slider before the start": ("spec", {"spec": {"kind": "curve", "values": ["V"], "x": "f", "index": {"b": -99}}}),   # (-1 is the last: F-1002)
+    }
+    for what, (end, body) in asks.items():
+        r = post(f"/api/explore/{sid}/{end}", body)
+        assert 400 <= r.status_code < 500 and r.json()["detail"], (what, r.status_code, r.text)
+        assert "bug" not in r.text, what
+    r = post("/api/explore", {"path": str(data_dir / "fuzz.lbd"), "spec": spec, "width": 400, "height": 300,
+                              "dpr": float("nan")})
+    assert r.status_code == 400, r.text
+
+
+@pytest.mark.parametrize("dev", [True, False])
+def test_dev_logs_every_refused_request_with_its_url(cfg, data_dir, dev):
+    """F-614 (a page sent thousands of requests answered 422, their URL unknown): with --dev (the
+    token "dev") each refused request is in the viewer's log with its URL and answer; the answer
+    itself is unchanged. Without --dev nothing is logged."""
+    from lbd_viewer.server import viewer_log
+
+    token = "dev" if dev else "t"
+    client = TestClient(create_app(AppState(cfg, token=token)), base_url="http://127.0.0.1:8000")
+    client.headers["X-LBD-Token"] = token
+    client.post("/api/roots", json={"path": str(data_dir)}).raise_for_status()
+    r = client.post("/api/explore", json={"path": str(data_dir / "curve.lbd"), "width": "wide"})
+    assert r.status_code == 422 and r.json()["detail"]
+    r2 = client.get("/api/file", params={"path": str(data_dir / "nothing here.lbd")})
+    assert r2.status_code >= 400
+    log = viewer_log(cfg.dir)
+    text = log.read_text(encoding="utf-8") if log.exists() else ""
+    if dev:
+        assert "refused POST /api/explore: 422" in text and "width" in text
+        assert f"refused GET /api/file?path=" in text
+    else:
+        assert "refused" not in text
+
+
 def test_an_unexpected_error_says_it_is_a_bug_and_where_the_details_are(cfg, data_dir, matrix_file, monkeypatch):
     from lbd_viewer import explore
 

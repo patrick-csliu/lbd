@@ -33,6 +33,11 @@ def test_a_first_start_asks_until_answered(viewer, cfg, context):
     # where each folder is kept: synced
     for box in dialog.get_by_role("radio", name="Synced with other computers").all():
         box.check()
+    # what a sync tool must do (plan 24, reminder R1), with the Help page
+    expect(dialog).to_contain_text("Use a sync tool that keeps both copies")
+    expect(dialog).to_contain_text("one that keeps only the newest can lose another computer's change")
+    link = dialog.get_by_role("link", name="Help → Several computers")
+    expect(link).to_have_attribute("href", "/docs/getting-started/several-computers.html")
     dialog.get_by_role("button", name="Next").click()
     # a synced folder: the edit choice, both explained, the first one chosen
     expect(dialog).to_contain_text("power cut")
@@ -61,6 +66,8 @@ def test_a_folder_kept_online_only_turns_reading_off(viewer, cfg, context):
     dialog.get_by_role("button", name="Next").click()
     for box in dialog.get_by_role("radio", name="In the cloud, files kept online only").all():
         box.check()
+    # one setting for all folders: the words say so (F-1704)
+    expect(dialog).to_contain_text("doesn't read the details of any file, in every folder (one setting for all folders")
     dialog.get_by_role("button", name="Next").click()                  # no synced folder: no edit question
     # previews of every file would read (download) every file: not offered, the next one chosen
     expect(dialog.get_by_role("radio", name="Every file (in the background)")).to_be_disabled()

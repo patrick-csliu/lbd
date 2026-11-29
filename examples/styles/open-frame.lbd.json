@@ -1,0 +1,13 @@
+{
+  "lbd_style": 4,
+  "rcparams": {
+    "axes.spines.top": false,
+    "axes.spines.right": false,
+    "xtick.top": false,
+    "ytick.right": false,
+    "xtick.direction": "out",
+    "ytick.direction": "out",
+    "xtick.minor.visible": false,
+    "ytick.minor.visible": false
+  }
+}

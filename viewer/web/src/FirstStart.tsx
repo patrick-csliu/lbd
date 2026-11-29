@@ -16,6 +16,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, AppState, baseName, DataFileEdits, PreviewMode } from "./api";
 import { EDIT_TEXTS } from "./askFirst";
+import { docsUrl } from "./help";
 import { PREVIEW_CHOICES } from "./LibraryPage";
 
 type FolderKind = "local" | "synced" | "online";
@@ -157,8 +158,17 @@ export function FirstStart({ state, onSettings }: { state: AppState; onSettings:
             </fieldset>
           ))}
           <p className="muted small">
-            In the cloud, with files kept online only: LBD doesn't read each file's details (that would download every file);
-            the Library lists names, sizes and dates. Settings → Library can change it later.
+            In the cloud, with files kept online only: LBD then doesn't read the details of any file, in every folder (one
+            setting for all folders; reading them would download every file); the Library lists names, sizes and dates.
+            Settings → Library → Read each file's details can change it later.
+          </p>
+          <p className="muted small first-start-sync">
+            Use a sync tool that keeps both copies (Synology Drive, OneDrive, Dropbox, Syncthing); one that keeps only the newest can
+            lose another computer's change. More in{" "}
+            <a href={docsUrl("getting-started/several-computers.html")} target="_blank" rel="noopener">
+              Help → Several computers
+            </a>
+            .
           </p>
         </section>
       )}

@@ -2,9 +2,9 @@
 through a map, the histogram of a map's values, and saving a cut as a file of its own.
 
 Everything here reads the session's full data (explore.py `ExploreSession`), never its picture.
-Positions travel in plot units (the axes' unit prefixes applied, as the picture's limits);
-read-outs are given as plotted (e.g. |S21| in dB) in the plotted value's own unit, with the
-stored indices they come from.
+Positions travel in the file's numbers, as the picture's limits (the plot draws them; a unit
+prefix is only how the tick labels write them: plan 28a, D1); read-outs are given as plotted
+(e.g. |S21| in dB) in the plotted value's own unit, with the stored indices they come from.
 
 One `cursors` answer holds everything the page draws for one cursor state: the snapped
 positions, their read-outs and, for maps, the cuts. The page draws them together, so the cursor,
@@ -39,7 +39,7 @@ HIST_BINS = 128
 AUTO_RANGE = (0.5, 99.5)  # "Auto" colour range: leave out 0.5 % of the cells at each end
 
 
-# -- pixels of a view (plot units <-> plot-area pixels; x to the right, y up) ---------------------
+# -- pixels of a view (the plot's numbers <-> plot-area pixels; x to the right, y up) ---------------
 
 def _f(scale: str, v):
     return np.log10(v) if scale == "log" else v
@@ -52,7 +52,7 @@ def _pixels(v, lim: Sequence[float], scale: str, n: int):
 
 
 def _edges(lim: Sequence[float], scale: str, n: int) -> np.ndarray:
-    """The n + 1 pixel boundaries of a view, in plot units, increasing."""
+    """The n + 1 pixel boundaries of a view, increasing."""
     a, b = sorted((_f(scale, lim[0]), _f(scale, lim[1])))
     e = np.linspace(a, b, max(n, 1) + 1)
     return 10 ** e if scale == "log" else e
@@ -80,31 +80,41 @@ def _operated(s: "ExploreSession") -> bool:
 
 
 def _value_item(s: "ExploreSession", role: str, name: str, plot_value, line: Optional[int] = None) -> Dict[str, Any]:
-    """A shown value read out, in its own unit; after operations as they made it (a ratio such as
-    dB/GHz as shown, so it reads like the axis). `line`: the curve it is on, when values of two
-    units share the plot (each line then has its own scale: explore.py `_units_apart`)."""
+    """A shown value read out, in its own unit; after operations as they made it. `line`: the
+    curve it is on, when values of two units share the plot (the second unit's lines are drawn
+    moved onto the first's axis: explore.py `_units_apart`)."""
     apart = getattr(s.model, "units_apart", None) if s.kind == "curve" else None
     if apart and line is not None:
         scale, offset = apart["per_line"][line]
         label, unit = _plotted(s, name)
         return {"role": role, "name": name, "label": label, "unit": unit, "value": _num((plot_value - offset) / scale)}
-    factor = s.model.zf if s.kind == "heatmap" else s.model.yf
     if _operated(s):
-        q, sh = s.ops_result.grid.value, s.ops_shown
-        if "/" in sh.value_unit:
-            return {"role": role, "name": name, "label": q.label, "unit": sh.value_unit, "value": _num(plot_value)}
-        return {"role": role, "name": name, "label": q.label, "unit": q.unit, "value": _num(plot_value / factor)}
+        q = s.ops_result.grid.value
+        return {"role": role, "name": name, "label": q.label, "unit": q.unit, "value": _num(plot_value)}
     label, unit = _plotted(s, name)
-    return {"role": role, "name": name, "label": label, "unit": unit, "value": _num(plot_value / factor)}
+    out = {"role": role, "name": name, "label": label, "unit": unit, "value": _num(plot_value)}
+    text = category_text(s.data.values.get(name), out["value"])
+    if text is not None:
+        out["text"] = text
+    return out
 
 
-def _model_axis_item(s: "ExploreSession", role: str, q, plot_value, factor: float, i: int) -> Dict[str, Any]:
+def category_text(v, number) -> Optional[str]:
+    """The name of a value's number when the value has categories (19.6), else None: number k is
+    `categories[k]`; a number without one (not whole, out of range) is shown as the number."""
+    cats = getattr(v, "categories", None)
+    if not cats or number is None or not np.isfinite(number) or number != round(number) or not 0 <= number < len(cats):
+        return None
+    return cats[int(round(number))]
+
+
+def _model_axis_item(s: "ExploreSession", role: str, q, plot_value, i: int) -> Dict[str, Any]:
     """An axis the operations made (FFT: frequency; histogram: the value): no stored axis."""
     return {"role": role, "name": q.label, "label": q.label, "unit": q.unit, "index": int(i),
-            "value": _num(plot_value / factor)}
+            "value": _num(plot_value)}
 
 
-def _stored(s: "ExploreSession", name: str, base_value, factor: float) -> Optional[Dict[str, Any]]:
+def _stored(s: "ExploreSession", name: str, base_value) -> Optional[Dict[str, Any]]:
     """The stored value behind a shown point (the file's, as plotted) when operations or complex
     corrections changed what is shown and the point is still a stored one; else None."""
     if _operated(s) and not s.ops_result.grid.one_to_one:
@@ -112,7 +122,7 @@ def _stored(s: "ExploreSession", name: str, base_value, factor: float) -> Option
     if not _operated(s) and s.base_model is s.raw_model:
         return None
     label, unit = _plotted(s, name)
-    return {"label": label, "unit": unit, "value": _num(base_value / factor)}
+    return {"label": label, "unit": unit, "value": _num(base_value)}
 
 
 def _axis_item(s: "ExploreSession", role: str, axis: str, i: int) -> Dict[str, Any]:
@@ -165,12 +175,11 @@ def cursors(s: "ExploreSession", items: List[Dict[str, Any]], kind: str, view: D
             at_line: str = "interpolated", limit: int = 20, together: bool = False) -> Dict[str, Any]:
     """Snap each cursor to the stored data and read it out; with a map, the cuts through the cursors.
 
-    `items`: per cursor {x, y} in plot units, optionally `trace` (curves: stay on this trace),
+    `items`: per cursor {x, y} in the plot's numbers, optionally `trace` (curves: stay on this trace),
     `free` (keep the position: Alt), `step` [along x, along y or traces] in stored points.
     `kind`: cross, vertical or horizontal. `view` {xlim, ylim} and `size` [w, h] are the plot area
     as the page shows it (for the nearest point in pixels and the cuts' pixel columns). `lines`:
-    with each curve cursor's trace as last drawn (plot units; None breaks it), to highlight it.
-    `factors`: plot units per stored unit, to turn typed stored values into positions.
+    with each curve cursor's trace as last drawn (None breaks it), to highlight it.
     `every`: a vertical or horizontal cursor on curves reads every visible trace at its line;
     `at_line` "interpolated" (between a trace's stored points) or "stored" (the nearest stored
     point); `limit`: markers and crossings for at most this many visible traces. `together`: the
@@ -185,16 +194,18 @@ def cursors(s: "ExploreSession", items: List[Dict[str, Any]], kind: str, view: D
     if not xlim or not ylim:
         xlim, ylim = s.full
     w, h = (max(int(v), 1) for v in size)
+    if not s.view.cursor_types:                          # 3D bars (F-611): a click reads a bar (/pick)
+        return {"type": kind, "cursors": [None] * len(items),
+                "note": f"There are no cursors on {rnd.kinds.KINDS[s.kind].title}: click a bar to read it"}
     with rnd.RENDER_LOCK:
         s._check_open()
         scales = (s.ax.get_xscale(), s.ax.get_yscale())
     if kind not in s.view.cursor_types:                  # chosen on another plot type
         kind = s.view.cursor_types[0]
     geo = (xlim, ylim, w, h, scales)
-    m = s.model
     if together and len(items) == 2 and (s.kind in ("curve", "heatmap") or s.view.room(items[0]) is not None):
         items = _same_steps(s, items)
-    out: Dict[str, Any] = {"type": kind, "factors": {"x": m.xf, "y": m.yf, "z": getattr(m, "zf", 1.0)}}
+    out: Dict[str, Any] = {"type": kind}
     s.view.line_options = {"every": every, "at_line": at_line, "limit": limit}
     out["cursors"] = [s.view.read(c, kind, geo) for c in items]
     first = out["cursors"][0]
@@ -213,6 +224,8 @@ def cursors(s: "ExploreSession", items: List[Dict[str, Any]], kind: str, view: D
                 if drawn is not None:
                     c["line"] = [[float(a), float(b)] if np.isfinite(a) and np.isfinite(b) else None
                                  for a, b in zip(*drawn)]
+                    # its own colour: the page marks it with a halo, never in another colour (F-1216)
+                    c["line_color"] = _dot(s, int(c["trace"]), 0.0, 0.0)["color"]
     if s.path.name.lower().endswith(".lbd.writing"):
         _not_measured_yet(out["cursors"])
     return out
@@ -240,8 +253,9 @@ def _same_steps(s: "ExploreSession", items: List[Dict[str, Any]]) -> List[Dict[s
     step = items[0].get("step")
     if not step or not all(c.get("step") == step for c in items):
         return items
+    step = _step(items[0])
     rooms = [_room(s, c) for c in items]
-    done = [int(np.clip(int(step[a]), max(r[a][0] for r in rooms), min(r[a][1] for r in rooms))) for a in (0, 1)]
+    done = [int(np.clip(step[a], max(r[a][0] for r in rooms), min(r[a][1] for r in rooms))) for a in (0, 1)]
     return [{**c, "step": done} for c in items]
 
 
@@ -273,6 +287,15 @@ def _not_measured_yet(found: Any) -> None:
             _not_measured_yet(v)
 
 
+def _step(c: Dict[str, Any]) -> List[int]:
+    """A cursor's move in stored points, [along x, along y or traces] (F-603: checked)."""
+    step = c.get("step") or [0, 0]
+    if not isinstance(step, list) or len(step) != 2 or any(
+            isinstance(k, bool) or not isinstance(k, (int, float)) or not np.isfinite(k) for k in step):
+        raise ExploreError("a cursor's step is two whole numbers: [along x, along y]")
+    return [int(np.clip(k, -2 ** 62, 2 ** 62)) for k in step]
+
+
 def _check_point(c: Dict[str, Any]) -> Tuple[float, float]:
     try:
         x, y = float(c["x"]), float(c["y"])
@@ -288,7 +311,7 @@ def _map_cursor(s: "ExploreSession", c: Dict[str, Any], kind: str) -> Optional[D
     x, y = _check_point(c)
     i = _clip_cell(m.x, x)
     j = _clip_cell(m.y, y)
-    step = c.get("step") or [0, 0]
+    step = _step(c)
     i = int(np.clip(i + int(step[0]), 0, len(m.x) - 1))
     j = int(np.clip(j + int(step[1]), 0, len(m.y) - 1))
     free = bool(c.get("free")) and not any(step)
@@ -298,16 +321,16 @@ def _map_cursor(s: "ExploreSession", c: Dict[str, Any], kind: str) -> Optional[D
     name = s.spec["values"][0]
     sh = s.ops_shown if _operated(s) else None
     g = s.ops_result.grid if sh else None
-    x_item = (_model_axis_item(s, "x", g.xq, m.x[i], m.xf, i) if sh and sh.x_changed
+    x_item = (_model_axis_item(s, "x", g.xq, m.x[i], i) if sh and sh.x_changed
               else _axis_item(s, "x", s.spec["x"], i))
-    y_item = (_model_axis_item(s, "y", g.tq, m.y[j], m.yf, j) if sh and sh.t_changed
+    y_item = (_model_axis_item(s, "y", g.tq, m.y[j], j) if sh and sh.t_changed
               else _axis_item(s, "y", s.spec["y"], j))
     out = {"x": px, "y": py, "free": free, "items": [x_item, y_item, _value_item(s, "z", name, z)],
            "index": {s.spec["x"]: i, s.spec["y"]: j} if not sh or g.one_to_one else {},
            "cell": [float(v) for v in _cell_box(m, i, j)], "at": [i, j]}
     # only for a stored cell: an operation's own cells (an I/Q histogram) have no stored value
     keeps = s.kind == s.base_kind and (not sh or g.one_to_one)
-    stored = _stored(s, name, s.raw_model.z[j, i], s.raw_model.zf) if keeps else None
+    stored = _stored(s, name, s.raw_model.z[j, i]) if keeps else None
     if stored:
         out["stored"] = stored
     return out
@@ -336,7 +359,7 @@ def _curve_cursor(s: "ExploreSession", c: Dict[str, Any], kind: str, geo, every:
     shown = _visible(s)
     if not shown:
         return None
-    step = c.get("step") or [0, 0]
+    step = _step(c)
     k = c.get("trace")
     if not isinstance(k, int) or k not in shown:
         k = None
@@ -376,7 +399,7 @@ def _curve_cursor(s: "ExploreSession", c: Dict[str, Any], kind: str, geo, every:
     out = {"x": px, "y": py, "free": free, "trace": int(k), "label": m.lines[k][1],
            "index": index if one_to_one else {}, "items": items}
     if one_to_one and same_traces:
-        stored = _stored(s, name, s.raw_model.lines[k][0][i], s.raw_model.yf)
+        stored = _stored(s, name, s.raw_model.lines[k][0][i])
         if stored:
             out["stored"] = stored
     if every and kind in ("vertical", "horizontal"):
@@ -446,7 +469,7 @@ def _at_x(xs: Any, ys: Any, x0: float, log: bool) -> Optional[float]:
 
 
 def _crossings(s: "ExploreSession", k: int, i: int, y0: float, shown: List[int], at_line: str, scales) -> Dict[str, Any]:
-    """Where each visible trace crosses the height y0 (plot units): between its stored points
+    """Where each visible trace crosses the height y0: between its stored points
     ("interpolated": straight, on log axes in log) or the nearer of them ("stored")."""
     m = s.model
     xlog, ylog = scales[0] == "log", scales[1] == "log"
@@ -475,7 +498,7 @@ def _crossings(s: "ExploreSession", k: int, i: int, y0: float, shown: List[int],
         if len(ys) and np.isfinite(d[-1]) and d[-1] == 0 and len(px) < CROSSINGS_SHOWN:
             px.append(float(xs[-1]))
             py.append(float(ys[-1]))
-        rows.append({"trace": int(t), "label": m.lines[t][1], "series": _series_of(s, t), "x": [p / m.xf for p in px],
+        rows.append({"trace": int(t), "label": m.lines[t][1], "series": _series_of(s, t), "x": px,
                      "px": px, "py": py, "more": max(len(found) - CROSSINGS_SHOWN, 0)})
     xi, yi = _curve_x_item(s, k, i), _value_item(s, "y", _trace_value(s, k), y0, k)
     return {"rows": rows, "more": max(len(shown) - TABLE_LIMIT, 0), "x_label": xi["label"], "x_unit": xi["unit"],
@@ -497,11 +520,11 @@ def _near_trace(m, k: int, x: float, n: int = NEAR_POINTS) -> Tuple[np.ndarray, 
 def _curve_x_item(s: "ExploreSession", k: int, i: int) -> Dict[str, Any]:
     m = s.model
     if _operated(s) and s.ops_shown.x_changed:       # FFT, histogram: an axis the operations made
-        return _model_axis_item(s, "x", s.ops_result.grid.xq, m.xs[k][i], m.xf, i)
+        return _model_axis_item(s, "x", s.ops_result.grid.xq, m.xs[k][i], i)
     if s.spec["x"] in s.data.values:                 # a value as x: its stored number at this point
         xv = s.data.values[s.spec["x"]]
         return {"role": "x", "name": xv.name, "label": xv.label or xv.name, "unit": xv.unit, "index": int(i),
-                "value": _num(m.xs[k][i] / m.xf)}
+                "value": _num(m.xs[k][i])}
     return _axis_item(s, "x", s.spec.get("along", s.spec["x"]), i)
 
 
@@ -557,7 +580,7 @@ def _step_point(m, k: int, i: int, n: int) -> int:
 def _table(s: "ExploreSession", k: int, i: int, shown: List[int], at: Optional[float] = None,
            at_line: str = "stored", dots: bool = False, xlog: bool = False) -> Dict[str, Any]:
     """A vertical cursor: every visible trace's value at the cursor's x, in the file's order: its
-    nearest stored point, or ("interpolated") its value at exactly `at` (plot units)."""
+    nearest stored point, or ("interpolated") its value at exactly `at`."""
     m = s.model
     x0 = m.xs[k][i]
     order = shown if k in shown else sorted([k, *shown])
@@ -572,14 +595,14 @@ def _table(s: "ExploreSession", k: int, i: int, shown: List[int], at: Optional[f
             row_item = _value_item(s, "y", _trace_value(s, t), np.nan if y is None else y, t)
             rows.append({"trace": int(t), "label": m.lines[t][1], "series": _series_of(s, t),
                          "value": row_item["value"], "unit": row_item["unit"],
-                         "x": _num(float(at if at is not None else x0) / m.xf),
+                         "x": _num(float(at if at is not None else x0)),
                          "px": float(at if at is not None else x0), "py": y})
             continue
         want = x0 if at is None else at                  # (a free cursor: its own x, not its nearest point's)
         it = i if xs is m.xs[k] and want == x0 else _nearest(xs, want)
         row_item = _value_item(s, "y", _trace_value(s, t), m.lines[t][0][it], t)
         rows.append({"trace": int(t), "label": m.lines[t][1], "series": _series_of(s, t),
-                     "value": row_item["value"], "unit": row_item["unit"], "x": _num(xs[it] / m.xf)})
+                     "value": row_item["value"], "unit": row_item["unit"], "x": _num(xs[it])})
         if dots:
             rows[-1].update({"px": float(xs[it]), "py": _num(m.lines[t][0][it])})
     name = _trace_value(s, k)
@@ -597,7 +620,7 @@ def _cuts(s: "ExploreSession", cur: Dict[str, Any], kind: str, geo) -> Dict[str,
     m = s.model
     z = _map_z(s)
     i, j = cur["at"]                                  # the cell shown (a stored one, or made by an operation)
-    out: Dict[str, Any] = {"zf": m.zf}
+    out: Dict[str, Any] = {}
     if kind != "vertical":
         out["row"] = _cut(m.x, z[j, :], xlim, xscale, w, s.spec.get("y") or "y", j)
     if kind != "horizontal":
@@ -618,22 +641,61 @@ def _cut(pos: np.ndarray, vals: np.ndarray, lim, scale: str, n: int, fixed: str,
 # -- max, min, peak --------------------------------------------------------------------------------
 
 def find(s: "ExploreSession", what: str, xlim: Sequence[float], ylim: Sequence[float],
-         trace: Optional[int] = None) -> Dict[str, Any]:
+         trace: Optional[int] = None, at: Optional[Sequence[int]] = None,
+         cuts: Sequence[str] = ()) -> Dict[str, Any]:
     """The stored point (curves) or cell (maps) with the highest (max) or lowest (min) value, or
     the one farthest from the median (peak: a dip or a spike), in this x range (curves: of `trace`,
-    else of every visible trace) or this rectangle (maps). Returns its position in plot units."""
+    else of every visible trace) or this rectangle (maps). On a map, `cuts` ("row", "column")
+    searches only the row and/or the column through the cell `at` ([column, row], as a cursor's
+    `at`) inside the rectangle: each cut on its own (peak: from its own median), the best of them
+    (plan 28 item 10). Returns its position."""
     if what not in FIND:
         raise ExploreError(f"unknown search {what!r}; use one of {', '.join(FIND)}")
-    return s.view.find(what, xlim, ylim, trace)
+    wrong = [c for c in cuts if c not in ("row", "column")]
+    if wrong:
+        raise ExploreError(f"unknown cut {wrong[0]!r}; use row or column")
+    if cuts and (at is None or len(at) != 2):
+        raise ExploreError("searching along a cursor's cuts needs the cell they go through (at)")
+    return s.view.find(what, xlim, ylim, trace, at, list(cuts))
 
 
-def _find_map(s: "ExploreSession", what: str, xlim: Sequence[float], ylim: Sequence[float]) -> Dict[str, Any]:
+def best_of(what: str, parts: Sequence[Tuple[np.ndarray, Sequence[Any]]]) -> Any:
+    """Each part (its values, and where each value is) searched on its own (peak: from its own
+    median): where the best of them is. None when no part has a stored value."""
+    best: Optional[Tuple[float, Any]] = None
+    for values, where in parts:
+        values = np.asarray(values, dtype=float)
+        if not np.isfinite(values).any():
+            continue
+        score = _score(values, what)
+        n = int(np.argmax(score))
+        if best is None or score[n] > best[0]:
+            best = (float(score[n]), where[n])
+    return None if best is None else best[1]
+
+
+def _find_map(s: "ExploreSession", what: str, xlim: Sequence[float], ylim: Sequence[float],
+              at: Optional[Sequence[int]] = None, cuts: Sequence[str] = ()) -> Dict[str, Any]:
     x0, x1 = sorted(float(v) for v in xlim)
     y0, y1 = sorted(float(v) for v in ylim)
     m = s.model
     ii = np.flatnonzero((m.x >= x0) & (m.x <= x1))
     jj = np.flatnonzero((m.y >= y0) & (m.y <= y1))
-    part = _map_z(s)[np.ix_(jj, ii)] if ii.size and jj.size else np.empty((0, 0))
+    z = _map_z(s)
+    if cuts:
+        i, j = (int(v) for v in at)
+        if not (0 <= i < z.shape[1] and 0 <= j < z.shape[0]):
+            raise ExploreError("the cursor's cell is outside the map; click the map to place it again")
+        parts = []
+        if "row" in cuts:                                # along x, through the cursor's row
+            parts.append((z[j, ii], [(int(c), j) for c in ii]))
+        if "column" in cuts:                             # along y, through the cursor's column
+            parts.append((z[jj, i], [(i, int(r)) for r in jj]))
+        found = best_of(what, parts)
+        if found is None:
+            raise ExploreError("no stored values in view along the cursor's cuts to search")
+        return {"x": float(m.x[found[0]]), "y": float(m.y[found[1]])}
+    part = z[np.ix_(jj, ii)] if ii.size and jj.size else np.empty((0, 0))
     if not np.isfinite(part).any():
         raise ExploreError("no stored values in this range to search")
     score = _score(part, what)
@@ -682,7 +744,7 @@ def _score(v: np.ndarray, what: str) -> np.ndarray:
 # -- the histogram of a map's values (contrast) ----------------------------------------------------
 
 def histogram(s: "ExploreSession", bins: int = HIST_BINS) -> Dict[str, Any]:
-    """Counts of the map's shown cells (all of them, not the view) in `bins` bins, in plot units;
+    """Counts of the map's shown cells (all of them, not the view) in `bins` bins;
     on a log colour scale in log-spaced bins of the positive cells. With the lowest and highest
     value and the automatic range (AUTO_RANGE percentiles). Cached per selection and scale."""
     if s.kind != "heatmap":
@@ -699,7 +761,7 @@ def histogram(s: "ExploreSession", bins: int = HIST_BINS) -> Dict[str, Any]:
     if whole is not None:
         # a sample of every slice's numbers (all of them when few), with the exact lowest and highest
         ends = [e for e in (whole.lo, whole.lo_pos, whole.hi) if np.isfinite(e)]
-        v = np.concatenate([whole.sample, ends]) * float(s.model.zf or 1.0)
+        v = np.concatenate([whole.sample, ends])
     elif s.summarised:                                # too big for memory: from its summary
         v = s.view.values()
         v = v[np.isfinite(v)]
@@ -716,10 +778,12 @@ def histogram(s: "ExploreSession", bins: int = HIST_BINS) -> Dict[str, Any]:
         lo, hi = lo - 0.5, hi + 0.5
     fine = 64 * bins                                  # percentiles from a fine histogram: one pass
     counts, _ = np.histogram(t, bins=fine, range=(lo, hi))
-    cum = np.cumsum(counts) / counts.sum()
-    step = (hi - lo) / fine
-    auto = [lo + step * int(np.searchsorted(cum, q / 100)) for q in AUTO_RANGE]
-    auto[1] = min(auto[1] + step, hi)
+    # Auto: 0.5 % of the cells left out at each end, by count (F-1504: a fine bin's edge kept the
+    # last outlier when exactly 0.5 % were outliers): the cell after the ceil(0.005 n)-th from each end
+    n = t.size
+    k = min(int(np.ceil(AUTO_RANGE[0] / 100 * n)), (n - 1) // 2)
+    ends = np.partition(t, (k, n - 1 - k))
+    auto = [float(ends[k]), float(ends[n - 1 - k])]
     back = (lambda a: 10 ** np.asarray(a)) if log else (lambda a: np.asarray(a))
     out = {"edges": [float(e) for e in back(np.linspace(lo, hi, bins + 1))],
            "counts": [int(c) for c in counts.reshape(bins, 64).sum(axis=1)],
@@ -737,16 +801,29 @@ def histogram(s: "ExploreSession", bins: int = HIST_BINS) -> Dict[str, Any]:
 
 def cut_plan(s: "ExploreSession", which: str, index: Dict[str, int], trace: Optional[int] = None):
     """What a cut keeps and fixes: (kept axis, {fixed axis: index}, value names)."""
+    if s.kind not in ("heatmap", "curve"):        # F-1307: a scatter (or bars …) has no row, column or trace
+        raise ExploreError(f"a cut is saved from curves and maps: a {s.kind} plot has no row, column or trace to save")
     if _operated(s) and not s.ops_result.grid.one_to_one or s.kind != s.base_kind:
         raise ExploreError("after this operation the shown points aren't stored ones; turn the operations "
                            "off to save the stored data of a cut")
     spec = s.spec
     fixed = dict(spec.get("index") or {})
+
+    def place(axis: str) -> int:
+        """Cursor 1's stored position along `axis` (F-603: checked; −1 is not the last row)."""
+        n = len(s.data.axes[axis].data)
+        i = index.get(axis) if isinstance(index, dict) else None
+        if i is None:
+            raise ExploreError(f"place cursor 1 on the plot first: the cut needs its position along '{axis}'")
+        if isinstance(i, bool) or not isinstance(i, int) or not 0 <= i < n:
+            raise ExploreError(f"the position {i!r} is outside the axis '{axis}' (0 … {n - 1}); place cursor 1 again")
+        return i
+
     if s.kind == "heatmap":
         if which == "row":
-            keep, fixed[spec["y"]] = spec["x"], int(index[spec["y"]])
+            keep, fixed[spec["y"]] = spec["x"], place(spec["y"])
         elif which == "column":
-            keep, fixed[spec["x"]] = spec["y"], int(index[spec["x"]])
+            keep, fixed[spec["x"]] = spec["y"], place(spec["x"])
         else:
             raise ExploreError("a map's cut is a 'row' or a 'column'")
         return keep, fixed, [spec["values"][0]]
@@ -767,6 +844,12 @@ def _fixed_text(s: "ExploreSession", fixed: Dict[str, int]) -> str:
         ax = s.data.axes[a]
         parts.append(f"{ax.label or a} = {si_text(float(np.asarray(ax.data, dtype=float)[i]), ax.unit)}")
     return ", ".join(parts)
+
+
+def _cut_name(s: "ExploreSession", fixed: Dict[str, int], names: List[str]) -> str:
+    """What a cut is called after its source's name: where it is fixed, or (nothing fixed: one
+    curve without a slider) its value's name."""
+    return _fixed_text(s, fixed) or names[0]
 
 
 def _save_group_cut(s: "ExploreSession", group, path: Path) -> Path:
@@ -792,12 +875,15 @@ def _save_group_cut(s: "ExploreSession", group, path: Path) -> Path:
 
 
 def si_text(v: float, unit: str) -> str:
-    """A number with an SI prefix for its unit, e.g. 0.0003 A -> '300 µA' (file names, titles)."""
+    """A number with an SI prefix for its unit, e.g. 0.0003 A -> '300 µA' (file names, titles).
+    Only the units that get an automatic prefix on plots (lbd.plot.units.AUTO_UNITS) do; any
+    other ("mm", "GHz", "dB") is written as stored (F-312: never "125 mmm")."""
+    from lbd.plot.units import prefix_scale
+
     if unit and v != 0 and np.isfinite(v):
-        for p, f in (("G", 1e9), ("M", 1e6), ("k", 1e3), ("", 1.0), ("m", 1e-3), ("µ", 1e-6), ("n", 1e-9), ("p", 1e-12)):
-            if abs(v) >= f * 0.9999999:
-                return f"{v / f:.6g} {p}{unit}"
-        return f"{v:.6g} {unit}"
+        # the prefix the axes would give this number (F-1305: 5 THz, 2 fF, never "5000 GHz")
+        scale, shown = prefix_scale([v], unit, warn=False)
+        return f"{v * scale:.6g} {shown}"
     return f"{v:.6g}" + (f" {unit}" if unit else "")
 
 
@@ -823,10 +909,12 @@ def suggest_cut_path(s: "ExploreSession", which: str, index: Dict[str, int], tra
     if group is not None:
         text = _at_text(group[4])
     else:
-        keep, fixed, _ = cut_plan(s, which, index, trace)
+        keep, fixed, names = cut_plan(s, which, index, trace)
         new = {a: i for a, i in fixed.items() if (s.spec.get("index") or {}).get(a) != i or a not in (s.spec.get("index") or {})}
-        text = _fixed_text(s, new or fixed)
-    text = text.replace("/", "-").replace(":", "-").replace("\\", "-")
+        # nothing fixed (one curve, no slider: F-1306): named after the trace's value
+        text = _fixed_text(s, new or fixed) or _cut_name(s, fixed, names)
+    # a file name can't hold / : \ ; "V/cm" reads "V per cm", not "V-cm" (a minus sign, lane D)
+    text = text.replace("/", " per ").replace(":", "-").replace("\\", "-")
     base = f"{s.path.stem} – {text}"
     path = s.path.with_name(base + ".lbd")
     n = 2
@@ -854,7 +942,7 @@ def save_cut(s: "ExploreSession", which: str, index: Dict[str, int], path: Path,
     if group is not None:
         return _save_group_cut(s, group, path)
     src = s.data
-    d = lbd.Dataset(title=f"{src.title or s.path.stem} – {_fixed_text(s, fixed)}",
+    d = lbd.Dataset(title=f"{src.title or s.path.stem} – {_cut_name(s, fixed, names)}",
                     description=f"Cut from '{s.path.name}' by LBD Viewer's Explore view.")
     a = src.axes[keep]
     d.add_axis(keep, a.data, unit=a.unit, label=a.label)

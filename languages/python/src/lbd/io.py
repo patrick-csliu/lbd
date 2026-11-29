@@ -8,9 +8,11 @@ Nothing is dropped or altered without one of the two.
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import copy
 import dataclasses
 import datetime as _dt
+import errno
 import json
 import os
 import re
@@ -20,21 +22,23 @@ import uuid as _uuid
 import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Union
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Tuple, Union
 
 import h5py
 import numpy as np
 
-from . import _labels
+from . import _crash, _labels
 from ._labels import Labels
 
-__version__ = "2.0.0"
-FORMAT_VERSION = "2.1"         # the newest format this module reads and writes
+__version__ = "3.0.0"
+FORMAT_VERSION = "3.0"         # the newest format this module reads and writes
 _GRID_VERSION = "1.2"          # what a file without an axis group is written as (spec §6)
 _GROUP_VERSION = "2.0"         # a file with an axis group
-_LABELS_MINOR = {1: 3, 2: 1}   # the first minor version with /labels (spec §1.9), per major version
+_POINT_VERSION = "3.0"         # a file with a value whose data point has a shape (spec §1.3)
+_LABELS_MINOR = {1: 3, 2: 1, 3: 0}   # the first minor version with /labels (spec §1.9), per major version
+_CATEGORIES_MINOR = {1: 4, 2: 2, 3: 0}   # the first with a value's categories (spec §1.3)
 _FORMAT_MAJOR = int(FORMAT_VERSION.split(".")[0])
-_LATEST_MINOR = {1: 3, 2: 1}   # the newest minor version known, per major version
+_LATEST_MINOR = {1: 4, 2: 2, 3: 0}   # the newest minor version known, per major version
 
 _NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,62}$")
 _STR_DTYPE = h5py.string_dtype("utf-8")
@@ -47,9 +51,14 @@ _ALLOWED_DTYPES = (
 )
 # Arrays smaller than this are never compressed; chunking overhead isn't worth it.
 _COMPRESS_MIN_SIZE = 1024
-# The keys a saved plot spec may have (see the "Plot settings" documentation page).
-PLOT_SPEC_KEYS = frozenset({"kind", "values", "complex", "x", "y", "series", "color", "index", "x_scale",
-                            "y_scale", "title", "x_label", "y_label", "z_label", "annotations", "all", "options"})
+# The version of the saved views this LBD writes and reads (spec §1.5, plan 28a D3): every view
+# written gets `"lbd_view": 2`; a view without it (or below 2) is an older one, never read.
+VIEW_VERSION = 2
+# The keys a saved view (plot spec) may have (see the "Plot settings" documentation page): LBD's
+# data choices, then matplotlib's groups (`axes`, `right_axes`, `mappable`, the arguments of LBD's
+# calls `kwargs`, the curves' `lines`, matplotlib `calls`) and each plot type's own choices (`lbd`).
+PLOT_SPEC_KEYS = frozenset({"lbd_view", "kind", "values", "x", "y", "series", "color", "index", "all", "complex",
+                            "right", "select", "axes", "right_axes", "mappable", "kwargs", "lines", "calls", "lbd"})
 _INT64 = np.iinfo(np.int64)
 
 PathLike = Union[str, "os.PathLike[str]"]
@@ -72,6 +81,11 @@ class LBDVersionError(LBDError):
     """
 
 
+class LBDFileError(OSError, LBDError):
+    """The file can't be read as HDF5: it is damaged or incomplete, or HDF5 marks it as open
+    for writing. Both an `OSError` and an `LBDError`, so either `except` catches it."""
+
+
 class LBDWarning(UserWarning):
     """Something was stored or read, but not exactly as given.
 
@@ -84,8 +98,27 @@ class LBDWarning(UserWarning):
     """
 
 
+# Who hears LBD's warnings in this context (this thread, this task) before Python's warnings
+# module does: a function (message, category) -> True when it took the warning. A program that
+# serves several requests at once (LBD Viewer) gathers each request's own warnings this way;
+# Python's `warnings.catch_warnings` is shared by every thread, so requests at once would get each
+# other's. Unset (the default), every warning goes to Python's warnings module as usual.
+_HEARING: "contextvars.ContextVar[Optional[Callable[[str, type], bool]]]" = contextvars.ContextVar(
+    "lbd_hearing", default=None)
+
+
+def _heard(message: str, category: type) -> bool:
+    """Whether this context's hearing (`_HEARING`) took the warning; else it is for Python's
+    warnings module."""
+    hear = _HEARING.get()
+    return hear is not None and hear(message, category)
+
+
 def _warn(message: str, category: type = LBDWarning) -> None:
-    """Warn, attributing the warning to the first caller outside the lbd package."""
+    """Warn, attributing the warning to the first caller outside the lbd package (or give it to
+    this context's hearing, `_HEARING`, when one is set and takes it)."""
+    if _heard(message, category):
+        return
     level, frame = 2, sys._getframe(1)   # stacklevel 2 = the caller of _warn
     while frame is not None and os.path.abspath(frame.f_code.co_filename).startswith(_PACKAGE_DIR):
         frame = frame.f_back
@@ -102,14 +135,14 @@ def version() -> Dict[str, str]:
     Returns
     -------
     dict
-        `{"package": "1.0.0", "lbd_version": "1.0"}`: the version of this module and the newest
+        `{"package": "2.0.0", "lbd_version": "3.0"}`: the version of this module and the newest
         file format it reads and writes (a file is written with the lowest version its content
         needs).
 
     Examples
     --------
     >>> lbd.version()["lbd_version"]
-    '1.0'
+    '3.0'
     """
     return {"package": __version__, "lbd_version": FORMAT_VERSION}
 
@@ -135,11 +168,6 @@ class Axis:
     elements : list of str or None
         A text for each position, in order (format 1.2): `["ground", "excited"]` for an axis
         swept over named states. `None`: the positions are known by their numbers.
-    role : str or None
-        `None` for every axis in `Dataset.axes` (a sweep axis). `"point"` marks an axis of a
-        dimension inside a value's data point, as the file stores it (format 1.2); such axes
-        aren't in `Dataset.axes`: a value describes its data point (`point_shape`,
-        `elements`).
     grows : bool
         An axis of unknown length (`add_axis(..., grows=True)`): [`write`][lbd.Dataset.write]
         adds its points. Not stored in the file (a saved file has the points written).
@@ -156,10 +184,13 @@ class Axis:
     unit: str = ""
     label: str = ""
     elements: Optional[List[str]] = None
-    role: Optional[str] = None
     grows: bool = False
     group: Optional[str] = None
     parent: Optional[np.ndarray] = None
+    # Not part of a dataset: drawing code's flat view (`_flat_view`) makes an axis for each
+    # dimension of a data point, marked with the value's name; the reader marks the old form's
+    # axes (format 1.2 – 2.1, role "point") while it turns them into the value's data point.
+    point_of: Optional[str] = field(default=None, repr=False, compare=False)
 
     def __len__(self) -> int:
         return len(self.data)
@@ -218,6 +249,13 @@ class Value:
     elements : list
         For each dimension of a data point, the text of each position, or `None` when it is
         known by number (format 1.2); `[]` when each data point is one number.
+    point_labels : list
+        For each dimension of a data point, a name (`["row", "column"]`), or `None`
+        (format 3.0); `[]` when each data point is one number.
+    categories : list of str or None
+        What the value's numbers stand for (format 1.4 / 2.2 / 3.0): number k is
+        `categories[k]`, e.g. `["ground", "excited"]` for a state read out per shot. `None`:
+        the numbers mean themselves.
     measured : numpy.ndarray or None
         For an integer or boolean value filled piece by piece (`add_value` without data, then
         `write`): `True` where something was written. `None` for every other value (float and
@@ -235,9 +273,14 @@ class Value:
     dims: List[tuple] = field(default_factory=list)
     point_shape: tuple = ()
     elements: List[Optional[List[str]]] = field(default_factory=list)
+    point_labels: List[Optional[str]] = field(default_factory=list)
     measured: Optional[np.ndarray] = None
-    # how the file names and labels the data point's dimensions (axes with role "point")
+    categories: Optional[List[str]] = None
+    # a file written by LBD 2.0 or older named the data point's dimensions (axes with role
+    # "point"): their names and labels, kept for drawing code (saved views name them)
     _point: List[Axis] = field(default_factory=list, repr=False, compare=False)
+    # read from the file's point_shape (format 3.0), not from role "point" axes
+    _point_attr: bool = field(default=False, repr=False, compare=False)
     # the dataset it belongs to (for coords, rows, to_dense)
     _owner: Optional["Dataset"] = field(default=None, repr=False, compare=False)
 
@@ -373,9 +416,17 @@ class Dataset:
         Default view for LBD Viewer and `lbd.plot.plot`: a plot spec such as
         `{"kind": "heatmap", "complex": "db"}`.
     style : dict or None
-        Style changes for this file only, e.g. `{"figure": {"width_mm": 120}}`.
+        Style changes for this file only, e.g. `{"rcparams": {"font.size": 9}}`. A file's own
+        style changes of an older LBD (without `"lbd_style": 4`) are not read: `style` is None
+        and `style_older` is True.
     style_name : str or None
         Name of a style preset to use for this file.
+    style_base : dict or None
+        The complete style the figure was made with (every setting, LBD's built-in defaults
+        included), so the file draws the same figure on any computer and with any later LBD;
+        `style` is applied on top. Set it with [`set_style`][lbd.Dataset.set_style] (which also
+        sets `style_name`); LBD Viewer's Save view writes it. One of an older LBD is not read:
+        `style_base` is None and `style_base_older` is True.
     matplotlib : str or None
         The matplotlib version that last wrote the saved view (`plot`, `style`), e.g. `"3.11.2"`.
         Set by `save` and `lbd.set_plot` when matplotlib is installed; only informational (it
@@ -432,8 +483,21 @@ class Dataset:
         self._meta = Meta()
         self._labels = Labels()
         self._plot: Optional[Dict[str, Any]] = None
+        # Saved-view settings read from the file that this LBD doesn't know (another LBD wrote them):
+        # kept and written back unchanged, never drawn (plan 20.17). Not part of `plot`.
+        self._plot_unknown: Dict[str, Any] = {}
+        # A saved view of an older LBD (no `lbd_view` 2) read from the file: not read (`plot` is None,
+        # spec §1.5), written back unchanged until a new view replaces it
+        self._plot_older: Optional[Dict[str, Any]] = None
+        # /plot attributes this LBD doesn't know, as read (written back with the saved view, 20.17)
+        self._plot_extras: Dict[str, Any] = {}
         self._style: Optional[Dict[str, Any]] = None
         self._style_name: Optional[str] = None
+        self._style_base: Optional[Dict[str, Any]] = None
+        # A file's own style changes and complete style of an older LBD (no `lbd_style` 4): not
+        # read (`style`, `style_base` are None, spec §1.5), written back unchanged until replaced
+        self._style_older: Optional[Dict[str, Any]] = None
+        self._style_base_older: Optional[Dict[str, Any]] = None
         self.matplotlib: Optional[str] = None
         self.path: Optional[Path] = None
         self._id: Optional[str] = None
@@ -442,6 +506,20 @@ class Dataset:
         self._room: Dict[Any, np.ndarray] = {}     # buffers with room for arrays that grow (groups.grown)
         self._lookups: Dict[str, Any] = {}         # each group level's points by coordinate (groups.lookup)
         self._source: Any = None                    # lbd.open: the file its values are read from (lazy._Source)
+        # The parts of the file it was read from that this LBD doesn't know (/extra, other groups,
+        # attributes): written back by a save (plan 23, F-102; rule 4). None for a new dataset.
+        self._kept: Optional[Dict[str, Any]] = None
+        self._file_version: Optional[str] = None    # the format version of the file it was read from / saved to
+        self._created_read: Optional[str] = None    # `created` as the file had it (kept unchanged, spec §1.1)
+        # The version of `path` as loaded or last saved (`_durable.file_version`): a save back to `path`
+        # compares it, so a change made meanwhile is never replaced (spec §7.1, plan 24 decision 8).
+        self._seen: Optional[tuple] = None
+        # lbd.recover: the save keeps `writer` (the program that measured) and records this one as
+        # `recovered_by` (spec §1.1, F-1224)
+        self._recovering = False
+        # (asked, saved): a save to `asked` went to `saved` ("name (2).lbd") because `asked` had
+        # changed; later saves to `asked` go to `saved`, the dataset's own file now.
+        self._saved_as: Optional[Tuple[Path, Path]] = None
 
     @property
     def id(self) -> Optional[str]:
@@ -489,7 +567,7 @@ class Dataset:
     def meta(self, value: Mapping[str, Any]) -> None:
         if not isinstance(value, Mapping):
             raise LBDError(f"meta must be a dict, not {type(value).__name__}")
-        self._meta = Meta(value)
+        self._meta = Meta(value, as_read=self._meta._as_read)     # d.meta = dict(d.meta) keeps what was read
 
     @property
     def plot(self) -> Optional[Dict[str, Any]]:
@@ -498,8 +576,19 @@ class Dataset:
     @plot.setter
     def plot(self, value: Optional[Dict[str, Any]]) -> None:
         if value is not None:
+            value = _stamped_view(value, "plot")
             _plot_json(value, "plot")
+        else:
+            self._plot_unknown = {}        # no saved view: nothing of it is kept
+        self._plot_older = None            # a new view (or none) replaces an older one whole
         self._plot = value
+
+    @property
+    def plot_older(self) -> bool:
+        """Whether the file holds a saved view of an older LBD (no `"lbd_view": 2`): it is not read,
+        so `plot` is None and the file draws as having no saved view (spec §1.5). It stays in the
+        file until a new view replaces it (`d.plot = {...}`)."""
+        return self._plot_older is not None
 
     @property
     def style(self) -> Optional[Dict[str, Any]]:
@@ -508,8 +597,24 @@ class Dataset:
     @style.setter
     def style(self, value: Optional[Dict[str, Any]]) -> None:
         if value is not None:
+            value = _stamped_style(value, "style")
             _style_json(value, "style")
+        self._style_older = None           # a new style (or none) replaces an older one whole
         self._style = value
+
+    @property
+    def style_older(self) -> bool:
+        """Whether the file holds its own style changes of an older LBD (no `"lbd_style": 4`):
+        they are not read, so `style` is None (spec §1.5). They stay in the file until `style`
+        is set."""
+        return self._style_older is not None
+
+    @property
+    def style_base_older(self) -> bool:
+        """Whether the file holds a complete style of an older LBD (no `"lbd_style": 4`): it is
+        not read, so `style_base` is None and LBD draws the file with the preset named by
+        `style_name` (spec §1.5). It stays in the file until `style_base` is set (`set_style`)."""
+        return self._style_base_older is not None
 
     @property
     def style_name(self) -> Optional[str]:
@@ -518,6 +623,46 @@ class Dataset:
     @style_name.setter
     def style_name(self, value: Optional[str]) -> None:
         self._style_name = None if value is None else _check_style_name(value)
+
+    @property
+    def style_base(self) -> Optional[Dict[str, Any]]:
+        return self._style_base
+
+    @style_base.setter
+    def style_base(self, value: Optional[Dict[str, Any]]) -> None:
+        if value is not None:
+            value = _stamped_style(value, "style_base")
+            _style_json(value, "style_base")
+        self._style_base_older = None      # a new complete style (or none) replaces an older one whole
+        self._style_base = value
+
+    def set_style(self, style: Any) -> None:
+        """Make this dataset's figures with `style`, saved whole in the file.
+
+        Sets `style_name` (the preset's or style file's name) and `style_base` (the style made
+        complete: every setting, LBD's built-in defaults included). The file then draws the same
+        figure on every computer, also where that preset is missing or different, and with
+        later versions of LBD. `style` (this file's own changes) stays as it is.
+
+        Parameters
+        ----------
+        style : str, path, dict or lbd.plot.Style
+            A preset name, a style file, a dict of settings or a Style, as `lbd.plot.load_style`
+            takes them. Needs the plotting extra (`pip install "lbd[plot]"`).
+
+        Raises
+        ------
+        lbd.plot.StyleError
+            Unknown preset, unreadable style file or invalid settings.
+
+        Examples
+        --------
+        >>> d.set_style("thesis")
+        >>> d.save("sweep.lbd")              # draws with this 'thesis' everywhere
+        """
+        from lbd.plot.api import complete_style      # needs matplotlib (the plotting extra)
+
+        self.style_name, self.style_base = complete_style(style)
 
     @property
     def labels(self) -> Labels:
@@ -693,6 +838,8 @@ class Dataset:
         dtype: str = "auto",
         shape: Optional[Sequence[int]] = None,
         elements: Optional[Sequence[Any]] = None,
+        point_labels: Optional[Sequence[Optional[str]]] = None,
+        categories: Optional[Sequence[str]] = None,
     ) -> Value:
         """Add an N-D value whose dimensions are tied to existing axes.
 
@@ -728,12 +875,19 @@ class Dataset:
         shape : tuple of int, optional
             The shape of one data point, like numpy: `(3,)` for a vector of 3, `(2, 2)` for a
             matrix. Default `()`: one number. `data`'s last dimensions must have this shape.
-            The value describes its data point (`point_shape`, `elements`); the file stores
-            each of its dimensions as an axis named `<name>_dim1`, `<name>_dim2` …
+            The value describes its data point (`point_shape`, `elements`, `point_labels`);
+            the file stores them on the value (format 3.0): only swept axes are axes.
         elements : list, optional
             The text of each position in a data point: one list for a vector
             (`["u", "v", "w"]`), one list per dimension for more (`[["I", "Q"], ["I", "Q"]]`;
             `None` leaves a dimension numbered).
+        point_labels : list of str, optional
+            A name for each dimension of a data point (`["row", "column"]`; `None` leaves one
+            unnamed): plots say "Covariance row". Default: none.
+        categories : list of str, optional
+            What the value's numbers stand for: number k is `categories[k]` (`["ground",
+            "excited"]`: 0 is ground, 1 excited). The data must be whole numbers 0 … n−1 (NaN
+            for not measured). Plots, read-outs and tables show the names.
 
         Returns
         -------
@@ -745,8 +899,8 @@ class Dataset:
         LBDError
             Invalid or used name; number of axes and `shape` don't match `data.ndim`; unknown or
             repeated axis; a dimension's size differs from its axis length; the data point's
-            shape differs from `shape`; `elements` of the wrong length; a data point axis name
-            already used; non-numeric or masked data; unknown `dtype`; or a conversion to
+            shape differs from `shape`; `elements` or `point_labels` of the wrong length;
+            non-numeric or masked data; unknown `dtype`; or a conversion to
             `dtype` that would change the numbers.
         TypeError
             `axes`, `unit`, `label` or `dtype` has the wrong type (e.g. a dict for `axes`).
@@ -764,6 +918,8 @@ class Dataset:
         >>> d.add_value("raw", counts, axes="t", dtype="float32")  # force a type
         >>> d.add_value("fit_Q", 12345.6)                          # scalar, no axes
         >>> d.add_value("bloch", b, axes="amp", shape=(3,), elements=["x", "y", "z"])   # (n_amp, 3)
+        >>> d.add_value("cov", c, axes="amp", shape=(2, 2), elements=[["I", "Q"], ["I", "Q"]],
+        ...             point_labels=["row", "column"])                              # (n_amp, 2, 2)
         """
         self._check_new_name(name)
         unit = _check_text(unit, "unit")
@@ -820,14 +976,12 @@ class Dataset:
             raise LBDError(f"value '{name}': its data points have shape {tuple(arr.shape[nd:])}, "
                            f"not shape={point}")
         named = _value_elements(elements, point, name)
+        labels = _point_labels(point_labels, point, name)
+        cats = None if categories is None else _check_categories(categories, None if placeholder is not None else arr, name)
         value = Value(name, arr, axes_list, unit=unit, label=label, shape=arr.shape, dtype=str(arr.dtype),
-                      dims=dims, point_shape=point, elements=named, measured=measured)
+                      dims=dims, point_shape=point, elements=named, point_labels=labels, measured=measured,
+                      categories=cats)
         value._owner = self
-        value._point = _point_axes(value)
-        for p in value._point:
-            if p.name in self.axes or p.name in self.values or p.name in self._point_names():
-                raise LBDError(f"value '{name}' needs the name '{p.name}' for a dimension of its data points in the "
-                               "file, but it is already used; rename that axis or value")
         self.values[name] = value
         if placeholder is not None:
             self._placeholders.add(name)
@@ -1085,12 +1239,6 @@ class Dataset:
         _check_name(name)
         if name in self.axes or name in self.values or name in self.groups:
             raise LBDError(f"name '{name}' is already used by an axis, group or value")
-        if name in self._point_names():
-            raise LBDError(f"name '{name}' is used in the file for a dimension of a value's data points")
-
-    def _point_names(self) -> set:
-        """The names the file gives the dimensions of the values' data points."""
-        return {p.name for v in self.values.values() for p in v._point}
 
     # ---- reading values on groups -----------------------------------------
 
@@ -1159,8 +1307,9 @@ class Dataset:
 
         Everything is checked again first, also axes, values and attributes changed by hand
         after `add_axis` / `add_value`. The file is written under a temporary name
-        (`<name>.lbd.tmp-<pid>`) and then renamed, so LBD Viewer or another program never sees a
-        half-written file. If writing fails, the temporary file is removed and an existing file
+        (`<name>.lbd.tmp-<pid>`), forced to the disk and then renamed, so LBD Viewer or another
+        program never sees a half-written file, and a crash or a power cut leaves the old file or
+        the new one, never half of one. If writing fails, the temporary file is removed and an existing file
         at `path` is left untouched. Sets `writer` and `path`, and `created` if it wasn't set
         (the time of this first save); a `created` that is set, also one read by `load`, is
         written unchanged. Gives the dataset its `id` at the first save; saving to another
@@ -1171,7 +1320,10 @@ class Dataset:
         ----------
         path : str or path-like
             File to write. Use the `.lbd` extension (other extensions give a warning). An
-            existing file is replaced.
+            existing file is replaced, except the file this dataset was loaded from (or last
+            saved to) when another program or LBD Viewer changed it since (its size, or its
+            time and content): then both are kept, this one saved as `name (2).lbd` (the next
+            free number) with a warning, and later saves to `path` go there too.
         compression : {None, "gzip"}, optional
             `"gzip"` compresses arrays of 1024 elements or more (lossless, level 4). All readers
             decompress transparently.
@@ -1197,15 +1349,22 @@ class Dataset:
         LBDError
             Data that can't make a valid file (kept in `name.lbd.rescue`), a value read
             without its data, an invalid `compression`.
+        LBDFileError
+            (an `OSError` and an `LBDError`) the file couldn't be written, in words: "the disk is
+            full (… free; … needed)", the file or its folder "is read-only" (a read-only file is
+            refused before anything is written), or, on Windows, it "is open in <program>"
+            (another program keeps it open, e.g. LBD Viewer reading it, a sync client: `save`
+            waits up to 3 s for it; this one is also a `PermissionError`). Nothing was replaced
+            then. The folder "doesn't exist" (also a `FileNotFoundError`): said before anything
+            is written.
         OSError
-            File-system problems. On Windows, a file another program keeps open (e.g. LBD Viewer
-            reading it, a sync client) can't be replaced: `save` waits up to 3 s for it, then
-            raises `PermissionError` naming the file.
+            Other file-system problems.
 
         Warns
         -----
         LBDWarning
-            The extension isn't `.lbd`.
+            The extension isn't `.lbd`; the file changed since it was loaded, so this was saved
+            as `name (2).lbd` (the report's path says where).
 
         Examples
         --------
@@ -1241,16 +1400,34 @@ class Dataset:
         left = s["left_out"]
         plot_json, style_json, style_name = s["plot"], s["style"], s["style_name"]
         mpl = None
-        if plot_json is not None or style_json is not None or style_name is not None:
+        if (plot_json is not None or style_json is not None or style_name is not None or self.style_base is not None
+                or self.style_base_older):
             mpl = _matplotlib_version() or self.matplotlib
 
         created = s["created"]
         writer = f"python lbd {__version__}"
+        recovered_by = None
+        if getattr(self, "_recovering", False):    # lbd.recover: the program that measured stays the writer
+            recovered_by, writer = writer, self.writer or writer
+        from . import _durable
+
+        asked = path
+        if self._saved_as is not None and _same_target(path, self._saved_as[0]):
+            path = self._saved_as[1]                   # a save that went to "name (2).lbd": its own file now
+        own = path
         ident, parent = self._id, self._parent_id
         if ident is None:
             ident = new_uuid7()
         elif self.path is not None and not _same_target(self.path, path):
             ident, parent = new_uuid7(), ident        # another file: a new measurement made from this one
+        if (self._source is None and self._seen is not None and self.path is not None
+                and _same_target(self.path, path) and path.is_file() and _durable.changed_since(path, self._seen)):
+            from .writer import _free_name           # changed by another program or LBD Viewer: both kept
+
+            path = _free_name(path)
+        why = _durable.cant_write(path)                # a read-only file: refused before anything is written
+        if why is not None:
+            raise why
         tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}")
         try:
             with h5py.File(tmp, "w") as f:
@@ -1259,24 +1436,42 @@ class Dataset:
                 f.attrs["id"] = ident
                 if parent is not None:
                     f.attrs["parent_id"] = parent
+                if recovered_by is not None:
+                    f.attrs["recovered_by"] = recovered_by
+                _write_kept(f, self, path)
                 if left:                                   # their text, so nothing is lost
-                    g = f.require_group("extra").create_group("not_saved")
+                    g = f.require_group("extra").require_group("not_saved")
                     for item in left:
                         g.attrs[item.where.replace("/", ".")] = f"{item.value}  ({item.reason})"
+            _crash.point("save.tmp_written")
             _replace(tmp, path)
+            _crash.point("save.renamed")
+        except OSError as e:
+            if isinstance(e, LBDError):                # LBD's own words (the rename) as they are
+                raise
+            why = _durable.cant_write(path, _data_bytes(self), e)     # a full disk, a read-only folder
+            if why is None:
+                raise
+            raise why from e
         finally:
             if tmp.exists():
                 tmp.unlink()
         if left:
             _warn(f"{path.name} was saved without {', '.join(i.where for i in left)}: "
-                  + "; ".join(i.reason if i.reason.startswith(i.where) else f"{i.where}: {i.reason}" for i in left)
+                  + "; ".join(i.reason if i.reason.startswith((i.where, "metadata '")) else f"{i.where}: {i.reason}" for i in left)
                   + ". What they held is in the file's /extra/not_saved; fix them and save again.")
+        _warn_major_raised(self, path)
         report = SaveReport(path)
         report.left_out = left
         if self._source is not None:               # a copy of an opened file: this one stays as it is
             return report
+        if not _same_target(path, own):
+            _warn(f"{own.name} changed since it was loaded (by another program, or LBD Viewer), so this was saved "
+                  f"as {path.name}. Both are kept; compare them, then delete the one you don't need.")
+            self._saved_as = (asked, path)
         self._created, self.writer, self.path = created, writer, path
         self._id, self._parent_id = ident, parent
+        self._seen = _durable.file_version(path)
         return report
 
     def check(self) -> List["Problem"]:
@@ -1336,7 +1531,7 @@ class Dataset:
         def text(where: str, value: Any, fallback: str) -> str:
             if isinstance(value, str):
                 return value
-            left.append(LeftOut(where, _shown(value), f"{where} must be text, not {type(value).__name__}"))
+            left.append(LeftOut(where, _full_text(value), f"{where} must be text, not {type(value).__name__}"))
             return fallback
 
         def checked(where: str, value: Any, check: Any) -> Any:
@@ -1345,23 +1540,28 @@ class Dataset:
             try:
                 return check(value)
             except (LBDError, TypeError) as e:
-                left.append(LeftOut(where, _shown(value), str(e)))
+                left.append(LeftOut(where, _full_text(value), str(e)))
                 return None
 
         out: Dict[str, Any] = {"title": text("title", self.title, ""),
                                "description": text("description", self.description, "")}
-        created = checked("created", self.created, _created_text)
+        if self.created is not None and self.created == self._created_read:
+            created = self.created                  # as the file had it, also a text that isn't ISO (spec §1.1)
+        else:
+            created = checked("created", self.created, _created_text)
         out["created"] = created or _dt.datetime.now().astimezone().isoformat(timespec="seconds")
-        out["plot"] = checked("plot", self.plot, lambda v: _plot_json(v, "plot"))
-        out["style"] = checked("style", self.style, lambda v: _style_json(v, "style"))
+        out["plot"] = (checked("plot", self.plot, lambda v: _plot_json(v, "plot", self._plot_unknown))
+                       if self.plot is not None else _view_json(self))
+        out["style"] = (checked("style", self.style, lambda v: _style_json(v, "style"))
+                        if self.style is not None else _own_style_json(self))
         out["style_name"] = checked("style_name", self.style_name, _check_style_name)
         with h5py.File(f"lbd-meta-check-{id(self)}", "w", driver="core", backing_store=False) as scratch, \
                 warnings.catch_warnings():
             warnings.simplefilter("ignore", LBDWarning)        # said once, when the file is written
             if isinstance(self.meta, Mapping):
-                out["meta"] = _storable_meta(self.meta, "meta", scratch.create_group("meta"), left)
+                out["meta"] = _storable_meta(self.meta, "meta", scratch, left)
             else:
-                left.append(LeftOut("meta", _shown(self.meta), f"meta must be a dict, not {type(self.meta).__name__}"))
+                left.append(LeftOut("meta", _full_text(self.meta), f"meta must be a dict, not {type(self.meta).__name__}"))
                 out["meta"] = {}
         out["left_out"] = left
         return out
@@ -1393,9 +1593,6 @@ class Dataset:
                 raise LBDError(f"axis '{key}' contains NaN or inf")
             if a.elements is not None:
                 _check_elements(a.elements, arr.size, f"axis '{key}'")
-            if a.role is not None:
-                raise LBDError(f"axis '{key}' has role {a.role!r}; the axes of a dataset are sweep axes (None): "
-                               "a value describes its data points with shape= (point_shape)")
         for key, g in self.groups.items():
             if not isinstance(g, Group) or g.name != key:
                 raise LBDError(f"groups['{key}'] must be an lbd.Group named '{key}'")
@@ -1407,7 +1604,6 @@ class Dataset:
                     raise LBDError(f"group '{key}' lists '{a}', which isn't an axis of that group")
         from . import groups
 
-        shared: Dict[str, Axis] = {}          # data-point dimensions by their name in the file
         for key, v in self.values.items():
             if not isinstance(v, Value):
                 raise LBDError(f"values['{key}'] is a {type(v).__name__}, not an lbd.Value")
@@ -1445,14 +1641,9 @@ class Dataset:
             for k, (el, n) in enumerate(zip(v.elements, point)):
                 if el is not None:
                     _check_elements(el, n, f"value '{key}', dimension {k + 1} of a data point")
-            for p in _point_axes(v):
-                if p.name in self.axes or p.name in self.values:
-                    raise LBDError(f"value '{key}': the name '{p.name}' of a dimension of its data points is "
-                                   "also used by an axis or value")
-                other = shared.setdefault(p.name, p)
-                if len(other) != len(p) or other.elements != p.elements:
-                    raise LBDError(f"two values give the dimension '{p.name}' of their data points different "
-                                   "sizes or elements")
+            _point_labels(v.point_labels or None, point, key)
+            if v.categories is not None:
+                v.categories = _check_categories(v.categories, None, key)
             if v.measured is not None and np.shape(v.measured) != arr.shape:
                 raise LBDError(f"value '{key}': its measured mask has shape {np.shape(v.measured)}, not {arr.shape}")
         if not isinstance(self.meta, Mapping):
@@ -1502,8 +1693,6 @@ class Dataset:
             ds.attrs["label"] = a.label
             if a.elements is not None:
                 ds.attrs.create("elements", np.array(a.elements, dtype=object), dtype=_STR_DTYPE)
-            if a.role is not None:
-                ds.attrs["role"] = a.role
         for g in self.groups.values():                # axis groups (spec §1.8), level by level
             gg = g_axes.create_group(g.name)
             gg.attrs["order"] = ",".join(g.order)
@@ -1528,7 +1717,8 @@ class Dataset:
                 ds = _create_dataset(g_values, v.name, data, compression, whole=len(v.point_shape))
             ds.attrs["unit"] = v.unit
             ds.attrs["label"] = v.label
-            ds.attrs["axes"] = ",".join(_dim_names(v))
+            ds.attrs["axes"] = ",".join(v.axes)
+            _write_point(ds, v)
             if is_bool:
                 ds.attrs["lbd_bool"] = np.int64(1)
 
@@ -1543,18 +1733,11 @@ class Dataset:
                 _create_dataset(g_measured, name, np.asarray(m, dtype=np.uint8), compression,
                                 whole=len(self.values[name].point_shape))
 
-        _write_meta(f.create_group("meta"), self.meta if meta is None else meta, "meta")
+        _write_meta(f, self.meta if meta is None else meta, "meta")
 
-        if plot_json is not None or style_json is not None or style_name is not None:
-            g_plot = f.create_group("plot")
-            if plot_json is not None:
-                g_plot.attrs["spec"] = plot_json
-            if style_json is not None:
-                g_plot.attrs["style"] = style_json
-            if style_name is not None:
-                g_plot.attrs["style_name"] = style_name
-            if mpl:
-                g_plot.attrs["matplotlib"] = mpl
+        _write_plot(f, plot_json, style_json, style_name,
+                    _base_style_json(self), mpl,
+                    self._plot_extras)
 
         _labels.write(f, self._labels)
 
@@ -1564,20 +1747,25 @@ REPLACE_WAIT = 3.0   # seconds `save` waits for a file another program has open 
 
 
 def _replace(tmp: Path, path: Path) -> None:
-    """Put the finished temporary file in place of `path`. On Windows this fails while another
-    program has `path` open, even for a moment (LBD Viewer reading the new version, a sync
-    client, an antivirus scan), so it tries again for up to REPLACE_WAIT seconds."""
-    deadline = time.monotonic() + REPLACE_WAIT
-    while True:
-        try:
-            os.replace(tmp, path)
-            return
-        except PermissionError as e:
-            if time.monotonic() > deadline:
-                raise PermissionError(
-                    f"can't write {path}: another program kept it open for {REPLACE_WAIT:g} s "
-                    "(e.g. LBD Viewer or a sync client). Close it there and save again.") from e
-            time.sleep(0.05)
+    """Put the finished temporary file in place of `path`, durably (`lbd._durable.replace`:
+    forced to the disk first, spec §7.1). On Windows this fails while another program has
+    `path` open, even for a moment (LBD Viewer reading the new version, a sync client, an
+    antivirus scan), so it tries again for up to REPLACE_WAIT seconds."""
+    from . import _durable
+
+    _durable.replace(tmp, path, wait=REPLACE_WAIT)
+
+
+def _data_bytes(d: "Dataset") -> int:
+    """About the bytes a save of `d` needs on the disk: its values' and axes' data."""
+    return sum(int(getattr(x.data, "nbytes", 0) or 0) for x in [*d.values.values(), *d.axes.values()])
+
+
+def _forced(path: Path) -> None:
+    """An in-place edit's file to the disk, after HDF5 closed it (spec §7.1)."""
+    from . import _durable
+
+    _durable.force(path)
 
 
 def _matplotlib_version() -> Optional[str]:
@@ -1653,15 +1841,32 @@ def load(path: PathLike, values: Union[None, str, Iterable[str]] = None) -> Data
     if writing:
         _warn(f"{path.name} is still being written, or its writer stopped before finishing "
               "(lbd.writing_status tells which); reading what was written so far")
+    seen = None
+    if not writing and wanted is None:
+        from . import _durable
+
+        try:                                    # before it is read: a change while reading counts too
+            seen = _durable.file_version(path)
+        except OSError:
+            seen = None                         # said by the read below
     for attempt in range(WRITING_READ_ATTEMPTS if writing else 1):
         try:
             d = _load_once(path, writing, wanted)
+            d._seen = seen
             break
         except (OSError, RuntimeError, LBDError) as e:
             # a file being written can be caught while its writer finishes it (the description
             # and metadata are rewritten then, outside SWMR): read it again in a moment
             if not writing or isinstance(e, FileNotFoundError) or attempt == WRITING_READ_ATTEMPTS - 1:
+                if isinstance(e, (OSError, RuntimeError)) and not isinstance(e, (LBDError, FileNotFoundError)):
+                    raise _damaged(path, e) from e      # opened, but a part can't be read
                 raise
+        except KeyError as e:                   # h5py: an object it can't open ("Unable to …")
+            if "unable to" not in str(e).lower():
+                raise                                   # a value asked for that isn't there
+            if not writing or attempt == WRITING_READ_ATTEMPTS - 1:
+                raise _damaged(path, e) from e
+            time.sleep(WRITING_READ_PAUSE)
             if not path.exists():
                 raise FileNotFoundError(f"{path.name} was finished while it was read: open "
                                         f"{path.name[:-len(WRITING_SUFFIX)]}") from None
@@ -1674,9 +1879,33 @@ WRITING_READ_ATTEMPTS = 20     # tries to read a file being written that changes
 WRITING_READ_PAUSE = 0.05      # seconds between them
 
 
-def _load_once(path: Path, writing: bool, wanted: Optional[set]) -> Dataset:
+def _mask_fits(mask: Any, v: Value, writing: bool) -> bool:
+    """A `/measured` mask has the value's shape (spec §1.7); in a file being written it may be
+    ahead of the value along a growing dimension (it is cut to the value's length)."""
+    if not isinstance(mask, h5py.Dataset) or mask.ndim != len(v.shape):
+        return False
+    if tuple(mask.shape) == tuple(v.shape):
+        return True
+    return writing and all(m >= n for m, n in zip(mask.shape, v.shape))
+
+
+def _load_stopped(path: Path) -> Dataset:
+    """A stopped `.writing` file read without SWMR, once (lbd.recover, after clearing HDF5's
+    "open for writing" mark): HDF5 reads a file whose metadata its program left half-written
+    in SWMR mode again and again for a long time; read so, it fails at once."""
+    try:
+        d = _load_once(path, True, None, swmr=False)
+    except (OSError, RuntimeError, KeyError) as e:      # h5py: KeyError for an object it can't open
+        if isinstance(e, (LBDError, FileNotFoundError)):
+            raise
+        raise _damaged(path, e) from e
+    _validate_loaded(d, path)
+    return d
+
+
+def _load_once(path: Path, writing: bool, wanted: Optional[set], swmr: Optional[bool] = None) -> Dataset:
     """One reading of the file (see load)."""
-    with _reading(path, writing) as f:
+    with _reading(path, writing, swmr) as f:
         d, described = _read_structure(f, path, writing)
         masks = f["measured"] if isinstance(f.get("measured"), h5py.Group) else None
         for name, ds in f["values"].items():
@@ -1684,13 +1913,16 @@ def _load_once(path: Path, writing: bool, wanted: Optional[set]) -> Dataset:
             part = tuple(slice(0, n) for n in v.shape)
             if wanted is None or name in wanted:
                 v.data = _read_value_data(ds, v, path, part)
+                if v.categories:
+                    _check_read_categories(v, path)
                 if masks is not None and name in masks:
-                    m = np.asarray(masks[name][part] if masks[name].ndim == len(part) else masks[name][()]).astype(bool)
-                    if m.shape == tuple(v.shape):
-                        v.measured = m
+                    if _mask_fits(masks[name], v, writing):
+                        v.measured = np.asarray(masks[name][part] if part else masks[name][()]).astype(bool)
+                        if v.measured.all():         # complete: as no mask (spec §1.7)
+                            v.measured = None
                     else:
-                        _warn(f"{path.name}: the measured mask of '{name}' has shape {m.shape}, not {tuple(v.shape)}; "
-                              "it is ignored")
+                        _warn(f"{path.name}: the measured mask of '{name}' has shape {getattr(masks[name], 'shape', None)}, "
+                              f"not {tuple(v.shape)}; it is ignored")
             d.values[name] = v
         if wanted is not None:
             missing = wanted - set(d.values)
@@ -1732,7 +1964,8 @@ def info(path: PathLike) -> Dataset:
 _UNSET: Any = object()
 
 
-def set_plot(path: PathLike, *, spec: Any = _UNSET, style: Any = _UNSET, style_name: Any = _UNSET) -> None:
+def set_plot(path: PathLike, *, spec: Any = _UNSET, style: Any = _UNSET, style_name: Any = _UNSET,
+             style_base: Any = _UNSET) -> None:
     """Change only the saved view of an existing file; the data is not touched or rewritten.
 
     This is what LBD Viewer's *Save this view to the file* uses. Use it to give files a default
@@ -1744,12 +1977,16 @@ def set_plot(path: PathLike, *, spec: Any = _UNSET, style: Any = _UNSET, style_n
     path : str or path-like
         An existing `.lbd` file.
     spec : dict or None, optional
-        The default plot spec, e.g. `{"kind": "heatmap", "values": ["S21"], "complex": "db"}`.
-        Only the plot setting keys are allowed (see the plot settings page).
+        The default plot (the saved view), e.g. `{"kind": "heatmap", "values": ["S21"], "complex":
+        "db"}`. Only the plot setting keys are allowed (see the plot settings page). It is saved
+        with `"lbd_view": 2` and replaces an older view whole.
     style : dict or None, optional
-        Style changes for this file, e.g. `{"figure": {"width_mm": 120}}`.
+        Style changes for this file, e.g. `{"rcparams": {"figure.figsize": [4.7, 2.5]}}`.
     style_name : str or None, optional
         Name of a style preset for this file.
+    style_base : dict or None, optional
+        The complete style the figure is drawn with (see `Dataset.style_base`); usually written
+        by `lbd.plot.restyle` or LBD Viewer.
 
     Raises
     ------
@@ -1772,13 +2009,16 @@ def set_plot(path: PathLike, *, spec: Any = _UNSET, style: Any = _UNSET, style_n
     >>> lbd.set_plot("sweep.lbd", style={"quantities": {"S21.db": {"vmin": -30, "vmax": 0}}})
     >>> lbd.set_plot("sweep.lbd", spec=None, style=None, style_name=None)   # remove everything
     """
-    if spec is _UNSET and style is _UNSET and style_name is _UNSET:
-        raise TypeError("set_plot needs at least one of spec=, style= or style_name=")
+    if spec is _UNSET and style is _UNSET and style_name is _UNSET and style_base is _UNSET:
+        raise TypeError("set_plot needs at least one of spec=, style=, style_name= or style_base=")
     path = _edit_path(path, "set_plot")
-    changes = _plot_changes(spec, style, style_name)
+    changes = _plot_changes(spec, style, style_name, style_base)
     with _open(path, "r+") as f:
+        _crash.point("edit.opened")
         _check_editable(f, path)
         _apply_plot(f, changes)
+        _crash.point("edit.changed", f)
+    _forced(path)
 
 
 def _edit_path(path: PathLike, what: str) -> Path:
@@ -1799,28 +2039,44 @@ def _check_editable(f: h5py.File, path: Path) -> None:
     _check_version(_attr_str(f, "lbd_version", "", path), path)
 
 
-def _plot_changes(spec: Any = _UNSET, style: Any = _UNSET, style_name: Any = _UNSET) -> Dict[str, Optional[str]]:
+def _plot_changes(spec: Any = _UNSET, style: Any = _UNSET, style_name: Any = _UNSET,
+                  style_base: Any = _UNSET) -> Dict[str, Optional[str]]:
     """set_plot's arguments, checked, as the texts to store (None: remove)."""
     changes: Dict[str, Optional[str]] = {}
     if spec is not _UNSET:
-        changes["spec"] = None if spec is None else _plot_json(spec, "spec")
+        changes["spec"] = None if spec is None else _plot_json(_stamped_view(spec, "spec"), "spec")
     if style is not _UNSET:
-        changes["style"] = None if style is None else _style_json(style, "style")
+        changes["style"] = None if style is None else _style_json(_stamped_style(style, "style"), "style")
     if style_name is not _UNSET:
         changes["style_name"] = None if style_name is None else _check_style_name(style_name)
+    if style_base is not _UNSET:
+        changes["style_base"] = (None if style_base is None
+                                 else _style_json(_stamped_style(style_base, "style_base"), "style_base"))
     return changes
 
 
 def _apply_plot(f: h5py.File, changes: Mapping[str, Optional[str]]) -> None:
     """Change the saved view of an open file (`_plot_changes`); LBD Viewer uses it too."""
     g = f.require_group("plot")
+    if changes.get("spec") is not None and "spec" in g.attrs:
+        # settings of the saved view this LBD doesn't know (another LBD wrote them): kept (20.17),
+        # only between views of this format; an older view is replaced whole (spec §1.5)
+        try:
+            old = json.loads(_attr_str(g, "spec", "", Path(f.filename)) or "{}")
+        except json.JSONDecodeError:
+            old = {}
+        kept = ({k: v for k, v in old.items() if k not in PLOT_SPEC_KEYS}
+                if isinstance(old, dict) and not is_older_view(old) else {})
+        if kept:
+            new = json.loads(changes["spec"])
+            changes = {**changes, "spec": _json_text({**kept, **new}, "spec")}
     for key, text in changes.items():
         if text is None:
             if key in g.attrs:
                 del g.attrs[key]
         else:
             g.attrs[key] = text
-    if not any(k in g.attrs for k in ("spec", "style", "style_name")):
+    if not any(k in g.attrs for k in ("spec", "style", "style_name", "style_base")):
         del f["plot"]                      # nothing left (a version alone means nothing)
     else:
         mpl = _matplotlib_version()
@@ -1907,6 +2163,7 @@ def set_labels(path: PathLike, *, star: Any = _UNSET, project: Any = _UNSET, use
     Labels.of(given, "set_labels")                    # every argument checked before the file is opened
     path = _edit_path(path, "set_labels")
     with _open(path, "r+") as f:
+        _crash.point("edit.opened")
         _check_editable(f, path)
         out = _file_labels(f, path)
         for key, value in given.items():
@@ -1916,6 +2173,8 @@ def set_labels(path: PathLike, *, star: Any = _UNSET, project: Any = _UNSET, use
                 setattr(out, key, value)
         out.written = _labels.now()
         _apply_labels(f, out, path)
+        _crash.point("edit.changed", f)
+    _forced(path)
     return out
 
 
@@ -1931,6 +2190,7 @@ def remove_labels(path: PathLike, *, tags: Iterable[str] = (), users: Iterable[s
     probe = Labels(tags=tags, users=users)           # checked before the file is opened
     path = _edit_path(path, "remove_labels")
     with _open(path, "r+") as f:
+        _crash.point("edit.opened")
         _check_editable(f, path)
         out = _file_labels(f, path)
         for t in probe.tags:
@@ -1939,13 +2199,16 @@ def remove_labels(path: PathLike, *, tags: Iterable[str] = (), users: Iterable[s
             out.users.discard(u)
         out.written = _labels.now()
         _apply_labels(f, out, path)
+        _crash.point("edit.changed", f)
+    _forced(path)
     return out
 
 
 @contextlib.contextmanager
-def _reading(path: Path, writing: bool) -> Iterator[h5py.File]:
+def _reading(path: Path, writing: bool, swmr: Optional[bool] = None) -> Iterator[h5py.File]:
     """The open file to read; a file this process is writing is read through its Writer (HDF5
-    shares one handle per file within a process)."""
+    shares one handle per file within a process). `swmr`: open it in SWMR mode (default: when
+    it is being written)."""
     if writing:
         from .writer import _own_writer
 
@@ -1955,7 +2218,7 @@ def _reading(path: Path, writing: bool) -> Iterator[h5py.File]:
                 if f is not None:
                     yield f
                     return
-    with _open(path, "r", swmr=writing) as f:
+    with _open(path, "r", swmr=writing if swmr is None else swmr) as f:
         yield f
 
 
@@ -1964,14 +2227,169 @@ def _open(path: Path, mode: str, swmr: bool = False) -> h5py.File:
         raise FileNotFoundError(f"no such file: {path}")
     if path.is_dir():
         raise LBDError(f"{path} is a folder, not an LBD file")
+    if mode != "r":                     # a change in place: a read-only file says so, before HDF5 is asked
+        from . import _durable
+        why = _durable.cant_write(path)
+        if why is not None:
+            raise why
     try:
         if swmr:                        # a file being written (spec §7): never lock it
             return h5py.File(path, "r", libver="latest", swmr=True, locking=False)
+        if path.name.lower().endswith(WRITING_SUFFIX):     # a stopped one, read without SWMR: never lock it
+            return h5py.File(path, mode, locking=False)
         return h5py.File(path, mode)
     except OSError as e:
+        if isinstance(e, FileNotFoundError) or not path.exists():
+            raise
         if not h5py.is_hdf5(path):
-            raise LBDError(f"{path.name} is not an LBD file (not an HDF5 file)") from None
-        raise OSError(f"can't open {path}: {e}") from e
+            raise LBDError(f"{path.name} is not an LBD file ({'an empty file' if path.stat().st_size == 0 else 'not an HDF5 file'})") from None
+        raise _cant_open(path, e) from e
+
+
+def _held(path: Path, e: BaseException) -> Optional[OSError]:
+    """A file another program holds (or this user may not read): not damaged, and it may pass.
+    The error keeps errno EACCES, so a caller can try again later (the Library does, F-503)."""
+    text = str(e)
+    if getattr(e, "errno", None) not in (errno.EACCES, errno.EPERM) and "errno = 13" not in text             and "permission denied" not in text.lower() and "used by another process" not in text.lower():
+        return None
+    out = LBDFileError(f"{path.name} can't be read now: another program holds it, or this user may not read it "
+                       f"(permission denied). Try again once it is released ({text})")
+    out.errno = errno.EACCES
+    return out
+
+
+def _cant_open(path: Path, e: BaseException) -> OSError:
+    """What an HDF5 file that HDF5 can't open means, in words (spec §7, F-100 and F-110)."""
+    held = _held(path, e)
+    if held is not None:
+        return held
+    text = str(e)
+    flags = superblock_flags(path)
+    if flags is not None and flags & SUPERBLOCK_WRITE and not flags & SUPERBLOCK_SWMR_WRITE:
+        if path.name.lower().endswith(WRITING_SUFFIX):
+            from .writer import writing_status
+
+            try:
+                finishing = writing_status(path) == "measuring"
+            except OSError:
+                finishing = False
+            if finishing:
+                return LBDFileError(f"{path.name} is being finished by its program right now; read it again in a "
+                                    "moment (it is then renamed to the .lbd name)")
+            return LBDFileError(
+                f"{path.name} was being finished when its program stopped, so HDF5 still marks it as open for "
+                f"writing. Its data is most likely intact: lbd.recover({str(path)!r}) (or Recover in LBD Viewer) "
+                "clears that mark and makes it an .lbd file")
+        from . import _durable
+
+        who = _durable.held_by(path, wait=0)
+        if who is not None:
+            return LBDFileError(f"{path.name} is open for writing in {who}; close it there, then read it again")
+        return _marked_words(path)
+    if "unable to lock" in text.lower():
+        return LBDFileError(f"{path.name} is open for writing in another program (HDF5's file lock); close it "
+                            f"there, then try again ({text})")
+    if "truncated" in text.lower():
+        return LBDFileError(f"{path.name} is damaged or incomplete: it ends early (it was cut off while copied, "
+                            "downloaded or synced?). A copy or backup of it may be whole")
+    return LBDFileError(f"{path.name} is damaged: HDF5 can't open it ({text}). A copy or backup of it may be whole")
+
+
+def _marked_words(path: Path) -> OSError:
+    """A finished file a program stopped while changing in place (spec §7.1; the README's words)."""
+    return LBDFileError(
+        f"{path.name} was being changed when its program stopped, so HDF5 still marks it as open for writing. "
+        f"Its data is most likely intact: lbd.recover({str(path)!r}) (or Repair in LBD Viewer) repairs it.")
+
+
+def _damaged(path: Path, e: BaseException) -> OSError:
+    """A part of a file HDF5 opened but can't read (F-110)."""
+    held = _held(path, e)
+    if held is not None:
+        return held
+    return LBDFileError(f"{path.name} is damaged: HDF5 can't read a part of it ({e}). A copy or backup of it "
+                        "may be whole")
+
+
+# ---- the HDF5 superblock's "open for writing" flags (spec §7) --------------------------------
+
+SUPERBLOCK_WRITE = 0x01          # file-consistency flags of a version 2 / 3 superblock
+SUPERBLOCK_SWMR_WRITE = 0x04
+_HDF5_SIGNATURE = b"\x89HDF\r\n\x1a\n"
+
+
+def superblock_flags(path: PathLike) -> Optional[int]:
+    """The file-consistency flags of an HDF5 file's superblock (version 2 or 3, at the start of
+    the file), or None (another version, or not readable so). HDF5 sets them while a program
+    has the file open for writing and clears them when it closes it; a program that stops in
+    between leaves them set, and HDF5 then refuses to open the file."""
+    try:
+        with open(path, "rb") as fh:
+            head = fh.read(12)
+    except OSError:
+        return None
+    if len(head) < 12 or head[:8] != _HDF5_SIGNATURE or head[8] not in (2, 3):
+        return None
+    return head[11]
+
+
+def clear_superblock_flags(path: PathLike) -> None:
+    """Clear the "open for writing" flags of an HDF5 file's superblock (version 2 or 3), as
+    HDF5's `h5clear -s` does, and write the superblock's checksum again. Only for a file no
+    program has open: a stopped `.writing` file whose guard isn't held (spec §7)."""
+    with open(path, "r+b") as fh:
+        head = fh.read(64)
+        if head[:8] != _HDF5_SIGNATURE or head[8] not in (2, 3):
+            raise LBDError(f"{Path(path).name}: not an HDF5 file with a version 2 or 3 superblock")
+        n = 12 + 4 * head[9]               # signature … flags, then 4 addresses of `size of offsets` bytes
+        body = bytearray(head[:n])
+        if _lookup3(bytes(body)) != int.from_bytes(head[n:n + 4], "little"):
+            raise LBDFileError(f"{Path(path).name} is damaged: its HDF5 superblock's checksum doesn't match")
+        body[11] = 0
+        fh.seek(0)
+        fh.write(bytes(body) + _lookup3(bytes(body)).to_bytes(4, "little"))
+        fh.flush()
+        os.fsync(fh.fileno())
+
+
+def _lookup3(data: bytes) -> int:
+    """Bob Jenkins' lookup3 hash (hashlittle, initial value 0): HDF5's metadata checksum."""
+    M = 0xFFFFFFFF
+
+    def rot(x: int, k: int) -> int:
+        return ((x << k) | (x >> (32 - k))) & M
+
+    def word(j: int) -> int:
+        return int.from_bytes(data[j:j + 4].ljust(4, b"\0"), "little")
+
+    length = len(data)
+    a = b = c = (0xDEADBEEF + length) & M
+    i = 0
+    while length > 12:
+        a, b, c = (a + word(i)) & M, (b + word(i + 4)) & M, (c + word(i + 8)) & M
+        a = (a - c) & M; a ^= rot(c, 4); c = (c + b) & M                     # noqa: E702
+        b = (b - a) & M; b ^= rot(a, 6); a = (a + c) & M                     # noqa: E702
+        c = (c - b) & M; c ^= rot(b, 8); b = (b + a) & M                     # noqa: E702
+        a = (a - c) & M; a ^= rot(c, 16); c = (c + b) & M                    # noqa: E702
+        b = (b - a) & M; b ^= rot(a, 19); a = (a + c) & M                    # noqa: E702
+        c = (c - b) & M; c ^= rot(b, 4); b = (b + a) & M                     # noqa: E702
+        length -= 12
+        i += 12
+    if length == 0:
+        return c
+    a = (a + word(i)) & M                  # the last 1 … 12 bytes, padded with zeros
+    if length > 4:
+        b = (b + word(i + 4)) & M
+    if length > 8:
+        c = (c + word(i + 8)) & M
+    c ^= b; c = (c - rot(b, 14)) & M                                          # noqa: E702
+    a ^= c; a = (a - rot(c, 11)) & M                                          # noqa: E702
+    b ^= a; b = (b - rot(a, 25)) & M                                          # noqa: E702
+    c ^= b; c = (c - rot(b, 16)) & M                                          # noqa: E702
+    a ^= c; a = (a - rot(c, 4)) & M                                           # noqa: E702
+    b ^= a; b = (b - rot(a, 14)) & M                                          # noqa: E702
+    c ^= b; c = (c - rot(b, 24)) & M                                          # noqa: E702
+    return c
 
 
 def _read_structure(f: h5py.File, path: Path, writing: bool) -> tuple:
@@ -1993,6 +2411,7 @@ def _read_structure(f: h5py.File, path: Path, writing: bool) -> tuple:
     _resolve_dims(d, described, path)
     if writing:                     # a growing axis, a group's levels and their values may be caught mid-write
         _same_lengths(d, described)
+    d._kept = _read_kept(f, path, writing)
     return d, described
 
 
@@ -2024,16 +2443,17 @@ def _read_group(d: Dataset, name: str, grp: h5py.Group, path: Path) -> None:
 
 
 def _resolve_dims(d: Dataset, values: Dict[str, Value], path: Path) -> None:
-    """Each value's axes as the file lists them → its dimensions: the last ones with role
-    "point" are its data point's (they move from `d.axes` to the value), the others are sweep
-    dimensions (a fixed axis, or a group's level)."""
+    """Each value's axes as the file lists them → its dimensions (a fixed axis, or a group's
+    level). A value's data point is on the value (format 3.0: `point_shape`, read already). Files
+    of format 1.2 – 2.1 stored a data point's dimensions as axes with role "point", listed last:
+    this is the one place that turns them into the value's data point (they leave `d.axes`)."""
     from . import groups
 
     trailing: Dict[str, int] = {}
     for v in values.values():
         names = list(v.axes)
         k = len(names)
-        while k > 0 and names[k - 1] in d.axes and d.axes[names[k - 1]].role == "point":
+        while not v._point_attr and k > 0 and names[k - 1] in d.axes and d.axes[names[k - 1]].point_of is not None:
             k -= 1
         for a in names[k:]:
             trailing[a] = trailing.get(a, 0) + 1
@@ -2041,15 +2461,19 @@ def _resolve_dims(d: Dataset, values: Dict[str, Value], path: Path) -> None:
             dims = groups.dimensions(d, names[:k], f"value '{v.name}'")
         except LBDError as e:
             raise LBDError(f"{path.name}: {e}") from None
-        if len(dims) + len(names) - k != len(v.shape):
-            raise LBDError(f"{path.name}: value '{v.name}' has {len(v.shape)} dimension(s) but axes={names}")
-        v._point = [copy.copy(d.axes[a]) for a in names[k:]]
+        inside = len(v.point_shape) if v._point_attr else len(names) - k
+        if len(dims) + inside != len(v.shape):
+            raise LBDError(f"{path.name}: value '{v.name}' has {len(v.shape)} dimension(s) but axes={names}"
+                           + (f" and point_shape={v.point_shape}" if v._point_attr else ""))
+        if not v._point_attr:                          # the old form: names and labels kept for plots
+            v._point = [dataclasses.replace(d.axes[a], point_of=v.name) for a in names[k:]]
+            v.point_shape = tuple(v.shape[len(dims):])
+            v.elements = [p.elements for p in v._point]
+            v.point_labels = [None] * len(v._point)
         v.axes = [a for dim in dims for a in dim]
         v.dims = dims
-        v.point_shape = tuple(v.shape[len(dims):])
-        v.elements = [p.elements for p in v._point]
     for name, a in list(d.axes.items()):
-        if a.role != "point":
+        if a.point_of is None:
             continue
         swept = [v.name for v in values.values() if name in v.axes]
         if trailing.get(name) and swept:
@@ -2058,7 +2482,7 @@ def _resolve_dims(d: Dataset, values: Dict[str, Value], path: Path) -> None:
         if trailing.get(name):
             del d.axes[name]
         else:
-            a.role = None
+            a.point_of = None
             _warn(f"{path.name}: axis '{name}' is marked as a dimension of a data point (role 'point') "
                   "but no value's data point uses it; it is read as a sweep axis")
 
@@ -2070,7 +2494,13 @@ def _read_header(f: h5py.File, path: Path) -> Dataset:
     ver = _attr_str(f, "lbd_version", "", path)
     _check_version(ver, path)
     d = Dataset(title=_attr_str(f, "title", "", path), description=_attr_str(f, "description", "", path))
-    d._created = _attr_str(f, "created", "", path) or None
+    d._created = d._created_read = _attr_str(f, "created", "", path) or None
+    if d._created is not None:
+        try:
+            _created_text(d._created)
+        except LBDError:
+            _warn(f"{path.name}: its created {d._created!r} isn't an ISO-8601 date and time; it is read as this "
+                  "text, and saving the file keeps it unchanged")
     d.writer = _attr_str(f, "writer", "", path) or None
     for attr in ("id", "parent_id"):
         text = _attr_str(f, attr, "", path)
@@ -2078,7 +2508,7 @@ def _read_header(f: h5py.File, path: Path) -> Dataset:
             _warn(f"{path.name}: its {attr} {text!r} is not a UUID; reading it without one")
             text = ""
         setattr(d, "_" + attr, text.lower() or None)
-    d.lbd_version = ver
+    d.lbd_version = d._file_version = ver
     d.path = path
     if "meta" in f:
         d._meta = Meta._unchecked(_read_meta(f["meta"], path, "/meta"))
@@ -2086,10 +2516,14 @@ def _read_header(f: h5py.File, path: Path) -> Dataset:
         _warn(f"{path.name} has no /meta group (the format requires one); reading it without metadata")
     if "plot" in f:
         g = f["plot"]
-        d._plot = _attr_json(g, "spec", path)
-        d._style = _attr_json(g, "style", path)
+        spec = _attr_json(g, "spec", path)
+        d._plot, d._plot_unknown, d._plot_older = _split_spec(spec, path)
+        d._style, d._style_older = _split_style(_attr_json(g, "style", path))
         d._style_name = _attr_str(g, "style_name", "", path) or None
+        d._style_base, d._style_base_older = _split_style(_attr_json(g, "style_base", path))
         d.matplotlib = _attr_str(g, "matplotlib", "", path) or None
+        d._plot_extras = {k: g.attrs[k] for k in g.attrs if k not in PLOT_ATTRS}
+        _say_older_parts(d, path)
     if "labels" in f:
         d._labels = _labels.read(f["labels"], path)
     return d
@@ -2114,8 +2548,13 @@ def _check_version(ver: str, path: Path) -> None:
 
 def _version_needed(d: "Dataset") -> str:
     """The lowest format version that holds `d`'s content (spec §6): 1.2 for a grid, 2.0 with an
-    axis group; 1.3 / 2.1 with labels."""
+    axis group, 3.0 with a data point of a shape; 1.3 / 2.1 with labels, 1.4 / 2.2 with a value's
+    categories (3.0 has both)."""
+    if any(v.point_shape for v in d.values.values()):
+        return _POINT_VERSION
     major = 2 if d.groups else 1
+    if any(v.categories for v in d.values.values()):
+        return f"{major}.{_CATEGORIES_MINOR[major]}"
     if _has_labels(d._labels):
         return f"{major}.{_LABELS_MINOR[major]}"
     return _GROUP_VERSION if d.groups else _GRID_VERSION
@@ -2143,6 +2582,9 @@ def _read_axis(name: str, ds: Any, path: Path, where: Optional[str] = None, in_g
     if data.ndim != 1 or data.dtype.kind not in "iuf":
         raise LBDError(f"{path.name}: axis '{name}' must be 1-D real numbers, got {data.dtype} {data.shape}")
     axis = Axis(name, data, unit=_attr_str(ds, "unit", "", path), label=_attr_str(ds, "label", name, path))
+    if not in_group and data.dtype.kind == "f" and not np.all(np.isfinite(data)):
+        _warn(f"{path.name}: axis '{name}' holds NaN or infinite numbers, which the format doesn't allow (spec §1.2); "
+              "it is read as it is, but a save is refused until they are replaced by finite numbers")
     if in_group:
         if "elements" in ds.attrs or "role" in ds.attrs:
             _warn(f"{path.name}: axis '{name}' is in a group, where elements and role aren't used; they are ignored")
@@ -2157,10 +2599,10 @@ def _read_axis(name: str, ds: Any, path: Path, where: Optional[str] = None, in_g
             _warn(f"{path.name}: axis '{name}' has elements that aren't one text per position "
                   f"({len(raw) if isinstance(raw, list) else type(raw).__name__} for {data.size} positions); "
                   "they are ignored")
-    if "role" in ds.attrs:
+    if "role" in ds.attrs:                         # format 1.2 – 2.1: a data point's dimension as an axis
         role = _attr_str(ds, "role", "", path)
         if role == "point":
-            axis.role = role
+            axis.point_of = "?"                        # which value's: _resolve_dims finds out
         else:
             _warn(f"{path.name}: axis '{name}' has an unknown role {role!r}; it is read as a sweep axis")
     return axis
@@ -2176,7 +2618,7 @@ def _describe_value(name: str, ds: Any, path: Path) -> Value:
         raise LBDError(f"{path.name}: value '{name}' has unsupported type {ds.dtype}")
     if is_bool and ds.dtype != np.uint8:
         raise LBDError(f"{path.name}: boolean value '{name}' must be stored as uint8, not {ds.dtype}")
-    return Value(
+    v = Value(
         name,
         None,
         _axes_list(_attr_str(ds, "axes", "", path)),
@@ -2185,6 +2627,84 @@ def _describe_value(name: str, ds: Any, path: Path) -> Value:
         shape=tuple(ds.shape),
         dtype=dtype,
     )
+    point = _read_point(ds, name, path)
+    if point is not None:
+        v.point_shape, v.elements, v.point_labels = point
+        v._point_attr = True
+    if "categories" in ds.attrs:                   # what its numbers stand for (format 1.4 / 2.2 / 3.0)
+        raw = _attr_to_python(ds.attrs["categories"], path)
+        raw = [raw] if isinstance(raw, str) else raw
+        if isinstance(raw, list) and raw and all(isinstance(t, str) for t in raw):
+            v.categories = raw
+        else:
+            _warn(f"{path.name}: value '{name}' has categories that aren't a list of texts; they are ignored "
+                  "(its numbers are shown)")
+    return v
+
+
+def _write_point(ds: h5py.Dataset, v: Value) -> None:
+    """A value's data point on its dataset (format 3.0, spec §1.3): its shape, and where given
+    the names of its positions (`point_elements`) and of its dimensions (`point_labels`), as
+    JSON lists with one entry per dimension (`null`: none). Ones copied with the data (a value
+    opened with `lbd.open`) are replaced."""
+    for key in ("point_shape", "point_elements", "point_labels", "categories"):
+        if key in ds.attrs:
+            del ds.attrs[key]
+    if v.categories:                               # what its numbers stand for (spec §1.3)
+        ds.attrs.create("categories", np.array(v.categories, dtype=object), dtype=_STR_DTYPE)
+    if not v.point_shape:
+        return
+    ds.attrs["point_shape"] = np.asarray(v.point_shape, dtype=np.int64)
+    n = len(v.point_shape)
+    elements = list(v.elements) + [None] * (n - len(v.elements))
+    labels = list(v.point_labels) + [None] * (n - len(v.point_labels))
+    if any(e is not None for e in elements):
+        ds.attrs["point_elements"] = json.dumps(elements, ensure_ascii=False)
+    if any(lab is not None for lab in labels):
+        ds.attrs["point_labels"] = json.dumps(labels, ensure_ascii=False)
+
+
+def _read_point(ds: h5py.Dataset, name: str, path: Path):
+    """(point_shape, elements, point_labels) of a value written as format 3.0, or None (one number
+    each, or a file of 1.2 – 2.1, whose data point dimensions are axes). A wrong shape is an
+    error; names that don't fit are left out with a warning, as an axis's elements."""
+    if "point_shape" not in ds.attrs:
+        for key in ("point_elements", "point_labels"):
+            if key in ds.attrs:
+                _warn(f"{path.name}: value '{name}' has {key} but no point_shape; it is ignored")
+        return None
+    raw = np.asarray(ds.attrs["point_shape"])
+    if raw.ndim > 1 or (raw.size and raw.dtype.kind not in "iu") or (raw.size and np.any(raw < 1)):
+        raise LBDError(f"{path.name}: value '{name}' has point_shape {raw.tolist()!r}; it must be a list of "
+                       "whole numbers ≥ 1 (the shape of one data point)")
+    point = tuple(int(n) for n in np.atleast_1d(raw))
+    if len(point) > len(ds.shape) or tuple(ds.shape[len(ds.shape) - len(point):]) != point:
+        raise LBDError(f"{path.name}: value '{name}' has shape {tuple(ds.shape)}, which doesn't end with its "
+                       f"point_shape {point}: the data must be the swept dimensions, then the data point")
+
+    def listed(key: str, check, what: str) -> List[Any]:
+        out: List[Any] = [None] * len(point)
+        if key not in ds.attrs:
+            return out
+        try:
+            got = json.loads(_attr_str(ds, key, "", path))
+        except ValueError:
+            got = None
+        if not isinstance(got, list) or len(got) != len(point):
+            _warn(f"{path.name}: value '{name}' has {key} that isn't a list with one entry per dimension of its "
+                  f"data point ({len(point)}); it is ignored")
+            return out
+        for k, (entry, n) in enumerate(zip(got, point)):
+            if entry is None or check(entry, n):
+                out[k] = entry
+            else:
+                _warn(f"{path.name}: value '{name}': {key} of dimension {k + 1} isn't {what}; it is ignored")
+        return out
+
+    elements = listed("point_elements", lambda e, n: isinstance(e, list) and len(e) == n
+                      and all(isinstance(t, str) for t in e), "one text per position")
+    labels = listed("point_labels", lambda e, n: isinstance(e, str), "a text")
+    return point, elements, labels
 
 
 def _bool_flag(ds: h5py.Dataset, name: str, path: Path) -> bool:
@@ -2241,6 +2761,32 @@ def _read_value_data(ds: h5py.Dataset, v: Value, path: Path, part: tuple = ()) -
     return arr
 
 
+def _read_grown(path: PathLike, axis: str, values: Dict[str, "Value"], start: int
+                ) -> Optional[Tuple[np.ndarray, Dict[str, np.ndarray]]]:
+    """A file being written (spec §7) that grows along its fixed axis `axis`, the first dimension
+    of each of `values`: their rows from `start` on (the axis's points and each value's rows, as
+    `load` reads them), up to the rows all of them have (the writer extends them one after the
+    other). Reads only those rows, never the whole axis (plan 19, 19.15). None when the file
+    can't be read so (it changed in another way, or isn't open for reading while written)."""
+    try:
+        with _open(Path(path), "r", swmr=True) as f:
+            ax = f["axes"][axis]
+            sets = {name: f["values"][name] for name in values}
+            for ds in (ax, *sets.values()):
+                ds.refresh()
+            if ax.ndim != 1 or any(ds.ndim != len(values[n].shape) or ds.shape[1:] != tuple(values[n].shape[1:])
+                                   for n, ds in sets.items()):
+                return None
+            n = min([ax.shape[0]] + [ds.shape[0] for ds in sets.values()])
+            if n < start:
+                return None
+            rows = np.asarray(ax[start:n])
+            return rows, {name: _read_value_data(ds, values[name], Path(path), (slice(start, n),))
+                          for name, ds in sets.items()}
+    except (OSError, KeyError, ValueError, LBDError):
+        return None
+
+
 def _validate_loaded(d: Dataset, path: Path) -> None:
     from . import groups
 
@@ -2275,38 +2821,34 @@ def _validate_loaded(d: Dataset, path: Path) -> None:
 
 
 def _point_axes(v: Value) -> List[Axis]:
-    """The axes the file stores for the dimensions of `v`'s data points (format 1.2: role
-    "point", holding 0 … n−1): their names and labels as known (`v._point`), else as writers
-    make them (`<value>_dim<k>`)."""
+    """An axis for each dimension of `v`'s data points (0 … n−1), for drawing code's flat view,
+    marked `point_of`: named as a file of format 1.2 – 2.1 named it (saved views use the name),
+    else `<value>[k]` (no axis can have that name); labelled "<value's label> <point label>"
+    ("Covariance row"), else as the old file said, else the value's label (and "dimension k")."""
     out = []
     for k, n in enumerate(v.point_shape):
         known = v._point[k] if k < len(v._point) else None
-        name = known.name if known is not None else f"{v.name}_dim{k + 1}"
-        label = known.label if known is not None else \
-            (f"{v.label} (dim{k + 1})" if len(v.point_shape) > 1 else v.label)
-        out.append(Axis(name, np.arange(n), unit=known.unit if known is not None else "", label=label,
-                        elements=v.elements[k] if k < len(v.elements) else None, role="point"))
+        named = v.point_labels[k] if k < len(v.point_labels) else None
+        if named:
+            label = f"{v.label} {named}"
+        elif known is not None:
+            label = known.label
+        else:
+            label = v.label if len(v.point_shape) == 1 else f"{v.label} dimension {k + 1}"
+        out.append(Axis(known.name if known is not None else f"{v.name}[{k + 1}]", np.arange(n),
+                        unit=known.unit if known is not None else "", label=label,
+                        elements=v.elements[k] if k < len(v.elements) else None, point_of=v.name))
     return out
 
 
-def _dim_names(v: Value) -> List[str]:
-    """One axis name per dimension of `v.data`, as the file's `axes` attribute lists them."""
-    return list(v.axes) + [p.name for p in _point_axes(v)]
-
-
 def _file_axes(d: Dataset) -> List[Axis]:
-    """Every axis the file stores: the sweep axes, then each value's data-point axes (once
-    each: values read from another program's file may share one)."""
-    out = {a.name: a for a in d.axes.values() if a.group is None}
-    for v in d.values.values():
-        for p in _point_axes(v):
-            out.setdefault(p.name, p)
-    return list(out.values())
+    """Every fixed axis the file stores under /axes (a group's are in its own group)."""
+    return [a for a in d.axes.values() if a.group is None]
 
 
 def _flat_view(d: Dataset) -> Dataset:
-    """`d` with one axis per dimension of every value, as the file lays it out (format 1.2):
-    a data point's dimensions are axes with role "point", listed last in the value's `axes`.
+    """`d` with one axis per dimension of every value: a data point's dimensions are axes
+    (`_point_axes`, marked `point_of`), listed last in the value's `axes`.
     A level of an axis group is one dimension: its axis (the level's last) is drawn against
     the point number, 0 … n−1, for now (it keeps `group`, so drawing code can say so).
 
@@ -2332,6 +2874,46 @@ def _flat_view(d: Dataset) -> Dataset:
 
 
 # ---- helpers ---------------------------------------------------------------
+
+
+def _check_read_categories(v: "Value", path: Path) -> None:
+    """A value read with categories whose numbers don't all have one (not whole, out of range):
+    said once; those numbers are shown as numbers (spec §1.3)."""
+    try:
+        _check_categories(v.categories, v.data, v.name)
+    except LBDError as e:
+        _warn(f"{path.name}: {e}; those numbers are shown as numbers")
+
+
+def _check_categories(categories: Any, data: Any, name: str) -> List[str]:
+    """`categories` of a value: texts, and (when the data is given) data of whole numbers 0 … n−1
+    or NaN (not measured)."""
+    cats = _check_elements(categories, None, f"value '{name}': categories")
+    if data is None or hasattr(data, "_source"):
+        return cats
+    arr = np.asarray(data)
+    if arr.dtype.kind not in "iuf":
+        raise LBDError(f"value '{name}': categories name whole numbers 0 … {len(cats) - 1}; its data is {arr.dtype}")
+    shown = arr[np.isfinite(arr)] if arr.dtype.kind == "f" else arr
+    bad = shown[(shown != np.round(shown)) | (shown < 0) | (shown >= len(cats))] if shown.size else shown
+    if bad.size:
+        raise LBDError(f"value '{name}': with {len(cats)} categories its numbers must be whole numbers 0 … "
+                       f"{len(cats) - 1} (or NaN: not measured), but it holds {bad.flat[0]!r}")
+    return cats
+
+
+def _point_labels(labels: Any, point: tuple, name: str) -> List[Optional[str]]:
+    """`point_labels` of add_value: a text (or None) per dimension of a data point."""
+    if labels is None:
+        return [None] * len(point)
+    labels = [labels] if isinstance(labels, str) else list(labels)    # one text: a vector's
+    if len(labels) != len(point):
+        raise LBDError(f"value '{name}': point_labels must have one entry per dimension of a data point "
+                       f"({len(point)}), not {len(labels)}")
+    for lab in labels:
+        if lab is not None and not isinstance(lab, str):
+            raise LBDError(f"value '{name}': point_labels must be texts (or None), not {type(lab).__name__}")
+    return labels
 
 
 def _check_name(name: Any) -> str:
@@ -2481,23 +3063,158 @@ def _json_text(obj: Any, what: str) -> str:
         raise LBDError(f"{what} can't be stored as JSON: {e}") from None
 
 
-def _plot_json(spec: Any, what: str) -> str:
+def is_older_view(spec: Any) -> bool:
+    """Whether a saved view (a dict) is of an older LBD: without `lbd_view`, or below 2 (spec §1.5)."""
+    if not isinstance(spec, Mapping):
+        return False
+    v = spec.get("lbd_view")
+    return not (isinstance(v, int) and not isinstance(v, bool) and v >= VIEW_VERSION)
+
+
+def older_view_text(spec: Mapping[str, Any], where: str = "") -> str:
+    """The words for a saved view of an older LBD, which is not read (plan 28a, D3)."""
+    pre = f"{where}: " if where else ""
+    v = spec.get("lbd_view")
+    made = f"view version {v}" if v is not None else "no view version"
+    return (f"{pre}its saved view was made by an older LBD ({made}; this LBD reads version {VIEW_VERSION}) and is "
+            "not read: it is drawn as a file without a saved view. Save a view again to replace it")
+
+
+# Whose words the notes on a file's older own style say what to do in (plan 28a, recheck R-9):
+# "python" (d.style, d.set_style) for lbd.load in a program; LBD Viewer sets "viewer" in its own
+# processes, where the user does it with Save view.
+OLDER_PART_WORDS = "python"
+
+
+def older_style_part_text(key: str, style: Mapping[str, Any], style_name: Optional[str], where: str = "") -> str:
+    """The words for a file's own style changes (`key` "style") or complete style ("style_base")
+    of an older LBD, which are not read (plan 28a, D3)."""
+    pre = f"{where}: " if where else ""
+    v = style.get("lbd_style")
+    made = (f"({'style version ' + json.dumps(v) if v is not None else 'no style version'}; "
+            f"this LBD reads version {STYLE_VERSION})")
+    viewer = OLDER_PART_WORDS == "viewer"
+    if key == "style":
+        return (f"{pre}its own style changes (/plot style) were made by an older LBD {made} and are not read: "
+                + ("the file is drawn without them; older styles are not converted. They stay in the file until "
+                   "Save view replaces them" if viewer else
+                   "d.style is None, and the file is drawn without them; older styles are not converted. They "
+                   "stay in the file until d.style is set"))
+    drawn = ("the default preset" if style_name is None
+             else f"the preset named by the file ({style_name!r}) if there is one here, else the default preset")
+    return (f"{pre}its complete style (/plot style_base) was made by an older LBD {made} and is not read: "
+            + (f"the file is drawn with {drawn}. It stays in the file until Save view replaces it" if viewer else
+               f"d.style_base is None, and the file is drawn with {drawn}. It stays in the file until d.set_style "
+               "replaces it"))
+
+
+def _say_older_parts(d: "Dataset", path: Path) -> None:
+    """Reading a file says once, in words, what of its saved view and style an older LBD wrote
+    and is not read (spec §1.5), as MATLAB and Julia do. Drawing it doesn't say it again."""
+    if d._plot_older is not None:
+        _warn(older_view_text(d._plot_older, path.name))
+    if d._style_older is not None:
+        _warn(older_style_part_text("style", d._style_older, d._style_name, path.name))
+    if d._style_base_older is not None:
+        _warn(older_style_part_text("style_base", d._style_base_older, d._style_name, path.name))
+
+
+def _stamped_view(spec: Any, what: str) -> Any:
+    """A view set by a program, with this LBD's view version (`"lbd_view": 2`) first when it gives
+    none. One that gives an older version is refused: older views are not written (spec §1.5)."""
+    if not isinstance(spec, Mapping):
+        return spec
+    if "lbd_view" not in spec:
+        return {"lbd_view": VIEW_VERSION, **dict(spec)}
+    v = spec["lbd_view"]
+    if isinstance(v, bool) or not isinstance(v, int):
+        raise LBDError(f"{what}: lbd_view is the view's version, a whole number ({VIEW_VERSION}), not {v!r}")
+    if v < VIEW_VERSION:
+        raise LBDError(f"{what}: lbd_view {v} is a view of an older LBD, which this LBD doesn't write; leave lbd_view "
+                       f"out (it is set to {VIEW_VERSION}) and give the settings of the plot settings page")
+    return spec
+
+
+def _plot_json(spec: Any, what: str, kept: Optional[Mapping[str, Any]] = None) -> str:
+    """The saved view as JSON text, checked, with its version (`lbd_view`). `kept`: settings read
+    from the file that this LBD doesn't know (plan 20.17); written back as they were, unless
+    `spec` sets the same key."""
     if not isinstance(spec, Mapping):
         raise LBDError(f"{what} must be a dict of plot settings, not {type(spec).__name__}")
+    spec = _stamped_view(spec, what)
     unknown = sorted(str(k) for k in spec if k not in PLOT_SPEC_KEYS)
     if unknown:
         raise LBDError(f"{what}: unknown plot setting(s) {unknown}; allowed: {sorted(PLOT_SPEC_KEYS)}")
-    ann = spec.get("annotations")
-    if ann is not None and not (isinstance(ann, list) and all(isinstance(a, Mapping) for a in ann)):
-        raise LBDError(f"{what}: annotations must be a list of objects such as "
-                       '{"method": "axvline", "args": [1.0]}')
-    return _json_text(dict(spec), what)
+    calls = spec.get("calls")
+    if calls is not None and not (isinstance(calls, list) and all(isinstance(a, Mapping) for a in calls)):
+        raise LBDError(f"{what}: calls must be a list of objects such as "
+                       '{"method": "axvline", "args": [7e9]}')
+    return _json_text({**dict(kept or {}), **dict(spec)}, what)
+
+
+def _view_json(d: "Dataset") -> Optional[str]:
+    """The saved view of `d` as the text to write: its view (checked, with its version), else an
+    older view read from the file, written back unchanged (it isn't read, spec §1.5), else None."""
+    if d.plot is not None:
+        return _plot_json(d.plot, "plot", d._plot_unknown)
+    if d._plot_older is not None:
+        return _json_text(d._plot_older, "plot")
+    return None
+
+
+STYLE_MAX_BYTES = 60_000   # an HDF5 attribute holds at most 64 KB (in the object header)
+# The style version this LBD writes (lbd.plot.style.STYLE_VERSION): every style a program sets is
+# stamped with it, so a reader can tell it from a style an older LBD wrote (plan 28a, D3)
+STYLE_VERSION = 4
+
+
+def _stamped_style(style: Any, what: str) -> Any:
+    """A style set by a program, with this LBD's style version (`"lbd_style": 4`) when it gives
+    none. A style that gives its version keeps it (an older one is then not read: lbd.plot says so)."""
+    if isinstance(style, Mapping) and "lbd_style" not in style:
+        return {"lbd_style": STYLE_VERSION, **dict(style)}
+    return style
+
+
+def is_older_style(style: Any) -> bool:
+    """Whether a stored style (a dict) is of an older LBD: without `lbd_style`, or below 4 (spec
+    §1.5). The same rule as `lbd.plot.style.is_older`, without needing matplotlib."""
+    if not isinstance(style, Mapping):
+        return False
+    v = style.get("lbd_style")
+    return not (isinstance(v, int) and not isinstance(v, bool) and v >= STYLE_VERSION)
+
+
+def _split_style(style: Optional[Dict[str, Any]]) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
+    """A style read from a file: (the style, None), or (None, the style) when an older LBD wrote
+    it: it is not read, and is written back unchanged until a new one replaces it (spec §1.5)."""
+    return (None, style) if is_older_style(style) else (style, None)
+
+
+def _own_style_json(d: "Dataset") -> Optional[str]:
+    """The file's own style changes as the text to write: its style (checked), else an older
+    style read from the file, written back unchanged, else None."""
+    if d.style is not None:
+        return _style_json(d.style, "style")
+    return None if d._style_older is None else _json_text(d._style_older, "style")
+
+
+def _base_style_json(d: "Dataset") -> Optional[str]:
+    """The complete style as the text to write, as `_own_style_json`."""
+    if d.style_base is not None:
+        return _style_json(d.style_base, "style_base")
+    return None if d._style_base_older is None else _json_text(d._style_base_older, "style_base")
 
 
 def _style_json(style: Any, what: str) -> str:
     if not isinstance(style, Mapping):
         raise LBDError(f"{what} must be a dict of style settings, not {type(style).__name__}")
-    return _json_text(dict(style), what)
+    text = _json_text(dict(style), what)
+    size = len(text.encode("utf-8"))
+    if size > STYLE_MAX_BYTES:
+        raise LBDError(f"{what} is {size // 1000} KB as text; a file holds at most {STYLE_MAX_BYTES // 1000} KB of it "
+                       "(an HDF5 attribute's limit): use fewer settings (e.g. fewer quantities or colours)")
+    return text
 
 
 def _as_array(data: Any, what: str) -> np.ndarray:
@@ -2627,18 +3344,25 @@ def _chunk_shape(shape: Sequence[int], itemsize: int, whole: int = 0, size: int 
 class Meta(dict):
     """`d.meta`: a dict whose items are checked when they are set, so metadata that can't be
     stored (`None`, a list mixing text and numbers, an object) is refused at once, before
-    measuring. A nested dict becomes a `Meta` too."""
+    measuring. A nested dict becomes a `Meta` too.
 
-    def __init__(self, items: Any = (), where: str = "meta"):
+    `as_read`: entries over 64 KB (spec §1.4) that a file written by an older writer holds, by
+    key. While the item still holds that object, a save writes it back as it is (a new value of
+    that size is refused); `Meta(d.meta)` keeps them, so `d.meta = dict(d.meta)` loses nothing."""
+
+    def __init__(self, items: Any = (), where: str = "meta", as_read: Optional[Mapping[str, Any]] = None):
         super().__init__()
         self._where = where
+        self._as_read: Dict[str, Any] = {**(as_read or {}), **getattr(items, "_as_read", {})}
         self.update(items)
 
     def __setitem__(self, key: Any, value: Any) -> None:
         if not isinstance(key, str) or not key or "/" in key or key == ".":
             raise LBDError(f"{self._where}: invalid meta key {key!r} (must be non-empty text without '/')")
         where = f"{self._where}/{key}"
-        if isinstance(value, Mapping):
+        if _as_read(self, key, value):
+            pass                                       # the large entry read from the file, as it was
+        elif isinstance(value, Mapping):
             value = Meta(value, where)
         else:
             with warnings.catch_warnings():
@@ -2651,6 +3375,8 @@ class Meta(dict):
             self[key] = value
 
     def setdefault(self, key: Any, default: Any = None) -> Any:
+        """As `dict.setdefault`, with the check of setting an item: a `default` that can't be
+        stored raises `LBDError` and isn't added."""
         if key not in self:
             self[key] = default
         return self[key]
@@ -2661,9 +3387,88 @@ class Meta(dict):
         m = cls.__new__(cls)
         dict.__init__(m)
         m._where = where
+        m._as_read = {}
         for key, value in items.items():
-            dict.__setitem__(m, key, cls._unchecked(value, f"{where}/{key}") if isinstance(value, dict) else value)
+            if isinstance(value, dict):
+                value = cls._unchecked(value, f"{where}/{key}")
+            elif _meta_too_large(value, f"{where}/{key}"):
+                m._as_read[key] = value
+            dict.__setitem__(m, key, value)
         return m
+
+
+def _as_read(meta: Mapping[str, Any], key: str, value: Any) -> bool:
+    """Whether `meta[key]` is `value`, an entry over 64 KB read from a file: saved as it is."""
+    return isinstance(meta, Meta) and key in meta._as_read and meta._as_read[key] is value
+
+
+# One metadata entry holds at most this (spec §1.4): HDF5 keeps an attribute in its object's
+# header, whose messages hold at most 64 KiB; a little under it leaves room for the key and type.
+META_MAX_BYTES = 64_000
+
+
+def _meta_bytes(attr: Any, key: str) -> int:
+    """An entry's size as the spec counts it: its key, then numbers by their bytes, a text by its
+    UTF-8 bytes, and each text of a list 16 bytes more (its place in the header)."""
+    n = len(key.encode("utf-8", "surrogatepass"))
+    if isinstance(attr, (str, bytes)):
+        return n + len(attr.encode("utf-8", "surrogatepass") if isinstance(attr, str) else attr)
+    arr = np.asarray(attr)
+    if arr.dtype.kind in "OUS":
+        return n + sum(16 + len(str(x).encode("utf-8", "surrogatepass")) for x in arr.ravel())
+    return n + arr.nbytes
+
+
+def _kb(n: int) -> str:
+    """Bytes as KB (1000 bytes), with as many decimals as show it is over 64 KB."""
+    for digits in range(4):
+        text = f"{n / 1000:.{digits}f}"
+        if float(text) > META_MAX_BYTES / 1000:
+            return text
+    return text
+
+
+def _check_meta_size(attr: Any, where: str) -> None:
+    key = where.rpartition("/")[2]
+    size = _meta_bytes(attr, key)
+    if size > META_MAX_BYTES:
+        name = where[5:] if where.startswith("meta/") else where
+        raise LBDError(f"metadata '{name}' is {_kb(size)} KB; metadata holds at most 64 KB: store it as a value")
+
+
+def _meta_too_large(value: Any, where: str) -> bool:
+    """Whether a value read from a file is over the limit (False when it can't be stored at all)."""
+    try:
+        attr = _meta_convert(value, where)
+    except (LBDError, TypeError, ValueError):
+        return False
+    return _meta_bytes(attr, where.rpartition("/")[2]) > META_MAX_BYTES
+
+
+def _holds_as_read(meta: Mapping[str, Any]) -> bool:
+    """Whether this level of metadata holds an entry over 64 KB read from a file: its group is made
+    with an object header that can hold it (HDF5's dense attribute storage)."""
+    return isinstance(meta, Meta) and any(_as_read(meta, k, v) for k, v in meta.items())
+
+
+def _meta_group(parent: h5py.Group, name: str, meta: Mapping[str, Any]) -> h5py.Group:
+    return parent.create_group(name, track_order=True if _holds_as_read(meta) else None)
+
+
+def _full_text(value: Any) -> str:
+    """A value as text, whole (numpy doesn't shorten an array): what /extra/not_saved keeps."""
+    if isinstance(value, str):
+        return value
+    with np.printoptions(threshold=sys.maxsize):
+        return repr(value)
+
+
+def _json_default(value: Any) -> Any:
+    """json.dumps for what isn't JSON: numpy arrays and numbers as lists and numbers, else the
+    whole text."""
+    if isinstance(value, (np.ndarray, np.generic)):
+        return value.tolist()                     # a complex number in it comes back here: its text
+    return _full_text(value)
 
 
 class LeftOut(NamedTuple):
@@ -2694,27 +3499,30 @@ class SaveReport(type(Path())):  # type: ignore[misc]
 
 
 def _shown(value: Any) -> str:
-    """A value as text for /extra/not_saved and messages (long values cut)."""
+    """A value as text for messages (long values cut; /extra/not_saved keeps `_full_text`)."""
     text = value if isinstance(value, str) else repr(value)
     return text if len(text) <= 2000 else text[:2000] + " …"
 
 
 def _storable_meta(meta: Mapping[str, Any], where: str, scratch: h5py.Group, left: List[LeftOut]) -> Dict[str, Any]:
-    """The metadata that can be stored, tried item by item in a scratch file; the others are
-    added to `left`."""
-    out: Dict[str, Any] = {}
+    """The metadata that can be stored, tried item by item in a scratch file (`scratch`: the
+    group above it; `where`: its path, "meta" …); the others are added to `left`, whole."""
+    group = _meta_group(scratch, where.rpartition("/")[2], meta)
+    out: Any = Meta._unchecked({}, where)                # keeps which entries were read as they are
     for key, val in meta.items():
         w = f"{where}/{key}"
         try:
             if not isinstance(key, str) or not key or "/" in key or key == ".":
                 raise LBDError(f"invalid meta key {key!r} (must be non-empty text without '/')")
             if isinstance(val, Mapping):
-                out[key] = _storable_meta(val, w, scratch.create_group(key), left)
+                dict.__setitem__(out, key, _storable_meta(val, w, group, left))
             else:
-                scratch.attrs[key] = _meta_to_attr(val, w)
-                out[key] = val
+                group.attrs[key] = _meta_to_attr(val, w, as_read=_as_read(meta, key, val))
+                dict.__setitem__(out, key, val)
+                if _as_read(meta, key, val):
+                    out._as_read[key] = val
         except (LBDError, TypeError, ValueError, OSError, RuntimeError) as e:
-            left.append(LeftOut(w, _shown(val), str(e)))
+            left.append(LeftOut(w, _full_text(val), str(e)))
     return out
 
 
@@ -2733,9 +3541,9 @@ def _rescue(d: "Dataset", path: Path, error: BaseException) -> Path:
         f.attrs["lbd_rescue"] = 1
         f.attrs["error"] = str(error)
         for key in ("title", "description", "created", "style_name"):
-            f.attrs[key] = _shown(getattr(d, key))
+            f.attrs[key] = _full_text(getattr(d, key))
         for key in ("meta", "plot", "style"):
-            f.attrs[key] = json.dumps(getattr(d, key), default=repr, ensure_ascii=False)
+            f.attrs[key] = json.dumps(getattr(d, key), default=_json_default, ensure_ascii=False)
         f.attrs["labels"] = json.dumps(d.labels.as_dict(), ensure_ascii=False)
         for kind, items in (("axes", d.axes), ("values", d.values)):
             g = f.create_group(kind)
@@ -2747,10 +3555,10 @@ def _rescue(d: "Dataset", path: Path, error: BaseException) -> Path:
                         raise ValueError("not an array")
                     ds = g.create_dataset(str(i), data=arr)
                 except (ValueError, TypeError):
-                    ds = g.create_dataset(str(i), data=_shown(data))
-                ds.attrs["name"] = _shown(key)
+                    ds = g.create_dataset(str(i), data=_full_text(data))
+                ds.attrs["name"] = _full_text(key)
                 for attr in ("unit", "label"):
-                    ds.attrs[attr] = _shown(getattr(item, attr, ""))
+                    ds.attrs[attr] = _full_text(getattr(item, attr, ""))
                 ds.attrs["axes"] = json.dumps(list(getattr(item, "axes", None) or []), default=str)
     return target
 
@@ -2778,17 +3586,29 @@ def _read_rescue(path: Path) -> Dict[str, Any]:
     return out
 
 
-def _write_meta(group: h5py.Group, meta: Mapping[str, Any], where: str) -> None:
+def _write_meta(parent: h5py.Group, meta: Mapping[str, Any], where: str) -> None:
+    """Write `meta` as the group `where`'s last part ("meta") of `parent`, sub-groups for nested
+    dicts. An entry over 64 KB read from a file (and not changed since) is written as it is."""
+    group = _meta_group(parent, where.rpartition("/")[2], meta)
     for key, val in meta.items():
         if not isinstance(key, str) or not key or "/" in key or key == ".":
             raise LBDError(f"{where}: invalid meta key {key!r} (must be non-empty text without '/')")
         if isinstance(val, Mapping):
-            _write_meta(group.create_group(key), val, f"{where}/{key}")
+            _write_meta(group, val, f"{where}/{key}")
         else:
-            group.attrs[key] = _meta_to_attr(val, f"{where}/{key}")
+            group.attrs[key] = _meta_to_attr(val, f"{where}/{key}", as_read=_as_read(meta, key, val))
 
 
-def _meta_to_attr(val: Any, where: str) -> Any:
+def _meta_to_attr(val: Any, where: str, as_read: bool = False) -> Any:
+    """A metadata entry as it is stored, checked (also its size, unless `as_read`: an entry
+    over 64 KB read from a file, written back as it was)."""
+    attr = _meta_convert(val, where)
+    if not as_read:
+        _check_meta_size(attr, where)
+    return attr
+
+
+def _meta_convert(val: Any, where: str) -> Any:
     if val is None:
         raise LBDError(f"{where}: None can't be stored; omit the key instead")
     if isinstance(val, (bool, np.bool_)):
@@ -2840,7 +3660,11 @@ def _meta_array(arr: np.ndarray, where: str) -> np.ndarray:
 def _read_meta(group: h5py.Group, path: Path, where: str) -> Dict[str, Any]:
     out: Dict[str, Any] = {}
     for key, val in group.attrs.items():
-        out[key] = _attr_to_python(val, path)
+        if isinstance(val, h5py.Empty):
+            _warn(f"{path.name}: {where}/{key} has no value (an empty HDF5 attribute); it is skipped (and kept in "
+                  "the file by a save)")
+            continue
+        out[key] = _meta_value(val, path)
     for key, sub in group.items():
         if isinstance(sub, h5py.Group):
             if key in out:
@@ -2849,6 +3673,20 @@ def _read_meta(group: h5py.Group, path: Path, where: str) -> Dict[str, Any]:
         else:
             _warn(f"{path.name}: {where}/{key} is a dataset; LBD metadata are attributes, so it is skipped")
     return out
+
+
+_PLAIN_NUMBERS = (np.dtype(np.int64), np.dtype(np.float64), np.dtype(np.complex128))
+
+
+def _meta_value(val: Any, path: Path) -> Any:
+    """A metadata entry as read: text as `str`, numbers stored as int64, float64 or complex128 as
+    Python numbers, and numbers of every other type as that numpy type (`np.int32(5)`,
+    `np.uint64(…)`, `np.float32(0.1)`), so a save writes back the type it had (F-104)."""
+    if isinstance(val, np.ndarray) and val.ndim == 0 and val.dtype.kind in "iufc":
+        val = val[()]
+    if isinstance(val, np.generic) and val.dtype.kind in "iufc" and val.dtype not in _PLAIN_NUMBERS:
+        return val
+    return _attr_to_python(val, path)
 
 
 def _decode(b: bytes, path: Optional[Path]) -> str:
@@ -2905,12 +3743,220 @@ def _attr_json(obj: h5py.Group, key: str, path: Path) -> Optional[Dict[str, Any]
     if not isinstance(data, dict):
         _warn(f"{path.name}: /plot/{key} must be a JSON object, not {type(data).__name__}; ignored")
         return None
-    if key == "spec":
-        unknown = sorted(k for k in data if k not in PLOT_SPEC_KEYS)
-        if unknown:
-            _warn(f"{path.name}: the saved view has unknown setting(s) {unknown}; they are ignored")
-            data = {k: v for k, v in data.items() if k in PLOT_SPEC_KEYS}
     return data
+
+
+PLOT_ATTRS = ("spec", "style", "style_name", "style_base", "matplotlib")   # the /plot attributes this LBD knows
+
+
+def _write_plot(f: h5py.File, plot_json: Optional[str], style_json: Optional[str], style_name: Optional[str],
+                base_json: Optional[str], mpl: Optional[str], extras: Mapping[str, Any]) -> None:
+    """The saved view (`/plot`, spec §1.5) as checked JSON texts, replacing one the file has: every
+    attribute it knows, and those it doesn't (`extras`, as read). Nothing to write: no /plot. One
+    function for every writer (`save`, a save in place, the Writer's finish): F-101."""
+    if "plot" in f:
+        del f["plot"]
+    if plot_json is None and style_json is None and style_name is None and base_json is None and not extras:
+        return
+    g = f.create_group("plot")
+    for key, val in (("spec", plot_json), ("style", style_json), ("style_name", style_name), ("style_base", base_json)):
+        if val is not None:
+            g.attrs[key] = val
+    if mpl:
+        g.attrs["matplotlib"] = mpl
+    _write_plot_extras(g, extras)
+
+
+def _rewrite_meta(f: h5py.File, meta: Mapping[str, Any]) -> None:
+    """`/meta` of an existing file written again from `meta`, keeping the datasets in it (not LBD
+    metadata, which are attributes; another program's, F-102) and its attributes without a
+    value. Used by a save in place and the Writer's finish."""
+    old = f.get("meta")
+    datasets: List[str] = []
+    empty: List[Tuple[str, str]] = []
+    if isinstance(old, h5py.Group):
+        def look(name: str, obj: Any) -> None:
+            if isinstance(obj, h5py.Dataset):
+                datasets.append(name)
+        old.visititems(look)
+        for where, grp in [("", old)] + [(n, old[n]) for n in _subgroups(old)]:
+            empty += [(where, k) for k in grp.attrs if isinstance(grp.attrs[k], h5py.Empty)]
+        if "meta.lbd-old" in f:                     # left by a program that stopped here
+            del f["meta.lbd-old"]
+        f.move("meta", "meta.lbd-old")              # a '.' is in no LBD name
+    elif old is not None:
+        del f["meta"]
+    _write_meta(f, meta, "meta")
+    if isinstance(old, h5py.Group):
+        for name in datasets:
+            parent = name.rpartition("/")[0]
+            if not parent or f"meta/{parent}" in f:    # else its metadata group was removed
+                f.move(f"meta.lbd-old/{name}", f"meta/{name}")
+        for where, key in empty:
+            grp = f["meta"] if not where else f.get(f"meta/{where}")
+            if grp is not None and key not in grp.attrs:
+                src = f["meta.lbd-old"] if not where else f[f"meta.lbd-old/{where}"]
+                grp.attrs.create(key, h5py.Empty(src.attrs.get_id(key).dtype))
+        del f["meta.lbd-old"]
+
+
+def _subgroups(g: h5py.Group) -> List[str]:
+    out: List[str] = []
+    g.visititems(lambda n, o: out.append(n) if isinstance(o, h5py.Group) else None)
+    return out
+
+
+# What LBD knows in a file (spec §1): a save keeps everything else as it was (F-102, rule 4).
+_KNOWN_ROOT_ATTRS = frozenset({"lbd_format", "lbd_version", "title", "description", "created", "writer", "id",
+                               "parent_id"})
+_KNOWN_ROOT_PARTS = frozenset({"axes", "values", "meta", "measured", "plot", "labels"})
+_KNOWN_AXIS_ATTRS = frozenset({"unit", "label", "elements", "role"})
+_KNOWN_VALUE_ATTRS = frozenset({"unit", "label", "axes", "lbd_bool", "categories", "point_shape", "point_elements",
+                                "point_labels"})
+
+
+def _read_kept(f: h5py.File, path: Path, writing: bool) -> Dict[str, Any]:
+    """The parts of a file this LBD doesn't know, for a save to write back: attributes it doesn't
+    know (read: they are small), and the paths of groups and datasets (`/extra`, another
+    program's group, datasets in `/meta`), copied from the file when it is saved."""
+    attrs: Dict[str, Dict[str, Any]] = {}
+
+    def take(obj: Any, where: str, known: Any) -> None:
+        got = {}
+        for k in obj.attrs:
+            if known(k, obj):
+                continue
+            try:
+                got[k] = (obj.attrs[k], obj.attrs.get_id(k).dtype)
+            except (OSError, TypeError, ValueError) as e:
+                _warn(f"{path.name}: the attribute '{k}' of {obj.name} can't be read ({e}); a save leaves it out")
+        if got:
+            attrs[where] = got
+
+    take(f, "/", lambda k, o: k in _KNOWN_ROOT_ATTRS)
+    for name, obj in f["axes"].items():
+        if isinstance(obj, h5py.Group):
+            take(obj, f"axes/{name}", lambda k, o: k == "order")
+            for a, sub in obj.items():
+                if isinstance(sub, h5py.Dataset):
+                    take(sub, f"axes/{name}/{a}", lambda k, o: a.endswith("._parent") is False and k in _KNOWN_AXIS_ATTRS)
+        elif isinstance(obj, h5py.Dataset):
+            take(obj, f"axes/{name}", lambda k, o: k in _KNOWN_AXIS_ATTRS)
+    for name, obj in f["values"].items():
+        if isinstance(obj, h5py.Dataset):
+            take(obj, f"values/{name}", lambda k, o: k in _KNOWN_VALUE_ATTRS)
+    objects = [name for name in f if name not in _KNOWN_ROOT_PARTS]
+    meta = f.get("meta")
+    if isinstance(meta, h5py.Group):
+        meta.visititems(lambda n, o: objects.append(f"meta/{n}") if isinstance(o, h5py.Dataset) else None)
+        for where, grp in [("meta", meta)] + [(f"meta/{n}", meta[n]) for n in _subgroups(meta)]:
+            take(grp, where, lambda k, o: not isinstance(o.attrs[k], h5py.Empty))
+    raw = f.attrs.get("id")
+    return {"attrs": attrs, "objects": objects, "source": path, "writing": writing,
+            "id": raw.decode("utf-8", "replace") if isinstance(raw, bytes) else None if raw is None else str(raw)}
+
+
+def _write_kept(f: h5py.File, d: "Dataset", target: Path) -> None:
+    """Write back what `_read_kept` found: each attribute on its object, if the object is still
+    there and LBD didn't write that attribute; each group or dataset copied from the file it was
+    read from. What can't be copied (that file is gone or changed) is said, never dropped
+    silently."""
+    kept = d._kept
+    if not kept:
+        return
+    for where, items in kept["attrs"].items():
+        obj = f if where == "/" else f.get(where)
+        if obj is None:                             # the value, axis or metadata group was removed
+            continue
+        for k, (val, dtype) in items.items():
+            if k not in obj.attrs:
+                obj.attrs.create(k, val, dtype=dtype)
+    wanted = [o for o in kept["objects"] if o not in f and (o.count("/") == 0 or o.rpartition("/")[0] in f)]
+    if not wanted:
+        return
+    source = Path(kept["source"])
+
+    def copy(src: h5py.File) -> List[str]:
+        raw = src.attrs.get("id")
+        now = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else None if raw is None else str(raw)
+        if now != kept["id"]:
+            raise _Changed()
+        lost = []
+        for o in wanted:
+            if o not in src:
+                lost.append(o)
+                continue
+            parent, _, name = o.rpartition("/")
+            src.copy(src[o], f[parent] if parent else f, name=name)
+        return lost
+
+    why = "changed since it was read"
+    try:
+        if d._source is not None and not d._source.closed:
+            lost = d._source.run(copy)
+        elif not source.exists():
+            lost, why = wanted, "is gone"
+        else:
+            with _open(source, "r", swmr=kept["writing"]) as src:
+                lost = copy(src)
+    except _Changed:
+        lost = wanted
+    except (OSError, RuntimeError, LBDError) as e:
+        lost, why = wanted, f"can't be read ({e})"
+    if lost:
+        _warn(f"{target.name} was saved without {_listing(['/' + o for o in lost])}: the file they were read from "
+              f"({source}) {why}. Save from a dataset read from that file again to keep them")
+
+
+class _Changed(Exception):
+    """The file a dataset was read from is now another file (another id)."""
+
+
+def _listing(items: List[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def _warn_major_raised(d: "Dataset", path: Path) -> None:
+    """A save that raises the file's major format version says so once (F-116): programs that
+    read only the old major version can no longer open the file."""
+    old, new = d._file_version, d.lbd_version
+    try:
+        raised = old is not None and int(new.split(".")[0]) > int(old.split(".")[0])
+    except ValueError:
+        raised = False
+    if raised:
+        _warn(f"{path.name} is saved as LBD format {new} (it was {old}), which its content now needs; programs that "
+              f"read only format {old.split('.')[0]}.x (older LBD versions among them) can no longer open it")
+    d._file_version = new
+
+
+def _write_plot_extras(g: h5py.Group, extras: Mapping[str, Any]) -> None:
+    """/plot attributes read from the file that this LBD doesn't know (a newer LBD wrote them),
+    written back as they were (plan 20.17)."""
+    for key, value in extras.items():
+        if key not in g.attrs:
+            g.attrs[key] = value
+
+
+def _split_spec(spec: Optional[Dict[str, Any]],
+                path: Path) -> Tuple[Optional[Dict[str, Any]], Dict[str, Any], Optional[Dict[str, Any]]]:
+    """A saved view read from a file: (the settings this LBD knows, the ones it doesn't, an older
+    view). The unknown ones (another LBD wrote them) are kept and written back unchanged, never
+    drawn (plan 20.17: a view saved by an older LBD must not lose them). A view of an older LBD (no
+    `lbd_view` 2) is not read at all (spec §1.5): it is kept to be written back unchanged, and
+    drawing it says so (lbd.plot)."""
+    if spec is None:
+        return None, {}, None
+    if not isinstance(spec, dict):
+        _warn(f"{path.name}: the saved view is not a JSON object but {type(spec).__name__}; it is not read")
+        return None, {}, None
+    if is_older_view(spec):
+        return None, {}, spec
+    unknown = {k: v for k, v in spec.items() if k not in PLOT_SPEC_KEYS}
+    if unknown:
+        _warn(f"{path.name}: the saved view has setting(s) {sorted(unknown)} that this LBD doesn't know "
+              "(another LBD wrote them); they are kept in the file but not used")
+    return {k: v for k, v in spec.items() if k in PLOT_SPEC_KEYS}, unknown, None
 
 
 def _contiguous(arr: np.ndarray) -> np.ndarray:

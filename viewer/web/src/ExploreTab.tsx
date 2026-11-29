@@ -1,28 +1,39 @@
+import { drawnAxes, drawnAxesOf } from "./api";
 import { CSSProperties, DragEvent, KeyboardEvent, MouseEvent, MutableRefObject, ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useResizable } from "./resizable";
 import NumberRange from "./NumberRange";
 import { kept, KEEP_DEFAULTS, KeepParts } from "./keep";
 import { LabelsEditor } from "./LabelsEditor";
+import { onLabelsChanged } from "./labelEvents";
 import type { LabelChanges, LibraryFacets, LibraryRow } from "./api";
-import { api, CursorRead, CursorsAnswer, ExploreFrameMeta, ExploreOpen, FileInfo, OpsInfo, PlotSpec, ReduceStat, SyncKeys, ValueInfo } from "./api";
-import Operations from "./Operations";
+import { needsRepair, RepairButton } from "./repair";
+import { api, CursorRead, isLive, LIVE_FIGURE_TIP, CursorsAnswer, ExploreFrameMeta, ExploreOpen, FileInfo, OpsInfo, PlotSpec, ReduceStat, SyncKeys } from "./api";
+import type { Json } from "./api";
+import { viewAt, viewWith } from "./figureState";
+import { equalOf, ownChoices } from "./plotOwn";
+import type { StyleLook } from "./plotOwn";
+import { columnSi } from "./units";
+import { PlotKindSelect } from "./PlotKindSelect";
+import Operations, { notApplied, numberSettings, OP_NAMES } from "./Operations";
 import Contrast from "./Contrast";
 import CursorPanel, { OtherPanel } from "./CursorPanel";
 import { kindOf } from "./plotKinds";
-import { PlotKindSelect } from "./PlotKindSelect";
+import { DataForm } from "./DataForm";
 import { CursorsState, NO_CURSORS } from "./cursors";
 import ExploreView, { Angle, ExploreActions, Follow, View, ViewSettings } from "./ExploreView";
 import ExportDialog, { ExportSource } from "./ExportDialog";
 import { around, compose, copyPng, pageBackground, pictureChoice, rememberPictureChoice, savePng } from "./clipboard";
 import type { MenuEntry } from "./menu";
 import AxisSelect from "./AxisSelect";
-import { COMPLEX_MODES, FileDetails, SliceControl } from "./FileView";
+import type { Handover } from "./OpenInFigure";
+import { FileDetails } from "./FileView";
 import { Segmented } from "./settingsUi";
 import { Icon } from "./icons";
 import { middle } from "./labelText";
 import { copyPath } from "./fileActions";
 import { useDiskVersion } from "./watch";
 import { ContextMenu, MenuAt, menuAt } from "./menu";
+import { useFocusReturn, useFocusTrap } from "./overlay";
 import { useToast } from "./toast";
 import { MeasuringStatus } from "./MeasuringStatus";
 
@@ -43,7 +54,7 @@ import { MeasuringStatus } from "./MeasuringStatus";
 
 interface Props {
   path: string;
-  onOpenInFigure: (spec?: PlotSpec, looks?: PlotSpec["options"]) => void; // `spec`: what a plot type of its own shows; `looks`: options curves take along
+  onOpenInFigure: (handover?: Handover) => void; // the panel's data and what may go with it (20.2 points 5, 9)
   onError: (msg: string) => void;
   onMenu?: (e: MouseEvent) => void;
   /** The file's title, once read (its tab shows it). */
@@ -51,6 +62,10 @@ interface Props {
 }
 
 /** One panel's plot, as remembered. */
+/** Live updates (19.15): the shortest time between two, and the longest wait for a picture. */
+const PACE_MIN_MS = 2000;
+const PACE_STALL_MS = 30_000;
+
 export interface PanelState {
   /** Stable while the panel exists (React key, sync and cursor bookkeeping). */
   id: string;
@@ -63,6 +78,8 @@ export interface PanelState {
   listOpen?: boolean;
   /** After "row / column as curve": the map to go back to. */
   back?: PlotSpec;
+  /** Follow the data (19.13): after a change, show all of the new data (undefined: the setting). */
+  follow?: boolean;
 }
 
 /** What is remembered for a file (LBD's database, never the file; catalog.py `upgrade`): its
@@ -83,8 +100,31 @@ export const MAX_PANELS = 6;
 /** How many panels a file opened for the first time gets (Settings → Explore, 16.45); App sets it
  * from the viewer's settings. */
 let newPanels = 1;
+// What Explore takes from a file's saved figure view, the first time only (20.2; the server's list)
+let firstViewKeys: string[] = ["values", "kind", "complex", "x", "y", "series", "index", "all", "color", "axes.xscale", "axes.yscale"];
+export function setFirstViewKeys(keys: string[] | undefined) {
+  if (keys?.length) firstViewKeys = keys;
+}
 export function setNewPanels(n: number) {
   newPanels = Math.min(Math.max(Math.round(n) || 1, 1), MAX_PANELS);
+}
+/** Whether a new panel follows its data (Settings → Explore → When the data changes, 19.13). */
+let followDefault = true;
+/** Below this height of the Explore area the inspector's strip folds by itself (F-1215). */
+const SQUEEZED_BELOW_PX = 480;
+export function setFollowDefault(on: boolean) {
+  followDefault = on;
+}
+/** Settings → Explore → Size of points: open panels draw again when it changes (F-1712; the server
+ *  reads it at each picture). App calls this with the setting, as the setters above. */
+let pointSize: string | null = null;
+const pointSizeListeners = new Set<() => void>();
+export function setPointSize(size: string) {
+  if (pointSize !== null && pointSize !== size) {
+    pointSize = size;
+    pointSizeListeners.forEach((f) => f());
+  }
+  pointSize = size;
 }
 /** The parts of a file's view brought back when it is opened again (Settings → Explore, 16.44). */
 let keepParts: KeepParts = KEEP_DEFAULTS;
@@ -96,21 +136,47 @@ const DRAG_VALUE = "application/x-lbd-value";
 const DRAG_PANEL = "application/x-lbd-panel";
 
 const newId = () => Math.random().toString(36).slice(2, 10);
+
+// A measurement shown here finished (F-609): its tab moves to the finished file (App: a rename,
+// so the tab is made anew). What the tab showed as it closed is kept here a moment, and the tab
+// of the finished file takes it as it was (panels, zoom, cursors, Follow the data) once the
+// server says that file is this measurement's end (POST /api/changes, by the file's id), not
+// the parts Settings keep for a file opened again.
+const ENDED_KEEP_MS = 30_000;
+const endedLive = new Map<string, { rec: Remembered; at: number }>();
+const isWritingPath = (p: string) => p.toLowerCase().endsWith(".lbd.writing");
+
+/** The view a measurement's tab showed when it closed, if `path` is that measurement's finished file. */
+async function carriedFrom(path: string): Promise<Remembered | null> {
+  const now = Date.now();
+  for (const [old, e] of endedLive) if (now - e.at > ENDED_KEEP_MS) endedLive.delete(old);
+  const olds = [...endedLive.keys()].filter((old) => old !== path);
+  if (!olds.length || isWritingPath(path)) return null;
+  const r = await api.changes(olds, []).catch(() => null);
+  const old = olds.find((o) => r?.finished?.[o] === path);
+  if (!old) return null;
+  const rec = endedLive.get(old)!.rec;
+  endedLive.delete(old);
+  return rec;
+}
 // A new panel: a map with a slider takes its colours from every slice (plan 11); panels remembered
 // from before (no `crange`) keep their slice's range.
-const freshPanel = (spec: PlotSpec): PanelState => ({ id: newId(), spec, settings: { crange: "all" }, stat: "max", view: null, cursors: NO_CURSORS });
+// It takes Follow the data from the setting now (F-1712): a later change of the setting is for new
+// panels only, as the setting says, and never flips an open panel's switch.
+const freshPanel = (spec: PlotSpec): PanelState => ({ id: newId(), spec, settings: { crange: "all" }, stat: "max", view: null, cursors: NO_CURSORS, follow: followDefault });
 
 /** A file opened for the first time: panel 1 from the file's saved figure view, then one panel
  * per other value with axes, up to the setting's number (Settings → Explore: 1 by default). */
 function fresh(info: FileInfo): Remembered {
-  const first = startSpec(info);
+  const start = startView(info);
+  const first = start.spec;
   const names = info.values.filter((v) => v.shape.length > 0).map((v) => v.name);
   if (names.length > 1 && !first.values) first.values = [names[0]];
   const inFirst = first.values ?? names.slice(0, 1); // the server's default: the first value with axes
   const rest = names.filter((name) => !inFirst.includes(name)).slice(0, newPanels - 1);
   return {
     version: 2,
-    panels: [freshPanel(first), ...rest.map((name) => freshPanel({ values: [name] }))],
+    panels: [{ ...freshPanel(first), settings: start.settings }, ...rest.map((name) => freshPanel({ values: [name] }))],
     active: 0,
     layout: "side",
     sync: { x: true, y: false, sliders: true, cursors: true },
@@ -131,7 +197,7 @@ interface Live {
   reading: CursorsAnswer | null;
   opsInfo: OpsInfo | null;
   /** With the last picture: what it must share with another panel to follow its zoom, and where its data is. */
-  sync: (SyncKeys & { full: [[number, number], [number, number]] }) | null;
+  sync: (SyncKeys & { full: [[number, number], [number, number]]; shown?: ExploreFrameMeta["shown"]; labels?: ExploreFrameMeta["labels"] }) | null;
   /** The panel couldn't open its plot: why (the controls say so instead of "Opening…"). */
   failed?: string | null;
   /** A map with a slider: where its colours come from, and how far every slice's range is. */
@@ -153,30 +219,149 @@ function filledPanel(st: Partial<PanelState>): PanelState {
     cursors: { ...NO_CURSORS, ...(st.cursors ?? {}) },
     ...(st.listOpen !== undefined ? { listOpen: st.listOpen } : {}),
     ...(st.back ? { back: st.back } : {}),
+    ...(st.follow !== undefined ? { follow: st.follow } : {}),
   };
 }
 
-const START_KEYS = ["values", "complex", "x", "y", "series", "index", "kind"] as const;
 const CMAPS = ["viridis", "plasma", "magma", "cividis", "gray", "RdBu", "twilight"];
 // Plot settings after which earlier chosen traces (and cursor positions) no longer mean the same.
 const RESETS_SELECTION = ["kind", "values", "x", "y", "series"];
 
-/** What to plot first: the parts of the file's saved figure view that describe the data. */
-function startSpec(info: FileInfo): PlotSpec {
+/** The paths of the first-view list (the server's) that are Explore's own view settings: the log
+ *  scales. The others are the data choices, taken into the panel's plot. */
+const SCALE_SETTINGS: Record<string, "xscale" | "yscale"> = { "axes.xscale": "xscale", "axes.yscale": "yscale" };
+const dataKeys = () => firstViewKeys.filter((k) => !(k in SCALE_SETTINGS));
+
+/** What to plot first (20.2): the data choices of the file's saved figure view (the server's
+ * list), never its looks. The log scales go to Explore's own view settings. A choice Explore can't
+ * use is left to the automatic one, with a note. */
+function startView(info: FileInfo): { spec: PlotSpec; settings: ViewSettings; notes: string[] } {
   const out: PlotSpec = {};
+  const settings: ViewSettings = { crange: "all" };
+  const notes: string[] = [];
   const saved = info.plot ?? {};
-  for (const k of START_KEYS) if (saved[k] !== undefined) (out as Record<string, unknown>)[k] = saved[k];
-  if (out.kind === "auto" || !kindOf(out.kind).explore) delete out.kind; // the types Explore shows
+  for (const k of dataKeys()) {
+    const v = viewAt(saved, k);
+    if (v !== undefined) (out as Record<string, unknown>)[k] = v;
+  }
+  for (const [path, setting] of Object.entries(SCALE_SETTINGS)) if (viewAt(saved, path) === "log") settings[setting] = "log";
+  if (out.kind !== undefined && (out.kind === "auto" || !kindOf(out.kind).explore)) {
+    if (out.kind !== "auto") notes.push(`The file's saved view is a ${String(out.kind)} plot, which Explore doesn't show; the automatic plot type is used.`);
+    delete out.kind;
+  }
   if (out.complex === "iq" && out.kind !== "scatter") delete out.complex;
-  return out;
+  // a slider position counted from the end (-1: the last point, as the file's saved view may say:
+  // F-1002) as the position it means
+  if (out.index) {
+    const lengthOf = (a: string) => info.axes.find((x) => x.name === a)?.length ?? 0;
+    out.index = Object.fromEntries(Object.entries(out.index).map(([a, i]) => [a, typeof i === "number" && i < 0 && i >= -lengthOf(a) ? lengthOf(a) + i : i]));
+  }
+  return { spec: out, settings, notes };
 }
 
-/** What Open in Figure takes along: a plot type of its own and its choices (curves and maps: the file's view). */
-function figureSpec(opened: ExploreOpen | null, view?: View | null): PlotSpec | undefined {
-  if (!opened || opened.kind === "curve" || opened.kind === "heatmap") return undefined;
-  const { kind, values, complex, x, y, series, index, options } = opened.spec;
-  const angle = view?.angle as Angle | undefined; // a 3D plot's angle: in a figure, a setting
-  return { kind: opened.kind ?? kind, values, complex, x, y, series, index, options: angle ? { ...options, elev: angle.elev, azim: angle.azim, zoom: angle.zoom } : options };
+// A plot type's own choices (`lbd.<kind>`) that are looks (the figure's style decides) and their
+// names; those a figure can't draw (computed: Explore only, 20.18).
+const OWN_LOOKS: Record<string, string> = { layout: "bars' layout", numbers: "numbers on the plot", digits: "digits", cells: "cells" };
+const COMPUTED: Record<string, string> = { stat: "a statistic over All", errors: "error bars", row_sums: "row sums", sides: "side histograms" };
+const rounded = (v: number) => Number(v.toPrecision(12));
+const short = (v: number) => String(Number(v.toPrecision(4)));
+/** "4.5–5 GHz": a range of the file's numbers with their unit, one prefix for both. */
+const rangeText = (lo: number, hi: number, unit: string) => {
+  const col = columnSi([lo, hi], unit, 4);
+  return `${col.show(lo)}–${col.show(hi)}${col.unit ? ` ${col.unit}` : ""}`;
+};
+
+/** The stored unit of the last picture's axes ("Hz", or "" without a unit), from what the server
+ *  says each axis is (SyncKeys): x and a map's y as their label "Frequency (Hz)", the vertical
+ *  axis of curves and points as the unit alone. */
+function storedUnits(sync: Live["sync"], kind: string): { x: string; y: string } {
+  const inBrackets = (label: string | undefined) => /\(([^()]*)\)\s*$/.exec(label ?? "")?.[1] ?? "";
+  return { x: inBrackets(sync?.x), y: kind === "heatmap" ? inBrackets(sync?.y) : (sync?.y ?? "") };
+}
+
+/** What Open in Figure hands over (20.2 points 5, 9), as a view's paths (plan 28a §4): the panel's
+ * data selection (every data key of the first-view list, null where the panel has none, so the
+ * file's saved view doesn't fill it in) with its log scales and Equal axes, optional extras (the
+ * file's numbers, as Explore draws them: D1), and what isn't taken, named. */
+function handoverOf(info: FileInfo, r: ExploreOpen, panel: PanelState, live: Live, label: string): Handover {
+  const s = r.spec as Record<string, unknown>;
+  const settings = panel.settings;
+  const spec: Record<string, unknown> = {};
+  // an explicit empty choice ("none": one curve, no colours; []: no axis whole) is a choice, not
+  // automatic: the resolved spec leaves it out, the panel's own settings have it (B4)
+  const asked = panel.spec as Record<string, unknown>;
+  const explicitEmpty = (v: unknown) => v === "none" || (Array.isArray(v) && v.length === 0);
+  for (const k of dataKeys()) spec[k] = s[k] ?? (explicitEmpty(asked[k]) ? asked[k] : null);
+  spec.kind = r.kind;
+  // Explore's log scales are view settings; linear: null, so a saved log scale doesn't stay
+  const axes: Record<string, unknown> = { xscale: settings.xscale === "log" ? "log" : null, yscale: settings.yscale === "log" ? "log" : null };
+  if (equalOf(r.spec).on) Object.assign(axes, { aspect: "equal", adjustable: "datalim" }); // one unit as long both ways: the figure draws it too
+  spec.axes = axes;
+  const cannot: string[] = [];
+  if (r.kind === "histogram") {
+    spec.kind = null;                                           // figures draw the stored numbers (20.18)
+    cannot.push("a histogram (it counts the values: the figure shows the file's plot)");
+  }
+  const own = ownChoices(r.spec, r.kind) as Record<string, unknown>;
+  for (const [k, name] of Object.entries(COMPUTED)) if (own[k]) cannot.push(name);
+  const opsOn = settings.ops_on !== false;
+  const ops = opsOn ? (settings.ops ?? []) : [];
+  // named as the Processing list names them (F-1512), not by their ids
+  if (ops.length) cannot.push(`operations: ${ops.map((o) => OP_NAMES[o.op] ?? o.op).join(", ")}`);
+  const eqs = opsOn ? Object.entries(settings.equations ?? {}).filter(([, v]) => v) : [];
+  if (eqs.length) cannot.push(`equations (${eqs.map(([k]) => k).join(", ")})`);
+  const hidden = Object.entries(settings.select ?? {}).filter(([, v]) => Array.isArray(v));
+  if (hidden.length) cannot.push("the traces chosen in Explore (all are shown)");
+  if (settings.cscale === "log") cannot.push("the map's log colour scale");
+  // the looks as drawn: the panel's own Grid and Show points over what the type starts with
+  const look = exploreLook(settings, r.looks, () => undefined);
+  const looks: string[] = [];
+  if (look.at(["rcparams", "axes.grid"]) === true) looks.push("Grid");
+  const marker = look.at(["rcparams", "lines.marker"]);
+  if (typeof marker === "string" && !["", "None", "none", " "].includes(marker)) looks.push("Show points");
+  looks.push(...Object.entries(OWN_LOOKS).filter(([k]) => own[k] !== undefined && own[k] !== false).map(([, n]) => n));
+  if (settings.cmap) looks.push(`colour map ${settings.cmap}`);
+  if (settings.invert) looks.push("inverted colours");
+
+  // the extras, off at first: in the file's numbers, as the panel draws them
+  const optional: Handover["optional"] = [];
+  const changed = ops.length > 0 || eqs.length > 0;            // other numbers than the stored ones
+  const view = panel.view;
+  if (view && live.sync && !changed && (r.kind === "curve" || r.kind === "heatmap" || r.kind === "scatter")) {
+    const [x0, x1] = view.xlim, [y0, y1] = view.ylim;
+    const unit = storedUnits(live.sync, r.kind);
+    optional.push({
+      id: "zoom",
+      label: "Zoom → axis limits",
+      detail: `x ${rangeText(x0, x1, unit.x)}, y ${rangeText(y0, y1, unit.y)}`,
+      patch: { axes: { xlim: [rounded(x0), rounded(x1)], ylim: [rounded(y0), rounded(y1)] } },
+    });
+  }
+  const clim = settings.clim;
+  if (r.kind === "heatmap" && clim && clim[0] !== null && clim[1] !== null && !changed) {
+    optional.push({ id: "crange", label: "Colour range → colour limits", detail: `${short(clim[0])}…${short(clim[1])}`, patch: { mappable: { clim: [rounded(clim[0]), rounded(clim[1])] } } });
+  }
+  const angle = view?.angle as Angle | undefined;
+  if (r.kind === "bars3d" && angle) {
+    optional.push({
+      id: "angle",
+      label: "3D angle",
+      detail: `elev ${Math.round(angle.elev)}°, azim ${Math.round(angle.azim)}°`,
+      patch: { kwargs: { view_init: { elev: angle.elev, azim: angle.azim }, set_box_aspect: { zoom: angle.zoom } } },
+    });
+  }
+  if (r.kind === "matrix" && own.range) optional.push({ id: "range", label: "The matrix's range", detail: String(own.range), patch: { lbd: { matrix: { range: own.range as string } } } });
+
+  // the data in words
+  const name = (n: string) => info.values.find((v) => v.name === n)?.label || info.axes.find((a) => a.name === n)?.label || n;
+  // the values named as the plot names them (`|S21| (dB)`, from the server's own label function: F-1223)
+  const parts = [r.data_labels?.length ? r.data_labels.join(", ") : `${((s.values as string[] | undefined) ?? []).map(name).join(", ")}${s.complex && s.complex !== "abs" ? ` (${s.complex})` : ""}`];
+  if (s.x) parts.push(`against ${name(String(s.x))}`);
+  if (s.series && s.series !== "none") parts.push(`one curve per ${name(String(s.series))}`);
+  if (s.y && r.kind !== "curve") parts.push(`vertical ${name(String(s.y))}`);
+  if (axes.xscale === "log") parts.push("log x");
+  if (axes.yscale === "log") parts.push("log y");
+  return { panel: label, spec, dataText: parts.join(", "), optional, looks, cannot };
 }
 
 /** A file's shape, to tell data added (same names and axes, longer) from a different file. */
@@ -190,6 +375,7 @@ function grewOnly(before: FileInfo, now: FileInfo): boolean {
 export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTitle }: Props) {
   const [info, setInfo] = useState<FileInfo | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [readAgain, setReadAgain] = useState(0); // after Repair: open it again
   const [choosing, setChoosing] = useState(false); // drawing the Library preview
   const toast = useToast();
   const [updating, setUpdating] = useState<string | null>(null);
@@ -207,6 +393,12 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
   const [viewKey, setViewKey] = useState(0); // a new one starts every panel's view afresh
   const [panelKeys, setPanelKeys] = useState<Record<string, number>>({}); // … or one panel's
   const restart = useCallback((id: string) => setPanelKeys((k) => ({ ...k, [id]: (k[id] ?? 0) + 1 })), []);
+  const [looks, setLooks] = useState(0); // Size of points changed: every panel draws again (F-1712)
+  useEffect(() => {
+    const again = () => setLooks((k) => k + 1);
+    pointSizeListeners.add(again);
+    return () => void pointSizeListeners.delete(again);
+  }, []);
   const actionRefs = useRef<Record<string, MutableRefObject<ExploreActions | null>>>({});
   const actionsOf = (id: string) => (actionRefs.current[id] ??= { current: null });
   const [exporting, setExporting] = useState<ExportSource[] | null>(null); // Save as CSV open: panel asked, then the others
@@ -275,6 +467,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
     ];
   };
   const disk = useDiskVersion("file", path);
+  const gone = disk.version === null; // checked, and not there: shown as it was, no pictures asked (F-1609)
   /** What is remembered, with the file's version (a kept zoom is used only on the same file, 16.44). */
   const withVersion = (r: Remembered): Remembered => ({ ...r, file_version: infoRef.current?.version ?? r.file_version });
   const onErrorRef = useRef(onError);
@@ -286,20 +479,27 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
     let live = true;
     (async () => {
       try {
-        const [i, r] = await Promise.all([api.file(path), api.remembered(path)]);
+        const [i, r, carried] = await Promise.all([api.file(path), api.remembered(path), carriedFrom(path)]);
         if (!live) return;
         setInfo(i);
         onTitle?.(i.title || i.name);
+        if (carried) {
+          // the measurement shown here finished: the same view, on the finished file (F-609)
+          setRec({ ...carried, file_version: i.version ?? carried.file_version });
+          return;
+        }
         if (r.note) onErrorRef.current(r.note);
         // a remembered view (upgraded by the server; panels may lack later keys), else a start from the file
         const st = r.state as unknown as Remembered | null;
         // only the parts the settings keep (16.44); the saved view itself is left as it is
-        setRec(
-          st?.panels?.length
-            ? kept({ ...st, panels: st.panels.map(filledPanel), active: Math.min(st.active ?? 0, st.panels.length - 1) },
-                   fresh(i), keepParts, i.version ?? null)
-            : fresh(i),
-        );
+        const view = st?.panels?.length
+          ? kept({ ...st, panels: st.panels.map(filledPanel), active: Math.min(st.active ?? 0, st.panels.length - 1) },
+                 fresh(i), keepParts, i.version ?? null)
+          : fresh(i);
+        // a panel whose switch isn't kept takes the setting as it opens (F-1712)
+        setRec({ ...view, panels: view.panels.map((p) => (p.follow === undefined ? { ...p, follow: followDefault } : p)) });
+        // the first time: what of the saved figure view Explore couldn't use says so (20.2)
+        if (!st?.panels?.length) startView(i).notes.forEach((n) => onErrorRef.current(n));
       } catch (e) {
         if (live) setLoadError((e as Error).message);
       }
@@ -307,12 +507,32 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
     return () => {
       live = false;
     };
-  }, [path]);
+  }, [path, readAgain]);
 
+  // Live updates paced (plan 19, 19.15): a new version is applied only once a panel has shown the
+  // last one (or it failed; at most 30 s), and at most every max(2 s, 2 × that update's time, from
+  // applying it to its first picture), so a file written fast never makes the panels redraw
+  // without a stop, and a slow picture never has the next one asked for while it is drawn.
+  const update = useRef<{ version: string | null; at: number; took: number | null }>({ version: null, at: 0, took: null });
+  const [paced, setPaced] = useState(0); // another look at the newest version: an update shown, a wait over
+  const onShown = useCallback((v: string | null) => {
+    const u = update.current;
+    if (u.took === null && v === u.version) {
+      u.took = Date.now() - u.at;
+      setPaced((k) => k + 1);
+    }
+  }, []);
   // The file changed on disk: read its description again. Data only added: keep the view;
   // otherwise start afresh and say why. A file still being written is tried again for 10 s.
   useEffect(() => {
     if (!info || typeof disk.version !== "string" || disk.version === info.version) return;
+    const u = update.current, now = Date.now();
+    const drawing = u.version === info.version && u.took === null;
+    const wait = drawing ? u.at + PACE_STALL_MS - now : u.version === info.version ? u.at + Math.max(PACE_MIN_MS, 2 * (u.took ?? 0)) - now : 0;
+    if (wait > 0) {
+      const t = window.setTimeout(() => setPaced((k) => k + 1), wait);
+      return () => window.clearTimeout(t);
+    }
     let live = true;
     api
       .file(path)
@@ -320,6 +540,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
         if (!live) return;
         failingSince.current = null;
         setUpdating(null);
+        update.current = { version: now.version ?? null, at: Date.now(), took: null };
         if (!grewOnly(info, now)) {
           onErrorRef.current(`${now.name} was rewritten with other contents, so its Explore view starts afresh.`);
           setRec(fresh(now));
@@ -336,7 +557,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
     return () => {
       live = false;
     };
-  }, [disk.version, info, path]);
+  }, [disk.version, info, path, paced]);
 
   // Remember what is shown, a moment after the last change (and when the tab closes).
   const recRef = useRef(rec);
@@ -348,7 +569,9 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
   }, [rec, path]);
   useEffect(
     () => () => {
-      if (recRef.current) api.remember(path, withVersion(recRef.current)).catch(() => undefined);
+      if (!recRef.current) return;
+      if (isWritingPath(path)) endedLive.set(path, { rec: recRef.current, at: Date.now() }); // F-609: may have finished
+      api.remember(path, withVersion(recRef.current)).catch(() => undefined);
     },
     [path],
   );
@@ -412,7 +635,10 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
               const sliced = new Set(
                 opened
                   ? (opened.spec.slices ?? []).map((sl) => sl.axis)
-                  : (q.spec.values ?? []).flatMap((name) => infoRef.current?.values.find((v) => v.name === name)?.axes ?? []),
+                  : (q.spec.values ?? []).flatMap((name) => {
+                      const v = infoRef.current?.values.find((x) => x.name === name);
+                      return v ? drawnAxesOf(v) : [];
+                    }),
               );
               const same = Object.entries(moved).filter(([a, i]) => q.id !== id && sliced.has(a) && q.spec.index?.[a] !== i);
               if (!same.length) return q;
@@ -432,7 +658,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
           const reset = RESETS_SELECTION.some((k) => k in patch);
           return {
             ...s,
-            spec: { ...s.spec, ...patch },
+            spec: viewWith<PlotSpec>(s.spec, patch), // path by path (`lbd.bars.stat`, `axes.aspect`): undefined removes
             settings: reset ? { ...s.settings, select: undefined } : s.settings,
             cursors: reset ? { ...s.cursors, at: [], active: 0 } : s.cursors,
             back: reset ? undefined : s.back,
@@ -450,6 +676,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
           shareCursors(id, cursors);
         },
         onView: (view: View) => updatePanel(id, (s) => (JSON.stringify(s.view) !== JSON.stringify(view) ? { ...s, view } : s)),
+        onFollowData: (on: boolean) => updatePanel(id, (s) => ((s.follow ?? followDefault) !== on ? { ...s, follow: on } : s)),
         onStat: (stat: ReduceStat) => updatePanel(id, (s) => ({ ...s, stat })),
         onListOpen: (listOpen: boolean) => updatePanel(id, (s) => ({ ...s, listOpen })),
         // Keys [ and ]: the first slider one step.
@@ -543,6 +770,12 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
   const [menu, setMenu] = useState<MenuAt | null>(null);
   // the controls drawer (narrow windows) and the inspector (its tab remembered in this browser)
   const [ctlOpen, setCtlOpen] = useState(false);
+  // the drawer over the panels (its backdrop shown): Tab stays in it, Esc closes it, the focus
+  // goes back to ⚙ Controls (F-1910, overlay.ts)
+  const ctlRef = useRef<HTMLElement>(null);
+  const scrimRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(ctlRef, ctlOpen, { backdrop: scrimRef, onEscape: () => setCtlOpen(false) });
+  useFocusReturn(ctlRef, ctlOpen);
   const [inspTab, setInspTabState] = useState<InspectorTab>(() => {
     try {
       const t = localStorage.getItem(INSPECTOR_KEY) as InspectorTab | null;
@@ -595,6 +828,25 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
       }
       return next;
     });
+  // A short window (a laptop at 125 %: F-1215): the inspector's strip under the panels folds to
+  // its tab row, so the plots keep their room; a tab or ▴ opens it all the same, until the window
+  // is tall enough again. Decided on the whole Explore area, which folding doesn't change.
+  const [bodyBox, setBodyBox] = useState({ w: 0, h: 0 });
+  useEffect(() => {
+    const el = bodyRef.current;
+    if (!el) return;
+    const measure = () => setBodyBox((b) => (b.w === el.clientWidth && b.h === el.clientHeight ? b : { w: el.clientWidth, h: el.clientHeight }));
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    measure();
+    return () => ro.disconnect();
+  });
+  const squeezed = bodyBox.h > 0 && bodyBox.h < SQUEEZED_BELOW_PX && bodyBox.w < 1500;
+  const [openAnyway, setOpenAnyway] = useState(false);
+  useEffect(() => {
+    if (!squeezed) setOpenAnyway(false);
+  }, [squeezed]);
+  const inspShown = inspOpen && (!squeezed || openAnyway);
   // the panels' width: side by side panels narrower than 450 px are stacked instead
   const gridRef = useRef<HTMLDivElement>(null);
   const [gridWidth, setGridWidth] = useState(0);
@@ -690,8 +942,24 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
     return (
       <div className="file-view explore-tab explore-failed">
         <div className="error-box">
-          <strong>{damaged ? "This file is damaged or incomplete (it may end early)." : "Explore can't open this file."}</strong>
+          <strong>
+            {needsRepair(loadError)
+              ? "A program stopped while changing this file, so HDF5 still marks it as open for writing. Its data is most likely intact: Repair puts it right."
+              : damaged
+                ? "This file is damaged or incomplete (it may end early)."
+                : "Explore can't open this file."}
+          </strong>
           <div className="error-actions">
+            {needsRepair(loadError) && (
+              <RepairButton
+                path={path}
+                onRepaired={() => {
+                  setLoadError(null);
+                  setReadAgain((n) => n + 1);
+                }}
+                onError={onError}
+              />
+            )}
             <button onClick={() => api.reveal(path).catch((e) => onError(e.message))}>Show in folder</button>
           </div>
           <details>
@@ -708,12 +976,11 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
   const several = n > 1;
   const act = rec.panels[rec.active] ?? rec.panels[0];
   const actLive = live[act.id] ?? NO_LIVE;
-  // curves and maps start from the file's own figure; another plot type goes with its choices
+  // the active panel's plot goes to the Figure page, asking what goes with it (20.2 points 5, 9)
   const openFigure = () => {
     const r = actLive.resolved;
-    // Show points on (16.39): the figure shows them too
-    if (!r || r.kind === "curve" || r.kind === "heatmap") return onOpenInFigure(undefined, r?.kind === "curve" && r.spec.options?.points ? { points: true } : undefined);
-    onOpenInFigure({ ...figureSpec(r, act.view), color: r.spec.color, all: r.spec.all, y_scale: act.settings.yscale ?? r.spec.y_scale });
+    if (!r) return onOpenInFigure(undefined);
+    onOpenInFigure(handoverOf(info, r, act, actLive, several ? `panel ${rec.active + 1}` : ""));
   };
   const actApi = panelApi(act.id);
   const actActions = actionsOf(act.id);
@@ -735,10 +1002,12 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
     .map((p, i) => ({ p, i }))
     .filter(({ p }) => p.id !== act.id && live[p.id]?.sync && live[p.id]?.sync?.x === live[act.id]?.sync?.x)
     .map(({ p, i }) => ({ n: i + 1, title: titleOf(p), reading: live[p.id]?.reading ?? null }));
-  /** Why panel p doesn't follow the active panel's zoom, if it doesn't. */
+  /** Why panel p doesn't follow the active panel's zoom, if it doesn't: decided on the sync keys
+   *  (the stored unit), said with the axes' labels as drawn ("Frequency (GHz)"). */
   const notSynced = (p: PanelState): string | null => {
-    const mine = live[p.id]?.sync?.x, theirs = live[act.id]?.sync?.x;
-    return mine !== undefined && theirs !== undefined && mine !== theirs ? `x not synced: ${mine || "?"}, not ${theirs || "?"}` : null;
+    const mine = live[p.id]?.sync, theirs = live[act.id]?.sync;
+    if (mine?.x === undefined || theirs?.x === undefined || mine.x === theirs.x) return null;
+    return `x not synced: ${mine.labels?.x || mine.x || "?"}, not ${theirs.labels?.x || theirs.x || "?"}`;
   };
   const addMenu = (e: MouseEvent) => {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -848,10 +1117,17 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
   const showInspector = (t: InspectorTab) => {
     setInspTab(t);
     setInspOpen(true);
+    if (squeezed) setOpenAnyway(true);
+  };
+  const foldInspector = () => {
+    if (inspShown) {
+      if (squeezed) setOpenAnyway(false);
+      else setInspOpen(false);
+    } else showInspector(inspTab);
   };
 
   return (
-    <div className={"explore-tab" + (ctlOpen ? " controls-open" : "") + (inspOpen ? " inspector-open" : "")} onKeyDown={onKeyDown}>
+    <div className={"explore-tab" + (ctlOpen ? " controls-open" : "") + (inspShown ? " inspector-open" : "") + (squeezed ? " inspector-squeezed" : "")} onKeyDown={onKeyDown}>
       <div className="explore-head" onContextMenu={onMenu}>
         <h1 title={info.title || info.name}>{info.title || info.name}</h1>
         <span className="explore-path mono" title={info.path}>
@@ -860,9 +1136,9 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
         <button className="ib" aria-label="Copy path" title="Copy the file's path" onClick={() => void copyPath(info.path, toast)}>
           <Icon name="copy" />
         </button>
-        {/\.lbd\.writing$/i.test(info.path) && <MeasuringStatus path={info.path} />}
+        {isLive(info.path) && <MeasuringStatus path={info.path} />}
         <span className="explore-head-actions">
-          <button className="primary" onClick={openFigure} title="Make a figure of this file: styles and export">
+          <button className="primary" onClick={openFigure} disabled={isLive(info.path)} title={isLive(info.path) ? LIVE_FIGURE_TIP : "Make a figure of this file: styles and export"}>
             Open in Figure
           </button>
           <button className="ib" aria-label="Show in folder" title="Show in folder" onClick={() => api.reveal(info.path).catch((e) => onError(e.message))}>
@@ -884,6 +1160,12 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
           {updating}
         </div>
       )}
+      {gone && !updating && (
+        // the same words as the Figure page (F-1609: "This plot can't be shown" instead)
+        <div className="disk-note" role="status">
+          The file is gone (deleted, moved, or being written again). This shows it as it was, and updates when it is back.
+        </div>
+      )}
       {plottable.length === 0 ? (
         <div className="explore-body numbers">
           <div className="numbers-only" role="status">
@@ -900,15 +1182,16 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
         </div>
       ) : (
         <div className="explore-body" ref={bodyRef} style={bodySizes}>
-          <div className="explore-scrim" onClick={() => setCtlOpen(false)} />
+          <div className="explore-scrim" ref={scrimRef} onClick={() => setCtlOpen(false)} />
           <div className="ex-handle ctl-handle" aria-label="Width of the controls" title="Drag to change the width · Double-click: the default" {...ctlSize.handle} />
           <div className="ex-handle insp-w-handle" aria-label="Width of the inspector" title="Drag to change the width · Double-click: the default" {...inspWidth.handle} />
           <div className="ex-handle insp-h-handle" aria-label="Height of the inspector" title="Drag to change the height · Double-click: the default" {...inspHeight.handle} />
-          <aside className="explore-controls" aria-label="Controls">
+          <aside className="explore-controls" ref={ctlRef} aria-label="Controls">
             <ExploreControls
               heading={several ? `Panel ${rec.active + 1}: ${titleOf(act)}` : null}
               info={info}
               resolved={resolved}
+              asked={act.spec}
               settings={act.settings}
               stat={act.stat}
               onStat={actApi.onStat}
@@ -917,6 +1200,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
               failed={actLive.failed}
               onOpenInFigure={openFigure}
               angle={act.view?.angle as Angle | undefined}
+              colourFactor={actLive.sync?.shown?.color?.factor}
               setAngle={(a) => actActions.current?.setAngle(a)}
               calculate={(what, index) => actActions.current?.calculate(what, index) ?? Promise.reject(new Error("the plot isn't open yet"))}
               onListOpen={actApi.onListOpen}
@@ -924,11 +1208,12 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
               updateSettings={actApi.updateSettings}
               onValueMenu={valueMenu}
               crange={actLive.crange ?? null}
+              sidesOn={act.cursors.cuts}
               contrast={
                 resolved?.kind === "heatmap" ? (
                   <Contrast
                     load={() => actActions.current?.histogram(act.settings) ?? Promise.resolve(null)}
-                    loadKey={JSON.stringify([resolved.session, resolved.spec, act.settings.select ?? null, act.settings.cscale ?? null, info.version, act.settings.crange ?? null, live[act.id]?.crange?.state ?? null])}
+                    loadKey={JSON.stringify([resolved.session, resolved.spec, act.settings.select ?? null, act.settings.cscale ?? null, info.version, act.settings.crange ?? null, live[act.id]?.crange?.state ?? null, numberSettings(act.settings)])}
                     clim={act.settings.clim ?? [null, null]}
                     onClim={(c) => actApi.updateSettings({ clim: c })}
                   />
@@ -1008,13 +1293,18 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
                       info={info}
                       spec={p.spec}
                       version={info.version}
+                      gone={gone}
                       onOpened={(o) => setLive(p.id, { resolved: o, failed: null })}
                       onFailed={(m) => setLive(p.id, { failed: m })}
+                      onShown={onShown}
                       onError={(m) => (several ? onError(`Panel ${i + 1}: ${m}`) : onError(m))}
                       settings={p.settings}
                       stat={p.stat}
+                      redraw={looks}
                       initialView={p.view}
                       onView={pa.onView}
+                      followData={p.follow ?? followDefault}
+                      onFollowData={pa.onFollowData}
                       cursors={p.cursors}
                       onCursors={pa.onCursors}
                       onReading={(a) => setLive(p.id, { reading: a })}
@@ -1026,14 +1316,14 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
                       onUserView={(v) => onUserView(p.id, v)}
                       dataItems={() => dataItems(p.id)}
                       onOpenInFigure={openFigure}
-                      panelItems={several ? () => panelEntries(i) : undefined}
+                      panelItems={() => panelEntries(i)}
                       title={
                         <div
                           className="panel-title"
                           draggable={several}
                           onDragStart={(e) => e.dataTransfer.setData(DRAG_PANEL, String(i))}
                           onContextMenu={several ? (e) => panelMenu(e, i) : undefined}
-                          title={several ? "Drag to move this panel; right-click for more" : titleOf(p)}
+                          title={several ? `${titleOf(p)}\nDrag to move this panel; right-click for more` : titleOf(p)}
                         >
                           {several && <span className="panel-num">{i + 1}</span>}
                           <span className="panel-name">{titleOf(p)}</span>
@@ -1066,13 +1356,19 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
                   role="tab"
                   aria-selected={inspTab === t}
                   className={inspTab === t ? "on" : ""}
-                  onClick={() => (inspTab === t && inspOpen ? setInspOpen(false) : showInspector(t))}
+                  onClick={() => (inspTab === t && inspShown ? foldInspector() : showInspector(t))}
                 >
                   {label}
                 </button>
               ))}
-              <button className="ib inspector-fold" aria-label={inspOpen ? "Fold the inspector" : "Unfold the inspector"} aria-expanded={inspOpen} onClick={() => setInspOpen((o) => !o)}>
-                {inspOpen ? "▾" : "▴"}
+              <button
+                className="ib inspector-fold"
+                aria-label={inspShown ? "Fold the inspector" : "Unfold the inspector"}
+                aria-expanded={inspShown}
+                title={squeezed && !inspShown ? "Folded: the window is short, so the plots keep their room. Click to open it anyway" : undefined}
+                onClick={foldInspector}
+              >
+                {inspShown ? "▾" : "▴"}
               </button>
             </div>
             <div className="inspector-body" role="tabpanel" aria-label={INSPECTOR_TABS.find(([t]) => t === inspTab)![1]}>
@@ -1130,6 +1426,8 @@ interface ControlsProps {
   crange?: ExploreFrameMeta["crange"];
   info: FileInfo;
   resolved: ExploreOpen | null;
+  /** What the panel asks for (its own plot settings): what the controls show when it was refused. */
+  asked: PlotSpec;
   settings: ViewSettings;
   updateSpec: (patch: PlotSpec) => void;
   updateSettings: (patch: ViewSettings) => void;
@@ -1150,10 +1448,76 @@ interface ControlsProps {
   onOpenInFigure: () => void;
   angle?: Angle;
   setAngle: (a: Partial<Angle> | null) => void;
+  /** The strips beside the plot are shown (a scatter plot: its side histograms). */
+  sidesOn?: boolean;
+  /** A map's colour bar: numbers shown per file number (its unit prefix), for the colour range's boxes. */
+  colourFactor?: number;
+}
+
+/** A panel's looks as a StyleLook (plotOwn.ts) for the shared Display controls: `rcparams.<name>`
+ *  read from the panel's own (`settings.rcparams`) over `below` (what the plot type starts with). */
+function exploreLook(settings: ViewSettings, below: ExploreOpen["looks"] | undefined, updateSettings: (patch: ViewSettings) => void): StyleLook {
+  type Own = NonNullable<ViewSettings["rcparams"]>;
+  const name = (path: string[]) => (path[0] === "rcparams" && path.length === 2 ? (path[1] as keyof Own) : null);
+  const lower = (path: string[]) => {
+    const k = name(path);
+    return k ? (below?.[k] as Json | undefined) : undefined;
+  };
+  return {
+    at: (path) => {
+      const k = name(path);
+      return k ? ((settings.rcparams?.[k] as Json | undefined) ?? lower(path)) : undefined;
+    },
+    below: lower,
+    set: (path, value) => {
+      const k = name(path);
+      if (!k) return;
+      const own: Record<string, Json> = { ...(settings.rcparams ?? {}) };
+      if (value === undefined) delete own[k];
+      else own[k] = value;
+      updateSettings({ rcparams: Object.keys(own).length ? (own as Own) : undefined });
+    },
+  };
+}
+
+/** The most bins of a side histogram (as the server's `scatter.SIDE_BINS`: a strip is about this many pixels). */
+const SIDE_BINS_MOST = 100;
+
+/** Display → Side histograms: Bins (plan 26 item 6): Auto (empty) or a number from 2 to 100, the
+ * same on both sides. Kept with the panel's view (the catalog), never in the file. */
+function SideBins({ bins, onBins }: { bins: number | undefined; onBins: (bins: number | undefined) => void }) {
+  const [text, setText] = useState(bins === undefined ? "" : String(bins));
+  useEffect(() => setText(bins === undefined ? "" : String(bins)), [bins]);
+  const n = Number(text);
+  const fine = text.trim() === "" || (Number.isInteger(n) && n >= 2 && n <= SIDE_BINS_MOST);
+  return (
+    <label className="field">
+      <span>Side histograms: Bins</span>
+      <input
+        aria-label="Side histograms: Bins"
+        inputMode="numeric"
+        placeholder="Auto"
+        value={text}
+        aria-invalid={!fine}
+        title={`Empty: Auto, chosen from the points in view. Otherwise a whole number, 2 to ${SIDE_BINS_MOST}, on both sides.`}
+        onChange={(e) => {
+          const t = e.target.value;
+          setText(t);
+          const v = Number(t);
+          if (t.trim() === "") onBins(undefined);
+          else if (Number.isInteger(v) && v >= 2 && v <= SIDE_BINS_MOST) onBins(v);
+        }}
+      />
+      {!fine && <span className="small export-warning">A whole number from 2 to {SIDE_BINS_MOST}, or empty for Auto.</span>}
+    </label>
+  );
 }
 
 /** The sections of the controls that are open (this browser); Data is open at first. */
 const SECTIONS_KEY = "lbd-explore-sections";
+/** Ask the panel's controls to open a section, e.g. "processing". */
+export const OPEN_SECTION_EVENT = "lbd-explore-open-section";
+
 function useSections(): [Record<string, boolean>, (name: string, open: boolean) => void] {
   const [open, setOpen] = useState<Record<string, boolean>>(() => {
     try {
@@ -1161,6 +1525,12 @@ function useSections(): [Record<string, boolean>, (name: string, open: boolean) 
     } catch {
       return { data: true };
     }
+  });
+  // another part of the panel can open a section (the note line's "N operations not applied", 20.15)
+  useEffect(() => {
+    const show = (e: Event) => set((e as CustomEvent<string>).detail, true);
+    window.addEventListener(OPEN_SECTION_EVENT, show);
+    return () => window.removeEventListener(OPEN_SECTION_EVENT, show);
   });
   const set = (name: string, on: boolean) =>
     setOpen((o) => {
@@ -1188,220 +1558,131 @@ function Section({ name, title, badge, open, onToggle, children }: { name: strin
   );
 }
 
-function ExploreControls({ heading, info, resolved, settings, updateSpec, updateSettings, children, contrast, listOpen, onListOpen, opsInfo, calculate, onValueMenu, stat, onStat, failed, onOpenInFigure, crange, angle, setAngle }: ControlsProps) {
+function ExploreControls({ heading, info, resolved, asked, settings, updateSpec, updateSettings, children, contrast, listOpen, onListOpen, opsInfo, calculate, onValueMenu, stat, onStat, failed, onOpenInFigure, crange, angle, setAngle, sidesOn, colourFactor }: ControlsProps) {
   const [sections, setSection] = useSections();
   if (!resolved)
     return failed ? (
+      // the controls that can fix it stay (F-1516): the reason in view, the values and the plot
+      // type of what was asked; the rest comes back once a plot is shown
       <div className="controls">
         {heading && <h2 className="panel-heading">{heading}</h2>}
-        <p className="small">This plot can't be shown here: see the panel.</p>
-        <button onClick={onOpenInFigure}>Open in Figure</button>
+        <div className="error-box small" role="alert">
+          <strong>This plot can't be shown:</strong> {failed.charAt(0).toUpperCase() + failed.slice(1)}
+        </div>
+        <label className="field">
+          <span>Plot type</span>
+          <PlotKindSelect path={info.path} value={asked.kind ?? ""} first={asked.values?.[0]} page="explore" onChoose={(k) => updateSpec({ kind: k })} />
+        </label>
+        <fieldset className="field">
+          <legend>Values</legend>
+          {info.values
+            .filter((v) => v.shape.length > 0)
+            .map((v) => {
+              const on = (asked.values ?? []).includes(v.name);
+              return (
+                <label key={v.name} className="check">
+                  <input
+                    type="checkbox"
+                    checked={on}
+                    disabled={on && (asked.values ?? []).length === 1}
+                    onChange={(e) => updateSpec({ values: e.target.checked ? [...(asked.values ?? []), v.name] : (asked.values ?? []).filter((n) => n !== v.name) })}
+                  />
+                  {v.label || v.name}
+                  {v.unit ? ` (${unitText(v.unit)})` : ""}
+                </label>
+              );
+            })}
+        </fieldset>
+        <button onClick={onOpenInFigure} disabled={isLive(info.path)} title={isLive(info.path) ? LIVE_FIGURE_TIP : undefined}>
+          Open in Figure
+        </button>
       </div>
     ) : (
       <div className="controls muted small">Opening…</div>
     );
   const r = resolved.spec;
   const kind = resolved.kind;
-  const Controls = kindOf(kind).controls;
   const Display = kindOf(kind).display; // the plot type's look options (16.47)
   const values = r.values ?? [];
-  const first = info.values.find((v) => v.name === values[0]);
   const byName = new Map(info.values.map((v) => [v.name, v]));
   // a variable sweep's curves: the axes and values as drawn, on their real axes (16.41)
   const real = r.real_axes;
-  const axesOf = (v: ValueInfo) => real?.values[v.name] ?? v.axes;
   const label = (name: string) => {
-    const a = real?.axes.find((x) => x.name === name) ?? info.axes.find((x) => x.name === name) ?? byName.get(name);
+    const a = real?.axes.find((x) => x.name === name) ?? drawnAxes(info).find((x) => x.name === name) ?? byName.get(name);
     return a ? (a.label || a.name).replace(/ \(point number\)$/, r.levels || real ? "" : " (point number)") : name;
   };
-  const plottable = info.values.filter((v) => v.shape.length > 0);
   const anyComplex = values.some((n) => byName.get(n)?.complex);
-  // a value's unit as plotted (complex values: as the complex mode makes it)
-  const unitOf = (v: ValueInfo) => (v.complex ? `${r.complex ?? "abs"} of ${v.unit}` : v.unit);
-  const units = new Set(values.map((n) => byName.get(n)).filter((v): v is ValueInfo => !!v).map(unitOf));
-  // x: an axis of the plotted value, or (curves) a real value with the same axes
-  // a variable sweep's curves: its real coordinates first, the position inside a step last
-  const inStep = (a: string) => !!real?.axes.find((x) => x.name === a)?.in_step;
-  const firstAxes = first ? (r.levels?.slice(-2) ?? axesOf(first)) : [];
-  const xChoices = first
-    ? [
-        ...(real?.coordinates ?? []).map((c) => ({ name: c, text: label(c) })),
-        ...[...firstAxes.filter((a) => !inStep(a)), ...firstAxes.filter(inStep)].map((a) => ({ name: a, text: label(a) })),
-        ...(kind === "curve" || kind === "scatter"
-          ? info.values
-              .filter((v) => !values.includes(v.name) && !v.complex && v.shape.length > 0 && axesOf(v).join() === firstAxes.join())
-              .map((v) => ({ name: v.name, text: `${v.label || v.name} (value)` }))
-          : []),
-      ]
-    : [];
   const along = (r as PlotSpec & { along?: string }).along ?? r.x;
-  // a variable sweep's map: its two inner levels
-  const others = firstAxes.filter((a) => a !== along);
   // the traces that can be chosen: one per position of the series axis (curves) or map row
   const traceAxis = kind === "curve" ? r.series : kind === "heatmap" ? r.y : undefined;
   const row = kindOf(kind);
   const scales = row.scales ?? ["x", "y"];
   const clim = settings.clim ?? [null, null];
 
+  // Grid and Show points (plan 28a §6): the panel's own looks (its view settings' rcparams), over the
+  // looks this plot type starts with (the server's `looks`: Settings → Explore, else Explore's style)
+  const look = exploreLook(settings, resolved.looks, updateSettings);
   const opsCount = (settings.ops ?? []).length + Object.values(settings.equations ?? {}).filter(Boolean).length;
+  // operations and equations that don't run on this plot type (20.15): seen without opening the section
+  const notRun = notApplied(settings.ops, settings.ops_on, opsInfo);
   return (
     <div className="controls">
       {heading && <h2 className="panel-heading">{heading}</h2>}
       <Section name="data" title="Data" open={!!sections.data} onToggle={setSection}>
-      <label className="field">
-        <span>Plot</span>
-        <PlotKindSelect path={info.path} value={kind} first={first?.name} page="explore" onChoose={(k, fit) => updateSpec({ kind: k, x: undefined, y: undefined, series: undefined, color: undefined, all: undefined, options: undefined, ...(r.complex === "iq" || r.complex === "re_im" ? { complex: undefined } : {}), ...(fit?.length && first && !fit.includes(first.name) ? { values: [fit[0]] } : {}), ...kindOf(k).starting?.(info, first) })} />
-      </label>
-
-      {!row.ownData && (
-      <fieldset className="field">
-        <legend>{kind === "heatmap" ? "Value" : "Values"}</legend>
-        {plottable.map((v) => {
-          const on = values.includes(v.name);
-          // a histogram overlays values of one unit
-          const fits = !first || v.name === first.name || (kind === "curve" && axesOf(v).includes(along ?? "")) || (kind === "histogram" && unitOf(v) === unitOf(first)) || (kind === "scatter" && r.complex !== "iq" && v.axes.join() === first.axes.join());
-          // a panel shows two units (left and right axis); a third goes in another panel
-          const third = kind === "curve" && !on && units.size >= 2 && !units.has(unitOf(v));
-          return (
-            <label
-              key={v.name}
-              className="check"
-              draggable
-              onDragStart={(e) => e.dataTransfer.setData(DRAG_VALUE, v.name)}
-              onContextMenu={(e) => onValueMenu(e, v.name)}
-              title={
-                kind === "curve" && third
-                  ? "A third unit: clicking shows it here instead (or right-click: in another panel)"
-                  : kind === "curve" && !fits && !on
-                    ? "Different axis: clicking shows it here instead (or right-click: in another panel)"
-                    : "Drag onto a panel to show it there; right-click for more"
-              }
-            >
-              <input
-                type={kind === "heatmap" ? "radio" : "checkbox"}
-                name="explore-values"
-                checked={on}
-                // never locked (16.46): a value that can't join the plot replaces it, as on Histogram and Scatter
-                onChange={() => {
-                  if (kind === "heatmap") updateSpec({ values: [v.name], x: undefined, y: undefined });
-                  else if (kind === "curve" && !on && (!fits || third)) updateSpec({ values: [v.name], x: undefined, y: undefined, series: undefined });
-                  else if (kind === "histogram" && !fits) updateSpec({ values: [v.name], color: undefined, all: undefined, index: undefined });
-                  else if (kind === "scatter" && !fits) updateSpec({ values: [v.name], x: undefined, color: undefined, all: undefined, index: undefined, complex: undefined, ...kindOf(kind).starting?.(info, v) });
-                  else if (on && values.length > 1) updateSpec({ values: values.filter((n) => n !== v.name) });
-                  else if (!on) updateSpec({ values: [...values, v.name] });
-                }}
-              />
-              {v.label || v.name}
-              {v.unit && <span className="muted small"> ({v.unit})</span>}
-            </label>
-          );
+      <DataForm
+        page="explore"
+        info={info}
+        kind={kind}
+        spec={r}
+        update={updateSpec}
+        kindProps={{ settings, updateSettings, angle, setAngle, look }}
+        valueProps={(v, why) => ({
+          draggable: true,
+          onDragStart: (e) => e.dataTransfer.setData(DRAG_VALUE, v.name),
+          onContextMenu: (e) => onValueMenu(e, v.name),
+          title:
+            why === "third"
+              ? "A third unit: clicking shows it here instead (or right-click: in another panel)"
+              : why === "other-axes"
+                ? "Different axis: clicking shows it here instead (or right-click: in another panel)"
+                : "Drag onto a panel to show it there; right-click for more",
         })}
-      </fieldset>
-      )}
-
-      {/* the axes as one block: the same drop-downs in the same place for curves and maps */}
-      {!row.ownData && !row.noAxes && r.complex !== "iq" && (
-      <div className={"field axes-field" + (kind === "heatmap" ? " two" : "")} role="group" aria-label="Axes">
-        <span>Axes</span>
-        <div className="axes-grid">
-          <span className="axes-name">Horizontal</span>
-          <select aria-label="Horizontal axis" value={r.x ?? ""} onChange={(e) => updateSpec({ x: e.target.value, y: undefined, series: undefined })}>
-            {xChoices.map((c) => (
-              <option key={c.name} value={c.name}>
-                {c.text}
-              </option>
-            ))}
-          </select>
-          {kind === "heatmap" && (
-            <>
-              <button className="axes-swap" title="Swap the horizontal and vertical axes" aria-label="Swap the axes" onClick={() => updateSpec({ x: r.y, y: r.x })}>
-                ⇅
-              </button>
-              <span className="axes-name">Vertical</span>
-              <select aria-label="Vertical axis" value={r.y ?? ""} onChange={(e) => updateSpec({ y: e.target.value })}>
-                {others.map((a) => (
-                  <option key={a} value={a}>
-                    {label(a)}
-                  </option>
-                ))}
-              </select>
-            </>
-          )}
-        </div>
-      </div>
-      )}
-
-      {Controls && <Controls info={info} spec={r} resolved={r} update={updateSpec} settings={settings} updateSettings={updateSettings} page="explore" angle={angle} setAngle={setAngle} />}
-      {(crange?.from === "histogram" || crange?.from === "scatter") && crange.state === "working" && <p className="small muted">Counting… {Math.round((crange.fraction ?? 0) * 100)} %</p>}
-
-      {kind === "curve" && values.length === 1 && others.length > 0 && (
-        <label className="field">
-          <span>One curve per</span>
-          <select aria-label="One curve per" value={r.series ?? "none"} onChange={(e) => updateSpec({ series: e.target.value })}>
-            <option value="none">(one curve)</option>
-            {others.map((a) => (
-              <option key={a} value={a}>
-                {label(a)}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-
-      {(anyComplex || r.complex === "iq") && !row.ownData && (
-        <label className="field">
-          <span>Complex values</span>
-          <select aria-label="Complex values" value={r.complex ?? "abs"} onChange={(e) => updateSpec({ complex: e.target.value })}>
-            {COMPLEX_MODES.filter(([v]) => v !== "iq" || kind === "scatter").map(([v, l]) => (
-              <option key={v} value={v}>
-                {l}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-
-      {(r.slices ?? []).map((s) => (
-        <SliceControl
-          key={s.axis}
-          path={info.path}
-          version={info.version}
-          slice={s}
-          onIndex={(i) => updateSpec({ index: { ...(r.index ?? {}), [s.axis]: i } })}
-        />
-      ))}
-
-      {traceAxis && traceAxis !== "none" && (
-        <AxisSelect
-          path={info.path}
-          version={info.version}
-          axis={traceAxis}
-          title={kind === "curve" ? `Curves shown (${label(traceAxis)})` : `Rows in the map (${label(traceAxis)})`}
-          chosen={settings.select?.[traceAxis] ?? null}
-          onChange={(chosen) => updateSettings({ select: chosen === null ? undefined : { [traceAxis]: chosen } })}
-          open={listOpen}
-          onOpen={onListOpen}
-        />
-      )}
+        afterControls={(crange?.from === "histogram" || crange?.from === "scatter") && crange.state === "working" && <p className="small muted">Counting… {Math.round((crange.fraction ?? 0) * 100)} %</p>}
+        afterSlices={
+          traceAxis && traceAxis !== "none" ? (
+            <AxisSelect
+              path={info.path}
+              version={info.version}
+              axis={traceAxis}
+              title={kind === "curve" ? `Curves shown (${label(traceAxis)})` : `Rows in the map (${label(traceAxis)})`}
+              chosen={settings.select?.[traceAxis] ?? null}
+              onChange={(chosen) => updateSettings({ select: chosen === null ? undefined : { [traceAxis]: chosen } })}
+              open={listOpen}
+              onOpen={onListOpen}
+            />
+          ) : null
+        }
+      />
 
       </Section>
 
       {(scales.length > 0 || kind === "heatmap" || Display) && (
       <Section name="display" title="Display" open={!!sections.display} onToggle={setSection}
                badge={settings.xscale === "log" || settings.yscale === "log" || settings.cscale === "log" ? "log" : undefined}>
-      {Display && <Display info={info} spec={r} resolved={r} update={updateSpec} settings={settings} updateSettings={updateSettings} page="explore" angle={angle} setAngle={setAngle} />}
+      {Display && <Display info={info} spec={r} resolved={r} update={updateSpec} settings={settings} updateSettings={updateSettings} page="explore" angle={angle} setAngle={setAngle} look={look} />}
+      {kind === "scatter" && sidesOn && <SideBins bins={settings.side_bins} onBins={(b) => updateSettings({ side_bins: b })} />}
       <fieldset className="field">
         <legend>Scales</legend>
         {scales.includes("x") && (
         <label className="check">
           <input type="checkbox" checked={settings.xscale === "log"} onChange={(e) => updateSettings({ xscale: e.target.checked ? "log" : "linear" })} />
-          Log horizontal
+          Log x
         </label>
         )}
         {scales.includes("y") && (
         <label className="check">
           <input type="checkbox" checked={settings.yscale === "log"} onChange={(e) => updateSettings({ yscale: e.target.checked ? "log" : "linear" })} />
-          Log vertical
+          Log y
         </label>
         )}
         {kind === "heatmap" && (
@@ -1453,6 +1734,7 @@ function ExploreControls({ heading, info, resolved, settings, updateSpec, update
             label="Colour range"
             value={clim}
             log={settings.cscale === "log"}
+            factor={colourFactor}
             onChange={(v) => updateSettings({ clim: v[0] === null && v[1] === null ? undefined : v })}
           />
           {contrast}
@@ -1472,7 +1754,7 @@ function ExploreControls({ heading, info, resolved, settings, updateSpec, update
       )}
 
       <Section name="processing" title="Processing" open={!!sections.processing} onToggle={setSection}
-               badge={opsCount ? `${opsCount} on` : undefined}>
+               badge={opsCount ? `${opsCount} on${notRun ? ` · ${notRun} not applied` : ""}` : undefined}>
       {<Operations
         kind={kind}
         xLabel={label(along ?? r.x ?? "x")}
@@ -1510,12 +1792,13 @@ function FileLabels({ path }: { path: string }) {
   const [login, setLogin] = useState("");
   const load = useCallback(() => {
     api.libraryFile(path).then((f) => setRow(f.row)).catch((e) => toast((e as Error).message, "error"));
-    api.libraryFacets(null, "").then(setFacets).catch(() => setFacets(null));
+    api.libraryFacets("").then(setFacets).catch(() => setFacets(null));
   }, [path, toast]);
   useEffect(() => {
     load();
     api.state().then((s) => setLogin(s.login)).catch(() => undefined);
   }, [load]);
+  useEffect(() => onLabelsChanged(() => load()), [load]); // changed in another page too (F-2009)
   if (row === undefined) return <p className="muted small">Reading the labels…</p>;
   if (row === null)
     return <p className="small">This file isn't in the Library's folders; its labels are shown once its folder is added.</p>;

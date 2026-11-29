@@ -14,8 +14,14 @@ end
 if ~isfile(path)
     error('lbd:notFound', 'no such file: %s', path);
 end
+if lbd_superblock("marked", path)       % skipped, naming the repair (spec 7.1)
+    throw(lbd_marked_error(path));
+end
+readOnly = lbd_cant_write(path, 0, []);     % a read-only file says so, before HDF5 is asked
+if ~isempty(readOnly), throw(readOnly); end
 fid = H5F.open(path, 'H5F_ACC_RDWR', 'H5P_DEFAULT');
 closer = onCleanup(@() H5F.close(fid));
+lbd_crash_point("edit.opened");
 if lbd_attr_or(fid, 'lbd_format', "") ~= "LBD"
     error('lbd:invalid', '%s is not an LBD file (missing lbd_format="LBD")', base);
 end
@@ -24,4 +30,7 @@ old = lbd_labels_read(fid, base);
 L = change(old);
 L.Written = string(datetime('now', 'TimeZone', 'UTC', 'Format', "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"));
 lbd_labels_write(fid, L, true);
+lbd_crash_point("edit.changed", fid);
+clear closer                        % closed: then forced to the disk (spec 7.1)
+lbd_force_to_disk(path);
 end

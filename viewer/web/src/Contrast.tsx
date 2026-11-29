@@ -5,7 +5,8 @@ import { Histogram } from "./api";
  * The contrast of a map: a histogram of its values (all shown cells, not just the view) with two
  * limit lines. Drag a line to move that limit, drag between them to move both; "Auto" leaves out
  * the outliers (0.5 % at each end), "Full" spans every value, "Style" uses the style's own range.
- * The limits are the colour range of the view settings (plot units, like the From / To boxes).
+ * The limits are the colour range of the view settings: the file's numbers, as the map draws them
+ * (plan 28a, D1); the From / To boxes show them with the colour bar's unit prefix.
  */
 
 interface Props {

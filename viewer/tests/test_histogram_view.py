@@ -57,6 +57,24 @@ def test_open_as_histogram(iq):
     assert s.ax.get_ylabel() == "Count" and "I" in s.ax.get_xlabel()
 
 
+def test_outliers_are_all_counted_in_explore(tmp_path):
+    """Plan 28 item 20: in Explore too (counted in two passes), Auto's bins cover every number and
+    neither the panel nor Save as CSV's header names numbers left out."""
+    rng = np.random.default_rng(5)
+    x = rng.normal(size=10_000)
+    far = rng.random(x.size) < 0.01
+    x[far] = rng.normal(0, 50, int(far.sum()))
+    d = lbd.Dataset()
+    d.add_axis("t", np.arange(float(x.size)))
+    d.add_value("x", x, axes="t", unit="V")
+    d.save(tmp_path / "far.lbd")
+    s = session(tmp_path / "far.lbd", {"kind": "histogram", "values": ["x"]})
+    meta = picture(s)
+    assert counts(s)[0].sum() == x.size
+    assert not any("outside the bins" in n for n in meta["hidden"]), meta["hidden"]
+    assert "not counted" not in kind._which_numbers(s, s.model)
+
+
 def test_slider_changes_the_counts(iq):
     s = session(iq, {**WHOLE, "index": {"readout_power": 0, "state": 0}})
     picture(s)
@@ -83,11 +101,11 @@ def test_colour_by_splits(iq):
 
 def test_bad_bins_say_so(iq):
     with pytest.raises(ValueError, match="bins must be auto or a whole number"):
-        session(iq, {**WHOLE, "options": {"bins": 1}})
+        session(iq, {**WHOLE, "lbd": {"histogram": {"bins": 1}}})
 
 
 def test_limits(iq):
-    s = session(iq, {**WHOLE, "options": {"bins": 7}, "index": {"readout_power": 1, "state": 0}})
+    s = session(iq, {**WHOLE, "lbd": {"histogram": {"bins": 7}}, "index": {"readout_power": 1, "state": 0}})
     meta = picture(s)
     (x0, x1), (y0, y1) = meta["full"]
     assert (x0, x1) == (s.model.edges[0], s.model.edges[-1])
@@ -110,7 +128,7 @@ def test_another_vertical_axis_needs_no_recount(iq, monkeypatch):
     s = session(iq, WHOLE | {"index": {"readout_power": 1, "state": 0}})
     picture(s)
     monkeypatch.setattr(hist, "blocks", lambda *a, **k: pytest.fail("counted again"))
-    s.set_spec({**WHOLE, "index": {"readout_power": 1, "state": 0}, "options": {"hist_y": "fraction", "hist_style": "outline"}})
+    s.set_spec({**WHOLE, "index": {"readout_power": 1, "state": 0}, "lbd": {"histogram": {"hist_y": "fraction", "hist_style": "outline"}}})
     picture(s)
     assert s.ax.get_ylabel() == "Fraction" and s.full[1][1] < 1
 
@@ -154,7 +172,7 @@ def test_the_server_answers_with_the_resolved_choice(client, data_dir):
     r = client.post(f"/api/explore/{body['session']}/render", json={"format": "raw", "settings": {}})
     r.raise_for_status()
     assert json.loads(r.headers["X-LBD-Frame"])["ms"]
-    bad = client.post(f"/api/explore/{body['session']}/spec", json={"spec": {"kind": "histogram", "options": {"bins": 0}}})
+    bad = client.post(f"/api/explore/{body['session']}/spec", json={"spec": {"kind": "histogram", "lbd": {"histogram": {"bins": 0}}}})
     assert bad.status_code == 400 and "bins must be" in bad.text
 
 
@@ -305,7 +323,7 @@ def test_memory_stays_small(tmp_path, monkeypatch):
     d.add_value("x", np.random.default_rng(6).normal(size=(200, n // 200)), axes=["a", "b"])
     d.save(tmp_path / "m.lbd")
     monkeypatch.setattr(hist, "BLOCK", 2 ** 14)
-    spec = rnd.resolve_spec(lbd.info(tmp_path / "m.lbd"), {**BIG, "options": {"bins": 100}}, warn_unused=False)
+    spec = rnd.resolve_spec(lbd.info(tmp_path / "m.lbd"), {**BIG, "lbd": {"histogram": {"bins": 100}}}, warn_unused=False)
     tracemalloc.start()
     try:
         opened = rnd.flat(lbd.open(tmp_path / "m.lbd", hold=False))
@@ -361,7 +379,7 @@ def test_an_iq_histogram_operation_is_refused(iq):
 
 def test_a_chain_on_all_steps_equals_each_step_counted(iq):
     ops = {"ops": [{"op": "subtract_mean"}]}
-    s = session(iq, {**ONE, "color": "state", "all": ["shot", "readout_power"], "index": {}, "options": {"bins": 9}})
+    s = session(iq, {**ONE, "color": "state", "all": ["shot", "readout_power"], "index": {}, "lbd": {"histogram": {"bins": 9}}})
     finished(s, ops)
     assert [int(c.sum()) for c in counts(s)] == [400, 400]
     data = lbd.load(iq).values["I"].data
@@ -387,16 +405,21 @@ def test_operations_in_the_background_equal_at_once(iq, monkeypatch):
 
 
 def test_operations_need_an_axis_all(iq):
+    """F-607: without an All axis the picture is still drawn, from the stored numbers; the
+    operation's row (and an equation's field) says why it isn't applied."""
     s = session(iq, {**ONE, "all": [], "color": "none", "index": {"readout_power": 0, "state": 0, "shot": 3}})
-    with pytest.raises(ExploreError, match="make one of the axes All"):
-        s.apply({"ops": [{"op": "normalize"}]})
+    plain = counts(s)
+    meta = picture(s, {"ops": [{"op": "normalize"}], "equations": {"y": "y * 2"}})
+    assert "make one of the axes All" in meta["ops"]["notes"][0] and meta["ops"]["applied"] == 0
+    assert "make one of the axes All" in meta["ops"]["equations"]["y"]["error"]
+    assert [c.tolist() for c in counts(s)] == [c.tolist() for c in plain]
 
 
-def test_too_many_drawings_are_refused_with_a_reason(iq, monkeypatch):
+def test_too_many_drawings_are_said_at_the_operation(iq, monkeypatch):
     monkeypatch.setattr(kind, "MOST_DRAWS", 1)
     s = session(iq, {**ONE, "all": ["shot", "state", "readout_power"], "index": {}})
-    with pytest.raises(ExploreError, match="would take very long"):
-        s.apply({"ops": [{"op": "normalize"}]})
+    meta = picture(s, {"ops": [{"op": "normalize"}, {"op": "smooth", "on": False}]})
+    assert "would take very long" in meta["ops"]["notes"][0] and meta["ops"]["notes"][1] == "off"
 
 
 def test_an_operation_that_fails_says_why(iq, monkeypatch):
@@ -414,7 +437,7 @@ def read(s, xs, kind="vertical", **kw):
 
 
 SPLIT = {"kind": "histogram", "values": ["I"], "color": "state", "all": ["shot"], "index": {"readout_power": 1},
-         "options": {"bins": 10}}
+         "lbd": {"histogram": {"bins": 10}}}
 
 
 def test_a_cursor_reads_its_bin(iq):
@@ -432,7 +455,7 @@ def test_a_cursor_reads_its_bin(iq):
 
 
 def test_the_numbers_stay_counts_on_every_vertical_axis(iq):
-    spec = {**SPLIT, "color": "none", "index": {"readout_power": 1, "state": 0}, "options": {"bins": 10, "hist_y": "density"}}
+    spec = {**SPLIT, "color": "none", "index": {"readout_power": 1, "state": 0}, "lbd": {"histogram": {"bins": 10, "hist_y": "density"}}}
     s = session(iq, spec)
     picture(s)
     row = read(s, [s.model.edges[3]])["cursors"][0]["bin"]["rows"][0]

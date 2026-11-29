@@ -9,7 +9,7 @@ import httpx
 import lbd
 import numpy as np
 import pytest
-from pageui import deliver, row
+from pageui import deliver, open_in_figure, row
 from playwright.sync_api import Page, expect
 
 
@@ -79,7 +79,7 @@ def test_explore_reads_zooms_and_resets(small_map, new_page):
     assert zoomed["xlim"][1] - zoomed["xlim"][0] < 19.5     # zoomed in ...
     assert zoomed["xlim"][0] < 8 < zoomed["xlim"][1]        # ... around the mouse
 
-    full = frames(page, lambda: explore(page).locator(".explore-overlay").dblclick(position={"x": 5, "y": 5}))
+    full = frames(page, lambda: explore(page).get_by_role("button", name="Reset view").click())
     assert full["xlim"] == pytest.approx([0.5, 20])
     assert len(opened) == 1                                 # one session for all of it
 
@@ -114,8 +114,7 @@ def test_a_figure_opens_in_explore_and_back(small_map, new_page):
     figure = explore(page)
     frames(page, lambda: figure.get_by_role("button", name="Open in Explore").click())
     expect(page.get_by_role("tab", name="Explore", exact=True)).to_have_attribute("aria-selected", "true")
-    explore(page).get_by_role("button", name="Open in Figure").click()
-    expect(page.get_by_role("tab", name="Figure", exact=True)).to_have_attribute("aria-selected", "true")
+    open_in_figure(page)
 
 
 def test_files_from_explorer_open_in_the_workspace_set(viewer, small_map, new_page):
@@ -170,7 +169,7 @@ def test_reopening_a_file_shows_what_was_explored(sweep, viewer, new_page):
     frames(page, lambda: row(page, "sweep.lbd").dblclick())
     expect(explore(page).locator(".axis-select legend")).to_contain_text("1 of 5")
     # remembered by LBD, not in the file
-    assert lbd.load(viewer.data / "sweep.lbd").plot == {"kind": "curve", "x": "t", "series": "power"}
+    assert lbd.load(viewer.data / "sweep.lbd").plot == {"lbd_view": 2, "kind": "curve", "x": "t", "series": "power"}
 
 
 def test_a_file_that_grows_keeps_the_zoom(sweep, viewer, new_page):
@@ -189,6 +188,25 @@ def test_a_file_that_grows_keeps_the_zoom(sweep, viewer, new_page):
     again = frames(page, lambda: None)
     assert again["xlim"] == pytest.approx(zoomed["xlim"])           # the zoom stayed
     expect(explore(page).locator(".axis-select legend")).to_contain_text("all 7")
+
+
+def test_a_file_that_grows_shows_all_of_it_when_all_was_shown(sweep, viewer, new_page):
+    """Plan 19 (19.14): with all the data shown (no zoom), a new version of the file shows all of
+    the new data. Before the fix the view stayed where the first picture was: the frame was
+    forgotten before Explore asked whether all of it was shown."""
+    page = new_page("Explore")
+    first = frames(page, lambda: row(page, "sweep.lbd").dblclick())
+    assert first["ylim"] == pytest.approx(first["full"][1])
+    d = lbd.Dataset(title="Sweep")                                 # two more traces, higher values
+    d.add_axis("power", [-40.0, -30.0, -20.0, -10.0, 0.0, 10.0, 20.0])
+    d.add_axis("t", np.arange(50.0))
+    d.add_value("v", np.repeat(np.arange(7.0)[:, None], 50, axis=1), axes=["power", "t"])
+    d.plot = {"kind": "curve", "x": "t", "series": "power"}
+    with page.expect_response(lambda r: r.url.endswith("/api/explore") and r.request.method == "POST", timeout=15_000):
+        d.save(viewer.data / "sweep.lbd")
+    again = frames(page, lambda: None)
+    assert max(again["full"][1]) > max(first["full"][1])           # the data grew
+    assert again["ylim"] == pytest.approx(again["full"][1])        # and all of it is shown
 
 
 def test_a_value_bigger_than_memory_steps_through_its_slider(viewer, new_page, monkeypatch):
@@ -219,7 +237,7 @@ def test_a_value_bigger_than_memory_steps_through_its_slider(viewer, new_page, m
 
 def test_a_map_and_curves_bigger_than_memory_are_shown_from_their_summary(viewer, new_page, monkeypatch):
     """Plan 6d B: with little memory (a fake), a 300 × 400 map and 30 traces of 5000 points are
-    summarised once (kept on disk); a click still reads the exact stored number."""
+    summarised when opened (on disk while shown, 20.19); a click still reads the exact stored number."""
     from lbd_viewer import memory, summaries
 
     system = lambda: (4 * memory.GB, 100_000)                      # 100 kB of room
@@ -245,7 +263,7 @@ def test_a_map_and_curves_bigger_than_memory_are_shown_from_their_summary(viewer
     expect(explore(page).locator(".explore-pick")).to_contain_text("7 at x = ")
     meta = frames(page, lambda: row(page, "long.lbd").dblclick())
     assert meta["ylim"][0] < 0 and meta["ylim"][1] > 29                   # every trace's range, from the summary
-    assert len(summaries.shared().entries()) == 2
+    assert 1 <= len(summaries.shared().entries()) <= 2                 # the map's goes when its view does
 
 
 def test_a_file_opened_again_keeps_its_colours_not_its_zoom_or_cursors(sweep, viewer, cfg, new_page):
@@ -254,7 +272,7 @@ def test_a_file_opened_again_keeps_its_colours_not_its_zoom_or_cursors(sweep, vi
     page = new_page("Explore")
     meta = frames(page, lambda: row(page, "sweep.lbd").dblclick())
     full = meta["xlim"]
-    frames(page, lambda: explore(page).get_by_role("checkbox", name="Log vertical").check())
+    frames(page, lambda: explore(page).get_by_role("checkbox", name="Log y").check())
     page.mouse.move(*at(page, meta, 25, 2))
     frames(page, lambda: page.mouse.wheel(0, -400))
     page.mouse.click(*at(page, meta, 25, 2))                            # a cursor
@@ -278,3 +296,19 @@ def test_a_file_opened_again_keeps_its_colours_not_its_zoom_or_cursors(sweep, vi
     assert reset["yscale"] == "linear"
     undone = frames(page, lambda: page.locator(".toast").get_by_role("button", name="Undo").click())
     assert undone["yscale"] == "log"
+
+
+def test_the_first_view_takes_the_saved_data_choices_and_log_scales_only(viewer, cfg, new_page):
+    """Plan 20.2: the first time a file opens in Explore, it starts from its saved figure view's
+    data choices (here the value and a log horizontal axis), not its looks (a title)."""
+    d = lbd.Dataset(title="Two values")
+    d.add_axis("f", np.logspace(0, 3, 40), unit="Hz")
+    d.add_value("a", np.linspace(1, 2, 40), axes="f")
+    d.add_value("b", np.linspace(5, 9, 40), axes="f")
+    d.plot = {"kind": "curve", "values": ["b"], "axes": {"xscale": "log", "title": "A paper figure"}}
+    d.save(viewer.data / "first_view.lbd")
+    cfg.set_explore({"new_panels": 1})                                # one panel: its pictures only
+    page = new_page("Explore")
+    meta = frames(page, lambda: row(page, "first_view.lbd").dblclick(), quiet_ms=1500)   # the last picture, also under load
+    assert meta["xscale"] == "log"
+    assert min(meta["ylim"]) > 4                                      # b (5 … 9), not a

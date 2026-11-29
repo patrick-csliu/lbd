@@ -1,0 +1,19 @@
+{
+  "lbd_style": 4,
+  "rcparams": {
+    "figure.figsize": [
+      5.511811,
+      3.543307
+    ],
+    "font.family": [
+      "DejaVu Serif"
+    ],
+    "font.size": 10,
+    "mathtext.fontset": "dejavuserif"
+  },
+  "lbd": {
+    "labels": {
+      "unit_format": "bracket"
+    }
+  }
+}

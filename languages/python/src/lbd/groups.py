@@ -383,7 +383,8 @@ def _add(nd: "Dataset", v: Value, data: np.ndarray, dims: List[Tuple[str, ...]],
          measured: Optional[np.ndarray]) -> Value:
     axes = [a for dim in dims for a in dim]
     w = Value(v.name, data, axes, unit=v.unit, label=v.label, shape=data.shape, dtype=v.dtype, dims=list(dims),
-              point_shape=tuple(v.point_shape), elements=list(v.elements), measured=measured)
+              point_shape=tuple(v.point_shape), elements=list(v.elements), point_labels=list(v.point_labels),
+              measured=measured, categories=v.categories)
     w._point = list(v._point)
     w._owner = nd
     nd.values[v.name] = w
@@ -507,6 +508,21 @@ def _position_in_step(parent: np.ndarray) -> np.ndarray:
     return pos
 
 
+PADDED_AT_MOST = 50_000_000     # cells of a variable sweep's curves grid that may be mostly empty (plan 19, 19.7)
+
+
+def _check_padding(outer: str, inner: str, steps: int, longest: int, points: int) -> None:
+    """Curves of a variable sweep lie on a grid of steps × its longest step; a grid that large and
+    mostly empty (one long step among short ones) would take far more memory than the data: said
+    instead of tried (19.7)."""
+    cells = steps * longest
+    if cells > PADDED_AT_MOST and cells > 4 * points:
+        raise LBDError(f"as curves, this variable sweep is a grid of {steps:,} steps of '{outer}' × {longest:,} points "
+                       f"(its longest step of '{inner}'), {cells * 8 / 1e9:.1f} GB, though it holds {points:,} points: "
+                       "too large to draw this way. Show it as a Heat map (each step its own row), or read it in a script "
+                       "with lbd.open and value.rows()")
+
+
 def _padded(arr: np.ndarray, axis: int, step: np.ndarray, pos: np.ndarray, steps: int, longest: int) -> np.ndarray:
     """The points along `axis` placed in a (steps, longest) block: the points of step s at
     [s, 0 … n_s − 1], the rest missing (NaN). Integers and booleans become floats, so missing can be
@@ -552,6 +568,7 @@ def curve_view(d: "Dataset") -> "Dataset":
         steps = len(a.data)
         pos = _position_in_step(parent)
         longest = int(pos.max()) + 1 if pos.size else 0
+        _check_padding(outer, inner, steps, longest, pos.size)
         n = f"{inner}_n"
         while n in real.axes or n in real.values:
             n += "_"

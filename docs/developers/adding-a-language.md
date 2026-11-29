@@ -1,3 +1,8 @@
+---
+# Help search (plan 25, decision d): developer pages rank below the user pages for a user's words.
+search:
+  boost: 0.3
+---
 # Adding a language
 
 Each folder here is one language module for reading and writing `.lbd` files:
@@ -56,7 +61,18 @@ Folders whose names start with `_` (like `languages/_template/`) are ignored.
    - `read_live` (optional): read a measurement while Python writes it;
    - `write_heartbeat` (optional, for a language with a Writer): write `<out>/stopped.lbd`
      (3 of 4 rows, then stop without finishing) and `<out>/finished.lbd` (all rows), so the
-     heartbeat file `name.lbd.live` is checked (spec §7).
+     heartbeat file `name.lbd.live` is checked (spec §7);
+   - `write_style` (optional): save the style file `{file}` whole with the data, into
+     `<out>/styled.lbd` and, with the Writer, `<out>/styled-live.lbd` (spec §1.5). The module
+     merges the file over LBD's built-in style: a module that doesn't draw keeps a copy of it,
+     named by the manifest's `builtin_style` (below). `scripts/write_builtin_style.py` writes
+     every such copy from Python's `Style()`, and beside it `builtin-quantity.json`, one
+     quantity's defaults (`QuantityStyle()`), so each quantity of a style file is made complete
+     as Python makes it; the tests run it with `--check`. The module stamps `"lbd_view": 2` and
+     `"lbd_style": 4` on a view or style the user sets, and doesn't read an older one (spec §1.5).
+   - `big_meta` (optional): refuse a 100 000-number metadata array on a dataset and on the
+     Writer, printing each message after `refused: `, and load the older writer's file `{file}`,
+     change its title and save it as `<out>/bigmeta.lbd`, keeping that array (spec §1.4).
 
    The existing scripts in `python/crosslang/` are the reference.
 5. **Write `example.<ext>`**, the same example as the other languages, and `README.md`.
@@ -67,19 +83,25 @@ Folders whose names start with `_` (like `languages/_template/`) are ignored.
    uv run python scripts/check_versions.py     # same release version as the others?
    uv run python scripts/test_all.py           # its unit tests and the N x N cross-language matrix
    ```
-8. **Document the API** in `docs/<id>.md`, following the MATLAB and Julia pages. Add it to
-   the navigation in `mkdocs.yml`.
-9. **Add it to the lists of supported languages.** General text (the README's introduction, the
-   home page, How LBD works, the Quick start, the viewer pages, the format specification)
-   never names the languages: it says "every supported language" and links to the list. So
-   only these places name them:
-    - `docs/getting-started/install.md`: the sentence listing the modules, and a section with
-      the install steps;
-    - `README.md`: the *Language modules* feature line, the install table and *Requirements*;
-    - `docs/index.md`: a link in the *Other languages* card;
-    - the Quick start and other pages with code tabs, if you add a tab for it.
 
-    The viewer's Language modules page needs nothing: it is built from `language.toml`.
+   Add an extractor for its public names to `EXTRACTORS` in `scripts/check_docs.py`.
+8. **Write its Reference**, `docs/reference/<id>.md`: one heading per public function, with
+   its arguments, errors and warnings, as `reference/matlab.md` and `reference/julia.md` do.
+   Name it in the manifest's `[docs] pages` and add it to the navigation in `mkdocs.yml`
+   (*Your programs → Reference*). The docs check (`scripts/check_docs.py`) then checks every
+   public name of the module against it.
+9. **Add its tabs to the guide.** Every code block under *Your programs* (`docs/programs/`,
+   Concepts, Writing while measuring, Large files) and on the Quick start has a tab per
+   language, in the manifests' order: `=== "<name>"`, then the block indented by four spaces.
+   A call the language lacks gets one line in its tab saying so and what to do instead. Each
+   block is run by `scripts/check_doc_examples.py`, which needs a runner for the language
+   (`scripts/doc_examples/`). *Which function do I need?* (`docs/programs/which-function.md`)
+   and *Data types* get a column or tab for it.
+10. **Language-neutral text stays as it is.** General text (the README's introduction, the home
+    page, How LBD works, the viewer pages, the format specification) never names the
+    languages: it says "from any programming language". Only the README's install table and
+    *Requirements* name them. The viewer's Language modules page needs nothing: it is built
+    from `language.toml`.
 
 ## `language.toml` reference
 
@@ -91,6 +113,8 @@ requirements = "..."       # shown on the Language modules page
 example = "example.py"     # example file (must exist)
 check = "python -c ..."    # command users run to check the install
 notes = ["..."]            # extra remarks for users
+builtin_style = "src/builtin-style.json"   # optional: where a module that doesn't draw keeps its copy
+                           # of LBD's built-in style (scripts/write_builtin_style.py writes it)
 ```
 
 ### `[[version]]` and `[format_version]`
@@ -109,6 +133,16 @@ pattern = '^FORMAT_VERSION\s*=\s*"([^"]+)"'
 - every `[[version]]` to equal the viewer's version;
 - every `[format_version]` to equal the version in the spec.
 
+### `[docs]`
+
+```toml
+[docs]
+pages = ["reference/julia.md"]   # the language's own docs pages, relative to docs/; "x/" is a folder
+```
+
+Every page must exist (`scripts/languages.py` says which doesn't). The docs check looks for
+each public name of the module on these pages.
+
 ### `[test]`, `[crosslang]`, `[sdk]`
 
 ```toml
@@ -122,6 +156,8 @@ write = ["julia", "--project=.", "crosslang/write.jl", "{out}"]
 check = ["julia", "--project=.", "crosslang/check.jl", "{root}"]
 read_live = ["julia", "--project=.", "crosslang/read_live.jl", "{file}"]   # optional
 write_heartbeat = ["julia", "--project=.", "crosslang/write_heartbeat.jl", "{out}"]   # optional
+write_style = ["julia", "--project=.", "crosslang/write_style.jl", "{file}", "{out}"]   # optional
+big_meta = ["julia", "--project=.", "crosslang/big_meta.jl", "{file}", "{out}"]   # optional
 
 [sdk]
 requires = "matlab"        # needed by `build`
@@ -140,6 +176,7 @@ first element is looked up on `PATH`. These placeholders are replaced:
 | `{lang_dir}` | this language folder | `LBD_LANG_DIR` |
 | `{out}` | `[crosslang].write`: folder to write `fixture.lbd` into | `LBD_OUT` |
 | `{root}` | `[crosslang]`: folder holding every language's fixture folder | `LBD_ROOT` |
+| `{file}` | `[crosslang].read_live`: the file being measured; `write_style`: the style file; `big_meta`: the older writer's file | `LBD_FILE` |
 | `{dest}` | `[sdk].build`: this language's folder in the SDK | `LBD_DEST` |
 | `{version}` | `[sdk].build`: release version | `LBD_VERSION` |
 

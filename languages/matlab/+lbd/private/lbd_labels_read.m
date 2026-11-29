@@ -39,7 +39,7 @@ for key = ["star" "project" "users" "tags" "comment"]
         v.(field) = raw;
         lbd_labels_check(v, [], true);           % one bad label never hides the others
     catch err
-        v = rmfield(v, field);
+        if isfield(v, field), v = rmfield(v, field); end   % set only when it was read
         warning('lbd:badLabel', '%s: the label ''%s'' can''t be read (%s); reading the file without it', ...
             base, key, err.message);
     end

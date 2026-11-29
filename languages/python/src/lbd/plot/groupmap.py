@@ -22,17 +22,19 @@ from lbd.io import _warn
 
 from . import render as rnd
 from .reduce import cell_edges
-from .units import axis_label
 
 CELLS = ("auto", "rows", "nearest", "smooth")
+# A heat map's own choices (the view's lbd.heatmap): how a group map fills its cells
+OPTIONS = {"cells": (lambda v: v in CELLS, f"cells must be one of {CELLS}")}
 ROWS_FROM = 3               # points per row (the median) from which a group is drawn as rows
 FIGURE_PIXELS = 1200        # the picture of a nearest-point map in a figure, on each side
 
 
 @dataclass
 class GroupMapModel:
-    """What is drawn, in plot units, one entry per point: `point` is its index on the group's level,
-    `row` its row (the outer point). `rows_on`: the axis the rows are stacked along."""
+    """What is drawn, one entry per point, in the file's numbers (plan 28a, D1; `prefix`: the unit
+    prefix each axis and the colours show): `point` is its index on the group's level, `row` its
+    row (the outer point). `rows_on`: the axis the rows are stacked along."""
 
     x: np.ndarray
     y: np.ndarray
@@ -56,6 +58,12 @@ class GroupMapModel:
     x_ticks: Any = None
     y_ticks: Any = None
     tri: Dict[str, Any] = field(default_factory=dict, repr=False)   # the triangulation, once made
+    # each axis' unit as shown (with its prefix), for the Figure page (shown_axes; F-2200)
+    units: Dict[str, str] = field(default_factory=dict)
+    # per axis (x, y, color): numbers shown per file number, and the automatic label with the stored unit
+    prefix: Dict[str, float] = field(default_factory=dict)
+    plain: Dict[str, str] = field(default_factory=dict)
+    alpha: Optional[float] = None           # the view's mappable.alpha
 
 
 def _source(d: Any) -> Any:
@@ -109,7 +117,24 @@ def resolve(d, out, values, pick, spec, index_in, warn_unused, file_spec) -> Dic
     out["x"], out["y"], out["levels"] = x, y, names
     sliders = names[-3:-2] + [a for a in d.values[name].axes if a != inner]
     out["index"], out["slices"] = rnd._slices(_real_axes(d, names[-3:-2]), sliders, index_in, spec)
+    from .matrix import checked_options
+
+    checked_options(d, out, spec, OPTIONS)
     return out
+
+
+def refuse_cells_on_grid(d: Any, out: Dict[str, Any], spec: Dict[str, Any]) -> None:
+    """`lbd.heatmap.cells` on a heat map on a grid (not a variable sweep's map) would do nothing:
+    given, refused; from a saved view, left out with a note. Never silently nothing."""
+    own = rnd.own_choices(out, "heatmap")
+    if "cells" not in own:
+        return
+    text = ("lbd.heatmap.cells chooses how a map of a variable sweep (a value on an axis group) fills its cells; "
+            "this map's value is on a grid, so each cell is one stored point")
+    if "cells" in rnd.own_choices(spec, "heatmap"):
+        raise rnd.RenderError(f"{text}: leave cells out")
+    _warn(f"{rnd._where(d)}saved view: {text}; left out", rnd.RenderWarning)
+    out["lbd"] = {**out["lbd"], "heatmap": {k: v for k, v in own.items() if k != "cells"}}
 
 
 def auto_cells(row: np.ndarray) -> str:
@@ -118,7 +143,7 @@ def auto_cells(row: np.ndarray) -> str:
 
 
 def _option(spec: Dict[str, Any]) -> str:
-    cells = (spec.get("options") or {}).get("cells", "auto")
+    cells = rnd.own_choices(spec, "heatmap").get("cells", "auto")
     if cells not in CELLS:
         raise rnd.RenderError(f"cells must be one of {', '.join(CELLS)}, not {cells!r}")
     return cells
@@ -127,8 +152,6 @@ def _option(spec: Dict[str, Any]) -> str:
 def prepare(d, spec, style, zspan: Optional[Tuple[float, float]] = None) -> GroupMapModel:
     d = rnd.flat(d)
     src = _source(d)
-    a = style.figure.axes
-    xs, ys = style.axis_style("x"), style.axis_style("y")
     name = spec["values"][0]
     v = d.values[name]
     names = levels(d, name)
@@ -146,29 +169,36 @@ def prepare(d, spec, style, zspan: Optional[Tuple[float, float]] = None) -> Grou
     xa, ya = src.axes[spec["x"]], src.axes[spec["y"]]
     x_raw, y_raw = coords[spec["x"]], coords[spec["y"]]
     xq, yq = rnd._axis_quantity(style, src, spec["x"]), rnd._axis_quantity(style, src, spec["y"])
-    xf, xunit = rnd._unit_scale(x_raw, xa.unit, xq, xs.label.auto_prefix)
-    yf, yunit = rnd._unit_scale(y_raw, ya.unit, yq, ys.label.auto_prefix)
-    auto_axes = [(n, u) for n, q, unit_, auto, u in ((spec["x"], xq, xa.unit, xs.label.auto_prefix, xunit),
-                                                     (spec["y"], yq, ya.unit, ys.label.auto_prefix, yunit))
+    auto = style.lbd.labels.auto_prefix
+    xp, xunit, x_label, x_plain = rnd._prefixed(x_raw, xa.unit, xq, auto, xa.label, style)
+    yp, yunit, y_label, y_plain = rnd._prefixed(y_raw, ya.unit, yq, auto, ya.label, style)
+    auto_axes = [(n, u) for n, q, unit_, u in ((spec["x"], xq, xa.unit, xunit), (spec["y"], yq, ya.unit, yunit))
                  if rnd._auto_prefix(q, unit_, auto)]
     q = rnd.find_quantity(style, name, v.label, spec["complex"] if np.iscomplexobj(v.data) else None)
     span = np.asarray(zspan if zspan is not None else z, dtype=float)
-    zf, zunit = rnd._unit_scale(span, unit, q, ys.label.auto_prefix and q.vmin is None and q.vmax is None)
-    if q.scale == "log":
-        rnd._check_log(span, f"the colour scale of '{name}'")
-    for scale, raw, axis in ((spec["x_scale"], x_raw, xa), (spec["y_scale"], y_raw, ya)):
+    mappable = spec.get("mappable") or {}
+    fixed = q.vmin is not None or q.vmax is not None         # (a fixed range keeps the stored unit, as a map's)
+    zp, zunit, z_label, z_plain = rnd._prefixed(span, unit, q, auto and not fixed, label, style)
+    norm = rnd._map_norm(q, spec)                            # the view's mappable over the quantity's scale
+    if isinstance(norm, mcolors.LogNorm):
+        rnd._check_log(span, f"the colour scale of {rnd._label_of(d, name)}")
+    x_scale = rnd.map_axis_scale(rnd.view_scale(spec, "axes", "xscale") or "linear", x_raw, "axes.xscale", xa)
+    y_scale = rnd.map_axis_scale(rnd.view_scale(spec, "axes", "yscale") or "linear", y_raw, "axes.yscale", ya)
+    shown = np.ones(z.shape, dtype=bool)                     # a log axis can't place points at or below 0:
+    for scale, raw in ((x_scale, x_raw), (y_scale, y_raw)):  # left out (map_axis_scale's note said so)
         if scale == "log":
-            rnd._check_log(raw, f"axis '{axis.name}'")
+            shown &= np.isfinite(raw) & (raw > 0)
+    if not shown.all():
+        x_raw, y_raw, z, keep, row = x_raw[shown], y_raw[shown], np.asarray(z)[shown], keep[shown], row[shown]
     chosen = _option(spec)
     model = GroupMapModel(
-        x=x_raw * xf, y=y_raw * yf, z=np.asarray(z, dtype=float) * zf, point=keep, row=row,
-        row_at=row_at * (yf if spec["y"] == outer else xf),
+        x=x_raw, y=y_raw, z=np.asarray(z, dtype=float), point=keep, row=row, row_at=row_at,
         cells=auto_cells(row) if chosen == "auto" else chosen, rows_on="y" if spec["y"] == outer else "x",
-        xf=xf, yf=yf, zf=zf, norm=rnd._norm(q, zf), cmap=q.cmap or a.image.cmap,
-        x_label=axis_label(spec.get("x_label") or xa.label, xunit, xs.label.unit_format),
-        y_label=axis_label(spec.get("y_label") or ya.label, yunit, ys.label.unit_format),
-        z_label=axis_label(spec.get("z_label") or label, zunit, ys.label.unit_format),
-        x_scale=spec["x_scale"], y_scale=spec["y_scale"], auto_axes=auto_axes)
+        xf=1.0, yf=1.0, zf=1.0, norm=norm, cmap=mappable.get("cmap") or q.cmap or style.rc("image.cmap"),
+        x_label=x_label, y_label=y_label, z_label=z_label,
+        x_scale=x_scale, y_scale=y_scale, auto_axes=auto_axes, units={"x": xunit, "y": yunit, "color": zunit},
+        prefix={"x": xp, "y": yp, "color": zp}, plain={"x": x_plain, "y": y_plain, "color": z_plain},
+        alpha=mappable.get("alpha"))
     if model.cells != "rows" and _triangles(model) is None:
         model.cells = "rows"                                 # on one line: no outline to fill
     if model.cells == "rows" and not model.z.size:
@@ -196,7 +226,9 @@ def _typical(values: List[np.ndarray], log: bool) -> float:
 
 def row_cells(m: GroupMapModel) -> List[Tuple[Tuple[float, float], np.ndarray, np.ndarray]]:
     """Each row's strip and its cells: `((low, high), cell edges, numbers)`, in plot units. The
-    same place given twice: the later point is kept, with a warning."""
+    same place given twice: the later point is kept, with a warning. On a log scale the places at or
+    below 0 can't be drawn: those cells (or, across the rows, those rows) are left out, as curves
+    leave out such points (plan 22, F-016); the note is prepare_map's."""
     along = m.x if m.rows_on == "y" else m.y
     log_along = (m.x_scale if m.rows_on == "y" else m.y_scale) == "log"
     log_rows = (m.y_scale if m.rows_on == "y" else m.x_scale) == "log"
@@ -208,9 +240,20 @@ def row_cells(m: GroupMapModel) -> List[Tuple[Tuple[float, float], np.ndarray, n
         if at.size < sel.size:
             _warn(f"{sel.size - at.size} points of a variable sweep have the same place; the later one is drawn",
                   rnd.RenderWarning)
-        each.append((at, m.z[sel[::-1][first]]))
+        z = m.z[sel[::-1][first]]
+        if log_along:                                   # only the cells above 0 along the row
+            keep = np.isfinite(at) & (at > 0)
+            at, z = at[keep], z[keep]
+        each.append((at, z))
+    row_at = m.row_at[order]
+    rows = [k for k, (at, _) in enumerate(each) if at.size and (not log_rows or (np.isfinite(row_at[k]) and row_at[k] > 0))]
+    if not rows:
+        raise rnd.RenderError("every place is at or below 0 on a log axis, which can't show it: "
+                              "use a linear scale for that axis")
+    each = [each[k] for k in rows]
+    row_at = row_at[rows]
     width = _typical([a for a, _ in each], log_along)
-    strips = _edges(m.row_at[order], log_rows, _typical([m.row_at[order]], log_rows))
+    strips = _edges(row_at, log_rows, _typical([row_at], log_rows))
     return [((strips[k], strips[k + 1]), _edges(at, log_along, width), z) for k, (at, z) in enumerate(each)]
 
 
@@ -316,15 +359,18 @@ def draw(fig, ax, m: GroupMapModel, d, spec, style):
     ax.set_yscale(m.y_scale)
     ax.set_xlim(x0, x1)
     ax.set_ylim(y0, y1)
-    rnd._annotate(ax, d, spec, m.auto_axes)
-    rnd._colorbar(fig, mappable, ax, style, m.z_label)
+    rnd._mark_axes(ax, m)
+    if m.alpha is not None and m.cells != "rows":         # (rows: each strip has it, _draw_rows)
+        mappable.set_alpha(m.alpha)
+    colour = (m.prefix["color"], m.units.get("color", ""), m.plain.get("color")) if "color" in m.prefix else None
+    rnd._colorbar(fig, mappable, ax, style, m.z_label, spec=spec, prefix=colour)
     return mappable
 
 
 def _draw_rows(ax, m: GroupMapModel):
     cells = row_cells(m)
     m.norm.autoscale_None(np.ma.masked_invalid(m.z))
-    style = dict(norm=m.norm, cmap=m.cmap, rasterized=True)
+    style = dict(norm=m.norm, cmap=m.cmap, rasterized=True, **({"alpha": m.alpha} if m.alpha is not None else {}))
     if _equal_rows(cells):                                   # one bent grid
         along = np.array([c[1] for c in cells])
         z = np.array([c[2] for c in cells])

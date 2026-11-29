@@ -75,8 +75,23 @@ function x = ifelse(c, a, b)
 if c, x = a; else, x = b; end
 end
 
+function restore = quietIfOlder(p)
+% plotolder/ holds an older LBD's view and styles, which every load says in words: said once
+% here (checked), then quiet for the rest of this file's checks.
+restore = [];
+[~, folder] = fileparts(fileparts(p));
+if folder ~= "plotolder", return; end
+lastwarn('', '');
+lbd.load(p);
+[~, id] = lastwarn;
+expect(string(id) == "lbd:olderStyle", "an older style is said in words (" + string(id) + ")");
+state = [warning('off', 'lbd:olderView') warning('off', 'lbd:olderStyle')];
+restore = onCleanup(@() warning(state));
+end
+
 function checkOpen(p)
 % lbd.open reads the same parts as lbd.load (plan 6d).
+quiet = quietIfOlder(p); %#ok<NASGU>
 whole = lbd.load(p);
 d = lbd.open(p);
 closer = onCleanup(@() d.close());
@@ -124,7 +139,11 @@ end
 
 function checkGroups(p)
 d = lbd.load(p);
-expect(d.LbdVersion == "2.1", "version 2.1: " + d.LbdVersion);
+% a group, labels and a data point (cov): 3.0; as LBD 2.0 wrote it (oldform/): 2.1
+[~, folder] = fileparts(fileparts(p));
+want = "3.0";
+if folder == "oldform", want = "2.1"; end
+expect(d.LbdVersion == want, "version " + want + ": " + d.LbdVersion);
 expect(isequal(d.Labels.Tags, "groups"), "labels");
 expect(isequal(d.Groups.AB.Order, ["A" "B"]) && isequal(d.Groups.PQR.Order, ["P" "Q" "R"]), "group orders");
 expect(isequal(double(d.Axes.A.Data(:)'), [1 2 3]), "A");
@@ -162,6 +181,7 @@ expect(d.LbdVersion == "1.3" && isequal(d.Labels.Tags, "live") && d.Labels.Star,
 end
 
 function checkOne(p)
+quiet = quietIfOlder(p); %#ok<NASGU>
 d = lbd.load(p);
 [I, J, K] = ndgrid(0:2, 0:3, 0:1);
 expect(d.Title == "Fixture – ünïcode", "title: " + d.Title);
@@ -170,6 +190,7 @@ again = fullfile(tempname, "again.lbd");                 % loaded and saved agai
 mkdir(fileparts(again));
 lbd.load(p).save(again);
 expect(lbd.load(again).Created == "2025-03-01T23:30:00+08:00", "created after saving again");
+expect(isequal(plotAttrs(again), plotAttrs(p)), "/plot kept as written after saving again");
 % the identity: a UUID version 7; saved to another file: a new one, the fixture's as its parent
 expect(~isempty(d.Id) && ~isempty(regexp(d.Id, '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$', 'once')), ...
     "id: " + strjoin(string(d.Id), ""));
@@ -196,10 +217,11 @@ expect(isempty(d.Values.q.Axes) && d.Values.q.Data == 42.5, "q");
 expect(isequal(d.Axes.state.Elements, ["ground" "état 1" "量子"]), "state elements");
 expect(isequal(double(d.Axes.state.Data'), [0 1 2]), "state data");
 expect(isequal(d.Values.S.Data, [0.5 1.5 2.5]'), "S");
+expect(isequal(d.Values.K.Categories, ["off" "on"]) && isequal(double(d.Values.K.Data(:))', [1 0 1]), "K categories");
 [I2, R2, C2] = ndgrid(0:2, 0:1, 0:1);
 expect(isequal(d.Values.C.Axes, "a") && isequal(d.Values.C.PointShape, [2 2]), "C axes");
 expect(isequal(d.Values.C.Elements{1}, ["I" "Q"]) && isempty(d.Values.C.Elements{2}), "C elements");
-expect(~isfield(d.Axes, "C_dim1") && d.Axes.a.Role == "", "roles");
+expect(~isfield(d.Axes, "C_dim1") && isequal(d.Values.C.PointLabels, ["" ""]), "the data point isn't an axis");
 expect(isequal(d.Values.C.Data, 100*I2 + 10*R2 + C2), "C");
 m = d.Meta;
 expect(m.sample == "chip – é", "meta sample");
@@ -208,13 +230,36 @@ expect(isequal(m.names, ["a" "b"]), "meta names");
 expect(isequal(double(m.vec(:)'), [1 2 3]), "meta vec");
 expect(isequal(double(m.mat), [0 1 2; 3 4 5]), "meta mat");
 expect(m.vna.ifbw_Hz == 1000 && m.vna.averages == 4, "meta vna");
-expect(string(d.Plot.kind) == "heatmap" && isequal(string(d.Plot.values), "M"), "plot");
 expect(d.StyleName == "thesis", "style_name");
 expect(isscalar(d.Matplotlib) && strlength(d.Matplotlib) > 0, "matplotlib version");
+[~, folder] = fileparts(fileparts(p));
+if folder == "plotolder"                         % an older LBD's view and styles: not read (spec 1.5)
+    expect(isempty(d.Plot) && isempty(d.Style) && isempty(d.StyleBase), "an older view and styles are not read");
+    expect(d.PlotOlder && d.StyleOlder && d.StyleBaseOlder, "flagged as older");
+    return
+end
+% the writer's view and style, with their versions (spec 1.5)
+expect(d.Plot.lbd_view == 2 && string(d.Plot.kind) == "heatmap" && isequal(string(d.Plot.values), "M"), "plot");
+expect(d.Style.lbd_style == 4 && d.Style.rcparams.font_size == 9, "style");
 end
 
 function expect(cond, what)
 if ~cond
     error('crosslang:mismatch', 'mismatch: %s', what);
+end
+end
+
+function a = plotAttrs(p)
+% The saved view's attributes as written (text, compared exactly; matplotlib left out: a writer
+% records its own version).
+a = struct();
+info = h5info(p);
+k = find(strcmp({info.Groups.Name}, "/plot"), 1);
+if isempty(k), return; end
+for at = info.Groups(k).Attributes'
+    if at.Name == "matplotlib", continue; end
+    v = at.Value;
+    if iscell(v), v = string(v); end
+    a.(matlab.lang.makeValidName(at.Name)) = string(v);
 end
 end

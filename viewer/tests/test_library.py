@@ -337,3 +337,106 @@ def test_a_file_s_row_only_where_the_library_lists_it(client, data_dir):
     assert seen["row"]["name"] == "seen.lbd" and seen["row"]["tags"] == []
     skipped = client.get("/api/library/file", params={"path": str(data_dir / "@eaDir" / "skipped.lbd")}).json()
     assert skipped["title"] == "skipped" and skipped["row"] is None
+
+
+# ---- F-115: a leftover .writing whose finished file is here too -------------------------------
+
+def test_a_leftover_writing_file_names_its_finished_file(tmp_path):
+    """A synced folder got the finished d.lbd first, then the measurement's stale d.lbd.writing:
+    the .writing says which file it was finished as (Recover isn't needed)."""
+    import shutil
+
+    root = tmp_path / "data"
+    done = _small(root / "d.lbd", "finished")
+    shutil.copy2(done, root / "d.lbd.writing")
+    _small(root / "other.lbd", "other")
+    ix = index_of(tmp_path, [root])
+    ix.scan()
+    rows = {r["name"]: r for r in ix.list()["rows"]}
+    assert rows["d.lbd.writing"]["writing"] and rows["d.lbd.writing"]["finished_as"] == str(done.resolve())
+    assert rows["d.lbd"]["finished_as"] is None and rows["other.lbd"]["finished_as"] is None
+    assert ix.row(str(root / "d.lbd.writing"))["finished_as"] == str(done.resolve())
+
+
+# ---- F-513: an open folder that can't be reached for a moment ----------------------------------
+
+def test_an_open_folder_unreachable_for_a_moment_keeps_its_files_listed(tmp_path):
+    from lbd_viewer import library_labels
+
+    root = tmp_path / "data"
+    for i in range(3):
+        _small(root / f"f{i}.lbd", f"file {i}")
+    ix = index_of(tmp_path, [root])
+    ix.scan()
+    library_labels.set_labels(ix, [str(root / "f0.lbd")], {"add_tags": ["keep"]})
+    ix.scan()
+    away = tmp_path / "away"
+    root.rename(away)                                     # a network drive offline, say
+    found = ix.scan()
+    assert found.gone == [] and ix.list()["total"] == 3 and ix.list(q='tag:"keep"')["total"] == 1
+    assert any(e["path"] == str(root.resolve()) and "stay listed" in e["error"] for e in ix.status["errors"])
+    away.rename(root)
+    back = ix.scan()
+    assert back.new == [] and back.changed == [] and ix.list()["total"] == 3 and ix.missing == []
+    assert ix.status["errors"] == []
+
+
+# ---- F-503: a reading error that may pass is tried again ----------------------------------------
+
+def _small(path: Path, title: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    d = lbd.Dataset(title=title)
+    d.add_axis("x", [1.0, 2.0])
+    d.add_value("y", [1.0, 2.0], axes="x")
+    d.save(path)
+    return path
+
+
+def test_a_file_unreadable_for_a_moment_is_read_at_the_next_check(tmp_path):
+    """Access denied (held by another program, a cloud client), an I/O error: tried again at the
+    next check, though the file didn't change. A file that isn't LBD waits for a change."""
+    from lbd_viewer.server import file_summary
+
+    root = tmp_path / "data"
+    held = _small(root / "held.lbd", "held file")
+    (root / "not lbd.lbd").write_bytes(b"not an HDF5 file")
+    calls = {"held.lbd": 0, "not lbd.lbd": 0}
+    busy = [True]
+
+    def summarize(p):
+        calls[p.name] += 1
+        if p.name == "held.lbd" and busy[0]:
+            raise PermissionError(13, "Unable to determine if file is accessible as hdf5 (Permission denied)")
+        return file_summary(lbd.info(p))
+
+    ix = LibraryIndex(tmp_path / "db", lambda: [str(root)], lambda: True, summarize=summarize)
+    ix.scan()
+    rows = {r["name"]: r for r in ix.list()["rows"]}
+    assert "Permission denied" in rows["held.lbd"]["error"] and rows["not lbd.lbd"]["error"]
+    busy[0] = False                                       # released
+    ix.scan()
+    rows = {r["name"]: r for r in ix.list()["rows"]}
+    assert rows["held.lbd"]["error"] is None and rows["held.lbd"]["title"] == "held file"
+    assert ix.list(q='"held file"')["total"] == 1 and ix.list(q="is:damaged")["total"] == 1
+    assert calls == {"held.lbd": 2, "not lbd.lbd": 1}     # not LBD: not read again until it changes
+    assert held.exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="a file held without sharing is a Windows case")
+def test_a_file_held_by_another_program_is_read_once_released(tmp_path):
+    import ctypes
+    from ctypes import wintypes
+
+    root = tmp_path / "data"
+    p = _small(root / "held.lbd", "held file")
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    handle = kernel.CreateFileW(str(p), 0x80000000, 0, None, 3, 0x80, None)   # GENERIC_READ, no sharing
+    ix = index_of(tmp_path, [root])
+    try:
+        ix.scan()
+        assert ix.list()["rows"][0]["error"]
+    finally:
+        kernel.CloseHandle(handle)
+    ix.scan()
+    assert ix.list()["rows"][0]["error"] is None and ix.list(q='"held file"')["total"] == 1

@@ -18,7 +18,17 @@ end
 
 function LazySource(path::AbstractString, mode::AbstractString)
     writing = endswith(lowercase(path), ".writing")
-    file = writing ? nothing : h5open(path, mode == "r+" ? "r+" : "r")
+    if !writing && mode == "r+"                   # a read-only file says so, before HDF5 is asked
+        read_only = cant_write(path, 0, nothing)
+        read_only === nothing || throw(read_only)
+    end
+    file = writing ? nothing : try
+        h5open(path, mode == "r+" ? "r+" : "r")
+    catch
+        why = marked_error(path)               # HDF5's "open for writing" mark (spec §7.1)
+        why === nothing ? rethrow() : throw(why)
+    end
+    writing || mode != "r+" || crash_point("edit.opened")
     return LazySource(String(path), String(mode), writing, file, false, ReentrantLock())
 end
 
@@ -38,7 +48,10 @@ end
 
 function Base.close(s::LazySource)
     lock(s.lock) do
-        s.file === nothing || close(s.file)
+        if s.file !== nothing
+            close(s.file)
+            s.mode == "r+" && force_file(s.path)     # changed in place: on the disk (spec §7.1)
+        end
         s.file = nothing
         s.closed = true
     end
@@ -175,7 +188,7 @@ Base.close(d::Dataset) = (d.source === nothing || close(d.source); nothing)
 function save_in_place(d::Dataset)
     s = d.source
     h5open(tempname() * ".h5", "w"; driver=HDF5.Drivers.Core(; backing_store=false)) do f
-        write_meta(create_group(f, "meta"), d.meta, "meta")             # refused before anything changes
+        write_meta(create_group(f, "meta"), d.meta, "meta", meta_as_read(d))             # refused before anything changes
     end
     run_on(s) do f
         for a in ("title", "description")
@@ -184,17 +197,15 @@ function save_in_place(d::Dataset)
         write_str_attr(f, "title", d.title)
         write_str_attr(f, "description", d.description)
         haskey(f, "meta") && delete_object(f, "meta")
-        write_meta(create_group(f, "meta"), d.meta, "meta")
+        write_meta(create_group(f, "meta"), d.meta, "meta", meta_as_read(d))
         haskey(f, "plot") && delete_object(f, "plot")
-        if d.plot !== nothing || d.style !== nothing || d.style_name !== nothing
-            gp = create_group(f, "plot")
-            d.plot !== nothing && write_str_attr(gp, "spec", JSON3.write(d.plot))
-            d.style !== nothing && write_str_attr(gp, "style", JSON3.write(d.style))
-            d.style_name !== nothing && write_str_attr(gp, "style_name", d.style_name)
-            d.matplotlib !== nothing && !isempty(d.matplotlib) && write_str_attr(gp, "matplotlib", d.matplotlib)
-        end
+        write_plot(f, d, d.plot === nothing ? nothing : JSON3.write(d.plot),
+                   d.style === nothing ? nothing : JSON3.write(d.style))
         write_labels_in_place(f, d.labels)
+        crash_point("edit.changed", f)
+        flush(f)
     end
+    force_file(s.path)                           # a change in place: on the disk (spec §7.1)
     has_labels(d.labels) && (d.lbd_version = labels_version(d.lbd_version))
     return s.path
 end

@@ -51,9 +51,11 @@ with a notice. See [languages/README.md](../../languages/README.md) for adding o
 | value `q` | scalar float64 `42.5` |
 | axis `state` | positions `0, 1, 2` with elements `["ground", "état 1", "量子"]` (format 1.2), made from the elements alone |
 | value `S(state)` | float64 `[0.5, 1.5, 2.5]` |
-| value `C(a)` | each data point a 2×2 matrix (shape `(2, 2)`, format 1.2): `C[i, r, c] = 100·i + 10·r + c`; elements `["I", "Q"]` for the first dimension, the second numbered; **check**: axes `a, C_dim1, C_dim2`, `C_dim1` and `C_dim2` have `role="point"`, `a` none |
+| value `K(state)` | `[1, 0, 1]` (integers), categories `["off", "on"]` (what its numbers stand for); **check**: the categories and the numbers |
+| value `C(a)` | each data point a 2×2 matrix (shape `(2, 2)`, format 3.0): `C[i, r, c] = 100·i + 10·r + c`; elements `["I", "Q"]` for the first dimension, the second numbered; **check**: its axes are `a` only, its point shape (2, 2), no axis `C_dim1`; in the file (Python's check) `lbd_version="3.0"`, `axes="a"`, `point_shape=[2, 2]` |
 | meta | `sample="chip – é"`, `T_mK=12` (int), `names=["a","b"]`, `vec=[1,2,3]`, `mat=[[0,1,2],[3,4,5]]` (2×3), `vna.ifbw_Hz=1000.0`, `vna.averages=4` (int) |
-| plot | `spec={"kind":"heatmap","values":["M"]}`, `style_name="thesis"`, `matplotlib` a non-empty version text (Python writes the installed matplotlib version; MATLAB and Julia write `"3.9.0"`) |
+| plot (kept) | **check**'s load-and-save-again step: the saved file's `/plot` attributes equal the fixture's (JSON compared as data; `matplotlib` left out). `run_all.py` also writes two copies of one fixture, which every check reads as fixtures: `plotkeep/fixture.lbd`, whose `/plot` holds what an older reader could lose: a setting it doesn't know (`zzz`), keys that aren't names in every language (`S21.db`, `xtick.major.pad`), one-item lists and an attribute it doesn't know (`zzz_attr`) (plan 20.17); and `plotolder/fixture.lbd`, whose `spec`, `style` and `style_base` an older LBD wrote (no `lbd_view` 2, no `lbd_style` 4): **check** reads no view and no style from it, and each is flagged as older (spec §1.5), and saving it again keeps them as written |
+| plot | `spec={"kind":"heatmap","values":["M"]}` and `style={"rcparams":{"font.size":9}}`, each set without its version, so the file holds `"lbd_view": 2` and `"lbd_style": 4` first (spec §1.5); **check** reads both with their versions, and Python's also draws the file with `lbd.plot` (the built-in style chosen) without a warning. `style_name="thesis"`, `matplotlib` a non-empty version text (Python writes the installed matplotlib version; the other languages write `"3.9.0"`) |
 
 ## Live fixture definition (written with the Writer; 0-based indices)
 
@@ -68,11 +70,11 @@ with a notice. See [languages/README.md](../../languages/README.md) for adding o
 | labels | tag `live` set before the first write, star set while measuring: the file has both, `lbd_version` `"1.3"` |
 | finish | closed as stopped on purpose (`close(stopped=True)` and its equivalents) |
 
-## Groups fixture definition (format 2.1; indices from 0 as in the file)
+## Groups fixture definition (format 3.0; indices from 0 as in the file)
 
 | Item | Definition |
 |---|---|
-| file | `<out>/groups.lbd`, title `Groups`, `lbd_version` `"2.1"` (an axis group and labels) |
+| file | `<out>/groups.lbd`, title `Groups`, `lbd_version` `"3.0"` (an axis group, labels, and `cov`'s data point) |
 | labels | tag `groups` |
 | group `AB` | order `A, B`; `A` unit V, `B` unit Hz; written by coordinates: A=1: B=10; A=2: B=10, 20; A=3: B=15, 25, 35. Levels: `A = [1, 2, 3]`, `B = [10, 10, 20, 15, 25, 35]`, `B._parent = [0, 1, 1, 2, 2, 2]` |
 | axis `C` | fixed, `[0.1, 0.2, 0.3]` |
@@ -84,6 +86,13 @@ with a notice. See [languages/README.md](../../languages/README.md) for adding o
 | group `PQR` | order `P, Q, R`, written with `parent=`: for P in 1…3 a point, under it Q in 0…P−1, under each R in 0…Q−1. `Q = [0, 0, 1, 0, 1, 2]`, `R = [0, 0, 0, 1]`, `R._parent = [2, 4, 5, 5]` |
 | values `u(P, Q)`, `w(P, Q, R)` | `u = 10·P + Q`: `[10, 20, 21, 30, 31, 32]`; `w = 100·P + 10·Q + R`: `[210, 310, 320, 321]` |
 | check also | `to_dense(f)`: B ticks `[10, 15, 20, 25, 35]`, NaN where not measured |
+
+
+**Files of the old form** (`oldform/`): before the checks the runner copies the first language's
+`fixture.lbd` and `groups.lbd` and rewrites them as LBD 1.2 – 2.1 stored a data point
+(`old_form.py`: an axis `<value>_dim<k>` with `role="point"` per dimension, listed last in the
+value's `axes`, `lbd_version="2.1"`). Every language's check reads them like the others: the same
+values, axes and data points (format 3.0 readers turn the old form into the new one).
 
 ## R+ fixture definition (plan 6d)
 
@@ -134,7 +143,74 @@ crash) — and `finished.lbd`, the same with all 4 rows, finished. `run_all.py` 
 7, the axis `power` at `index` 2 of `length` 4, this computer's name, `program` naming the
 language; and there must be no `finished.lbd.live`.
 
+## The style saved with the data (spec §1.5)
+
+`run_all.py` writes one partial style file (`STYLE_FILE`: a name with non-ASCII letters, a
+setting whose key has dots, a one-item list, nested settings). Every language with a
+`write_style` command saves it whole, with its style-file call, into `{out}/styled.lbd` (a
+dataset, `x` = `[0, 1, 2]`, `y(x)`) and `{out}/styled-live.lbd` (the same with its Writer); the
+style file is `{file}`. `run_all.py` then reads `/plot` of each: `style_name` is the style's
+name and `style_base`, parsed, equals what Python's `lbd.plot` makes of the file (the built-in
+defaults with the file's settings merged in, each of its `quantities` over a quantity's
+defaults, `name` left out). Numbers compare by value
+(`120 == 120.0`); key order doesn't matter.
+
+## Metadata over 64 KB (spec §1.4)
+
+`run_all.py` makes `bigmeta/old.lbd`: one language's fixture with a metadata array of 100 000
+numbers `0 … 99999` (`/meta` `big_array`, stored densely, as an older Julia wrote it). Every
+language with a `big_meta` command (`{file}` the old file, `{out}` its folder):
+
+1. sets a 100 000-number `big_array` in a new dataset's metadata, then in its Writer's, and
+   prints each refusal's message after `refused: `; both must be
+   `metadata 'big_array' is 800 KB; metadata holds at most 64 KB: store it as a value`, and no
+   file is left;
+2. loads `{file}`, sets the title `edited by <language id>` and saves it as `{out}/bigmeta.lbd`:
+   `run_all.py` checks that the title changed, `big_array` is there whole, and nothing was left
+   out (no `/extra/not_saved`).
+
 When the format gains a feature, extend these tables and every language's `write`/`check`
 script together.
 
 <!-- --8<-- [end:fixture] -->
+
+## Broken files (L2)
+
+`broken.py` makes valid files broken one way at a time (and damaged files, and a file being
+written whose writer stopped while finishing it), with a table of what every language's reader
+must do with each: read, read with a warning, or refuse, and the words its message names.
+`python tests/crosslang/broken.py OUTDIR` writes the files and `OUTDIR/cases.json`; each
+language's tests run the table (see the module's docstring).
+
+## File safety: the same words in every language (plan 24, spec §7, §7.1)
+
+Every language module and the viewer say these cases with the same words (`<…>` filled in), so
+a test can look for the phrase in bold. Each message goes on with what to do.
+
+| Case | Words |
+|---|---|
+| A finished file with HDF5's mark | `<name> was being changed when its program stopped, so HDF5 still marks it as open for writing. Its data is most likely intact:` **`lbd.recover`**`(…) (or Repair in LBD Viewer) repairs it.` |
+| Repair refused: held | `<name> is open in <program>; close it there, then repair it.` |
+| Repair refused: changed | `<name> changed while it was repaired; nothing was replaced. Try again.` |
+| Missing folder | `couldn't write <name>: the folder <folder>` **`doesn't exist`**`; make it first, or save elsewhere.` (said before anything is written; Python: also a `FileNotFoundError`; MATLAB `lbd:noFolder`) |
+| Disk full | `couldn't write <name>:` **`the disk is full`** `(<free> free; <needed> needed). Nothing was replaced.` |
+| Read-only | `couldn't write <name>: it is` **`read-only`**`. Nothing was replaced.` (a read-only folder: `the folder <folder> is read-only`) |
+| Held | `couldn't write <name>: it is` **`open in`** `<program or "another program">; close it there and save again.` |
+| Save over a changed file | `<name>` **`changed since it was loaded`** `(by another program, or LBD Viewer), so this was saved as <name> (2).lbd. Both are kept; compare them, then delete the one you don't need.` (a warning; `save` returns the new path) |
+| Changed during copy and swap | `<name> was changed by another program while this was saved;` **`nothing was written`**`. Try again.` |
+| Finish on a copy without room | `<name> couldn't be finished on a copy: it needs <needed>, the disk has <free> free. Free some room, or finish without finish_on_copy.` (the `.writing` file keeps the measurement) |
+| Replace refused (heartbeat) | `<name>.writing` **`may be measured now on`** `<computer, or "another computer">; it is never replaced from here. Remove it on <computer>, or by hand once you know it stopped.` |
+| Recover from another computer | as today: a copy `<name> (recovered).lbd`, and a warning naming the computer (or "another computer") |
+| Recover without room | `recovering <name> needs room for a whole copy (<needed>); the disk has <free> free.` |
+| A network share (Writer) | `<folder> is on a network share: measuring there is not tested and a dropped connection can damage the file; measure into a local folder and copy it afterwards.` (a warning) |
+
+MATLAB error identifiers keep their family (`lbd:held`, `lbd:write`, …); new ones: `lbd:marked`,
+`lbd:diskFull`, `lbd:readOnly`, `lbd:changed`, `lbd:noFolder`. Julia raises `LBDError` (and `LBDFileError` where
+Python does, when it has one) with these words.
+
+Crash points (plan 24, A0/B3): with the environment variable `LBD_CRASH_AT=<name>` a module
+ends its process (exit code 3) when it reaches the step of that name, and does nothing otherwise.
+The names, the same in every language: `writer.started`, `writer.finish.reopened`,
+`writer.finish.rewritten`, `writer.finish.copied`, `writer.finish.renamed`, `save.tmp_written`,
+`save.renamed`, `edit.opened`, `edit.changed`, `recover.copied`, `recover.saved`,
+`repair.copied`, `repair.cleared`.

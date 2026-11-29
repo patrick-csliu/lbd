@@ -1,0 +1,47 @@
+# Lane V (plan 25b): the viewer pages. Format: scripts/redirects/README.md.
+pages:
+  viewer/folders-and-files.html: viewer/files-sidebar.html
+  viewer/images-and-style-files.html: viewer/files-sidebar.html
+  viewer/troubleshooting.html: getting-started/troubleshooting.html
+anchors:
+  viewer/index.html#settings: viewer/settings.html
+  viewer/index.html#print-size-calibrate-the-screen: viewer/settings.html#print-size-calibrate-the-screen
+  viewer/index.html#starting-the-viewer: viewer/index.html#open-a-file-starting-the-viewer
+  viewer/index.html#how-it-runs: viewer/command-line.html#how-it-runs
+  viewer/command-line.html#where-things-are-stored: viewer/settings.html#where-things-are-stored
+  # the Library group
+  viewer/library.html#labels-star-project-users-tags-comment: viewer/labels.html
+  viewer/library.html#previews: viewer/previews.html
+  viewer/library.html#reading-each-files-details-cloud-storage: viewer/previews.html#reading-each-files-details-cloud-storage
+  viewer/library.html#copies-and-the-same-measurement: viewer/copies.html#copies-and-the-same-measurement
+  viewer/library.html#what-is-kept-and-where: viewer/copies.html#what-is-kept-and-where
+  # the Explore group
+  viewer/explore.html#plot-types: viewer/plot-types.html
+  viewer/explore.html#heat-map: viewer/plot-types.html#heat-map
+  viewer/explore.html#matrix: viewer/plot-types.html#matrix
+  viewer/explore.html#bars: viewer/plot-types.html#bars
+  viewer/explore.html#3d-bars: viewer/plot-types.html#3d-bars
+  viewer/explore.html#histogram: viewer/plot-types.html#histogram
+  viewer/explore.html#scatter: viewer/plot-types.html#scatter
+  viewer/explore.html#named-positions-and-data-points: viewer/plot-types.html#named-positions-and-data-points
+  viewer/explore.html#a-value-as-the-horizontal-axis: viewer/plot-types.html#a-value-as-the-horizontal-axis
+  viewer/explore.html#reading-values: viewer/reading-values.html
+  viewer/explore.html#operations: viewer/operations.html#operations
+  viewer/explore.html#equations: viewer/operations.html#equations
+  viewer/explore.html#save-as-csv: viewer/data-out.html#save-as-csv
+  viewer/explore.html#copy-picture: viewer/data-out.html#copy-picture
+  # The old Folders and files page: its stub sends each of its sections to its new place
+  viewer/folders-and-files.html#the-files-sidebar: viewer/files-sidebar.html
+  viewer/folders-and-files.html#folders: viewer/files-sidebar.html#folders
+  viewer/folders-and-files.html#right-click-menu: viewer/files-sidebar.html#right-click-menu
+  viewer/folders-and-files.html#tabs: viewer/tabs.html#tabs
+  viewer/folders-and-files.html#several-browser-tabs: viewer/tabs.html#several-browser-tabs
+  viewer/folders-and-files.html#files-that-change: viewer/tabs.html#files-that-change
+  viewer/folders-and-files.html#file-details: viewer/plotting.html#file-contents
+  # sections of the new pages, asked for at the old address (the re-test tried these)
+  viewer/folders-and-files.html#the-tab-menu: viewer/tabs.html#the-tab-menu
+  viewer/folders-and-files.html#move-tabs-to-another-page: viewer/tabs.html#move-tabs-to-another-page
+  viewer/folders-and-files.html#rename-or-delete-a-file: viewer/library.html#rename-or-delete-a-file
+  # the old Images and style files page
+  viewer/images-and-style-files.html#images: viewer/files-sidebar.html#images
+  viewer/images-and-style-files.html#style-files: viewer/files-sidebar.html#style-files

@@ -1,0 +1,5 @@
+file       title  sample gain_dB points
+run_1.lbd  Run 1  A           10     50
+run_2.lbd  Run 2  A           20    100
+run_3.lbd  Run 3  B           10    150
+run_4.lbd  Run 4  B           20    200

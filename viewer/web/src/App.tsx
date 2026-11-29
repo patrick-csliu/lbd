@@ -1,20 +1,24 @@
 import { FirstStart, firstStartNeeded } from "./FirstStart";
 import { setDateZone } from "./libraryColumns";
 import { setAutoUnits } from "./units";
-import { CSSProperties, KeyboardEvent, MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { DEFAULT_MEASUREMENTS, MeasurementsContext, notifyInBackground } from "./MeasuringStatus";
+import { onOpenCalibration, setCalibrations, takeFirstSight, usePrintScale } from "./printScale";
+import { ClipboardEvent, CSSProperties, DragEvent, FormEvent, KeyboardEvent, MouseEvent, SyntheticEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { DEFAULT_MEASUREMENTS, MeasurementsContext, notifyInBackground, useLiveState } from "./MeasuringStatus";
 import { onFinished } from "./watch";
-import { api, ApiError, AppState, baseName, fileKind, LibraryQuery, OpenDataIn, SidebarScope, OpenFilesIn, PageCommand, PageEntry, PlotSpec, TabState, Theme, viewerUrl, Workspace } from "./api";
+import { OpenInFigureDialog } from "./OpenInFigure";
+import type { Handover } from "./OpenInFigure";
+import { api, ApiError, AppState, onRequestsWaiting, onViewerUnreachable, baseName, fileKind, isLive, LibraryQuery, LIVE_FIGURE_TIP, liveFigureMessage, OpenDataIn, SidebarScope, OpenFilesIn, PageCommand, PageEntry, PlotSpec, TabState, Theme, viewerUrl, Workspace } from "./api";
 import FilesSidebar from "./FilesSidebar";
 import { lastSection, SECTIONS, SettingsDialog, SettingsSection } from "./SettingsDialog";
 import { UpdateReminder } from "./Updates";
-import { DRAWER_MEDIA, useMedia } from "./useMedia";
+import { DRAWER_MEDIA, NARROW_BAR_MEDIA, useMedia } from "./useMedia";
+import { useFocusReturn, useFocusTrap } from "./overlay";
 import { useResizable, widestContent } from "./resizable";
 import { SidebarToggle } from "./SidebarToggle";
 import { loadLibraryQuery, saveLibraryQuery } from "./libraryQuery";
 import FileView from "./FileView";
 import LibraryPage from "./LibraryPage";
-import ExploreTab, { setKeepParts, setNewPanels } from "./ExploreTab";
+import ExploreTab, { setFirstViewKeys, setFollowDefault, setKeepParts, setNewPanels, setPointSize } from "./ExploreTab";
 import ImageView from "./ImageView";
 import StyleFileView from "./StyleFileView";
 import StylesPage from "./StylesPage";
@@ -22,12 +26,20 @@ import SdkPage from "./SdkPage";
 import { ToastProvider, useToast } from "./toast";
 import { ConfirmDialog, ConfirmRequest, ContextMenu, isMenuKey, MenuAt, menuAt, MenuEntry } from "./menu";
 import { attention, PageInfo, usePage } from "./pages";
+import { labelsChanged } from "./labelEvents";
 import { docsUrl } from "./help";
 import { applyTheme } from "./theme";
 import { fileEntries, renameRequest } from "./fileActions";
+import { tabTexts } from "./fileName";
+import { useFileTitles } from "./fileTitles";
 
 // The three workspaces (find files, explore data, make figures), and two pages of settings.
 type Page = Workspace | "styles" | "sdk";
+/** The settings pages, on the right of the top bar (in its ⋯ menu when the window is narrow). */
+const SETTINGS_PAGES: [Page, string][] = [
+  ["styles", "Styles"],
+  ["sdk", "Language modules"],
+];
 
 // Width of the Files sidebar: dragged by the user, remembered in this browser.
 const SIDEBAR_KEY = "lbd-sidebar-width";
@@ -97,7 +109,13 @@ function loadFoldersShown(): boolean {
 interface Tab {
   path: string;
   pinned: boolean; // false = preview tab, replaced by the next single-click
+  /** stays the same when the file is renamed: the tab's view stays as it is, with its open
+   *  windows and its Undo (F-2001) */
+  id: number;
 }
+
+let tabIds = 0;
+const newTab = (path: string, pinned: boolean): Tab => ({ path, pinned, id: ++tabIds });
 
 /** Why a tab can't be used right now: being moved to another page, or open there. */
 interface Lock {
@@ -126,6 +144,16 @@ interface TabMenu {
   pages: PageEntry[];
 }
 
+/** The mouse wheel over a tab strip that doesn't fit scrolls it sideways (28.15); a sideways
+ *  wheel or touchpad gesture scrolls it as the browser does. */
+function scrollSideways(e: WheelEvent) {
+  const strip = e.currentTarget as HTMLElement;
+  if (strip.scrollWidth <= strip.clientWidth || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+  const LINE_PX = 16; // a wheel that counts in lines (deltaMode 1)
+  strip.scrollLeft += e.deltaMode === 1 ? e.deltaY * LINE_PX : e.deltaY;
+  e.preventDefault();
+}
+
 /** A promise with its resolve function: "wait until this page is registered". */
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -147,9 +175,22 @@ function Shell() {
   if (state) setDateZone(state.library.date_zone); // before the lists draw their dates
   if (state) setAutoUnits(state.auto_units); // the plots' units that take a prefix, before numbers are written
   if (state) setNewPanels(state.explore.new_panels); // panels a new file opens with (16.45)
+  if (state) setFirstViewKeys(state.explore_first_view); // what Explore takes from a saved view (20.2)
   if (state) setKeepParts(state.explore.keep); // what a file opened again brings back (16.44)
+  if (state) setFollowDefault(state.explore.when_data_changes !== "keep"); // a new panel follows its data (19.13)
+  if (state) setPointSize(state.explore.point_size); // open panels redraw when Size of points changes (F-1712)
   const [fatal, setFatal] = useState<string | null>(null);
-  const [page, setPage] = useState<Page>(loadPage);
+  // The viewer stopped while this page was open (F-409, plan 23 decision 13): the page stays as it
+  // was, read-only, under a banner, so nothing shown is lost (unsaved settings can be copied).
+  const [stopped, setStopped] = useState<string | null>(null);
+  const [page, setPageNow] = useState<Page>(loadPage);
+  // A page that may be holding unsaved work (the Styles page) can hold up leaving it: it asks, and
+  // goes on with `go` once the user chose (plan 20.21, bug 1). Returns true when leaving is fine now.
+  const leaveGuard = useRef<((go: () => void) => boolean) | null>(null);
+  const setPage = (p: Page) => {
+    if (p !== "styles" && leaveGuard.current && !leaveGuard.current(() => setPageNow(p))) return;
+    setPageNow(p);
+  };
   useEffect(() => {
     try {
       sessionStorage.setItem(WORKSPACE_KEY, page);
@@ -160,14 +201,24 @@ function Shell() {
   // Explore tabs: a file shown in Explore. They don't own their file (Explore never writes to it),
   // so unlike Figure tabs they need no agreement from the other pages.
   const [exploreTabs, setExploreTabs] = useState<Tab[]>([]);
+  const exploreTabsRef = useRef(exploreTabs); // for the viewer's messages, which come at any time
+  exploreTabsRef.current = exploreTabs;
   const [exploreActive, setExploreActive] = useState<string | null>(null);
   const [exploreMenu, setExploreMenu] = useState<{ x: number; y: number; path: string } | null>(null);
   // Explore: each open file's title (its tab shows it; the file name is in the tooltip), and the list of all tabs
   const [exploreTitles, setExploreTitles] = useState<Record<string, string>>({});
   const [exploreList, setExploreList] = useState<MenuAt | null>(null);
   const exploreStrip = useRef<HTMLDivElement>(null);
+  const figureStrip = useRef<HTMLDivElement>(null);
   const [libraryPath, setLibraryPath] = useState<string | null>(null);
   const [tabs, setTabs] = useState<Tab[]>([]);
+  // the tabs' texts: one rule for both pages, chosen in ⚙ Settings → Display (28.27): the title
+  // (tabs of equal titles told apart by their file names) or the file name; the other one is in
+  // the tooltip. Every browser tab follows the setting (it is the viewer's).
+  const tabNames = state?.display?.tab_names ?? "title";
+  const figureTitles = useFileTitles(tabs.map((t) => t.path));
+  const exploreTabText = tabTexts(exploreTabs.map((t) => ({ path: t.path, title: exploreTitles[t.path] })), tabNames);
+  const figureTabText = tabTexts(tabs.map((t) => ({ path: t.path, title: figureTitles[t.path] })), tabNames);
   const [active, setActive] = useState<string | null>(null);
   const [styleRevision, setStyleRevision] = useState(0);
   const [tabMenu, setTabMenu] = useState<TabMenu | null>(null);
@@ -195,6 +246,31 @@ function Shell() {
     return m ? (SECTIONS.some((x) => x.id === m[1]) ? (m[1] as SettingsSection) : lastSection()) : null;
   });
   const openSettings = useCallback((section?: SettingsSection) => setSettingsSection(section ?? lastSection()), []);
+  // Ctrl+, (⌘, on macOS) opens the settings, as in most programs (F-1217)
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === ",") {
+        e.preventDefault();
+        openSettings();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [openSettings]);
+  // "100% (print size)" (printScale.ts): the screens' calibrations, and "Calibrate this screen" links
+  useEffect(() => setCalibrations(state?.display?.screens), [state?.display]);
+  // a screen seen for the first time without a calibration keeps the automatic approximate one
+  // (28.19), so 100 % stays the same size through a zoom there too; again after a Reset
+  const printScreen = usePrintScale();
+  useEffect(() => {
+    const first = takeFirstSight();
+    if (!first) return;
+    api
+      .setDisplay({ screens: { [first.key]: first.calibration } })
+      .then(setState)
+      .catch((e) => toast(`This screen's approximate size for 100 % couldn't be kept: ${(e as Error).message}`, "error"));
+  }, [printScreen.key, printScreen.physical, printScreen.kept, state?.display, toast]);
+  useEffect(() => onOpenCalibration(() => openSettings("display")), [openSettings]);
   useEffect(() => {
     const onHash = () => {
       const m = /^#settings(?:\/(\w+))?$/.exec(window.location.hash);
@@ -232,6 +308,9 @@ function Shell() {
   const tabStates = useRef(new Map<string, TabState>());
   const initialStates = useRef(new Map<string, TabState>());
   const [figureStarts, setFigureStarts] = useState<Record<string, number>>({}); // a new start: the figure is made anew
+  // Settings handed to a Figure tab that is open already (Open in Figure, "Replace them"): one
+  // undoable step there, so Undo brings the replaced changes back (21.5p, F-015).
+  const [handed, setHanded] = useState<Record<string, { seq: number; state: TabState }>>({});
 
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -273,37 +352,103 @@ function Shell() {
         .catch((e) => {
           failures += 1;
           if (failures >= 3) {
-            setFatal(
+            window.clearInterval(id); // nothing more to say to it
+            setStopped(
               e instanceof ApiError && e.status === 403
-                ? "This page has no valid session. Open the viewer again from its shortcut or by opening an .lbd file."
-                : `The viewer stopped answering (${(e as Error).message}). Open it again from its shortcut.`,
+                ? "The viewer was started again since this page opened, so this page can't reach it any more."
+                : "The viewer has stopped.",
             );
           }
         });
     beat();
     const id = window.setInterval(beat, 10_000);
-    return () => window.clearInterval(id);
+    // A request that didn't reach the viewer (F-2003: a save said only "Failed to fetch" for the
+    // 20–30 s until the heartbeats noticed): ask at once, twice half a second apart (not a hiccup).
+    let checking = false;
+    onViewerUnreachable(() => {
+      if (checking) return;
+      checking = true;
+      const stoppedNow = () => {
+        window.clearInterval(id);
+        setStopped("The viewer has stopped.");
+      };
+      api
+        .heartbeat()
+        .catch(() => new Promise((r) => window.setTimeout(r, 500)).then(() => api.heartbeat()))
+        .then(
+          () => undefined,
+          (e) => (e instanceof ApiError ? undefined : stoppedNow()), // an answer (403): the heartbeats say it
+        )
+        .finally(() => {
+          checking = false;
+        });
+    });
+    return () => {
+      window.clearInterval(id);
+      onViewerUnreachable(null);
+    };
   }, []);
+
+  // Requests waiting for a free connection to the viewer (F-1800): say why everything waits.
+  useEffect(() => {
+    onRequestsWaiting((text) => toast(text, "warning"));
+    return () => onRequestsWaiting(null);
+  }, [toast]);
 
   // ---- tabs (rule 1: a file is open in one page only, so opening asks the viewer first) --------
 
   const pageInfo = useRef<PageInfo | null>(null);
   const [pageReady] = useState(() => deferred<PageInfo>());
 
+  /** Show data files in Explore tabs (a preview tab, or kept ones when `pinned`). */
+  const showInExplore = useCallback((data: string[], pinned: boolean) => {
+    if (!data.length) return;
+    setPage("explore");
+    setExploreTabs((prev) => {
+      let next = pinned ? prev : prev.filter((t) => t.pinned || data.includes(t.path));
+      for (const path of data) {
+        next = next.some((t) => t.path === path)
+          ? next.map((t) => (t.path === path ? { ...t, pinned: t.pinned || pinned } : t))
+          : [...next, newTab(path, pinned)];
+      }
+      return next;
+    });
+    setExploreActive(data[data.length - 1]);
+  }, []);
+
+  /** A file being measured never opens on the Figure page: every way into Figure meets here
+   *  (openTab before it asks the viewer for the file, addTabs for files given to this page).
+   *  Such files go to Explore instead, with a message saying why. `given`: the viewer gave this
+   *  page the files (an older viewer could), so they are given back. Returns the other files. */
+  const liveToExplore = useCallback(
+    (paths: string[], pinned: boolean, given: boolean): string[] => {
+      const live = paths.filter(isLive);
+      if (!live.length) return paths;
+      const page = pageInfo.current;
+      if (given && page) for (const p of live) api.release(page.id, p).catch(() => undefined); // already given back: fine
+      showInExplore(live, pinned);
+      for (const p of live) toast(liveFigureMessage(p));
+      return paths.filter((p) => !isLive(p));
+    },
+    [showInExplore, toast],
+  );
+
   /** Add tabs locally (the viewer already agreed this page owns them). */
-  const addTabs = useCallback((paths: string[], pinned: boolean) => {
+  const addTabs = useCallback((given: string[], pinned: boolean) => {
+    const paths = liveToExplore(given, pinned, true);
+    if (!paths.length) return;
     setPage("figure");
     setTabs((prev) => {
       let next = prev;
       for (const path of paths) {
         const i = next.findIndex((t) => t.path === path);
         if (i >= 0) next = next.map((t) => (t.path === path ? { ...t, pinned: t.pinned || pinned } : t));
-        else next = [...next, { path, pinned }];
+        else next = [...next, newTab(path, pinned)];
       }
       return next;
     });
-    if (paths.length) setActive(paths[paths.length - 1]);
-  }, []);
+    setActive(paths[paths.length - 1]);
+  }, [liveToExplore]);
 
   /** Remove tabs locally (after releasing them, or because they moved or were deleted). */
   const dropTabs = useCallback((paths: string[]) => {
@@ -349,6 +494,7 @@ function Shell() {
   /** Open a file from this page: single-click (preview) or double-click (kept). */
   const openTab = useCallback(
     async (path: string, pinned: boolean) => {
+      if (!liveToExplore([path], pinned, false).length) return; // being measured: shown in Explore, never asked for as a Figure file
       const existing = tabsRef.current.find((t) => t.path === path);
       if (existing) return addTabs([path], pinned);
       await pageReady.promise;
@@ -363,10 +509,14 @@ function Shell() {
         }
         addTabs([r.path], pinned);
       } catch (e) {
-        toast((e as Error).message, "error");
+        // the viewer refuses a file being measured (409; e.g. it was renamed meanwhile): Explore shows it
+        if (e instanceof ApiError && e.status === 409 && isLive(path)) {
+          toast(e.message);
+          showInExplore([path], pinned);
+        } else toast((e as Error).message, "error");
       }
     },
-    [addTabs, askShowElsewhere, closeTabs, pageReady, toast],
+    [addTabs, askShowElsewhere, closeTabs, liveToExplore, pageReady, showInExplore, toast],
   );
 
   const selectFile = useCallback((path: string) => openTab(path, false), [openTab]);
@@ -393,22 +543,17 @@ function Shell() {
       const data = paths.filter((p) => fileKind(p) === "lbd");
       const other = paths.filter((p) => fileKind(p) !== "lbd");
       for (const p of other) openTab(p, pinned);
-      if (!data.length) return;
-      setPage("explore");
-      setExploreTabs((prev) => {
-        let next = pinned ? prev : prev.filter((t) => t.pinned || data.includes(t.path));
-        for (const path of data) {
-          next = next.some((t) => t.path === path)
-            ? next.map((t) => (t.path === path ? { ...t, pinned: t.pinned || pinned } : t))
-            : [...next, { path, pinned }];
-        }
-        return next;
-      });
-      setExploreActive(data[data.length - 1]);
+      showInExplore(data, pinned);
     },
-    [openTab],
+    [openTab, showInExplore],
   );
 
+  // the wheel over either page's tab strip scrolls it sideways (not passive: it replaces the page's scrolling)
+  useEffect(() => {
+    const strips = [exploreStrip.current, figureStrip.current].filter((s): s is HTMLDivElement => !!s);
+    for (const s of strips) s.addEventListener("wheel", scrollSideways, { passive: false });
+    return () => strips.forEach((s) => s.removeEventListener("wheel", scrollSideways));
+  }, []);
   // the active Explore tab (a new preview tab too) is scrolled into view in the tab strip
   useEffect(() => {
     exploreStrip.current?.querySelector(".tab.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -422,24 +567,76 @@ function Shell() {
     });
   }, []);
 
-  /** Open a file in a chosen workspace (menus, "Open in Explore" / "Open in Figure"). */
+  /** Open a file in a chosen workspace (menus, "Open in Explore" / "Open in Figure"). From an Explore
+   *  panel (`handover`), the dialog asks first what goes with it (20.2 points 5, 9). */
+  const [handing, setHanding] = useState<{ path: string; handover: Handover } | null>(null);
+  const figureFrom = useCallback(
+    (path: string, spec: Record<string, unknown>, from: string) => {
+      if (isLive(path)) return void openTab(path, true); // goes to Explore, saying why
+      // the panel's data as unsaved changes over the file's saved view; the figure's own preset and
+      // style changes go (the dialog asked when there were any)
+      const state: TabState = { preset: null, override: {}, spec: spec as PlotSpec, from };
+      if (tabsRef.current.some((t) => t.path === path)) {
+        setHanded((old) => ({ ...old, [path]: { seq: (old[path]?.seq ?? 0) + 1, state } }));
+      } else {
+        initialStates.current.set(path, state);
+        setFigureStarts((old) => ({ ...old, [path]: (old[path] ?? 0) + 1 }));
+      }
+      setPage("figure");
+      openTab(path, true);
+    },
+    [openTab],
+  );
   const openIn = useCallback(
-    (path: string, where: "explore" | "figure", spec?: PlotSpec, looks?: PlotSpec["options"]) => {
+    (path: string, where: "explore" | "figure", handover?: Handover) => {
       if (where === "explore") openExplore([path], true);
+      else if (isLive(path)) openTab(path, true); // goes to Explore, saying why
+      else if (handover) setHanding({ path, handover });
       else {
-        if (spec || looks) {
-          // the plot shown in Explore: the figure starts from it, keeping its own preset and style;
-          // `looks`: options Explore's curves take along (Show points), added to the figure's own
-          const now = tabStates.current.get(path) ?? initialStates.current.get(path);
-          const base = spec ?? now?.spec ?? {};
-          initialStates.current.set(path, { preset: null, override: {}, ...now, spec: looks ? { ...base, options: { ...(base.options ?? {}), ...looks } } : base });
-          setFigureStarts((old) => ({ ...old, [path]: (old[path] ?? 0) + 1 }));
-        }
         setPage("figure");
         openTab(path, true);
       }
     },
     [openExplore, openTab],
+  );
+  const figureUnsaved = (path: string) => {
+    const now = tabStates.current.get(path) ?? initialStates.current.get(path);
+    return !!now && (Object.keys(now.spec ?? {}).length > 0 || Object.keys(now.override ?? {}).length > 0 || now.preset !== null);
+  };
+  // Reloading or closing the browser tab while a Figure tab has unsaved changes asks first, with
+  // the browser's own question (21.5l): the tabs and their changes aren't restored after a reload.
+  const figureUnsavedRef = useRef(figureUnsaved);
+  figureUnsavedRef.current = figureUnsaved;
+  useEffect(() => {
+    const onLeave = (e: BeforeUnloadEvent) => {
+      if (!tabsRef.current.some((t) => figureUnsavedRef.current(t.path))) return;
+      e.preventDefault();
+      e.returnValue = ""; // older browsers ask only with this set
+    };
+    window.addEventListener("beforeunload", onLeave);
+    return () => window.removeEventListener("beforeunload", onLeave);
+  }, []);
+
+  // Closing tabs by hand (×, Close, Close others, Close all) asks first when a Figure tab among
+  // them has unsaved changes (F-1401), as reloading the browser tab does: they aren't kept.
+  const askCloseTabs = useCallback(
+    (paths: string[]) => {
+      const unsaved = paths.filter((p) => figureUnsavedRef.current(p));
+      if (!unsaved.length) return void closeTabs(paths);
+      const names = unsaved.length === 1 ? baseName(unsaved[0]) : plural(unsaved.length, "tab");
+      setConfirm({
+        title: unsaved.length === 1 ? "Close a tab with unsaved changes?" : "Close tabs with unsaved changes?",
+        text:
+          `${names} ${unsaved.length === 1 ? "has" : "have"} changes not saved in the file; closing drops them. ` +
+          "To keep them, choose Cancel and use Save view first.",
+        action: "Close without saving",
+        danger: true,
+        onConfirm: async () => {
+          await closeTabs(paths);
+        },
+      });
+    },
+    [closeTabs],
   );
 
   // A file renamed: its tab, unsaved settings and lock follow the new name.
@@ -451,7 +648,15 @@ function Shell() {
     setActive((a) => (a === oldPath ? newPath : a));
     setSelected((prev) => new Set([...prev].map((p) => (p === oldPath ? newPath : p))));
     setLocks((prev) => new Map([...prev].map(([p, l]) => [p === oldPath ? newPath : p, l])));
-    // The tab's view is made anew for the new name: it starts from the unsaved state it had.
+    // A Figure tab stays as it is (its key is the tab's id, F-2001): its open windows and Undo
+    // stay. Its records here follow the new name.
+    const moveKey = <T,>(old: Record<string, T>): Record<string, T> => {
+      if (!(oldPath in old)) return old;
+      const { [oldPath]: value, ...rest } = old;
+      return { ...rest, [newPath]: value };
+    };
+    setFigureStarts(moveKey);
+    setHanded(moveKey);
     const state = tabStates.current.get(oldPath) ?? initialStates.current.get(oldPath);
     tabStates.current.delete(oldPath);
     initialStates.current.delete(oldPath);
@@ -568,25 +773,38 @@ function Shell() {
             return null;
           });
           if (!result) return;
+          // files being measured: not granted (never Figure files), they open in Explore
+          const live = result.explore ?? [];
           if ((stateRef.current ?? (await api.state())).open_data_in === "explore") {
             // Explore doesn't keep files: give back what was granted for the data files.
             const data = result.granted.filter((p) => fileKind(p) === "lbd");
             for (const p of data) await api.release(page.id, p).catch(() => undefined);
             addTabs(result.granted.filter((p) => !data.includes(p)), true);
-            openExplore(data, true);
-          } else addTabs(result.granted, true);
+            openExplore([...data, ...live], true);
+          } else {
+            addTabs(result.granted, true);
+            liveToExplore(live, true, false); // saying why they aren't in Figure
+          }
           for (const [p, n] of Object.entries(result.elsewhere)) toast(`${baseName(p)} is already open in Page ${n}.`);
           for (const p of result.busy) toast(`${baseName(p)} is being moved between pages; try again in a moment.`, "error");
-          if (result.granted.length) attention(`${plural(result.granted.length, "file")} opened`);
+          const opened = result.granted.length + live.length;
+          if (opened) {
+            setDrawerOpen(false); // a file kept open: the Files slide-over has done its job (F-1811)
+            attention(`${plural(opened, "file")} opened`);
+          }
           return;
         }
         case "show": {
           const path = data.path as string | null;
-          if (path) addTabs([path], true);
+          if (path) {
+            addTabs([path], true);
+            setDrawerOpen(false);
+          }
           attention(path ? `${baseName(path)}` : "LBD Viewer");
           return;
         }
         case "transfer":
+          setDrawerOpen(false);
           return receiveTransfer(page, data.id as string);
         case "pages_changed":
           // The open pages changed (one came, went, or opened files): the Move menu follows.
@@ -608,18 +826,22 @@ function Shell() {
         }
         case "event":
           if (data.event === "renamed") fileRenamed(data.old as string, data.new as string);
-          else if (data.event === "trashed" && tabsRef.current.some((t) => t.path === data.path)) {
-            closeExplore([data.path as string]);
-            dropTabs([data.path as string]);
-            toast(`${baseName(data.path as string)} was moved to the Recycle Bin / Trash; its tab was closed.`);
-          } else if (data.event === "roots_changed" || data.event === "settings_changed") await refreshState();
+          else if (data.event === "trashed") {
+            // its Figure tab and its Explore tab alike (F-2002: an Explore tab stayed open)
+            const path = data.path as string;
+            const open = tabsRef.current.some((t) => t.path === path) || exploreTabsRef.current.some((t) => t.path === path);
+            closeExplore([path]);
+            dropTabs([path]);
+            if (open) toast(`${baseName(path)} was moved to the Recycle Bin / Trash; its tab was closed.`);
+          } else if (data.event === "labels_changed") labelsChanged((data.paths as string[] | null) ?? null);
+          else if (data.event === "roots_changed" || data.event === "settings_changed") await refreshState();
           else if (data.event === "styles_changed") {
             await refreshState();
             setStyleRevision((n) => n + 1);
           }
       }
     },
-    [addTabs, closeExplore, dropTabs, fileRenamed, lockTabs, openExplore, receiveTransfer, refreshState, toast],
+    [addTabs, closeExplore, dropTabs, fileRenamed, liveToExplore, lockTabs, openExplore, receiveTransfer, refreshState, toast],
   );
 
   // Registered as a page: open what the address asks for, or (after sleep) re-check the tabs.
@@ -737,7 +959,7 @@ function Shell() {
       ];
     };
     const allTabs: MenuEntry[] = [
-      { label: "Close all", onClick: () => closeTabs(all) },
+      { label: "Close all", onClick: () => askCloseTabs(all) },
       ...moveEntries(all, all.length > 1 ? "all tabs" : "the tab"),
     ];
     if (path === null) return { x: tabMenu.x, y: tabMenu.y, items: allTabs };
@@ -747,14 +969,14 @@ function Shell() {
     if (!chosen.length) return null;
     const what = chosen.length > 1 ? plural(chosen.length, "tab") : "";
     const items: MenuEntry[] = [
-      { label: chosen.length > 1 ? `Close ${what}` : "Close", onClick: () => closeTabs(chosen) },
-      { label: "Close others", onClick: () => closeTabs(all.filter((p) => !chosen.includes(p))), disabled: chosen.length === all.length },
+      { label: chosen.length > 1 ? `Close ${what}` : "Close", onClick: () => askCloseTabs(chosen) },
+      { label: "Close others", onClick: () => askCloseTabs(all.filter((p) => !chosen.includes(p))), disabled: chosen.length === all.length },
       ...moveEntries(chosen, what),
     ];
     if (chosen.length === 1) items.push("-", ...fileEntries(path, state?.platform ?? "", toast, () => askRenameTab(path)));
     if (chosen.length < all.length) items.push("-", ...allTabs); // else the first group already does it
     return { x: tabMenu.x, y: tabMenu.y, items };
-  }, [tabMenu, otherPages, tabs, selected, locks, closeTabs, moveTabs, state?.platform, toast, askRenameTab]);
+  }, [tabMenu, otherPages, tabs, selected, locks, askCloseTabs, moveTabs, state?.platform, toast, askRenameTab]);
 
   // In a narrower window the sidebar slides over the content when asked for (and closes again:
   // Esc, a click beside it, a file kept open); the choice made in a wide window is kept for it.
@@ -768,11 +990,14 @@ function Shell() {
   }, [drawerMode, page]);
   useEffect(() => {
     if (!drawerOpen) return;
-    const onKey = (e: globalThis.KeyboardEvent) => e.key === "Escape" && setDrawerOpen(false);
+    // an Esc a menu in the drawer already used doesn't close the drawer too (F-1903)
+    const onKey = (e: globalThis.KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && setDrawerOpen(false);
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [drawerOpen]);
   const sidebarShown = drawerMode ? drawerOpen : foldersShown;
+  useFocusReturn(sidebarRef, drawerMode && drawerOpen);       // the drawer closed: back to its opener
+  useFocusTrap(sidebarRef, drawerMode && drawerOpen);         // open: Tab stays in it (F-1910)
 
   /** Go to a page; Explore or Figure with no file open there shows the Files bar, to choose one
    * (16.15). Hiding it again works until the next switch. */
@@ -791,6 +1016,15 @@ function Shell() {
     }
     setPage(p);
   };
+
+  // A narrow window folds the settings pages and Help into a ⋯ menu (21.5j: no sideways scroll).
+  const narrowBar = useMedia(NARROW_BAR_MEDIA);
+  const [topMenu, setTopMenu] = useState<MenuAt | null>(null);
+  const topMenuItems: MenuEntry[] = [
+    ...SETTINGS_PAGES.map(([p, label]) => ({ label: page === p ? `${label} (shown)` : label, onClick: () => goTo(p) })),
+    "-",
+    { label: "Help", title: "Open the documentation (works offline)", onClick: () => void window.open(docsUrl(), "_blank", "noopener") },
+  ];
 
   const toggleFolders = () => {
     if (drawerMode) {
@@ -860,7 +1094,7 @@ function Shell() {
       y,
       items: [
         ...exploreTabs.map((t) => ({
-          label: `${t.path === exploreActive ? "✓ " : " "}${exploreTitles[t.path] || baseName(t.path)}`,
+          label: `${t.path === exploreActive ? "✓ " : " "}${exploreTabText[t.path] ?? baseName(t.path)}`,
           onClick: () => setExploreActive(t.path),
         })),
         "-" as const,
@@ -878,7 +1112,7 @@ function Shell() {
       { label: "Close others", onClick: () => closeExplore(all.filter((p) => p !== path)), disabled: all.length < 2 },
       { label: "Close all", onClick: () => closeExplore(all) },
       "-",
-      { label: "Open in Figure", onClick: () => openIn(path, "figure") },
+      { label: "Open in Figure", onClick: () => openIn(path, "figure"), disabled: isLive(path), title: isLive(path) ? LIVE_FIGURE_TIP : undefined },
       {
         label: "Open in a new browser tab",
         onClick: () => {
@@ -912,7 +1146,8 @@ function Shell() {
 
   return (
     <MeasurementsContext.Provider value={state?.measurements ?? DEFAULT_MEASUREMENTS}>
-    <div className="app">
+    <div className={stopped ? "app viewer-stopped" : "app"} {...(stopped ? READ_ONLY : {})}>
+      {stopped && <StoppedBanner text={stopped} />}
       <header className="topbar">
         <div className="brand">
           <span className="logo" aria-hidden>
@@ -921,7 +1156,7 @@ function Shell() {
               <path d="M6 22 L12 14 L17 18 L26 8" stroke="white" strokeWidth="3" fill="none" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </span>
-          LBD Viewer
+          <span className="brand-name">LBD Viewer</span>
           {pageMe && (
             <span className="page-badge" title="This browser tab's number among the viewer's open pages (for Move to)">
               Page {pageMe.number}
@@ -941,21 +1176,33 @@ function Shell() {
             </button>
           ))}
         </nav>
-        <nav className="pages secondary" aria-label="Settings pages">
-          {(
-            [
-              ["styles", "Styles"],
-              ["sdk", "Language modules"],
-            ] as [Page, string][]
-          ).map(([p, label]) => (
-            <button key={p} aria-current={page === p ? "page" : undefined} className={page === p ? "active" : ""} onClick={() => goTo(p)}>
-              {label}
+        {narrowBar ? (
+          // a narrow window (21.5j): the settings pages and Help in a menu, so the bar fits
+          <nav className="pages secondary" aria-label="Settings pages">
+            <button
+              className={"top-more" + (page === "styles" || page === "sdk" ? " active" : "")}
+              aria-label="More pages"
+              title="Styles, Language modules, Help"
+              aria-haspopup="menu"
+              aria-expanded={topMenu !== null}
+              onClick={(e) => setTopMenu(topMenu ? null : menuAt(e, topMenuItems))}
+            >
+              ⋯
             </button>
-          ))}
-        </nav>
+          </nav>
+        ) : (
+          <nav className="pages secondary" aria-label="Settings pages">
+            {SETTINGS_PAGES.map(([p, label]) => (
+              <button key={p} aria-current={page === p ? "page" : undefined} className={page === p ? "active" : ""} onClick={() => goTo(p)}>
+                {label}
+              </button>
+            ))}
+          </nav>
+        )}
+        {topMenu && <ContextMenu menu={topMenu} onClose={() => setTopMenu(null)} />}
         {state && (
           <div className="settings">
-            <button className="icon" title="Settings" aria-label="Settings" aria-haspopup="dialog" aria-expanded={settingsSection !== null} onClick={() => openSettings()}>
+            <button className="icon" title={`Settings (${state.platform === "darwin" ? "⌘," : "Ctrl+,"})`} aria-label="Settings" aria-haspopup="dialog" aria-expanded={settingsSection !== null} onClick={() => openSettings()}>
               ⚙
             </button>
             {settingsSection && (
@@ -975,9 +1222,11 @@ function Shell() {
             {firstStartNeeded(state) && <FirstStart state={state} onSettings={setState} />}
           </div>
         )}
-        <a className="help-button" href={docsUrl()} target="_blank" rel="noopener" title="Open the documentation (works offline)">
-          Help
-        </a>
+        {!narrowBar && (
+          <a className="help-button" href={docsUrl()} target="_blank" rel="noopener" title="Open the documentation (works offline)">
+            Help
+          </a>
+        )}
       </header>
 
       {page === "library" && state && (
@@ -1070,6 +1319,7 @@ function Shell() {
               {exploreTabs.map((t) => (
                 <div
                   key={t.path}
+                  data-file={baseName(t.path)}
                   className={"tab" + (t.path === exploreActive ? " active" : "") + (t.pinned ? "" : " preview")}
                   title={`${exploreTitles[t.path] ? `${exploreTitles[t.path]}\n` : ""}${t.path}${t.pinned ? "" : "\nPreview: double-click to keep it open"}\nRight-click: close, open in Figure`}
                   onContextMenu={(e) => {
@@ -1086,7 +1336,7 @@ function Shell() {
                     onDoubleClick={() => openExplore([t.path], true)}
                   >
                     {measuredMark(t.path)}
-                    {exploreTitles[t.path] || baseName(t.path)}
+                    {exploreTabText[t.path]}
                   </button>
                   <button className="tab-close" tabIndex={-1} aria-label={`Close ${baseName(t.path)}`} onClick={() => closeExplore([t.path])}>
                     ×
@@ -1117,7 +1367,7 @@ function Shell() {
               <ExploreTab
                 path={t.path}
                 onTitle={(title) => setExploreTitles((old) => (old[t.path] === title ? old : { ...old, [t.path]: title }))}
-                onOpenInFigure={(spec, looks) => openIn(t.path, "figure", spec, looks)}
+                onOpenInFigure={(handover) => openIn(t.path, "figure", handover)}
                 onError={(m) => toast(m, "error")}
                 onMenu={(e) => {
                   e.preventDefault();
@@ -1132,12 +1382,13 @@ function Shell() {
               or the ⋯ button (always visible, outside the part that scrolls): the menu for all tabs. */}
           <div className="tabbar" onContextMenu={(e) => tabs.length > 0 && openTabMenu(e, null)}>
             {!sidebarShown && <SidebarToggle open={false} onToggle={toggleFolders} what="Files: the Library selection" className="folders-toggle" />}
-            <div className="tabs" role="tablist">
+            <div className="tabs" role="tablist" ref={figureStrip}>
               {tabs.map((t) => {
                 const lock = locks.get(t.path);
                 return (
                   <div
                     key={t.path}
+                    data-file={baseName(t.path)}
                     className={
                       "tab" +
                       (t.path === active ? " active" : "") +
@@ -1145,7 +1396,7 @@ function Shell() {
                       (selected.has(t.path) ? " selected" : "") +
                       (lock ? " locked" : "")
                     }
-                    title={`${t.path}${lock ? `\n${lock.reason}` : ""}\nCtrl+click: select several · Right-click: close, move to another page`}
+                    title={`${figureTitles[t.path] ? `${figureTitles[t.path]}\n` : ""}${t.path}${lock ? `\n${lock.reason}` : ""}\nCtrl+click: select several · Right-click: close, move to another page`}
                     onContextMenu={(e) => openTabMenu(e, t.path)}
                     onKeyDown={(e) => isMenuKey(e) && openTabMenu(e, t.path)}
                   >
@@ -1157,10 +1408,9 @@ function Shell() {
                       onDoubleClick={() => openFile(t.path)}
                     >
                       {lock ? (lock.transfer ? "⇢ " : "🔒 ") : ""}
-                      {measuredMark(t.path)}
-                      {baseName(t.path)}
+                      {figureTabText[t.path]}
                     </button>
-                    <button className="tab-close" aria-label={`Close ${baseName(t.path)}`} onClick={() => closeTabs([t.path])}>
+                    <button className="tab-close" aria-label={`Close ${baseName(t.path)}`} onClick={() => askCloseTabs([t.path])}>
                       ×
                     </button>
                   </div>
@@ -1184,13 +1434,13 @@ function Shell() {
           {tabs.length === 0 && <EmptyMain hasRoots={!!state?.roots.length} where="figure" onShowFiles={sidebarShown ? undefined : toggleFolders} />}
           {state &&
             tabs.map((t) => (
-              <div key={t.path} className="tab-body" hidden={t.path !== active}>
+              <div key={t.id} className="tab-body" hidden={t.path !== active}>
                 {fileKind(t.path) === "image" ? (
                   <ImageView path={t.path} onError={(m) => toast(m, "error")} />
                 ) : fileKind(t.path) === "style" ? (
                   <StyleFileView
                     path={t.path}
-                    previewPath={tabs.find((x) => fileKind(x.path) === "lbd")?.path ?? null}
+                    previewPath={tabs.find((x) => fileKind(x.path) === "lbd" && !isLive(x.path))?.path ?? null}
                     onImported={async () => {
                       await refreshState();
                       setStyleRevision((n) => n + 1);
@@ -1208,6 +1458,7 @@ function Shell() {
                     styleRevision={styleRevision}
                     onError={(m) => toast(m, "error")}
                     initialState={initialStates.current.get(t.path)}
+                    handed={handed[t.path]}
                     onStateChange={(s) => tabStates.current.set(t.path, s)}
                     onMenu={(e) => openTabMenu(e, t.path)}
                     locked={locks.get(t.path)?.reason ?? null}
@@ -1223,14 +1474,16 @@ function Shell() {
         <div className="page single">
           <StylesPage
             previewPath={
-              tabs.find((t) => t.path === active && fileKind(t.path) === "lbd")?.path ??
-              tabs.find((t) => fileKind(t.path) === "lbd")?.path ??
+              tabs.find((t) => t.path === active && fileKind(t.path) === "lbd" && !isLive(t.path))?.path ??
+              tabs.find((t) => fileKind(t.path) === "lbd" && !isLive(t.path))?.path ??
               null
             }
             onChanged={async () => {
               await refreshState();
               setStyleRevision((n) => n + 1);
             }}
+            styleRevision={styleRevision}
+            leaveGuard={leaveGuard}
           />
         </div>
       )}
@@ -1238,6 +1491,18 @@ function Shell() {
         <div className="page single">
           <SdkPage />
         </div>
+      )}
+      {handing && (
+        <OpenInFigureDialog
+          handover={handing.handover}
+          unsaved={figureUnsaved(handing.path)}
+          onCancel={() => setHanding(null)}
+          onOpen={(spec) => {
+            const { path, handover } = handing;
+            setHanding(null);
+            figureFrom(path, spec, handover.panel ? `Explore, ${handover.panel}` : "Explore");
+          }}
+        />
       )}
     </div>
     </MeasurementsContext.Provider>
@@ -1273,9 +1538,78 @@ function EmptyMain({ hasRoots, where, onShowFiles }: { hasRoots: boolean; where:
 
 /** "● " before the name of a file being measured (name.lbd.writing). */
 function measuredMark(path: string) {
-  return /\.lbd\.writing$/i.test(path) ? (
-    <span className="tab-measuring" title="Being measured" aria-label="being measured">
+  return isLive(path) ? <MeasuredMark path={path} /> : null;
+}
+
+/** The dot follows the state the file's status line shows (F-1222: it stayed green after
+ *  "Stopped before finishing"): green while measured, amber with no sign lately, red once stopped. */
+function MeasuredMark({ path }: { path: string }) {
+  const state = useLiveState(path);
+  const [cls, words] =
+    state === "stopped" ? ["stopped", "stopped before finishing"] : state === "silent" ? ["silent", "no sign lately"] : ["", "being measured"];
+  return (
+    <span className={"tab-measuring" + (cls ? ` ${cls}` : "")} title={words[0].toUpperCase() + words.slice(1)} aria-label={words}>
       ●{" "}
     </span>
-  ) : null;
+  );
+}
+
+
+// ---- the viewer stopped under this page (F-409) ------------------------------------------------
+
+const STOPPED_CSS = `
+.viewer-stopped button, .viewer-stopped select, .viewer-stopped input[type="checkbox"],
+.viewer-stopped input[type="radio"], .viewer-stopped input[type="range"], .viewer-stopped [role="tab"],
+.viewer-stopped [role="button"], .viewer-stopped a { pointer-events: none; }
+.viewer-stopped .stopped-banner, .viewer-stopped .stopped-banner * { pointer-events: auto; }
+.stopped-banner { flex: none; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap;
+  padding: 8px 12px; background: var(--danger-soft); color: var(--text); border-bottom: 1px solid var(--danger);
+  font-size: 13px; line-height: 1.45; }
+.stopped-banner strong { color: var(--danger); }
+`;
+
+/** Keys that change nothing: copying, selecting, moving around. Everything else is stopped. */
+function readOnlyKey(e: KeyboardEvent): boolean {
+  const k = e.key.toLowerCase();
+  if ((e.ctrlKey || e.metaKey) && (k === "c" || k === "a" || k === "f")) return true;
+  return ["arrowleft", "arrowright", "arrowup", "arrowdown", "home", "end", "pageup", "pagedown", "shift", "control",
+    "meta", "alt", "tab"].includes(k);
+}
+
+function inBanner(e: SyntheticEvent): boolean {
+  return (e.target as HTMLElement | null)?.closest?.(".stopped-banner") != null;
+}
+
+/** Handlers on the page while the viewer is stopped: it can be read and copied from, not changed. */
+const READ_ONLY = {
+  onClickCapture: (e: MouseEvent) => {
+    if (!inBanner(e)) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  },
+  onKeyDownCapture: (e: KeyboardEvent) => {
+    if (!readOnlyKey(e)) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  },
+  onBeforeInputCapture: (e: FormEvent) => e.preventDefault(),
+  onPasteCapture: (e: ClipboardEvent) => e.preventDefault(),
+  onCutCapture: (e: ClipboardEvent) => e.preventDefault(),
+  onDropCapture: (e: DragEvent) => e.preventDefault(),
+  onContextMenuCapture: (e: MouseEvent) => e.stopPropagation(), // the browser's own menu (Copy), not the page's
+};
+
+function StoppedBanner({ text }: { text: string }) {
+  return (
+    <div className="stopped-banner" role="alert">
+      <style>{STOPPED_CSS}</style>
+      <strong>{text}</strong>
+      <span>
+        Start it again (open a file, or run <code>lbd-view</code>): it opens in a new browser tab. This page stays as it
+        was, read-only, so you can still read and copy from it; nothing on disk was at risk.
+      </span>
+    </div>
+  );
 }

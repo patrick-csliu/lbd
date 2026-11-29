@@ -31,20 +31,24 @@ from .io import (
     _attr_str,
     _check_style_name,
     _check_text,
+    _mask_fits,
     _matplotlib_version,
     _open,
-    _plot_json,
+    _view_json,
+    _rewrite_meta,
+    _write_plot,
     _read_structure,
     _reading,
     _same_target,
-    _style_json,
+    _base_style_json,
+    _own_style_json,
     _validate_loaded,
     _has_labels,
     _raise_version_for_labels,
     _warn,
     _write_meta,
 )
-from . import _labels
+from . import _crash, _durable, _labels
 
 MODES = ("r", "r+")
 
@@ -87,6 +91,13 @@ class OnDisk:
 
     Index with integers, slices, `...`, a list or array of indices, or a boolean array per
     dimension, as numpy. `np.asarray(x)` reads it all.
+
+    Attributes
+    ----------
+    shape, dtype, ndim, size :
+        As numpy's, known without reading.
+    nbytes :
+        The bytes it takes in memory once read whole: what `np.asarray(x)` needs.
     """
 
     def __init__(self, source: _Source, where: str, shape: Tuple[int, ...], dtype: np.dtype, is_bool: bool):
@@ -281,11 +292,11 @@ def open(path: PathLike, mode: str = "r", *, hold: bool = True) -> Dataset:   # 
                 v = described[name]
                 v.data = OnDisk(source, f"values/{name}", v.shape, ds.dtype, v.dtype == "bool")
                 if masks is not None and name in masks:
-                    if tuple(masks[name].shape[:len(v.shape)]) >= tuple(v.shape):
+                    if _mask_fits(masks[name], v, writing):
                         v.measured = OnDisk(source, f"measured/{name}", v.shape, np.uint8, True)
                     else:
-                        _warn(f"{path.name}: the measured mask of '{name}' has shape {masks[name].shape}, "
-                              f"not {tuple(v.shape)}; it is ignored")
+                        _warn(f"{path.name}: the measured mask of '{name}' has shape "
+                              f"{getattr(masks[name], 'shape', None)}, not {tuple(v.shape)}; it is ignored")
                 d.values[name] = v
             return d
 
@@ -304,34 +315,30 @@ def save_in_place(d: Dataset) -> Path:
     source = d._source
     _check_text(d.title, "title")
     _check_text(d.description, "description")
-    plot_json = None if d.plot is None else _plot_json(d.plot, "plot")
-    style_json = None if d.style is None else _style_json(d.style, "style")
+    plot_json = _view_json(d)
+    style_json = _own_style_json(d)
     style_name = None if d.style_name is None else _check_style_name(d.style_name)
+    base_json = _base_style_json(d)
     with h5py.File(f"lbd-meta-check-{id(d)}", "w", driver="core", backing_store=False) as scratch:
-        _write_meta(scratch.create_group("meta"), d.meta, "meta")      # refused before anything changes
+        _write_meta(scratch, d.meta, "meta")      # refused before anything changes
+    viewed = any(x is not None for x in (plot_json, style_json, style_name, base_json))
+    mpl = (_matplotlib_version() or d.matplotlib) if viewed else None
 
     def rewrite(f: h5py.File) -> None:
+        _crash.point("edit.opened")
         f.attrs["title"] = d.title
         f.attrs["description"] = d.description
-        if "meta" in f:
-            del f["meta"]
-        _write_meta(f.create_group("meta"), d.meta, "meta")
-        if "plot" in f:
-            del f["plot"]
-        if plot_json is not None or style_json is not None or style_name is not None:
-            g = f.create_group("plot")
-            for key, val in (("spec", plot_json), ("style", style_json), ("style_name", style_name)):
-                if val is not None:
-                    g.attrs[key] = val
-            mpl = _matplotlib_version() or d.matplotlib
-            if mpl:
-                g.attrs["matplotlib"] = mpl
+        _rewrite_meta(f, d.meta)                    # datasets another program put in /meta stay
+        _write_plot(f, plot_json, style_json, style_name, base_json, mpl, d._plot_extras)
         if _has_labels(d.labels):
             _raise_version_for_labels(f, source.path)
             d.lbd_version = _attr_str(f, "lbd_version", "", source.path)
         _labels.write(f, d.labels)
+        _crash.point("edit.changed", f)
+        f.flush()                                   # held open: HDF5's part to the file, then to the disk
 
     source.run(rewrite)
+    _durable.force(source.path)
     return source.path
 
 

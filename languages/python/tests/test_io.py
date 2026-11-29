@@ -11,6 +11,23 @@ import pytest
 import lbd
 
 
+def test_values_and_axes_are_read_back_by_name(tmp_path):
+    """The format has no order of values or axes: a file lists them by name, whatever order they were
+    added in, and the default plot is the first value by name."""
+    from lbd.plot import render
+
+    d = lbd.Dataset(title="t")
+    d.add_axis("zeta_axis", [0.0, 1.0])
+    d.add_axis("alpha_axis", [0.0, 1.0, 2.0])
+    d.add_value("zeta", np.ones((2, 3)), axes=["zeta_axis", "alpha_axis"])
+    d.add_value("alpha", np.zeros((2, 3)), axes=["zeta_axis", "alpha_axis"])
+    r = lbd.load(d.save(tmp_path / "order.lbd"))
+    assert list(r.values) == ["alpha", "zeta"]
+    assert list(r.axes) == ["alpha_axis", "zeta_axis"]
+    assert render.resolve_spec(r, {})["values"] == ["alpha"]
+    assert list(r.values["alpha"].axes) == ["zeta_axis", "alpha_axis"]     # a value's own axes keep their order
+
+
 def make_sweep():
     f = np.linspace(4e9, 8e9, 41)
     p = np.arange(-40, 1, 4.0)
@@ -30,7 +47,7 @@ def test_roundtrip_values_and_axes(tmp_path):
     assert r.title == "Resonator power sweep"
     assert r.description == "test"
     assert r.writer == f"python lbd {lbd.__version__}"
-    assert r.lbd_version == "1.2" and lbd.FORMAT_VERSION == "2.1"   # no axis group: written as 1.2
+    assert r.lbd_version == "1.2" and lbd.FORMAT_VERSION == "3.0"   # no axis group: written as 1.2
     assert r.created
     np.testing.assert_array_equal(r["power"].data, d["power"].data)
     assert r["freq"].unit == "Hz" and r["freq"].label == "Frequency"
@@ -52,7 +69,7 @@ def test_save_waits_for_a_file_another_program_has_open(tmp_path, monkeypatch):
     assert not list(tmp_path.glob("*.tmp-*"))  # no leftover temporary file
 
     monkeypatch.setattr(lbd.io, "REPLACE_WAIT", 0.3)
-    with open(p, "rb"), pytest.raises(PermissionError, match="another program kept it open"):
+    with open(p, "rb"), pytest.raises(PermissionError, match="couldn.t write sweep.lbd: it is open in .*close it there and save again"):
         make_sweep().save(p)
     assert not list(tmp_path.glob("*.tmp-*"))
 
@@ -131,7 +148,7 @@ def test_meta_roundtrip(tmp_path):
 def test_plot_and_style(tmp_path):
     d = make_sweep()
     d.plot = {"kind": "heatmap", "values": ["S21"], "complex": "db"}
-    d.style = {"figure": {"width_mm": 120}}
+    d.style = {"lbd_style": 4, "rcparams": {"font.size": 12}}
     d.style_name = "thesis"
     r = lbd.load(d.save(tmp_path / "p.lbd"))
     assert r.plot == d.plot
@@ -200,17 +217,17 @@ def test_version_checks(tmp_path):
     with h5py.File(p, "a") as f:
         f.attrs["lbd_version"] = "2.0"
     lbd.load(p)                                   # 2.0 is known: no warning
-    for known in ("1.3", "2.1"):                  # with labels (spec §1.9): known too
+    for known in ("1.3", "1.4", "2.1", "2.2", "3.0"):   # labels (§1.9), categories, data points (§1.3): known
         with h5py.File(p, "a") as f:
             f.attrs["lbd_version"] = known
         lbd.load(p)
     with h5py.File(p, "a") as f:
-        f.attrs["lbd_version"] = "2.2"
-    with pytest.warns(UserWarning, match="newer than 2.1"):
+        f.attrs["lbd_version"] = "2.3"
+    with pytest.warns(UserWarning, match="newer than 2.2"):
         lbd.load(p)
     with h5py.File(p, "a") as f:
-        f.attrs["lbd_version"] = "3.0"
-    with pytest.raises(lbd.LBDVersionError, match="up to 2.x"):
+        f.attrs["lbd_version"] = "4.0"
+    with pytest.raises(lbd.LBDVersionError, match="up to 3.x"):
         lbd.load(p)
 
 
@@ -247,7 +264,7 @@ def test_fixed_length_strings_accepted(tmp_path):
 
 def test_version_function():
     v = lbd.version()
-    assert v["lbd_version"] == "2.1"
+    assert v["lbd_version"] == "3.0"
     assert v["package"] == lbd.__version__
 
 

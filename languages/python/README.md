@@ -21,6 +21,6 @@ d = lbd.load("sweep.lbd")
 d["S21"].data.shape     # (11, 401)
 ```
 
-Requires Python 3.9 or newer, `numpy` and `h5py`. To look at the files, install LBD Viewer.
+Requires Python 3.9 or newer, `numpy` and `h5py`; `lbd.plot` (the `[plot]` extra) needs Python 3.11 and matplotlib 3.11 or newer. To look at the files, install LBD Viewer.
 
 Guides: `docs/python/` in the LBD repository; the API reference is generated from the docstrings (both under **Help** in LBD Viewer). Format: `spec/LBD-v1.md`.

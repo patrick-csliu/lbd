@@ -1,0 +1,128 @@
+{
+  "lbd_style": 4,
+  "description": "",
+  "rcparams": {
+    "figure.figsize": [
+      3.3464566929133857,
+      2.5196850393700787
+    ],
+    "figure.facecolor": "white",
+    "savefig.dpi": 600,
+    "font.family": [
+      "Arial"
+    ],
+    "font.size": 10.0,
+    "mathtext.fontset": "dejavusans",
+    "axes.facecolor": "white",
+    "axes.edgecolor": "black",
+    "axes.linewidth": 0.6,
+    "axes.spines.top": true,
+    "axes.spines.right": true,
+    "axes.spines.bottom": true,
+    "axes.spines.left": true,
+    "axes.titlesize": "medium",
+    "axes.titleweight": "normal",
+    "axes.titlepad": 4.0,
+    "axes.labelsize": "medium",
+    "axes.labelpad": 3.0,
+    "axes.prop_cycle": "cycler('color', ['#000000', '#0072B2', '#E69F00', '#D55E00', '#56B4E9', '#009E73', '#CC79A7'])",
+    "axes.grid": false,
+    "axes.grid.which": "major",
+    "axes.formatter.useoffset": false,
+    "axes.formatter.use_mathtext": true,
+    "axes.unicode_minus": true,
+    "grid.linewidth": 0.5,
+    "grid.color": "#b0b0b0",
+    "grid.alpha": 0.5,
+    "grid.linestyle": "-",
+    "legend.frameon": false,
+    "legend.loc": "best",
+    "legend.fontsize": "medium",
+    "lines.linewidth": 1.0,
+    "lines.linestyle": "-",
+    "lines.marker": "None",
+    "lines.markersize": 3.5,
+    "scatter.marker": "o",
+    "scatter.edgecolors": "none",
+    "image.cmap": "viridis",
+    "xtick.direction": "in",
+    "xtick.major.size": 3.5,
+    "xtick.major.width": 0.6,
+    "xtick.labelsize": "medium",
+    "xtick.minor.visible": true,
+    "xtick.minor.size": 2.0,
+    "xtick.minor.width": 0.5,
+    "xtick.color": "black",
+    "ytick.direction": "in",
+    "ytick.major.size": 3.5,
+    "ytick.major.width": 0.6,
+    "ytick.labelsize": "medium",
+    "ytick.minor.visible": true,
+    "ytick.minor.size": 2.0,
+    "ytick.minor.width": 0.5,
+    "ytick.color": "black",
+    "xtick.top": true,
+    "ytick.right": true
+  },
+  "kwargs": {
+    "scatter": {
+      "s": 6.25,
+      "alpha": 0.6,
+      "linewidths": 0
+    },
+    "colorbar": {
+      "fraction": 0.05,
+      "pad": 0.03
+    },
+    "legend": {},
+    "right_lines": {
+      "linestyle": "--"
+    },
+    "bars": {
+      "edgecolor": "black",
+      "linewidth": 0
+    },
+    "bars3d": {
+      "edgecolors": "#00000040",
+      "linewidths": 0.3,
+      "alpha": 1.0
+    },
+    "matrix_cells": {
+      "edgecolors": "white",
+      "linewidth": 0.5
+    },
+    "matrix_numbers": {},
+    "view_init": {
+      "elev": 35,
+      "azim": -50
+    }
+  },
+  "lbd": {
+    "legend": {
+      "show": "automatic",
+      "max_entries": 6
+    },
+    "labels": {
+      "unit_format": "paren",
+      "auto_prefix": true
+    },
+    "right_axis": {
+      "match_color": true
+    },
+    "colorbar": {
+      "visible": true
+    },
+    "bars": {
+      "width": 0.8,
+      "gap": 0.1
+    },
+    "bars3d": {
+      "width": 0.8,
+      "phase_cmap": "twilight"
+    },
+    "matrix": {
+      "cmap_signed": "RdBu_r"
+    }
+  },
+  "quantities": {}
+}

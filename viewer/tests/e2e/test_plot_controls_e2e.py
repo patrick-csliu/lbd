@@ -14,7 +14,7 @@ import re
 import lbd
 import numpy as np
 import pytest
-from pageui import open_file, plot_type
+from pageui import open_file, plot_type, section
 from playwright.sync_api import Page, expect
 
 
@@ -83,10 +83,11 @@ def test_changing_the_plot_type_never_blames_the_saved_view(files, new_page):
 def test_a_value_on_another_axis_replaces_the_plot_and_numbers_are_listed(files, new_page):
     page = new_page()
     open_file(page, "t1_noise.lbd")
-    switch = body(page).get_by_role("button", name=re.compile(r"^S_V \(Frequency\)"))
+    # in the same list as the others (20.2 point 8: Explore's rule): clicking it replaces the plot
+    switch = body(page).get_by_role("checkbox", name=re.compile(r"^S_V"))
     wait_for_render(page, switch.click, lambda sent: sent["spec"].get("values") == ["S_V"])
     expect(body(page).get_by_role("checkbox", name=re.compile(r"^S_V"))).to_be_checked()
-    expect(body(page).locator(".controls")).to_contain_text("Frequency (Hz)")
+    expect(body(page).get_by_label("Horizontal axis").locator("option:checked")).to_contain_text("Frequency")
     expect(notes(page)).to_have_count(0)
     expect(page.locator(".toast")).to_have_count(0)
 
@@ -147,5 +148,5 @@ def test_typing_a_value_goes_to_the_nearest_point(files, new_page):
 def test_dpi_next_to_width_and_height_goes_into_the_style(files, new_page):
     page = new_page()
     open_file(page, "power_sweep.lbd")
-    dpi = body(page).get_by_label("DPI (PNG/JPG)")
-    wait_for_render(page, lambda: dpi.fill("300"), lambda sent: sent["style"] == {"figure": {"dpi": 300}})
+    dpi = section(body(page), "Style").get_by_label("DPI (PNG/JPG)")
+    wait_for_render(page, lambda: (dpi.fill("300"), dpi.press("Enter")), lambda sent: sent["style"] == {"rcparams": {"savefig.dpi": 300}})

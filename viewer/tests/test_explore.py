@@ -27,7 +27,7 @@ def render(client, sid, **view):
 
 
 def to_px(meta, x, y):
-    """Data (plot units, linear axes) to picture pixels, as the browser does."""
+    """Data (the file's numbers, linear axes) to picture pixels, as the browser does."""
     left, top, w, h = meta["plot"]
     (x0, x1), (y0, y1) = meta["xlim"], meta["ylim"]
     return left + (x - x0) / (x1 - x0) * w, top + h - (y - y0) / (y1 - y0) * h
@@ -79,9 +79,9 @@ def test_picking_returns_the_stored_value_not_the_picture(client, data_dir):
     meta, _ = render(client, o["session"])
     d = lbd.load(data_dir / "curve.lbd")
     t, a = d.axes["t"].data, d.values["a"].data
-    # the 'a' curve at point 17, in plot units (t is shown in µs, so through the session's factor)
+    # the 'a' curve at point 17: the file's numbers (t is shown in µs, its tick labels say so)
     sess = client.app.state.lbd.explore.get(o["session"])
-    px, py = sess._to_px(np.array([t[17] * sess.model.xf]), np.array([a[17] * sess.model.yf]))
+    px, py = sess._to_px(np.array([t[17]]), np.array([a[17]]))
     p = client.post(f"/api/explore/{o['session']}/pick", json={"x": float(px[0]), "y": float(py[0])}).json()["pick"]
     assert p["kind"] == "point" and p["value_name"] == "a" and p["index"] == {"t": 17}
     assert p["x"]["value"] == t[17] and p["x"]["unit"] == "s"
@@ -191,7 +191,7 @@ def test_a_value_as_x_gives_each_trace_its_own_x(client, data_dir):
     assert meta["note"] == "every point shown"
     sess = client.app.state.lbd.explore.get(o["session"])
     # point 8 of the second trace: at its own frequency, 7 GHz + 3 * 3 MHz
-    px, py = sess._to_px(np.array([f[1, 8] * sess.model.xf]), np.array([19.0 * sess.model.yf]))
+    px, py = sess._to_px(np.array([f[1, 8]]), np.array([19.0]))
     p = client.post(f"/api/explore/{o['session']}/pick", json={"x": float(px[0]), "y": float(py[0])}).json()["pick"]
     assert p["trace"] == 1 and p["index"] == {"point": 8, "power": 1} and p["y"] == 19
     assert p["x"]["axis"] == "freq" and p["x"]["value"] == pytest.approx(f[1, 8]) and p["x"]["unit"] == "Hz"
@@ -249,6 +249,22 @@ def test_colour_map_scales_and_limits(client, big_map):
                        ({"cscale": "log", "clim": [-1, 2]}, "above 0"), ({"xscale": "ln"}, "'linear' or 'log'")):
         r = client.post(f"/api/explore/{o['session']}/render", json={"settings": bad})
         assert r.status_code == 400 and match in r.json()["detail"], (bad, r.json())
+
+
+def test_log_x_over_less_than_a_decade_has_plain_ticks(client, data_dir):
+    """Plan 28 item 16, in Explore: Log x over 6.99–7.01 GHz gives plain numbers, no "× 10⁰"."""
+    d = lbd.Dataset(title="narrow")
+    d.add_axis("p", np.linspace(-30, 0, 5), unit="dBm")
+    d.add_axis("freq", np.linspace(6.99e9, 7.01e9, 41), unit="Hz", label="Frequency")
+    d.add_value("S", np.random.default_rng(1).random((5, 41)), axes=["p", "freq"])
+    d.save(data_dir / "narrow.lbd")
+    o = open_view(client, data_dir / "narrow.lbd", spec={"kind": "heatmap", "values": ["S"], "x": "freq", "y": "p"})
+    render(client, o["session"], settings={"xscale": "log"})
+    sess = client.app.state.lbd.explore.get(o["session"])
+    lo, hi = sorted(sess.ax.get_xlim())
+    labels = [t.label1.get_text() for t in sess.ax.xaxis.get_major_ticks() if lo <= t.get_loc() <= hi]
+    minor = [t.label1.get_text() for t in sess.ax.xaxis.get_minor_ticks() if t.label1.get_text()]
+    assert len(labels) >= 2 and not any("^" in s or "times" in s for s in labels) and minor == []
 
 
 def test_many_curves_are_one_picture_with_one_axis(client, data_dir):
@@ -429,3 +445,37 @@ def test_a_picture_never_sees_a_half_changed_plot(data_dir, monkeypatch):
     picture.join(10)
     assert not errors and len(pictures) == 2 and s.kind == "scatter"
     s.close()
+
+
+def test_explore_never_uses_a_preset_or_the_files_style(client, cfg, data_dir):
+    """Plan 20.2: Explore draws with LBD's built-in look. A default preset and a file's own style
+    (here both turn the grid on) change nothing in Explore."""
+    cfg.save_preset("loud", {"rcparams": {"axes.grid": True, "font.size": 20}})
+    cfg.set_default_style("loud")
+    p = data_dir / "sub" / "sweep.lbd"
+    lbd.set_plot(p, style={"rcparams": {"axes.grid": True}}, style_name="loud")
+    o = open_view(client, p, {"kind": "curve"})
+    assert o["looks"]["axes.grid"] is False                 # the built-in style's grid (off)
+    state = client.get("/api/state").json()
+    assert state["explore_first_view"] == ["values", "kind", "complex", "x", "y", "series", "index", "all",
+                                           "color", "axes.xscale", "axes.yscale"]
+
+
+def test_explore_takes_only_the_data_choices_of_the_saved_view(client, data_dir):
+    """F-615 (a user's file): Explore drew the saved view's calls and axis labels. It takes only the
+    data choices and the scales (FIRST_VIEW_KEYS, by the view's paths): never the title, labels,
+    calls or looks."""
+    d = lbd.Dataset("Gain of each design")
+    x = np.linspace(-3e8, 3e8, 201)
+    d.add_axis("detuning", x, unit="Hz", label="Detuning")
+    d.add_value("gain_1", 16 - (x / 1e8) ** 2, axes="detuning", unit="dB", label="max 3dB")
+    d.add_value("gain_2", 16 - (x / 1e8) ** 2, axes="detuning", unit="dB", label="flat")
+    d.plot = {"kind": "curve", "values": ["gain_1", "gain_2"], "axes": {"title": "Gain of each design", "ylabel": "Gain"},
+              "calls": [{"method": "axhline", "args": [13.2], "kwargs": {"label": "G(0) - 3 dB", "ls": "--"}}]}
+    d.style = {"quantities": {"detuning": {"prefix": "M"}}}
+    p = data_dir / "designs.lbd"
+    d.save(p)
+    o = open_view(client, p, {})
+    assert o["spec"]["values"] == ["gain_1", "gain_2"]                 # the data choices are taken
+    for key in ("calls", "axes"):
+        assert key not in o["spec"], key

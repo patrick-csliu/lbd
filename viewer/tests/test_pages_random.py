@@ -8,7 +8,8 @@ steps, so it can be replayed with `replay(seed)`.
 
 A page can go to sleep (no polls: a laptop asleep, a frozen background tab) and wake up again.
 Its connection can drop (a closed tab without goodbye, a network hiccup), and an answer to a poll
-can get lost on the way. If the viewer dropped the page meanwhile, it registers anew and
+can get lost on the way. The awake pages of a browser can also share one poll (F-1800: pages.ts's
+leader page polls for all of them). If the viewer dropped the page meanwhile, it registers anew and
 re-acquires each tab; a file another page took meanwhile stays visible but locked ("now open in
 Page N"), never usable twice.
 
@@ -85,7 +86,7 @@ class Sim:
 
     def act(self):
         actions = [self.open_from_panel, self.close_tab, self.double_click, self.move, self.process,
-                   self.process, self.process, self.tick, self.sleep, self.wake, self.bye, self.rename,
+                   self.process, self.process, self.process_together, self.tick, self.sleep, self.wake, self.bye, self.rename,
                    self.trash, self.new_page_action, self.drop_connection]
         action = self.rng.choice(actions)
         self.log.append(action.__name__)
@@ -196,6 +197,22 @@ class Sim:
             if self.rng.random() < 0.1:
                 return                                          # the answer got lost: sent again next time
             self.handle(s, command, eager=False)
+
+    def process_together(self):
+        """The browser's one long poll for all its awake pages (F-1800): each page's first command
+        at once; the leader confirms each one as it hands it over (the next poll's `after`)."""
+        pages = [s for s in self.live() if s.alive]
+        for _ in range(20):
+            if not pages:
+                return
+            polls, gone = self.pages.start_polls({s.id: s.last for s in pages})
+            commands, more = self.pages.wait_for_commands(polls, timeout=0)
+            pages = [s for s in pages if s.id not in gone + more]   # gone: they register again (wake)
+            if not commands or self.rng.random() < 0.1:
+                return                                          # nothing, or the answer got lost
+            for s in pages:
+                if s.id in commands:
+                    self.handle(s, commands[s.id], eager=False)
 
     def handle(self, s, command, eager):
         """What pages.ts does with one command. `eager`: no random slowness."""
@@ -391,5 +408,5 @@ def test_the_sequences_cover_the_interesting_cases():
         for name in run(seed).log:
             counts[name] = counts.get(name, 0) + 1
     for name in ("move", "double_click", "sleep", "wake", "bye", "rename", "trash", "process", "tick",
-                 "drop_connection"):
+                 "drop_connection", "process_together"):
         assert counts.get(name, 0) > 1000, (name, counts)

@@ -37,6 +37,19 @@ end
         @test r["mag"].label == "|S21|"
     end
 
+    @testset "values and axes are read back by name" begin
+        # The format has no order of values or axes: a file lists them by name.
+        d = LBD.Dataset()
+        add_axis!(d, "zeta_axis", [0.0, 1.0])
+        add_axis!(d, "alpha_axis", [0.0, 1.0, 2.0])
+        add_value!(d, "zeta", ones(2, 3), ["zeta_axis", "alpha_axis"])
+        add_value!(d, "alpha", zeros(2, 3), ["zeta_axis", "alpha_axis"])
+        r = LBD.load(LBD.save(joinpath(dir, "order.lbd"), d))
+        @test collect(keys(r.values)) == ["alpha", "zeta"]
+        @test collect(keys(r.axes)) == ["alpha_axis", "zeta_axis"]
+        @test r["alpha"].axes == ["zeta_axis", "alpha_axis"]     # a value's own axes keep their order
+    end
+
     @testset "layout and dimension order on disk" begin
         p = joinpath(dir, "sweep.lbd")
         h5open(p) do f
@@ -113,16 +126,120 @@ end
     @testset "plot and style" begin
         d = make_sweep()
         d.plot = Dict{String,Any}("kind" => "heatmap", "values" => ["S21"], "complex" => "db")
-        d.style = Dict{String,Any}("figure" => Dict{String,Any}("width_mm" => 120))
+        d.style = Dict{String,Any}("rcparams" => Dict{String,Any}("font.size" => 9))
         d.style_name = "thesis"
         d.matplotlib = "3.10.1"
-        r = LBD.load(LBD.save(joinpath(dir, "p.lbd"), d))
+        # set by a program: this LBD's view and style versions first (spec §1.5)
+        @test first(keys(d.plot)) == "lbd_view" && d.plot["lbd_view"] == 2
+        @test first(keys(d.style)) == "lbd_style" && d.style["lbd_style"] == 4
+        p = LBD.save(joinpath(dir, "p.lbd"), d)
+        h5open(p) do f
+            @test startswith(attr_string(f["plot"], "spec"), """{"lbd_view":2,""")
+            @test startswith(attr_string(f["plot"], "style"), """{"lbd_style":4,""")
+        end
+        r = LBD.load(p)
         @test r.plot["kind"] == "heatmap"
         @test r.plot["values"] == ["S21"]
-        @test r.style["figure"]["width_mm"] == 120
+        @test r.style["rcparams"]["font.size"] == 9
         @test r.style_name == "thesis"
         @test r.matplotlib == "3.10.1"            # kept as is through a Julia save
         @test LBD.load(LBD.save(joinpath(dir, "p2.lbd"), r)).matplotlib == "3.10.1"
+        # a version given is kept; a view of an older version is not written
+        d.style = Dict{String,Any}("lbd_style" => 5)
+        @test d.style["lbd_style"] == 5
+        @test_throws LBDError (d.plot = Dict{String,Any}("lbd_view" => 1, "kind" => "curve"))
+        @test_throws LBDError (d.plot = Dict{String,Any}("lbd_view" => "2"))
+    end
+
+    @testset "a view and style of an older LBD: kept, not read (spec §1.5)" begin
+        spec = """{"kind": "curve", "values": ["S21"], "curves": [{"color": "red"}]}"""
+        style = """{"lbd_style": 3, "figure": {"width_mm": 120}}"""
+        base = """{"figure": {"width_mm": 85}}"""
+        p = joinpath(dir, "older.lbd")
+        d = make_sweep()
+        d.style_name = "thesis"
+        LBD.save(p, d)
+        h5open(p, "r+") do f
+            g = f["plot"]
+            write_attribute(g, "spec", spec)
+            write_attribute(g, "style", style)
+            write_attribute(g, "style_base", base)
+        end
+        r = @test_logs((:warn, r"older\.lbd: its saved view was made by an older LBD \(no view version; this LBD reads version 2\) and is not read"),
+                       (:warn, r"its own style changes \(/plot style\) were made by an older LBD \(style version 3;"),
+                       (:warn, r"its complete style \(/plot style_base\) .* the style named by style_name \(\"thesis\"\)"),
+                       LBD.load(p))
+        @test r.plot === nothing && r.style === nothing && r.style_base === nothing
+        @test r.plot_older && r.style_older && r.style_base_older        # said by a flag too
+        @test r.style_name == "thesis"
+        q = LBD.save(joinpath(dir, "older2.lbd"), r)                   # written back unchanged
+        h5open(q) do f
+            @test attr_string(f["plot"], "spec") == spec
+            @test attr_string(f["plot"], "style") == style
+            @test attr_string(f["plot"], "style_base") == base
+        end
+        o = @test_logs (:warn,) (:warn,) (:warn,) LBD.open(p; mode="r+")   # in place: the same
+        o.title = "renamed"
+        LBD.save(o)
+        close(o)
+        h5open(p) do f
+            @test attr_string(f["plot"], "spec") == spec
+        end
+        # a new view replaces the older one whole; removing the style removes the older one
+        r.plot = Dict{String,Any}("kind" => "heatmap", "values" => ["S21"])
+        r.style = nothing
+        @test !r.plot_older && !r.style_older && r.style_base_older
+        q = LBD.save(joinpath(dir, "older3.lbd"), r)
+        h5open(q) do f
+            @test attr_string(f["plot"], "spec") == """{"lbd_view":2,"kind":"heatmap","values":["S21"]}"""
+            @test !haskey(attributes(f["plot"]), "style")
+            @test attr_string(f["plot"], "style_base") == base             # not set: still kept
+        end
+        r2 = @test_logs (:warn, r"/plot style_base") LBD.load(q)     # only the older complete style is left
+        @test r2.plot["kind"] == "heatmap"
+    end
+
+    @testset "saved view kept exactly (plan 20.17)" begin
+        # A saved view written by another language: dotted keys, one-item lists, a key this LBD
+        # doesn't know, an unknown /plot attribute. Read and saved again: the same JSON, keys
+        # in the same order (matplotlib applies some settings in order).
+        spec = """{"lbd_view": 2, "values": ["signal"], "kind": "curve", "zzz": {"a": 1}}"""
+        style = """{"lbd_style": 4, "quantities": {"S21.db": {"vmin": -20}}, "rcparams": {"xtick.major.pad": 2}}"""
+        compact(s) = replace(s, r"\s" => "")
+        p = joinpath(dir, "rawplot.lbd")
+        d = make_sweep()
+        d.style_name = "thesis"
+        LBD.save(p, d)
+        h5open(p, "r+") do f
+            g = f["plot"]
+            write_attribute(g, "spec", spec)
+            write_attribute(g, "style", style)
+            write_attribute(g, "zzz_attr", "kept")
+        end
+        r = LBD.load(p)
+        @test r.plot["values"] == ["signal"]
+        @test r.style["quantities"]["S21.db"]["vmin"] == -20
+        q = LBD.save(joinpath(dir, "rawplot2.lbd"), r)
+        h5open(q) do f
+            @test attr_string(f["plot"], "spec") == compact(spec)
+            @test attr_string(f["plot"], "style") == compact(style)
+            @test attr_string(f["plot"], "zzz_attr") == "kept"
+        end
+        # changed: only what changed changes
+        r.plot["kind"] = "heatmap"
+        q = LBD.save(joinpath(dir, "rawplot3.lbd"), r)
+        h5open(q) do f
+            @test attr_string(f["plot"], "spec") == """{"lbd_view":2,"values":["signal"],"kind":"heatmap","zzz":{"a":1}}"""
+        end
+        # saved in place (LBD.open): the same
+        o = LBD.open(p; mode="r+")
+        o.title = "renamed"
+        LBD.save(o)
+        close(o)
+        h5open(p) do f
+            @test attr_string(f["plot"], "spec") == compact(spec)
+            @test attr_string(f["plot"], "zzz_attr") == "kept"
+        end
     end
 
     @testset "info, partial load, compression" begin
@@ -264,13 +381,23 @@ end
             delete_attribute(f, "lbd_version")
             write_attribute(f, "lbd_version", "2.2")
         end
-        @test_logs (:warn, r"newer than 2.1") LBD.load(p)
+        @test_logs LBD.load(p)                      # 2.2 (categories) is known too
+        h5open(p, "r+") do f
+            delete_attribute(f, "lbd_version")
+            write_attribute(f, "lbd_version", "2.3")
+        end
+        @test_logs (:warn, r"newer than 2.2") LBD.load(p)
         h5open(p, "r+") do f
             delete_attribute(f, "lbd_version")
             write_attribute(f, "lbd_version", "3.0")
         end
+        @test_logs LBD.load(p)                      # 3.0 (data points on the value) is known
+        h5open(p, "r+") do f
+            delete_attribute(f, "lbd_version")
+            write_attribute(f, "lbd_version", "4.0")
+        end
         @test_throws LBDVersionError LBD.load(p)
-        @test LBD.version().lbd_version == "2.1"
+        @test LBD.version().lbd_version == "3.0"
     end
 
     @testset "robust reading" begin
@@ -312,13 +439,13 @@ end
         @test r["state"].data == [0, 1]
         @test r["device"].elements == ["Q1", "état 1", "量子"]
         @test r["one"].elements == ["only"]
-        @test r["t"].elements === nothing && r["t"].role === nothing
+        @test r["t"].elements === nothing
         @test r.lbd_version == "1.2"
         @test_throws LBDError add_axis!(d, "x", [0, 1]; elements=["a", "b", "c"])
         @test_throws LBDError add_axis!(d, "y")
     end
 
-    @testset "the shape of a data point (format 1.2)" begin
+    @testset "the shape of a data point (format 3.0)" begin
         p = joinpath(dir, "shape.lbd")
         d = Dataset("shape")
         add_axis!(d, "amp", range(0, 0.5, length=4); unit="V")
@@ -326,19 +453,65 @@ end
         v = add_value!(d, "bloch", b, "amp"; shape=(3,), elements=["x", "y", "z"])
         @test v.axes == ["amp"] && v.point_shape == (3,) && v.dims == Tuple[("amp",)]
         @test !haskey(d.axes, "bloch_dim1")                 # a data point isn't a sweep axis
-        add_value!(d, "cov", zeros(4, 2, 2), "amp"; shape=(2, 2), elements=[["I", "Q"], nothing])
+        add_value!(d, "cov", zeros(4, 2, 2), "amp"; shape=(2, 2), elements=[["I", "Q"], nothing],
+                   point_labels=["row", "column"])
         LBD.save(p, d)
         r = LBD.load(p)
         @test r["bloch"].data == b
         @test r["bloch"].axes == ["amp"] && collect(keys(r.axes)) == ["amp"]
         @test LBD.point_shape(r["bloch"]) == (3,)
-        @test h5open(f -> read_attribute(f["values/bloch"], "axes"), p) == "amp,bloch_dim1"
+        h5open(p) do f                                     # on the value; only swept axes are axes
+            @test read_attribute(f, "lbd_version") == "3.0" && keys(f["axes"]) == ["amp"]
+            @test read_attribute(f["values/bloch"], "axes") == "amp"
+            @test read_attribute(f["values/bloch"], "point_shape") == [3]
+            @test read_attribute(f["values/bloch"], "point_elements") == "[[\"x\",\"y\",\"z\"]]"
+        end
+        @test r["cov"].point_labels == Any["row", "column"] && r["bloch"].point_labels == Any[nothing]
+        @test_throws LBDError add_value!(d, "c2", zeros(4, 2, 2), "amp"; shape=(2, 2), point_labels=["row"])
         @test r["bloch"].elements == Any[["x", "y", "z"]]
         @test r["cov"].elements == Any[["I", "Q"], nothing]
         @test LBD.point_shape(LBD.info(p)["cov"]) == (2, 2)
         @test_throws LBDError add_value!(d, "r", zeros(4, 3), "amp")              # the shape must be said
         @test_throws LBDError add_value!(d, "r", zeros(3, 4), "amp"; shape=(3,)) # the axes come first
         @test_throws LBDError add_value!(d, "r", zeros(4, 3), "amp"; shape=(3,), elements=["u", "v"])
+    end
+
+    @testset "categories name a value's numbers" begin
+        p = joinpath(dir, "categories.lbd")
+        d = Dataset("cat")
+        add_axis!(d, "shot", collect(0.0:4.0))
+        add_value!(d, "state", [0.0, 1.0, 1.0, NaN, 0.0], "shot"; categories=["ground", "excited"])
+        LBD.save(p, d)
+        r = LBD.load(p)
+        @test r["state"].categories == ["ground", "excited"] && r.lbd_version == "1.4"
+        @test_throws LBDError add_value!(d, "bad", [0, 2, 1, 0, 0], "shot"; categories=["ground", "excited"])
+        @test_throws LBDError add_value!(d, "half", [0, 0.5, 1, 0, 0], "shot"; categories=["ground", "excited"])
+    end
+
+    @testset "files of the old form (role \"point\" axes) read as the same data point" begin
+        p = joinpath(dir, "old_form.lbd")
+        d = Dataset("old")
+        add_axis!(d, "amp", range(0, 0.5, length=4))
+        b = reshape(collect(1.0:12.0), 4, 3)
+        add_value!(d, "bloch", b, "amp"; shape=(3,), elements=["x", "y", "z"])
+        LBD.save(p, d)
+        h5open(p, "r+") do f                               # as LBD 1.2 – 2.1 wrote it
+            delete_attribute(f, "lbd_version"); write_attribute(f, "lbd_version", "2.1")
+            ds = f["values/bloch"]
+            for a in ("point_shape", "point_elements", "axes")
+                delete_attribute(ds, a)
+            end
+            write_attribute(ds, "axes", "amp,bloch_dim1")
+            f["axes"]["bloch_dim1"] = Int64[0, 1, 2]
+            ax = f["axes"]["bloch_dim1"]
+            write_attribute(ax, "unit", ""); write_attribute(ax, "label", "bloch")
+            write_attribute(ax, "role", "point"); write_attribute(ax, "elements", ["x", "y", "z"])
+        end
+        r = LBD.load(p)
+        @test collect(keys(r.axes)) == ["amp"] && r["bloch"].axes == ["amp"]
+        @test r["bloch"].point_shape == (3,) && r["bloch"].elements == Any[["x", "y", "z"]] && r["bloch"].data == b
+        LBD.save(p, r)                                     # written again: the new form
+        @test h5open(f -> (read_attribute(f, "lbd_version"), keys(f["axes"])), p) == ("3.0", ["amp"])
     end
 
     function make_planned()
@@ -455,7 +628,7 @@ end
     @testset "Writer: an error in the block, recover" begin
         p = joinpath(dir, "stopped.lbd")
         wref = Ref{Any}(nothing)
-        @test_logs (:warn, r"stopped with an error") match_mode=:any @test_throws ErrorException lbd_writer(p; flush_every=60) do w
+        @test_logs (:warn, r"stopped with an error") match_mode=:any @test_throws ErrorException LBD.Writer(p; flush_every=60) do w
             wref[] = w
             add_axis!(w, "x", 1:4)
             add_value!(w, "y"; axes="x")
@@ -469,6 +642,17 @@ end
         r = LBD.load(p)
         @test r.id == wref[].id
         @test r["y"].data[1:2] == [1.0, 2.0] && isnan(r["y"].data[3])
+    end
+
+    @testset "Writer: the old name lbd_writer says the new form" begin
+        e = try
+            lbd_writer(joinpath(dir, "old.lbd")) do w end
+            nothing
+        catch err
+            err
+        end
+        @test e isa LBDError && occursin("LBD.Writer(path; ...) do w", e.msg)
+        @test !isfile(joinpath(dir, "old.lbd.writing"))
     end
 
     @testset "Writer: stopped early, a name taken, bad metadata" begin
@@ -668,7 +852,7 @@ end
     end
     @testset "LBD.Writer with a group" begin
         p = joinpath(dir, "live_group.lbd")
-        lbd_writer(p; title="variable") do w
+        LBD.Writer(p; title="variable") do w
             add_group!(w, "ABC")
             for a in ("A", "B", "C")
                 add_axis!(w, a; group="ABC")
@@ -716,6 +900,182 @@ end
         write!(w2; power=1, y=1.0)
         close(w2)
         @test !isfile(q * ".live")
+    end
+end
+
+@testset "recover and replace: keep, another computer's heartbeat, a file stopped while finished (plan 23)" begin
+    mktempdir() do dir
+        function stopped(path)
+            w = LBD.Writer(path; flush_every=60)
+            add_axis!(w, "x", 1:3)
+            add_value!(w, "y"; axes="x")
+            write!(w; x=1, y=1.5)
+            LBD.abort!(w)
+            return w
+        end
+        function heartbeat(path, computer)
+            write(path * ".live", """{"lbd_live": 1, "computer": "$computer", "beat_every": 30, "longest_gap": 1.0}""")
+        end
+        # a writer stopped while finishing: the file is left flagged "open for writing" outside SWMR
+        function stopped_while_finishing(path)
+            w = stopped(joinpath(dir, "src-" * basename(path)))
+            h5open(w.writing_path, "r+") do f
+                cp(w.writing_path, path * ".writing")           # the file as a crash right now leaves it
+            end
+            rm(w.writing_path)
+            return w
+        end
+
+        # F-107: the Writer's description is set with the Dataset's checks and conversions
+        w = LBD.Writer(joinpath(dir, "props.lbd"))
+        w.meta = Dict{String,Any}("k" => 1.0)
+        @test w.meta isa LBD.OrderedDict{String,Any} && w.meta["k"] == 1.0
+        w.plot = Dict("kind" => "curve")
+        @test w.plot["kind"] == "curve"
+        @test_throws LBDError (w.style_name = "")
+        @test_throws LBDError (w.plot = 5)
+        @test_throws LBDError (w.meta = 5)
+
+        # F-108: keep=true leaves the .writing file and its heartbeat, the copy is "(recovered)"
+        p = joinpath(dir, "kept.lbd")
+        w = stopped(p)
+        @test isfile(p * ".live")
+        out = recover(p * ".writing"; keep=true)
+        @test out == joinpath(dir, "kept (recovered).lbd")
+        @test isfile(p * ".writing") && isfile(p * ".live") && !isfile(p)
+        @test LBD.load(out)["y"].data[1] == 1.5 && LBD.load(out).id == w.id
+
+        # a heartbeat of another computer, changed lately: kept, and said why
+        p = joinpath(dir, "elsewhere.lbd")
+        stopped(p)
+        heartbeat(p, "OTHER-PC")
+        out = @test_logs (:warn, r"may still be measured on OTHER-PC.*kept") recover(p * ".writing")
+        @test out == joinpath(dir, "elsewhere (recovered).lbd") && isfile(p * ".writing") && isfile(p * ".live")
+        # this computer's own heartbeat: a crash here, removed as before
+        heartbeat(p, gethostname())
+        @test recover(p * ".writing") == p && !isfile(p * ".writing") && !isfile(p * ".live")
+
+        # F-100: stopped while being finished: readers say so, recover repairs it
+        p = joinpath(dir, "finishing.lbd")
+        w = stopped_while_finishing(p)
+        @test LBD.being_finished(p * ".writing")
+        e = try LBD.load(p * ".writing"; quiet=true); nothing catch x; x end
+        @test e isa LBDError && occursin("was being finished when its program stopped", e.msg) &&
+              occursin("LBD.recover", e.msg)
+        kept = @test_logs (:warn, r"open for writing") recover(p * ".writing"; keep=true)
+        @test LBD.being_finished(p * ".writing")              # kept as it was: a copy was repaired
+        @test LBD.load(kept)["y"].data[1] == 1.5
+        out = @test_logs (:warn, r"open for writing") recover(p * ".writing")
+        @test out == p && !isfile(p * ".writing")
+        r = LBD.load(p)
+        @test r["y"].data[1] == 1.5 && isnan(r["y"].data[3]) && r.id == w.id
+        @test LBD.lookup3(UInt8[]) == 0xdeadbeef                # the hash HDF5 uses, checked on known values
+        @test LBD.lookup3(Vector{UInt8}("Four score and seven years ago")) == 0x17770551
+
+        # R-1: mode "x" (the default) refuses an existing file and names the way out
+        p = joinpath(dir, "again.lbd")
+        stopped(p)
+        recover(p * ".writing")
+        e = try LBD.Writer(p); nothing catch x; x end
+        @test e isa LBDError && occursin("exists; use mode=\"w\" to replace it", e.msg)
+        @test_throws LBDError LBD.Writer(p; mode="a")
+        # "w" over a finished file
+        w = LBD.Writer(p; mode="w", flush_every=60)
+        add_axis!(w, "x", 1:2)
+        add_value!(w, "z"; axes="x")
+        @test isfile(p)
+        write!(w; x=1, z=7.0)
+        @test isfile(p) && isfile(p * ".writing")         # replaced only at the finish (plan 24, B5)
+        @test LBD.load(p)["y"].data[1] == 1.5
+        write!(w; x=2, z=8.0)
+        @test close(w) == p && LBD.load(p)["z"].data == [7.0, 8.0] && !haskey(LBD.load(p).values, "y")
+        # "w" over a stopped .writing file with its heartbeat
+        q = joinpath(dir, "stopped.lbd")
+        stopped(q)
+        @test isfile(q * ".writing") && isfile(q * ".live")
+        w = LBD.Writer(q; mode="w", flush_every=60)
+        add_axis!(w, "x", 1:1)
+        add_value!(w, "z"; axes="x")
+        write!(w; x=1, z=3.0)
+        @test close(w) == q && LBD.load(q)["z"].data == [3.0] && !isfile(q * ".writing") && !isfile(q * ".live")
+        # "w" refused for a file being measured: here (its writer holds it), or elsewhere (a fresh heartbeat)
+        m = joinpath(dir, "measuring.lbd")
+        running = LBD.Writer(m; flush_every=60)
+        add_axis!(running, "x", 1:2)
+        add_value!(running, "y"; axes="x")
+        write!(running; x=1, y=1.0)
+        e = try LBD.Writer(m; mode="w"); nothing catch x; x end
+        @test e isa LBDError && occursin("being measured now", e.msg) && occursin("mode=\"w\"", e.msg)
+        close(running; stopped=true)
+        o = joinpath(dir, "other.lbd")
+        stopped(o)
+        heartbeat(o, "OTHER-PC")
+        e = try LBD.Writer(o; mode="w"); nothing catch x; x end
+        @test e isa LBDError && occursin("may be measured now on OTHER-PC; it is never replaced from here", e.msg)
+        @test isfile(o * ".writing") && isfile(o * ".live")
+    end
+end
+
+@testset "load → save keeps what LBD doesn't read: /extra, other groups, unknown attributes (plan 23)" begin
+    mktempdir() do dir
+        p = joinpath(dir, "extras.lbd")
+        d = LBD.Dataset("extras")
+        add_group!(d, "scan")
+        add_axis!(d, "A"; group="scan")
+        add_axis!(d, "x", [1.0, 2.0, 3.0])
+        add_value!(d, "y", [1.0, 2.0, 3.0], "x")
+        add_value!(d, "f"; axes=["A"])
+        write!(d; A=[1.0, 2.0], f=[5.0, 6.0])
+        d.meta["k"] = 1
+        LBD.save(p, d)
+        h5open(p, "r+") do f
+            ex = create_group(f, "extra")
+            LBD.write_str_attr(ex, "note", "tool data")
+            write_dataset(ex, "table", [1.0 2.0; 3.0 4.0])
+            create_group(ex, "deeper")["n"] = Int32[7, 8]
+            attributes(create_group(f, "zz_unknown_group"))["k"] = 1
+            attributes(f)["zz_root"] = 1.5
+            attributes(f["axes/x"])["zz_axis"] = Int32(7)
+            LBD.write_str_attr(f["values/y"], "zz_value", "kept?")
+            attributes(f["axes/scan"])["zz_group"] = UInt8(1)
+            attributes(f["axes/scan/A"])["zz_group_axis"] = [1.0, 2.0]
+        end
+        function check(q)
+            h5open(q, "r") do f
+                @test read(f["extra/table"]) == [1.0 2.0; 3.0 4.0]
+                @test read(f["extra/deeper/n"]) == Int32[7, 8]
+                @test read_attribute(f["extra"], "note") == "tool data"
+                @test read_attribute(f["zz_unknown_group"], "k") == 1
+                @test read_attribute(f, "zz_root") === 1.5
+                @test read_attribute(f["axes/x"], "zz_axis") === Int32(7)
+                @test read_attribute(f["values/y"], "zz_value") == "kept?"
+                @test read_attribute(f["axes/scan"], "zz_group") === UInt8(1)
+                @test read_attribute(f["axes/scan/A"], "zz_group_axis") == [1.0, 2.0]
+            end
+        end
+        r = LBD.load(p)
+        r.meta["k"] = 2                                   # a change of one entry keeps the rest
+        q = joinpath(dir, "extras2.lbd")
+        LBD.save(q, r)
+        check(q)
+        @test LBD.load(q).meta["k"] == 2
+        LBD.save(p, LBD.load(p))                          # saved in its own place
+        check(p)
+        o = LBD.open(p; mode="r+")                        # opened, saved as a copy
+        LBD.save(joinpath(dir, "extras3.lbd"), o)
+        close(o)
+        check(joinpath(dir, "extras3.lbd"))
+        LBD.open(p; mode="r+") do o2                      # opened, saved in place
+            o2.meta["k"] = 3
+            LBD.save(o2)
+        end
+        check(p)
+        # read without it (LBD.info): a save says what it leaves out
+        i = LBD.info(p)
+        for v in values(i.values)
+            v.data = zeros(v.shape...)
+        end
+        @test_logs (:warn, r"/extra isn't saved") match_mode=:any LBD.save(joinpath(dir, "extras4.lbd"), i)
     end
 end
 
@@ -886,3 +1246,68 @@ end
     @test rescued["values"]["mag"]["data"] == ones(3) && occursin("size", rescued["error"])
     @test rescued["axes"]["power"]["unit"] == "dBm" && rescued["values"]["S21"]["axes"] == ["power", "freq"]
 end
+
+@testset "numbers metadata can't hold are refused in plain words (F-1005)" begin
+    d = make_sweep()
+    for (val, T) in ((big(2)^70, "BigInt"), (BigInt[1, 2], "Vector{BigInt}"), (1//3, "Rational{Int64}"),
+                     ([1//3, 2//3], "Vector{Rational{Int64}}"))
+        err = try d.meta = Dict("n" => val); nothing catch x; x end
+        @test err isa LBDError && err.msg == "meta/n: can't store value of type $T in meta"
+    end
+    d.meta = Dict("f" => big(1.5))                                 # a BigFloat is stored as a Float64
+    @test LBD.load(LBD.save(joinpath(mktempdir(), "b.lbd"), d)).meta["f"] == 1.5
+end
+
+@testset "a metadata entry holds at most 64 KB (spec 1.4, F-1000)" begin
+    dir = mktempdir()
+    big = collect(0.0:99999.0)
+    msg = "metadata 'big_array' is 800 KB; metadata holds at most 64 KB: store it as a value"
+    d = make_sweep()
+    err = try d.meta = Dict("big_array" => big); nothing catch x; x end
+    @test err isa LBDError && err.msg == msg && isempty(d.meta)
+    err = try d.meta = Dict("vna" => Dict("trace" => zeros(10000))); nothing catch x; x end
+    @test err isa LBDError && startswith(err.msg, "metadata 'vna/trace' is 80 KB; metadata holds at most 64 KB")
+    err = try d.meta = Dict("names" => fill("x", 5000)); nothing catch x; x end
+    @test err isa LBDError && startswith(err.msg, "metadata 'names' is 85 KB")
+    d.meta = Dict("ok" => collect(1.0:7000.0))                    # 56 KB: stored
+    @test LBD.load(LBD.save(joinpath(dir, "ok.lbd"), d)).meta["ok"] == collect(1.0:7000.0)
+
+    w = LBD.Writer(joinpath(dir, "w.lbd"))
+    err = try w.meta = Dict("big_array" => big); nothing catch x; x end
+    @test err isa LBDError && err.msg == msg && readdir(dir) == ["ok.lbd"]
+
+    # set by hand into the Dict (not checked then): the save leaves it out, its whole text kept
+    d = make_sweep()
+    d.meta["big_array"] = big
+    p = joinpath(dir, "left.lbd")
+    r = @test_logs (:warn, r"saved without meta/big_array: metadata 'big_array' is 800 KB.*/extra/not_saved") LBD.save(p, d; report=true)
+    @test [l.where for l in r.left_out] == ["meta/big_array"]
+    kept = h5open(f -> attr_string(f["extra/not_saved"], "meta.big_array"), p)
+    @test occursin("99999.0", kept) && count(",", kept) == 99999
+
+    # an older writer's file holding one: read, changed and saved, it keeps the entry as it was
+    old = joinpath(dir, "old.lbd")
+    LBD.save(old, make_sweep())
+    h5open(f -> write_attribute(f["meta"], "big_array", big), old, "r+")
+    e = LBD.load(old)
+    @test e.meta["big_array"] == big
+    e.title = "edited"
+    e.meta["note"] = "changed"
+    LBD.save(old, e)                                              # no warning: nothing left out
+    g = LBD.load(old)
+    @test g.title == "edited" && g.meta["note"] == "changed" && g.meta["big_array"] == big
+    g.meta = merge(g.meta, Dict("more" => 1))                     # given again, with the entry read
+    LBD.save(joinpath(dir, "copy.lbd"), g)
+    @test LBD.load(joinpath(dir, "copy.lbd")).meta["big_array"] == big
+    o = LBD.open(old; mode="r+")
+    o.description = "in place"
+    LBD.save(o)
+    close(o)
+    @test LBD.load(old).meta["big_array"] == big && LBD.load(old).description == "in place"
+end
+
+include("style_base.jl")
+
+include("broken.jl")
+
+include("file_safety.jl")

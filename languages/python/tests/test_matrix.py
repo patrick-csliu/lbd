@@ -56,7 +56,7 @@ def test_two_short_axes():
 
 def test_a_matrix_in_each_point():
     d, cov = in_each_point()
-    g = grid_of(d, "cov", "cov_dim2", "cov_dim1", {"amp": 3})
+    g = grid_of(d, "cov", "cov[2]", "cov[1]", {"amp": 3})
     assert np.array_equal(g.blocks[0].raw, cov[3])
     assert g.row_labels == ["I", "Q"] and g.col_labels == ["I", "Q"]
 
@@ -79,7 +79,7 @@ def test_one_complex_mode():
 def test_a_vector_is_refused_with_the_reason():
     d, _ = in_each_point()
     with pytest.raises(render.RenderError, match="'bloch' is a vector in each point.*two axes, or a matrix"):
-        grid_of(d, "bloch", "bloch_dim1", "amp")
+        grid_of(d, "bloch", "bloch[1]", "amp")
     line = lbd.Dataset(title="t")
     line.add_axis("a", [1.0, 2.0])
     line.add_value("v", [1.0, 2.0], axes="a")
@@ -91,7 +91,7 @@ def test_numbers_in_the_cells():
     d = two_axes(np.array([[0.123456, 2.5], [3.0, -4.0], [1200.0, 0.0]]))
     _, _, numbers = drawn(d, values="p")
     assert [t.get_text() for t in numbers.texts] == ["0.123", "2.5", "3", "−4", "1.2e+03", "0"]
-    _, _, numbers = drawn(d, values="p", options={"digits": 5})
+    _, _, numbers = drawn(d, values="p", lbd={"matrix": {"digits": 5}})
     assert numbers.texts[0].get_text() == "0.12346"
 
 
@@ -129,11 +129,11 @@ def test_the_range_starts_from_the_data():
 
 def test_a_fixed_range_is_kept():
     d = two_axes(np.array([[0, 3], [0.5, 0.5], [0.2, 0.8]]))
-    spec = render.resolve_spec(d, {"kind": "matrix", "values": "p", "options": {"range": "signed"}})
+    spec = render.resolve_spec(d, {"kind": "matrix", "values": "p", "lbd": {"matrix": {"range": "signed"}}})
     m = matrix.prepare(d, spec, lp.load_style())
     assert (m.norm.vmin, m.norm.vmax) == (-1, 1)
     with pytest.raises(render.RenderError, match="range must be one of"):
-        render.resolve_spec(d, {"kind": "matrix", "values": "p", "options": {"range": "wide"}})
+        render.resolve_spec(d, {"kind": "matrix", "values": "p", "lbd": {"matrix": {"range": "wide"}}})
     style = lp.load_style({"quantities": {"p": {"vmin": -5, "vmax": 5}}})
     m = matrix.prepare(d, spec, style)                      # the style's own range wins, as on a map
     assert (m.norm.vmin, m.norm.vmax) == (-5, 5)
@@ -151,13 +151,15 @@ def test_33_positions_have_no_numbers_and_a_note():
     with pytest.warns(render.RenderWarning, match="up to 32 × 32; this has 33 × 4 cells"):
         _, _, numbers = drawn(square(33, 4), values="v", y="a", x="b")
     assert numbers is None
-    assert len(drawn(square(32, 32), values="v")[2].texts) == 32 * 32
+    with pytest.warns(render.RenderWarning, match="The numbers don't fit the cells"):    # 32 × 32 in 85 mm
+        assert len(drawn(square(32, 32), values="v")[2].texts) == 32 * 32
 
 
 def test_numbers_are_left_out_when_a_cell_is_too_small():
     d = square(30, 30)
     d.values["v"].data[0, 0] = 0.1234567
-    _, _, numbers = drawn(d, values="v", options={"digits": 6})
+    with pytest.warns(render.RenderWarning, match="The numbers don't fit the cells, so they aren't shown"):
+        _, _, numbers = drawn(d, values="v", lbd={"matrix": {"digits": 6}})
     assert not numbers.fit()
 
 
@@ -190,7 +192,7 @@ def test_row_zero_is_at_the_top():
 def test_the_starting_axes():
     d, _ = in_each_point()
     spec = render.resolve_spec(d, {"kind": "matrix", "values": "cov"})
-    assert (spec["y"], spec["x"]) == ("cov_dim1", "cov_dim2") and spec["index"] == {"amp": 0}
+    assert (spec["y"], spec["x"]) == ("cov[1]", "cov[2]") and spec["index"] == {"amp": 0}
     three = lbd.Dataset(title="t")
     three.add_axis("long", np.arange(9.0))
     three.add_axis("a", np.arange(3.0))
@@ -207,7 +209,7 @@ def assignment():
 
 
 def test_row_sums_are_shown():
-    _, ax, _ = drawn(assignment(), values="p", x="measured", y="prepared", options={"row_sums": True})
+    ax = _explore_plot(assignment(), "matrix", values="p", x="measured", y="prepared", lbd={"matrix": {"row_sums": True}}).axes[0]
     sums = next(a for a in ax.artists if isinstance(a, matrix.CellNumbers) and a.texts[0].get_position()[0] == 2)
     assert [t.get_text() for t in sums.texts] == ["1", "1", "1"]
     assert "Σ" in [t.get_text() for t in ax.texts]
@@ -218,14 +220,14 @@ def test_row_sums_use_the_stored_numbers():
     # 0.1 twice, shown with 1 digit, but the sum of the numbers before rounding
     d = two_axes(np.array([[0.14, 0.14], [0.0, 0.0], [0.0, 0.0]]))
     spec = render.resolve_spec(d, {"kind": "matrix", "values": "p", "x": "measured", "y": "prepared",
-                                   "options": {"row_sums": True, "digits": 1}})
+                                   "lbd": {"matrix": {"row_sums": True, "digits": 1}}})
     m = matrix.prepare(d, spec, lp.load_style())
     assert m.sums[0] == pytest.approx(0.28)
 
 
 def test_no_row_sums_for_re_and_im():
     d = complex_matrix()
-    spec = render.resolve_spec(d, {"kind": "matrix", "values": "rho", "options": {"row_sums": True}})
+    spec = render.resolve_spec(d, {"kind": "matrix", "values": "rho", "lbd": {"matrix": {"row_sums": True}}})
     with pytest.warns(render.RenderWarning, match="row sums aren't shown for Re and Im"):
         m = matrix.prepare(d, spec, lp.load_style())
     assert m.sums is None
@@ -242,7 +244,74 @@ def test_svg_and_png_export(tmp_path):
 
 def test_a_saved_view_keeps_the_matrix(tmp_path):
     d = two_axes()
-    d.plot = {"kind": "matrix", "values": ["p"], "x": "prepared", "y": "measured", "options": {"digits": 2, "range": "auto"}}
+    d.plot = {"kind": "matrix", "values": ["p"], "x": "prepared", "y": "measured", "lbd": {"matrix": {"digits": 2, "range": "auto"}}}
     d.save(tmp_path / "m.lbd")
     spec = render.resolve_spec(lbd.load(tmp_path / "m.lbd"), {})
-    assert spec["kind"] == "matrix" and spec["options"] == {"digits": 2, "range": "auto"} and spec["x"] == "prepared"
+    assert spec["kind"] == "matrix" and spec["lbd"]["matrix"] == {"digits": 2, "range": "auto"} and spec["x"] == "prepared"
+
+
+def density_matrix() -> lbd.Dataset:
+    """Eight by eight, complex: Re and Im side by side (R10, plan 26 F-1421)."""
+    d = lbd.Dataset(title="t")
+    d.add_axis("row", np.arange(8.0))
+    d.add_axis("col", np.arange(8.0))
+    rng = np.random.default_rng(2)
+    d.add_value("rho", (rng.normal(size=(8, 8)) + 1j * rng.normal(size=(8, 8))) * 0.1, axes=["row", "col"])
+    return d
+
+
+def test_numbers_that_dont_fit_their_cells_are_noted_and_the_title_clears_re_and_im(tmp_path):
+    fig = lp.plot(density_matrix(), "matrix", "rho", complex="re_im", axes={"title": "Density matrix at t = 0"},
+                  lbd={"matrix": {"numbers": True, "digits": 2, "range": "signed"}}, style=lp.Style())
+    with pytest.warns(render.RenderWarning, match="The numbers don't fit the cells"):
+        lp.save(fig, tmp_path / "m.svg", style=lp.Style())
+    renderer = fig.canvas.get_renderer()
+    ax = fig.axes[0]
+    title = ax.title.get_window_extent(renderer)
+    captions = [t for t in ax.texts if t.get_text() in ("Re", "Im")]
+    assert len(captions) == 2
+    for t in captions:
+        assert not title.overlaps(t.get_window_extent(renderer))
+
+
+def test_numbers_that_fit_give_no_note(tmp_path):
+    import warnings
+
+    fig = lp.plot(two_axes(), "matrix", style=lp.Style())
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        lp.save(fig, tmp_path / "m.svg", style=lp.Style())
+
+
+def _explore_plot(data, kind=None, values=None, style=None, **spec):
+    """Draw as Explore does: computed plots (statistics, histograms, row sums, side histograms)
+    are Explore only (plan 20.18), so these tests draw without the figure filter of lp.plot."""
+    import lbd.plot as lp
+    from lbd.plot import render as _rnd
+    from lbd.plot.style import Style as _Style
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+    full = dict(spec)
+    if kind:
+        full["kind"] = kind
+    if values is not None:
+        full["values"] = [values] if isinstance(values, str) else list(values)
+    s = lp.load_style(style) if style is not None and not isinstance(style, _Style) else (style or _Style())
+    d = _rnd.flat(data)
+    import matplotlib
+    with _rnd.RENDER_LOCK, matplotlib.rc_context(s.to_rcparams()):
+        fig, _ = _rnd.build_figure(d, _rnd.resolve_spec(d, full), s)
+    FigureCanvasAgg(fig)                                  # drawn on, as lp.plot's figures
+    return fig
+
+
+def test_close_numbers_on_an_axis_get_different_tick_texts():
+    """R-1: places 0.5 MHz apart near 7 GHz read apart, in GHz; equal places stay equal."""
+    d = lbd.Dataset(title="t")
+    d.add_axis("freq", [6.9900e9, 6.9905e9, 6.9910e9, 6.9915e9], unit="Hz")
+    d.add_axis("amp", [1.0, 2.0])
+    d.add_value("s", np.arange(8.0).reshape(4, 2), axes=["freq", "amp"])
+    texts, unit = matrix.places(render.flat(d), "freq", lp.load_style())
+    assert unit == "GHz"
+    assert texts == ["6.99", "6.9905", "6.991", "6.9915"]
+    assert matrix.distinct_texts(np.array([1.0, 1.0, 2.0])) == ["1", "1", "2"]

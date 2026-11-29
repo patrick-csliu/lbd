@@ -19,6 +19,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from languages import discover  # noqa: E402
 
 
+from old_form import to_old_form  # noqa: E402 (next to this file)
+
 def show(result) -> None:
     text = (result.stdout + result.stderr).strip()
     if text:
@@ -64,6 +66,8 @@ def main(argv=None) -> int:
         r = lang.run(lang.section("crosslang")["write"], out=root / lang.id, root=root)
         show(r)
         ok &= r.returncode == 0
+    ok &= old_form_files(langs, root)
+    ok &= plot_keep_file(langs, root)
     for lang in langs:
         print(f"[check] {lang.name}")
         r = lang.run(lang.section("crosslang")["check"], root=root)
@@ -71,11 +75,65 @@ def main(argv=None) -> int:
         ok &= r.returncode == 0
     ok &= read_while_measuring(langs, root)
     ok &= heartbeats(langs, root)
+    ok &= styles(langs, root)
+    ok &= large_meta(langs, root)
     if not args.keep:
         shutil.rmtree(root, ignore_errors=True)
     n = len(langs)
     print(f"{'ALL OK' if ok else 'FAILURES'} ({n} languages, {n}x{n} reads)")
     return 0 if ok else 1
+
+
+def old_form_files(langs, root: Path) -> bool:
+    """The files of one language rewritten as LBD 1.2 – 2.1 stored data points (role "point" axes),
+    in `oldform/`: every language's check reads them as it reads the others (plan 19, 19.16)."""
+    source = next((root / lang.id for lang in langs if (root / lang.id / "fixture.lbd").exists()), None)
+    if source is None:
+        return True
+    print(f"[old form] {source.name}'s fixture.lbd and groups.lbd, as LBD 2.0 wrote data points")
+    out = root / "oldform"
+    out.mkdir(exist_ok=True)
+    for name in ("fixture.lbd", "groups.lbd"):
+        if (source / name).exists():
+            shutil.copy2(source / name, out / name)
+            to_old_form(out / name)
+    return True
+
+
+PLOT_KEEP = {   # a saved view as a newer LBD could write it (plan 20.17, 20a §11.2)
+    "spec": {"lbd_view": 2, "kind": "heatmap", "values": ["M"], "zzz": {"a": [1], "b": None}},
+    "style": {"lbd_style": 4, "quantities": {"S21.db": {"vmin": -20}},
+              "rcparams": {"font.size": 9, "xtick.major.pad": 2}},
+}
+
+PLOT_OLDER = {  # a saved view and styles as an older LBD wrote them (spec §1.5: kept, not read)
+    "spec": {"kind": "heatmap", "values": ["M"], "curves": [{"color": "red"}]},
+    "style": {"lbd_style": 3, "figure": {"width_mm": 120}},
+    "style_base": {"figure": {"width_mm": 85, "font": {"size_pt": 10}}},
+}
+
+
+def plot_keep_file(langs, root: Path) -> bool:
+    """One language's fixture.lbd, twice, with a saved view an older reader could lose. In
+    `plotkeep/`: a setting it doesn't know, a key that isn't a name in every language (`S21.db`,
+    `xtick.major.pad`), one-item lists, and an attribute it doesn't know. In `plotolder/`: a view
+    and styles of an older LBD, which no language reads (spec §1.5). Every check reads both as
+    fixtures, and its load-and-save-again step must keep /plot as written."""
+    import h5py, json
+    source = next((root / lang.id for lang in langs if (root / lang.id / "fixture.lbd").exists()), None)
+    if source is None:
+        return True
+    print(f"[plot keep] {source.name}'s fixture.lbd with settings a newer LBD could save, and an older LBD's")
+    for folder, attrs in (("plotkeep", PLOT_KEEP), ("plotolder", PLOT_OLDER)):
+        out = root / folder
+        out.mkdir(exist_ok=True)
+        shutil.copy2(source / "fixture.lbd", out / "fixture.lbd")
+        with h5py.File(out / "fixture.lbd", "r+") as f:
+            g = f["plot"]
+            for key, value in attrs.items():
+                g.attrs[key] = json.dumps(value)
+            g.attrs["zzz_attr"] = "kept"
+    return True
 
 
 LIVE_ROWS = 200        # written at about 20 rows per second
@@ -147,6 +205,142 @@ def heartbeats(langs, root: Path) -> bool:
                 problems.append("finished.lbd.live is left after the finish")
             if not (out / "finished.lbd").exists():
                 problems.append("finished.lbd is missing")
+        print(f"    {'ok' if not problems else 'FAILED: ' + '; '.join(problems)}")
+        ok &= not problems
+    return ok
+
+
+STYLE_FILE = {   # a partial style file (README.md, "The style saved with the data")
+    "lbd_style": 4,
+    "name": "Cross – ü",
+    "description": "the cross-language style",
+    "rcparams": {"figure.figsize": [4.724409448818897, 3.0], "font.size": 9, "font.family": ["DejaVu Sans"],
+                 "axes.prop_cycle": "cycler('color', ['#123456'])", "axes.grid": True,
+                 "xtick.direction": "out", "xtick.major.pad": 2},
+    "kwargs": {"scatter": {"alpha": 0.5}, "legend": {"ncols": 2}},
+    "lbd": {"legend": {"max_entries": 3}},
+    "quantities": {"signal.db": {"vmin": -20, "vmax": 0}, "phase": {"scale": "log", "vmin": 0.1}},
+}
+
+
+def json_difference(a, b, at: str = "") -> str:
+    """Where two parsed JSON values differ ("" if they don't); numbers compare by value (10 == 10.0)."""
+    if isinstance(a, dict) and isinstance(b, dict):
+        if set(a) != set(b):
+            return f"{at or 'the style'}: keys {sorted(set(a) ^ set(b))} in only one"
+        return next((d for k in a if (d := json_difference(a[k], b[k], f"{at}.{k}" if at else k))), "")
+    if isinstance(a, list) and isinstance(b, list):
+        if len(a) != len(b):
+            return f"{at}: {len(a)} items, expected {len(b)}"
+        return next((d for i, (x, y) in enumerate(zip(a, b)) if (d := json_difference(x, y, f"{at}[{i}]"))), "")
+    if isinstance(a, bool) or isinstance(b, bool) or not isinstance(a, (int, float)) or not isinstance(b, (int, float)):
+        return "" if type(a) is type(b) and a == b else f"{at}: {a!r}, expected {b!r}"
+    return "" if a == b else f"{at}: {a!r}, expected {b!r}"
+
+
+def styles(langs, root: Path) -> bool:
+    """One style file saved whole with the data by every language (`write_style`): the files'
+    `style_base` (as parsed JSON) and `style_name` equal what Python makes of the style file."""
+    import json
+
+    import h5py
+
+    writers = [lang for lang in langs if lang.section("crosslang").get("write_style")]
+    if not writers:
+        return True
+    from lbd.plot.api import complete_style
+
+    folder = root / "style"
+    folder.mkdir(parents=True, exist_ok=True)
+    style = folder / "cross.lbd.json"
+    style.write_text(json.dumps(STYLE_FILE, ensure_ascii=False, indent=2), encoding="utf-8")
+    want_name, want_base = complete_style(style)
+    ok = True
+    for lang in writers:
+        print(f"[style] {lang.name}")
+        out = folder / lang.id
+        r = lang.run(lang.section("crosslang")["write_style"], file=style, out=out, root=root)
+        show(r)
+        problems = [] if r.returncode == 0 else ["the script failed"]
+        for name in ("styled.lbd", "styled-live.lbd") if not problems else ():
+            if not (out / name).is_file():
+                problems.append(f"{name} is missing")
+                continue
+            with h5py.File(out / name, "r") as f:
+                attrs = f["plot"].attrs if "plot" in f else {}
+                got_name, got_base = attrs.get("style_name"), attrs.get("style_base")
+            got_name = got_name.decode() if isinstance(got_name, bytes) else got_name
+            if got_name != want_name:
+                problems.append(f"{name}: style_name {got_name!r}, expected {want_name!r}")
+            if got_base is None:
+                problems.append(f"{name}: no style_base")
+                continue
+            base = json.loads(got_base.decode() if isinstance(got_base, bytes) else got_base)
+            diff = json_difference(base, want_base)
+            if diff:
+                problems.append(f"{name}: style_base differs from Python's at {diff}")
+        print(f"    {'ok' if not problems else 'FAILED: ' + '; '.join(problems)}")
+        ok &= not problems
+    return ok
+
+
+LARGE_META = "metadata 'big_array' is 800 KB; metadata holds at most 64 KB: store it as a value"
+
+
+def large_meta(langs, root: Path) -> bool:
+    """Metadata over 64 KB (spec §1.4, F-1000), with every language's `big_meta`: a 100 000-number
+    metadata array is refused when set, on a dataset and on the Writer, with one message in every
+    language; an older writer's file holding one (stored densely, as Julia once wrote it), loaded,
+    changed and saved, keeps it whole."""
+    import h5py
+    import numpy as np
+
+    scripts = [lang for lang in langs if lang.section("crosslang").get("big_meta")]
+    source = next((root / lang.id for lang in langs if (root / lang.id / "fixture.lbd").exists()), None)
+    if not scripts or source is None:
+        return True
+    folder = root / "bigmeta"
+    folder.mkdir(parents=True, exist_ok=True)
+    old = folder / "old.lbd"
+    shutil.copy2(source / "fixture.lbd", old)
+    big = np.arange(100000.0)
+    with h5py.File(old, "r+") as f:
+        f.move("meta", "meta.old")
+        g = f.create_group("meta", track_order=True)       # an object header that holds large attributes
+        for key, value in f["meta.old"].attrs.items():
+            g.attrs[key] = value
+        for key in f["meta.old"]:
+            f.move(f"meta.old/{key}", f"meta/{key}")
+        del f["meta.old"]
+        g.attrs["big_array"] = big
+    ok = True
+    for lang in scripts:
+        print(f"[large metadata] {lang.name}")
+        out = folder / lang.id
+        r = lang.run(lang.section("crosslang")["big_meta"], file=old, out=out, root=root)
+        show(r)
+        problems = [] if r.returncode == 0 else ["the script failed"]
+        refused = [line.strip()[len("refused: "):] for line in (r.stdout or "").splitlines()
+                   if line.strip().startswith("refused: ")]
+        if refused != [LARGE_META, LARGE_META]:
+            problems.append(f"refused with {refused!r}, expected the message {LARGE_META!r} twice "
+                            "(a dataset, the Writer)")
+        left = sorted(p.name for p in out.glob("refused.lbd*")) if out.is_dir() else []
+        if left:
+            problems.append(f"the refused Writer left {left}")
+        saved = out / "bigmeta.lbd"
+        if not saved.is_file():
+            problems.append("bigmeta.lbd is missing")
+        else:
+            with h5py.File(saved, "r") as f:
+                title = f.attrs.get("title")
+                got = f["meta"].attrs.get("big_array")
+                if (title.decode() if isinstance(title, bytes) else title) != f"edited by {lang.id}":
+                    problems.append(f"bigmeta.lbd: title {title!r}")
+                if got is None or not np.array_equal(got, big):
+                    problems.append("bigmeta.lbd: meta/big_array was not kept whole")
+                if "extra" in f and "not_saved" in f["extra"]:
+                    problems.append("bigmeta.lbd: something was left out (/extra/not_saved)")
         print(f"    {'ok' if not problems else 'FAILED: ' + '; '.join(problems)}")
         ok &= not problems
     return ok

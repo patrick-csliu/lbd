@@ -1,7 +1,7 @@
 import { Dispatch, SetStateAction, useState } from "react";
-import { api, baseName, LabelChanges, LibraryRow } from "./api";
+import { api, baseName, isLive, LabelChanges, LibraryRow, LIVE_FIGURE_TIP } from "./api";
 import { ConfirmRequest, MenuEntry, systemNames } from "./menu";
-import { fileEntries, renameRequest } from "./fileActions";
+import { fileEntries, renameRequest, trashRequest } from "./fileActions";
 import { useToast } from "./toast";
 
 /**
@@ -61,19 +61,15 @@ export function useFileActions(ctx: FileActionsContext) {
   const label = (paths: string[], changes: LabelChanges) => runLabels(api.librarySetLabels(paths, changes));
   const toggleStar = (rows: LibraryRow[]) => rows.length && label(rows.map((r) => r.path), { star: !rows.every((r) => r.star) });
 
-  const askTrash = (path: string) => {
+  const askTrash = async (path: string) => {
     const name = baseName(path);
-    setConfirm({
-      title: `Move to the ${names.trash}?`,
-      text: `Move "${name}" to the ${names.trash}? You can restore it from there.`,
-      action: `Move to ${names.trash}`,
-      danger: true,
-      onConfirm: async () => {
+    setConfirm(
+      await trashRequest(path, ctx.platform, async () => {
         await api.trashFile(path);
         ctx.onDeleted(path);
         toast(`Moved ${name} to the ${names.trash}`);
-      },
-    });
+      }),
+    );
   };
 
   const askText = (title: string, action: string, value: string, what: string, apply: (v: string) => Promise<void>) =>
@@ -106,24 +102,12 @@ export function useFileActions(ctx: FileActionsContext) {
 
   /**
    * Update preview: draw the files' previews again, as a file without one gets it (its saved
-   * figure view, else its first value). A picture chosen in Explore can't be drawn again, so the
-   * server keeps those and says which; they are replaced only after asking.
+   * figure view, else its first value), without a question (plan 19, 19.10): what the user asked
+   * for, also for a picture chosen in Explore (Use as Library picture chooses one again).
    */
   const updatePreviews = async (paths: string[]) => {
     try {
-      const r = await api.libraryPreviewUpdate(paths);
-      if (r.chosen.length) {
-        const one = r.chosen.length === 1;
-        setConfirm({
-          title: one ? "Replace the picture chosen in Explore?" : `Replace ${r.chosen.length} pictures chosen in Explore?`,
-          text:
-            (one ? `${baseName(r.chosen[0])} has a picture chosen in Explore (Use as Library picture). ` : `${r.chosen.length} of these files have a picture chosen in Explore (Use as Library picture). `) +
-            "Update preview draws it again as Explore first shows the file. The chosen picture can't be drawn again: to get it back, choose it again in Explore.",
-          action: one ? "Replace it" : "Replace them",
-          danger: true,
-          onConfirm: () => run(api.libraryPreviewUpdate(r.chosen, true).then(() => ({ notes: [] }))),
-        });
-      }
+      await api.libraryPreviewUpdate(paths, true);
     } catch (e) {
       toast((e as Error).message, "error");
     } finally {
@@ -164,11 +148,11 @@ export function useFileActions(ctx: FileActionsContext) {
       items.push(
         "-",
         { label: "Open in Explore", onClick: () => ctx.onOpenIn(r.path, "explore") },
-        { label: "Open in Figure", onClick: () => ctx.onOpenIn(r.path, "figure") },
+        { label: "Open in Figure", onClick: () => ctx.onOpenIn(r.path, "figure"), disabled: isLive(r.path), title: isLive(r.path) ? LIVE_FIGURE_TIP : undefined },
         { label: "Save as CSV…", onClick: () => ctx.onSaveCsv(r.path) },
         "-",
         ...fileEntries(r.path, ctx.platform, toast),
-        { label: "Open in new browser tab", onClick: () => ctx.onOpenInNewBrowserTab(r.path) },
+        { label: "Open in a new browser tab", onClick: () => ctx.onOpenInNewBrowserTab(r.path) },
         "-",
         { label: "Rename…", onClick: () => setConfirm(renameRequest(r.path, (newPath) => ctx.onRenamed(r.path, newPath), toast)) },
         { label: `Move to ${names.trash}…`, onClick: () => askTrash(r.path), danger: true },

@@ -134,7 +134,7 @@ def test_saving_a_view_of_a_file_changed_since_it_was_opened_asks_first(viewer, 
     st = os.stat(path)
     os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))  # another program wrote it
 
-    save = one.locator(".tab-body:not([hidden])").get_by_role("button", name="Save this view to the file")
+    save = one.locator(".tab-body:not([hidden])").get_by_role("button", name="Save view")
     save.click()
     dialog = one.get_by_role("dialog")
     expect(dialog).to_contain_text("changed since this tab opened it")
@@ -143,6 +143,30 @@ def test_saving_a_view_of_a_file_changed_since_it_was_opened_asks_first(viewer, 
 
     # The page now knows the new version: saving again doesn't ask.
     one.locator(".toast-close").first.click()
+    title = one.locator(".tab-body:not([hidden])").get_by_label("Title", exact=True)       # a change to save
+    title.fill("Again")
+    title.press("Enter")
     save.click()
     expect(toast(one, "Saved this view into the file")).to_be_visible()
     expect(one.get_by_role("dialog")).to_have_count(0)
+
+
+def test_seven_pages_in_one_browser_each_load_and_answer_at_once(viewer, context):
+    """F-1800: a browser opens at most six connections to the viewer, shared by all its tabs. With
+    a long poll per page, six pages left none: every request waited up to 25 s and a seventh page
+    didn't load. The pages of a browser share one poll."""
+    pages = []
+    for _ in range(7):
+        page = context.new_page()
+        page.goto(viewer.url, timeout=5_000)
+        expect(page).to_have_title(re.compile(r"Page \d+$"), timeout=2_000)
+        pages.append(page)
+    one = pages[0]
+    open_file(one, "a.lbd")
+    with one.expect_response(lambda r: "/api/render" in r.url, timeout=3_000):
+        plot_type(one).select_option("scatter")
+    # every page still listens: a double-clicked file reaches the one used last
+    use(pages[6])
+    assert deliver(viewer, "b.lbd")["delivered"]
+    expect(tab(pages[6], "b.lbd")).to_be_visible(timeout=3_000)
+    assert len(viewer.state.pages.page_list()) == 7

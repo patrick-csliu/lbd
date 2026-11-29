@@ -85,7 +85,7 @@ def test_the_table_is_the_grid(tmp_path):
     grid = np.loadtxt(tmp_path / "t.csv", delimiter=",")
     assert grid[1:, 1:] == pytest.approx(lbd.load(tmp_path / "x.lbd").values["probability"].data)
     text = (tmp_path / "t.csv").read_text(encoding="utf-8")
-    assert "Prepared: 0 = ground, 1 = excited, 2 = second" in text
+    assert "prepared: 0 = ground, 1 = excited, 2 = second" in text
     assert t.estimate("rows")["rows"] == 9
 
 
@@ -150,10 +150,12 @@ def test_operations_need_one_number_per_cell(tmp_path):
     assert "another complex mode" in s.render(None, None)[1]["ops"]["notes"][0]
 
 
-def test_equations_are_refused(tmp_path):
+def test_equations_are_kept_for_other_types_and_marked(tmp_path):
+    """Plan 20.15: Matrix doesn't use equations: the picture is drawn, the equation marked."""
     s = session(tmp_path, mock.assignment_matrix, {"kind": "matrix"})
-    with pytest.raises(ExploreError, match="Equations aren't available"):
-        s.apply({"equations": {"z": "z*2"}})
+    s.apply({"equations": {"z": "z*2"}})
+    assert "Equations aren't used on Matrix" in s.ops_info()["equations"]["z"]["error"]
+    s.render(None, None)
 
 
 def test_a_large_matrix_says_why_there_are_no_numbers(tmp_path):
@@ -177,7 +179,7 @@ def test_a_matrix_has_no_cuts_or_sync(tmp_path):
 
 
 def test_the_table_has_the_row_sums(tmp_path):
-    s = session(tmp_path, mock.assignment_matrix, {"kind": "matrix", "options": {"row_sums": True}})
+    s = session(tmp_path, mock.assignment_matrix, {"kind": "matrix", "lbd": {"matrix": {"row_sums": True}}})
     t = export.session_table(s)
     t.to_csv(tmp_path / "t.csv", layout="matrix")
     grid = np.loadtxt(tmp_path / "t.csv", delimiter=",")
@@ -204,6 +206,24 @@ def test_a_click_reads_the_bar(tmp_path):
     assert read(s, c["x"], c["y"])["at"] == c["at"]         # asked again at its own place: the same bar
 
 
+def test_bars_after_normalize_read_a_number_without_a_unit(tmp_path):
+    """F-1508: "(Value − mean)/σ = −1.29 s": the stored unit on a normalized number."""
+    s = session(tmp_path, mock.bars, {"kind": "bars", "values": ["lifetime"]})
+    stored = items(read(s, 1.1, 0.0))["z"]["unit"]
+    assert stored                                             # the stored value has a unit
+    s.apply({"ops": [{"op": "normalize", "along": "x"}]})
+    s.render(None, None)
+    m = s.model
+    c = read(s, float(m.left[0, 1] + m.width / 2), float(m.bottom[0, 1] + m.z[0, 1] / 2))
+    assert items(c)["z"]["unit"] == ""
+    assert c["stored"]["unit"] == stored                      # the stored number keeps its own
+    s.apply({"ops": [{"op": "subtract_mean", "along": "x"}]})
+    s.render(None, None)
+    m = s.model
+    c = read(s, float(m.left[0, 1] + m.width / 2), float(m.bottom[0, 1] + m.z[0, 1] / 2))
+    assert items(c)["z"]["unit"] == stored                    # Subtract the mean keeps the unit
+
+
 def test_a_grouped_bar(tmp_path):
     s = session(tmp_path, mock.bars, {"kind": "bars", "values": ["population", "error"]})
     m = s.model
@@ -216,7 +236,7 @@ def test_a_grouped_bar(tmp_path):
 
 def test_a_stacked_bar(tmp_path):
     s = session(tmp_path, mock.assignment_matrix, {"kind": "bars", "x": "prepared", "series": "measured",
-                                                   "options": {"layout": "stacked"}})
+                                                   "lbd": {"bars": {"layout": "stacked"}}})
     c = read(s, 0, 0.98)                                    # 'ground' row: 0.97, then 0.025, then 0.005
     assert items(c)["z"]["value"] == 0.025 and c["index"] == {"prepared": 0, "measured": 1}
 
@@ -247,7 +267,7 @@ def test_the_bars_table(tmp_path):
     rows = np.loadtxt(tmp_path / "t.csv", delimiter=",")
     assert rows.tolist() == [[0, 0.71, 0.02], [1, 0.24, 0.03], [2, 0.05, 0.01]]
     text = (tmp_path / "t.csv").read_text(encoding="utf-8")
-    assert text.startswith("# state,population,error") and "State: 0 = ground, 1 = excited, 2 = second" in text
+    assert text.startswith("# state,population,error") and "state: 0 = ground, 1 = excited, 2 = second" in text
 
 
 def test_single_numbers_table(tmp_path):
@@ -302,15 +322,31 @@ def power_sweep(small):
 
 def test_all_of_an_axis_on_bars(tmp_path):
     s = session(tmp_path, power_sweep, {"kind": "bars", "x": "power", "series": "none", "all": ["frequency"],
-                                        "options": {"stat": "mean", "errors": True}})
+                                        "lbd": {"bars": {"stat": "mean", "errors": True}}})
     assert s.spec["all"] == ["frequency"] and s.spec["slices"] == []
     got = items(read(s, 1, 1))
     assert got["z"]["value"] == 6.0 and got["z"]["label"] == "Mean of Level"      # 4 and 8: the empty point left out
     assert s.model.errors is not None and "errors" in s.model.artists
     t = export.session_table(s)
     t.to_csv(tmp_path / "t.csv")
-    assert np.loadtxt(tmp_path / "t.csv", delimiter=",").tolist() == [[-30, 3.0], [-20, 6.0]]
-    assert "Each bar: the mean of all Frequency (empty points left out)" in (tmp_path / "t.csv").read_text(encoding="utf-8")
+    sd_n = [np.std([1.0, 2.0, 6.0]), np.std([4.0, 8.0])]                        # a saved `true`: N, as 2.0 drew
+    assert np.loadtxt(tmp_path / "t.csv", delimiter=",").ravel().tolist() == pytest.approx([-30, 3.0, sd_n[0], -20, 6.0, sd_n[1]])
+    text = (tmp_path / "t.csv").read_text(encoding="utf-8")
+    assert "Each bar: the mean of all Frequency (empty points left out)" in text
+    assert "Error bars: one standard deviation (N) of each bar's numbers" in text and "v_sd_n" in text
+
+
+def test_a_bar_reads_its_standard_deviation(tmp_path):
+    """Plan 19 (19.11): with error bars, a clicked bar's read-out has the standard deviation, N − 1
+    or N as chosen, in the value's unit; without them, none."""
+    for errors, ddof in (("sd", 1), ("sd_n", 0)):
+        s = session(tmp_path, power_sweep, {"kind": "bars", "x": "power", "series": "none", "all": ["frequency"],
+                                            "lbd": {"bars": {"errors": errors}}})
+        got = items(read(s, 1, 1))["spread"]
+        assert got["value"] == pytest.approx(np.std([4.0, 8.0], ddof=ddof)) and got["unit"] == "V"
+        assert got["label"] == f"Standard deviation ({'N−1' if ddof else 'N'})"
+    s = session(tmp_path, power_sweep, {"kind": "bars", "x": "power", "series": "none", "all": ["frequency"]})
+    assert "spread" not in items(read(s, 1, 1))
 
 
 def test_a_preview_of_bars(tmp_path):

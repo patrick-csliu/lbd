@@ -23,19 +23,19 @@ def test_config_settings_roundtrip(tmp_path):
     assert cfg.settings() == {"roots": [], "default_style": "default", "open_files_in": "viewer",
                               "open_data_in": "explore", "theme": "system",
                               "library": {"read_headers": True, "notice_seen": False, "columns": ["name", "date", "sweep"],
-                                          "column_widths": {}, "previews": "all", "list_view": "list", "sidebar_scopes": ["library"],
+                                          "column_widths": {}, "file_beside": True, "previews": "all", "list_view": "list", "sidebar_scopes": ["library"],
                                           "sidebar_layout": "two", "sidebar_main": "title",
                                           "sidebar_fields": ["date", "sweep", "project", "tags"], "date_zone": "local", "card_main": "title", "card_fields": ["date"],
                                           "data_file_edits": "in_place"},
-                              "memory": {"reserve_gb": None, "maximum_gb": None, "summary_cache_gb": 20.0},
+                              "memory": {"reserve_gb": None, "maximum_gb": None},
                               "measurements": {"progress": True, "time": True, "percent": True, "points": True,
                                                "axes": True, "notify": False}, "explore": {"line_traces": 20, "new_panels": 1, "looks": {"curve": {"grid": False, "points": False}, "scatter": {"grid": False}}, "keep": {
                                   "panels": True, "plot": True, "traces": True, "colours": True, "limits": True,
                                   "sliders": True, "operations": False, "zoom": False, "sync": False,
-                                  "cursor_options": False}},
+                                  "cursor_options": False}, "when_data_changes": "follow", "point_size": "small"},
                               "last_version": None,
                               "updates": {"last_check": None, "latest": None, "url": None, "remind": None},
-                              "first_start_done": False, "check_updates": None}
+                              "first_start_done": False, "check_updates": None, "display": {"screens": {}, "tab_names": "title"}}
     assert cfg.problems() == []
     # panels for a new file (16.45): 1 to 6
     assert cfg.set_explore({"new_panels": 6})["new_panels"] == 6
@@ -56,11 +56,21 @@ def test_config_settings_roundtrip(tmp_path):
     for bad in ({"bars": {"grid": True}}, {"scatter": {"points": True}}, {"curve": {"grid": "on"}}):
         with pytest.raises(ConfigError, match="looks"):
             cfg.set_explore({"looks": bad})
+    # how a new panel's view starts (19.13) and the size of Explore's points (19, 3c): one of the choices
+    assert cfg.set_explore({"when_data_changes": "keep"})["when_data_changes"] == "keep"
+    assert cfg.set_explore({"point_size": "large"})["point_size"] == "large"
+    for key, bad in (("when_data_changes", "follow!"), ("when_data_changes", True), ("point_size", 4), ("point_size", "huge")):
+        with pytest.raises(ConfigError, match=key):
+            cfg.set_explore({key: bad})
     # the Library's settings: checked, kept
     assert cfg.set_library({"card_main": "file", "card_fields": ["sweep", "tags"], "date_zone": "Europe/Paris"})["card_fields"] == ["sweep", "tags"]
     assert cfg.set_library({"card_main": "title", "card_fields": ["date"], "date_zone": "local"})["date_zone"] == "local"
     assert cfg.set_library({"data_file_edits": "copy_and_swap"})["data_file_edits"] == "copy_and_swap"
-    for bad in ({"card_fields": ["name"]}, {"card_main": "x"}, {"date_zone": ""}, {"data_file_edits": "sideways"}):
+    assert cfg.set_library({"file_beside": False})["file_beside"] is False      # the grey file name after a title
+    assert Config(tmp_path / "c").settings()["library"]["file_beside"] is False
+    assert cfg.set_library({"file_beside": True})["file_beside"] is True
+    for bad in ({"card_fields": ["name"]}, {"card_main": "x"}, {"date_zone": ""}, {"data_file_edits": "sideways"},
+                {"file_beside": "no"}):
         with pytest.raises(ConfigError):
             cfg.set_library(bad)
     assert cfg.set_library({"read_headers": False, "columns": ["name", "values"]})["read_headers"] is False
@@ -70,7 +80,7 @@ def test_config_settings_roundtrip(tmp_path):
     # the columns' order is the one chosen (★ first, say), and dragged widths are kept and checked
     assert cfg.set_library({"columns": ["star", "name", "date", "star"]})["columns"] == ["star", "name", "date"]
     assert cfg.set_library({"column_widths": {"name": 300, "date": 150}})["column_widths"] == {"name": 300, "date": 150}
-    for bad in ({"colour": 100}, {"name": 5}, {"name": 99999}, {"name": "wide"}, {"name": True}):
+    for bad in ({"colour": 100}, {"name": 0}, {"name": 99999}, {"name": "wide"}, {"name": True}):
         with pytest.raises(ConfigError, match="column_widths"):
             cfg.set_library({"column_widths": bad})
     cfg.set_library({"columns": ["name", "values"], "column_widths": {}})
@@ -455,10 +465,10 @@ def test_cli_delivers_to_the_open_page_without_a_new_tab(tmp_path, running_viewe
 def test_cli_opens_tabs_for_files_no_page_took(tmp_path, running_viewer, capsys):
     f = tmp_path / "a.lbd"
     f.write_bytes(b"x")
-    running_viewer["deliver"] = {"delivered": False, "shown": [], "busy": ["b.lbd"], "unplaced": [str(f)]}
+    running_viewer["deliver"] = {"delivered": False, "shown": [], "busy": [], "unplaced": [str(f)]}
     assert cli.main([str(f)]) == 0
     assert len(running_viewer["tabs"]) == 1 and "open=" in running_viewer["tabs"][0]
-    assert "being moved" in capsys.readouterr().err
+    # files being moved between pages: test_at_once.py (F-411)
 
 
 def test_cli_setting_browser_tab_skips_delivery(tmp_path, running_viewer):

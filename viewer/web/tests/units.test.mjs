@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { columnSi, setAutoUnits, si } from "../src/units.ts";
+import { apartDigits, columnSi, differenceUnit, setAutoUnits, si } from "../src/units.ts";
 
 // The plots' list (lbd.plot.units.AUTO_UNITS); the page gets it from /api/state, and
 // viewer/tests/test_endpoints.py checks that the server sends exactly that list.
@@ -42,6 +42,9 @@ test("very large or small numbers of a unit without a prefix use scientific nota
   assert.equal(si(0.001, "rad"), "0.001 rad");
   // numbers without a unit (point numbers) stay written in full
   assert.equal(si(1234567, ""), "1234567");
+  // other numbers without a unit follow the rule (F-1509)
+  assert.equal(si(0.000002487562, ""), "2.487562e−6");
+  assert.equal(si(250000000.5, ""), "2.5e8");
 });
 
 test("a table column has one prefix, from its largest number", () => {
@@ -63,4 +66,22 @@ test("until the server has sent the list, no unit gets a prefix", () => {
   } finally {
     setAutoUnits(["Hz"]);
   }
+});
+
+test("a difference of two levels is in dB (F-1218)", () => {
+  assert.equal(differenceUnit("dBm"), "dB");
+  assert.equal(differenceUnit("dBV"), "dB");
+  assert.equal(differenceUnit("dB"), "dB");
+  assert.equal(differenceUnit("V"), "V");
+});
+
+test("two readings that differ are written with the digits that tell them apart (F-1514)", () => {
+  setAutoUnits(["Hz"]);
+  const a = 5000000002.37, b = 5000000006.9;
+  assert.equal(si(a, "Hz"), si(b, "Hz"));                           // 7 digits: "5 GHz" both
+  const d = apartDigits(a, b, "Hz");
+  assert.notEqual(si(a, "Hz", d), si(b, "Hz", d));
+  assert.equal(si(a, "Hz", d), "5.000000002 GHz");
+  assert.equal(apartDigits(1, 2, "Hz"), 7);                          // already apart
+  assert.equal(apartDigits(1, null, "Hz"), 7);
 });

@@ -8,6 +8,7 @@ import shutil
 
 import httpx
 import lbd
+from pageui import as_another_program
 from playwright.sync_api import Page, expect
 from test_library_e2e import every_file, lib_row, rows, shows, status
 
@@ -72,7 +73,8 @@ def test_labels_on_one_and_several_files_filter_and_search(viewer, library_files
     tags.get_by_role("button", name="flux", exact=True).click()                   # again: cleared
     page.locator(".library-labels").get_by_role("tree", name="Project").get_by_role("button", name="Qubit A", exact=True).click()
     expect(rows(page)).to_have_count(1)
-    page.get_by_role("button", name="Any project").click()
+    expect(page.get_by_label("Search the files")).to_have_value('project:"Qubit A"')        # the tick wrote its part
+    page.get_by_role("button", name='Remove project:"Qubit A" from the search').click()   # its chip × unticks it
     page.locator(".library-labels").get_by_label("★ Starred only").check()
     expect(rows(page)).to_have_count(1)
     page.locator(".library-labels").get_by_label("★ Starred only").uncheck()
@@ -128,7 +130,9 @@ def test_copies_share_labels_and_copies_that_differ_are_explained(viewer, librar
     box.get_by_role("button", name="They are the same measurement").click()
     expect(page.locator(".library-row.conflict")).to_have_count(0, timeout=10_000)
 
-    # changed again: asked again; this time it becomes a separate measurement
+    # changed again: asked again; this time it becomes a separate measurement (loaded again: the
+    # viewer wrote labels into it meanwhile, and a save over a changed file keeps both, plan 24)
+    d = lbd.load(second)
     d.description = "edited once more"
     d.save(second)
     expect(page.locator(".library-row.conflict")).to_have_count(2, timeout=15_000)
@@ -157,7 +161,7 @@ def test_duplicate_as_new_measurement_and_missing_labels(viewer, library_files, 
     pick(page, "Add a tag", "keep me")
     eventually(lambda: len(api_rows(viewer, tags="keep me")), 1)
     target = next(viewer.data.rglob("late resonator.lbd"))
-    target.unlink()
+    as_another_program(target.unlink)               # once its labels are written into it
     missing = page.locator(".library-labels").get_by_role("button", name=re.compile(r"Missing files: 1"))
     expect(missing).to_be_visible(timeout=15_000)
     missing.click()

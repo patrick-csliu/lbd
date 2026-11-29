@@ -20,11 +20,14 @@ from typing import Any, Dict, List, Optional
 REPO = Path(__file__).resolve().parents[1]
 LANGUAGES_DIR = REPO / "languages"
 
-TOP_KEYS = {"id", "name", "order", "requirements", "example", "check", "notes",
-            "version", "format_version", "test", "crosslang", "sdk", "install"}
+TOP_KEYS = {"id", "name", "order", "requirements", "example", "check", "notes", "builtin_style",
+            "version", "format_version", "test", "crosslang", "sdk", "install", "docs"}
+DOCS_DIR = REPO / "docs"
 SECTION_KEYS = {
+    "docs": {"pages"},
     "test": {"requires", "command"},
-    "crosslang": {"requires", "write", "check", "read_live", "write_heartbeat"},
+    "crosslang": {"requires", "write", "check", "read_live", "write_heartbeat", "write_style",
+                  "big_meta"},
     "sdk": {"requires", "build", "fallback_copy", "copy"},
 }
 INSTALL_KEYS = {"where", "if_exists", "steps", "upgrade", "uninstall"}
@@ -141,7 +144,7 @@ def load(lang_dir: Path) -> Language:
         fail(f"unknown keys {sorted(unknown)}")
     if "order" in data and (isinstance(data["order"], bool) or not isinstance(data["order"], int)):
         fail(f"'order' must be a whole number, not {data['order']!r}")
-    for key in ("requirements", "example", "check"):
+    for key in ("requirements", "example", "check", "builtin_style"):
         if key in data:
             text(data[key], f"'{key}'")
     if "notes" in data:
@@ -157,6 +160,7 @@ def load(lang_dir: Path) -> Language:
         if "requires" in data[sec]:
             text(data[sec]["requires"], f"[{sec}].requires")
     for sec, key in (("test", "command"), ("crosslang", "write"), ("crosslang", "check"), ("crosslang", "read_live"), ("crosslang", "write_heartbeat"),
+                     ("crosslang", "write_style"), ("crosslang", "big_meta"),
                      ("sdk", "build")):
         cmd = data.get(sec, {}).get(key)
         if cmd is not None:
@@ -196,6 +200,14 @@ def load(lang_dir: Path) -> Language:
                 fail(f"{what} step {j + 1} must be {{ label = \"...\", code = \"...\" }}")
     if data.get("example") and not (lang_dir / data["example"]).is_file():
         fail(f"example file '{data['example']}' not found")
+    if "docs" in data:
+        # The language's own docs pages (its Reference, ...), relative to docs/; "x/" is a folder.
+        # scripts/check_docs.py checks every public name of the module against them.
+        strings(data["docs"].get("pages"), "[docs].pages", nonempty=True)
+        for page in data["docs"]["pages"]:
+            found = (DOCS_DIR / page).is_dir() if page.endswith("/") else (DOCS_DIR / page).is_file()
+            if not found:
+                fail(f"[docs].pages: docs/{page} doesn't exist (a page ends in .md, a folder in /)")
     return Language(lang_dir, data)
 
 

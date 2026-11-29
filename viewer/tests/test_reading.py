@@ -203,6 +203,91 @@ def test_max_on_a_map_searches_the_rectangle(client, small_map):
     assert find(client, o, "max", xlim=[1.5, 3.5], ylim=[150, 250]).json() == {"x": 3.0, "y": 200.0}
 
 
+# Plan 28 item 10: where Max, Min and Peak search, by the cursors' shape. The page chooses the
+# range (cursors.ts `findRange`): the view, between two cursors (a band or a rectangle), or on a map
+# the cuts through cursor 1 (`at` [column, row], `cuts`), inside the view.
+
+def find_along(client, o, what, at, cuts, xlim=None, ylim=None):
+    (x0, x1), (y0, y1) = o["full"]
+    return client.post(f"/api/explore/{o['session']}/find",
+                       json={"what": what, "xlim": xlim or [x0, x1], "ylim": ylim or [y0, y1], "at": at, "cuts": cuts})
+
+
+MAP = {"kind": "heatmap", "x": "x", "y": "y"}       # small_map: z = column + 10 * row
+
+
+def test_find_on_a_map_without_cursors_searches_the_view(client, small_map):
+    o = open_view(client, small_map, spec=MAP)
+    assert find(client, o, "min").json() == {"x": 1.0, "y": 100.0}
+    assert find(client, o, "max", xlim=[1, 3], ylim=[100, 300]).json() == {"x": 3.0, "y": 300.0}   # zoomed in
+
+
+def test_find_along_a_vertical_line_searches_its_column(client, small_map):
+    o = open_view(client, small_map, spec=MAP)
+    assert find_along(client, o, "max", [1, 1], ["column"]).json() == {"x": 2.0, "y": 400.0}
+    assert find_along(client, o, "min", [1, 1], ["column"]).json() == {"x": 2.0, "y": 100.0}
+    assert find_along(client, o, "max", [1, 1], ["column"], ylim=[150, 350]).json() == {"x": 2.0, "y": 300.0}  # in view
+
+
+def test_find_along_a_horizontal_line_searches_its_row(client, small_map):
+    o = open_view(client, small_map, spec=MAP)
+    assert find_along(client, o, "max", [1, 1], ["row"]).json() == {"x": 5.0, "y": 200.0}
+    assert find_along(client, o, "max", [1, 1], ["row"], xlim=[1, 3]).json() == {"x": 3.0, "y": 200.0}
+
+
+def test_find_at_a_crosshair_searches_its_two_cuts_the_best_of_both(client, small_map):
+    o = open_view(client, small_map, spec=MAP)
+    # row 1 goes up to 14, column 1 up to 31: the column's
+    assert find_along(client, o, "max", [1, 1], ["row", "column"]).json() == {"x": 2.0, "y": 400.0}
+    # at column 4, row 0: row 0 up to 4, column 4 up to 34
+    assert find_along(client, o, "min", [4, 3], ["row", "column"]).json() == {"x": 5.0, "y": 100.0}
+
+
+def test_peak_along_a_cut_is_from_that_cuts_median(client, data_dir):
+    """The whole map's median is 0: its peak is a 10 of column 1. That column's own median is 10:
+    its peak is the 3."""
+    z = np.zeros((5, 4))
+    z[:, 1] = [10, 10, 10, 10, 3]
+    d = lbd.Dataset(title="peak")
+    d.add_axis("y", np.arange(5.0))
+    d.add_axis("x", np.arange(4.0))
+    d.add_value("z", z, axes=["y", "x"])
+    d.save(data_dir / "peak.lbd")
+    o = open_view(client, data_dir / "peak.lbd", spec=MAP)
+    assert find(client, o, "peak").json()["x"] == 1.0 and find(client, o, "peak").json()["y"] != 4.0
+    assert find_along(client, o, "peak", [1, 0], ["column"]).json() == {"x": 1.0, "y": 4.0}
+
+
+def test_find_between_two_cursors_on_a_map(client, small_map):
+    o = open_view(client, small_map, spec=MAP)
+    full_y = o["full"][1]
+    # two vertical lines at x 2 and 3: the band between them, every row in view
+    assert find(client, o, "max", xlim=[2, 3], ylim=full_y).json() == {"x": 3.0, "y": 400.0}
+    # two horizontal lines at y 200 and 300: every column in view
+    assert find(client, o, "min", xlim=o["full"][0], ylim=[200, 300]).json() == {"x": 1.0, "y": 200.0}
+    # two crosshairs: their rectangle
+    assert find(client, o, "max", xlim=[2, 3], ylim=[100, 200]).json() == {"x": 3.0, "y": 200.0}
+
+
+def test_find_on_curves_by_the_cursors(client, traces):
+    o = open_view(client, traces, spec=SPEC)
+    assert find(client, o, "max").json()["trace"] == 2                               # none: every trace
+    assert find(client, o, "max", trace=1).json()["x"] == pytest.approx(0.3)         # one: its trace in view
+    assert find(client, o, "max", trace=1, xlim=[0.5, 1]).json()["y"] == 10.0         # two: between, on its trace
+
+
+def test_find_along_cuts_refuses_what_it_cant_search(client, small_map):
+    o = open_view(client, small_map, spec=MAP)
+    r = find_along(client, o, "max", None, ["row"])
+    assert r.status_code == 400 and "needs the cell" in r.json()["detail"]
+    r = find_along(client, o, "max", [1, 1], ["diagonal"])
+    assert r.status_code == 400 and "unknown cut" in r.json()["detail"]
+    r = find_along(client, o, "max", [9, 1], ["row"])
+    assert r.status_code == 400 and "outside the map" in r.json()["detail"]
+    r = find_along(client, o, "max", [1, 1], ["row"], xlim=[10, 20])                 # none of its row in view
+    assert r.status_code == 400 and "in view along the cursor's cuts" in r.json()["detail"]
+
+
 def test_the_histogram_counts_every_shown_cell(client, data_dir):
     z = np.random.default_rng(1).normal(0, 1, (200, 300))
     z[0, 0], z[5, 5] = 1000.0, np.nan                      # an outlier and an empty cell
@@ -239,6 +324,23 @@ def test_a_row_is_saved_as_its_own_file(client, small_map):
     assert client.post(url, json={"which": "row", "index": {"x": 2, "y": 1}}).json()["path"].endswith("(2).lbd")
     r = client.post(url, json={"which": "column", "index": {"x": 2, "y": 1}, "path": str(small_map.parent / "c.lbd")})
     assert lbd.load(r.json()["path"]).values["z"].data.tolist() == [2, 12, 22, 32]
+
+
+@pytest.mark.parametrize("unit, at, name", [("mm", 0.125, "y = 0.125 mm"), ("m", 0.000125, "y = 125 µm"),
+                                            ("dB", 0.5, "y = 0.5 dB"), ("GHz", 7.25, "y = 7.25 GHz"),
+                                            ("V/cm", 2.5, "y = 2.5 V per cm")])
+def test_a_cut_is_named_with_its_unit_prefixed_once(client, data_dir, unit, at, name):
+    """F-312 (seen by the docs audit: a cut at 0.125 mm was named "… y = 125 mmm.lbd"): a unit
+    that already has a prefix, or one that never gets one, is written as stored; units that take
+    an automatic prefix get one, as the plots and read-outs write them."""
+    d = lbd.Dataset(title="pos")
+    d.add_axis("y", np.array([0.0, at]), unit=unit)
+    d.add_axis("x", np.arange(3.0))
+    d.add_value("z", np.arange(6.0).reshape(2, 3), axes=["y", "x"])
+    d.save(data_dir / "pos.lbd")
+    o = open_view(client, data_dir / "pos.lbd", spec={"kind": "heatmap", "x": "x", "y": "y"})
+    r = client.post(f"/api/explore/{o['session']}/save-cut", json={"which": "row", "index": {"x": 0, "y": 1}})
+    assert r.json()["path"].endswith(f"pos – {name}.lbd"), r.json()
 
 
 def test_a_trace_of_complex_data_is_saved_as_stored(client, data_dir):
@@ -285,7 +387,11 @@ def test_a_closed_session_answers_closed_not_a_crash(client, traces):
 def test_only_one_of_several_traces_is_highlighted(client, traces, data_dir):
     o = open_view(client, traces, spec=SPEC)
     client.post(f"/api/explore/{o['session']}/render", json={}).raise_for_status()
-    assert "line" in cursors(client, o, [{"x": 0.5, "y": 10}])["cursors"][0]
+    c = cursors(client, o, [{"x": 0.5, "y": 10}])["cursors"][0]
+    assert "line" in c
+    # F-1216: the page marks it in its own colour (it was drawn near-black)
+    dot = next(p for p in c.get("points") or [] if p["trace"] == c["trace"]) if c.get("points") else None
+    assert c["line_color"].startswith("#") and (dot is None or dot["color"] == c["line_color"])
     d = lbd.Dataset(title="one")
     d.add_axis("t", np.linspace(0, 1, 50))
     d.add_value("v", np.sin(np.linspace(0, 3, 50)), axes="t")
@@ -392,3 +498,42 @@ def test_the_limit_is_a_setting(client):
     assert client.put("/api/settings", json={"explore": {"line_traces": 5}}).json()["explore"]["line_traces"] == 5
     r = client.put("/api/settings", json={"explore": {"line_traces": -1}})
     assert r.status_code == 400 and "whole number" in r.text
+
+
+def test_a_trace_without_a_slider_is_named_after_its_value(client, data_dir):
+    """F-1306: Save trace on a curve with nothing fixed proposed "curve – .lbd" (title "curve – ")."""
+    o = open_view(client, data_dir / "curve.lbd", spec={"kind": "curve", "values": ["a"]})
+    url = f"/api/explore/{o['session']}/save-cut"
+    suggested = client.post(url, json={"which": "trace", "index": {}, "trace": 0}).json()["path"]
+    assert suggested.endswith("curve – a.lbd"), suggested
+    r = client.post(url, json={"which": "trace", "index": {}, "trace": 0, "path": suggested})
+    assert r.status_code == 200, r.text
+    assert lbd.load(suggested).title == "curve – a"
+
+
+def test_contrast_auto_leaves_out_exactly_half_a_percent(client, data_dir):
+    """F-1504: with exactly 0.5 % outliers, Auto started at the last outlier's fine bin (−23.5 for
+    a cloud from −3.7): leaving out 0.5 % by count starts at the 51st of 10 000 cells."""
+    rng = np.random.default_rng(3)
+    z = rng.normal(size=10_000)
+    z = np.clip(z, -3.5, 3.5)
+    z[:50] = np.linspace(-30, -6, 50)                            # exactly 50 cells far below
+    d = lbd.Dataset()
+    d.add_axis("y", np.arange(100.0))
+    d.add_axis("x", np.arange(100.0))
+    d.add_value("z", z.reshape(100, 100), axes=["y", "x"])
+    d.save(data_dir / "outliers.lbd")
+    o = open_view(client, data_dir / "outliers.lbd", spec={"kind": "heatmap", "x": "x", "y": "y"})
+    h = client.post(f"/api/explore/{o['session']}/histogram", json={"settings": {}}).json()
+    ordered = np.sort(z)
+    assert h["auto"][0] == pytest.approx(ordered[50], abs=0.01)   # the 51st cell: the outliers left out
+    assert h["auto"][1] == pytest.approx(ordered[-51], abs=0.01)
+    assert h["lowest"] == pytest.approx(-30)
+
+
+def test_save_cut_on_a_scatter_is_refused_plainly(client, data_dir):
+    """F-1307: a 500 ("'ScatterModel' object has no attribute 'lines'") on a scatter."""
+    o = open_view(client, data_dir / "curve.lbd", spec={"kind": "scatter", "values": ["a", "b"]})
+    r = client.post(f"/api/explore/{o['session']}/save-cut", json={"which": "trace", "index": {}, "trace": 0})
+    assert r.status_code == 400, r.text
+    assert "curves and maps" in r.json()["detail"]

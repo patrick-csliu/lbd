@@ -64,7 +64,8 @@ _names: "OrderedDict[str, Any]" = OrderedDict()   # what equations can use, per 
 def key_of(s: Any, settings: Dict[str, Any]) -> str:
     """What the counts depend on: path, version, which numbers, the bins, what is done to them."""
     spec = {k: s.spec.get(k) for k in SPEC_NUMBERS}
-    return json.dumps([str(Path(s.path).resolve()), s.version, spec, s.spec["options"]["bins"], changes(settings)],
+    return json.dumps([str(Path(s.path).resolve()), s.version, spec, rnd.own_choices(s.spec, "histogram")["bins"],
+                       changes(settings)],
                       sort_keys=True, default=str)
 
 
@@ -178,16 +179,24 @@ def get(s: Any, settings: Dict[str, Any]) -> Tuple[Optional[hist.Counted], Optio
     return counted, None
 
 
+def cant_operate(d: Any, spec: Dict[str, Any]) -> Optional[str]:
+    """Why the operations and equations can't be done on this histogram's numbers, or None."""
+    for name in spec["values"]:
+        if not _whole(d.values[name], spec):
+            return "operations work along an axis: make one of the axes All, or turn the operations off"
+    n = draws_in(d, spec)
+    if n > MOST_DRAWS:
+        return (f"operations here would need {n:,} drawings, which would take very long: make some axes "
+                "sliders, or turn the operations off")
+    return None
+
+
 def _check_operated(d: Any, spec: Dict[str, Any]) -> None:
     from ..explore import ExploreError
 
-    for name in spec["values"]:
-        if not _whole(d.values[name], spec):
-            raise ExploreError("operations work along an axis: make one of the axes All, or turn the operations off")
-    n = draws_in(d, spec)
-    if n > MOST_DRAWS:
-        raise ExploreError(f"operations here would need {n:,} drawings, which would take very long: make some axes "
-                           "sliders, or turn the operations off")
+    why = cant_operate(d, spec)
+    if why:
+        raise ExploreError(why)
 
 
 def _op_blocks(job: Job, path: Any, version: str, spec: Dict[str, Any], style: Any,
@@ -230,7 +239,7 @@ def _op_blocks(job: Job, path: Any, version: str, spec: Dict[str, Any], style: A
                 if info["applied"]:
                     job.shown = (info.get("shows") or name, info.get("unit") or "")
                 m = ws.model
-                numbers = np.concatenate([np.ravel(np.asarray(y, dtype=float)) / m.yf for y, _ in m.lines])
+                numbers = np.concatenate([np.ravel(np.asarray(y, dtype=float)) for y, _ in m.lines])
                 yield first + steps.get(spec["color"], 0), numbers
             first += v.shape[v.axes.index(spec["color"])] if spec["color"] in v.axes else 1
     finally:
@@ -270,7 +279,7 @@ def _two_passes(job: Job, blocks: Callable[[], Iterator[Tuple[int, np.ndarray]]]
             return None
         span.add(numbers)
         job.done += numbers.size
-    edges = span.edges(spec["options"]["bins"], not wanted and hist.is_integer(d, spec))
+    edges = span.edges(rnd.own_choices(spec, "histogram")["bins"])
     counts = [np.zeros(edges.size - 1, dtype=np.int64) for _ in hist.series_of(d, spec)]
     job.partial = hist.Counted(edges, counts, span.left_out, job.shown, job.ops)
     for k, numbers in blocks():
@@ -278,7 +287,7 @@ def _two_passes(job: Job, blocks: Callable[[], Iterator[Tuple[int, np.ndarray]]]
             return None
         counts[k] += hist.count_bins(numbers, edges)[1]
         job.done += numbers.size
-    return job.partial
+    return hist.finished(job.partial, span)
 
 
 def cancel_all() -> None:
@@ -362,7 +371,7 @@ def _which_numbers(s: Any, m: hist.HistModel) -> str:
         parts.append(f"{sl['label'] or sl['axis']} at step {sl['index']}")
     if s.spec["color"] != "none":
         parts.append(f"a column per step of {s.data.axes[s.spec['color']].label or s.spec['color']}")
-    bins = s.spec["options"]["bins"]
+    bins = rnd.own_choices(s.spec, "histogram")["bins"]
     parts.append(f"{m.edges.size - 1} bins" + (" (auto)" if bins == "auto" else ""))
     if m.left_out:
         parts.append(f"{m.left_out} numbers not finite: not counted")
@@ -401,9 +410,18 @@ class Histogram(Interaction):
         why = refusal(settings)
         if why:
             raise ExploreError(why)
-        counted, job = get(s, settings)
+        wanted = changes(settings)
+        cant = cant_operate(s.data, s.spec) if wanted else None
+        if cant:
+            # F-607: the picture is drawn without them; each row on says why (as on other plot types)
+            counted, job = get(s, {})
+            s.hist_ops = {"notes": [cant if op["on"] else "off" for op in s.ops_list], "applied": 0,
+                          "equations": {f: {"error": cant} for f in wanted.get("equations", {})},
+                          "names": names_for_equations(s)}
+        else:
+            counted, job = get(s, settings)
+            s.hist_ops = getattr(counted, "ops", None) or (job.ops if job else None)
         s.crange_info = job.info() if job else None
-        s.hist_ops = getattr(counted, "ops", None) or (job.ops if job else None)
         if counted is not None and counted is s.hist_counted:
             return
         s.hist_counted = counted
@@ -453,8 +471,8 @@ class Histogram(Interaction):
         lo, hi = float(m.edges[i]), float(m.edges[i + 1])
         top = max(float(hist.heights(m, s)[i]) for s in m.series)
         return {"x": (lo + hi) / 2, "y": top, "free": False, "index": {"bin": i},
-                "items": [{"role": "x", "name": "bin", "label": m.label, "unit": m.unit, "value": (lo + hi) / 2 / m.xf}],
-                "bin": {"lo": lo / m.xf, "hi": hi / m.xf, "unit": m.unit, "rows": self._rows(i, i)}}
+                "items": [{"role": "x", "name": "bin", "label": m.label, "unit": m.unit, "value": (lo + hi) / 2}],
+                "bin": {"lo": lo, "hi": hi, "unit": m.unit, "rows": self._rows(i, i)}}
 
     def read_all(self, cursors: List[Any], kind: str, geo: Any) -> Dict[str, Any]:
         if len(cursors) < 2 or None in cursors:
@@ -491,7 +509,7 @@ class Histogram(Interaction):
         if info:
             raise ExploreError("the histogram is still being counted: save it when the count is done" if info["state"] == "working"
                                else info["error"])
-        low, high = m.edges[:-1] / m.xf, m.edges[1:] / m.xf
+        low, high = m.edges[:-1], m.edges[1:]
         names = [_column(c.label) for c in m.series]
         columns: List[Tuple[tables.Column, tables.Rows]] = [
             (tables.Column("bin_high", f"{m.label}, bin high", m.unit), tables.Rows(high))]

@@ -23,6 +23,7 @@ d.add_value("T", (100 * i3 + 10 * j4 + k2).astype(float), axes=["a", "b", "c"])
 d.add_value("q", 42.5)
 d.add_axis("state", elements=["ground", "état 1", "量子"])
 d.add_value("S", [0.5, 1.5, 2.5], axes="state")
+d.add_value("K", [1, 0, 1], axes="state", categories=["off", "on"])           # what its numbers stand for
 r2, c2 = np.arange(2)[None, :, None], np.arange(2)[None, None, :]
 d.add_value("C", (100 * i3[:, :1, :1] + 10 * r2 + c2).astype(float), axes="a", shape=(2, 2),
             elements=[["I", "Q"], None])
@@ -34,12 +35,14 @@ d.meta = {
     "mat": np.array([[0.0, 1, 2], [3, 4, 5]]),
     "vna": {"ifbw_Hz": 1000.0, "averages": 4},
 }
-d.plot = {"kind": "heatmap", "values": ["M"]}
+d.plot = {"kind": "heatmap", "values": ["M"]}          # set without its version: saved with "lbd_view": 2
+d.style = {"rcparams": {"font.size": 9}}               # ... and "lbd_style": 4
 d.style_name = "thesis"
 d.save(out / "fixture.lbd")
 
-# The live fixture: written while "measuring" with lbd.Writer, stopped early.
-with lbd.Writer(out / "live.lbd", title="Live – ü") as w:
+# The live fixture: written while "measuring" with lbd.Writer, stopped early. Python's is finished
+# on a copy (plan 24, decision 4: the star is set while measuring), so every language reads such a file.
+with lbd.Writer(out / "live.lbd", title="Live – ü", finish_on_copy=True) as w:
     w.add_axis("power", [1.0, 2.0, 3.0], unit="dBm")
     w.add_axis("freq", [0.0, 0.5, 1.0], unit="Hz")
     w.add_axis("state", elements=["ground", "excited"])

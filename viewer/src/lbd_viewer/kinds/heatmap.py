@@ -35,10 +35,10 @@ class Heatmap(Interaction):
         xd, yd = s.ax.transData.inverted().transform([(px, s.fig.bbox.height - py)])[0]
         return s._pick_cell(xd, yd)
 
-    def find(self, what, xlim, ylim, trace):
+    def find(self, what, xlim, ylim, trace, at=None, cuts=None):
         from .. import reading
 
-        return reading._find_map(self.s, what, xlim, ylim)
+        return reading._find_map(self.s, what, xlim, ylim, at, cuts or ())
 
     def cuts(self, cursor, kind, geo):
         from .. import reading

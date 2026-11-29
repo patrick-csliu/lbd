@@ -1,11 +1,28 @@
 import { PointerEvent as ReactPointerEvent, RefObject, useRef, useState } from "react";
 
+import type { ConfirmRequest } from "./menu";
+
 /** `list` with the item at `from` moved to `to` (an index in the list without it). */
 export function reorder<T>(list: T[], from: number, to: number): T[] {
   const out = [...list];
   const [item] = out.splice(from, 1);
   out.splice(Math.max(0, Math.min(to, out.length)), 0, item);
   return out;
+}
+
+/** "Width of Date…" in a columns menu: the width typed, the key way to what dragging the title's
+ * edge does (F-1907). A question for ConfirmDialog. */
+export function columnWidthQuestion(name: string, width: number, min: number, onSet: (w: number) => void): ConfirmRequest {
+  return {
+    title: `Width of the ${name} column`,
+    text: `In pixels, at least ${min}. Dragging the edge of the column's title does the same.`,
+    action: "Set",
+    input: {
+      value: String(Math.round(width)),
+      check: (v) => (/^\s*\d+\s*$/.test(v) && Number(v) >= min ? null : `Type a whole number of pixels, at least ${min}`),
+    },
+    onConfirm: (v) => onSet(Number(v)),
+  };
 }
 
 /** Drag a column's right edge to change its width: `width` gives its width now; `onLive` follows

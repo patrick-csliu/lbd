@@ -1,4 +1,12 @@
+---
+# Help search (plan 25, decision d): developer pages rank below the user pages for a user's words.
+search:
+  boost: 0.3
+---
 # Testing
+
+For working on LBD itself: how to run LBD's tests, what each suite covers, and the rules the tests
+follow.
 
 ```bash
 uv run python scripts/test_all.py                  # everything; prints a passed / skipped / failed table
@@ -10,33 +18,48 @@ uv run python scripts/test_all.py --only e2e --shard 2/3    # one third of the b
 uv run python scripts/test_all.py --workers 1      # the viewer's tests one by one (no parallel processes)
 ```
 
+## The suites
+
 `test_all.py` has these suites (their names for `--only` in brackets):
+
 1. each language's unit tests, as given by `[test]` in its `language.toml` [`python`, `matlab`,
    `julia`, …];
 2. the viewer tests [`viewer`];
-3. the tests of `scripts/`, `packaging/` and `examples/` (`tests/scripts`, `tests/packaging`) [`tools`];
-4. the web UI type check [`web`];
-5. the documentation: a strict site build (broken links, missing anchors or bad API
-   references fail it) [`docs`] and every code example in the docs [`examples`];
-6. the cross-language matrix [`crosslang`];
-7. the viewer in a real browser [`e2e`] (see [Several viewer pages](#several-viewer-pages));
-8. the Explore benchmark [`benchmark`], only when the drawing code changed (see
-   [Performance](#performance)).
+3. the check-2 oracles over generated files, without a browser [`oracles`] (see
+   [Oracles and random runs](oracles.md));
+4. the tests of `scripts/`, `packaging/` and `examples/` (`tests/scripts`, `tests/packaging`) [`tools`];
+5. the web UI type check [`web`];
+6. the documentation: a strict site build (broken links, missing anchors or bad API
+   references fail it) [`docs`], every code example in the docs [`examples`], and the docs
+   check [`docs-check`] (see [The docs check](#the-docs-check));
+7. the cross-language matrix [`crosslang`] and file safety in every language [`safety`];
+8. the viewer in a real browser [`e2e`] (see [Several viewer pages](#several-viewer-pages));
+9. the seeded random browser runs [`random`], only with `--perf`, `--only random` or when their
+   own files changed (see [Oracles and random runs](oracles.md));
+10. the Explore benchmark [`benchmark`], only when the drawing code changed (see
+    [Performance](#performance)).
 
-The suites run side by side, four at a time (`--jobs N`; `--jobs 1` runs them one after the
-other), the longest first, so a whole run takes about as long as the browser tests. The
-benchmark runs alone afterwards, since it measures time. The viewer's tests and the browser
-tests depend on timing: a test of theirs that fails while the other suites load the computer
-runs again alone at the end, and the summary names it ("failed side by side, passed alone"); a
-test that fails alone too fails the run.
+A suite whose program (e.g. `matlab`, or Playwright's Chromium) is missing is reported as
+skipped, not failed.
 
-**Inside a suite, tests run in parallel too** ([pytest-xdist](https://pytest-xdist.readthedocs.io/)):
+The suites run side by side, four at a time (`--jobs N`), the longest first; the benchmark runs
+alone afterwards, since it measures time. A viewer or browser test that fails while the other
+suites load the computer runs again alone at the end, and the summary names it ("failed side by
+side, passed alone"); one that fails alone too fails the run.
+
+Nothing hangs the run. A browser test still running after 5 minutes (15 for a seeded random run)
+prints where every thread is and ends its process; pytest-xdist reports that test as crashed and
+goes on with a new worker. The limit is in seconds in `LBD_E2E_TEST_LIMIT`; `0` turns it off, for
+a debugger. A suite's command still running after 90 minutes is stopped with everything it
+started (`--suite-limit MIN`), and the summary shows what it printed until then.
+
+### Inside a suite
+
+Tests run in parallel too ([pytest-xdist](https://pytest-xdist.readthedocs.io/)):
 - The browser tests run in several processes, each taking whole test files (`--dist loadfile`):
   by default one per core but one, and no more than the memory holds (about 2 GB each, for a
-  Chromium, a viewer and its preview workers).
+  Chromium, a viewer and its preview workers). `--workers N` sets the number.
 - The viewer's other tests use 2 processes.
-- `--workers N` sets the number for the browser tests; `--workers 1` runs everything one by one,
-  as before.
 - Each test has its own viewer server (on a port already bound for it), settings folder, data
   folder and browser window, so tests don't see each other.
 - A test that needs the computer to itself gets `@pytest.mark.serial`: it runs after the
@@ -49,7 +72,9 @@ uv run pytest -n 3 --dist loadfile -m "not serial" viewer/tests/e2e
 uv run pytest -m serial viewer/tests/e2e
 ```
 
-**Shards** split the browser tests between machines:
+### Shards
+
+Shards split the browser tests between machines:
 - `--shard I/N` (or `LBD_SHARD=I/N` for plain pytest) runs part I of N.
 - Whole files are dealt out by their time in `viewer/tests/e2e/durations.json`, the longest
   first, so the parts take about as long each (`viewer/tests/e2e/shards.py`).
@@ -57,36 +82,45 @@ uv run pytest -m serial viewer/tests/e2e
   scripts/test_all.py --only e2e --record-durations` (after adding or slowing down tests;
   commit `durations.json`).
 
-`--changed` picks the suites from the files changed (committed since the given commit, or not
-committed yet): a language's folder runs its tests, the cross-language matrix and the doc
-examples; the Python module also runs everything built on it (viewer, browser tests, tools);
-`viewer/src/` runs the viewer and browser tests; `viewer/web/` the type check and the browser
-tests; `docs/` the docs build and examples; `scripts/`, `packaging/` and `tests/` the tools;
-`planning/` nothing; a file it doesn't know runs everything. It prints which suites it chose and
-why. Run everything before a release, and when a change is wide.
+### What `--changed` runs
 
-A suite whose program (e.g. `matlab`, or Playwright's Chromium) is missing is reported as
-skipped, not failed.
+`--changed` picks the suites from the files changed since the given commit (or not committed
+yet), and prints which it chose and why:
 
-**On GitHub** (`.github/workflows/tests.yml`), every push to `main` and every pull request runs
-`test_all.py` on Linux, Windows and macOS, the browser tests included. It is split into jobs
-that run side by side, so the result comes in about the time of the slowest one:
-- **Web UI:** built and type-checked once; the other jobs download it.
-- **Suites** (per system): `--fast`.
-- **Browser tests:** in shards (3 on Linux and Windows, 2 on macOS), each in parallel inside.
-- **Cross-language** (per system).
-- **MATLAB.**
+| Changed | Runs |
+|---|---|
+| a language's folder | its tests, the cross-language matrix, the doc examples; for the Python module also everything built on it |
+| `viewer/src/` | the viewer and browser tests, the oracles |
+| `viewer/web/` | the type check, the browser tests |
+| `tests/oracles/`; `random_walk.py`, `test_random_*` | the oracles; the random runs |
+| `docs/` | the docs build and examples |
+| `scripts/`, `packaging/`, `tests/` | the tools |
+| `planning/`; a file it doesn't know | nothing; everything |
 
-Chromium and, on Linux, Arial are cached between runs. A failed suite shows on
-the run's page with pytest's list of failed tests, readable without signing in. MATLAB runs as a separate job with MathWorks' GitHub actions,
-because MATLAB isn't on `PATH` there; the cross-language matrix and the documentation's MATLAB
-examples run without MATLAB on GitHub, so run them locally before a release. The Linux machine
-gets Arial (the default style's font) from Microsoft's core fonts package.
+Run everything before a release (with `--perf`), and when a change is wide.
 
-A failed suite's last 40 lines of output show as an annotation on the run's page, which can be
-read without signing in (`test_all.py` prints them as GitHub `::error` lines).
+### On GitHub
 
-To run single suites:
+`.github/workflows/tests.yml` runs `test_all.py` on Linux, Windows and macOS for every push to
+`main` and every pull request, the browser tests included, in jobs that run side by side:
+
+| Job | What |
+|---|---|
+| Web UI | built and type-checked once; the other jobs download it |
+| Suites (per system) | `--fast` |
+| Browser tests | in shards (3 on Linux and Windows, 2 on macOS), each in parallel inside |
+| Cross-language (per system) | the matrix, without MATLAB |
+| File safety (per system) | `--only safety`, without MATLAB's part |
+| Seeded random browser runs (Linux) | `--only random` |
+| MATLAB | with MathWorks' GitHub actions, because MATLAB isn't on `PATH` there |
+
+The documentation's MATLAB examples and the matrix's MATLAB part don't run on GitHub, so run them
+locally before a release. Chromium and, on Linux, Arial (the default style's font, from
+Microsoft's core fonts package) are cached between runs. A failed suite's last 40 lines show as
+an annotation on the run's page, readable without signing in (`test_all.py` prints them as GitHub
+`::error` lines).
+
+### Single suites
 
 | Suite | Command |
 |---|---|
@@ -102,9 +136,10 @@ To run single suites:
 | Web UI logic (plain Node, `viewer/web/tests`) | `cd viewer/web && npm test` |
 | Docs build | `uv run mkdocs build --strict` |
 | Doc examples | `uv run python scripts/check_doc_examples.py [--lang python matlab julia] [-v]` |
+| Docs check | `uv run python scripts/check_docs.py [-v] [--site DIR] [--search]` |
 
-The fixture content is defined in [the cross-language fixture](#cross-language-fixture).
-Run the cross-language matrix after any change to a module or the spec.
+Run the cross-language matrix after any change to a module or the spec; its fixture is
+[below](#cross-language-fixture).
 
 ## Performance
 
@@ -112,26 +147,24 @@ The Explore view must stay fast on large data. That is checked in two ways:
 
 | What | How | When |
 |---|---|---|
-| **Why it is fast**: each view is drawn once (no second layout, also deep in and with an axis offset), drafts reduce half the pixels with the same axes, maps and many curves are read from their pyramids, many curves are one picture with one axis | ordinary tests in `viewer/tests/test_explore.py`: exact, and the same on every computer | every test run |
-| **How fast it is**: times of opening, the full view, zooming and panning (drafts), the sharp picture, picking, moving a cursor and applying operations, on 1000 traces × 10 000 points, a 4001 × 4001 map and a curve of 1 000 000 points | `scripts/benchmark_explore.py`: prints a table and compares it with earlier runs **on the same computer** | when the drawing code changed since the last run on this computer, before a release, or when asked |
+| Why it is fast: each view is drawn once (no second layout, also deep in and with an axis offset), drafts reduce half the pixels with the same axes, maps and many curves are read from their pyramids, many curves are one picture with one axis | ordinary tests in `viewer/tests/test_explore.py`: exact, and the same on every computer | every test run |
+| The Library's search is fast: 20 000 indexed files, a search with 6 parts and a `meta.` comparison with a unit (aim: under ~100 ms; the test allows 0.5 s on a busy computer), its facets and suggestions; the times are printed (`pytest -s`) | `viewer/tests/test_search_speed.py` (serial: run alone) | every test run |
+| How fast it is: times of opening, the full view, zooming and panning (drafts), the sharp picture, picking, moving a cursor and applying operations, on 1000 traces × 10 000 points, a 4001 × 4001 map and a curve of 1 000 000 points | `scripts/benchmark_explore.py`: prints a table and compares it with earlier runs *on the same computer* | when the drawing code changed since the last run on this computer, before a release, or when asked |
 
 ```bash
-uv run python scripts/test_all.py --perf               # everything, and the benchmark whatever changed
+uv run python scripts/test_all.py --perf               # everything, the random runs, and the benchmark whatever changed
 uv run python scripts/benchmark_explore.py             # the benchmark alone
 uv run python scripts/benchmark_explore.py --history   # earlier runs on this computer
 ```
 
-`test_all.py` runs the benchmark by itself when a file of the drawing code
-(`lbd/plot/`, the viewer's `explore.py`, `uv.lock`) changed since the benchmark's last run on this
-computer; otherwise it reports "not needed". `--fast` skips it, and GitHub never runs it: shared
-machines vary too much for times to mean anything there.
+`test_all.py` runs the benchmark when a file of the drawing code (`lbd/plot/`, the viewer's
+`explore.py`, `uv.lock`) changed since its last run on this computer, else reports "not needed".
+`--fast` skips it; GitHub never runs it, since shared machines vary too much.
 
-Each time is the fastest of three repeats (a busy computer only adds time, so the fastest is the
-steadiest). The baseline is the median of this computer's last five
-passed runs, kept in `.benchmarks/explore.jsonl` (not committed; one line per run, with its
-commit). A time more than 30 % **and** 10 ms slower than the baseline, also when its file is measured
-once more (single frames jump now and then), fails the run, and a failed
-run doesn't become part of the baseline. When a run fails:
+Each time is the fastest of three repeats (a busy computer only adds time). The baseline is the
+median of this computer's last five passed runs, in `.benchmarks/explore.jsonl` (not committed).
+A time more than 30 % *and* 10 ms slower than the baseline, also when measured once more, fails
+the run, and a failed run doesn't join the baseline. When a run fails:
 
 - the table's note says whether the reference work (numpy and matplotlib doing what a frame does,
   without LBD's code) was slower too: then the computer was busy or slowed, so run it again;
@@ -146,17 +179,27 @@ Every generator, and how to add a case, is described in [Mock data](mock-data.md
 
 ## Rules the Python tests follow
 
-- **No test asks GitHub for a new version.** `viewer/tests/conftest.py` replaces
+- No test asks GitHub for a new version: `viewer/tests/conftest.py` replaces
   `updates.ask_github` with one that fails as if offline (`test_updates.py` gives fake answers),
   and a test that starts a real viewer process sets `LBD_NO_UPDATE_CHECK=1`
   (`smoke_test_app.py` does).
-- **No test touches your real settings.** The root `conftest.py` points `LBD_CONFIG_DIR` and
-  `LBD_RUNTIME_DIR` (the "running viewer" record) at fresh temporary folders for every test and closes all matplotlib figures afterwards.
-- **An unexpected LBD warning fails the test.** `pyproject.toml` turns `lbd.LBDWarning` (and
-  its subclasses) into errors; a test that expects one uses `pytest.warns(...)`. Because nothing
-  in LBD may change or drop input silently, every such case is either an error or a warning, and
-  both are tested.
+- No test touches your real settings: the root `conftest.py` points `LBD_CONFIG_DIR` and
+  `LBD_RUNTIME_DIR` (the "running viewer" record) at fresh temporary folders for every test, and
+  closes all matplotlib figures afterwards.
+- An unexpected LBD warning fails the test: `pyproject.toml` turns `lbd.LBDWarning` (and
+  its subclasses) into errors; a test that expects one uses `pytest.warns(...)`. Nothing in LBD
+  may change or drop input silently, so every such case is an error or a warning, and is tested.
 - Scripts are imported by path with the `load_module` fixture (`load_module("scripts/languages.py")`).
+
+Environment variables that change a test run (besides `LBD_E2E_TEST_LIMIT`, `LBD_SHARD` and the
+random runs' `LBD_RANDOM_SEEDS` / `LBD_RANDOM_STEPS`):
+
+| Variable | Does |
+|---|---|
+| `LBD_FINISH_SEEDS` | how many seeds `tests/file_safety/python/test_finish_seeds.py` tries per case (default 200) |
+| `LBD_TOGETHER_ONLY` | `python,julia`: the file-safety tests of several languages at once (`tests/file_safety/together/`) use only these |
+| `LBD_TOGETHER_KEEP` | a folder: those tests keep their scratch files there, to look at afterwards |
+| `LBD_SHOTS` | a folder: `test_file_contents_panel_e2e.py` saves its screenshots there |
 
 ## Several viewer pages
 
@@ -168,11 +211,22 @@ and are tested in three layers:
 |---|---|---|
 | Rules | `viewer/tests/test_pages.py`, `test_pages_http.py` | Each rule alone, with a fake clock: one page per file, delivery and its timeout, moving tabs (done, cancelled, timed out, completed twice), locks, sleeping and closed pages, dropped connections, commands sent again until confirmed, the page list sent to every page, events; and the endpoints. |
 | Random sequences | `viewer/tests/test_pages_random.py` | 300 seeded random runs of 1–4 simulated pages that open, close, move, sleep, wake, close, lose their connection or an answer, rename and trash. After every step it checks that a file is usable in at most one page, that each page shows exactly what it owns, and that each page knows the live pages. A failure names its seed, so it can be replayed. |
-| Real browser | `viewer/tests/e2e/` | A viewer server with short timeouts and headless Chromium (Playwright), used like a person would: delivery to the page used last, moving tabs with unsaved changes, a move whose target closes, rename and trash seen in another page, the overwrite question. `test_pages_robust_e2e.py` does it in unusual ways: pages closed without goodbye or while a menu is open, numbers reused, a new browser tab closed at once, ping-pong, crossing moves, reloads mid-move, a lost answer; and a seeded random *chaos* run that checks after every step that the pages agree with each other and with the viewer. About 1–2 min. |
+| Real browser | `viewer/tests/e2e/` | A viewer with short timeouts in headless Chromium (Playwright), used like a person would: delivery to the page used last, moving tabs with unsaved changes, a move whose target closes, rename and trash seen in another page, the overwrite question. `test_pages_robust_e2e.py` does it in unusual ways (pages closed without goodbye, numbers reused, crossing moves, reloads mid-move, a lost answer), and a seeded random *chaos* run checks after every step that the pages agree with each other and with the viewer. |
 
 When a rule changes, change `pages.py` and its rule test first; the random runs then show
 whether the change breaks a combination nobody thought of. To try more seeds once, widen the
 `range(300)` in `test_pages_random.py`.
+
+## The Library's search
+
+The search syntax (`viewer/src/lbd_viewer/search.py`) is read in one place and turned into SQL in
+`library.py`. Its tests: `test_search.py` (every rule and field, GitHub's examples translated, the
+mistakes with their places, text → tree → text), `test_library_search.py` (the index tables and
+each field over a small library, numbers with units, the time limit of patterns, facet counts),
+`test_search_http.py` (the endpoints), and `test_search_differential.py`: a plain Python
+reference matcher of the same rules against the SQL answer, for random searches over the mock
+library (seeded; a failure names the seed and the search text). A change to a rule changes both
+`library.py` and the reference, or the differential test fails.
 
 ## Coverage
 
@@ -187,21 +241,22 @@ what is left is mostly platform-specific branches (frozen app, missing optional 
 
 ## Examples in the docs
 
-The Examples section is made from the scripts in `examples/python/`. After changing one, run
-`uv run python scripts/make_gallery.py`: it runs every script in an empty folder and writes the
-figures, the printed output and the pages (`docs/examples/`), and the Examples entries of the
-nav in `mkdocs.yml`. The code on a page is included from the script itself, so it is never out
-of date. A new example `<name>.py` also needs:
+The Examples section is made from `examples/`:
+- `examples/python/<name>.py`, its docstring with a `Section: tasks|gallery|styles` line, and its
+  explanation `<name>.md` ("How it works", functions linked to the reference);
+- the same example in another language as `examples/<language id>/<name>.<ext>`, its first line a
+  comment `Uses: …`.
 
-- its name in `ORDER` in `make_gallery.py`;
-- a docstring with a title line, a paragraph, and `Figure:`, `Code:`, `Tasks:` and `Uses:`
-  lines. `Tasks:` uses the task names of `TASKS` in `make_gallery.py`, which make the "Find an
-  example by task" table;
-- `<name>.md` next to it: the "How it works" explanation shown on its page, with the
-  functions linked to the reference (`[lp.plot][lbd.plot.plot]`).
+`uv run python scripts/make_gallery.py` runs them all (MATLAB and Julia where installed), writes
+the pages, pictures and printed outputs (`docs/examples/`) and the gallery entries of the nav, and
+checks that a gallery file written from another language draws like the Python picture. A new
+example also needs its name in `ORDER`, and `Tasks:` lines that use the names in `TASKS`.
 
-`tests/scripts/test_examples.py` runs every example (LBD warnings count as errors) and checks
-that the pages match the scripts (`make_gallery.py --check`).
+`--check`, run by `tests/scripts/test_examples.py`, fails on:
+- a page, the index or the nav out of date;
+- a missing output, or a changed Python task output;
+- a picture that differs by more than 0.1 % of its pixels. Pictures are compared only on the
+  system and matplotlib version recorded in `docs/examples/img/pictures.json`.
 
 ## Documentation examples
 
@@ -213,7 +268,31 @@ data examples may use: `f`, `p`, `s21`, `t`, `v`, a dataset `d`, files such as `
 and the presets `thesis` and `paper`.
 
 Signature blocks (`name(args) -> T`) are skipped automatically. To skip another block, for
-example one with placeholder paths, put `<!-- no-check -->` on the line before its fence.
+example one with placeholder paths, put `<!-- no-check -->` on the line before its fence. A block
+that only includes a file (`--8<-- "examples/…"`) runs that file, in an empty folder of its own.
+
+## The docs check
+
+`scripts/check_docs.py` (suite [`docs-check`], also with `--fast`) compares the docs with the
+code. Only pages in the nav count. It fails when:
+
+| Check | Fails when |
+|---|---|
+| Coverage | a style field, plot setting, public name of a language, `lbd-view` flag, setting, `LBD_*` variable or HTTP route is on no page (each failure says where to document it); or an HTTP API page names a route `server.py` doesn't have. A language's pages are its manifest's `[docs] pages`; a language without an extractor in the script fails |
+| Help targets | an address the viewer's **?** buttons open (`docsUrl`, `HelpLink` in `viewer/web/src`) isn't a page and anchor of the site, and `scripts/redirects/*.yml` doesn't send it on |
+| UI names | a bold text on a user page isn't a text of the UI (`viewer/web/src`). Keys and mouse actions are allowed when written as key names joined by `+` (`Ctrl+S`, `Shift+click`) |
+| Language tabs | a page with code under `examples/` or `programs/` lacks a tab for a language that has a manifest, and its first line doesn't say "Python only" |
+| Pictures | a picture a page names doesn't exist |
+
+```bash
+uv run python scripts/check_docs.py              # the checks
+uv run python scripts/check_docs.py -v           # also every coverage gap, stale screenshots, lengths, repeats
+uv run python scripts/check_docs.py -v --search --site DIR   # also the search top 3 (built site, Playwright)
+```
+
+Something left out on purpose goes into `scripts/check_docs.toml`, under `[allow.<kind>]`, with
+its reason; an entry that matches nothing any more fails. The same file holds the pages' length
+targets. The search tasks are in `scripts/docs_tasks.json`.
 
 ## Cross-language fixture
 

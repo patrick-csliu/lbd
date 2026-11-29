@@ -1,8 +1,2032 @@
 # Changelog
 
 All components (the viewer and every language module) share one version number.
-The file format has its own version (`lbd_version`, currently 2.1; a file is written with the
-lowest version its content needs: 1.2 for most files, 1.3 with labels, 2.0 with an axis group).
+The file format has its own version (`lbd_version`, currently 3.0; a file is written with the
+lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with categories, 2.0 with an axis group,
+3.0 with a data point of a shape).
+
+## 3.0.0 (2026-11-29)
+
+- **`lbd.plot` needs matplotlib 3.11 (and so Python 3.11).** It said matplotlib 3.8, but uses
+  matplotlib 3.11's calls: with an older matplotlib most figures failed. The `[plot]` extra now
+  asks for 3.11, and LBD Viewer for Python 3.11. Reading and writing files (`lbd` without
+  `[plot]`) still works from Python 3.9.
+
+**What the user found** (plan 28)
+
+- **A log axis over less than a decade gets plain numbers.** A log axis with no power of ten in
+  view (e.g. 6.99–7.01 GHz) was labelled "6.99 × 10⁰ 6.9925 × 10⁰ …", written over each other; it
+  is now labelled as a linear axis would be, a few plain numbers ("6.99 7.00 7.01") with plain minor
+  ticks between them, and the scale stays log. With a power of ten in view, the log ticks are as
+  before. Also, where LBD chose the ticks, labels that would run into each other (long numbers on a
+  narrow figure) are thinned to fewer ticks until they don't; typed ticks are never changed. In
+  figures, Explore and exports alike.
+- **Library: choose several folders, dates and labels, with Ctrl and Shift.** Every filter list
+  (Folders, Dates, Project, Users, Tags) takes the same keys as the list of files: a click chooses
+  one entry, Ctrl+click (⌘ on macOS) adds one or takes it away, Shift+click chooses the range from
+  the last clicked to this one, Ctrl+Shift+click adds that range. The list marks every chosen entry,
+  and the search box shows them as one part: `in:"A" OR in:"B"`, `tag:"a","b"`, a range of dates
+  as `date:2026-03-03..2026-03-10` when it is one. Typed that way (also with `OR`), the lists mark
+  them. A click on a tag now chooses that tag alone (Ctrl+click adds one, as before a plain click did).
+- **Security: a style can no longer run a function when Python draws.** matplotlib's `figure.hooks`
+  names functions pyplot calls when a figure is made, and `lp.plot` makes its figures with pyplot, so a
+  data file's own style, a preset or a style file could run any importable function on the reader's
+  computer. It is refused when set and dropped with a warning when read, as LBD's other settings that
+  could run programs.
+- **Library: every chosen column is always shown.** Changing a column's width no longer hides
+  other columns (the "+N" at the end of the titles is gone): dragging the line at a title's right
+  edge moves the border with the next column, the columns share the list's width (a narrower window
+  makes each narrower in proportion), and a column gets no narrower than its title's first letter.
+  Double-click the line: the column as wide as its title. The line is shown at every title's edge,
+  so a narrow column's border can be found.
+- **Docs: drawing from code is Python only, said where you start copying.** Each gallery page, the
+  examples index, the Quick start's drawing step and Plotting from your code open with a note:
+  drawing from code is `lbd.plot` (Python); from another language, save the data in an `.lbd` file
+  and open it in LBD Viewer, which draws the same figure.
+- **Mock data: each broken file is its own measurement.** The files of `Broken/format/` (and the
+  cross-language tests' broken files they are made from) each have an id of their own, so the
+  Library no longer shows them as copies of one measurement that differ; the case about the id
+  keeps its broken one. Copies stay where a case tests copies.
+- **Developers: `dev_viewer.py` has the mock data's presets.** It starts the viewer with the mock
+  data's own `_config` as its settings folder (`LBD_CONFIG_DIR`), so the presets the S-files name
+  (`lab`, `talk`, `group`) are on the Styles page; for a folder you name, its `_config` when it has one.
+- **Figure page: choose which curves of a series are drawn** (F-1515). Under **One curve per**, a
+  **Curves shown** list (as Explore's) ticks the curves drawn; a matrix drawn as Curves lists its
+  entries by name (I·I, I·Q …, also in Explore's list, which showed their positions). The choice is
+  the new plot setting `select` (`{"cov[1·2]": [0, 3]}`), kept by **Save view** and drawn the same
+  by `lp.plot`. Before, the Figure page always drew every curve of the series.
+- **Scatter: a slider step keeps Colour by.** On a new scatter plot (such as I/Q plane of single
+  shots), a step of a slider dropped the colours and put every point in; now it changes only the
+  slider, in Explore, on the Figure page and in `lp.plot` (an `index` of the starting choice's
+  sliders keeps that choice).
+- **Explore: Max, Min and Peak search by the cursors' shape.** On a map, one vertical line searches
+  its column, one horizontal line its row, one crosshair both (the best of the two); two vertical
+  or horizontal lines the band between them, two crosshairs their rectangle; no cursor what is in
+  view. On curves as before: cursor 1's trace, between two cursors on x. The line under the
+  buttons says where they search, and Peak's median is that of what is searched.
+- **Explore: Max · Min · Peak at the top of the Cursors panel**, right below the cursor type
+  buttons and before the cursors' numbers, with the line saying where they search.
+- **Explore: drag in a map's cuts to move a cursor along one direction.** In the cut above the map
+  the cursor nearest the mouse moves across only, in the cut beside it up and down only; a click
+  there moves it there. A vertical line moves only in the cut above, a horizontal one only in the
+  cut beside; the pointer shows ↔ or ↕ where a drag would move a cursor, and Move both cursors
+  together applies. Scatter's side histograms don't move cursors.
+- **Library: copies that differ are readable at any number.** "Copies of one measurement that
+  differ" lists one row per copy instead of a column per copy: its place on one line (the folder
+  shortened in the middle, the whole path on hover), then only what differs from this file; every
+  copy is listed (the list scrolls), with **Show it** on each.
+- **Library: a file clicked while the missing files are shown is shown.** The list of labels whose
+  file can't be found no longer stays on the right until **Close**: a click on a file (or the arrow
+  keys) shows that file, as always.
+- **Library: what wrote a file is with its other facts.** The fold **File (written by, format)**
+  moved from under METADATA, where it looked like one more metadata group, to the file's facts
+  (Created, Size, Id) beside the preview; METADATA holds only the file's metadata.
+- **Library: the grey file name after a title can be turned off.** Right-click the column titles
+  (or Shift+F10 on one) → **File name after the title**. On at first; kept like the columns, the
+  same in every browser tab.
+- **Library: a wider search box that shows all its text.** **List / Pictures** (with the pictures'
+  sort buttons and **⋯**) moved to the right end of the line below the search ("N files"), so the
+  box takes the whole search row. While the box has the focus, a search longer than one line wraps
+  and the box grows downward over the list (its top and width stay; the list doesn't move); a click
+  elsewhere puts it back on one line, ending in "…". Enter makes no new line; the suggestions and
+  the note about a mistake open under the grown box.
+- **Viewer: each page gets only its own file's warnings.** Two pages (or tabs) opening files at the
+  same time could get each other's warnings, because the viewer gathered them in Python's warnings
+  store, which every thread shares. Each request now gathers its own (lbd gives a warning to the
+  request that read the file), and the Figure page's picture and its list of plot types say the
+  warnings of reading the file, which they used to lose.
+- **Library and Explore: what LBD's reader says about a file is shown.** A value whose numbers lie
+  outside its categories, or a measured mask of the wrong shape, used to be said only when that
+  value was drawn; the file's box in the Library and Explore's note now say it, in the reader's
+  words, as soon as the file is shown.
+- **Library and Explore: a measurement with nothing measured yet says so.** A `.writing` file
+  whose measurement wrote no point used to be listed as "being written"; it now says "nothing was
+  measured yet", as LBD's reader does, and once no measurement on this computer writes it, that
+  there is nothing to recover and the file can be deleted.
+- **Library: a rescue file is listed, and Recover… offers it back.** A save that fails because its
+  data can't make a valid file keeps everything in `name.lbd.rescue`; the Library didn't list it,
+  and its summary said "not an LBD file". It is now listed with a note (a save that failed: this
+  is the data that couldn't be saved), what went wrong and what it holds, and **Recover…** makes
+  it `name.lbd` again when its data can make a valid file (beside an existing `name.lbd`, both
+  are kept: `name (rescued).lbd`). Nothing is deleted: the rescue file goes to the Recycle Bin
+  once the new file reads back.
+- **File tabs: a thin scroll bar that leaves the tabs their height.** When more files are open
+  than fit, the strip of tabs on the Explore and Figure pages shows a thin scroll bar in a row it
+  always keeps under the tabs, so the tabs no longer get lower; the mouse wheel over the tabs
+  scrolls them sideways.
+- **100 % on a screen not calibrated no longer changes with the browser's zoom.** The first time
+  the viewer sees a screen without a calibration, it keeps about 96 pixels per inch at that
+  moment's zoom and display scaling, so "100% (approximate)" on the Figure page and the Styles
+  page's Real size behave as "100% (print size)" does, only less accurately. A calibration
+  replaces it; Settings → Display says *Not calibrated: about 96 dpi*, and its **Reset** keeps it
+  again at the zoom of that moment.
+- **One name for a file on both pages' tabs: a setting, Title by default.** The Figure page's tabs
+  showed file names and Explore's titles; now both follow **⚙ Settings → Display → Tab names**:
+  *Title* (the file name in the tooltip, and beside the title when two open files have the same
+  one) or *File name* (the title in the tooltip). A file without a title shows its file name.
+
+**Settings: matplotlib's own** (plan 28a)
+
+- **No longer read: views, styles and presets of an older LBD.** A saved view without
+  `"lbd_view": 2` (`x_scale`, `limits`, `curves`, `annotations`, `options` …) and a style without
+  `"lbd_style": 4` (`figure.width_mm`, `font.size_pt` …) were made by LBD 2.0 or before: they are
+  not read and not converted. A file with an older saved view draws as one without a saved view, a
+  file with an older saved style draws with the preset it names (or the default), and each says so
+  in words: once when the file is read (`lbd.load`, `lbd.info`; MATLAB and Julia too: one note each
+  for the view, the own style changes and the complete style, saying which preset draws instead;
+  `lp.plot` doesn't say it again), in the Figure page's File contents and under the picture. The older part
+  stays in the file until a new view or style replaces it whole. A style file of an older LBD is
+  refused in words when it is loaded, imported, previewed or drawn with; presets of an older LBD
+  are listed apart, as "older LBD, not used", to delete or make again
+  (`PresetStore.older_names()`, `is_older()`). Make such views and styles again in this LBD.
+- **A style holds matplotlib's own settings (style version 4).** A setting matplotlib has is stored
+  as matplotlib's, by its name and in its value: `rcparams` (`"font.size": 9`,
+  `"figure.figsize": [3.35, 2.52]`, `"xtick.direction": "in"` …: nearly every rcParam works), and
+  `kwargs`, the arguments of the calls LBD makes (`kwargs.scatter.s`, `kwargs.colorbar.pad`,
+  `kwargs.legend.ncols`, `kwargs.view_init.elev` …). LBD's own choices are in `lbd` (when the
+  legend shows, the unit format, automatic prefixes, whether there is a colour bar, bar groups,
+  the colour maps LBD picks from the data); `quantities` are as before. The built-in style is the
+  same journal figure as before, written this way. Every style a program sets (`d.style`,
+  `d.style_base`, `lbd.set_plot`, presets, style files) is stamped `"lbd_style": 4`.
+- **Every rcParam is classified, with upper bounds.** A style may set it; or it is refused with
+  its reason (settings that could run programs or name files, the program's own settings, global
+  or computer-dependent ones, the layout and export LBD controls); or LBD sets it for every
+  figure. Font sizes 3–60 pt, the figure 10–1000 mm a side, 50–2400 dpi, at most 10 minor ticks
+  between major ones, dash lengths and counts are bounded. `axes.prop_cycle` is read by LBD before
+  matplotlib (only `cycler(...)` / `concat(...)` of written-out lists, at most 100 entries): a
+  text such as `cycler('color', ['k']) * 100000000` no longer stops the viewer.
+- **Every setting a style may set has help:** matplotlib's own words from its `matplotlibrc`
+  template, and LBD's words for the ones it has none for (`font.size`, `legend.loc`, the box plot
+  settings …), in the forms and on the new docs page *matplotlib's settings*.
+- **Figures draw from matplotlib's own defaults.** A `matplotlibrc` on the computer or a
+  `plt.style.use` earlier in the session no longer changes `lp.plot`, `lp.use` or an export.
+- **The legend:** a place inside the plot is the rcParam `legend.loc`; beside the plot it is
+  matplotlib's figure legend, `kwargs.legend.loc` `"outside right upper"` or `"outside upper
+  center"` (`null` puts it back inside, over a style that puts it beside the plot); a position is
+  `kwargs.legend.bbox_to_anchor` with `legend.borderaxespad` 0.
+- **A saved view holds matplotlib's own settings too (`"lbd_view": 2`).** Besides LBD's data
+  choices (`kind`, `values`, `x`, `series`, `index`, `complex`, `right`, `select` …): `axes`
+  (matplotlib's Axes properties: `title`, `xlabel`, `xlim`, `xticks`, `xticklabels`, `xscale`,
+  `aspect`, `facecolor` …), `right_axes`, `mappable` (`clim`, `norm`, `cmap`, `alpha`), `kwargs`
+  (the colour bar's arguments and label, `view_init`, `set_box_aspect`), `lines` (each curve's
+  look, as `curves` was) and `calls` (matplotlib calls, as `annotations` were; the marks are gone).
+  Each plot type's own choices are in `lbd.<type>` (`lbd.matrix.numbers` …). Show points is the
+  style's `lines.marker`, the grid its `axes.grid`, equal axes `axes.aspect: "equal"` with
+  `axes.adjustable: "datalim"`. A call that does a setting's job is refused, naming the setting
+  (also on the right-hand axis). Every view a program sets is stamped `"lbd_view": 2`;
+  `spec/LBD-v1.md` §1.5 says all this for every language.
+- **Figures draw the file's numbers; the unit prefix is on the tick labels.** A frequency axis
+  draws Hz and writes "7.00" under "Frequency (GHz)", by matplotlib's own formatter classes (the
+  offset text, `ticklabel_format` and `axes.formatter.*` work as on any axis). Limits, ticks and a
+  call's positions are the file's numbers (`axes.xlim: [6.99e9, 7.01e9]`, `axvline(7e9)`), so they
+  stay on the same data whatever prefix a style or the data gives: the notes that calls may move
+  with the prefix, the calls left out for another prefix and the refused restyles are gone. An
+  axis whose formatter a call replaces shows its label with the stored unit (Hz). Every plot type
+  does this: scatter (its colours too), bars (and their right axis), 3D bars' heights, matrices
+  and bar charts with numeric rows, columns or groups ("4.5" under "Frequency (GHz)", or a
+  quantity's fixed prefix, not "4.5e+09"), maps of variable sweeps and histograms.
+- **A typed axis label is the whole label;** an empty one is automatic ("Frequency (GHz)"). Typed
+  ticks may widen the range when no limits are set, as matplotlib's do; typed limits win, and
+  ticks outside them are noted with the range in the unit shown.
+- **What a plot type sets itself is refused, naming it.** A matrix's aspect, limits and ticks, 3D
+  bars' cell limits, ticks and box, a bar chart's group places and names (`axes.xlim`,
+  `axes.xticks` …): "axes.xlim is set by LBD for Matrix: …"; from a file's saved view they are
+  left out with a note. A style's colour bar place a matrix can't use (`kwargs.colorbar.shrink` …)
+  and a style's legend place on bars are said, not dropped without a word; `lbd.heatmap.cells` on
+  a map on a grid is refused (it is for maps of variable sweeps); a scatter plot's own choices are
+  checked. The view's `mappable` now colours a scatter plot and a map of a variable sweep too;
+  given where the points aren't coloured by numbers, a note says so.
+- **Bars stand in the middle of their slot,** under their error bars and numbers (they sat a
+  little to the left). The bars' legend is made after the calls, so a labelled line joins it; it
+  takes the style's legend settings but its place (above the bars). A bar chart's right axis takes
+  the view's `right_axes` label and ticks, as curves' does (its range and scale follow the left
+  axis, so they are refused, naming it).
+- **3D bars:** a view's calls may use Axes3D's own methods (`text2D`); `kwargs.set_box_aspect.aspect`
+  replaces LBD's box; `kwargs.colorbar.ticks` is used for the phase colours too; 3D bars of Re and
+  Im take the view's `axes` on both panels. A scatter plot's side histograms come after the view's
+  limits, and keep equal axes equal.
+- **LBD Viewer's Styles page and "All style settings…".** "Common" comes first, in LBD's words and
+  units (Width and Height in mm, Font, Ticks for both axes, the legend's place, Point size as a
+  diameter, Colours …), each saying which matplotlib setting it stores; then every rcParam of
+  matplotlib by group, with matplotlib's default, LBD's built-in value and its help (refused ones
+  show "not allowed" or "set by LBD" with the reason, never an input); then the arguments of LBD's
+  calls (`kwargs`, added by name), LBD's own choices and fixed scales. Form and JSON edit the same
+  stored settings; a value a field can't show is shown as "set in JSON: …" and kept until the
+  field is changed. The JSON window suggests rcParams, calls and their arguments, and marks a
+  problem at matplotlib's name (`"font.size"`).
+- **LBD Viewer's Figure page edits the new view and style.** Each field writes one stored setting:
+  Title and the labels `axes.title`, `axes.xlabel` … (empty: automatic; a typed label is whole,
+  and the page says which unit the axis shows now), Limits and Ticks the file's numbers typed in
+  the units shown (`axes.xlim`, `axes.xticks`, `right_axes.ylim`, `mappable.clim`,
+  `kwargs.colorbar.ticks`), Log x `axes.xscale`, Equal axes `axes.aspect` with `axes.adjustable`,
+  the 3D angle `kwargs.view_init`, Curves `lines`, a plot type's own choices `lbd.<type>`. Grid and
+  Show points are the file's style (`axes.grid`, `lines.marker`). The Style section has the Styles
+  page's Common fields; dragging the legend sets `kwargs.legend.bbox_to_anchor` with
+  `legend.borderaxespad` 0 (Clear in the Legend row takes both back). Annotations are matplotlib
+  calls: the Add buttons (│ line, ─ line, ▭ band, ▬ band, T text, → arrow, (a) letter) write
+  `axvline`, `axhline`, `axvspan`, `axhspan` and `annotate` calls with their look (the frame's
+  colour as the style has it), ✎ changes their positions in the units shown and their common
+  arguments, every other argument stays. **View as JSON…** shows the whole view; the controls and
+  the JSON edit the same settings. Another plot type, horizontal axis or complex mode leaves out
+  the saved settings made for the old one by the same paths as `lbd.plot`.
+- **LBD Viewer reads and saves the new style and view.** Pictures, exports and Save view take the
+  new keys; a view's calls are checked as calls (with their paths for the JSON editor). Styles can
+  be read from a matplotlib `.mplstyle` file (the lines LBD can't use are listed by name) and
+  exported as one. Updating files to a preset no longer checks whether their calls would move
+  (they are in the file's numbers).
+- **The Styles page's Import… takes a matplotlib `.mplstyle` file too:** its settings become the
+  new preset's `rcparams`, and each line LBD can't use is said in a message naming its setting,
+  its line and why.
+- **The forms mark what a plot type sets itself:** on the Figure page a field the plot type shown
+  sets itself (a matrix's limits and ticks and its grid, the bars' legend place …) reads "set by
+  LBD for Matrix: …" with no input; on the Styles page such a field keeps its input and says which
+  plot types set it. The style catalogue (`/api/style-catalogue`) lists them under `kinds`.
+- **Save view asks before it replaces what an older LBD saved in the file** (its saved view, its
+  own style changes, the style saved in it whole), naming them, and says afterwards what it
+  replaced; the file's summary lists them (`older_parts`). The viewer's notes on them say what to
+  do in the viewer's words (Save view), not Python's (`d.style`).
+- **Explore draws the file's numbers too,** with the unit prefix on the tick labels: cursors, Max /
+  Min / Peak, cuts, the contrast histogram, Calculate and Save as CSV all work in the file's own
+  numbers, so a read-out is the stored number exactly and a new prefix (V → mV, after an operation
+  or another value) never moves the view or the cursors. Panels follow each other's zoom when
+  their quantities and stored units match, whatever prefix each shows. A second unit's right-hand
+  axis gets its own prefix. Typed limits and the colour range are still typed in the units the
+  axes show.
+- **Explore's plots are views of the new format:** each plot type's own choices in `lbd.<kind>`,
+  Equal axes as `axes.aspect` "equal" with `axes.adjustable` "datalim", Grid and Show points as
+  matplotlib's `axes.grid` and `lines.marker` over Explore's style (Settings → Explore → New plots
+  start with sets the ones under them). Open in Figure hands over the view's own paths:
+  `axes.xscale`, `axes.xlim` / `ylim`, `mappable.clim`, `kwargs.view_init` with
+  `kwargs.set_box_aspect.zoom`, `lbd.matrix.range`, `axes.aspect`. An Explore view remembered by an
+  older LBD starts afresh, with a note.
+- **The examples and the gallery use matplotlib's own settings,** in every language: the legend's
+  place as `rcparams["legend.loc"]`, typed axis labels and titles as `axes`, the marks as `calls`
+  placed in the file's numbers (Hz, V), figure sizes as `figsize` in inches. The task "Mark points,
+  lines and regions" now says "(matplotlib calls)".
+- **Python:** `lp.subplots(figsize=(w, h))` in inches, as matplotlib (no more `width_mm` /
+  `height_mm`); `lp.prefix` and `lp.axis_label` have no `axis=` (one setting for both axes);
+  `lp.apply` sets an existing figure's look from the style's rcParams; `Style.rc(key)`,
+  `Style.kw(call)`, `Style.colors`, `Style.size_mm`; `lp.OlderStyleError`; `.mplstyle` both ways:
+  `Style.to_mplstyle()` writes the `rcparams`, `lbd.plot.style.from_mplstyle` reads a file's
+  settings into a style, listing the lines it can't use.
+- **Every language module writes the new versions.** A saved view or style set from any
+  programming language (the view, the file's own style changes, the complete style of a style
+  file) is stamped `"lbd_view": 2` / `"lbd_style": 4`, so LBD Viewer and `lbd.plot` read it. In
+  every module a file's older view, own style changes or complete style is empty, a flag says so
+  (Python `d.plot_older`, `d.style_older`, `d.style_base_older`; the same names in each module's
+  own spelling), and a save writes it back unchanged until a new one replaces it. A style file of
+  an older LBD is refused when it is set. The complete style a module saves from a style file is
+  Python's exactly, each quantity with all its settings.
+- **Docs:** Plot settings and Style settings rewritten for the new view and style (each plot
+  type's own choices, what each type sets itself, the one home of each setting, the order LBD
+  applies a view); a new page *matplotlib's settings* lists every rcParam with its help,
+  matplotlib's default and LBD's built-in value, or why a style can't set it; Fixed scales and
+  unit prefixes explains the file's numbers, the prefix on the tick labels and the ticks LBD
+  chooses. Old addresses of moved sections are sent on.
+- **Mock data and the oracles on the new view and style:** the looks, S1–S19 (S19: what an older
+  LBD saved, never read), a preset of an older LBD (`older-look`) on the Styles page, and the
+  oracles' files (R18: a view and styles as LBD 2 wrote them); the examples are made over an older
+  view.
+- **Close numbers on a matrix's or 3D bars' axis read apart:** 6.9905 and 6.9910 GHz show as
+  "6.9905" and "6.991" (they both showed "6.991"); each place gets as many digits as it takes.
+- **`right_axes.ylim` and `right_axes.yticks` no longer widen the horizontal range** (they added
+  margins on x); a right-axis setting changes only the right axis.
+- **An unknown colour map in `rcparams["image.cmap"]` is refused when the style is checked**
+  (saving a preset, importing, the Styles page's check), naming the setting and suggesting close
+  names; before, the style was accepted and every map drawn with it failed.
+- **An `lp.plot` figure saved twice gives the same picture twice** (`lp.save` or `fig.savefig`,
+  in one format or after another, after a look on screen too): each save lays the figure out from
+  where `lp.plot` left it, so every save is the viewer's export. Before, the layout started from the
+  last drawing and a second save could differ (bars, 3D bars, dragged legends).
+- **The legend's two places:** one style giving both a place inside (`legend.loc`) and one beside
+  the plot (`kwargs.legend.loc` other than `null`) is refused, naming both (the place inside was
+  dropped without a word). Over another style, the upper one's place wins: a `legend.loc` over a
+  preset that puts the legend beside the plot brings it back inside.
+- **3D bars' heights take `image.cmap`,** like every other colour map of values: `lbd.bars3d.cmap`
+  (a second home for it in earlier 2.1 test builds) is gone and refused as an unknown setting;
+  `lbd.bars3d.phase_cmap` stays.
+- A view's call or colour-bar argument refused for `url`, `gid` and the like now says "a view
+  can't hold it" (it said "a style").
+- **Widths, lengths and distances have bounds too:** line widths 0 to 50 pt, marker sizes and
+  tick lengths 0 to 100 pt, label and tick distances −100 to 100 pt, the legend's spacings −20 to
+  20 font sizes (a line width of 1e6 drew a black picture). The forms show the ranges.
+- A matplotlib without its `matplotlibrc` template (where the settings' help comes from) is said
+  once, with what to do; the forms then show LBD's own help, or that there is none and why (the
+  help was lost without a word).
+
+**Mock data** (plan 27)
+
+- **Mock data: `Broken/format/` and `Broken/saved-views/`.** `make_mock_data.py` now writes every
+  broken-file case of the cross-language tests (one file each, named in words, such as "a newer
+  major version.lbd") and every file of the check-2 oracles, each with what LBD should do with it
+  (refuse, warn or read, with the words): in the folder's `README.txt`, and inside every file LBD
+  can read (its title, description and metadata `mock`). `--healthy` leaves them out.
+- **Mock data: a test of `Broken/format/` and `Broken/saved-views/`** (`test_mock_broken.py`):
+  every case has its file and row, the names are distinct and in words, the READMEs list every
+  file, each file reads and draws as its row says, and `--broken-only` writes only `Broken/`.
+- **Mock data: `Broken/while-measuring/` and `Broken/limits/`.** Every state a measurement, a save
+  or a change in place can leave a file in, made by killing LBD's own writer in a child process: a
+  measurement that stopped, one killed while finishing, a file killed while changed in place (Repair),
+  a failed save's rescue file, a save that kept both as `name (2).lbd`, a read-only file, another
+  computer's measurement whose heartbeat went silent, an empty one, a variable sweep stopped
+  mid-row. And files at LBD's limits: an older writer's metadata entry over 64 KB, one just under,
+  a recovered file with `recovered_by`, a fully valid format 3.0 file, and what a save left out in
+  `/extra/not_saved`. Each folder's `README.txt` says what each file tests and what LBD should do.
+- **Mock data: every combination of a saved view's style name, base and own changes.** `Styles/`
+  holds the files S1–S18, at least two per name: up to date, a preset changed since (three versions
+  of `lab`), the same base under another name, own changes on an old base, a deleted or renamed
+  preset, a style file, a base without a name, a name without a base, and a base with newer keys, a
+  bad value or no valid JSON. The presets they name (`lab`, `talk`, `group` renamed from `lab-2025`)
+  go into the mock data's own config folder, so with `LBD_CONFIG_DIR` pointed at it the Styles
+  page's **Files using it…** and **Update files saved with it** show them. `--healthy` leaves out
+  the four that warn.
+- **Mock data: looks on the files it has.** About 40 files of the mock Library, Panels and Examples
+  get a saved view, a style and annotations, written with `lbd.set_plot` as a script would: every
+  plot type (with complex views, a right-hand axis, log axes, slices and a value as the horizontal
+  axis), styles set each of the three ways the Figure page offers, and marks and matplotlib calls.
+  Each file says in its metadata `mock.style` and `mock.view` what look it should show and how it
+  was made (`viewer/tests/mock_looks.py`).
+- **Mock data: `MOCK-INDEX.md` and a test that opens every special file.** The mock data's top
+  folder lists every special file in one table per kind: its path, case, what it tests and what LBD
+  should do, with the message's words, and for a file with a look its style and saved view. A test
+  makes the mock data and opens each of these files in the viewer (summary, Library, Explore, Figure
+  page) to check that LBD reads, warns, refuses, or offers Repair or Recover as listed, and that
+  the files cover every plot type, the three ways to set a style, S1–S18 and each `Broken/` folder.
+- **Mock data docs: failed and odd files, looks and styles, what a file tests.** The developer page
+  on mock data describes `Broken/`'s four folders and their sources, the looks and the S1–S18
+  style combinations with their presets in `_config/`, how each file says what it tests (title,
+  description, metadata `mock`, READMEs, `MOCK-INDEX.md`), and `--broken-only` and `--config`.
+
+**Docs** (plan 25)
+
+- **Docs: what a second beginner's test found.** The task examples and the Glossary rank below the
+  page that explains a task; *Install a language module* is named apart from the viewer's page; the
+  Quick start says it is the tour; Concepts' examples match the Quick start; the 64 KB metadata rule
+  says from which LBD it refuses early.
+- **Docs: every part merged; the docs check fails on what isn't documented.** Every style field,
+  plot setting, public function of each language, `lbd-view` flag, setting, `LBD_*` variable and HTTP
+  route is named on a page (test-only variables and an internal MATLAB method are on its allow-list,
+  each with its reason); the old pages that moved are gone, their addresses sent on.
+- **Docs: a new order, by what you do.** Getting started holds About these docs, First start, LBD
+  for a lab, a Glossary, What's new and Troubleshooting; the viewer pages follow the viewer (Library,
+  Explore, Figure, Styles, Settings) under the names it shows; one **Your programs** part for every
+  language; developer and reference pages rank lower in the search. Old addresses (bookmarks, the
+  viewer's **?** buttons) still open the right section. Every page says which LBD it describes.
+- **Docs: a permanent check** (`scripts/check_docs.py`, test suite `docs-check`): what the code has
+  (style settings, plot settings, each language's functions, command-line flags, settings, HTTP
+  routes) must be on a docs page, every Help address the viewer opens must exist, bold names must be
+  names the UI shows, and guide and example pages have a tab for every language.
+- **Docs: a shorter start page** says what LBD is and who it is for, gives the path for a newcomer
+  with the time each step takes (How LBD works, Install, First start, Quick start), and one row
+  per kind of reader; *How LBD works* no longer repeats it.
+- **Docs: About these docs and a Glossary** (Getting started): where everything is, what bold
+  words mean, how to search, which version the docs describe and how to report a problem; the
+  words of LBD, A–Z, one line each with the page that explains it.
+- **Docs: Install in four pages**: *Install* (the viewer on each system), *Language modules*,
+  *First start* (its five questions under the names the viewer shows, with a picture) and
+  *Updates and older versions*. Links to the old sections, and the Language modules page's **?**,
+  open the new pages.
+- **Docs: the Quick start follows the viewer step by step**, with the time each step takes: the file
+  opens in Explore (a new picture), **Open in Figure** and the window it shows, a new step *Find it
+  in the Library* (a tag), and a short step on presets. Its example is a general signal over voltage
+  and frequency, and it ends with one row per kind of reader.
+- **Docs: LBD for a lab and What's new** (Getting started): installing for several users, one
+  version everywhere, shared data and shared styles, where settings live; and each release in a
+  few lines of what you notice, with a link to the full Changelog.
+- **Docs: fixes from the beginner re-test**: the Quick start takes 25 minutes everywhere (its
+  steps add up to it) and says which folder its file goes into; data on a NAS or network drive is
+  answered in one place (*LBD for a lab*); Install says which of its two routes is for whom and
+  that an install for all users isn't offered; the start page links Writing while measuring and
+  the Glossary; Language modules explains a development build's wheel name.
+- **Docs: the developer pages** say in their first line that they are for working on LBD itself.
+  New: **Oracles and random runs** (out of Testing), the environment variables of the install
+  scripts and the tests, the docs check, a What's
+  new step in Releases, and the docs' writing rules (bold only for names the UI shows).
+- **Docs: the HTTP API is one page per area** (App, settings and styles; Folders, files and
+  figures; the Library; Pages; Explore) under a short page of the rules they share, and names
+  every route and request field the viewer has (`POST /api/library/missing`, `GET /`, `/docs`,
+  the settings groups, `whole`, `style_complete`, `preset_version`, `draft`, `angle`, the cursor
+  options).
+- **Docs: The window, Settings and Command line.** The viewer's start page is *The window*, with
+  one table of every key; a new *Settings* page names every setting as the dialog does, section by
+  section (Measurements, Data files go to, What the Files sidebar can list … included), with where
+  the viewer keeps its files; *Command line* names `--stop`.
+- **Docs: the Library in four pages.** *Library* (with *Add a folder*, *Remove a folder* and
+  *Rename or delete a file*), *Labels*, *Previews*, and *Copies and missing files*; the menu
+  entries as the viewer names them (**Give this file an identity…**, **Update N previews**).
+- **Docs: Explore in five pages.** *Explore* (the window, moving around, panels and Sync,
+  scales, large data, what is remembered, files that change), *Plot types*, *Reading values*,
+  *Operations and equations* and *Getting data out*; examples in general words; **Show row as
+  curve** as the map's menu says it.
+- **Docs: Figure** (the page's new title) has a heading per control section as the UI names
+  them, and its own for **Legend**, **The View line** (what **Look:** means) and **File
+  contents** (with a picture of it); *Saving views and exporting* says what it is for, and that the system's Save dialog
+  can open behind the browser.
+- **Docs: The Files sidebar and Tabs and browser tabs** take the place of *Folders and files* and
+  *Images and style files*: the sidebar's lists, the folder tree, images and style files on one
+  page; the tab menu as the viewer builds it, moving tabs between pages and files that change on
+  the other.
+- **Docs: Styles** (the page's new title) is in headings by task: make a preset, edit it, make it
+  the default, fixed scales, update files saved with it, import and export a style file.
+- **Docs: Troubleshooting for all of LBD**, at the end of Getting started, grouped by where you
+  are (installing, the viewer, files, figures, your programs), with new rows for a module your
+  program can't find (Python, MATLAB, Julia), a Python too old, and a file being measured that
+  opens only in Explore.
+- **Docs: the viewer pages are easier to find in the search** (headings for *Print size*, *Log
+  axes*, *Repair*, moving tabs to another page), and bold marks only names the viewer shows.
+- **Docs: an old address of a page that was split opens the right section** (Folders and files,
+  Images and style files): its sections are sent to the page they moved to, not to the top of one.
+- **Docs: one place for each viewer task** (the beginner re-test): saving a cut as `.lbd` in
+  three steps on *Reading values*; watching a measurement grow on *Explore*; seeing a figure at
+  its printed size on *Figure*; what can delay labels reaching the data file; Explore and Library
+  start with what you do, their reference parts (window sizes, how new files are noticed) last.
+- **Docs: examples in every language.** Eight task examples (save and read, write while measuring
+  and recover, a variable sweep, part of a large file, change a file, categories, data points, a
+  table of many files), each with a tab per language and what it prints. The curves, heat map,
+  scatter and box figures have MATLAB and Julia tabs that write the same file with its saved view;
+  a new Style gallery shows one dataset in six styles. The gallery's pictures are made again, and
+  `make_gallery.py --check` now fails on a stale picture.
+- **Docs: Styles and figures.** How styles work says how to move files to another preset; Plot
+  settings lists the Histogram and each plot type's options in a table of its own, with its
+  annotation rules under headings; Style examples moved into the Style gallery (its old address
+  still opens).
+- **Docs: one guide for your programs, with a tab per language.** *Save and read a file*, *Change
+  a file*, *Labels in the file*, *Data types* and *Recipes* replace the Python files page: every
+  example has a Python, a MATLAB and a Julia tab, and choosing a language once shows it on every
+  page. Concepts is the one place for the id and the metadata rules (refused when set, 64 KB per
+  entry); Writing while measuring for the Writer's refusals, `mode="w"`, the finish, Recover and
+  Repair. The examples use general names (a signal over voltage and frequency).
+- **Docs: a complete MATLAB reference**, one heading per function: `lbd.Writer` (`start`,
+  `write`, `flush`, `close`, `abort`, its options and properties), `lbd.OnDisk`, `lbd.open`,
+  `lbd.recover`, `lbd.writingStatus`, the label functions, `check`, `coords`, `rows`, `toDense`,
+  and every error and warning identifier. It replaces the MATLAB page, whose guide parts are in
+  the tabbed guide.
+- **Docs: a complete Julia reference**, one heading per function: `LBD.Writer` (`start!`,
+  `write!`, `flush`, `close`, `abort!`, the do-block), `LBD.OnDisk`, `LBD.open`, `LBD.check`,
+  `Group`, `add_group!`, `new_id!`, `coords`, `rows`, `to_dense`, `Labels`, `add_tags!`,
+  `set_style!`, `file_version` and `changed_since`. It replaces the Julia page.
+- **Docs: *Which function do I need?* for every language**: one row per task, a column per
+  language, each linking its Reference entry (the `lbd.plot` rows stay, as Python only). The
+  Python reference lists its constants (`FORMAT_VERSION`, `KINDS`, `COMPLEX_MODES`, …), `Meta`,
+  `Group`, `SaveReport` and `lbd.plot`'s `Column` and `Group`; *Plotting from your code
+  (Python)* moves under Styles and figures. Each `language.toml` names its docs pages
+  (`[docs] pages`), which the docs check reads.
+- **Docs: after the beginner re-test.** The old MATLAB and Julia page addresses open *Save and
+  read a file* (their function sections still open the Reference); Concepts says values can be
+  complex and puts names, units and metadata before axis groups; Writing while measuring and
+  Large files put the tasks first (the heartbeat at the end, table headers filled); the HTTP API
+  says `save-cut`'s `index` is `{axis: position}` and names the plot kinds.
+
+**Explore fixes** (plan 26)
+
+- **Save as CSV works when the horizontal axis is a value** (F-2201, found by the check-2 oracles):
+  it failed with "IndexError: list index out of range. This is a bug".
+- **A saved cut's name writes its number with the prefix the axes use** (F-1305): 5 THz, 2 fF and
+  123 fHz instead of "5000 GHz", "2e-15 F" and "1.23e-13 Hz" (names knew only G to p).
+- **Save trace as .lbd on one curve without a slider** proposes "… – a.lbd" (the value's name),
+  not "… – .lbd", and titles the new file the same way (F-1306); **Save cut on a scatter** (only
+  scripts can ask) is refused with a plain message instead of a 500 (F-1307).
+- **Contrast's Auto leaves out exactly 0.5 % of the cells at each end, by count** (F-1504): with
+  exactly 0.5 % outliers it kept the last one, and the main cloud got a quarter of the colours.
+- **Bars after Normalize read a number without a unit** (F-1508), as curves and maps do; before,
+  the stored unit ("s", "W") was written on it.
+- **A matrix or 3D bars turned into Curves: the curve list opens** (F-1515): `/api/axis` answers
+  for the curves' trace axis the plot makes from the matrix's two dimensions (`rho[1·2]`), with
+  its entries' names; before, it answered 404 and the list failed.
+- **Recover keeps the open tab's Explore view** (zoom, cursors, operations) as a finished
+  measurement does (F-1207): the server says the recovered file is that measurement's end. A
+  colour range kept when a file is opened again is dropped when the operations it was made for
+  aren't kept (a plain map was one colour).
+- **Settings → Explore → Kept: with "panels and layout" unticked, the other parts still come
+  back** on the first panel (its values, log scales, colours …), while the panels start as for a
+  new file (F-1507); before, everything started afresh. The docs say that a kept zoom needs the
+  plot part kept too.
+- **Leaving a Limits box without typing changes nothing** (F-1905): it set the rounded limits
+  shown and turned Follow the data off.
+- **Every reset to all of the data shows the data as it is shown** (plan 26 item 4, F-1500): with
+  an operation or equation on, Equal axes on or off, another plot type and back, another value or
+  a slider step (Follow the data on) showed the stored data's range, often an empty plot. A zoom
+  remembered or copied (Duplicate panel) with operations on is checked against the data as shown.
+- **A new `x =` or `y =` equation shows that axis whole** also with Follow the data off, and keeps
+  the other axis's zoom (F-1505); before, the old numbers stayed and the plot was empty.
+- **A change of only an axis's unit prefix converts the view after any change** (a slider step,
+  another value, a complex mode; F-1503), not only after an operation; **cursors follow one rule**
+  (F-1502): another quantity on an axis removes them, with the reason under the plot; only another
+  prefix keeps them on the same data.
+- **A refused picture is asked for once** (F-1506): a refusal (an operation on a large map shown
+  from its summary, numbers near 1e300, a zoom on a log axis reaching 0) made the page ask again
+  hundreds of times a second. Numbers too large to draw are said in the data's words, not as
+  limits to type; a margin past ±1e300 is cut.
+- **Explore opens a file whose saved view has a slider at −1** (F-1002): a negative position
+  counts from the end, as on the Figure page and in `lp.plot` (−1 is the last point); it was
+  refused ("outside the axis").
+- **A click on an Explore plot places a cursor at a display scaling or browser zoom of 125 %**
+  (F-1204): the plot area is then fractional in CSS pixels, and the cursor request was refused
+  with no message. A cursor that can't be placed now says why under the plot.
+- **Explore's colour-range histogram follows Processing** (F-1205, F-1501): after an operation
+  or equation it is counted again, so Contrast's **Full** and **Auto** use the numbers shown, not
+  the stored ones.
+- **A map's held colour range goes with an operation or equation** (F-1206): with Follow the data
+  off (a zoom, a live map) a new operation kept the stored numbers' range, and the map was one
+  flat colour; other numbers now get their own range, the view stays.
+- **Save row / column / trace as CSV with operations on starts on "stored"** (F-1214): it started
+  on "as shown", which a cut with operations on can't hold; the choice remembered is kept for
+  next time.
+- **The cursor's trace is marked in its own colour** (F-1216), thicker and on a halo; it was drawn
+  near-black over its colour, looked like another trace, and hid the one under it on the dark
+  theme.
+- **After an FFT the new axis has its unit** (F-1509): "Time (µs)" from a frequency in Hz,
+  "Frequency (MHz)" from a time in s, with the usual prefix; it read 0…5 with its "×1e−6" under
+  the position text, which now sits at the plot's top right. Read-outs of other numbers without a
+  unit follow the number rule (2.487562e−6, not 0.000002487562); whole numbers stay in full.
+- **The difference of two level readings is in dB** (F-1218): "ΔPower = 2.761506 dB", not dBm
+  (dBm, dBW, dBV, dBu … from one table, in every Δ the cursors show).
+- **Two cursors on nearly the same number are told apart** (F-1514): 5 GHz ± 3 Hz read "5 GHz" at
+  both; the numbers now get as many digits as show their difference (under the plot and in the
+  Cursors tab).
+- **Open in Figure's dialog says what the plot says** (F-1223, F-1512): the data as the axis
+  names it ("|S21| (dB)", not "S21 (db)"), the operations by their names in Processing ("Subtract
+  the mean", not "subtract mean"); **Equal axes** goes to the figure (it draws it), no longer listed
+  among the looks not taken; the ⚠ line says "operations or equations not applied" when an
+  equation is among them. **Enter** in the dialog presses Open in Figure (F-1217).
+- **The plot's keys leave Ctrl, Alt and ⌘ to the browser** (F-1900): Ctrl + = zooms the page,
+  Ctrl + P prints, Alt + ← goes back, also with the plot focused. **Tab leaves the plot** with two
+  cursors (F-1901); **A** switches the active cursor, and a click on a cursor's mark makes it
+  active at once. **Shift + M / N / P** put cursor 2 on the max, min, peak (F-1217: no key gave
+  cursor 2). **Shift + F10** or the **Menu** key opens the plot's menu at cursor 1, with Save row /
+  column / trace as .lbd (F-1907). On 3D plots **?** opens the keys list and **Esc** lets go of
+  the bar read (F-1908).
+- **Explore on a short window or with six panels** (F-1510, F-1215, F-1813): a plot takes the room
+  its panel has (it was at least 120 px and ran under the next panel); a panel too short for its
+  cuts or side histograms leaves them out and says so (a map with cuts said "Opening…" for ever);
+  below about 480 px for Explore's area the inspector's strip folds to its tab row, so the plots
+  keep their room (a tab or ▴ opens it anyway); the **⇔ Limits** box and the **?** list are
+  placed on the window, under their button, never cut by a short panel.
+- **A file renamed or deleted outside LBD: Explore says it is gone** (F-1609, Explore part), with
+  the Figure page's words, keeps showing it as it was and asks nothing of it until it is back;
+  it showed "This plot can't be shown".
+- **Settings → Explore → When the data changes no longer flips open panels** (F-1712): a panel
+  takes Follow the data from the setting when it is made, as the setting says ("how a new panel
+  starts"); open panels can draw again when **Size of points** changes (`setPointSize`, called by
+  the page shell).
+- **Duplicate panel is offered on a single panel too** (F-1513), in its ⋯ menu; the copy keeps a
+  zoom made after an operation.
+- **A panel the server refuses keeps the controls that fix it** (F-1516): the reason in view, its
+  **Plot type** and **Values**; a change there opens the plot again. It showed only "This plot
+  can't be shown here", also after opening the file again.
+- **A cut of a value in V/cm is named "… V per cm.lbd"** (lane D's note to F-1306): the "/" a file
+  name can't hold became "-", which read as a minus sign ("V-cm").
+
+**Changes to how things behave** (read these when upgrading)
+
+- **If your data is in a synced folder: use a sync tool that keeps both copies** (Synology Drive,
+  OneDrive, Dropbox, Syncthing). A tool that keeps only the newest copy (a mirror script,
+  `robocopy /MIR`, a mirror task) can drop another computer's change to a file, with no message;
+  LBD writes labels into a data file by itself, about 2 s after a label edit. See *Several
+  computers → Before you sync*.
+- **Use the same LBD version on every computer**: an older version can drop what it doesn't know
+  when it saves a file. Update every computer to this version.
+- **One metadata entry holds at most 64 KB** (about 8 000 numbers; spec §1.4), the same in every
+  language: a larger one is refused when it is set, before anything is written, with "metadata
+  'big_array' is 800 KB; metadata holds at most 64 KB: store it as a value". Before, Julia wrote
+  it, MATLAB refused it with HDF5's raw text, and Python's `Writer` failed at the first `write`.
+  A file an older Julia wrote with such an entry is read whole, and a save keeps the entry as it
+  was (Python's load → save dropped it, with a warning saying it was kept). What a save leaves
+  out is kept whole in `/extra/not_saved` (it was cut to a short text, an array to its ends).
+
+- **The legend shows automatic, on or off** (style `figure.axes.legend.show`, replacing `visible`):
+  automatic is the rule so far (2 entries up to Max entries); **on** shows it also for one curve
+  and above Max entries; **off** never. A style or file with the old `visible` draws the same:
+  `true` reads as automatic, `false` as off (with a warning saying so, until the style is saved
+  again). An LBD older than this one doesn't know `show` and ignores it, with a warning.
+- **The legend at a chosen position** (style `figure.axes.legend.anchor`: across and up, as parts
+  of the plot area): its Where corner sits at that point (with best: its upper-right corner), so
+  it can go where no curve is. Because this is now a setting, the annotation calls
+  `set_bbox_to_anchor` and `set_loc` on the legend are refused, naming it; in a saved view such an
+  entry is left out with a warning.
+- **The legend beside the plot**: the legend locations **outside right** and **outside top** put it
+  right of or above everything (a right-hand axis, a colour bar, the title), so it covers no data;
+  the plot area gets smaller, the figure keeps its size, on screen and in every export.
+- **A Legend row in the Style section** (Figure): **Show** (automatic / on / off), **Where** and
+  **Position** across / up, each saying where its value comes from; All style settings has the
+  position as two number fields too.
+- **Style numbers apply when you leave the field or press Enter** (Figure: Style section and All
+  style settings; Styles page): typing 150 into DPI is one change and one Undo step, no longer
+  three renders with two red errors on the way. A number outside the setting's range is marked
+  at the field, which says the range, and isn't sent; Esc puts the value back.
+- **Units written one way** (Figure: Style section): "Width (mm)", "Height (mm)", "Font size (pt)",
+  "Line width (pt)", as in All style settings and on the Styles page.
+- **A file being measured opens in Explore, never on the Figure page** (also a stopped or broken
+  one, `name.lbd.writing`): every way into Figure shows it in Explore with a message, and **Open
+  in Figure** waits, greyed out with the reason, until it has finished (or is recovered).
+- **Figures draw the stored numbers; computed plots are Explore's** (`lbd.plot`, the Figure page,
+  exports): histograms, a bar's statistic over All with its error bars, a matrix's row sums and the
+  histograms beside a scatter plot are refused with what to do (compute it, e.g. with numpy, and
+  draw it with `lp.quick` or matplotlib inside `lp.use(style)`); a saved view using one is drawn
+  without it, with a warning, and keeps it for Explore, which still has them all. Their style
+  settings (`figure.axes.histogram`, `figure.axes.scatter.sides_*`) are gone; the style format is
+  version 3 (version 2 files are read as before).
+- **A file carries its complete style**: saving a view (LBD Viewer's Save view,
+  `d.set_style("thesis")`, `w.set_style(…)` while measuring) stores the style whole in the file
+  (`/plot` `style_base`, beside `style_name`). The file then draws the same figure on every
+  computer: where that preset is missing (no warning any more) or has other settings, and after
+  LBD's built-in defaults change. Before, a file stored only the preset's name and was drawn with
+  whatever that name meant on the computer. When the preset of that name here differs, `lp.plot`
+  warns once per style and draws the file as saved (`style="thesis"` uses this computer's);
+  `lp.style_differences(d)` lists the differences, `lp.restyle(paths, "thesis")` updates files on
+  purpose. Files saved before keep working as before. MATLAB (`d.setStyle("thesis.lbd.json")`)
+  and Julia (`set_style!(d, "thesis.lbd.json")`) save a style file's style whole the same way
+  (also their Writers), and read it back (`StyleBase`, `d.style_base`).
+- **Figures of curves with two units get a right-hand axis** (`lp.plot`, the Figure page, exports),
+  as Explore draws them: the second unit's curves on a second matplotlib Axes with its own numbers
+  and unit prefix, dashed, one legend for both sides. Before, one axis without a unit and a
+  warning. A third unit is now an error (plot it in another figure) instead of that warning.
+- **A new scatter plot starts the same everywhere**: `lp.plot(d, "scatter", …)` (and an export
+  without a saved view) now starts as LBD Viewer's pages do: an axis with names for its points
+  (e.g. the prepared state) gives the colours, the longest other axis goes in whole, the rest are
+  sliders. Before, `lp.plot` drew every point in one colour. Saved scatter views draw as before;
+  `color="none"` or `all=[...]` choose explicitly.
+- **Styles are for figures; Explore has its own look**: Explore and the Library's previews draw
+  with LBD's built-in style, never a preset, a style file or a file's own style (before, they used
+  the file's preset). A paper figure's fonts, colours or fixed scales no longer change Explore;
+  changing a preset no longer makes previews out of date. The first time a file opens in Explore it
+  still starts from its saved view's data choices, now including `all`, Colour by and the log
+  scales; never its looks.
+- **Saved-view settings this LBD doesn't know are kept** (Python): a view saved by a newer LBD
+  (e.g. with settings added later) is read with a warning, those settings are not used, and saving
+  the file (`save`, saving in place, `lbd.set_plot`, LBD Viewer's Save view) writes them back
+  unchanged, and so are `/plot` attributes it doesn't know. Before, they were dropped when the file was saved. Files from this version can carry
+  new settings: update LBD on every computer that saves the same files.
+- **MATLAB keeps a file's saved view exactly** when it saves it again: settings whose names aren't
+  MATLAB names (`"S21.db"`, `"xtick.major.pad"`), one-item lists, settings this LBD doesn't know
+  and other `/plot` attributes come back as they were; only what you changed in `d.Plot` /
+  `d.Style` changes.
+- **Julia keeps the order of a saved view's settings** (`d.plot` / `d.style` read from a file are
+  `OrderedDict`s) and keeps `/plot` attributes it doesn't know when it saves.
+- **MATLAB `toDense` takes `RelTol=` / `AbsTol=`**, the names MATLAB's own functions use; `RTol=` /
+  `ATol=` give an error naming the new one.
+- **Julia writes while measuring with `LBD.Writer(path; ...) do w … end`**, like `open(path) do f`;
+  `lbd_writer` gives an error naming the new form.
+- **File format 3.0: a data point is stored on its value.** A value whose data points are vectors
+  or matrices (`add_value(..., shape=...)`) now says so in the file (`point_shape`,
+  `point_elements`, and the new optional `point_labels`, e.g. `["row", "column"]`); only what was
+  swept is an axis. Before, each dimension of a data point was an axis of its own (`bloch_dim1`,
+  `role="point"`). Such a file is written as format 3.0, which LBD 2.0 can't open ("please
+  update"); every other file keeps its lower version. Files written by LBD 2.0 are read as before.
+- **`Axis.role` is gone** (Python): every axis in a dataset is swept. Plots name a data point's
+  dimensions `bloch[1]`, `cov[1]`, `cov[2]` (files from LBD 2.0 keep `bloch_dim1` …, so their saved
+  views still fit).
+- **A data point offers the plot types that mean something for it**: a vector Curves, Bars and
+  Scatter (new: one element against another, e.g. Bloch x against z, coloured by the sweep); a
+  matrix Matrix, 3D bars and Curves (now one curve per entry, every one named, `I·I` …, instead of
+  a row with the column on a slider); three or more dimensions none. The others are greyed with the
+  reason, and `lp.plot` refuses them saying which are offered.
+- **Categories: names for a value's numbers**: `add_value(..., categories=["ground", "excited"])`
+  (MATLAB `Categories=`, Julia `categories=`): number 0 is ground, 1 excited. Plots name the ticks
+  (curves' vertical axis, a map's colour bar), read-outs, CSV comments and Values & axes name the
+  numbers. Format 1.4 / 2.2 (3.0 has them); an older reader shows the numbers.
+- **Live updates read only the new rows** (Explore): a file being measured adds its new rows to the
+  open panel instead of being opened and read anew (2.5 times faster at 6 million points; the
+  picture is drawn as before). A summarised plot, operations, equations or a variable sweep still
+  read it whole, paced.
+- **Data too large to show says so** (Explore): a variable sweep drawn as curves with one step far
+  longer than the others (a grid of every step × the longest, e.g. 30 GB for 2 million points)
+  is refused before reading, suggesting a Map; it failed after half a minute. Running out of
+  memory anywhere gives a message with what to do instead of "this is a bug".
+- **Values & axes lists only swept axes** (viewer): a data point is described in a new **Data
+  point** column ("vector of 3: x, y, z", "2 × 2 matrix: row I, Q × column I, Q"); sliders over a
+  data point's dimension are named from `point_labels` ("Covariance column").
+
+- **A file being measured shows all of its data as it grows** (Explore). With all the data shown,
+  the view stayed where the first picture was, so new points arrived outside it; now it follows
+  the data. A zoom you made still stays.
+- **Follow the data** (Explore): a button in each panel's toolbar. On, a change of the data (an
+  operation, a slider, other traces, new data) shows all of the new data; before, the view kept
+  the old range and the new data could be outside it (*Std of the traces*, a Bars slider). Off,
+  the view and a map's colour range stay as they are, to compare before and after: only another
+  plot type, swapping the axes and a log / linear scale always show all of the data; any other
+  change (another value or axis, a slider, an operation, an equation) keeps the view exactly, an
+  axis's unit prefix changed by an operation (V → mV) converted. Zooming turns it off; Reset view
+  and the key 0 show all of the data and leave it as it is; a double-click on Reset view turns it
+  on. A double-click on the plot no longer resets the view (its first click places a cursor).
+  Settings → Explore → **When the data changes** chooses how a panel starts.
+- **Size of points** (Settings → Explore): Show points' dots are Small (3 screen pixels, about as
+  before) or Large (4). Explore only; dense curves' dots still shrink to the line.
+- **Update preview asks nothing** (Library): it draws the picture again at once, also on a file
+  whose picture was chosen in Explore (before, a question came first).
+- **Error bars of N − 1 or N** (Bars with All): Display → **Error bars** chooses None, Standard
+  deviation (N − 1) or (N); before, it was always N. `options={"errors": "sd"}` or `"sd_n"` in
+  `lp.plot`; a view saved as `true` still draws N. An error bar has an outline in the background
+  colour, so it shows on a black bar (or a light one in the dark theme), and a clicked bar's
+  read-out and Save as CSV give its standard deviation.
+- **A CSV says what its numbers stand for**: for every axis the table uses that has elements, a
+  comment line such as `state (Prepared state): 0 = ground, 1 = excited` (before, only Bars and
+  Matrix wrote one, for their own axis).
+- **Live updates are paced** (Explore): a file being measured is drawn again only once its last
+  picture is shown, and then after a pause of at least 2 s or twice as long as that picture took.
+  A large file no longer keeps the panel redrawing without a stop.
+- **Update the files saved with a preset** (Styles page): after saving a preset, a bar says how many
+  files in your Library were saved with it; **Choose files…** (or **Files using it…**) lists them,
+  all ticked, and updates only the ticked files' saved style. Files being measured or that can't be
+  written are left as they are, with the reason.
+- **The Styles page, rebuilt on the shared style form**: search and Only changed; each setting says
+  whether the preset sets it or takes the built-in value (↺ takes it again); automatic is its own
+  choice; colours as text with a swatch (`C1`, `tab:blue`, transparency kept); fixed scales refuse an
+  empty or repeated name (before, a row could vanish); other matplotlib settings by name; the preview
+  shows a removed setting (before, a removal seemed to do nothing) and the preset alone unless you
+  tick the open file's own style; Edit as JSON… in a window, checked when applied; **Rename…**; the
+  page opens on the current default preset and keeps the saved answer; texts say presets are for
+  figures.
+- **Open in Figure asks what goes with it** (Explore): the panel's data always; its zoom as axis
+  limits, a map's colour range, a 3D angle or a matrix's range when ticked (remembered); looks
+  (Show points, Grid, colour map, bars' layout) and what a figure can't draw (operations, a
+  histogram, chosen traces) named, not taken; the Figure tab's unsaved changes asked about. Before,
+  curves and maps opened the file's own figure, and Show points and bars' looks went along.
+- **The Style section** (Figure): the settings most figures change (size, font, line width, markers,
+  legend, ticks, grid, colour map, DPI), each saying where its value comes from (this file, the
+  preset, the style saved in the file); and a ⚠ in the View line when the style saved in the file
+  differs from the preset of that name here, with the differences and a choice of which one draws.
+- **Annotations placed by clicking** (Figure: Annotations): Add a vertical or horizontal line, a band,
+  a text, an arrow or a panel letter, then click on the figure; the list says what each is in the
+  units shown, ✎ changes a mark, × removes it; Edit as JSON… for any matplotlib call.
+- **Each curve's look on the Figure page** (Curves): a row per curve with its colour, legend name,
+  line and marker; empty takes the style's; saved as the plot setting `curves`.
+- **Limits and ticks on the Figure page** (Axes): the range shown on each axis and ticks at chosen
+  values, typed in the units shown (GHz, mV) and saved in the data's own unit; each row says where
+  its range comes from (automatic, a fixed scale of the style, this plot). Ticks at chosen values
+  no longer widen the range shown (`lbd.plot` too: matplotlib widened it to show every tick).
+- **The Figure page shows what it holds** (plan 20.20): a View line at the top says what is shown
+  (saved in the file, changed, from Explore, automatic) and which look, with **Save view**, **Back
+  to saved view**, **Remove saved view**, and **↶ ↷** undo / redo over every change (Ctrl+Z, Ctrl+Y).
+  The controls are in folding sections (Data, Axes, Annotations, Style) beside the figure, which
+  stays in view (above them in a narrow window). The file's own style is shown in the fields and
+  the style JSON, and clearing a saved setting removes it from the file when saving (before, it
+  came back). A view of other values or another plot type doesn't take the saved labels,
+  annotations, limits and curve looks (a note says so), and saving over another plot's saved
+  view asks first. **Save this view to the file** is now **Save view**, **Reset** is **Back to
+  saved view**.
+- **One data form for Explore and Figure**: what is plotted (plot type, values, axes, one curve per,
+  complex values, sliders) is chosen with the same form and the same rules on both pages; each page
+  keeps its own choices. On the Figure page: values measured over other axes are in the same list
+  (clicking one replaces the plot, as in Explore) instead of a separate "On other axes" list;
+  **Complex data as** is now **Complex values**; the axes are one block with ⇅ for maps. New on the
+  Figure page: **left / right** beside each value of curves of two units, and **Log right**.
+- **All style settings, with where each comes from** (Figure: All style settings…): every style
+  setting in a window, folded like matplotlib's objects, each saying where its value comes from
+  (built-in, the preset or the style saved in the file, this file, your unsaved change); empty takes
+  that value, **auto** lets LBD choose; search, Only changed; colours accept matplotlib's names
+  (`C1`, `tab:blue`, `#rrggbbaa`) with a swatch; a fixed scale's name can't be empty or used twice;
+  other matplotlib settings (`rcparams`) by name. The Styles page will use the same form.
+- **JSON in a window, checked when you apply** (Figure: style changes and annotations): the JSON
+  opens in a window over the page that you can move and size (the figure stays in view). Apply or
+  Ctrl+Enter checks that it is JSON (a key given twice too) and then the settings, marking each
+  problem at its line and applying nothing until all are fixed; Format writes it readably;
+  Ctrl+Space suggests style settings, matplotlib's settings and methods. Before, a plain text box
+  showed only the first error.
+- **3D bars without overlapping text at small sizes** (Explore, Figure, `lp.plot`, exports): row and
+  column labels that would overlap are thinned to every n-th, as are the height axis's numbers; the
+  axis titles keep clear of the labels and are no longer cut off at the figure's edge; Re and Im are
+  one above the other when the figure is narrower than twice its height (their names then in the
+  plots' top left corner), with the colour bar after them.
+- **The right-hand axis, chosen**: plot settings `right` (which values go right; also two values of
+  one unit with very different ranges), `right_label`, `right_scale`, `limits.right`,
+  `ticks.right`, calls `"on": "right_axes"`; style `figure.axes.right_axis` (`match_color`,
+  `linestyle`); `lp.right_axis(ax)` gives that Axes for your own changes.
+- **Marks in the data's own unit** (annotations `{"mark": "vline", "x": …}`, `hline`, `span`,
+  `text`, `arrow`, `letter`): what the Figure page will place by clicking; their positions are in the
+  plotted base unit, so a mark stays on the same data when the unit prefix shown changes.
+- **Each curve's look** (plot setting `curves`; `lbd.plot` now, the Figure page later): colour,
+  line, marker, legend name … of one curve, by matplotlib's own Line2D property names, picked by
+  value and position on the series axis; the legend shows the change.
+- **Limits and ticks at chosen values** (plot settings `limits`, `ticks`; `lbd.plot` now, the Figure
+  page's controls later): stored in the plotted base unit (Hz, V, dB …), so a saved range stays
+  the same data when the unit prefix shown changes; a plot's limits win over a quantity's fixed
+  scale. `set_xlim`, `set_ylim`, `set_xticks` … in annotations are refused, naming them.
+- **Annotations: other targets, and nothing is overwritten**: an entry can call a method of the
+  plot's axis objects, colour bar, legend or right-hand axis (`"on": "xaxis"` …); LBD draws the plot
+  and its tick setup first, then the calls in order, then the legend (with every labelled call),
+  then the calls on the legend: `tick_params` now really changes the ticks (before, LBD's tick
+  setup ran after it and undid it, silently). A call that does what a plot setting does
+  (`set_title`, `set_xlabel`, `set_xscale`, `legend`, `twinx` …) is refused naming the setting; in a
+  saved view it is left out with a warning. Errors from the viewer name the setting's path.
+- **Any other matplotlib setting in a style** (`rcparams`, beside the style's tree): e.g.
+  `{"rcparams": {"xtick.major.pad": 2}}`, checked by matplotlib (a typo says "did you mean"); those
+  LBD sets from its own settings, and those that could run programs or change how files are saved
+  (`text.usetex`, `savefig.*` …), are refused with the reason; from a file, left out with a warning.
+- **Operations stay across plot types** (Explore): choosing a plot type that can't run some
+  operations or equations draws the picture anyway (before, a type without operations showed an
+  error instead of the picture); each one that doesn't run is marked in its row with why, a type
+  without operations says so at the top of Processing, and the panel's toolbar shows **⚠ N
+  operations not applied** (it opens Processing), as does the section's title. Going back, they all
+  run again.
+- **The Styles page never loses changes silently**: choosing another preset, **+ New** or another
+  page with unsaved changes asks Save / Discard / Cancel (closing the browser tab warns too); a
+  preset saved or deleted in another tab or program shows up here, and when this page has unsaved
+  changes a bar says so instead of replacing them; saving over a newer version asks Overwrite /
+  Reload; settings of a preset that this LBD doesn't know (a newer LBD wrote them) are kept when
+  it is saved.
+- **Check boxes and radio buttons keep their size** everywhere: an operation with a long name
+  ("Subtract the mean") squeezed its box narrower than the others. A long name wraps instead.
+- **A development build says which commit it is**: `lbd-view --version`, Settings → About and the
+  error log show e.g. `2.1.0-dev+abc1234`. A release shows only its version.
+- **Data larger than the free memory is asked about, not refused** (Explore): an axis too large
+  for the free memory, and on data shown from its summary operations, choosing a map's rows,
+  several values in one curve plot and an unwrapped phase, now read the whole data after asking
+  "This needs about 12 GB; 8 GB is free. Your computer may slow down, and a measurement running on
+  it may be disturbed." with **Try anyway** / **Cancel**. With a maximum set in Settings → Memory,
+  more than it is refused, naming the setting; running out of memory anyway is a message. Before,
+  these were refused (or, for an axis, failed when memory ran out).
+- **Summaries of large data are no longer kept**: a map or curves larger than the memory LBD may
+  use are prepared each time the file is opened, into a temporary file deleted when no tab or
+  panel shows it any more (and at the viewer's exit; leftovers at its start, including the
+  summaries an older LBD kept). The wait says why, with progress, the time left and Cancel (then
+  "not drawn", with Try again); a full disk is a message. Settings → Memory no longer has "Keep on
+  disk, up to" and "Summaries now".
+- **Long thin maps larger than memory are shown** (Explore): a map with a few rows of millions of
+  cells is summarised reading strips of columns (the rows are the long side) instead of being
+  refused because two rows didn't fit.
+- **Live updates no longer slow down as the file grows** (Explore): the new points of curves along
+  the growing axis, or the new rows of a map, are added to the plot and its summary pyramid in
+  place instead of preparing all the data again (about 30 ms per update at 1 or 5 million points,
+  was about 100 ms at 1 million and growing). A single long curve of a file being measured is drawn
+  from a pyramid too. Operations, a summarised plot, a variable sweep, log scales, chosen map rows
+  and a typed colour range still prepare it all again.
+- **The Figure page's controls show your change at once** (plan 21): two quick clicks both count
+  (a second click no longer undoes the first while the figure is drawn), and a change the figure
+  can't draw no longer breaks every later change: the error says *This change can't be drawn*
+  with **Undo it**, the controls show the last figure drawn, and the next change starts from it.
+- **Save view saves what is shown** (plan 21): it waits for the figure of your last change and is
+  greyed out while a change can't be drawn (it used to save the last figure that worked, and could
+  write a style the figure refuses, after which the file didn't draw); a view with a value as the
+  horizontal axis can be saved again (*unknown plot setting 'along'*); a double-click saves once;
+  a figure still being drawn for an older change is cancelled by a newer one.
+- **Clicks on the Figure page no longer build a plot the figure refuses** (plan 21): choosing
+  **left** for a value when every value has one unit, unticking a value after choosing a side, or
+  ticking one while a side is chosen gave *"right must be a list …"* and similar errors; now
+  nothing on the right is the same as by unit, and a ticked value joins the side of its unit. A
+  value the plot type can't draw is greyed out with the reason (a matrix as bars, a single row as a
+  heat map); a third unit on a bar chart replaces it as on curves; a click on a log axis that
+  starts at 0 says why it can't place a mark; a curved map on a log axis draws, leaving out the
+  rows at or below 0 (with the usual note) instead of matplotlib's error. In `lbd.plot`,
+  `right=[]` means by unit.
+- **A curve's look goes with its curve** (Figure page, plan 21): unticking its value, another
+  plot type or another *One curve per* axis drops the colour, line or marker set for a curve no
+  longer drawn (Undo brings it back), instead of *"curves[0] … matches no curve of this plot"*
+  and saving it into the file; a look of one curve of a series no longer moves to another curve.
+- **The Figure page keeps still while it draws** (plan 21): *Drawing…* shows on the figure instead
+  of in the toolbar, which no longer re-wraps and moves the Export buttons in a half window;
+  **Copy picture** stays with the Export buttons; the notes about the plot are under the figure;
+  in a narrow window the figure stays on top while the controls scroll under it.
+- **Errors and notes on the Figure page speak the page's words** (plan 21): *Left / right: every
+  value is on the right. Choose left for one of them, or (by unit)* instead of the setting's name;
+  *Style: DPI must be at least 50*; a curve look and the log-scale notes name values and axes by
+  their labels; *the saved limits are for another plot*.
+- **Drag the legend on the figure** (Figure page, plan 21): drop it where it should go; that
+  fills in the style's legend position, saved with the view and drawn the same by `lbd.plot`;
+  Undo puts it back. With a position the legend's corner sits exactly on the point. The Curves
+  section links to the Legend row of the Style section.
+- **Open in Figure over unsaved changes can be undone** (plan 21): replacing a Figure tab's unsaved
+  changes with Explore's plot is one step there, so **Undo** brings them back.
+- **A title wider than the figure gets a note** (Figure, `lp.plot`, exports): it is cut off at both
+  ends, so the Figure page says "The title is wider than the figure: shorten it or make the figure
+  wider", and `lp.plot` gives the same text as a `RenderWarning`.
+- **‹ › beside every slider** (Figure and Explore): each moves one point, greyed out at the ends;
+  holding one walks through the points, never faster than the pictures come back (a large map
+  in Explore gets no queue of steps).
+- **Leaving with unsaved Figure changes asks first**: reloading or closing the browser tab while
+  a Figure tab has unsaved changes shows the browser's own question (tabs aren't restored after a
+  reload, so the changes would be lost).
+- **No sideways scroll in a narrow window**: below 600 px the top bar puts Styles, Language
+  modules and Help in a **⋯** menu, and the Figure page's file header puts its buttons under the
+  title and the path on one line, cut short with the whole path in the tooltip and a copy button
+  (as in the Library).
+- **Open in Figure's dialog** (Explore): the zoom is shown in the units the axes show, with their
+  prefix (x 4.498–5.502 GHz); over unsaved Figure changes it says that opening replaces them
+  (Cancel keeps them) instead of offering a choice that did nothing.
+- **The Styles page keeps its preview in view**: wide, the preview stays beside the settings while
+  they scroll, at least about 320 pixels wide; when the preset list, the settings and the preview
+  don't fit side by side, the presets become a drop-down above the settings; in a narrow window
+  the preview sits on top (at most about 40 % of the window) and the settings scroll under it.
+  Before, a half-width window left the preview about 150 pixels wide, and a narrow one put it
+  under the whole form.
+- **Built-in sample figures for checking a style** (`lbd.plot`): `lp.preview(style, sample=…)`
+  draws one of four made-up figures in a style: `"curves"` (colours, lines, markers, legend, title,
+  axis labels, ticks, grid, frame), `"map"` (colour map and colour bar), `"scatter"` (markers,
+  colours by group, legend) and `"two_axes"` (the right-hand axis). The data is fixed, so only the
+  style changes the picture. `lbd.plot.samples.sample(name)` gives the data as a Dataset.
+- **The Styles page previews a style without a file**: buttons above the preview choose Curves,
+  Map, Scatter, Two axes or the file in front on the Figure page (greyed while none is open).
+  Opening a group of settings shows the sample made for it (Colorbar → Map, Right axis → Two
+  axes, …) until you pick one yourself; the pick is remembered in this browser. **Fit / Real
+  size** shows the figure scaled to the space or at the style's size in mm. Before, the preview
+  needed a file open on the Figure page.
+- **Typed ticks can no longer hang the viewer** (plan 22, F-019): ticks typed outside the range
+  shown (e.g. after choosing another horizontal axis) are left out with a note, instead of
+  matplotlib placing millions of minor ticks between them, which took all memory and never
+  finished; while a figure is drawn, an axis asked for more ticks than matplotlib's limit stops
+  with an error naming its ticks and limits.
+- **More Figure page clicks that led to an error or a stale note** (plan 22, found by rechecking
+  plan 21): a value not on the axes of the value used as the horizontal axis is greyed out with the
+  reason; a curved map on a log axis draws the cells above 0 instead of refusing when every row has
+  some at or below 0; an axis chosen as horizontal or vertical leaves its slider; limits and ticks of
+  a right-hand axis or colour scale the plot no longer has go with it (Undo brings them back); a look
+  for one curve of a series goes when a second value is ticked; the View line says *saving…* while
+  Save view runs; a wide table of values scrolls in its own box at 360 px.
+- **The Figure page doesn't move when you scroll** (plan 22): only the controls scroll; the file's
+  line (now one line: name, path, buttons) and the View line with Save view stay visible, and the
+  figure stays where it is. File contents is the last part of the controls.
+- **The figure's own edge is visible** (Figure page, Styles preview, plan 22): the area around it is
+  grey instead of white, and the picture has a thin outline and shadow, so its white margin isn't
+  mistaken for the page.
+- **The Figure page's Zoom 100 % is the printed size on a calibrated screen** (plan 22): it uses the
+  calibration of ⚙ Settings → Display (the same as the Styles page's Real size), says *100% (print
+  size)* or *100% (approximate)* with **Calibrate**, and at 100–200 % the figure keeps its size and
+  scrolls in its column instead of being scaled down.
+- **The Library's preview note is one line**: **Drawn 20 Nov 16:00 · Update** (Update draws the
+  picture again, as right-click → Update preview) or **Chosen in Explore 20 Nov · Reset**, with
+  *file changed since* when it applies; the explanation is in the line's tooltip and its ⓘ.
+  Before, it took several lines in a half-width window.
+- **Metadata groups no longer move the other entries** (Library and Explore): the plain entries come
+  first, in columns, each key and its value on one row with the keys lined up; then each group
+  below them across the whole width, under its heading with its count (**▾ group** · 1 entry).
+  Folding or opening a group changes only its own height; before, the columns re-balanced and a
+  folded group could sit beside a plain entry as if it were its value.
+- **⚙ → Display: calibrate the screen for "100% (print size)"**. A browser can't know its screen's
+  size, so 100 % was 96 pixels per inch, which is a different real size on every screen, display
+  scaling and browser zoom. Now a bar is matched once against a card (85.6 mm) or measured with a
+  ruler; the viewer keeps that screen's own pixels per mm in its settings (every browser on the
+  computer shares it) and works out 100 % at any browser zoom or display scaling. The size the
+  system reports for the screen is the bar's starting value (`GET /api/screen`), never saved without
+  the check. Each screen is kept by its size in pixels; **Reset** forgets this screen's.
+- **The Styles page's Real size uses the calibration**: the style's mm are its real size on a
+  calibrated screen, at any browser zoom, and the line under the buttons says **100% (print
+  size)**; on a screen not calibrated it says **100% (approximate)** with **Calibrate this screen**.
+
+**Styles page and settings: fixes** (plan 26)
+
+- **Duplicate keeps the settings kept from a newer LBD** (Styles page): the copy holds them as the
+  original does (and the form's unsaved changes, as before). Before, the copy lost them, with no
+  message. A file saved with a preset gets the preset as this LBD draws it; settings kept from a
+  newer LBD stay in the preset.
+- **A preset renamed in another tab is named so** (Styles page, with unsaved changes): "'lab' was
+  renamed to 'group' in another tab or program", with **Show group** and **Save as group
+  (yours)**. Before, the bar said "was deleted", and **Save it again** made the old name again
+  beside the new one.
+- **Find a setting finds every setting** (⚙ Settings): Panels for a new file, the New plots start
+  with ticks, the ten Kept when a file is opened again, and Check for new versions online were
+  missing ("panels", "grid", "kept" found nothing).
+- **The "⚠ differs" window shows its three columns** (Figure page): a list (the curve colours) is
+  written one item per line and long values wrap in their cell, so "On this computer" is in the
+  window; the whole value shows on hover. Before, a list of colours pushed that column out of
+  sight.
+- **Show dates in counts as a Library setting** (⚙ Settings): changing it marks the Library
+  section with its dot, and **Reset this section…** puts it back to this computer's time zone.
+- **A preset name with "/" gets the name rule** (Styles page, + New, Duplicate, Rename, Import):
+  the name question says what a name may hold and stays open, as for other names a preset can't
+  have; the server answers such a name with the rule too. Before: a red "Method Not Allowed".
+- **The preset's Edit as JSON… holds only its settings** (Styles page): `lbd_style` is no longer
+  shown (LBD puts it back on Apply), a preset with nothing set shows `{}`, and Apply of an
+  unchanged text no longer turns Save on. A fixed scale with an empty name is refused ("a fixed
+  scale needs a value name"), also on save over HTTP.
+- **A preset whose description alone changed is no "⚠ differs"** (Figure page; also Python's
+  `lp.style_differences` and its warning): the description doesn't change the figure.
+- **A refused matplotlib setting names the style setting to use** ("'font.size' is LBD's style
+  setting figure.font.size_pt: change it there"; one LBD sets for every figure says so), in a
+  form, a JSON window and Python. The Styles form says "(the preview says why)" where it said
+  "(Apply says why)" on a page without Apply. **Import as preset** of an opened `.lbd.json` asks
+  the name in LBD's dialog, with the name rule, as the Styles page's Import does.
+- **Fixed scales show whole names and "auto"** (Styles page, All settings…): each fixed scale is a
+  block with its name on a line of its own (as wide as the name, the whole name on hover) and
+  its fields below, each titled; an empty field says "auto". Before, a narrow table cut the
+  names ("tempe") and "automatic" ("auton").
+- **Files using it… writes dates as the Library does** ("2026-11-23 20:10", in the zone of
+  Settings → Library → Show dates in), not in the browser's own format ("2026/11/24").
+
+**Explore: histogram bins** (plan 26)
+
+- **A scatter plot's side histograms get bins that suit each cloud**: Auto takes each colour
+  group's own Freedman-Diaconis width and uses the finest, so two clouds side by side no longer
+  give one side wide bins and the other narrow ones; when both axes have the same unit (the I/Q
+  plane always), both sides get the same bin width. Still 2 to 100 bins a side; points counted
+  from the file keep 64 bins, apart from the shared width. A new row **Display → Side histograms:
+  Bins** (while the histograms are shown) takes Auto or a number from 2 to 100 for both sides,
+  kept with the panel's Explore view on this computer, never in the file.
+- **Whole numbers stored as decimal numbers get a bin each** (Histogram, F-1304): Auto looks at
+  the numbers counted, not their type, so counts saved as floats (as MATLAB writes them) get one
+  bin per number when they span at most 200. Before, 0 to 5 as floats got 23 bins, most empty, or
+  with few numbers 5 bins, the last counting 4 and 5 together.
+- **The histogram of one number keeps its scale** (Histogram, F-1309): when every number is the
+  same, the bins span 1 % of it each way (0.5 for 0) and a note says "all 1,000 numbers are
+  2.5 mV". Before, they spanned ±0.5 in stored units: 2.5 mV became a thin line from −497.5 to
+  502.5 mV.
+
+**Language modules: fixes** (plan 26)
+
+- **`lbd.writing_status` answers while a stopped writer still holds its file** (Python, Windows):
+  for a moment after a measuring program is killed, its `.writing` file can't be opened at all;
+  `writing_status` raised a raw `PermissionError` then, and now says "measuring" until the file is
+  free, then "stopped".
+- **Saving into a folder that doesn't exist names the folder** (every language): "couldn't write
+  sweep.lbd: the folder … doesn't exist; make it first, or save elsewhere.", before anything is
+  written (Python: an `LBDFileError` that is also a `FileNotFoundError`, also from `lbd.Writer`
+  at once; MATLAB `lbd:noFolder`). Before, HDF5's text named a temporary file
+  (`sweep.lbd.tmp-<pid>`) the user never asked for.
+- **Julia: a `BigInt`, `Rational` or `π` in metadata is refused in plain words** ("meta/n: can't
+  store value of type BigInt in meta"), as other types are; before, a raw `MethodError` about
+  `hdf5_type_id`.
+- **A recovered file still names the program that measured** (every language, also Recover in
+  LBD Viewer): its `writer` stays as the `.writing` file had it (e.g. "matlab lbd 2.1.0"), and a
+  new attribute `recovered_by` (spec §1.1) names the program that recovered it. Before, the file
+  said "Written by python lbd" after the viewer's Recover of a MATLAB measurement.
+
+**JSON windows, menus, dialogs and keys** (plan 26)
+
+- **JSON windows: every object one key per line, no wrapped lines.** Format (and Apply) writes
+  each object with one key per line, however short, so two annotations look alike; only a list of
+  plain numbers or texts stays on one line, when it fits the window's width. A long line scrolls
+  sideways instead of breaking in two, and the window opens larger (about 90 characters, at most
+  90 % of the browser window). Before, a short `kwargs` sat on one line that the window then
+  wrapped. Windows open at the new size once, then where you leave them again.
+- **The page no longer grows while a JSON window is open**: with the annotations or a style's JSON
+  open, the page was twice the window's height, and scrolling showed an empty area.
+- **Menus and messages are drawn over JSON and style windows** (F-1802): a right-click menu,
+  a label picker, search suggestions or the Limits box opened under such a window was partly
+  hidden by it. A message shown before a dialog opened lay under the dialog's shade, and its ✕ and
+  Undo couldn't be clicked; it now stays on top and usable.
+- **Closing a menu, window, dialog or drawer gives the focus back to what opened it** (F-1903):
+  Esc (or a choice) in a right-click or ⋯ menu, a JSON or style window, Settings, Save as CSV,
+  Open in Figure, a question, the Files drawer or the Library's filters and one-pane file put the
+  focus back on the button, row or tab you opened it from (or the nearest thing still there), so
+  the next Tab goes on from there; before, it went to the top of the page. One Esc closes one
+  thing: Esc in a menu inside the Files drawer closes the menu, not the drawer too.
+- **Drawers and Tab** (F-1910): in a narrow Explore panel the closed controls drawer is no longer
+  in the Tab order (17 presses went through fields off screen); while a drawer is open over the
+  page (Explore's controls, the Files drawer, the Library's filters), Tab and Shift+Tab go round
+  inside it instead of into the covered page, and Esc closes Explore's controls drawer too.
+- **Esc closes a pop-up wherever the focus is** (F-1217): Explore's **?** keys list, the **Limits**
+  box and the label picker closed on Esc only while the focus was inside them; now also with the
+  focus on their button or elsewhere on the page. The edges you can drag (and size with the arrow
+  keys) show a clear ring when Tab reaches them.
+- **Esc in a JSON or style window closes the innermost thing** (F-1904): in a field with a typed
+  value it puts the value back (as the docs said) and the window stays; in the JSON editor it
+  closes the suggestions or the search panel (Ctrl+F) first. With text not applied, the question
+  has the focus on **Keep editing**, and a second Esc closes without applying.
+- **Without a mouse: column widths and a window's place** (F-1907): right-click a column title in
+  the Library or the Files sidebar (or Shift+F10 on it) → **Width of …** to type its width; a JSON
+  or style window's title takes the focus, and the arrow keys move the window, Shift+arrows size
+  it.
+- **Menus fit the window** (F-1812, F-1803): a right-click or ⋯ menu taller than the window
+  scrolls (a wheel turn in it scrolls it), so its last items can be reached on a small laptop
+  screen or at 150 % zoom; a menu opened near the right edge keeps each item on one line (before,
+  it was measured where it opened and its items wrapped).
+- **A menu item reached by the keys shows a ring** (F-1909), like every other focused control;
+  before, only a pale background marked it, hard to see in both themes.
+- **Text easier to read in both themes** (F-1804): every text checked here reaches 4.5 : 1 against
+  what is behind it. Dark theme: dark text on the red buttons (Remove, Move to the Recycle Bin)
+  and the error messages, and on the active panel's number; lighter cursor tags 1 and 2; the "not
+  applied" warning has its own colour. Light theme: the accent blue a little darker (chosen
+  choices, "All folders", the sorted column, links on pale notices), a darker star colour. The
+  words on the Library's white picture cards ("No preview") stay dark grey in the dark theme.
+- **Dark theme: one rule for pictures, dark notes** (F-1805): Explore's curve pictures were
+  inverted to a dark background (a black trace turned white) while maps stayed on white; now every
+  picture of data keeps the colours it is drawn with, on white, as figures and the Library's
+  previews do (written next to the Theme setting in Help). The Figure page's "Notes about this
+  plot", a style file's notes and warning messages turn dark with the theme instead of staying
+  pale yellow.
+- **Style groups show ▸ / ▾** (F-1807) in All style settings and on the Styles page, as the plot
+  controls' sections do: a folded group ("Font", "Axes") no longer looks like an empty heading.
+- **A JSON or style window stays whole on screen** (F-1809): when the browser window gets
+  narrower (or the window opens where it was left in a wider one), it moves in and gets smaller
+  if it must, so its ✕ stays in view; before, only its title bar was kept on screen.
+- **Dialogs: one title style; the update reminder starts on Remind later** (F-1810): the
+  questions (Rename, Move to the Recycle Bin, Open in Figure, …) had small upper-case titles,
+  Save as CSV and Settings large ones; now all are alike. The update reminder opened with the
+  focus on **Never remind**, so Enter turned reminders off for good; now Enter reminds later.
+- **The focused thing no longer disappears** (F-1911): a message stays while the pointer is on it
+  or the focus is in it (its **Undo** or ✕), and its time starts again when they leave; when it
+  goes with the focus in it, the focus goes back to where it was. A slider's ‹ › at the first or
+  last point look disabled but keep the focus (before, the focus dropped to the top of the page).
+- **Enter in a field keeps the focus there** (F-1906): Enter in the Figure's Title and labels, a
+  slider's value, Explore's Limits, an annotation's fields or the 3D bars' angles (and Ctrl+Enter
+  in the Library's comment) applies the value as before and leaves the focus in the field; before,
+  it went to the top of the page and the next Tab started there.
+- **Text cut with … can be read whole** (F-1806): pointing at it shows the whole of the Figure
+  page's file title, a Library picture card's name, a Files sidebar row's title and second line
+  (labels, project, …), a JSON or style window's name and an Explore panel's name.
+- **Text stays in its box** (F-1219): an annotation's fields (Point x, Text x, Colour, Legend name)
+  fit the panel instead of running past its right edge (Tab no longer shifts the panel sideways);
+  a long path in a question (Recover) or a message ("Saved C:\…") wraps instead of being cut or
+  scrolling sideways.
+
+**Several viewer pages, the server and the app shell: fixes** (plan 26)
+
+- **Seven or more viewer pages in one browser work** (F-1800): a browser opens at most six
+  connections to the viewer, and each page kept one waiting for news, so with six pages every
+  request waited up to 25 s and a seventh page didn't load. The pages of a browser now share one
+  (`POST /api/pages/poll`); a request that still waits for a free connection says *Too many viewer
+  pages are open in this browser*.
+- **A rename after a label change keeps a Figure tab's unsaved settings** (F-2005): LBD's record
+  that it wrote only labels into a file stayed under the old name, so the renamed file looked
+  changed and the open tab dropped its unsaved settings with a wrong message ("changed on disk
+  while this tab was being moved"). The record now follows the rename, and goes with a recycle.
+- **A renamed file's Figure tab stays as it is** (F-2001): a rename (from any page) made the tab
+  anew under the new name, which closed its open JSON window with the text typed in it, and
+  started its Undo again. The tab now keeps everything; only its name changes.
+- **A file moved to the Recycle Bin from another page closes its Explore tab too** (F-2002), with
+  the same note as a Figure tab ("… was moved to the Recycle Bin / Trash; its tab was closed").
+  It stayed open, as if nothing had happened.
+- **The viewer stopping shows at once** (F-2003): for 20–30 s after it stopped the pages looked
+  normal and a save said only "Failed to fetch". A request that doesn't reach the viewer now
+  checks at once and shows the red line *The viewer has stopped*; its own message says *The viewer
+  doesn't answer (stopped?). Your changes here are not saved …*.
+- **A killed or crashed browser leaves the other pages' menus within seconds** (F-2008), as the
+  docs say, not after 40–65 s: the viewer didn't notice a long poll's connection drop (its
+  request guard hid it). A tab of the same browser that crashes is said goodbye for by the page
+  that polls for the browser.
+- **Explore's Labels tab follows label changes from another page** (F-2009): it read the labels
+  once, so a tag added elsewhere didn't show, and a comment typed there then replaced the other
+  page's without a word. Every label change now reaches every page (event `labels_changed`).
+- **Measuring words agree** (F-1222): a file's tab dot follows its status line (green while
+  measured, amber with no sign lately, red once stopped; it stayed green after *Stopped before
+  finishing*); a stopped measurement says how many points it wrote ("230 points written"), never
+  "100 %"; every place showing a file being measured reads one answer of the viewer, so the
+  header and the Library never give two counts.
+- **A file opened from outside closes the Files slide-over** (F-1811): below 1280 px a file
+  opened from Explorer / Finder or sent from another page showed under the slide-over, which
+  covered its controls. It closes as it does for a file kept open from it.
+- **`lbd-view --port N` with N taken says what to do** (F-2006): "lbd-view: port 8850 is in use by
+  another program. Choose another port, or leave --port out to pick a free one." (exit code 2),
+  in place of uvicorn's raw bind error.
+- **A new page that is slow to open its file stays connected** (F-2007): it opened the files it
+  came with before it first listened to the viewer, so on a slow or busy computer it counted as
+  gone and its tab said 🔒 *this viewer page is no longer connected … Close this tab*, until it
+  joined again by itself. It now listens first.
+- **Ctrl+, (⌘, on macOS) opens the settings** (F-1217), as in most programs; the ⚙ button's tip
+  says so.
+
+**Figure page fixes** (plan 26)
+
+- **Closing a Figure tab with unsaved changes asks first** (F-1401): its ×, **Close**, **Close others**
+  and **Close all** ask "Close without saving" or Cancel, as reloading the browser tab already did;
+  before, the changes were dropped without a word.
+- **Remove saved view asks first, and never sits where Save view was** (F-1200): right after Save
+  view, one more Enter or a second click at the same place removed the file's saved view and style
+  without a word. Save view now stays in its place, greyed out ("Nothing to save"), and **Remove
+  saved view** is a button of its own beside it that asks before it deletes anything (Cancel is the
+  default).
+- **Only another plot type or another horizontal axis is "another plot"** (Figure page and
+  `lbd.plot`, plan 26 item 1): unticking or ticking a value keeps the saved title, labels and
+  annotations (they disappeared, and came back only when the values were ticked again in the saved
+  order); values are compared as a set. Another horizontal axis now leaves out the saved axis
+  labels, annotations, limits and ticks made for the old one, with a note (F-1403: the old axis's
+  range made an empty plot); the title always carries over, on the page as in `lbd.plot` (F-1100).
+- **Another complex mode leaves out the saved vertical and colour limits on the Figure page too**,
+  with a note, as `lbd.plot` does (F-1402: a phase map drawn in the dB range was one colour).
+- **A choice set back gives the saved view again** (F-1404): Log x on and off, another plot type
+  and back, another horizontal axis or One curve per and back, a value ticked and unticked: the
+  saved axes, limits, slider positions and curve looks come back, and the View line says *saved in
+  the file*. A plot type's own options (Display) come back with the type (F-1412).
+- **Save view on another plot names what the file loses** ("The saved vertical label, annotations
+  will be removed from the file"); saving other values asks nothing and keeps them (F-1405). A mark
+  added with a value unticked joins the saved ones (F-1407).
+- **Save view works on a file whose style has a setting from a newer LBD** (F-1003): it was refused
+  ("unknown style setting(s) 'future_section'") although the figure drew it with a note. Such a
+  setting is now saved again as it is (and ignored, as the figure does); any other unknown setting
+  is still refused.
+- **A change made while Save view is still writing is kept** (F-1400): when the save answered, the
+  page showed the saved view again and dropped the newer change without a word. It now stays, over
+  the view just saved, and the View line says *changed*.
+- **Saved ticks in the list form no longer blank the Figure page** (F-1406): a file whose saved view
+  had `"ticks": {"x": [...]}` (as `lbd.set_plot` takes it) took the whole viewer page down, with every
+  tab's unsaved work, at the first change. The Ticks fields read both forms, and a control that
+  hits an error shows it in its place (with Undo) instead of blanking the page.
+- **Retyping the tick positions keeps the ticks' own texts** (F-1410): the Ticks field now shows
+  them beside it (*written "−5 MHz", "f₀", …*); they stay while the positions are the same.
+- **A preset deleted or renamed in another page no longer breaks the Figure tab using it**
+  (F-2000): every change was refused ("no style named 'lab'") until another preset was picked. The
+  tab now follows a rename, and after a deletion draws with the file's own look; a note says which.
+- **File contents in a panel of its own on the Figure page** (plan 26 item 7): no longer the last
+  part of the controls column, it opens from a round **‹** handle on the right edge as a sidebar
+  (resizable, **›** closes it), or in a narrower window from a **▴ File contents** bar as a bottom
+  panel, with room for the Values and Axes tables. Closed by default; open or closed and its size
+  are remembered in this browser; Esc closes it. The controls column is only controls.
+- **Marks that can't be placed by clicking say so** (F-2200): on a plot type whose figure doesn't
+  give its axes (a scatter plot, before its axes are reported), the Annotations' Add buttons were
+  offered, and a click on the figure did nothing. They are now greyed out with the reason (*add
+  them with Edit as JSON…*), and a click that can't be placed says why.
+- **Notes about an export are yellow, not red** (F-1213): a saved export with notes (a missing
+  glyph, a title cut off) showed them as red error toasts, which read as "the export failed".
+- **A slider's box is in the unit the plots show** (F-1411): on a frequency axis it showed
+  `5000100000 Hz` while the axes said GHz, and a typed `5.0001` went to the axis's start. It now
+  shows `5.0001 GHz` and takes a typed value in GHz (Figure page and Explore).
+- **A matrix data point as curves offers what the figure draws** (F-1413): One curve per and the
+  Horizontal axis offered the matrix's row and column one by one, and the figure refused them. They
+  now offer its entries together ("Covariance: row × column"), as the curves are drawn.
+- **A saved view of single numbers as bars is drawn on the Figure page** (F-1417), as `lbd.plot`
+  draws it; before, a file of single numbers always showed only the list.
+- **Zoom: Fit shows the whole figure** (F-1215): it fitted the width only, so on a laptop screen
+  the bottom of a tall figure was out of view. It now fits the width and the height.
+- **The View line tells what is shown** (F-1225, F-1414): a figure from Explore that draws the saved
+  view says *saved in the file* (not *from Explore · not saved*); Undo of Open in Figure takes *from
+  Explore* back with it; **Back to saved view** is offered only when the file has a saved view.
+- **Ctrl+S (⌘S) is Save view on the Figure page** (F-1217), also from a text field: what was typed
+  applies first, and the view is saved once the figure shows it.
+- **Save view never saves a look the page didn't show** (F-2004): saved right after another page
+  saved the preset in use, the file got the new preset, not the one on screen. The page now sends
+  the preset's version it drew with, and the viewer refuses (*the preset 'lab' was changed
+  meanwhile … look at the figure again, then save*) when it differs.
+
+**Drawing fixes** (plan 26)
+
+- **A setting only a newer LBD knows, in a file's saved style, is said once** by `lp.plot`: it was said
+  twice when the file's preset is on this computer too (found by plan 27's mock data).
+- **`lp.save(fig, path)` saves a figure from `lp.plot` in the style it was drawn with** (F-1310): without a
+  `style`, it used the default preset, so 3D bars with a large font came out with the box placed
+  apart from the viewer's export (found by the check-2 oracles).
+- **A figure from `lp.plot` saved with a plain `fig.savefig()` keeps the screen's ticks** (F-1203):
+  `lp.save` and the viewer's export already did; a plain `savefig` to PDF or PNG could still get
+  another tick step (found by the check-2 oracles).
+- **A left-out annotation call is named by its legend label** (F-1409): "annotations[1] (axhline
+  'threshold 1.5 V') is left out: …", so you can tell which line went, not only its number.
+- **A legend beside or above the plot follows the curves' own looks** (F-1202, F-1418): with the
+  legend at outside right or outside top, the legend was made before the Curves settings (colour,
+  line, marker, legend name) were applied, so it showed other names and colours than the curves.
+  Now every legend place shows each curve as it is drawn, on the Figure page, in every export and
+  in `lp.plot`. A curve that keeps the colour cycle's colour no longer shares a colour with a
+  curve you gave that colour: it gets the next colour of the cycle that no curve uses.
+- **Marks can be placed by clicking on every plot type of the Figure page** (F-2200): on a
+  Scatter plot (and on bars, group maps and matrices) a click after **│ line** or another mark
+  did nothing, because the figure didn't say what its axes show. Now it does, so the click places
+  the mark in the data's own unit, and the Limits rows show for these plot types too.
+- **A matplotlib call of the saved view is no longer drawn 1000× off** (F-1409, F-1700): calls such
+  as `axhline(1.5)` are in the numbers an axis shows. When a value is left out and the axis turns
+  from V to mV, such a call of the saved view would have been drawn at 1.5 mV; now it is left out
+  with a note naming it ("written for the vertical axis in V, which now shows mV"), on the Figure
+  page, in every export and in `lp.plot`. A call added or changed since is drawn as written.
+  **Styles → Update files** and `lp.restyle` leave a file as it is, saying why, when the preset
+  would show an axis with such a call with another prefix (a fixed MHz instead of GHz).
+- **The screen, PNG and PDF of one figure have the same ticks** (F-1203): matplotlib counts
+  automatic ticks from the plot area's height, which each format makes a fraction of a point
+  different, so at a border a PNG or PDF export (and `lp.save`) could show 0, −2.5 … −12.5 where the
+  Figure page showed 0, −2 … −14. Now the ticks are worked out once, as on the screen, and every
+  format uses them.
+- **A long annotation text no longer squeezes the plot; corner tick labels don't collide**
+  (F-1226): the layout made room for annotation texts, so a long arrow text running off the
+  right turned a map into a thin strip. Now annotation texts take no room: a text that runs off
+  the figure is cut there, and a note names it. Where the first tick labels of the two axes run
+  into each other in the corner, the vertical axis' one is left out.
+- **A legend at best over the data gets a background** (F-1420): a legend without a frame at
+  location best had the curves running through its texts when no free place was left. Now, when
+  more than 5 % of the curves' points are under it, it gets a background in the plot's colour (no
+  frame line); to keep the data visible, choose another Where or put it beside the plot.
+- **A legend above the plot fits the figure's width** (F-1419): with legend location outside top,
+  up to four entries stood side by side whatever their length, and a legend wider than the figure
+  was cut at both edges. Now it has as many entries side by side as fit, in more rows; when even
+  one entry is wider than the figure, a note says so.
+- **The prefix note for annotations names only the axes the calls are on** (F-1408): an
+  `axhline` on a dB axis gave the note about the frequency axis' automatic GHz, which fixing
+  changes nothing for. Now the note names only the axes with calls on them (none for an
+  `annotate` in axes fractions), and the prefix they are written for ("quantities.freq.prefix:
+  "G""), since fixing another prefix moves them.
+- **A log axis with a fixed range at or below 0 gives LBD's note only** (F-1415): matplotlib's own
+  "Attempt to set non-positive ylim on a log-scaled axis" came beside LBD's note about the values at
+  or below 0; it is left out where LBD's note says it, and said in LBD's words elsewhere.
+- **A character the font lacks is noted in words** (F-1416): instead of matplotlib's "Glyph 8320
+  (\N{SUBSCRIPT ZERO}) missing from font(s) Arial.", the Figure page says which character is
+  missing, in which text, and what to do: "The font Arial has no '₀' (in the text 'f₀'), so it is
+  drawn as an empty box: write it as math text between $ signs (e.g. $f_0$), or choose a font
+  that has it".
+- **One rule for a number's unit prefix** (F-1305): an axis took "999.9999 s" where the page wrote
+  "0.9999999 ks"; now the axes, like the page, count a number within 1e-7 below a step of 1000 as
+  that step (the larger prefix). `lbd.plot.units.si_number` writes a number with its unit by the
+  page's rule (every prefix from q to Q; units off the plots' list as stored, very large or small
+  numbers in scientific notation), checked against the page's own code.
+- **`lp.plot` of a file gives its notes once** (F-1004): a file from a newer LBD (a newer format,
+  saved settings this LBD doesn't know) gave each of these warnings twice.
+- **A large scatter plot is drawn several times quicker** (F-1308): matplotlib drew each point of
+  a scatter without a marker edge on its own; a dense one-colour scatter now gets an edge of its
+  own colour and no width, so the points are stamped as one marker. A million points: the Figure
+  page's picture about 4 s instead of 24 s, an SVG export and `lp.plot` + `lp.save` about half
+  the time (measured on one laptop). A scatter coloured by a value is drawn as before.
+- **Matrix: a note when the numbers don't fit their cells, and the title above Re / Im**
+  (F-1421): numbers too long for their cells (or, on bars, for the bars) were left out with no
+  word; now a note says so (make the figure wider or show fewer digits). A title no longer sits over the Re and Im
+  captions of a complex matrix.
+
+**Library and search fixes** (plan 26)
+
+- **A Library preview takes only the data choices of a saved view**, as Explore does: never its
+  title, notes, marks or a plot type's options. A file whose saved view has a mark got no preview
+  ("Cannot access local variable 'name' …"); it now gets one, the chosen picture too.
+- **Unticking a box in the Library's left column no longer leaves a lone AND** in the search
+  (`tag:"paper" AND date:2026-03` without the tag was `AND date:2026-03`, read as a word "AND" and
+  a mistake): the AND or OR that joined the part goes with it.
+- **A selected file keeps its labels on the right when a search takes it out of the list**: its
+  star, project, users, tags and comment stay, with a line saying the search leaves it out; with
+  several selected files, a label changed there reaches every one, also those not listed.
+- **The Library's left boxes under a search**: an empty box says *None in these results* (not
+  "No projects yet"), a chosen year, month or day stays in the date tree with 0, and "Find a
+  label" stays while it holds text (it no longer filters while hidden).
+- **A label group's count counts each file once**: a file with the tags *fit/ok* and *fit/bad*
+  added 2 to *fit*; the counts are files, as a click there finds.
+- **Copies that differ in one folder no longer share labels before you choose**: a tag on one
+  showed on the others (and was written into their data files). Each now keeps its own labels;
+  after **They are the same measurement** they share them again, at once.
+- **A pasted id line (`# id: …` from a CSV) gives no false mistake note** ("id: has no value"): it
+  is read as the id, one part.
+- **Case never matters beyond A–Z either**: `meta.ω_load:50` finds a file with `Ω_load` 50, and a
+  quoted project, user or tag (`project:"ωmega"`) matches whatever the case of its letters.
+- **Stepping through a long list with ↓, the selected file's picture comes next**: it waited
+  behind every file selected on the way (about 7 s with 20 000 files); those now wait as rows near
+  the selection.
+- **The first start says that "online only" turns details off for every folder**: Read each
+  file's details is one setting for all folders; the words promised it for that folder only.
+- **A file's Axes table** (Library, Explore's Values & axes, the Figure page's file contents):
+  **From** and **To** are the first and last points (a decreasing sweep starts at its first),
+  with a unit prefix (5.12031 GHz, not 5.1203e+9); a variable sweep's axes keep their units there
+  and in the search (`unit:Hz` finds it); a file of single numbers says *None* instead of an empty
+  table; a metadata group with an entry named "array" is shown and searched as a group; folding a
+  metadata group near the end keeps its heading under the pointer. The Library index is built again
+  once (its format changed).
+- **The search's ⓘ rules give folders**: `folder:2026/03` (any part of a path) and
+  `in:"D:/Data/2026"` (one folder and those inside it, as the folder tree writes it).
+- **One name for a file on every page**: its title, with the file name beside it where they
+  differ (in the Library's list, unless the File name column is shown); Explore tabs of equal
+  titles show their file names, and a Figure tab's tooltip gives the file's title.
+- **The Library's column titles work with keys**: Enter or Space on a title sorts by it (it opened
+  or starred the selected file), Shift+F10 opens the columns menu.
+- **Below 900 px, a double-click on a Library row explores the file** (its second click landed in
+  the panel that opened over the list, e.g. in the comment).
+- **A file renamed or moved outside LBD is followed** by the Library's selected file, found by its
+  id ("Renamed outside LBD: it was …, now …"); with no file of its id it says so instead of
+  "waiting for the list…" for ever.
+- **The Library on a laptop**: the selected file starts narrower below 1400 px, so the list keeps
+  Date and Sweep size; a list sorted by a column it can't show says so ("by Date, newest first").
+- **Library words and states**: "1 file looks like a copy …", "(still counting …)" while the
+  folders are read, "These 3 files have the same identity"; a file that can't be read has Open in
+  Explore / Open in Figure off and says what to do; a label box's heading counts labels, not the
+  groups they are in (800 tags in 20 groups: Tags · 800).
+- **Nothing in the Library moves under the pointer**: List / Pictures sit in the search row (the
+  progress notes come and go below them), "Check folders now"'s answer floats over the list's top,
+  and the picture grid has no empty strip beside its pictures.
+- **The Library's Modified column follows Settings → Library → Show dates in**, as Date does.
+- **A file's details say "recovered by …"** beside Written by, for a file recovered after its
+  measurement stopped (the measuring program stays the writer).
+- **A file's metadata in columns has a line between the columns**, so two entries side by side
+  don't read as one line; each value's tooltip names its key.
+- **A comment being typed is never replaced** when the labels change on another page meanwhile:
+  the box keeps the text, says what the comment was changed to, and saves yours when you leave it
+  (**Use that one** takes the other).
+
+**Words and docs** (plan 26)
+
+- The viewer guide says where **File contents** is: a panel of its own, opened by the round ‹ on
+  the window's right edge (or the ▴ File contents bar in a narrow window), not "below the figure"
+  (F-1101).
+- **Settings → Explore → When the data changes** says that a double-click on Reset view turns
+  Follow the data on; it said Reset view did, which only shows everything (F-1102).
+- **Metadata that can't be stored is refused when it is set**, in every language, and the
+  Python, MATLAB and Julia pages now say so in the same words; their type tables said "refused at
+  save". What got in by hand afterwards (Python, Julia) is left out at the save with a warning
+  and kept as text in `/extra/not_saved` (F-1103).
+- Concepts, Consistent figures and Python plotting name all six plot types the viewer draws
+  (curves, scatter plots, heat maps, matrices, bars and 3D bars), not only the first three; the
+  HTTP API page no longer says Explore refuses a scatter (F-1104).
+- The docs name the sections as the UI titles them: the Styles page's **X axis**, **Y axis** and
+  **Quantities**, and **⚙ Settings → Memory** (F-1106).
+- **File contents says the three version numbers in one sentence**: "file format 1.2, read by
+  LBD 2.0.0 (it reads formats up to 3.0)" (this viewer's version), not "Format LBD 1.2" (F-1224). Concepts explains the
+  three numbers and lists every format number, categories' `1.4` and `2.2` included (F-1107);
+  `lbd.version()`'s help shows today's numbers.
+- **Help search lists the Changelog's hits last** (F-1227): its long entries filled the list
+  before the page that explains the word.
+- **One name for each action, the Figure page's** (F-1105): Explore's Display says **Log x / Log
+  y** (was Log horizontal / Log vertical); the plot type is **Heat map** on both pages, in
+  messages and on the Styles page's samples (Explore said Map); every file menu says **Open in a
+  new browser tab** and **Show in folder** (was Show in Explorer / Finder / file manager; its
+  tooltip names the program). The plot's menu says **Mouse and keys… (?)** as the panel's does.
+- **Space stars a data file in the Files sidebar's folder tree too** (F-1912), as in the Library
+  and the sidebar's Library list; it opened a preview there. A click previews, Enter keeps the file
+  open. The Library's key table lists Space, Ctrl+A and the Menu key (Shift+F10).
+- The HTTP API page says that duplicating a preset that doesn't exist answers 404.
+- **The docs pictures are taken again** with today's viewer (colours, dialog titles, the File
+  contents panel, the names above); the overview marks File contents as part 12, and *Saving
+  and exporting* says that **Back to saved view** shows only when the file has a saved view.
+
+**File safety on one computer: MATLAB and Julia** (plan 24)
+
+- **MATLAB and Julia: a new file is on the disk before it replaces the old one** (spec §7.1):
+  `save`, the Writer's finish and `recover` force the new file to the disk before the rename (and,
+  on macOS and Linux, the folder after it; Julia on macOS with `F_FULLFSYNC`), and label edits and
+  changes in place force the file after closing it, so a power cut leaves the old file or the new
+  one, whole. Julia's `save` replaces the old file in one step (it removed it first before).
+- **MATLAB and Julia never remove a measurement that may still run on another computer**
+  (spec §7): `recover` and `Writer(..., mode="w")` judge a heartbeat (`name.lbd.live`) by the
+  computer it names, never by the file's time. One that names another computer, or **none** (it
+  counted as this computer's before), or can't be read, means "may still run there": `recover`
+  makes `name (recovered).lbd` and keeps the `.writing` file, saying why; `mode="w"` refuses
+  ("… may be measured now on LAB-PC; it is never replaced from here"). Only this computer's own
+  stopped heartbeat lets them remove it, as before.
+- **MATLAB and Julia: `mode="w"` keeps the old file until the finish** (MATLAB `"Mode", "w"`):
+  the old `name.lbd` is no longer removed at the start; the finished measurement replaces it in
+  one step, as in Python. A crash or a kill while measuring leaves the old file as it was, beside
+  the `.writing` file.
+- **MATLAB and Julia say why a file couldn't be written** (the same words in every language):
+  "couldn't write sweep.lbd: the disk is full (… free; … needed)", "… it is read-only" (or "the
+  folder … is read-only"), "… it is open in <program>; close it there and save again", each ending
+  "Nothing was replaced." (MATLAB `lbd:diskFull`, `lbd:readOnly`, `lbd:held`; Julia `LBDError`,
+  where `save` threw an `IOError` for a held file before). A read-only file is refused before
+  anything is written, on every system. `recover` says first when the disk has no room for a whole
+  copy.
+- **MATLAB and Julia: a save over a file changed since it was loaded keeps both**: saving a
+  loaded dataset back to its file, when another program or LBD Viewer (a saved view, a label)
+  changed that file since it was loaded or last saved, writes `name (2).lbd` with a warning
+  (MATLAB `lbd:changed`) and returns that path; later saves to the name go there. Before, the
+  other change was replaced without a word. A file whose time alone was touched, and the
+  dataset's own repeated saves, are no change.
+- **MATLAB and Julia repair a finished file left with HDF5's mark** (spec §7.1): a program stopped
+  while it changed a finished file in place leaves it marked "open for writing", and every reader
+  now says so and names the repair (MATLAB `lbd:marked`): `recover("name.lbd")` repairs a copy,
+  checks it, and puts it in place (refused while the file is open, or when it changed meanwhile;
+  `keep=true` makes `name (repaired).lbd`). Label edits skip such a file, naming the repair.
+  `recover` of a `.writing` file puts the mark back when its data can't be read after all.
+- **MATLAB and Julia: the Writer's finish can't break a file given everything at the start**:
+  what is given before the first write (now also the saved view) is in the file from the start,
+  and when nothing changed after it the finish only renames the file (complete masks stay; every
+  LBD reads them as no mask). **`FinishOnCopy` / `finish_on_copy`** (off by default) finishes a
+  copy, `name.lbd.finishing`, so a kill at any moment leaves a readable file; it costs one copy
+  of the file, and is refused with the numbers when the disk has too little room.
+- **MATLAB and Julia warn about a network share on every system** (Linux and macOS too: an NFS,
+  SMB, … mount), with the new words: measure into a local folder and copy it afterwards.
+
+**Library search, GitHub style** (plan 22)
+
+- **The search syntax is read by the viewer** (`GET /api/library/parse`): words, `"phrases"`,
+  `-` / `NOT`, `OR`, brackets, `field:value` (with `meta.<key>:`), comparisons and ranges for
+  numbers, dates and sizes, numbers with units, and `/patterns/`; every mistake (an unclosed quote,
+  an unknown field, text where a number belongs, a bad pattern, …) is said with its place, and
+  that part is searched as plain text.
+- **Search the Library like GitHub**: `rabi -draft` (without), `rabi OR ramsey`, brackets,
+  `"exact words"`, one field (`name:`, `value:`, `axis:`, `unit:`, `tag:`, `user:`, `project:`,
+  `folder:`, `in:`, `date:`, `points:`, `size:`, `is:starred`, `has:view`, `no:tag`, …), one
+  metadata entry (`meta.fridge.T_mxc:<20mK`: numbers with units compared after their prefix, a
+  unit only as the file states it), dates and numbers with `>`, `<=` and ranges (`10..50`), and
+  `/patterns/` (with a 2 s limit that says how many files weren't checked). Mistakes are said in
+  the list's answer (`problems`). The left boxes' counts leave out their own field. The rules:
+  the new page **Searching the Library**.
+- **Suggestions and stored filters for the search box** (`GET /api/library/suggest`, `POST
+  /api/library/text`): field names, labels, value and axis names, units, metadata keys and the
+  `is:` / `has:` / `no:` words at the cursor, most used first; a label typed that no file has is
+  said with the closest one ("no tag 'papr' — did you mean paper?"). `/api/library/list` can
+  search among given files only (`paths`, for the Recent list).
+- **The search stays fast**: with 20 000 files, a search of 6 parts and a metadata comparison
+  takes about 50 ms here (the search runs once per page of the list; long texts are stored after
+  the columns a search reads). For developers: the SQL is checked against a Python reference of
+  the same rules over random searches (`test_search_differential.py`).
+- **The search box helps while typing** (Library, and the Files sidebar's **Search in these
+  files…**): a mistake is underlined in red where it is and said under the box, with "that part is
+  searched as plain text" when it is; suggestions at the cursor (field names, labels, value and axis
+  names, units, metadata keys, `is:` words; ↑ ↓ choose, Enter or Tab takes one, Esc closes); **ⓘ**
+  beside the box shows the rules in a short table, and a click on an example puts it in the box.
+- **The left boxes write into the search, and show what is typed** (Library): ticking a tag puts
+  `tag:"paper"` in the search box (two tags in one box: `tag:"paper","draft"`, any of them), the
+  folder tree `in:"<folder>"`, the date tree `date:2026-03`, ★ `is:starred`, ⚠ `is:conflict`;
+  unticking removes it. The other way round, a part typed the way a click writes it ticks its box;
+  `-tag:"old"` shows *old* crossed out (⊘, a click removes it); a part a box can't show (part of a
+  name, a range, inside `OR` or brackets) leaves the box as it is and its heading says **+ 1 typed
+  filter**. The line under the search shows every part as a chip with ×. A browser tab's kept
+  filters and a new browser tab's handed-over ones are read once as the same search text. The
+  Files sidebar's search joins the Library's by AND (in brackets when either has an `OR`), and its
+  **Recent** list is searched by the viewer with the same rules (files outside the open folders
+  can't be found; the sidebar says so).
+- **The Library's index is built again once** after upgrading (it now also keeps each file's values,
+  axes and metadata entries, with numbers and units, for searching by field). Until it is done the
+  list fills up as files are read; labels are kept.
+
+**Files and the Writer** (plan 23)
+
+- **A measurement stopped while its Writer finished it is recovered whole** (Python): such a
+  file keeps HDF5's "open for writing" mark, which made every program refuse it. `lbd.load` now
+  says what happened and to recover it, and `lbd.recover` (also LBD Viewer's Recover) clears the
+  mark, as HDF5's `h5clear -s` does, and recovers every measured point and all metadata. With
+  `keep=True` a copy is repaired and the file kept is left unchanged. The spec (§7) describes the
+  repair. Rarely HDF5 had written only part of the file then: Recover says so at once and keeps
+  the file as it was (before, a repaired file of that kind made HDF5 read it again and again for
+  minutes).
+- **A crash while data is written never marks an integer or boolean point as measured whose
+  number didn't reach the file** (Python Writer: the mask is written after the data).
+- **Recovering a measurement stopped before its growing axis got a point** says "nothing was
+  measured yet … the file can be deleted" instead of failing and leaving a `.rescue` file.
+- **`lbd.recover` keeps a file another computer may still measure** (its heartbeat names another
+  computer and changed lately): it makes `name (recovered).lbd` and leaves the `.writing` file,
+  with a warning saying why, as LBD Viewer does.
+- **The Writer can measure again under the same name**: `lbd.Writer(path, mode="w")` (Python; MATLAB
+  `"Mode", "w"`, Julia `mode="w"`) replaces `name.lbd` when the new measurement finishes (it stays
+  until then) and a stopped `name.lbd.writing` with its heartbeat when it starts; a measurement
+  that runs, here or on another computer, is never replaced. The default `mode="x"` refuses as
+  before, and its message now says how to replace the file.
+- **A file another program holds is never called damaged**: it says it can't be read now (permission
+  denied) and to try again once it is released; LBD Viewer's Library tries it again by itself.
+- **`close()` again after a Writer couldn't rename its finished file** says to use
+  `lbd.recover`, instead of an `AttributeError`.
+- **The docs say what a crash keeps**: everything written except at most the last half second.
+- **A load and a save keep everything the file had** (Python): `/extra`, groups and datasets other
+  programs put in a file (also in `/meta`), attributes LBD doesn't use, and each metadata entry's
+  type (an int32, a uint64 serial number, a float32 setting: read as that numpy type, written back
+  as it). `lbd.open(..., mode="r+")` and `save()` keep `style_base` (it was dropped, so the figure
+  was drawn with a preset of the same name instead). A save that can't copy them (the file they
+  came from is gone) says what it left out.
+- **Broken files read the same in every language** (`tests/crosslang/broken.py`, a table of 60
+  broken and damaged files and what each reader must do; Python here, MATLAB and Julia follow):
+  a damaged file says "damaged or incomplete: it ends early" instead of HDF5's text; an axis with
+  `NaN` is read with a warning naming it (a save still refuses it and keeps everything in a
+  `.rescue` file); a measured mask of another shape is ignored with a warning (it was taken, cut,
+  also by `lbd.open`); a `created` that isn't a date and time is read with a warning and saved
+  unchanged (it was replaced by the time of the save); a metadata attribute without a value is
+  skipped with a warning (it was a `TypeError`). The spec says which of these a reader refuses,
+  and that a finished file uses at most HDF5 1.10's formats.
+- **A save that raises a file's major format version warns** (an old file with a data point of a
+  shape becomes 3.0, which older LBD can't open).
+
+MATLAB and Julia:
+
+- **MATLAB and Julia: the Writer replaces a file only when told**: `lbd.Writer(path,
+  "Mode", "w")` / `LBD.Writer(path; mode="w")` replaces `name.lbd`, or a stopped
+  `name.lbd.writing` with its heartbeat `name.lbd.live`; the default `"x"` refuses, and its
+  message names `Mode="w"` / `mode="w"`. A file being measured now is never replaced: its writer
+  holds it here, or its heartbeat names another computer and changed in the last 10 minutes.
+- **MATLAB and Julia: `recover` can keep the file being written**:
+  `lbd.recover(path, Keep=true)` / `recover(path; keep=true)` makes `name (recovered).lbd` and
+  leaves the `.writing` and `.live` files. `recover` keeps them by itself, saying why, when the
+  heartbeat names another computer and changed lately, so a synced measurement still running
+  there is never removed from here.
+- **MATLAB and Julia: a measurement stopped while its file was being finished is recovered**:
+  such a file is marked "open for writing", which HDF5 refuses to read; `recover` now
+  clears that mark (as HDF5's `h5clear -s` does; on a copy when the file is kept) and recovers
+  everything measured. `load` says what happened and to use `recover` (or the viewer's Recover),
+  instead of HDF5's "file is not already open for SWMR writing".
+- **MATLAB keeps metadata keys as they are in the file**: a key that isn't a MATLAB
+  name (`with space`, `a.b`, `1st`) is read under a field name of its own and saved back under its
+  own key, no longer renamed; two keys that would give one field name both stay (before, one was
+  lost). Two fields that would be saved under one key are refused, naming both.
+- **MATLAB reads a file with an unreadable label**: a `users` or `tags` label that isn't
+  a JSON list is left out with a warning, as in the other languages, instead of the file failing
+  to open.
+- **Julia: `w.meta = Dict(...)` on a Writer** works as on a dataset: a Writer's `meta`,
+  `plot`, `style`, `style_name` and `title` are set with the dataset's checks and conversions,
+  instead of a raw `TypeError` or a mistake found only at the end.
+
+- **MATLAB and Julia: a load → save keeps what LBD doesn't read**: `/extra` (the
+  spec's place for other tools' data), other groups at the top of the file, and attributes LBD
+  doesn't know on the file, its axes, axis groups and values are written back as they were, also
+  by `lbd.open` + save. Before, a save dropped them without a word. What can't be kept (a file
+  read with `info`, an attribute of a type the language can't read) is said with a warning.
+- **MATLAB keeps metadata types and shapes**: a load → save keeps a one-item list a
+  list, a 1-by-3 matrix a matrix, a one-item text list a list, and an axis group's integer axes
+  integers (before: saved as one number, a vector, one text, float64).
+
+- **MATLAB and Julia read broken files as the other languages do** (the shared cases in
+  `tests/crosslang/broken.py`): a float value marked as booleans, an axis of texts, complex
+  numbers or two dimensions, a file without `/axes` or `/values`, a `_parent` that isn't whole
+  numbers, a value or axis whose name LBD doesn't allow are refused, naming it (before, some were
+  read as wrong data without a word); a file without `/meta`, and a metadata entry without a
+  value, are read with a warning.
+- **MATLAB and Julia: damaged files are said in words**: a file cut short or overwritten
+  in part says it is damaged or incomplete and that a copy or backup may be whole; one that isn't
+  an HDF5 file says it isn't an LBD file. MATLAB says when a file was written in a newer HDF5
+  format than its HDF5 reads, and to save it again with LBD from Python or Julia. Before: HDF5's
+  own error text.
+- **MATLAB and Julia: a fixed axis must be finite** (as Python): a file whose axis holds
+  NaN or Inf is read with a warning naming it, and a save refuses it, keeping everything in
+  `name.lbd.rescue` (MATLAB now writes rescue files too; `lbd.recover` reads one back).
+- **MATLAB and Julia keep a `created` that isn't an ISO time**: it is read with a
+  warning and saved unchanged, as the spec says, instead of the save being refused.
+
+**Plotting fixes** (plan 23)
+
+- **Typed ticks on a wide axis draw at once.** Two close ticks (say 1 and 1.001 on an axis 200 000
+  wide) made the figure never finish and took all memory; a few ticks gave "an axis would get
+  5,501 ticks". The minor ticks now go only between evenly typed ticks (none between uneven ones),
+  in the viewer and in `lp.plot` alike.
+- **Bars: at most 2,000 in one chart.** More took half a minute or longer to draw and held up
+  every other figure; such a chart is now refused with the count and "Use Curves", and the Figure
+  page doesn't offer Bars for a value whose every axis is longer than that.
+- **Exports: at most 20,000 px a side and 200 Mpx.** The largest size a style allows at 2400 dpi
+  made a PNG that never finished and a PDF that ran out of memory; such an export (also
+  `lp.save`) is now refused at once with its size in pixels and what to lower (the figure's size
+  or `figure.dpi`). *Plot settings → Limits* lists these limits.
+- **A log scale on a heat map axis with nothing above 0 draws that axis linear**, with a note
+  naming it ("y_scale: every place of the axis Power is at or below 0, so it is drawn on a linear
+  scale"), instead of a red error. This happened when a log scale carried over from another plot
+  type. On a map of points placed anywhere, the points at or below 0 of a log axis are left out
+  with a note, as curves do.
+- **Explore's zoomed-out maps show the stored numbers.** Their max and min were rounded to 7
+  digits, so a map on a large offset (say 5 000 000 000 ± 2) turned one colour when zoomed out, a
+  read-out showed numbers that aren't in the file, and values above 3.4 × 10³⁸ became infinite.
+  They are kept exactly now; a large map's summary takes a little more memory (counted in the
+  Settings → Memory maximum).
+- **What can't be drawn is refused naming the setting**, instead of "An unexpected error … This is
+  a bug" or matplotlib's own message: math text matplotlib can't read in a typed title, axis label
+  or annotation text ("title: '$\frac{1$' isn't valid math text …"; one from the file is shown as
+  typed, with a note); a limit at or below 0 on a log axis, or beyond 10²⁰⁰; `C3`-style colours in
+  the colour cycle; `legend.numpoints` or `legend.scatterpoints` below 1; the marks span, vline and
+  hline (and calls such as `axvspan`) on 3D bars, which have no flat plot to draw them on. Any other
+  error inside matplotlib says "matplotlib couldn't draw this plot: …". A phase unwrapped at one
+  point is drawn.
+- **Style numbers are finite**: NaN and infinity are refused in every number setting (a 3D bars'
+  azimuth took them, and a preset then held `NaN`, which isn't JSON), also in `rcparams`.
+- **`rcparams.figure.frameon` is refused** (the export and `lp.save` drew it differently); for a
+  figure without its background, set `figure.facecolor` to `none`.
+- **3D bars draw their letters without the note that annotations are ignored**, and an empty
+  setting (`annotations=[]`, `limits={}`) is no setting, so it gets no note either.
+- **The notes under a figure are LBD's**: matplotlib's own warnings are said in LBD's words, once
+  ("the figure is too small for what is in it …"), and not at all when LBD's note already says it
+  (a log scale with values at or below 0); the note about typed ticks outside the range gives the
+  range with its unit ("6.99 … 7.01 GHz").
+
+**The viewer stays usable** (plan 23, the whole-project check)
+
+- **A figure that draws for too long is stopped** (Figure page: the picture, Export, Save view's
+  check): after 60 s it ends with "This took too long to draw (more than 60 s): the figure of
+  a.lbd …", naming what to change back. Figures are drawn in two drawing processes beside the
+  viewer, so one slow figure no longer holds up the other tabs' figures, Explore or the pages'
+  connection to the viewer. Explore draws as before.
+- **The Figure page follows the memory rule** (Settings → Memory), as Explore does: a figure whose
+  data is more than the maximum set is refused, naming the setting; more than the free memory, and
+  the page asks first (Try anyway). A part of large data (one slice of a cube) is read by part and
+  drawn as before. Before, a 1 GB map with a 0.5 GB maximum took 2 minutes and 5.7 GB.
+- **Parts of other files kept in memory no longer block a read**: they are a cache, so they are
+  dropped first, and a message about the maximum counts only memory that can't be freed.
+- **Odd requests are answered with their reason, never "This is a bug"** (every route walked with
+  odd input, in a test): a session token with other than ASCII characters is a wrong token (403);
+  a path or name with a NUL character is refused saying so (400); a label kind that isn't
+  project, users or tags, and a missing-labels entry without its folder, name the field; a
+  recover or trash that fails for a known reason (no trash on that drive, the folder read-only)
+  says it and that nothing changed (409, was 500).
+- **A settings file with a section that isn't an object** (`"library": [1]`, from editing by hand)
+  says "settings.json: 'library' must be an object …; fix or delete the file", as other mistakes
+  there do; before, every request answered "This is a bug".
+- **`lbd-view` starts a viewer when its "running viewer" record is unusable** (`server.json` of
+  another shape: `null`, a list, a port that isn't a number). Before, every start ended with a
+  traceback until the file was deleted, and from Explorer nothing happened at all.
+- **Several files opened together from Explorer give one viewer**: each started its own viewer
+  (one per file, each with its own Library index and pages). Now the starts wait for each other
+  (a start lock next to `server.json`), and the later ones hand their files to the first.
+- **A double-clicked file that is being moved between pages opens once the move has ended**;
+  before, nothing visible happened (a message went to a console Explorer doesn't show).
+- **Two edits of one data file at once wait for each other** (Save view, labels written into the
+  file, ids, updating files to a preset): in "copy and swap" mode one of them failed with "can't
+  read: … used by another process". Both changes now end in the file.
+- **Two saves to the same new CSV name at once**: the second says "'x.csv' is being saved already;
+  choose another name" instead of both succeeding with one lost.
+- **settings.json saved with a BOM** (Windows PowerShell 5, some editors) reads; a settings file
+  that can't be written (read-only, in use) says "couldn't save settings.json …: it may be
+  read-only or open in another program" and leaves no temporary file behind.
+- **When the viewer stops under an open page, the page stays**: a red line at the top says "The
+  viewer has stopped" and how to start it again, and the page stays as it was, read-only, so its
+  tabs and unsaved Figure settings can still be read and copied. Before, the whole page was
+  replaced by one line.
+- **The system's Save and folder dialogs open in front of the browser** on Windows (Export, Save
+  as CSV, Add folder); they could open behind it, unseen.
+
+**Figure page fixes** (plan 23)
+
+- **The value used as the horizontal axis is no longer offered to draw as well**: ticking it gave
+  a red error. Its box is disabled, saying it is the horizontal axis; choose an axis as horizontal
+  to draw it.
+- **Another plot type starts its sliders afresh**, as the page describes: a slider position of the
+  old type could name an axis the new one doesn't have (Bars: *"index: no axis named …"*) or the
+  axis a scatter plot draws across, and every later change failed with it.
+- **Export while the Save dialog is open** (it may open behind the browser window) says so,
+  instead of a red error, and after a moment the page says the dialog is open.
+- Settings: the notification switch has the setting's name, "Notify me when a measurement ends".
+- **A figure that needs more memory than is free asks first** (Try anyway / Cancel, as Explore
+  does), for the picture and for Export, instead of a red error.
+- Library: a wide Axes table of the selected file scrolls sideways at every width (at 960 px it
+  was cut off).
+- **Bars offer only what they can draw**: choosing Bars keeps the values that share the groups,
+  and a value that would make more than 2,000 bars isn't offered, saying why.
+
+**Explore fixes** (plan 23)
+
+- **Explore no longer draws a file's annotations, title or axis labels**: it takes only the data
+  choices of the saved view, as the docs say, so the band and lines of a figure stay on the Figure
+  page, and the note about an annotated axis's unit prefix no longer comes up in Explore.
+- **A map being measured with planned axes shows each new row**: rows filled in place after the
+  file was opened were never read again (the picture stopped growing, cursors there said *not
+  measured yet*).
+- **A live curve's range is its data's**: opened at its first point, the ± 0.5 shown around that
+  point was kept as the data grew, so the curve filled half the plot (Follow the data on).
+- **When a measurement finishes, the tab keeps its zoom, cursors and Follow the data** on the
+  finished file, as the docs say; before, it showed all of the data and the cursors were gone.
+- **A measurement made again under the same name finishes in the page** (the earlier result
+  moved or deleted): its tab kept ● and *Measuring* after the end.
+- **A heartbeat synced from a computer whose clock is behind** reads *Measuring on …* when first
+  seen, not *No sign since …* (its file time is the other computer's): it is judged by when this
+  computer saw it.
+- **Equations work out every number as a decimal**: `y * 10**-3` was refused with a misleading
+  reason, and `2**70 * y` silently gave 0. A number too large (a long whole number,
+  `round(y, 10**30)`) is refused at its field instead of a red "unexpected error"; limits typed
+  beyond ±1e300 are refused with the reason.
+- **The FFT no longer doubles its last term** for an even number of points: a cosine of
+  amplitude 0.5 at the highest frequency shows 0.5, not 1.
+- **Data shown from a summary because of the maximum in Settings → Memory says so** (and to raise
+  it there), instead of "little free memory … close other programs"; an equation alone on such
+  a plot is called an equation.
+- **Clicking a bar right after switching to 3D bars** no longer gives a red error: cursors kept
+  from the plot type before are not asked for (3D bars have none).
+- **A file rewritten with a shorter axis opens with its remembered view**: a slider past the new
+  end goes to the last position, with a note (it said "This plot can't be shown").
+- **A saved cut's file name has its unit once**: a cut at 0.125 mm was named `… y = 125 mmm.lbd`
+  (and 0.5 dB `500 mdB`); only units the plots give a prefix get one.
+- **`lbd-view --dev` writes every refused request (4xx) to the viewer's log** with its URL and
+  answer, to trace a page that repeats one.
+- Requests only a stale page could send (a slider or cut position outside its axis, −1 included,
+  which saved the last row; chosen positions that aren't whole numbers; a cursor step that isn't
+  two numbers; a pixel ratio that isn't a number) are refused with the reason, not answered as an
+  unexpected error or silently wrong.
+- Operations on a histogram without an All axis turn red with the reason, and the histogram is
+  drawn (it was refused whole); a rotation or delay kept for a real value says it applies to
+  complex values only.
+- Narrow windows: the panel bar's sync chips wrap onto a second line and **+ Panel ▾** stays on
+  one; two cursors on a matrix's Re and Im blocks no longer show a difference of the two, and two
+  axes with the same name say which is the row and which the column.
+
+**Library and search fixes** (plan 23)
+
+- **Opening a file no longer hides its labels in the Library**: a file the Library had to read
+  again when it was clicked (a folder whose details aren't read, as for cloud storage, or a file a
+  script had just saved) showed no labels in the list, the search, the boxes and Explore's Labels
+  tab until another change. Its labels and copies now stay (F-500).
+- **Labels on identical copies match what a fresh look shows**: a copy saved in LBD (and so no
+  longer identical) stops showing the original's labels at once, and when a labelled file is moved
+  next to its own copy, its labels follow the moved file and both copies show them (F-506).
+- **`meta.<key>:*` finds the files that have the entry** (it answered with an error, also inside
+  `x,*`) (F-501).
+- **A quote left open inside a word is said** (`abc" tag:x`): the quote is read as a plain
+  character and the words after it stay words; it used to take the rest of the search into the
+  word without a note (F-504).
+- **A name pattern ending in `$` works without `.lbd`**: `name:/shot$/` finds `big_shot.lbd` (a
+  file name is tried with and without `.lbd` / `.lbd.writing`; plain patterns too) (F-024).
+- **A unit that no entry has is said**: `meta.T:<20mK` that finds nothing says "no entry has a unit
+  (as the file states it): leave out mK to compare plain numbers", or which unit the entries are in
+  (F-025).
+- **A file by the end of its id**: `id:`, `from:` and an id pasted into the search also match the
+  end of an id (8 characters or more). The start of an id is the time it was made, so files saved
+  in the same minute share it; such a start is now said ("4 files have an id starting with …: type
+  more of it") (F-505).
+- **A file that couldn't be read for a moment is read again**: one held by another program or a
+  cloud client, or on a drive that didn't answer, stayed "can't be read" until it changed; it is
+  now tried again at the next check. A damaged file or one that isn't LBD still waits for a change
+  (F-503).
+- **A sync tool's conflict copy of a folder's label file shows at once**: the other computer's
+  label changes are shown as soon as the copy arrives (before, only after a label was changed in
+  that folder); the next change there writes the merge and moves the copy to the Recycle Bin as
+  before. Keys a newer LBD wrote into the copy's entries are kept (F-507).
+- **A slow search pattern no longer freezes the viewer**: `/patterns/` are checked in separate
+  worker processes. One stuck on a single long text (`name:/(a+)+b/`) is stopped about 3 s after
+  it started, with the note "the pattern took too long: N files not checked"; every other page,
+  search and check of the folders answers meanwhile. Before, the whole viewer waited, for minutes
+  with a long enough name. A pattern is tried on the first 10 000 characters of each piece of text
+  (F-502).
+- **Two Library texts say what is true**: the missing-files view no longer says "Data files are
+  never changed here" (a file you point labels to gets them in the file too, about 2 s later, as
+  for any label; its data is never changed), and an empty Library says to add a folder under
+  **Folders** (there is no Filters heading).
+- **A label in the search stays in its box** when the rest of the search finds no file: it is
+  shown with 0, so it can be unticked there (F-508).
+- **Esc keeps the search**: a second Esc in the search box no longer empties it (the browser's
+  own clearing); the box's × does (F-509).
+- **Filters kept from before the new search mean the same**: their words were plain text, so a word
+  that is syntax now (`OR`, `-draft`, `name:x`, a quote or bracket) is quoted when they are read,
+  by the page and by `POST /api/library/text` alike (F-510).
+- **Nested metadata keys as plain words, and phrases with spaces at an end**: `fridge.T_mK` (as
+  the suggestions write keys) and `" Qubit"` now find what they name. The Library's index is
+  built once more after this update (F-511).
+- **An automatic preview says when the file changed since it was drawn** (*file changed since*,
+  as for a chosen one), with Update beside it (F-512).
+- **An open folder that can't be reached for a moment keeps its files listed** (a network drive
+  offline, a folder renamed and back): they stay with their labels, the folder is named as not
+  reachable, and nothing is read again when it is back (F-513).
+- **The search box keeps its width in a narrow window**: the buttons beside it go under it
+  (F-514).
+- **`in:` with a path that isn't a full one says so** ("in: takes a full path …; folder: finds any
+  part of a folder's path") instead of finding nothing silently (F-515).
+- **A leftover `.writing` names its finished file**: when a synced folder brings the finished
+  `d.lbd` first and the measurement's stale `d.lbd.writing` later, the `.writing` says it was
+  finished as `d.lbd` and that Recover isn't needed (F-115).
+
+**Styles page and settings: fixes** (plan 23)
+
+- **Settings from a newer LBD are never lost** (styles and presets): a preset with settings this
+  version doesn't know can be previewed and saved on the Styles page again, which shows them under
+  **Kept from a newer LBD**; **Export .lbd.json** carries them and **Import…** takes such a file,
+  with a warning naming them. A value this version can't take (e.g. a newer legend place) no
+  longer makes the whole style unusable: it is left out with a warning naming it, and kept. So
+  are `rcparams` entries this computer's matplotlib doesn't have. `PresetStore.kept(name)` lists
+  them; `PresetStore.import_file(..., overwrite=True)` now replaces the preset whole.
+- **Fixed scales take decimals and minus signs typed key by key** (Styles page, and All style
+  settings on the Figure page): typing `2.5` gave 25. Their numbers apply on Enter or when you
+  leave the field, as every other number field; a number not finished is marked, never stored.
+- **Renaming the default preset keeps it the default** (it used to make `default` the default).
+  Rename is one step on the server (`POST /api/styles/{name}/rename`, `PresetStore.rename`); the
+  preset remembers its old names (`PresetStore.renamed_from`), so **Files using it…** lists the
+  files saved with an old name too, and **Update** gives them the new name. An update skips a
+  file that was saved with another preset since the list was shown, and says so.
+- **+ New after "Unsaved changes"** asks for the new name after Save or Discard (it did nothing).
+- **100% (print size) survives a display-scaling change**: each calibration is kept with the
+  screen's physical size in pixels (`display.screens`: `{key: {px_per_mm, physical}}`; the plain
+  numbers stored before still work), and after the system's scaling changed the calibration of
+  the same physical screen is used.
+- **The system's screen size is offered only on that screen**: `GET /api/screen` also answers
+  the main monitor's pixels (`width_px`, `height_px`), and Settings → Display offers its size as
+  the bar's start only when this page is on it.
+- **Display → Reset this section…** says that every screen's calibration is forgotten.
+- **+ New and Duplicate never replace a preset another tab has just made** (they say the name
+  exists), and of two saves sent at once from the same copy only one is saved (`PUT
+  /api/styles/{name}` takes `new`; the version check is under the store's lock).
+- **Bars, 3D bars and Matrix settings** (Styles page): no sample figure shows them; opening one of
+  these groups says so and how to see them (a file of that plot type).
+
+**File safety on one computer** (plan 24)
+
+- **Changing a read-only file in place says it is read-only** (every language): `set_labels`
+  and saving a file opened with `open(..., "r+")` say "couldn't write f.lbd: it is read-only.
+  Nothing was replaced." before the file is opened. Before, Python said another program held the
+  file and to try again, and MATLAB and Julia passed on HDF5's own error. The file was always
+  kept whole.
+- **A new file is on the disk before it replaces the old one** (Python): `save`, the Writer's
+  finish, `recover`, the measurement's heartbeat, style presets and CSV saves force the new file
+  to the disk (`fsync`; on macOS `F_FULLFSYNC`) before renaming it over the old one, and the folder
+  after the rename on macOS and Linux; `set_labels`, `set_plot`, `remove_labels` and `save()` of a
+  file opened with `mode="r+"` force the file after changing it. A power cut then leaves the old
+  file or the new one, both whole (spec §7.1).
+- **A save that can't replace a file says why** (Python): a file another program keeps open says
+  "couldn't write sweep.lbd: it is open in <program>; close it there and save again" (still a
+  `PermissionError`, now also an `LBDFileError`), and a read-only file or folder says it is
+  read-only, at once, instead of "another program kept it open" after 3 s.
+- **`lbd.recover` repairs a finished file left with HDF5's "open for writing" mark** (Python): a
+  program killed while it changed a file made by the Writer in place (`set_labels`, `set_plot`,
+  `lbd.open(..., "r+")`, LBD Viewer writing a label) leaves that mark, and every program refused
+  the file. Reading it now says "… was being changed when its program stopped, so HDF5 still marks
+  it as open for writing. Its data is most likely intact: lbd.recover(…) (or Repair in LBD Viewer)
+  repairs it." `lbd.recover("name.lbd")` repairs a copy beside it, checks that it reads, and puts
+  it in the file's place (with `keep=True`: `name (repaired).lbd` beside it). It refuses while a
+  program has the file open ("… is open in <program>; close it there, then repair it.") or when
+  the file changed meanwhile; a file without the mark has nothing to repair. A file made by
+  `save` is never marked (spec §7.1).
+- **The Writer warns about a network share on every system** (Python): on macOS and Linux too (an
+  NFS, SMB, … mount, read from the system's mount table), not only a mapped drive or
+  `\\server\share` on Windows: "<folder> is on a network share: measuring there is not tested and
+  a dropped connection can damage the file; measure into a local folder and copy it afterwards."
+- **Python never removes a measurement that may still run on another computer**: `lbd.recover`
+  and `Writer(mode="w")` judge a heartbeat by the computer it names, never by its file's time (a
+  sync tool may deliver it late, clocks differ). A heartbeat naming another computer, none, or one
+  that can't be read: `recover` makes `name (recovered).lbd` and keeps the `.writing` file, with a
+  warning; `mode="w"` refuses: "… may be measured now on LAB-PC; it is never replaced from here.
+  Remove it on LAB-PC, or by hand once you know it stopped." Before, an hour of silence counted
+  as stopped. "LAB-PC" and "lab-pc.local" are one computer.
+- **Python says why a file couldn't be written, in the words every language uses**: `save`, the
+  Writer (its start, a failed write, its finish) and `recover` raise `LBDFileError` (an `OSError`
+  and an `LBDError`): "couldn't write sweep.lbd: the disk is full (200 kB free; 1.0 MB needed).
+  Nothing was replaced.", "… it is read-only.", "… the folder … is read-only.", "… it is open in
+  <program>; close it there and save again." A read-only file is refused before anything is
+  written (also by `Writer(mode="w")`), and `recover` checks that there is room for a whole copy
+  first ("recovering … needs room for a whole copy (…); the disk has … free.").
+- **Python: a save over a file changed since it was loaded keeps both**: saving a dataset back to
+  the file it was loaded from (or last saved to), when another program or LBD Viewer changed that
+  file since (a view saved, a label written, another script's save), writes `name (2).lbd` with
+  the warning "… changed since it was loaded (by another program, or LBD Viewer), so this was saved
+  as … (2).lbd. Both are kept; compare them, then delete the one you don't need." and returns that
+  path; later saves to the name go there. Before, the other change was gone without a word. A file
+  whose time alone was touched, and the dataset's own repeated saves, are no change; saving over
+  another existing file replaces it as before (spec §7.1).
+- **The Writer's finish has no risky moment when everything was given at the start** (Python): the
+  title, description, metadata, labels and now also the saved view and style given before the
+  first `write` are in the file from the start, and when nothing was set or changed after it the
+  finish doesn't open the file outside SWMR at all (complete `measured` masks stay in the file,
+  and read as no mask, spec §1.7). Before, the finish always rewrote them, and a kill in that
+  moment could leave a file no program reads.
+- **`lbd.Writer(..., finish_on_copy=True)`** (off by default): what was set after the start (an end
+  temperature, a note, labels while measuring) is written on a copy, `name.lbd.finishing`, which
+  is checked, forced to the disk and renamed; a kill at any moment of the finish leaves a readable
+  file (the `.writing` file, or the finished one). It costs one copy of the file and room for it:
+  without room it is refused before the copy, "m.lbd couldn't be finished on a copy: it needs
+  1.2 GB, the disk has 800 MB free. Free some room, or finish without finish_on_copy." (the
+  `.writing` file keeps the measurement).
+
+**LBD Viewer: file safety on one computer** (plan 24)
+
+- **Copy and swap keeps another program's change** (Settings → Library → Edit data files): if a
+  script changes the file while the viewer makes its copy, the copy is dropped and the edit made
+  once more on the new version, so both changes end in the file; if it changes again, nothing is
+  written and the viewer says so ("… was changed by another program while this was saved;
+  nothing was written. Try again."). Save view and Update files to the preset check the version
+  they read in the edit itself, so a change just before the edit is refused, never written over.
+- **The messages say the real reason**: a read-only data file (or, on macOS and Linux, a read-only
+  folder) is said to be read-only, no longer "may be open in another program", and is refused
+  before anything is copied; a full disk when writing the label file says the disk is full, with
+  how much is free and needed; an error of an LBD module about a file (`lbd.LBDFileError`) is
+  shown with its own words, not after "can't read:".
+- **Settings → Library → Edit data files says what each way survives**: in place, a stop in its
+  10 ms is put right by Repair, a power cut then can still damage the file; copy and swap, a power
+  cut leaves the old file or the new one.
+- **Move to Recycle Bin on a network drive says what may happen** (Library and Folders panel):
+  "This folder is on a network drive. There may be no Recycle Bin there (the NAS may have its
+  own), so the file may be deleted for good. Delete it?" (`GET /api/file/network`; each open
+  folder's `network` in the Library status).
+- **Files left after a program stopped are shown** beside the Library's status line: temporary
+  files of a save, copy and swap, a finish on a copy or the label file (`*.lbd.tmp-*`,
+  `*.lbd.finishing`, `.lbd-library.json.tmp-*`, a `*.lbd.live` without its `.lbd.writing`) over an
+  hour old: "Left after a program stopped: 2 files, 1.2 GB. Move them to the Recycle Bin?". A
+  question lists them first; they are never removed by themselves (`left_behind` in `GET
+  /api/library/status`, `POST /api/library/left-behind/trash`).
+- **The first start's "Where is each folder kept?"** says which sync tools are safe: one that
+  keeps both copies (Synology Drive, OneDrive, Dropbox, Syncthing), not one that keeps only the
+  newest, with a link to Help → Several computers.
+- **The viewer's writes are on the disk before they replace anything**: copy and swap forces its
+  copy before the swap and the folder after it, an in-place edit forces the file once closed, and
+  the label file, the settings, the summaries of large data and Duplicate's copy go through
+  `lbd._durable` the same way. A finished file HDF5 still marks as open for writing is never
+  edited (Save view, labels, ids, Update files to the preset): the viewer says what lbd says,
+  naming Repair.
+- **Repair** a file a program stopped while changing it (HDF5 still marks it as open for
+  writing, and every program refuses it): the Library's box for an unreadable file, Explore and
+  Figure say so in plain words and offer **Repair**, which copies the file, clears the mark on the
+  copy, checks it and puts it in the file's place (`lbd.recover`, `POST /api/file/repair`). If a
+  program still has it open or it changes meanwhile, nothing is replaced and lbd's words say why.
+  The label writer leaves such a file alone and names Repair.
+
+**Documentation**
+
+- *Writing while measuring* has two new sections: **One save, or the Writer?** (one-time writing
+  against live writing, and when to use which) and **Values known only at the end** (what is
+  written at the start and what at the finish, `finish_on_copy`), each with examples in every
+  language, run by the doc checks. The page also says how to repair a finished file HDF5 still
+  marks as open, that a heartbeat from another computer is never judged by its time, and that the
+  network warning holds on every system.
+- *Several computers* starts with **Before you sync**: six things LBD can't do for you (a sync tool
+  that keeps both copies, one LBD version, clocks from the network, the set-aside label file,
+  what is uploaded again, measuring locally). "Both copies hold the same data" and "nothing is
+  lost" now say when they hold.
+- Troubleshooting: the read-only, full-disk and "(2)" save messages; the API reference's
+  `LBDFileError` row covers files that can't be written.
+- *Plot settings → Annotations* no longer gives `set_xlim` as an example call (`limits` does it, so
+  it is refused); the "one home for each setting" rule lists every refused call, limits and ticks
+  included; the Marks table no longer swallows the next sentence (tests check all three). The
+  example style file `thesis.lbd.json` (`examples/make_examples.py`) loads without a warning (a
+  test loads every example style).
+- A new example, **Statistics and other computed plots**: mean ± standard deviation with error bars
+  and a histogram from a file, computed with numpy and drawn in LBD's style (figures draw the
+  stored numbers).
+- The format has no order of values and axes: readers list them by name, so the default plot is the
+  first value by name (the spec and the `values` plot setting say so; tests in every language).
+- **How a figure gets its style, described as it works**: a file you saved a view in keeps the
+  style saved in it, until you update it on the Styles page; only files without a saved style
+  follow their preset or the default (How LBD works, How styles work, Consistent figures, the
+  Quick start's step 5, Which function).
+- **Labels are written into the data file too**, about 2 s after an edit (the data is never
+  touched): the Library page and Several computers said data files never change for a label.
+- **The Help inside the viewer never goes online**: its pages no longer ask GitHub for the
+  repository's stars and latest version (only the published site links the repository).
+- Smaller corrections: format and `version()` numbers, the style file's `lbd_style` number,
+  *(one curve)*, Matrix's Row sums (Explore only) and its **From the data** colour range,
+  Explore's **Cursors** tab and **Processing** section, where Explore's remembered views are kept,
+  the first start's folder question, and **Folders → + Add folder** in the Library.
+
+**For developers**
+
+- **The HTTP API page describes every route** (15 were missing: the CSV saves and their progress,
+  the summaries, the live state, plot types, the label managing routes, the Save dialog, and
+  more), and the error list names 409 for memory asks and 503 for busy drawing. A test compares
+  the viewer's routes with the page, both ways.
+- **Figures are drawn in worker processes** (`viewer/src/lbd_viewer/workers.py`): a small pool of
+  long-lived processes with matplotlib already imported, each task with a time limit; a task past
+  it has its process ended and replaced.
+- **Nothing names the coming version before its release**: `bump_version.py --dev` starts the
+  CHANGELOG with `## Unreleased`, and a text that must name the coming version says
+  `{next version}`, written in at the release (`check_versions.py` refuses a release with one left).
+  The build scripts stamp the commit (`scripts/stamp_build.py`). *Releases* explains both.
+- Tests that failed under load wait for the event instead of a fixed time; the packaging tests also
+  run from a PowerShell terminal (they took the WSL launcher for their shell).
+- **A hung test no longer holds the whole run.** A browser test still running after 5 minutes
+  (`LBD_E2E_TEST_LIMIT`) prints where every thread is and ends its process, and the others go on. A
+  suite's command still running after 90 minutes (`test_all.py --suite-limit MIN`) is stopped, with
+  everything it started, and its output so far is shown.
+- The cross-language test of reading a measurement while it is written no longer fails on a busy
+  computer: MATLAB warms up before the measurement starts, and if no read succeeds it says the last
+  refusal.
+- A test that failed while the suites ran side by side runs again alone **by name**: with no cached
+  failures, `--lf` ran the whole browser suite again (half an hour).
+- **Crash points** (plan 24): with `LBD_CRASH_AT=<name>` the Python module ends its process (exit
+  code 3, as a kill) at that named step of the Writer's start and finish, `save`, an in-place edit
+  (`set_labels`, `set_plot`, `remove_labels`, `save()` of `lbd.open(..., "r+")`), `recover` and
+  the repair; nothing happens without it. The names, the same in every language, are in
+  `tests/crosslang/README.md`; the crash tests use them instead of patching the module.
+- **The shared broken-file table has a finished file left with HDF5's mark** (`marked.lbd`, plan 24):
+  every reader must name the repair, and Python's `recover` must repair it; MATLAB and Julia may
+  still say it their earlier way until their repair is built. Python's live fixture in the
+  cross-language matrix is finished with `finish_on_copy=True`, so every language reads such a file.
 
 ## 2.0.0 (2026-11-16)
 

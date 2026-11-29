@@ -40,6 +40,46 @@ def test_results_by_hand():
     assert eq.evaluate("2 ** 3 + sin(pi / 2) − 1", names, (1, 3)).tolist() == [[8, 8, 8]]    # a − typed as minus
 
 
+def test_whole_numbers_are_worked_out_as_decimals():
+    """F-601: `y * 10**-3` (a unit factor) works; `2**70 * y` is not an integer overflow (0 or
+    garbage); whole-number values and axes count as decimals too."""
+    y = np.array([[1.0, 2.0, 3.0]])
+    names = {"y": y, "n": np.array([[1, 2, 3]], dtype=np.int64), "b": np.array([[True, True, False]])}
+    assert eq.evaluate("y * 10**-3", names, (1, 3)) == pytest.approx(y * 1e-3)
+    assert eq.evaluate("2**70 * y", names, (1, 3)) == pytest.approx(y * 2.0 ** 70)
+    assert eq.evaluate("10**20 * y", names, (1, 3)) == pytest.approx(y * 1e20)
+    assert eq.evaluate("n ** -1", names, (1, 3)) == pytest.approx(np.array([[1, 0.5, 1 / 3]]))
+    assert eq.evaluate("b + b", names, (1, 3)).tolist() == [[2, 2, 0]]
+    assert eq.evaluate("round(y / 3, 2)", names, (1, 3)) == pytest.approx(np.array([[0.33, 0.67, 1.0]]))
+
+
+@pytest.mark.parametrize("text, match", [
+    ("1" * 400 + " * y", "too large"),
+    ("round(y, 10**30)", "round"),
+    ("round(y, 1.5)", "round"),
+    ("10.0**400 * y", None),                               # inf: a gap, as other empty points
+    ("exp(1000) * y", None),
+], ids=["long literal", "round big", "round half", "float power", "exp"])
+def test_numbers_too_large_say_so(text, match):
+    """F-602: a long whole number or round(z, 10**30) was a 500 (OverflowError); now the field
+    says why, or the points become gaps (inf) as numbers beyond the float range do."""
+    names = {"y": np.array([[1.0, 2.0, 3.0]])}
+    if match is None:
+        assert not np.isfinite(eq.evaluate(text, names, (1, 3))).any()
+    else:
+        with pytest.raises(eq.EquationError, match=match):
+            eq.evaluate(text, names, (1, 3))
+
+
+def test_limits_beyond_the_float_range_are_refused_with_the_reason(client, data_dir):
+    """F-602: typed limits of ±1e308 (a span that isn't a number) answered 500."""
+    o = client.post("/api/explore", json={"path": str(data_dir / "curve.lbd"), "width": 300, "height": 200}).json()
+    for xlim in ([-1e308, 1e308], [-1e305, 1e305]):
+        r = client.post(f"/api/explore/{o['session']}/render", json={"xlim": xlim})
+        assert r.status_code == 400 and "range" in r.json()["detail"], r.text
+    assert client.post(f"/api/explore/{o['session']}/render", json={"xlim": [0, 1]}).status_code == 200
+
+
 def test_empty_points_are_gaps_and_a_map_keeps_sorted_axes(client, data_dir):
     d = lbd.Dataset(title="eq")
     d.add_axis("k", np.array([1.0, 2.0]), unit="dBm", label="Power")
@@ -69,7 +109,7 @@ def test_empty_points_are_gaps_and_a_map_keeps_sorted_axes(client, data_dir):
     legend = {n["name"]: n["means"] for n in info["names"]}
     assert legend["k"].endswith("an axis: one per row") and legend["f"].endswith("an axis")   # the map's y and x
     sess, info = render({"kind": "heatmap", "values": ["v"], "x": "f", "y": "k"}, {"z": "z * k + f"})
-    assert sess.model.z[1] / sess.model.zf == pytest.approx([4 * 2 + 1, 16 * 2 + 2, -1 * 2 + 3])   # k per row, f per column
+    assert sess.model.z[1] == pytest.approx([4 * 2 + 1, 16 * 2 + 2, -1 * 2 + 3])   # k per row, f per column
     sess, info = render({"kind": "heatmap", "values": ["v"], "x": "f", "y": "k"}, {"x": "sin(x * 3)"})
     assert "must stay one sorted row" in info["equations"]["x"]["error"]
     sess, info = render({"kind": "curve", "values": ["v"], "x": "f", "series": "k"}, {"y": "pwr"})

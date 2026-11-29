@@ -1,0 +1,3 @@
+state A: low low high low low
+state B: high high low high high
+high in B: 4 of 5

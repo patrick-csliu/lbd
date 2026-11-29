@@ -68,10 +68,12 @@ once, and every figure follows; the data is never touched. [More](docs/getting-s
 ## More features
 
 - **Styles and figures:**
-  - styles shaped like matplotlib (Figure → Axes → frame, axis, ticks, legend, …): presets shared
-    with Python, style files (`*.lbd.json`) to keep with a paper, `.mplstyle` export;
+  - styles hold matplotlib's own settings (rcParams) by their names, each listed with its help:
+    presets shared with Python, style files (`*.lbd.json`) to keep with a paper, `.mplstyle`
+    export;
   - fixed colour scales per quantity, for fair comparisons;
-  - save a view (plot settings, style, annotations) into the file;
+  - save a view (plot settings, the complete style, annotations and other matplotlib calls) into
+    the file, so it draws the same figure on every computer;
   - export PDF/SVG/PNG/JPG at an exact physical size.
 - **The `.lbd` format:** plain HDF5 inside, so HDFView and h5py can also open it.
   - Axes with units and labels; N-D values; complex and boolean data; nested metadata.
@@ -205,7 +207,7 @@ docstrings, so they always match the code. Good starting points (Markdown source
 | [Examples](docs/examples/index.md) | Short scripts with their figures, explained step by step, and a "find an example by task" table. |
 | [LBD Viewer](docs/viewer/index.md) | Every feature of the viewer. |
 | [Styles](docs/styles/index.md) | How styles work, every setting, fixed scales, style files. |
-| Languages | [Python](docs/python/files.md) · [lbd.plot](docs/python/plotting.md) · [MATLAB](docs/matlab.md) · [Julia](docs/julia.md) |
+| Your programs | [Save and read a file](docs/programs/save-and-read.md) · [Plotting from Python](docs/python/plotting.md) · Reference: [Python](docs/reference/python/lbd.md), [MATLAB](docs/reference/matlab.md), [Julia](docs/reference/julia.md) |
 | [Developers](docs/developers/index.md) | Architecture, tests, HTTP API, extending, building releases. |
 | [File format spec](spec/LBD-v1.md) | The exact HDF5 layout. |
 
@@ -254,7 +256,7 @@ The full test and release instructions are in the [developer guide](docs/develop
 | Part | Requirement |
 |---|---|
 | Viewer | 64-bit Windows 10/11, macOS 14+ (Apple Silicon or Intel), or a Linux desktop |
-| Python module | Python 3.9+ (numpy, h5py; `[plot]` adds matplotlib, pydantic, platformdirs) |
+| Python module | Python 3.9+ (numpy, h5py); `[plot]` (`lbd.plot`) needs Python 3.11+ and adds matplotlib 3.11+, pydantic, platformdirs |
 | MATLAB module | MATLAB R2021b+ |
 | Julia module | Julia 1.9+ (HDF5.jl, JSON3.jl) |
 

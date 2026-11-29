@@ -19,7 +19,10 @@ if not (STATIC / "index.html").is_file():
 a = Analysis(
     [str(ROOT / "packaging" / "entry.py")],
     pathex=[str(VIEWER_SRC), str(LBD_SRC)],
-    datas=[(str(STATIC), "lbd_viewer/static")],
+    # lbd.plot.view_paths.json: the leave-out rule of a saved view; rcparams_help.json: LBD's help
+    # words for the rcParams matplotlib has none for (the Styles form). Both read at run time.
+    datas=[(str(STATIC), "lbd_viewer/static"), (str(LBD_SRC / "lbd" / "plot" / "view_paths.json"), "lbd/plot"),
+           (str(LBD_SRC / "lbd" / "plot" / "rcparams_help.json"), "lbd/plot")],
     # matplotlib picks its output backends by name at savefig() time, so list them explicitly.
     # watchdog picks its observer per system (Windows, macOS FSEvents, Linux inotify) at import time.
     hiddenimports=collect_submodules("uvicorn") + collect_submodules("lbd_viewer") + collect_submodules("lbd") + collect_submodules("watchdog") + [

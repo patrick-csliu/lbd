@@ -1,41 +1,127 @@
-# Styles page
+# Styles
 
-A **preset** is a named look for figures: size, fonts, frame, ticks, colours. Every figure uses
-one, so changing a preset changes every figure that uses it. Presets are shared with Python's
-`lbd.plot`.
+**Styles** is where you make and edit *presets*: named looks for figures (size, fonts, frame,
+ticks, colours). Presets are for figures: the Figure page, its exports and Python's `lbd.plot`.
+Explore and the Library's pictures have their own look and never use them.
 
 ![The Styles page: preset list, settings, preview](img/styles-page.png)
 
-1. **The presets.** **default** marks the default preset; **built-in** marks the presets that
-   come with the viewer. Click one to edit it.
-2. **+ New** creates a preset, **Import…** adds one from a `.lbd.json` style file.
-3. **Save** or **Discard changes**, **Duplicate**, and **Export** as a `.lbd.json` style file or
-   a matplotlib `.mplstyle` file.
-4. **The settings**, in sections. Click a section title to open or close it.
-5. **The preview:** the file open in Figure, drawn with this preset as you edit it.
+1. *The presets.* **default** marks the default preset; **built-in** marks the presets that come
+   with the viewer; **•** marks unsaved changes. Click one to edit it.
+2. **+ New** creates a preset, **Import…** adds one from a `.lbd.json` style file or a matplotlib `.mplstyle` file.
+3. **Save** or **Discard changes**, **Edit as JSON…**, **Duplicate**, **Rename…**, **Make
+   default**, and **Export** as a `.lbd.json` style file or a matplotlib `.mplstyle` file.
+4. *The settings*: **Common** first (the settings most figures change, in LBD's words), then
+   **matplotlib settings (rcparams)** by group (`axes`, `font`, `legend`, `xtick` …),
+   **Arguments of LBD's calls (kwargs)**, **LBD's own choices (lbd)** and
+   **Fixed scales (quantities)**.
+5. *The preview:* a figure drawn with this preset as you edit it (see [below](#the-preview)).
 
-Presets decide how every figure looks. The settings are grouped like matplotlib's objects:
-**Figure** (size, resolution, font) → **Axes** → **Frame**, **Title**, **Axis** (label, major and
-minor ticks), **x axis only / y axis only**, **Grid**, **Legend**, **Lines**, **Scatter
-markers**, **Heat maps and colour scales** → **Colour bar**, plus **Fixed scales per quantity**.
-Click a section title to open or close it. See the [styles reference](../styles/index.md) for every
-setting.
+The page opens on the current default preset. The preview stays in view while you scroll through
+the settings. In a window too narrow for all three side by side, the presets become a drop-down
+above the settings (with **+ New** and **Import…** beside it); below about 900 pixels the preview
+sits on top, at most about 40 % of the window high, and the settings scroll under it.
 
-| Action | How |
-|---|---|
-| Choose a preset to edit | Click it in the list. **default** marks the default preset; **built-in** marks the presets that come with the viewer. |
-| Change settings | Edit the form. Empty number fields marked *automatic* follow other settings (e.g. tick width = frame width). The preview on the right shows the result immediately, using the open data file. |
-| One axis different | Open **x axis only** or **y axis only**. Empty fields show the shared value they use (*shared*); fill in only what should differ. **Use the shared axis settings again** clears them. |
-| Save | **Save** stores the changes; **Discard changes** throws them away. |
-| New preset | **+ New**, then type a name. It starts from the built-in defaults. |
-| Copy a preset | **Duplicate**, then type a name. The copy includes unsaved changes. |
-| Make it the default | **Make default**. The default preset is used for every file that doesn't name another one, and by Python's `lbd.plot` when no style is given. |
-| Delete | **Delete** removes one of your presets; files that name it fall back to the default. For built-in presets the button is **Reset** and restores the original settings. |
-| Export | **Export .lbd.json** downloads the preset as a [style file](../styles/files-and-export.md#style-files) (the saved version, complete). **Export .mplstyle** downloads matplotlib's own format, for people without LBD; see [matplotlib export](../styles/files-and-export.md#matplotlib-mplstyle-export). |
-| Import | **Import…** next to **+ New**: pick a `.lbd.json` file and give it a name. |
-| Line colours | Click a colour to change it, **×** to remove it, **+ Colour** to add one. Curves and scatter series use them in order. |
-| Fixed scales | **+ Quantity** adds a row: a quantity name (e.g. `temperature`, `S21.db` or an axis such as `freq`), min, max, colour map, linear/log scale and unit prefix (automatic, none, or fixed such as M for MHz). See [fixed scales](../styles/scales-and-units.md#fixed-scales-per-quantity). |
-| Edit as JSON | Shows the preset as JSON. Only settings that differ from the built-in defaults are listed. Edit it, then **Apply JSON**. |
+## Make a preset
+
+- **+ New**, then type a name. It starts from the built-in values.
+- **Duplicate**, then type a name: a copy, with its unsaved changes and the settings kept from a
+  newer LBD.
+- **Import…**: pick a `.lbd.json` or `.mplstyle` file and give it a name ([below](#import-and-export-a-style-file)).
 
 Preset names may contain letters, digits, spaces, `_`, `.` and `-`. Presets are shared with
 Python: `lbd.plot.load_style("name")` uses exactly the same settings.
+
+## Edit it
+
+| Do | How |
+|---|---|
+| Find a setting | Type in **Search settings** (*tick*, *legend*, `font.size`): only the settings that match stay, in every group. **Only changed** lists what this preset sets. |
+| Change a common setting | **Common** shows the settings most figures change in LBD's words and units, each saying which matplotlib setting it stores: **Width (mm)** and **Height (mm)** write matplotlib's `figure.figsize` (in inches, both numbers), **Ticks** writes `xtick.direction` and `ytick.direction`, **Point size (pt)** the diameter of scatter's `s` (an area), the legend's **Where** `legend.loc` inside the plot or `kwargs.legend.loc` beside it. |
+| Change any matplotlib setting | Open its group under **matplotlib settings (rcparams)**, or search for it: every rcParam is there, with matplotlib's help (or LBD's words where matplotlib has none) and its default; the list is on [matplotlib's settings](../styles/rcparams.md). A setting a style can't set shows *not allowed* or *set by LBD*, with why, and has no field. |
+| Where a value comes from | Beside each field: **this preset** (it sets this value), **built-in** (LBD's built-in style) or **matplotlib** (matplotlib's own default), the value below in grey in the field. **this preset ↺** takes the value below again. A stored value a field can't show (a list where it shows one number, say) is shown as *set in JSON* and kept until you change the field. The preview shows the result at once. |
+| Colours | Each colour as text with a swatch: matplotlib's names (`C1`, `tab:blue`), `#rrggbb` or `#rrggbbaa` (with transparency). **×** removes one, **+ Add** adds one. Curves and bars use them in order (matplotlib's `axes.prop_cycle`). |
+| Edit as JSON | **Edit as JSON…** opens the preset's settings (only those that differ from the built-in values) in a [JSON window](plotting.md#json-windows), checked when you apply. The style format's version (`lbd_style`) and the preset's name are not in it: LBD keeps them. A fixed scale needs a value name. |
+| Save | **Save** stores the changes; **Discard changes** throws them away. Choosing another preset, **+ New** or another page with unsaved changes asks first (Save, Discard or Cancel). |
+
+If the preset is saved, renamed or deleted in another tab or program meanwhile, a bar says so and
+your changes stay (after a rename: **Show** the new name, or **Save as** it with your changes);
+saving over the newer version asks whether to overwrite it or reload. Settings a newer LBD wrote
+into the preset are shown under **Kept from a newer LBD** (read-only) and kept when you save,
+export or import ([more](../styles/files-and-export.md#settings-from-a-newer-lbd)).
+
+*Presets made by an older LBD* (style format 3 and before) are not read and not converted: the
+list marks them *older LBD, not used*, and selecting one says **Made by an older LBD, not used**.
+Make it again (**+ New**, or **Duplicate** a preset like it, and set what it set), then **Delete**
+the older one; a built-in preset's older file goes with **Reset**.
+
+- **Rename…** (your presets; unsaved changes are asked about first): the default stays the default
+  under its new name. Files saved with the old name keep their look; the preset remembers its old
+  names, so **Files using it…** lists those files too and **Update** gives them the new name.
+- **Delete** removes one of your presets. Files saved with it keep their look (they carry it);
+  files from older versions that only name it use the default instead. For built-in presets the
+  button is **Reset** and restores the original settings.
+
+### The preview
+
+Choose what it draws with the buttons above it:
+
+- **Curves:** several curves with a legend, a title and axis labels with units;
+- **Heat map:** a heat map with its colour bar;
+- **Scatter:** points coloured by group, with a legend;
+- *Two axes:* two values in different units, the second on a right-hand axis;
+- the *name of the file* in front on the Figure page, to see the style with your own data (greyed,
+  *Open a file on the Figure page*, while none is open there). Tick **with this file's own style
+  settings** to draw the file's own changes on top of the preset, as its figure is drawn.
+
+The samples are made-up data, the same every time, so only the style changes them. Opening a group
+of settings shows the sample made for it (the colour bar's and the image's show **Heat map**,
+the right-hand axis' *Two axes*, scatter's **Scatter**, the legend's and the lines' **Curves**)
+until you pick one yourself; this browser remembers your pick. No sample shows the bars', 3D
+bars' and matrices' settings: open a file of that plot type on the Figure page and choose its
+button.
+
+**Fit** scales the figure to the space; **Real size** shows it at the style's width and height in
+mm. The line under it says **100% (print size)** on a calibrated screen, or **100% (approximate)**
+with **Calibrate this screen** ([Settings → Display](settings.md#display)). From Python,
+`lp.preview("name", sample="map")` draws the same samples
+([Check a preset from Python](../styles/consistent-figures.md#check-a-preset-from-python-lppreview)).
+
+## Make it the default
+
+**Make default**. The default preset is used for a figure whose file carries no style of its
+own, and by Python's `lbd.plot` when no style is given.
+
+## Fixed scales
+
+**+ Fixed scale** adds a block under **Fixed scales (quantities)**: a quantity's name on its first line (a value
+name, a value name plus how complex numbers are shown such as `signal.db`, or an axis), then min,
+max, colour map, linear or log scale and unit prefix (an empty field is automatic: "auto"). A name
+must not be empty or used twice. See
+[fixed scales](../styles/scales-and-units.md#fixed-scales-per-quantity).
+
+## Update files saved with it
+
+Files carry the style they were saved with, so a changed preset doesn't change them by itself.
+After **Save**, a bar says how many files in your Library were saved with this preset:
+
+1. **Choose files…** lists them (name, folder, date), all ticked.
+2. Untick any that should keep their look (a published paper's).
+3. **Update**. Only their saved style changes, not their data, plot settings or own style changes.
+   A file being measured or that can't be written is left as it is, and the list says why.
+
+**Files using it…** opens the same list any time.
+
+## Import and export a style file
+
+- **Import…** next to **+ New**: pick a `.lbd.json` file and give it a name. A style file in the
+  Files sidebar has **Import as preset** too ([Style files](files-sidebar.md#style-files)).
+- **Import…** takes a matplotlib `.mplstyle` file too: its settings become the preset's
+  `rcparams`. A line LBD can't use (a setting a style can't set, an unknown one, an invalid value)
+  is left out, and a message names it, its line and why.
+- **Export .lbd.json** downloads the preset as a [style file](../styles/files-and-export.md#style-files)
+  (the saved version, complete).
+- **Export .mplstyle** downloads matplotlib's own format, for people without LBD; see
+  [matplotlib export](../styles/files-and-export.md#matplotlib-mplstyle-export).
+
+Next: [Settings](settings.md).

@@ -19,10 +19,19 @@ classdef (Hidden) LazySource < handle
             obj.Mode = string(mode);
             obj.Writing = endsWith(lower(obj.Path), ".writing");
             if ~obj.Writing
-                if obj.Mode == "r+"
-                    obj.Fid = H5F.open(obj.Path, 'H5F_ACC_RDWR', 'H5P_DEFAULT');
-                else
-                    obj.Fid = H5F.open(obj.Path, 'H5F_ACC_RDONLY', 'H5P_DEFAULT');
+                try
+                    if obj.Mode == "r+"
+                        readOnly = lbd_cant_write(obj.Path, 0, []);   % said before HDF5 is asked
+                        if ~isempty(readOnly), throw(readOnly); end
+                        obj.Fid = H5F.open(obj.Path, 'H5F_ACC_RDWR', 'H5P_DEFAULT');
+                        lbd_crash_point("edit.opened");
+                    else
+                        obj.Fid = H5F.open(obj.Path, 'H5F_ACC_RDONLY', 'H5P_DEFAULT');
+                    end
+                catch err
+                    marked = lbd_marked_error(obj.Path);     % HDF5's "open for writing" mark (spec 7.1)
+                    if isempty(marked), rethrow(err); end
+                    throw(marked.addCause(err));
                 end
             end
         end
@@ -68,6 +77,7 @@ classdef (Hidden) LazySource < handle
             if ~isempty(obj.Fid)
                 H5F.close(obj.Fid);
                 obj.Fid = [];
+                if obj.Mode == "r+", lbd_force_to_disk(obj.Path); end   % changed in place: on the disk (spec 7.1)
             end
             obj.Closed = true;
         end

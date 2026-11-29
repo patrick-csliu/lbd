@@ -1,0 +1,3 @@
+shape: (200, 5000) - nothing read yet
+row at 0.503 V: (5000,) first 0.308
+one point: 0.311

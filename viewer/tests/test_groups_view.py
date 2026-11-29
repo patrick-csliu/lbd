@@ -94,7 +94,7 @@ def test_a_preview_is_drawn(client, files):
 def _rows_map(client, path, cells="rows"):
     o = client.post("/api/explore", json={"path": str(path), "width": 600, "height": 400, "dpr": 1,
                                           "spec": {"kind": "heatmap", "values": ["S21"], "complex": "abs",
-                                                   "options": {"cells": cells}}})
+                                                   "lbd": {"heatmap": {"cells": cells}}}})
     assert o.status_code == 200, o.text
     sid = o.json()["session"]
     s = client.app.state.lbd.explore.get(sid)

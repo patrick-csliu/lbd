@@ -40,30 +40,30 @@ def test_public_names():
 
 
 def test_load_style_forms(tmp_path, monkeypatch):
-    s = lp.load_style({"figure": {"width_mm": 100}})
-    assert s.figure.width_mm == 100
+    s = lp.load_style({"rcparams": {"font.size": 9}})
+    assert s.rc("font.size") == 9
     copy = lp.load_style(s)
-    copy.figure.width_mm = 50
-    assert s.figure.width_mm == 100                         # a copy
+    copy.rcparams["font.size"] = 5
+    assert s.rc("font.size") == 9                           # a copy
     s.save(tmp_path / "x.lbd.json")
     assert lp.load_style(tmp_path / "x.lbd.json").name == "x"
-    assert lp.load_style(str(tmp_path / "x.lbd.json")).figure.width_mm == 100
-    lp.PresetStore().save("talk", {"figure": {"width_mm": 160}})
-    assert lp.load_style("talk").figure.width_mm == 160
-    assert lp.load_style(None).figure.width_mm == 85
+    assert lp.load_style(str(tmp_path / "x.lbd.json")).rc("font.size") == 9
+    lp.PresetStore().save("talk", {"rcparams": {"font.size": 16}})
+    assert lp.load_style("talk").rc("font.size") == 16
+    assert lp.load_style(None).rc("font.size") == 10
 
 
 def test_preset_name_wins_over_a_file_of_the_same_name(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    lp.PresetStore().save("talk", {"figure": {"width_mm": 160}})
-    (tmp_path / "talk").write_text(json.dumps({"figure": {"width_mm": 11}}))
-    assert lp.load_style("talk").figure.width_mm == 160
+    lp.PresetStore().save("talk", {"rcparams": {"font.size": 16}})
+    (tmp_path / "talk").write_text(json.dumps({"lbd_style": 4, "rcparams": {"font.size": 11}}))
+    assert lp.load_style("talk").rc("font.size") == 16
 
 
 def test_existing_file_without_json_suffix(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    (tmp_path / "mystyle").write_text(json.dumps({"figure": {"width_mm": 77}}))
-    assert lp.load_style("mystyle").figure.width_mm == 77
+    (tmp_path / "mystyle").write_text(json.dumps({"lbd_style": 4, "rcparams": {"font.size": 7}}))
+    assert lp.load_style("mystyle").rc("font.size") == 7
 
 
 def test_load_style_errors(tmp_path):
@@ -75,8 +75,10 @@ def test_load_style_errors(tmp_path):
         lp.load_style("")
     with pytest.raises(TypeError):
         lp.load_style(3)
-    with pytest.raises(lp.StyleError, match="unknown style setting"):
-        lp.load_style({"figure": {"widht_mm": 1}})
+    with pytest.raises(lp.StyleError, match="did you mean 'font.size'"):
+        lp.load_style({"rcparams": {"font.sise": 1}})
+    with pytest.raises(lp.OlderStyleError, match="older LBD"):
+        lp.load_style({"lbd_style": 3, "figure": {"width_mm": 1}})
 
 
 # ---- use / activate / subplots / apply ------------------------------------------------------------
@@ -84,41 +86,43 @@ def test_load_style_errors(tmp_path):
 
 def test_use_restores_settings():
     before = matplotlib.rcParams["font.size"]
-    with lp.use({"figure": {"font": {"size_pt": 13}}}) as s:
-        assert matplotlib.rcParams["font.size"] == 13 and s.figure.font.size_pt == 13
+    with lp.use({"rcparams": {"font.size": 13}}) as s:
+        assert matplotlib.rcParams["font.size"] == 13 and s.rc("font.size") == 13
     assert matplotlib.rcParams["font.size"] == before
 
 
 def test_activate():
     try:
-        s = lp.activate({"figure": {"font": {"size_pt": 12}}})
-        assert matplotlib.rcParams["font.size"] == 12 and s.figure.font.size_pt == 12
+        s = lp.activate({"rcparams": {"font.size": 12}})
+        assert matplotlib.rcParams["font.size"] == 12 and s.rc("font.size") == 12
     finally:
         plt.rcdefaults()
 
 
 def test_subplots_sizes_and_checks():
-    fig, axs = lp.subplots(2, 1, width_mm=100, height_mm=50, sharex=True)
+    fig, axs = lp.subplots(2, 1, figsize=(100 * MM, 50 * MM), sharex=True)
     assert fig.get_size_inches() == pytest.approx((100 * MM, 50 * MM)) and len(axs) == 2
-    fig, ax = lp.subplots(style={"figure": {"width_mm": 160}})
+    fig, ax = lp.subplots(style={"rcparams": {"figure.figsize": [160 * MM, 64 * MM]}})
     assert fig.get_size_inches()[0] == pytest.approx(160 * MM)
-    for bad in (0, -1, float("nan"), "10", True):
-        with pytest.raises(ValueError):
-            lp.subplots(width_mm=bad)
+    for bad in (0, -1, float("nan"), "10", True, (1, 0), (1, 2, 3)):
+        with pytest.raises(ValueError, match="figsize"):
+            lp.subplots(figsize=bad)
     with pytest.raises(ValueError):
         lp.subplots(0, 1)
     with pytest.raises(ValueError):
         lp.subplots(1.5, 1)
-    with pytest.raises(TypeError, match="width_mm"):
-        lp.subplots(figsize=(3, 3))
+    with pytest.raises(TypeError, match="figsize=.*in inches"):
+        lp.subplots(width_mm=100)
 
 
 def test_apply_targets():
     fig, axs = plt.subplots(1, 2)
     axs[0].plot([1, 2], label="a")
     axs[0].legend()
-    lp.apply(fig, {"figure": {"axes": {"frame": {"top": False}, "grid": {"visible": True}}}})
-    assert not axs[0].spines["top"].get_visible()
+    lp.apply(fig, {"rcparams": {"axes.spines.top": False, "axes.grid": True, "xtick.direction": "out",
+                                "axes.linewidth": 2}})
+    assert not axs[0].spines["top"].get_visible() and axs[0].spines["left"].get_linewidth() == 2
+    assert axs[0].xaxis.get_major_ticks()[0].tick1line.get_marker() == 3        # out: matplotlib's TICKDOWN
     lp.apply(axs[1], "default")
     lp.apply(axs, "default")              # an array of Axes
     lp.apply(list(axs), "default")
@@ -132,11 +136,10 @@ def test_apply_targets():
 
 def test_axis_label():
     assert lp.axis_label("Frequency", "GHz") == "Frequency (GHz)"
-    y_slash = {"figure": {"axes": {"yaxis": {"label": {"unit_format": "slash"}}}}}
-    assert lp.axis_label("V", "mV", style=y_slash, axis="y") == "V / mV"
-    assert lp.axis_label("V", "mV", style=y_slash, axis="x") == "V (mV)"
-    with pytest.raises(ValueError):
-        lp.axis_label("V", "mV", axis="Y")
+    slash = {"lbd": {"labels": {"unit_format": "slash"}}}
+    assert lp.axis_label("V", "mV", style=slash) == "V / mV"
+    with pytest.raises(TypeError):
+        lp.axis_label("V", "mV", axis="y")                 # one format for every axis
     with pytest.raises(TypeError):
         lp.axis_label("V", 3)
 
@@ -148,6 +151,50 @@ def test_save_formats_and_metadata(tmp_path, ext):
     out = lp.save(fig, tmp_path / f"f.{ext}", title="My title", dpi=100)
     data = out.read_bytes()
     assert out.exists() and (b"My title" in data or ext == "pdf")
+
+
+def _cells():
+    d = lbd.Dataset(title="cells")
+    d.add_axis("row", np.arange(4.0))
+    d.add_axis("col", np.arange(3.0))
+    d.add_value("p", np.arange(12.0).reshape(4, 3) / 12, axes=["row", "col"])
+    return d
+
+
+def _same_bytes(path):
+    """A saved file without what differs between any two saves: SVG ids (clip paths, markers), PDF dates."""
+    import re
+
+    data = path.read_bytes()
+    data = re.sub(rb"\b(m|p|image)[0-9a-f]{10}\b", b"id", data)
+    return re.sub(rb"/(CreationDate|ModDate) \(D:[^)]*\)", b"", data)
+
+
+@pytest.mark.parametrize("kind, extra", [("bars", {"x": "row"}), ("bars3d", {}), ("curve", {"x": "row"})])
+def test_one_figure_saved_again_gives_the_same_picture(tmp_path, kind, extra):
+    """28a recheck R-4: an lp.plot figure saved twice, in one format or another first, gives the
+    picture of a figure saved once (the viewer's export): the layout isn't redone from the last one."""
+    fresh = lp.plot(_cells(), kind, "p", **extra)
+    lp.save(fresh, tmp_path / "fresh.png")
+    fig = lp.plot(_cells(), kind, "p", **extra)
+    fig.canvas.draw()                                     # a look on screen first
+    for name in ("a.png", "b.png", "a.svg", "b.svg", "a.pdf", "b.pdf", "c.png"):
+        lp.save(fig, tmp_path / name)
+    fig.savefig(tmp_path / "d.png")
+    once = (tmp_path / "fresh.png").read_bytes()
+    assert all((tmp_path / n).read_bytes() == once for n in ("a.png", "b.png", "c.png"))
+    assert _same_bytes(tmp_path / "a.svg") == _same_bytes(tmp_path / "b.svg")
+    assert _same_bytes(tmp_path / "a.pdf") == _same_bytes(tmp_path / "b.pdf")
+    lp.save(fresh, tmp_path / "fresh.svg")
+    assert _same_bytes(tmp_path / "fresh.svg") == _same_bytes(tmp_path / "a.svg")
+
+
+def test_axes_a_program_places_keep_their_place_when_saved_again(tmp_path):
+    fig = lp.plot(_cells(), "curve", "p", x="row")
+    lp.save(fig, tmp_path / "a.png")
+    fig.axes[0].set_position([0.3, 0.3, 0.4, 0.4])        # out of the layout: matplotlib's own rule
+    lp.save(fig, tmp_path / "b.png")
+    assert np.allclose(fig.axes[0].get_position().bounds, [0.3, 0.3, 0.4, 0.4])
 
 
 def test_save_checks(tmp_path):
@@ -207,12 +254,14 @@ def test_plot_warns_about_unused_settings():
 
 def test_plot_style_resolution(tmp_path, monkeypatch):
     d = sweep()
-    d.style = {"figure": {"height_mm": 40}}
-    fig = lp.plot(d, style={"figure": {"width_mm": 100}})
+    d.style = {"rcparams": {"figure.figsize": [100 * MM, 40 * MM]}}
+    fig = lp.plot(d, style={"rcparams": {"font.size": 7}})
     assert fig.get_size_inches() == pytest.approx((100 * MM, 40 * MM))      # file style on top
-    fig = lp.plot(d, style={"figure": {"width_mm": 100}}, file_style=False)
+    assert fig.axes[0].xaxis.label.get_size() == 7
+    fig = lp.plot(d, style={"rcparams": {"figure.figsize": [100 * MM, 64 * MM]}}, file_style=False)
     assert fig.get_size_inches()[1] == pytest.approx(64 * MM)
-    lp.PresetStore().save("talk", {"figure": {"width_mm": 160}})
+    d.style = None
+    lp.PresetStore().save("talk", {"rcparams": {"figure.figsize": [160 * MM, 64 * MM]}})
     d.style_name = "talk"
     assert lp.plot(d).get_size_inches()[0] == pytest.approx(160 * MM)
 
@@ -226,7 +275,7 @@ def test_plot_unknown_style_name_warns():
 
 def test_plot_file_style_with_unknown_keys_warns():
     d = sweep()
-    d.style = {"figure": {"hologram": 1}}
+    d.style = {"lbd": {"hologram": 1}}
     with pytest.warns(lp.StyleWarning, match="hologram"):
         lp.plot(d, style="default")
 
@@ -236,7 +285,7 @@ def test_plot_file_style_with_unknown_keys_warns():
 
 def test_quick_kinds():
     x = np.linspace(0, 1, 20)
-    fig = lp.quick(x, x ** 2, x_label="t", x_unit="s", title="T", complex="abs", y_scale="linear")
+    fig = lp.quick(x, x ** 2, x_label="t", x_unit="s", title="T", complex="abs", axes={"yscale": "linear"})
     assert fig.axes[0].get_title() == "T"
     fig = lp.quick(x, {"a": x, "b": x ** 2})
     assert fig.axes[0].get_legend() is not None

@@ -166,8 +166,27 @@ def test_bump_dev_writes_each_spelling_and_starts_the_changelog(bump, versions, 
     assert release["viewer/web/package.json"] == f"{higher}-dev.0"
     assert release["languages/julia/Project.toml"] == f"{higher}-dev"
     changelog = (repo / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert changelog.startswith(f"# Changelog\n\n## {higher} (in development)\n\n- a change")   # "Unreleased" renamed
+    assert changelog.startswith("# Changelog\n\n## Unreleased\n\n- a change")   # kept: no version named before the release
     assert "can't be released" in capsys.readouterr().out
+
+
+def test_the_coming_version_is_a_marker_until_the_release(bump, versions, repo, higher):
+    """Plan 19 (19.1): between releases a text that must name the coming version says
+    "{next version}"; the release writes the number in; a release version with a marker left is
+    found by check_versions."""
+    doc = repo / "docs" / "concepts.md"
+    doc.parent.mkdir(parents=True)
+    doc.write_text("Files written before LBD {next version} have no labels.\n", encoding="utf-8")
+    exempt = repo / "docs" / "developers" / "releases.md"
+    exempt.parent.mkdir(parents=True)
+    exempt.write_text("Write {next version} where a text names the coming version.\n", encoding="utf-8")
+    assert versions.markers_left(repo) == ["docs/concepts.md:1"]       # the guide that explains it is exempt
+    assert bump.main([higher, "--dev"], repo=repo) == 0
+    assert "{next version}" in doc.read_text(encoding="utf-8")         # a development version keeps it
+    assert bump.main([higher], repo=repo, today="2026-11-20") == 0
+    assert doc.read_text(encoding="utf-8") == f"Files written before LBD {higher} have no labels.\n"
+    assert "{next version}" in exempt.read_text(encoding="utf-8")
+    assert versions.markers_left(repo) == []
 
 
 def test_bump_dev_then_release(bump, repo, capsys, higher):
@@ -176,8 +195,8 @@ def test_bump_dev_then_release(bump, repo, capsys, higher):
     assert bump.main([higher, "--dev"], repo=repo) == 0
     assert bump.main([higher, "--dev"], repo=repo) == 0        # again: the section is kept, not doubled
     text = changelog.read_text(encoding="utf-8")
-    assert text.count(f"## {higher} (in development)") == 1
-    changelog.write_text(text.replace("(in development)\n", "(in development)\n\n- a change\n"), encoding="utf-8")
+    assert text.count("## Unreleased") == 1 and "(in development)" not in text
+    changelog.write_text(text.replace("## Unreleased\n", "## Unreleased\n\n- a change\n"), encoding="utf-8")
     assert bump.main([higher], repo=repo, today="2026-11-03") == 0
     assert str(bump.the_version(repo)) == higher
     assert f"## {higher} (2026-11-03)\n\n- a change" in changelog.read_text(encoding="utf-8")

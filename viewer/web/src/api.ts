@@ -1,13 +1,17 @@
 // Typed client for the viewer's HTTP API (python/src/lbd/viewer/server.py).
 
 import type { View, ViewSettings } from "./ExploreView";
+import type { TabNames } from "./fileName";
 
 export interface AppState {
   version: string;
+  version_shown: string; // as people see it: 2.1.0-dev+abc1234 for a development build (19.1)
   first_start_done: boolean; // the first start's questions answered (18.8)
   check_updates: boolean | null; // ask GitHub for a newer version at a real start; null: not answered yet
   lbd_version: string;
   roots: string[];
+  /** What Explore takes from a file's saved figure view, the first time (20.2). */
+  explore_first_view?: string[];
   default_style: string;
   styles: string[];
   platform: string;
@@ -26,12 +30,36 @@ export interface AppState {
   explore: ExploreSettings;
   /** what the status of a file being measured shows (config.MEASUREMENTS_DEFAULTS) */
   measurements: MeasurementSettings;
+  /** "100% (print size)": each calibrated screen's physical pixels per mm (config.DISPLAY_DEFAULTS, printScale.ts) */
+  display: DisplaySettings;
   /** this computer's user name (suggested first when labelling users) */
   login: string;
   /** the units that get an automatic prefix, on plots and in the page's numbers (lbd.plot.units.AUTO_UNITS) */
   auto_units: string[];
   /** the default of each setting of each Settings section: {section: {"memory.maximum_gb": null, ...}} */
   defaults?: Record<string, Record<string, unknown>>;
+}
+
+/** "100% (print size)" (plan 22.11): physical pixels per mm of each calibrated screen, by its key ("1920x1080"),
+ * with the physical screen size it was made on (plan 23), or a plain number from before. */
+export interface DisplaySettings {
+  screens: Record<string, ScreenCalibration>;
+  /** what the Explore and Figure pages' file tabs show (plan 28.27; fileName.ts tabTexts) */
+  tab_names: TabNames;
+}
+
+/** A screen's physical pixels per mm and its physical size; `approximate`: the automatic 96 dpi kept
+ * when the screen was first seen without a calibration (plan 28.19); a plain number from before plan 23. */
+export type ScreenCalibration = number | { px_per_mm: number; physical: string; approximate?: boolean };
+
+/** The primary screen's physical size as the system reports it (GET /api/screen), or null. */
+export interface ScreenSize {
+  width_mm: number;
+  height_mm: number;
+  source: "system";
+  /** the primary screen's physical pixels, when the system says (the page offers the size only on that screen) */
+  width_px?: number;
+  height_px?: number;
 }
 
 /** Files being measured (plan 9): show the progress, each of its parts; browser notifications. */
@@ -64,12 +92,13 @@ export interface ExploreSettings {
   new_panels: number; // panels a file opened for the first time gets: 1 (the first value) … 6 (16.45)
   keep: KeepParts; // the parts of a file's view brought back when it is opened again (16.44)
   looks: Record<string, Record<string, boolean>>; // per plot type: look options a new plot starts with on (18.2)
+  when_data_changes: "follow" | "keep"; // a new panel's "Follow the data" (19.13)
+  point_size: "small" | "large"; // Show points: 3 or 4 screen pixels (19, 3c)
 }
 
 export interface MemorySettings {
   reserve_gb: number | null;
   maximum_gb: number | null;
-  summary_cache_gb: number;
   /** this computer, now (read-only) */
   total_gb: number | null;
   reserve_now_gb: number | null;
@@ -82,6 +111,9 @@ export interface SummaryJob {
   what: string;
   fraction: number;
   seconds: number;
+  /** the bytes the data would take in memory, and the bytes free (why it is summarised) */
+  need?: number;
+  free?: number;
 }
 
 /** Save as CSV (server: export.py, /api/explore/export-csv): the choices of the dialog. */
@@ -121,6 +153,71 @@ export interface ExportJob extends SummaryJob {
 
 // ---- Library (server: library.py; keep in sync with /api/library in server.py) ----
 
+/** One part of a search text (GET /api/library/parse; the rules: search.py). */
+export interface SearchPart {
+  /** the part as written (q.slice(start, end)); a "-" or "NOT" before it included */
+  text: string;
+  start: number;
+  end: number;
+  /** null for a plain word, phrase or pattern; "meta.<key>" for one metadata entry */
+  field: string | null;
+  /** for "meta.<key>": the key's parts (nested keys) */
+  key?: string[];
+  op: ":" | ">" | ">=" | "<" | "<=" | "..";
+  /** several: any of them; a range ("..") is [from, to], "*" for an open end */
+  values: string[];
+  negated: boolean;
+  regex: boolean;
+  /** joined to the rest by AND at the top level (not inside OR or brackets): the left boxes may show it */
+  top: boolean;
+  /** one side of an OR of plain terms joined to the rest by AND at the top level (`in:"A" OR
+   *  in:"B"`): where the whole OR is, its brackets included (a filter list shows it as several entries) */
+  group?: { start: number; end: number };
+  /** the chip's text in plain words: "tag: paper or draft", "without user: alex" */
+  chip: string;
+}
+
+/** A mistake in a search text, at start..end; `as_text`: that part is searched as plain text. */
+export interface SearchProblem {
+  start: number;
+  end: number;
+  message: string;
+  as_text: boolean;
+}
+
+export interface SearchParse {
+  parts: SearchPart[];
+  problems: SearchProblem[];
+}
+
+/** A suggestion for the part at the cursor (GET /api/library/suggest): q.slice(from, to) becomes `insert`. */
+export interface SearchSuggestion {
+  insert: string;
+  label: string;
+  kind: "field" | "tag" | "user" | "project" | "value" | "axis" | "unit" | "meta_key" | "word";
+  detail: string;
+}
+
+export interface SearchSuggestions {
+  from: number;
+  to: number;
+  items: SearchSuggestion[];
+}
+
+/** A page's Library filters stored before plan 22 (POST /api/library/text turns them into one search text). */
+export interface StoredLibraryFilters {
+  folder?: string | null;
+  date?: string;
+  project?: string;
+  tags?: string[];
+  users?: string[];
+  starred?: boolean;
+  conflicts?: boolean;
+  q?: string;
+  sort?: string;
+  order?: string;
+}
+
 /** A column of the Library's list. */
 export type LibraryColumn =
   | "name"
@@ -146,6 +243,8 @@ export interface LibrarySettings {
   columns: LibraryColumn[];
   /** widths (px) of the columns whose edge was dragged; the others keep their own */
   column_widths: Partial<Record<LibraryColumn, number>>;
+  /** the list shows a row's file name in grey after its title where they differ (and the File name column is off) */
+  file_beside: boolean;
   /** previews drawn without being asked: every file, the rows near the selection, or none ("all" needs read_headers) */
   previews: PreviewMode;
   /** the list as rows or as pictures */
@@ -178,7 +277,7 @@ export type PreviewMode = "all" | "nearby" | "off";
 
 /** A file's preview (GET /api/library/preview): the picture, or why there is none yet. */
 export type Preview =
-  | { picture: Blob; source: "automatic"; drawn_at: number }
+  | { picture: Blob; source: "automatic"; drawn_at: number; changed_since: boolean }
   | { picture: Blob; source: "chosen"; chosen_at: number; changed_since: boolean }
   | { picture: null; state: "drawing" | "off" | "error" | "writing"; reason: string | null };
 
@@ -219,6 +318,9 @@ export interface LibraryRow {
   comment: string;
   /** a file being written (name.lbd.writing): "measuring", or "stopped" before finishing; else null */
   writing: Writing;
+  /** for a file being written: the finished file of the same measurement in the Library (a synced
+   *  folder got it first), or null */
+  finished_as?: string | null;
   /** its labels are still to be written into the data file (a moment after an edit, plan 17) */
   labels_pending?: boolean;
   /** why its labels couldn't be written into the data file yet (tried again later), or null */
@@ -285,6 +387,8 @@ export interface LibraryPage {
   rows: LibraryRow[];
   total: number;
   generation: number;
+  /** the search's mistakes, and a pattern that took too long (older viewers: absent) */
+  problems?: SearchProblem[];
 }
 
 export interface LibraryFolder {
@@ -320,6 +424,16 @@ export interface LibraryStatus {
   notes?: string[]; // about labels (merged sync copies, …): told once
   /** automatic previews: drawn (current) of total files, how many are waiting or being drawn, the mode in effect */
   previews: { drawn: number; total: number; drawing: number; mode: PreviewMode };
+  /** files left after a program stopped (temporary files over an hour old), per open folder: only
+   * shown, moved to the Recycle Bin when the user says so (plan 24) */
+  left_behind: LeftBehind;
+}
+
+export interface LeftBehind {
+  count: number;
+  bytes: number;
+  files: { path: string; folder: string; size: number }[];
+  folders: { folder: string; count: number; bytes: number }[];
 }
 
 export interface FolderWatch {
@@ -327,6 +441,8 @@ export interface FolderWatch {
   how: "notifications" | "timed";
   every: number | null;
   reason: string;
+  /** on a network drive: there may be no Recycle Bin there */
+  network: boolean;
 }
 
 /** What "Check folders now" found (POST /api/library/check): data files new, changed, gone and
@@ -340,17 +456,12 @@ export interface LibraryCheck {
   folders: number;
 }
 
+/** What the Library lists: the search text (every filter is a part of it: the left boxes write
+ *  `in:"…"`, `date:`, `tag:"…"`, `is:starred` … into it, plan 22.4) and the order. */
 export interface LibraryQuery {
-  folder: string | null;
   q: string;
-  date: string;
   sort: LibraryColumn;
   order: "asc" | "desc";
-  project: string;
-  tags: string[];
-  users: string[];
-  starred: boolean;
-  conflicts: boolean;
 }
 
 export type OpenFilesIn = "viewer" | "browser-tab";
@@ -371,6 +482,7 @@ export interface AckResult {
   granted: string[];
   elsewhere: { [path: string]: number }; // opened by another page meanwhile: path -> page number
   busy: string[]; // being moved between pages
+  explore?: string[]; // files being measured: never Figure files, so not granted (and not owned); shown in Explore
 }
 
 export interface PageEntry {
@@ -386,6 +498,8 @@ export interface TabState {
   override: JsonObject;
   /** The file's version these settings were made on: if the file changed since, they are dropped. */
   version?: string | null;
+  /** Where the changes came from, e.g. "Explore" (Open in Figure): the View line says so. */
+  from?: string;
 }
 
 export interface DirListing {
@@ -423,10 +537,11 @@ export interface AxisInfo {
   dtype: string;
   min: number | null;
   max: number | null;
+  /** its first and last stored points (the sweep's direction; F-1605) */
+  first?: number | null;
+  last?: number | null;
   /** a text for each position (format 1.2), or null: numbered */
   elements?: string[] | null;
-  /** "point": an axis of a value's data point (format 1.2); null: a sweep axis */
-  role?: string | null;
   /** the axis group it is in (format 2.0): its points are listed with the group's other axes */
   group?: string | null;
   /** an axis of a variable sweep (16.42): its real label and range, its points in all, and below
@@ -442,12 +557,46 @@ export interface ValueInfo {
   shape: number[];
   dtype: string;
   complex: boolean;
-  /** the axes of one data point (format 1.2): the last of `axes` */
-  point_axes?: string[];
+  /** what each data point holds when it is more than one number (19.16): its shape, the names of
+   * its positions and of its dimensions, and its dimensions as plots draw and slide them */
+  point?: { shape: number[]; elements: (string[] | null)[]; labels: (string | null)[]; dims: AxisInfo[] } | null;
+  /** what its numbers stand for (19.6): number k is categories[k] */
+  categories?: string[] | null;
   /** a single number (no axes), as text with a unit prefix: "21 µs" */
   text?: string;
   /** a value on a variable sweep (16.42): its real axes, and its shape in steps */
   variable?: { axes: string[]; shape: string };
+}
+
+/** Every axis a plot can draw or slide: the sweep axes, then each data point's dimensions (19.16). */
+export function drawnAxes(info: FileInfo): AxisInfo[] {
+  const out = [...info.axes];
+  for (const v of info.values) for (const a of v.point?.dims ?? []) if (!out.some((x) => x.name === a.name)) out.push(a);
+  return out;
+}
+
+/** A vector data point's elements as values of their own in a scatter plot (19.16): "bloch.x",
+ * "bloch.y" … (the elements' texts, else 1, 2 …; as lbd.plot.scatter.element_names). */
+export function elementNames(v: ValueInfo): string[] {
+  const p = v.point;
+  if (!p || p.shape.length !== 1) return [];
+  const texts = p.elements[0] ?? Array.from({ length: p.shape[0] }, (_, k) => String(k + 1));
+  return texts.map((t) => `${v.name}.${t}`);
+}
+
+/** The vector value and element number of a scatter plot's "bloch.y", or undefined. */
+export function vectorElement(info: FileInfo, name: string | undefined): { value: ValueInfo; k: number } | undefined {
+  if (!name || info.values.some((v) => v.name === name)) return undefined;
+  for (const v of info.values) {
+    const k = elementNames(v).indexOf(name);
+    if (k >= 0) return { value: v, k };
+  }
+  return undefined;
+}
+
+/** A value's dimensions as plots draw them: its sweep axes, then its data point's. */
+export function drawnAxesOf(v: ValueInfo): string[] {
+  return [...v.axes, ...(v.point?.dims ?? []).map((a) => a.name)];
 }
 
 export interface AxisValues {
@@ -455,6 +604,8 @@ export interface AxisValues {
   label: string;
   unit: string;
   values: (number | null)[];
+  /** an axis the plot makes (a matrix's entries drawn as curves, F-1515): their names */
+  elements?: string[];
 }
 
 export type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
@@ -467,18 +618,34 @@ export interface FileInfo {
   description: string;
   created: string | null;
   writer: string | null;
+  /** the program that recovered the file after its measurement stopped (spec §1.1), if any */
+  recovered_by?: string | null;
   id?: string | null; // the measurement's identity (format 1.1)
   parent_id?: string | null;
   lbd_version: string;
+  /** this viewer's version and the newest file format it reads (the Format line's sentence) */
+  read_by?: { version: string; format: string };
   size: number | null;
   axes: AxisInfo[];
   values: ValueInfo[];
   /** axis groups (format 2.0): their axes, outer to inner */
   groups?: Record<string, string[]>;
   meta: JsonObject;
+  /** the saved view (`lbd_view` 2), or null: none, or one of an older LBD (`plot_older`) */
   plot: PlotSpec | null;
+  /** the file's own style changes (`lbd_style` 4), or null: none, or of an older LBD (`style_older`) */
   style: JsonObject | null;
   style_name: string | null;
+  /** The complete style saved in the file (plan 20a §11.11), or null (also when an older LBD's: `style_older`). */
+  style_base: JsonObject | null;
+  /** The file holds a saved view of an older LBD, which is not read (28a D3): File contents' line, in
+   *  words; null: none. The figure draws as for a file without a saved view; Save view replaces it. */
+  plot_older?: string | null;
+  /** The file's own style or its saved complete style is an older LBD's (not read): the line, in words; null: none. */
+  style_older?: string | null;
+  /** what of the file's /plot an older LBD wrote, in words ("its saved view", "its own style
+   *  changes", "the style saved in it whole"): Save view replaces them, so it asks first */
+  older_parts?: string[];
   /** matplotlib version that last wrote the saved view, if any */
   matplotlib: string | null;
   /** changes when the file is written; sent back when saving, so a changed file isn't overwritten */
@@ -486,6 +653,10 @@ export interface FileInfo {
   /** a file being written (name.lbd.writing): "measuring" or "stopped"; else null */
   writing?: Writing;
   warnings: string[];
+  /** a rescue file (name.lbd.rescue, a save that failed): the save's error, the name Recover
+   *  makes (`beside`: kept beside an existing name.lbd), what keeps its data from making a valid
+   *  file (empty: Recover can), and the note in words */
+  rescue?: { error: string; becomes: string; beside: boolean; problems: string[]; note: string };
 }
 
 export interface Slice {
@@ -510,6 +681,33 @@ export function fileKind(path: string): FileKind {
   return "image";
 }
 
+/** A file being measured: name.lbd.writing. It keeps that name while it is measured (here or on
+ *  another computer), and when it went silent, stopped or broke, until it is finished or recovered
+ *  (then it is name.lbd). Such a file opens in Explore, never on the Figure page (the server
+ *  refuses it there too: 409). */
+export function isLive(path: string): boolean {
+  return /\.lbd\.writing$/i.test(path);
+}
+
+/** The rescue file of a save that failed: name.lbd.rescue (or name.lbd.2.rescue …). */
+export function isRescue(path: string): boolean {
+  return /\.lbd(\.\d+)?\.rescue$/i.test(path);
+}
+
+/** The name a file being measured gets when it finishes: name.lbd. */
+export function finishedName(path: string): string {
+  return path.replace(/\.writing$/i, "");
+}
+
+/** Why a file being measured doesn't open on the Figure page: the message shown when it goes to
+ *  Explore instead. */
+export function liveFigureMessage(path: string): string {
+  return `${baseName(path)} is a measurement that hasn't finished: it opens in Explore. Open it in Figure once it has finished (a stopped one after Recover).`;
+}
+
+/** The tooltip of a disabled "Open in Figure" for a file being measured. */
+export const LIVE_FIGURE_TIP = "Not finished: open it in Figure once the measurement has finished (a stopped one after Recover).";
+
 export interface ImageInfo {
   path: string;
   name: string;
@@ -532,6 +730,8 @@ export interface StyleFileInfo {
   name: string;
   description: string;
   resolved: JsonObject;
+  /** the file as written (with settings this LBD doesn't know), for Import as preset */
+  content: JsonObject;
   size: number;
   warnings: string[];
 }
@@ -546,30 +746,288 @@ export interface RealAxes {
   coordinates: string[];
 }
 
+// ---- plan 28a: the style (lbd_style 4), the view (lbd_view 2), the catalogue, calls ----------
+// Frozen by lane C (28a §3, §4, §6) for lanes B, D and E; the server's side: lbd.plot.style
+// (the style), lbd.plot.view (the view), style.catalogue() (GET /api/style-catalogue).
+// Every setting matplotlib has is stored as matplotlib's: its name, its shape, its value. Numbers
+// in a view are the file's numbers (Hz, V …, after the complex mode), whatever prefix is shown.
+
+/** The style version this viewer writes and reads (`lbd_style`); a style without it, or below, is older (not read). */
+export const STYLE_VERSION = 4;
+/** The view version this viewer writes and reads (`lbd_view`); a view without it, or below, is older (not read). */
+export const VIEW_VERSION = 2;
+
+/** A setting's value as stored: matplotlib's value in JSON (a number, text, true/false, a list …). */
+export type RcValue = Json;
+
+/** The calls LBD makes whose arguments a style gives (`kwargs.<call>`), one name per look. */
+export type StyleCall =
+  | "scatter"
+  | "colorbar"
+  | "legend"
+  | "right_lines"
+  | "bars"
+  | "bars3d"
+  | "matrix_cells"
+  | "matrix_numbers"
+  | "view_init";
+
+/** `kwargs.legend.loc` takes only these: matplotlib's figure legend beside the plot (D4); the
+ *  form says "outside right" / "outside top". A place inside the plot is the rcParam `legend.loc`. */
+export const LEGEND_OUTSIDE = ["outside right upper", "outside upper center"] as const;
+export type LegendOutside = (typeof LEGEND_OUTSIDE)[number];
+
+/** LBD's own choices in a style (`lbd`, rule 2): only what matplotlib has no setting for. */
+export interface StyleLbd {
+  legend?: { show?: "automatic" | "on" | "off"; max_entries?: number };
+  labels?: { unit_format?: "paren" | "bracket" | "slash"; auto_prefix?: boolean };
+  right_axis?: { match_color?: boolean };
+  colorbar?: { visible?: boolean };
+  /** LBD's group width (a part of the room for a group) and the gap between bars (a part of a bar) */
+  bars?: { width?: number; gap?: number };
+  bars3d?: { width?: number; phase_cmap?: string };   // the heights' colour map is image.cmap (D9)
+  matrix?: { cmap_signed?: string };
+}
+
+/** A fixed scale for one quantity (`quantities[<value name> | <value>.<complex mode> | <label>]`). */
+export interface QuantityStyle {
+  vmin?: number | null;
+  vmax?: number | null;
+  cmap?: string | null;
+  scale?: "linear" | "log";
+  prefix?: string | null;
+}
+
+/** A style (`lbd_style: 4`), complete or a part of one (a preset as stored, a file's own style). */
+export interface StyleData {
+  lbd_style?: number;
+  name?: string | null;
+  description?: string;
+  /** every rcParam by matplotlib's name, in matplotlib's value: {"font.size": 10, "figure.figsize": [3.35, 2.52]} */
+  rcparams?: Record<string, RcValue>;
+  /** arguments of the calls LBD makes, by call, in the call's own argument names: {"scatter": {"s": 6.25}} */
+  kwargs?: Partial<Record<StyleCall, JsonObject>>;
+  lbd?: StyleLbd;
+  quantities?: Record<string, QuantityStyle>;
+}
+
+/** The kind of value an rcParam takes (from matplotlib's check), for a form's input. */
+export type RcKind =
+  | "choice"
+  | "bool"
+  | "number"
+  | "number_or_none"
+  | "integer"
+  | "integer_or_none"
+  | "color"
+  | "fontsize"
+  | "fontweight"
+  | "text_list"
+  | "number_list"
+  | "integer_list"
+  | "cycler"
+  | "cmap"
+  | "marker"
+  | "linestyle"
+  | "text";
+
+/** One rcParam of this matplotlib, as the forms show it (lbd.plot.rcparams.rcparams_catalogue). */
+export interface RcParamEntry {
+  key: string;
+  /** its first part: "axes", "font", "xtick" … */
+  group: string;
+  kind: RcKind;
+  /** kind "choice": the values matplotlib takes */
+  choices?: Json[];
+  /** matplotlib's own default (`rcParamsDefault`): the forms' lowest layer */
+  default: RcValue;
+  /** "allowed"; "refused" (not allowed), "set_by_lbd": shown, not editable, with `why` */
+  class: "allowed" | "refused" | "set_by_lbd" | "unclassified";
+  why?: string;
+  /** help, from the comments of matplotlib's matplotlibrc template */
+  help: string;
+  /** the built-in style's value, where it sets one */
+  builtin?: RcValue;
+  /** LBD's bounds [lowest, highest] (font sizes in pt, figure.figsize in inches, dpi, counts) */
+  bounds?: [number, number];
+  /** one of the common settings, shown first: its name in LBD's words ("Font size") */
+  common?: string;
+}
+
+/** One call LBD makes whose arguments a style gives (lbd.plot.style.kwargs_catalogue). */
+export interface CallEntry {
+  call: StyleCall;
+  /** what it draws, in words: "the points of a scatter plot" */
+  what: string;
+  /** matplotlib's call: "Axes.scatter" */
+  matplotlib: string;
+  /** the argument names a style may give */
+  arguments: string[];
+  /** the built-in style's arguments */
+  builtin: JsonObject;
+  /** rcParam groups that hold some of its settings instead ("legend": `legend.fontsize`, not kwargs.legend.fontsize) */
+  rc_groups: string[];
+}
+
+/** Everything a style form needs (GET /api/style-catalogue; lbd.plot.style.catalogue()). */
+export interface StyleCatalogue {
+  version: number;
+  rcparams: RcParamEntry[];
+  kwargs: CallEntry[];
+  /** the JSON schema of the whole style (LBD's own parts `lbd`, `quantities` in it) */
+  lbd_schema: JsonObject;
+  /** the built-in style, complete */
+  builtin: StyleData;
+  /** what each plot type sets itself, {path or group: why} (lbd.plot's Kind.set_by_lbd for view
+   *  paths, Kind.style_set_by_lbd for style paths): the forms show such a field as "set by LBD" */
+  kinds: KindSetsItself[];
+}
+
+/** One plot type's settings it sets itself (GET /api/style-catalogue `kinds`). */
+export interface KindSetsItself {
+  name: string;
+  /** "Matrix" */
+  title: string;
+  /** the view's paths ("axes.xlim", "right_axes.ylim") */
+  set_by_lbd: Record<string, string>;
+  /** the style's paths ("rcparams.axes.grid", "kwargs.legend.loc") */
+  style_set_by_lbd: Record<string, string>;
+}
+
+/** A preset file made by an older LBD (style version 3 or before): not read, not converted;
+ *  listed to delete or make again (GET /api/older-styles; DELETE /api/styles/{name} deletes it). */
+export interface OlderStyle {
+  name: string;
+  /** in words: what it is and what to do */
+  text: string;
+}
+
+/** A range [from, to] in the file's numbers; null: automatic. */
+export type Limits = [number | null, number | null];
+export type Scale = "linear" | "log";
+
+/** `axes` of a view: matplotlib's Axes properties (`Axes.set`), the file's numbers. A label left
+ *  out is automatic (LBD's, with the unit as shown); typed text is the whole label (D2). */
+export interface AxesProps {
+  title?: string;
+  xlabel?: string;
+  ylabel?: string;
+  xscale?: Scale;
+  yscale?: Scale;
+  xlim?: Limits;
+  ylim?: Limits;
+  xticks?: number[];
+  yticks?: number[];
+  /** one text per tick of xticks */
+  xticklabels?: string[];
+  yticklabels?: string[];
+  /** Equal axes: "equal" with adjustable "datalim" (the form ticks only that pair) */
+  aspect?: "auto" | "equal" | number;
+  adjustable?: "box" | "datalim";
+  /** every other Axes property: facecolor, frame_on, xmargin … */
+  [property: string]: Json | undefined;
+}
+
+/** `right_axes`: the right-hand axis' own vertical axis (it shares the horizontal axis and box). */
+export interface RightAxesProps {
+  ylabel?: string;
+  ylim?: Limits;
+  yscale?: Scale;
+  yticks?: number[];
+  yticklabels?: string[];
+  ymargin?: number;
+  autoscaley_on?: boolean;
+}
+
+/** `mappable`: the colours from the data (a heat map's mesh, coloured points). Nothing else. */
+export interface Mappable {
+  clim?: Limits;
+  norm?: Scale;
+  cmap?: string;
+  alpha?: number;
+}
+
+/** `kwargs` of a view: arguments of LBD's calls, over the style's. The legend is the style's. */
+export interface ViewKwargs {
+  /** fig.colorbar's arguments (ticks in the file's numbers), plus its label */
+  colorbar?: JsonObject & { ticks?: number[]; label?: string; extend?: "neither" | "both" | "min" | "max"; format?: string };
+  /** the 3D view (the drag writes it) */
+  view_init?: { elev?: number; azim?: number; roll?: number };
+  /** the 3D box: zoom (the drag writes it); aspect null: LBD's box from the data */
+  set_box_aspect?: { zoom?: number; aspect?: [number, number, number] | null };
+}
+
+/** One curve's look (`lines[i]`): which curve, and matplotlib Line2D properties (full names: color, linestyle …). */
+export interface LineLook {
+  value: string;
+  /** its position on the series axis */
+  index?: number;
+  [property: string]: Json | undefined;
+}
+
+/** The matplotlib objects a call can go to; `axes` by default. */
+export type CallTarget = "axes" | "xaxis" | "yaxis" | "right_axes" | "colorbar" | "legend";
+export const CALL_TARGETS: CallTarget[] = ["axes", "xaxis", "yaxis", "right_axes", "colorbar", "legend"];
+
+/** A matplotlib call on the plot (`calls[i]`), its numbers in the file's numbers: a method of the
+ *  target ({"method": "axvline", "args": [7e9], "kwargs": {"linestyle": ":"}}) or a patch drawn on
+ *  the axes ({"patch": "Rectangle", "args": [[x, y], w, h]}). The Figure page's add-buttons write
+ *  axvline, axhline, axvspan, axhspan and annotate calls. */
+export interface PlotCall {
+  method?: string;
+  patch?: string;
+  args?: Json[];
+  kwargs?: JsonObject;
+  on?: CallTarget;
+}
+
+/** `lbd` of a view: each plot type's own choices: {"matrix": {"numbers": true, "digits": 3}, "bars": {"layout": "stacked"}}. */
+export type PlotOwn = Record<string, JsonObject>;
+
+/** A view (`/plot@spec`, `lbd_view: 2`, 28a §4) as the pages send it, and as /api/render answers it
+ *  resolved, with the answers below (what the drawing found: never saved). */
 export interface PlotSpec {
+  lbd_view?: number;
+  // -- LBD's data choices (rule 2)
   kind?: string; // auto, or a plot type (plotKinds.ts)
   values?: string[];
   complex?: string;
   x?: string;
   y?: string;
   series?: string;
+  /** curves: the curves drawn, {series axis: [positions]} (plan 28, item 21); missing: every one */
+  select?: Record<string, number[]>;
   color?: string;
   index?: Record<string, number>;
-  x_scale?: "linear" | "log";
-  y_scale?: "linear" | "log";
-  title?: string;
-  x_label?: string;
-  y_label?: string;
-  z_label?: string;
-  /** Extra matplotlib drawing: {"method": "axvline", "args": [...], "kwargs": {...}} or {"patch": "Rectangle", ...} */
-  annotations?: JsonObject[];
-  slices?: Slice[];
+  right?: string[]; // curves: the values on the right-hand axis (20.1); missing: by unit
   all?: string[]; // axes whose points all go in (no slider)
+  // -- matplotlib's groups
+  axes?: AxesProps;
+  right_axes?: RightAxesProps;
+  mappable?: Mappable;
+  kwargs?: ViewKwargs;
+  lines?: LineLook[];
+  calls?: PlotCall[];
+  lbd?: PlotOwn;
+
+  // -- answers (lbd.plot.render.ANSWER_KEYS; `slices` too): sent back, they are left out
+  slices?: Slice[];
   levels?: string[]; // answer: a variable sweep's levels, when drawn as a map
   real_axes?: RealAxes; // answer: a variable sweep's curves on their real axes (16.41)
-  style_grid?: boolean; // answer: whether the style draws a grid (where the Grid tick starts, 16.32)
+  /** answer: per axis shown (x, y, right, color): its unit as shown (with its prefix), `factor`
+   *  the numbers shown per file number (GHz per Hz: 1e-9), a quantity's fixed range (file's numbers).
+   *  The forms show limits and ticks × factor and store them ÷ factor. */
+  shown?: Record<string, { factor: number; unit: string; fixed: [number | null, number | null] | null }>;
+  /** answer: the curves drawn (value, position on the series axis), their legend text and colour as drawn. */
+  drawn_curves?: { value: string; index: number | null; label: string; color: string }[];
+  /** answer: where the plot area is in the picture (fractions from the top left) and what its axes
+   *  span (the file's numbers, `ax.get_xlim()`), to place calls by clicking (2D plots). */
+  frame?: { box: [number, number, number, number]; xlim: [number, number]; ylim: [number, number]; xscale: string; yscale: string };
+  /** Where the style's legend is (fractions of the picture from its top left) and the corner a position puts on a point. */
+  legend_box?: { box: [number, number, number, number]; corner: [number, number] };
+  style_grid?: boolean; // answer: whether the style draws a grid (`axes.grid`; where the Grid tick starts, 16.32)
   along?: string; // answer: the axis the points of curves run along, when x is a value
-  options?: JsonObject; // a plot type's own choices
+
 }
 
 /** A plot type for a file (POST /api/kinds): `why` it can't draw the first value, the values it can. */
@@ -578,7 +1036,31 @@ export interface KindInfo {
   title: string;
   why: string | null;
   values: string[];
+  /** Why this type can't draw each of the other values. */
+  refused?: Record<string, string>;
   explore: boolean;
+}
+
+export interface EditorWords {
+  /** calls: the targets (`on`), each target's methods that may be called, the patch classes */
+  targets: CallTarget[];
+  methods: Record<string, string[]>;
+  patches: string[];
+  /** the rcParams a style's `rcparams` may set */
+  rcparams: string[];
+  /** the view's groups: the properties `axes`, `right_axes`, `lines` take; `mappable`'s keys;
+   *  each view call's arguments (`kwargs.colorbar` …) */
+  axes: string[];
+  right_axes: string[];
+  lines: string[];
+  mappable: string[];
+  view_kwargs: Record<string, string[]>;
+  /** the style's calls (`kwargs.<call>`) and the arguments each takes */
+  style_kwargs: Record<string, string[]>;
+  /** Lists a style form offers (the schema's `x-choices`; fixed scales' unit prefixes). */
+  cmaps: string[];
+  markers: string[];
+  prefixes: string[];
 }
 
 export interface RenderResult {
@@ -587,6 +1069,19 @@ export interface RenderResult {
   preset: string;
   size_mm: [number, number];
   warnings: string[];
+  /** Drawn with the style saved whole in the file (`style_base`, plan 20a §11.11). */
+  style_saved: boolean;
+  /** How that saved style differs from the preset of the same name on this computer. */
+  style_differences: { setting: string; file: unknown; computer: unknown }[];
+  /** The version of the preset drawn with (none for a built-in or the file's saved style): Save view sends it (F-2004). */
+  preset_version?: string | null;
+}
+
+/** A built-in sample figure for checking a style: `title` as the button says it, what it `shows`. */
+export interface StyleSample {
+  name: string;
+  title: string;
+  shows: string;
 }
 
 export interface StyleEntry {
@@ -594,12 +1089,23 @@ export interface StyleEntry {
   builtin: boolean;
   customized: boolean;
   default: boolean;
+  /** The names this preset had before (Rename), oldest first. */
+  renamed_from: string[];
 }
 
 export interface StyleDetail {
   name: string;
+  /** the preset as stored */
   preset: JsonObject;
+  /** the part of it this LBD can use: what the Styles page edits */
+  known: JsonObject;
+  /** what a newer LBD wrote that this one can't use: shown read-only, kept by Save and Export */
+  kept: JsonObject;
   resolved: JsonObject;
+  /** The names this preset had before (Rename…), oldest first. */
+  renamed_from?: string[];
+  /** Changes whenever the preset's file changes; null when not stored (an unchanged built-in). */
+  version: string | null;
   builtin: boolean;
   customized: boolean;
   warnings: string[];
@@ -663,36 +1169,134 @@ export function initToken(): string {
 
 let token = "";
 
+/** The session token: the pages of one viewer session in this browser find each other by it (pages.ts). */
+export function sessionToken(): string {
+  return token;
+}
+
+// ---- requests waiting for a connection (F-1800) ------------------------------------------------
+// A browser opens at most six connections to the viewer, shared by all its tabs. When they are all
+// busy, every request waits, with nothing on screen saying why. A request still waiting after 5 s
+// asks the viewer for a quick answer (/api/ping); if that doesn't come within 3 s either, the
+// requests are waiting for a connection, and the page says so (at most every 30 s).
+const SLOW_REQUEST_MS = 5000;
+const PING_WAIT_MS = 3000;
+export const TOO_MANY_PAGES =
+  "Too many viewer pages are open in this browser: their requests wait for each other (a browser allows six " +
+  "connections to the viewer). Close some of them.";
+let onWaiting: ((text: string) => void) | null = null;
+let checkingWait = false;
+let saidWaiting = 0;
+
+/** Tell `listener` when requests wait for a free connection (App shows it). */
+export function onRequestsWaiting(listener: ((text: string) => void) | null) {
+  onWaiting = listener;
+}
+
+async function checkConnections() {
+  if (checkingWait || Date.now() - saidWaiting < 30_000) return;
+  checkingWait = true;
+  try {
+    const answered = await Promise.race([
+      fetch("/api/ping", { headers: { "X-LBD-Token": token } }).then(() => true, () => true), // failed: not this (F-2003)
+      new Promise<boolean>((resolve) => window.setTimeout(() => resolve(false), PING_WAIT_MS)),
+    ]);
+    if (!answered && onWaiting) {
+      saidWaiting = Date.now();
+      onWaiting(TOO_MANY_PAGES);
+    }
+  } finally {
+    checkingWait = false;
+  }
+}
+
+/** A request that didn't reach the viewer: it stopped, or the network failed (F-2003). Not an
+ *  ApiError: the viewer said nothing, so a caller may try once more. */
+export class ViewerUnreachable extends Error {
+  // FileView tells this apart from a refused change by its name
+  override name = "ViewerUnreachable";
+  constructor() {
+    super("The viewer doesn't answer (stopped?). Your changes here are not saved; start the viewer again (open a file, or run lbd-view).");
+  }
+}
+let onUnreachable: (() => void) | null = null;
+
+/** Tell `listener` when a request didn't reach the viewer (App checks at once whether it stopped). */
+export function onViewerUnreachable(listener: (() => void) | null) {
+  onUnreachable = listener;
+}
+
+/** The long polls wait on purpose; every other request is watched. */
+const waitsOnPurpose = (path: string) => path === "/api/pages/poll" || /^\/api\/pages\/[^/]+\/next$/.test(path);
+
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  /** `ask`: reading this needs more than the free memory (server memory.need, 20.7/20.9): the page
+   *  asks "Try anyway" (the same request again after permitOnce) or "Cancel" */
+  /** `again`: preparing large data was cancelled; the page offers Try again (20.19) */
+  /** `problems`: a refused setting's problems with their paths (plan 20a §11.12), for an editor to mark */
+  problems?: { path: string; message: string }[];
+  constructor(public status: number, message: string, public ask?: { need: number; free: number }, public again?: boolean) {
     super(message);
   }
 }
 
-async function call<T>(method: string, path: string, body?: unknown, params?: Record<string, string>): Promise<T> {
-  const r = await send(method, path, body, params);
+// "Try anyway" (20.7, 20.9): the next Explore request about this file (open) or session (spec,
+// render), or the Figure page's next picture or export of a file (`figure:<path>`, plan 23 F-212),
+// may read more than the free memory; used up by that one request.
+const tryAnyway = new Set<string>();
+export function permitOnce(key: string) {
+  tryAnyway.add(key);
+}
+function permitted(key: string): Record<string, string> {
+  return tryAnyway.delete(key) ? { "X-LBD-Try-Anyway": "1" } : {};
+}
+
+async function call<T>(method: string, path: string, body?: unknown, params?: Record<string, string>, headers?: Record<string, string>): Promise<T> {
+  const r = await send(method, path, body, params, undefined, headers);
   return (await r.json()) as T;
 }
 
 /** A request whose answer isn't JSON (e.g. a picture); errors are thrown as ApiError like call(). */
-async function send(method: string, path: string, body?: unknown, params?: Record<string, string>, signal?: AbortSignal): Promise<Response> {
+async function send(method: string, path: string, body?: unknown, params?: Record<string, string>, signal?: AbortSignal, headers?: Record<string, string>): Promise<Response> {
   const qs = params ? "?" + new URLSearchParams(params).toString() : "";
-  const r = await fetch(path + qs, {
-    method,
-    headers: { "X-LBD-Token": token, ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-    signal,
-  });
+  const slow = waitsOnPurpose(path) ? 0 : window.setTimeout(checkConnections, SLOW_REQUEST_MS);
+  let r: Response;
+  try {
+    r = await fetch(path + qs, {
+      method,
+      headers: { "X-LBD-Token": token, ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...headers },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal,
+    });
+  } catch (e) {
+    // the request didn't reach the viewer (stopped, or the network): not the browser's "Failed to
+    // fetch", and the page checks at once whether the viewer is still there (F-2003)
+    if (e instanceof TypeError) {
+      onUnreachable?.();
+      throw new ViewerUnreachable();
+    }
+    throw e; // cancelled (AbortError): the caller asked for it
+  } finally {
+    window.clearTimeout(slow);
+  }
   if (!r.ok) {
     let msg = `${r.status} ${r.statusText}`;
+    let ask: { need: number; free: number } | undefined;
+    let again = false;
+    let problems: { path: string; message: string }[] | undefined;
     try {
       const j = await r.json();
+      if (j && Array.isArray(j.problems)) problems = j.problems;
       if (j && typeof j.detail === "string") msg = j.detail;
       else if (j && j.detail) msg = JSON.stringify(j.detail);
+      if (j && j.ask) ask = j.ask;
+      if (j && j.again) again = true;
     } catch {
       /* not JSON */
     }
-    throw new ApiError(r.status, msg);
+    const err = new ApiError(r.status, msg, ask, again);
+    err.problems = problems;
+    throw err;
   }
   return r;
 }
@@ -707,6 +1311,11 @@ export interface ExploreOpen {
   kind: string;
   preset: string;
   full: [[number, number], [number, number]]; // the whole data: x and y limits
+  /** The looks this plot type starts with, by matplotlib's name (`axes.grid`, `lines.marker`):
+   *  what the panel's own (its settings' `rcparams`) go over; only the looks the type offers. */
+  looks: { "axes.grid"?: boolean; "lines.marker"?: string };
+  /** each value drawn, named as the plot names it (`|S21| (dB)`) */
+  data_labels?: string[];
   warnings: string[];
 }
 
@@ -732,6 +1341,11 @@ export interface ExploreFrameMeta {
   hidden?: string[]; // what the scales hide (points ≤ 0 on a log scale, …): kept on screen
   empty?: string | null; // nothing can be shown, and why
   sync?: SyncKeys | Record<string, never>; // what panels must share to follow each other's zoom; empty: nothing to share
+  /** per axis (x, y; a map's colour): the unit its tick labels show, `factor` the numbers shown per
+   *  file number (1e-9: GHz of Hz). Limits are the file's numbers; typed ones are shown × factor. */
+  shown?: Record<string, { factor: number; unit: string }>;
+  /** the axes' labels as drawn ("Frequency (GHz)"): what the page names an axis by (sync keys on the stored unit) */
+  labels?: { x: string; y: string };
   strips?: "cuts" | "histograms" | null; // beside the plot, for this picture
   angle?: { elev: number; azim: number; zoom: number }; // a 3D plot: what was drawn
   default_angle?: { elev: number; azim: number; zoom: number };
@@ -739,18 +1353,19 @@ export interface ExploreFrameMeta {
   equal?: boolean; // equal axes: xlim and ylim are what the server made of the view asked for
   /** the view asked for, before equal axes widened it */
   asked?: [[number, number], [number, number]];
+  /** a map's colour range as drawn: sent back as fixed while the panel keeps its view (19.13) */
+  clim_shown?: [number, number] | null;
   /** A map with a slider: where its colour range comes from, and while every slice's range is
    *  worked out (crange.py) how far it is, or why it failed. */
   crange?: { from: "slice" | "all" | "histogram" | "scatter"; state?: "working" | "failed"; fraction?: number; slices?: number; error?: string | null; grow?: boolean } | null;
 }
 
-/** The points in view counted along one axis: bins in plot units, counts per group. */
+/** The points in view counted along one axis: bins in the file's numbers, counts per group. */
 export interface SideBins {
   edges: number[];
   counts: number[][];
   label: string;
   unit: string; // stored
-  factor: number; // plot units per stored unit
 }
 
 export interface Sides {
@@ -803,6 +1418,7 @@ export interface OpsInfo {
   names?: { name: string; means: string }[]; // what each name in an equation stands for
   names_note?: string; // why there is no legend (a summarised plot)
   offered?: string[]; // the operations this plot type offers (16.50)
+  none_here?: string; // this plot type takes no operations: why, and that the list is kept (20.15)
 }
 
 export interface ExploreFrame {
@@ -827,7 +1443,7 @@ export interface CursorAsk {
 
 /** One number of a read-out, as stored (curves: as plotted, e.g. |S21| in dB). */
 export interface ReadItem {
-  role: "x" | "y" | "z" | "series";
+  role: "x" | "y" | "z" | "series" | "spread"; // spread: an error bar's standard deviation (19.11)
   name: string;
   label: string;
   unit: string;
@@ -862,6 +1478,7 @@ export interface CursorRead {
   points?: { x: number; y: number; trace: number; label: string; color: string }[]; // where the line meets the traces (plot units)
   line_note?: string; // why the traces aren't marked at the line
   line?: ([number, number] | null)[]; // the trace as drawn (plot units), to highlight it
+  line_color?: string; // that trace's colour
   stored?: { label: string; unit: string; value: number | null }; // with operations on: the stored value behind it
   cell?: [number, number, number, number]; // maps: the cell, x0 y0 x1 y1 (plot units)
   /** a variable sweep's map drawn as rows (16.10): the curve settings that show its row or column */
@@ -869,6 +1486,7 @@ export interface CursorRead {
   /** a variable sweep's map: why its rows and columns can't be shown or saved */
   cuts_why?: string;
   at?: [number, number]; // maps: the cell's column and row in the map as shown
+  scattered?: boolean; // a map of scattered points: no row or column through the cursor
   bin?: { lo: number; hi: number; unit: string; rows: BinRow[] }; // a histogram: the bin at the cursor
 }
 
@@ -905,10 +1523,9 @@ export interface BarPick {
 
 export interface CursorsAnswer {
   type: CursorType;
-  factors: { x: number; y: number; z: number }; // plot units per stored unit
   cursors: (CursorRead | null)[];
-  cuts?: { row?: Cut; column?: Cut; zf: number };
-  cuts2?: { row?: Cut; column?: Cut; zf: number }; // through cursor 2
+  cuts?: { row?: Cut; column?: Cut };
+  cuts2?: { row?: Cut; column?: Cut }; // through cursor 2
   between?: { rows: BinRow[] }; // a histogram with two cursors: from the one's bin to the other's
 }
 
@@ -943,7 +1560,7 @@ async function exploreRender(
   signal?: AbortSignal,
 ): Promise<ExploreFrame> {
   const t0 = performance.now();
-  const r = await send("POST", `/api/explore/${encodeURIComponent(session)}/render`, { format: "raw", ...view }, undefined, signal);
+  const r = await send("POST", `/api/explore/${encodeURIComponent(session)}/render`, { format: "raw", ...view }, undefined, signal, permitted(session));
   const meta = JSON.parse(r.headers.get("X-LBD-Frame") ?? "{}") as ExploreFrameMeta;
   const blob = await r.blob();
   let image: ImageData | ImageBitmap;
@@ -982,19 +1599,22 @@ export type RemindChoice = "later" | "never" | "install";
 export const api = {
   /** Open an Explore session for a file, drawn for a panel of width × height CSS pixels. */
   exploreOpen: (path: string, spec: PlotSpec | null, width: number, height: number, dpr: number) =>
-    call<ExploreOpen>("POST", "/api/explore", { path, spec, width: Math.round(width), height: Math.round(height), dpr }),
+    call<ExploreOpen>("POST", "/api/explore", { path, spec, width: Math.round(width), height: Math.round(height), dpr }, undefined, permitted(path)),
   exploreRender,
+  /** "Try anyway": the next open of this file, or request to this session, may read more than the free memory. */
+  permitOnce,
   exploreClose: (session: string) => call<{ ok: boolean }>("DELETE", `/api/explore/${encodeURIComponent(session)}`),
   /** Cursors snapped to the stored data, their read-outs and (maps) the cuts through cursor 1. */
-  kinds: (path: string, spec: PlotSpec) => call<{ kinds: KindInfo[] }>("POST", "/api/kinds", { path, spec }),
+  kinds: (path: string, spec: PlotSpec) => call<{ kinds: KindInfo[]; /** what LBD said reading the file */ warnings: string[] }>("POST", "/api/kinds", { path, spec }),
   exploreCursors: (    session: string,
     body: { cursors: CursorAsk[]; type: CursorType; xlim: number[]; ylim: number[]; width: number; height: number; cuts: boolean; every: boolean; at_line: AtLine; together: boolean },
   ) => call<CursorsAnswer>("POST", `/api/explore/${encodeURIComponent(session)}/cursors`, body),
   /** Where the max, min or peak (farthest from the median) is, in a range of the stored data. */
   explorePick: (session: string, x: number, y: number) =>
     call<{ pick: BarPick | null }>("POST", `/api/explore/${encodeURIComponent(session)}/pick`, { x, y }),
-  exploreFind: (session: string, what: "max" | "min" | "peak", xlim: number[], ylim: number[], trace?: number) =>
-    call<{ x: number; y: number; trace?: number }>("POST", `/api/explore/${encodeURIComponent(session)}/find`, { what, xlim, ylim, trace }),
+  /** On a map, `along`: only the cuts ("row", "column") through the cell `at` (plan 28 item 10). */
+  exploreFind: (session: string, what: "max" | "min" | "peak", xlim: number[], ylim: number[], trace?: number, along?: { at: [number, number]; cuts: ("row" | "column")[] }) =>
+    call<{ x: number; y: number; trace?: number }>("POST", `/api/explore/${encodeURIComponent(session)}/find`, { what, xlim, ylim, trace, ...(along ?? {}) }),
   /** The map's values counted, with these view settings (chosen rows, colour scale). */
   exploreHistogram: (session: string, settings: object) =>
     call<Histogram>("POST", `/api/explore/${encodeURIComponent(session)}/histogram`, { settings }),
@@ -1040,7 +1660,11 @@ export const api = {
   remember: (path: string, state: object) => call<{ ok: boolean }>("PUT", "/api/explore/remembered", { path, state }),
   forget: (path: string) => call<{ ok: boolean }>("DELETE", "/api/explore/remembered", undefined, { path }),
   /** Other plot settings for an open session; answers like exploreOpen. */
-  exploreSpec: (session: string, spec: PlotSpec) => call<ExploreOpen>("POST", `/api/explore/${encodeURIComponent(session)}/spec`, { spec }),
+  exploreSpec: (session: string, spec: PlotSpec) =>
+    call<ExploreOpen>("POST", `/api/explore/${encodeURIComponent(session)}/spec`, { spec }, undefined, permitted(session)),
+  /** A file being measured has a new version: the session adds only its new rows (19.15); `extended` false: open it again. */
+  exploreExtend: (session: string, version: string) =>
+    call<{ extended: boolean; full: [[number, number], [number, number]]; warnings: string[] }>("POST", `/api/explore/${encodeURIComponent(session)}/extend`, { version }),
 
   state: () => call<AppState>("GET", "/api/state"),
   heartbeat: () => call<{ ok: boolean }>("POST", "/api/heartbeat"),
@@ -1054,21 +1678,34 @@ export const api = {
   changes: (files: string[], dirs: string[]) => call<Changes>("POST", "/api/changes", { files, dirs }),
   search: (root: string, q: string) => call<SearchResult>("GET", "/api/search", undefined, { root, q }),
   file: (path: string) => call<FileInfo>("GET", "/api/file", undefined, { path }),
-  render: (path: string, spec: PlotSpec | null, preset: string | null, style: JsonObject | null, styleFile?: string | null) =>
-    call<RenderResult>("POST", "/api/render", { path, spec, preset, style, style_file: styleFile ?? null }),
+  /** `whole`: spec and style are the whole plot settings and the file's own style as shown (the
+   *  Figure page), not changes over the file's saved ones. `complete`: `style` is a complete style
+   *  that replaces the preset and the file's own (the Styles page's preview). */
+  render: async (path: string, spec: PlotSpec | null, preset: string | null, style: JsonObject | null, styleFile?: string | null, whole = false, complete = false, signal?: AbortSignal) =>
+    (await (await send("POST", "/api/render", { path, spec, preset, style, style_file: styleFile ?? null, whole, ...(complete ? { style_complete: true } : {}) }, undefined, signal, permitted(`figure:${path}`))).json()) as RenderResult,
+  /** The file's saved view drawn unseen, to compare a figure with it (F-1225); its own address, so
+   *  it is never taken for the figure on show. */
+  renderSaved: async (path: string, spec: PlotSpec, style: JsonObject) =>
+    (await (await send("POST", "/api/render", { path, spec, preset: null, style, style_file: null, whole: true }, { for: "saved-view" }, undefined, permitted(`figure:${path}`))).json()) as RenderResult,
   /** An axis' values in full, e.g. to jump to the point nearest a typed value. */
   axis: (path: string, name: string) => call<AxisValues>("GET", "/api/axis", undefined, { path, name }),
   imageInfo: (path: string) => call<ImageInfo>("GET", "/api/image/info", undefined, { path }),
   styleFile: (path: string) => call<StyleFileInfo>("GET", "/api/stylefile", undefined, { path }),
-  importStyle: (name: string, content: unknown, overwrite = false) =>
-    call<StyleDetail>("POST", "/api/styles/import", { name, content, overwrite }),
+  /** Import a style file as a preset: `content` is a .lbd.json file's JSON (object or text), or with
+   *  format "mpl" an .mplstyle file's text (its rcParams; the lines that can't be used come back in
+   *  `warnings`, each naming its setting). An older LBD's style is refused (400, in words). */
+  importStyle: (name: string, content: unknown, overwrite = false, format: "lbd" | "mpl" = "lbd") =>
+    call<StyleDetail>("POST", "/api/styles/import", { name, content, overwrite, format }),
   /** Save the view into the file. With `if_version`, a file changed since then gives 409. */
-  saveFilePlot: (path: string, changes: { spec?: PlotSpec | null; style?: JsonObject | null; style_name?: string | null; if_version?: string | null }) =>
+  saveFilePlot: (path: string, changes: { spec?: PlotSpec | null; style?: JsonObject | null; style_name?: string | null; if_version?: string | null; style_from?: "file" | "computer" | null; preset_version?: string | null }) =>
     call<FileInfo>("PUT", "/api/file/plot", { path, ...changes }),
   styles: () => call<StyleEntry[]>("GET", "/api/styles"),
   style: (name: string) => call<StyleDetail>("GET", `/api/styles/${encodeURIComponent(name)}`),
-  saveStyle: (name: string, preset: JsonObject) =>
-    call<StyleDetail>("PUT", `/api/styles/${encodeURIComponent(name)}`, { preset }),
+  /** `ifVersion`: the preset's version when it was loaded; a save from an outdated copy (another
+   * tab saved meanwhile) fails with 409. Leave it out for a new preset or to overwrite. */
+  saveStyle: (name: string, preset: JsonObject, ifVersion?: string | null, isNew = false) =>
+    // isNew: only if no style of that name exists (+ New, Duplicate), else 409 (plan 23, F-708)
+    call<StyleDetail>("PUT", `/api/styles/${encodeURIComponent(name)}`, { preset, if_version: ifVersion ?? null, new: isNew }),
   deleteStyle: (name: string) => call<StyleEntry[]>("DELETE", `/api/styles/${encodeURIComponent(name)}`),
   /** Download a preset as a .lbd.json style file ("lbd") or a matplotlib .mplstyle ("mpl"). */
   async exportStyle(name: string, format: "lbd" | "mpl") {
@@ -1082,6 +1719,32 @@ export const api = {
   },
   fonts: () => call<{ installed: string[]; generic: string[] }>("GET", "/api/fonts"),
   styleDefaults: () => call<{ defaults: JsonObject; schema: JsonObject }>("GET", "/api/style-defaults"),
+  /** The built-in sample figures of the Styles page's preview (lbd.plot.samples). */
+  styleSamples: () => call<{ samples: StyleSample[] }>("GET", "/api/style-preview"),
+  /** A sample figure drawn with `style` (complete, as edited): answered as `render` answers. */
+  stylePreview: (sample: string, style: JsonObject) =>
+    call<{ svg: string; size_mm: [number, number]; warnings: string[] }>("POST", "/api/style-preview", { sample, style }),
+  /** The Library's files saved with a preset, and updating them to it (plan 20a §11.11). */
+  styleFiles: (name: string) =>
+    call<{ files: { path: string; folder: string; name: string; mtime: number; writing: string | null; style_name: string }[] }>("GET", `/api/styles/${encodeURIComponent(name)}/files`),
+  /** Rename a preset on the server: the default moves with it, the old name is remembered (plan 23). */
+  renameStyle: (name: string, to: string) => call<StyleEntry[]>("POST", `/api/styles/${encodeURIComponent(name)}/rename`, { name: to }),
+  /** Duplicate a preset as `to` (F-1701): `preset` (the form, unsaved changes too) plus the stored
+   *  settings kept from a newer LBD; a name in use is 409. */
+  duplicateStyle: (name: string, to: string, preset?: JsonObject) =>
+    call<StyleDetail>("POST", `/api/styles/${encodeURIComponent(name)}/duplicate`, { name: to, ...(preset ? { preset } : {}) }),
+  updateStyleFiles: (name: string, paths: string[]) =>
+    call<{ updated: string[]; skipped: { path: string; reason: string }[] }>("POST", `/api/styles/${encodeURIComponent(name)}/files`, { paths }),
+  /** What the JSON editor suggests (plan 20a §7.4). */
+  editorWords: () => call<EditorWords>("GET", "/api/editor/words"),
+  /** A style or a view's calls checked as Apply uses them; refused: an ApiError with `problems`
+   *  (paths such as "rcparams.font.size", "calls[2]"). */
+  checkStyle: (style: JsonObject | StyleData) => call<{ ok: true }>("POST", "/api/check/style", { style }),
+  checkCalls: (calls: unknown) => call<{ ok: true }>("POST", "/api/check/calls", { calls }),
+  /** Every rcParam, the calls' arguments and LBD's own parts, for the style forms (28a §6). */
+  styleCatalogue: () => call<StyleCatalogue>("GET", "/api/style-catalogue"),
+  /** The preset files made by an older LBD: not read; to delete (deleteStyle) or make again. */
+  olderStyles: () => call<{ older: OlderStyle[] }>("GET", "/api/older-styles"),
   setDefaultStyle: (name: string) => call<AppState>("PUT", "/api/settings", { default_style: name }),
   setOpenFilesIn: (where: OpenFilesIn) => call<AppState>("PUT", "/api/settings", { open_files_in: where }),
   setOpenDataIn: (where: OpenDataIn) => call<AppState>("PUT", "/api/settings", { open_data_in: where }),
@@ -1095,26 +1758,21 @@ export const api = {
   remindUpdates: (choice: RemindChoice) => call<UpdatesState>("POST", "/api/updates/remind", { choice }),
   setLibrary: (changes: Partial<LibrarySettings>) => call<AppState>("PUT", "/api/settings", { library: changes }),
   setExplore: (changes: Partial<ExploreSettings>) => call<AppState>("PUT", "/api/settings", { explore: changes }),
-  setMemory: (changes: Partial<Pick<MemorySettings, "reserve_gb" | "maximum_gb" | "summary_cache_gb">>) =>
+  setMemory: (changes: Partial<Pick<MemorySettings, "reserve_gb" | "maximum_gb">>) =>
     call<AppState>("PUT", "/api/settings", { memory: changes }),
   // summaries of maps bigger than memory (summaries.py)
   summaries: () => call<{ making: SummaryJob[]; count: number; bytes: number }>("GET", "/api/summaries"),
   cancelSummary: (path: string) => call<{ ok: boolean }>("POST", "/api/summaries/cancel", { path }),
-  emptySummaries: () => call<{ removed: number; kept: number; count: number; bytes: number }>("POST", "/api/summaries/empty"),
 
   // ---- Library: the index of the data files under the open folders (library.py)
-  libraryList: (query: LibraryQuery, offset: number, limit: number) => {
-    const qs = new URLSearchParams({ q: query.q, date: query.date, sort: query.sort, order: query.order, offset: String(offset), limit: String(limit) });
-    if (query.folder) qs.set("folder", query.folder);
-    if (query.project) qs.set("project", query.project);
-    for (const t of query.tags) qs.append("tags", t);
-    for (const u of query.users) qs.append("users", u);
-    if (query.starred) qs.set("starred", "true");
-    if (query.conflicts) qs.set("conflicts", "true");
+  /** A page of the files the search finds; `paths`: only among these files (the Recent list). */
+  libraryList: (query: LibraryQuery, offset: number, limit: number, paths?: string[]) => {
+    const qs = new URLSearchParams({ q: query.q, sort: query.sort, order: query.order, offset: String(offset), limit: String(limit) });
+    for (const p of paths ?? []) qs.append("paths", p);
     return call<LibraryPage>("GET", `/api/library/list?${qs.toString()}`);
   },
-  libraryFacets: (folder: string | null, q: string, date = "") =>
-    call<LibraryFacets>("GET", "/api/library/facets", undefined, { ...(folder ? { folder } : {}), q, date }),
+  /** The boxes on the left for a search: each box's counts leave out its own field. */
+  libraryFacets: (q: string) => call<LibraryFacets>("GET", "/api/library/facets", undefined, { q }),
   librarySetLabels: (paths: string[], changes: LabelChanges) =>
     call<{ notes: string[] }>("POST", "/api/library/labels", { paths, ...changes }),
   /** Keep a label although no file has it yet, in an open folder (`root`; default the first). */
@@ -1138,6 +1796,18 @@ export const api = {
   libraryStatus: () => call<LibraryStatus>("GET", "/api/library/status"),
   /** Check the open folders now (waits for a check that is running): what it found. */
   libraryCheck: () => call<LibraryCheck>("POST", "/api/library/check"),
+  /** Move files left behind by a stopped program to the Recycle Bin, each checked again first. */
+  libraryTrashLeftBehind: (paths: string[]) =>
+    call<{ trashed: string[]; skipped: { path: string; reason: string }[] }>("POST", "/api/library/left-behind/trash", { paths }),
+  // ---- Library search (search.py): the text read by the rules, never re-implemented here
+  /** The parts of a search text (chips, the left boxes) and its mistakes. */
+  libraryParse: async (q: string, signal?: AbortSignal): Promise<SearchParse> =>
+    (await send("GET", "/api/library/parse", undefined, { q }, signal)).json() as Promise<SearchParse>,
+  /** Suggestions for the part of `q` at the cursor `at`. */
+  librarySuggest: async (q: string, at: number, signal?: AbortSignal): Promise<SearchSuggestions> =>
+    (await send("GET", "/api/library/suggest", undefined, { q, at: String(at) }, signal)).json() as Promise<SearchSuggestions>,
+  /** Older stored filters as one search text (converted once). */
+  libraryText: (filters: StoredLibraryFilters) => call<{ q: string }>("POST", "/api/library/text", filters),
   // ---- Library previews (previews.py)
   /** `now`: the selected file (drawn first); else a picture in view (drawn after it). */
   libraryPreview: async (path: string, now = true, signal?: AbortSignal): Promise<Preview> => {
@@ -1172,6 +1842,13 @@ export const api = {
     });
     return "kind" in r ? (r as PageCommand) : null;
   },
+  /** One long poll for all the pages of this browser (pages.ts, F-1800): page id -> the id of the
+   *  last command it handled. Answers each page's first command not handled yet, and the pages the
+   *  viewer doesn't know (they register again). */
+  pagesPoll: (pages: { [page: string]: number }, wait = 25, signal?: AbortSignal) =>
+    send("POST", "/api/pages/poll", { pages, wait }, undefined, signal).then(
+      (r) => r.json() as Promise<{ commands: { [page: string]: PageCommand }; gone: string[] }>,
+    ),
   pageAck: (page: string, command: number) => call<AckResult>("POST", `/api/pages/${page}/ack/${command}`),
   /** Open a file in this page: `owner` is set if another page has it open (then don't open it). */
   acquire: (page: string, path: string) => call<{ path: string; owner?: number }>("POST", `/api/pages/${page}/acquire`, { path }),
@@ -1194,20 +1871,32 @@ export const api = {
   renameFile: (path: string, name: string) => call<{ path: string }>("POST", "/api/file/rename", { path, name }),
   /** Move a data, style or image file to the Recycle Bin / Trash (never deleted permanently). */
   trashFile: (path: string) => call<{ ok: boolean }>("POST", "/api/file/trash", { path }),
+  /** Whether the file's folder is on a network drive (there may be no Recycle Bin there). */
+  fileNetwork: (path: string) => call<{ network: boolean }>("GET", "/api/file/network", undefined, { path }),
   /** a file whose measurement stopped before finishing (name.lbd.writing) becomes an .lbd file */
   /** `copy`: made as "name (recovered).lbd" and the file being written left (another computer's) */
   recoverFile: (path: string) => call<{ path: string; copy: boolean }>("POST", "/api/file/recover", { path }),
+  /** a rescue file (name.lbd.rescue) made an .lbd file again: name.lbd, or "name (rescued).lbd" beside an existing one;
+   *  the rescue file goes to the Recycle Bin (`kept`: why it stayed) */
+  recoverRescue: (path: string) =>
+    call<{ path: string; beside: boolean; kept: string | null; warnings: string[] }>("POST", "/api/file/recover-rescue", { path }),
+  /** a finished file HDF5 still marks as open for writing (its program stopped) repaired in its place (lbd.recover) */
+  repairFile: (path: string) => call<{ path: string }>("POST", "/api/file/repair", { path }),
   live: (path: string, value?: string) => call<LiveStatus>("GET", "/api/live", undefined, value ? { path, value } : { path }),
   setMeasurements: (changes: Partial<MeasurementSettings>) => call<AppState>("PUT", "/api/settings", { measurements: changes }),
+  /** Calibrations of screens: {key: physical px per mm}, or null to forget that screen (others stay);
+   *  and/or what the file tabs show. */
+  setDisplay: (changes: { screens?: Record<string, ScreenCalibration | null>; tab_names?: TabNames }) => call<AppState>("PUT", "/api/settings", { display: changes }),
+  screen: () => call<ScreenSize | null>("GET", "/api/screen"),
 
   /** Export a figure with the system's "Save as" dialog (data file's folder, name filled in).
    *  `path` is null if the user cancelled. 501: no dialog on this system, use exportFigure. */
-  saveFigure: (path: string, spec: PlotSpec | null, preset: string | null, style: JsonObject | null, format: string) =>
-    call<{ path: string | null; warnings: string[] }>("POST", "/api/export/save", { path, spec, preset, style, format }),
+  saveFigure: (path: string, spec: PlotSpec | null, preset: string | null, style: JsonObject | null, format: string, whole = false) =>
+    call<{ path: string | null; warnings: string[] }>("POST", "/api/export/save", { path, spec, preset, style, format, whole }, undefined, permitted(`figure:${path}`)),
 
   /** Export a figure and hand it to the browser as a download. */
-  async exportFigure(path: string, spec: PlotSpec | null, preset: string | null, style: JsonObject | null, format: string) {
-    return download("/api/export", "POST", { path, spec, preset, style, format }, `figure.${format}`);
+  async exportFigure(path: string, spec: PlotSpec | null, preset: string | null, style: JsonObject | null, format: string, whole = false) {
+    return download("/api/export", "POST", { path, spec, preset, style, format, whole }, `figure.${format}`, permitted(`figure:${path}`));
   },
 };
 
@@ -1235,23 +1924,27 @@ function parseWarnings(header: string | null): string[] {
 
 /** Fetch a file from the API and hand it to the browser as a download. Returns the file name. */
 /** The figure as PNG bytes (Figure's Copy picture), as Export makes it. */
-export async function figurePng(path: string, spec: PlotSpec | null, preset: string | null, style: JsonObject | null): Promise<Blob> {
+export async function figurePng(path: string, spec: PlotSpec | null, preset: string | null, style: JsonObject | null, whole = false): Promise<Blob> {
   const r = await fetch("/api/export", {
     method: "POST",
     headers: { "X-LBD-Token": token, "Content-Type": "application/json" },
-    body: JSON.stringify({ path, spec, preset, style, format: "png" }),
+    body: JSON.stringify({ path, spec, preset, style, format: "png", whole }),
   });
   if (!r.ok) throw new ApiError(r.status, await errorText(r));
   return r.blob();
 }
 
-async function download(url: string, method: string, body: unknown, fallbackName: string): Promise<string> {
+async function download(url: string, method: string, body: unknown, fallbackName: string, headers?: Record<string, string>): Promise<string> {
   const r = await fetch(url, {
     method,
-    headers: { "X-LBD-Token": token, ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
+    headers: { "X-LBD-Token": token, ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...headers },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  if (!r.ok) throw new ApiError(r.status, await errorText(r));
+  if (!r.ok) {
+    // as send(): a 409 with `ask` is the memory question (Try anyway / Cancel)
+    const j = await r.clone().json().catch(() => null);
+    throw new ApiError(r.status, await errorText(r), j && j.ask ? j.ask : undefined);
+  }
   lastDownloadWarnings = parseWarnings(r.headers.get("X-LBD-Warnings"));
   const blob = await r.blob();
   const cd = r.headers.get("Content-Disposition") ?? "";
@@ -1309,3 +2002,4 @@ export function formatBytes(n: number | null | undefined): string {
   }
   return `${v.toFixed(v < 10 ? 1 : 0)} ${units[i]}`;
 }
+

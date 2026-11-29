@@ -30,17 +30,20 @@ using HDF5
 using JSON3
 using OrderedCollections: OrderedDict
 using Random: RandomDevice
+using CRC32c: crc32c
 
 export Dataset, Axis, Value, Group, add_axis!, add_value!, add_group!, write!, new_id!, LBDError, LBDVersionError
 export coords, rows, to_dense
 export Writer, lbd_writer, writing_status, recover
 export Labels, add_tags!
+export set_style!
 
-const PACKAGE_VERSION = "2.0.0"
-const FORMAT_VERSION = "2.1"            # the newest format this module reads and writes
+const PACKAGE_VERSION = "3.0.0"
+const FORMAT_VERSION = "3.0"            # the newest format this module reads and writes
 const GRID_VERSION = "1.2"              # what a file without an axis group is written as (spec §6)
 const FORMAT_MAJOR = parse(Int, split(FORMAT_VERSION, ".")[1])
-const LATEST_MINOR = Dict(1 => 3, 2 => 1)   # the newest minor version known, per major version
+const LATEST_MINOR = Dict(1 => 4, 2 => 2, 3 => 0)   # the newest minor version known, per major version
+const POINT_VERSION = "3.0"            # a file with a value whose data point has a shape (spec §1.3)
 const NAME_RE = r"^[A-Za-z][A-Za-z0-9_]{0,62}$"
 const COMPRESS_MIN_SIZE = 1024
 const REPLACE_WAIT = 3.0   # seconds `save` waits for a file another program has open (Windows)
@@ -74,16 +77,15 @@ mutable struct Axis
     unit::String
     label::String
     elements::Union{Vector{String},Nothing}   # a text per position (format 1.2), or nothing: numbered
-    role::Union{String,Nothing}               # "point" only in a file (a data point's dimension); nothing here
     grows::Bool                               # write! adds its points (add_axis!(...; grows=true)); not stored
     group::Union{String,Nothing}              # the axis group it is in (format 2.0), nothing for a fixed axis
     # for an axis of a group below its first: for each point, the index (from 1) of its point in the
     # level above; nothing otherwise
     parent::Union{Vector{Int},Nothing}
 end
-Axis(name, data, unit, label) = Axis(name, data, unit, label, nothing, nothing, false, nothing, nothing)
-Axis(name, data, unit, label, elements, role) = Axis(name, data, unit, label, elements, role, false, nothing, nothing)
-Axis(name, data, unit, label, elements, role, grows) = Axis(name, data, unit, label, elements, role, grows, nothing, nothing)
+Axis(name, data, unit, label) = Axis(name, data, unit, label, nothing, false, nothing, nothing)
+Axis(name, data, unit, label, elements) = Axis(name, data, unit, label, elements, false, nothing, nothing)
+Axis(name, data, unit, label, elements, grows) = Axis(name, data, unit, label, elements, grows, nothing, nothing)
 Base.length(a::Axis) = length(a.data)
 
 """An axis group (format 2.0): axes whose points are listed together, outer to inner (`order`),
@@ -102,20 +104,22 @@ mutable struct Value
     label::String
     shape::Tuple              # logical shape (the dims' lengths, then point_shape), kept when data isn't loaded
     dtype::String
-    point_shape::Tuple        # the shape of one data point: () one number, (3,) a vector (format 1.2)
+    point_shape::Tuple        # the shape of one data point: () one number, (3,) a vector (format 3.0)
     elements::Vector{Any}     # per data-point dimension: its texts (Vector{String}) or nothing
+    point_labels::Vector{Any} # per data-point dimension: its name ("row") or nothing (format 3.0)
     # For an integer or Bool value filled by write!: true where something was written; nothing
     # for every other value (NaN means "not measured")
     measured::Any
+    # what its numbers stand for: number k is categories[k+1] (format 1.4 / 2.2 / 3.0); nothing:
+    # the numbers mean themselves
+    categories::Union{Vector{String},Nothing}
 end
 Value(name, data, axes, unit, label, shape, dtype) =
-    Value(name, data, axes, Tuple[(a,) for a in axes], unit, label, shape, dtype, (), Any[], nothing)
+    Value(name, data, axes, Tuple[(a,) for a in axes], unit, label, shape, dtype, (), Any[], Any[], nothing, nothing)
 
 """The shape of one data point of `v`: `()` for one number, `(3,)` for a vector of 3 …"""
 point_shape(v::Value) = v.point_shape
 
-"The file's names for the dimensions of `v`'s data points (axes with role \"point\")."
-point_names(v::Value) = ["$(v.name)_dim$k" for k in 1:length(v.point_shape)]
 
 mutable struct Dataset
     title::String
@@ -127,9 +131,16 @@ mutable struct Dataset
     groups::OrderedDict{String,Group}
     values::OrderedDict{String,Value}
     meta::OrderedDict{String,Any}
-    plot::Union{Dict{String,Any},Nothing}
-    style::Union{Dict{String,Any},Nothing}
+    # The saved view's spec and style. Read from a file they are OrderedDicts, so a save writes
+    # their keys in the order the file had (matplotlib applies some settings in order). One set
+    # by a program gets this LBD's version first when it has none: "lbd_view": 2 on a view,
+    # "lbd_style": 4 on a style (spec §1.5).
+    plot::Union{AbstractDict{String,Any},Nothing}
+    style::Union{AbstractDict{String,Any},Nothing}
     style_name::Union{String,Nothing}
+    # The complete style the view was made with: every setting, LBD's built-in defaults included
+    # (`set_style!`; /plot style_base, spec §1.5). An OrderedDict, read from a file as it is.
+    style_base::Union{AbstractDict{String,Any},Nothing}
     matplotlib::Union{String,Nothing}   # matplotlib version that last wrote the saved view (kept as is)
     labels::Labels                 # the file's labels (format 1.3); checked when set
     # The measurement's identity (a UUID version 7) and the one it was made from; set by `save`
@@ -141,28 +152,51 @@ mutable struct Dataset
     placeholders::Vector{String}   # ... and these are they (their data is in the file)
     lookups::Dict{String,Any}      # each group level's points by (parent, coordinate)
     source::Any                    # LBD.open: the file its values are read from (a LazySource), or nothing
+    plot_extras::Vector{Pair{String,Any}}   # /plot attributes this LBD doesn't know, written back as read
+    # /plot spec, style and style_base of an older LBD (no "lbd_view" 2 / "lbd_style" 4, spec §1.5),
+    # by attribute name, as their JSON text: not read (`plot`, `style`, `style_base` are nothing),
+    # written back unchanged until a new view or style replaces them
+    older_texts::Dict{String,String}
+    extras::Any                   # what the file holds beyond what LBD reads (a FileExtras), or nothing
+    # The version of `path` as loaded or last saved (`file_version`), or nothing: a save back to
+    # `path` compares it, so a change made meanwhile is never replaced (spec §7.1).
+    version::Any
+    # asked => saved: a save to `asked` went to `saved` because `asked` had changed; later saves to
+    # `asked` go to `saved`, the dataset's own file now.
+    saved_as::Union{Pair{String,String},Nothing}
 end
 
 Dataset(title::AbstractString=""; description::AbstractString="", created=nothing) = Dataset(
     String(title), String(description), created === nothing ? nothing : created_text(created), nothing, GRID_VERSION,
     OrderedDict{String,Axis}(), OrderedDict{String,Group}(), OrderedDict{String,Value}(), OrderedDict{String,Any}(),
-    nothing, nothing, nothing, nothing, Labels(), nothing, nothing, nothing, false, String[], Dict{String,Any}(), nothing,
+    nothing, nothing, nothing, nothing, nothing, Labels(), nothing, nothing, nothing, false, String[], Dict{String,Any}(), nothing,
+    Pair{String,Any}[], Dict{String,String}(), nothing, nothing, nothing,
 )
 
 # Settings are checked when they are set, so a mistake shows before measuring (plan 17):
 # `d.labels = (tags=["calibration"],)` (the time they were set is now), `d.meta = Dict(...)`,
-# `d.plot = ...`, `d.style = ...`, `d.created = ...`. A file is read without these checks.
+# `d.plot = ...`, `d.style = ...`, `d.style_base = ...`, `d.created = ...`. A file is read
+# without these checks.
 function Base.setproperty!(d::Dataset, s::Symbol, x)
     if s === :labels
         l = as_labels(x)
         x isa Labels || setfield!(l, :written, label_time())   # also for nothing: removed now
         return setfield!(d, :labels, l)
     elseif s === :meta
-        check_meta(x)
+        check_meta(x, meta_as_read(d))
         return setfield!(d, :meta, x isa OrderedDict{String,Any} ? x : OrderedDict{String,Any}(string(k) => v for (k, v) in x))
-    elseif s in (:plot, :style) && x !== nothing
-        x isa AbstractDict || throw(LBDError("$s must be a Dict, not $(typeof(x))"))
-        json_or_error(x, String(s))
+    elseif s in (:plot, :style, :style_base)
+        if x !== nothing
+            x isa AbstractDict || throw(LBDError("$s must be a Dict, not $(typeof(x))"))
+            x = stamped(x, s)          # with this LBD's view or style version (spec §1.5)
+            text = json_or_error(x, String(s))
+            s === :style_base && check_style_size(text, "style_base")
+            # a Dict{String,Any} or OrderedDict{String,Any} is kept as given; other key/value types
+            # are converted to one, keeping an OrderedDict's order
+            x isa AbstractDict{String,Any} || (x = x isa OrderedDict ? OrderedDict{String,Any}(x) : Dict{String,Any}(x))
+        end
+        # a new view or style (or none) replaces an older one whole
+        delete!(getfield(d, :older_texts), PLOT_ATTR_OF[s])
     elseif s === :created && x !== nothing
         created_text(x)
     elseif s === :style_name && x !== nothing
@@ -170,6 +204,18 @@ function Base.setproperty!(d::Dataset, s::Symbol, x)
     end
     return setfield!(d, s, convert(fieldtype(Dataset, s), x))
 end
+
+# Whether the file holds a view, own style changes or complete style of an older LBD (spec §1.5):
+# `d.plot_older`, `d.style_older`, `d.style_base_older`. Such a part is not read (`d.plot`,
+# `d.style` or `d.style_base` is nothing) and stays in the file until it is set.
+function Base.getproperty(d::Dataset, s::Symbol)
+    s === :plot_older && return haskey(getfield(d, :older_texts), "spec")
+    s === :style_older && return haskey(getfield(d, :older_texts), "style")
+    s === :style_base_older && return haskey(getfield(d, :older_texts), "style_base")
+    return getfield(d, s)
+end
+Base.propertynames(d::Dataset, private::Bool=false) =
+    (fieldnames(Dataset)..., :plot_older, :style_older, :style_base_older)
 
 # ---- the measurement's identity ----------------------------------------------
 
@@ -242,9 +288,6 @@ function check_new_name(d::Dataset, name::AbstractString)
     occursin(NAME_RE, name) || throw(LBDError(
         "invalid name \"$name\": must start with a letter and contain only letters, digits and '_' (max 63)"))
     (haskey(d, name) || haskey(d.groups, name)) && throw(LBDError("name \"$name\" is already used by an axis, group or value"))
-    for v in values(d.values)
-        name in point_names(v) && throw(LBDError("name \"$name\" is used in the file for a dimension of the data points of \"$(v.name)\""))
-    end
 end
 
 """
@@ -280,7 +323,7 @@ function add_axis!(d::Dataset, name::AbstractString, data=nothing; unit::Abstrac
         haskey(d.groups, g) || throw(LBDError("axis \"$name\": there is no group \"$g\"; add it first with add_group!(d, \"$g\")"))
         (data === nothing && elements === nothing && !grows) || throw(LBDError(
             "axis \"$name\" is in group \"$g\": give no data, elements or grows; write! adds its points by coordinate"))
-        a = Axis(String(name), Float64[], String(unit), String(label), nothing, nothing, false, g,
+        a = Axis(String(name), Float64[], String(unit), String(label), nothing, false, g,
                  isempty(d.groups[g].order) ? nothing : Int[])
         push!(d.groups[g].order, a.name)
         d.axes[a.name] = a
@@ -289,7 +332,7 @@ function add_axis!(d::Dataset, name::AbstractString, data=nothing; unit::Abstrac
     if grows
         (data === nothing && elements === nothing) ||
             throw(LBDError("axis \"$name\" grows: give no data or elements; write! adds its points"))
-        a = Axis(String(name), Float64[], String(unit), String(label), nothing, nothing, true)
+        a = Axis(String(name), Float64[], String(unit), String(label), nothing, true)
         d.axes[a.name] = a
         return a
     end
@@ -304,7 +347,7 @@ function add_axis!(d::Dataset, name::AbstractString, data=nothing; unit::Abstrac
     arr = normalize_eltype(arr)
     haskey(DTYPE_NAMES, eltype(arr)) || throw(LBDError("axis \"$name\": unsupported element type $(eltype(arr))"))
     el = elements === nothing ? nothing : check_elements(elements, length(arr), "axis \"$name\"")
-    a = Axis(String(name), arr, String(unit), String(label), el, nothing)
+    a = Axis(String(name), arr, String(unit), String(label), el)
     d.axes[a.name] = a
     return a
 end
@@ -342,7 +385,7 @@ add_value!(d::Dataset, name::AbstractString; axes=String[], kw...) = add_value!(
 
 function add_value!(d::Dataset, name::AbstractString, data, axes=String[];
                     unit::AbstractString="", label::AbstractString=name, dtype=:auto,
-                    shape=(), elements=nothing)
+                    shape=(), elements=nothing, point_labels=nothing, categories=nothing)
     check_new_name(d, name)
     dims = parse_dims(d, axes_list(axes), "value \"$name\"")
     axl = String[a for dm in dims for a in dm]
@@ -392,14 +435,20 @@ function add_value!(d::Dataset, name::AbstractString, data, axes=String[];
         throw(LBDError("value \"$name\": its data points have shape $(size(arr)[ndim+1:end]), not shape=$point"))
     end
     named = value_elements(elements, point, name)
-    for pn in ["$(name)_dim$k" for k in 1:length(point)]
-        (haskey(d, pn) || haskey(d.groups, pn)) && throw(LBDError("value \"$name\" needs the name \"$pn\" for a " *
-            "dimension of its data points in the file, but it is already used; rename that axis or value"))
+    labels = Any[nothing for _ in point]
+    if point_labels !== nothing
+        given = point_labels isa AbstractString ? [point_labels] : collect(point_labels)
+        length(given) == length(point) || throw(LBDError("value \"$name\": point_labels must have one entry per " *
+            "dimension of a data point ($(length(point))), not $(length(given))"))
+        all(l -> l === nothing || l isa AbstractString, given) ||
+            throw(LBDError("value \"$name\": point_labels must be texts (or nothing)"))
+        labels = Any[l === nothing ? nothing : String(l) for l in given]
     end
     vshape = placeholder ? (Tuple(dim_length(d, dm) for dm in dims)..., point...) : arr isa Number ? () : size(arr)
     T = arr isa Number ? typeof(arr) : eltype(arr)
+    cats = categories === nothing ? nothing : check_categories(categories, placeholder ? nothing : arr, name)
     v = Value(String(name), arr, axl, Tuple[Tuple(dm) for dm in dims], String(unit), String(label), vshape,
-              DTYPE_NAMES[T], Tuple(point), named, measured)
+              DTYPE_NAMES[T], Tuple(point), named, labels, measured, cats)
     d.values[v.name] = v
     placeholder && push!(d.placeholders, v.name)
     return v
@@ -822,7 +871,7 @@ function part(d::Dataset, v::Value, pos, sel)
                 keep = findall(==(p), ancestors(d, dm[1:m])[j])
                 src = d.axes[dm[m]]
                 parent = keep_above === nothing ? nothing : [searchsortedfirst(keep_above, q) for q in src.parent[keep]]
-                nd.axes[dm[m]] = Axis(dm[m], src.data[keep], src.unit, src.label, nothing, nothing, false, g, parent)
+                nd.axes[dm[m]] = Axis(dm[m], src.data[keep], src.unit, src.label, nothing, false, g, parent)
                 keep_above = keep
             end
             push!(idx, keep_above)
@@ -835,7 +884,7 @@ function part(d::Dataset, v::Value, pos, sel)
     measured = v.measured isa AbstractArray ? copy(v.measured[idx...]) : v.measured
     shape = data isa AbstractArray ? size(data) : ()
     w = Value(v.name, data, String[a for dm in dims for a in dm], dims, v.unit, v.label, shape, v.dtype,
-              v.point_shape, copy(v.elements), measured)
+              v.point_shape, copy(v.elements), copy(v.point_labels), measured, v.categories)
     nd.values[v.name] = w
     return nd
 end
@@ -847,7 +896,7 @@ function copy_dim!(d::Dataset, nd::Dataset, dm)
     end
     for a in dm
         src = d.axes[a]
-        nd.axes[a] = Axis(a, copy(src.data), src.unit, src.label, src.elements, nothing, false, src.group,
+        nd.axes[a] = Axis(a, copy(src.data), src.unit, src.label, src.elements, false, src.group,
                           src.parent === nothing ? nothing : copy(src.parent))
     end
 end
@@ -951,11 +1000,11 @@ function to_dense(d::Dataset, name::AbstractString; round=nothing, rtol=nothing,
     m = Dataset(d.title)
     for a in v.axes
         src = d.axes[a]
-        m.axes[a] = Axis(a, ticks[a], src.unit, src.label, src.group === nothing ? src.elements : nothing, nothing)
+        m.axes[a] = Axis(a, ticks[a], src.unit, src.label, src.group === nothing ? src.elements : nothing)
     end
     measured = mask === nothing || all(mask) ? nothing : mask
     m.values[name] = Value(name, out, copy(v.axes), Tuple[(a,) for a in v.axes], v.unit, v.label, shape, v.dtype,
-                           v.point_shape, copy(v.elements), measured)
+                           v.point_shape, copy(v.elements), copy(v.point_labels), measured, v.categories)
     return m
 end
 
@@ -1103,13 +1152,20 @@ from_file(x) = x
 
 Write `d` to `path`. With `compression=true`, large arrays are gzip-compressed. The file is
 written under a temporary name and then renamed, so a viewer never sees a half-written file.
+Returns the path written.
+
+A save back to the file `d` was loaded from (or last saved to), when another program or LBD
+Viewer changed that file since, keeps both: `d` is saved as `name (2).lbd` (the next free
+number), with a warning, and that path is returned; later saves of `d` to the name go there.
 
 The file gets the measurement's identity, `d.id` (a UUID version 7): a new one at the first
 save; kept when `d` is saved again to the same file (also after `load`); a new one when `d` is
 saved to another file, with the old one kept as `d.parent_id` ("made from"). A file copied by
 the file system keeps its id, so LBD Viewer recognises the same measurement in two places.
 On Windows a file another program keeps open (e.g. LBD Viewer reading it, a sync client) can't
-be replaced: `save` waits up to $(REPLACE_WAIT) s for it, then throws an `IOError` naming the file.
+be replaced: `save` waits up to $(REPLACE_WAIT) s for it, then throws an `LBDError` naming the
+program ("couldn't write sweep.lbd: it is open in …"). A read-only file, a read-only folder and a
+full disk are said as such (`LBDError`), and nothing is replaced.
 """
 # `LBD.save(d)`: a dataset opened with `LBD.open(path; mode="r+")`: its description, metadata
 # and saved view rewritten in the file (the data is already there).
@@ -1119,12 +1175,19 @@ function save(d::Dataset)
     return save_in_place(d)
 end
 
-function save(path::AbstractString, d::Dataset; compression::Bool=false, dry_run::Bool=false, report::Bool=false)
+# `recovering` (for `recover`): `writer` stays the program that measured, and this one is named
+# in `recovered_by` (spec §1.1, F-1224).
+function save(path::AbstractString, d::Dataset; compression::Bool=false, dry_run::Bool=false, report::Bool=false,
+              recovering::Bool=false)
     if d.source !== nothing                      # opened with LBD.open
         check_change(d.source, "save")
         same_file(path, d.source.path) && return save_in_place(d)
         copy = Dataset((getfield(d, f) for f in fieldnames(Dataset))...)     # the copy changes, not d
         copy.source = nothing
+        ex = d.extras
+        if ex isa FileExtras && !isempty(ex.objects) && ex.store === nothing     # /extra and the like, from the file
+            copy.extras = FileExtras(ex.attrs, ex.objects, run_on(src -> extras_store(src, ex.objects), d.source), ex.meta_as_read)
+        end
         return save(path, copy; compression=compression)
     end
     endswith(lowercase(path), ".writing") &&
@@ -1145,31 +1208,58 @@ function save(path::AbstractString, d::Dataset; compression::Bool=false, dry_run
                        "LBD.recover(\"$rescue\") reads it back, to fix and save."))
     end
     s = storable_settings(d)
+    requested = String(path)
+    if d.saved_as !== nothing && same_file(path, first(d.saved_as))
+        path = last(d.saved_as)               # a save that went to "name (2).lbd": its own file now
+    end
     before = (d.id, d.parent_id)
     if d.id === nothing
         d.id = uuid7()
     elseif d.path !== nothing && !same_file(d.path, path)
         new_id!(d)                       # saved as another file: a new measurement made from this one
     end
-    tmp = "$path.tmp-$(getpid())"
+    target = path
+    if d.version !== nothing && d.path !== nothing && same_file(d.path, path) && isfile(path) &&
+       changed_since(path, d.version)          # changed by another program or LBD Viewer: both kept
+        target = free_name(path)
+    end
+    why = cant_write(target, 0, nothing)          # a read-only file: refused before anything is written
+    why === nothing || throw(why)
+    tmp = "$target.tmp-$(getpid())"
     try
         h5open(tmp, "w") do f
-            write_file(f, d, compression; meta=s.meta, plot=s.plot, style=s.style)
+            write_file(f, d, compression; meta=s.meta, plot=s.plot, style=s.style,
+                       recovered_by=recovering ? "julia LBD $PACKAGE_VERSION" : nothing)
             if !isempty(s.left_out)                       # their text, so nothing is lost
-                g = create_group(create_group(f, "extra"), "not_saved")
+                extra = haskey(f, "extra") ? f["extra"] : create_group(f, "extra")
+                g = haskey(extra, "not_saved") ? extra["not_saved"] : create_group(extra, "not_saved")
                 for l in s.left_out
-                    write_str_attr(g, replace(l.where, "/" => "."), "$(l.value)  ($(l.reason))")
+                    key = replace(l.where, "/" => ".")
+                    haskey(attributes(g), key) && delete_attribute(g, key)
+                    write_str_attr(g, key, "$(l.value)  ($(l.reason))")
                 end
             end
         end
-        replace_file(tmp, path)
-    catch
+        crash_point("save.tmp_written")
+        replace_file(tmp, target)
+        crash_point("save.renamed")
+    catch e
         d.id, d.parent_id = before       # not saved: the dataset stays as it was
-        rethrow()
+        e isa LBDError && rethrow()      # LBD's own words (the data, the rename) as they are
+        isfile(tmp) && rm(tmp)
+        why = cant_write(target, data_bytes(d), e)   # a full disk, a read-only folder
+        why === nothing ? rethrow() : throw(why)
     finally
         isfile(tmp) && rm(tmp)
     end
+    if target != path
+        @warn "$(basename(path)) changed since it was loaded (by another program, or LBD Viewer), so this was " *
+              "saved as $(basename(target)). Both are kept; compare them, then delete the one you don't need."
+        d.saved_as = requested => target
+    end
+    path = target
     d.path = String(path)
+    d.version = try_file_version(path)
     isempty(s.left_out) || @warn "$(basename(path)) was saved without $(join((l.where for l in s.left_out), ", ")): " *
         join((l.reason for l in s.left_out), "; ") * ". What they held is in the file's /extra/not_saved; fix them and save again."
     return report ? (path=String(path), left_out=s.left_out, problems=Problem[]) : path
@@ -1179,27 +1269,74 @@ end
 # program has `path` open, even for a moment (LBD Viewer reading the new version, a sync client,
 # an antivirus scan), so it tries again for up to REPLACE_WAIT seconds.
 function replace_file(tmp::AbstractString, path::AbstractString)
+    force_file(tmp)                       # on the disk before it replaces the old file (spec §7.1)
     deadline = time() + REPLACE_WAIT
     while true
         try
-            mv(tmp, path; force=true)
+            Base.Filesystem.rename(tmp, path)    # one step (mv(...; force=true) removes `path` first)
+            force_folder(path)
             return
         catch e
-            (e isa Base.IOError && Sys.iswindows()) || rethrow()
-            time() > deadline && throw(Base.IOError("can't write $path: another program kept it open " *
-                "for $(REPLACE_WAIT) s (e.g. LBD Viewer or a sync client). Close it there and save again", e.code))
+            e isa Base.IOError || rethrow()
+            if !Sys.iswindows() || time() > deadline
+                why = cant_write(path, 0, e; folder_also=false)       # read-only, or held open
+                throw(why === nothing ? LBDError("couldn't write $(basename(path)): $(sprint(showerror, e)). " *
+                                                 "Nothing was replaced.") : why)
+            end
             sleep(0.05)
         end
     end
 end
 
+"""
+A file's version, as a save back to it compares it (spec §7.1): its size, modification time and a
+CRC-32C of its content.
+"""
+function file_version(path::AbstractString)
+    st = stat(path)
+    return (size=st.size, mtime=st.mtime, hash=Base.open(crc32c, path))
+end
+
+"`file_version(path)`, or `nothing` when the file can't be read now (e.g. another program holds it)."
+function try_file_version(path::AbstractString)
+    try
+        return file_version(path)
+    catch e
+        (e isa SystemError || e isa Base.IOError) || rethrow()
+        return nothing
+    end
+end
+
+"""
+Whether the file `path` changed since `before` (`file_version`): its size differs, or its time
+differs and so does its content (a program that only touched its time didn't change it).
+"""
+function changed_since(path::AbstractString, before)
+    st = stat(path)
+    st.size == before.size || return true
+    st.mtime == before.mtime && return false
+    now = try_file_version(path)
+    return now === nothing || now.hash != before.hash     # can't be read now: when in doubt, both kept
+end
+
+"The bytes of the data in memory: about what a save needs on the disk."
+function data_bytes(d::Dataset)
+    n = 0
+    for x in Iterators.flatten((values(d.axes), values(d.values)))
+        x.data isa AbstractArray && isbitstype(eltype(x.data)) && (n += length(x.data) * sizeof(eltype(x.data)))
+    end
+    return n
+end
+
 function write_file(f, d::Dataset, compression::Bool; meta=d.meta,
                     plot=d.plot === nothing ? nothing : JSON3.write(d.plot),
-                    style=d.style === nothing ? nothing : JSON3.write(d.style))
+                    style=d.style === nothing ? nothing : JSON3.write(d.style), recovered_by=nothing)
     # when the data was created: kept as set (also as read by `load`); not set: this first save
-    d.created = d.created === nothing ? Dates.format(now(), dateformat"yyyy-mm-ddTHH:MM:SS") * utc_offset() :
-        created_text(d.created)
-    d.writer = "julia LBD $PACKAGE_VERSION"
+    # a `created` read from a file that isn't ISO is kept as it was (spec §1.1); one set is checked when set
+    setfield!(d, :created, d.created === nothing ? Dates.format(now(), dateformat"yyyy-mm-ddTHH:MM:SS") * utc_offset() :
+        d.created isa AbstractString && !occursin(CREATED_RE, d.created) ? d.created : created_text(d.created))
+    # recovered: the program that measured stays the writer (F-1224)
+    d.writer = recovered_by !== nothing && d.writer !== nothing ? d.writer : "julia LBD $PACKAGE_VERSION"
     write_str_attr(f, "lbd_format", "LBD")
     d.lbd_version = version_needed(d)
     write_str_attr(f, "lbd_version", d.lbd_version)
@@ -1209,6 +1346,7 @@ function write_file(f, d::Dataset, compression::Bool; meta=d.meta,
     write_str_attr(f, "writer", d.writer)
     write_str_attr(f, "id", d.id)
     d.parent_id === nothing || write_str_attr(f, "parent_id", d.parent_id)
+    recovered_by === nothing || write_str_attr(f, "recovered_by", recovered_by)
 
     ga = create_group(f, "axes")
     for a in file_axes(d)
@@ -1219,7 +1357,6 @@ function write_file(f, d::Dataset, compression::Bool; meta=d.meta,
             check_elements(a.elements, length(a.data), "axis \"$(a.name)\"")
             write_attribute(ds, "elements", String[e for e in a.elements])
         end
-        a.role === nothing || write_str_attr(ds, "role", a.role)
     end
     for g in values(d.groups)                    # axis groups (spec §1.8), level by level
         gg = create_group(ga, g.name)
@@ -1242,12 +1379,13 @@ function write_file(f, d::Dataset, compression::Bool; meta=d.meta,
                 HDF5.copy_object(src[data.where_], gv, v.name)
             end
             ds = gv[v.name]
-            for a in ("unit", "label", "axes")
+            for a in ("unit", "label", "axes", "point_shape", "point_elements", "point_labels", "categories")
                 haskey(attributes(ds), a) && delete_attribute(ds, a)
             end
             write_str_attr(ds, "unit", v.unit)
             write_str_attr(ds, "label", v.label)
-            write_str_attr(ds, "axes", join(vcat(v.axes, point_names(v)), ","))
+            write_str_attr(ds, "axes", join(v.axes, ","))
+            write_point(ds, v)
             continue
         end
         isbool = (data isa Bool) || (data isa AbstractArray && eltype(data) === Bool)
@@ -1257,7 +1395,8 @@ function write_file(f, d::Dataset, compression::Bool; meta=d.meta,
         ds = write_array(gv, v.name, to_file(data), compression)
         write_str_attr(ds, "unit", v.unit)
         write_str_attr(ds, "label", v.label)
-        write_str_attr(ds, "axes", join(vcat(v.axes, point_names(v)), ","))
+        write_str_attr(ds, "axes", join(v.axes, ","))
+        write_point(ds, v)
         isbool && write_attribute(ds, "lbd_bool", Int64(1))
     end
 
@@ -1272,30 +1411,156 @@ function write_file(f, d::Dataset, compression::Bool; meta=d.meta,
         end
     end
 
-    write_meta(create_group(f, "meta"), meta, "meta")
+    write_meta(create_group(f, "meta"), meta, "meta", meta_as_read(d))
 
-    if plot !== nothing || style !== nothing || d.style_name !== nothing
-        gp = create_group(f, "plot")
-        plot !== nothing && write_str_attr(gp, "spec", plot)
-        style !== nothing && write_str_attr(gp, "style", style)
-        d.style_name !== nothing && write_str_attr(gp, "style_name", d.style_name)
-        d.matplotlib !== nothing && !isempty(d.matplotlib) && write_str_attr(gp, "matplotlib", d.matplotlib)
-    end
+    write_plot(f, d, plot, style)
     write_labels(f, d.labels)
+    d.extras isa FileExtras && write_extras(f, d.extras)
 end
 
-# The axes the file stores at its top: the fixed axes, then each value's data point dimensions
-# (format 1.2: role "point", holding 0 … n-1).
-function file_axes(d::Dataset)
-    out = OrderedDict{String,Axis}(a.name => a for a in values(d.axes) if a.group === nothing)
-    for v in values(d.values)
-        for (k, (pn, n)) in enumerate(zip(point_names(v), v.point_shape))
-            haskey(out, pn) && continue
-            label = length(v.point_shape) > 1 ? "$(v.label) (dim$k)" : v.label
-            out[pn] = Axis(pn, collect(0:n-1), "", label, k <= length(v.elements) ? v.elements[k] : nothing, "point")
+# The /plot attributes this LBD reads; others are kept as they are (`plot_extras`).
+const PLOT_ATTRS = ("spec", "style", "style_name", "style_base", "matplotlib")
+const PLOT_ATTR_OF = Dict(:plot => "spec", :style => "style", :style_base => "style_base")
+
+# The versions of the saved view and the style this LBD writes (spec §1.5): a view carries
+# "lbd_view": 2, a style "lbd_style": 4. One without them (or with a lower one) is of an older LBD.
+const VIEW_VERSION = 2
+const STYLE_VERSION = 4
+
+# Whether a whole number `v` (from JSON) is `version` or later; a Bool or 2.0 is not.
+is_version(v, version) = v isa Integer && !(v isa Bool) && v >= version
+is_older_view(spec::AbstractDict) = !is_version(get(spec, "lbd_view", nothing), VIEW_VERSION)
+is_older_style(style::AbstractDict) = !is_version(get(style, "lbd_style", nothing), STYLE_VERSION)
+
+# A view or style set by a program, with this LBD's version first when it gives none. A view that
+# gives an older version is refused (older views are not written); a style keeps the version it
+# gives (as Python's lbd does).
+function stamped(x::AbstractDict, s::Symbol)
+    key, version = s === :plot ? ("lbd_view", VIEW_VERSION) : ("lbd_style", STYLE_VERSION)
+    if !haskey(x, key)
+        out = OrderedDict{String,Any}(key => version)
+        for (k, v) in x
+            out[string(k)] = v
         end
+        return out
     end
-    return collect(values(out))
+    if s === :plot
+        v = x[key]
+        v isa Integer && !(v isa Bool) ||
+            throw(LBDError("plot: lbd_view is the view's version, a whole number ($VIEW_VERSION), not $(repr(v))"))
+        v < VIEW_VERSION && throw(LBDError("plot: lbd_view $v is a view of an older LBD, which this LBD doesn't " *
+            "write; leave lbd_view out (it is set to $VIEW_VERSION) and give the settings of LBD's plot settings page"))
+    end
+    return x
+end
+
+version_words(v, what) = v === nothing ? "no $what version" : "$what version $(JSON3.write(v))"
+
+# The words for a /plot attribute of an older LBD, which is not read (spec §1.5), read from `path`.
+function older_plot_text(path, key, x::AbstractDict, style_name)
+    pre = "$(basename(path)): "
+    if key == "spec"
+        return pre * "its saved view was made by an older LBD ($(version_words(get(x, "lbd_view", nothing), "view")); " *
+            "this LBD reads version $VIEW_VERSION) and is not read: d.plot is nothing, and LBD draws the file as one " *
+            "without a saved view. The older view stays in the file until a new one replaces it (d.plot = ..., or " *
+            "Save view in LBD Viewer)"
+    end
+    made = "($(version_words(get(x, "lbd_style", nothing), "style")); this LBD reads version $STYLE_VERSION)"
+    if key == "style"
+        return pre * "its own style changes (/plot style) were made by an older LBD $made and are not read: d.style " *
+            "is nothing; older styles are not converted. They stay in the file until d.style is set"
+    end
+    drawn = style_name === nothing ? "the default style" :
+        "the style named by style_name (\"$style_name\") if there is one, else the default style"
+    return pre * "its complete style (/plot style_base) was made by an older LBD $made and is not read: " *
+        "d.style_base is nothing, and LBD draws the file with $drawn. It stays in the file until set_style! " *
+        "replaces it"
+end
+
+# The saved view (/plot) into `f`, which has none: spec and style as their JSON text, the style's
+# name, the complete style, the matplotlib version, and the attributes this LBD doesn't know, as
+# they were read.
+function write_plot(f, d::Dataset, plot, style)
+    older = getfield(d, :older_texts)                # an older LBD's view or style: written back unchanged
+    plot === nothing && (plot = get(older, "spec", nothing))
+    style === nothing && (style = get(older, "style", nothing))
+    base = d.style_base === nothing ? get(older, "style_base", nothing) : JSON3.write(d.style_base)
+    plot === nothing && style === nothing && d.style_name === nothing && base === nothing &&
+        isempty(d.plot_extras) && return
+    gp = create_group(f, "plot")
+    plot !== nothing && write_str_attr(gp, "spec", plot)
+    style !== nothing && write_str_attr(gp, "style", style)
+    d.style_name !== nothing && write_str_attr(gp, "style_name", d.style_name)
+    base !== nothing && write_str_attr(gp, "style_base", base)
+    d.matplotlib !== nothing && !isempty(d.matplotlib) && write_str_attr(gp, "matplotlib", d.matplotlib)
+    for (name, x) in d.plot_extras
+        x isa AbstractString ? write_str_attr(gp, name, x) : write_attribute(gp, name, x)
+    end
+end
+
+# The fixed axes, which the file stores at the top of /axes (a group's are in its own group).
+file_axes(d::Dataset) = [a for a in values(d.axes) if a.group === nothing]
+
+# A value's data point on its dataset (format 3.0, spec §1.3): point_shape, and where given the
+# names of its positions (point_elements) and dimensions (point_labels) as JSON lists, one entry
+# per dimension (null: none).
+function write_point(ds, v::Value)
+    v.categories === nothing || isempty(v.categories) ||          # what its numbers stand for
+        write_attribute(ds, "categories", String[c for c in v.categories])
+    isempty(v.point_shape) && return
+    n = length(v.point_shape)
+    write_attribute(ds, "point_shape", Int64[v.point_shape...])
+    elements = Any[k <= length(v.elements) ? v.elements[k] : nothing for k in 1:n]
+    labels = Any[k <= length(v.point_labels) ? v.point_labels[k] : nothing for k in 1:n]
+    any(!isnothing, elements) && write_str_attr(ds, "point_elements", JSON3.write(elements))
+    any(!isnothing, labels) && write_str_attr(ds, "point_labels", JSON3.write(labels))
+end
+
+# (point_shape, elements, point_labels) of a value written as format 3.0, or nothing (one number per
+# point, or a file of 1.2 – 2.1, whose data point dimensions are axes). A wrong point_shape is an
+# error; names that don't fit are left out with a warning.
+function read_point(ds, name, shape, path)
+    at = attributes(ds)
+    if !haskey(at, "point_shape")
+        for key in ("point_elements", "point_labels")
+            haskey(at, key) && @warn "$(basename(path)): value \"$name\" has $key but no point_shape; it is ignored"
+        end
+        return nothing
+    end
+    raw = read_attribute(ds, "point_shape")
+    raw = raw isa AbstractArray ? vec(raw) : [raw]
+    all(x -> x isa Integer && x >= 1, raw) || throw(LBDError("$(basename(path)): value \"$name\" has point_shape " *
+        "$raw; it must be a list of whole numbers ≥ 1 (the shape of one data point)"))
+    point = Tuple(Int.(raw))
+    n = length(point)
+    (n <= length(shape) && shape[end-n+1:end] == point) || throw(LBDError("$(basename(path)): value \"$name\" has " *
+        "shape $shape, which doesn't end with its point_shape $point: the data must be the swept dimensions, then the data point"))
+    function listed(key, fits, what)
+        out = Any[nothing for _ in 1:n]
+        haskey(at, key) || return out
+        got = try
+            JSON3.read(attr_str(ds, key))
+        catch
+            nothing
+        end
+        if !(got isa AbstractVector) || length(got) != n
+            @warn "$(basename(path)): value \"$name\" has $key that isn't a list with one entry per dimension of its data point ($n); it is ignored"
+            return out
+        end
+        for (k, e) in enumerate(got)
+            e === nothing && continue
+            if fits(e, point[k])
+                out[k] = e isa AbstractString ? String(e) : String[String(t) for t in e]
+            else
+                @warn "$(basename(path)): value \"$name\": $key of dimension $k isn't $what; it is ignored"
+            end
+        end
+        return out
+    end
+    elements = listed("point_elements", (e, m) -> e isa AbstractVector && length(e) == m && all(t -> t isa AbstractString, e),
+                      "one text per position")
+    labels = listed("point_labels", (e, m) -> e isa AbstractString, "a text")
+    return point, elements, labels
 end
 
 const CREATED_RE = r"^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$"
@@ -1359,21 +1624,81 @@ function write_str_attr(obj, name::AbstractString, s::AbstractString)
     end
 end
 
-function write_meta(g, meta::AbstractDict, where::String)
+# `as_read`: the metadata entries over 64 KB read from the file (`meta_as_read`), written back as
+# they are; every other entry is checked, its size too.
+function write_meta(g, meta::AbstractDict, where::String, as_read=NO_AS_READ)
     for (k, val) in meta
         key = String(k)
         (isempty(key) || occursin('/', key)) && throw(LBDError("$where: invalid meta key \"$key\""))
         if val isa AbstractDict
-            write_meta(create_group(g, key), val, "$where/$key")
+            write_meta(create_group(g, key), val, "$where/$key", as_read)
         elseif val isa NamedTuple
-            write_meta(create_group(g, key), OrderedDict(pairs(val)), "$where/$key")
+            write_meta(create_group(g, key), OrderedDict(pairs(val)), "$where/$key", as_read)
         else
-            write_meta_attr(g, key, val, "$where/$key")
+            write_meta_attr(g, key, val, "$where/$key"; as_read=is_as_read(as_read, "$where/$key", val))
         end
     end
 end
 
-function write_meta_attr(g, key, val, where)
+# ---- the size of a metadata entry (spec §1.4) ----------------------------------------------
+#
+# HDF5 keeps an attribute in its object's header, whose messages hold at most 64 KiB: one entry
+# holds at most 64 000 bytes (a little under, for its key and type), counted as the spec says:
+# its key, numbers by their bytes, a text by its UTF-8 bytes, each text of a list 16 bytes more.
+const META_MAX_BYTES = 64_000
+const NO_AS_READ = Tuple{String,Any}[]
+
+function meta_bytes(val, key::AbstractString)
+    n = ncodeunits(key)
+    val isa AbstractString && return n + ncodeunits(val)
+    val isa Symbol && return n + ncodeunits(String(val))
+    if val isa AbstractArray || val isa Tuple
+        xs = collect(val)
+        eltype(xs) <: Union{AbstractString,Symbol} && return n + sum((16 + ncodeunits(String(x)) for x in xs); init=0)
+        eltype(xs) === Bool && return n + 8 * length(xs)
+        T = eltype(normalize_eltype(xs))
+        return isbitstype(T) ? n + length(xs) * sizeof(T) : n
+    end
+    return n + 16
+end
+
+"Bytes as KB (1000 bytes), with as many decimals as show it is over 64 KB."
+function kb_text(n::Integer)
+    for digits in 0:3
+        t = digits == 0 ? string(round(Int, n / 1000)) : string(round(n / 1000; digits=digits))
+        (parse(Float64, t) > META_MAX_BYTES / 1000 || digits == 3) && return t
+    end
+end
+
+function check_meta_size(val, where::AbstractString)
+    size = meta_bytes(val, last(split(where, '/')))
+    size > META_MAX_BYTES || return
+    name = startswith(where, "meta/") ? where[6:end] : where
+    throw(LBDError("metadata '$name' is $(kb_text(size)) KB; metadata holds at most 64 KB: store it as a value"))
+end
+
+is_as_read(list, where, val) = any(p -> p[1] == where && p[2] === val, list)
+meta_as_read(d) = (ex = getfield(d, :extras); ex isa FileExtras ? ex.meta_as_read : NO_AS_READ)
+
+# The entries over 64 KB of metadata read from a file, into `list`.
+function as_read!(list, meta::AbstractDict, where::String)
+    for (k, v) in meta
+        if v isa AbstractDict
+            as_read!(list, v, "$where/$k")
+        elseif meta_bytes(v, k) > META_MAX_BYTES
+            push!(list, ("$where/$k", v))
+        end
+    end
+    return list
+end
+
+# The numbers HDF5 stores (spec §3; a complex of integers too, as HDF5.jl writes it): a BigInt, a
+# Rational or an Irrational such as π is refused in plain words (F-1005), not with a MethodError.
+const META_NUMBER = Union{Int8,Int16,Int32,Int64,UInt8,UInt16,UInt32,UInt64,Float32,Float64}
+storable_number(T::Type) = T <: META_NUMBER || T <: Complex{<:META_NUMBER}
+
+function write_meta_attr(g, key, val, where; as_read::Bool=false)
+    as_read || val === nothing || val === missing || check_meta_size(val, where)
     if val === nothing || val === missing
         throw(LBDError("$where: $(repr(val)) can't be stored; omit the key instead"))
     elseif val isa AbstractString || val isa Symbol
@@ -1381,18 +1706,117 @@ function write_meta_attr(g, key, val, where)
     elseif val isa Bool
         write_attribute(g, key, Int64(val))
     elseif val isa Union{Real,Complex}
-        write_attribute(g, key, normalize_eltype([val])[1])
+        x = normalize_eltype([val])[1]
+        storable_number(typeof(x)) || throw(LBDError("$where: can't store value of type $(typeof(val)) in meta"))
+        write_attribute(g, key, x)
     elseif val isa AbstractArray{<:AbstractString} || val isa AbstractArray{Symbol}
         ndims(val) == 1 || throw(LBDError("$where: string arrays in meta must be 1-D"))
         write_attribute(g, key, String[String(x) for x in val])
     elseif val isa AbstractArray{Bool}
         write_attribute(g, key, to_file(Int64.(val)))
     elseif val isa AbstractArray{<:Union{Real,Complex}}
-        write_attribute(g, key, to_file(normalize_eltype(collect(val))))
+        arr = normalize_eltype(collect(val))
+        storable_number(eltype(arr)) || throw(LBDError("$where: can't store value of type $(typeof(val)) in meta"))
+        write_attribute(g, key, to_file(arr))
     elseif val isa Tuple
         write_meta_attr(g, key, collect(val), where)
     else
         throw(LBDError("$where: can't store value of type $(typeof(val)) in meta"))
+    end
+end
+
+# ---- what a file holds beyond what LBD reads: kept, so a load → save loses nothing -------------
+#
+# /extra (the spec's place for other tools' data), other groups and datasets at the top, and
+# attributes LBD doesn't know on the root, the axes, the axis groups and the values (plan 23,
+# F-102). The attributes are read as values; the objects are copied whole into a file in memory
+# when the file is loaded, and copied into the file a save writes.
+
+const ROOT_ATTRS = ("lbd_format", "lbd_version", "title", "description", "created", "writer", "id", "parent_id")
+const ROOT_OBJECTS = ("axes", "values", "meta", "plot", "labels", "measured")
+const AXIS_ATTRS = ("unit", "label", "elements", "role")
+const VALUE_ATTRS = ("unit", "label", "axes", "point_shape", "point_elements", "point_labels", "categories", "lbd_bool")
+
+mutable struct FileExtras
+    attrs::Vector{Tuple{String,String,Any}}   # (object, name, value) of each unknown attribute
+    objects::Vector{String}                   # the unknown objects at the top of the file
+    store::Union{HDF5.File,Nothing}           # a file in memory holding a copy of them
+    # metadata entries over 64 KB read from the file (where, the object read): written back as
+    # they are while `d.meta` still holds that object (spec §1.4)
+    meta_as_read::Vector{Tuple{String,Any}}
+end
+FileExtras() = FileExtras(Tuple{String,String,Any}[], String[], nothing, Tuple{String,Any}[])
+
+function unknown_attrs!(list, obj, where, known, path)
+    for name in keys(attributes(obj))
+        name in known && continue
+        try
+            push!(list, (where, name, read_attribute(obj, name)))
+        catch e
+            @warn "$(basename(path)): the attribute \"$name\" of $where has a type this LBD can't read " *
+                  "($(sprint(showerror, e))); a save leaves it out"
+        end
+    end
+end
+
+# The parts of the open file `f` LBD doesn't read; `copy`: copy the unknown objects into memory
+# now (a load), so a save can write them without the file.
+function read_extras(f, path, copy::Bool)
+    ex = FileExtras()
+    unknown_attrs!(ex.attrs, f, "/", ROOT_ATTRS, path)
+    append!(ex.objects, String[k for k in keys(f) if !(k in ROOT_OBJECTS)])
+    if haskey(f, "axes")
+        for name in keys(f["axes"])
+            obj = f["axes"][name]
+            if obj isa HDF5.Group
+                unknown_attrs!(ex.attrs, obj, "/axes/$name", ("order",), path)
+                for a in keys(obj)
+                    endswith(a, "._parent") && continue
+                    unknown_attrs!(ex.attrs, obj[a], "/axes/$name/$a", ("unit", "label"), path)
+                end
+            else
+                unknown_attrs!(ex.attrs, obj, "/axes/$name", AXIS_ATTRS, path)
+            end
+        end
+    end
+    if haskey(f, "values")
+        for name in keys(f["values"])
+            unknown_attrs!(ex.attrs, f["values"][name], "/values/$name", VALUE_ATTRS, path)
+        end
+    end
+    copy && !isempty(ex.objects) && (ex.store = extras_store(f, ex.objects))
+    return ex
+end
+
+function extras_store(src, objects)
+    store = h5open(tempname() * ".h5", "w"; driver=HDF5.Drivers.Core(; backing_store=false))
+    for name in objects
+        HDF5.copy_object(src[name], store, name)
+    end
+    return store
+end
+
+# Write them into the file `f` a save makes: the objects copied in, the attributes put on their
+# objects (one the object already has, e.g. copied with it, stays as it is). What can't be kept
+# is said, never dropped silently.
+function write_extras(f, ex::FileExtras)
+    for name in ex.objects
+        haskey(f, name) && continue
+        if ex.store !== nothing && isopen(ex.store)
+            HDF5.copy_object(ex.store[name], f, name)
+        else
+            @warn "/$name isn't saved: this dataset was read without it (LBD.info, or LBD.load with values=); " *
+                  "load the file whole to keep it"
+        end
+    end
+    for (where, name, x) in ex.attrs
+        obj = where == "/" ? f : (haskey(f, where) ? f[where] : nothing)
+        if obj === nothing
+            @warn "the attribute \"$name\" of $where isn't saved: $where is no longer in the dataset"
+            continue
+        end
+        haskey(attributes(obj), name) && continue
+        x isa AbstractString ? write_str_attr(obj, name, x) : write_attribute(obj, name, x)
     end
 end
 
@@ -1417,38 +1841,102 @@ function load(path::AbstractString; values=nothing, quiet::Bool=false)
     writing = endswith(lowercase(path), ".writing")
     writing && !quiet && @warn "$(basename(path)) is still being written, or its writer stopped before finishing " *
         "(LBD.writing_status tells which); reading what was written so far"
-    writing || return load_once(path, wanted, false)
+    if !writing
+        try
+            # the file's version before it is read (a change while reading counts as a change): a
+            # save of the whole dataset back to this file compares it (`save`). It never makes a
+            # load fail: a file this can't open (held by another program) is read, or refused,
+            # by HDF5 as before, and then has no version (no check at its save).
+            version = wanted === nothing && isfile(path) ? try_file_version(path) : nothing
+            d = load_once(path, wanted, false)
+            setfield!(d, :version, version)
+            return d
+        catch e
+            why = isfile(path) ? marked_error(path) : nothing    # HDF5's "open for writing" mark (spec §7.1)
+            why === nothing || throw(why)
+            damaged = damaged_text(path, e)
+            damaged === nothing ? rethrow() : throw(LBDError(damaged))
+        end
+    end
     # A file being written can be caught while its writer finishes it (the description and
     # metadata are rewritten then): read it again a moment later.
     for attempt in 1:20
         try
             return load_once(path, wanted, true)
         catch e
-            (attempt == 20 || e isa KeyError) && rethrow()
+            e isa KeyError && rethrow()
             isfile(path) || throw(LBDError("$(basename(path)) was finished while it was read: open " *
                                            "$(basename(path)[1:end-length(".writing")])"))
+            if being_finished(path) && (attempt == 20 || writing_status(path) == "stopped")
+                throw(LBDError(finishing_text(path)))
+            end
+            if attempt == 20
+                damaged = damaged_text(path, e)
+                damaged === nothing ? rethrow() : throw(LBDError(damaged))
+            end
             sleep(0.05)
         end
     end
 end
 
+# What a reader says when HDF5 can't read a file: not an HDF5 file at all, or one that is damaged
+# (cut short, overwritten in part), instead of HDF5's own error stack. Nothing for LBD's own errors.
+function damaged_text(path, e)
+    (e isa LBDError || e isa LBDVersionError || e isa KeyError || !isfile(path)) && return nothing
+    name = basename(path)
+    head = Base.open(io -> read(io, 8), path)
+    head == HDF5_SIGNATURE ||
+        return "$name is not an LBD file: it isn't an HDF5 file$(isempty(head) ? " (it is empty)" : "")"
+    detail = first(split(sprint(showerror, e), '\n'))
+    length(detail) > 160 && (detail = detail[1:prevind(detail, 160)] * "…")
+    return "$name is damaged or incomplete (it may have been cut short or overwritten in part), so it can't be " *
+           "read; a copy or backup of it may be whole. HDF5 said: $detail"
+end
+
+# What a reader says about a `.writing` file flagged "open for writing" outside SWMR (spec §7).
+function finishing_text(path)
+    name = basename(path)
+    writing_status(path) == "measuring" &&
+        return "$name is being finished by its writer right now; read it again in a moment"
+    return "$name was being finished when its program stopped, so HDF5 refuses to read it as it is; the data " *
+           "is in it: LBD.recover(\"$name\") (or the viewer's Recover) repairs it and makes it an .lbd file"
+end
+
 function load_once(path, wanted, writing)
     d = open_for_reading(path, writing) do f
         d = read_header(f, path)
+        d.extras = read_extras(f, path, wanted === nothing)
+        as_read!(d.extras.meta_as_read, d.meta, "meta")      # entries over 64 KB of an older writer
+        for g in ("axes", "values")
+            haskey(f, g) || throw(LBDError("$(basename(path)) has no /$g group, which every LBD file has; it is " *
+                                           "damaged, or not written by LBD"))
+            f[g] isa HDF5.Group || throw(LBDError("$(basename(path)): /$g is not a group; it breaks the LBD format"))
+        end
+        haskey(f, "meta") || @warn "$(basename(path)) has no /meta group (every LBD file has one); read with no metadata"
+        old_point = Set{String}()      # axes of files 1.2 – 2.1 that are a data point's dimension
+        new_form = Set{String}()       # values with point_shape (format 3.0)
         if haskey(f, "axes")
             for name in keys(f["axes"])
                 obj = f["axes"][name]
                 if obj isa HDF5.Group
                     read_group!(d, name, obj, path)
                 else
-                    d.axes[name] = read_axis(name, obj, path)
+                    d.axes[name] = read_axis(name, obj, path, old_point)
                 end
             end
         end
         if haskey(f, "values")
             for name in keys(f["values"])
+                occursin(NAME_RE, name) || throw(LBDError("$(basename(path)): the value \"$name\" has a name LBD " *
+                    "doesn't allow (a letter, then letters, digits or _); it breaks the LBD format"))
                 ds = f["values"][name]
+                ds isa HDF5.Dataset || throw(LBDError("$(basename(path)): /values/$name is not a dataset; it breaks the LBD format"))
                 v = describe_value(name, ds)
+                point = read_point(ds, name, v.shape, path)
+                if point !== nothing
+                    v.point_shape, v.elements, v.point_labels = point
+                    push!(new_form, name)
+                end
                 if wanted === nothing || name in wanted
                     v.data = read_value_data(ds)
                 end
@@ -1463,13 +1951,14 @@ function load_once(path, wanted, writing)
                 m isa AbstractArray || (m = fill(m))
                 writing && (m = cut_to(m, size(v.data)))
                 if size(m) == size(v.data) || (v.data isa Number && length(m) == 1)
+                    !writing && all(m) && continue      # measured everywhere: no mask (spec §1.7)
                     v.measured = v.data isa Number ? m[] : m
                 else
                     @warn "$(basename(path)): the measured mask of \"$name\" has size $(size(m)), not $(size(v.data)); it is ignored"
                 end
             end
         end
-        resolve_dims!(d, path)
+        resolve_dims!(d, path, old_point, new_form)
         writing && same_lengths!(d)       # a growing axis, a group's levels and their values may be caught mid-write
         if wanted !== nothing
             missing_names = setdiff(wanted, keys(d.values))
@@ -1481,8 +1970,13 @@ function load_once(path, wanted, writing)
     return d
 end
 
-function read_axis(name, ds, path)
+function read_axis(name, ds, path, old_point=Set{String}())
+    occursin(NAME_RE, name) || throw(LBDError("$(basename(path)): the axis \"$name\" has a name LBD doesn't allow " *
+        "(a letter, then letters, digits or _); it breaks the LBD format"))
+    check_axis_data(ds, name, path)
     data = vec(read(ds))
+    all(isfinite, data) || @warn "$(basename(path)): axis \"$name\" contains NaN or Inf; a fixed axis must be " *
+        "finite (spec §1.2). It is read as it is, but can't be saved so: give it finite coordinates"
     a = Axis(name, data, attr_str(ds, "unit"), attr_str(ds, "label", name))
     if haskey(attributes(ds), "elements")
         raw = read_attribute(ds, "elements")
@@ -1493,9 +1987,9 @@ function read_axis(name, ds, path)
             @warn "$(basename(path)): axis \"$name\" has elements that aren't one text per position; they are ignored"
         end
     end
-    role = attr_str(ds, "role")
+    role = attr_str(ds, "role")                  # 1.2 – 2.1: a data point's dimension as an axis
     if role == "point"
-        a.role = role
+        push!(old_point, name)
     elseif !isempty(role)
         @warn "$(basename(path)): axis \"$name\" has an unknown role \"$role\"; it is read as a sweep axis"
     end
@@ -1518,6 +2012,15 @@ function open_for_reading(f::Function, path, writing)
     return h5open(f, path, "r")
 end
 
+# An axis is a 1-D dataset of real numbers (spec §1.2).
+function check_axis_data(ds, name, path)
+    T = eltype(ds)
+    (T <: Real && !(T <: Bool)) || throw(LBDError("$(basename(path)): axis \"$name\" holds $T, not real numbers; " *
+                                                  "it breaks the LBD format"))
+    ndims(ds) == 1 || throw(LBDError("$(basename(path)): axis \"$name\" has $(ndims(ds)) dimensions, not 1; " *
+                                     "it breaks the LBD format"))
+end
+
 cut_to(x::AbstractArray, sz) = x[(1:min(size(x, k), sz[k]) for k in 1:length(sz))...]
 
 # An axis group (spec §1.8): its axes level by level, each point's parent (from 1 here).
@@ -1529,24 +2032,32 @@ function read_group!(d::Dataset, name, g, path)
         (haskey(d.axes, a) || haskey(d.groups, a)) && throw(LBDError("$(basename(path)): \"$a\" (in group \"$name\") is used twice"))
         haskey(g, a) || throw(LBDError("$(basename(path)): /axes/$name/$a is missing"))
         ds = g[a]
-        ax = Axis(a, vec(read(ds)), attr_str(ds, "unit"), attr_str(ds, "label", a), nothing, nothing, false, String(name), nothing)
+        check_axis_data(ds, a, path)
+        ax = Axis(a, vec(read(ds)), attr_str(ds, "unit"), attr_str(ds, "label", a), nothing, false, String(name), nothing)
         if k > 1
             haskey(g, a * "._parent") || throw(LBDError("$(basename(path)): axis \"$a\" of group \"$name\" has no \"$a._parent\"; it breaks the LBD format"))
-            ax.parent = Int.(vec(read(g[a*"._parent"]))) .+ 1
+            pds = g[a*"._parent"]
+            (eltype(pds) <: Integer && !(eltype(pds) <: Bool) && ndims(pds) == 1) ||
+                throw(LBDError("$(basename(path)): \"$a._parent\" of group \"$name\" must be 1-D whole numbers, " *
+                               "not $(eltype(pds)); it breaks the LBD format"))
+            ax.parent = Int.(vec(read(pds))) .+ 1
         end
         d.axes[a] = ax
     end
     d.groups[String(name)] = Group(String(name), order)
 end
 
-# Each value's axes as the file lists them -> its dimensions: the last ones with role "point" are
-# its data point's (they leave d.axes), the others sweep dimensions (a fixed axis, a group's level).
-function resolve_dims!(d::Dataset, path)
+# Each value's axes as the file lists them -> its dimensions (a fixed axis, a group's level). A data
+# point is on the value (format 3.0: point_shape, read already). Files of 1.2 – 2.1 stored a data
+# point's dimensions as axes with role "point" (`old_point`), listed last: this is the one place
+# that turns them into the value's data point (they leave d.axes).
+function resolve_dims!(d::Dataset, path, old_point=Set{String}(), new_form=Set{String}())
     trailing = String[]
     for v in values(d.values)
         names = v.axes
         k = length(names)
-        while k > 0 && haskey(d.axes, names[k]) && d.axes[names[k]].role == "point"
+        is_new = v.name in new_form
+        while !is_new && k > 0 && names[k] in old_point
             k -= 1
         end
         append!(trailing, names[k+1:end])
@@ -1556,22 +2067,25 @@ function resolve_dims!(d::Dataset, path)
             e isa LBDError || rethrow()
             throw(LBDError("$(basename(path)): $(e.msg)"))
         end
-        length(dims) + length(names) - k == length(v.shape) || throw(LBDError(
+        inside = is_new ? length(v.point_shape) : length(names) - k
+        length(dims) + inside == length(v.shape) || throw(LBDError(
             "$(basename(path)): value \"$(v.name)\" has $(length(v.shape)) dimension(s) but axes=$names"))
-        v.elements = Any[d.axes[a].elements for a in names[k+1:end]]
+        if !is_new                                     # the old form
+            v.elements = Any[d.axes[a].elements for a in names[k+1:end]]
+            v.point_shape = Tuple(v.shape[length(dims)+1:end])
+            v.point_labels = Any[nothing for _ in v.point_shape]
+        end
         v.axes = String[a for dm in dims for a in dm]
         v.dims = Tuple[Tuple(dm) for dm in dims]
-        v.point_shape = Tuple(v.shape[length(dims)+1:end])
     end
     for (a, ax) in collect(d.axes)
-        ax.role == "point" || continue
+        a in old_point || continue
         swept = any(v -> a in v.axes, values(d.values))
         if a in trailing && swept
             throw(LBDError("$(basename(path)): axis \"$a\" is a dimension of a data point of some values and a sweep axis of others; it can't be both"))
         elseif a in trailing
             delete!(d.axes, a)
         else
-            ax.role = nothing
             @warn "$(basename(path)): axis \"$a\" is marked as a dimension of a data point (role \"point\") but no value's data point uses it; it is read as a sweep axis"
         end
     end
@@ -1640,6 +2154,8 @@ function read_header(f, path)
     check_version(ver, path)
     d = Dataset(attr_str(f, "title"); description=attr_str(f, "description"))
     c = attr_str(f, "created"); setfield!(d, :created, isempty(c) ? nothing : c)
+    isempty(c) || occursin(CREATED_RE, c) || @warn "$(basename(path)): created \"$c\" isn't an ISO 8601 time; it " *
+        "is kept as it is (a save writes it unchanged)"
     w = attr_str(f, "writer"); d.writer = isempty(w) ? nothing : w
     d.id = read_id(f, "id", path)
     d.parent_id = read_id(f, "parent_id", path)
@@ -1648,10 +2164,21 @@ function read_header(f, path)
     haskey(f, "meta") && setfield!(d, :meta, read_meta(f["meta"]))
     if haskey(f, "plot")
         g = f["plot"]
-        setfield!(d, :plot, attr_json(g, "spec", path))
-        setfield!(d, :style, attr_json(g, "style", path))
         s = attr_str(g, "style_name"); d.style_name = isempty(s) ? nothing : s
+        # a view or style of an older LBD is not read: kept as its text, said in words (spec §1.5)
+        for (field, key) in ((:plot, "spec"), (:style, "style"), (:style_base, "style_base"))
+            x = attr_json(g, key, path)
+            if x !== nothing && (key == "spec" ? is_older_view(x) : is_older_style(x))
+                getfield(d, :older_texts)[key] = attr_str(g, key)
+                @warn older_plot_text(path, key, x, d.style_name)
+                x = nothing
+            end
+            setfield!(d, field, x)
+        end
         m = attr_str(g, "matplotlib"); d.matplotlib = isempty(m) ? nothing : m
+        for name in keys(attributes(g))
+            name in PLOT_ATTRS || push!(d.plot_extras, name => read_attribute(g, name))
+        end
     end
     setfield!(d, :labels, read_labels(f, path))
     return d
@@ -1680,21 +2207,56 @@ function check_version(ver, path)
     end
 end
 
-"The lowest format version that holds `d`'s content (spec §6): 1.2 for a grid, 2.0 with an axis group; 1.3 / 2.1 with labels."
+"The lowest format version that holds `d`'s content (spec §6): 1.2 for a grid, 2.0 with an axis group, 3.0 with a data point of a shape; 1.3 / 2.1 with labels."
 function version_needed(d::Dataset)
+    any(v -> !isempty(v.point_shape), values(d.values)) && return POINT_VERSION
+    major = isempty(d.groups) ? 1 : 2
+    any(v -> v.categories !== nothing, values(d.values)) && return "$major.$(CATEGORIES_MINOR[major])"
     ver = isempty(d.groups) ? GRID_VERSION : "2.0"
     return has_labels(d.labels) ? labels_version(ver) : ver
 end
 
+const CATEGORIES_MINOR = Dict(1 => 4, 2 => 2, 3 => 0)   # the first minor version with a value's categories
+
 function describe_value(name, ds)
     isbool = attr_int(ds, "lbd_bool") == 1
     T = eltype(ds)
+    isbool && T !== UInt8 && throw(LBDError("value \"$name\" is marked as booleans (lbd_bool) but stored as $T; " *
+        "booleans are stored as uint8 0/1. Reading it as booleans would change its data, so it is refused"))
     isbool || haskey(DTYPE_NAMES, T) ||
         throw(LBDError("value \"$name\" uses a type LBD does not support ($T)"))
     dtype = isbool ? "bool" : DTYPE_NAMES[T]
     shape = Tuple(reverse(collect(size(ds))))   # HDF5.jl reports dims in Julia (reversed) order
-    return Value(name, nothing, axes_list(attr_str(ds, "axes")), attr_str(ds, "unit"),
-                 attr_str(ds, "label", name), shape, dtype)
+    v = Value(name, nothing, axes_list(attr_str(ds, "axes")), attr_str(ds, "unit"),
+              attr_str(ds, "label", name), shape, dtype)
+    if haskey(attributes(ds), "categories")      # what its numbers stand for (format 1.4 / 2.2 / 3.0)
+        raw = read_attribute(ds, "categories")
+        raw isa AbstractString && (raw = [raw])
+        if raw isa AbstractVector && !isempty(raw) && all(c -> c isa AbstractString, raw)
+            v.categories = String[String(c) for c in raw]
+        else
+            @warn "value \"$name\" has categories that aren't a list of texts; they are ignored (its numbers are shown)"
+        end
+    end
+    return v
+end
+
+# `categories` of add_value!: texts, and (when the data is given) data of whole numbers 0 … n-1 or
+# NaN (not measured).
+function check_categories(categories, data, name)
+    cats = categories isa AbstractString ? [categories] : collect(categories)
+    (isempty(cats) || !all(c -> c isa AbstractString, cats)) &&
+        throw(LBDError("value \"$name\": categories must be a list of texts"))
+    cats = String[String(c) for c in cats]
+    data === nothing && return cats
+    nums = data isa Number ? [data] : vec(collect(data))
+    eltype(nums) <: Real || throw(LBDError("value \"$name\": categories name whole numbers 0 … $(length(cats) - 1); its data is $(eltype(nums))"))
+    for x in nums
+        (x isa AbstractFloat && isnan(x)) && continue
+        (x == round(x) && 0 <= x < length(cats)) || throw(LBDError("value \"$name\": with $(length(cats)) " *
+            "categories its numbers must be whole numbers 0 … $(length(cats) - 1) (or NaN: not measured), but it holds $x"))
+    end
+    return cats
 end
 
 function read_value_data(ds)
@@ -1737,7 +2299,16 @@ end
 function read_meta(g, where="/meta")
     out = OrderedDict{String,Any}()
     for k in keys(attributes(g))
-        val = read_attribute(g, k)
+        val = try
+            read_attribute(g, k)
+        catch e
+            @warn "$where/$k can't be read ($(first(split(sprint(showerror, e), '\n')))); it is skipped"
+            continue
+        end
+        if val isa HDF5.EmptyArray || (val isa AbstractArray && isempty(val))
+            @warn "$where/$k holds no value (an empty HDF5 attribute); it is skipped"
+            continue
+        end
         out[k] = val isa AbstractArray && !(eltype(val) <: AbstractString) ? from_file(val) : val
     end
     for k in keys(g)
@@ -1778,10 +2349,13 @@ function attr_json(g, key, path)
     return to_plain(parsed)
 end
 
-to_plain(x::JSON3.Object) = Dict{String,Any}(String(k) => to_plain(v) for (k, v) in x)
+# A saved view as plain Julia: objects become OrderedDicts (the file's key order), lists stay
+# lists (also with one item), keys stay as written; JSON3.write gives the same JSON back.
+to_plain(x::JSON3.Object) = OrderedDict{String,Any}(String(k) => to_plain(v) for (k, v) in x)
 to_plain(x::JSON3.Array) = Any[to_plain(v) for v in x]
 to_plain(x) = x
 
+include("style.jl")
 include("safety.jl")
 include("live.jl")
 include("writer.jl")

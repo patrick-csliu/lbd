@@ -4,6 +4,7 @@ cancel). Several panels go into one file when they share their axes, else one fi
 
 from __future__ import annotations
 
+import os
 import re
 import secrets
 import threading
@@ -62,8 +63,8 @@ def options(s: "ExploreSession") -> Dict[str, Optional[str]]:
 
 
 def session_table(s: "ExploreSession", numbers: str = "shown", view: Optional[Dict[str, Any]] = None) -> Table:
-    """The table of what a panel shows, in the stored units. `view`: {"xlim", "ylim"} in plot
-    units (the zoomed range), None: everything."""
+    """The table of what a panel shows, in the stored units. `view`: {"xlim", "ylim"}, the zoomed
+    range in the plot's numbers (the file's: plan 28a, D1), None: everything."""
     return s.view.table(numbers, view)
 
 
@@ -78,9 +79,9 @@ def grid_table(s: "ExploreSession", numbers: str = "shown", view: Optional[Dict[
         why = options(s)["zoomed"]
         if why:
             raise ExploreError(why)
-        xlim = [v / m.xf for v in view["xlim"]]
+        xlim = list(view["xlim"])
         if s.kind == "heatmap":
-            ylim = [v / m.yf for v in view["ylim"]]
+            ylim = list(view["ylim"])
     if not _operated(s) and s.kind == s.base_kind:
         traces = _chosen(s)
         t = tables.from_model(s.data, s.spec, m, numbers=numbers, xlim=xlim, ylim=ylim, traces=traces)
@@ -183,17 +184,12 @@ def _slug(text: str) -> str:
 
 def _operated_table(s: "ExploreSession", numbers: str, xlim, ylim) -> Table:
     """After operations or equations: the grid they made (operations.py, stored units)."""
-    g, shown_info, m, spec = s.ops_result.grid, s.ops_shown, s.model, s.spec
-    shown = False                                        # units: always as stored (since LBD 2.0)
-    fx = m.xf if shown else 1.0
-    ft = m.yf if shown and g.kind == "heatmap" else 1.0
-    fv = shown_info.value_factor if shown else 1.0
+    g, shown_info, spec = s.ops_result.grid, s.ops_shown, s.spec
     x_name = _slug(g.xq.label) if shown_info.x_changed else spec["x"]
-    x_col = Column(x_name, g.xq.label, tables.prefixed(g.xq.unit, fx))
-    x: Any = [tables.scaled(np.asarray(a, dtype=float), fx) for a in g.x] if g.ragged \
-        else tables.scaled(np.asarray(g.x, dtype=float), fx)
+    x_col = Column(x_name, g.xq.label, g.xq.unit)
+    x: Any = [np.asarray(a, dtype=float) for a in g.x] if g.ragged else np.asarray(g.x, dtype=float)
     value = Column(spec["values"][0] if len(spec["values"]) == 1 else _slug(g.value.label), g.value.label,
-                   tables.prefixed(g.value.unit, fv))
+                   g.value.unit)
     a = np.asarray(g.a, dtype=float)
     traces = list(range(a.shape[0]))
     if g.kind == "curve" and len(s.visible) == a.shape[0]:
@@ -203,17 +199,16 @@ def _operated_table(s: "ExploreSession", numbers: str, xlim, ylim) -> Table:
     if g.t is None and a.shape[0] > 1 and not g.ragged:
         # several lines without a common coordinate (several values): a column each
         labels = g.labels or [f"trace {k + 1}" for k in range(a.shape[0])]
-        values = [(Column(_slug(labels[k]), labels[k], value.unit), Rows(a[k], scale=fv)) for k in traces]
+        values = [(Column(_slug(labels[k]), labels[k], value.unit), Rows(a[k])) for k in traces]
         out = Table(x=x, x_col=x_col, values=values, kind=g.kind)
     else:
         t, t_col = None, None
         if g.t is not None:
             t_name = _slug(g.tq.label) if shown_info.t_changed else (spec.get("series") or spec.get("y") or "trace")
-            t, t_col = tables.scaled(np.asarray(g.t, dtype=float), ft), Column(t_name, g.tq.label,
-                                                                           tables.prefixed(g.tq.unit, ft))
+            t, t_col = np.asarray(g.t, dtype=float), Column(t_name, g.tq.label, g.tq.unit)
         elif a.shape[0] > 1:                                     # ragged lines: numbered
             t, t_col = np.arange(1.0, a.shape[0] + 1), Column("trace", "trace number")
-        values = [(value, Rows(a, scale=fv))] if numbers != "stored" else []
+        values = [(value, Rows(a))] if numbers != "stored" else []
         if numbers in ("stored", "both"):
             v = s.data.values[spec["values"][0]]
             cols, rows = (spec["x"], spec["y"]) if s.base_kind == "heatmap" else (spec.get("along", spec["x"]), spec.get("series"))
@@ -228,7 +223,7 @@ def _operated_table(s: "ExploreSession", numbers: str, xlim, ylim) -> Table:
     if ylim is not None and out.t is not None:
         inside = tables._inside(np.asarray(g.t, dtype=float), ylim)
         out.traces = inside if out.traces is None else np.intersect1d(out.traces, inside)
-    out.comments = tables._comments(s.data, spec, "shown" if numbers == "shown" else numbers, shown)
+    out.comments = tables._comments(s.data, spec, "shown" if numbers == "shown" else numbers, False)
     out.comments.append("after: " + "; ".join(_ops_text(s)))
     return out
 
@@ -249,8 +244,12 @@ def _ops_text(s: "ExploreSession") -> List[str]:
 
 
 def _same(a: Any, b: Any) -> bool:
+    # a horizontal axis that is a value gives one array per trace: compared item by item (F-2201:
+    # a list never equalled even itself, so the first panel wasn't kept and the save failed)
     if isinstance(a, (list, tuple)) or isinstance(b, (list, tuple)):
-        return False
+        if not (isinstance(a, (list, tuple)) and isinstance(b, (list, tuple))) or len(a) != len(b):
+            return False
+        return all(_same(x, y) for x, y in zip(a, b))
     if a is None or b is None:
         return a is None and b is None
     a, b = np.asarray(a, dtype=float), np.asarray(b, dtype=float)
@@ -374,6 +373,14 @@ class Exports:
         rec = {"job": job, "paths": [str(p) for _, p in work], "state": "writing", "error": None, "ended": None}
         with self._lock:
             self._forget_old()
+            # two tabs saving the same name at once (F-408): the second is refused, the first kept
+            writing = {os.path.normcase(p) for r in self._jobs.values() if r["state"] == "writing" for p in r["paths"]}
+            for _, p in work:
+                if os.path.normcase(str(p)) in writing:
+                    for t, _ in work:
+                        getattr(t, "close", lambda: None)()      # a whole-file table holds its file open
+                    raise ExploreError(f"'{Path(p).name}' is being saved already; choose another name, or wait "
+                                       "until that save has finished")
             self._jobs[job_id] = rec
 
         def run() -> None:

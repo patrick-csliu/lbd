@@ -4,7 +4,7 @@ a bar, and nothing of a flat plot is left on the page."""
 import lbd
 import mock_values as mock
 import numpy as np
-from pageui import open_file, plot_type, row
+from pageui import open_file, open_in_figure, plot_type, row
 from playwright.sync_api import Page, expect
 from test_explore_e2e import explore, frames
 
@@ -70,19 +70,35 @@ def test_a_drag_turns_the_picture(viewer, new_page):
     assert last["draft"] is False                           # the sharp picture at rest
 
 
+def quiet(page: Page, arrived: list, still_ms: int = 1000, limit_ms: int = 20_000):
+    """Wait until no picture has arrived for `still_ms` (the panels have settled): a fixed wait
+    let a new panel's late pictures count as the turn's (plan 19, 19.2)."""
+    waited, last, count = 0, 0, len(arrived)
+    while waited < limit_ms:
+        page.wait_for_timeout(100)
+        waited += 100
+        if len(arrived) != count:
+            count, last = len(arrived), waited
+        elif waited - last >= still_ms:
+            return
+    raise AssertionError("the pictures didn't settle")
+
+
 def test_turning_never_moves_another_panel(viewer, new_page):
     files(viewer)
     page = new_page("Explore")
     open_bars(page, "rho.lbd")
+    arrived = []
+    page.on("response", lambda r: arrived.append(r.headers.get("x-lbd-frame", "")) if r.url.endswith("/render") else None)
     explore(page).get_by_role("button", name="+ Panel").click()
     with page.expect_response(lambda r: r.url.endswith("/render")):
         page.get_by_role("menuitem").first.click()
-    page.wait_for_timeout(800)
-    seen = []
-    page.on("response", lambda r: seen.append(r.headers.get("x-lbd-frame", "")) if r.url.endswith("/render") else None)
+    quiet(page, arrived)                                    # both panels drawn, sizes settled
+    before = len(arrived)
     drag(page, 40, 0)
-    page.wait_for_timeout(600)
-    assert seen and all('"angle"' in s for s in seen if s)
+    quiet(page, arrived)
+    seen = arrived[before:]
+    assert seen and all('"angle"' in s for s in seen if s)  # only the turned 3D panel drew
 
 
 def test_the_boxes_follow_and_set_the_angle(viewer, new_page):
@@ -123,12 +139,14 @@ def test_keys_turn_and_home_resets(viewer, new_page):
     assert frames(page, lambda: page.keyboard.press("Home"))["angle"] == {"elev": 35, "azim": -50, "zoom": 1}
 
 
-def test_double_click_resets(viewer, new_page):
+def test_reset_view_resets_the_angle(viewer, new_page):
+    """⟲ Reset view brings the default angle back (a double-click on the plot no longer does: its
+    first click reads a bar, plan 20.14)."""
     files(viewer)
     page = new_page("Explore")
     open_bars(page)
     frames(page, lambda: drag(page, 50, 0))
-    meta = frames(page, lambda: page.mouse.dblclick(*middle(page)))
+    meta = frames(page, lambda: explore(page).get_by_role("button", name="Reset view").click())
     assert meta["angle"]["azim"] == -50
 
 
@@ -208,7 +226,7 @@ def test_figure_has_3d_bars_with_angle_boxes(viewer, new_page):
     with page.expect_response(lambda r: "/api/render" in r.url and r.ok) as answer:
         elevation.fill("10")
         elevation.press("Enter")
-    assert answer.value.json()["spec"]["options"]["elev"] == 10
+    assert answer.value.json()["spec"]["kwargs"]["view_init"] == {"elev": 10}       # plan 28a §4
     expect(body.get_by_text("Log x")).to_have_count(0)
 
 
@@ -217,7 +235,7 @@ def test_open_in_figure_keeps_the_angle(viewer, new_page):
     page = new_page("Explore")
     open_bars(page)
     frames(page, lambda: drag(page, 100, 0))
-    explore(page).get_by_role("button", name="Open in Figure").click()
+    open_in_figure(page, choose=["3D angle"])                       # optional (20.2 point 9)
     body = page.locator(".tab-body:not([hidden])")
     expect(plot_type(page)).to_have_value("bars3d")
     expect(body.get_by_label("Azimuth")).to_have_value("-90")

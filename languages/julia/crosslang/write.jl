@@ -18,6 +18,7 @@ add_value!(d, "T", [100.0 * i + 10j + k for i in 0:2, j in 0:3, k in 0:1], ["a",
 add_value!(d, "q", 42.5)
 add_axis!(d, "state"; elements=["ground", "état 1", "量子"])
 add_value!(d, "S", [0.5, 1.5, 2.5], "state")
+add_value!(d, "K", [1, 0, 1], "state"; categories=["off", "on"])           # what its numbers stand for
 add_value!(d, "C", [100.0 * i + 10r + c for i in 0:2, r in 0:1, c in 0:1], "a"; shape=(2, 2),
            elements=[["I", "Q"], nothing])
 d.meta["sample"] = "chip – é"
@@ -26,7 +27,8 @@ d.meta["names"] = ["a", "b"]
 d.meta["vec"] = [1.0, 2.0, 3.0]
 d.meta["mat"] = [0.0 1 2; 3 4 5]
 d.meta["vna"] = OrderedDict("ifbw_Hz" => 1000.0, "averages" => 4)
-d.plot = Dict{String,Any}("kind" => "heatmap", "values" => ["M"])
+d.plot = Dict{String,Any}("kind" => "heatmap", "values" => ["M"])   # set without its version: saved with "lbd_view": 2
+d.style = Dict{String,Any}("rcparams" => Dict{String,Any}("font.size" => 9))   # ... and "lbd_style": 4
 d.style_name = "thesis"
 d.matplotlib = "3.9.0"   # Julia has no matplotlib: a fixed version for the test
 LBD.save(joinpath(out, "fixture.lbd"), d)

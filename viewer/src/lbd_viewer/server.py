@@ -11,11 +11,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import getpass
 import json
 import logging
 import math
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -23,38 +25,45 @@ import threading
 import time
 import warnings
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Literal, Optional, Set, Tuple
 
 import matplotlib
 
 matplotlib.use("Agg")  # a server: never open windows
 
+import h5py
 import numpy as np  # noqa: E402
 from fastapi import Body, FastAPI, HTTPException, Query, Request  # noqa: E402
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 from starlette.concurrency import run_in_threadpool  # noqa: E402
-from pydantic import BaseModel, ConfigDict  # noqa: E402
+from pydantic import BaseModel, ConfigDict, Field, model_validator  # noqa: E402
 
 import lbd  # noqa: E402
 from lbd.plot import render as rnd  # noqa: E402
-from lbd.plot.style import STYLE_SUFFIX, read_style_file  # noqa: E402
+from lbd.plot.api import saved_differences, saved_style  # noqa: E402
+from lbd.plot.style import STYLE_SUFFIX, Style, from_dict as style_from_dict, read_style_file  # noqa: E402
+from lbd.plot.style import STYLE_VERSION, OlderStyleError, StyleWarning, is_older as is_older_style  # noqa: E402
+from lbd.plot.style import older_style_text  # noqa: E402
+from lbd.plot.style import _only_unknown, _strip_unknown  # noqa: E402
+from lbd.plot import samples  # noqa: E402
 from lbd.plot import whole as whole_file  # noqa: E402
 from lbd.plot.units import AUTO_UNITS, prefix_scale  # noqa: E402
 
-from . import VERSION  # noqa: E402
+from . import VERSION, VERSION_SHOWN  # noqa: E402
 from . import files, images, scan, sdk  # noqa: E402
 from .catalog import Catalog, catalog_dir, fitting, structure  # noqa: E402
 from . import labels, library_labels  # noqa: E402
+from . import search as search_syntax  # noqa: E402  (the Library's search text; `search` is an endpoint here)
 from .label_writer import LabelWriter  # noqa: E402
-from .library import LibraryIndex, writing_status  # noqa: E402
+from .library import ARRAY_SUMMARY, LibraryIndex, writing_status  # noqa: E402
 from .previews import PreviewCache, PreviewError, Previewer  # noqa: E402
-from . import live, memory, reading, summaries, versions  # noqa: E402
+from . import live, memory, reading, screen, summaries, versions, workers  # noqa: E402
 from .updates import CheckError, Updates  # noqa: E402
 from . import export as csv_export  # noqa: E402
-from .explore import KINDS as EXPLORE_KINDS, ExploreClosed, ExploreError, ExploreSession, Sessions  # noqa: E402
+from .explore import FIRST_VIEW_KEYS, KINDS as EXPLORE_KINDS, AskFirst, ExploreClosed, explore_style, ExploreError, ExploreSession, Sessions, older_view, within_axes  # noqa: E402
 from .pages import PageError, Pages, UnknownPage  # noqa: E402
-from .config import (MEMORY_DEFAULTS, Config, ConfigError, Style, StyleError, _same_path, from_dict,  # noqa: E402
+from .config import (POINT_SIZES, Config, ConfigError, Style, StyleError, _same_path, from_dict,  # noqa: E402
                      previews_mode, section_defaults)
 
 CREATOR = f"LBD viewer {VERSION} (matplotlib {matplotlib.__version__})"
@@ -107,12 +116,31 @@ class _DocsApp:
         await self._static(scope, receive, send)
 
 
+# A path or name with a NUL character (F-401): no file system has one, and Python refuses it with
+# a ValueError deep inside. Refused up front, saying so.
+NUL_TEXT = ("a NUL character (code 0) isn't allowed in a path or name: no file can have it; check where the text "
+            "came from")
+
+
+def _has_nul(x: Any) -> bool:
+    if isinstance(x, str):
+        return "\x00" in x
+    if isinstance(x, dict):
+        return any(_has_nul(k) or _has_nul(v) for k, v in x.items())
+    if isinstance(x, (list, tuple)):
+        return any(_has_nul(v) for v in x)
+    return False
+
+
 class AppState:
     def __init__(self, config: Config, token: Optional[str] = None, port: int = 0,
                  check_host: bool = True, pages: Optional[Pages] = None):
         self.config = config
         self.pages = pages or Pages()       # the browser tabs showing the viewer (pages.py)
         self.token = token or secrets.token_urlsafe(24)
+        # `--dev` (its token is "dev"): every refused request (4xx) is written to the viewer's log
+        # with its URL and answer, so a page that sends one in a loop can be traced (F-614)
+        self.log_refused = token == "dev"
         self.port = port
         self.check_host = check_host
         self.opened: Set[str] = set()
@@ -171,7 +199,7 @@ class AppState:
             self._previews = Previewer(
                 PreviewCache(catalog_dir(cfg.dir)), lib.versions, lambda: lib.generation,
                 mode=lambda: previews_mode(cfg.settings()["library"]),
-                style=lambda: cfg.resolve().model_dump(),     # the default style: never the file's
+                style=lambda: explore_style().model_dump(),   # Explore's own look: never a preset (20.3)
                 chosen=lambda path: self.chosen_preview(path) is not None,
                 processes=self.preview_processes)
             self._previews.start()
@@ -203,7 +231,12 @@ class AppState:
 
     def close(self) -> None:
         """Write the labels still waiting into their data files, stop the Library's indexing and
-        previews, and close LBD's databases (the server is stopping)."""
+        previews, close LBD's databases and delete the summaries of large data (the server is
+        stopping; nothing is kept between openings, 20.19)."""
+        with contextlib.suppress(RuntimeError):
+            c = summaries.shared()
+            if c.folder == catalog_dir(self.config.dir) / "summaries":
+                c.close()
         if self._label_writer is not None:
             self._label_writer.close()
             self._label_writer = None
@@ -222,6 +255,8 @@ class AppState:
             self._library.wake()
 
     def open_file(self, path: str) -> str:
+        if "\x00" in path:
+            raise HTTPException(400, NUL_TEXT)
         p = Path(path).expanduser().resolve()
         if not p.is_file():
             raise FileNotFoundError(path)
@@ -232,6 +267,8 @@ class AppState:
         """Resolve `path` and make sure it is inside a root folder or was opened explicitly."""
         if not path:
             raise HTTPException(400, "missing path")
+        if "\x00" in path:
+            raise HTTPException(400, NUL_TEXT)
         p = Path(path).expanduser().resolve()
         if _key(p) in self.opened:
             return p
@@ -256,14 +293,59 @@ def _is_relative_to(p: Path, root: Path) -> bool:
 
 # ---- warnings ------------------------------------------------------------------------
 
-_WARN_LOCK = threading.RLock()
+# LBD's warnings are gathered per request (plan 28, item 25): lbd gives each warning to the
+# hearing set in the request's own context (lbd.io._HEARING, a context variable), so requests
+# served at once by different threads each get only their own. Python's warnings.catch_warnings
+# can't do this: its filters and its recording are shared by every thread.
+
+WRITING_NOTE = "is still being written"     # lbd's note on a file being measured: its status line says so
+
+
+def _matches(f: Tuple[Any, ...], text: str, category: type) -> bool:
+    """Whether a filter of Python's warnings module (action, message, category, module, line)
+    applies to this warning (a filter for one module counts as applying: its module isn't known)."""
+    _, message, cat, _, _ = f
+    return (message is None or bool(message.match(text))) and issubclass(category, cat)
+
+
+@contextlib.contextmanager
+def _hearing(take: Callable[[str], bool]) -> Iterator[None]:
+    """LBD's warnings raised in this context inside the block go to `take(text)` (True: taken;
+    False: to the hearing around this one, or else to Python's warnings module).
+
+    A block inside that sets Python's warning filters for itself (`catch_warnings` to leave some
+    out, to record them, to make them errors) is respected: a warning such a filter applies to goes
+    to Python's warnings module, as that block asked."""
+    outer = lbd.io._HEARING.get()
+    before = {id(f): f for f in warnings.filters}       # by identity: a filter set again inside is new
+
+    def hear(text: str, category: type) -> bool:
+        if any(_matches(f, text, category) for f in warnings.filters if id(f) not in before):
+            return False
+        if issubclass(category, lbd.LBDWarning) and take(text):
+            return True
+        return outer is not None and outer(text, category)
+
+    token = lbd.io._HEARING.set(hear)
+    try:
+        yield
+    finally:
+        lbd.io._HEARING.reset(token)
 
 
 @contextlib.contextmanager
 def quiet_writing() -> Iterator[None]:
-    """Leave out lbd's "still being written" warning (the viewer shows a file's status instead)."""
-    with _WARN_LOCK, warnings.catch_warnings():
-        warnings.filterwarnings("ignore", message=r".*is still being written", category=lbd.LBDWarning)
+    """Leave out lbd's "still being written" warning (the viewer shows a file's status instead);
+    other warnings go on as without this block."""
+    with _hearing(lambda text: WRITING_NOTE in text):
+        yield
+
+
+@contextlib.contextmanager
+def leave_out_warnings() -> Iterator[None]:
+    """Leave out LBD's warnings raised in this request inside the block: they are said where the
+    same thing is read or drawn again (the route's collect_warnings)."""
+    with _hearing(lambda text: True):
         yield
 
 
@@ -274,23 +356,41 @@ def refuse_writing(p: Path, what: str) -> None:
                                  f"LBD doesn't {what} it. When it stopped, Recover makes it an .lbd file.")
 
 
+def refuse_rescue(p: Path, what: str) -> None:
+    """A rescue file (name.lbd.rescue, a save that failed) isn't an LBD file: it is read in the
+    Library, and Recover makes it one (plan 28, item 23)."""
+    if scan.is_rescue(p.name):
+        raise HTTPException(409, f"{p.name} is the rescue file of a save that failed, not an .lbd file, so LBD can't "
+                                 f"{what} it. Select it in the Library to see what it holds; Recover… makes it an "
+                                 ".lbd file when its data can make one.")
+
+
+def refuse_figure(p: Path) -> None:
+    """A file being measured (name.lbd.writing: measuring, measured elsewhere, silent, stopped)
+    never becomes a Figure file: no page owns it, no figure is drawn or exported from it. Explore
+    shows it. The browser already sends it there; this is the server's backstop (409)."""
+    refuse_rescue(p, "draw")
+    if scan.is_writing(p.name):
+        raise HTTPException(409, f"{p.name} is a measurement that hasn't finished: open it in Explore. It can go to the "
+                                 f"Figure page once it has finished (a stopped one after Recover).")
+
+
 @contextlib.contextmanager
 def collect_warnings() -> Iterator[List[str]]:
-    """Collect LBD warnings raised inside the block into a list (filled when the block ends).
+    """Collect the LBD warnings raised inside the block by this request into a list, each once.
 
-    The viewer shows them as notices instead of letting them vanish in the server log.
+    The viewer shows them as notices instead of letting them vanish in the server log. Only this
+    request's: another request's warnings, at the same time in another thread, are its own.
     """
     found: List[str] = []
-    with _WARN_LOCK, warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always", lbd.LBDWarning)
+
+    def take(text: str) -> bool:
+        if WRITING_NOTE not in text and text not in found:     # a file being measured: its status says so
+            found.append(text)
+        return True
+
+    with _hearing(take):
         yield found
-    for w in caught:
-        if issubclass(w.category, lbd.LBDWarning):
-            text = str(w.message)
-            if "is still being written" in text:      # a file being measured: its status line says so
-                continue
-            if text not in found:
-                found.append(text)
 
 
 # ---- request bodies ---------------------------------------------------------------
@@ -299,6 +399,13 @@ def collect_warnings() -> Iterator[List[str]]:
 class _Body(BaseModel):
     # An unknown field is a client bug (e.g. a typo); reject it instead of ignoring it.
     model_config = ConfigDict(extra="forbid")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_nul(cls, data: Any) -> Any:
+        if _has_nul(data):
+            raise ValueError(NUL_TEXT)
+        return data
 
 
 class PathBody(_Body):
@@ -311,7 +418,7 @@ class RenameBody(_Body):
 
 
 class LabelKindBody(_Body):
-    kind: str                                # "project", "users" or "tags"
+    kind: Literal["project", "users", "tags"]
 
 
 class LabelCreateBody(LabelKindBody):
@@ -355,6 +462,21 @@ class PathsBody(_Body):
     paths: List[str]
 
 
+class LibraryTextBody(_Body):
+    """A page's stored Library filters (LibraryQuery before plan 22); `sort` and `order` are
+    accepted with them and not part of the search."""
+    folder: Optional[str] = None
+    date: str = ""
+    project: str = ""
+    tags: List[str] = []
+    users: List[str] = []
+    starred: bool = False
+    conflicts: bool = False
+    q: str = ""
+    sort: Optional[str] = None
+    order: Optional[str] = None
+
+
 class WantBody(_Body):
     paths: List[str]
     now: bool = False                        # the selected file (or Show preview); else rows near it
@@ -372,8 +494,16 @@ class ChooseBody(_Body):
     preset: Optional[str] = None
 
 
+class MissingEntry(BaseModel):
+    """A label entry whose file is missing, as GET /api/library/missing lists it (its other keys kept)."""
+    model_config = ConfigDict(extra="allow")
+    folder: str
+    id: Optional[str] = None
+    name: Optional[str] = None
+
+
 class MissingBody(_Body):
-    entry: Dict[str, Any]
+    entry: MissingEntry
     path: Optional[str] = None               # None: discard the labels
 
 
@@ -384,16 +514,36 @@ class RenderBody(_Body):
     style: Optional[Dict[str, Any]] = None   # unsaved UI tweaks
     style_file: Optional[str] = None         # a .lbd.json file to use instead of a preset (preview)
     format: str = "svg"                      # export only; /api/render always returns SVG
+    # The Figure page (plan 20, 20a 7.2): `spec` and `style` are the whole plot settings and the
+    # file's whole own style as shown (the saved ones with the page's changes, removals included),
+    # not changes over the saved ones
+    whole: bool = False
+    # The Styles page's preview (plan 20.21, bug 4): `style` is a complete style that replaces the
+    # preset and the file's own, so a setting removed from the preset shows as removed
+    style_complete: bool = False
+
+
+class StylePreviewBody(_Body):
+    sample: str                              # a built-in sample figure (lbd.plot.samples)
+    style: Optional[Dict[str, Any]] = None   # the style as edited, complete or partial (over the built-in)
 
 
 class PresetBody(_Body):
     preset: Dict[str, Any]
+    # The preset's version when the page loaded it (GET /api/styles/{name} "version"): a save from
+    # an outdated copy (another tab or program saved meanwhile) is refused with 409 (plan 20.21).
+    # None: no check (a new preset, or "Overwrite" after that question).
+    if_version: Optional[str] = None
+    # True: only if no style of that name exists (+ New, Duplicate: another tab may have just made it)
+    new: bool = False
 
 
 class ImportBody(_Body):
     name: str
     content: Any                             # the style file's JSON (object) or its text
     overwrite: bool = False
+    # "lbd": a .lbd.json style file; "mpl": the text of a matplotlib .mplstyle file (its rcParams)
+    format: Literal["lbd", "mpl"] = "lbd"
 
 
 class SettingsBody(_Body):
@@ -402,15 +552,19 @@ class SettingsBody(_Body):
     open_data_in: Optional[str] = None    # "explore" or "figure" (config.OPEN_DATA_IN)
     theme: Optional[str] = None           # "system", "light" or "dark" (config.THEMES)
     library: Optional[Dict[str, Any]] = None  # {read_headers?, notice_seen?, columns?} (config.LIBRARY_DEFAULTS)
-    memory: Optional[Dict[str, Any]] = None   # {reserve_gb?, maximum_gb?, summary_cache_gb?} (config.MEMORY_DEFAULTS)
+    memory: Optional[Dict[str, Any]] = None   # {reserve_gb?, maximum_gb?} (config.MEMORY_DEFAULTS)
     measurements: Optional[Dict[str, Any]] = None   # {progress?, time?, percent?, points?, axes?, notify?}
     explore: Optional[Dict[str, Any]] = None  # {line_traces?} (config.EXPLORE_DEFAULTS)
     first_start_done: Optional[bool] = None   # the first start's questions answered (18.8)
     check_updates: Optional[bool] = None      # ask GitHub for a newer version at a real start (18.8)
+    display: Optional[Dict[str, Any]] = None  # {screens?: {key: physical px per mm, or null}, tab_names?} (config.DISPLAY_DEFAULTS)
 
 
 class SectionBody(_Body):
     section: str          # a section of the Settings dialog (config.SETTINGS_SECTIONS)
+
+
+_NOT_SENT = object()      # a body field the page didn't send
 
 
 class FilePlotBody(_Body):
@@ -419,6 +573,11 @@ class FilePlotBody(_Body):
     style: Optional[Dict[str, Any]] = None
     style_name: Optional[str] = None
     if_version: Optional[str] = None      # the file's `version` when the page loaded it
+    # Save view with the file's own saved style (`style_base`) kept ("file", the default when the
+    # preset's name is the file's) or replaced by the preset of that name here ("computer")
+    style_from: Optional[str] = None
+    # the version of the preset the page drew with (render's preset_version): checked (F-2004)
+    preset_version: Optional[str] = None
 
 
 class PagePathBody(_Body):
@@ -434,6 +593,13 @@ class TransferBody(_Body):
 
 class PageBody(_Body):
     page: str
+
+
+class PollBody(_Body):
+    """One long poll for all the pages of a browser (F-1800): page id -> the id of the last
+    command it handled."""
+    pages: Dict[str, int]
+    wait: float = Field(25.0, ge=0, le=30)
 
 
 class CancelBody(_Body):
@@ -481,6 +647,10 @@ class ExploreSpecBody(_Body):
     spec: Dict[str, Any]                  # the plot settings to show from now on (values, kind, axes, ...)
 
 
+class ExploreExtendBody(_Body):
+    version: str                          # the file's version now (/api/file): its new rows are read
+
+
 class ExplorePickBody(_Body):
     x: float                              # a pixel of the last picture (top-left origin)
     y: float
@@ -496,8 +666,8 @@ class CursorsBody(_Body):
     type: str = "cross"                   # cross, vertical or horizontal
     xlim: List[float]                     # the view the page shows, and its plot area in CSS pixels
     ylim: List[float]
-    width: int
-    height: int
+    width: float                          # (fractional at a display scaling of 125 %: F-1204)
+    height: float
     cuts: bool = True                     # maps: the rows and columns through the cursors
     lines: bool = True                    # curves: each cursor's trace as drawn (to highlight it)
     every: bool = True                    # a vertical or horizontal cursor reads every trace at its line
@@ -510,6 +680,8 @@ class FindBody(_Body):
     xlim: List[float]                     # where to search (the view, or between the cursors)
     ylim: List[float]
     trace: Optional[int] = None           # curves: only this trace
+    at: Optional[List[int]] = None        # maps: the cursor's cell [column, row], for `cuts`
+    cuts: List[str] = []                  # maps: search only along these cuts through `at` ("row", "column")
 
 
 class HistogramBody(_Body):
@@ -577,13 +749,16 @@ def viewer_log(settings_dir: Path) -> Path:
     if not any(getattr(h, "baseFilename", None) == str(path) for h in log.handlers):
         path.parent.mkdir(parents=True, exist_ok=True)
         handler = logging.handlers.RotatingFileHandler(path, maxBytes=1_000_000, backupCount=1, encoding="utf-8")
-        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+        # each line says which build it came from (a development build: its commit, 19.1)
+        handler.setFormatter(logging.Formatter(f"%(asctime)s %(levelname)s [LBD {VERSION_SHOWN}] %(message)s"))
         log.addHandler(handler)
     return path
 
 
 def canonical(path: str) -> str:
     """One spelling per file, so the page rules never see one file as two."""
+    if "\x00" in path:
+        raise HTTPException(400, NUL_TEXT)
     return str(Path(path).expanduser().resolve())
 
 
@@ -597,14 +772,16 @@ def file_version(path: Path) -> str:
 
 
 def jsonable(x: Any) -> Any:
-    """Meta values -> JSON. Large arrays are summarized, complex numbers become strings."""
+    """Meta values -> JSON. Large arrays are summarized (marked by ARRAY_SUMMARY, a key no file's
+    metadata can have: a group with an entry "array" stays a group, F-1302), complex numbers
+    become strings."""
     if isinstance(x, dict):
         return {str(k): jsonable(v) for k, v in x.items()}
     if isinstance(x, (list, tuple)):
         return [jsonable(v) for v in x]
     if isinstance(x, np.ndarray):
         if x.size > META_ARRAY_PREVIEW:
-            return {"array": True, "shape": list(x.shape), "dtype": str(x.dtype),
+            return {ARRAY_SUMMARY: True, "shape": list(x.shape), "dtype": str(x.dtype),
                     "preview": jsonable(x.ravel()[:10].tolist())}
         return jsonable(x.tolist())
     if isinstance(x, np.generic):
@@ -657,42 +834,151 @@ def variable_sweeps(real: "lbd.Dataset") -> Tuple[Dict[str, Dict[str, Any]], Dic
     return axes, values
 
 
+def older_parts(d: "lbd.Dataset") -> Tuple[Optional[str], Optional[str], Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
+    """What of a file's saved view and style an older LBD wrote (plan 28a, D3: never read):
+    (the line for its view, the line for its style, its own style, its complete style), each line
+    in words or None; the own and complete style are None when they are an older LBD's, so a page
+    neither shows nor sends them back (the figure draws without them)."""
+    where = d.path.name if d.path else "this file"
+    plot_older = lbd.io.older_view_text(d._plot_older, where) if d.plot_older else None
+    # lbd.load already leaves an older style out (d.style / d.style_base None) and keeps it aside
+    # (d._style_older / d._style_base_older), so the file's text is written back unchanged
+    own, base = d.style, d.style_base
+    texts = []
+    if d.style_older:
+        texts.append(older_style_text(d._style_older.get("lbd_style"), f"{where}: its own style changes"))
+    if d.style_base_older:
+        texts.append(older_style_text(d._style_base_older.get("lbd_style"), f"{where}: the style saved in it whole"))
+    return plot_older, ("; ".join(texts) or None), own, base
+
+
+def older_part_names(d: "lbd.Dataset") -> List[str]:
+    """The parts of a file's /plot an older LBD wrote, which are not read and which Save view
+    replaces, in words ("its saved view", "its own style changes", "the style saved in it whole")."""
+    return [name for name, older in (("its saved view", d.plot_older), ("its own style changes", d.style_older),
+                                     ("the style saved in it whole", d.style_base_older)) if older]
+
+
+def _page_style(style: Any) -> Any:
+    """A file's own style as a page sends it (the Figure page's whole state, Save view): this
+    LBD's (`lbd_style` 4) when it gives no version, as a style set by a program is (plan 28a,
+    decision 4 of F1); one giving an older version stays older (not read)."""
+    if isinstance(style, dict) and "lbd_style" not in style:
+        return {"lbd_style": STYLE_VERSION, **style}
+    return style
+
+
+def _readable_own_style(own: Any, p: Path) -> Any:
+    """A file's own style changes as a figure reads them: an older LBD's are not read (None), with
+    a warning in words (plan 28a, D3), as lp.plot does."""
+    if is_older_style(own):
+        lbd.io._warn(f"{older_style_text(own.get('lbd_style'), f'{p.name}: its own style changes')}; drawn without "
+                     "them", StyleWarning)
+        return None
+    return own
+
+
+HAND_WRITTEN_HINT = ("If it was written by hand for this LBD, add \"lbd_style\": 4 to it; a style an older LBD made "
+                     "isn't read")
+
+
+def older_style_file_text(data: Dict[str, Any], where: str) -> str:
+    """Why a style file (imported, previewed, drawn with) isn't read: it is an older LBD's, and
+    when it gives no version at all, what to do if it was written by hand for this LBD. One
+    wording for every place that refuses it."""
+    text = older_style_text(data.get("lbd_style"), where)
+    return f"{text}. {HAND_WRITTEN_HINT}" if "lbd_style" not in data else text
+
+
+def refuse_older_style_file(data: Any, where: str) -> None:
+    """OlderStyleError (400) for a style file of an older LBD, in older_style_file_text's words."""
+    if isinstance(data, dict) and is_older_style(data):
+        raise OlderStyleError(older_style_file_text(data, where))
+
+
+def style_file_style(p: Path) -> Style:
+    """The style of a `.lbd.json` file in a folder (previewed or drawn with). A file an older LBD
+    made (no `lbd_style` 4) is not read: OlderStyleError (400), in words. Settings a newer LBD wrote
+    are left out with a warning."""
+    data = read_style_file(p)
+    refuse_older_style_file(data, p.name)
+    return style_from_dict(data, unknown="warn", where=p.name)
+
+
+@functools.lru_cache(maxsize=1)
+def _catalogue() -> Dict[str, Any]:
+    """The style forms' catalogue (lbd.plot.style.catalogue): the same for the viewer's whole run
+    (this matplotlib's rcParams, the built-in style), so it is made once. With `kinds`: what each
+    plot type sets itself (Kind.set_by_lbd: view paths; Kind.style_set_by_lbd: style paths, each
+    {path or group: why}), so the forms show such a field as "set by LBD for <type>: <why>"."""
+    from lbd.plot.style import catalogue
+
+    kinds = [{"name": k.name, "title": k.title, "set_by_lbd": dict(k.set_by_lbd),
+              "style_set_by_lbd": dict(k.style_set_by_lbd)} for k in rnd.kinds.KINDS.values()]
+    return {**catalogue(), "kinds": kinds}
+
+
 def file_summary(d: "lbd.Dataset") -> Dict[str, Any]:
     sweeps, swept_values = variable_sweeps(d)      # the real axes of variable sweeps (16.42)
-    d = rnd.flat(d)                     # the page shows one axis per dimension, a data point's too
+    # a variable sweep's axis in the flat view counts points (no unit); the table and the index
+    # show its range in the stored unit, so they take the stored axis's unit too (F-1601)
+    stored_units = {name: d.axes[name].unit for name in sweeps}
+    # the program that recovered a stopped measurement (spec §1.1, optional; the measuring one
+    # stays in `writer`): shown beside Written by
+    recovered_by = getattr(d, "recovered_by", None)
+    d = rnd.flat(d)                     # a group's level as one axis; a data point's dimensions apart
+    point = lambda name: d.axes[name].point_of is not None    # noqa: E731 (a dimension of a data point)
     # HDF5 lists group members alphabetically; show axes in the order the values use them.
     order: List[str] = []
     for v in d.values.values():
-        order += [a for a in v.axes if a not in order]
-    order += [a for a in d.axes if a not in order]
-    axes = []
-    for a in (d.axes[n] for n in order):
+        order += [a for a in v.axes if a not in order and not point(a)]
+    order += [a for a in d.axes if a not in order and not point(a)]
+
+    def axis(a) -> Dict[str, Any]:
         data = np.asarray(a.data)
         finite = data[np.isfinite(data)] if data.dtype.kind == "f" else data
-        axes.append({
-            "name": a.name, "unit": a.unit, "label": a.label, "length": int(data.size), "dtype": str(data.dtype),
-            "elements": a.elements, "role": a.role, "group": a.group,
+        return {
+            "name": a.name, "unit": stored_units.get(a.name, a.unit), "label": a.label, "length": int(data.size),
+            "dtype": str(data.dtype),
+            "elements": a.elements, "group": a.group,
             "min": jsonable(finite.min()) if finite.size else None,
             "max": jsonable(finite.max()) if finite.size else None,
+            # the first and last stored points: the tables' From / To, in the sweep's direction (F-1605)
+            "first": jsonable(finite[0]) if finite.size else None,
+            "last": jsonable(finite[-1]) if finite.size else None,
             **({"variable": sweeps[a.name]} if a.name in sweeps else {}),
-        })
-    values = [{"name": v.name, "unit": v.unit, "label": v.label, "axes": v.axes, "shape": list(v.shape),
-               "point_axes": [a for a in v.axes if d.axes[a].role == "point"],
-               "dtype": v.dtype, "complex": v.dtype.startswith("complex"),
+        }
+
+    # the sweep axes; a data point (plan 19, 19.16) is described with its value: its shape, the
+    # names of its positions and dimensions, and its dimensions as plots draw them (`dims`)
+    axes = [axis(d.axes[n]) for n in order]
+    values = [{"name": v.name, "unit": v.unit, "label": v.label, "axes": [a for a in v.axes if not point(a)],
+               "shape": list(v.shape),
+               "point": {"shape": list(v.point_shape), "elements": list(v.elements), "labels": list(v.point_labels),
+                         "dims": [axis(d.axes[a]) for a in v.axes if point(a)]} if v.point_shape else None,
+               "dtype": v.dtype, "complex": v.dtype.startswith("complex"), "categories": v.categories,
                **({"variable": swept_values[v.name]} if v.name in swept_values else {})} for v in d.values.values()]
     numbers = _single_numbers(d)
     for v in values:
         if v["name"] in numbers:
             v["text"] = numbers[v["name"]]             # e.g. "21 µs": shown in the values list
     stat = d.path.stat() if d.path else None
+    plot_older, style_older, own_style, style_base = older_parts(d)
     return {
         "path": str(d.path), "name": d.path.name if d.path else "",
         "title": d.title, "description": d.description, "created": d.created, "writer": d.writer,
+        "recovered_by": recovered_by,
         "id": d.id, "parent_id": d.parent_id,
         "lbd_version": d.lbd_version, "size": stat.st_size if stat else None,
+        # who reads it: this viewer's version and the newest format it reads (F-1224's one sentence)
+        "read_by": {"version": VERSION_SHOWN, "format": lbd.FORMAT_VERSION},
         "axes": axes, "values": values, "meta": jsonable(d.meta),
         "groups": {g.name: list(g.order) for g in d.groups.values()},
-        "plot": d.plot, "style": d.style, "style_name": d.style_name, "matplotlib": d.matplotlib,
+        "plot": d.plot, "style": own_style, "style_name": d.style_name, "style_base": style_base, "matplotlib": d.matplotlib,
+        # an older LBD's saved view or style, not read (plan 28a, D3): File contents' line for each
+        "plot_older": plot_older, "style_older": style_older,
+        # what of them Save view replaces, in words, so the page asks first and says so (recheck R-8)
+        "older_parts": older_part_names(d),
         # the labels the file holds (/labels, plan 17), or None; the Library may show newer ones
         "labels": {**d.labels.as_dict(), "written": d.labels.written} if d.labels.written else None,
         "version": file_version(d.path) if d.path else None,
@@ -700,9 +986,230 @@ def file_summary(d: "lbd.Dataset") -> Dict[str, Any]:
     }
 
 
-def _load_for_view(path: str, names: List[str]) -> "lbd.Dataset":
-    """The values a figure needs: whole if they fit in memory, else read by part (memory.py)."""
-    return memory.load_values(path, names, file_version(Path(path)))
+# Values read when a file is shown, together at most this many bytes, so LBD's reader checks them
+# (reader_checks); larger ones are checked when they are drawn.
+READ_CHECKS_LIMIT = 16 * 2**20
+
+
+def reader_checks(p: Path, d: "lbd.Dataset") -> None:
+    """Read what LBD's reader checks only when a value's data is read, so its warnings are said
+    when the file is shown (its summary, Explore's note), not only once that value is drawn (plan
+    28, item 22): a value's numbers against its categories, the shape of a value's measured mask.
+    The warnings go to the request's collect_warnings, in the reader's words. Values together
+    larger than READ_CHECKS_LIMIT are checked when they are read to be drawn; a file being
+    measured is read as it grows, in Explore."""
+    if scan.is_writing(p.name):
+        return
+    names = [n for n, v in d.values.items() if v.categories]
+    with lbd.io._reading(p, False) as f:              # the values that have a measured mask
+        masks = f.get("measured")
+        names += [n for n in (masks if isinstance(masks, h5py.Group) else []) if n in d.values and n not in names]
+    if names and memory.values_bytes(d, names) <= READ_CHECKS_LIMIT:
+        lbd.load(p, values=names)
+
+
+def nothing_measured(p: Path, d: "lbd.Dataset") -> None:
+    """A file being written into which nothing was measured yet (a growing axis without a point):
+    said in the reader's words, "nothing was measured yet" (as lbd.recover says it), with what its
+    measurement's state means (plan 28, item 24). While it is measured on this computer, a
+    warning: it shows once its first point is written. Else refused (LBDError): there is nothing
+    to show, and once it stopped nothing to recover."""
+    if not scan.is_writing(p.name):
+        return
+    empty = [a.name for a in d.axes.values() if a.group is None and np.asarray(a.data).size == 0]
+    if not empty:
+        return
+    said = f"{p.name}: nothing was measured yet ({', '.join(repr(a) for a in empty)} has no points)"
+    try:
+        state = live.shared().status(str(p))["state"]
+    except OSError:                                # gone meanwhile: finished or removed
+        state = "gone"
+    if state == "measuring":
+        lbd.io._warn(f"{said}; it shows once its measurement writes its first point")
+    elif state == "stopped":
+        raise lbd.LBDError(f"{said}, and its measurement stopped before its first point, so there is nothing to show "
+                           "or recover. The file can be deleted")
+    else:
+        # no measurement on this computer writes it, and a heartbeat comes only with the first
+        # point: it stopped, or it is measured on another computer that hasn't written one yet
+        raise lbd.LBDError(f"{said}, and no measurement on this computer is writing it: it stopped before its first "
+                           "point, or it is measured on another computer and its first point hasn't come yet. If it "
+                           "stopped, there is nothing to recover and the file can be deleted")
+
+
+def _given(x: Any) -> Any:
+    """A rescue file's setting, or None when it was not given (lbd writes a missing text as "None")."""
+    return None if x in (None, "", "None") else x
+
+
+def _rescued(r: Dict[str, Any]) -> Tuple[Optional["lbd.Dataset"], List[str]]:
+    """The dataset a rescue file's content (lbd.recover) makes, and what keeps it from being a
+    valid file (empty: it can be saved), in lbd's words."""
+    problems: List[str] = []
+    try:
+        created = _given(r["created"])
+        d = lbd.Dataset(title=r["title"], description=r["description"], created=created)
+    except (lbd.LBDError, TypeError, ValueError) as e:
+        return None, [str(e)]
+    for key in ("meta", "plot", "style", "style_name", "labels"):
+        if _given(r.get(key)) is not None:
+            try:
+                setattr(d, key, r[key])
+            except (lbd.LBDError, TypeError, ValueError) as e:
+                problems.append(str(e))
+    for kind, items in (("axis", r["axes"]), ("value", r["values"])):
+        for name, item in items.items():
+            try:
+                if kind == "axis":
+                    d.add_axis(name, item["data"], unit=item["unit"], label=item["label"])
+                else:
+                    d.add_value(name, item["data"], axes=item["axes"] or None, unit=item["unit"], label=item["label"])
+            except (lbd.LBDError, TypeError, ValueError) as e:
+                problems.append(str(e))
+    with leave_out_warnings():                       # only whether it saves: its notes come when it is read
+        problems += [p.what for p in d.check() if p.where == "data"]
+    return (None if problems else d), problems
+
+
+def rescue_target(p: Path) -> Tuple[Path, bool]:
+    """Where Recover puts a rescue file's data: name.lbd; when that exists, both are kept and it
+    is "name (rescued).lbd" (or "name (rescued 2).lbd" …). Also whether that is beside name.lbd."""
+    plain = p.with_name(scan.rescued_name(p.name))
+    if not plain.exists():
+        return plain, False
+    target, k = plain.with_name(f"{plain.stem} (rescued).lbd"), 2
+    while target.exists():
+        target, k = plain.with_name(f"{plain.stem} (rescued {k}).lbd"), k + 1
+    return target, True
+
+
+def rescue_summary(p: Path) -> Dict[str, Any]:
+    """A rescue file's summary (plan 28, item 23): what it holds, as lbd.recover reads it back,
+    in the shape of a file's summary, and `rescue`: the error of the save that failed, the name
+    Recover makes, and what keeps its data from making a valid file (`problems`)."""
+    r = lbd.recover(p)
+    _, problems = _rescued(r)
+    target, beside = rescue_target(p)
+
+    def axis(name: str, a: Dict[str, Any]) -> Dict[str, Any]:
+        data = np.asarray(a["data"])
+        numbers = data.dtype.kind in "iuf" and data.ndim == 1
+        finite = data[np.isfinite(data)] if numbers and data.dtype.kind == "f" else (data if numbers else data[:0])
+        ends = {k: (jsonable(f) if finite.size else None) for k, f in
+                (("min", finite.min() if finite.size else 0), ("max", finite.max() if finite.size else 0),
+                 ("first", finite[0] if finite.size else 0), ("last", finite[-1] if finite.size else 0))}
+        return {"name": name, "unit": a["unit"], "label": a["label"], "length": int(data.size), "dtype": str(data.dtype),
+                "elements": None, "group": None, **ends}
+
+    values = []
+    for name, v in r["values"].items():
+        data = np.asarray(v["data"])
+        values.append({"name": name, "unit": v["unit"], "label": v["label"], "axes": list(v["axes"] or []),
+                       "shape": list(data.shape), "point": None, "dtype": str(data.dtype),
+                       "complex": data.dtype.kind == "c", "categories": None})
+    stat = p.stat()
+    note = (f"A save that failed: this is the data that couldn't be saved as {scan.rescued_name(p.name)}"
+            + (f" ({r['error']})" if r["error"] else "") + ". "
+            + (f"Recover… makes it {target.name}" + (f", beside {scan.rescued_name(p.name)}" if beside else "") + "."
+               if not problems else
+               f"As it is, its data can't make an .lbd file: {'; '.join(problems)}.")
+            + f" In Python, lbd.recover({str(p)!r}) reads it back, to fix and save.")
+    return {
+        "path": str(p), "name": p.name, "title": r["title"], "description": r["description"],
+        "created": _given(r["created"]), "writer": None, "recovered_by": None, "id": None, "parent_id": None,
+        "lbd_version": None, "size": stat.st_size, "read_by": {"version": VERSION_SHOWN, "format": lbd.FORMAT_VERSION},
+        "axes": [axis(n, a) for n, a in r["axes"].items()], "values": values, "meta": jsonable(r["meta"] or {}),
+        "groups": {}, "plot": None, "style": None, "style_name": None, "style_base": None, "matplotlib": None,
+        "plot_older": None, "style_older": None, "older_parts": [],
+        "labels": None, "version": file_version(p), "writing": None, "warnings": [],
+        "rescue": {"error": r["error"], "becomes": target.name, "beside": beside, "problems": problems, "note": note},
+    }
+
+
+def read_summary(p: Path) -> Dict[str, Any]:
+    """A file's summary as the pages show it (/api/file, the Library's index, which keeps it),
+    with `warnings`: what LBD's reader said reading the file, in its words, also what it says only
+    when a value is read (reader_checks). Raises the reading error, and for a file being written
+    that stopped before anything was measured, the reader's words (nothing_measured);
+    `nothing_measured` marks one that is measured but has no point yet (its state may change
+    without the file changing). A rescue file: rescue_summary."""
+    if scan.is_rescue(p.name):
+        return rescue_summary(p)
+    with collect_warnings() as said:
+        d = lbd.info(p)
+        nothing_measured(p, d)
+        summary = file_summary(d)
+        reader_checks(p, d)
+    empty = scan.is_writing(p.name) and any(a.group is None and np.asarray(a.data).size == 0 for a in d.axes.values())
+    return {**summary, "warnings": said, **({"nothing_measured": True} if empty else {})}
+
+
+RENDER_LIMIT = 60.0     # seconds a Figure-page picture or export may take to draw (plan 23, decision 7)
+
+
+class _Values(Exception):
+    """Raised by `_figure_values`' probe once the plot is resolved: the values it would read."""
+
+    def __init__(self, names: List[str]):
+        super().__init__(names)
+        self.names = names
+
+
+def _figure_values(p: Path, spec: Any, style: Style, saved: bool) -> List[str]:
+    """The values a figure reads, found as `render_file` finds them (the header only: nothing is
+    read or drawn). A plot that can't be made is refused here, before a worker is asked."""
+    def probe(_path: str, names: List[str]) -> Any:
+        raise _Values(list(names))
+
+    try:
+        rnd.render_file(str(p), spec, style, fmt="svg", display=True, creator=CREATOR, warn_unused=False,
+                        load=probe, saved=saved)
+    except _Values as v:
+        return v.names
+    return []                                          # (render_file always reads its values first)
+
+
+def draw_figure(p: Path, spec: Any, style: Style, fmt: str, display: bool, saved: bool
+                ) -> Tuple[bytes, Dict[str, Any], List[str]]:
+    """A Figure-page picture or export (F-208, F-212): (bytes, resolved spec, LBD's warnings).
+
+    - Drawn in a worker process (workers.py) with a time limit, RENDER_LIMIT: one figure that
+      takes very long never holds up the others, nor the viewer; it is stopped with a message.
+    - The memory rule as in Explore: values that fit are loaded whole; else they are read by part,
+      each part asking the rule first (more than the maximum set: refused, naming the setting;
+      more than the free memory: the page asks Try anyway). Kept parts of other files are
+      dropped first (F-213).
+    The worker's warnings are returned (the third item), not given to the request's
+    collect_warnings: the caller merges them with its own."""
+    with collect_warnings() as early:                  # the header's notes (said again by the worker)
+        names = _figure_values(p, spec, style, saved)
+        nbytes = memory.values_bytes(lbd.info(p), names)
+    m = memory.shared().memory
+    whole = m.fits(nbytes)
+    if not whole and m.cache is not None:
+        m.cache.make_room(nbytes)
+    budget = {"maximum": m.under_maximum(), "free": m.free(), "always_whole": m.always_whole,
+              "permitted": memory.is_permitted()}
+    try:
+        r = workers.shared().run(workers.draw_figure, str(p), spec, style, fmt, display, CREATOR, saved, whole,
+                                 budget, limit=RENDER_LIMIT, what=f"the figure of {p.name}")
+    except workers.MemoryRefused as e:
+        if e.ask:
+            raise AskFirst(str(e), e.need, e.free) from None
+        raise ExploreError(str(e)) from None
+    data, resolved = r.value
+    said: List[str] = list(early)
+    for category, text in r.warnings:
+        if issubclass(category, lbd.LBDWarning) and "is still being written" not in text and text not in said:
+            said.append(text)
+    return data, resolved, said
+
+
+def _merged(*lists: List[str]) -> List[str]:
+    out: List[str] = []
+    for each in lists:
+        out += [w for w in each if w not in out]
+    return out
 
 
 def _single_numbers(d: "lbd.Dataset") -> Dict[str, str]:
@@ -762,6 +1269,45 @@ def _mac_dialog(script: str, what: str, fallback: str) -> Optional[str]:
     raise HTTPException(501, f"no {what} dialog available ({r.stderr.strip()}); {fallback}")
 
 
+def _to_front(root: Any) -> None:
+    """Make the (hidden) owner of a tkinter dialog the foreground window, so the dialog opens in
+    front of the browser (F-314: on Windows, "topmost" alone left it behind the browser window).
+    The owner is shown as one transparent pixel in the middle of the screen (a dialog opens over
+    its owner, so never off-screen); Windows only lets the program the
+    user works in bring a window forward, so this thread joins that program's input for a moment
+    (AttachThreadInput), the documented way. Best effort: the dialog opens anyway."""
+    try:
+        root.attributes("-alpha", 0.0)
+    except Exception:                                  # noqa: BLE001 - not every system has it
+        pass
+    root.overrideredirect(True)
+    root.geometry(f"1x1+{root.winfo_screenwidth() // 2}+{root.winfo_screenheight() // 3}")
+    root.deiconify()
+    root.attributes("-topmost", True)
+    root.lift()
+    root.update()
+    root.focus_force()
+    if sys.platform == "win32":
+        try:
+            import ctypes
+
+            user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
+            hwnd = user32.GetParent(root.winfo_id()) or root.winfo_id()
+            front = user32.GetForegroundWindow()
+            theirs = user32.GetWindowThreadProcessId(front, None)
+            mine = kernel32.GetCurrentThreadId()
+            joined = theirs and theirs != mine and user32.AttachThreadInput(mine, theirs, True)
+            try:
+                user32.BringWindowToTop(hwnd)
+                user32.SetForegroundWindow(hwnd)
+            finally:
+                if joined:
+                    user32.AttachThreadInput(mine, theirs, False)
+        except Exception:                              # noqa: BLE001 - the dialog still opens, maybe behind
+            logging.getLogger("lbd_viewer").warning("couldn't bring the dialog to the front", exc_info=True)
+    root.update()
+
+
 def _tk_dialog(ask, what: str, fallback: str) -> Optional[str]:
     """Run one tkinter file dialog, on top of other windows. `ask(filedialog, root)` shows it.
 
@@ -778,7 +1324,7 @@ def _tk_dialog(ask, what: str, fallback: str) -> Optional[str]:
     try:
         root = tkinter.Tk()
         root.withdraw()
-        root.attributes("-topmost", True)
+        _to_front(root)
         path = ask(filedialog, root)
         root.destroy()
         return path or None
@@ -827,16 +1373,20 @@ def deliver_files(state: AppState, files: List[str], dirs: List[str]) -> Dict[st
     within a few seconds. Returns {"delivered", "shown", "busy", "unplaced"}: files in
     "unplaced" need a new browser tab (no page took them); "busy" files are being moved between
     pages right now. FileNotFoundError for a missing file, ConfigError for a bad folder.
+
+    A file being measured is never a Figure file (refuse_figure): it is sent in the "open"
+    command's "explore" list, and the page that takes it doesn't own it.
     """
     opened = [state.open_file(f) for f in files]
     for d in dirs:
         state.config.add_root(d)
     if dirs:
         state.pages.broadcast("roots_changed")
-    offer = state.pages.offer(opened)
+    live = [p for p in opened if scan.is_writing(Path(p).name)]
+    offer = state.pages.offer([p for p in opened if p not in live], explore=live)
     unplaced = list(offer.unplaced)
     if offer.delivery is not None and not state.pages.wait_for_ack(offer.delivery):
-        unplaced += [p for p in offer.delivery.current.values() if p is not None]
+        unplaced += [p for p in offer.delivery.current.values() if p is not None] + offer.delivery.explore
     if not opened:                                  # only folders: bring a page forward
         page = state.pages.attention()
         return {"delivered": page is not None, "shown": [], "busy": [], "unplaced": []}
@@ -892,6 +1442,62 @@ def add_update_routes(app: FastAPI, state: AppState) -> None:
             raise HTTPException(400, str(e)) from None
 
 
+_LONG_POLL = re.compile(r"^/api/pages/(poll|[^/]+/next)$")
+
+
+class _LongPollDisconnect:
+    """The long polls learn at once that their connection dropped (F-2008: a killed or crashed
+    browser stayed a live page for 40–65 s). The `guard` middleware is a BaseHTTPMiddleware, and
+    under one `request.is_disconnected()` never sees the client go. This plain ASGI layer sits
+    outside it: for a long poll it reads the request, then watches the connection and sets
+    `scope["lbd.dropped"]` (an asyncio.Event) when it drops; `_dropped` reads that."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or not _LONG_POLL.match(scope.get("path", "")):
+            return await self.app(scope, receive, send)
+        dropped = asyncio.Event()
+        scope["lbd.dropped"] = dropped
+        body, more = [], True
+        while more:                                   # the request (a poll's body is small)
+            message = await receive()
+            if message["type"] != "http.request":
+                dropped.set()
+                break
+            body.append(message.get("body", b""))
+            more = message.get("more_body", False)
+
+        async def watch():
+            while (await receive())["type"] != "http.disconnect":
+                pass
+            dropped.set()
+
+        watcher = None if dropped.is_set() else asyncio.ensure_future(watch())
+        given = False
+
+        async def receive_after():
+            nonlocal given
+            if not given:
+                given = True
+                return {"type": "http.request", "body": b"".join(body), "more_body": False}
+            await dropped.wait()
+            return {"type": "http.disconnect"}
+
+        try:
+            await self.app(scope, receive_after, send)
+        finally:
+            if watcher is not None:
+                watcher.cancel()
+
+
+async def _dropped(request: Request) -> bool:
+    """Whether a long poll's connection dropped (see _LongPollDisconnect)."""
+    event = request.scope.get("lbd.dropped")
+    return event.is_set() if event is not None else await request.is_disconnected()
+
+
 class _UiFiles(StaticFiles):
     """The built web UI. Its page (index.html) is checked again on every load, so a browser never
     keeps showing an older viewer after an update; the scripts it names have a content hash in
@@ -928,17 +1534,17 @@ def create_app(state: AppState) -> FastAPI:
     app = FastAPI(title="LBD viewer", version=VERSION, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.lbd = state
     cfg = state.config
+    # notes on a file's older parts say what to do in the viewer's words (Save view), not Python's (R-9)
+    lbd.io.OLDER_PART_WORDS = "viewer"
     with contextlib.suppress(ConfigError):
         apply_memory(cfg.settings()["memory"])
 
-    def summary_limit() -> float:
-        try:
-            return float(cfg.settings()["memory"]["summary_cache_gb"])
-        except ConfigError:
-            return MEMORY_DEFAULTS["summary_cache_gb"]
-
-    # summaries of maps bigger than memory (summaries.py): on disk, next to the database
-    summaries.configure(catalog_dir(cfg.dir) / "summaries", summary_limit)
+    # summaries of maps and curves bigger than memory (summaries.py): temporary files next to the
+    # database while they are shown; leftovers deleted now (20.19)
+    summaries.configure(catalog_dir(cfg.dir) / "summaries")
+    # files being written that Recover made .lbd files (old path -> new): /api/changes says so as
+    # for a finished measurement, so an open tab keeps its view as it is (F-1207)
+    recovered: Dict[str, str] = {}
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
@@ -947,17 +1553,48 @@ def create_app(state: AppState) -> FastAPI:
             if host not in ("127.0.0.1", "localhost"):
                 return JSONResponse({"detail": "bad host"}, status_code=403)
         if request.url.path.startswith("/api/"):
-            if not secrets.compare_digest(request.headers.get("x-lbd-token", ""), state.token):
+            # compared as bytes: a header with other than ASCII is just a wrong token (F-400)
+            given = request.headers.get("x-lbd-token", "").encode("utf-8", "surrogateescape")
+            if not secrets.compare_digest(given, state.token.encode("utf-8")):
                 return JSONResponse({"detail": "missing or wrong session token; reopen the viewer"}, status_code=403)
-        return await call_next(request)
+            if "\x00" in request.url.path or b"%00" in request.scope.get("query_string", b""):
+                return JSONResponse({"detail": NUL_TEXT}, status_code=400)
+        if request.headers.get("x-lbd-try-anyway") == "1":
+            # "Try anyway" (20.7, 20.9): this request may read more than the free memory
+            with memory.permitted():
+                response = await call_next(request)
+        else:
+            response = await call_next(request)
+        if state.log_refused and 400 <= response.status_code < 500:
+            response = await _log_refused(request, response)
+        return response
+
+    app.add_middleware(_LongPollDisconnect)          # outside the guard: it sees the real connection
+
+    async def _log_refused(request: Request, response):
+        """`--dev`: a refused request in the viewer's log, with its URL and the answer's text (the
+        body is read and given back unchanged)."""
+        body = b"".join([chunk async for chunk in response.body_iterator])
+        viewer_log(state.config.dir)
+        logging.getLogger("lbd_viewer").warning("refused %s %s: %d %s", request.method, request.url.path
+                                                + (f"?{request.url.query}" if request.url.query else ""),
+                                                response.status_code, body[:500].decode("utf-8", "replace"))
+        return Response(content=body, status_code=response.status_code, headers=dict(response.headers),
+                        media_type=response.media_type)
 
     @app.exception_handler(lbd.LBDError)
     async def _lbd_error(request: Request, exc: lbd.LBDError):
         return JSONResponse({"detail": str(exc)}, status_code=400)
 
+    def _with_problems(exc: Exception) -> Dict[str, Any]:
+        """The answer of a refused setting: its text, and each problem with the setting's path (an
+        editor marks its place, plan 20a §11.12)."""
+        problems = getattr(exc, "problems", None)
+        return {"detail": str(exc), **({"problems": problems} if problems else {})}
+
     @app.exception_handler(rnd.RenderError)
     async def _render_error(request: Request, exc: rnd.RenderError):
-        return JSONResponse({"detail": str(exc)}, status_code=400)
+        return JSONResponse(_with_problems(exc), status_code=400)
 
     @app.exception_handler(ConfigError)
     async def _config_error(request: Request, exc: ConfigError):
@@ -965,7 +1602,7 @@ def create_app(state: AppState) -> FastAPI:
 
     @app.exception_handler(StyleError)
     async def _style_error(request: Request, exc: StyleError):
-        return JSONResponse({"detail": str(exc)}, status_code=400)
+        return JSONResponse(_with_problems(exc), status_code=400)
 
     @app.exception_handler(Exception)
     async def _unexpected(request: Request, exc: Exception):
@@ -978,10 +1615,52 @@ def create_app(state: AppState) -> FastAPI:
         return JSONResponse({"detail": f"An unexpected error while {doing}: {type(exc).__name__}: {exc}. "
                                        f"This is a bug; the details are in {log_file}."}, status_code=500)
 
+    @app.exception_handler(MemoryError)
+    async def _out_of_memory(request: Request, exc: MemoryError):
+        # data larger than the memory free (plan 19, 19.7): said, not a crash or "a bug"
+        free = memory.shared().memory.available() / memory.GB
+        return JSONResponse({"detail": f"This needs more memory than this computer has free ({free:.1f} GB): {exc}. "
+                                       "Close other programs and try again, choose a smaller part (a slider, "
+                                       "a zoom), or read the file in a script with lbd.open (it reads by part)."},
+                            status_code=400)
+
+    @app.exception_handler(AskFirst)
+    async def _ask_first(request: Request, exc: AskFirst):
+        # more than the free memory (20.7, 20.9): the page asks Try anyway / Cancel, and sends the
+        # request again with the X-LBD-Try-Anyway header
+        return JSONResponse({"detail": str(exc), "ask": {"need": exc.need, "free": exc.free}}, status_code=409)
+
     @app.exception_handler(ExploreError)
     async def _explore_error(request: Request, exc: ExploreError):
-        # a session closed while this request used it: like an unknown session, the page reopens it
-        return JSONResponse({"detail": str(exc)}, status_code=404 if isinstance(exc, ExploreClosed) else 400)
+        # a session closed while this request used it: like an unknown session, the page reopens it;
+        # `again`: the page offers Try again (preparing large data was cancelled, 20.19)
+        body = {"detail": str(exc), **({"again": True} if getattr(exc, "again", False) else {})}
+        return JSONResponse(body, status_code=404 if isinstance(exc, ExploreClosed) else 400)
+
+    @app.exception_handler(workers.TaskTimeout)
+    async def _too_long(request: Request, exc: workers.TaskTimeout):
+        # a figure stopped after RENDER_LIMIT (F-208): the viewer stays usable, the page says why
+        return JSONResponse({"detail": f"This took too long to draw (more than {exc.limit:g} s): {exc.what}. A setting "
+                                       "may ask for a great deal of drawing (very many ticks, bins or points): change "
+                                       "it back, or choose a smaller part, and try again."}, status_code=400)
+
+    @app.exception_handler(workers.PoolBusy)
+    async def _busy(request: Request, exc: workers.PoolBusy):
+        return JSONResponse({"detail": f"The viewer was busy drawing other figures for more than {exc.limit:g} s, so "
+                                       f"{exc.what} wasn't drawn; try again in a moment."}, status_code=503)
+
+    @app.exception_handler(workers.WorkerError)
+    async def _worker_stopped(request: Request, exc: workers.WorkerError):
+        # the drawing process ended by itself (out of memory, a crash in a library), or the viewer stops
+        log_file = viewer_log(state.config.dir)
+        logging.getLogger("lbd_viewer").error("worker error on %s %s", request.method, request.url.path, exc_info=exc)
+        if isinstance(exc, workers.WorkerCrashed):
+            text = (f"Drawing {exc.what} stopped unexpectedly: its process ended (exit code {exc.exitcode}). With "
+                    "large data it may have run out of memory: choose a smaller part or close other programs, and "
+                    f"try again. If it happens again, it is a bug; the details are in {log_file}.")
+        else:
+            text = f"Couldn't draw: {exc}. Try again; the details are in {log_file}."
+        return JSONResponse({"detail": text}, status_code=500)
 
     @app.exception_handler(images.ImageError)
     async def _image_error(request: Request, exc: images.ImageError):
@@ -993,16 +1672,20 @@ def create_app(state: AppState) -> FastAPI:
 
     @app.exception_handler(OSError)
     async def _os_error(request: Request, exc: OSError):
+        if isinstance(exc, lbd.LBDError):      # lbd.LBDFileError: its words say what happened (plan 24)
+            return JSONResponse({"detail": str(exc)}, status_code=400)
         return JSONResponse({"detail": f"can't read: {exc}"}, status_code=400)
 
     # -- app state
 
+    # ping and heartbeat run on the event loop, not in a worker thread: busy threads (many slow
+    # requests at once) never hold up a page saying it is there (F-208)
     @app.get("/api/ping")
-    def ping():
+    async def ping():
         return {"app": "lbd-viewer", "version": VERSION, "pid": os.getpid()}
 
     @app.post("/api/heartbeat")
-    def heartbeat():
+    async def heartbeat():
         state.last_heartbeat = time.monotonic()
         return {"ok": True}
 
@@ -1013,8 +1696,8 @@ def create_app(state: AppState) -> FastAPI:
 
     @app.get("/api/summaries")
     def summaries_now():
-        """The summaries being made now (file, what, fraction done, seconds); how many are kept
-        and their size."""
+        """The summaries being made now (file, what, fraction done, seconds, the bytes the data
+        needs and the bytes free); how many are open now and their size."""
         c = summaries.shared()
         return {"making": c.progress(), "count": len(c.entries()), "bytes": c.size()}
 
@@ -1026,12 +1709,6 @@ def create_app(state: AppState) -> FastAPI:
             raise HTTPException(404, f"no summary of {Path(p).name} is being made")
         return {"ok": True}
 
-    @app.post("/api/summaries/empty")
-    def summaries_empty():
-        """Remove every summary not in use; they are made again when needed."""
-        c = summaries.shared()
-        return {**c.empty(), "count": len(c.entries()), "bytes": c.size()}
-
     @app.get("/api/state")
     def get_state():
         with collect_warnings() as warns:
@@ -1042,14 +1719,16 @@ def create_app(state: AppState) -> FastAPI:
                 problems.append(state.catalog.problem)
                 state.catalog.problem = None
         return {
-            "version": VERSION, "lbd_version": lbd.FORMAT_VERSION,
+            "version": VERSION, "version_shown": VERSION_SHOWN, "lbd_version": lbd.FORMAT_VERSION,
             "roots": s["roots"], "default_style": s["default_style"], "styles": names,
             "open_files_in": s["open_files_in"], "open_data_in": s["open_data_in"], "theme": s["theme"],
             "first_start_done": s["first_start_done"], "check_updates": s["check_updates"],
-            "library": s["library"], "memory": {**s["memory"], **memory_now()}, "measurements": s["measurements"], "explore": s["explore"], "login": getpass.getuser(), "platform": sys.platform, "config_dir": str(cfg.dir), "warnings": problems + warns,
+            "library": s["library"], "memory": {**s["memory"], **memory_now()}, "measurements": s["measurements"], "explore": s["explore"], "display": s["display"], "login": getpass.getuser(), "platform": sys.platform, "config_dir": str(cfg.dir), "warnings": problems + warns,
             "defaults": section_defaults(),
             # the page writes its numbers with the plots' prefix rule (one list, in lbd.plot.units)
             "auto_units": sorted(AUTO_UNITS),
+            # what Explore takes from a file's saved figure view, the first time only (20.2)
+            "explore_first_view": list(FIRST_VIEW_KEYS),
         }
 
     @app.post("/api/open")
@@ -1117,6 +1796,8 @@ def create_app(state: AppState) -> FastAPI:
                         out[kind][path] = file_version(p) if p.is_file() else None
                         if out[kind][path] is None and scan.is_writing(p.name):
                             new = state.live.finished(str(p))       # measured to the end: renamed
+                            if new is None and str(p) in recovered:    # recovered here (F-1207)
+                                out["finished"][path] = recovered[str(p)]
                             if new is not None:
                                 out["finished"][path] = str(new)
                                 if state.live.mark_followed(str(p)):
@@ -1140,14 +1821,17 @@ def create_app(state: AppState) -> FastAPI:
     def library_list(folder: Optional[str] = Query(None), q: str = Query(""), date: str = Query(""),
                      sort: str = Query("date"), order: str = Query("desc"), offset: int = Query(0),
                      limit: int = Query(200), project: str = Query(""), tags: List[str] = Query([]),
-                     users: List[str] = Query([]), starred: bool = Query(False), conflicts: bool = Query(False)):
-        """One page of the data files under `folder` (absent: every open folder) whose text has
-        all the words of `q`, made on `date` ("2026", "2026-03", "2026-03-14"), with the labels
-        chosen (`project` and its sub-projects; any of `tags`; any of `users`; `starred`; only
-        `conflicts`), sorted."""
+                     users: List[str] = Query([]), starred: bool = Query(False), conflicts: bool = Query(False),
+                     paths: Optional[List[str]] = Query(None)):
+        """One page of the data files under `folder` (absent: every open folder) matching the
+        search text `q` (search.py) and the separate filters older pages send, joined by AND:
+        made on `date` ("2026", "2026-03", "2026-03-14"), the labels chosen (`project` and its
+        sub-projects; any of `tags`; any of `users`; `starred`; only `conflicts`); `paths`
+        (repeatable): only among these files (the Recent list); sorted. With `problems`: the
+        mistakes in `q`, labels that no file has, and a pattern that took too long."""
         try:
             out = state.library.list(_library_folder(folder), q, date, sort, order, offset, limit,
-                                     project, tags, users, starred, conflicts)
+                                     project, tags, users, starred, conflicts, paths)
         except ValueError as e:
             raise HTTPException(400, str(e))
         for r in out["rows"]:
@@ -1155,10 +1839,38 @@ def create_app(state: AppState) -> FastAPI:
         return out
 
     @app.get("/api/library/facets")
-    def library_facets(folder: Optional[str] = Query(None), q: str = Query(""), date: str = Query("")):
+    def library_facets(folder: Optional[str] = Query(None), q: str = Query(""), date: str = Query(""),
+                       project: str = Query(""), tags: List[str] = Query([]), users: List[str] = Query([]),
+                       starred: bool = Query(False), conflicts: bool = Query(False)):
         """The date tree (with counts) of the files listed, the open folders' tree with counts, and
-        the project / users / tags trees, starred, conflicts and missing counts."""
-        return state.library.facets(_library_folder(folder), q, date)
+        the project / users / tags trees, starred, conflicts and missing counts; each box's counts
+        leave out that box's own field from the search."""
+        return state.library.facets(_library_folder(folder), q, date, project, tags, users, starred, conflicts)
+
+    @app.get("/api/library/parse")
+    def library_parse(q: str = Query("")):
+        """The search text read by the Library's rules (search.py): every part with its place and
+        chip text, and the mistakes, each with its place and whether that part is searched as text;
+        what the index tells is one too: a label that no file has (it matches nothing), a unit no
+        metadata entry has, an id start several files share."""
+        out = search_syntax.answer(q)
+        if q.strip():
+            out["problems"] = sorted(out["problems"] + state.library.index_problems(q),
+                                     key=lambda p: (p["start"], p["end"]))
+        return out
+
+    @app.get("/api/library/suggest")
+    def library_suggest(q: str = Query(""), at: Optional[int] = Query(None)):
+        """Suggestions for the part of the search at the cursor `at` (default: the end): {from,
+        to, items: [{insert, label, kind, detail}]}; q[from:to] is replaced by an item's insert."""
+        return state.library.suggest(q, len(q) if at is None else at)
+
+    @app.post("/api/library/text")
+    def library_text(body: LibraryTextBody):
+        """The Library's separate filters (a page's stored state from before plan 22) as one search
+        text with the same meaning: {q}."""
+        return {"q": search_syntax.filters_text(body.folder, body.date, body.project, body.tags, body.users,
+                                                body.starred, body.conflicts, body.q)}
 
     @app.get("/api/library/file")
     def library_file(path: str = Query(...)):
@@ -1168,8 +1880,10 @@ def create_app(state: AppState) -> FastAPI:
             raise HTTPException(404, f"not a file: {path}")
         with collect_warnings() as warns:
             summary = state.library.file(str(p))
-        # its row (labels), for Explore's Labels tab (16.31); None outside the Library's folders
-        return {**summary, **state.labels_note(str(p)), "row": state.library.row(str(p)), "warnings": warns}
+        # its row (labels), for Explore's Labels tab (16.31); None outside the Library's folders;
+        # the reader's warnings, kept with the summary when it was read (plan 28, item 22)
+        return {**summary, **state.labels_note(str(p)), "row": state.library.row(str(p)),
+                "warnings": _merged(summary.get("warnings") or [], warns)}
 
     def _labels_follow(action) -> None:
         """Labels follow a file LBD renamed or recycled (when the Library is in use)."""
@@ -1195,7 +1909,9 @@ def create_app(state: AppState) -> FastAPI:
         changes: Dict[str, Any] = {k: v for k, v in body.model_dump().items() if k != "paths" and v not in (None, [])}
         if "project" in changes and changes["project"] == "":
             changes["project"] = None
-        return {"notes": _labels_call(lambda: library_labels.set_labels(state.library, paths, changes))}
+        notes = _labels_call(lambda: library_labels.set_labels(state.library, paths, changes))
+        state.pages.broadcast("labels_changed", paths=paths)   # every page's Labels tab follows (F-2009)
+        return {"notes": notes}
 
     @app.post("/api/library/labels/create")
     def library_label_create(body: LabelCreateBody):
@@ -1206,12 +1922,18 @@ def create_app(state: AppState) -> FastAPI:
     @app.post("/api/library/labels/rename")
     def library_label_rename(body: LabelRenameBody):
         """Rename a label, or move it into another group, on every file (`dry`: only count them)."""
-        return _labels_call(lambda: library_labels.rename_label(state.library, body.kind, body.old, body.new, body.dry))
+        answer = _labels_call(lambda: library_labels.rename_label(state.library, body.kind, body.old, body.new, body.dry))
+        if not body.dry:
+            state.pages.broadcast("labels_changed", paths=None)   # on many files (F-2009)
+        return answer
 
     @app.post("/api/library/labels/remove")
     def library_label_remove(body: LabelRemoveBody):
         """Take a label (and the ones under it) off every file (`dry`: only count them)."""
-        return _labels_call(lambda: library_labels.remove_label(state.library, body.kind, body.label, body.dry))
+        answer = _labels_call(lambda: library_labels.remove_label(state.library, body.kind, body.label, body.dry))
+        if not body.dry:
+            state.pages.broadcast("labels_changed", paths=None)   # on many files (F-2009)
+        return answer
 
     @app.post("/api/library/resolve")
     def library_resolve(body: ResolveBody):
@@ -1256,9 +1978,9 @@ def create_app(state: AppState) -> FastAPI:
     def library_missing_resolve(body: MissingBody):
         """Point missing labels to a file (`path`), or discard them (no path)."""
         path = str(state.check_allowed(body.path)) if body.path else None
-        if body.entry.get("folder"):
-            state.check_allowed(body.entry["folder"])
-        return {"notes": _labels_call(lambda: library_labels.resolve_missing(state.library, body.entry, path))}
+        entry = body.entry.model_dump()
+        state.check_allowed(entry["folder"])
+        return {"notes": _labels_call(lambda: library_labels.resolve_missing(state.library, entry, path))}
 
     @app.get("/api/library/same")
     def library_same(path: str = Query(...)):
@@ -1281,17 +2003,39 @@ def create_app(state: AppState) -> FastAPI:
         lib.last_request = time.monotonic()
         notes, lib.notes = lib.notes, []                  # told once
         previews = {**state.previews.status, "mode": previews_mode(cfg.settings()["library"])}
-        return {**lib.status, "generation": lib.generation, "notes": notes, "previews": previews}
+        return {**lib.status, "generation": lib.generation, "notes": notes, "previews": previews,
+                "left_behind": lib.left_behind()}
+
+    @app.post("/api/library/left-behind/trash")
+    def library_left_behind_trash(body: PathsBody):
+        """Move files left behind by a stopped program (the status' `left_behind`) to the Recycle
+        Bin, each checked again now: {trashed: [path], skipped: [{path, reason}]}. Nothing else is
+        ever moved: a file that isn't (or no longer is) one is skipped with why."""
+        trashed, skipped = [], []
+        for raw in body.paths:
+            try:
+                p = state.check_allowed(raw)
+                state.library.trash_left_behind(p)
+                trashed.append(str(p))
+            except HTTPException as e:
+                skipped.append({"path": raw, "reason": str(e.detail)})
+            except (files.FileActionError, OSError) as e:    # not one, or no Recycle Bin for it
+                skipped.append({"path": raw, "reason": str(e)})
+        return {"trashed": trashed, "skipped": skipped}
 
     # -- previews (plan 8c, previews.py)
 
     @app.get("/api/library/preview")
     def library_preview(path: str = Query(...), now: bool = Query(True)):
         """A file's preview: the picture (WebP) with what it is in the X-LBD-Preview header
-        ({source: "chosen" | "automatic", chosen_at, changed_since}); or, without a picture, JSON
+        ({source: "chosen", chosen_at | "automatic", drawn_at; changed_since: the file changed
+        after it was chosen or drawn}); or, without a picture, JSON
         {state: "drawing" | "off" | "error", reason}. Not drawn yet: asked for (`now`: the selected
         file; else after it, as a picture in view)."""
         p = str(state.check_allowed(path))
+        if scan.is_rescue(Path(p).name):
+            return {"state": "off", "reason": "A rescue file (a save that failed) has no preview; Recover… makes it an "
+                                              ".lbd file when its data can make one."}
         chosen = state.chosen_preview(p)
         if chosen is not None:
             try:
@@ -1303,7 +2047,7 @@ def create_app(state: AppState) -> FastAPI:
                             headers={"X-LBD-Preview": json.dumps(about), "Cache-Control": "no-store"})
         answer = state.previews.answer(p, now)
         if answer.get("picture"):
-            about = {"source": "automatic", "drawn_at": answer["drawn_at"]}
+            about = {"source": "automatic", "drawn_at": answer["drawn_at"], "changed_since": answer["changed_since"]}
             return Response(content=answer["picture"], media_type="image/webp",
                             headers={"X-LBD-Preview": json.dumps(about), "Cache-Control": "no-store"})
         if answer.get("error"):
@@ -1348,9 +2092,7 @@ def create_app(state: AppState) -> FastAPI:
             raise HTTPException(400, "send 1 to 6 panels and a grid [rows, columns] they fit in")
         notes: List[str] = []
         with collect_warnings() as warns:
-            header = lbd.info(p)
-            preset = cfg.preset_for(body.preset, header.style_name, notes)
-            style = cfg.resolve(preset=preset, file_style=header.style)
+            style = explore_style()                   # as Explore draws it: never a preset (20.3)
         job = {"path": str(p), "style": style.model_dump(), "panels": body.panels, "grid": body.grid,
                "saved_view": True}
         try:
@@ -1400,9 +2142,7 @@ def create_app(state: AppState) -> FastAPI:
         p = state.check_allowed(path)
         if not p.is_file():
             raise HTTPException(404, f"not a file: {path}")
-        with collect_warnings() as warns:
-            summary = file_summary(lbd.info(p))
-        return {**summary, "warnings": warns}
+        return read_summary(p)
 
     @app.get("/api/axis")
     def get_axis(path: str = Query(...), name: str = Query(...)):
@@ -1412,7 +2152,18 @@ def create_app(state: AppState) -> FastAPI:
             raise HTTPException(404, f"not a file: {path}")
         d = lbd.info(p)
         if name not in d.axes:
-            raise HTTPException(404, f"{p.name} has no axis {name!r}; its axes: {list(d.axes)}")
+            # an axis the plot makes: a matrix's two dimensions as one, when it is drawn as curves
+            # ("rho[1·2]", its entries: F-1515)
+            try:
+                made = rnd.for_kind(d, "curve").axes
+            except (lbd.LBDError, KeyError, ValueError):   # a file the plot can't take: said as below
+                made = {}
+            if name not in made:
+                raise HTTPException(404, f"{p.name} has no axis {name!r}; its axes: {list(d.axes)}")
+            a = made[name]
+            values = [float(v) for v in np.asarray(a.data, dtype=float).ravel()]
+            return {"name": a.name, "label": a.label, "unit": a.unit, "values": values,
+                    "elements": list(a.elements or [])}
         a = d.axes[name]
         data = np.asarray(a.data)
         if data.dtype.kind not in "biuf":
@@ -1430,6 +2181,11 @@ def create_app(state: AppState) -> FastAPI:
             raise HTTPException(400, "nothing to change: send spec, style and/or style_name")
         if isinstance(changes.get("spec"), dict):      # answers sent back with the settings aren't saved
             changes["spec"] = {k: v for k, v in changes["spec"].items() if k not in rnd.ANSWER_KEYS}
+        if body.style_from not in (None, "file", "computer"):
+            raise HTTPException(400, f"style_from must be 'file' or 'computer', not {body.style_from!r}")
+        if "spec" in changes:
+            _with_style_base(p, changes, body.style_from,
+                             body.preset_version if "preset_version" in body.model_fields_set else _NOT_SENT)
         try:
             state.pages.check_unlocked(str(p))
         except PageError as e:
@@ -1440,44 +2196,119 @@ def create_app(state: AppState) -> FastAPI:
         from lbd.io import _apply_plot, _check_editable, _plot_changes
 
         texts = _plot_changes(**changes)               # a bad view is refused before the file is touched
+        _check_drawable(p, changes)
 
         def change(f) -> None:
             _check_editable(f, p)
             _apply_plot(f, texts)
         with collect_warnings() as warns:
             try:
-                files.edit_data_file(p, change, cfg.settings()["library"]["data_file_edits"])
+                files.edit_data_file(p, change, cfg.settings()["library"]["data_file_edits"],
+                                     expect=body.if_version)
             except files.DataEditError as e:
                 raise HTTPException(409, str(e))
-            summary = file_summary(lbd.info(p))
-        return {**summary, "warnings": warns}
+            summary = read_summary(p)
+        return {**summary, "warnings": _merged(warns, summary["warnings"])}
+
+    def _check_drawable(p: Path, changes: Dict[str, Any]) -> None:
+        """Draw the view about to be saved, without showing it (F-004): settings or a style the
+        figure refuses are refused here (400 with the reason) before the file is touched, so a saved
+        view always draws, in the viewer and in `lp.plot`."""
+        spec = changes.get("spec")
+        if spec is None and "style" not in changes:
+            return                                       # removing the view: nothing to draw
+        with leave_out_warnings():                       # said when the view is shown
+            header = lbd.info(p)
+            base = changes.get("style_base", header.style_base if "style_base" not in changes else None)
+            own = _readable_own_style(_page_style(changes["style"]) if "style" in changes else header.style, p)
+            if is_older_style(base):
+                base = None                              # not read: the preset of style_name draws (D3)
+            # settings a newer LBD wrote into the file's own style: saved again as they are and
+            # ignored, as the figure does (F-1003); any other unknown setting is refused
+            if isinstance(own, dict) and _only_unknown(own, Style) and _only_unknown(own, Style) == _only_unknown(header.style or {}, Style):
+                own = _strip_unknown(own, Style)
+            if base:
+                style = style_from_dict(own, base=style_from_dict(base, unknown="warn").model_dump(), where="the file's own style")
+            else:
+                preset = cfg.preset_for(None, changes.get("style_name", header.style_name), [])
+                style = cfg.resolve(preset=preset, file_style=own)
+            draw_figure(p, spec if spec is not None else (header.plot or {}), style, "svg", True, saved=False)
+
+    def _with_style_base(p: Path, changes: Dict[str, Any], style_from: Optional[str],
+                         drawn_version: Any = _NOT_SENT) -> None:
+        """Save view saves the look as shown, whole (20a §11.11): `style_name` the preset in use (the
+        default preset included) and `style_base` that preset made complete; the file's own saved
+        style is kept when the page drew with it. Removing the view removes it too."""
+        if changes["spec"] is None:
+            if changes.get("style_name", "") is None:
+                changes["style_base"] = None
+            return
+        with leave_out_warnings():                       # the file's own problems: said when it is shown
+            header = lbd.info(p) if p.is_file() else None
+            usable = header is not None and saved_style(header) is not None
+        asked = changes.get("style_name") if "style_name" in changes else (header.style_name if header else None)
+        if (header is not None and header.style_base is not None and asked == header.style_name
+                and style_from != "computer" and usable):
+            return                                      # drawn with the file's own: kept as it is
+        name = cfg.preset_for(None, asked)              # a name missing here: the default was shown
+        # the look the page showed (F-2004): the preset as it was when the page drew it
+        if drawn_version is not _NOT_SENT and cfg.store.version(name) != drawn_version:
+            raise HTTPException(409, f"the preset '{name}' was changed meanwhile (in another page or tab), so "
+                                     "this figure isn't the look it now gives; look at the figure again, then save")
+        changes["style_name"] = name
+        changes["style_base"] = cfg.resolve(preset=name).model_dump(mode="json", exclude={"name"})
 
     def _style_for(body: RenderBody, p: Path, notes: List[str]) -> Tuple[Style, str]:
+        """The style a Figure-page picture or export draws with, and the preset's name. An older
+        LBD's own style in the file (or sent back as the file's) is not read: drawn without it,
+        with a warning in words (plan 28a, D3)."""
+        if body.style_complete:
+            return style_from_dict(body.style or {}), body.preset or ""
         header = lbd.info(p)
+        own, over = (_page_style(body.style), None) if body.whole else (header.style, body.style)
+        own = _readable_own_style(own, p)
         if body.style_file:
             # Preview a style file from a folder: it replaces the preset.
             sf = state.check_allowed(body.style_file)
-            base = from_dict(read_style_file(sf), unknown="warn", where=sf.name)
-            merged = from_dict(header.style, base=base.model_dump(), unknown="warn", where="the file's own style")
-            return from_dict(body.style, base=merged.model_dump()), sf.name
+            base = style_file_style(sf)
+            merged = from_dict(own, base=base.model_dump(), unknown="warn", where="the file's own style")
+            return from_dict(over, base=merged.model_dump()), sf.name
+        if not body.preset:
+            saved = saved_style(header)                 # the file's complete style (20a §11.11)
+            if saved is not None:
+                merged = style_from_dict(own, base=saved.model_dump(), unknown="warn",
+                                         where="the file's own style")
+                return style_from_dict(over, base=merged.model_dump()), header.style_name or ""
         preset = cfg.preset_for(body.preset, header.style_name, notes)
-        return cfg.resolve(preset=preset, file_style=header.style, ui_override=body.style), preset
+        if body.whole:
+            return cfg.resolve(preset=preset, file_style=own), preset
+        return cfg.resolve(preset=preset, file_style=own, ui_override=over), preset
 
     @app.post("/api/render")
     def render_view(body: RenderBody):
         p = state.check_allowed(body.path)
+        refuse_figure(p)
         if body.format.lower() != "svg":
             raise HTTPException(400, "/api/render always returns SVG; use /api/export for other formats")
         notes: List[str] = []
-        with collect_warnings() as warns:
+        with collect_warnings() as warns:              # reading the file and drawing it (plan 28, item 25)
             style, preset = _style_for(body, p, notes)
             # The UI only shows the controls that apply, so settings left over from another plot
-            # type are expected here and not reported.
-            svg, spec = rnd.render_file(str(p), body.spec, style, fmt="svg", display=True, creator=CREATOR,
-                                        warn_unused=False, load=_load_for_view)
-        spec = {**spec, "style_grid": style.figure.axes.grid.visible}   # where the Grid tick starts (16.32)
-        return {"svg": svg.decode("utf-8"), "spec": spec, "preset": preset,
-                "size_mm": [style.figure.width_mm, style.figure.height_mm], "warnings": notes + warns}
+            # type are expected here and not reported (warn_unused=False in the worker).
+            svg, spec, drawn = draw_figure(p, body.spec, style, "svg", True, saved=not body.whole)
+            header = lbd.info(p)
+        warns = _merged(warns, drawn)
+        spec = {**spec, "style_grid": bool(style.rc("axes.grid"))}   # where the Grid tick starts (16.32)
+        # drawn with the style saved in the file, and how it differs from the preset of that name here
+        with leave_out_warnings():                     # said above, while drawing
+            from_file = not body.preset and not body.style_file and saved_style(header) is not None
+            differences = saved_differences(header, cfg.store) if from_file else []
+        # the preset's version as drawn: Save view sends it back (F-2004); none for a style file
+        preset_version = cfg.store.version(preset) if preset and not body.style_file and preset in cfg.style_names() else None
+        return {"svg": svg.decode("utf-8"), "spec": spec, "preset": preset, "preset_version": preset_version,
+                "size_mm": list(style.size_mm), "warnings": notes + warns,
+                "style_saved": from_file,
+                "style_differences": differences}
 
     # -- Explore view (explore.py): a session per Explore tab, pictures of its current view
 
@@ -1495,7 +2326,8 @@ def create_app(state: AppState) -> FastAPI:
         p = state.check_allowed(body.path)
         if not p.is_file():
             raise HTTPException(404, f"not a file: {body.path}")
-        d = rnd.flat(lbd.info(p))
+        with collect_warnings() as warns:               # the header's notes, as /api/file says them
+            d = rnd.flat(lbd.info(p))
         names = list(d.values)
         asked = (body.spec or {}).get("values") or []
         first = next((n for n in asked if n in d.values), None) or next(
@@ -1503,25 +2335,34 @@ def create_app(state: AppState) -> FastAPI:
         out = []
         for k in rnd.kinds.KINDS.values():
             why = k.fits(d, first) if first else "this file has no values"
+            each = {n: k.fits(d, n) for n in names}
+            # `refused`: why it can't draw each other value, so the value list can say so (F-016)
             out.append({"name": k.name, "title": k.title, "why": why, "explore": k.name in EXPLORE_KINDS,
-                        "values": [n for n in names if k.fits(d, n) is None]})
-        return {"kinds": out}
+                        "values": [n for n in names if each[n] is None],
+                        "refused": {n: w for n, w in each.items() if w is not None}})
+        return {"kinds": out, "warnings": warns}
 
     @app.post("/api/explore")
     def explore_open(body: ExploreBody):
         p = state.check_allowed(body.path)
         if not p.is_file():
             raise HTTPException(404, f"not a file: {body.path}")
+        refuse_rescue(p, "show")
         notes: List[str] = []
         with collect_warnings() as warns:
-            header = lbd.info(p)
-            preset = cfg.preset_for(body.preset, header.style_name, notes)
-            style = cfg.resolve(preset=preset, file_style=header.style)
+            # Explore's own look: LBD's built-in style, never a preset, a style file or the file's
+            # own style (20.2): a figure's settings never change Explore
+            preset, style = "", explore_style()
             s = ExploreSession(p, file_version(p), body.spec or {}, style, body.width, body.height, body.dpr,
-                               looks=lambda: cfg.settings()["explore"]["looks"])
+                               looks=lambda: cfg.settings()["explore"]["looks"],
+                               point_px=lambda: POINT_SIZES[cfg.settings()["explore"]["point_size"]],
+                               view_keys=FIRST_VIEW_KEYS)
+            header = lbd.info(p)
+            nothing_measured(p, header)                # nothing measured yet: said (refused once stopped, item 24)
+            reader_checks(p, header)                   # the reader's warnings on values not drawn yet (item 22)
         state.explore.add(s)
-        return {"session": s.id, "spec": {**s.spec, "style_grid": s.style.figure.axes.grid.visible}, "kind": s.kind, "cells": getattr(s.model, "cells", None), "preset": preset,
-                "full": [list(s.full[0]), list(s.full[1])], "warnings": notes + warns + s.take_notes()}
+        return {"session": s.id, "spec": s.spec, "looks": s.looks_below(), "kind": s.kind, "cells": getattr(s.model, "cells", None), "preset": preset,
+                "full": [list(s.full[0]), list(s.full[1])], "data_labels": s.data_labels(), "warnings": notes + warns + s.take_notes()}
 
     @app.post("/api/explore/{session_id}/render")
     def explore_render(session_id: str, body: ExploreRenderBody):
@@ -1551,6 +2392,9 @@ def create_app(state: AppState) -> FastAPI:
         rec = state.catalog.view(str(p))
         if rec is None:
             return {"state": None, "note": None}
+        if older_view(rec["state"]):                 # Explore's own keys before plan 28a: not read
+            return {"state": None, "note": f"The Explore view remembered for {p.name} was made by an older LBD, "
+                                            "so it starts afresh."}
         with quiet_writing():                       # a file being measured: its status says so
             now = structure(lbd.info(p))
         kept, reason = fitting(rec["structure"], now, rec["state"])
@@ -1559,6 +2403,10 @@ def create_app(state: AppState) -> FastAPI:
                                             f"({reason}), so it starts afresh."}
         note = (f"Some panels remembered for {p.name} no longer fit the file and were left out ({reason})."
                 if reason else None)
+        kept, moved = within_axes(kept, now["axes"])        # a shorter axis (F-608)
+        if moved:
+            note = " ".join(([note] if note else []) + [f"{p.name} changed since its Explore view was remembered: "
+                                                        + "; ".join(moved) + "."])
         return {"state": kept, "note": note}
 
     @app.put("/api/explore/remembered")
@@ -1580,8 +2428,17 @@ def create_app(state: AppState) -> FastAPI:
         s = _session(session_id)
         with collect_warnings() as warns:
             s.set_spec(body.spec)
-        return {"session": s.id, "spec": {**s.spec, "style_grid": s.style.figure.axes.grid.visible}, "kind": s.kind, "cells": getattr(s.model, "cells", None),
-                "full": [list(s.full[0]), list(s.full[1])], "warnings": warns + s.take_notes()}
+        return {"session": s.id, "spec": s.spec, "looks": s.looks_below(), "kind": s.kind, "cells": getattr(s.model, "cells", None),
+                "full": [list(s.full[0]), list(s.full[1])], "data_labels": s.data_labels(), "warnings": warns + s.take_notes()}
+
+    @app.post("/api/explore/{session_id}/extend")
+    def explore_extend(session_id: str, body: ExploreExtendBody):
+        """A file being measured has a new version: the session adds only its new rows (19.15).
+        `extended` false: not here (a summary, operations, a group …); the page opens it again."""
+        s = _session(session_id)
+        with quiet_writing(), collect_warnings() as warns:
+            done = s.extend(body.version)
+        return {"extended": done, "full": [list(s.full[0]), list(s.full[1])], "data_labels": s.data_labels(), "warnings": warns + s.take_notes()}
 
     @app.post("/api/explore/{session_id}/pick")
     def explore_pick(session_id: str, body: ExplorePickBody):
@@ -1604,7 +2461,7 @@ def create_app(state: AppState) -> FastAPI:
         """Where the maximum, minimum or peak is, in a range of the stored data."""
         s = _session(session_id)
         with s.lock:
-            return reading.find(s, body.what, body.xlim, body.ylim, body.trace)
+            return reading.find(s, body.what, body.xlim, body.ylim, body.trace, body.at, body.cuts)
 
     @app.post("/api/explore/{session_id}/histogram")
     def explore_histogram(session_id: str, body: HistogramBody):
@@ -1674,6 +2531,15 @@ def create_app(state: AppState) -> FastAPI:
         """Save what panels show as CSV. Without a path: a file name next to the data, the size
         and warnings, and the choices that aren't possible (with why). With a path: start
         writing in the background ({job}; progress from /api/exports)."""
+        if body.path is None and body.cuts and body.sessions:
+            # a cut asked for numbers it can't hold (as shown, with operations on): the answer
+            # still says which choices can be made, so the dialog takes one (F-1214)
+            first, c = _session(body.sessions[0]), body.cuts[0]
+            why = csv_export.cut_options(first).get(body.numbers)
+            if why:
+                return {"path": str(csv_export.suggest_cut_csv(first, c.get("which"), c.get("index") or {}, c.get("trace"))),
+                        "options": csv_export.cut_options(first), "error": why, "estimate": None,
+                        "left_out": [], "columns": []}
         sessions, table, left_out = _export_tables(body)
         s = sessions[0]
         if body.path is None:
@@ -1787,12 +2653,13 @@ def create_app(state: AppState) -> FastAPI:
     def _export(body: RenderBody) -> Tuple[Path, str, bytes, str, List[str]]:
         """Render a figure for export: (data file, format, bytes, default file name, warnings)."""
         p = state.check_allowed(body.path)
+        refuse_figure(p)
         fmt = rnd.check_format(body.format)
         notes: List[str] = []
         with collect_warnings() as warns:
             style, _ = _style_for(body, p, notes)
-            data, spec = rnd.render_file(str(p), body.spec, style, fmt=fmt, display=False, creator=CREATOR,
-                                         warn_unused=False, load=_load_for_view)
+            data, spec, drawn = draw_figure(p, body.spec, style, fmt, False, saved=not body.whole)
+        warns = _merged(warns, drawn)
         name = rnd.safe_filename(f"{p.stem}_{'_'.join(spec['values'])}") + f".{fmt}"
         return p, fmt, data, name, notes + warns
 
@@ -1829,9 +2696,10 @@ def create_app(state: AppState) -> FastAPI:
 
     @app.get("/api/styles")
     def list_styles():
+        # `renamed_from`: a page showing an old name finds the preset's new one (F-1702)
         default = cfg.settings()["default_style"]
         return [{"name": n, "builtin": cfg.is_builtin(n), "customized": cfg.is_customized(n),
-                 "default": n == default} for n in cfg.style_names()]
+                 "default": n == default, "renamed_from": cfg.store.renamed_from(n)} for n in cfg.style_names()]
 
     @app.get("/api/fonts")
     def fonts():
@@ -1841,9 +2709,148 @@ def create_app(state: AppState) -> FastAPI:
         installed = sorted({f.name for f in font_manager.fontManager.ttflist}, key=str.lower)
         return {"installed": installed, "generic": ["sans-serif", "serif", "monospace"]}
 
+    @app.get("/api/editor/words")
+    def editor_words():
+        """What the JSON editor suggests (plan 20a §7.4, plan 28a): the calls' targets, methods per
+        target and patch classes; the properties the view's groups take (`axes`, `right_axes`,
+        `lines`, `mappable`, each view call's arguments); the rcParams a style may set and each
+        style call's arguments; the lists a style form offers."""
+        from matplotlib.markers import MarkerStyle
+
+        from lbd.plot import view as views
+        from lbd.plot.rcparams import rcparam_problem
+        from lbd.plot.style import CALLS
+        from lbd.plot.units import PREFIXES
+
+        return {**rnd.call_words(),
+                "axes": views.axes_properties(), "right_axes": views.axes_properties(right=True),
+                "lines": sorted(views.line_properties()), "mappable": list(views.MAPPABLE_KEYS),
+                "view_kwargs": {"colorbar": [*CALLS["colorbar"].allowed(), "label"],
+                                "view_init": CALLS["view_init"].allowed(), "set_box_aspect": ["aspect", "zoom"]},
+                "rcparams": sorted(k for k in matplotlib.rcParams if rcparam_problem(k) is None),
+                "style_kwargs": {name: rule.allowed() for name, rule in CALLS.items()},
+                # lists a style form offers (`x-choices` in the style schema; prefixes of fixed scales)
+                "cmaps": sorted(matplotlib.colormaps, key=lambda c: (c.endswith("_r"), c.lower())),
+                "markers": [m for m in MarkerStyle.markers if isinstance(m, str) and m not in ("None", "none", " ", "")],
+                "prefixes": [p for p in PREFIXES if p]}
+
+    @app.post("/api/check/style")
+    def check_style(body: Dict[str, Any] = Body(...)):
+        """A style (partial) checked as Apply would use it: 400 with `problems` [{path, message}]."""
+        style_from_dict(body.get("style"))
+        return {"ok": True}
+
+    @app.post("/api/check/calls")
+    def check_calls_body(body: Dict[str, Any] = Body(...)):
+        """A view's `calls` checked as Apply would use them: 400 with `problems` [{path: "calls[i]",
+        message}]."""
+        if "calls" not in body:
+            raise HTTPException(400, "send the calls: {\"calls\": [{\"method\": \"axvline\", \"args\": [7e9]}]}")
+        rnd.check_calls(body["calls"])
+        return {"ok": True}
+
+    @app.get("/api/style-catalogue")
+    def style_catalogue():
+        """Everything the style forms need (plan 28a §6): every rcParam of this matplotlib (kind of
+        value, matplotlib's default, the built-in value, allowed / refused / set by LBD with why,
+        help, bounds, the common ones in LBD's words), the calls' arguments, and the schema of LBD's
+        own parts."""
+        return _catalogue()
+
+    @app.get("/api/older-styles")
+    def older_styles():
+        """The preset files an older LBD made (style version 3 or before): not read and not
+        converted (plan 28a, D3); the Styles page lists them to delete or make again."""
+        return {"older": [{"name": n, "text": f"'{n}' was made by an older LBD and is not used: older styles are "
+                                              "not converted. Delete it, or make it again in this LBD"}
+                          for n in cfg.store.older_names()]}
+
+    def _saved_style_name(p: Path) -> Optional[str]:
+        """The preset name a data file was saved with (`/plot` `style_name`), or None."""
+        import h5py
+
+        with h5py.File(p, "r") as f:
+            v = f["plot"].attrs.get("style_name") if "plot" in f else None
+        return v.decode() if isinstance(v, bytes) else (str(v) if v is not None else None)
+
+    @app.get("/api/styles/{name}/files")
+    def style_files(name: str):
+        """The Library's files saved with this preset (plan 20a §11.11), or with one of its old
+        names (Rename, plan 23 F-707), each with the `style_name` it was saved with: after the
+        preset changes, they may be updated to it (POST)."""
+        names = [name] + (cfg.store.renamed_from(name) if name in cfg.style_names() else [])
+        found = []
+        for n in names:
+            found += [{**f, "style_name": n} for f in state.library.style_users(n)]
+        found.sort(key=lambda f: f.get("mtime") or 0, reverse=True)
+        return {"files": found}
+
+    @app.post("/api/styles/{name}/files")
+    def style_files_update(name: str, body: Dict[str, Any] = Body(...)):
+        """Save this computer's preset `name` whole into the chosen files (their `style_base`, and
+        `style_name`): their data, saved view and own style are not touched. A file being measured
+        or that can't be written is left as it is and listed with why, and so is a file saved
+        with another preset than this one or its old names (the page's list may be outdated:
+        re-saved on the Figure page since, plan 23 decision 11)."""
+        from lbd.io import _apply_plot, _check_editable, _plot_changes
+
+        if name not in cfg.style_names():
+            raise HTTPException(404, f"no style named {name!r}")
+        users = {name, *cfg.store.renamed_from(name)}
+        base = cfg.resolve(preset=name).model_dump(mode="json", exclude={"name"})
+        texts = _plot_changes(style_name=name, style_base=base)
+        updated, skipped = [], []
+        for raw in body.get("paths") or []:
+            try:
+                p = state.check_allowed(raw)
+            except HTTPException as e:
+                skipped.append({"path": raw, "reason": str(e.detail)})
+                continue
+            if writing_status(str(p)) or p.name.lower().endswith(".writing"):
+                skipped.append({"path": str(p), "reason": "being measured: update it when it is finished"})
+                continue
+            try:
+                state.pages.check_unlocked(str(p))
+
+                version = file_version(p)             # the version checked here is the one changed (plan 24)
+                saved_as = _saved_style_name(p)
+                if saved_as not in users:
+                    skipped.append({"path": str(p), "reason": f"saved with {saved_as!r} since, not {name!r}: open it on "
+                                    "the Figure page to change its style" if saved_as else
+                                    f"saved with no preset, not {name!r}: open it on the Figure page to change its style"})
+                    continue
+
+                def change(f) -> None:
+                    _check_editable(f, p)
+                    _apply_plot(f, texts)
+                files.edit_data_file(p, change, cfg.settings()["library"]["data_file_edits"], expect=version)
+                updated.append(str(p))
+            except (PageError, files.DataEditError, OSError, lbd.LBDError) as e:
+                skipped.append({"path": str(p), "reason": str(e)})
+        return {"updated": updated, "skipped": skipped}
+
     @app.get("/api/style-defaults")
     def style_defaults():
         return {"defaults": Style().model_dump(), "schema": Style.model_json_schema()}
+
+    @app.get("/api/style-preview")
+    def style_preview_samples():
+        """The built-in sample figures the Styles page's preview can draw (plan 21.4)."""
+        return {"samples": samples.describe()}
+
+    @app.post("/api/style-preview")
+    def style_preview(body: StylePreviewBody):
+        """A built-in sample figure drawn with a style as edited on the Styles page (plan 21.4):
+        answered as /api/render answers. An unknown sample or an invalid style: 400 with why."""
+        try:
+            d = samples.sample(body.sample)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        with collect_warnings() as warns:
+            style = style_from_dict(body.style or {})
+            svg, spec = rnd.render_dataset(d, None, style, fmt="svg", display=True, creator=CREATOR)
+        return {"svg": svg.decode("utf-8"), "spec": spec, "size_mm": list(style.size_mm),
+                "warnings": warns}
 
     @app.get("/api/styles/{name}")
     def get_style(name: str):
@@ -1853,21 +2860,114 @@ def create_app(state: AppState) -> FastAPI:
             except KeyError:
                 raise HTTPException(404, f"no style named {name!r}")
             resolved = cfg.resolve(preset=name).model_dump()
-        return {"name": name, "preset": preset, "resolved": resolved,
-                "builtin": cfg.is_builtin(name), "customized": cfg.is_customized(name), "warnings": warns}
+            # `preset` as stored; `known`, the part this LBD can edit; `kept`, what a newer LBD wrote
+            # that this one can't use: shown read-only, kept by save and export (plan 23, F-700)
+            kept = cfg.store.kept(name)
+            known = _without(preset, kept)
+        return {"name": name, "preset": preset, "known": known, "kept": kept, "resolved": resolved,
+                "renamed_from": cfg.store.renamed_from(name),
+                "version": cfg.store.version(name), "builtin": cfg.is_builtin(name),
+                "customized": cfg.is_customized(name), "warnings": warns}
+
+    def _without(data: Dict[str, Any], part: Dict[str, Any]) -> Dict[str, Any]:
+        """`data` without the settings in `part` (and the sections that leaves empty)."""
+        out: Dict[str, Any] = {}
+        for k, v in data.items():
+            if k not in part:
+                out[k] = v
+            elif isinstance(v, dict) and isinstance(part[k], dict):
+                rest = _without(v, part[k])
+                if rest:
+                    out[k] = rest
+        return out
+
+    def _check_quantity_names(preset: Any) -> None:
+        """A fixed scale keyed by an empty name never matches a value: refused on save (F-1708)."""
+        q = preset.get("quantities") if isinstance(preset, dict) else None
+        if isinstance(q, dict) and any(not str(k).strip() for k in q):
+            raise HTTPException(400, "quantities: a fixed scale needs a value name (a value's name, "
+                                     "'<value name>.<complex mode>' or its label)")
 
     @app.put("/api/styles/{name}")
     def put_style(name: str, body: PresetBody):
-        cfg.save_preset(name, body.preset)
+        from lbd.plot.presets import StyleConflict
+
+        _check_quantity_names(body.preset)
+        # both checked under the store's lock (plan 23, F-708): of two saves from one copy, one wins
+        try:
+            cfg.store.save(name, body.preset, if_version=body.if_version, new=body.new)
+        except StyleConflict as e:
+            raise HTTPException(409, str(e))
         state.pages.broadcast("styles_changed")
         return get_style(name)
 
-    @app.get("/api/styles/{name}/export")
-    def export_style(name: str, format: str = Query("lbd")):
-        """The complete style as a .lbd.json file, or matplotlib's .mplstyle."""
+    @app.post("/api/styles/{name}/rename")
+    def rename_style(name: str, body: Dict[str, Any] = Body(...)):
+        """Rename a preset (plan 23 decision 11): written under the new name, the default style moved
+        to it if it was this one, then the old name removed. The preset remembers its old names, so
+        Files using it… lists the files saved with them (F-703, F-707). Answers the styles list."""
+        new = body.get("name")
+        if not isinstance(new, str):
+            raise HTTPException(400, "send the new name: {\"name\": \"…\"}")
+        was_default = cfg.settings()["default_style"] == name
+
+        def move_default() -> None:
+            if was_default:
+                cfg.set_default_style(new)
+
+        try:
+            cfg.store.rename(name, new.strip(), on_written=move_default)
+        except KeyError:
+            raise HTTPException(404, f"no style named {name!r}")
+        state.pages.broadcast("styles_changed")
+        return list_styles()
+
+    @app.post("/api/styles/{name}/duplicate")
+    def duplicate_style(name: str, body: Dict[str, Any] = Body(...)):
+        """Duplicate a preset under a new name (F-1701): the copy holds what the preset holds, the
+        settings kept from a newer LBD included. `preset`, if sent, is the Styles page's form (its
+        unsaved changes too) in place of the stored settings this LBD knows; the kept part always
+        comes from the stored preset. A new preset only: a name in use is 409. Answers the copy.
+
+        Decision (F-1701, rule 3): Save view and Update files write the preset as this LBD draws
+        it into a file's `style_base`; settings kept from a newer LBD stay in the preset only."""
+        from lbd.plot.style import deep_merge
+
+        new = body.get("name")
+        if not isinstance(new, str) or not new.strip():
+            raise HTTPException(400, "send the new name: {\"name\": \"…\"}")
+        new = new.strip()
         if name not in cfg.style_names():
             raise HTTPException(404, f"no style named {name!r}")
-        s = cfg.resolve(preset=name)
+        taken = next((n for n in cfg.style_names() if n.lower() == new.lower()), None)
+        if taken is not None:
+            raise HTTPException(409, f"a style named {taken!r} already exists; choose another name")
+        form = body.get("preset")
+        if form is not None and not isinstance(form, dict):
+            raise HTTPException(400, "preset must be a JSON object { … }")
+        _check_quantity_names(form)
+        kept = cfg.store.kept(name)
+        if form is None:
+            data = cfg.preset(name)
+        else:
+            if "lbd_style" in form and is_older_style(form):
+                raise OlderStyleError(older_style_text(form.get("lbd_style"), "the style sent"))
+            # what the form sends is checked: 400 says why (its version is the copy's: this LBD's)
+            from_dict({k: v for k, v in form.items() if k not in ("name", "lbd_style")})
+            data = deep_merge(kept, form)
+        with collect_warnings():      # the kept part, said when the preset is opened
+            cfg.store.import_file(new, data)
+        state.pages.broadcast("styles_changed")
+        return get_style(new)
+
+    @app.get("/api/styles/{name}/export")
+    def export_style(name: str, format: str = Query("lbd")):
+        """The complete style as a .lbd.json file, or matplotlib's .mplstyle. The .lbd.json file
+        also carries what a newer LBD wrote into the preset that this one can't use (F-701)."""
+        if name not in cfg.style_names():
+            raise HTTPException(404, f"no style named {name!r}")
+        with collect_warnings():      # told when the preset is opened; the export carries them
+            s = cfg.resolve(preset=name)
         s.name = name
         fname = rnd.safe_filename(name)
         if format == "mpl":
@@ -1875,36 +2975,55 @@ def create_app(state: AppState) -> FastAPI:
                             headers={"Content-Disposition": f'attachment; filename="{fname}.mplstyle"'})
         if format != "lbd":
             raise HTTPException(400, "format must be 'lbd' or 'mpl'")
-        return Response(json.dumps(s.model_dump(), indent=2, ensure_ascii=False),
+        from lbd.plot.style import deep_merge
+
+        content = deep_merge(s.model_dump(), cfg.store.kept(name))
+        return Response(json.dumps(content, indent=2, ensure_ascii=False),
                         media_type="application/json",
                         headers={"Content-Disposition": f'attachment; filename="{fname}{STYLE_SUFFIX}"'})
 
     @app.post("/api/styles/import")
     def import_style(body: ImportBody):
+        """A style file made a preset: a .lbd.json file (an older LBD's is refused, in words), or
+        with format "mpl" a matplotlib .mplstyle file's text: its rcParams, each text value made
+        matplotlib's JSON value; the lines that can't be used (refused, set by LBD, unknown,
+        invalid) are left out and said in `warnings`, each naming its setting."""
+        from lbd.plot.style import from_mplstyle
+
         content = body.content
-        if isinstance(content, str):
+        left_out: List[str] = []
+        if body.format == "mpl":
+            if not isinstance(content, str):
+                raise HTTPException(400, "an .mplstyle file is text: send its content as a string")
+            content, left_out = from_mplstyle(content, where="the .mplstyle file")
+        elif isinstance(content, str):
             try:
                 content = json.loads(content)
             except json.JSONDecodeError as e:
                 raise HTTPException(400, f"not a valid style file (JSON): {e}")
         if not isinstance(content, dict):
             raise HTTPException(400, "a style file must contain a JSON object")
-        if body.overwrite:
-            cfg.save_preset(body.name, content)
-        else:
-            cfg.import_preset(body.name, content)
+        refuse_older_style_file(content, "the imported style")
+        # a style file from a newer LBD imports: what this one can't use is kept, and said (F-701)
+        with collect_warnings() as warns:
+            cfg.store.import_file(body.name, content, overwrite=body.overwrite)
+        warns = left_out + warns
         state.pages.broadcast("styles_changed")
-        return get_style(body.name)
+        out = get_style(body.name)
+        return {**out, "warnings": warns + [w for w in out["warnings"] if w not in warns]}
 
     @app.get("/api/stylefile")
     def get_style_file(path: str = Query(...)):
         """A .lbd.json style file from one of the folders, fully resolved (for previewing it)."""
         p = state.check_allowed(path)
+        content = read_style_file(p)
         with collect_warnings() as warns:
-            s = from_dict(read_style_file(p), unknown="warn", where=p.name)
+            s = style_file_style(p)                  # an older LBD's: 400 in words
         stem = p.name[: -len(STYLE_SUFFIX)] if p.name.endswith(STYLE_SUFFIX) else p.stem
+        # `content`: the file as written, for Import as preset, so settings from a newer LBD are
+        # kept (rule 4; the import keeps them, plan 23 F-701), not only what `resolved` holds
         return {"path": str(p), "name": s.name or stem, "description": s.description,
-                "resolved": s.model_dump(), "size": p.stat().st_size, "warnings": warns}
+                "resolved": s.model_dump(), "content": content, "size": p.stat().st_size, "warnings": warns}
 
     # -- images (view only)
 
@@ -1931,14 +3050,30 @@ def create_app(state: AppState) -> FastAPI:
         state.pages.broadcast("styles_changed")
         return list_styles()
 
+    @app.api_route("/api/styles/{rest:path}", methods=["GET", "PUT", "POST", "DELETE"], include_in_schema=False)
+    def style_not_routed(rest: str, request: Request):
+        """A style URL no route above takes (after them all, F-1707): a name with "/" can't be a
+        preset's name, so the answer is the name rule (400), not "Method Not Allowed"."""
+        from lbd.plot.presets import check_name
+
+        name = rest
+        for action in ("/files", "/rename", "/duplicate", "/export"):
+            if name.endswith(action):
+                name = name[: -len(action)]
+                break
+        check_name(name)      # StyleError: 400 with the rule
+        raise HTTPException(405, f"{request.method} is not how /api/styles/{rest} is used")
+
     @app.put("/api/settings")
     def put_settings(body: SettingsBody):
         if (body.default_style is None and body.open_files_in is None and body.open_data_in is None
                 and body.theme is None and body.library is None and body.memory is None
                 and body.measurements is None and body.explore is None and body.first_start_done is None
-                and body.check_updates is None):
+                and body.check_updates is None and body.display is None):
             raise HTTPException(400, "nothing to change: send default_style, open_files_in, open_data_in, theme, "
-                                     "library, memory, measurements, explore, first_start_done and/or check_updates")
+                                     "library, memory, measurements, explore, display, first_start_done and/or check_updates")
+        if body.display is not None:
+            cfg.set_display(body.display)
         if body.check_updates is not None:
             cfg.set_check_updates(body.check_updates)     # from the next real start (cli._start_update_check)
         if body.first_start_done is not None:
@@ -1949,7 +3084,6 @@ def create_app(state: AppState) -> FastAPI:
             cfg.set_explore(body.explore)
         if body.memory is not None:
             apply_memory(cfg.set_memory(body.memory))
-            summaries.shared().trim()                     # a smaller limit: the oldest summaries go
         if body.default_style is not None:
             cfg.set_default_style(body.default_style)
             state.pages.broadcast("styles_changed")
@@ -1965,9 +3099,16 @@ def create_app(state: AppState) -> FastAPI:
                 state.wake_library()                      # read what is missing (or stop reading)
         if (body.open_files_in is not None or body.open_data_in is not None or body.theme is not None
                 or body.library is not None or body.memory is not None or body.measurements is not None
-                or body.explore is not None or body.first_start_done is not None or body.check_updates is not None):
+                or body.explore is not None or body.first_start_done is not None or body.check_updates is not None
+                or body.display is not None):
             state.pages.broadcast("settings_changed")      # every page shows the new setting
         return get_state()
+
+    @app.get("/api/screen")
+    def get_screen():
+        """The primary screen's physical size as the system reports it, a first guess for calibrating
+        "100% (print size)" (⚙ Settings → Display); null when the system can't say (logged)."""
+        return screen.screen_size()
 
     @app.post("/api/settings/reset")
     def reset_settings(body: SectionBody):
@@ -1979,7 +3120,6 @@ def create_app(state: AppState) -> FastAPI:
             raise HTTPException(400, str(e))
         if body.section == "memory":
             apply_memory(cfg.settings()["memory"])
-            summaries.shared().trim()
         if cfg.settings()["library"]["read_headers"] != before:
             state.wake_library()
         state.pages.broadcast("settings_changed")
@@ -2024,12 +3164,40 @@ def create_app(state: AppState) -> FastAPI:
         _follow_rename(p, new)
         return {"path": str(new)}
 
+    @app.post("/api/file/repair")
+    def repair_file(body: PathBody):
+        """Repair a finished file HDF5 still marks as open for writing (a program stopped while it
+        changed the file; plan 24 decision 5, spec §7.1) with lbd.recover: a copy beside it, the
+        mark cleared on the copy, the copy checked, then put in the file's place (forced to the
+        disk). A refusal (a program has it open, it changed meanwhile, nothing to repair, not
+        enough room) is 409 with lbd's words, and nothing is replaced."""
+        p = state.check_allowed(body.path)
+        refuse_writing(p, "repair")                  # (Recover is for those)
+        if p.suffix.lower() != ".lbd":
+            raise HTTPException(400, f"{p.name} is not a data file (.lbd)")
+        if not p.is_file():
+            raise HTTPException(404, f"not a file: {p}")
+        try:
+            new = lbd.recover(p)
+        except lbd.LBDError as e:                     # lbd.LBDFileError too: its words, as they are
+            raise HTTPException(409, str(e))
+        except OSError as e:
+            raise HTTPException(409, f"{p.name} couldn't be repaired ({e.strerror or e}); nothing was replaced.")
+        if state._library is not None:
+            try:
+                state._library.refresh(str(p))           # the Library reads it again now
+            except Exception:                          # noqa: BLE001 - its next check reads it
+                logging.getLogger("lbd_viewer").info("the Library couldn't read %s again after its repair", p,
+                                                     exc_info=True)
+        return {"path": str(new)}
+
     def _follow_rename(p: Path, new: Path) -> None:
         """Everything LBD keeps about a file follows it to its new name: the double-click
         permission, the remembered Explore view and chosen preview, the automatic preview, the
         labels; and every page's tabs (the "renamed" event)."""
         if _key(p) in state.opened:  # a file opened by double-click stays readable
             state.opened.add(_key(new))
+        versions.renamed(p, new)     # its content version too: open tabs keep their unsaved settings (F-2005)
         state.catalog.renamed(str(p), str(new))
         if state._previews is not None:
             state._previews.renamed(str(p), str(new))
@@ -2055,14 +3223,56 @@ def create_app(state: AppState) -> FastAPI:
         except lbd.LBDError as e:
             raise HTTPException(409, str(e))
         except OSError as e:
-            raise HTTPException(500, f"{p.name} couldn't be recovered: {e}")
+            # a known, explainable failure (the disk, permissions, the file in use): not a bug (F-401)
+            raise HTTPException(409, f"{p.name} couldn't be recovered ({e.strerror or e}); nothing was changed. "
+                                     "Check that the folder can be written and the file isn't open elsewhere, "
+                                     "then try again.")
         if copy:
             if _key(p) in state.opened:
                 state.opened.add(_key(new))
             return {"path": str(new), "copy": True}
         state.live.forget(str(p))
+        recovered[str(p)] = str(new)
         _follow_rename(p, new)
         return {"path": str(new), "copy": False}
+
+    @app.post("/api/file/recover-rescue")
+    def recover_rescue(body: PathBody):
+        """Make a rescue file (name.lbd.rescue, left by a save that failed) an .lbd file again, when
+        its data can make one (plan 28, item 23): name.lbd, or "name (rescued).lbd" beside an
+        existing name.lbd (both kept). The new file is read back and checked; only then the rescue
+        file goes to the Recycle Bin (where there is none, it stays). Nothing is ever deleted: a
+        refusal (409) says why and changes nothing."""
+        p = state.check_allowed(body.path)
+        if not scan.is_rescue(p.name):
+            raise HTTPException(400, f"{p.name} is not a rescue file (name.lbd.rescue)")
+        if not p.is_file():
+            raise HTTPException(404, f"not a file: {p}")
+        try:
+            d, problems = _rescued(lbd.recover(p))
+        except (lbd.LBDError, OSError) as e:
+            raise HTTPException(409, f"{p.name} can't be read back ({e}); nothing was changed.")
+        if d is None:
+            raise HTTPException(409, f"{p.name} can't be made an .lbd file as it is: {'; '.join(problems)}. Nothing was "
+                                     f"changed. In Python, lbd.recover({str(p)!r}) reads it back, to fix and save.")
+        target, beside = rescue_target(p)
+        with collect_warnings() as warns:
+            try:
+                d.save(target)
+                back = lbd.load(target)
+            except (lbd.LBDError, OSError) as e:
+                raise HTTPException(409, f"{target.name} couldn't be made from {p.name} ({e}); {p.name} is kept as it "
+                                         "is. Check that the folder can be written, then try again.")
+        if {k: v.shape for k, v in back.values.items()} != {k: np.shape(v.data) for k, v in d.values.items()}:
+            raise HTTPException(409, f"{target.name} doesn't read back as {p.name} holds it; both are kept: compare them")
+        try:
+            files.send_to_trash(p)
+            kept = None
+        except OSError as e:                          # no Recycle Bin there, or in use: it stays
+            kept = f"{p.name} stays where it is ({e}); once you have checked {target.name}, it can go."
+        if state._library is not None:
+            state.library.wake()
+        return {"path": str(target), "beside": beside, "kept": kept, "warnings": warns}
 
     @app.get("/api/live")
     def live_status(path: str = Query(...), value: Optional[str] = Query(None)):
@@ -2072,6 +3282,16 @@ def create_app(state: AppState) -> FastAPI:
         if not scan.is_writing(p.name):
             raise HTTPException(400, f"{p.name} is not a file being measured (name.lbd.writing)")
         return state.live.status(str(p), value)
+
+    @app.get("/api/file/network")
+    def file_network(path: str = Query(...)):
+        """Whether the file's folder is on a network drive (library_watch.on_network_drive): there
+        may be no Recycle Bin there, so the page's question before Move to Recycle Bin says that
+        the file may be deleted for good (plan 24 decision 11)."""
+        from . import library_watch
+
+        p = state.check_allowed(path)
+        return {"network": library_watch.on_network_drive(str(p.parent))}
 
     @app.post("/api/file/trash")
     def trash_file(body: PathBody):
@@ -2094,9 +3314,10 @@ def create_app(state: AppState) -> FastAPI:
             raise HTTPException(400, str(e))
         except FileNotFoundError as e:
             raise HTTPException(404, str(e))
-        except OSError as e:
-            raise HTTPException(500, str(e))
+        except OSError as e:                          # no trash for it, or in use: the file stays (F-401)
+            raise HTTPException(409, str(e))
         state.pages.broadcast("trashed", path=str(p))
+        versions.forget(p)
         state.catalog.forget_preview([f"path:{p}"] + ([f"id:{ident}"] if ident and others == 0 else []))
         if state._previews is not None:
             state._previews.forget(str(p))
@@ -2146,12 +3367,31 @@ def create_app(state: AppState) -> FastAPI:
         waiting = asyncio.ensure_future(run_in_threadpool(page_call, state.pages.wait_for_command, page_id, poll, wait))
         while not waiting.done():
             await asyncio.wait({waiting}, timeout=0.5)
-            if not waiting.done() and await request.is_disconnected():
+            if not waiting.done() and await _dropped(request):
                 state.pages.connection_lost(page_id, poll)     # ends the wait at once
         command = await waiting
         if command is None:
             return {}
         return {"id": command.id, "kind": command.kind, "data": command.data}
+
+    @app.post("/api/pages/poll")
+    async def pages_poll(request: Request, body: PollBody):
+        """The long poll of a browser's pages (pages.ts: one page polls for all the pages of its
+        browser, which opens at most six connections to the viewer, F-1800): {"commands": {page
+        id: its first unconfirmed command}, "gone": [pages the viewer doesn't know: they register
+        again]}, as soon as a page has a command, or after `wait` seconds. A newer poll of the
+        same pages ends this one at once (a page joined). If the connection drops, every page in
+        it is offline and gone unless polled again soon (pages.py)."""
+        polls, gone = await run_in_threadpool(state.pages.start_polls, body.pages)
+        waiting = asyncio.ensure_future(run_in_threadpool(state.pages.wait_for_commands, polls, body.wait))
+        while not waiting.done():
+            await asyncio.wait({waiting}, timeout=0.5)
+            if not waiting.done() and await _dropped(request):
+                for page_id, poll in polls.items():
+                    state.pages.connection_lost(page_id, poll)     # ends the wait at once
+        commands, more = await waiting
+        return {"commands": {p: {"id": c.id, "kind": c.kind, "data": c.data} for p, c in commands.items()},
+                "gone": gone + more}
 
     @app.post("/api/pages/{page_id}/ack/{command_id}")
     def page_ack(page_id: str, command_id: int):
@@ -2160,8 +3400,11 @@ def create_app(state: AppState) -> FastAPI:
     @app.post("/api/pages/{page_id}/acquire")
     def page_acquire(page_id: str, body: PagePathBody):
         """The page opens a file: {"path"} (its canonical spelling), plus {"owner": n} if Page n
-        has it open already (then this page doesn't open it)."""
-        path = str(state.check_allowed(body.path))
+        has it open already (then this page doesn't open it). Only Figure acquires files, so a
+        file being measured is refused (409, refuse_figure)."""
+        p = state.check_allowed(body.path)
+        refuse_figure(p)
+        path = str(p)
         other = page_call(state.pages.acquire, page_id, path)
         return {"path": path} if other is None else {"path": path, "owner": other.number}
 
@@ -2180,6 +3423,8 @@ def create_app(state: AppState) -> FastAPI:
 
     @app.post("/api/transfers")
     def start_transfer(body: TransferBody):
+        for p in body.paths:                 # moved tabs are Figure tabs: never a file being measured
+            refuse_figure(Path(p))
         transfer = page_call(state.pages.start_transfer, body.page, [canonical(p) for p in body.paths],
                              {canonical(k): v for k, v in body.states.items()}, body.to)
         return {"id": transfer.id, "timeout": transfer.timeout}

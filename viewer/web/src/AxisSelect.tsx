@@ -94,15 +94,16 @@ export default function AxisSelect({ path, version, axis, title, chosen, onChang
         </button>
       </div>
       <ul className="axis-values" aria-label={title}>
-        {values.values.map((v, i) => (
-          <li key={i} className={on.has(i) ? "on" : ""}>
-            <input type="checkbox" aria-label={`${values.label} ${v ?? "—"}`} checked={on.has(i)} onChange={() => toggle(i)} />
-            <span onClick={(e) => click(e, i)}>
-              {v === null ? "—" : Number(v.toPrecision(6))}
-              {values.unit ? ` ${values.unit}` : ""}
-            </span>
-          </li>
-        ))}
+        {values.values.map((v, i) => {
+          // an axis the plot makes (a matrix's entries) has names: "I·Q", not its position 1
+          const text = values.elements?.[i] ?? (v === null ? "—" : `${Number(v.toPrecision(6))}${values.unit ? ` ${values.unit}` : ""}`);
+          return (
+            <li key={i} className={on.has(i) ? "on" : ""}>
+              <input type="checkbox" aria-label={`${values.label} ${values.elements?.[i] ?? v ?? "—"}`} checked={on.has(i)} onChange={() => toggle(i)} />
+              <span onClick={(e) => click(e, i)}>{text}</span>
+            </li>
+          );
+        })}
       </ul>
     </fieldset>
   );

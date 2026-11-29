@@ -1,5 +1,19 @@
 using LBD
 using Test
+using HDF5, JSON3
+using Logging
+
+# The saved view's attributes as written (JSON ones parsed; matplotlib left out: a writer records
+# its own version).
+function plot_attrs(path)
+    HDF5.h5open(path, "r") do f
+        haskey(f, "plot") || return Dict{String,Any}()
+        g = f["plot"]
+        Dict{String,Any}(k => (k in ("spec", "style") ? JSON3.read(HDF5.read_attribute(g, k), Dict{String,Any}) :
+                               HDF5.read_attribute(g, k))
+                         for k in keys(HDF5.attributes(g)) if k != "matplotlib")
+    end
+end
 
 function check(path)
     d = LBD.load(path)
@@ -8,6 +22,7 @@ function check(path)
     again = joinpath(mktempdir(), "again.lbd")              # loaded and saved again: created kept
     LBD.save(again, LBD.load(path))
     @test LBD.load(again).created == "2025-03-01T23:30:00+08:00"
+    @test plot_attrs(again) == plot_attrs(path)           # /plot kept as written after saving again
     # the id: a UUID version 7; saved to another file: a new one, made from this one
     @test d.id !== nothing && occursin(r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$", d.id)
     @test LBD.load(again).id != d.id && LBD.load(again).parent_id == d.id
@@ -32,9 +47,10 @@ function check(path)
     @test d["state"].elements == ["ground", "état 1", "量子"]
     @test d["state"].data == [0, 1, 2]
     @test d["S"].data == [0.5, 1.5, 2.5]
+    @test d["K"].categories == ["off", "on"] && d["K"].data == [1, 0, 1]
     @test d["C"].axes == ["a"] && LBD.point_shape(d["C"]) == (2, 2)
     @test d["C"].elements == Any[["I", "Q"], nothing]
-    @test !haskey(d.axes, "C_dim1") && d["a"].role === nothing
+    @test !haskey(d.axes, "C_dim1") && d["C"].point_labels == Any[nothing, nothing]
     @test d["C"].data == [100.0 * i + 10r + c for i in 0:2, r in 0:1, c in 0:1]
     m = d.meta
     @test m["sample"] == "chip – é"
@@ -43,9 +59,16 @@ function check(path)
     @test vec(m["vec"]) == [1.0, 2.0, 3.0]
     @test m["mat"] == [0.0 1 2; 3 4 5]
     @test m["vna"]["ifbw_Hz"] == 1000.0 && m["vna"]["averages"] == 4
-    @test d.plot["kind"] == "heatmap" && d.plot["values"] == ["M"]
     @test d.style_name == "thesis"
     @test d.matplotlib isa String && !isempty(d.matplotlib)
+    if basename(dirname(path)) == "plotolder"           # an older LBD's view and styles: not read (spec §1.5)
+        @test d.plot === nothing && d.style === nothing && d.style_base === nothing
+        @test d.plot_older && d.style_older && d.style_base_older
+        return
+    end
+    # the writer's view and style, with their versions (spec §1.5)
+    @test d.plot["lbd_view"] == 2 && d.plot["kind"] == "heatmap" && d.plot["values"] == ["M"]
+    @test d.style["lbd_style"] == 4 && d.style["rcparams"]["font.size"] == 9
 end
 
 function check_live(path)
@@ -68,7 +91,8 @@ end
 
 function check_groups(path)
     d = LBD.load(path)
-    @test d.lbd_version == "2.1"
+    # a group, labels and a data point (cov): 3.0; as LBD 2.0 wrote it (oldform/): 2.1
+    @test d.lbd_version == (basename(dirname(path)) == "oldform" ? "2.1" : "3.0")
     @test d.labels.tags == ["groups"]
     @test d.groups["AB"].order == ["A", "B"] && d.groups["PQR"].order == ["P", "Q", "R"]
     @test d["A"].data == [1, 2, 3] && d["B"].data == [10, 10, 20, 15, 25, 35]
@@ -133,6 +157,19 @@ failed = false
 for lang in sort(readdir(root))
     p = joinpath(root, lang, "fixture.lbd")
     isfile(p) || continue
+    if lang == "plotolder"          # an older LBD's view and styles, said in words on every load
+        @testset "julia reads plotolder: it says so" begin
+            @test_logs((:warn, r"its saved view was made by an older LBD"), (:warn, r"\(/plot style\) were made by an older LBD"),
+                       (:warn, r"\(/plot style_base\) was made by an older LBD"), LBD.load(p))
+        end
+        @testset "julia reads $lang" begin
+            with_logger(() -> check(p), NullLogger())
+        end
+        @testset "julia opens $lang fixture.lbd" begin
+            with_logger(() -> check_open(p), NullLogger())
+        end
+        continue
+    end
     ts = @testset "julia reads $lang" begin
         check(p)
     end

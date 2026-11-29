@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import type { CursorType, FileInfo, PlotSpec, ValueInfo } from "./api";
+import type { StyleLook } from "./plotOwn";
 import type { Angle, ViewSettings } from "./ExploreView";
 import { kindRow as bars } from "./BarsControls";
 import { kindRow as bars3d } from "./Bars3dControls";
@@ -24,6 +25,9 @@ export interface KindControlsProps {
   page: "explore" | "figure";
   angle?: Angle | null; // a 3D plot in Explore: its view's angle
   setAngle?: (a: Partial<Angle> | null) => void; // null: the default angle
+  /** The Figure page: the style the figure is drawn with, for the looks that are style settings
+   *  (Grid → rcparams axes.grid, Show points → rcparams lines.marker; plan 28a §6). */
+  look?: StyleLook;
 }
 
 export interface PlotKind {
@@ -33,7 +37,6 @@ export interface PlotKind {
   display?: ComponentType<KindControlsProps>; // its Display part (how it looks, 16.47): under Display
   cursorTypes: CursorType[];
   strips: "cuts" | "histograms" | null; // beside the plot
-  darkInverted: boolean; // the picture is inverted in the dark theme, as curves are
   openInFigure: boolean;
   cursorMark: "lines" | "cell"; // lines through the cursor, or the box of the chosen cell or bar
   axes: "2d" | "3d"; // 3d: no zoom box, pan or limits
@@ -50,8 +53,8 @@ const ALL_CURSORS: CursorType[] = ["cross", "vertical", "horizontal"];
 const common = { explore: true, controls: null, cursorTypes: ALL_CURSORS, openInFigure: true, cursorMark: "lines", axes: "2d", syncs: true, findButtons: true } as const;
 
 const BUILT_IN: PlotKind[] = [
-  { ...common, kind: "curve", display: CurveDisplay, strips: null, darkInverted: true },
-  { ...common, kind: "heatmap", display: GroupMapDisplay, strips: "cuts", darkInverted: false },
+  { ...common, kind: "curve", display: CurveDisplay, strips: null },
+  { ...common, kind: "heatmap", display: GroupMapDisplay, strips: "cuts" },
 ];
 
 const OWN = [matrix, bars, bars3d, histogram, scatter].filter((k): k is PlotKind => k !== null);

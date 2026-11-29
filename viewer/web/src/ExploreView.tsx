@@ -32,12 +32,17 @@ import {
   SyncKeys,
   SideBins,
   Sides,
+  isLive,
+  LIVE_FIGURE_TIP,
 } from "./api";
-import { labelPlaces, between, CursorsState, HELP, item, readText, si } from "./cursors";
+import { labelPlaces, between, CursorsState, findRange, HELP, item, readText, si } from "./cursors";
 import { ConfirmDialog, ConfirmRequest, ContextMenu, MenuAt, MenuEntry, Popover } from "./menu";
 import type { ExportSource } from "./ExportDialog";
 import type { PictureWhat } from "./clipboard";
 import { SummaryProgress } from "./SummaryProgress";
+import { cancelledText, MemoryAsk, memoryAsk, MemoryQuestion } from "./MemoryQuestion";
+import { changesNumbers, notApplied, numberSettings } from "./Operations";
+import { OPEN_SECTION_EVENT } from "./ExploreTab";
 import { Icon } from "./icons";
 import { useToast } from "./toast";
 
@@ -100,6 +105,10 @@ export interface ViewSettings {
   ops_on?: boolean; // false: all of them off (the list kept)
   equations?: { x?: string; y?: string; z?: string }; // after the operations (equations.py)
   crange?: "slice" | "all"; // a map with a slider: colours from the slice shown or from every slice (crange.py)
+  side_bins?: number; // a scatter plot's side histograms: bins on each side, 2 to 100; absent: Auto
+  /** The panel's own looks, by matplotlib's name (plan 28a §6): `axes.grid` (Grid), `lines.marker`
+   *  (Show points: "." or "None"); absent: as the plot type starts (the server's `looks`). */
+  rcparams?: { "axes.grid"?: boolean; "lines.marker"?: string };
 }
 interface Size {
   w: number;
@@ -157,6 +166,8 @@ const onData = (a: Lim, b: readonly number[]) => {
   return hi > lo && (hi - lo) / Math.abs(a[1] - a[0]) >= 0.1;
 };
 const moreOf = (v: View) => Object.fromEntries(Object.entries(v).filter(([k]) => k !== "xlim" && k !== "ylim"));
+/** A range that can be drawn: two finite numbers, lowest first. */
+const usableLim = (l: readonly number[] | undefined | null) => !!l && Number.isFinite(l[0]) && Number.isFinite(l[1]) && l[0] < l[1];
 const same = (a: View | null, b: View | null) =>
   !!a && !!b && JSON.stringify(moreOf(a)) === JSON.stringify(moreOf(b)) && a.xlim[0] === b.xlim[0] && a.xlim[1] === b.xlim[1] && a.ylim[0] === b.ylim[0] && a.ylim[1] === b.ylim[1];
 
@@ -167,6 +178,9 @@ interface Props {
   spec: PlotSpec;
   /** The file's version on disk: a new one reads the file again. */
   version: string | null;
+  /** The file isn't there (deleted, moved, renamed outside LBD): the last picture stays, nothing
+   *  is asked of the server until it is back (F-1609). */
+  gone?: boolean;
   /** The plot settings as the server resolved them (defaults filled in, slices described). */
   onOpened: (o: ExploreOpen) => void;
   onError: (msg: string) => void;
@@ -174,10 +188,17 @@ interface Props {
   settings: ViewSettings;
   /** How a pixel shows several map cells. */
   stat: ReduceStat;
+  /** A new number: draw the same view again (a setting the server reads changed: Size of points). */
+  redraw?: number;
   /** The zoom to start with (remembered), or null: all the data. */
   initialView: View | null;
   /** The view now (each new picture), to be remembered. */
   onView: (v: View) => void;
+  /** Follow the data (19.13): after a change (an operation, a slider, other traces, a new version of
+   * the file) show all of the new data; off: the view stays as it is. Zooming turns it off,
+   * a double-click on Reset view turns it on (onFollowData). */
+  followData: boolean;
+  onFollowData: (on: boolean) => void;
   /** The cursors to show (remembered, or set in the Cursors section); snapped ones come back by onCursors. */
   cursors: CursorsState;
   onCursors: (c: CursorsState) => void;
@@ -196,7 +217,7 @@ interface Props {
   /** The user changed the view here (zoom, pan, typed limits; null: show everything). */
   onUserView?: (v: View | null) => void;
   /** With each picture: what this view must share with another to follow its zoom, and where all its data is. */
-  onSync?: (s: (SyncKeys & { full: [Lim, Lim] }) | null) => void;
+  onSync?: (s: (SyncKeys & { full: [Lim, Lim]; shown?: ExploreFrameMeta["shown"]; labels?: ExploreFrameMeta["labels"] }) | null) => void;
   /** With each picture of a map with a slider: where its colours come from (crange.py). */
   onCrange?: (c: ExploreFrameMeta["crange"]) => void;
   /** Getting data out (plan 5): the entries of this panel's Data menu (also in the right-click menu). */
@@ -209,6 +230,8 @@ interface Props {
   panelItems?: () => MenuEntry[];
   /** The plot couldn't be opened (the reason), so the controls can say so. */
   onFailed?: (msg: string) => void;
+  /** A picture of this version of the file is shown (or it failed): live updates are paced by it (19.15). */
+  onShown?: (version: string | null) => void;
   /** What a plot Explore can't draw offers instead: Figure, or the values as curves. */
   onOpenInFigure?: () => void;
 }
@@ -252,9 +275,13 @@ export interface ExploreActions {
 }
 
 const CURSOR_COLORS = ["#e0001b", "#0057d9"];
+const STRIPS_NEED_PX = 120; // the plot's height below which the cuts or side histograms are left out (F-1510)
 const GRAB_PX = 7; // how near a cursor the mouse must be to drag it
 
 const askOf = (c: CursorRead): CursorAsk => ({ x: c.x, y: c.y, ...(c.trace !== undefined ? { trace: c.trace } : {}), ...(c.free ? { free: true } : {}) });
+/** Moving two cursors together (at a and b) by `want`: as far as both stay within lo…hi. */
+const shiftWithin = (want: number, lo: number, hi: number, a: number, b: number) =>
+  Math.min(Math.max(want, Math.max(Math.min(lo, hi) - a, Math.min(lo, hi) - b)), Math.min(Math.max(lo, hi) - a, Math.max(lo, hi) - b));
 const cursorsKey = (type: string, at: CursorAsk[], cuts: boolean, on: boolean, every?: boolean, atLine?: string) =>
   JSON.stringify({ type, cuts, on, every: every !== false, atLine: atLine ?? "interpolated", at: at.map((a) => [a.x, a.y, a.trace ?? null, !!a.free]) });
 
@@ -267,10 +294,12 @@ export default function ExploreView({
   info,
   spec,
   version,
+  gone = false,
   onOpened,
   onError,
   settings,
   stat,
+  redraw = 0,
   initialView,
   onView,
   cursors,
@@ -282,6 +311,8 @@ export default function ExploreView({
   onOpsInfo,
   follow = null,
   onUserView,
+  followData,
+  onFollowData,
   onSync,
   onCrange,
   dataItems,
@@ -289,10 +320,17 @@ export default function ExploreView({
   active = true,
   panelItems,
   onFailed,
+  onShown,
   onOpenInFigure,
 }: Props) {
   const onFailedRef = useRef(onFailed);
   onFailedRef.current = onFailed;
+  const onShownRef = useRef(onShown);
+  onShownRef.current = onShown;
+  const versionRef = useRef(version);
+  versionRef.current = version;
+  const goneRef = useRef(gone);
+  goneRef.current = gone;
   const toast = useToast();
   const limitsButton = useRef<HTMLButtonElement>(null);
   const [limitsOpen, setLimitsOpen] = useState(false);
@@ -304,6 +342,7 @@ export default function ExploreView({
   const [opened, setOpened] = useState<ExploreOpen | null>(null);
   const [status, setStatus] = useState("Opening…");
   const [error, setError] = useState<string | null>(null);
+  const [ask, setAsk] = useState<MemoryAsk | null>(null); // more than the free memory: Try anyway? (20.7, 20.9)
   const [meta, setMeta] = useState<ExploreFrameMeta | null>(null);
   const [timing, setTiming] = useState<string>("");
   const [reading, setReading] = useState<CursorsAnswer | null>(null);
@@ -319,6 +358,8 @@ export default function ExploreView({
   const onOpenedRef = useRef(onOpened);
   onOpenedRef.current = onOpened;
   const specRef = useRef(spec);
+  // the last drawn plot's resolved spec and kind (another kind or swapped axes always show all, 20.14)
+  const resolvedRef = useRef<(PlotSpec & { kind?: string }) | null>(null);
   specRef.current = spec;
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -329,7 +370,14 @@ export default function ExploreView({
   // An axis that now measures something else (its equation changed, or an operation changed its
   // label or unit): the next picture shows all of it; the other axis keeps its zoom.
   const resetAxes = useRef({ x: false, y: false });
-  const checkAxes = useRef(false); // view settings changed: compare the next picture's axes with the last
+  // What the axes of the last picture handled showed (F-1502, F-1503): every new picture is
+  // compared with it, whatever changed (its sync keys: each axis' quantity with its stored unit).
+  // Another unit prefix (V → mV) changes nothing: the numbers drawn are the file's (D1); another
+  // quantity (FFT: time → frequency): the cursors go, and the view follows the switch.
+  const axesSeen = useRef<ExploreFrameMeta["sync"] | null>(null);
+  // A zoom remembered from before, shown with operations or equations on: whether it lies on the
+  // data is known only from the first picture (the session opens on the stored data, F-1513).
+  const checkOnData = useRef(false);
   const clearCursorsRef = useRef<() => void>(() => {});
   const host = useRef<HTMLDivElement>(null);
   const picture = useRef<HTMLCanvasElement>(null);
@@ -389,6 +437,16 @@ export default function ExploreView({
   followRef.current = follow;
   const onUserViewRef = useRef(onUserView);
   onUserViewRef.current = onUserView;
+  const followDataRef = useRef(followData);
+  followDataRef.current = followData;
+  const onFollowDataRef = useRef(onFollowData);
+  onFollowDataRef.current = onFollowData;
+  // A map's colour range held while the panel keeps its view (19.13): sent as a fixed range
+  const heldClim = useRef<[number, number] | null>(null);
+  const sentSettings = () => {
+    const s = settingsRef.current, c = heldClim.current;
+    return !followDataRef.current && c && !s.clim ? { ...s, clim: c } : s;
+  };
   const onSyncRef = useRef(onSync);
   onSyncRef.current = onSync;
   const onCrangeRef = useRef(onCrange);
@@ -457,10 +515,14 @@ export default function ExploreView({
     ctx.clip();
     const r = readingRef.current;
     const [cl, ct] = [l, t];
-    r?.cursors.forEach((c, i) => {
+    // every mark twice: a wider edge first, then its colour, so a cursor shows on any background
+    // (a blue cursor on a blue map); the edge is solid under a dashed line. Every picture is drawn
+    // on white, in either theme (F-1805), so the edge is light.
+    const edge = "rgba(255,255,255,0.85)";
+    // the cursors' traces: in their own colour, thicker, on a halo (F-1216: drawn near-black, they
+    // looked like another trace and hid the one under them on the dark theme)
+    r?.cursors.forEach((c) => {
       if (!c?.line) return;
-      ctx.strokeStyle = i === 0 ? "rgba(0,0,0,0.7)" : "rgba(0,40,120,0.55)";
-      ctx.lineWidth = 3;
       ctx.beginPath();
       let pen = false;
       for (const pt of c.line) {
@@ -473,6 +535,12 @@ export default function ExploreView({
         else ctx.moveTo(x, y);
         pen = true;
       }
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = edge;
+      ctx.lineWidth = 6;
+      ctx.stroke();
+      ctx.strokeStyle = c.line_color ?? "#333";
+      ctx.lineWidth = 2.5;
       ctx.stroke();
     });
     // a chosen cell or bar is marked by its box, not by lines through it
@@ -487,12 +555,6 @@ export default function ExploreView({
       else if (r!.type === "horizontal") ctx.fillRect(cl, Math.min(ay, by), w, Math.abs(by - ay));
       else ctx.fillRect(Math.min(ax, bx), Math.min(ay, by), Math.abs(bx - ax), Math.abs(by - ay));
     }
-    // every mark twice: a wider edge first, then its colour, so a cursor shows on any background
-    // (a blue cursor on a blue map); the edge is solid under a dashed line. On a picture the dark
-    // theme turns dark (curves, scatter, histogram, bars: `darkInverted`) the edge is dark too: a
-    // white one hid the cursor's colour (18.3)
-    const darkPicture = document.documentElement.dataset.theme === "dark" && kindOf(kindRef.current).darkInverted;
-    const edge = darkPicture ? "rgba(24,24,24,0.85)" : "rgba(255,255,255,0.85)";
     const edged = (color: string, width: number, path: () => void, dash: number[] = []) => {
       ctx.beginPath();
       path();
@@ -613,40 +675,68 @@ export default function ExploreView({
   const request = useCallback(() => {
     const sid = session.current, v = wanted.current, sz = sizeRef.current;
     if (inflight.current || !sid || (!v && !showAll.current)) return;
+    if (goneRef.current) {
+      dirty.current = true; // asked once the file is back
+      return;
+    }
     inflight.current = true;
     dirty.current = false;
     const all = showAll.current;
     const reset = { ...resetAxes.current };
-    const check = checkAxes.current;
-    checkAxes.current = false;
     const sizeNow = sz ? { width: sz.w, height: sz.h, dpr: window.devicePixelRatio || 1 } : {};
-    // null: all of that axis (the server's whole range)
-    const view = all || !v ? { xlim: null, ylim: null } : { xlim: reset.x ? null : v.xlim, ylim: reset.y ? null : v.ylim };
+    // null: all of that axis (the server's whole range); so is a range that isn't two numbers (a
+    // zoom on a log axis whose view reached 0: F-1506), never sent as it is
+    const view = all || !v ? { xlim: null, ylim: null } : { xlim: reset.x || !usableLim(v.xlim) ? null : v.xlim, ylim: reset.y || !usableLim(v.ylim) ? null : v.ylim };
+    const askedSize = sz;
+    let refused = false; // the server refused this picture: not asked again until something changes (F-1506)
     api
       .exploreRender(sid, {
         ...view,
         ...(v ? moreOf(v) : {}),
         stat: statRef.current,
         format: formatRef.current,
-        settings: settingsRef.current,
+        settings: sentSettings(),
         draft: moving.current,
         ...sizeNow,
       })
       .then(async (f) => {
         if (session.current !== sid) return;
-        // an operation changed what an axis measures (FFT: time → frequency, d/dx, normalize):
-        // show all of that axis, and the cursors (at the old numbers) go
-        const was = frame.current?.meta.sync, now = f.meta.sync;
-        if (check && !all && was && now && (was.x !== now.x || was.y !== now.y)) {
-          resetAxes.current = { x: resetAxes.current.x || was.x !== now.x, y: resetAxes.current.y || was.y !== now.y };
-          if (cursorsRef.current.at.length) clearCursorsRef.current();
-          dirty.current = true;
-          return; // asked again (finally), with that axis whole
+        // A zoom remembered from before, with operations on: on the data as it is drawn now?
+        if (checkOnData.current) {
+          checkOnData.current = false;
+          const w = wanted.current;
+          if (!all && w && !(onData(w.xlim, f.meta.full[0]) && onData(w.ylim, f.meta.full[1]))) {
+            showAll.current = true;
+            dirty.current = true;
+            return; // asked again: all of it
+          }
         }
-        if (reset.x || reset.y) {
+        // What the axes show, compared with the last picture whatever changed (an operation, an
+        // equation, another value, a slider step, a complex mode: F-1502, F-1503), by the server's
+        // sync keys: each axis' quantity with its stored unit. The numbers drawn are the file's, so
+        // another unit prefix (V → mV) changes nothing here: the view and the cursors stay on the
+        // same numbers (plan 28a, D1). Another quantity (FFT: time → frequency, normalize): the
+        // cursors (at the old numbers) go; following the data, that axis is shown whole; keeping
+        // the view (Follow off, 19.13), its numbers stay as they are.
+        const was = axesSeen.current, now = f.meta.sync;
+        axesSeen.current = now;
+        if (was && now && was.x !== undefined && now.x !== undefined && (was.x !== now.x || was.y !== now.y)) {
+          const other = { x: was.x !== now.x, y: was.y !== now.y };
+          if (cursorsRef.current.at.length) {
+            clearCursorsRef.current();
+            setNote(`Cursors removed: the ${other.x ? "horizontal" : "vertical"} axis shows another quantity now.`);
+          }
+          if (!all && followDataRef.current && ((other.x && !reset.x) || (other.y && !reset.y))) {
+            resetAxes.current = { x: resetAxes.current.x || other.x, y: resetAxes.current.y || other.y };
+            dirty.current = true;
+            return; // asked again (finally), with that axis whole
+          }
+        }
+        const whole = { x: !all && view.xlim === null, y: !all && view.ylim === null }; // an axis asked whole
+        if (whole.x || whole.y) {
           resetAxes.current = { x: resetAxes.current.x && !reset.x, y: resetAxes.current.y && !reset.y };
           const w = wanted.current;
-          wanted.current = { ...(w ? moreOf(w) : {}), xlim: reset.x || !w ? f.meta.xlim : w.xlim, ylim: reset.y || !w ? f.meta.ylim : w.ylim };
+          wanted.current = { ...(w ? moreOf(w) : {}), xlim: whole.x || !w ? f.meta.xlim : w.xlim, ylim: whole.y || !w ? f.meta.ylim : w.ylim };
         }
         const at = cursorsRef.current.at;
         if (at.length && cursorsRef.current.on) {
@@ -655,6 +745,9 @@ export default function ExploreView({
           if (session.current !== sid) return;
         }
         frame.current = f;
+        onShownRef.current?.(versionRef.current);
+        // the colour range to hold while the view is kept (19.13): the one drawn while following
+        if (followDataRef.current || !heldClim.current) heldClim.current = f.meta.clim_shown ?? null;
         // a 3D plot just chosen: its first picture says the angle to turn from
         if (f.meta.angle && wanted.current && !angleOf(wanted.current)) wanted.current = { ...wanted.current, angle: f.meta.angle };
         if (all && showAll.current) {
@@ -666,7 +759,9 @@ export default function ExploreView({
         // new size never widens it again and again: 16.49)
         onViewRef.current({ xlim: f.meta.xlim, ylim: f.meta.ylim, ...(f.meta.angle ? { angle: f.meta.angle } : {}) });
         onOpsInfoRef.current(f.meta.ops ?? null);
-        onSyncRef.current?.(f.meta.sync?.x !== undefined ? { ...(f.meta.sync as SyncKeys), full: f.meta.full } : null); // null: nothing to share
+        // null: nothing to share; `shown`: the prefixes the axes show (the colour range's boxes);
+        // `labels`: the axes as drawn (what a note names them by)
+        onSyncRef.current?.(f.meta.sync?.x !== undefined ? { ...(f.meta.sync as SyncKeys), full: f.meta.full, shown: f.meta.shown, labels: f.meta.labels } : null);
         onCrangeRef.current?.(f.meta.crange ?? null);
         if (f.meta.crange?.state === "working" && !crangeTimer.current) {
           // every slice's colour range is being worked out: the same view again in a moment
@@ -698,6 +793,7 @@ export default function ExploreView({
         paint();
         setMeta(f.meta);
         setError(null);
+        setAsk(null);
         setStatus("");
         const ms = f.meta.ms;
         setTiming(
@@ -710,10 +806,26 @@ export default function ExploreView({
           reopenOnce(); // the picture is asked for again once it is open
           return;
         }
-        setError(e instanceof Error ? e.message : String(e));
+        // refused: the message stays and nothing is asked again by itself (asked again, the same
+        // view and settings were refused again, hundreds of times a second: F-1506); the next
+        // change the user makes asks anew. The view kept is what was last shown.
+        refused = true;
+        if (wanted.current) {
+          showAll.current = false;
+          resetAxes.current = { x: false, y: false };
+        }
+        const q = memoryAsk(e, (permit) => {
+          if (permit) api.permitOnce(sid);
+          dirty.current = true;
+          request();
+        });
+        if (q) setAsk(q);
+        else setError(e instanceof Error ? e.message : String(e));
+        setStatus("");
       })
       .finally(() => {
         inflight.current = false;
+        if (refused && wanted.current === v && sizeRef.current === askedSize && !dirty.current) return;
         const f = frame.current, sz = sizeRef.current, w = wanted.current;
         const stale =
           f &&
@@ -730,7 +842,8 @@ export default function ExploreView({
   /** Ask for these cursor positions as seen in view `m`; the answer is what is drawn. */
   const askCursors = useCallback((at: CursorAsk[], m: Mapping): Promise<void> => {
     const sid = session.current, st = cursorsRef.current, gone = cursorsGone.current;
-    if (!sid || !at.length) return Promise.resolve();
+    // a plot type without cursors (3D bars: a click reads a bar, F-611): nothing to ask for
+    if (!sid || !at.length || !kindOf(kindRef.current).cursorTypes.length) return Promise.resolve();
     const cuts = st.cuts && !!kindOf(kindRef.current).strips;
     return onSession(sid, (id) =>
       api.exploreCursors(id, { cursors: at, type: st.type, xlim: m.view.xlim, ylim: m.view.ylim, width: m.plot[2], height: m.plot[3], cuts, every: st.every !== false, at_line: st.at_line ?? "interpolated", together: !!st.together }),
@@ -759,7 +872,8 @@ export default function ExploreView({
         cursorBusy.current = true;
         askCursors(next, m)
           .then(() => paintOverlay())
-          .catch((e) => setError(e instanceof Error ? e.message : String(e)))
+          // the plot is still shown: the cursor's own trouble, said where its numbers go (F-1204)
+          .catch((e) => setNote(`The cursor couldn't be placed: ${e instanceof Error ? e.message : String(e)}`))
           .finally(() => {
             cursorBusy.current = false;
             pump();
@@ -777,7 +891,9 @@ export default function ExploreView({
     answered.current = cursorsKey(cursorsRef.current.type, [], cursorsRef.current.cuts, cursorsRef.current.on, cursorsRef.current.every, cursorsRef.current.at_line);
     setReading(null);
     onReadingRef.current(null);
-    onCursorsRef.current({ ...cursorsRef.current, at: [], active: 0 });
+    // at once, not at the next render: a picture on its way asks for the cursors it finds here
+    cursorsRef.current = { ...cursorsRef.current, at: [], active: 0 };
+    onCursorsRef.current(cursorsRef.current);
     paintOverlay();
   }, [paintOverlay]);
   clearCursorsRef.current = clearCursors;
@@ -795,7 +911,7 @@ export default function ExploreView({
           const [x, y] = toPx(m!, p.x, p.y);
           if (Math.hypot(x - (e.clientX - box.left), y - (e.clientY - box.top)) > 6) continue;
           const row = cur!.table?.rows.find((q) => q.trace === p.trace);
-          text = row ? `${p.label}: ${si(row.value, row.unit ?? cur!.table!.unit)}` : `${p.label}: ${si(p.x / (r!.factors.x || 1), cur!.crossings?.x_unit ?? "")}`;
+          text = row ? `${p.label}: ${si(row.value, row.unit ?? cur!.table!.unit)}` : `${p.label}: ${si(p.x, cur!.crossings?.x_unit ?? "")}`;
         }
       }
       c.title = text;
@@ -857,11 +973,16 @@ export default function ExploreView({
     },
     [paint, request, paintOverlay],
   );
-  /** The user shows this view (or all the data): panels that follow this one are told. */
+  /** The user shows this view (or all the data): panels that follow this one are told. A zoom
+   * of the user's own turns Follow the data off; showing everything leaves it as it was, unless
+   * `follow` (a double-click on Reset view) turns it on (20.14). */
   const setView = useCallback(
-    (v: View | null) => {
+    (v: View | null, follow = false) => {
+      if (v === null) heldClim.current = null; // all of the data: its own colour range too
       showView(v);
       onUserViewRef.current?.(v);
+      if (v !== null && followDataRef.current) onFollowDataRef.current(false);
+      if (v === null && follow && !followDataRef.current) onFollowDataRef.current(true);
     },
     [showView],
   );
@@ -909,7 +1030,19 @@ export default function ExploreView({
   const firstValueNow = info.values.find((v) => v.name === (spec.values ?? [])[0]) ?? info.values.find((v) => v.shape.length > 0);
   const kindOfPanel = opened?.kind ?? spec.kind ?? (firstValueNow && firstValueNow.shape.filter((n) => n > 1).length >= 2 ? "heatmap" : "curve");
   const stripsNow = meta?.strips !== undefined && opened?.kind === kindOfPanel ? meta.strips : kindOf(kindOfPanel).strips;
-  const wantCuts = !!stripsNow && cursors.cuts && (cursors.on || stripsNow === "histograms"); // histograms need no cursor
+  // a short panel (six panels at 960 × 800: F-1510): the strips would leave the plot no room, so
+  // they are left out, and the line under the toolbar says so
+  const [stageH, setStageH] = useState(0);
+  useEffect(() => {
+    const el = stage.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setStageH(el.clientHeight));
+    ro.observe(el);
+    setStageH(el.clientHeight);
+    return () => ro.disconnect();
+  }, []);
+  const noRoomForStrips = stageH > 0 && stageH < STRIPS_NEED_PX;
+  const wantCuts = !!stripsNow && cursors.cuts && (cursors.on || stripsNow === "histograms") && !noRoomForStrips; // histograms need no cursor
   const [shownCuts, setShownCuts] = useState(wantCuts);
   const cutsChange = useRef<{ want: boolean; w: number; h: number; timer: number } | null>(null);
   const cutsKind = useRef(kindOfPanel);
@@ -945,22 +1078,28 @@ export default function ExploreView({
 
   const specKey = JSON.stringify(spec);
   const openedSpecKey = useRef<string | null>(null); // the plot settings the session shows
+  const everOpened = useRef(false); // a session was opened here before (a new version of the file now)
   const [opens, setOpens] = useState(0); // a session opened: plot settings changed meanwhile are sent then
+  const [openKey, setOpenKey] = useState(0); // open the file again (a new version the session can't add itself)
+  const openedVersion = useRef<string | null>(null); // the file's version the session holds
+  const openFailed = useRef(false); // the last opening was refused: other plot settings open it again
   const haveSize = !!size && size.w >= 50 && size.h >= 50;
+  const tooSmall = !!size && !haveSize; // measured, and less than a plot needs: said, not "Opening…" for ever (F-1510)
   useEffect(() => {
     const size = sizeRef.current;
     if (!haveSize || !size) return;
     let cancelled = false;
     let sid: string | null = null;
-    // A new version of the file: keep the zoom, or, if all the data was shown, show all of the new data.
-    const f = frame.current;
-    const wasAll = !!f && !!wanted.current && same(wanted.current, { xlim: f.meta.full[0], ylim: f.meta.full[1] });
-    const keepView = wasAll ? null : wanted.current ?? initialViewRef.current;
+    // A new version of the file: following the data, show all of it (19.14); else keep the view.
+    const byVersion = everOpened.current;
+    everOpened.current = true;
+    const keepView = followDataRef.current && byVersion ? null : wanted.current ?? initialViewRef.current;
     initialViewRef.current = null;
     const open = (quiet = false) => {
-      setStatus(quiet ? "Drawing…" : "Opening… (large files take a moment: the data is read and prepared once)");
+      setStatus(quiet ? "Drawing…" : "Opening… (large files take a moment: the data is read and prepared)");
       const s = specRef.current;
       openedSpecKey.current = JSON.stringify(s);
+      const asked = versionRef.current;
       api
         .exploreOpen(info.path, s, size.w, size.h, window.devicePixelRatio || 1)
         .then((o) => {
@@ -970,10 +1109,12 @@ export default function ExploreView({
           }
           sid = o.session;
           session.current = o.session;
+          openedVersion.current = asked;
           reopened.current?.(o.session); // requests that found the old session closed go on with this one
           reopened.current = null;
           setOpens((k) => k + 1);
           setOpened(o);
+          resolvedRef.current = { ...o.spec, kind: o.kind };
           onOpenedRef.current(o);
           // notes about what is drawn (a variable sweep against its point number …): in the panel, not a red toast
           if (o.warnings.length) setNote(o.warnings.map((w) => w.replace(/^[^:]*\.lbd: /, "")).join(" "));
@@ -981,7 +1122,14 @@ export default function ExploreView({
           // (a zoom remembered from before can miss the data as it is drawn now: all of it then)
           // opened again after the server closed it (16.38): the view asked for now, not the first one
           const keepNow = quiet ? wanted.current ?? keepView : keepView;
-          const usable = keepNow && onData(keepNow.xlim, o.full[0]) && onData(keepNow.ylim, o.full[1]) ? keepNow : null;
+          // kept as it is when the user keeps the view (Follow off, a new version: 19.13); a zoom
+          // remembered from before that misses the data shows all of it
+          const exact = byVersion && !followDataRef.current;
+          // `o.full` is the stored data's range: with operations or equations on, the first
+          // picture says where the data shown is (F-1513: a zoom made after an operation)
+          const later = !exact && changesNumbers(settingsRef.current);
+          const usable = keepNow && (exact || later || (onData(keepNow.xlim, o.full[0]) && onData(keepNow.ylim, o.full[1]))) ? keepNow : null;
+          checkOnData.current = !!usable && later;
           wanted.current = usable;
           showAll.current = !usable;
           request();
@@ -991,9 +1139,16 @@ export default function ExploreView({
           reopened.current = null;
           if (!cancelled) {
             const msg = e instanceof Error ? e.message : String(e);
-            setError(msg);
+            const q = memoryAsk(e, (permit) => {
+              if (permit) api.permitOnce(info.path);
+              open();
+            });
+            if (q) setAsk(q);
+            else setError(msg);
             setStatus("");
-            onFailedRef.current?.(msg);
+            openFailed.current = !q;
+            if (!q) onFailedRef.current?.(msg);
+            onShownRef.current?.(versionRef.current); // nothing to wait for
           }
         });
     };
@@ -1005,14 +1160,54 @@ export default function ExploreView({
       frame.current = null;
       if (sid) api.exploreClose(sid).catch(() => {});
     };
-    // The view (zoom) is kept when the file is read again (a new version on disk).
-  }, [info.path, version, haveSize, request]);
+    // The view (zoom) is kept when the file is read again (a new version the session couldn't add).
+  }, [info.path, openKey, haveSize, request]);
+
+  // A new version of a file being measured (19.15): the session adds only the new rows and the
+  // picture is drawn again (following the data: all of it; else the view stays); when it can't
+  // (a summary, operations, an axis group, another change), the file is opened again.
+  useEffect(() => {
+    const sid = session.current;
+    if (!sid || openedVersion.current === null || version === openedVersion.current) return;
+    if (!version) {
+      setOpenKey((k) => k + 1);
+      return;
+    }
+    let live = true;
+    api
+      .exploreExtend(sid, version)
+      .then((r) => {
+        if (!live || session.current !== sid) return;
+        if (!r.extended) {
+          setOpenKey((k) => k + 1);
+          return;
+        }
+        openedVersion.current = version;
+        setOpened((o) => (o ? { ...o, full: r.full } : o));
+        if (followDataRef.current) {
+          wanted.current = null;
+          showAll.current = true;
+        }
+        request();
+      })
+      .catch(() => live && setOpenKey((k) => k + 1));
+    return () => {
+      live = false;
+    };
+  }, [version, opens, request]);
 
   // Other plot settings: the same session draws them. Moving a slider keeps the zoom; anything
   // else (another value, kind, axis, complex mode) starts from the whole data. Settings changed
   // while the session was being opened are sent once it is open.
   useEffect(() => {
     const sid = session.current;
+    if (!sid && openFailed.current && openedSpecKey.current !== specKey) {
+      // the file couldn't be opened with the settings before: opened again with these (F-1516)
+      openFailed.current = false;
+      setError(null);
+      setOpenKey((k) => k + 1);
+      return;
+    }
     if (!sid || openedSpecKey.current === specKey) return;
     const before = JSON.parse(openedSpecKey.current ?? "{}") as PlotSpec;
     openedSpecKey.current = specKey;
@@ -1024,10 +1219,27 @@ export default function ExploreView({
         setOpened(o);
         onOpenedRef.current(o);
         if (o.warnings.length) onErrorRef.current(o.warnings.join(" "));
-        // (a histogram's bins follow its numbers, so another slice has other limits)
-        const keep = onlySlicesDiffer(before, specRef.current) && o.kind !== "histogram" && wanted.current;
+        const slicesOnly = onlySlicesDiffer(before, specRef.current);
+        if (!slicesOnly) heldClim.current = null; // another plot: its own colour range
+        // Another plot type or swapped axes always show all of the data; any other change keeps
+        // the view exactly while Follow the data is off (20.14: another value, axis, slider,
+        // complex mode, a plot type's own choices); following the data, all of it.
+        // (compared as drawn: the resolved spec of the last picture and of this one)
+        const was = resolvedRef.current, now = o.spec;
+        const swapped = !!was?.x && !!was?.y && was.x !== was.y && was.x === now.y && was.y === now.x;
+        const forced = !!was && (was.kind !== o.kind || swapped);
+        resolvedRef.current = { ...now, kind: o.kind };
+        const keep = !forced && !followDataRef.current && wanted.current;
         const more = wanted.current && kindOf(o.kind).axes === "3d" ? moreOf(wanted.current) : {};       // a 3D plot's angle stays
-        wanted.current = keep || { ...more, xlim: o.full[0], ylim: o.full[1] };
+        if (keep) wanted.current = keep;
+        else {
+          // all of the data as shown: the server's range after this panel's operations, equations
+          // and scales (asked with no limits), never `o.full`, the stored data's range (F-1500)
+          wanted.current = { ...more, xlim: o.full[0], ylim: o.full[1] };
+          // (a 3D plot has no range to reset, only its angle, which stays: asked as it is)
+          showAll.current = kindOf(o.kind).axes !== "3d";
+          resetAxes.current = { x: false, y: false };
+        }
         dirty.current = true; // the last picture shows the old settings, even where the view is the same
         request();
       })
@@ -1036,7 +1248,13 @@ export default function ExploreView({
           reopenOnce(); // opened again with these settings
           return;
         }
-        setError(e instanceof Error ? e.message : String(e));
+        const q = memoryAsk(e, (permit) => {
+          if (permit) api.permitOnce(sid);
+          openedSpecKey.current = JSON.stringify(before); // sent again (the effect below)
+          setOpens((k) => k + 1);
+        });
+        if (q) setAsk(q);
+        else setError(e instanceof Error ? e.message : String(e));
         setStatus("");
       });
   }, [specKey, request, opens, reopenOnce]);
@@ -1051,14 +1269,20 @@ export default function ExploreView({
     shownSettings.current = settingsKey;
     if ((before.xscale ?? "linear") !== (settings.xscale ?? "linear") || (before.yscale ?? "linear") !== (settings.yscale ?? "linear"))
       showAll.current = true;
-    // a new equation for x or y: that axis measures something else now (old limits mean nothing)
+    // following the data: every change (operations, equations, traces …) shows all of the new data (19.13)
+    if (followDataRef.current) showAll.current = true;
+    // a new equation for x or y: that axis measures something else now
+    // other operations or equations: other numbers, so the colour range held for the old ones
+    // goes (F-1206: a zoomed map kept the stored numbers' range: one flat colour)
+    if (JSON.stringify(numberSettings(before)) !== JSON.stringify(numberSettings(settings))) heldClim.current = null;
     const eb = before.equations ?? {}, ea = settings.equations ?? {};
     const ex = (eb.x ?? "") !== (ea.x ?? ""), ey = (eb.y ?? "") !== (ea.y ?? "");
     if (ex || ey) {
+      // that axis shown whole, whatever Follow says (its old limits were in the old numbers, which
+      // are almost never right for the new ones: F-1505); the other axis keeps its zoom
       resetAxes.current = { x: resetAxes.current.x || ex, y: resetAxes.current.y || ey };
       if (cursorsRef.current.at.length) clearCursorsRef.current();
     }
-    checkAxes.current = true;
     dirty.current = true;
     if (session.current) request();
   }, [settingsKey, settings, request]);
@@ -1068,11 +1292,16 @@ export default function ExploreView({
     if (session.current) request();
   }, [size, request]);
 
-  // A new reduction or picture format: the same view again.
+  // The file is back (F-1609): what was asked meanwhile.
+  useEffect(() => {
+    if (!gone && dirty.current && session.current) request();
+  }, [gone, request]);
+
+  // A new reduction or picture format (or Size of points): the same view again.
   useEffect(() => {
     dirty.current = true;
     if (session.current) request();
-  }, [stat, format, request]);
+  }, [stat, format, redraw, request]);
 
   // ---- mouse
 
@@ -1134,10 +1363,8 @@ export default function ExploreView({
       // both move: the same shift from where the drag began, stopping at the data's edge
       const [[x0, x1], [y0, y1]] = frame.current?.meta.full ?? [[-Infinity, Infinity], [-Infinity, Infinity]];
       const type = cursorsRef.current.type;
-      const shift = (want: number, lo: number, hi: number, a: number, b: number) =>
-        Math.min(Math.max(want, Math.max(Math.min(lo, hi) - a, Math.min(lo, hi) - b)), Math.min(Math.max(lo, hi) - a, Math.max(lo, hi) - b));
-      const sx = type === "horizontal" ? 0 : shift(dx - from[i].x, x0, x1, from[0].x, from[1].x);
-      const sy = type === "vertical" ? 0 : shift(dy - from[i].y, y0, y1, from[0].y, from[1].y);
+      const sx = type === "horizontal" ? 0 : shiftWithin(dx - from[i].x, x0, x1, from[0].x, from[1].x);
+      const sy = type === "vertical" ? 0 : shiftWithin(dy - from[i].y, y0, y1, from[0].y, from[1].y);
       moveCursors(from.map((c) => ({ ...c, x: c.x + sx, y: c.y + sy })));
       return;
     }
@@ -1149,6 +1376,83 @@ export default function ExploreView({
     if (i === 1) onCursorsRef.current({ ...cursorsRef.current, active: 1 });
     else if (at.length < 2) onCursorsRef.current({ ...cursorsRef.current, active: 0 });
     moveCursors(at.slice(0, 2));
+  };
+
+  // ---- a map's cuts: a drag (or a click) in the cut above moves a cursor across only (x), in the
+  // cut beside it up and down only (y) (plan 28 item 18). Scatter's side histograms move nothing.
+
+  /** The cursors a drag in the cut along `along` can move: none, or which (a vertical line moves
+   *  only along x, a horizontal one only along y, a crosshair both). */
+  const cutMovable = (along: "x" | "y"): boolean => {
+    const r = readingRef.current, st = cursorsRef.current;
+    if (!r || !st.on || frame.current?.meta.sides || kindOf(kindRef.current).strips !== "cuts") return false;
+    if (!r.cursors.some((c) => !!c)) return false;
+    return r.type === "cross" || (r.type === "vertical") === (along === "x");
+  };
+
+  /** The mouse's place along a cut (the plot's numbers), and in that cut's pixels. */
+  const alongCut = (e: { clientX: number; clientY: number; currentTarget: HTMLCanvasElement }, along: "x" | "y") => {
+    const m = current();
+    if (!m) return null;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const lim = along === "x" ? m.view.xlim : m.view.ylim, scale = along === "x" ? m.xscale : m.yscale;
+    const len = along === "x" ? rect.width : rect.height;
+    const px = along === "x" ? e.clientX - rect.left : rect.bottom - e.clientY; // from the low end
+    const a = fwd(scale, lim[0]), b = fwd(scale, lim[1]);
+    const toPxAlong = (v: number) => ((fwd(scale, v) - a) / (b - a)) * len;
+    return { value: back(scale, a + (px / len) * (b - a)), px, toPxAlong };
+  };
+
+  /** Cursor i to `value` along x or y, the other coordinate kept (snapped by the server). With
+   *  Move both cursors together, both by the same amount, stopping at the data's edge. */
+  const moveAlongCut = (i: number, along: "x" | "y", value: number) => {
+    const now = (readingRef.current?.cursors ?? []).filter((c): c is CursorRead => !!c).map((c) => ({ x: c.x, y: c.y }));
+    if (!now[i]) return;
+    const from = dragFrom.current;
+    if (from?.length === 2 && cursorsRef.current.together) {
+      const [[x0, x1], [y0, y1]] = frame.current?.meta.full ?? [[-Infinity, Infinity], [-Infinity, Infinity]];
+      const [lo, hi] = along === "x" ? [x0, x1] : [y0, y1];
+      const s = shiftWithin(value - from[i][along], lo, hi, from[0][along], from[1][along]);
+      moveCursors(from.map((c) => ({ x: c.x, y: c.y, [along]: c[along] + s })));
+      return;
+    }
+    now[i] = { ...now[i], [along]: value };
+    moveCursors(now.slice(0, 2));
+  };
+
+  const cutDrag = useRef<{ i: number; along: "x" | "y" } | null>(null);
+
+  const onCutPointerDown = (along: "x" | "y") => (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (e.button !== 0 || !cutMovable(along)) return;
+    const place = alongCut(e, along), r = readingRef.current;
+    if (!place || !r) return;
+    // the cursor whose mark in this cut is nearest the mouse
+    let i = 0, best = Infinity;
+    r.cursors.forEach((c, k) => {
+      if (!c) return;
+      const d = Math.abs(place.toPxAlong(along === "x" ? c.x : c.y) - place.px);
+      if (d < best) [i, best] = [k, d];
+    });
+    e.currentTarget.setPointerCapture(e.pointerId);
+    cutDrag.current = { i, along };
+    dragFrom.current = r.cursors.filter((c): c is CursorRead => !!c).map((c) => ({ x: c.x, y: c.y }));
+    onCursorsRef.current((cursorsRef.current = { ...cursorsRef.current, active: i as 0 | 1 }));
+    moveAlongCut(i, along, place.value); // a click moves it there, as a drag would
+  };
+
+  const onCutPointerMove = (along: "x" | "y") => (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    const d = cutDrag.current;
+    if (d && d.along === along) {
+      const place = alongCut(e, along);
+      if (place) moveAlongCut(d.i, along, place.value);
+      return;
+    }
+    e.currentTarget.style.cursor = cutMovable(along) ? (along === "x" ? "ew-resize" : "ns-resize") : "";
+  };
+
+  const onCutPointerUp = () => {
+    cutDrag.current = null;
+    dragFrom.current = null;
   };
 
   const onPointerDown = (e: ReactPointerEvent<HTMLCanvasElement>) => {
@@ -1167,7 +1471,8 @@ export default function ExploreView({
       if (hit !== null && !e.shiftKey) {
         drag.current = hit;
         dragFrom.current = (readingRef.current?.cursors ?? []).filter((c): c is CursorRead => !!c).map(askOf);
-        onCursorsRef.current({ ...cursorsRef.current, active: hit as 0 | 1 });
+        // at once, not at the next render: the answer of a drag's move keeps the active one (F-1217)
+        onCursorsRef.current((cursorsRef.current = { ...cursorsRef.current, active: hit as 0 | 1 }));
         return;
       }
       down.current = { x, y };
@@ -1267,7 +1572,6 @@ export default function ExploreView({
         const item = (role: "x" | "y", label: string, text: string) => ({ role, name: role, label, unit: "", value: null, text });
         const a: CursorsAnswer | null = p && {
           type: "cross",
-          factors: { x: 1, y: 1, z: 1 },
           cursors: [{ x: 0, y: 0, free: false, index: p.index, items: [item("y", p.row_label, p.row), item("x", p.column_label, p.column), { role: "z", name: "value", label: p.label, unit: p.unit, value: p.value }] }],
         };
         readingRef.current = a;
@@ -1281,20 +1585,25 @@ export default function ExploreView({
   // ---- what the Cursors section, the menu and the keys ask for
 
   const find = useCallback(
-    (what: "max" | "min" | "peak") => {
+    (what: "max" | "min" | "peak", which: 0 | 1 = 0) => {
       const sid = session.current, m = current(), r = readingRef.current;
       if (!sid || !m) return;
       const [c1, c2] = r?.cursors ?? [];
-      let xlim = m.view.xlim as number[], ylim = m.view.ylim as number[];
-      if (c1 && c2) {
-        // between the cursors: their x range (curves), the rectangle between them (maps)
-        xlim = [Math.min(c1.x, c2.x), Math.max(c1.x, c2.x)];
-        if (kindRef.current === "heatmap") ylim = [Math.min(c1.y, c2.y), Math.max(c1.y, c2.y)];
-      }
-      onSession(sid, (id) => api.exploreFind(id, what, xlim, ylim, kindRef.current === "curve" ? c1?.trace : undefined))
+      if (which === 1 && !c1) which = 0; // cursor 2 needs cursor 1
+      // by the cursors' shape (cursors.ts `findRange`); cursor 2 (Shift) searches as if it weren't there
+      const range = findRange(kindRef.current ?? "", r?.type ?? cursorsRef.current.type, c1 ?? null, which === 0 ? (c2 ?? null) : null);
+      const xlim = range.x === "between" ? [Math.min(c1!.x, c2!.x), Math.max(c1!.x, c2!.x)] : (m.view.xlim as number[]);
+      const ylim = range.y === "between" ? [Math.min(c1!.y, c2!.y), Math.max(c1!.y, c2!.y)] : (m.view.ylim as number[]);
+      onSession(sid, (id) => api.exploreFind(id, what, xlim, ylim, range.trace, range.cuts.length ? { at: range.at!, cuts: range.cuts } : undefined))
         .then(([, p]) => {
+          const found = { x: p.x, y: p.y, ...(p.trace !== undefined ? { trace: p.trace } : {}) };
+          if (which === 1) {
+            moveCursors([askOf(c1!), found]);
+            onCursorsRef.current((cursorsRef.current = { ...cursorsRef.current, active: 1 }));
+            return;
+          }
           const rest = (r?.cursors ?? []).slice(1).filter((c): c is CursorRead => !!c).map(askOf);
-          moveCursors([{ x: p.x, y: p.y, ...(p.trace !== undefined ? { trace: p.trace } : {}) }, ...rest]);
+          moveCursors([found, ...rest]);
           onCursorsRef.current({ ...cursorsRef.current, active: 0 });
         })
         .catch((e) => setNote(e instanceof Error ? e.message : String(e)));
@@ -1363,8 +1672,7 @@ export default function ExploreView({
       if (!r) return;
       const now = r.cursors.filter((c): c is CursorRead => !!c).map(askOf);
       if (!now[i]) return;
-      const f = r.factors[axis];
-      now[i] = { ...now[i], [axis]: stored * f, free: false };
+      now[i] = { ...now[i], [axis]: stored, free: false }; // the plot draws the file's numbers (D1)
       if (axis === "y") delete now[i].trace; // another height: the nearest trace there
       moveCursors(now);
     },
@@ -1437,7 +1745,7 @@ export default function ExploreView({
       "-",
       ...(dataItems ? ([...dataItems(), "-"] as MenuEntry[]) : []),
       { label: "Show everything", onClick: () => setView(null) },
-      { label: "Mouse and keys…", onClick: () => setHelp(true) },
+      { label: "Mouse and keys… (?)", onClick: () => setHelp(true) },
     ];
     setMenu({ x: clientX, y: clientY, items });
   };
@@ -1457,8 +1765,40 @@ export default function ExploreView({
       }
     };
     const k = e.key;
+    // with Ctrl, Alt or ⌘ a key is the browser's (zoom, print, Back: F-1900); Shift is ours
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    // keys every plot has, 3D ones too (F-1908): the keys list, the plot's menu, Esc, K
+    if (k === "?") {
+      setHelp((h) => !h);
+      e.preventDefault();
+      return;
+    }
+    if (k === "ContextMenu" || (k === "F10" && e.shiftKey)) {
+      // the plot's menu by keys (F-1907): at cursor 1, else in the middle of the plot
+      const mm = current(), box = overlay.current?.getBoundingClientRect();
+      if (mm && box) {
+        const c1 = r?.cursors[0];
+        const [x, y] = c1 && kindOf(kindRef.current).axes !== "3d" ? toPx(mm, c1.x, c1.y) : [mm.plot[0] + mm.plot[2] / 2, mm.plot[1] + mm.plot[3] / 2];
+        openMenu(box.left + x, box.top + y, x, y);
+      }
+      e.preventDefault();
+      return;
+    }
     const angle = angleOf(wanted.current);
     if (angle && kindOf(kindRef.current).axes === "3d") {
+      if (k === "Escape") {
+        if (help) setHelp(false);
+        else if (picked.current) {
+          // the bar read: let go (a click picks one)
+          picked.current = null;
+          readingRef.current = null;
+          setReading(null);
+          onReadingRef.current(null);
+          paintOverlay();
+        } else return;
+        e.preventDefault();
+        return;
+      }
       const by = e.shiftKey ? 15 : 5;
       if (k === "ArrowLeft" || k === "ArrowRight") setAngle({ azim: angle.azim + (k === "ArrowLeft" ? by : -by) });
       else if (k === "ArrowUp" || k === "ArrowDown") setAngle({ elev: held(angle.elev + (k === "ArrowUp" ? by : -by), [-90, 90]) });
@@ -1470,10 +1810,12 @@ export default function ExploreView({
     }
     if (k === "ArrowLeft" || k === "ArrowRight") step((k === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 10 : 1), 0);
     else if (k === "ArrowUp" || k === "ArrowDown") step(0, (k === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 10 : 1));
-    else if (k === "Tab" && now.length === 2) onCursorsRef.current({ ...st, active: st.active === 0 ? 1 : 0 });
-    else if ((k === "m" || k === "M") && kindOf(kindRef.current).findButtons) find("max");
-    else if ((k === "n" || k === "N") && kindOf(kindRef.current).findButtons) find("min");
-    else if ((k === "p" || k === "P") && kindOf(kindRef.current).findButtons) find("peak");
+    // the other cursor active: A (Tab moves the focus on, as everywhere: F-1901)
+    else if ((k === "a" || k === "A") && now.length === 2) onCursorsRef.current({ ...st, active: st.active === 0 ? 1 : 0 });
+    // M, N, P: cursor 1 to the max, min, peak; with Shift cursor 2 (F-1217; it needs cursor 1)
+    else if ((k === "m" || k === "M") && kindOf(kindRef.current).findButtons) find("max", e.shiftKey ? 1 : 0);
+    else if ((k === "n" || k === "N") && kindOf(kindRef.current).findButtons) find("min", e.shiftKey ? 1 : 0);
+    else if ((k === "p" || k === "P") && kindOf(kindRef.current).findButtons) find("peak", e.shiftKey ? 1 : 0);
     else if (k === "[" || k === "]") onStepSlider(k === "[" ? -1 : 1);
     else if ((k === "+" || k === "=" || k === "-" || k === "_") && m && wanted.current) {
       const f = k === "-" || k === "_" ? 1.25 : 0.8, v = wanted.current, c = r?.cursors[0];
@@ -1496,8 +1838,7 @@ export default function ExploreView({
         clearCursors();
         toast("Cursors removed.", "info", { label: "Undo", onClick: () => onCursorsRef.current(before) });
       }
-    } else if (k === "?") setHelp((h) => !h);
-    else return;
+    } else return;
     e.preventDefault();
   };
 
@@ -1515,6 +1856,15 @@ export default function ExploreView({
       <div className="explore-toolbar">
         {title}
         <span className="spacer" />
+        {meta && notApplied(settings.ops, settings.ops_on, meta.ops) > 0 && (
+            <button
+              className="link ops-not-applied"
+              title="Some operations or equations don't run on this plot type: see Processing"
+              onClick={() => window.dispatchEvent(new CustomEvent(OPEN_SECTION_EVENT, { detail: "processing" }))}
+            >
+              ⚠ {notAppliedText(notApplied(settings.ops, settings.ops_on, meta.ops), Object.values(meta.ops?.equations ?? {}).some((q) => q.error))}
+            </button>
+        )}
         {meta && (
           <span className={"explore-note" + (meta.reduced ? " reduced" : "")} title={meta.reduced
               ? `${meta.note}: more data than pixels, so each pixel shows several stored values. Zoom in to see every one; choose what a pixel shows in Display → Several cells per pixel. Cursors, Max / Min / Peak and the CSV always use the stored values.`
@@ -1522,7 +1872,29 @@ export default function ExploreView({
             {meta.note}
           </span>
         )}
-        <button className="ib" onClick={() => setView(null)} aria-label="Reset view" title="Reset view: all the data (key 0, or double-click the plot)">
+        <button
+          className="ib"
+          aria-label="Follow the data"
+          aria-pressed={followData}
+          onClick={() => {
+            if (!followData) setView(null, true); // on again: all of the data now
+            else onFollowDataRef.current(false);
+          }}
+          title={
+            followData
+              ? "Follow the data (on): after a change (an operation, a slider, other traces, new data) all of it is shown. Click to keep the view instead"
+              : "Follow the data (off): the view stays as it is when the data changes, to compare before and after. Click to show all of the data again"
+          }
+        >
+          <Icon name="follow" />
+        </button>
+        <button
+          className="ib"
+          onClick={() => (kindOf(kindRef.current).axes === "3d" ? setAngle(null) : setView(null))}
+          onDoubleClick={() => setView(null, true)}
+          aria-label="Reset view"
+          title="Reset view: all the data (key 0). Double-click: all the data, and follow it again"
+        >
           <Icon name="reset" />
         </button>
         {meta && kindOf(kindOfPanel).axes === "2d" && (
@@ -1569,20 +1941,26 @@ export default function ExploreView({
           <Icon name="more" />
         </button>
         {meta && limitsOpen && (
+          // placed on the window, under its button (above it when there's no room): never cut by
+          // a short panel's edge (F-1813)
+          <div className="explore-float" style={floatUnder(limitsButton.current, 150)}>
           <Popover className="explore-limits" label="Limits" onClose={() => setLimitsOpen(false)} opener={limitsButton}>
             <NumberRange
               label="Horizontal"
               value={meta.xlim}
               log={meta.xscale === "log"}
+              factor={meta.shown?.x?.factor}
               onChange={(v) => setView({ xlim: [v[0] ?? meta.full[0][0], v[1] ?? meta.full[0][1]], ylim: wanted.current?.ylim ?? meta.ylim })}
             />
             <NumberRange
               label="Vertical"
               value={meta.ylim}
               log={meta.yscale === "log"}
+              factor={meta.shown?.y?.factor}
               onChange={(v) => setView({ xlim: wanted.current?.xlim ?? meta.xlim, ylim: [v[0] ?? meta.full[1][0], v[1] ?? meta.full[1][1]] })}
             />
           </Popover>
+          </div>
         )}
       </div>
       {/* the cursors' numbers: a row per cursor, the panel's full width (the height changes only
@@ -1590,13 +1968,18 @@ export default function ExploreView({
       <div className={"explore-readout" + (c2 ? " two" : "")} aria-live="polite">
         <div className="readout-row">
           {c1 ? (
-            <CursorLine n={1} c={c1} />
+            <CursorLine n={1} c={c1} other={c2} />
           ) : cursors.on ? (
             active && <span className="muted small">Click the plot to read a stored value.</span>
           ) : (
             <span className="muted small">No cursor type chosen: a click does nothing (choose one in the Cursors tab, or press K).</span>
           )}
           {cutHover && <span className="small">{cutHover}</span>}
+          {noRoomForStrips && !!stripsNow && cursors.cuts && (
+            <span className="muted small" role="status" title="Make the panel taller (a larger window, or fewer panels) to see them">
+              {stripsNow === "histograms" ? "Histograms" : "Cuts"} left out: too little room
+            </span>
+          )}
           {note && (
             <span className="small" role="status" title={note}>
               {note}{" "}
@@ -1608,12 +1991,12 @@ export default function ExploreView({
         </div>
         {c2 && (
           <div className="readout-row">
-            <CursorLine n={2} c={c2} />
+            <CursorLine n={2} c={c2} other={c1} />
             {c1 && (
-              <span className="explore-pick small delta" title={between(c1, c2).map((d) => `Δ${d.label} = ${si(d.delta, d.unit)}, mean ${si(d.mean, d.unit)}`).join(" · ")}>
+              <span className="explore-pick small delta" title={between(c1, c2).map((d) => `Δ${d.label} = ${si(d.delta, d.deltaUnit)}, mean ${si(d.mean, d.unit)}`).join(" · ")}>
                 {between(c1, c2).map((d) => (
                   <span key={d.role} className="range-part">
-                    Δ{d.label} = {si(d.delta, d.unit)}
+                    Δ{d.label} = {si(d.delta, d.deltaUnit)}
                   </span>
                 ))}
               </span>
@@ -1621,7 +2004,21 @@ export default function ExploreView({
           </div>
         )}
       </div>
-      {error && (
+      {ask && (
+        <MemoryQuestion
+          ask={ask}
+          onTry={() => {
+            setAsk(null);
+            setStatus("Drawing…");
+            ask.retry(ask.kind === "memory");
+          }}
+          onCancel={() => {
+            setAsk(null);
+            setError(cancelledText(ask));
+          }}
+        />
+      )}
+      {error && !ask && (
         <div className="error-box explore-error" role="alert">
           <strong>This plot can't be shown.</strong>
           <details>
@@ -1630,7 +2027,9 @@ export default function ExploreView({
           </details>
           {onOpenInFigure && (
             <div className="error-actions">
-              <button onClick={onOpenInFigure}>Open in Figure</button>
+              <button onClick={onOpenInFigure} disabled={isLive(info.path)} title={isLive(info.path) ? LIVE_FIGURE_TIP : undefined}>
+                Open in Figure
+              </button>
             </div>
           )}
         </div>
@@ -1649,6 +2048,9 @@ export default function ExploreView({
               ref={topCut}
               style={plotCss ? { left: plotCss[0], width: plotCss[2], height: "calc(100% - 6px)" } : {}}
               onMouseMove={(e) => setCutHover(frame.current?.meta.sides ? sideValue(e, "x", current(), frame.current.meta.sides) : cutValue("row", e, "x", current(), reading))}
+              onPointerDown={onCutPointerDown("x")}
+              onPointerMove={onCutPointerMove("x")}
+              onPointerUp={onCutPointerUp}
               onMouseLeave={() => setCutHover(null)}
             />
             {!c1 && stripsNow === "cuts" && <span className="muted small">Click the map: its row shows here</span>}
@@ -1656,14 +2058,15 @@ export default function ExploreView({
         )}
         {showCuts && <div className="explore-cut-corner" />}
       <div className="explore-host" ref={host}>
-        {status && <div className="explore-status muted">{status}</div>}
+        {tooSmall && !meta && <div className="explore-status muted">Too little room for this plot: make the window larger, or show fewer panels.</div>}
+        {status && !tooSmall && <div className="explore-status muted">{status}</div>}
         {status && <SummaryProgress path={info.path} />}
         {meta?.empty && !status && (
           <div className="explore-empty" role="status">
             {meta.empty}
           </div>
         )}
-        <canvas ref={picture} className={"explore-picture " + (opened?.kind ?? "") + (opened && opened.kind !== "curve" && kindOf(opened.kind).darkInverted ? " curve" : "")} style={cssSize} />
+        <canvas ref={picture} className={"explore-picture " + (opened?.kind ?? "")} style={cssSize} />
         {mouse && kindOf(kindOfPanel).axes === "2d" && <span className="mouse-at small">x = {fmt(mouse[0])}, y = {fmt(mouse[1])}</span>}
         <canvas
           ref={overlay}
@@ -1675,13 +2078,15 @@ export default function ExploreView({
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerLeave={() => setMouse(null)}
-          onDoubleClick={() => (kindOf(kindRef.current).axes === "3d" ? setAngle(null) : setView(null))}
           onContextMenu={(e) => e.preventDefault()}
           onKeyDown={onKeyDown}
           tabIndex={0}
           aria-label="Plot: click for a cursor, drag to zoom, ? for all mouse actions and keys"
         />
         {help && (
+          // on the window, from the plot's top right, as tall as the window allows (F-1813, F-1215:
+          // a short panel showed five rows)
+          <div className="explore-float" style={floatOver(host.current)}>
           <Popover className="explore-help" label="Mouse and keys" onClose={() => setHelp(false)}>
             <button className="link" onClick={() => setHelp(false)} aria-label="Close">
               ×
@@ -1697,6 +2102,7 @@ export default function ExploreView({
               </tbody>
             </table>
           </Popover>
+          </div>
         )}
       </div>
         {showCuts && (
@@ -1705,6 +2111,9 @@ export default function ExploreView({
               ref={rightCut}
               style={plotCss ? { top: plotCss[1], height: plotCss[3], width: "calc(100% - 6px)" } : {}}
               onMouseMove={(e) => setCutHover(frame.current?.meta.sides ? sideValue(e, "y", current(), frame.current.meta.sides) : cutValue("column", e, "y", current(), reading))}
+              onPointerDown={onCutPointerDown("y")}
+              onPointerMove={onCutPointerMove("y")}
+              onPointerUp={onCutPointerUp}
               onMouseLeave={() => setCutHover(null)}
             />
           </div>
@@ -1717,22 +2126,48 @@ export default function ExploreView({
   );
 }
 
+/** Where a box opened by a button goes on the window: under the button, its right edge at the
+ *  button's (above it when less than `room` px are left below). */
+function floatUnder(button: HTMLElement | null, room: number): CSSProperties {
+  const r = button?.getBoundingClientRect();
+  if (!r) return {};
+  const right = Math.max(4, window.innerWidth - r.right);
+  return window.innerHeight - r.bottom < room && r.top > window.innerHeight - r.bottom
+    ? { right, bottom: window.innerHeight - r.top + 2, maxHeight: r.top - 6 }
+    : { right, top: r.bottom + 2, maxHeight: window.innerHeight - r.bottom - 6 };
+}
+
+/** A box over an element, from its top right, as tall as the window allows below that. */
+function floatOver(el: HTMLElement | null): CSSProperties {
+  const r = el?.getBoundingClientRect();
+  if (!r) return {};
+  const top = Math.max(4, Math.min(r.top + 12, window.innerHeight - 220));
+  return { right: Math.max(4, window.innerWidth - r.right + 12), top, maxHeight: window.innerHeight - top - 8 };
+}
+
+/** "1 operation not applied"; with an equation among them "2 operations or equations not
+ *  applied" (F-1512: an equation was counted as an operation). */
+function notAppliedText(n: number, equation: boolean): string {
+  return `${n} ${n === 1 ? (equation ? "equation" : "operation") : equation ? "operations or equations" : "operations"} not applied`;
+}
+
 function fmt(v: number | null | undefined): string {
   if (v === null || v === undefined || !Number.isFinite(v)) return "—";
   return Number(v.toPrecision(7)).toString();
 }
 
 /** One cursor's numbers under the plot: its value first, then where it is. */
-function CursorLine({ n, c }: { n: number; c: CursorRead }) {
+function CursorLine({ n, c, other }: { n: number; c: CursorRead; other?: CursorRead | null }) {
   const z = item(c, "z") ?? item(c, "y");
   const rest = c.items.filter((i) => i !== z);
-  const full = `${z ? readText(z) : ""} at ${rest.map(readText).join(", ")}`;
+  const text = (i: typeof z & object) => readText(i, other); // as many digits as tell the two cursors apart (F-1514)
+  const full = `${z ? text(z) : ""} at ${rest.map(text).join(", ")}`;
   return (
     <div className="explore-pick" title={full}>
       <span className="cursor-tag" style={{ color: CURSOR_COLORS[n - 1] }}>
         {n}
       </span>{" "}
-      {z && <strong>{readText(z)}</strong>} at {rest.map(readText).join(", ")}
+      {z && <strong>{text(z)}</strong>} at {rest.map(text).join(", ")}
       {c.free && <span className="muted small"> (free position; the nearest stored value)</span>}
       {c.stored && (
         <span className="muted small">
@@ -1763,12 +2198,11 @@ function cutValue(which: "row" | "column", e: { clientX: number; clientY: number
   if (best < 0) return null;
   const zi = item(r.cursors[0], "z"), ai = item(r.cursors[0], along);
   if (!zi || !ai) return null;
-  const zf = r.factors.z, af = r.factors[along];
-  const value = (k: Cut, i: number) => `${zi.label} = ${si(k.z[i]! / zf, zi.unit)}`;
+  const value = (k: Cut, i: number) => `${zi.label} = ${si(k.z[i]!, zi.unit)}`;
   // across the rows of a variable sweep each entry has its own place on the other axis
   const other = item(r.cursors[0], along === "x" ? "y" : "x");
   const own = cut.at?.[best];
-  const place = `at ${ai.label} = ${si(cut.pos[best] / af, ai.unit)}` + (own !== undefined && other ? `, ${other.label} = ${si(own / r.factors[along === "x" ? "y" : "x"], other.unit)}` : "");
+  const place = `at ${ai.label} = ${si(cut.pos[best], ai.unit)}` + (own !== undefined && other ? `, ${other.label} = ${si(own, other.unit)}` : "");
   const name = along === "x" ? "Row" : "Column";
   if (!cut2) return `${name}: ${value(cut, best)} ${place}`;
   const best2 = nearest(cut2);
@@ -1788,7 +2222,7 @@ function sideValue(e: { clientX: number; clientY: number; currentTarget: HTMLCan
   const s = sides[along];
   const i = s.edges.findIndex((edge, k) => k + 1 < s.edges.length && at >= edge && at <= s.edges[k + 1]);
   if (i < 0) return null;
-  const range = `${s.label} ${si(s.edges[i] / s.factor, s.unit, 4)} to ${si(s.edges[i + 1] / s.factor, s.unit, 4)}`;
+  const range = `${s.label} ${si(s.edges[i], s.unit, 4)} to ${si(s.edges[i + 1], s.unit, 4)}`;
   if (s.counts.length === 1) return `${range}: ${s.counts[0][i]} points`;
   return `${range}: ${s.counts.map((c, g) => `${sides.labels[g]} ${c[i]}`).join(", ")} points`;
 }
@@ -1947,7 +2381,7 @@ function paintCuts(top: HTMLCanvasElement | null, right: HTMLCanvasElement | nul
     if (zi) {
       ctx.fillStyle = ink;
       ctx.font = "10px system-ui, sans-serif";
-      const t = (v: number) => si(v / r.factors.z, zi.unit, 4);
+      const t = (v: number) => si(v, zi.unit, 4);
       if (along === "x") {
         ctx.fillText(t(hi), 4, 11);
         ctx.fillText(t(lo), 4, h - 4);

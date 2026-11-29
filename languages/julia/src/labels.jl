@@ -156,7 +156,7 @@ function read_labels(f, path)
     return l
 end
 
-const LABELS_MINOR = Dict(1 => 3, 2 => 1)   # the first minor version with labels, per major version
+const LABELS_MINOR = Dict(1 => 3, 2 => 1, 3 => 0)   # the first minor version with labels, per major version
 
 "The format version of a file once it has labels: 1.3 from 1.0 to 1.2, 2.1 from 2.0 (spec §6)."
 function labels_version(ver)
@@ -184,15 +184,23 @@ function edit_labels(change, path::AbstractString, what)
         "(w.labels) are written when it finishes; or change the finished file"))
     lowercase(splitext(path)[2]) == ".lbd" || @warn "$(basename(path)): LBD files should use the .lbd extension"
     isfile(path) || throw(LBDError("no such file: $path"))
-    h5open(path, "r+") do f
+    why = marked_error(path)                   # skipped, naming the repair (spec §7.1)
+    why === nothing || throw(why)
+    read_only = cant_write(path, 0, nothing)   # a read-only file says so, before HDF5 is asked
+    read_only === nothing || throw(read_only)
+    l = h5open(path, "r+") do f
+        crash_point("edit.opened")
         attr_str(f, "lbd_format") == "LBD" || throw(LBDError("$(basename(path)) is not an LBD file (missing lbd_format=\"LBD\")"))
         check_version(attr_str(f, "lbd_version"), path)
         l = read_labels(f, path)
         change(l)
         setfield!(l, :written, label_time())
         write_labels_in_place(f, l)
+        crash_point("edit.changed", f)
         return l
     end
+    force_file(path)                         # closed, then forced to the disk (spec §7.1)
+    return l
 end
 
 """
@@ -202,6 +210,8 @@ The labels stored in a file, or `nothing` if it has none. Reads only the file's 
 """
 function labels(path::AbstractString)
     isfile(path) || throw(LBDError("no such file: $path"))
+    why = marked_error(path)                   # HDF5's "open for writing" mark (spec §7.1)
+    why === nothing || throw(why)
     h5open(path, "r") do f
         attr_str(f, "lbd_format") == "LBD" || throw(LBDError("$(basename(path)) is not an LBD file (missing lbd_format=\"LBD\")"))
         check_version(attr_str(f, "lbd_version"), path)

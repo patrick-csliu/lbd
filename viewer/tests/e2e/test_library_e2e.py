@@ -53,17 +53,18 @@ def test_folders_dates_and_search_filter_the_list(viewer, library_files, new_pag
     here = page.evaluate("new Date('2026-03-14T23:30:00+08:00').toLocaleString('sv-SE').slice(0, 16)")
     expect(lib_row(page, "Late resonator sweep")).to_contain_text(here)
     expect(lib_row(page, "Late resonator sweep")).not_to_contain_text("+08")
-    expect(status(page)).to_contain_text("2026 › Mar › 14")
+    expect(status(page)).to_contain_text("date: 2026-03-14")                    # the date tree wrote it into the search
+    expect(page.get_by_label("Search the files")).to_have_value("date:2026-03-14")
     page.get_by_role("button", name="Any date").first.click()
     # search: words in the description, a metadata value
     box = page.get_by_label("Search the files")
     box.fill("re-cooling")
-    expect(status(page)).to_contain_text('"re-cooling"')
+    expect(status(page).locator(".search-chip .chip-text")).to_have_text("re-cooling")
     expect(status(page)).to_contain_text(re.compile(r"\d+ of \d+ files"))
     n = int(re.search(r"(\d+) of", status(page).inner_text()).group(1))
     assert 0 < n < every_file(viewer)
     box.fill("alice")                                                     # meta: operator = Alice
-    expect(status(page)).to_contain_text('"alice"')
+    expect(status(page).locator(".search-chip .chip-text")).to_have_text("alice")
     expect(rows(page).first).to_be_visible()
 
 
@@ -105,9 +106,11 @@ def test_columns_sorting_keyboard_and_the_selected_file(viewer, library_files, n
     top = httpx.get(f"http://127.0.0.1:{viewer.port}/api/library/list", headers={"X-LBD-Token": viewer.state.token},
                     params={"sort": "name", "order": "asc", "limit": "2"}).json()["rows"]
     # (an unreadable file's name starts with ⚠)
+    # (a title that differs from the file name has the file name beside it: F-1212)
     for k in (0, 1):
+        main = ("⚠ " if top[k]["error"] else "") + (top[k]["title"] or top[k]["name"])
         expect(rows(page).nth(k).locator(".cell-name")).to_have_text(
-            ("⚠ " if top[k]["error"] else "") + (top[k]["title"] or top[k]["name"]))
+            re.compile("^" + re.escape(main) + "( · " + re.escape(top[k]["name"]) + ")?$"))
     # the column menu: Values added, remembered after a reload
     page.locator(".library-head").click(button="right")
     page.locator(".context-menu").get_by_role("menuitem", name=re.compile("Values")).click()
@@ -228,8 +231,8 @@ def test_the_panes_are_dragged_wider_and_the_sidebar_hidden(viewer, new_page):
 
 def test_the_selected_file_fits_its_pane(viewer, new_page):
     """The selected file's pane chooses its layout by its own width: the preview and the file's
-    facts side by side when wide, one column when narrow; what wrote the file is folded at the
-    end; columns empty in every row are left out of the tables."""
+    facts side by side when wide, one column when narrow; what wrote the file is folded with its
+    facts; columns empty in every row are left out of the tables."""
     page = new_page("Library")
     page.set_viewport_size({"width": 1920, "height": 1080})
     rows(page).filter(has_text="sweep").first.click(timeout=20_000)
@@ -238,7 +241,7 @@ def test_the_selected_file_fits_its_pane(viewer, new_page):
     assert top.evaluate("e => getComputedStyle(e).flexDirection") == "row"
     preview, facts = page.locator(".library-detail .file-top > .library-preview"), page.locator(".library-detail .file-facts")
     assert facts.bounding_box()["x"] > preview.bounding_box()["x"] + preview.bounding_box()["width"] - 1   # beside it
-    written = page.locator(".library-detail .file-written")
+    written = page.locator(".library-detail .file-facts .file-written")
     expect(written).to_contain_text("File (written by, format)")
     assert written.evaluate("e => e.open") is False                    # folded
     page.set_viewport_size({"width": 960, "height": 1080})
@@ -324,8 +327,22 @@ def test_columns_are_moved_and_resized_by_dragging_their_titles(viewer, library_
     shows(page, every_file(viewer), 20_000)
     expect(titles).to_have_text(["★", re.compile("^Date"), re.compile("^Name")])     # kept
     width_near(titles.nth(1), before + 80)
-    titles.nth(1).locator(".col-resize").dblclick()                                    # its own width again
-    width_near(titles.nth(1), before)
+    # double-click the edge: as wide as its title (its text, the sort arrow and padding), not its contents
+    titles.nth(1).locator(".col-resize").dblclick()
+    title = titles.nth(1).evaluate("c => c.querySelector('button').scrollWidth + parseFloat(getComputedStyle(c).paddingLeft) + parseFloat(getComputedStyle(c).paddingRight)")
+    width_near(titles.nth(1), title + 2)
+    # every chosen column stays shown, however far an edge is dragged (plan 28, item 14): the
+    # border moves, the next column shrinks to its title's first letter, nothing hidden or scrolled
+    edge = titles.nth(1).locator(".col-resize").bounding_box()
+    page.mouse.move(edge["x"] + edge["width"] / 2, edge["y"] + edge["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(edge["x"] + 3000, edge["y"] + edge["height"] / 2, steps=8)
+    page.mouse.up()
+    expect(titles).to_have_text(["★", re.compile("^Date"), re.compile("^Name")])
+    assert 20 <= titles.nth(2).bounding_box()["width"] <= 40                          # "N" still shows
+    head = page.locator(".library-head")
+    assert head.evaluate("h => h.parentElement.scrollWidth <= h.parentElement.clientWidth + 1")   # no sideways scroll
+    expect(page.locator(".library-head .hidden-columns")).to_have_count(0)
     # the menu: move without the mouse, and reset
     titles.nth(2).click(button="right")
     page.get_by_role("menuitem", name="Move Name to the start").click()
@@ -343,7 +360,7 @@ def test_a_file_is_found_by_the_id_in_a_csv(viewer, new_page):
     d.add_value("v", [1.0, 2.0], axes="x")
     d.save(viewer.data / "only one.lbd")
     page = new_page("Library")
-    box = page.get_by_role("searchbox").first
+    box = page.get_by_label("Search the files")
     expect(page.locator(".library-row").filter(has_text="Only one")).to_have_count(1)
     box.fill(f"# id: {lbd.info(viewer.data / 'only one.lbd').id}")
     expect(page.locator(".library-row")).to_have_count(1)

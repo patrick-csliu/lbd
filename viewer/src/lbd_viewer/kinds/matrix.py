@@ -8,7 +8,7 @@ import matplotlib.colors as mcolors
 import numpy as np
 
 from lbd.plot import matrix, render as rnd
-from lbd.plot.tables import Column, Rows, Table
+from lbd.plot.tables import Column, Rows, Table, elements_comment
 
 from .shape_ops import ShapeOps
 
@@ -120,8 +120,7 @@ class Matrix(ShapeOps):
         names: Dict[str, Any] = {}
         for column, rows in values:                      # the same numbers shown and stored: once
             names.setdefault(column.name, (column, rows))
-        comments = [f"{axis.label or axis.name}: " + ", ".join(f"{k} = {t}" for k, t in enumerate(axis.elements))
-                    for axis in (ya, xa) if axis.elements is not None]
+        comments = [c for c in (elements_comment(n, s.data.axes[n]) for n in (g.row_axis, g.col_axis)) if c]
         columns = list(names.values())
         if m.sums is not None:                           # one more column, for the rows' sums
             x = np.r_[x, np.nan]
@@ -182,7 +181,7 @@ class Matrix(ShapeOps):
         factor = shown.value_factor
         z = grid.a * factor
         new = dataclasses.replace(m.grid, blocks=[matrix.GridBlock("", z, grid.a)], label=grid.value.label,
-                                  unit=shown.value_unit, raw_unit=grid.value.unit, zf=factor)
+                                  unit=shown.value_unit, raw_unit=grid.value.unit, zf=factor, prefix=1.0)   # (drawn as shown)
         norm = mcolors.Normalize()
         norm.autoscale_None(np.ma.masked_invalid(z))
         sums = None if m.sums is None else np.nansum(grid.a, axis=1)

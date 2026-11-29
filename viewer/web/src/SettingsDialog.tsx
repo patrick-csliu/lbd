@@ -7,17 +7,20 @@ import { AskFirst, EDIT_TEXTS, useAskFirst } from "./askFirst";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, AppState, DataFileEdits, OpenDataIn, OpenFilesIn, Theme } from "./api";
 import { ConfirmDialog, ConfirmRequest } from "./menu";
+import { useFocusReturn } from "./overlay";
 import { ExploreSettings } from "./ExploreSettings";
 import { MemorySettings } from "./MemorySettings";
 import { MeasurementSettings } from "./MeasurementSettings";
 import { SidebarScopeSettings } from "./FilesSidebar";
 import { DateZoneSetting } from "./DateZoneSetting";
+import { DisplaySettings } from "./DisplaySettings";
+import { isApproximate } from "./printScale";
 import { PreviewSettings } from "./LibraryPage";
 import { Segmented, Setting, SettingsGroup, Switch } from "./settingsUi";
 import { useToast } from "./toast";
 import { UpdateSettings } from "./Updates";
 
-export type SettingsSection = "about" | "general" | "library" | "sidebar" | "explore" | "memory" | "measurements";
+export type SettingsSection = "about" | "general" | "display" | "library" | "sidebar" | "explore" | "memory" | "measurements";
 
 /** The sections, and for "Find a setting" every setting in them: its name and the words it is
  * found by (its help, and other words people use). */
@@ -29,6 +32,14 @@ export const SECTIONS: { id: SettingsSection; title: string; settings: { id: str
       { id: "theme", name: "Theme", words: "dark light system colours colors appearance mode" },
       { id: "open_files_in", name: "Files opened from Explorer / Finder open in", words: "double-click browser tab viewer window" },
       { id: "open_data_in", name: "Data files go to", words: "explore figure double-click open" },
+    ],
+  },
+  {
+    id: "display",
+    title: "Display",
+    settings: [
+      { id: "display.calibration", name: "Print size on this screen", words: "100% real size calibrate calibration approximate ruler card mm zoom scale dpi screen monitor" },
+      { id: "display.tab_names", name: "Tab names", words: "tab tabs name names title file name explore figure open files" },
     ],
   },
   {
@@ -50,7 +61,30 @@ export const SECTIONS: { id: SettingsSection; title: string; settings: { id: str
   {
     id: "explore",
     title: "Explore",
-    settings: [{ id: "explore.line_traces", name: "Every trace at a cursor line, at most", words: "cursor vertical horizontal crossings markers traces limit" }],
+    // every row of ExploreSettings.tsx (F-1706; test_styles_check2_e2e checks each shown setting is here)
+    settings: [
+      { id: "explore.new_panels", name: "Panels for a new file", words: "panels first value open all layout" },
+      { id: "explore.when_data_changes", name: "When the data changes", words: "follow keep view zoom reset scale range autoscale" },
+      { id: "explore.looks.curve.grid", name: "Grid on Curves", words: "new plots start with grid lines look" },
+      { id: "explore.looks.curve.points", name: "Show points on Curves", words: "new plots start with dots markers look" },
+      { id: "explore.looks.scatter.grid", name: "Grid on Scatter", words: "new plots start with grid lines look" },
+      { id: "explore.point_size", name: "Size of points", words: "show points dots markers small large pixels" },
+      ...(
+        [
+          ["panels", "Panels and layout", "order side by side stacked"],
+          ["plot", "Plot type, values and axes", "plot type kind"],
+          ["traces", "Traces", "map"],
+          ["colours", "Colours and scales", "colors colour map log linear"],
+          ["limits", "Colour limits", "colors range"],
+          ["sliders", "Slider positions", "sliders"],
+          ["operations", "Operations and equations", "operations"],
+          ["zoom", "Zoom", "limits 3d angle"],
+          ["sync", "Sync", "follow panels"],
+          ["cursor_options", "Cursor options", "cuts cursor type move together"],
+        ] as const
+      ).map(([key, name, words]) => ({ id: `explore.keep.${key}`, name, words: `kept keep when a file is opened again remember ${words}` })),
+      { id: "explore.line_traces", name: "Every trace at a cursor line, at most", words: "cursor vertical horizontal crossings markers traces limit" },
+    ],
   },
   {
     id: "memory",
@@ -58,8 +92,6 @@ export const SECTIONS: { id: SettingsSection; title: string; settings: { id: str
     settings: [
       { id: "memory.reserve_gb", name: "Leave free", words: "ram memory gb reserve limit" },
       { id: "memory.maximum_gb", name: "Use at most", words: "ram memory gb maximum limit" },
-      { id: "memory.summary_cache_gb", name: "Summaries kept on disk, up to", words: "large data maps cache gb disk" },
-      { id: "memory.summaries", name: "Summaries now", words: "empty clear cache disk" },
     ],
   },
   {
@@ -80,6 +112,7 @@ export const SECTIONS: { id: SettingsSection; title: string; settings: { id: str
     settings: [
       { id: "about.version", name: "LBD Viewer", words: "version release number" },
       { id: "about.updates", name: "New version", words: "update upgrade check release install newer" },
+      { id: "about.check_updates", name: "Check for new versions online", words: "update upgrade internet github automatic start" },
       { id: "about.format", name: "File format", words: "version lbd format" },
     ],
   },
@@ -102,11 +135,19 @@ function valueAt(state: AppState, key: string): unknown {
   return key.split(".").reduce<unknown>((o, k) => (o && typeof o === "object" ? (o as Record<string, unknown>)[k] : undefined), state);
 }
 
+/** A setting's value as the section's "changed" dot sees it: the screens' automatic approximate
+ * values (28.19) are kept by the viewer itself, not chosen, so only real calibrations count. */
+function chosenValue(state: AppState, key: string): unknown {
+  const value = valueAt(state, key);
+  if (key !== "display.screens" || !value || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value).filter(([, c]) => !isApproximate(c)));
+}
+
 /** Sections with a setting not at its default (from the viewer's `defaults`). */
 function changedSections(state: AppState): Set<string> {
   const out = new Set<string>();
   for (const [section, keys] of Object.entries(state.defaults ?? {}))
-    if (Object.entries(keys).some(([k, d]) => JSON.stringify(valueAt(state, k)) !== JSON.stringify(d))) out.add(section);
+    if (Object.entries(keys).some(([k, d]) => JSON.stringify(chosenValue(state, k)) !== JSON.stringify(d))) out.add(section);
   return out;
 }
 
@@ -116,7 +157,8 @@ const BIG_SETTINGS: [string, (to: unknown) => string][] = [
   ["library.read_headers", (to) => (to ? "Read each file's details: on (every file is read; in cloud storage, downloaded)" : "Read each file's details: off")],
   ["library.previews", (to) => (to === "all" ? "Previews of every file, drawn in the background" : `Previews: ${String(to)}`)],
   ["library.data_file_edits", (to) => `Edit data files: ${EDIT_TEXTS[to as DataFileEdits]?.name.toLowerCase() ?? String(to)}`],
-  ["memory.summary_cache_gb", (to) => `Summaries kept on disk, up to ${String(to)} GB (fewer may be deleted)`],
+  // every screen's, other monitors' too, each measured with a card (plan 23, F-709)
+  ["display.screens", () => "The calibration of every screen is forgotten (other monitors' too): 100% is approximate until each is calibrated again"],
 ];
 
 export function SettingsDialog({
@@ -142,6 +184,7 @@ export function SettingsDialog({
 }) {
   const toast = useToast();
   const ref = useRef<HTMLDialogElement>(null);
+  useFocusReturn(ref);
   const body = useRef<HTMLDivElement>(null);
   const [find, setFind] = useState("");
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
@@ -184,7 +227,7 @@ export function SettingsDialog({
 
   // a reset that would switch a setting that asks first says so (18.7)
   const reset = () => {
-    const big = BIG_SETTINGS.filter(([key]) => (state.defaults?.[section] ?? {})[key] !== undefined && JSON.stringify(valueAt(state, key)) !== JSON.stringify(state.defaults?.[section]?.[key]));
+    const big = BIG_SETTINGS.filter(([key]) => (state.defaults?.[section] ?? {})[key] !== undefined && JSON.stringify(chosenValue(state, key)) !== JSON.stringify(state.defaults?.[section]?.[key]));
     setConfirm({
       title: `Reset the ${title} settings?`,
       text: "They go back to how LBD starts. Your folders, presets and the Library's columns aren't changed.",
@@ -209,7 +252,7 @@ export function SettingsDialog({
   const askReadHeaders = (on: boolean) => {
     if (!on) return setReadHeaders(false);
     api
-      .libraryFacets(null, "")
+      .libraryFacets("")
       .then((f) => f.total)
       .catch(() => null)
       .then((total) =>
@@ -250,7 +293,7 @@ export function SettingsDialog({
             <ul className="settings-found" aria-label="Settings found">
               {found.length === 0 && <li className="muted small">Nothing found</li>}
               {found.map(({ section: s, setting }) => (
-                <li key={setting.id}>
+                <li key={setting.id} data-found={setting.id}>
                   <button
                     className="link"
                     onClick={() => {
@@ -324,6 +367,7 @@ export function SettingsDialog({
               </SettingsGroup>
             </>
           )}
+          {section === "display" && <DisplaySettings tabNames={state.display?.tab_names ?? "title"} onSettings={onSettings} />}
           {section === "sidebar" && <SidebarScopeSettings state={state} onSettings={onSettings} />}
           {section === "explore" && <ExploreSettings settings={state.explore} onSettings={onSettings} />}
           {section === "memory" && <MemorySettings settings={state.memory} onSettings={onSettings} />}
@@ -331,7 +375,7 @@ export function SettingsDialog({
           {section === "about" && (
             <SettingsGroup title="Versions">
               <Setting id="about.version" name="LBD Viewer">
-                <span>{state.version}</span>
+                <span>{state.version_shown ?? state.version}</span>
               </Setting>
               <Setting id="about.format" name="File format">
                 <span>{state.lbd_version}</span>
@@ -372,7 +416,7 @@ function DataFileEditsSetting({ value, onSettings }: { value: DataFileEdits; onS
     <Setting
       id="library.data_file_edits"
       name="Edit data files"
-      help="How LBD changes a finished data file: its id, a saved view, its labels. In place takes about 10 ms at any size. Copy and swap writes a complete copy and puts it in the file's place, so even a power cut can't damage the file; it needs room on the disk for the copy and takes about 1 s per GB."
+      help="How LBD changes a finished data file: its id, a saved view, its labels. In place takes about 10 ms at any size; if LBD is stopped meanwhile, Repair puts the file right, but a power cut at that moment can still damage it. Copy and swap writes a complete copy and puts it in the file's place, so a power cut leaves the old file or the new one, both whole; it needs room on the disk for the copy and takes about 1 s per GB."
     >
       <Segmented<DataFileEdits> name="data-file-edits" label="Edit data files" value={value} onChange={choose} options={[["in_place", "In place"], ["copy_and_swap", "Copy and swap"]]} />
     </Setting>

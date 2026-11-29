@@ -108,15 +108,18 @@ def make_files(folder: Path) -> None:
     folder.mkdir(parents=True)
     # the Quick start's code (docs/getting-started/quickstart.md, Python tab)
     f = np.linspace(6.99e9, 7.01e9, 401)
-    p = np.arange(-60, 1, 5.0)
-    f0 = 7e9 - 2e6 * 10 ** (p / 20)                   # the resonance moves down at high power
-    s21 = 1 - 0.8 / (1 + 2j * (f[None, :] - f0[:, None]) / 0.6e6)
-    d = lbd.Dataset(title="Resonator power sweep")
-    d.add_axis("power", p, unit="dBm", label="Power")
+    v = np.linspace(0, 1.2, 13)
+    f0 = 7e9 - 1.5e6 * v ** 2                         # the dip moves down as the voltage rises
+    signal = 1 - 0.8 / (1 + 2j * (f[None, :] - f0[:, None]) / 0.6e6)
+    d = lbd.Dataset(title="Voltage sweep")
+    d.add_axis("voltage", v, unit="V", label="Voltage")
     d.add_axis("freq", f, unit="Hz", label="Frequency")
-    d.add_value("S21", s21, axes=["power", "freq"])
-    d.meta["T_mK"] = 12
+    d.add_value("signal", signal, axes=["voltage", "freq"])
+    d.meta["temperature_K"] = 4.2
     d.save(folder / "sweep.lbd")
+    # (one_power.lbd, below, keeps the earlier power sweep's numbers)
+    p = np.arange(-60, 1, 5.0)
+    s21 = 1 - 0.8 / (1 + 2j * (f[None, :] - (7e9 - 2e6 * 10 ** (p / 20))[:, None]) / 0.6e6)
 
     ensure_examples(folder / "examples")             # examples/make_examples.py
 
@@ -187,15 +190,21 @@ def start_viewer(data: Path) -> Tuple[str, uvicorn.Server]:
 def settle(page: Page) -> None:
     """Wait until no figure is being drawn."""
     page.wait_for_timeout(300)
-    page.locator("text=Rendering…").wait_for(state="hidden", timeout=15_000)
+    page.locator(".drawing-badge").wait_for(state="hidden", timeout=15_000)
     page.wait_for_timeout(200)
+
+
+def tab_label(page: Page, name: str):
+    """A file's tab by its file name: tabs show the title by default (plan 28 item 27), so the
+    tab's `data-file` names the file."""
+    return page.locator(f'.tab[data-file="{name}"] .tab-label').first
 
 
 def open_file(page: Page, name: str) -> None:
     """Double-click a file in the folder panel (it may be inside a folder: open that first)."""
     row = page.locator(".row-label", has_text=name).first
     row.dblclick()
-    page.locator(".tab-label", has_text=name).wait_for()
+    tab_label(page, name).wait_for()
     page.locator(".tab-body:not([hidden]) .figure img, .tab-body:not([hidden]) .numbers-only").first.wait_for()
     settle(page)
 
@@ -230,12 +239,14 @@ def save(page: Page, path: Path, clip: Dict[str, float] = None) -> None:
     print(f"  {path.relative_to(REPO)}")
 
 
-def region(page: Page, selector: str, pad: int = 12, nth: int = 0, extra_right: int = 0, extra_bottom: int = 0):
+def region(page: Page, selector: str, pad: int = 12, nth: int = 0, extra_right: int = 0, extra_bottom: int = 0,
+           extra_top: int = 0):
     """A clip around an element, with some margin."""
     box = page.locator(selector).nth(nth).bounding_box()
-    x, y = max(0, box["x"] - pad), max(0, box["y"] - pad)
-    return {"x": x, "y": y, "width": min(SIZE["width"] - x, box["width"] + 2 * pad + extra_right),
-            "height": min(SIZE["height"] - y, box["height"] + 2 * pad + extra_bottom)}
+    x, y = max(0, box["x"] - pad), max(0, box["y"] - pad - extra_top)
+    size = page.viewport_size
+    return {"x": x, "y": y, "width": min(size["width"] - x, box["width"] + 2 * pad + extra_right),
+            "height": min(size["height"] - y, box["height"] + 2 * pad + extra_bottom + extra_top)}
 
 
 def fresh(page: Page, url: str, workspace: str = "Figure") -> None:
@@ -270,10 +281,11 @@ def overview(page: Page, url: str, ctx) -> None:
         (5, ".sidebar", 0, "r"),
         (6, "main:not([hidden]) .tabs .tab", 0, "b"),
         (7, ".tab-body:not([hidden]) .file-head", 0, "r"),
-        (8, ".tab-body:not([hidden]) .controls", 0, "tr"),
+        (8, ".tab-body:not([hidden]) .figure-controls", 0, "tr"),
         (9, ".tab-body:not([hidden]) .figure-toolbar", 0, "b"),
         (10, ".tab-body:not([hidden]) .figure", 0, "tr"),
-        (11, ".tab-body:not([hidden]) .save-row", 0, "r"),
+        (11, ".tab-body:not([hidden]) .view-line", 0, "r"),
+        (12, ".contents-closed", 0, "L"),   # the File contents handle (one file open)
     ])
     save(page, VIEWER_IMG / "overview.png")
 
@@ -577,18 +589,23 @@ def files_sidebar(page: Page, url: str, ctx) -> None:
 def plot_controls(page: Page, url: str, ctx) -> None:
     fresh(page, url)
     open_file(page, "t1_noise.lbd")
-    controls = ".tab-body:not([hidden]) .controls"
+    controls = ".tab-body:not([hidden]) .figure-controls"
+    body(page).locator(".figure-section > summary", has_text="Axes").click()   # folded: every section shows
+    page.wait_for_timeout(200)
     mark(page, [
         (1, f"{controls} select", 0, "L"),
-        (2, f"{controls} .checks", 0, "L"),
+        (2, f"{controls} fieldset.field", 0, "L"),
         (3, f"{controls} .value-group", 0, "L"),
-        (4, f"{controls} .value-group", 1, "L"),
-        (5, f"{controls} select", 1, "L"),
-        (6, f"{controls} .field.inline", 0, "L"),
-        (7, f"{controls} fieldset", 1, "L"),
-        (8, f"{controls} fieldset", 2, "L"),
+        (4, f"{controls} .axes-field", 0, "L"),
+        (5, f"{controls} .field.inline", 0, "L"),
+        (6, f"{controls} .figure-section > summary", 1, "L"),
+        (7, f"{controls} .figure-section > summary", 2, "L"),
+        (8, f"{controls} .figure-section > summary", 3, "L"),
+        (9, f"{controls} .figure-section > summary", 4, "L"),
     ])
+    page.set_viewport_size({"width": SIZE["width"], "height": 900})    # every section head in the picture
     save(page, VIEWER_IMG / "plot-controls.png", clip=region(page, controls, pad=34))
+    page.set_viewport_size(SIZE)
 
 
 @shot
@@ -598,36 +615,52 @@ def slider(page: Page, url: str, ctx) -> None:
     choose(page, "Plot type", "curve")
     body(page).locator("label.field", has_text="One curve per").locator("select").select_option("none")
     settle(page)
-    controls = ".tab-body:not([hidden]) .controls"
+    controls = ".tab-body:not([hidden]) .figure-controls"
     mark(page, [
         (1, f"{controls} input[type=range]", 0, "L"),
         (2, f"{controls} .slice-value input", 0, "t"),
     ])
-    save(page, VIEWER_IMG / "slider.png", clip=region(page, f"{controls} fieldset", pad=34))
+    save(page, VIEWER_IMG / "slider.png", clip=region(page, f"{controls} .figure-section", pad=34))
 
 
 @shot
 def fixed_parameter(page: Page, url: str, ctx) -> None:
     fresh(page, url)
     open_file(page, "one_power.lbd")
-    controls = ".tab-body:not([hidden]) .controls"
-    mark(page, [(1, f"{controls} .field", 4, "L")])
-    save(page, VIEWER_IMG / "fixed-parameter.png", clip=region(page, f"{controls} fieldset", pad=34))
+    controls = ".tab-body:not([hidden]) .figure-controls"
+    fixed = body(page).locator(".field", has_text="(fixed)").first.evaluate("e => [...document.querySelectorAll('.tab-body:not([hidden]) .figure-controls .field')].indexOf(e)")
+    mark(page, [(1, f"{controls} .field", fixed, "L")])
+    save(page, VIEWER_IMG / "fixed-parameter.png", clip=region(page, f"{controls} .figure-section", pad=34))
 
 
 @shot
 def save_export(page: Page, url: str, ctx) -> None:
     fresh(page, url)
     open_file(page, "sweep.lbd")
-    choose(page, "Complex data as", "db")
+    choose(page, "Complex values", "db")
     figure_col = ".tab-body:not([hidden]) .figure-col"
     mark(page, [
         (1, f"{figure_col} .figure-toolbar select", 0, "tl"),
         (2, f"{figure_col} .figure-toolbar button", 0, "tl"),
-        (3, ".tab-body:not([hidden]) .save-row button", 0, "tl"),
-        (4, ".tab-body:not([hidden]) .save-row button", 1, "tl"),
+        (3, ".tab-body:not([hidden]) .view-line button.primary", 0, "tl"),
+        (4, ".tab-body:not([hidden]) .view-line button.icon", 0, "tl"),   # undo (no saved view: no Back to saved view)
     ])
-    save(page, VIEWER_IMG / "save-export.png", clip=region(page, figure_col, pad=16))
+    save(page, VIEWER_IMG / "save-export.png", clip=region(page, ".tab-body:not([hidden]) .plot-area", pad=16, extra_top=50))
+
+
+@shot
+def file_contents(page: Page, url: str, ctx) -> None:
+    page.set_viewport_size({"width": 1720, "height": 800})   # room for the panel beside the figure
+    fresh(page, url)
+    open_file(page, "sweep.lbd")
+    page.get_by_role("button", name="Show file contents").click()
+    page.locator(".contents-panel.side").wait_for()
+    settle(page)
+    mark(page, [                                # the numbers of File contents in plotting.md
+        (1, ".contents-panel.side .contents-title", 0, "b"),
+        (2, ".contents-panel.side .contents-handle", 0, "L"),
+    ])
+    save(page, VIEWER_IMG / "file-contents.png")
 
 
 @shot
@@ -638,10 +671,10 @@ def tabs_menu(page: Page, url: str, ctx) -> None:
     page.bring_to_front()
     open_file(page, "sweep.lbd")
     open_file(page, "t1_noise.lbd")
-    page.locator(".tab-label", has_text="sweep.lbd").click(button="right")
+    tab_label(page, "sweep.lbd").click(button="right")
     menu = page.locator(".context-menu")
     menu.wait_for()
-    # Entries: Close, Close others, Move to Page 2, Move to a new browser tab | Show in Explorer,
+    # Entries: Close, Close others, Move to Page 2, Move to a new browser tab | Show in folder,
     # Copy path, Rename… | Close all, Move all tabs to Page 2, Move all tabs to a new browser tab.
     mark(page, [
         (1, ".page-badge", 0, "tr"),
@@ -686,7 +719,7 @@ def styles_page(page: Page, url: str, ctx) -> None:
         (1, ".style-list ul", 0, "r"),
         (2, ".style-list .panel-head .actions", 0, "b"),
         (3, ".editor-head .actions", 0, "tl"),
-        (4, ".style-editor .group", 0, "tl"),
+        (4, ".style-editor .style-group", 0, "tl"),
         (5, ".styles-preview", 0, "tl"),
     ])
     save(page, VIEWER_IMG / "styles-page.png")
@@ -709,16 +742,72 @@ def language_modules(page: Page, url: str, ctx) -> None:
     save(page, VIEWER_IMG / "language-modules.png")
 
 
-# -- the Quick start
+# -- Getting started: the first start and the Quick start
+
+
+FIRST_START_JS = r"""
+async (done) => {
+  // the first start's questions again (the shots run past them), and back afterwards
+  const h = { "x-lbd-token": sessionStorage.getItem("lbd-token"), "content-type": "application/json" };
+  await fetch("/api/settings", { method: "PUT", headers: h, body: JSON.stringify({ first_start_done: done }) });
+}
+"""
+
+
+@shot
+def first_start(page: Page, url: str, ctx) -> None:
+    fresh(page, url, "Library")
+    page.evaluate(FIRST_START_JS, False)
+    try:
+        page.goto(url)
+        dialog = page.locator("dialog.first-start")
+        dialog.wait_for()
+        page.wait_for_timeout(500)
+        page.evaluate(r"""() => { for (const el of document.querySelectorAll('.first-start-folders span'))
+            el.textContent = String.raw`C:\Users\me\Documents\Lab data`; }""")
+        page.locator(".first-start-type input").fill(r"D:\Simulations")
+        mark(page, [
+            (1, ".first-start-browse", 0, "L"),
+            (2, ".first-start-type", 0, "L"),
+            (3, ".first-start-folders li", 0, "L"),
+            (4, ".first-start-buttons button.primary", 0, "L"),
+        ])
+        box = dialog.bounding_box()
+        save(page, QUICKSTART_IMG / "first-start.png", clip={"x": box["x"] - 40, "y": box["y"] - 20, "width": box["width"] + 80,
+                                                           "height": box["height"] + 40})
+    finally:
+        page.evaluate(FIRST_START_JS, True)
+
+
+@shot
+def quickstart_explore(page: Page, url: str, ctx) -> None:
+    fresh(page, url, "Explore")
+    page.locator(".row-label", has_text="sweep.lbd").first.dblclick()
+    page.locator("main:not([hidden]) .explore-note").first.wait_for()
+    page.wait_for_timeout(1500)
+    page.mouse.move(5, 400)
+    mark(page, [
+        (1, "main:not([hidden]) .controls-section", 0, "r"),
+        (2, "main:not([hidden]) .explore-host", 0, "tr"),
+        (3, "main:not([hidden]) .explore-head-actions button.primary", 0, "b"),
+    ])
+    save(page, QUICKSTART_IMG / "quickstart-explore.png")
 
 
 @shot
 def quickstart_open(page: Page, url: str, ctx) -> None:
-    fresh(page, url)
-    open_file(page, "sweep.lbd")
+    fresh(page, url, "Explore")                 # as in the Quick start: Explore, then Open in Figure
+    page.locator(".row-label", has_text="sweep.lbd").first.dblclick()
+    page.locator("main:not([hidden]) .explore-note").first.wait_for()
+    page.wait_for_timeout(800)
+    page.locator("main:not([hidden]) .explore-head-actions button.primary").click()
+    page.locator("dialog.open-in-figure").get_by_role("button", name="Open in Figure").click()
+    page.locator(".tab-body:not([hidden]) .figure img").first.wait_for()
+    settle(page)
+    page.mouse.move(5, 400)
     mark(page, [
         (1, ".sidebar .file-row.active", 0, "r"),
-        (2, ".tab-body:not([hidden]) .controls", 0, "tl"),
+        (2, ".tab-body:not([hidden]) .figure-controls", 0, "tl"),
         (3, ".tab-body:not([hidden]) .figure", 0, "tl"),
     ])
     save(page, QUICKSTART_IMG / "quickstart-open.png")
@@ -728,13 +817,14 @@ def quickstart_open(page: Page, url: str, ctx) -> None:
 def quickstart_curves(page: Page, url: str, ctx) -> None:
     fresh(page, url)
     open_file(page, "sweep.lbd")
-    choose(page, "Complex data as", "db")
+    choose(page, "Complex values", "db")
     choose(page, "Plot type", "curve")
-    controls = ".tab-body:not([hidden]) .controls"
+    controls = ".tab-body:not([hidden]) .figure-controls"
+    index = "(t) => [...document.querySelectorAll('.tab-body:not([hidden]) .figure-controls label.field')].findIndex(e => e.querySelector('span')?.textContent === t)"
     mark(page, [
-        (1, f"{controls} label.field", 0, "l"),
-        (2, f"{controls} label.field", 1, "l"),
-        (3, f"{controls} label.field", 3, "l"),
+        (1, f"{controls} label.field", page.evaluate(index, "Plot"), "l"),
+        (2, f"{controls} label.field", page.evaluate(index, "One curve per"), "l"),
+        (3, f"{controls} label.field", page.evaluate(index, "Complex values"), "l"),
     ])
     save(page, QUICKSTART_IMG / "quickstart-curves.png", clip=region(page, ".tab-body:not([hidden]) .plot-area", pad=8))
 
@@ -743,12 +833,12 @@ def quickstart_curves(page: Page, url: str, ctx) -> None:
 def quickstart_save(page: Page, url: str, ctx) -> None:
     fresh(page, url)
     open_file(page, "sweep.lbd")
-    choose(page, "Complex data as", "db")
+    choose(page, "Complex values", "db")
     mark(page, [
-        (1, ".tab-body:not([hidden]) .save-row button", 0, "tl"),
+        (1, ".tab-body:not([hidden]) .view-line button.primary", 0, "tl"),
         (2, ".tab-body:not([hidden]) .figure-toolbar button", 0, "tl"),
     ])
-    save(page, QUICKSTART_IMG / "quickstart-save.png", clip=region(page, ".tab-body:not([hidden]) .figure-col", pad=16))
+    save(page, QUICKSTART_IMG / "quickstart-save.png", clip=region(page, ".tab-body:not([hidden]) .plot-area", pad=16, extra_top=50))
 
 
 # ---- run ---------------------------------------------------------------------------------------

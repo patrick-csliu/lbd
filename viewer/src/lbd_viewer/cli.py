@@ -27,8 +27,8 @@ import platformdirs
 
 import lbd
 
-from . import VERSION
-from . import updates
+from . import VERSION, VERSION_SHOWN
+from . import library, scan, updates, workers
 from .config import Config, ConfigError
 from .server import AppState, create_app
 
@@ -53,15 +53,69 @@ def _api(port: int, token: str, method: str, path: str, body: Optional[dict] = N
 
 
 def _running_server() -> Optional[dict]:
-    """The lock file of a viewer that is running and answering, else None."""
+    """The lock file of a viewer that is running and answering, else None. A record that can't be
+    used (missing, damaged, of another shape: F-406) means no viewer is running: a new one starts
+    and writes a good record."""
     try:
         info = json.loads(lock_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not (isinstance(info, dict) and isinstance(info.get("port"), int) and not isinstance(info["port"], bool)
+            and 0 < info["port"] <= 65535 and isinstance(info.get("token"), str) and info["token"].isascii()):
+        return None
+    try:
         pong = _api(info["port"], info["token"], "GET", "/api/ping", timeout=1.5)
-        if pong.get("app") == "lbd-viewer":
-            return info
-    except (OSError, ValueError, KeyError):
-        pass
+    except Exception:                                  # noqa: BLE001 - whatever answers there (or not), it isn't ours
+        return None
+    if isinstance(pong, dict) and pong.get("app") == "lbd-viewer":
+        return info
     return None
+
+
+START_WAIT = 60.0      # seconds a start waits for another lbd-view that is starting a viewer (F-405)
+
+
+class StartLock:
+    """Only one `lbd-view` at a time looks for a running viewer and starts one (F-405): Explorer
+    opens several selected files as one `lbd-view` each, at the same moment, and each found no
+    viewer and started its own. The others wait here, then find the new viewer and hand it their
+    files.
+
+    An exclusive lock on `start.lock` next to the "running viewer" record: the system releases it
+    when the holder's process ends, so a start that crashed never blocks the next. Held from before
+    the look for a running viewer until the new one answers (`release()`, called when it serves or
+    stops). Waiting longer than START_WAIT goes on without it, saying so."""
+
+    def __init__(self, path: Optional[Path] = None):
+        self.path = path or lock_path().with_name("start.lock")
+        self._f = None
+
+    def acquire(self, wait: float = START_WAIT) -> bool:
+        self._f = open(self.path, "a+b")                 # noqa: SIM115 - held until release()
+        deadline = time.monotonic() + wait
+        while True:
+            try:
+                if sys.platform == "win32":
+                    import msvcrt
+
+                    self._f.seek(0)
+                    msvcrt.locking(self._f.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+
+                    fcntl.flock(self._f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return True
+            except OSError:
+                if time.monotonic() > deadline:
+                    print(f"lbd-view: another start of the viewer took more than {wait:g} s; going on",
+                          file=sys.stderr)
+                    return False
+                time.sleep(0.1)
+
+    def release(self) -> None:
+        f, self._f = self._f, None
+        if f is not None:
+            f.close()                                   # closing the file ends the lock (both systems)
 
 
 def _free_port() -> int:
@@ -70,10 +124,30 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
+class PortInUse(Exception):
+    """The port asked for is taken; the message says what to do."""
+
+
+def _check_port(port: int, chosen: bool) -> None:
+    """PortInUse if another program listens on `port` (F-2006: uvicorn's own error was a raw
+    "[Errno 10048] error while attempting to bind", partly in the system's language)."""
+    s = socket.socket()
+    try:
+        s.bind(("127.0.0.1", port))
+    except OSError:
+        how = "Choose another port, or leave --port out to pick a free one." if chosen else \
+            "Stop the program using it (another viewer started with --dev?), then try again."
+        raise PortInUse(f"port {port} is in use by another program. {how}") from None
+    finally:
+        s.close()
+
+
 def viewer_url(port: int, token: str, open_path: Optional[str] = None) -> str:
     q = {"token": token}
     if open_path:
         q["open"] = open_path
+        if scan.is_writing(open_path):                  # being measured: Explore, never Figure
+            q["in"] = "explore"
     return f"http://127.0.0.1:{port}/?{urllib.parse.urlencode(q)}"
 
 
@@ -142,6 +216,33 @@ def _deliver(port: int, token: str, files: List[str], dirs: List[str]) -> Option
         return None
 
 
+BUSY_WAIT = 20.0       # seconds to wait for files being moved between pages (a move takes at most 15 s)
+
+
+def _deliver_when_moved(port: int, token: str, busy: List[str], wait: float = BUSY_WAIT,
+                        clock: Callable[[], float] = time.monotonic) -> List[str]:
+    """Files that were being moved between viewer pages when they were double-clicked (F-411):
+    handed to the viewer again once the move has ended, so they open (or are shown where they
+    went). Returns the files no page took, for new browser tabs: also those still moving after
+    `wait` seconds, whose tab then says why."""
+    deadline = clock() + wait
+    left = list(busy)
+    unplaced: List[str] = []
+    while left:
+        time.sleep(0.5)
+        result = _deliver(port, token, left, [])
+        if result is None:                       # the viewer refused or went: tabs for them
+            return unplaced + left
+        if not result["delivered"]:
+            unplaced += [p for p in result["unplaced"] if p in left and p not in unplaced]
+        left = list(result["busy"])
+        if left and clock() > deadline:
+            print(f"lbd-view: {', '.join(left)} still being moved between viewer pages; opening a new tab",
+                  file=sys.stderr)
+            return unplaced + left
+    return unplaced
+
+
 def _open_tabs(port: int, token: str, files: List[str], no_browser: bool) -> None:
     urls = [viewer_url(port, token, f) for f in files] or [viewer_url(port, token)]
     for u in urls:
@@ -163,7 +264,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--new", action="store_true", help="always start a new server")
     ap.add_argument("--stop", action="store_true",
                     help="stop the running viewer (labels waiting are written first) and exit")
-    ap.add_argument("--version", action="version", version=f"lbd-view {VERSION}")
+    ap.add_argument("--version", action="version", version=f"lbd-view {VERSION_SHOWN}")
     return ap
 
 
@@ -196,6 +297,8 @@ class Running:
                     self.state.close()           # labels still waiting are written into their files
                 except Exception as e:           # noqa: BLE001 - stopping anyway; said in the log
                     print(f"lbd-view: while stopping: {e}", file=sys.stderr)
+                workers.close_shared()           # the drawing processes (they only read files)
+                library.close_pattern_pool()     # the search's pattern processes (23, F-502)
             if self.lock:
                 try:
                     if json.loads(self.lock.read_text(encoding="utf-8")).get("pid") == os.getpid():
@@ -310,18 +413,21 @@ def main(argv: Optional[List[str]] = None) -> int:
     # (the Start menu, the program itself, a folder) a new browser tab opens: a page that is
     # already open can't be brought to the front by the viewer (browsers don't allow it), so
     # "come forward" would show nothing.
+    start_lock = None
     if not args.new and not args.dev:
+        start_lock = StartLock()
+        start_lock.acquire()
         running = _running_server()
         if running:
+            start_lock.release()
             port, token = running["port"], running["token"]
             if files and not args.no_browser and _open_files_in(port, token) == "viewer":
                 result = _deliver(port, token, files, dirs)
                 if result is not None:
-                    for path in result["busy"]:
-                        print(f"lbd-view: {path} is being moved between viewer pages; try again in a moment",
-                              file=sys.stderr)
-                    if not result["delivered"]:
-                        _open_tabs(port, token, result["unplaced"], no_browser=False)
+                    unplaced = list(result["unplaced"]) if not result["delivered"] else []
+                    unplaced += _deliver_when_moved(port, token, result["busy"])
+                    if unplaced:
+                        _open_tabs(port, token, unplaced, no_browser=False)
                     return 0
             for d in dirs:
                 _hand_over(port, token, "POST", "/api/roots", {"path": d})
@@ -331,15 +437,21 @@ def main(argv: Optional[List[str]] = None) -> int:
             return 0
 
     try:
-        start(args, files, dirs).run()
+        start(args, files, dirs, start_lock=start_lock).run()
     except KeyboardInterrupt:                    # Ctrl+C while starting: a normal stop too
         pass
+    except PortInUse as e:
+        print(f"lbd-view: {e}", file=sys.stderr)
+        return 2
+    finally:
+        if start_lock is not None:
+            start_lock.release()
     print("LBD viewer stopped", flush=True)
     return 0
 
 
 def start(args: argparse.Namespace, files: List[str], dirs: List[str],
-          on_started: Optional[Callable[[Running], None]] = None) -> Running:
+          on_started: Optional[Callable[[Running], None]] = None, start_lock: Optional[StartLock] = None) -> Running:
     """Set up a viewer for `files` and `dirs` (not yet serving: call `.run()`).
 
     on_started runs once the server answers; by default it opens the browser tabs (or prints the
@@ -353,6 +465,8 @@ def start(args: argparse.Namespace, files: List[str], dirs: List[str],
             print(f"lbd-view: {e}", file=sys.stderr)
 
     port = args.port or (8765 if args.dev else _free_port())
+    if args.port or args.dev:
+        _check_port(port, chosen=bool(args.port))
     state = AppState(cfg, token="dev" if args.dev else None, port=port)
     for f in list(files):
         try:
@@ -361,6 +475,7 @@ def start(args: argparse.Namespace, files: List[str], dirs: List[str],
             print(f"lbd-view: not found: {f}", file=sys.stderr)
             files.remove(f)
     app = create_app(state)
+    workers.shared().start()                     # the drawing processes warm up while the page loads
 
     import uvicorn  # imported late: it is slow to import and not needed when reusing a server
 
@@ -384,6 +499,8 @@ def start(args: argparse.Namespace, files: List[str], dirs: List[str],
             if server.should_exit:
                 return
             time.sleep(0.05)
+        if start_lock is not None:
+            start_lock.release()                 # the record names a viewer that answers: others may come
         if on_started:
             on_started(running)
         elif args.dev:
@@ -469,8 +586,9 @@ def _note_version(cfg: Config) -> Optional[str]:
     used before was newer (an older version installed over it), else None."""
     try:
         notice = updates.older_than_before(cfg.note_version(VERSION))
-    except ConfigError:
-        return None                              # unreadable settings: the viewer's page says so
+    except ConfigError as e:                     # unreadable settings: the viewer's page says so too
+        print(f"lbd-view: couldn't record the version in the settings: {e}", file=sys.stderr)
+        return None
     except OSError as e:
         print(f"lbd-view: couldn't record the version in the settings: {e}", file=sys.stderr)
         return None

@@ -235,7 +235,7 @@ def test_a_lost_answer_is_sent_again_so_a_file_is_never_in_two_pages(viewer, con
             route.fulfill(response=response)
 
     one = context.new_page()
-    one.route(re.compile(r"/api/pages/[^/]+/next"), lose_the_first_transfer_done)
+    one.route(re.compile(r"/api/pages/(poll|[^/]+/next)"), lose_the_first_transfer_done)   # Page 1 polls for both
     one.goto(viewer.url)
     expect(one).to_have_title(re.compile(r"Page 1$"))
     two = context.new_page()

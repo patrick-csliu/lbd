@@ -44,6 +44,19 @@ tc.verifyEqual(r.Values.mag.Label, "|S21|");
 tc.verifyEqual(r.Values.S21.Dtype, "complex128");
 end
 
+function testReadBackByName(tc)
+% The format has no order of values or axes: a file lists them by name.
+d = lbd.Dataset();
+d.addAxis("zeta_axis", [0 1]);
+d.addAxis("alpha_axis", [0 1 2]);
+d.addValue("zeta", ones(2, 3), ["zeta_axis" "alpha_axis"]);
+d.addValue("alpha", zeros(2, 3), ["zeta_axis" "alpha_axis"]);
+r = lbd.load(d.save(fullfile(tc.TestData.dir, "order.lbd")));
+tc.verifyEqual(string(fieldnames(r.Values))', ["alpha" "zeta"]);
+tc.verifyEqual(string(fieldnames(r.Axes))', ["alpha_axis" "zeta_axis"]);
+tc.verifyEqual(r.Values.alpha.Axes, ["zeta_axis" "alpha_axis"]);   % a value's own axes keep their order
+end
+
 function testLayoutOnDisk(tc)
 p = fullfile(tc.TestData.dir, "layout.lbd");
 makeSweep().save(p);
@@ -115,20 +128,227 @@ tc.verifyEqual(m.vna.averages, 4);
 tc.verifyEqual(m.vna.port.n, 2);
 end
 
+function testMetaHoldsAtMost64KB(tc)
+% spec 1.4 (F-1000): an entry over 64 KB is refused when set, with one plain message; one read
+% from an older writer's file is saved back as it was.
+msg = "metadata 'big_array' is 800 KB; metadata holds at most 64 KB: store it as a value";
+d = makeSweep();
+err = [];
+try, d.Meta = struct('big_array', 0:99999); catch err, end
+tc.verifyNotEmpty(err);
+tc.verifyEqual(string(err.message), msg);
+tc.verifyFalse(isfield(d.Meta, 'big_array'));
+err = [];
+try, d.Meta.vna = struct('trace', zeros(1, 10000)); catch err, end
+tc.verifyTrue(startsWith(string(err.message), "metadata 'vna/trace' is 80 KB; metadata holds at most 64 KB"));
+err = [];
+try, d.Meta.names = repmat("x", 1, 5000); catch err, end
+tc.verifyTrue(startsWith(string(err.message), "metadata 'names' is 85 KB"));
+d.Meta.ok = 1:7000;                                    % 56 KB: stored
+r = lbd.load(d.save(fullfile(tc.TestData.dir, "meta-ok.lbd")));
+tc.verifyEqual(r.Meta.ok, (1:7000)');
+
+w = lbd.Writer(fullfile(tc.TestData.dir, "meta-w.lbd"));
+err = [];
+try, w.Meta = struct('big_array', 0:99999); catch err, end
+tc.verifyEqual(string(err.message), msg);
+tc.verifyFalse(isfile(fullfile(tc.TestData.dir, "meta-w.lbd.writing")));
+delete(w);
+
+% an older writer's file holding one: read, changed and saved, it keeps the entry as it was
+p = fullfile(tc.TestData.dir, "meta-old.lbd");
+makeSweep().save(p);
+fid = H5F.open(p, 'H5F_ACC_RDWR', 'H5P_DEFAULT');
+H5L.delete(fid, 'meta', 'H5P_DEFAULT');
+gcpl = H5P.create('H5P_GROUP_CREATE');
+H5P.set_attr_creation_order(gcpl, H5ML.get_constant_value('H5P_CRT_ORDER_TRACKED'));
+H5G.close(H5G.create(fid, 'meta', 'H5P_DEFAULT', gcpl, 'H5P_DEFAULT'));
+H5P.close(gcpl);
+H5F.close(fid);
+h5writeatt(p, '/meta', 'big_array', (0:99999)');
+e = lbd.load(p);
+tc.verifyEqual(e.Meta.big_array, (0:99999)');
+e.Title = "edited";
+e.Meta.note = "changed";
+e.save(p);
+g = lbd.load(p);
+tc.verifyEqual(g.Title, "edited");
+tc.verifyEqual(g.Meta.note, "changed");
+tc.verifyEqual(g.Meta.big_array, (0:99999)');
+err = [];
+try, g.Meta.big_array = (1:100000)'; catch err, end      % another large one: refused
+tc.verifyTrue(startsWith(string(err.message), "metadata 'big_array' is 800 KB"));
+end
+
 function testPlotAndStyle(tc)
 d = makeSweep();
 d.Plot = struct('kind', "heatmap", 'values', {{"S21"}}, 'complex', "db");
-d.Style = struct('figure', struct('width_mm', 120));
+d.Style = '{"rcparams": {"font.size": 9}}';               % a key that isn't a MATLAB name: JSON text
 d.StyleName = "thesis";
 d.Matplotlib = "3.10.1";
-r = lbd.load(d.save(fullfile(tc.TestData.dir, "p.lbd")));
+% set by the user: this LBD's view and style versions first (spec 1.5)
+tc.verifyEqual(fieldnames(d.Plot), {'lbd_view'; 'kind'; 'values'; 'complex'});
+tc.verifyEqual(d.Plot.lbd_view, 2);
+tc.verifyEqual(string(d.Style), string('{"lbd_style":4,"rcparams": {"font.size": 9}}'));
+p = d.save(fullfile(tc.TestData.dir, "p.lbd"));
+tc.verifyTrue(startsWith(string(h5readatt(p, '/plot', 'spec')), '{"lbd_view":2,'));
+tc.verifyTrue(startsWith(string(h5readatt(p, '/plot', 'style')), '{"lbd_style":4,'));
+r = lbd.load(p);
 tc.verifyEqual(string(r.Plot.kind), "heatmap");
 tc.verifyEqual(string(r.Plot.values), "S21");
-tc.verifyEqual(r.Style.figure.width_mm, 120);
+tc.verifyEqual(r.Style.rcparams.font_size, 9);
 tc.verifyEqual(r.StyleName, "thesis");
 tc.verifyEqual(r.Matplotlib, "3.10.1");        % kept as is through a MATLAB save
 r2 = lbd.load(r.save(fullfile(tc.TestData.dir, "p2.lbd")));
 tc.verifyEqual(r2.Matplotlib, "3.10.1");
+% JSON text gets the version too; a version given is kept; an older view is not written
+d.Plot = '{"kind": "curve"}';
+tc.verifyEqual(string(d.Plot), string('{"lbd_view":2,"kind": "curve"}'));
+d.Plot = '{}';
+tc.verifyEqual(string(d.Plot), string('{"lbd_view":2}'));
+d.Style = struct('lbd_style', 5);
+tc.verifyEqual(d.Style.lbd_style, 5);
+tc.verifyError(@() setProp(d, 'Plot', struct('lbd_view', 1, 'kind', "curve")), 'lbd:invalid');
+tc.verifyError(@() setProp(d, 'Plot', '{"lbd_view": "2"}'), 'lbd:invalid');
+end
+
+function testOlderViewAndStyleKeptNotRead(tc)
+% A view and style of an older LBD (spec 1.5): not read, said in words, written back unchanged
+% until a new one replaces it.
+spec = '{"kind": "curve", "values": ["S21"], "curves": [{"color": "red"}]}';
+style = '{"lbd_style": 3, "figure": {"width_mm": 120}}';
+base = '{"figure": {"width_mm": 85}}';
+d = makeSweep();
+d.StyleName = "thesis";
+p = d.save(fullfile(tc.TestData.dir, "older.lbd"));
+h5writeatt(p, '/plot', 'spec', spec);
+h5writeatt(p, '/plot', 'style', style);
+h5writeatt(p, '/plot', 'style_base', base);
+tc.verifyWarning(@() lbd.load(p), 'lbd:olderView');
+tc.verifyWarning(@() lbd.load(p), 'lbd:olderStyle');
+[r, msg, id] = loadLastWarning(p);                             % the last: the complete style's
+tc.verifyEqual(id, "lbd:olderStyle");
+tc.verifyTrue(startsWith(msg, "older.lbd: its complete style (/plot style_base) was made by an older LBD " + ...
+    "(no style version; this LBD reads version 4) and is not read"));
+tc.verifyTrue(contains(msg, "the style named by StyleName (""thesis"") if there is one, else the default style"));
+tc.verifyEmpty(r.Plot);
+tc.verifyEmpty(r.Style);
+tc.verifyEmpty(r.StyleBase);
+tc.verifyEqual([r.PlotOlder r.StyleOlder r.StyleBaseOlder], [true true true]);   % said by a flag too
+tc.verifyEqual(r.StyleName, "thesis");
+q = r.save(fullfile(tc.TestData.dir, "older2.lbd"));           % written back unchanged
+tc.verifyEqual(string(h5readatt(q, '/plot', 'spec')), string(spec));
+tc.verifyEqual(string(h5readatt(q, '/plot', 'style')), string(style));
+tc.verifyEqual(string(h5readatt(q, '/plot', 'style_base')), string(base));
+state = warning('off', 'lbd:olderView');
+restoreView = onCleanup(@() warning(state));
+state2 = warning('off', 'lbd:olderStyle');
+restoreStyle = onCleanup(@() warning(state2));
+o = lbd.open(p, Mode="r+");                                    % in place: the same
+o.Title = "renamed";
+o.save();
+o.close();
+tc.verifyEqual(string(h5readatt(p, '/plot', 'spec')), string(spec));
+% a new view replaces the older one whole; removing the style removes the older one
+r.Plot = struct('kind', "heatmap", 'values', {{"S21"}});
+r.Style = [];
+tc.verifyEqual([r.PlotOlder r.StyleOlder r.StyleBaseOlder], [false false true]);
+q = r.save(fullfile(tc.TestData.dir, "older3.lbd"));
+tc.verifyEqual(string(h5readatt(q, '/plot', 'spec')), string('{"lbd_view":2,"kind":"heatmap","values":["S21"]}'));
+tc.verifyFalse(any(string({h5info(q, '/plot').Attributes.Name}) == "style"));
+tc.verifyEqual(string(h5readatt(q, '/plot', 'style_base')), string(base));   % not set: still kept
+tc.verifyEqual(string(lbd.load(q).Plot.kind), "heatmap");
+end
+
+function testOlderViewAndStyleSaidInWords(tc)
+% Each older part says what it is, which version it has and what to do.
+d = makeSweep();
+d.StyleName = "thesis";                                        % so the file has a /plot group
+p = d.save(fullfile(tc.TestData.dir, "olderview.lbd"));
+h5writeatt(p, '/plot', 'spec', '{"lbd_view": 1, "kind": "curve"}');
+[~, msg, id] = loadLastWarning(p);
+tc.verifyEqual(id, "lbd:olderView");
+tc.verifyEqual(msg, "olderview.lbd: its saved view was made by an older LBD (view version 1; this LBD " + ...
+    "reads version 2) and is not read: d.Plot is empty, and LBD draws the file as one without a saved " + ...
+    "view. The older view stays in the file until a new one replaces it (d.Plot = ..., or Save view in LBD Viewer)");
+q = d.save(fullfile(tc.TestData.dir, "olderstyle.lbd"));
+h5writeatt(q, '/plot', 'style', '{"figure": {"width_mm": 120}}');
+[r, msg, id] = loadLastWarning(q);
+tc.verifyEqual(id, "lbd:olderStyle");
+tc.verifyEqual(msg, "olderstyle.lbd: its own style changes (/plot style) were made by an older LBD (no " + ...
+    "style version; this LBD reads version 4) and are not read: d.Style is empty; older styles are not " + ...
+    "converted. They stay in the file until d.Style is set");
+tc.verifyEmpty(r.Style);
+end
+
+function [r, msg, id] = loadLastWarning(p)
+% lbd.load(P) and the last warning it gave.
+lastwarn('', '');
+r = lbd.load(p);
+[msg, id] = lastwarn;
+msg = string(msg);
+id = string(id);
+end
+
+function p = writeRawPlot(tc, name)
+% A file whose saved view was written by another language: keys MATLAB can't use as field names,
+% one-item lists, a key this LBD doesn't know, and an unknown /plot attribute.
+d = makeSweep();
+d.StyleName = "thesis";
+p = d.save(fullfile(tc.TestData.dir, name));
+h5writeatt(p, '/plot', 'spec', '{"lbd_view": 2, "values": ["signal"], "kind": "curve", "zzz": {"a": 1}}');
+h5writeatt(p, '/plot', 'style', '{"lbd_style": 4, "quantities": {"S21.db": {"vmin": -20}}, "rcparams": {"xtick.major.pad": 2}}');
+h5writeatt(p, '/plot', 'zzz_attr', 'kept');
+end
+
+function t = compact(text)
+t = regexprep(string(text), '\s', '');
+end
+
+function testSavedViewKeptExactly(tc)
+% /plot read and written again is the same JSON: keys as written, lists stay lists (plan 20.17).
+p = writeRawPlot(tc, "rawplot.lbd");
+r = lbd.load(p);
+tc.verifyEqual(string(r.Plot.values), "signal");          % decoded for reading, as before
+tc.verifyEqual(r.Style.quantities.S21_db.vmin, -20);
+q = r.save(fullfile(tc.TestData.dir, "rawplot2.lbd"));
+tc.verifyEqual(string(h5readatt(q, '/plot', 'spec')), ...
+    "{""lbd_view"": 2, ""values"": [""signal""], ""kind"": ""curve"", ""zzz"": {""a"": 1}}");
+tc.verifyEqual(string(h5readatt(q, '/plot', 'style')), ...
+    "{""lbd_style"": 4, ""quantities"": {""S21.db"": {""vmin"": -20}}, ""rcparams"": {""xtick.major.pad"": 2}}");
+tc.verifyEqual(string(h5readatt(q, '/plot', 'zzz_attr')), "kept");
+tc.verifyEqual(string(h5readatt(q, '/plot', 'style_name')), "thesis");
+end
+
+function testSavedViewChangedKeepsTheRest(tc)
+% Changing the decoded struct changes only what was changed; the rest stays as written.
+p = writeRawPlot(tc, "rawplot3.lbd");
+r = lbd.load(p);
+r.Plot.kind = "heatmap";
+r.Plot.title = "T";                                       % a key the user adds
+r.Style.quantities.S21_db.vmin = -30;
+q = r.save(fullfile(tc.TestData.dir, "rawplot4.lbd"));
+tc.verifyEqual(compact(h5readatt(q, '/plot', 'spec')), ...
+    "{""lbd_view"":2,""values"":[""signal""],""kind"":""heatmap"",""zzz"":{""a"":1},""title"":""T""}");
+tc.verifyEqual(compact(h5readatt(q, '/plot', 'style')), ...
+    "{""lbd_style"":4,""quantities"":{""S21.db"":{""vmin"":-30}},""rcparams"":{""xtick.major.pad"":2}}");
+r.Plot.values = {'signal', 'other'};                      % a list changed keeps being a list
+r.Plot = rmfield(r.Plot, 'zzz');                           % a key the user removes
+q = r.save(fullfile(tc.TestData.dir, "rawplot5.lbd"));
+tc.verifyEqual(compact(h5readatt(q, '/plot', 'spec')), ...
+    "{""lbd_view"":2,""values"":[""signal"",""other""],""kind"":""heatmap"",""title"":""T""}");
+end
+
+function testSavedViewKeptInPlace(tc)
+% Saving an opened file in place keeps its saved view as written too.
+p = writeRawPlot(tc, "rawplot6.lbd");
+o = lbd.open(p, Mode="r+");
+o.Title = "renamed";
+o.save();
+o.close();
+tc.verifyEqual(string(h5readatt(p, '/plot', 'spec')), ...
+    "{""lbd_view"": 2, ""values"": [""signal""], ""kind"": ""curve"", ""zzz"": {""a"": 1}}");
+tc.verifyEqual(string(h5readatt(p, '/plot', 'zzz_attr')), "kept");
 end
 
 function testInfoPartialCompression(tc)
@@ -288,12 +508,16 @@ setVersion(p, "2.0");
 lbd.load(p);                                        % 2.0 is known: no warning
 setVersion(p, "2.1");                               % with labels: known too
 lbd.load(p);
-setVersion(p, "2.2");
+setVersion(p, "2.2");                               % with categories: known too
+lbd.load(p);
+setVersion(p, "2.3");
 tc.verifyWarning(@() lbd.load(p), 'lbd:newerVersion');
-setVersion(p, "3.0");
+setVersion(p, "3.0");                               % data points on the value: known
+lbd.load(p);
+setVersion(p, "4.0");
 tc.verifyError(@() lbd.load(p), 'lbd:version');
 v = lbd.version();
-tc.verifyEqual(v.lbd_version, "2.1");
+tc.verifyEqual(v.lbd_version, "3.0");
 end
 
 function setVersion(p, ver)
@@ -348,7 +572,8 @@ for name = ["a b", "aB"]   % makeValidName("a b") is "aB"
 end
 H5G.close(gid); H5F.close(fid);
 tc.verifyWarning(@() lbd.load(p), 'lbd:metaDataset');
-tc.verifyWarning(@() lbd.load(p), 'lbd:metaCollision');
+r = tc.verifyWarning(@() lbd.load(p), 'lbd:metaKey');      % both kept, each under a field of its own
+tc.verifyEqual(numel(fieldnames(r.Meta)), 2);
 end
 
 function testInvalidSavedJsonWarns(tc)
@@ -393,7 +618,7 @@ tc.verifyEqual(v.Axes, "amp");                      % what was swept
 tc.verifyEqual(v.PointShape, 3);                    % one data point
 tc.verifyEqual(v.Dims, {"amp"});
 tc.verifyFalse(isfield(d.Axes, "bloch_dim1"));      % a data point isn't a sweep axis
-d.addValue("cov", zeros(4, 2, 2), "amp", Shape=[2 2], Elements={["I" "Q"], []});
+d.addValue("cov", zeros(4, 2, 2), "amp", Shape=[2 2], Elements={["I" "Q"], []}, PointLabels=["row" "column"]);
 d.save(p);
 r = lbd.load(p);
 tc.verifyEqual(r.Values.bloch.Data, b);
@@ -405,11 +630,59 @@ tc.verifyEqual(r.Values.cov.PointShape, [2 2]);
 tc.verifyEqual(r.Values.cov.Shape, [4 2 2]);
 tc.verifyEqual(r.Values.cov.Elements{1}, ["I" "Q"]);
 tc.verifyEmpty(r.Values.cov.Elements{2});
-tc.verifyEqual(string(h5readatt(p, '/values/bloch', 'axes')), "amp,bloch_dim1");
+% the file (format 3.0): on the value, only swept axes are axes
+tc.verifyEqual(string(h5readatt(p, '/', 'lbd_version')), "3.0");
+tc.verifyEqual(string(h5readatt(p, '/values/bloch', 'axes')), "amp");
+tc.verifyEqual(double(h5readatt(p, '/values/bloch', 'point_shape')), 3);
+tc.verifyEqual(jsondecode(char(h5readatt(p, '/values/bloch', 'point_elements'))), {{'x'; 'y'; 'z'}});
+tc.verifyEqual(r.Values.cov.PointLabels, ["row" "column"]);
+tc.verifyEqual(r.Values.bloch.PointLabels, "");
+tc.verifyError(@() d.addValue("c2", zeros(4, 2, 2), "amp", Shape=[2 2], PointLabels="row"), 'lbd:invalid');
 % the shape must be said; the value's axes come first
 tc.verifyError(@() d.addValue("r", zeros(4, 3), "amp"), 'lbd:invalid');
 tc.verifyError(@() d.addValue("r", zeros(3, 4), "amp", Shape=3), 'lbd:invalid');
 tc.verifyError(@() d.addValue("r", zeros(4, 3), "amp", Shape=3, Elements=["u" "v"]), 'lbd:invalid');
+end
+
+function testCategoriesNameAValuesNumbers(tc)
+% plan 19 (19.6): number k is Categories(k+1); the file gets the minor version with them (1.4)
+p = fullfile(tc.TestData.dir, "categories.lbd");
+d = lbd.Dataset("cat");
+d.addAxis("shot", 0:4);
+d.addValue("state", [0 1 1 NaN 0], "shot", Categories=["ground" "excited"]);
+d.save(p);
+r = lbd.load(p);
+tc.verifyEqual(r.Values.state.Categories, ["ground" "excited"]);
+tc.verifyEqual(r.LbdVersion, "1.4");
+tc.verifyError(@() d.addValue("bad", [0 2 1 0 0], "shot", Categories=["ground" "excited"]), 'lbd:invalid');
+tc.verifyError(@() d.addValue("half", [0 0.5 1 0 0], "shot", Categories=["ground" "excited"]), 'lbd:invalid');
+end
+
+function testFilesOfTheOldFormReadAsTheSameDataPoint(tc)
+% LBD 1.2 - 2.1 stored a data point's dimensions as axes with role "point" (plan 19, 19.16)
+p = fullfile(tc.TestData.dir, "old_form.lbd");
+d = lbd.Dataset("old");
+d.addAxis("amp", linspace(0, 0.5, 4));
+d.addValue("bloch", reshape(1:12, 4, 3), "amp", Shape=3, Elements=["x" "y" "z"]);
+d.save(p);
+fid = H5F.open(p, 'H5F_ACC_RDWR', 'H5P_DEFAULT');
+did = H5D.open(fid, '/values/bloch');
+H5A.delete(did, 'point_shape'); H5A.delete(did, 'point_elements'); H5A.delete(did, 'axes');
+H5D.close(did); H5A.delete(fid, 'lbd_version'); H5F.close(fid);
+h5writeatt(p, '/', 'lbd_version', '2.1');
+h5writeatt(p, '/values/bloch', 'axes', 'amp,bloch_dim1');
+h5create(p, '/axes/bloch_dim1', 3, 'Datatype', 'int64');
+h5write(p, '/axes/bloch_dim1', int64([0 1 2]));
+h5writeatt(p, '/axes/bloch_dim1', 'unit', ''); h5writeatt(p, '/axes/bloch_dim1', 'label', 'bloch');
+h5writeatt(p, '/axes/bloch_dim1', 'role', 'point');
+r = lbd.load(p);
+tc.verifyEqual(fieldnames(r.Axes), {'amp'});
+tc.verifyEqual(r.Values.bloch.Axes, "amp");
+tc.verifyEqual(r.Values.bloch.PointShape, 3);
+tc.verifyEqual(r.Values.bloch.Data, reshape(1:12, 4, 3));
+r.save(p);                                          % written again: the new form
+tc.verifyEqual(string(h5readatt(p, '/', 'lbd_version')), "3.0");
+tc.verifyEqual(string(h5readatt(p, '/values/bloch', 'axes')), "amp");
 end
 
 function testBadElementsInAFileWarn(tc)
@@ -613,6 +886,350 @@ w.write(x=2, y=2);
 tc.verifyEqual(lbd.load(w.close()).Values.y.Data, [1; 2]);
 end
 
+function testRecoverKeepsTheProgramThatMeasured(tc)
+% F-1224: Writer stays the program that measured; the recovering one is named in recovered_by
+me = "matlab lbd " + lbd.version().package;
+for keep = [false true]
+    p = string(fullfile(tc.TestData.dir, sprintf("elsewhere%d.lbd", keep)));
+    stoppedWriter(p);
+    fid = H5F.open(char(p + ".writing"), 'H5F_ACC_RDWR', 'H5P_DEFAULT');   % measured by another language
+    H5A.delete(fid, 'writer');
+    H5F.close(fid);
+    h5writeatt(char(p + ".writing"), '/', 'writer', 'python lbd 2.1.0');
+    out = lbd.recover(p + ".writing", Keep=keep);
+    r = lbd.load(out);
+    tc.verifyEqual(r.Writer, "python lbd 2.1.0");
+    tc.verifyEqual(string(h5readatt(char(out), '/', 'recovered_by')), me);
+    r.Title = "edited";                              % saved again later: written by this program
+    r.save(out);
+    tc.verifyEqual(lbd.load(out).Writer, me);
+    tc.verifyEqual(string(h5readatt(char(out), '/', 'recovered_by')), me);   % kept, as unknown attributes are
+end
+end
+
+function w = stoppedWriter(path)
+w = lbd.Writer(path, FlushEvery=60);
+w.addAxis("x", 1:3);
+w.addValue("y", [], "x");
+w.write(x=1, y=1.5);
+w.abort();
+end
+
+function fakeHeartbeat(path, computer)
+fid = fopen(path + ".live", 'w');
+fprintf(fid, '{"lbd_live": 1, "computer": "%s", "beat_every": 30, "longest_gap": 1.0}', computer);
+fclose(fid);
+end
+
+function w = stoppedWhileFinishing(tc, path)
+% a writer stopped while finishing: the file is left flagged "open for writing" outside SWMR
+[~, n, e] = fileparts(path);
+w = stoppedWriter(fullfile(tc.TestData.dir, "src-" + n + e));
+fid = H5F.open(w.WritingPath, 'H5F_ACC_RDWR', 'H5P_DEFAULT');
+copyfile(w.WritingPath, path + ".writing");          % the file as a crash right now leaves it
+H5F.close(fid);
+delete(w.WritingPath);
+end
+
+function testRecoverKeepAndAnotherComputer(tc)
+% Keep=true leaves the .writing file and its heartbeat; a heartbeat of another computer,
+% changed lately, keeps them too, and says why (plan 23, F-108)
+p = fullfile(tc.TestData.dir, "kept.lbd");
+w = stoppedWriter(p);
+tc.verifyTrue(isfile(p + ".live"));
+out = lbd.recover(p + ".writing", Keep=true);
+tc.verifyEqual(out, fullfile(tc.TestData.dir, "kept (recovered).lbd"));
+tc.verifyTrue(isfile(p + ".writing") && isfile(p + ".live") && ~isfile(p));
+r = lbd.load(out);
+tc.verifyEqual(r.Values.y.Data(1), 1.5);
+tc.verifyEqual(r.Id, w.id());
+p = fullfile(tc.TestData.dir, "elsewhere.lbd");
+stoppedWriter(p);
+fakeHeartbeat(p, "OTHER-PC");
+out = tc.verifyWarning(@() lbd.recover(p + ".writing"), 'lbd:elsewhere');
+tc.verifyEqual(out, fullfile(tc.TestData.dir, "elsewhere (recovered).lbd"));
+tc.verifyTrue(isfile(p + ".writing") && isfile(p + ".live"));
+fakeHeartbeat(p, string(java.net.InetAddress.getLocalHost().getHostName()));   % this computer's: a crash here
+tc.verifyEqual(lbd.recover(p + ".writing"), p);
+tc.verifyFalse(isfile(p + ".writing") || isfile(p + ".live"));
+end
+
+function testRecoverAFileStoppedWhileFinished(tc)
+% F-100: readers say what happened; recover clears the "open for writing" mark and recovers it
+p = fullfile(tc.TestData.dir, "finishing.lbd");
+w = stoppedWhileFinishing(tc, p);
+here = fullfile(fileparts(mfilename('fullpath')), '..', '+lbd', 'private');
+old = cd(here);
+back = onCleanup(@() cd(old));
+tc.verifyTrue(lbd_superblock("finishing", p + ".writing"));
+tc.verifyEqual(lbd_superblock("hash", uint8([])), uint32(hex2dec('deadbeef')));   % lookup3's known values
+tc.verifyEqual(lbd_superblock("hash", uint8('Four score and seven years ago')), uint32(hex2dec('17770551')));
+clear back
+state = warning('off', 'lbd:writing');
+restore = onCleanup(@() warning(state));
+try
+    lbd.load(p + ".writing");
+    tc.verifyFail('a file stopped while finished must be refused with what to do');
+catch err
+    tc.verifyEqual(string(err.identifier), "lbd:stoppedWhileFinished");
+    tc.verifyTrue(contains(err.message, "was being finished when its program stopped") && contains(err.message, "lbd.recover"));
+end
+clear restore
+kept = tc.verifyWarning(@() lbd.recover(p + ".writing", Keep=true), 'lbd:repaired');
+old = cd(here);
+tc.verifyTrue(lbd_superblock("finishing", p + ".writing"));     % kept as it was: a copy was repaired
+cd(old);
+tc.verifyEqual(lbd.load(kept).Values.y.Data(1), 1.5);
+out = tc.verifyWarning(@() lbd.recover(p + ".writing"), 'lbd:repaired');
+tc.verifyEqual(out, p);
+tc.verifyFalse(isfile(p + ".writing"));
+r = lbd.load(p);
+tc.verifyEqual(r.Values.y.Data(1), 1.5);
+tc.verifyTrue(isnan(r.Values.y.Data(3)));
+tc.verifyEqual(r.Id, w.id());
+end
+
+function testWriterMode(tc)
+% R-1: Mode "x" (the default) refuses an existing file and names the way out; "w" replaces a
+% finished file, or a stopped .writing file with its heartbeat; never one being measured
+p = fullfile(tc.TestData.dir, "again.lbd");
+stoppedWriter(p);
+lbd.recover(p + ".writing");
+try
+    lbd.Writer(p);
+    tc.verifyFail('Mode "x" must refuse an existing file');
+catch err
+    tc.verifyEqual(string(err.identifier), "lbd:exists");
+    tc.verifyTrue(contains(err.message, 'exists; use Mode="w" to replace it'));
+end
+tc.verifyError(@() lbd.Writer(p, "Mode", "a"), 'lbd:invalid');
+w = lbd.Writer(p, "Mode", "w", "FlushEvery", 60);
+w.addAxis("x", 1:2);
+w.addValue("z", [], "x");
+tc.verifyTrue(isfile(p));
+w.write(x=1, z=7);
+tc.verifyTrue(isfile(p) && isfile(p + ".writing"));   % replaced only at the finish (plan 24, B5)
+tc.verifyEqual(lbd.load(p).Values.y.Data(1), 1.5);
+w.write(x=2, z=8);
+tc.verifyEqual(w.close(), p);
+r = lbd.load(p);
+tc.verifyEqual(r.Values.z.Data, [7; 8]);
+tc.verifyFalse(isfield(r.Values, "y"));
+q = fullfile(tc.TestData.dir, "stoppedmode.lbd");
+stoppedWriter(q);
+tc.verifyTrue(isfile(q + ".writing") && isfile(q + ".live"));
+w = lbd.Writer(q, Mode="w", FlushEvery=60);
+w.addAxis("x", 1);
+w.addValue("z", [], "x");
+w.write(x=1, z=3);
+tc.verifyEqual(w.close(), q);
+tc.verifyEqual(lbd.load(q).Values.z.Data, 3);
+tc.verifyFalse(isfile(q + ".writing") || isfile(q + ".live"));
+m = fullfile(tc.TestData.dir, "measuring.lbd");
+running = lbd.Writer(m, FlushEvery=60);
+running.addAxis("x", 1:2);
+running.addValue("y", [], "x");
+running.write(x=1, y=1);
+try
+    lbd.Writer(m, Mode="w");
+    tc.verifyFail('Mode "w" must refuse a file being measured');
+catch err
+    tc.verifyTrue(contains(err.message, "being measured now") && contains(err.message, 'Mode="w"'));
+end
+running.close(Stopped=true);
+o = fullfile(tc.TestData.dir, "othermode.lbd");
+stoppedWriter(o);
+fakeHeartbeat(o, "OTHER-PC");
+try
+    lbd.Writer(o, Mode="w");
+    tc.verifyFail('Mode "w" must refuse a file another computer measures');
+catch err
+    tc.verifyTrue(contains(err.message, "may be measured now on OTHER-PC") && contains(err.message, "never replaced from here"));
+end
+tc.verifyTrue(isfile(o + ".writing") && isfile(o + ".live"));
+end
+
+function testMetaKeysKeptAsInTheFile(tc)
+% F-103: keys that aren't MATLAB names are read under a field name of their own and saved back
+% under their own key; two keys that would give one field name both stay
+p = fullfile(tc.TestData.dir, "oddkeys.lbd");
+d = makeSweep();
+d.save(p);
+fid = H5F.open(p, 'H5F_ACC_RDWR', 'H5P_DEFAULT');
+gid = H5G.open(fid, '/meta');
+keys = ["with space" "ünï" "a.b" "1st" "aB" "a b"];
+for k = 1:numel(keys)
+    sid = H5S.create('H5S_SCALAR');
+    aid = H5A.create(gid, char(keys(k)), 'H5T_NATIVE_DOUBLE', sid, 'H5P_DEFAULT');
+    H5A.write(aid, 'H5ML_DEFAULT', k);
+    H5A.close(aid); H5S.close(sid);
+end
+sub = H5G.create(gid, 'my group', 'H5P_DEFAULT', 'H5P_DEFAULT', 'H5P_DEFAULT');
+sid = H5S.create('H5S_SCALAR');
+aid = H5A.create(sub, 'x y', 'H5T_NATIVE_DOUBLE', sid, 'H5P_DEFAULT');
+H5A.write(aid, 'H5ML_DEFAULT', 9);
+H5A.close(aid); H5S.close(sid); H5G.close(sub);
+H5G.close(gid); H5F.close(fid);
+state = warning('off', 'lbd:metaKey');
+r = lbd.load(p);
+warning(state);
+f = string(fieldnames(r.Meta));
+f = f(~cellfun(@(x) isstruct(r.Meta.(x)), cellstr(f)));
+values = cellfun(@(x) r.Meta.(x), cellstr(f));
+tc.verifyEqual(sort(values(:))', 1:6);                          % none lost
+r.Meta.T_new = 5;
+q = fullfile(tc.TestData.dir, "oddkeys2.lbd");
+r.save(q);
+info = h5info(q, '/meta');
+tc.verifyEqual(numel(info.Attributes), numel(keys) + 1);        % each key once, none renamed
+tc.verifyEqual(h5readatt(q, '/meta', 'T_new'), 5);
+for k = 1:numel(keys)
+    tc.verifyEqual(h5readatt(q, '/meta', char(keys(k))), k);
+end
+tc.verifyEqual(string({info.Groups.Name}), "/meta/my group");
+tc.verifyEqual(h5readatt(q, '/meta/my group', 'x y'), 9);
+% a field added under another field's key is refused, naming both
+f = string(fieldnames(r.Meta));
+odd = f(cellfun(@(x) isequal(r.Meta.(x), 2), cellstr(f)));        % the field read from "ünï"
+r.Meta = setfield(r.Meta, 'renamed', 0); %#ok<SFLD>
+r.MetaFromFile.renamed = r.MetaFromFile.(odd);
+tc.verifyError(@() r.save(fullfile(tc.TestData.dir, "oddkeys3.lbd")), 'lbd:metaCollision');
+end
+
+function testUnreadableLabelSkipped(tc)
+% F-106: a label that isn't a JSON list is left out with a warning; the file opens
+p = fullfile(tc.TestData.dir, "badlabel.lbd");
+d = makeSweep();
+d.Labels.Tags = "a";
+d.save(p);
+fid = H5F.open(p, 'H5F_ACC_RDWR', 'H5P_DEFAULT');
+gid = H5G.open(fid, '/labels');
+try, H5A.delete(gid, 'users'); catch, end
+H5G.close(gid); H5F.close(fid);
+h5writeatt(p, '/labels', 'users', 'Ana, Bo');
+r = tc.verifyWarning(@() lbd.load(p), 'lbd:badLabel');
+tc.verifyEqual(r.Labels.Users, strings(1, 0));
+tc.verifyEqual(r.Labels.Tags, "a");
+end
+
+function p = fileWithExtras(tc, name)
+% A file with what LBD doesn't read (/extra, another group, unknown attributes), typed metadata
+% and an axis group whose axis is stored as int32, as another program may write it.
+p = fullfile(tc.TestData.dir, name);
+d = lbd.Dataset("extras");
+d.addGroup("scan");
+d.addAxis("A", [], Group="scan");
+d.addAxis("x", [1 2 3]);
+d.addValue("y", [1 2 3], "x");
+d.addValue("f", [], "A");
+d.write(A=[1 2], f=[5 6]);
+d.Meta.k = 1;
+d.save(p);
+here = fullfile(fileparts(mfilename('fullpath')), '..', '+lbd', 'private');
+old = cd(here);
+back = onCleanup(@() cd(old));
+fid = H5F.open(p, 'H5F_ACC_RDWR', 'H5P_DEFAULT');
+closer = onCleanup(@() H5F.close(fid));
+ex = H5G.create(fid, 'extra', 'H5P_DEFAULT', 'H5P_DEFAULT', 'H5P_DEFAULT');
+lbd_write_attr(ex, 'note', "tool data");
+H5G.close(H5G.create(ex, 'deeper', 'H5P_DEFAULT', 'H5P_DEFAULT', 'H5P_DEFAULT'));
+H5G.close(ex);
+g = H5G.create(fid, 'zz_unknown_group', 'H5P_DEFAULT', 'H5P_DEFAULT', 'H5P_DEFAULT');
+lbd_write_attr(g, 'k', int64(1));
+H5G.close(g);
+lbd_write_attr(fid, 'zz_root', 1.5);
+did = H5D.open(fid, '/axes/x');  lbd_write_attr(did, 'zz_axis', int32(7));  H5D.close(did);
+did = H5D.open(fid, '/values/y'); lbd_write_attr(did, 'zz_value', "kept?"); H5D.close(did);
+gid = H5G.open(fid, '/axes/scan'); lbd_write_attr(gid, 'zz_group', uint8(1)); H5G.close(gid);
+gid = H5G.open(fid, '/meta');
+lbd_write_attr(gid, 'i8', int8(-3));
+lbd_write_attr(gid, 'f32', single(0.25));
+lbd_write_attr(gid, 'serial', intmax('uint64'));
+lbd_write_attr(gid, 'one', 5, false, 1);              % a list of one number
+lbd_write_attr(gid, 'row', [0 1 2], false, 2);        % a 1-by-3 matrix
+lbd_write_attr(gid, 'names', "a", true);              % a list of one text
+H5G.close(gid);
+H5L.delete(fid, '/axes/scan/A', 'H5P_DEFAULT');      % the group's axis as int32
+gid = H5G.open(fid, '/axes/scan');
+did = lbd_write_dataset(gid, "A", int32([1; 2]), 1, false);
+lbd_write_attr(did, 'unit', ""); lbd_write_attr(did, 'label', "A"); lbd_write_attr(did, 'zz_group_axis', [1 2]);
+H5D.close(did); H5G.close(gid);
+clear closer back
+h5create(p, '/extra/table', [2 2]);
+h5write(p, '/extra/table', [1 2; 3 4]);
+end
+
+function checkExtras(tc, q)
+tc.verifyEqual(h5read(q, '/extra/table'), [1 2; 3 4]);
+tc.verifyEqual(string(h5readatt(q, '/extra', 'note')), "tool data");
+tc.verifyEqual(h5readatt(q, '/zz_unknown_group', 'k'), int64(1));
+tc.verifyEqual(h5readatt(q, '/', 'zz_root'), 1.5);
+tc.verifyEqual(h5readatt(q, '/axes/x', 'zz_axis'), int32(7));
+tc.verifyEqual(string(h5readatt(q, '/values/y', 'zz_value')), "kept?");
+tc.verifyEqual(h5readatt(q, '/axes/scan', 'zz_group'), uint8(1));
+tc.verifyEqual(h5readatt(q, '/axes/scan/A', 'zz_group_axis'), [1; 2]);
+tc.verifyClass(h5read(q, '/axes/scan/A'), 'int32');
+info = h5info(q, '/meta');
+for a = info.Attributes'
+    switch a.Name
+        case 'i8', tc.verifyEqual(a.Value, int8(-3));
+        case 'f32', tc.verifyEqual(a.Value, single(0.25));
+        case 'serial', tc.verifyEqual(a.Value, intmax('uint64'));
+        case 'one', tc.verifyEqual(a.Dataspace.Size, 1);              % still a list
+        case 'row', tc.verifyEqual(a.Dataspace.Size, [3 1]);         % still 1-by-3 (MATLAB order)
+        case 'names', tc.verifyEqual(a.Dataspace.Type, 'simple');    % still a list
+    end
+end
+end
+
+function testLoadSaveKeepsWhatLbdDoesntRead(tc)
+% F-102 and F-104: /extra, other groups, unknown attributes and the stored types and shapes of
+% metadata survive a load -> save, also when one entry is changed
+p = fileWithExtras(tc, "extras.lbd");
+r = lbd.load(p);
+tc.verifyClass(r.Meta.i8, 'int8');
+r.Meta.k = 2;
+q = fullfile(tc.TestData.dir, "extras2.lbd");
+r.save(q);
+checkExtras(tc, q);
+tc.verifyEqual(lbd.load(q).Meta.k, 2);
+lbd.load(p).save(p);                                % saved in its own place
+checkExtras(tc, p);
+o = lbd.open(p, Mode="r+");                         % opened, saved as a copy
+o.save(fullfile(tc.TestData.dir, "extras3.lbd"));
+o.close();
+checkExtras(tc, fullfile(tc.TestData.dir, "extras3.lbd"));
+o = lbd.open(p, Mode="r+");                         % opened, saved in place
+o.Meta.k = 3;
+o.save();
+o.close();
+checkExtras(tc, p);
+end
+
+function testSaveRefusesAnAxisWithNaNKeepingARescueFile(tc)
+% A fixed axis must be finite (spec 1.2, plan 23): a save refuses it and keeps everything in a
+% rescue file, which lbd.recover reads back
+d = lbd.Dataset("rescue me");
+d.addAxis("x", [0 NaN 2]);
+d.addValue("y", [1 2 3], "x", Unit="V");
+d.Meta.k = 4;
+p = fullfile(tc.TestData.dir, "nanaxis.lbd");
+try
+    d.save(p);
+    tc.verifyFail('an axis with NaN must not be saved');
+catch err
+    tc.verifyTrue(contains(err.message, 'axis "x"') && contains(err.message, ".rescue"));
+end
+tc.verifyFalse(isfile(p));
+s = lbd.recover(p + ".rescue");
+tc.verifyEqual(s.title, "rescue me");
+tc.verifyEqual(s.values.y.data, [1; 2; 3]);
+tc.verifyEqual(s.values.y.unit, "V");
+tc.verifyEqual(s.values.y.axes, "x");
+tc.verifyEqual(s.meta.k, 4);
+tc.verifyTrue(contains(s.error, "NaN"));
+end
+
 function testProgramHoldingAFileIsNamed(tc)
 % The messages about a file another program keeps open name that program; a folder on a network
 % share is noticed. The helpers are private: called from their folder.
@@ -790,8 +1407,18 @@ tc.verifyWarning(@() e.write(A=0.1 + 0.2, B=2, f=2), 'lbd:nearEqual');
 tc.verifyWarning(@() e.toDense("f"), 'lbd:nearEqual');
 m = e.toDense("f", Round=9);
 tc.verifyEqual(size(m.Values.f.Data), [1 2]);
-m = e.toDense("f", RTol=1e-9);
+m = e.toDense("f", RelTol=1e-9);
 tc.verifyEqual(m.Values.f.Data, [1 2]);
+m = e.toDense("f", AbsTol=1e-9);
+tc.verifyEqual(m.Values.f.Data, [1 2]);
+% the old names (before 2.1) say what they are called now
+tc.verifyError(@() e.toDense("f", RTol=1e-9), 'lbd:invalid');
+tc.verifyError(@() e.toDense("f", ATol=1e-9), 'lbd:invalid');
+try
+    e.toDense("f", RTol=1e-9);
+catch err
+    tc.verifySubstring(err.message, "RTol was renamed RelTol");
+end
 end
 
 function testWriterGroupLive(tc)
@@ -968,6 +1595,7 @@ lbd.setLabels(g, Star=true);
 tc.verifyEqual(lbd.info(g).LbdVersion, "2.1");
 end
 
+
 function testWriterLabels(tc)
 p = fullfile(tc.TestData.dir, "live_labels.lbd");
 w = makeWriter(p);
@@ -1006,4 +1634,488 @@ end
 
 function setMetaBad(d, value)
 d.Meta.bad = value;
+end
+
+% ---- file safety on one computer (plan 24, spec 7 and 7.1) ---------------------------------------
+
+function out = forcedLog()
+% What lbd_force_to_disk forced since the last call (a private helper: called from its folder).
+back = cd(fullfile(fileparts(which('lbd.load')), 'private'));
+restore = onCleanup(@() cd(back));
+out = lbd_force_to_disk("log");
+end
+
+function testEveryRenameIsForcedFirst(tc)
+% B1: a new file is on the disk before it replaces the old one; a file changed in place is
+% forced after it is closed. A forced temporary file can only have been forced before its rename.
+forcedLog();
+p = fullfile(tc.TestData.dir, "durable.lbd");
+d = makeSweep();
+d.save(p);
+d.Title = "again";
+d.save(p);                                         % over the old one
+forced = forcedLog();
+tc.verifyEqual(sum(forced == "file: " + p + ".tmp-" + string(feature('getpid'))), 2);
+if ~ispc
+    tc.verifyEqual(sum(startsWith(forced, "folder: ")), 2);
+end
+lbd.setLabels(p, Star=true);
+tc.verifyEqual(forcedLog(), "file: " + p);
+o = lbd.open(p, Mode="r+");
+o.Title = "in place";
+o.save();
+o.close();
+tc.verifyEqual(unique(forcedLog()), "file: " + p);
+q = fullfile(tc.TestData.dir, "durable_live.lbd");
+w = makeWriter(q);
+w.write(power=1, n=1);
+forcedLog();
+w.Description = "set after the start";
+tc.verifyEqual(w.close(Stopped=true), q);
+forced = forcedLog();
+tc.verifyEqual(forced(1), "file: " + q + ".writing");
+tc.verifyEqual(lbd.load(q).Description, "set after the start");
+end
+
+function fakeOldHeartbeat(path, text)
+% a heartbeat file holding TEXT, last changed a day ago (as this computer's clock sees it)
+fid = fopen(path + ".live", 'w');
+fprintf(fid, '%s', text);
+fclose(fid);
+java.io.File(char(path + ".live")).setLastModified(java.lang.System.currentTimeMillis() - 86400e3);
+end
+
+function testHeartbeatOfAnotherComputerIsNeverJudgedByItsTime(tc)
+% B4 (spec 7): a heartbeat naming another computer, or none, or that can't be read, means the
+% measurement may still run there, however old the file's time: recover makes a copy and keeps
+% it, Mode="w" refuses. This computer's own stopped heartbeat: removed as before.
+cases = { ...
+    '{"lbd_live": 1, "computer": "OTHER-PC", "beat_every": 30, "longest_gap": 1.0}', "OTHER-PC"; ...
+    '{"lbd_live": 1, "beat_every": 30}', "another computer"; ...
+    '{"lbd_live": 1, "computer": "", "beat_every": 30}', "another computer"; ...
+    'not json', "another computer"};
+for k = 1:size(cases, 1)
+    p = fullfile(tc.TestData.dir, "oldbeat" + k + ".lbd");
+    stoppedWriter(p);
+    fakeOldHeartbeat(p, cases{k, 1});
+    try
+        lbd.Writer(p, Mode="w");
+        tc.verifyFail('Mode "w" must refuse a file that may be measured elsewhere');
+    catch err
+        tc.verifyEqual(string(err.identifier), "lbd:held");
+        tc.verifyTrue(contains(err.message, "oldbeat" + k + ".lbd.writing may be measured now on " + cases{k, 2} + ...
+            "; it is never replaced from here. Remove it on " + cases{k, 2} + ", or by hand once you know it stopped."), err.message);
+    end
+    out = tc.verifyWarning(@() lbd.recover(p + ".writing"), 'lbd:elsewhere');
+    tc.verifyEqual(out, fullfile(tc.TestData.dir, "oldbeat" + k + " (recovered).lbd"));
+    tc.verifyTrue(isfile(p + ".writing") && isfile(p + ".live"));
+end
+p = fullfile(tc.TestData.dir, "oldbeat_here.lbd");
+stoppedWriter(p);                                       % this computer's own heartbeat, a day old
+java.io.File(char(p + ".live")).setLastModified(java.lang.System.currentTimeMillis() - 86400e3);
+tc.verifyEqual(lbd.recover(p + ".writing"), p);
+tc.verifyFalse(isfile(p + ".writing") || isfile(p + ".live"));
+q = fullfile(tc.TestData.dir, "oldbeat_here_w.lbd");
+stoppedWriter(q);
+w = lbd.Writer(q, Mode="w", FlushEvery=60);
+w.addAxis("x", 1);
+w.addValue("z", [], "x");
+w.write(x=1, z=3);
+tc.verifyEqual(w.close(), q);
+end
+
+function testModeWKilledBeforeTheFinishKeepsTheOldFile(tc)
+% B5 (plan 24, decision 9): Mode="w" keeps the old name.lbd until the finish replaces it. A
+% MATLAB stopped dead while measuring (its process halted, as by a kill) leaves it as it was,
+% beside the new .writing file.
+p = fullfile(tc.TestData.dir, "killed.lbd");
+d = makeSweep();
+d.save(p);
+before = fileBytes(p);
+child = ['addpath(getenv(''LBD_TEST_LANG'')); ' ...
+    'w = lbd.Writer(getenv(''LBD_TEST_FILE''), Mode=''w'', FlushEvery=60); ' ...
+    'w.addAxis(''x'', 1:3); w.addValue(''y'', [], ''x''); w.write(x=1, y=4.5); w.flush(); ' ...
+    'java.lang.Runtime.getRuntime().halt(3);'];
+exitCode = runMatlab(tc, child, struct('LBD_TEST_LANG', fullfile(fileparts(mfilename('fullpath')), '..'), ...
+    'LBD_TEST_FILE', p));
+tc.verifyNotEqual(exitCode, 0);                     % halted, not finished
+tc.verifyTrue(isfile(p + ".writing"));
+tc.verifyEqual(fileBytes(p), before);                % the old file, unchanged
+tc.verifyEqual(lbd.load(p).Values.S21.Data, d.Values.S21.Data);
+tc.verifyEqual(lbd.writingStatus(p), "stopped");
+r = tc.verifyWarning(@() lbd.load(p + ".writing"), 'lbd:writing');
+tc.verifyEqual(r.Values.y.Data(1), 4.5);
+end
+
+function b = fileBytes(path)
+fid = fopen(path, 'r');
+b = fread(fid, Inf, '*uint8');
+fclose(fid);
+end
+
+function exitCode = runMatlab(tc, code, env)
+% Run CODE in another MATLAB (matlab -batch) with the environment variables ENV; its exit code.
+% Its output goes to a log in the test folder, shown when it fails to end.
+pb = java.lang.ProcessBuilder({fullfile(matlabroot, 'bin', 'matlab'), '-batch', code});
+for name = string(fieldnames(env))'
+    pb.environment().put(char(name), char(env.(name)));
+end
+log = fullfile(tc.TestData.dir, "child-" + string(feature('getpid')) + ".log");
+pb.redirectErrorStream(true);
+pb.redirectOutput(java.io.File(char(log)));
+proc = pb.start();
+stop = onCleanup(@() proc.destroy());
+if ~proc.waitFor(600, java.util.concurrent.TimeUnit.SECONDS)
+    tc.assertFail("the other MATLAB didn't end in 10 minutes: " + fileread(log));
+end
+exitCode = proc.exitValue();
+end
+
+function out = callPrivate(fn, varargin)
+% A private helper of lbd, called from its folder.
+back = cd(fullfile(fileparts(which('lbd.load')), 'private'));
+restore = onCleanup(@() cd(back));
+out = feval(fn, varargin{:});
+end
+
+function testWordsForAFullDiskAReadOnlyAndAHeldFile(tc)
+% B7 (plan 24, decision 13): the real reason, in the words of every LBD (crosslang README)
+p = fullfile(tc.TestData.dir, "ro.lbd");
+d = makeSweep();
+d.save(p);
+before = fileBytes(p);
+fileattrib(char(p), '-w');
+cleanup = onCleanup(@() fileattrib(char(p), '+w'));
+d.Title = "changed";
+try
+    d.save(p);
+    tc.verifyFail('a read-only file must be refused');
+catch err
+    tc.verifyEqual(string(err.identifier), "lbd:readOnly");
+    tc.verifyEqual(string(err.message), "couldn't write ro.lbd: it is read-only. Nothing was replaced.");
+end
+tc.verifyEqual(fileBytes(p), before);
+tc.verifyEmpty(dir(fullfile(tc.TestData.dir, "ro.lbd.tmp-*")));
+clear cleanup
+full = callPrivate('lbd_cant_write', fullfile(tc.TestData.dir, "full.lbd"), 1e18, MException('x:y', 'HDF5 said no'));
+tc.verifyEqual(string(full.identifier), "lbd:diskFull");
+tc.verifyTrue(startsWith(full.message, "couldn't write full.lbd: the disk is full (") && ...
+    endsWith(full.message, " free; 1000000 TB needed). Nothing was replaced."), full.message);
+tc.verifyEmpty(callPrivate('lbd_cant_write', fullfile(tc.TestData.dir, "fine.lbd"), 10, MException('x:y', 'other')));
+tc.verifyEqual(string(callPrivate('lbd_cant_write', "bytes", 1.234e9)), "1.2 GB");
+tc.verifyEqual(string(callPrivate('lbd_cant_write', "bytes", 512)), "512 bytes");
+missingFolder = string(fullfile(tc.TestData.dir, "cooldown7", "2026-10-10"));   % F-1006: the folder, not a temporary file
+try
+    d.save(fullfile(missingFolder, "power sweep 000.lbd"));
+    tc.verifyFail('a missing folder must be said');
+catch err
+    tc.verifyEqual(string(err.identifier), "lbd:noFolder");
+    tc.verifyEqual(string(err.message), "couldn't write power sweep 000.lbd: the folder " + missingFolder + ...
+        " doesn't exist; make it first, or save elsewhere.");
+end
+tc.verifyFalse(isfolder(fullfile(tc.TestData.dir, "cooldown7")));
+if ~ispc                                             % a read-only folder (Windows doesn't keep folders read-only)
+    ro = fullfile(tc.TestData.dir, "rofolder");
+    mkdir(ro);
+    fileattrib(char(ro), '-w');
+    back = onCleanup(@() fileattrib(char(ro), '+w'));
+    try
+        d.save(fullfile(ro, "a.lbd"));
+        tc.verifyFail('a read-only folder must be refused');
+    catch err
+        tc.verifyEqual(string(err.identifier), "lbd:readOnly");
+        tc.verifyEqual(string(err.message), "couldn't write a.lbd: the folder " + ro + " is read-only. Nothing was replaced.");
+    end
+end
+if ispc                                              % held: Windows refuses to replace a file another program has open
+    h = fullfile(tc.TestData.dir, "held.lbd");
+    d.save(h);
+    holder = java.lang.ProcessBuilder({'powershell', '-NoProfile', '-Command', ...
+        sprintf('$f = [IO.File]::Open(''%s'', ''Open'', ''Read'', ''None''); [Console]::Out.WriteLine(''held''); Start-Sleep 60', h)});
+    proc = holder.start();
+    stop = onCleanup(@() proc.destroy());
+    reader = java.io.BufferedReader(java.io.InputStreamReader(proc.getInputStream()));
+    tc.assertEqual(string(reader.readLine()), "held");
+    % reading a held file: the version a load takes never makes it fail (it reads, or HDF5
+    % refuses it with the same words as a load without the version)
+    tc.verifyEqual(said(@() lbd.load(h)), said(@() lbd.load(h, Values=string.empty)));
+    try
+        d.save(h);
+        tc.verifyFail('a file held open must be refused');
+    catch err
+        tc.verifyEqual(string(err.identifier), "lbd:held");
+        tc.verifyTrue(startsWith(err.message, "couldn't write held.lbd: it is open in ") && ...
+            endsWith(err.message, "; close it there and save again."), err.message);
+    end
+    tc.verifyEmpty(dir(fullfile(tc.TestData.dir, "held.lbd.tmp-*")));
+end
+end
+
+function testNetworkShareOnEverySystem(tc)
+% B7 (plan 24, decision 12): a mount of a network file system is a network share on Linux and
+% macOS too (the mount table given here; the file systems LBD Viewer knows)
+mounts = ["/" "ext4"; "/mnt/nas" "nfs4"; "/Volumes/share" "smbfs"; "/home" "ext4"];
+tc.verifyTrue(callPrivate('lbd_on_network_share', "/mnt/nas/data/x.lbd", mounts));
+tc.verifyTrue(callPrivate('lbd_on_network_share', "/Volumes/share/x.lbd", mounts));
+tc.verifyFalse(callPrivate('lbd_on_network_share', "/home/me/x.lbd", mounts));
+tc.verifyFalse(callPrivate('lbd_on_network_share', "/mnt/nasty/x.lbd", mounts));
+tc.verifyFalse(callPrivate('lbd_on_network_share', tc.TestData.dir));
+end
+
+function testSaveOverAFileChangedSinceItWasLoaded(tc)
+% B6 (plan 24, decision 8): a save back to the file a dataset was loaded from, when another
+% program (or LBD Viewer) changed it since, keeps both: "name (2).lbd", with a warning, and the
+% returned path says so. Its own repeated saves, and a file whose time alone was touched, are no
+% change; saving over an unrelated file replaces it, as before.
+p = fullfile(tc.TestData.dir, "changed.lbd");
+makeSweep().save(p);
+d = lbd.load(p);
+d.Title = "mine";
+tc.verifyEqual(tc.verifyWarningFree(@() d.save(p)), p);
+tc.verifyEqual(tc.verifyWarningFree(@() d.save(p)), p);       % its own saves: no change
+other = lbd.load(p);
+other.Title = "theirs, a longer title";
+other.save(p);                                                  % another program's change
+lastwarn('');
+out = tc.verifyWarning(@() d.save(p), 'lbd:changed');
+tc.verifyEqual(out, fullfile(tc.TestData.dir, "changed (2).lbd"));
+tc.verifyEqual(string(lastwarn()), "changed.lbd changed since it was loaded (by another program, or LBD Viewer), " + ...
+    "so this was saved as changed (2).lbd. Both are kept; compare them, then delete the one you don't need.");
+tc.verifyEqual(lbd.load(p).Title, "theirs, a longer title");
+tc.verifyEqual(lbd.load(out).Title, "mine");
+tc.verifyEqual(lbd.load(out).Id, lbd.load(p).Id);              % the same measurement, both kept
+d.Title = "mine again";
+tc.verifyEqual(tc.verifyWarningFree(@() d.save(p)), out);      % later saves go to its own file
+tc.verifyEqual(lbd.load(p).Title, "theirs, a longer title");
+q = fullfile(tc.TestData.dir, "touched.lbd");
+makeSweep().save(q);
+e = lbd.load(q);
+java.io.File(char(q)).setLastModified(java.lang.System.currentTimeMillis() + 5000);   % only its time
+tc.verifyEqual(tc.verifyWarningFree(@() e.save(q)), q);
+tc.verifyEqual(tc.verifyWarningFree(@() makeSweep().save(q)), q);   % an unrelated dataset replaces it
+end
+
+function p = writerFile(path)
+% A finished file as the Writer makes it (HDF5 1.10's format: its superblock holds HDF5's mark)
+% with y = [1.5 2.5 3.5].
+w = lbd.Writer(path, FlushEvery=60);
+w.addAxis("x", 1:3);
+w.addValue("y", [], "x");
+for i = 1:3
+    w.write(x=i, y=i + 0.5);
+end
+p = w.close();
+end
+
+function markedCopy(src, dst)
+% DST: SRC as a kill leaves it while a program has it open to write (HDF5's mark set).
+fid = H5F.open(src, 'H5F_ACC_RDWR', 'H5P_DEFAULT');
+copyfile(src, dst, 'f');
+H5F.close(fid);
+end
+
+function testRepairAFinishedFileWithTheMark(tc)
+% B2 (plan 24, decision 5): readers name the repair; recover repairs a copy and puts it in
+% place; refused while held, and when there is no mark; Keep=true makes "(repaired)"
+src = writerFile(fullfile(tc.TestData.dir, "repair-src.lbd"));
+p = fullfile(tc.TestData.dir, "marked.lbd");
+markedCopy(src, p);
+id = lbd.info(src).Id;
+words = "marked.lbd was being changed when its program stopped, so HDF5 still marks it as open for writing. " + ...
+    "Its data is most likely intact: lbd.recover(""" + p + """) (or Repair in LBD Viewer) repairs it.";
+for f = {@() lbd.load(p), @() lbd.info(p), @() lbd.labels(p), @() lbd.setLabels(p, Star=true), @() lbd.open(p)}
+    try
+        f{1}();
+        tc.verifyFail('a marked file must be refused, naming the repair');
+    catch err
+        tc.verifyEqual(string(err.identifier), "lbd:marked");
+        tc.verifyEqual(string(err.message), words);
+    end
+end
+kept = lbd.recover(p, Keep=true);
+tc.verifyEqual(kept, fullfile(tc.TestData.dir, "marked (repaired).lbd"));
+tc.verifyTrue(callPrivate('lbd_superblock', "marked", p));       % kept as it was
+tc.verifyEqual(lbd.load(kept).Values.y.Data, [1.5; 2.5; 3.5]);
+tc.verifyEqual(lbd.recover(p), p);
+tc.verifyFalse(callPrivate('lbd_superblock', "marked", p));
+r = lbd.load(p);
+tc.verifyEqual(r.Values.y.Data, [1.5; 2.5; 3.5]);
+tc.verifyEqual(r.Id, id);
+tc.verifyEmpty(dir(fullfile(tc.TestData.dir, "marked.lbd.tmp-*")));
+try
+    lbd.recover(p);
+    tc.verifyFail('a file without the mark has nothing to repair');
+catch err
+    tc.verifyEqual(string(err.identifier), "lbd:invalid");
+    tc.verifyTrue(contains(err.message, "nothing to repair"), err.message);
+end
+h = fullfile(tc.TestData.dir, "held-marked.lbd");
+copyfile(src, h);
+fid = H5F.open(h, 'H5F_ACC_RDWR', 'H5P_DEFAULT');            % this MATLAB has it open to write
+closer = onCleanup(@() H5F.close(fid));
+try
+    lbd.recover(h);
+    tc.verifyFail('a file held open must not be repaired');
+catch err
+    tc.verifyEqual(string(err.identifier), "lbd:held");
+    tc.verifyTrue(startsWith(err.message, "held-marked.lbd is open in ") && ...
+        endsWith(err.message, "; close it there, then repair it."), err.message);
+end
+end
+
+function testRecoverPutsTheMarkBackWhenReadingFails(tc)
+% B2, G20: a .writing file stopped while finished whose data can't be read after all: the mark
+% goes back (readers refuse it at once, saying why) and recover says what happened
+p = fullfile(tc.TestData.dir, "cut.lbd");
+stoppedWhileFinishing(tc, p);
+fakeHeartbeat(p, string(java.net.InetAddress.getLocalHost().getHostName()));   % it measured something
+b = fileBytes(p + ".writing");
+fid = fopen(p + ".writing", 'w');
+fwrite(fid, b(1:floor(numel(b) / 2)), 'uint8');                 % cut short as well
+fclose(fid);
+tc.verifyTrue(callPrivate('lbd_superblock', "finishing", p + ".writing"));
+tc.verifyError(@() lbd.recover(p + ".writing"), 'lbd:damaged');
+tc.verifyTrue(callPrivate('lbd_superblock', "finishing", p + ".writing"));   % the mark is back
+tc.verifyTrue(isfile(p + ".writing"));
+end
+
+function testFinishWithNothingChangedAndOnACopy(tc)
+% B3 (plan 24, decision 4): everything given at the start is in the file from the start; the
+% finish then only renames it (complete masks stay, read as no mask). FinishOnCopy finishes a
+% copy and leaves nothing behind.
+p = fullfile(tc.TestData.dir, "atstart.lbd");
+w = lbd.Writer(p, Title="all at the start", FlushEvery=60);
+w.Meta.sample = "R7";
+w.Plot = struct('kind', 'curve');
+w.Labels.Star = true;
+w.addAxis("x", 1:3);
+w.addValue("n", [], "x", Dtype="int64");
+for i = 1:3
+    w.write(x=i, n=i);
+end
+tc.verifyEqual(tc.verifyWarningFree(@() w.close()), p);
+info = h5info(p, '/measured');
+tc.verifyEqual(string({info.Datasets.Name}), "n");              % the complete mask stayed
+r = lbd.load(p);
+tc.verifyEmpty(r.Values.n.Measured);                            % ... and reads as no mask
+tc.verifyEqual(r.Values.n.Data, int64([1; 2; 3]));
+tc.verifyEqual(string(r.Plot.kind), "curve");
+tc.verifyEqual(r.Meta.sample, "R7");
+tc.verifyTrue(r.Labels.Star);
+q = fullfile(tc.TestData.dir, "oncopy.lbd");
+w = lbd.Writer(q, FlushEvery=60, FinishOnCopy=true);
+w.addAxis("x", 1:2);
+w.addValue("y", [], "x");
+w.write(x=1, y=1);
+w.Description = "set after the start";
+tc.verifyEqual(w.close(), q);
+tc.verifyFalse(isfile(q + ".writing") || isfile(q + ".finishing") || isfile(q + ".live"));
+tc.verifyEqual(lbd.load(q).Description, "set after the start");
+end
+
+function testKilledAtEveryCrashPoint(tc)
+% B3 (plan 24, E3 for MATLAB): a child MATLAB killed at each named step (LBD_CRASH_AT) leaves
+% every file readable, or repairable by lbd.recover, with its data; nothing changed since the
+% start means the finish never opens the file outside SWMR (not killed at the reopen).
+cases = {
+    % kind       point                       copy change  killed
+    "writer",    "writer.started",           "0", "1",    true
+    "writer",    "writer.finish.reopened",   "0", "1",    true
+    "writer",    "writer.finish.rewritten",  "0", "1",    true
+    "writer",    "writer.finish.renamed",    "0", "1",    true
+    "writer",    "writer.finish.copied",     "1", "1",    true
+    "writer",    "writer.finish.rewritten",  "1", "1",    true
+    "writer",    "writer.finish.renamed",    "1", "1",    true
+    "writer",    "writer.finish.reopened",   "0", "0",    false
+    "save",      "save.tmp_written",         "0", "0",    true
+    "save",      "save.renamed",             "0", "0",    true
+    "edit",      "edit.opened",              "0", "0",    true
+    "edit",      "edit.changed",             "0", "0",    true
+    "edit_open", "edit.changed",             "0", "0",    true
+    "recover",   "recover.copied",           "0", "0",    true
+    "recover",   "recover.saved",            "0", "0",    true
+    "repair",    "repair.copied",            "0", "0",    true
+    "repair",    "repair.cleared",           "0", "0",    true};
+here = fileparts(mfilename('fullpath'));
+for k = 1:size(cases, 1)
+    [kind, point, copy, change, killed] = cases{k, :};
+    folder = fullfile(tc.TestData.dir, "crash" + k);
+    mkdir(folder);
+    p = fullfile(folder, "f.lbd");
+    switch kind
+        case "save"
+            d = lbd.Dataset();
+            d.addAxis("x", 1:3);
+            d.addValue("y", [1.5; 2.5; 3.5], "x");
+            d.save(p);
+        case {"edit", "edit_open"}
+            writerFile(p);
+        case "recover"
+            w = lbd.Writer(p, FlushEvery=60);
+            w.addAxis("x", 1:3);
+            w.addValue("y", [], "x");
+            for i = 1:3, w.write(x=i, y=i + 0.5); end
+            w.abort();
+        case "repair"
+            markedCopy(writerFile(fullfile(folder, "src.lbd")), p);
+            delete(fullfile(folder, "src.lbd"));
+    end
+    code = ['addpath(getenv(''LBD_TEST_LANG'')); addpath(getenv(''LBD_TEST_HERE'')); ' ...
+        'lbd_crash_scenario(getenv(''LBD_TEST_KIND''), getenv(''LBD_TEST_DIR''));'];
+    exitCode = runMatlab(tc, code, struct('LBD_TEST_LANG', fullfile(here, '..'), 'LBD_TEST_HERE', here, ...
+        'LBD_TEST_KIND', kind, 'LBD_TEST_DIR', folder, 'LBD_CRASH_AT', point, 'LBD_TEST_COPY', copy, ...
+        'LBD_TEST_CHANGE', change));
+    what = kind + " at " + point + " (FinishOnCopy " + copy + ")";
+    tc.verifyEqual(exitCode ~= 0, killed, what + ": exit code " + exitCode);
+    checkAfterCrash(tc, folder, what, point == "writer.started");
+end
+end
+
+function checkAfterCrash(tc, folder, what, maybeEmpty)
+% Every file is readable, or repairable by lbd.recover, and holds y = [1.5 2.5 3.5] (a Writer
+% killed as it started may hold nothing yet: recover then says so).
+state = warning('off', 'all');
+restore = onCleanup(@() warning(state));
+found = 0;
+for f = dir(fullfile(folder, "*.lbd*"))'
+    path = string(fullfile(f.folder, f.name));
+    if ~(endsWith(path, ".lbd") || endsWith(path, ".lbd.writing")) || contains(f.name, "(repaired)") ...
+            || contains(f.name, "(recovered)")
+        continue                                     % a heartbeat, a temporary file: shown, not data
+    end
+    try
+        if endsWith(path, ".writing")
+            path = lbd.recover(path);
+        else
+            try
+                lbd.info(path);
+            catch err
+                tc.verifyEqual(string(err.identifier), "lbd:marked", what + ": " + f.name + ": " + err.message);
+                lbd.recover(path);
+            end
+        end
+        d = lbd.load(path);
+    catch err
+        if maybeEmpty && contains(err.message, "nothing to recover"), continue; end
+        tc.verifyFail(what + ": " + f.name + " is neither readable nor repairable: " + err.message);
+        continue
+    end
+    y = d.Values.y.Data;
+    if maybeEmpty && all(isnan(y)), continue; end
+    tc.verifyEqual(y(:), [1.5; 2.5; 3.5], what + ": " + f.name);
+    found = found + 1;
+end
+if ~maybeEmpty
+    tc.verifyGreaterThan(found, 0, what + ": no file holds the data");
+end
+end
+
+function t = said(f)
+% "read", or the error F met (identifier: message).
+try
+    f();
+    t = "read";
+catch err
+    t = string(err.identifier) + ": " + err.message;
+end
 end

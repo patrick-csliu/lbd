@@ -5,8 +5,9 @@ types with a file of their own. A file ends with `KIND = Kind(...)`, or `KIND = 
 nothing to offer. This module imports nothing from `render.py`.
 """
 
-from dataclasses import dataclass
-from typing import Any, Callable, Dict, List, Optional
+import dataclasses
+from dataclasses import dataclass, field
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 
 def _plain_axes(fig: Any, model: Any) -> Any:
@@ -15,6 +16,10 @@ def _plain_axes(fig: Any, model: Any) -> Any:
 
 def _nothing_more(spec: Dict[str, Any]) -> List[str]:
     return []
+
+
+def _one_panel(ax: Any, model: Any) -> List[Any]:
+    return [ax]
 
 
 @dataclass(frozen=True)
@@ -28,6 +33,18 @@ class Kind:
     `draw(fig, ax, model, d, spec, style)` draws it, on the axes from `make_axes(fig, model)`.
     `applies`: the spec keys it uses, besides those of every type. `needs(spec)`: values to read
     besides `spec["values"]`.
+
+    `set_by_lbd`: the view's settings this type's drawing sets itself (plan 28a §3), {path or
+    group: why}, e.g. {"axes.xlim": "the cells' places"}: given, refused ("set by LBD for …"); in
+    a saved view, left out with a note (`set_by_lbd_problems`). `style_set_by_lbd`: the same for
+    the style's settings ("rcparams.axes.grid", "kwargs.legend.loc"): a style is for every plot
+    type, so these aren't refused; the forms mark them, and the drawing says so where it
+    matters (a bars legend's place). `legend(fig, ax, model, style)`:
+    the type's own legend (§5 step 6), made after the calls so that a labelled call joins it;
+    None: LBD's automatic legend. `after_view(fig, ax, model, spec, style)`: what the type draws
+    once the view's groups and calls are on (it needs the final limits). `three_d`: its axes are
+    matplotlib's Axes3D, so the view's calls are checked against Axes3D's methods.
+    `panels(ax, model)`: every axes the view's `axes` group goes on (3D bars of Re and Im: two).
     """
 
     name: str
@@ -39,15 +56,62 @@ class Kind:
     applies: frozenset = frozenset()
     needs: Callable[[Dict[str, Any]], List[str]] = _nothing_more
     make_axes: Callable[[Any, Any], Any] = _plain_axes
+    set_by_lbd: Mapping[str, str] = field(default_factory=dict)
+    style_set_by_lbd: Mapping[str, str] = field(default_factory=dict)
+    legend: Optional[Callable[[Any, Any, Any, Any], None]] = None
+    after_view: Optional[Callable[..., None]] = None
+    three_d: bool = False
+    panels: Callable[[Any, Any], List[Any]] = _one_panel
+
+
+def set_by_lbd_problems(kind: Kind, paths: List[str]) -> List[Tuple[str, str]]:
+    """(path, message) for each of a view's `paths` that `kind` sets itself (Kind.set_by_lbd); an
+    entry for a whole group ("right_axes") covers its paths."""
+    out = []
+    for path in paths:
+        for entry, why in kind.set_by_lbd.items():
+            if path == entry or path.startswith(entry + "."):
+                out.append((path, f"{path} is set by LBD for {kind.title}: {why}"))
+                break
+    return out
 
 
 KINDS: Dict[str, Kind] = {}
 
+# A value whose data point is more than one number (format 3.0): the plot types that mean something
+# for it (plan 19, 19.16): a vector's elements as curves against the sweep, as bars at one sweep
+# point, or one element against another (scatter); a matrix as a matrix, as 3D bars, or each entry
+# as a curve. Three or more dimensions: none (read them with lbd.load).
+FOR_DATA_POINTS = {1: ("curve", "bars", "scatter"), 2: ("matrix", "bars3d", "curve")}
+POINT_NAMES = {1: "a vector", 2: "a matrix"}
+
+
+def data_point_reason(d: Any, name: str, kind: str) -> Optional[str]:
+    """Why plot type `kind` isn't offered for value `name` because of its data point, or None."""
+    v = d.values[name]
+    n = len(getattr(v, "point_shape", ()) or ())
+    if n == 0:
+        return None
+    if n not in FOR_DATA_POINTS:
+        return (f"'{name}' holds data points with {n} dimensions, which can't be shown in a plot; "
+                "read them with lbd.load")
+    if kind in FOR_DATA_POINTS[n]:
+        return None
+    offered = ", ".join(KINDS[k].title if k in KINDS else k for k in FOR_DATA_POINTS[n])
+    title = KINDS[kind].title if kind in KINDS else kind
+    return f"{title} isn't offered for a value whose data point is {POINT_NAMES[n]} ('{name}'); it can be shown as: {offered}"
+
 
 def register(kind: Kind) -> None:
+    """Add a plot type; its `fits` also says no for a data point it isn't offered for."""
     if kind.name in KINDS:
         raise ValueError(f"the plot type {kind.name!r} is registered twice")
-    KINDS[kind.name] = kind
+    own = kind.fits
+
+    def fits(d: Any, name: str) -> Optional[str]:
+        return data_point_reason(d, name, kind.name) or own(d, name)
+
+    KINDS[kind.name] = dataclasses.replace(kind, fits=fits)
 
 
 def load_types() -> None:

@@ -54,7 +54,7 @@ export function MeasurementSettings({ settings, onSettings }: { settings: Settin
       ))}
       <SettingsGroup title="Notifications">
         <Setting id="measurements.notify" name="Notify me when a measurement ends" help={note ?? "When it finishes or stops while the viewer is in the background (the browser asks once)."}>
-          <Switch label="Notify me when a measurement finishes or stops" checked={settings.notify} onChange={setNotify} />
+          <Switch label="Notify me when a measurement ends" checked={settings.notify} onChange={setNotify} />
         </Setting>
       </SettingsGroup>
     </>

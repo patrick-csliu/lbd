@@ -52,12 +52,53 @@ def _listening_socket() -> socket.socket:
     return s
 
 
+def _test_limit() -> float:
+    """Seconds one browser test may take (LBD_E2E_TEST_LIMIT, default 300; 0: no limit)."""
+    import os
+
+    try:
+        return max(0.0, float(os.environ.get("LBD_E2E_TEST_LIMIT", "300")))
+    except ValueError:
+        return 300.0
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_protocol(item, nextitem):
+    """A watchdog per test: a test still running after the limit (a page waiting for ever, F-109)
+    prints where every thread is and ends its process, so the run goes on (pytest-xdist reports
+    the test as crashed and starts a new worker) instead of hanging. faulthandler is in the
+    standard library."""
+    import faulthandler
+    import sys
+
+    limit = _test_limit()
+    if limit and item.get_closest_marker("slow"):
+        limit *= 3                      # a seeded random run is 20 steps, each one a short test
+    if limit:
+        # the real stderr: pytest's capture stream has no file descriptor for faulthandler
+        faulthandler.dump_traceback_later(limit, exit=True, file=sys.__stderr__)
+    try:
+        yield
+    finally:
+        if limit:
+            faulthandler.cancel_dump_traceback_later()
+
+
 def pytest_collection_modifyitems(config, items):
-    """LBD_SHARD=i/N: only this shard's test files (shards.py), for CI jobs side by side."""
+    """The seeded random runs (marked `slow`, a few minutes) run when asked for: by a marker
+    expression (`-m slow`, as `test_all.py --perf` does) or by naming only them (their file). In a
+    run of the whole folder without one they are deselected, and pytest's summary counts them
+    ("N deselected").
+    LBD_SHARD=i/N: only this shard's test files (shards.py), for CI jobs side by side."""
     import os
 
     import shards
 
+    if not config.option.markexpr:
+        slow = [item for item in items if item.get_closest_marker("slow")]
+        if slow and len(slow) < len(items):
+            config.hook.pytest_deselected(items=slow)
+            items[:] = [item for item in items if item not in slow]
     shard = shards.parse(os.environ.get("LBD_SHARD"))
     if not shard:
         return

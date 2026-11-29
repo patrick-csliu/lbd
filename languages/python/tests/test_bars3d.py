@@ -95,7 +95,7 @@ def drawn_model(d, **spec):
 
 @pytest.mark.parametrize("elev,azim", ANGLES)
 def test_bars_are_drawn_far_to_near(elev, azim):
-    _, m = drawn_model(grid(np.arange(16.0).reshape(4, 4) + 1), options={"elev": elev, "azim": azim})
+    _, m = drawn_model(grid(np.arange(16.0).reshape(4, 4) + 1), kwargs={"view_init": {"elev": elev, "azim": azim}})
     a = m.axes[0]
     x, y = (v.ravel() for v in np.meshgrid(m.x, m.y))
     depth = proj3d.proj_transform(x, y, np.zeros(16), a.get_proj())[2]
@@ -114,7 +114,7 @@ def test_the_order_follows_a_new_angle():
 
 def test_a_near_tall_bar_hides_a_far_one():
     """Seen from the front, a tall bar near the viewer covers the low bar behind it."""
-    fig, m = drawn_model(grid([[1.0, 1.0], [10.0, 1.0]]), options={"elev": 15, "azim": -90})
+    fig, m = drawn_model(grid([[1.0, 1.0], [10.0, 1.0]]), kwargs={"view_init": {"elev": 15, "azim": -90}})
     a = m.axes[0]
     picture = np.asarray(fig.canvas.buffer_rgba())
     x, y, _ = proj3d.proj_transform(0.0, 1.0, 1.0, a.get_proj())       # the far bar's top
@@ -183,16 +183,16 @@ def test_the_plot_stays_in_the_middle_of_its_box():
 def test_a_script_draws_3d_bars(tmp_path):
     grid(np.arange(9.0).reshape(3, 3) + 1).save(tmp_path / "m.lbd")
     style = lp.load_style()
-    spec = {"kind": "bars3d", "options": {"elev": 20, "azim": 10}}
+    spec = {"kind": "bars3d", "kwargs": {"view_init": {"elev": 20, "azim": 10}}}
     svg, resolved = render.render_file(tmp_path / "m.lbd", spec, style, "svg")
     png, _ = render.render_file(tmp_path / "m.lbd", spec, style, "png")
     assert b"<svg" in svg[:400] and png[:4] == b"\x89PNG"
-    assert resolved["options"] == {"elev": 20, "azim": 10}
+    assert resolved["kwargs"] == {"view_init": {"elev": 20, "azim": 10}}
 
 
 def test_the_saved_view_keeps_the_angle(tmp_path):
     d = grid(np.ones((3, 3)))
-    d.plot = {"kind": "bars3d", "options": {"elev": 12, "azim": 34, "zoom": 1.5}}
+    d.plot = {"kind": "bars3d", "kwargs": {"view_init": {"elev": 12, "azim": 34}, "set_box_aspect": {"zoom": 1.5}}}
     d.save(tmp_path / "m.lbd")
     back = lbd.load(tmp_path / "m.lbd")
     fig = lp.plot(back)
@@ -216,5 +216,97 @@ def test_an_axes_of_your_own_is_refused_with_the_reason():
 
 
 def test_a_wrong_angle_says_what_is_wrong():
-    with pytest.raises(render.RenderError, match="elev must be a number from -90 to 90"):
-        render.resolve_spec(grid(np.ones((2, 2))), {"kind": "bars3d", "options": {"elev": 120}})
+    with pytest.raises(render.RenderError, match=r"kwargs.view_init.elev: a number up to 360, not 400"):
+        render.resolve_spec(grid(np.ones((2, 2))), {"kind": "bars3d", "kwargs": {"view_init": {"elev": 400}}})
+
+
+SMALL = {"rcparams": {"figure.figsize": [85 / 25.4, 64 / 25.4]}}
+
+
+def drawn_texts(fig):
+    """The window boxes of every text the figure really draws (a 3D axes keeps tick labels it skips)."""
+    from matplotlib.text import Text
+
+    shown, draw = [], Text.draw
+
+    def recording(self, renderer):
+        draw(self, renderer)
+        if self.get_visible() and self.get_text().strip():
+            shown.append((self.get_text(), self.get_window_extent(renderer)))
+
+    Text.draw = recording
+    try:
+        fig.canvas.draw()
+    finally:
+        Text.draw = draw
+    return shown
+
+
+def overlapping(shown):
+    return [(a, b) for k, (a, ba) in enumerate(shown) for b, bb in shown[k + 1:] if ba.overlaps(bb)]
+
+
+def labelled_grid(n=8):
+    d = lbd.Dataset(title="t")
+    d.add_axis("rows", np.arange(float(n)), unit="V", label="Gate voltage")
+    d.add_axis("cols", np.arange(float(n)), unit="Hz", label="Drive frequency")
+    d.add_value("v", np.arange(float(n * n)).reshape(n, n), axes=["rows", "cols"], unit="A", label="Current")
+    return d
+
+
+def complex_labelled(n=8):
+    d = lbd.Dataset(title="t")
+    names = [f"s{k:03b}" for k in range(n)]
+    d.add_axis("a", np.arange(float(n)), elements=names)
+    d.add_axis("b", np.arange(float(n)), elements=names)
+    rho = np.exp(1j * np.add.outer(np.arange(n), np.arange(n))) / n
+    d.add_value("rho", rho, axes=["a", "b"], label="ρ")
+    return d
+
+
+@pytest.mark.parametrize("data,complex_", [(labelled_grid, None), (complex_labelled, "re_im"),
+                                           (complex_labelled, "abs_phase")])
+def test_no_texts_overlap_at_a_small_size(data, complex_):
+    spec = {"complex": complex_} if complex_ else {}
+    fig = lp.plot(data(), "bars3d", style=SMALL, **spec)
+    shown = drawn_texts(fig)
+    assert len(shown) > 6
+    assert overlapping(shown) == []
+
+
+def plots(fig):
+    return [a for a in fig.axes if hasattr(a, "get_proj")]
+
+
+def test_re_and_im_are_stacked_in_a_narrow_figure():
+    fig = lp.plot(complex_labelled(), "bars3d", style=SMALL, complex="re_im")
+    fig.canvas.draw()
+    top, bottom = (a.get_position() for a in plots(fig))
+    assert top.y0 >= bottom.y1 - 1e-9
+    wide = lp.plot(complex_labelled(), "bars3d", style={"rcparams": {"figure.figsize": [200 / 25.4, 64 / 25.4]}})
+    wide.canvas.draw()
+    left, right = (a.get_position() for a in plots(wide))
+    assert right.x0 >= left.x1 - 1e-9
+
+
+def test_the_colour_bar_is_beside_the_plots():
+    fig = lp.plot(complex_labelled(), "bars3d", style=SMALL, complex="abs_phase")
+    fig.canvas.draw()
+    plot, = plots(fig)
+    bar, = (a for a in fig.axes if not hasattr(a, "get_proj"))
+    assert bar.get_window_extent().x0 >= plot.get_tightbbox().x1 - 1
+
+
+def test_the_heights_colour_map_is_image_cmap_and_bars3d_has_none_of_its_own():
+    """D9 (28a recheck R-7): one home for the heights' colour map, image.cmap (for one figure, the
+    file's own style's); lbd.bars3d.cmap is an unknown setting like any other."""
+    from lbd.plot.style import StyleError, from_dict
+
+    d = grid(np.arange(6.0).reshape(2, 3))
+    resolved = render.resolve_spec(d, {"kind": "bars3d"})
+    assert bars3d.prepare(d, resolved, from_dict({"rcparams": {"image.cmap": "magma"}})).cmap == "magma"
+    with pytest.raises(StyleError, match=r"lbd\.bars3d\.cmap"):
+        from_dict({"lbd_style": 4, "lbd": {"bars3d": {"cmap": "magma"}}})
+    with pytest.warns(lbd.LBDWarning, match=r"lbd\.bars3d\.cmap"):
+        stored = from_dict({"lbd_style": 4, "lbd": {"bars3d": {"cmap": "magma"}}}, unknown="warn")
+    assert stored.lbd.bars3d.phase_cmap == "twilight"

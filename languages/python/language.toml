@@ -25,6 +25,11 @@ pattern = '^__version__\s*=\s*"([^"]+)"'
 file = "src/lbd/io.py"
 pattern = '^FORMAT_VERSION\s*=\s*"([^"]+)"'
 
+# The docs pages of this language: its Reference (relative to docs/; "x/" is a folder).
+# scripts/check_docs.py checks every public name of the module against them.
+[docs]
+pages = ["reference/python/", "python/plotting.md"]
+
 [test]
 command = ["{python}", "-m", "pytest", "-q", "tests"]
 
@@ -33,6 +38,8 @@ write = ["{python}", "crosslang/write.py", "{out}"]
 check = ["{python}", "crosslang/check.py", "{root}"]
 read_live = ["{python}", "crosslang/read_live.py", "{file}"]
 write_heartbeat = ["{python}", "crosslang/write_heartbeat.py", "{out}"]
+write_style = ["{python}", "crosslang/write_style.py", "{file}", "{out}"]
+big_meta = ["{python}", "crosslang/big_meta.py", "{file}", "{out}"]
 
 [sdk]
 requires = "uv"

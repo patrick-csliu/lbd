@@ -181,3 +181,20 @@ def test_the_comments_hold_the_files_id(d, tmp_path):
     fresh = lp.table(d, "curve", "S21", x="freq", series="power").to_csv(tmp_path / "m.csv").read_text(encoding="utf-8")
     if d.id is None:
         assert "# id: none (the file has no id" in fresh
+
+
+def test_a_csv_names_the_numbers_of_axes_with_elements(tmp_path):
+    """Plan 19 (19.9): every axis the table uses that has elements gets a comment line saying
+    what its numbers stand for; numpy still reads the numbers (comment lines start with #)."""
+    d = lbd.Dataset(title="t")
+    d.add_axis("state", [0.0, 1.0], label="Prepared state", elements=["ground", "excited"])
+    d.add_axis("t", np.linspace(0, 1, 4), unit="s")
+    d.add_axis("basis", [0.0, 1.0, 2.0], elements=["x", "y", "z"])
+    d.add_value("p", np.arange(24.0).reshape(2, 4, 3), axes=["state", "t", "basis"])
+    out = lp.table(d, "curve", "p", x="t", series="state", index={"basis": 1}).to_csv(tmp_path / "a.csv")
+    text = out.read_text(encoding="utf-8")
+    assert "# state (Prepared state): 0 = ground, 1 = excited" in text
+    assert "basis: 0 = " not in text and "fixed: basis = y" in text       # the fixed one: by its name already
+    assert np.isfinite(np.loadtxt(out, delimiter=",")).all()               # the comments are skipped
+    plain = lp.table(d, "curve", "p", x="t", series="none", index={"state": 0, "basis": 0}).to_csv(tmp_path / "b.csv")
+    assert ": 0 = " not in plain.read_text(encoding="utf-8")            # t has no elements: no such line

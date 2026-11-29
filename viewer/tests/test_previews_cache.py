@@ -258,3 +258,17 @@ def test_every_file_needs_reading_headers(cfg):
     assert previews_mode(cfg.settings()["library"]) == "all"
     with pytest.raises(ConfigError):
         cfg.set_library({"previews": "sometimes"})
+
+
+def test_the_newest_selected_file_is_drawn_first(tmp_path, cfg, monkeypatch):
+    """F-1612: stepping with the arrow keys asks for each selected file "now"; the last one is
+    drawn next, the ones passed wait as rows near the selection (never ahead of it)."""
+    w = World(tmp_path, cfg, mode="nearby")
+    monkeypatch.setattr(w.p, "start", lambda: None)                # look at the queue, draw nothing
+    paths = [w.add(f"{i:02d}.lbd") for i in range(20)]
+    for p in paths:                                                # ↓ held down: each one "now"
+        w.p.want([p], now=True)
+    assert w.p._next("now") == paths[-1]
+    assert w.p._next("now") is None                                # the others: as rows near it
+    assert {w.p._queue[p][0] for p in paths[:-1]} == {previews.NEAR}
+    w.p.close()

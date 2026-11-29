@@ -27,11 +27,11 @@ from __future__ import annotations
 
 import glob
 import math
+import os
 import re
 import socket
 import threading
 import time
-import warnings
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -135,6 +135,13 @@ def progress_parts(value: Dict[str, Any], steady: _Steady, now: float) -> List[D
     return parts
 
 
+def _written(part: Dict[str, str]) -> Dict[str, str]:
+    """A points part as a stopped measurement says it: "230 points written"."""
+    count = part["text"].split(" of ")[0].removesuffix(" points")
+    width = part["width"].split(" of ")[-1].removesuffix(" points")
+    return {"kind": "points", "text": f"{count} points written", "width": f"{width} points written"}
+
+
 class LiveWatch:
     """What this computer knows about the files being measured that the pages show. One per
     viewer; `clock` (intervals) and `wall` (times shown) can be replaced in tests."""
@@ -149,7 +156,9 @@ class LiveWatch:
         # path → (data file signature, when seen changed (clock), (wall), longest gap seen)
         self._data: Dict[str, Tuple[str, float, float, float]] = {}
         self._steady: Dict[str, _Steady] = {}
-        self._ids: Dict[str, str] = {}             # path → the measurement's id, seen while written
+        # path → (the measurement's id, seen while written; the file it was read from (device, inode))
+        self._ids: Dict[str, Tuple[str, Tuple[int, int]]] = {}
+        self._gone: set = set()                    # paths seen gone since their id was noted
         self._followed: set = set()
 
     def _seen(self, table: Dict[str, Tuple], path: str, sig: str, mtime: float) -> Tuple[float, float, float]:
@@ -157,8 +166,10 @@ class LiveWatch:
         now, wall = self.clock(), self.wall()
         old = table.get(path)
         if old is None:
-            # first look: the file's own time says how old it is, at most "now"
-            age = min(max(0.0, wall - mtime), 24 * 3600.0)
+            # first look: a heartbeat counts as seen now (F-115: its file time is the other
+            # computer's clock, kept by the sync tool, never compared with this one's); a data
+            # file without a heartbeat: its own time says how old it is, at most "now"
+            age = 0.0 if table is self._beats else min(max(0.0, wall - mtime), 24 * 3600.0)
             table[path] = (sig, now - age, wall - age, 0.0) if table is self._data else (sig, now - age, wall - age)
         elif old[0] != sig:
             gap = now - old[1]
@@ -176,6 +187,11 @@ class LiveWatch:
         out = self._status(path, value)
         if out.get("state") in ("silent", "stopped") and out.get("progress"):
             out["progress"] = [part for part in out["progress"] if part["kind"] != "time"]
+        if out.get("state") == "stopped" and out.get("progress"):
+            # it won't go on: the points it wrote, never "100 %" or "of 400" (F-1222: a script that
+            # rewrites its rows reaches its total and still stopped before finishing)
+            out["progress"] = [_written(part) if part["kind"] == "points" else part
+                               for part in out["progress"] if part["kind"] != "percent"]
         return out
 
     def _status(self, path: str, value: Optional[str]) -> Dict[str, Any]:
@@ -184,6 +200,8 @@ class LiveWatch:
             try:
                 local = lbd.writing_status(p)
             except FileNotFoundError:
+                if str(p) in self._ids:
+                    self._gone.add(str(p))
                 return {"state": "gone"}
             beat, unreadable = None, None
             try:
@@ -225,15 +243,32 @@ class LiveWatch:
         with self._lock:
             for table in (self._beats, self._data, self._steady, self._ids):
                 table.pop(path, None)
+            self._gone.discard(path)
 
     def remember_id(self, path: str) -> None:
-        """Note the measurement's id while its file is being written, to find it once finished."""
-        if path in self._ids:
-            return
+        """Note the measurement's id while its file is being written, to find it once finished.
+        A measurement made again under the same name (F-610) is a new file: when the file was
+        seen gone since, or isn't the same file on disk, its id is read again and what was known
+        of the earlier measurement is let go (its LBD records may follow this one's end too)."""
         try:
-            with warnings.catch_warnings():          # "still being written": known
-                warnings.simplefilter("ignore", lbd.LBDWarning)
-                self._ids[path] = lbd.info(path).id
+            st = os.stat(path)
+        except OSError:
+            return
+        sig = (st.st_dev, st.st_ino)
+        old = self._ids.get(path)
+        if old is not None and old[1] == sig and path not in self._gone:
+            return
+        if old is not None:                          # an earlier measurement under this name
+            for table in (self._beats, self._data, self._steady):
+                table.pop(path, None)
+            self._followed.discard(path)
+            self._ids.pop(path, None)
+        self._gone.discard(path)
+        try:
+            from .server import leave_out_warnings   # (server imports this module)
+
+            with leave_out_warnings():               # only its id: its notes are said when it is shown
+                self._ids[path] = (lbd.info(path).id, sig)
         except Exception:                            # being written: read again next time
             pass
 
@@ -242,9 +277,11 @@ class LiveWatch:
         `name (2).lbd` …, as the Writer names it when the name was taken) with the same id; None
         when there is none (yet), or the id wasn't seen while it was written."""
         p = Path(path)
-        ident = self._ids.get(str(p))
-        if p.exists() or not ident:
+        known = self._ids.get(str(p))
+        if p.exists() or not known:
             return None
+        self._gone.add(str(p))                       # a file there again is a new measurement
+        ident = known[0]
         base = p.name[: -len(".writing")]
         stem = base[: -len(".lbd")]
         for c in sorted(p.parent.glob(glob.escape(stem) + "*.lbd")):

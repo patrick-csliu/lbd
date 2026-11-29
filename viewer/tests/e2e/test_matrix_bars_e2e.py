@@ -2,7 +2,7 @@
 controls, the Figure page, and Open in Figure."""
 
 import mock_values as mock
-from pageui import open_file, plot_type, row, tab
+from pageui import open_file, open_in_figure, plot_type, row, tab
 from playwright.sync_api import Page, expect
 from test_explore_e2e import at, explore, frames
 from test_reading_e2e import cursor_answer
@@ -40,7 +40,7 @@ def test_matrix_from_the_plot_menu(viewer, new_page):
     expect(kind).to_have_value("matrix")
     expect(explore(page).get_by_label("Rows")).to_have_value("prepared")
     expect(explore(page).get_by_label("Columns")).to_have_value("measured")
-    expect(explore(page).get_by_label("Log horizontal")).to_have_count(0)
+    expect(explore(page).get_by_label("Log x")).to_have_count(0)
 
 
 def test_matrix_is_greyed_with_the_reason(viewer, new_page):
@@ -166,11 +166,12 @@ def test_open_in_figure_keeps_the_matrix(viewer, new_page):
     open_as(page, name, "matrix")
     frames(page, lambda: explore(page).get_by_label("Colour range").select_option("unit"))
     frames(page, lambda: explore(page).get_by_label("Significant digits").select_option("2"))
-    explore(page).get_by_role("button", name="Open in Figure").click()
-    body = page.locator(".tab-body:not([hidden])")
+    text = open_in_figure(page, choose=["The matrix's range"])      # optional; digits are a look (20.2 point 9)
+    assert "digits" in text
+    body = page.locator("main:not([hidden]) .tab-body:not([hidden])")      # the Figure page's
     expect(plot_type(page)).to_have_value("matrix")
     expect(body.get_by_label("Colour range")).to_have_value("unit")
-    expect(body.get_by_label("Significant digits")).to_have_value("2")
+    expect(body.get_by_label("Significant digits")).not_to_have_value("2")
 
 
 def test_bars_from_the_plot_menu(viewer, new_page):
@@ -179,8 +180,8 @@ def test_bars_from_the_plot_menu(viewer, new_page):
     open_as(page, name, "bars")
     expect(explore(page).get_by_label("Plot type")).to_have_value("bars")
     expect(explore(page).get_by_label("Groups")).to_have_value("state")
-    expect(explore(page).get_by_label("Log horizontal")).to_have_count(0)
-    expect(explore(page).get_by_label("Log vertical")).to_have_count(1)
+    expect(explore(page).get_by_label("Log x")).to_have_count(0)
+    expect(explore(page).get_by_label("Log y")).to_have_count(1)
 
 
 def test_single_numbers_as_bars(viewer, new_page):
@@ -200,7 +201,7 @@ def test_a_vector_as_bars_with_a_slider(viewer, new_page):
     page = new_page("Explore")
     frames(page, lambda: row(page, name).dblclick())
     frames(page, lambda: explore(page).get_by_label("Plot type").select_option("bars"))
-    expect(explore(page).get_by_label("Groups")).to_have_value("bloch_dim1")
+    expect(explore(page).get_by_label("Groups")).to_have_value("bloch[1]")
     expect(explore(page).get_by_label("Bars in a group")).to_have_value("none")
     expect(explore(page).locator(".controls").get_by_text("(point 1 of 6)")).to_be_visible()       # its slider
 
@@ -221,8 +222,10 @@ def test_all_of_an_axis_on_bars(viewer, new_page):
     expect(ui.locator(".cursor-numbers")).to_contain_text("Mean of |S21|")
     frames(page, lambda: ui.get_by_label("Bar shows").select_option("max"))
     expect(ui.locator(".cursor-numbers")).to_contain_text("Max of |S21|")
-    frames(page, lambda: ui.get_by_label("Error bars").click())
-    expect(ui.get_by_label("Error bars")).to_be_checked()
+    expect(ui.get_by_label("Error bars")).to_have_value("off")
+    frames(page, lambda: ui.get_by_label("Error bars").select_option("sd"))         # N − 1 (19.11)
+    expect(ui.get_by_label("Error bars")).to_have_value("sd")
+    expect(ui.locator(".cursor-numbers")).to_contain_text("Standard deviation (N−1)")  # the bar's read-out
     frames(page, lambda: ui.get_by_label("All of Frequency").click())
     expect(ui.get_by_label("Bar shows")).to_have_count(0)
     expect(ui.get_by_label("Error bars")).to_have_count(0)
@@ -277,7 +280,7 @@ def test_bars_on_the_figure_page(viewer, new_page):
         plot_type(page).select_option("bars")
     body = page.locator(".tab-body:not([hidden])")
     with page.expect_response(lambda r: "/api/render" in r.url and r.ok):
-        body.get_by_label("Error").check()
+        body.get_by_role("checkbox", name="Error", exact=True).check()
     with page.expect_response(lambda r: "/api/render" in r.url and r.ok):
         body.get_by_label("Bars", exact=True).select_option("stacked")
     expect(body.get_by_text("Log y")).to_have_count(1)
@@ -288,11 +291,12 @@ def test_open_in_figure_keeps_the_bars(viewer, new_page):
     page = new_page("Explore")
     open_as(page, name, "bars")
     frames(page, lambda: explore(page).get_by_label("Bars", exact=True).select_option("stacked"))
-    explore(page).get_by_role("button", name="Open in Figure").click()
+    text = open_in_figure(page)                                       # the layout is a look (20.2 point 9)
+    assert "bars' layout" in text
     body = page.locator("main:not([hidden]) .tab-body:not([hidden])")      # the Figure page's (Explore's is still there)
     expect(plot_type(page)).to_have_value("bars")
-    expect(body.get_by_label("Bars", exact=True)).to_have_value("stacked")
-    expect(body.get_by_label("Error")).to_be_checked()
+    expect(body.get_by_label("Bars", exact=True)).not_to_have_value("stacked")
+    expect(body.get_by_role("checkbox", name="Error", exact=True)).to_be_checked()
 
 
 def test_no_cuts_button_on_bars(viewer, new_page):

@@ -1,9 +1,10 @@
 import { createContext, KeyboardEvent, MouseEvent, useCallback, useContext, useEffect, useState } from "react";
-import { api, baseName, DirListing, FileKind, fileKind, joinPath, SearchResult } from "./api";
+import { api, baseName, DirListing, FileKind, fileKind, isLive, joinPath, LIVE_FIGURE_TIP, SearchResult } from "./api";
 import { ConfirmDialog, ConfirmRequest, ContextMenu, isMenuKey, MenuAt, menuAt, MenuEntry, systemNames } from "./menu";
 import { useToast } from "./toast";
 import { useDiskVersion } from "./watch";
-import { fileEntries, renameRequest } from "./fileActions";
+import { fileEntries, renameRequest, trashRequest } from "./fileActions";
+import { NO_FILTERS } from "./libraryQuery";
 
 interface Props {
   roots: string[];
@@ -25,6 +26,8 @@ interface Props {
 
 /** The kinds of file the tree lists (Props.kinds), for the folders deep inside it. */
 const KindsContext = createContext<FileKind[] | null>(null);
+/** Star or unstar a data file (Space, as in every list: F-1912), for the rows deep inside the tree. */
+const StarContext = createContext<((path: string) => void) | null>(null);
 
 /** What a row is, for its right-click menu: only files can be renamed or moved to the trash. */
 type RowKind = "root" | "dir" | "file";
@@ -105,20 +108,34 @@ export default function FolderPanel(props: Props) {
       ),
     );
 
-  const askTrash = (path: string) => {
+  const askTrash = async (path: string) => {
     const name = baseName(path);
-    setConfirm({
-      title: `Move to the ${names.trash}?`,
-      text: `Move "${name}" to the ${names.trash}? You can restore it from there.`,
-      action: `Move to ${names.trash}`,
-      danger: true,
-      onConfirm: async () => {
+    setConfirm(
+      await trashRequest(path, platform, async () => {
         await api.trashFile(path);
         onDeleted(path);
         refresh();
         toast(`Moved ${name} to the ${names.trash}`);
-      },
-    });
+      }),
+    );
+  };
+
+  /** Space on a data file: its star on or off, as in the Library (the file's row there says
+   *  whether it has one); a file the Library hasn't read yet is said so. */
+  const toggleStar = async (path: string) => {
+    const name = baseName(path);
+    try {
+      const row = (await api.libraryList(NO_FILTERS, 0, 1, [path])).rows[0];
+      if (!row) {
+        toast(`${name} isn't in the Library yet, so it can't be starred; try again in a moment.`, "error");
+        return;
+      }
+      const r = await api.librarySetLabels([path], { star: !row.star });
+      for (const n of r.notes) toast(n, "info");
+      toast(row.star ? `Removed the star from ${name}` : `Starred ${name}`);
+    } catch (e) {
+      toast((e as Error).message, "error");
+    }
   };
 
   const openMenu: OnMenu = (e, path, kind) => {
@@ -129,12 +146,12 @@ export default function FolderPanel(props: Props) {
     if (kind === "file" && onOpenIn && fileKind(path) === "lbd")
       items.unshift(
         { label: "Open in Explore", onClick: () => onOpenIn(path, "explore") },
-        { label: "Open in Figure", onClick: () => onOpenIn(path, "figure") },
+        { label: "Open in Figure", onClick: () => onOpenIn(path, "figure"), disabled: isLive(path), title: isLive(path) ? LIVE_FIGURE_TIP : undefined },
         "-",
       );
     if (kind === "file")
       items.push(
-        { label: "Open in new browser tab", onClick: () => onOpenInNewBrowserTab(path) },
+        { label: "Open in a new browser tab", onClick: () => onOpenInNewBrowserTab(path) },
         "-",
         { label: "Rename…", onClick: () => askRename(path) },
         { label: `Move to ${names.trash}…`, onClick: () => askTrash(path), danger: true },
@@ -205,6 +222,7 @@ export default function FolderPanel(props: Props) {
       )}
 
       <KindsContext.Provider value={kinds ?? null}>
+      <StarContext.Provider value={toggleStar}>
       <div className="tree" role="tree">
         {results
           ? results.map((r) => (
@@ -235,6 +253,7 @@ export default function FolderPanel(props: Props) {
               </div>
             ))}
       </div>
+      </StarContext.Provider>
       </KindsContext.Provider>
       {menu && <ContextMenu menu={menu} onClose={closeMenu} />}
       {confirm && <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />}
@@ -336,7 +355,7 @@ function DirNode({ path, depth, expanded, toggle, refreshKey, activePath, onSele
 
 const KIND_ICON: Record<FileKind, string> = { lbd: "◧", style: "✎", image: "▣" };
 const KIND_HINT: Record<FileKind, string> = {
-  lbd: "Click: details · Double-click: plot · Ctrl+click: new browser tab",
+  lbd: "Click: details · Double-click or Enter: keep open · Space: star · Ctrl+click: new browser tab",
   style: "Style file · Click: preview",
   image: "Image · Click: view",
 };
@@ -354,6 +373,8 @@ function FileRow(props: {
 }) {
   const { path, label, active, depth, onSelect, onOpen, onOpenNew, onMenu } = props;
   const kind = props.kind ?? fileKind(path);
+  const star = useContext(StarContext);
+  const toast = useToast();
   return (
     <div
       className={"file-row" + (active ? " active" : "") + ` kind-${kind}`}
@@ -371,8 +392,10 @@ ${KIND_HINT[kind]} · Right-click: more`}
         if (isMenuKey(e)) onMenu(e, path, "file");
         else if (e.key === "Enter") onOpen(path);
         else if (e.key === " ") {
+          // Space stars, as in every list (F-1912); a click previews, Enter keeps the file open
           e.preventDefault();
-          onSelect(path);
+          if (kind === "lbd" && star) star(path);
+          else toast("Only data files have a star. Click to look at this file, Enter to keep it open.", "info");
         }
       }}
     >

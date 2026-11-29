@@ -82,7 +82,7 @@ def test_limits_are_the_data_with_a_margin(tmp_path):
 
 
 def test_equal_axes_report_the_limits_really_shown(iq):
-    s = session(iq, {**IQ, "options": {"equal": True}})
+    s = session(iq, {**IQ, "axes": {"aspect": "equal", "adjustable": "datalim"}})
     meta = frame(s)
     assert meta["equal"]
     ax = s.ax
@@ -263,6 +263,7 @@ def tight(tmp_path, monkeypatch):
     d.save(tmp_path / "tight.lbd")
     cache = memory.PartCache(memory.Memory(always_whole=0, system=lambda: (4 * memory.GB, 100_000)))
     monkeypatch.setitem(memory._shared, "cache", cache)
+    monkeypatch.setattr(memory, "axes_bytes", lambda path: 0)     # the axes always fit here (their rule: test_memory_rule.py)
     monkeypatch.setattr(hist, "BLOCK", 3000)
     return tmp_path / "tight.lbd"
 
@@ -290,7 +291,7 @@ def test_a_big_file_is_counted_by_parts(tight):
     spec = rnd.resolve_spec(d, TIGHT, warn_unused=False)
     m = sc.prepare_scatter(d, spec, s.style)
     w, h = meta["plot"][2:]
-    pic = sc.density_image(m, sc.density(m, tuple(meta["xlim"]), tuple(meta["ylim"]), w, h, ("linear", "linear"), s.style.figure.axes.colors))
+    pic = sc.density_image(m, sc.density(m, tuple(meta["xlim"]), tuple(meta["ylim"]), w, h, ("linear", "linear"), s.style.colors))
     assert np.array_equal(np.asarray(s.view.image.get_array()), pic)
 
 
@@ -386,7 +387,7 @@ def test_sides_per_group(iq):
     sides = frame(s)["sides"]
     assert sides["labels"] == ["Prepared state = ground", "Prepared state = excited"] and len(sides["colours"]) == 2
     assert sum(sides["x"]["counts"][0]) == 200 and sum(sides["x"]["counts"][1]) == 200
-    assert sides["x"]["unit"] == "V" and sides["x"]["factor"] == s.model.xf
+    assert sides["x"]["unit"] == "V" and "factor" not in sides["x"]       # bins in the file's numbers (D1)
     one = frame(session(iq, {**IQ, "color": "none", "all": ["shot", "state"]}))["sides"]
     assert len(one["x"]["counts"]) == 1
 
@@ -414,6 +415,48 @@ def test_sides_of_a_big_file_come_from_the_same_pass(tight):
     meta = done(s)
     assert sum(sum(c) for c in meta["sides"]["x"]["counts"]) == 40_000
     assert len(meta["sides"]["x"]["counts"]) == 2 and meta["strips"] == "histograms"
+
+
+def bins_of(meta):
+    return [len(meta["sides"][a]["counts"][0]) for a in ("x", "y")]
+
+
+def test_side_bins_chosen_in_display_are_used_on_both_sides(iq, many):
+    """Plan 26 item 6: Display → Side histograms: Bins, Auto or 2 to 100, the same on both sides."""
+    s = session(iq, IQ)
+    auto = bins_of(frame(s))
+    assert bins_of(frame(s, settings={"side_bins": 40})) == [40, 40]
+    assert bins_of(frame(s, settings={"side_bins": 2})) == [2, 2]
+    assert bins_of(frame(s, settings={})) == auto
+    assert bins_of(frame(session(many, MANY), settings={"side_bins": 17})) == [17, 17]      # the density picture too
+
+
+def test_side_bins_of_a_big_file(tight):
+    s = session(tight, TIGHT)
+    assert bins_of(done(s, settings={"side_bins": 30})) == [30, 30]
+
+
+@pytest.mark.parametrize("bad", [1, 101, 2.5, True, "many"])
+def test_side_bins_outside_2_to_100_are_refused(iq, bad):
+    with pytest.raises(ExploreError, match="the side histograms' bins are auto or a whole number from 2 to 100"):
+        session(iq, IQ).apply({"side_bins": bad})
+
+
+def test_side_bins_are_kept_with_the_explore_view(client, data_dir):
+    """Kept with the panel's Explore view on this computer (the catalog), never in the file; back
+    after a reopen."""
+    path = data_dir / "iq.lbd"
+    mock_values.single_shot_iq(True).save(path)
+    before = path.read_bytes()
+    panel = {"spec": IQ, "settings": {"side_bins": 40}, "stat": "max", "view": None}
+    client.put("/api/explore/remembered", json={"path": str(path), "state": {"version": 2, "panels": [panel], "active": 0}}).raise_for_status()
+    back = client.get("/api/explore/remembered", params={"path": str(path)}).json()["state"]["panels"][0]
+    assert back["settings"] == {"side_bins": 40}
+    o = client.post("/api/explore", json={"path": str(path), "spec": back["spec"], "width": 600, "height": 400}).json()
+    r = client.post(f"/api/explore/{o['session']}/render", json={"format": "png", "stat": "max", "settings": back["settings"]})
+    r.raise_for_status()
+    assert bins_of(json.loads(r.headers["X-LBD-Frame"])) == [40, 40]
+    assert path.read_bytes() == before
 
 
 # -- operations on the points (16.8) ------------------------------------------------------------
@@ -460,3 +503,25 @@ def test_scatter_offers_three_operations_and_leaves_out_the_others(iq):
     info = s.ops_info()
     assert info["offered"] == ["rotation", "auto_rotate", "subtract_mean"]
     assert info["notes"] == ["left out: Smooth (not offered on Scatter)"]
+
+
+def test_two_scatter_panels_with_other_prefixes_follow_each_other(tmp_path):
+    """Plan 28a D1: the numbers drawn are the file's, so two scatter plots of the same quantities
+    share their sync keys (the stored units) whatever prefix each axis shows (GHz and MHz, mV and
+    \u00b5V); the labels drawn keep their prefixes."""
+    d = lbd.Dataset("two ranges")
+    d.add_axis("k", np.arange(50.0))
+    d.add_value("a", np.linspace(1e-3, 5e-3, 50), axes="k", unit="V", label="Signal")
+    d.add_value("b", np.linspace(1e-6, 3e-6, 50), axes="k", unit="V", label="Signal")
+    d.add_value("f", np.linspace(4e9, 6e9, 50), axes="k", unit="Hz", label="Frequency")
+    d.add_value("g", np.linspace(4e6, 6e6, 50), axes="k", unit="Hz", label="Frequency")
+    path = d.save(tmp_path / "two.lbd")
+    keys, labels = [], []
+    for value, x in (("a", "f"), ("b", "g")):
+        s = ExploreSession(path, "v", {"kind": "scatter", "values": [value], "x": x}, lp.load_style(), 600, 400, 1)
+        meta = s.render(None, None)[1]
+        keys.append(meta["sync"])
+        labels.append(meta["labels"])
+        s.close()
+    assert keys[0] == keys[1] == {"x": "Frequency (Hz)", "y": "V"}
+    assert labels[0] == {"x": "Frequency (GHz)", "y": "Signal (mV)"} and labels[1]["x"] == "Frequency (MHz)"

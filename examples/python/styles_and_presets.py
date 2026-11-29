@@ -4,6 +4,7 @@ A style sets size, fonts, line widths, ticks and colours. Here a "talk" preset i
 default, stored (the viewer's Styles page sees it too), saved as a file to keep with a paper, and
 exported for colleagues who use matplotlib without LBD.
 
+Section: gallery
 Figure: a plot drawn with the new preset.
 Code: list and load styles, change settings, store a preset, a .lbd.json style file, an .mplstyle file.
 Tasks: Make and share a style (preset, style file, .mplstyle)
@@ -18,11 +19,11 @@ import lbd.plot as lp
 print("styles:", lp.list_styles())
 
 # Start from the default and change what a talk needs: bigger, bolder.
+# matplotlib's own settings go in style.rcparams, by their rcParams names and in their units.
 style = lp.load_style("default")
-style.figure.width_mm = 120
-style.figure.height_mm = 80
-style.figure.font.size_pt = 14
-style.figure.axes.lines.width_pt = 2
+style.rcparams["figure.figsize"] = [120 / 25.4, 80 / 25.4]     # inches, as matplotlib takes it
+style.rcparams["font.size"] = 14                               # pt
+style.rcparams["lines.linewidth"] = 2                          # pt
 style.description = "Slides and talks: 120 × 80 mm, 14 pt text, 2 pt lines"   # shown on the Styles page
 
 # Store it as a preset: the viewer and every Python script can now use the name "talk".

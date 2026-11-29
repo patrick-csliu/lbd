@@ -1,147 +1,320 @@
-import { ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, baseName, Json, JsonObject, StyleEntry } from "./api";
-import { deepDiff, deepMerge } from "./util";
-import { useToast } from "./toast";
+// The Styles page (plan 20.21, rewritten around the shared StyleForm): presets on the left, the
+// form in the middle (each setting saying whether this preset sets it or takes LBD's built-in
+// value), a preview on the right (a built-in sample figure, or the Figure page's file alone or
+// with its own changes, plan 21.4; on top when narrow, 21.3), and the
+// preset's actions above. Presets are for figures (the Figure page, exports, lbd.plot): Explore
+// and the Library's previews never use them.
+//
+// The page never loses work silently (A5): another preset, + New or leaving the page ask first;
+// a save from an outdated copy (another tab or program saved meanwhile) is refused with a choice;
+// settings this LBD doesn't know are kept on save (the server keeps them).
+
+import { ChangeEvent, MutableRefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import { api, ApiError, baseName, JsonObject, StyleEntry, StyleSample } from "./api";
+import type { OlderStyle } from "./api";
 import { HelpLink } from "./help";
+import { JsonWindow, useEditorWords, useStyleCatalogue } from "./JsonWindow";
+import { ConfirmDialog, ConfirmRequest } from "./menu";
+import { StyleForm } from "./StyleForm";
+import { newPresetNameProblem } from "./styleNames";
+import { StyleUsersWindow } from "./StyleUsers";
+import { countSet } from "./styleLayers";
+import { useToast } from "./toast";
+import { useMedia } from "./useMedia";
+import { openCalibration, printLabel, usePrintScale } from "./printScale";
+import { deepMerge } from "./util";
 
 interface Props {
   previewPath: string | null;
   onChanged: () => void | Promise<void>;
+  /** Counts style changes made anywhere (this tab, another one, another program): the list and
+   * the open preset are read again (plan 20.21, bug 3). */
+  styleRevision?: number;
+  /** Set while this page is shown: asks before leaving it with unsaved changes (bug 1). */
+  leaveGuard?: MutableRefObject<((go: () => void) => boolean) | null>;
 }
 
-interface SchemaNode {
-  type?: string;
-  enum?: string[];
-  description?: string;
-  minimum?: number;
-  maximum?: number;
-  exclusiveMinimum?: number;
-  exclusiveMaximum?: number;
-  anyOf?: SchemaNode[];
-  $ref?: string;
-  properties?: Record<string, SchemaNode>;
-  items?: SchemaNode;
-  additionalProperties?: unknown;
-  default?: Json;
-  title?: string;
+/** A preset only an older LBD's file holds (style version 3 or before): not read, shown as older,
+ * to delete or make again (plan 28a D3). A built-in name with such a file draws as built in. */
+/** A preset in the page's list: the presets this LBD reads, and those only an older LBD's file
+ * holds (GET /api/older-styles, a list of its own, so the preset pickers never offer them);
+ * `older`: the words the server gives for it (an older file of a built-in name included). */
+type StyleListEntry = StyleEntry & { older?: string };
+
+function isOlderOnly(entry: StyleListEntry | undefined): boolean {
+  return !!entry?.older && !entry.builtin;
 }
 
-// Section and field names shown in the form (the keys follow matplotlib's object tree).
-const TITLES: Record<string, string> = {
-  figure: "Figure",
-  font: "Font",
-  axes: "Axes",
-  frame: "Frame (spines)",
-  title: "Title",
-  axis: "Axis (x and y)",
-  xaxis: "x axis only",
-  yaxis: "y axis only",
-  label: "Label",
-  ticks: "Major ticks",
-  minor: "Minor ticks",
-  grid: "Grid",
-  legend: "Legend",
-  colors: "Line colours (in order)",
-  lines: "Lines",
-  scatter: "Scatter markers",
-  image: "Heat maps and colour scales",
-  colorbar: "Colour bar",
-  width_mm: "Width (mm)",
-  height_mm: "Height (mm)",
-  dpi: "PNG / raster resolution (dpi)",
-  facecolor: "Background colour",
-  family: "Font",
-  size_pt: "Size (pt)",
-  math: "Math font",
-  linewidth_pt: "Line width (pt)",
-  width_pt: "Line width (pt)",
-  length_pt: "Length (pt)",
-  pad_pt: "Padding (pt)",
-  label_size_pt: "Number size (pt)",
-  unit_format: "Unit in the label",
-  auto_prefix: "Automatic unit prefixes (Hz → GHz)",
-  mirror: "Also on the opposite side",
-  marker_size_pt: "Marker size (pt)",
-  edgewidth_pt: "Edge width (pt)",
-  edgecolor: "Edge colour",
-  size_pct: "Width (% of plot)",
-  pad_pct: "Gap (% of plot)",
-  cmap: "Colour map",
-  max_entries: "Most entries shown",
-  location: "Position",
-  frame_legend: "Frame",
+/** A preset's settings without what is about the file, not a setting: `lbd_style` and `name`
+ * (F-1708: the JSON window showed them, and {} and {"lbd_style": 3} counted as a change). */
+function settingsOnly(p: JsonObject | null): JsonObject | null {
+  if (!p) return p;
+  const { lbd_style: _v, name: _n, ...rest } = p;
+  return rest;
+}
+const same = (a: JsonObject | null, b: JsonObject | null) => JSON.stringify(settingsOnly(a)) === JSON.stringify(settingsOnly(b));
+
+/** Below this width the preset list, the form and the preview don't fit side by side: the list
+ * becomes a drop-down above the form, so the preview keeps its room (plan 21.3). */
+const LIST_AS_MENU_MEDIA = "(max-width: 1199px)";
+
+/** What the preview draws: a built-in sample figure by name, or the Figure page's file. */
+type PreviewPick = string;
+const FILE_PICK = "file";
+const PICK_KEY = "lbd-styles-preview";
+
+/** The sample that shows a group of settings: opening the group switches to it (plan 21.4), by the
+ * group's key in the form (`data-group`: "rcparams.image", "kwargs.colorbar", "lbd.right_axis" …).
+ * Groups not listed keep the sample shown. */
+const SAMPLE_FOR_GROUP: Record<string, string> = {
+  "rcparams.image": "map",
+  "kwargs.colorbar": "map",
+  "lbd.colorbar": "map",
+  "lbd.right_axis": "two_axes",
+  "kwargs.right_lines": "two_axes",
+  "rcparams.scatter": "scatter",
+  "kwargs.scatter": "scatter",
+  "rcparams.legend": "curves",
+  "kwargs.legend": "curves",
+  "lbd.legend": "curves",
+  "rcparams.lines": "curves",
 };
 
-const CMAPS = ["viridis", "plasma", "inferno", "magma", "cividis", "turbo", "gray", "RdBu_r", "coolwarm", "PuOr", "twilight"];
-const MARKERS = ["o", "s", "^", "v", "D", "x", "+", ".", "*"];
-const LOCATIONS = ["best", "upper right", "upper left", "lower left", "lower right", "right", "center right", "center left", "upper center", "lower center", "center"];
-// Fonts: filled from the server (only fonts installed on this computer, plus generic families).
-const CHOICES: Record<string, string[]> = { cmap: CMAPS, family: ["sans-serif", "serif"], marker: MARKERS, location: LOCATIONS };
+/** Groups no sample figure shows (F-706): opening one says where to see them, by its title. */
+const NO_SAMPLE = ["lbd.bars", "lbd.bars3d", "lbd.matrix", "kwargs.bars", "kwargs.bars3d", "kwargs.matrix_cells", "kwargs.matrix_numbers", "kwargs.view_init"];
+/** The plot type a group without a sample is for, as the Figure page names it. */
+const PLOT_TYPE_OF: Record<string, string> = { bars: "Bars", bars3d: "3D bars", matrix: "Matrix", matrix_cells: "Matrix", matrix_numbers: "Matrix", view_init: "3D bars" };
 
-function title(key: string): string {
-  if (TITLES[key]) return TITLES[key];
-  const s = key.replace(/_pt$/, " (pt)").replace(/_mm$/, " (mm)").replace(/_pct$/, " (%)").replace(/_/g, " ");
-  return s.charAt(0).toUpperCase() + s.slice(1);
+/** The remembered preview choice of this browser ({pick, real}); defaults when there is none. */
+function rememberedPreview(): { pick: PreviewPick; real: boolean } {
+  try {
+    const v = JSON.parse(localStorage.getItem(PICK_KEY) ?? "null");
+    if (v && typeof v.pick === "string") return { pick: v.pick, real: v.real === true };
+  } catch {
+    // storage blocked or unreadable: the defaults
+  }
+  return { pick: "curves", real: false };
 }
 
-export default function StylesPage({ previewPath, onChanged }: Props) {
+function rememberPreview(v: { pick: PreviewPick; real: boolean }) {
+  try {
+    localStorage.setItem(PICK_KEY, JSON.stringify(v));
+  } catch {
+    // storage blocked: the choice lasts while the page is open
+  }
+}
+
+export default function StylesPage({ previewPath, onChanged, styleRevision = 0, leaveGuard }: Props) {
   const toast = useToast();
-  const [list, setList] = useState<StyleEntry[]>([]);
-  const [selected, setSelected] = useState<string>("default");
+  const lists = useEditorWords();
+  const { catalogue, problem: noCatalogue } = useStyleCatalogue();
+  const [list, setList] = useState<StyleListEntry[]>([]);
+  // the list as last read, for `load` (an older preset is not read: it is shown as older)
+  const listRef = useRef<StyleListEntry[]>([]);
+  listRef.current = list;
+  const [selected, setSelected] = useState<string | null>(null);
   const [defaults, setDefaults] = useState<JsonObject | null>(null);
-  const [schema, setSchema] = useState<JsonObject | null>(null);
-  const [saved, setSaved] = useState<JsonObject | null>(null); // resolved, as stored
+  // the preset as stored (only what differs from the built-in values) and as being edited
+  const [saved, setSaved] = useState<JsonObject | null>(null);
   const [working, setWorking] = useState<JsonObject | null>(null);
-  const [, setFontCount] = useState(0);
-  const [rawOpen, setRawOpen] = useState(false);
-  const [rawText, setRawText] = useState("");
-  const [preview, setPreview] = useState<string | null>(null);
+  // what a newer LBD wrote into the preset that this one can't use: shown, never edited, kept on save
+  const [kept, setKept] = useState<JsonObject>({});
+  const [version, setVersion] = useState<string | null>(null);
+  const [elsewhere, setElsewhere] = useState<"changed" | "deleted" | "renamed" | null>(null);
+  // the preset's new name, when it was renamed in another tab or program (F-1702)
+  const [renamedTo, setRenamedTo] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  const [json, setJson] = useState(false);
+  const [withFile, setWithFile] = useState(false);
+  const [fileStyle, setFileStyle] = useState<JsonObject | null>(null);
+  const [preview, setPreview] = useState<{ url: string; sizeMm: [number, number] } | null>(null);
+  const [sampleList, setSampleList] = useState<StyleSample[]>([]);
+  const [pick, setPick] = useState<PreviewPick>(() => rememberedPreview().pick);
+  const [realSize, setRealSize] = useState(() => rememberedPreview().real);
+  // Real size: the style's mm at this screen's print scale (calibrated in ⚙ → Display, else 96 dpi)
+  const print = usePrintScale();
+  // a sample picked by hand stays until another is picked by hand; opening a group switches only before
+  const handPicked = useRef(false);
+  const formRef = useRef<HTMLDivElement>(null);
+  // after a save: the Library's files saved with this preset, offered an update (20a §11.11)
+  const [users, setUsers] = useState<{ name: string; count: number } | null>(null);
+  const [usersOpen, setUsersOpen] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  // an open group of the form that no sample figure shows (Bars, 3D bars, Matrix)
+  const [noSample, setNoSample] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const listAsMenu = useMedia(LIST_AS_MENU_MEDIA);
 
-  const reloadList = useCallback(async () => setList(await api.styles()), []);
+  const reloadList = useCallback(async () => {
+    const [presets, older] = await Promise.all([
+      api.styles(),
+      api.olderStyles().then(
+        (r) => r.older,
+        (e) => {
+          toast(`Can't list the presets of an older LBD: ${(e as Error).message}`, "error");
+          return [] as OlderStyle[];
+        },
+      ),
+    ]);
+    const words = new Map(older.map((o) => [o.name, o.text]));
+    const l: StyleListEntry[] = [
+      ...presets.map((s) => (words.has(s.name) ? { ...s, older: words.get(s.name) } : s)),
+      ...older.filter((o) => !presets.some((s) => s.name === o.name)).map((o) => ({ name: o.name, builtin: false, customized: false, default: false, renamed_from: [], older: o.text })),
+    ];
+    listRef.current = l;
+    setList(l);
+    return l;
+  }, [toast]);
 
+  // opens on the current default preset (bug 10)
   useEffect(() => {
-    reloadList().catch((e) => toast(`Can't load the styles: ${(e as Error).message}`, "error"));
+    reloadList()
+      .then((l) => setSelected((s) => s ?? l.find((x) => x.default)?.name ?? l[0]?.name ?? "default"))
+      .catch((e) => toast(`Can't load the styles: ${(e as Error).message}`, "error"));
     api
       .styleDefaults()
-      .then((d) => {
-        setDefaults(d.defaults);
-        setSchema(d.schema);
-      })
+      .then((d) => setDefaults(d.defaults))
       .catch((e) => toast(`Can't load the style settings: ${(e as Error).message}`, "error"));
-    api
-      .fonts()
-      .then((f) => {
-        CHOICES.family = [...f.generic, ...f.installed];
-        setFontCount(f.installed.length); // re-render the font fields with the list
-      })
-      .catch((e) => toast(`Can't list the installed fonts: ${(e as Error).message}`, "error"));
   }, [reloadList, toast]);
 
+  // the warnings an import just said, so loading the imported preset doesn't say them again
+  const toldOnImport = useRef<{ name: string; warnings: string[] } | null>(null);
+  const load = useCallback(
+    async (name: string) => {
+      if (isOlderOnly(listRef.current.find((x) => x.name === name))) {
+        // made by an older LBD: not read, nothing to edit (plan 28a D3); the page says so
+        setSaved({});
+        setWorking({});
+        setKept({});
+        setVersion(null);
+        setElsewhere(null);
+        return;
+      }
+      const s = await api.style(name);
+      setSaved(s.known);
+      setWorking(s.known);
+      setKept(s.kept);
+      setVersion(s.version);
+      setElsewhere(null);
+      // a preset from a newer LBD (bug 11): its settings this LBD can't use are shown below the form
+      const told = toldOnImport.current?.name === name ? toldOnImport.current.warnings : [];
+      toldOnImport.current = null;
+      s.warnings.filter((w) => !told.includes(w)).forEach((w) => toast(w, "warning"));
+    },
+    [toast],
+  );
+  useEffect(() => {
+    if (selected) load(selected).catch((e) => toast(e.message, "error"));
+  }, [selected, load, toast]);
+
+  const dirty = useMemo(() => !same(saved, working), [saved, working]);
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  const whenLeftRef = useRef<(go: () => void) => boolean>(() => true);
+
+  // A style changed anywhere: the list and the open preset are read again; unsaved changes here are
+  // never replaced, a bar says what happened instead (bug 3).
+  const firstRevision = useRef(styleRevision);
+  useEffect(() => {
+    if (styleRevision === firstRevision.current || !selected) return;
+    const asked = selected;
+    const lists = reloadList();
+    api
+      .style(asked)
+      .then((s) => {
+        if (s.version === version) return;
+        if (!dirtyRef.current) {
+          setSaved(s.known);
+          setWorking(s.known);
+          setKept(s.kept);
+          setVersion(s.version);
+          setElsewhere(null);
+        } else setElsewhere("changed");
+      })
+      .catch(async (e) => {
+        if (e instanceof ApiError && e.status === 404) {
+          // renamed (another tab or program): the preset that remembers this name (F-1702)
+          const l = await lists.catch(() => [] as StyleEntry[]);
+          const to = l.find((x) => x.renamed_from?.includes(asked))?.name ?? null;
+          // only if it is still the one open (a rename here has opened the new name meanwhile)
+          if (dirtyRef.current) {
+            setRenamedTo(to);
+            setElsewhere(to ? "renamed" : "deleted");
+          } else setSelected((s) => (s === asked ? (to ?? "default") : s));
+        }
+      });
+    lists.catch(() => undefined);
+    // only when a style changed somewhere
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [styleRevision]);
+
+  // the open data file's own style, for the preview "with this file's own changes" (bug 5)
+  useEffect(() => {
+    setFileStyle(null);
+    if (previewPath) api.file(previewPath).then((f) => setFileStyle(f.style)).catch(() => undefined);
+  }, [previewPath]);
+
+  // the built-in sample figures (plan 21.4)
   useEffect(() => {
     api
-      .style(selected)
-      .then((s) => {
-        setSaved(s.resolved);
-        setWorking(s.resolved);
-        s.warnings.forEach((w) => toast(w, "error"));
-      })
-      .catch((e) => toast(e.message, "error"));
-  }, [selected, toast]);
+      .styleSamples()
+      .then((r) => setSampleList(r.samples))
+      .catch((e) => toast(`Can't load the sample figures: ${(e as Error).message}`, "error"));
+  }, [toast]);
 
-  const dirty = useMemo(() => JSON.stringify(saved) !== JSON.stringify(working), [saved, working]);
-  const entry = list.find((s) => s.name === selected);
+  // What is drawn: the pick, or Curves while the Figure page has no file for the file's button
+  const shown: PreviewPick = pick === FILE_PICK && !previewPath ? "curves" : pick;
+  const choosePreview = (p: PreviewPick, byHand: boolean) => {
+    if (byHand) handPicked.current = true;
+    setPick(p);
+    rememberPreview({ pick: p, real: realSize });
+  };
+  const chooseRealSize = (real: boolean) => {
+    setRealSize(real);
+    rememberPreview({ pick, real });
+  };
+  const choosePreviewRef = useRef(choosePreview);
+  choosePreviewRef.current = choosePreview;
 
-  // Live preview with the unsaved changes, using the open file.
+  // Opening a group of the form shows the sample made for it (Colorbar → Heat map, …), unless a sample
+  // was picked by hand. `toggle` doesn't bubble: listened for on the way down (capture).
+  const formReady = !!defaults && !!working && !!selected;
   useEffect(() => {
-    if (!previewPath || !working || !saved) return;
+    const form = formRef.current;
+    if (!form) return;
+    const onToggle = (e: Event) => {
+      const group = e.target as HTMLDetailsElement;
+      if (!(group instanceof HTMLDetailsElement)) return;
+      const key = group.dataset.group ?? "";
+      const plotType = PLOT_TYPE_OF[key.split(".").pop() ?? ""] ?? "";
+      if (NO_SAMPLE.includes(key)) setNoSample((t) => (group.open ? plotType : t === plotType ? null : t));
+      if (!group.open || handPicked.current) return;
+      const sample = SAMPLE_FOR_GROUP[key];
+      if (sample) choosePreviewRef.current(sample, false);
+    };
+    form.addEventListener("toggle", onToggle, true);
+    return () => form.removeEventListener("toggle", onToggle, true);
+  }, [formReady]);
+
+  // The preview: the preset as edited, complete (removals show, bug 4), drawn on a sample figure,
+  // or on the Figure page's file, alone or with that file's own style
+  const olderSelected = isOlderOnly(list.find((s) => s.name === selected));
+  useEffect(() => {
+    if (!working || !defaults || olderSelected) return;
     let cancelled = false;
     const id = window.setTimeout(async () => {
       try {
-        const r = await api.render(previewPath, null, selected, deepDiff(working, saved));
+        const complete = deepMerge(defaults, working);
+        let r: { svg: string; size_mm: [number, number] };
+        if (shown === FILE_PICK && previewPath) {
+          const style = withFile && fileStyle ? deepMerge(complete, fileStyle) : complete;
+          r = await api.render(previewPath, null, null, style, null, false, true);
+        } else {
+          r = await api.stylePreview(shown, complete);
+        }
         if (!cancelled) {
-          setPreview(URL.createObjectURL(new Blob([r.svg], { type: "image/svg+xml" })));
+          setPreview({ url: URL.createObjectURL(new Blob([r.svg], { type: "image/svg+xml" })), sizeMm: r.size_mm });
           setPreviewError(null);
         }
       } catch (e) {
@@ -152,74 +325,225 @@ export default function StylesPage({ previewPath, onChanged }: Props) {
       cancelled = true;
       window.clearTimeout(id);
     };
-  }, [previewPath, working, saved, selected]);
+  }, [shown, previewPath, working, defaults, withFile, fileStyle, olderSelected]);
   useEffect(() => () => {
-    if (preview) URL.revokeObjectURL(preview);
+    if (preview) URL.revokeObjectURL(preview.url);
   }, [preview]);
 
-  if (!defaults || !schema || !working) return <div className="pad muted">Loading…</div>;
+  // leaving the page or closing the tab with unsaved changes asks first (bug 1)
+  useEffect(() => {
+    if (!leaveGuard) return;
+    leaveGuard.current = (go) => whenLeftRef.current(go);
+    return () => {
+      leaveGuard.current = null;
+    };
+  }, [leaveGuard]);
+  useEffect(() => {
+    if (!dirty) return;
+    const onLeave = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onLeave);
+    return () => window.removeEventListener("beforeunload", onLeave);
+  }, [dirty]);
 
-  const defs = (schema.$defs ?? {}) as Record<string, SchemaNode>;
+  if (!defaults || !working || !selected) return <div className="pad muted">Loading…</div>;
+  const entry = list.find((s) => s.name === selected);
+  const builtinLayers = [{ name: "built-in", value: defaults }];
 
-  const save = async (name = selected) => {
+  /** Do `go` now if nothing is unsaved (true), else ask first: Save, Discard (then go) or Cancel. */
+  const whenLeft = (go: () => void): boolean => {
+    if (!dirtyRef.current) return true;
+    // `go` runs once this question has closed: a question it asks (+ New's name) isn't closed with it (F-704)
+    const goAfter = () => window.setTimeout(go, 0);
+    setConfirm({
+      title: "Unsaved changes",
+      text: `The style "${selected}" has changes that aren't saved.`,
+      action: "Save",
+      onConfirm: async () => {
+        if (await save()) goAfter();
+      },
+      secondary: {
+        label: "Discard",
+        onClick: () => {
+          setWorking(saved);
+          dirtyRef.current = false;
+          goAfter();
+        },
+      },
+    });
+    return false;
+  };
+
+  /** Save the form as preset `name` (the server's answer is kept: bug 10). `overwrite`: even if it was
+   * changed elsewhere since it was loaded. True when saved. */
+  const save = async (name = selected, overwrite = false): Promise<boolean> => {
+    const sameName = name === selected;
     try {
-      await api.saveStyle(name, deepDiff(working, defaults));
+      // another name (Duplicate): a new preset, never one another tab has just made (F-708)
+      const s = await api.saveStyle(name, working, sameName && !overwrite ? version : null, !sameName);
       await reloadList();
-      if (name !== selected) setSelected(name);
-      else setSaved(working);
-      await onChanged();
-      toast(`Saved style "${name}"`);
-    } catch (e) {
-      toast((e as Error).message, "error");
-    }
-  };
-
-  const askName = (suggestion: string): string | null => {
-    const name = window.prompt("Name for the style:", suggestion)?.trim();
-    if (!name) return null;
-    if (list.some((s) => s.name === name)) {
-      toast(`A style named "${name}" already exists`, "error");
-      return null;
-    }
-    return name;
-  };
-
-  const createNew = async () => {
-    const name = askName("my style");
-    if (!name) return;
-    try {
-      await api.saveStyle(name, {});
-      await reloadList();
-      setSelected(name);
-      await onChanged();
-    } catch (e) {
-      toast((e as Error).message, "error");
-    }
-  };
-
-  const duplicate = () => {
-    const name = askName(`${selected} copy`);
-    if (name) save(name);
-  };
-
-  const remove = async () => {
-    const msg = entry?.builtin
-      ? `Reset "${selected}" to its built-in settings?`
-      : `Delete the style "${selected}"? Files that name it will use the default style instead.`;
-    if (!window.confirm(msg)) return;
-    try {
-      await api.deleteStyle(selected);
-      await reloadList();
-      if (!entry?.builtin) setSelected("default");
+      if (!sameName) setSelected(name);
       else {
-        const s = await api.style(selected);
-        setSaved(s.resolved);
-        setWorking(s.resolved);
+        setSaved(s.known);
+        setWorking(s.known);
+        setKept(s.kept);
+        setVersion(s.version);
+        setElsewhere(null);
+        dirtyRef.current = false;
       }
       await onChanged();
+      toast(`Saved style "${name}"`);
+      api
+        .styleFiles(name)
+        .then((r) => setUsers(r.files.length ? { name, count: r.files.length } : null))
+        .catch(() => undefined);
+      return true;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409 && sameName) {
+        setConfirm({
+          title: "The style was changed elsewhere",
+          text:
+            `"${name}" was changed in another tab or program since this page loaded it. Overwrite replaces ` +
+            "those changes with yours. Reload shows the style as it is now (your changes here are dropped). " +
+            "Cancel keeps your changes here, unsaved.",
+          action: "Overwrite",
+          danger: true,
+          onConfirm: async () => {
+            await save(name, true);
+          },
+          secondary: { label: "Reload", onClick: () => load(name).catch((err) => toast((err as Error).message, "error")) },
+        });
+        return false;
+      }
+      toast((e as Error).message, "error");
+      return false;
+    }
+  };
+  whenLeftRef.current = (go) => whenLeft(go);
+
+  /** After a rename elsewhere: this page's settings saved into the preset under its new name (F-1702). */
+  // the changes here are dropped at once, so nothing reads as unsaved while the new name loads
+  const showRenamed = (to: string) => {
+    setWorking(saved);
+    dirtyRef.current = false;
+    setElsewhere(null);
+    setSelected(to);
+  };
+  const saveAsRenamed = async (to: string) => {
+    try {
+      await api.saveStyle(to, working);
+      setSaved(working);           // saved as shown: nothing unsaved while the new name loads
+      dirtyRef.current = false;
+      setElsewhere(null);
+      setSelected(to);
+      await reloadList();
+      await onChanged();
+      toast(`Saved style "${to}"`);
     } catch (e) {
       toast((e as Error).message, "error");
     }
+  };
+
+  const choose = (name: string) => {
+    if (name !== selected && whenLeft(() => setSelected(name))) setSelected(name);
+  };
+
+  /** Ask for a new preset name (a dialog, not the browser's prompt); `then` gets it. */
+  const askName = (title: string, suggestion: string, then: (name: string) => void) => {
+    setConfirm({
+      title,
+      text: "Letters, digits, space, _ . - (at most 64).",
+      action: "OK",
+      input: {
+        value: suggestion,
+        check: (v) => {
+          // the server's name rule, checked before sending (F-1707)
+          return newPresetNameProblem(v.trim(), list.map((s) => s.name));
+        },
+      },
+      onConfirm: (v?: string) => then((v ?? "").trim()),
+    });
+  };
+
+  const createNew = () => {
+    if (!whenLeft(() => createNew())) return;
+    askName("New style", "my style", async (name) => {
+      try {
+        await api.saveStyle(name, {}, null, true);
+        await reloadList();
+        setSelected(name);
+        await onChanged();
+      } catch (e) {
+        toast((e as Error).message, "error");
+      }
+    });
+  };
+
+  // Duplicate (F-1701): the server copies the preset with what it keeps from a newer LBD; the form's
+  // settings (unsaved changes too) go into the copy, the original stays as saved
+  const duplicate = () =>
+    askName("Duplicate", `${selected} copy`, async (name) => {
+      try {
+        await api.duplicateStyle(selected, name, working);
+        setSaved(working);           // the copy holds them: nothing unsaved while it loads
+        dirtyRef.current = false;
+        await reloadList();
+        setSelected(name);
+        await onChanged();
+        toast(`Saved style "${name}"`);
+      } catch (e) {
+        toast((e as Error).message, "error");
+      }
+    });
+
+  // Rename (bug 13; plan 23 decision 11): the server writes the new name, moves the default to it
+  // and removes the old one; unsaved changes are asked about first. Files keep the look they were
+  // saved with (they carry it whole); the preset remembers its old names, so Files using it… lists
+  // the files saved with them, and the bar offers to give them the new name.
+  const rename = () => {
+    if (!whenLeft(() => rename())) return;
+    const old = selected;
+    askName(`Rename "${old}"`, old, async (name) => {
+      try {
+        await api.renameStyle(old, name);
+        setSelected(name);
+        await reloadList();
+        await onChanged();
+        toast(`Renamed "${old}" to "${name}"`);
+        api
+          .styleFiles(name)
+          .then((r) => setUsers(r.files.length ? { name, count: r.files.length } : null))
+          .catch(() => undefined);
+      } catch (e) {
+        toast((e as Error).message, "error");
+      }
+    });
+  };
+
+  const remove = () => {
+    setConfirm({
+      title: entry?.builtin ? `Reset "${selected}"` : `Delete "${selected}"`,
+      text: entry?.builtin
+        ? `Back to the built-in settings of "${selected}"?${entry.older ? " This deletes the older LBD's file of it too." : ""}`
+        : olderSelected
+          ? `Delete the style "${selected}"? An older LBD made it; this LBD doesn't use it (files made since carry their own style).`
+          : `Delete the style "${selected}"? Files saved with it keep their look (they carry the style). Files from older versions that only name it use the default style instead.`,
+      action: entry?.builtin ? "Reset" : "Delete",
+      danger: true,
+      onConfirm: async () => {
+        try {
+          await api.deleteStyle(selected);
+          const l = await reloadList();
+          if (!entry?.builtin) setSelected(l.find((x) => x.default)?.name ?? "default");
+          else await load(selected);
+          await onChanged();
+        } catch (e) {
+          toast((e as Error).message, "error");
+        }
+      },
+    });
   };
 
   const makeDefault = async () => {
@@ -247,73 +571,152 @@ export default function StylesPage({ previewPath, onChanged }: Props) {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    const suggestion = file.name.replace(/\.lbd\.json$/i, "").replace(/\.json$/i, "");
-    const name = askName(suggestion);
-    if (!name) return;
-    try {
-      await api.importStyle(name, await file.text());
-      await reloadList();
-      setSelected(name);
-      await onChanged();
-      toast(`Imported "${name}"`);
-    } catch (err) {
-      toast((err as Error).message, "error");
+    if (dirtyRef.current) {
+      toast(`Save or discard the changes to "${selected}" before importing.`, "error");
+      return;
     }
+    const text = await file.text();
+    // the file's format by its suffix: matplotlib's .mplstyle (its rcParams), else a .lbd.json style file
+    const format = /\.mplstyle$/i.test(file.name) ? "mpl" : "lbd";
+    const suggestion = file.name.replace(/\.lbd\.json$/i, "").replace(/\.json$/i, "").replace(/\.mplstyle$/i, "");
+    askName("Import as", suggestion, async (name) => {
+      try {
+        const made = await api.importStyle(name, text, false, format);
+        // what the import said (an .mplstyle file's lines that can't be used, each naming its
+        // setting; the settings kept from a newer LBD) is said here once, not again when it loads
+        toldOnImport.current = { name, warnings: made.warnings };
+        made.warnings.forEach((w) => toast(w, "warning"));
+        await reloadList();
+        setSelected(name);
+        await onChanged();
+        toast(`Imported "${name}"`);
+      } catch (err) {
+        toast((err as Error).message, "error");
+      }
+    });
   };
 
-  const setAt = (path: string[], value: Json | undefined) => {
-    const next = structuredClone(working);
-    let node = next as JsonObject;
-    for (const p of path.slice(0, -1)) {
-      if (typeof node[p] !== "object" || node[p] === null || Array.isArray(node[p])) node[p] = {};
-      node = node[p] as JsonObject;
-    }
-    const last = path[path.length - 1];
-    if (value === undefined) delete node[last];
-    else node[last] = value;
-    setWorking(next);
-  };
+  const n = countSet(Object.fromEntries(Object.entries(working).filter(([k]) => k !== "lbd_style" && k !== "name")) as JsonObject);
 
-  const styleDef = schema as unknown as SchemaNode;
-  const figureDef = resolveRef(styleDef.properties!.figure, defs);
+  const newAndImport = (
+    <>
+      <button onClick={createNew}>+ New</button>
+      <button
+        onClick={() => fileInput.current?.click()}
+        title="Add a .lbd.json style file, or a matplotlib .mplstyle file (its settings), as a preset"
+      >
+        Import…
+      </button>
+    </>
+  );
+
+  // the presets: a list beside the form when there is room, else a drop-down above it (21.3)
+  const presetList = (
+    <aside className="style-list">
+      <div className="panel-head">
+        <h2>
+          Styles <HelpLink page="viewer/styles-page.html" topic="the Styles page" />
+        </h2>
+        <div className="actions">{newAndImport}</div>
+      </div>
+      <ul>
+        {list.map((s) => (
+          <li key={s.name}>
+            <button className={s.name === selected ? "active" : ""} onClick={() => choose(s.name)}>
+              <span>
+                {s.name}
+                {s.name === selected && dirty ? " •" : ""}
+              </span>
+              {s.default && <span className="badge accent">default</span>}
+              {s.builtin && <span className="badge">{s.customized ? "built-in, changed" : "built-in"}</span>}
+              {isOlderOnly(s) && (
+                <span className="badge warning" title="Made by an older LBD: not read, not used. Delete it or make it again.">
+                  older LBD, not used
+                </span>
+              )}
+            </button>
+          </li>
+        ))}
+      </ul>
+      <p className="muted small">
+        Presets are for figures: the Figure page, its exports and <code>lbd.plot</code> in Python. Explore and the Library's
+        pictures have their own look. The <strong>default</strong> style is used for a figure unless its file carries
+        another or you pick one.
+      </p>
+    </aside>
+  );
+  const presetMenu = (
+    <div className="style-picker">
+      <select
+        aria-label="Style"
+        value={selected}
+        onChange={(e) => choose(e.target.value)}
+        title="Presets are for figures: the Figure page, its exports and lbd.plot in Python."
+      >
+        {list.map((s) => (
+          <option key={s.name} value={s.name}>
+            {s.name}
+            {s.default ? " (default)" : ""}
+            {s.builtin ? (s.customized ? " · built-in, changed" : " · built-in") : ""}
+            {isOlderOnly(s) ? " · older LBD, not used" : ""}
+            {s.name === selected && dirty ? " •" : ""}
+          </option>
+        ))}
+      </select>
+      {newAndImport}
+      <HelpLink page="viewer/styles-page.html" topic="the Styles page" />
+    </div>
+  );
 
   return (
-    <div className="styles-page">
-      <aside className="style-list">
-        <div className="panel-head">
-          <h2>
-            Styles <HelpLink page="viewer/styles-page.html" topic="the Styles page" />
-          </h2>
-          <div className="actions">
-            <button onClick={createNew}>+ New</button>
-            <button onClick={() => fileInput.current?.click()} title="Add a .lbd.json style file as a preset">
-              Import…
-            </button>
-            <input ref={fileInput} type="file" accept=".json,application/json" hidden onChange={importFile} />
-          </div>
-        </div>
-        <ul>
-          {list.map((s) => (
-            <li key={s.name}>
-              <button className={s.name === selected ? "active" : ""} onClick={() => setSelected(s.name)}>
-                <span>{s.name}</span>
-                {s.default && <span className="badge accent">default</span>}
-                {s.builtin && <span className="badge">{s.customized ? "built-in, changed" : "built-in"}</span>}
-              </button>
-            </li>
-          ))}
-        </ul>
-        <p className="muted small">
-          The <strong>default</strong> style is used for every file, unless the file names another style or you pick one
-          while plotting. Python scripts use the same styles with <code>lbd.plot</code>.
-        </p>
-      </aside>
+    <div className={listAsMenu ? "styles-page compact" : "styles-page"}>
+      <input ref={fileInput} type="file" accept=".json,application/json,.mplstyle" hidden onChange={importFile} />
+      {!listAsMenu && presetList}
 
       <section className="style-editor">
+        {listAsMenu && presetMenu}
+        {elsewhere === "renamed" && renamedTo && (
+          <div className="notice-bar warning" role="status">
+            {`"${selected}" was renamed to "${renamedTo}" in another tab or program. Your changes here are not saved.`}{" "}
+            <button onClick={() => showRenamed(renamedTo)}>Show {renamedTo}</button>{" "}
+            <button onClick={() => void saveAsRenamed(renamedTo)}>Save as {renamedTo} (yours)</button>
+          </div>
+        )}
+        {elsewhere && elsewhere !== "renamed" && (
+          <div className="notice-bar warning" role="status">
+            {elsewhere === "changed"
+              ? `"${selected}" was changed in another tab or program. Your changes here are not saved.`
+              : `"${selected}" was deleted in another tab or program. Your changes here are not saved.`}{" "}
+            <button onClick={() => (elsewhere === "changed" ? load(selected) : (setSelected("default"), setElsewhere(null)))}>
+              {elsewhere === "changed" ? "Reload" : "Discard"}
+            </button>{" "}
+            <button onClick={() => (elsewhere === "deleted" ? save(selected, true) : setElsewhere(null))}>
+              {elsewhere === "changed" ? "Keep mine" : "Save it again"}
+            </button>
+          </div>
+        )}
+        {users && users.name === selected && (
+          <div className="notice-bar" role="status">
+            <span>
+              {users.count} file{users.count === 1 ? " in your Library was" : "s in your Library were"} saved with '{users.name}'. Update{" "}
+              {users.count === 1 ? "it" : "them"} to '{users.name}' as it is now?
+            </span>
+            <button onClick={() => setUsersOpen(users.name)}>Choose files…</button>
+            <button onClick={() => setUsers(null)}>Not now</button>
+          </div>
+        )}
+        {confirm && <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />}
         <div className="editor-head">
           <h2>
             {selected} <HelpLink page="styles/settings.html" topic="every style setting" />
           </h2>
+          {olderSelected ? (
+            <div className="actions">
+              <button className="subtle" onClick={remove}>
+                Delete
+              </button>
+            </div>
+          ) : (
           <div className="actions">
             <button className="primary" disabled={!dirty} onClick={() => save()}>
               Save
@@ -321,14 +724,21 @@ export default function StylesPage({ previewPath, onChanged }: Props) {
             <button disabled={!dirty} onClick={() => setWorking(saved)}>
               Discard changes
             </button>
+            <button onClick={() => setJson(true)} title="This preset's settings as JSON">
+              Edit as JSON…
+            </button>
+            <button onClick={() => setUsersOpen(selected)} title="The Library's files saved with this style; update them to it">
+              Files using it…
+            </button>
             <button onClick={duplicate}>Duplicate</button>
+            {!entry?.builtin && <button onClick={rename}>Rename…</button>}
             {!entry?.default && <button onClick={makeDefault}>Make default</button>}
             <button onClick={() => exportStyle("lbd")} title="Download this style as a file to share or keep with your data">
               Export .lbd.json
             </button>
             <button
               onClick={() => exportStyle("mpl")}
-              title="matplotlib's own style format: plt.style.use('file.mplstyle'). LBD-only settings (unit format, unit prefixes, fixed scales, colour bar size, scatter size) are not included."
+              title="matplotlib's own style format: plt.style.use('file.mplstyle'), with the style's matplotlib settings (rcparams). LBD's call arguments (kwargs), its own choices (lbd) and fixed scales are not matplotlib settings and are not included."
             >
               Export .mplstyle
             </button>
@@ -338,430 +748,163 @@ export default function StylesPage({ previewPath, onChanged }: Props) {
               </button>
             )}
           </div>
+          )}
         </div>
+        {entry?.builtin && entry.older && (
+          <div className="notice-bar" role="status">
+            {`An older LBD's file of "${selected}" is on this computer: it is not read (older styles aren't converted), so "${selected}" draws with its built-in settings. Reset deletes that file.`}
+          </div>
+        )}
 
         <div className="editor-body">
-          <div className="form">
-            <label className="field">
-              <span>Description</span>
-              <input
-                value={String(working.description ?? "")}
-                placeholder="e.g. Thesis figures, single column"
-                onChange={(e) => setAt(["description"], e.target.value)}
+          <div className="form styles-form" ref={formRef}>
+            {olderSelected ? (
+              <section className="older-style" role="status" aria-label="Made by an older LBD">
+                <h3>Made by an older LBD, not used</h3>
+                <p className="small">
+                  {entry?.older}
+                </p>
+                <p className="small">
+                  Make it again: <strong>+ New</strong> (or Duplicate a preset like it) and set what it set. Then delete this one, or keep it for an older LBD on this
+                  computer.
+                </p>
+              </section>
+            ) : catalogue ? (
+              <StyleForm
+                catalogue={catalogue}
+                layers={builtinLayers}
+                changes={working}
+                onChange={setWorking}
+                lists={lists?.words ?? null}
+                changedLabel="this preset"
+                refusedSays="the preview says why"
               />
-            </label>
-
-            <Group
-              name="figure"
-              node={figureDef}
-              defs={defs}
-              value={working.figure as JsonObject}
-              path={["figure"]}
-              setAt={setAt}
-              depth={0}
-            />
-
-            <details className="group" open>
-              <summary>Fixed scales per quantity</summary>
-              <p className="muted small">
-                Use the same colour range (or vertical range for curves) for a quantity in every file, so figures from
-                different files and years can be compared. The name is a value name (e.g. <code>temperature</code>), or a
-                value name plus how complex data is shown (e.g. <code>S21.db</code>). Limits are in the value&apos;s own
-                unit.{" "}
-                <HelpLink page="styles/scales-and-units.html" anchor="fixed-scales-per-quantity" topic="fixed scales per quantity" />
-              </p>
-              <Quantities value={(working.quantities as JsonObject) ?? {}} onChange={(q) => setAt(["quantities"], q)} />
-            </details>
-
-            <button
-              className="link"
-              onClick={() => (setRawText(JSON.stringify(deepDiff(working, defaults), null, 2)), setRawOpen((o) => !o))}
-              aria-expanded={rawOpen}
-            >
-              {rawOpen ? "▾" : "▸"} Edit as JSON (only the settings that differ from the built-in defaults)
-            </button>
-            {rawOpen && (
-              <div className="json-edit">
-                <textarea value={rawText} onChange={(e) => setRawText(e.target.value)} rows={14} spellCheck={false} />
-                <button
-                  onClick={() => {
-                    try {
-                      const parsed = JSON.parse(rawText || "{}");
-                      if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-                        toast("The JSON must be an object, e.g. {\"figure\": {\"width_mm\": 120}}", "error");
-                        return;
-                      }
-                      setWorking(deepMerge(defaults, parsed));
-                    } catch (e) {
-                      toast(`Invalid JSON: ${(e as Error).message}`, "error");
-                    }
-                  }}
-                >
-                  Apply JSON
-                </button>
+            ) : noCatalogue ? (
+              <div className="error-box" role="alert">
+                {noCatalogue}
               </div>
+            ) : (
+              <p className="muted small">Loading the settings…</p>
+            )}
+            {!olderSelected && (
+              <p className="muted small">
+                {n ? `${n} setting${n === 1 ? " differs" : "s differ"} from LBD's built-in values.` : "All settings are LBD's built-in values."}
+              </p>
+            )}
+            {Object.keys(kept).length > 0 && (
+              <section className="kept-settings" aria-label="Settings kept from a newer LBD">
+                <h3>Kept from a newer LBD</h3>
+                <p className="muted small">
+                  This preset has settings this version of LBD doesn't know or can't use (a newer LBD wrote them). They aren't
+                  drawn here, and Save, Export and Import keep them unchanged.
+                </p>
+                <pre className="kept-json">{JSON.stringify(kept, null, 2)}</pre>
+              </section>
             )}
           </div>
 
-          <div className="styles-preview">
-            <h3>Preview</h3>
-            {!previewPath && <p className="muted small">Open a data file on the Data page to preview the style with it.</p>}
-            {previewPath && <p className="muted small">{baseName(previewPath)} {dirty && "· unsaved changes"}</p>}
+          <div className="styles-preview sticky-preview">
+            <div className="preview-head">
+              <h3>Preview</h3>
+              <div className="segmented" role="group" aria-label="Preview size">
+                <button className={realSize ? "" : "on"} aria-pressed={!realSize} onClick={() => chooseRealSize(false)} title="Scaled to fit this space">
+                  Fit
+                </button>
+                <button
+                  className={realSize ? "on" : ""}
+                  aria-pressed={realSize}
+                  onClick={() => chooseRealSize(true)}
+                  title={`The style's width and height in mm: ${printLabel(print.calibrated)}`}
+                >
+                  Real size
+                </button>
+              </div>
+            </div>
+            {realSize && (
+              <p className="print-scale small muted">
+                {printLabel(print.calibrated)}
+                {!print.calibrated && (
+                  <>
+                    {" · "}
+                    <button className="link" onClick={openCalibration} title="⚙ Settings → Display: match a bar against a card or a ruler, once per screen">
+                      Calibrate this screen
+                    </button>
+                  </>
+                )}
+              </p>
+            )}
+            <div className="preview-picks" role="group" aria-label="Preview figure">
+              {sampleList.map((s) => (
+                <button key={s.name} className={shown === s.name ? "on" : ""} aria-pressed={shown === s.name} title={`Shows ${s.shows}`} onClick={() => choosePreview(s.name, true)}>
+                  {s.title}
+                </button>
+              ))}
+              <button
+                className={shown === FILE_PICK ? "on file-pick" : "file-pick"}
+                aria-pressed={shown === FILE_PICK}
+                disabled={!previewPath}
+                title={previewPath ? `The file in front on the Figure page: ${previewPath}` : "Open a file on the Figure page to preview the style with it"}
+                onClick={() => choosePreview(FILE_PICK, true)}
+              >
+                {previewPath ? baseName(previewPath) : "Open a file on the Figure page"}
+              </button>
+            </div>
+            {dirty && <p className="muted small">Unsaved changes shown</p>}
+            {noSample && shown !== FILE_PICK && (
+              <p className="muted small no-sample">
+                No sample here shows the {noSample} settings: open a file drawn with the plot type {noSample} on the Figure page, then choose its
+                button above.
+              </p>
+            )}
+            {shown === FILE_PICK && fileStyle && Object.keys(fileStyle).length > 0 && (
+              <label className="check small">
+                <input type="checkbox" checked={withFile} onChange={(e) => setWithFile(e.target.checked)} />
+                with this file's own style settings
+              </label>
+            )}
             {previewError && <div className="error-box">{previewError}</div>}
-            {previewPath && preview && <img src={preview} alt="Preview of the style" />}
+            {olderSelected && <p className="muted small">An older LBD's style is not drawn.</p>}
+            {preview && !olderSelected && (
+              <div className={realSize ? "sticky-picture real-size" : "sticky-picture"}>
+                <img
+                  src={preview.url}
+                  alt="Preview of the style"
+                  style={realSize ? { width: preview.sizeMm[0] * print.pxPerMm, height: preview.sizeMm[1] * print.pxPerMm } : undefined}
+                />
+              </div>
+            )}
           </div>
         </div>
       </section>
-    </div>
-  );
-}
-
-// ---- schema-driven form -----------------------------------------------------------------
-
-function resolveRef(node: SchemaNode | undefined, defs: Record<string, SchemaNode>): SchemaNode {
-  if (!node) return {};
-  if (node.$ref) return defs[node.$ref.split("/").pop()!] ?? {};
-  const ref = node.anyOf?.find((x) => x.$ref)?.$ref;
-  if (ref) return defs[ref.split("/").pop()!] ?? {};
-  return node;
-}
-
-/** The primitive part of a possibly-nullable schema node: {type, enum, limits}, and whether null is allowed. */
-function primitive(node: SchemaNode): { base: SchemaNode; nullable: boolean } {
-  if (node.anyOf) {
-    const base = node.anyOf.find((x) => x.type !== "null") ?? {};
-    return { base: { ...base, description: node.description }, nullable: node.anyOf.some((x) => x.type === "null") };
-  }
-  return { base: node, nullable: false };
-}
-
-interface GroupProps {
-  name: string;
-  node: SchemaNode;
-  defs: Record<string, SchemaNode>;
-  value: JsonObject;
-  path: string[];
-  setAt: (path: string[], value: Json | undefined) => void;
-  depth: number;
-}
-
-/** A section of the style (Figure, Axes, Frame, …) with its fields and sub-sections. */
-function Group({ name, node, defs, value, path, setAt, depth }: GroupProps) {
-  const props = node.properties ?? {};
-  const fields = Object.entries(props).filter(([, n]) => !isGroup(n, defs) && !isOverride(n));
-  const groups = Object.entries(props).filter(([, n]) => isGroup(n, defs) || isOverride(n));
-  return (
-    <details className={`group depth-${depth}`} open={depth < 2}>
-      <summary>{title(name)}</summary>
-      {fields.length > 0 && (
-        <div className="group-fields">
-          {fields.map(([key, n]) =>
-            key === "colors" ? (
-              <div key={key} className="field wide">
-                <span>{title(key)}</span>
-                <ColorCycle value={(value?.[key] as string[]) ?? []} onChange={(c) => setAt([...path, key], c)} />
-              </div>
-            ) : (
-              <Field key={key} name={key} schema={n} value={value?.[key]} onChange={(v) => setAt([...path, key], v)} />
-            ),
-          )}
-        </div>
-      )}
-      {groups.map(([key, n]) =>
-        isOverride(n) ? (
-          <AxisOverride
-            key={key}
-            name={key}
-            axisNode={resolveRef(props.axis, defs)}
-            defs={defs}
-            inherited={(value?.axis as JsonObject) ?? {}}
-            value={(value?.[key] as JsonObject) ?? {}}
-            onChange={(v) => setAt([...path, key], v)}
-          />
-        ) : (
-          <Group
-            key={key}
-            name={key}
-            node={resolveRef(n, defs)}
-            defs={defs}
-            value={(value?.[key] as JsonObject) ?? {}}
-            path={[...path, key]}
-            setAt={setAt}
-            depth={depth + 1}
-          />
-        ),
-      )}
-    </details>
-  );
-}
-
-function isGroup(n: SchemaNode, defs: Record<string, SchemaNode>): boolean {
-  return !!resolveRef(n, defs).properties && !!(n.$ref || n.anyOf?.some((x) => x.$ref));
-}
-
-/** xaxis / yaxis: free objects holding only the settings that differ from `axis`. */
-function isOverride(n: SchemaNode): boolean {
-  return n.type === "object" && !n.properties && !n.$ref;
-}
-
-function AxisOverride(props: {
-  name: string;
-  axisNode: SchemaNode;
-  defs: Record<string, SchemaNode>;
-  inherited: JsonObject;
-  value: JsonObject;
-  onChange: (v: JsonObject) => void;
-}) {
-  const { name, axisNode, defs, inherited, value, onChange } = props;
-  const set = (section: string, key: string, v: Json | undefined) => {
-    const next = structuredClone(value);
-    const sec = { ...((next[section] as JsonObject) ?? {}) };
-    if (v === undefined) delete sec[key];
-    else sec[key] = v;
-    if (Object.keys(sec).length) next[section] = sec;
-    else delete next[section];
-    onChange(next);
-  };
-  const count = Object.values(value).reduce<number>((n, s) => n + Object.keys((s as JsonObject) ?? {}).length, 0);
-  return (
-    <details className="group override">
-      <summary>
-        {title(name)} {count > 0 && <span className="badge accent">{count} changed</span>}
-      </summary>
-      <p className="muted small">
-        Empty fields use the “Axis (x and y)” settings. Fill in only what should differ for the {name === "xaxis" ? "x" : "y"}{" "}
-        axis.
-      </p>
-      {Object.entries(axisNode.properties ?? {}).map(([section, sn]) => {
-        const sec = resolveRef(sn, defs);
-        return (
-          <fieldset key={section}>
-            <legend>{title(section)}</legend>
-            <div className="group-fields">
-              {Object.entries(sec.properties ?? {}).map(([key, n]) => (
-                <Field
-                  key={key}
-                  name={key}
-                  schema={n}
-                  value={((value[section] as JsonObject) ?? {})[key]}
-                  inherited={((inherited[section] as JsonObject) ?? {})[key]}
-                  onChange={(v) => set(section, key, v)}
-                />
-              ))}
-            </div>
-          </fieldset>
-        );
-      })}
-      {count > 0 && (
-        <button className="link" onClick={() => onChange({})}>
-          Use the shared axis settings again
-        </button>
-      )}
-    </details>
-  );
-}
-
-interface FieldProps {
-  name: string;
-  schema: SchemaNode;
-  value: Json | undefined;
-  onChange: (v: Json | undefined) => void;
-  inherited?: Json | undefined; // set for override fields: empty = inherit
-}
-
-function Field({ name, schema, value, onChange, inherited }: FieldProps) {
-  const { base, nullable } = primitive(schema);
-  const label = title(name);
-  const help = base.description;
-  const overriding = inherited !== undefined;
-  const placeholder = overriding ? `${fmt(inherited)} (shared)` : nullable ? "automatic" : undefined;
-
-  if (base.type === "boolean") {
-    if (overriding) {
-      return (
-        <label className="field" title={help}>
-          <span>{label}</span>
-          <select value={value === undefined ? "" : String(value)} onChange={(e) => onChange(e.target.value === "" ? undefined : e.target.value === "true")}>
-            <option value="">{`(shared: ${inherited ? "yes" : "no"})`}</option>
-            <option value="true">yes</option>
-            <option value="false">no</option>
-          </select>
-        </label>
-      );
-    }
-    return (
-      <label className="field check" title={help}>
-        <input type="checkbox" checked={!!value} onChange={(e) => onChange(e.target.checked)} />
-        {label}
-      </label>
-    );
-  }
-  if (base.enum) {
-    return (
-      <label className="field" title={help}>
-        <span>{label}</span>
-        <select value={value === undefined || value === null ? "" : String(value)} onChange={(e) => onChange(e.target.value === "" ? undefined : e.target.value)}>
-          {overriding && <option value="">{`(shared: ${fmt(inherited)})`}</option>}
-          {base.enum.map((o) => (
-            <option key={o} value={o}>
-              {o}
-            </option>
-          ))}
-        </select>
-      </label>
-    );
-  }
-  if (base.type === "number" || base.type === "integer") {
-    return (
-      <label className="field" title={help}>
-        <span>{label}</span>
-        <input
-          type="number"
-          step={base.type === "integer" ? 1 : "any"}
-          min={base.minimum ?? base.exclusiveMinimum}
-          max={base.maximum ?? base.exclusiveMaximum}
-          value={value === undefined || value === null ? "" : String(value)}
-          placeholder={placeholder}
-          onChange={(e) => {
-            if (e.target.value === "") onChange(overriding ? undefined : nullable ? null : value ?? null);
-            else onChange(Number(e.target.value));
+      {usersOpen && (
+        <StyleUsersWindow
+          name={usersOpen}
+          onClose={() => setUsersOpen(null)}
+          onDone={(n) => {
+            setUsers(null);
+            if (n) toast(`Updated ${n} file${n === 1 ? "" : "s"} to '${usersOpen}'`);
           }}
         />
-        {help && !overriding && <small className="muted">{help}</small>}
-      </label>
-    );
-  }
-  const choices = CHOICES[name];
-  const listId = choices ? `choices-${name}` : undefined;
-  return (
-    <label className="field" title={help}>
-      <span>{label}</span>
-      <input
-        list={listId}
-        value={value === undefined || value === null ? "" : String(value)}
-        placeholder={placeholder}
-        onChange={(e) => onChange(overriding && e.target.value === "" ? undefined : e.target.value)}
-      />
-      {choices && (
-        <datalist id={listId}>
-          {choices.map((c) => (
-            <option key={c} value={c} />
-          ))}
-        </datalist>
       )}
-      {help && !overriding && <small className="muted">{help}</small>}
-    </label>
-  );
-}
-
-function fmt(v: Json | undefined): string {
-  if (v === null || v === undefined) return "automatic";
-  if (typeof v === "boolean") return v ? "yes" : "no";
-  return String(v);
-}
-
-function ColorCycle({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
-  return (
-    <div className="colors">
-      {value.map((c, i) => (
-        <span key={i} className="color-item">
-          <input type="color" value={c} aria-label={`Colour ${i + 1}`} onChange={(e) => onChange(value.map((x, j) => (j === i ? e.target.value : x)))} />
-          <button className="icon subtle" aria-label={`Remove colour ${i + 1}`} disabled={value.length <= 1} onClick={() => onChange(value.filter((_, j) => j !== i))}>
-            ×
-          </button>
-        </span>
-      ))}
-      <button onClick={() => onChange([...value, "#000000"])}>+ Colour</button>
-    </div>
-  );
-}
-
-// Unit prefixes a quantity can be fixed to (lbd.plot.units.PREFIXES).
-const PREFIXES = ["f", "p", "n", "µ", "m", "c", "d", "k", "M", "G", "T", "P", "a", "da", "h", "E", "z", "y", "Z", "Y", "q", "r", "R", "Q"];
-
-function Quantities({ value, onChange }: { value: JsonObject; onChange: (v: JsonObject) => void }) {
-  const rows = Object.entries(value) as [string, JsonObject][];
-  const setRow = (oldKey: string, newKey: string, q: JsonObject) => {
-    const out: JsonObject = {};
-    for (const [k, v] of rows) out[k === oldKey ? newKey : k] = k === oldKey ? q : v;
-    onChange(out);
-  };
-  const num = (s: string): Json => (s === "" ? null : Number(s));
-  return (
-    <div>
-      {rows.length > 0 && (
-        <table className="quantities">
-          <thead>
-            <tr>
-              <th>Quantity</th>
-              <th>Min</th>
-              <th>Max</th>
-              <th>Colour map</th>
-              <th>Scale</th>
-              <th title="Unit prefix: automatic, none, or a fixed one such as M for MHz">Prefix</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(([k, q]) => (
-              <tr key={k}>
-                <td>
-                  <input defaultValue={k} aria-label="Quantity name" onBlur={(e) => e.target.value && e.target.value !== k && setRow(k, e.target.value, q)} />
-                </td>
-                <td>
-                  <input type="number" step="any" value={q.vmin == null ? "" : String(q.vmin)} aria-label="Minimum" onChange={(e) => setRow(k, k, { ...q, vmin: num(e.target.value) })} />
-                </td>
-                <td>
-                  <input type="number" step="any" value={q.vmax == null ? "" : String(q.vmax)} aria-label="Maximum" onChange={(e) => setRow(k, k, { ...q, vmax: num(e.target.value) })} />
-                </td>
-                <td>
-                  <input list="choices-cmap-q" value={String(q.cmap ?? "")} placeholder="style default" aria-label="Colour map" onChange={(e) => setRow(k, k, { ...q, cmap: e.target.value || null })} />
-                </td>
-                <td>
-                  <select value={String(q.scale ?? "linear")} aria-label="Scale" onChange={(e) => setRow(k, k, { ...q, scale: e.target.value })}>
-                    <option value="linear">linear</option>
-                    <option value="log">log</option>
-                  </select>
-                </td>
-                <td>
-                  <select
-                    value={q.prefix == null ? "__auto" : String(q.prefix)}
-                    aria-label="Unit prefix"
-                    onChange={(e) => setRow(k, k, { ...q, prefix: e.target.value === "__auto" ? null : e.target.value })}
-                  >
-                    <option value="__auto">automatic</option>
-                    <option value="">none</option>
-                    {PREFIXES.map((p) => (
-                      <option key={p} value={p}>
-                        {p}
-                      </option>
-                    ))}
-                  </select>
-                </td>
-                <td>
-                  <button className="icon subtle" aria-label={`Remove ${k}`} onClick={() => onChange(Object.fromEntries(rows.filter(([x]) => x !== k)))}>
-                    ×
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      {json && (
+        <JsonWindow
+          id="preset-json"
+          title={`Style "${selected}"`}
+          holds="style"
+          value={settingsOnly(working)}
+          check={(v) => {
+            if (typeof v !== "object" || v === null || Array.isArray(v)) return Promise.reject(new Error("The style must be a JSON object { … }"));
+            const q = (v as JsonObject).quantities;
+            if (q && typeof q === "object" && !Array.isArray(q) && Object.keys(q).some((k) => !k.trim()))
+              return Promise.reject(new Error("quantities: a fixed scale needs a value name (a value's name, '<value name>.<complex mode>' or its label)"));
+            return api.checkStyle(v as JsonObject);
+          }}
+          // the style format's version goes back in; the preset's name is its file's
+          onApply={(v) => setWorking({ ...(working.lbd_style !== undefined ? { lbd_style: working.lbd_style } : {}), ...settingsOnly(v as JsonObject) })}
+          onClose={() => setJson(false)}
+          hint="The settings that differ from LBD's built-in values. Ctrl+Space suggests."
+        />
       )}
-      <datalist id="choices-cmap-q">
-        {CMAPS.map((c) => (
-          <option key={c} value={c} />
-        ))}
-      </datalist>
-      <button
-        onClick={() => {
-          let n = 1;
-          while (`quantity${n}` in value) n++;
-          onChange({ ...value, [`quantity${n}`]: { vmin: null, vmax: null, cmap: null, scale: "linear", prefix: null } });
-        }}
-      >
-        + Quantity
-      </button>
     </div>
   );
 }

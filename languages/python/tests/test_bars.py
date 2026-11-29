@@ -68,7 +68,7 @@ def test_a_vector_in_each_point():
     d.add_axis("amp", np.arange(5.0), unit="V")
     d.add_value("bloch", np.arange(15.0).reshape(5, 3), axes="amp", shape=(3,), elements=["x", "y", "z"])
     b, spec = bar_set(d, values="bloch", index={"amp": 2})
-    assert spec["x"] == "bloch_dim1" and "series" not in spec and spec["index"] == {"amp": 2}
+    assert spec["x"] == "bloch[1]" and "series" not in spec and spec["index"] == {"amp": 2}
     assert b.groups == ["x", "y", "z"] and b.raw[0].tolist() == [6.0, 7.0, 8.0]
 
 
@@ -116,7 +116,7 @@ def test_stacked_negative_values():
     d.add_axis("a", [0.0, 1.0])
     d.add_axis("b", [0.0, 1.0, 2.0])
     d.add_value("v", [[1.0, -1.0, 2.0], [-3.0, 4.0, -5.0]], axes=["a", "b"])
-    fig = lp.plot(d, "bars", "v", x="a", series="b", options={"layout": "stacked"})
+    fig = lp.plot(d, "bars", "v", x="a", series="b", lbd={"bars": {"layout": "stacked"}})
     ax = fig.axes[0]
     group = [c.patches[0] for c in ax.containers]           # a = 0: 1, -1, 2
     assert [p.get_y() for p in group] == [0.0, 0.0, 1.0]    # positive on positive, negative from zero
@@ -151,7 +151,7 @@ def test_three_units_are_refused():
 
 def test_stacked_needs_one_unit():
     with pytest.raises(render.RenderError, match="stacked bars need one unit"):
-        lp.plot(on_states(), "bars", ["population", "lifetime"], options={"layout": "stacked"})
+        lp.plot(on_states(), "bars", ["population", "lifetime"], lbd={"bars": {"layout": "stacked"}})
 
 
 def test_2000_bars_draw():
@@ -169,7 +169,7 @@ def numbers_of(ax):
 
 
 def test_values_on_bars():
-    fig = lp.plot(on_states(), "bars", "population", options={"numbers": True})
+    fig = lp.plot(on_states(), "bars", "population", lbd={"bars": {"numbers": True}})
     fig.canvas.draw()
     numbers = numbers_of(fig.axes[0])
     assert [t.get_text() for t in numbers.texts] == ["0.71", "0.24", "0.05"]
@@ -180,14 +180,15 @@ def test_values_left_out_when_bars_are_narrow():
     d = lbd.Dataset(title="t")
     d.add_axis("a", np.arange(300.0))
     d.add_value("v", 1.2345 + np.arange(300.0), axes="a")
-    fig = lp.plot(d, "bars", "v", options={"numbers": True})
-    fig.canvas.draw()
+    fig = lp.plot(d, "bars", "v", lbd={"bars": {"numbers": True}})
+    with pytest.warns(render.RenderWarning, match="The numbers don't fit the bars, so they aren't shown"):
+        fig.canvas.draw()
     assert not numbers_of(fig.axes[0]).fit()
 
 
 def test_a_wrong_layout_says_why():
     with pytest.raises(render.RenderError, match="layout must be one of"):
-        lp.plot(on_states(), "bars", "population", options={"layout": "piled"})
+        lp.plot(on_states(), "bars", "population", lbd={"bars": {"layout": "piled"}})
 
 
 def test_svg_and_png_export(tmp_path):
@@ -201,7 +202,7 @@ def test_svg_and_png_export(tmp_path):
 
 def test_a_saved_view_keeps_the_bars(tmp_path):
     d = on_states()
-    d.plot = {"kind": "bars", "values": ["fidelity", "visibility"], "options": {"numbers": True}}
+    d.plot = {"kind": "bars", "values": ["fidelity", "visibility"], "lbd": {"bars": {"numbers": True}}}
     d.save(tmp_path / "b.lbd")
     spec = render.resolve_spec(lbd.load(tmp_path / "b.lbd"), {})
     assert spec["kind"] == "bars" and spec["values"] == ["fidelity", "visibility"]
@@ -234,7 +235,7 @@ def test_all_of_an_axis_gives_one_bar_per_group_the_mean():
                                      ("sum", np.nansum)])
 def test_each_statistic(stat, f):
     d, magnitude = power_sweep()
-    b, _ = bar_set(d, values="S21", x="power", series="none", all=["frequency"], options={"stat": stat})
+    b, _ = bar_set(d, values="S21", x="power", series="none", all=["frequency"], lbd={"bars": {"stat": stat}})
     assert b.raw[0] == pytest.approx(f(magnitude, axis=1))
 
 
@@ -249,15 +250,15 @@ def test_a_group_with_no_numbers_has_no_bar():
     d.add_axis("a", [0.0, 1.0])
     d.add_axis("b", [0.0, 1.0, 2.0])
     d.add_value("v", [[1.0, 2.0, 3.0], [np.nan] * 3], axes=["a", "b"])
-    b, _ = bar_set(d, values="v", x="a", series="none", all=["b"], options={"stat": "sum"})
+    b, _ = bar_set(d, values="v", x="a", series="none", all=["b"], lbd={"bars": {"stat": "sum"}})
     assert b.raw[0, 0] == 6.0 and np.isnan(b.raw[0, 1])       # not a sum of 0
 
 
 def test_the_axis_title_says_which_statistic():
     d, _ = power_sweep()
-    ax = lp.plot(d, "bars", "S21", x="power", series="none", all=["frequency"], options={"stat": "median"}).axes[0]
+    ax = _explore_plot(d, "bars", "S21", x="power", series="none", all=["frequency"], lbd={"bars": {"stat": "median"}}).axes[0]
     assert ax.get_ylabel().startswith("Median of |S21|")
-    assert lp.plot(d, "bars", "S21", x="power", series="none").axes[0].get_ylabel().startswith("|S21|")
+    assert _explore_plot(d, "bars", "S21", x="power", series="none").axes[0].get_ylabel().startswith("|S21|")
 
 
 def test_all_keeps_bars_in_a_group():
@@ -279,22 +280,85 @@ def test_an_all_axis_is_not_chosen_for_the_bars_in_a_group():
 def test_a_wrong_statistic_says_why():
     d, _ = power_sweep()
     with pytest.raises(render.RenderError, match="stat must be one of"):
-        lp.plot(d, "bars", "S21", x="power", all=["frequency"], options={"stat": "mode"})
+        _explore_plot(d, "bars", "S21", x="power", all=["frequency"], lbd={"bars": {"stat": "mode"}})
 
 
 def error_bars(ax):
     return [c for c in ax.containers if type(c).__name__ == "ErrorbarContainer"]
 
 
+def drawn_spread(ax):
+    (drawn,) = error_bars(ax)
+    return [s[1][1] - s[0][1] for s in drawn.lines[2][0].get_segments()]
+
+
 def test_error_bars_only_with_all():
     d, magnitude = power_sweep()
-    with_all = lp.plot(d, "bars", "S21", x="power", series="none", all=["frequency"], options={"errors": True}).axes[0]
-    (drawn,) = error_bars(with_all)
-    segments = drawn.lines[2][0].get_segments()
-    spread = [s[1][1] - s[0][1] for s in segments]
-    assert spread == pytest.approx(2 * np.nanstd(magnitude, axis=1))    # one standard deviation each way
-    assert not error_bars(lp.plot(d, "bars", "S21", x="power", series="none", options={"errors": True}).axes[0])
-    assert not error_bars(lp.plot(d, "bars", "S21", x="power", series="none", all=["frequency"]).axes[0])
+    with_all = _explore_plot(d, "bars", "S21", x="power", series="none", all=["frequency"], lbd={"bars": {"errors": True}}).axes[0]
+    assert drawn_spread(with_all) == pytest.approx(2 * np.nanstd(magnitude, axis=1))    # one standard deviation each way
+    assert not error_bars(_explore_plot(d, "bars", "S21", x="power", series="none", lbd={"bars": {"errors": True}}).axes[0])
+    assert not error_bars(_explore_plot(d, "bars", "S21", x="power", series="none", all=["frequency"]).axes[0])
+
+
+def test_error_bars_of_n_minus_1_or_n_and_a_saved_true_draws_n():
+    """Plan 19 (19.11): "sd" divides by N − 1 (the sample's), "sd_n" by N; LBD 2.0 saved `true` and
+    drew N, so `true` still means N (no warning: nothing is wrong with it)."""
+    d, magnitude = power_sweep()
+
+    def spread(errors):
+        return drawn_spread(_explore_plot(d, "bars", "S21", x="power", series="none", all=["frequency"],
+                                    lbd={"bars": {"errors": errors}}).axes[0])
+
+    assert spread("sd") == pytest.approx(2 * np.nanstd(magnitude, axis=1, ddof=1))
+    assert spread("sd_n") == pytest.approx(2 * np.nanstd(magnitude, axis=1, ddof=0))
+    assert spread(True) == spread("sd_n")
+    _, spec = bar_set(d, values="S21", x="power", series="none", all=["frequency"], lbd={"bars": {"errors": True}})
+    assert spec["lbd"]["bars"]["errors"] == "sd_n"
+    with pytest.raises(render.RenderError, match="errors must be one of"):
+        spread("sem")
+
+
+def test_a_bar_of_one_number_has_no_error_bar_of_n_minus_1():
+    d = lbd.Dataset(title="t")
+    d.add_axis("g", [0.0, 1.0])
+    d.add_axis("shot", [0.0, 1.0, 2.0])
+    d.add_value("v", [[1.0, np.nan, np.nan], [1.0, 2.0, 3.0]], axes=["g", "shot"])
+    ax = _explore_plot(d, "bars", "v", x="g", all=["shot"], lbd={"bars": {"errors": "sd"}}).axes[0]
+    assert drawn_spread(ax) == pytest.approx([2.0])                 # only the bar of three numbers
+
+
+def test_error_bars_have_a_halo_in_the_background_colour():
+    """An error bar in the frame's colour on a bar of that colour (black on black) would vanish: a
+    stroke in the plot's background colour goes around it (19.11)."""
+    d, _ = power_sweep()
+    ax = _explore_plot(d, "bars", "S21", x="power", series="none", all=["frequency"], lbd={"bars": {"errors": "sd"}}).axes[0]
+    (drawn,) = error_bars(ax)
+    for artist in [*drawn.lines[1], *drawn.lines[2]]:
+        (halo,) = artist.get_path_effects()
+        assert halo._gc["foreground"] == ax.get_facecolor() or halo._gc["foreground"] in ("white", "#ffffff")
+
+
+def test_an_error_bar_shows_on_a_bar_of_its_own_colour():
+    """Pixels: black bars (the frame's colour) with black error bars. Inside the bar, along the error
+    bar, the halo leaves a light gap on each side of the line (the dark theme inverts the picture,
+    so a light bar there gets a dark gap)."""
+    d = lbd.Dataset(title="t")
+    d.add_axis("g", [0.0])
+    d.add_axis("shot", np.arange(4.0))
+    d.add_value("v", [[8.0, 10.0, 10.0, 12.0]], axes=["g", "shot"])
+    fig = _explore_plot(d, "bars", "v", x="g", all=["shot"], lbd={"bars": {"errors": "sd"}},
+                  style={"rcparams": {"axes.prop_cycle": "cycler('color', ['black'])", "axes.grid": False}})
+    fig.set_dpi(100)
+    fig.canvas.draw()
+    ax = fig.axes[0]
+    image = np.asarray(fig.canvas.buffer_rgba())[..., :3].astype(int).sum(axis=2)    # 0 black … 765 white
+    x, y = ax.transData.transform((0.0, 10.0 - 0.6))                    # on the error bar, inside the bar
+    col, row = int(round(x)), int(round(image.shape[0] - y))
+    across = image[row, col - 6:col + 7]
+    assert across.min() < 200                                           # the black line …
+    light = np.flatnonzero(across > 500)
+    assert (light < 6).any() and (light > 6).any()                      # … with light on both sides, in a black bar
+    assert across[0] < 200 and across[-1] < 200
 
 
 def test_all_of_a_drawn_axis_is_ignored_with_a_warning():
@@ -302,3 +366,38 @@ def test_all_of_a_drawn_axis_is_ignored_with_a_warning():
     with pytest.warns(render.RenderWarning, match="all.*'power'.*groups"):
         _, spec = bar_set(d, values="S21", x="power", series="none", all=["power", "frequency"])
     assert spec["all"] == ["frequency"]
+
+
+def _explore_plot(data, kind=None, values=None, style=None, **spec):
+    """Draw as Explore does: computed plots (statistics, histograms, row sums, side histograms)
+    are Explore only (plan 20.18), so these tests draw without the figure filter of lp.plot."""
+    import lbd.plot as lp
+    from lbd.plot import render as _rnd
+    from lbd.plot.style import Style as _Style
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+    full = dict(spec)
+    if kind:
+        full["kind"] = kind
+    if values is not None:
+        full["values"] = [values] if isinstance(values, str) else list(values)
+    s = lp.load_style(style) if style is not None and not isinstance(style, _Style) else (style or _Style())
+    d = _rnd.flat(data)
+    import matplotlib
+    with _rnd.RENDER_LOCK, matplotlib.rc_context(s.to_rcparams()):
+        fig, _ = _rnd.build_figure(d, _rnd.resolve_spec(d, full), s)
+    FigureCanvasAgg(fig)                                  # drawn on, as lp.plot's figures
+    return fig
+
+
+def test_the_bars_legend_is_not_offered_for_dragging(tmp_path):
+    """Bars place their legend themselves (above them): the render answer has no legend box to drag
+    (a drag would write kwargs.legend.bbox_to_anchor, which bars refuse); curves keep theirs."""
+    on_states().save(tmp_path / "b.lbd")
+    style = lp.load_style()
+    _, answer = render.render_file(tmp_path / "b.lbd", {"kind": "bars", "values": ["population", "error"]},
+                                   style, "svg")
+    assert "frame" in answer and "legend_box" not in answer
+    _, curves = render.render_file(tmp_path / "b.lbd", {"kind": "curve", "values": ["population", "error"]},
+                                   style, "svg")
+    assert "legend_box" in curves

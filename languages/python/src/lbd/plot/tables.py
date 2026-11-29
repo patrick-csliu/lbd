@@ -25,6 +25,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 import lbd
+from lbd import _durable
 
 from . import render as _r
 from .units import PREFIXES
@@ -44,6 +45,8 @@ class Column:
     unit: str = ""
 
     def heading(self) -> str:
+        """The column's heading in a CSV comment line: `name: label (unit)`, without the label
+        when it is the name and without a unit when there is none."""
         text = self.label or self.name
         if text != self.name:
             text = f"{self.name}: {text}"
@@ -146,6 +149,8 @@ class Table:
 
     @property
     def ragged(self) -> bool:
+        """True when the rows have x points of their own (a variable sweep's curves), so the
+        table can't be written as a matrix with one x row."""
         return isinstance(self.x, (list, tuple))
 
     def _traces(self) -> np.ndarray:
@@ -263,7 +268,7 @@ class Table:
                     self._write_matrix(f, rows_are, progress)
                 else:
                     self._write_rows(f, progress)
-            os.replace(part, path)
+            _durable.replace(part, path)
         except BaseException:
             try:
                 part.unlink()
@@ -513,6 +518,15 @@ def _inside(coords: np.ndarray, lim: Optional[Tuple[float, float]]) -> Optional[
         return np.flatnonzero((coords >= lo) & (coords <= hi))
 
 
+def elements_comment(name: str, axis) -> Optional[str]:
+    """What the numbers of an axis with elements stand for, as a CSV's comment line (plan 19,
+    19.9): `state (Prepared state): 0 = ground, 1 = excited`; None for an axis of numbers."""
+    if not getattr(axis, "elements", None):
+        return None
+    label = axis.label if axis.label and axis.label.lower() != name.lower() else ""   # said once
+    return f"{name}{f' ({label})' if label else ''}: " + ", ".join(f"{i} = {e}" for i, e in enumerate(axis.elements))
+
+
 def identity(d) -> List[str]:
     """The measurement's id (format 1.1), so a CSV found later can be traced back to its file
     wherever it was moved (LBD Viewer's Library finds a file by its id), and the id of the file
@@ -540,4 +554,10 @@ def _comments(d, spec: Dict[str, Any], numbers: str, shown_units: bool) -> List[
              for s in spec.get("slices", [])]
     if fixed:
         out.append("fixed: " + ", ".join(fixed))
+    # the axes the table's columns use, whose numbers stand for names (19.9)
+    used = dict.fromkeys(a for a in (spec.get("x"), spec.get("along"), spec.get("y"), spec.get("series")) if a in d.axes)
+    out += [c for c in (elements_comment(a, d.axes[a]) for a in used) if c]
+    # the values whose numbers stand for names (19.6): the same form
+    out += [f"{n}: " + ", ".join(f"{i} = {c}" for i, c in enumerate(d.values[n].categories))
+            for n in spec["values"] if n in d.values and getattr(d.values[n], "categories", None)]
     return out

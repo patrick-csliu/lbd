@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, LibraryQuery, LibraryRow, LibraryStatus } from "./api";
+import { api, LibraryQuery, LibraryRow, LibraryStatus, SearchProblem } from "./api";
 import { useToast } from "./toast";
 
 /** Rows asked for at a time. */
@@ -57,6 +57,8 @@ export interface LibraryRows {
   loadedRows: () => LibraryRow[];
   /** why the last page couldn't be read */
   listError: string | null;
+  /** the search's problems in the last answer (mistakes, labels no file has, a pattern that took too long) */
+  problems: SearchProblem[];
   /** changes whenever a page arrives (for effects that look at the rows) */
   pages: Map<number, LibraryRow[]>;
 }
@@ -72,6 +74,7 @@ export function useLibraryRows(query: LibraryQuery, generation: number, firstPag
   const [pages, setPages] = useState<Map<number, LibraryRow[]>>(new Map());
   const asked = useRef<Map<number, string>>(new Map()); // page -> the query+generation it was asked for
   const [listError, setListError] = useState<string | null>(null);
+  const [problems, setProblems] = useState<SearchProblem[]>([]);
 
   useEffect(() => {
     setPages(new Map());
@@ -91,6 +94,7 @@ export function useLibraryRows(query: LibraryQuery, generation: number, firstPag
           if (asked.current.get(p) !== key) return; // a newer query or change was asked meanwhile
           setTotal(r.total);
           setListError(null);
+          setProblems(r.problems ?? []);
           setPages((old) => new Map(old).set(p, r.rows));
         })
         .catch((e) => {
@@ -111,5 +115,5 @@ export function useLibraryRows(query: LibraryQuery, generation: number, firstPag
     return -1;
   };
   const loadedRows = (): LibraryRow[] => [...pages.entries()].sort((a, b) => a[0] - b[0]).flatMap(([, rows]) => rows);
-  return { total, rowAt, indexOf, loadedRows, listError, pages };
+  return { total, rowAt, indexOf, loadedRows, listError, problems, pages };
 }

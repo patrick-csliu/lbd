@@ -109,6 +109,9 @@ def test_missing_tool(languages, tmp_path, monkeypatch):
     (lambda t: t.replace('example = "ex.txt"', 'example = "gone.txt"'), "not found"),
     (lambda t: t.replace("[sdk]\ncopy", "[sdk]\nfallback_copy = 3\ncopy"), r"\[sdk\].fallback_copy"),
     (lambda t: t.replace("[crosslang]", "crosslang = 1\n[x]"), "must be a table|unknown keys"),
+    (lambda t: t + '\n[docs]\npages = ["reference/nowhere.md"]\n', r"docs/reference/nowhere.md doesn't exist"),
+    (lambda t: t + '\n[docs]\npages = "reference/matlab.md"\n', r"\[docs\].pages must be"),
+    (lambda t: t + '\n[docs]\nfiles = ["x"]\n', r"\[docs\] has unknown keys"),
 ])
 def test_manifest_errors(languages, tmp_path, change, match):
     text = change(GOOD.format(id="demo"))
@@ -129,6 +132,8 @@ def test_manifest_missing_and_invalid_toml(languages, tmp_path):
 def test_real_manifests_are_valid(languages):
     ids = [lang.id for lang in languages.discover()]
     assert ids == ["python", "matlab", "julia"]
+    # each language names its docs pages (its Reference), which exist (checked by load)
+    assert all(lang.section("docs").get("pages") for lang in languages.discover())
 
 
 # ---- check_versions.py ---------------------------------------------------------------------------
@@ -139,7 +144,7 @@ def test_check_versions_on_the_repository(load_module, capsys):
     assert cv.main() == 0
     version = capsys.readouterr().out.strip()
     assert re.fullmatch(r"\d+\.\d+\.\d+(-dev)?", version) and cv.release_version() == version
-    assert cv.spec_version() == "2.1"
+    assert cv.spec_version() == "3.0"
 
 
 def test_check_versions_reports_a_mismatch(load_module, monkeypatch, capsys):
@@ -167,15 +172,43 @@ def hooks(load_module):
 
 
 def test_style_table(hooks):
-    table = hooks.style_table("FigureStyle")
+    table = hooks.style_table("BarsChoices")
     lines = table.splitlines()
     assert lines[0].startswith("| Setting | Type | Default | Allowed | Meaning |")
-    assert any(line.startswith("| `width_mm` | number | `85` | > 10, ≤ 1000 |") for line in lines)
-    assert "group" in table and "*FontStyle*" in table
+    assert any(line.startswith("| `width` | number | `0.8` | > 0, ≤ 1 |") for line in lines)
+    own = hooks.style_table("LbdChoices")
+    assert "group" in own and "*LegendChoices*" in own
     q = hooks.style_table("QuantityStyle")
-    assert "`prefix`" in q and "text or empty" in q
-    label = hooks.style_table("LabelStyle")
+    assert "`prefix`" in q and "text or empty" in q and "| `cmap` | colour map or empty |" in q
+    label = hooks.style_table("LabelChoices")
     assert "`auto_prefix`" in label and "`paren`, `bracket`, `slash`" in label
+    assert "| `cmap_signed` | colour map | `\"RdBu_r\"` |" in hooks.style_table("MatrixChoices")
+    assert "| `rcparams` | object | LBD's built-in style |" in hooks.style_table("Style")
+
+
+def test_the_rcparams_table_is_the_catalogue(hooks):
+    """Every rcParam is in the table: those a style may set with their help, the others with why."""
+    import matplotlib
+
+    from lbd.plot import rcparams as rcp
+
+    table = hooks.rcparams_table()
+    for key in matplotlib.rcParams:
+        assert f"| `{key}` |" in table, key
+    lw = next(line for line in table.splitlines() if line.startswith("| `lines.linewidth` |"))
+    assert "`1.5`" in lw and "`1.0`" in lw and rcp.rcparam_help("lines.linewidth").split()[0] in lw
+    hooks_row = next(line for line in table.splitlines() if line.startswith("| `figure.hooks` |"))
+    assert "run programs" in hooks_row
+    assert "### `axes`" in table and "### Not in a style" in table
+
+
+def test_the_calls_and_set_by_lbd_tables(hooks):
+    from lbd.plot.style import CALLS
+
+    calls = hooks.calls_table()
+    assert all(f"| `{name}` |" in calls for name in CALLS)
+    lbd_sets = hooks.set_by_lbd_table()
+    assert "| Matrix | " in lbd_sets and "`axes.xlim`" in lbd_sets and "`rcparams.legend.loc`" in lbd_sets
 
 
 @pytest.mark.parametrize("name", ["Nope", "StyleError", "MM"])
@@ -185,9 +218,10 @@ def test_style_table_unknown_model(hooks, name):
 
 
 def test_on_page_markdown_replaces_only_outside_code(hooks):
-    md = 'a\n\n{{ style_table("GridStyle") }}\n\nUse `{{ style_table("NewModel") }}` in a page.'
+    md = ('a\n\n{{ style_table("ColorbarChoices") }}\n\n{{ calls_table() }}\n\n'
+          'Use `{{ style_table("NewModel") }}` in a page.')
     out = hooks.on_page_markdown(md, page=None, config=None, files=None)
-    assert "| `visible` |" in out and '`{{ style_table("NewModel") }}`' in out
+    assert "| `visible` |" in out and "| `scatter` |" in out and '`{{ style_table("NewModel") }}`' in out
     assert hooks.on_page_markdown("plain", page=None, config=None, files=None) == "plain"
 
 
@@ -195,6 +229,38 @@ def test_on_config_sets_the_version(hooks):
     config = {"site_name": "LBD", "extra": {}}
     hooks.on_config(config)
     assert re.fullmatch(r"LBD \d+\.\d+\.\d+(-dev)?", config["site_name"]) and config["extra"]["version"]
+
+
+def test_only_the_published_site_links_the_repository(hooks, monkeypatch):
+    """F-308: the theme's repository widget asks api.github.com on every page; the Help inside the
+    viewer must never go online, so only the published build (LBD_DOCS_PUBLISH=1) keeps it."""
+    def built(publish):
+        if publish:
+            monkeypatch.setenv("LBD_DOCS_PUBLISH", "1")
+        else:
+            monkeypatch.delenv("LBD_DOCS_PUBLISH", raising=False)
+        config = {"site_name": "LBD", "extra": {}, "repo_url": "https://github.com/x/y",
+                  "repo_name": "x/y", "edit_uri": "edit/main/docs/"}
+        return hooks.on_config(config)
+
+    assert built(False)["repo_url"] is None and built(False)["edit_uri"] is None
+    assert built(True)["repo_url"] == "https://github.com/x/y"
+
+
+def test_the_viewers_help_has_no_repository_widget(tmp_path, monkeypatch):
+    """F-308: the site as the viewer ships it has no repository widget (the part of a page that
+    asks api.github.com) and no edit links."""
+    import os
+    import sys
+
+    repo = Path(__file__).resolve().parents[2]
+    env = {k: v for k, v in os.environ.items() if k != "LBD_DOCS_PUBLISH"}
+    env["NO_MKDOCS_2_WARNING"] = "1"
+    r = subprocess.run([sys.executable, "-m", "mkdocs", "build", "-q", "-d", str(tmp_path / "site")],
+                       cwd=repo, env=env, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    page = (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
+    assert 'data-md-component="source"' not in page and "github.com/patrick-csliu" not in page
 
 
 def test_release_version_mismatch_warns_and_shows_dev(hooks, monkeypatch, caplog):
@@ -219,6 +285,20 @@ def test_release_version_mismatch_warns_and_shows_dev(hooks, monkeypatch, caplog
     with caplog.at_level("WARNING"):
         assert hooks._release_version() == "dev"
     assert "differ" in caplog.text
+
+
+def test_a_moved_pages_stub_sends_each_old_section_to_its_new_place(hooks, monkeypatch, tmp_path, caplog):
+    """Plan 25 re-test: an old page split over two pages keeps its #anchors; others go on unchanged."""
+    (tmp_path / "viewer").mkdir()
+    (tmp_path / "viewer/new.html").write_text('<h2 id="a">A</h2>', encoding="utf-8")
+    (tmp_path / "viewer/other.html").write_text('<h2 id="b">B</h2>', encoding="utf-8")
+    monkeypatch.setattr(hooks, "_REDIRECTS", {"pages": {"viewer/old.html": "viewer/new.html"},
+                                              "anchors": {"viewer/old.html#b": "viewer/other.html#b"}})
+    with caplog.at_level("WARNING"):
+        hooks.on_post_build({"site_dir": str(tmp_path)})
+    assert not caplog.text
+    stub = (tmp_path / "viewer/old.html").read_text(encoding="utf-8")
+    assert '"b": "other.html#b"' in stub and '"new.html"+location.hash' in stub
 
 
 # ---- check_doc_examples.py ----------------------------------------------------------------------
@@ -319,6 +399,25 @@ def test_test_all_summary(load_module, monkeypatch, capsys):
     assert ta.main(["--fast"]) == 1
     out = capsys.readouterr().out
     assert "SUITE(S) FAILED" in out and "::error" not in out
+
+
+def test_test_all_stops_a_command_that_hangs(load_module, tmp_path):
+    """F-109: a suite's command still running after the limit is ended with what it started, and
+    what it printed so far is kept, with a line saying why it stopped."""
+    import sys
+    import time
+
+    ta = load_module("scripts/test_all.py")
+    child = ("import subprocess, sys, time; print('started', flush=True); "
+             "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); time.sleep(60)")
+    t = time.monotonic()
+    r = ta.run([sys.executable, "-c", child], tmp_path, limit=3)
+    assert time.monotonic() - t < 30
+    assert r.returncode == -9
+    assert "started" in r.stdout
+    assert "stopped after" in r.stderr and "--suite-limit" in r.stderr
+    ok = ta.run([sys.executable, "-c", "print('fine')"], tmp_path, limit=30)
+    assert ok.returncode == 0 and ok.stdout.strip() == "fine"
 
 
 def test_test_all_annotates_failures_on_github(load_module, monkeypatch, capsys):
@@ -472,6 +571,21 @@ def test_test_all_runs_what_a_change_affects(load_module):
     assert picked("examples/make_examples.py") == ["julia", "matlab", "python", "tools", "viewer"]
 
 
+def test_test_all_runs_the_oracles_and_the_random_runs_when_their_ground_changes(load_module):
+    ta = load_module("scripts/test_all.py")
+    every = {"python", "viewer", "oracles", "tools", "e2e", "random", "docs", "examples", "crosslang", "safety"}
+
+    def picked(*paths):
+        return sorted(ta.affected(list(paths), every, ["python"]))
+
+    assert picked("tests/oracles/test_outputs.py") == ["oracles"]
+    assert "oracles" in picked("viewer/src/lbd_viewer/server.py")
+    assert "oracles" in picked("languages/python/src/lbd/plot/render.py")
+    assert picked("viewer/tests/e2e/random_walk.py") == ["random"]
+    assert picked("viewer/tests/e2e/test_random_figure_e2e.py") == ["random"]
+    assert "random" not in picked("viewer/src/lbd_viewer/server.py")       # minutes of browsers: --perf runs them
+
+
 def test_test_all_only_and_side_by_side(load_module, monkeypatch, capsys):
     ta = load_module("scripts/test_all.py")
     ran = []
@@ -494,7 +608,9 @@ def test_test_all_only_and_side_by_side(load_module, monkeypatch, capsys):
     with pytest.raises(SystemExit):
         ta.main(["--only", "nonsense"])
     ran.clear()
-    assert ta.main(["--fast", "--jobs", "1", "--workers", "1"]) == 0 and len(ran) == 4   # one after the other: the same suites
+    # one after the other: the same suites (viewer, oracles, tools, docs, examples, and docs-check's
+    # build and check; web has no npm here)
+    assert ta.main(["--fast", "--jobs", "1", "--workers", "1"]) == 0 and len(ran) == 7
 
 
 def test_test_all_reruns_viewer_tests_that_failed_side_by_side(load_module, monkeypatch, capsys):
@@ -509,9 +625,9 @@ def test_test_all_reruns_viewer_tests_that_failed_side_by_side(load_module, monk
 
     def run(cmd, cwd, env=None):
         calls.append(cmd)
-        if "--lf" in cmd:
+        if "viewer/tests/e2e/test_x.py::test_slow" in cmd:
             envs.append(env)
-            return R(0)                                    # alone: passes
+            return R(0)                                    # alone, by name: passes
         if "viewer/tests/e2e" in cmd:
             return R(1, "FAILED viewer/tests/e2e/test_x.py::test_slow - timeout\n")
         return R(0)
@@ -524,7 +640,49 @@ def test_test_all_reruns_viewer_tests_that_failed_side_by_side(load_module, monk
     assert ta.main(["--only", "e2e"]) == 0
     out = capsys.readouterr().out
     assert "test_slow failed side by side, passed alone" in out
-    assert any("--lf" in c for c in calls)
-    # a shard's failures run again without the shard (it would deselect them: --lf keeps fewer files)
+    alone = [c for c in calls if "viewer/tests/e2e/test_x.py::test_slow" in c]
+    assert alone and "--lf" not in alone[0] and "viewer/tests/e2e" not in alone[0]   # that test only, not the suite
+    # a shard's failures run again without the shard (it would deselect them)
     assert ta.main(["--only", "e2e", "--shard", "1/2"]) == 0
     assert envs[-1] is None or "LBD_SHARD" not in envs[-1]
+
+
+def test_old_docs_addresses_are_sent_on(hooks, tmp_path, monkeypatch, caplog):
+    """Plan 25: a moved page gets a small page at its old address; a section moved off a page
+    that still exists is sent on by its #anchor; a target that doesn't exist fails the build."""
+    tables = tmp_path / "redirects"
+    tables.mkdir()
+    (tables / "a.yml").write_text("pages:\n  old.html: new/page.html\n"
+                                  "anchors:\n  keep.html#gone: new/page.html#here\n", encoding="utf-8")
+    monkeypatch.setattr(hooks, "REDIRECTS_DIR", tables)
+    hooks._REDIRECTS.clear()
+    hooks._REDIRECTS.update(hooks._read_redirects())
+    site = tmp_path / "site"
+    (site / "new").mkdir(parents=True)
+    (site / "new" / "page.html").write_text('<h2 id="here">Here</h2>', encoding="utf-8")
+    (site / "keep.html").write_text("<html><head></head></html>", encoding="utf-8")
+    hooks.on_post_build({"site_dir": str(site)})
+    stub = (site / "old.html").read_text(encoding="utf-8")
+    assert 'url=new/page.html"' in stub and "location.hash" in stub      # keeps the old #anchor
+    page = type("P", (), {"file": type("F", (), {"dest_uri": "keep.html"})()})()
+    sent = hooks.on_post_page("<html><head></head></html>", page, {})
+    assert '"gone": "new/page.html#here"' in sent
+    assert not caplog.records
+    # a section of a moved page can go elsewhere than the page: its stub sends it there
+    (tables / "a.yml").write_text("pages:\n  old.html: keep.html\n"
+                                  "anchors:\n  old.html#here: new/page.html#here\n", encoding="utf-8")
+    hooks._REDIRECTS.clear()
+    hooks._REDIRECTS.update(hooks._read_redirects())
+    (site / "old.html").unlink()
+    hooks.on_post_build({"site_dir": str(site)})
+    stub = (site / "old.html").read_text(encoding="utf-8")
+    assert '{"here": "new/page.html#here"}' in stub and 'location.replace(m[a]||("keep.html"+location.hash))' in stub
+    assert not caplog.records
+    (site / "old.html").unlink()
+    (tables / "a.yml").write_text("pages:\n  old.html: new/page.html\n"
+                                  "anchors:\n  keep.html#gone: new/page.html#here\n", encoding="utf-8")
+    (tables / "a.yml").write_text("anchors:\n  keep.html#gone: new/page.html#nowhere\n", encoding="utf-8")
+    hooks._REDIRECTS.clear()
+    hooks._REDIRECTS.update(hooks._read_redirects())
+    hooks.on_post_build({"site_dir": str(site)})
+    assert any("has no section #nowhere" in r.getMessage() for r in caplog.records)

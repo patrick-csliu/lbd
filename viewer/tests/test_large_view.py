@@ -49,11 +49,11 @@ def cube(data_dir):
     return path, z
 
 
-def picture(client, path, spec):
+def picture(client, path, spec, settings=None):
     r = client.post("/api/explore", json={"path": str(path), "spec": spec, "width": 400, "height": 300, "dpr": 1})
     r.raise_for_status()
     sid = r.json()["session"]
-    r = client.post(f"/api/explore/{sid}/render", json={"format": "raw"})
+    r = client.post(f"/api/explore/{sid}/render", json={"format": "raw", **({"settings": settings} if settings else {})})
     r.raise_for_status()
     return sid, json.loads(r.headers["X-LBD-Frame"]), r.content
 
@@ -165,7 +165,7 @@ def test_complex_operations_part_by_part_equal_whole(cube):
 
 def test_memory_settings(client):
     s = client.get("/api/state").json()["memory"]
-    assert s["reserve_gb"] is None and s["maximum_gb"] is None and s["summary_cache_gb"] == 20
+    assert s["reserve_gb"] is None and s["maximum_gb"] is None
     r = client.put("/api/settings", json={"memory": {"maximum_gb": 8, "reserve_gb": 3}})
     r.raise_for_status()
     assert r.json()["memory"]["maximum_gb"] == 8
@@ -221,13 +221,13 @@ def test_a_map_bigger_than_memory_is_drawn_from_its_summary(client, big, monkeyp
     assert by_summary == whole                                        # the same picture
 
 
-def test_a_summary_is_found_again_and_made_again_when_the_file_changes(client, big, monkeypatch):
+def test_a_summary_is_shared_while_open_and_made_again_when_the_file_changes(client, big, monkeypatch):
     path, _ = big
     little_room(monkeypatch)
-    picture(client, path, MAP)
+    picture(client, path, MAP)                                         # still open: its summary shared
     seen = reads(monkeypatch)
     picture(client, path, MAP)
-    assert not any(n > 1_000_000 for _, n in seen)                    # no strips read: found on disk
+    assert not any(n > 1_000_000 for _, n in seen)                    # no strips read: the open one
     assert len(summaries.shared().entries()) == 1
     picture(client, path, {**MAP, "complex": "phase"})                # another drawing: another summary
     assert len(summaries.shared().entries()) == 2
@@ -259,7 +259,7 @@ def test_reading_a_summarised_map_reads_the_exact_stored_numbers(client, big, mo
     shown = next(i for i in c["cursors"][0]["items"] if i["role"] == "z")
     assert shown["value"] == pytest.approx(z[700, 300])
     assert len(c["cuts"]["row"]["z"]) > 0 and len(c["cuts"]["column"]["z"]) > 0
-    f = client.post(f"/api/explore/{sid}/find", json={"what": "max", "xlim": [1.2, 1.3], "ylim": [0.3, 0.5]})
+    f = client.post(f"/api/explore/{sid}/find", json={"what": "max", "xlim": [1.2e9, 1.3e9], "ylim": [0.3, 0.5]})   # the file's numbers (Hz)
     f.raise_for_status()
     assert f.json()["y"] == pytest.approx(float(s.model.y[700]))      # the hot cell, read from the file
     h = client.post(f"/api/explore/{sid}/histogram", json={}).json()
@@ -267,15 +267,18 @@ def test_reading_a_summarised_map_reads_the_exact_stored_numbers(client, big, mo
     assert h["highest"] == pytest.approx(z.max(), rel=1e-6) and h["lowest"] == pytest.approx(z.min(), rel=1e-6)
 
 
-def test_whole_map_work_is_refused_with_a_message(client, big, monkeypatch):
+def test_whole_map_work_asks_first(client, big, monkeypatch):
+    """Plan 20 (20.9): chosen rows and operations read the whole map, asking first when it won't
+    fit in the free memory; Try anyway does it (test_memory_rule.py has every case)."""
     path, _ = big
     little_room(monkeypatch)
     sid, _, _ = picture(client, path, MAP)
-    r = client.post(f"/api/explore/{sid}/render", json={"format": "raw", "settings": {"select": {"y": [0, 1]}}})
-    assert r.status_code == 400 and "choosing rows" in r.json()["detail"]
-    r = client.post(f"/api/explore/{sid}/render", json={"format": "raw", "settings": {"ops": [{"op": "derivative"}]}})
-    detail = r.json()["detail"] if r.status_code == 400 else json.loads(r.headers["X-LBD-Frame"])["ops"]["notes"][0]
-    assert "more than the memory available" in detail
+    for settings, says in (({"select": {"y": [0, 1]}}, "Choosing rows"), ({"ops": [{"op": "derivative"}]}, "Operations")):
+        r = client.post(f"/api/explore/{sid}/render", json={"format": "raw", "settings": settings})
+        assert r.status_code == 409 and says in r.json()["detail"] and "is free" in r.json()["detail"]
+        r = client.post(f"/api/explore/{sid}/render", json={"format": "raw", "settings": settings},
+                        headers={"X-LBD-Try-Anyway": "1"})
+        assert r.status_code == 200, r.text
 
 
 def test_making_a_summary_shows_progress_and_can_be_cancelled(client, big, monkeypatch):
@@ -301,27 +304,10 @@ def test_making_a_summary_shows_progress_and_can_be_cancelled(client, big, monke
     assert making and making[0]["path"] == str(path.resolve()) and "1,001 × 1,201 cells" in making[0]["what"]
     client.post("/api/summaries/cancel", json={"path": str(path)}).raise_for_status()
     t.join(10)
-    assert answer["r"].status_code == 400 and "cancelled" in answer["r"].json()["detail"]
+    assert answer["r"].status_code == 400 and "cancelled" in answer["r"].json()["detail"] and answer["r"].json()["again"]
     assert client.get("/api/summaries").json()["making"] == []
     assert not list(summaries.shared().folder.glob("*.part")) and summaries.shared().entries() == []
     assert client.post("/api/summaries/cancel", json={"path": str(path)}).status_code == 404
-
-
-def test_the_summary_cache_is_trimmed_and_emptied(client, big, monkeypatch):
-    path, _ = big
-    little_room(monkeypatch)
-    for mode in ("db", "phase", "real"):
-        sid, _, _ = picture(client, path, {**MAP, "complex": mode})
-        client.delete(f"/api/explore/{sid}")
-    c = summaries.shared()
-    sizes = [p.stat().st_size for p in c.entries()]
-    assert len(sizes) == 3
-    gb = (sizes[0] + sizes[1]) * 1.01 / GB                            # room for two
-    client.put("/api/settings", json={"memory": {"summary_cache_gb": gb}}).raise_for_status()
-    assert len(c.entries()) == 2
-    assert client.get("/api/summaries").json()["count"] == 2
-    out = client.post("/api/summaries/empty").json()
-    assert out["removed"] == 2 and out["count"] == out["bytes"] == 0 and c.entries() == []
 
 
 def test_a_summary_made_in_several_passes_gives_the_same_means(client, big, monkeypatch):
@@ -407,13 +393,13 @@ def test_summarised_curves_get_their_dots_from_the_stored_points_in_view(client,
     """Show points (16.39) on curves drawn from their summary: the stored points in view are read
     for the dots; more than the memory holds leaves the dots out, with a note saying why."""
     path, _ = long_traces
-    spec = {**CURVES, "options": {"points": True}}
+    spec, points = CURVES, {"rcparams": {"lines.marker": "."}}          # Show points (plan 28a §6)
     little_room(monkeypatch)
-    sid, meta, _ = picture(client, path, spec)
+    sid, meta, _ = picture(client, path, spec, points)
     s = client.app.state.lbd.explore.get(sid)
     assert s.summarised
     assert "points not shown: this needs" in meta["note"] and "more than the memory available" in meta["note"]
-    f = s.model.xs[0]                                                  # in plot units (GHz)
+    f = s.model.xs[0]                                                  # the file's numbers (Hz)
     view = {"format": "raw", "xlim": [float(f[12000]), float(f[12300])]}
 
     def zoomed(sid):
@@ -424,7 +410,7 @@ def test_summarised_curves_get_their_dots_from_the_stored_points_in_view(client,
     meta, by_summary = zoomed(sid)
     assert "points not shown" not in meta["note"]
     monkeypatch.setitem(memory._shared, "cache", PartCache(Memory(always_whole=0, system=FakeMemory(room=10 * GB))))
-    sid2, _, _ = picture(client, path, spec)
+    sid2, _, _ = picture(client, path, spec, points)
     assert not client.app.state.lbd.explore.get(sid2).summarised
     _, whole = zoomed(sid2)
     differ = np.count_nonzero(np.frombuffer(by_summary, np.uint8) != np.frombuffer(whole, np.uint8))
@@ -463,21 +449,25 @@ def test_reading_summarised_curves_reads_the_stored_points(client, long_traces, 
     r.raise_for_status()                                               # two traces, from the summary
 
 
-def test_what_summarised_curves_cant_show_is_refused_with_a_reason(client, long_traces, monkeypatch):
+def test_what_summarised_curves_cant_show_asks_to_read_them_whole(client, long_traces, monkeypatch):
+    """Plan 20 (20.9): an unwrapped phase, several values and operations read the curves whole,
+    asking first when they won't fit in the free memory."""
     path, _ = long_traces
     little_room(monkeypatch, room=1 << 20)                # 1 MB: two values of one trace each (60 000 points) too
-    for spec, says in (({**CURVES, "complex": "phase_unwrap"}, "unwrapped phase"),
-                       ({**CURVES, "values": ["S21", "S11"]}, "one value at a time")):
-        r = client.post("/api/explore", json={"path": str(path), "spec": spec, "width": 400, "height": 300, "dpr": 1})
-        assert r.status_code == 400 and says in r.json()["detail"]
+    for spec, says in (({**CURVES, "complex": "phase_unwrap"}, "An unwrapped phase"),
+                       ({**CURVES, "values": ["S21", "S11"]}, "Several values in one plot")):
+        body = {"path": str(path), "spec": spec, "width": 400, "height": 300, "dpr": 1}
+        r = client.post("/api/explore", json=body)
+        assert r.status_code == 409 and says in r.json()["detail"]
+        r = client.post("/api/explore", json=body, headers={"X-LBD-Try-Anyway": "1"})
+        assert r.status_code == 200, r.text
     little_room(monkeypatch)
     sid, _, _ = picture(client, path, CURVES)
     r = client.post(f"/api/explore/{sid}/render", json={"format": "raw", "settings": {"ops": [{"op": "derivative"}]}})
-    detail = r.json()["detail"] if r.status_code == 400 else json.loads(r.headers["X-LBD-Frame"])["ops"]["notes"][0]
-    assert "more than the memory available" in detail
+    assert r.status_code == 409 and "Operations on data shown from a summary" in r.json()["detail"]
 
 
-def test_a_curve_summary_made_in_several_passes_is_found_again(client, long_traces, monkeypatch):
+def test_a_curve_summary_made_in_several_passes_is_shared_while_open(client, long_traces, monkeypatch):
     from lbd.plot.reduce import CurvePyramid
 
     path, y = long_traces
@@ -486,15 +476,17 @@ def test_a_curve_summary_made_in_several_passes_is_found_again(client, long_trac
     sid, _, _ = picture(client, path, CURVES)
     s = client.app.state.lbd.explore.get(sid)
     x = s.model.xs[0]
-    whole = CurvePyramid(x, y * s.model.yf)
+    whole = CurvePyramid(x, y)
     for lo, hi in ((x[0], x[-1]), (x[1000], x[9000])):
         pxe = np.linspace(lo, hi, 301)
         (a, _), (b, _) = whole.minmax(pxe), s.pyramids[id(x)].minmax(pxe)
         for (xa, ya), (xb, yb) in zip(a, b):
             np.testing.assert_array_equal(xa, xb)
             np.testing.assert_allclose(yb, ya, rtol=1e-6)
-    client.delete(f"/api/explore/{sid}")
     seen = reads(monkeypatch)
-    picture(client, path, CURVES)
-    assert max((n for _, n in seen), default=0) < 30001 * 16        # found on disk: nothing made again
+    sid2, _, _ = picture(client, path, CURVES)
+    assert max((n for _, n in seen), default=0) < 30001 * 16        # the open one: nothing made again
     assert len(summaries.shared().entries()) == 1
+    client.delete(f"/api/explore/{sid}")
+    client.delete(f"/api/explore/{sid2}")
+    assert summaries.shared().entries() == []                         # closed: nothing kept (20.19)

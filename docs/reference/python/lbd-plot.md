@@ -1,13 +1,18 @@
+---
+# Help search (plan 25, decision d): reference pages rank below the guides that explain the same words.
+search:
+  boost: 0.3
+---
 # `lbd.plot` — figures in the viewer's styles
 
 ```python
 import lbd.plot as lp        # needs: pip install "lbd[plot]"
 ```
 
-This reference is generated from the code. For a guided introduction, see
-[Plotting with lbd.plot](../../python/plotting.md); to find the right function for a task, see
-[Which function do I need?](../../python/which-function.md). The style settings are listed in
-[Style settings](../../styles/settings.md).
+Every public name of `lbd.plot`, generated from the code. For a guided introduction, see
+[Plotting from your code (Python)](../../python/plotting.md); to find the right function for a
+task, see [Which function do I need?](../../programs/which-function.md#figures-from-python-lbdplot).
+The style settings are listed in [Style settings](../../styles/settings.md).
 
 ## Choose a style
 
@@ -19,6 +24,7 @@ a `Style`. These three are for looking at styles.
 | see which preset names exist | [`list_styles`][lbd.plot.list_styles] |
 | get the full settings of a preset, file or dict (to read or change them) | [`load_style`][lbd.plot.load_style] |
 | know what you get when you pass no style | [`default_style`][lbd.plot.default_style] |
+| see what a style looks like, on a built-in sample figure | [`preview`][lbd.plot.preview] |
 
 ::: lbd.plot.list_styles
     options:
@@ -29,6 +35,10 @@ a `Style`. These three are for looking at styles.
       heading_level: 3
 
 ::: lbd.plot.default_style
+    options:
+      heading_level: 3
+
+::: lbd.plot.preview
     options:
       heading_level: 3
 
@@ -85,12 +95,17 @@ For figures you draw with matplotlib yourself.
 |---|---|
 | an `lbd.Dataset` or an `.lbd` file | [`plot`][lbd.plot.plot] |
 | plain arrays | [`quick`][lbd.plot.quick] |
+| the right-hand axis `plot` drew (curves of two units) | [`right_axis`][lbd.plot.right_axis] |
 
 ::: lbd.plot.plot
     options:
       heading_level: 3
 
 ::: lbd.plot.quick
+    options:
+      heading_level: 3
+
+::: lbd.plot.right_axis
     options:
       heading_level: 3
 
@@ -112,7 +127,15 @@ For figures you draw with matplotlib yourself.
 ::: lbd.plot.Table
     options:
       heading_level: 3
-      members: [to_csv, estimate, columns]
+      members: [to_csv, estimate, columns, header_lines, check_matrix, ragged]
+
+::: lbd.plot.Column
+    options:
+      heading_level: 3
+
+::: lbd.plot.Group
+    options:
+      heading_level: 3
 
 ## Manage presets
 
@@ -125,22 +148,45 @@ style for a file. For plotting, pass the preset's name as `style=`.
 | add a `.lbd.json` file as a preset | [`PresetStore.import_file`][lbd.plot.PresetStore.import_file] |
 | remove a preset, or reset a built-in one | [`PresetStore.delete`][lbd.plot.PresetStore.delete] |
 | see what a preset changes (only the differences) | [`PresetStore.preset`][lbd.plot.PresetStore.preset] |
-| the exact style the viewer uses for a file | [`PresetStore.resolve`][lbd.plot.PresetStore.resolve] |
+| settings a newer LBD wrote into a preset (kept unchanged) | [`PresetStore.kept`][lbd.plot.PresetStore.kept] |
+| a preset with a file's own changes on top (a file without a saved style) | [`PresetStore.resolve`][lbd.plot.PresetStore.resolve] |
+| rename a preset (its old names remembered) | [`PresetStore.rename`][lbd.plot.PresetStore.rename] |
+| presets made by an older LBD (not read: delete or make again) | [`PresetStore.older_names`][lbd.plot.PresetStore.older_names], [`PresetStore.is_older`][lbd.plot.PresetStore.is_older] |
+| how a file's saved style differs from the preset here | [`style_differences`][lbd.plot.style_differences] |
+| save a preset into files whole, after changing it | [`restyle`][lbd.plot.restyle] |
 
 ::: lbd.plot.PresetStore
     options:
       heading_level: 3
-      members: [names, is_builtin, is_customized, preset, style, save, delete, import_file, resolve]
+      members: [names, is_builtin, is_customized, older_names, is_older, preset, kept, style, save, version, rename, renamed_from, delete, import_file, resolve]
+
+::: lbd.plot.style_differences
+    options:
+      heading_level: 3
+
+::: lbd.plot.restyle
+    options:
+      heading_level: 3
 
 ::: lbd.plot.config_dir
     options:
       heading_level: 3
 
+## Constants
+
+| Name | What it is |
+|---|---|
+| `lp.KINDS` | The plot types `plot` draws: `"auto"`, `"curve"`, `"heatmap"`, `"matrix"`, `"bars"`, `"bars3d"`, `"histogram"`, `"scatter"` ([Plot settings](../../styles/plot-settings.md)). |
+| `lp.COMPLEX_MODES` | What `complex=` takes for complex data: `"abs"`, `"db"`, `"phase"`, `"phase_deg"`, `"phase_unwrap"`, `"phase_deg_unwrap"`, `"real"`, `"imag"`, `"iq"`. |
+| `lp.PREFIXES` | The unit prefixes `prefix` uses, by letter, with their power of ten (`"G": 9`, `"µ": -6`, …): [Unit prefixes](../../styles/scales-and-units.md#unit-prefixes). |
+| `lp.BUILTIN_PRESETS` | The presets LBD comes with, by name, with their description (`"default"`). |
+| `lp.STYLE_SUFFIX` | The ending of a style file, `".lbd.json"`. |
+
 ## Errors and warnings
 
-**Errors** stop the call: something can't be done as asked. Both are `ValueError`s.
+*Errors* stop the call: something can't be done as asked. Both are `ValueError`s.
 
-**Warnings** mean the call worked, but something was ignored or adjusted; read them, they
+*Warnings* mean the call worked, but something was ignored or adjusted; read them, they
 usually point at a typo or a setting that doesn't apply. All are `lbd.LBDWarning`s. To silence
 one kind on purpose:
 

@@ -124,45 +124,46 @@ def test_equations_with_their_legend_and_messages(sweep, cfg, new_page):
     expect(ops(page).get_by_label("Equation for y")).to_have_value("y * 2 + power")
 
 
-def test_a_new_equation_shows_that_axis_whole_and_removes_the_cursors(sweep, new_page):
-    """Plan 11: the old limits of an axis whose equation changed mean nothing, so that axis shows
-    all its data; the other axis keeps its zoom. An operation that keeps the axes keeps the zoom;
-    one that changes what an axis measures (FFT) shows that axis whole."""
+def test_a_new_equation_follows_the_switch_and_removes_the_cursors(sweep, new_page):
+    """Plans 11 and 20.14: following the data, an equation shows all of its new numbers; with
+    Follow off (a zoom turns it off) the new equation's axis is shown whole too, the other keeps
+    its zoom (F-1505), and an operation keeps the view. The cursors (at the old numbers) go either way."""
     page = new_page("Explore")
     meta = frames(page, lambda: row(page, "sweep.lbd").dblclick())
     page.mouse.click(*at(page, meta, 20, 2))                           # a cursor, at the old numbers
     expect(explore(page).locator(".explore-pick").first).to_contain_text("t = 20")
-    page.mouse.move(*at(page, meta, 20, 2))
-    zoomed = frames(page, lambda: page.mouse.wheel(0, -600))
-    assert zoomed["xlim"][1] - zoomed["xlim"][0] < 40
     ops(page).locator(".equations > summary").click()
     box = ops(page).get_by_label("Equation for x")
     box.fill("x * 10")
-    after = frames(page, lambda: box.press("Enter"))
-    assert after["xlim"][0] <= 0 and after["xlim"][1] >= 490            # x: all of the new numbers
-    assert after["ylim"] == pytest.approx(zoomed["ylim"])               # y: the zoom kept
+    after = frames(page, lambda: box.press("Enter"))                   # Follow on: all of the new numbers
+    assert after["xlim"][0] <= 0 and after["xlim"][1] >= 490
     expect(explore(page).locator(".cursor-panel")).to_contain_text("Click the plot for cursor 1")   # cursors gone
 
+    page.mouse.move(*at(page, after, 200, 2))
+    zoomed = frames(page, lambda: page.mouse.wheel(0, -600))           # Follow off
     box = ops(page).get_by_label("Equation for y")
     box.fill("y * 100")
     after_y = frames(page, lambda: box.press("Enter"))
-    assert after_y["ylim"][0] <= 0 and after_y["ylim"][1] >= 400
-    assert after_y["xlim"] == pytest.approx(after["xlim"])
-
-    page.mouse.move(*at(page, after_y, 200, 200))
-    zoomed = frames(page, lambda: page.mouse.wheel(0, -600))
-    smooth = add(page, "Smooth")                                       # the axes stay what they were
-    assert smooth["xlim"] == pytest.approx(zoomed["xlim"]) and smooth["ylim"] == pytest.approx(zoomed["ylim"])
+    assert after_y["xlim"] == pytest.approx(zoomed["xlim"])           # the other axis's zoom kept …
+    assert after_y["ylim"][0] <= 0 and after_y["ylim"][1] >= 400      # … y whole, also with Follow off (F-1505)
+    smooth = add(page, "Smooth")                                       # an operation: the view kept
+    assert smooth["xlim"] == pytest.approx(after_y["xlim"]) and smooth["ylim"] == pytest.approx(after_y["ylim"])
 
 
-def test_an_fft_shows_its_frequency_axis_whole(sweep, new_page):
+def test_an_fft_follows_the_switch(sweep, new_page):
+    """Following the data, an FFT shows its whole frequency axis; with Follow off (20.14) the view
+    stays as it was (Reset view shows the spectrum)."""
     page = new_page("Explore")
-    meta = frames(page, lambda: row(page, "sweep.lbd").dblclick())
-    page.mouse.move(*at(page, meta, 20, 2))
-    zoomed = frames(page, lambda: page.mouse.wheel(0, -600))
+    frames(page, lambda: row(page, "sweep.lbd").dblclick())
     fft = add(page, "FFT")
-    assert fft["xlim"] != pytest.approx(zoomed["xlim"])
     assert fft["xlim"][0] <= 0.01 and fft["xlim"][1] >= 0.49           # 0 … 0.5 per step: the whole spectrum
+
+    page2 = new_page("Explore")
+    meta = frames(page2, lambda: row(page2, "sweep.lbd").dblclick())
+    page2.mouse.move(*at(page2, meta, 20, 2))
+    zoomed = frames(page2, lambda: page2.mouse.wheel(0, -600))
+    kept = add(page2, "FFT")
+    assert kept["xlim"] == pytest.approx(zoomed["xlim"]) and kept["ylim"] == pytest.approx(zoomed["ylim"])
 
 
 def test_a_new_z_equation_lets_the_colours_follow(small_map, new_page):
@@ -176,3 +177,39 @@ def test_a_new_z_equation_lets_the_colours_follow(small_map, new_page):
     box.fill("z * 1000")
     frames(page, lambda: box.press("Enter"))
     expect(explore(page).get_by_label("Colour range to")).to_have_value("")
+
+
+def test_operations_stay_across_plot_types_marked_where_they_dont_run(sweep, new_page):
+    """Plan 20.15: the Processing list stays when the plot type changes; a type that can't run
+    an operation draws the stored data with the others, never an error instead of the picture,
+    and marks each one that doesn't run (its row, a count in the panel's note line and in the
+    section title). Back on the first type, all of them run again."""
+    page = new_page("Explore")
+    frames(page, lambda: row(page, "sweep.lbd").dblclick())
+    add(page, "Smooth")
+    add(page, "FFT")
+    frames(page, lambda: explore(page).get_by_label("Plot type").select_option("histogram"))
+    expect(explore(page).locator(".error-box")).to_have_count(0)
+    expect(explore(page).locator("img, canvas.explore-picture").first).to_be_visible()
+    expect(ops(page).locator("li.bad")).to_have_count(1)                # FFT: not on a histogram
+    expect(ops(page).locator("li.bad")).to_contain_text("FFT")
+    expect(explore(page).locator(".ops-not-applied")).to_contain_text("1 operation not applied")
+    frames(page, lambda: explore(page).get_by_label("Plot type").select_option("curve"))
+    expect(ops(page).locator("li.bad")).to_have_count(0)
+    expect(explore(page).locator(".ops-not-applied")).to_have_count(0)
+
+
+def test_an_equation_on_a_type_without_equations_is_marked_not_an_error(sweep, new_page):
+    """Plan 20.15: equations are kept for the plot types that use them; on one that doesn't
+    (Scatter) the picture is drawn and the equation counts as not applied."""
+    page = new_page("Explore")
+    frames(page, lambda: row(page, "sweep.lbd").dblclick())
+    ops(page).locator(".equations > summary").click()
+    box = ops(page).get_by_label("Equation for y")
+    box.fill("y * 2")
+    frames(page, lambda: box.press("Enter"))
+    frames(page, lambda: explore(page).get_by_label("Plot type").select_option("scatter"))
+    expect(explore(page).locator(".error-box")).to_have_count(0)
+    expect(explore(page).locator(".ops-not-applied")).to_contain_text("1 equation not applied")   # (F-1512: named as what it is)
+    frames(page, lambda: explore(page).get_by_label("Plot type").select_option("curve"))
+    expect(explore(page).locator(".ops-not-applied")).to_have_count(0)

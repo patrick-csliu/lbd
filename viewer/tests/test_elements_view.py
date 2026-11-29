@@ -22,12 +22,24 @@ def files(values_files):
 def test_a_vector_per_point_is_curves_against_the_sweep(files):
     d = lbd.load(files["12 tomography.lbd"])
     spec = rnd.resolve_spec(d, {"values": ["bloch"]}, warn_unused=False)
-    assert spec["kind"] == "curve" and spec["x"] == "amp" and spec["series"] == "bloch_dim1"
+    assert spec["kind"] == "curve" and spec["x"] == "amp" and spec["series"] == "bloch[1]"
     model = rnd.prepare_curves(d, spec, Style())
     assert [label for _, label in model.lines] == ["x", "y", "z"]
     cov = rnd.resolve_spec(d, {"values": ["cov"]}, warn_unused=False)
-    assert cov["kind"] == "curve" and cov["x"] == "amp" and cov["series"] == "cov_dim1"
-    assert any(s["axis"] == "cov_dim2" and s["text"] == "I" and s["elements"] == ["I", "Q"] for s in cov["slices"])
+    # a matrix per point (19.16): one curve per entry, every one named, no slider
+    assert cov["kind"] == "curve" and cov["x"] == "amp" and cov["series"] == "cov[1·2]" and cov["slices"] == []
+    entries = rnd.prepare_curves(rnd.for_kind(d, "curve"), cov, Style())
+    assert [label for _, label in entries.lines] == ["I·I", "I·Q", "Q·I", "Q·Q"]
+
+
+def test_the_axis_of_a_matrix_drawn_as_curves_is_answered(client, files):
+    """F-1515: the page asks for `cov[1·2]` (the curves' trace axis) to list its curves: 404."""
+    r = client.get("/api/axis", params={"path": str(files["12 tomography.lbd"]), "name": "cov[1·2]"})
+    assert r.status_code == 200, r.text
+    a = r.json()
+    assert a["values"] == [0.0, 1.0, 2.0, 3.0] and a["elements"] == ["I·I", "I·Q", "Q·I", "Q·Q"]
+    r = client.get("/api/axis", params={"path": str(files["12 tomography.lbd"]), "name": "nothing"})
+    assert r.status_code == 404
 
 
 def test_an_axis_with_elements_names_its_ticks_and_legend(files):
@@ -67,12 +79,50 @@ def test_a_cursor_reads_the_element(files):
 
 
 def test_the_file_summary_and_the_library_know_data_points(files):
+    """Plan 19 (19.16): the summary is the model's: only swept axes are axes; a value describes its
+    data point (shape, names) and its dimensions as plots draw them."""
     summary = file_summary(lbd.info(files["12 tomography.lbd"]))
     axes = {a["name"]: a for a in summary["axes"]}
-    assert axes["bloch_dim1"]["role"] == "point" and axes["bloch_dim1"]["elements"] == ["x", "y", "z"]
-    assert axes["amp"]["role"] is None and axes["amp"]["elements"] is None
-    bloch = next(v for v in summary["values"] if v["name"] == "bloch")
-    assert bloch["point_axes"] == ["bloch_dim1"]
+    assert list(axes) == ["amp"] and axes["amp"]["elements"] is None and "role" not in axes["amp"]
+    values = {v["name"]: v for v in summary["values"]}
+    bloch, cov = values["bloch"], values["cov"]
+    assert bloch["axes"] == ["amp"] and bloch["point"]["shape"] == [3] and bloch["point"]["elements"] == [["x", "y", "z"]]
+    assert [a["name"] for a in bloch["point"]["dims"]] == ["bloch[1]"] and bloch["point"]["dims"][0]["length"] == 3
+    assert cov["point"]["shape"] == [2, 2] and cov["point"]["labels"] == ["row", "column"]
+    assert [a["label"] for a in cov["point"]["dims"]] == ["Covariance row", "Covariance column"]
     p = files["12 tomography.lbd"]
     row = library.row_from_summary(p, str(p.parent), os.stat(p), summary)
     assert row["sweep"] == str(axes["amp"]["length"])          # the sweep, not the data point's 3 or 2×2
+
+
+def test_only_the_readers_know_the_old_form_of_data_points():
+    """Plan 19 (19.16): files of format 1.2 – 2.1 stored a data point's dimensions as axes with
+    role "point"; only the reader (lbd/io.py) knows it, nothing else in LBD sees the old form."""
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    found = []
+    for folder in ("languages/python/src", "viewer/src", "viewer/web/src"):
+        for f in (root / folder).rglob("*"):
+            if f.suffix in (".py", ".ts", ".tsx") and f.name != "io.py":
+                text = f.read_text(encoding="utf-8")
+                found += [f"{f.relative_to(root)}: {m.group(0)}" for m in
+                          re.finditer(r"""role\W{0,4}(==|=|!=|:)\W{0,4}"point"|point_axes""", text)]
+    assert not found, found
+
+
+def test_a_values_categories_in_the_summary_and_the_read_out(tmp_path):
+    """Plan 19 (19.6): the summary says what a value's numbers stand for; a read-out names it."""
+    d = lbd.Dataset(title="states")
+    d.add_axis("shot", np.arange(6.0))
+    d.add_value("state", [0.0, 1.0, 1.0, 0.0, 1.0, 0.0], axes="shot", categories=["ground", "excited"])
+    p = d.save(tmp_path / "states.lbd")
+    summary = file_summary(lbd.info(p))
+    assert summary["values"][0]["categories"] == ["ground", "excited"]
+    s = ExploreSession(p, "v", {"values": ["state"], "kind": "curve"}, Style(), 400, 300, 1)
+    try:
+        assert reading._value_item(s, "y", "state", 1.0)["text"] == "excited"
+        assert "text" not in reading._value_item(s, "y", "state", 0.5)          # not a category: the number
+    finally:
+        s.close()

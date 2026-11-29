@@ -41,7 +41,7 @@ def session(path, index=0):
 
 def norm_of(s):
     n = s.image.norm
-    return n.vmin / s.model.zf, n.vmax / s.model.zf
+    return n.vmin, n.vmax
 
 
 def wait(s, settings):
@@ -94,7 +94,7 @@ def test_typed_limits_win(stack):
     s.apply({"crange": "all", "clim": [1.0, 2.0]})
     assert (s.image.norm.vmin, s.image.norm.vmax) == (1.0, 2.0)
     s.apply({"crange": "all", "clim": [None, 2.0]})                  # one end typed: the other from every slice
-    assert s.image.norm.vmin / s.model.zf == pytest.approx(0) and s.image.norm.vmax == 2.0
+    assert s.image.norm.vmin == pytest.approx(0) and s.image.norm.vmax == 2.0
 
 
 def test_operations_run_on_every_slice(stack):
@@ -138,10 +138,10 @@ def test_the_colour_bar_keeps_its_unit_prefix_across_slices(tmp_path):
     spec = {"kind": "heatmap", "values": ["v"], "x": "x", "y": "y", "index": {"power": 0}}
     s = ExploreSession(tmp_path / "scales.lbd", "v", spec, lp.load_style(), 300, 200, 1)
     s.apply({"crange": "slice"})
-    assert s.model.zf == 1000                                         # this slice alone: mV
+    assert s.model.prefix["color"] == 1000                             # this slice alone: mV (D1: the prefix)
     wait(s, {"crange": "all"})
-    zf = s.model.zf
+    zf = s.model.prefix["color"]
     s.set_spec({**spec, "index": {"power": 1}})
     s.settings = {}
     s.apply({"crange": "all"})
-    assert s.model.zf == zf == 1                                       # V at both steps
+    assert s.model.prefix["color"] == zf == 1                          # V at both steps

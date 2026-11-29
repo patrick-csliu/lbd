@@ -1,5 +1,6 @@
 """Check every <root>/*/fixture.lbd against the fixture definition in README.md."""
 
+import json
 import sys
 from pathlib import Path
 
@@ -8,6 +9,20 @@ import tempfile
 import numpy as np
 
 import lbd
+
+
+def plot_attrs(path: Path) -> dict:
+    """The saved view's attributes as written (JSON ones parsed; `matplotlib` left out: a writer
+    records its own version)."""
+    import h5py
+    with h5py.File(path, "r") as f:
+        g = f.get("plot")
+        out = {}
+        for k, v in (g.attrs.items() if g is not None else []):
+            v = v.decode() if isinstance(v, bytes) else str(v)
+            if k != "matplotlib":
+                out[k] = json.loads(v) if k in ("spec", "style", "style_base") else v
+        return out
 
 
 def check(path: Path) -> None:
@@ -28,6 +43,7 @@ def check(path: Path) -> None:
         d2.save(Path(tmp) / "again.lbd")
         again = lbd.load(Path(tmp) / "again.lbd")
         assert again.created == "2025-03-01T23:30:00+08:00", "created after saving again"
+        assert plot_attrs(Path(tmp) / "again.lbd") == plot_attrs(path), "/plot kept as written after saving again"
         assert again.id != d.id and again.parent_id == d.id, "saved to another file: a new id, parent_id"
     np.testing.assert_array_equal(d["x"].data, np.arange(10.0))
     assert d["x"].unit == "s" and d["a"].unit == "V" and d["b"].unit == "A" and d["c"].unit == "Hz"
@@ -48,9 +64,15 @@ def check(path: Path) -> None:
     assert d["state"].elements == ["ground", "état 1", "量子"], d["state"].elements
     np.testing.assert_array_equal(d["state"].data, [0, 1, 2])
     np.testing.assert_array_equal(d["S"].data, [0.5, 1.5, 2.5])
+    assert d["K"].categories == ["off", "on"] and list(d["K"].data) == [1, 0, 1], (d["K"].categories, d["K"].data)
     assert d["C"].axes == ["a"] and d["C"].point_shape == (2, 2), (d["C"].axes, d["C"].point_shape)
     assert d["C"].elements == [["I", "Q"], None], d["C"].elements
-    assert "C_dim1" not in d.axes and d["a"].role is None        # a data point isn't a sweep axis
+    assert "C_dim1" not in d.axes and list(d["C"].point_labels) == [None, None]   # a data point isn't a sweep axis
+    if path.parent.name != "oldform":                    # the file (3.0): on the value, only swept axes
+        import h5py
+        with h5py.File(path, "r") as f:
+            assert f.attrs["lbd_version"] == "3.0" and "C_dim1" not in f["axes"], (f.attrs["lbd_version"], list(f["axes"]))
+            assert f["values/C"].attrs["axes"] == "a" and list(f["values/C"].attrs["point_shape"]) == [2, 2]
     r, c = np.ogrid[0:2, 0:2]
     np.testing.assert_array_equal(d["C"].data, 100 * np.arange(3)[:, None, None] + 10 * r + c)
     m = d.meta
@@ -60,9 +82,33 @@ def check(path: Path) -> None:
     np.testing.assert_array_equal(np.ravel(m["vec"]), [1, 2, 3])
     np.testing.assert_array_equal(m["mat"], [[0, 1, 2], [3, 4, 5]])
     assert m["vna"]["ifbw_Hz"] == 1000.0 and m["vna"]["averages"] == 4
-    assert d.plot["kind"] == "heatmap" and list(d.plot["values"]) == ["M"]
     assert d.style_name == "thesis"
     assert isinstance(d.matplotlib, str) and d.matplotlib, "plot matplotlib version"
+    if path.parent.name == "plotolder":                  # an older LBD's view and styles: not read (spec §1.5)
+        assert d.plot is None and d.plot_older, "an older view is not read"
+        assert d.style is None and d.style_older and d.style_base is None and d.style_base_older, "older styles"
+        return
+    # the writer's view and style, with their versions (spec §1.5), read and drawn by lbd.plot
+    assert d.plot == {"lbd_view": 2, "kind": "heatmap", "values": ["M"]} and not d.plot_older, d.plot
+    assert d.style["lbd_style"] == 4 and d.style["rcparams"]["font.size"] == 9, d.style
+    drawn(d)
+
+
+def drawn(d: lbd.Dataset) -> None:
+    """`d` drawn by lbd.plot with its saved view and style, without a single warning (an older or
+    unreadable view or style would warn). The preset "thesis" isn't on every computer: the
+    built-in style is chosen."""
+    import warnings
+
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    import lbd.plot as lp
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        fig = lp.plot(d, style="default")
+    plt.close(fig)
 
 
 def check_live(path: Path) -> None:
@@ -85,7 +131,8 @@ def check_live(path: Path) -> None:
 
 def check_groups(path: Path) -> None:
     d = lbd.load(path)
-    assert d.lbd_version == "2.1", d.lbd_version
+    # a group, labels and a data point (cov): 3.0; as LBD 2.0 wrote it (oldform/): 2.1
+    assert d.lbd_version == ("2.1" if path.parent.name == "oldform" else "3.0"), d.lbd_version
     assert d.labels.tags == ["groups"], d.labels
     assert d.groups["AB"].order == ["A", "B"] and d.groups["PQR"].order == ["P", "Q", "R"]
     np.testing.assert_array_equal(d["A"].data, [1, 2, 3])

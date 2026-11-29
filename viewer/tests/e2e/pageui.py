@@ -2,6 +2,7 @@
 open a file, pick a menu entry, switch to a page, double-click a file in Explorer / Finder."""
 
 import re
+import time
 
 import httpx
 from playwright.sync_api import Page, expect
@@ -11,18 +12,41 @@ def exactly(name: str) -> re.Pattern:
     return re.compile(rf"^{re.escape(name)}$")
 
 
+def as_another_program(action, seconds: float = 20.0):
+    """Delete or write a data file as another program would, once the viewer has let go of it.
+
+    On Windows a file can't be deleted or written while any program has it open, and the viewer
+    opens a new or changed file by itself a moment later: the Library reads its details, a
+    preview is drawn, labels are written into it. On a busy computer that moment comes later, so
+    a plain delete could meet it (a test that failed under load, plan 20, 20.10). `lbd`'s own
+    `save` waits the same way. Tries again until the file is free, then the error."""
+    deadline = time.monotonic() + seconds
+    while True:
+        try:
+            return action()
+        except PermissionError:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(0.1)
+
+
 def row(page: Page, name: str):
     """The Folders panel row of a file."""
     return page.get_by_role("treeitem").filter(has=page.locator(".row-label", has_text=exactly(name)))
 
 
 def tab(page: Page, name: str):
-    """The tab of a file (its label may start with a lock sign while it is being moved)."""
-    return page.locator(".tab").filter(has=page.locator(".tab-label", has_text=re.compile(rf"{re.escape(name)}$")))
+    """The tab of a file: in the workspace shown, by its file name (a tab shows the file's title by
+    default, 28.27); in any workspace, by the end of its text (which may start with a lock sign
+    while it is being moved)."""
+    by_text = page.locator(".tab").filter(has=page.locator(".tab-label", has_text=re.compile(rf"{re.escape(name)}$")))
+    return page.locator(f'main:not([hidden]) .tab[data-file="{name}"]').or_(by_text)
 
 
 def tab_names(page: Page) -> list:
-    return [t.removeprefix("⇢ ").removeprefix("🔒 ") for t in page.locator(".tab-label").all_inner_texts()]
+    """The file names of the open tabs, in their order (whatever the tabs show: 28.27), read at
+    one moment (tabs come and go while a test looks)."""
+    return page.locator(".tab").evaluate_all("tabs => tabs.map(t => t.dataset.file)")
 
 
 def open_file(page: Page, name: str):
@@ -67,3 +91,35 @@ def open_settings(page: Page, section: str):
     dialog = page.get_by_role("dialog", name="Settings")
     dialog.get_by_role("tab", name=re.compile(rf"^{re.escape(section)}")).click()
     return dialog
+
+
+def type_json(where, text):
+    """Replace the text of a JSON box (CodeMirror, JsonEditor.tsx) by `text`: select all, then
+    insert. (`fill` sometimes inserts at the cursor the editor just moved to a marked problem.)"""
+    box = where if "cm-content" in (where.get_attribute("class") or "") else where.locator(".cm-content")
+    box.click()
+    box.press("Control+a")
+    box.page.keyboard.insert_text(text)
+
+
+def section(where, name: str):
+    """A folding section of the Figure page (Data, Axes, Curves, Annotations, Style), opened."""
+    d = where.locator("details.figure-section").filter(has=where.page.locator("summary", has_text=re.compile(rf"^{name}"))).first
+    if d.get_attribute("open") is None:
+        d.locator("summary").click()
+    expect(d.locator(".section-body")).to_be_visible()
+    return d
+
+
+def open_in_figure(page, where=None, choose=()):
+    """Open in Figure from Explore: the button (in `where`, else the Explore page), then the dialog
+    (20.2 point 9), ticking `choose` (e.g. "3D angle"). Returns the dialog's text."""
+    (where or page.locator("main:not([hidden])")).get_by_role("button", name="Open in Figure").first.click()
+    dialog = page.get_by_role("dialog", name=re.compile("in the Figure page"))
+    expect(dialog).to_be_visible()
+    text = dialog.inner_text()
+    for label in choose:
+        dialog.get_by_role("checkbox", name=re.compile(re.escape(label))).check()
+    dialog.get_by_role("button", name="Open in Figure").click()
+    expect(page.get_by_role("tab", name="Figure", exact=True)).to_have_attribute("aria-selected", "true")
+    return text

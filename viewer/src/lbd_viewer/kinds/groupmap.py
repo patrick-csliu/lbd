@@ -70,9 +70,9 @@ class GroupMap(Interaction):
         ax, ay = src.axes[s.spec["x"]], src.axes[s.spec["y"]]
         v = s.data.values[s.spec["values"][0]]
         return tables.Table(
-            x=m.x[keep] / m.xf, x_col=tables.Column(ax.name, ax.label, ax.unit),
-            values=[(tables.Column(ay.name, ay.label, ay.unit), tables.Rows(m.y[keep] / m.yf)),
-                    (tables.Column(v.name, v.label, v.unit), tables.Rows(m.z[keep] / m.zf))],
+            x=m.x[keep], x_col=tables.Column(ax.name, ax.label, ax.unit),
+            values=[(tables.Column(ay.name, ay.label, ay.unit), tables.Rows(m.y[keep])),
+                    (tables.Column(v.name, v.label, v.unit), tables.Rows(m.z[keep]))],
             comments=[*tables.identity(s.data), "a variable sweep: one row per stored point"])
 
     # -- reading values
@@ -127,10 +127,10 @@ class GroupMap(Interaction):
             return None
         return self._step(i, cursor["step"]) if any(cursor.get("step") or []) else i
 
-    def _axis(self, role: str, name: str, plot_value: float, factor: float, point: int) -> Dict[str, Any]:
+    def _axis(self, role: str, name: str, plot_value: float, point: int) -> Dict[str, Any]:
         a = self.s.data._unflat.axes[name]
         return {"role": role, "name": name, "label": a.label or name, "unit": a.unit, "index": int(point),
-                "value": float(plot_value / factor), "text": None}
+                "value": float(plot_value), "text": None}
 
     def _box(self, i: int) -> Optional[List[float]]:
         """The cell of point i, on a map with rows."""
@@ -222,7 +222,7 @@ class GroupMap(Interaction):
         x, y = reading._check_point(cursor)
         free = bool(cursor.get("free")) and not any(cursor.get("step") or [])
         point = int(m.point[i])
-        items = [self._axis("x", s.spec["x"], m.x[i], m.xf, point), self._axis("y", s.spec["y"], m.y[i], m.yf, point),
+        items = [self._axis("x", s.spec["x"], m.x[i], point), self._axis("y", s.spec["y"], m.y[i], point),
                  reading._value_item(s, "z", s.spec["values"][0], m.z[i])]
         out = {"x": x if free or kind == "horizontal" else float(m.x[i]),
                "y": y if free or kind == "vertical" else float(m.y[i]), "free": free, "items": items,
@@ -231,6 +231,8 @@ class GroupMap(Interaction):
             out["curves"] = {w: self.curve_cut(w, point) for w in ("row", "column")}
         else:
             out["cuts_why"] = self.no_cuts()
+        if m.cells != "rows":
+            out["scattered"] = True                    # no rows or columns through it (Max, Min, Peak: the view)
         box = self._box(i)
         if box:
             out["cell"] = box
@@ -247,23 +249,47 @@ class GroupMap(Interaction):
         i = reading.nearest_point(m.x, m.y, xd, yd, view, size)
         if i is None:
             return None
-        value = None if not np.isfinite(m.z[i]) else float(m.z[i] / m.zf)
+        value = None if not np.isfinite(m.z[i]) else float(m.z[i])
         return {"kind": "cell", "index": {s.spec["x"]: int(m.point[i])},
                 "value": value, "value_unit": s.data.values[s.spec["values"][0]].unit,
                 "shown": {"x": float(m.x[i]), "y": float(m.y[i]), "value": None if value is None else float(m.z[i])}}
 
-    def find(self, what, xlim, ylim, trace):
+    def find(self, what, xlim, ylim, trace, at=None, cuts=None):
+        """In the rectangle; with `cuts`, only along the cuts through the point `at` (each on its own)."""
         from .. import reading
         from ..explore import ExploreError
 
         m = self.s.model
         x0, x1 = sorted(float(v) for v in xlim)
         y0, y1 = sorted(float(v) for v in ylim)
-        sel = np.flatnonzero((m.x >= x0) & (m.x <= x1) & (m.y >= y0) & (m.y <= y1) & np.isfinite(m.z))
+        inside = (m.x >= x0) & (m.x <= x1) & (m.y >= y0) & (m.y <= y1) & np.isfinite(m.z)
+        if cuts:
+            if m.cells != "rows":
+                raise ExploreError("this map has no rows and columns to search along; remove the cursors "
+                                   "to search what is in view")
+            _, own, nearest, names = self._cut_points(int(at[0]))
+            sets = {names[0]: own, names[1]: nearest}
+            parts = [(m.z[p[inside[p]]], p[inside[p]]) for p in (sets[c] for c in cuts)]
+            i = reading.best_of(what, parts)
+            if i is None:
+                raise ExploreError("no stored values in view along the cursor's cuts to search")
+            return {"x": float(m.x[i]), "y": float(m.y[i])}
+        sel = np.flatnonzero(inside)
         if not sel.size:
             raise ExploreError("no stored values in this range to search")
         i = int(sel[int(np.argmax(reading._score(m.z[sel], what)))])
         return {"x": float(m.x[i]), "y": float(m.y[i])}
+
+    def _cut_points(self, i: int):
+        """The cuts through point i: the rows in order, its row's points (along), each row's point
+        nearest it (across), and which of these is the map's row and which its column."""
+        m = self.s.model
+        rows, points = self._order()
+        where = int(np.flatnonzero(rows == m.row[i])[0])
+        pos = m.x if m.rows_on == "y" else m.y
+        nearest = np.array([p[int(np.argmin(np.abs(pos[p] - pos[i])))] for p in points])
+        names = ("row", "column") if m.rows_on == "y" else ("column", "row")
+        return (rows, where), points[where], nearest, names
 
     def cuts(self, cursor, kind, geo):
         """Rows only. Along a row: its own stored points. Across the rows: each row's point nearest
@@ -275,23 +301,18 @@ class GroupMap(Interaction):
             return None
         xlim, ylim, w, h, (xscale, yscale) = geo
         i = cursor["at"][0]
-        rows, points = self._order()
-        where = int(np.flatnonzero(rows == m.row[i])[0])
-        own = points[where]
+        (rows, where), own, nearest, names = self._cut_points(i)
         pos = m.x if m.rows_on == "y" else m.y
-        nearest = np.array([p[int(np.argmin(np.abs(pos[p] - pos[i])))] for p in points])
         fixed_row, fixed_col = s.spec["y"], s.spec["x"]
         if m.rows_on == "y":
             along = reading._cut(m.x[own], m.z[own], xlim, xscale, w, fixed_row, where)
             across = reading._cut(m.row_at[rows], m.z[nearest], ylim, yscale, h, fixed_col, int(m.point[i]))
-            names = ("row", "column")
         else:
             along = reading._cut(m.y[own], m.z[own], ylim, yscale, h, fixed_col, where)
             across = reading._cut(m.row_at[rows], m.z[nearest], xlim, xscale, w, fixed_row, int(m.point[i]))
-            names = ("column", "row")
         if len(across["pos"]) == nearest.size:
             across["at"] = [float(v) for v in pos[nearest]]
-        out: Dict[str, Any] = {"zf": m.zf}
+        out: Dict[str, Any] = {}
         cut = {names[0]: along, names[1]: across}
         if kind != "vertical":
             out["row"] = cut["row"]

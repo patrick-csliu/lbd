@@ -8,12 +8,16 @@ Styles themselves (schema, presets, resolution) live in lbd.plot.
 
 from __future__ import annotations
 
+import contextlib
 import json
+import math
 import os
+import re
 import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from lbd import LBDFileError, _durable
 from lbd.plot.presets import BUILTIN_PRESETS, PresetStore, config_dir
 from lbd.plot.style import QuantityStyle, Style, StyleError, deep_merge, from_dict, validate
 
@@ -48,17 +52,19 @@ SIDEBAR_SCOPES = ("library", "folders", "starred", "recent")
 SIDEBAR_LAYOUTS = ("one", "two", "columns")
 SIDEBAR_MAIN = ("title", "file")
 SIDEBAR_FIELDS = tuple(c for c in LIBRARY_COLUMNS if c != "name")
+# `file_beside`: the list shows a row's file name in grey after its title where the two differ
+# (and the File name column is off), plan 28 item 9.
 LIBRARY_DEFAULTS: Dict[str, Any] = {"read_headers": True, "notice_seen": False, "columns": ["name", "date", "sweep"],
-                                    "column_widths": {},
+                                    "column_widths": {}, "file_beside": True,
                                     "previews": "all", "list_view": "list", "sidebar_scopes": ["library"],
                                     "sidebar_layout": "two", "sidebar_main": "title",
                                     "sidebar_fields": ["date", "sweep", "project", "tags"],
                                     "date_zone": "local", "card_main": "title", "card_fields": ["date"],
                                     "data_file_edits": "in_place"}
 # Memory for data (plan 6d, memory.py): what to leave free for the rest of the computer (None:
-# automatic, max(2 GB, 10% of RAM)), the most LBD may use (None: no maximum), and the disk cache
-# of large maps' and curves' summaries. In GB.
-MEMORY_DEFAULTS: Dict[str, Any] = {"reserve_gb": None, "maximum_gb": None, "summary_cache_gb": 20.0}
+# none), and the most LBD may use (None: no maximum). In GB. (Summaries of large data are no
+# longer kept, 20.19: a "summary_cache_gb" from an older LBD is ignored.)
+MEMORY_DEFAULTS: Dict[str, Any] = {"reserve_gb": None, "maximum_gb": None}
 # Files being measured (plan 9, live.py): show the progress at all, and each of its parts; a
 # browser notification when a measurement finishes or stops while the page is in the background.
 MEASUREMENTS_DEFAULTS: Dict[str, Any] = {"progress": True, "time": True, "percent": True, "points": True,
@@ -76,24 +82,44 @@ KEEP_DEFAULTS: Dict[str, bool] = {"panels": True, "plot": True, "traces": True, 
 # On: on. Off: as the style says (Grid) or off (Show points). Explore only: the Figure page keeps the
 # style's look. A plot type gets a line here when it gets such an option.
 LOOKS_DEFAULTS: Dict[str, Dict[str, bool]] = {"curve": {"grid": False, "points": False}, "scatter": {"grid": False}}
+# `when_data_changes`: what a new panel's view does when its data changes (an operation, a slider,
+# other traces, a new version of the file): "follow" shows all the new data, "keep" keeps the view
+# (plan 19, 19.13). Each panel has its own switch; zooming turns it off, Reset view on.
+WHEN_DATA_CHANGES = ("follow", "keep")
+# `point_size`: the side of a Show points dot in Explore, in screen (CSS) pixels (plan 19, 3c); the
+# Figure page draws the style's markers. Where a curve is dense, dots shrink to the line either way.
+POINT_SIZES: Dict[str, int] = {"small": 3, "large": 4}
 EXPLORE_DEFAULTS: Dict[str, Any] = {"line_traces": 20, "new_panels": 1, "keep": dict(KEEP_DEFAULTS),
-                                    "looks": {k: dict(v) for k, v in LOOKS_DEFAULTS.items()}}
+                                    "looks": {k: dict(v) for k, v in LOOKS_DEFAULTS.items()},
+                                    "when_data_changes": "follow", "point_size": "small"}
 MOST_PANELS = 6                                   # (ExploreTab.tsx MAX_PANELS)
 # The check for a new version (plan 16.25, updates.py), kept by the viewer, not set by the user:
 # when it last asked GitHub (local time, ISO), the newest release then and its page, and the
 # reminder's choice: {"later": "YYYY-MM-DD"} (not again that day) or {"never": "X.Y.Z"} (not for
 # that version).
 UPDATES_DEFAULTS: Dict[str, Any] = {"last_check": None, "latest": None, "url": None, "remind": None}
+# "100% (print size)" (plan 22.11, the page's printScale.ts): each calibrated screen's PHYSICAL
+# pixels per mm, under the screen's key ("1920x1080", its size as the browser reports it). Kept
+# here, not in a browser, so every browser on this computer shares it. A screen seen without a
+# calibration gets an automatic one marked "approximate": 96 dpi at the pixel ratio of that moment
+# (28.19), so the browser's zoom and the display scaling cancel out there too.
+# `tab_names` (28.27): what the Explore and Figure pages' file tabs show, the file's title (the
+# file name when it has none, or beside it when two open files have the same title) or its file name.
+TAB_NAMES = ("title", "file_name")
+DISPLAY_DEFAULTS: Dict[str, Any] = {"screens": {}, "tab_names": "title"}
+SCREEN_KEY = re.compile(r"^\d{1,6}x\d{1,6}$")
+PHYSICAL_PX_PER_MM = (0.5, 100.0)            # from a projector to a dense phone (printScale.ts the same)
 # The sections of the Settings dialog (SettingsDialog.tsx) and the settings in each, as
 # "key" (top level) or "group.key"; "Reset this section" puts these back to their defaults.
 GENERAL_DEFAULTS: Dict[str, Any] = {"theme": "system", "open_files_in": "viewer", "open_data_in": "explore"}
 SETTINGS_SECTIONS: Dict[str, List[str]] = {
     "general": ["theme", "open_files_in", "open_data_in"],
-    "library": ["library.read_headers", "library.previews", "library.data_file_edits"],
+    "library": ["library.read_headers", "library.previews", "library.date_zone", "library.data_file_edits"],
     "sidebar": ["library.sidebar_scopes"],
     "memory": [f"memory.{k}" for k in MEMORY_DEFAULTS],
     "measurements": [f"measurements.{k}" for k in MEASUREMENTS_DEFAULTS],
     "explore": [f"explore.{k}" for k in EXPLORE_DEFAULTS],
+    "display": ["display.screens", "display.tab_names"],
 }
 
 
@@ -101,7 +127,7 @@ def setting_default(key: str) -> Any:
     """The default of a setting named as in SETTINGS_SECTIONS."""
     group, _, name = key.rpartition(".")
     table = {"": GENERAL_DEFAULTS, "library": LIBRARY_DEFAULTS, "memory": MEMORY_DEFAULTS,
-             "measurements": MEASUREMENTS_DEFAULTS, "explore": EXPLORE_DEFAULTS}[group]
+             "measurements": MEASUREMENTS_DEFAULTS, "explore": EXPLORE_DEFAULTS, "display": DISPLAY_DEFAULTS}[group]
     value = table[name]
     return list(value) if isinstance(value, list) else dict(value) if isinstance(value, dict) else value
 
@@ -153,7 +179,8 @@ class Config:
                     "theme": "system", "library": dict(LIBRARY_DEFAULTS), "memory": dict(MEMORY_DEFAULTS),
                     "measurements": dict(MEASUREMENTS_DEFAULTS), "explore": dict(EXPLORE_DEFAULTS),
                     "last_version": None, "updates": dict(UPDATES_DEFAULTS),
-                    "first_start_done": False, "check_updates": None}
+                    "first_start_done": False, "check_updates": None,
+                    "display": {"screens": {}, "tab_names": DISPLAY_DEFAULTS["tab_names"]}}
         if not isinstance(data, dict):
             raise ConfigError(f"{self.settings_path} must contain a JSON object; fix or delete the file")
         roots = data.get("roots", [])
@@ -174,25 +201,40 @@ class Config:
         if theme not in THEMES:
             raise ConfigError(f"{self.settings_path}: 'theme' must be one of {', '.join(THEMES)}, "
                               f"not {theme!r}; fix or delete the file")
-        library = {**LIBRARY_DEFAULTS, **(data.get("library") or {})}
+        def section(name: str) -> Dict[str, Any]:
+            """A section of settings: an object, or absent (F-403: a list or text there is said)."""
+            value = data.get(name)
+            if value is None:
+                return {}
+            if not isinstance(value, dict):
+                raise ConfigError(f"{self.settings_path}: '{name}' must be an object ({{...}}), not "
+                                  f"{type(value).__name__ if not isinstance(value, str) else 'text'}; "
+                                  "fix or delete the file")
+            return value
+
+        library = {**LIBRARY_DEFAULTS, **section("library")}
         try:
             library = _check_library(library)
         except ConfigError as e:
             raise ConfigError(f"{self.settings_path}: {e}; fix or delete the file") from None
         try:
-            memory = _check_memory({**MEMORY_DEFAULTS, **(data.get("memory") or {})})
+            memory = _check_memory({**MEMORY_DEFAULTS, **section("memory")})
         except ConfigError as e:
             raise ConfigError(f"{self.settings_path}: {e}; fix or delete the file") from None
         try:
-            measurements = _check_measurements({**MEASUREMENTS_DEFAULTS, **(data.get("measurements") or {})})
+            measurements = _check_measurements({**MEASUREMENTS_DEFAULTS, **section("measurements")})
         except ConfigError as e:
             raise ConfigError(f"{self.settings_path}: {e}; fix or delete the file") from None
         try:
-            explore = _check_explore({**EXPLORE_DEFAULTS, **(data.get("explore") or {})})
+            explore = _check_explore({**EXPLORE_DEFAULTS, **section("explore")})
         except ConfigError as e:
             raise ConfigError(f"{self.settings_path}: {e}; fix or delete the file") from None
         try:
-            updates = _check_updates({**UPDATES_DEFAULTS, **(data.get("updates") or {})})
+            updates = _check_updates({**UPDATES_DEFAULTS, **section("updates")})
+        except ConfigError as e:
+            raise ConfigError(f"{self.settings_path}: {e}; fix or delete the file") from None
+        try:
+            display = _check_display({"screens": {}, "tab_names": DISPLAY_DEFAULTS["tab_names"], **section("display")})
         except ConfigError as e:
             raise ConfigError(f"{self.settings_path}: {e}; fix or delete the file") from None
         # The first start's questions (18.8): asked until answered. Settings from before them with
@@ -209,7 +251,8 @@ class Config:
         return {"roots": list(roots), "default_style": default or None, "open_files_in": open_in,
                 "open_data_in": open_data, "theme": theme, "library": library, "memory": memory,
                 "measurements": measurements, "explore": explore, "last_version": last_version,
-                "updates": updates, "first_start_done": done, "check_updates": check_updates}
+                "updates": updates, "first_start_done": done, "check_updates": check_updates,
+                "display": display}
 
     def settings(self) -> Dict[str, Any]:
         """{"roots": [...], "default_style": name, "open_files_in": ..., "open_data_in": ...,
@@ -222,7 +265,8 @@ class Config:
                 "open_data_in": stored["open_data_in"], "theme": stored["theme"], "library": stored["library"],
                 "memory": stored["memory"], "measurements": stored["measurements"], "explore": stored["explore"],
                 "last_version": stored["last_version"], "updates": stored["updates"],
-                "first_start_done": stored["first_start_done"], "check_updates": stored["check_updates"]}
+                "first_start_done": stored["first_start_done"], "check_updates": stored["check_updates"],
+                "display": stored["display"]}
 
     def problems(self) -> List[str]:
         """Things the user should know about the settings (shown as warnings in the viewer)."""
@@ -329,8 +373,7 @@ class Config:
             return s["library"]
 
     def set_memory(self, changes: Dict[str, Any]) -> Dict[str, Any]:
-        """Change the memory settings (reserve_gb, maximum_gb: a number or None; summary_cache_gb);
-        returns them all."""
+        """Change the memory settings (reserve_gb, maximum_gb: a number or None); returns them all."""
         unknown = sorted(set(changes) - set(MEMORY_DEFAULTS))
         if unknown:
             raise ConfigError(f"unknown memory setting(s) {unknown}; known: {sorted(MEMORY_DEFAULTS)}")
@@ -363,6 +406,28 @@ class Config:
             self._save_settings(s)
             return s["measurements"]
 
+    def set_display(self, changes: Dict[str, Any]) -> Dict[str, Any]:
+        """Change the screens' calibrations for "100% (print size)": `{"screens": {key: physical px
+        per mm, or None to forget that screen}}`, merged into those kept (other screens stay);
+        and/or `{"tab_names": one of TAB_NAMES}`; returns the display settings."""
+        unknown = sorted(set(changes) - set(DISPLAY_DEFAULTS))
+        if unknown:
+            raise ConfigError(f"unknown display setting(s) {unknown}; known: {sorted(DISPLAY_DEFAULTS)}")
+        screens_changed = changes.get("screens", {})
+        if not isinstance(screens_changed, dict):
+            raise ConfigError(f"display setting 'screens' must be {{screen: pixels per mm}}, not {screens_changed!r}")
+        with self._lock:
+            s = self.settings()
+            screens = dict(s["display"]["screens"])
+            for key, value in screens_changed.items():
+                if value is None:
+                    screens.pop(key, None)
+                else:
+                    screens[key] = value
+            s["display"] = _check_display({**s["display"], **changes, "screens": screens})
+            self._save_settings(s)
+            return s["display"]
+
     def set_updates(self, changes: Dict[str, Any]) -> Dict[str, Any]:
         """Change what the check for a new version keeps (UPDATES_DEFAULTS); returns it all."""
         unknown = sorted(set(changes) - set(UPDATES_DEFAULTS))
@@ -392,6 +457,11 @@ class Config:
             self.set_measurements(groups["measurements"])
         if "explore" in groups:
             self.set_explore(groups["explore"])
+        if "display" in groups:                       # every screen's calibration is forgotten
+            with self._lock:
+                s = self.settings()
+                s["display"] = _check_display(groups["display"])
+                self._save_settings(s)
 
     def set_first_start_done(self, done: bool) -> None:
         """The first start's questions were answered (18.8): they aren't asked again."""
@@ -479,14 +549,18 @@ class Config:
         if file_style_name:
             if file_style_name in names:
                 return file_style_name
-            if warnings is not None:
+            if warnings is not None and file_style_name in self.store.older_names():
+                warnings.append(f"This file asks for the style {file_style_name!r}, which here was made by an older "
+                                f"LBD and is not read (older styles are not converted); {default!r} is used. Make "
+                                "it again on the Styles page.")
+            elif warnings is not None:
                 warnings.append(f"This file asks for the style {file_style_name!r}, which doesn't exist here; "
                                 f"{default!r} is used.")
         return default
 
 
 def _check_library(library: Dict[str, Any]) -> Dict[str, Any]:
-    for key in ("read_headers", "notice_seen"):
+    for key in ("read_headers", "notice_seen", "file_beside"):
         if not isinstance(library.get(key), bool):
             raise ConfigError(f"Library setting '{key}' must be true or false, not {library.get(key)!r}")
     cols = library.get("columns")
@@ -495,8 +569,8 @@ def _check_library(library: Dict[str, Any]) -> Dict[str, Any]:
     library = {**library, "columns": list(dict.fromkeys(cols))}                    # once each, in the order chosen
     widths = library.get("column_widths")
     if (not isinstance(widths, dict) or any(k not in LIBRARY_COLUMNS for k in widths)
-            or any(isinstance(w, bool) or not isinstance(w, int) or not 24 <= w <= 2000 for w in widths.values())):
-        raise ConfigError(f"Library 'column_widths' must map columns to widths of 24 to 2000 pixels, not {widths!r}")
+            or any(isinstance(w, bool) or not isinstance(w, int) or not 1 <= w <= 10000 for w in widths.values())):
+        raise ConfigError(f"Library 'column_widths' must map columns to widths of 1 to 10000 pixels, not {widths!r}")
     scopes = library.get("sidebar_scopes")
     if not isinstance(scopes, list) or "library" not in scopes or any(x not in SIDEBAR_SCOPES for x in scopes):
         raise ConfigError(f"Library 'sidebar_scopes' must be a list of {', '.join(SIDEBAR_SCOPES)} with library in it, "
@@ -526,9 +600,6 @@ def _check_memory(memory: Dict[str, Any]) -> Dict[str, Any]:
         x = memory.get(key)
         if x is not None and (isinstance(x, bool) or not isinstance(x, (int, float)) or x < 0):
             raise ConfigError(f"memory setting '{key}' must be a number of GB (≥ 0) or empty (automatic), not {x!r}")
-    x = memory.get("summary_cache_gb")
-    if isinstance(x, bool) or not isinstance(x, (int, float)) or x < 0:
-        raise ConfigError(f"memory setting 'summary_cache_gb' must be a number of GB (≥ 0), not {x!r}")
     return {k: (None if memory[k] is None else float(memory[k])) for k in MEMORY_DEFAULTS}
 
 
@@ -551,6 +622,11 @@ def _check_explore(e: Dict[str, Any]) -> Dict[str, Any]:
         raise ConfigError(f"Explore setting 'looks' must say true or false for these options: {LOOKS_DEFAULTS}, "
                           f"not {looks!r}")
     looks = {kind: {**opts, **looks.get(kind, {})} for kind, opts in LOOKS_DEFAULTS.items()}
+    w = e.get("when_data_changes")
+    if w not in WHEN_DATA_CHANGES:
+        raise ConfigError(f"Explore setting 'when_data_changes' must be one of {', '.join(WHEN_DATA_CHANGES)}, not {w!r}")
+    if e.get("point_size") not in POINT_SIZES:
+        raise ConfigError(f"Explore setting 'point_size' must be one of {', '.join(POINT_SIZES)}, not {e.get('point_size')!r}")
     return {**{k: e[k] for k in EXPLORE_DEFAULTS if k not in ("keep", "looks")}, "keep": {**KEEP_DEFAULTS, **keep},
             "looks": looks}
 
@@ -568,6 +644,47 @@ def _check_updates(u: Dict[str, Any]) -> Dict[str, Any]:
     return {k: u[k] for k in UPDATES_DEFAULTS}
 
 
+def _check_display(d: Dict[str, Any]) -> Dict[str, Any]:
+    screens = d.get("screens")
+    if not isinstance(screens, dict):
+        raise ConfigError(f"display setting 'screens' must be {{screen: pixels per mm}}, not {screens!r}")
+    low, high = PHYSICAL_PX_PER_MM
+    out: Dict[str, Any] = {}
+    for key, value in screens.items():
+        if not (isinstance(key, str) and SCREEN_KEY.match(key)):
+            raise ConfigError(f"display setting 'screens': {key!r} is no screen size (width x height, e.g. 1920x1080)")
+        # since plan 23 (F-705): {"px_per_mm", "physical": the screen's size in physical pixels when
+        # it was calibrated}, found again after a display-scaling change; a plain number (before) still works
+        # since plan 28 (28.19) also "approximate": true, the automatic 96 dpi kept when the page first
+        # saw the screen without a calibration (printScale.ts); a calibration replaces it
+        physical = None
+        approximate = False
+        if isinstance(value, dict):
+            if set(value) not in ({"px_per_mm", "physical"}, {"px_per_mm", "physical", "approximate"}):
+                raise ConfigError(f"display setting 'screens': the screen {key} must be {{px_per_mm, physical}} "
+                                  f"(and approximate: true) or a number, not {value!r}; calibrate it again")
+            approximate = value.get("approximate", False)
+            if not isinstance(approximate, bool):
+                raise ConfigError(f"display setting 'screens': the screen {key}'s 'approximate' must be true or "
+                                  f"false, not {approximate!r}; reset it in Settings → Display")
+            physical, value = value["physical"], value["px_per_mm"]
+            if not (isinstance(physical, str) and SCREEN_KEY.match(physical)):
+                raise ConfigError(f"display setting 'screens': the screen {key}'s physical size {physical!r} is no "
+                                  "screen size (width x height); calibrate it again")
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) \
+                or not low <= value <= high:
+            raise ConfigError(f"display setting 'screens': the screen {key} must have {low:g} to {high:g} "
+                              f"pixels per mm, not {value!r}; calibrate it again")
+        if physical is None:
+            out[key] = float(value)
+        else:
+            out[key] = {"px_per_mm": float(value), "physical": physical, **({"approximate": True} if approximate else {})}
+    tab_names = d.get("tab_names", DISPLAY_DEFAULTS["tab_names"])
+    if tab_names not in TAB_NAMES:
+        raise ConfigError(f"display setting 'tab_names' must be one of {', '.join(TAB_NAMES)}, not {tab_names!r}")
+    return {"screens": out, "tab_names": tab_names}
+
+
 def _check_measurements(m: Dict[str, Any]) -> Dict[str, Any]:
     for k in MEASUREMENTS_DEFAULTS:
         if not isinstance(m.get(k), bool):
@@ -581,7 +698,7 @@ def _same_path(a: str, b: str) -> bool:
 
 def _read_json(path: Path) -> Any:
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(path.read_text(encoding="utf-8-sig"))     # a BOM, as some editors write, is fine
     except FileNotFoundError:
         return None
     except (json.JSONDecodeError, UnicodeDecodeError) as e:
@@ -590,6 +707,18 @@ def _read_json(path: Path) -> Any:
 
 def _write_json(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}")
-    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, path)
+    tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}-{threading.get_ident()}")
+    try:
+        tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+        _durable.replace(tmp, path)          # forced to the disk, renamed, the folder forced (plan 24)
+    except LBDFileError as e:                # read-only, or held by another program: lbd's words
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        raise ConfigError(f"{e} The settings weren't saved; make {path} writable (or close the other program) "
+                          "and try again.") from None
+    except OSError as e:
+        # F-404: a read-only or locked file: said as a save, and the temporary copy removed
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        raise ConfigError(f"couldn't save {path.name} ({e.strerror or e}): it may be read-only or open in "
+                          f"another program. Nothing was changed; make {path} writable and try again.") from None

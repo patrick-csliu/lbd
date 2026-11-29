@@ -49,11 +49,17 @@ def test_nearest_point_skips_nan():
     assert reading.nearest_point([np.nan], [np.nan], 0.0, 0.0, VIEW, (500, 500)) is None
 
 
-def test_operations_refused_where_not_available(tmp_path, monkeypatch):
+def test_operations_where_not_available_are_marked_not_an_error(tmp_path, monkeypatch):
+    """Plan 20.15: a plot type without operations draws the stored data; each operation that is on
+    is marked with why, and the page is told the type takes none."""
     s = session(tmp_path, {"kind": "heatmap", "x": "a", "y": "b"})
     monkeypatch.setattr(type(s.view), "operations", False)
-    with pytest.raises(ExploreError, match="Operations aren't available"):
-        s.apply({"ops": [{"op": "normalize", "on": True}]})
+    monkeypatch.setitem(__import__("lbd_viewer.operations", fromlist=["OFFERED"]).OFFERED, s.view.name, [])
+    s.apply({"ops": [{"op": "normalize", "on": True}]})
+    info = s.ops_info()
+    assert info["notes"][0] not in (None, "off") and info["applied"] == 0      # marked with why
+    assert "doesn't take operations" in info["none_here"]
+    s.render(None, None)                              # drawn
 
 
 def test_the_view_adds_notes_and_meta(tmp_path, monkeypatch):

@@ -174,9 +174,12 @@ def test_file_summary_details(client, data_dir):
     d.save(data_dir / "curve.lbd")
     body = client.get("/api/file", params={"path": str(data_dir / "curve.lbd")}).json()
     assert body["meta"]["c"] == "1+2j" and body["meta"]["nan"] is None and body["meta"]["n"]["x"] == 3
-    assert body["meta"]["big"]["array"] is True and body["meta"]["big"]["shape"] == [100]
+    assert body["meta"]["big"]["\x00array"] is True and body["meta"]["big"]["shape"] == [100]   # F-1302
     t = next(a for a in body["axes"] if a["name"] == "t")
     assert t["min"] == 0.0 and t["max"] == pytest.approx(1e-6)
+    # F-1224: File contents' Format line names the file's format, this viewer and the newest format
+    assert body["lbd_version"] == "1.2"
+    assert body["read_by"] == {"version": server.VERSION_SHOWN, "format": lbd.FORMAT_VERSION}
 
 
 def test_file_summary_shows_single_numbers_with_a_prefix(client, data_dir):
@@ -209,6 +212,35 @@ def test_put_file_plot_checks(client, data_dir):
     assert r.status_code == 200 and r.json()["style_name"] == "thesis"
 
 
+
+def test_save_view_keeps_settings_this_lbd_does_not_know(client, data_dir):
+    """A view saved by a newer LBD keeps its settings when this viewer saves the view (plan 20.17)."""
+    p = data_dir / "curve.lbd"
+    with h5py.File(p, "r+") as f:
+        f.require_group("plot").attrs["spec"] = json.dumps({"lbd_view": 2, "kind": "curve", "later_setting": {"x": [0, 1]}})
+    client.put("/api/file/plot", json={"path": str(p), "spec": {"kind": "curve", "axes": {"title": "T"}}}).raise_for_status()
+    with h5py.File(p, "r") as f:
+        assert json.loads(f["plot"].attrs["spec"]) == {"lbd_view": 2, "kind": "curve", "axes": {"title": "T"},
+                                                       "later_setting": {"x": [0, 1]}}
+
+
+def test_save_view_replaces_an_older_view_whole(client, data_dir):
+    """An older LBD's view (no lbd_view 2) isn't read: File contents says so in words, the figure
+    draws as for a file without a saved view and says so too, and Save view replaces it whole
+    (plan 28a, D3)."""
+    p = data_dir / "curve.lbd"
+    with h5py.File(p, "r+") as f:
+        f.require_group("plot").attrs["spec"] = json.dumps({"kind": "curve", "title": "old", "x_scale": "log"})
+    info = client.get("/api/file", params={"path": str(p)}).json()
+    assert info["plot"] is None and "made by an older LBD" in info["plot_older"]
+    body = client.post("/api/render", json={"path": str(p)}).json()
+    assert any("made by an older LBD" in w for w in body["warnings"])
+    client.put("/api/file/plot", json={"path": str(p), "spec": {"kind": "curve", "axes": {"title": "T"}}}).raise_for_status()
+    with h5py.File(p, "r") as f:
+        assert json.loads(f["plot"].attrs["spec"]) == {"lbd_view": 2, "kind": "curve", "axes": {"title": "T"}}
+    assert client.get("/api/file", params={"path": str(p)}).json()["plot_older"] is None
+
+
 # ---- render / export --------------------------------------------------------------------------
 
 
@@ -233,34 +265,38 @@ def test_render_errors_are_400(client, data_dir):
         assert r.status_code == 400, spec
     r = client.post("/api/render", json={"path": p, "preset": "no-such-style"})
     assert r.status_code == 400 and "no style named" in r.json()["detail"]
-    r = client.post("/api/render", json={"path": p, "style": {"figure": {"widht_mm": 5}}})
+    r = client.post("/api/render", json={"path": p, "style": {"rcparams": {"font.sise": 5}}})
     assert r.status_code == 400 and "did you mean" in r.json()["detail"]
+    r = client.post("/api/render", json={"path": p, "spec": {"title": "old key"}})
+    assert r.status_code == 400 and "unknown plot setting" in r.json()["detail"]
     r = client.post("/api/render", json={"path": p, "format": "png"})
     assert r.status_code == 400 and "/api/export" in r.json()["detail"]
-    r = client.post("/api/render", json={"path": p, "style": {"figure": {"font": {"family": "NoSuchFont123"}}}})
+    r = client.post("/api/render", json={"path": p, "style": {"rcparams": {"font.family": ["NoSuchFont123"]}}})
     assert r.status_code == 400 and "not installed" in r.json()["detail"] and "DejaVu Sans" in r.json()["detail"]
 
 
-def test_render_and_save_annotations(client, data_dir):
+def test_render_and_save_calls(client, data_dir):
     p = str(data_dir / "sub" / "sweep.lbd")
-    ann = [{"method": "axhline", "args": [-10], "kwargs": {"ls": ":"}},
-           {"patch": "Rectangle", "args": [[0, -20], 1, 5], "kwargs": {"fill": False}}]
-    body = client.post("/api/render", json={"path": p, "spec": {"kind": "curve", "annotations": ann}}).json()
-    assert body["spec"]["annotations"] == ann and body["svg"].startswith("<?xml")
-    r = client.post("/api/render", json={"path": p, "spec": {"annotations": [{"method": "axvlin"}]}})
-    assert r.status_code == 400 and "annotations[0]" in r.json()["detail"] and "axvline" in r.json()["detail"]
-    r = client.post("/api/render", json={"path": p, "spec": {"annotations": [{"method": "axhline",
-                                                                               "kwargs": {"nope": 1}}]}})
-    assert r.status_code == 400 and "annotations[0] (axhline)" in r.json()["detail"]
-    client.put("/api/file/plot", json={"path": p, "spec": {"kind": "curve", "annotations": ann}}).raise_for_status()
+    calls = [{"method": "axhline", "args": [-10], "kwargs": {"ls": ":"}},
+             {"patch": "Rectangle", "args": [[7e9, -20], 1e6, 5], "kwargs": {"fill": False}}]
+    body = client.post("/api/render", json={"path": p, "spec": {"kind": "curve", "calls": calls}}).json()
+    assert body["spec"]["calls"] == calls and body["svg"].startswith("<?xml")
+    r = client.post("/api/render", json={"path": p, "spec": {"calls": [{"method": "axvlin"}]}})
+    assert r.status_code == 400 and "calls[0]" in r.json()["detail"] and "axvline" in r.json()["detail"]
+    r = client.post("/api/render", json={"path": p, "spec": {"calls": [{"method": "axhline", "kwargs": {"nope": 1}}]}})
+    assert r.status_code == 400 and "calls[0]" in r.json()["detail"] and "nope" in r.json()["detail"]
+    client.put("/api/file/plot", json={"path": p, "spec": {"kind": "curve", "calls": calls}}).raise_for_status()
     d = lbd.load(p)
-    assert d.plot["annotations"] == ann and d.matplotlib
+    assert d.plot["calls"] == calls and d.plot["lbd_view"] == 2 and d.matplotlib
 
 
 def test_render_with_preset_and_ui_style(client, data_dir):
-    client.put("/api/styles/talk", json={"preset": {"figure": {"width_mm": 160}}}).raise_for_status()
+    client.put("/api/styles/talk", json={"preset": {"rcparams": {"figure.figsize": [160 / 25.4, 64 / 25.4]}}}
+               ).raise_for_status()
+    body = client.post("/api/render", json={"path": str(data_dir / "curve.lbd"), "preset": "talk"}).json()
+    assert body["preset"] == "talk" and body["size_mm"] == [160, 64]
     body = client.post("/api/render", json={"path": str(data_dir / "curve.lbd"), "preset": "talk",
-                                            "style": {"figure": {"height_mm": 70}}}).json()
+                                            "style": {"rcparams": {"figure.figsize": [160 / 25.4, 70 / 25.4]}}}).json()
     assert body["preset"] == "talk" and body["size_mm"] == [160, 70]
 
 
@@ -269,7 +305,7 @@ def test_png_export_uses_the_dpi_set_next_to_width_and_height(client, data_dir):
 
     from PIL import Image
 
-    style = {"figure": {"width_mm": 50.8, "height_mm": 25.4, "dpi": 150}}     # 2 × 1 inch
+    style = {"rcparams": {"figure.figsize": [2, 1], "savefig.dpi": 150}}     # 2 × 1 inch
     r = client.post("/api/export", json={"path": str(data_dir / "curve.lbd"), "format": "png", "style": style})
     img = Image.open(io.BytesIO(r.content))
     assert img.size == (300, 150) and round(img.info["dpi"][0]) == 150
@@ -292,41 +328,157 @@ def test_style_endpoints_statuses(client):
     assert client.get("/api/styles/nope/export").status_code == 404
     assert client.get("/api/styles/default/export", params={"format": "pdf"}).status_code == 400
     assert client.delete("/api/styles/nope").status_code == 404
-    r = client.put("/api/styles/paper", json={"preset": {"figure": {"widht_mm": 9}}})
-    assert r.status_code == 400 and "widht_mm" in r.json()["detail"]
-    r = client.put("/api/styles/paper", json={"preset": {"figure": {"width_mm": 90}}})
+    r = client.put("/api/styles/paper", json={"preset": {"rcparams": {"font.sise": 9}}})
+    assert r.status_code == 400 and "font.sise" in r.json()["detail"]
+    r = client.put("/api/styles/paper", json={"preset": {"rcparams": {"font.size": 9}}})
     assert r.status_code == 200 and r.json()["warnings"] == []
     assert client.put("/api/settings", json={"default_style": "nope"}).status_code == 400
 
 
+
+def test_a_save_from_an_outdated_copy_is_refused(client):
+    """The Styles page sends the version it loaded; a save after another tab saved is a 409
+    (plan 20.21, bug 3). Without a version (a new preset, Overwrite) there is no check."""
+    client.put("/api/styles/paper", json={"preset": {"rcparams": {"font.size": 9}}}).raise_for_status()
+    loaded = client.get("/api/styles/paper").json()["version"]
+    assert loaded
+    client.put("/api/styles/paper", json={"preset": {"rcparams": {"font.size": 10}},
+                                          "if_version": loaded}).raise_for_status()
+    r = client.put("/api/styles/paper", json={"preset": {"rcparams": {"font.size": 11}}, "if_version": loaded})
+    assert r.status_code == 409 and "changed since this page loaded it" in r.json()["detail"]
+    r = client.put("/api/styles/paper", json={"preset": {"rcparams": {"font.size": 11}}})
+    assert r.status_code == 200 and r.json()["resolved"]["rcparams"]["font.size"] == 11
+
 def test_style_defaults_endpoint(client):
     body = client.get("/api/style-defaults").json()
-    assert body["defaults"]["figure"]["width_mm"] == 85
+    assert body["defaults"]["lbd_style"] == 4
+    assert [round(x * 25.4, 6) for x in body["defaults"]["rcparams"]["figure.figsize"]] == [85, 64]
     q = body["schema"]["$defs"]["QuantityStyle"]["properties"]
     assert "prefix" in q
-    label = body["schema"]["$defs"]["LabelStyle"]["properties"]
-    assert "auto_prefix" in label and "si_prefix" not in label
+    label = body["schema"]["$defs"]["LabelChoices"]["properties"]
+    assert "auto_prefix" in label and "unit_format" in label
+
+
+def test_the_style_catalogue_for_the_forms(client):
+    """Plan 28a §6: every rcParam with its kind, matplotlib's default, its class and help; the
+    calls' arguments; LBD's own parts' schema."""
+    import matplotlib
+
+    body = client.get("/api/style-catalogue").json()
+    rc = {e["key"]: e for e in body["rcparams"]}
+    assert set(rc) == set(matplotlib.rcParams) and body["version"] == 4
+    assert rc["font.size"]["common"] == "Font size" and rc["font.size"]["kind"] == "number"
+    assert rc["font.size"]["bounds"] == [3.0, 60.0] and rc["font.size"]["builtin"] == 10
+    assert rc["figure.hooks"]["class"] == "refused" and rc["figure.hooks"]["why"]
+    assert rc["svg.fonttype"]["class"] == "set_by_lbd"
+    assert rc["lines.linewidth"]["default"] == matplotlib.rcParamsDefault["lines.linewidth"]
+    calls = {c["call"]: c for c in body["kwargs"]}
+    assert "s" in calls["scatter"]["arguments"] and "fontsize" not in calls["legend"]["arguments"]
+    assert calls["legend"]["rc_groups"] == ["legend"]
+    assert "LegendChoices" in body["lbd_schema"]["$defs"] and body["builtin"]["lbd_style"] == 4
+
+
+def test_the_style_catalogue_says_what_each_plot_type_sets_itself(client):
+    """Plan 28a fix X1: every plot type with Kind.set_by_lbd (view paths) and style_set_by_lbd
+    (style paths), each with why, so the forms mark such a field "set by LBD for <type>"."""
+    from lbd.plot import kinds
+
+    body = client.get("/api/style-catalogue").json()
+    by_name = {k["name"]: k for k in body["kinds"]}
+    assert set(by_name) == set(kinds.KINDS)
+    matrix = by_name["matrix"]
+    assert matrix["title"] == "Matrix"
+    assert matrix["set_by_lbd"] == dict(kinds.KINDS["matrix"].set_by_lbd) and matrix["set_by_lbd"]["axes.xlim"]
+    assert matrix["style_set_by_lbd"]["rcparams.axes.grid"]
+    assert by_name["bars"]["style_set_by_lbd"]["kwargs.legend.loc"]
+    assert by_name["curve"]["set_by_lbd"] == {} and by_name["curve"]["style_set_by_lbd"] == {}
+
+
+def test_older_presets_are_listed_not_used(client, cfg):
+    """A version-3 preset file isn't read: not among the styles, listed with what to do, and it can
+    be deleted (plan 28a, D3)."""
+    (cfg.dir / "styles").mkdir(parents=True, exist_ok=True)
+    (cfg.dir / "styles" / "old.lbd.json").write_text(json.dumps({"lbd_style": 3, "figure": {"width_mm": 90}}))
+    assert "old" not in [s["name"] for s in client.get("/api/styles").json()]
+    older = client.get("/api/older-styles").json()["older"]
+    assert [o["name"] for o in older] == ["old"] and "older LBD" in older[0]["text"]
+    r = client.get("/api/styles/old")
+    assert r.status_code == 400 and "older LBD" in r.json()["detail"]
+    client.delete("/api/styles/old").raise_for_status()
+    assert client.get("/api/older-styles").json()["older"] == []
 
 
 def test_import_variants(client):
     r = client.post("/api/styles/import", json={"name": "a", "content": "[1, 2]"})
     assert r.status_code == 400 and "JSON object" in r.json()["detail"]
-    r = client.post("/api/styles/import", json={"name": "a", "content": '{"figure": {"width_mm": 70}}'})
+    r = client.post("/api/styles/import", json={"name": "a", "content": '{"lbd_style": 4, "rcparams": {"font.size": 7}}'})
     assert r.status_code == 200
-    r = client.post("/api/styles/import", json={"name": "A", "content": {}})
+    r = client.post("/api/styles/import", json={"name": "A", "content": {"lbd_style": 4}})
     assert r.status_code == 400                                   # names ignore case
-    r = client.post("/api/styles/import", json={"name": "a", "content": {"figure": {"width_mm": 71}},
+    r = client.post("/api/styles/import", json={"name": "a", "content": {"lbd_style": 4, "rcparams": {"font.size": 8}},
                                                 "overwrite": True})
-    assert r.status_code == 200 and r.json()["resolved"]["figure"]["width_mm"] == 71
-    r = client.post("/api/styles/import", json={"name": "../evil", "content": {}})
+    assert r.status_code == 200 and r.json()["resolved"]["rcparams"]["font.size"] == 8
+    r = client.post("/api/styles/import", json={"name": "../evil", "content": {"lbd_style": 4}})
     assert r.status_code == 400
+    # a style file of an older LBD (no lbd_style 4) isn't read: refused, in words (plan 28a, D3)
+    r = client.post("/api/styles/import", json={"name": "b", "content": {"figure": {"width_mm": 70}}})
+    assert r.status_code == 400 and "older LBD" in r.json()["detail"]
+
+
+HAND_WRITTEN = 'If it was written by hand for this LBD, add "lbd_style": 4 to it'
+
+
+def test_a_style_file_without_its_version_says_what_to_do_when_imported(client):
+    """A style file without lbd_style is taken as an older LBD's (not read); the refusal also says
+    to add "lbd_style": 4 if it was written by hand for this LBD (plan 28a)."""
+    r = client.post("/api/styles/import", json={"name": "hand", "content": {"rcparams": {"font.size": 9}}})
+    assert r.status_code == 400 and "older LBD" in r.json()["detail"] and HAND_WRITTEN in r.json()["detail"]
+    r = client.post("/api/styles/import", json={"name": "old", "content": {"lbd_style": 3, "figure": {}}})
+    assert r.status_code == 400 and "style version 3" in r.json()["detail"] and HAND_WRITTEN not in r.json()["detail"]
+
+
+def test_a_style_file_without_its_version_says_what_to_do_when_previewed(client, data_dir):
+    p = data_dir / "hand.lbd.json"
+    p.write_text(json.dumps({"rcparams": {"font.size": 9}}))
+    r = client.get("/api/stylefile", params={"path": str(p)})
+    assert r.status_code == 400 and "older LBD" in r.json()["detail"] and HAND_WRITTEN in r.json()["detail"]
+
+
+def test_a_style_file_without_its_version_says_what_to_do_when_drawn_with(client, data_dir):
+    p = data_dir / "hand.lbd.json"
+    p.write_text(json.dumps({"rcparams": {"font.size": 9}}))
+    r = client.post("/api/render", json={"path": str(data_dir / "curve.lbd"), "style_file": str(p)})
+    assert r.status_code == 400 and "older LBD" in r.json()["detail"] and HAND_WRITTEN in r.json()["detail"]
+    p.write_text(json.dumps({"lbd_style": 4, "rcparams": {"font.size": 9}}))       # as the hint says: drawn
+    assert client.post("/api/render", json={"path": str(data_dir / "curve.lbd"), "style_file": str(p)}).status_code == 200
+
+
+def test_mplstyle_import_and_export(client):
+    """An .mplstyle file imports as a preset's rcParams, the lines that can't be used said by name;
+    a preset exports as .mplstyle (plan 28a §3)."""
+    text = "font.size: 9\nlines.linewidth : 1.5  # thicker\naxes.grid: True\nbackend: TkAgg\nfont.sise: 3\n"
+    r = client.post("/api/styles/import", json={"name": "mpl", "content": text, "format": "mpl"})
+    assert r.status_code == 200, r.text
+    rc = r.json()["resolved"]["rcparams"]
+    assert rc["font.size"] == 9 and rc["lines.linewidth"] == 1.5 and rc["axes.grid"] is True
+    said = " ".join(r.json()["warnings"])
+    assert "backend" in said and "font.sise" in said
+    out = client.get("/api/styles/mpl/export", params={"format": "mpl"})
+    assert out.status_code == 200 and "font.size" in out.text and "lines.linewidth" in out.text
+    assert client.post("/api/styles/import", json={"name": "x", "content": {"a": 1}, "format": "mpl"}).status_code == 400
 
 
 def test_style_file_preview_warns_about_unknown_keys(client, data_dir):
     p = data_dir / "future.lbd.json"
-    p.write_text(json.dumps({"figure": {"width_mm": 99, "hologram": True}}))
+    p.write_text(json.dumps({"lbd_style": 4, "rcparams": {"font.size": 9}, "lbd": {"hologram": True}}))
     body = client.get("/api/stylefile", params={"path": str(p)}).json()
-    assert body["resolved"]["figure"]["width_mm"] == 99 and any("hologram" in w for w in body["warnings"])
+    assert body["resolved"]["rcparams"]["font.size"] == 9 and any("hologram" in w for w in body["warnings"])
+    # Import as preset sends the file as written, so a newer LBD's setting is kept (rule 4)
+    assert body["content"]["lbd"]["hologram"] is True
+    # a style file of an older LBD isn't read: said in words (plan 28a, D3)
+    (data_dir / "old.lbd.json").write_text(json.dumps({"figure": {"width_mm": 99}}))
+    r = client.get("/api/stylefile", params={"path": str(data_dir / "old.lbd.json")})
+    assert r.status_code == 400 and "older LBD" in r.json()["detail"]
     (data_dir / "bad.lbd.json").write_text("{nope")
     assert client.get("/api/stylefile", params={"path": str(data_dir / "bad.lbd.json")}).status_code == 400
 
@@ -417,7 +569,7 @@ def test_trash_failure_keeps_the_file(client, data_dir, monkeypatch):
         raise OSError("no recycle bin on this drive")
     monkeypatch.setattr(server.files.send2trash, "send2trash", no_trash)
     r = client.post("/api/file/trash", json={"path": str(data_dir / "curve.lbd")})
-    assert r.status_code == 500 and "not deleted" in r.json()["detail"]
+    assert r.status_code == 409 and "not deleted" in r.json()["detail"]      # said, not "a bug" (F-401)
     assert (data_dir / "curve.lbd").is_file()
 
 
@@ -436,8 +588,8 @@ def test_collect_warnings_only_lbd_warnings():
     import warnings
 
     with collect_warnings() as found:
-        warnings.warn("a", lbd.LBDWarning)
-        warnings.warn("a", lbd.LBDWarning)         # duplicates are shown once
+        lbd.io._warn("a", lbd.LBDWarning)
+        lbd.io._warn("a")                           # duplicates are shown once
         warnings.warn("other", DeprecationWarning)
     assert found == ["a"]
 
@@ -588,14 +740,28 @@ def test_a_settings_section_is_reset(client):
     assert client.post("/api/settings/reset", json={"section": "nope"}).status_code == 400
 
 
-def test_figure_draws_a_histogram(client, data_dir):
+def test_figure_refuses_a_histogram_and_a_saved_one_says_so(client, data_dir):
+    """Plan 20.18: histograms are Explore only. Asked for on the Figure page: a 400 saying what to do;
+    a saved histogram view: the automatic plot type, with a warning."""
     d = lbd.Dataset()
     d.add_axis("t", np.arange(5.0))
     d.add_value("x", np.arange(5.0), axes="t", unit="V")
     d.save(data_dir / "h.lbd")
     r = client.post("/api/render", json={"path": str(data_dir / "h.lbd"), "spec": {"kind": "histogram", "options": {"bins": 3}}})
-    r.raise_for_status()
-    body = r.json()
-    assert body["spec"]["kind"] == "histogram" and body["svg"].startswith("<?xml") and not body["warnings"]
-    r = client.post("/api/render", json={"path": str(data_dir / "h.lbd"), "spec": {"kind": "histogram", "options": {"bins": 1}}})
-    assert r.status_code == 400 and "bins must be" in r.text
+    assert r.status_code == 400 and "histograms aren't drawn in figures" in r.text and "Explore" in r.text
+    lbd.set_plot(data_dir / "h.lbd", spec={"kind": "histogram"})
+    body = client.post("/api/render", json={"path": str(data_dir / "h.lbd")}).json()
+    assert body["spec"]["kind"] == "curve" and any("saved view is a histogram" in w for w in body["warnings"])
+
+
+def test_refused_settings_come_with_their_paths(client, data_dir):
+    """Plan 20a §11.12: a 400 for a setting says which one, so the JSON editor marks its line."""
+    p = str(data_dir / "curve.lbd")
+    r = client.post("/api/render", json={"path": p, "spec": {"calls": [{"method": "axvline", "args": [1.0]},
+                                                                      {"method": "set_title", "args": ["x"]}]}})
+    assert r.status_code == 400 and r.json()["problems"] == [{"path": "calls[1]", "message": r.json()["detail"]}]
+    r = client.post("/api/render", json={"path": p, "style": {"rcparams": {"font.size": 400}}})
+    assert r.status_code == 400 and r.json()["problems"][0]["path"] == "rcparams.font.size"
+    r = client.put("/api/styles/paper", json={"preset": {"kwargs": {"scatter": {"sise": 9}}}})
+    assert r.status_code == 400 and r.json()["problems"][0]["path"] == "kwargs.scatter.sise"
+

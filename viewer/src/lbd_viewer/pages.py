@@ -1,7 +1,7 @@
 """Viewer pages: the browser tabs that show the viewer, and the rules for working across them.
 
 A *page* is one browser tab with the viewer open. Several pages can be open at once (to compare
-files side by side), so these rules decide who may do what (docs/viewer/folders-and-files.md,
+files side by side), so these rules decide who may do what (docs/viewer/tabs.md,
 "Several browser tabs"):
 
 1. One owner per open file. A file is open in at most one page, so two pages never hold competing
@@ -21,12 +21,17 @@ files side by side), so these rules decide who may do what (docs/viewer/folders-
    Commands are never lost: `poll` returns the first command the page hasn't confirmed, and the
    page confirms it with its next poll (`after`), so a command whose answer never arrived (the
    connection dropped) is sent again.
+   The pages of one browser share one poll (`start_polls`, `wait_for_commands`; F-1800: a
+   browser opens at most six connections to the viewer). It counts as a poll of each of its
+   pages, answers as soon as one of them has a command, and ends at once when a newer poll of one
+   of its pages begins (a page joined) or one of them goes.
    Every live page is told the list of pages (`pages_changed`) whenever it changes: a page
    came or went, or opened, closed or took files. So its "Move to Page N" menu is always current.
 3. Delivery (a double-clicked file): `offer` asks the page that already has the file open to show
    it; other files go to the most recently focused live page, which must acknowledge (`ack`)
    within `ack_timeout`. Otherwise the caller withdraws them and opens a new browser tab instead.
-   Never delivered twice, never lost.
+   Never delivered twice, never lost. Files the caller marks for Explore only travel in the same
+   delivery but are never owned.
 4. Moving tabs to another page is a two-step hand-off: `start_transfer` locks the files (still owned
    by the source); the target `claim`s the files with their unsaved state, then `complete`s, which
    moves ownership; only then is the source told to close its tabs. Without completion in time
@@ -47,7 +52,7 @@ import secrets
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Set
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 
 class PageError(Exception):
@@ -113,6 +118,7 @@ class Delivery:
     sent: float
     status: str = "pending"
     current: Dict[str, Optional[str]] = field(default_factory=dict)
+    explore: List[str] = field(default_factory=list)   # sent for Explore only: never owned
 
     def __post_init__(self):
         self.current = self.current or {p: p for p in self.paths}
@@ -286,6 +292,22 @@ class Pages:
                 self._pages_changed()
             return page.polls
 
+    def start_polls(self, afters: Dict[str, int]) -> Tuple[Dict[str, int], List[str]]:
+        """One poll for several pages: those of one browser, which share one long poll (F-1800:
+        a browser opens at most six connections to the viewer, so six pages each waiting in a
+        poll of their own left nothing for anything else). `afters`: page id -> the id of the
+        last command that page handled. Returns (page id -> its poll's number, the pages that
+        are gone: they register again)."""
+        with self._changed:
+            polls: Dict[str, int] = {}
+            gone: List[str] = []
+            for page_id, after in afters.items():
+                try:
+                    polls[page_id] = self.start_poll(page_id, after)
+                except UnknownPage:
+                    gone.append(page_id)
+            return polls, gone
+
     def close(self) -> None:
         """The viewer is stopping: every waiting long poll answers at once (with its command, if
         one is queued, else nothing), so the server doesn't wait for them to time out."""
@@ -297,18 +319,38 @@ class Pages:
         """The long poll started by `start_poll`: wait up to `timeout` real seconds for the first
         unconfirmed command. Returns None after the timeout, or at once if the connection
         dropped, a newer poll of the same page replaced this one, or the viewer is stopping (`close`)."""
+        self.page(page_id)                      # UnknownPage if it is gone
+        commands, gone = self.wait_for_commands({page_id: poll}, timeout)
+        if gone:
+            raise UnknownPage("this viewer page is no longer connected; reload it")
+        return commands.get(page_id)
+
+    def wait_for_commands(self, polls: Dict[str, int], timeout: float) -> Tuple[Dict[str, Command], List[str]]:
+        """The long poll started by `start_polls` (or `start_poll`): wait up to `timeout` real
+        seconds until a page has a command. Returns (page id -> its first unconfirmed command,
+        the pages that went meanwhile). Returns at once when a page goes, when the connection
+        dropped, when a newer poll of one of its pages replaced it (a page joined the browser's
+        poll), or when the viewer is stopping (`close`, with the commands queued)."""
         deadline = time.monotonic() + timeout
         with self._changed:
             while True:
-                page = self.page(page_id)
-                if page.polls != poll or page.offline_since is not None:
-                    return None
-                if self.closed:
-                    return page.queue[0] if page.queue else None
-                page.last_seen = self.clock()
+                self.expire()
+                commands: Dict[str, Command] = {}
+                gone: List[str] = []
+                ended = not polls
+                for page_id, poll in polls.items():
+                    page = self.pages.get(page_id)
+                    if page is None:
+                        gone.append(page_id)
+                    elif page.polls != poll or page.offline_since is not None:
+                        ended = True
+                    elif page.queue:
+                        commands[page_id] = page.queue[0]
+                    else:
+                        page.last_seen = self.clock()
                 left = deadline - time.monotonic()
-                if page.queue or left <= 0:
-                    return page.queue[0] if page.queue else None
+                if commands or gone or ended or self.closed or left <= 0:
+                    return commands, gone
                 self._changed.wait(min(left, 1.0))   # wake every second: expire() runs on time
 
     def connection_lost(self, page_id: str, poll: int) -> None:
@@ -343,11 +385,16 @@ class Pages:
 
     # ---- rule 3: delivery ---------------------------------------------------------------------
 
-    def offer(self, paths: List[str]) -> Offer:
+    def offer(self, paths: List[str], explore: Sequence[str] = ()) -> Offer:
         """Place double-clicked files. A file already open in a page is shown there (rule 1: no
         second copy); a file being moved is shown in the page it is moving from; the others are
         sent to the most recently focused live page, which must `ack`. With no page open they are
-        `unplaced` (the caller opens a new browser tab)."""
+        `unplaced` (the caller opens a new browser tab).
+
+        `explore`: files the caller sends to Explore only (the caller decides which). They go with
+        the others to that page, in the command's "explore" list, and acknowledging them never
+        makes the page their owner (rule 1 is about Figure)."""
+        explore = list(explore)
         with self._changed:
             self.expire()
             shown, rest, busy = [], [], []
@@ -366,10 +413,13 @@ class Pages:
                 else:
                     rest.append(path)
             target = self._last_focused()
-            if not rest or target is None:
-                return Offer(shown, None, rest, busy)
-            command = self._send(target, "open", {"paths": list(rest)}, needs_ack=True)
-            delivery = Delivery(command.id, target.id, list(rest), self.clock())
+            if not (rest or explore) or target is None:
+                return Offer(shown, None, rest + explore, busy)
+            data: Dict[str, Any] = {"paths": list(rest)}
+            if explore:
+                data["explore"] = explore
+            command = self._send(target, "open", data, needs_ack=True)
+            delivery = Delivery(command.id, target.id, list(rest), self.clock(), explore=explore)
             self.deliveries[command.id] = delivery
             return Offer(shown, delivery, [], busy)
 
@@ -402,7 +452,10 @@ class Pages:
                     granted.append(sent)
             self._pages_changed()
             self._changed.notify_all()
-            return {"granted": granted, "elsewhere": elsewhere, "busy": busy}
+            answer: Dict[str, Any] = {"granted": granted, "elsewhere": elsewhere, "busy": busy}
+            if delivery.explore:
+                answer["explore"] = list(delivery.explore)   # for Explore, owned by no page
+            return answer
 
     def wait_for_ack(self, delivery: Delivery, timeout: Optional[float] = None) -> bool:
         """Wait up to `timeout` real seconds (default ack_timeout) for the page to acknowledge.

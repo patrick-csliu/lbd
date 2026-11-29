@@ -9,11 +9,12 @@ The user's routine: a simulation writes the same file again and again while the 
 - A tab moved to another page while its file changed drops the settings it brought.
 """
 
+import os
 import re
 import shutil
 
 import lbd
-from pageui import menu, open_file, plot_type, row, tab, toast
+from pageui import as_another_program, menu, open_file, plot_type, row, tab, toast
 from playwright.sync_api import Page, expect
 
 DROPPED = "unsaved plot settings were dropped"
@@ -65,7 +66,7 @@ def test_a_file_deleted_and_written_again_comes_back(viewer, new_page):
     open_file(one, "a.lbd")
     expect(title(one)).to_have_text("curve")            # shown first: then it goes away
     d = lbd.load(viewer.path("a.lbd"))
-    viewer.data.joinpath("a.lbd").unlink()
+    as_another_program(viewer.data.joinpath("a.lbd").unlink)
     expect(note(one)).to_contain_text("The file is gone")
     expect(title(one)).to_have_text("curve")            # still shown as it was
     d.title = "written again"
@@ -79,11 +80,14 @@ def test_a_half_written_file_is_read_again_once_complete(viewer, new_page):
     open_file(one, "a.lbd")
     expect(title(one)).to_have_text("curve")            # shown first: then it is half written
     d = lbd.load(viewer.path("a.lbd"))
-    viewer.data.joinpath("a.lbd").write_bytes(b"\x89HDF\r\n half of a file")   # a writer that isn't done
+    as_another_program(lambda: viewer.data.joinpath("a.lbd").write_bytes(b"\x89HDF\r\n half of a file"))  # not done
     expect(note(one)).to_contain_text("reading the new version")
     expect(title(one)).to_have_text("curve")
     d.title = "complete"
-    d.save(viewer.path("a.lbd"))
+    # the program finishes it: written elsewhere and put in place (a save over a file changed
+    # since it was loaded would keep both, plan 24)
+    done = d.save(viewer.data.parent / "complete.lbd")
+    os.replace(done, viewer.path("a.lbd"))
     expect(title(one)).to_have_text("complete")
     expect(note(one)).to_contain_text("Updated")
 
@@ -93,7 +97,7 @@ def test_a_new_file_shows_up_in_the_folders_panel(viewer, new_page):
     expect(row(one, "a.lbd")).to_be_visible()
     shutil.copy(viewer.data / "a.lbd", viewer.data / "fresh.lbd")
     expect(row(one, "fresh.lbd")).to_be_visible()
-    viewer.data.joinpath("fresh.lbd").unlink()
+    as_another_program(viewer.data.joinpath("fresh.lbd").unlink)   # once the Library has read it
     expect(row(one, "fresh.lbd")).to_have_count(0)
 
 
@@ -103,7 +107,7 @@ def test_saving_a_view_here_is_not_a_change_from_outside(viewer, new_page):
     # Save saves what is drawn: wait for the scatter to be drawn (not an earlier redraw).
     with one.expect_response(lambda r: r.url.endswith("/api/render") and '"scatter"' in (r.request.post_data or "")):
         plot_type(one).select_option("scatter")
-    body(one).get_by_role("button", name="Save this view to the file").click()
+    body(one).get_by_role("button", name="Save view").click()
     expect(toast(one, "Saved this view into the file")).to_be_visible()
     one.wait_for_timeout(3000)                          # a check or two later
     expect(note(one)).to_have_count(0)

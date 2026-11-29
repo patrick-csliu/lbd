@@ -1,5 +1,6 @@
 """Packaging helpers and the example generator."""
 
+import json
 import sys
 
 import pytest
@@ -32,6 +33,9 @@ def test_stage_sdk_with_fallbacks(load_module, tmp_path, monkeypatch, capsys):
         assert (dest / lang.id / "language.toml").is_file()
         assert (dest / lang.id / "LICENSE").is_file()
     assert (dest / "matlab" / "+lbd").is_dir()                # fallback_copy
+    # the data file the code reads: LBD's built-in style (scripts/write_builtin_style.py)
+    assert (dest / "matlab" / "+lbd" / "private" / "builtin-style.json").is_file()
+    assert (dest / "julia" / "src" / "builtin-style.json").is_file()
     assert ("python", ) == tuple(c[0] for c in calls if c[0] == "python")[:1]
     assert all(kw.get("version") for _, kw in calls)
 
@@ -152,11 +156,31 @@ def test_make_examples(load_module, tmp_path):
 def test_make_examples_keeps_a_saved_view(load_module, tmp_path, capsys):
     mk = load_module("examples/make_examples.py")
     out = mk.main(tmp_path / "ex")
-    lbd.set_plot(out / "temperature_map.lbd", spec={"kind": "curve", "title": "mine"}, style_name="thesis")
+    lbd.set_plot(out / "temperature_map.lbd", spec={"kind": "curve", "axes": {"title": "mine"}}, style_name="thesis")
     mk.main(out)
     d = lbd.info(out / "temperature_map.lbd")
-    assert d.plot == {"kind": "curve", "title": "mine"} and d.style_name == "thesis"
+    assert d.plot == {"lbd_view": 2, "kind": "curve", "axes": {"title": "mine"}} and d.style_name == "thesis"
     assert "kept the saved view of temperature_map.lbd" in capsys.readouterr().out
+
+
+def test_make_examples_replaces_a_view_an_older_lbd_saved(load_module, tmp_path, capsys):
+    """Plan 28a, D3: an older LBD's view isn't read, so the examples are written again with their
+    own views (the language modules' tests read `complex` from them); views of this LBD are kept."""
+    import h5py
+
+    mk = load_module("examples/make_examples.py")
+    out = mk.main(tmp_path / "ex")
+    sweep = out / "2026" / "resonator" / "power_sweep.lbd"
+    with h5py.File(sweep, "r+") as f:
+        f["plot"].attrs["spec"] = json.dumps({"kind": "heatmap", "values": ["S21"], "complex": "db", "x_scale": "log"})
+    lbd.set_plot(out / "rabi.lbd", spec={"kind": "curve", "axes": {"title": "mine"}})
+    assert mk.ensure_examples(out) == out                       # an older view there: written again
+    printed = capsys.readouterr().out
+    assert "power_sweep.lbd saved by an older LBD" in printed and "the example's view replaces it" in printed
+    assert lbd.info(sweep).plot == {"lbd_view": 2, "kind": "heatmap", "values": ["S21"], "complex": "db"}
+    assert lbd.info(out / "rabi.lbd").plot["axes"] == {"title": "mine"}
+    mk.ensure_examples(out)                                     # nothing older left: left as it is
+    assert "older" not in capsys.readouterr().out
 
 
 def test_ensure_examples_writes_a_missing_folder_only(load_module, tmp_path, monkeypatch):
@@ -179,13 +203,10 @@ def test_python_version():
 @pytest.mark.parametrize("script", ["install.sh", "uninstall.sh"])
 def test_linux_scripts_parse(script):
     """`sh -n`: the Linux install scripts have no syntax errors (needs a POSIX shell)."""
-    import shutil
     import subprocess
     from pathlib import Path
 
-    sh = shutil.which("sh") or shutil.which("bash")
-    if not sh:
-        pytest.skip("no POSIX shell here")
+    sh = _posix_shell()
     path = Path(__file__).resolve().parents[2] / "packaging" / "linux" / script
     r = subprocess.run([sh, "-n", str(path)], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
@@ -204,12 +225,37 @@ def test_windows_installer_asks_for_shortcuts():
 
 
 def _posix_shell():
+    """A POSIX shell to run the Linux and macOS install scripts with. On Windows: Git for Windows'
+    own sh.exe, found next to git (from PowerShell, `sh` is often not on PATH and `bash` is the
+    WSL launcher in WindowsApps, which runs Linux with Windows paths: plan 19, 19.3); never a bash
+    from WindowsApps or System32. Elsewhere: sh or bash. None: the test is skipped, saying why."""
+    import os
     import shutil
+    import sys
+    from pathlib import Path
 
-    sh = shutil.which("sh") or shutil.which("bash")
-    if not sh:
-        pytest.skip("no POSIX shell here")
-    return sh
+    def wsl_launcher(p):
+        low = str(p).lower()
+        return "windowsapps" in low or "system32" in low
+
+    if sys.platform != "win32":
+        sh = shutil.which("sh") or shutil.which("bash")
+        if not sh:
+            pytest.skip("no POSIX shell here")
+        return sh
+    candidates = []
+    git = shutil.which("git")
+    if git:
+        root = Path(git).resolve().parent.parent              # <Git>/cmd/git.exe or <Git>/bin/git.exe
+        candidates += [root / "usr" / "bin" / "sh.exe", root / "bin" / "sh.exe"]
+    for base in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)"), os.environ.get("LOCALAPPDATA")):
+        if base:
+            candidates += [Path(base) / "Git" / "usr" / "bin" / "sh.exe", Path(base) / "Programs" / "Git" / "usr" / "bin" / "sh.exe"]
+    candidates += [shutil.which("sh"), shutil.which("bash")]
+    for c in candidates:
+        if c and Path(c).is_file() and not wsl_launcher(c):
+            return str(c)
+    pytest.skip("no POSIX shell here (Git for Windows' sh.exe not found; the WSL launcher can't run these tests)")
 
 
 def linux_package(folder, version):
@@ -235,8 +281,15 @@ def linux_package(folder, version):
 def linux_home(tmp_path):
     home = tmp_path / "home"
     (home / "Desktop").mkdir(parents=True, exist_ok=True)
+    import os
+    from pathlib import Path
+
+    # the shell's own tools (dirname, mkdir, …) first: from PowerShell, Git's usr/bin isn't on PATH
+    # (Git keeps shasum in usr/bin/core_perl, as Git Bash's own PATH has it)
+    shell_dir = Path(_posix_shell()).parent
+    tools = [str(d) for d in (shell_dir, shell_dir / "core_perl") if d.is_dir()]
     env = {"HOME": str(home), "XDG_DATA_HOME": str(home / "data"), "XDG_CONFIG_HOME": str(home / "config"),
-           "PATH": __import__("os").environ["PATH"]}
+           "PATH": os.pathsep.join(tools + [os.environ["PATH"]])}
     return home, env
 
 
@@ -525,8 +578,10 @@ def test_install_macos_sh_checks_the_checksum(tmp_path):
     arch = {"x86_64": "x86_64", "arm64": "arm64"}.get(_arch())
     if not arch:
         pytest.skip("the macOS script knows only arm64 and x86_64")
-    # the script uses macOS's shasum; Git's sh on Windows may have none (GitHub's runners don't)
-    if subprocess.run([sh, "-c", "command -v shasum"], capture_output=True).returncode != 0:
+    # the script uses macOS's shasum; Git's sh on Windows may have none (GitHub's runners don't).
+    # Looked for with the PATH the script gets (the shell's own tools first)
+    _, env = linux_home(tmp_path)
+    if subprocess.run([sh, "-c", "command -v shasum"], capture_output=True, env=env).returncode != 0:
         pytest.skip("no shasum here (macOS has it)")
     name = f"LBD-Viewer-1.3.0-macos-{arch}.dmg"
     release = fake_release(tmp_path / "release", {name: b"a disk image"})

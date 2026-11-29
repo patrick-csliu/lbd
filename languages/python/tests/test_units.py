@@ -141,15 +141,12 @@ def test_lp_prefix_values_round_trip():
 
 
 def test_lp_prefix_respects_a_style_without_auto_prefix():
-    off = {"figure": {"axes": {"axis": {"label": {"auto_prefix": False}}}}}
+    off = {"lbd": {"labels": {"auto_prefix": False}}}
     v, u = lp.prefix([7e9], "Hz", style=off)
     assert u == "Hz" and v[0] == 7e9
     # an explicit prefix ignores that setting
     assert lp.prefix([7e9], "Hz", to="G", style=off)[1] == "GHz"
     # per-axis override
-    y_off = {"figure": {"axes": {"yaxis": {"label": {"auto_prefix": False}}}}}
-    assert lp.prefix([7e9], "Hz", style=y_off, axis="y")[1] == "Hz"
-    assert lp.prefix([7e9], "Hz", style=y_off, axis="x")[1] == "GHz"
 
 
 def test_lp_prefix_warns_for_unsupported_auto_unit():
@@ -158,9 +155,10 @@ def test_lp_prefix_warns_for_unsupported_auto_unit():
     assert u == "dBm" and v[0] == 1e-3
 
 
-def test_lp_prefix_checks_axis():
-    with pytest.raises(ValueError, match="axis"):
-        lp.prefix([1.0], "Hz", axis="z")
+def test_lp_prefix_has_no_axis_argument():
+    """One automatic-prefix setting for both axes (lbd.labels.auto_prefix): no axis= to choose."""
+    with pytest.raises(TypeError, match="axis"):
+        lp.prefix([1.0], "Hz", axis="x")
 
 
 def test_si_is_gone():
@@ -203,3 +201,59 @@ def test_mathsafe(text, expected):
 def test_mathsafe_type():
     with pytest.raises(TypeError):
         mathsafe(5)
+
+
+# ---- one rule for a number with its unit (plan 26, F-1305) -------------------------------------
+
+BOUNDARY = [
+    (999.9999, "s"), (999.99999, "s"), (1000.0, "s"), (999.0, "s"), (0.9999999, "V"), (0.99999, "V"),
+    (1.23e-13, "Hz"), (5e12, "Hz"), (1e300, "Hz"), (1.25e30, "Hz"), (3e-31, "V"), (0.0, "V"), (-0.0123, "V"),
+    (5120310000.0, "Hz"), (2e-6, "s"), (0.75, "mm"), (2500.0, "mm"), (5000.0, "kHz"), (2e-7, "V/cm"),
+    (3e6, "V/cm"), (1500.0, ""), (-60.0, "dBm"), (0.5, "a.u."), (1e-3, "V/cm"), (999999.0, "V/cm"),
+]
+
+
+def test_si_number_writes_the_page_s_way():
+    from lbd.plot.units import si_number
+
+    assert si_number(5120310000, "Hz") == "5.12031 GHz"
+    assert si_number(999.99999, "s") == "1 ks"                       # a rounded 1000: the larger prefix
+    assert si_number(1.23e-13, "Hz") == "123 fHz"
+    assert si_number(5e12, "Hz") == "5 THz"
+    assert si_number(2e-7, "V/cm") == "2e−7 V/cm"
+    assert si_number(-0.0123, "V") == "−12.3 mV"
+    assert si_number(float("nan"), "V") == "empty"
+
+
+def test_the_axes_take_the_same_prefix_as_the_page():
+    from lbd.plot.units import si_number
+
+    for v, unit in BOUNDARY:
+        if unit in AUTO_UNITS and v:
+            _, shown = prefix_scale([v], unit)
+            assert si_number(v, unit).endswith(" " + shown), (v, unit, shown)
+
+
+def test_si_number_and_the_page_s_units_ts_agree():
+    """The same numbers through viewer/web/src/units.ts (plain Node reads TypeScript)."""
+    import json
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    from lbd.plot.units import si_number
+
+    node = shutil.which("node")
+    units_ts = Path(__file__).parents[3] / "viewer" / "web" / "src" / "units.ts"
+    if node is None or not units_ts.is_file():
+        pytest.skip("Node or the viewer's units.ts is not here")
+    script = (f"import {{ si, setAutoUnits }} from {json.dumps(units_ts.as_uri())};"
+              f"setAutoUnits({json.dumps(sorted(AUTO_UNITS))});"
+              f"const cases = {json.dumps(BOUNDARY)};"
+              "console.log(JSON.stringify(cases.map(([v, u]) => si(v, u))));")
+    r = subprocess.run([node, "--input-type=module", "-e", script], capture_output=True, text=True, encoding="utf-8")
+    if r.returncode != 0 and "Unknown file extension" in r.stderr:
+        pytest.skip("this Node can't read TypeScript")
+    assert r.returncode == 0, r.stderr
+    page = json.loads(r.stdout)
+    assert [si_number(v, u) for v, u in BOUNDARY] == page

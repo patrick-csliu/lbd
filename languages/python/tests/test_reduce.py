@@ -7,7 +7,7 @@ cells, a one-point spike, a gap. A slow brute-force reduction checks the fast on
 import numpy as np
 import pytest
 
-from lbd.plot.reduce import (CurvePyramid, MapPyramid, ReduceError, cell_edges, curve_levels, curve_minmax, in_view, map_levels,
+from lbd.plot.reduce import (STATS, CurvePyramid, MapPyramid, ReduceError, cell_edges, grown, curve_levels, curve_minmax, in_view, map_levels,
                               nearest_point)
 
 
@@ -140,9 +140,9 @@ def test_the_fast_reduction_equals_brute_force(seed, stat):
         px, py = pixels(x0, x1, int(rng.integers(5, 40))), pixels(y0, y1, int(rng.integers(5, 40)))
         r = pyr.raster(px, py, stat)
         expected = _brute(z, xe, ye, px, py, stat, r.level)
-        # max and min of the stored cells are exact; higher levels keep them as float32, and a
-        # mean is added up in another order: equal up to rounding.
-        exact = r.level == 0 and stat != "mean"
+        # max and min are exact at every level (float64, plan 23 F-201); a mean is added up in
+        # another order: equal up to rounding.
+        exact = stat != "mean"
         assert np.allclose(r.image, expected, equal_nan=True, rtol=0 if exact else 1e-6, atol=0 if exact else 1e-6)
 
 
@@ -432,3 +432,182 @@ def test_occupied_points_on_log_axes():
     # even in log10, the curve is a straight line through one pixel per column
     assert 600 not in dots
     assert len(dots) == 40 and np.all((x[dots] >= 10) & (x[dots] <= 1000))
+
+
+def column_built(z, budget, smallest=64):
+    """map_levels given columns too (20.8): the levels it stores, kept in a dict, and the strips read."""
+    kept, reads = {}, []
+
+    def read_cols(c0, c1):
+        reads.append(("cols", c0, c1))
+        return z[:, c0:c1]
+
+    def read_rows(r0, r1):
+        reads.append(("rows", r0, r1))
+        return z[r0:r1]
+
+    def store(k, start, *arrays, axis=0):
+        if k not in kept:
+            n = int(np.ceil(z.shape[0] / 2 ** k)), int(np.ceil(z.shape[1] / 2 ** k))
+            kept[k] = [np.zeros(n, a.dtype) for a in arrays]
+        for whole, part in zip(kept[k], arrays):
+            if axis == 0:
+                whole[start:start + part.shape[0]] = part
+            else:
+                whole[:, start:start + part.shape[1]] = part
+
+    def load(k, a, b, axis=0):
+        return tuple(x[a:b] if axis == 0 else x[:, a:b] for x in kept[k])
+
+    top = map_levels(read_rows, z.shape, store, load, budget, smallest=smallest, read_cols=read_cols)
+    return top, kept, reads
+
+
+@pytest.mark.parametrize("shape", [(2, 300_001), (3, 40_000), (5, 1_000)])
+def test_a_long_thin_map_is_read_in_strips_of_columns_with_the_same_pyramid(shape):
+    """20.8: rows that are the long side: strips of columns, too long for two rows in the budget;
+    every level equals the one made from the whole map."""
+    rng = np.random.default_rng(shape[1])
+    z = rng.normal(size=shape)
+    z[rng.random(z.shape) < 0.05] = np.nan
+    budget = shape[0] * 40 * 64                                     # two rows don't fit; 64 columns do
+    top, kept, reads = column_built(z, budget)
+    assert {r[0] for r in reads} == {"cols"} and max(c1 - c0 for _, c0, c1 in reads) <= 64
+    whole = MapPyramid(z, np.arange(shape[1] + 1.0), np.arange(shape[0] + 1.0))
+    assert top == len(whole.levels) - 1
+    for k in range(1, top + 1):
+        lv = whole.levels[k]
+        vmax, vmin, vsum, count = kept[k]
+        np.testing.assert_array_equal(vmax, lv.max)
+        np.testing.assert_array_equal(vmin, lv.min)
+        np.testing.assert_allclose(vsum, lv.sum, rtol=1e-12, atol=1e-9)
+        np.testing.assert_array_equal(count, lv.count)
+
+
+def test_ordinary_maps_are_still_read_in_strips_of_rows():
+    z = np.random.default_rng(1).normal(size=(300, 200))
+    _, _, reads = column_built(z, budget=200 * 40 * 8)
+    assert {r[0] for r in reads} == {"rows"}
+
+
+def test_a_map_too_long_both_ways_says_what_to_do():
+    z = np.zeros((2, 100))
+    with pytest.raises(ReduceError, match="two columns of 2 cells don't fit in the memory available"):
+        column_built(z, budget=10)
+
+
+# -- growing (a file being measured, 20.6) ----------------------------------------------------------
+
+def test_grown_writes_in_place_once_it_has_room():
+    a = grown(np.arange(3.0), 3, np.array([3.0, 4.0]))
+    b = grown(a, 5, np.array([5.0]))
+    np.testing.assert_array_equal(b, np.arange(6.0))
+    assert np.shares_memory(a, b)                                   # no copy the second time
+    c = grown(b, 2, np.array([9.0]))                                # from an earlier place: the rest goes
+    np.testing.assert_array_equal(c, [0.0, 1.0, 9.0])
+    m = grown(np.zeros((2, 3)), 3, np.ones((2, 2)), axis=1)         # along the last axis
+    assert m.shape == (2, 5) and m[:, 3:].sum() == 4
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_curves_extended_in_pieces_equal_a_pyramid_of_all_the_points(seed):
+    rng = np.random.default_rng(seed)
+    n = int(rng.integers(5_000, 20_000))
+    x = np.cumsum(rng.uniform(0.1, 1, n))
+    y = rng.normal(size=(3, n))
+    y[rng.random(y.shape) < 0.01] = np.nan
+    first = int(rng.integers(1, 3000))
+    pyr = CurvePyramid(x[:first], y[:, :first])
+    cuts = np.sort(rng.integers(first, n, 6))
+    for a, b in zip([first, *cuts], [*cuts, n]):
+        pyr.extend(x[a:b], y[:, a:b])
+    whole = CurvePyramid(x, y)
+    np.testing.assert_array_equal(pyr.x, whole.x)
+    np.testing.assert_array_equal(pyr.y, whole.y)
+    assert len(pyr.levels) == len(whole.levels)
+    for (lo, hi), (wlo, whi) in zip(pyr.levels, whole.levels):
+        np.testing.assert_array_equal(lo, wlo)
+        np.testing.assert_array_equal(hi, whi)
+    pxe = np.linspace(x[0], x[-1], 301)
+    (a, _), (b, _) = pyr.minmax(pxe), whole.minmax(pxe)
+    for (xa, ya), (xb, yb) in zip(a, b):
+        np.testing.assert_array_equal(xa, xb)
+        np.testing.assert_array_equal(ya, yb)
+
+
+def test_curves_extended_must_continue_their_x():
+    pyr = CurvePyramid(np.arange(10.0), np.zeros((1, 10)))
+    with pytest.raises(ReduceError, match="continue the increasing x"):
+        pyr.extend([5.0], [[1.0]])
+
+
+@pytest.mark.parametrize("seed", range(3))
+@pytest.mark.parametrize("flip_x", [False, True])
+def test_a_map_with_rows_appended_in_pieces_equals_a_pyramid_of_the_whole_map(seed, flip_x):
+    rng = np.random.default_rng(seed)
+    ny, nx = int(rng.integers(150, 400)), int(rng.integers(70, 200))
+    z = rng.normal(size=(ny, nx))
+    z[rng.random(z.shape) < 0.05] = np.nan
+    xe = np.cumsum(rng.uniform(0.2, 3, nx + 1))
+    if flip_x:
+        xe = xe[::-1]
+    ye = np.cumsum(rng.uniform(0.2, 3, ny + 1))
+    first = int(rng.integers(1, 60))
+    pyr = MapPyramid(z[:first], xe, ye[:first + 1], smallest=8)
+    cuts = np.sort(rng.integers(first, ny, 5))
+    for a, b in zip([first, *cuts], [*cuts, ny]):
+        pyr.append_rows(z[a:b], ye[:b + 1])
+    whole = MapPyramid(z, xe, ye, smallest=8)
+    assert pyr.shape == whole.shape and len(pyr.levels) == len(whole.levels)
+    for lv, wl in zip(pyr.levels, whole.levels):
+        for name in ("max", "min", "sum", "count", "xe", "ye"):
+            a, b = getattr(lv, name), getattr(wl, name)
+            if b is None:
+                assert a is None
+            else:
+                np.testing.assert_array_equal(a, b)
+    for stat in STATS:
+        px, py = pixels(min(xe), max(xe), 37), pixels(ye[0], ye[-1], 23)
+        np.testing.assert_array_equal(pyr.raster(px, py, stat).image, whole.raster(px, py, stat).image)
+
+
+def test_a_map_stored_upside_down_cant_grow():
+    pyr = MapPyramid(np.zeros((3, 3)), np.arange(4.0), np.arange(4.0)[::-1])
+    with pytest.raises(ReduceError, match="can't grow"):
+        pyr.append_rows(np.zeros((1, 3)), np.arange(5.0)[::-1])
+
+
+# ---- plan 23, F-201: max and min stay the stored numbers at every level ----------------------------
+
+@pytest.mark.parametrize("make", [
+    lambda rng: 5e9 + rng.normal(size=(513, 257)) * 2,             # on a large offset: float32 made it one colour
+    lambda rng: rng.normal(size=(300, 200)),                       # plain numbers: float32 shows numbers not stored
+    lambda rng: rng.choice([-1e300, 1e300, 1.0], size=(130, 70)),  # beyond float32: inf
+])
+def test_every_level_keeps_stored_maxima_and_minima(make):
+    rng = np.random.default_rng(3)
+    z = make(rng)
+    z[17, 33] = z.max() + 1e-3 * abs(z.max())                      # a spike
+    pyr = MapPyramid(z, np.arange(z.shape[1] + 1.0), np.arange(z.shape[0] + 1.0), smallest=8)
+    stored = set(z.ravel().tolist())
+    for level in pyr.levels[1:]:
+        assert set(np.asarray(level.max).ravel().tolist()) <= stored
+        assert set(np.asarray(level.min).ravel().tolist()) <= stored
+    assert float(np.max(pyr.levels[-1].max)) == z.max() and float(np.min(pyr.levels[-1].min)) == z.min()
+
+
+def test_a_strip_built_pyramid_keeps_stored_maxima_too():
+    z = 5e9 + np.random.default_rng(4).normal(size=(200, 90))
+    kept = {}
+
+    def store(k, r0, vmax, vmin, vsum, count):
+        kept.setdefault(k, []).append((vmax, vmin))
+
+    def load(k, r0, r1):
+        raise AssertionError("one pass is enough for this budget")
+
+    map_levels(lambda r0, r1: z[r0:r1], z.shape, store, load, budget=1 << 30, smallest=8)
+    stored = set(z.ravel().tolist())
+    for parts in kept.values():
+        for vmax, vmin in parts:
+            assert set(vmax.ravel().tolist()) <= stored and set(vmin.ravel().tolist()) <= stored

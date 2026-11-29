@@ -66,6 +66,61 @@ def test_a_file_with_a_saved_figure_view_is_previewed_by_it(data_dir, style):
     assert np.array_equal(viewed, np.asarray(picture(asked)))
 
 
+def _view_and_twin(data_dir, plot):
+    """A file with this saved view, and its data twin: the same file with only Explore's first-view
+    keys (FIRST_VIEW_KEYS) of that view."""
+    from lbd.plot import view as views
+    from lbd_viewer.explore import FIRST_VIEW_KEYS
+
+    x = np.linspace(0, 10, 80)
+    paths = []
+    twin = views.without(plot, lambda p: p not in FIRST_VIEW_KEYS)
+    for name, view in (("viewed.lbd", plot), ("twin.lbd", twin)):
+        d = lbd.Dataset(title="t")
+        d.add_axis("x", x, unit="s")
+        d.add_value("a", np.sin(x), axes=["x"], unit="V")
+        d.plot = view
+        d.save(data_dir / name)
+        paths.append(data_dir / name)
+    return paths
+
+
+def test_a_preview_never_draws_the_saved_views_calls_or_looks(data_dir, style):
+    """F-1001, F-1300 (decision 2026-11-25): the Library preview belongs to Explore, so of the saved
+    view it takes only the data choices and the scales (FIRST_VIEW_KEYS, by paths): a call, a band,
+    a title or a look never reach it, and a call doesn't make the preview fail."""
+    plot = {"kind": "curve", "values": ["a"], "axes": {"title": "my title", "facecolor": "#ffeeee"},
+            "calls": [{"method": "axvline", "args": [5.0]},
+                      {"method": "axhspan", "args": [-0.5, 0.5], "kwargs": {"color": "red", "alpha": 0.8}}]}
+    viewed, twin = _view_and_twin(data_dir, plot)
+    automatic = np.asarray(picture(draw_automatic(viewed, style)))
+    assert np.array_equal(automatic, np.asarray(picture(draw_automatic(twin, style))))
+    # the chosen picture (Explore's "Use as Library picture": saved_view=True) too
+    chosen, error = previews.work({"path": str(viewed), "style": style.model_dump(), "grid": [1, 1],
+                                   "panels": [{"spec": {"values": ["a"]}}], "saved_view": True})
+    assert error is None
+    twin_chosen, _ = previews.work({"path": str(twin), "style": style.model_dump(), "grid": [1, 1],
+                                    "panels": [{"spec": {"values": ["a"]}}], "saved_view": True})
+    assert np.array_equal(np.asarray(picture(chosen)), np.asarray(picture(twin_chosen)))
+
+
+def test_a_file_with_an_older_saved_view_is_previewed_as_one_without(data_dir, style):
+    """Plan 28a, D3: a view of an older LBD is not read, so the automatic picture is drawn."""
+    import h5py
+
+    x = np.linspace(0, 1, 50)
+    for name in ("older.lbd", "none.lbd"):
+        d = lbd.Dataset(title="t")
+        d.add_axis("x", x)
+        d.add_value("a", np.sin(x * 5), axes=["x"])
+        d.add_value("b", np.exp(1j * x), axes=["x"])
+        d.save(data_dir / name)
+    with h5py.File(data_dir / "older.lbd", "r+") as f:
+        f.require_group("plot").attrs["spec"] = '{"kind": "curve", "values": ["b"], "complex": "phase"}'
+    assert np.array_equal(np.asarray(picture(draw_automatic(data_dir / "older.lbd", style))),
+                          np.asarray(picture(draw_automatic(data_dir / "none.lbd", style))))
+
+
 def test_several_panels_have_a_gap_and_a_thin_frame_one_panel_doesnt(data_dir, style):
     """16.43 rule 4: two maps side by side don't read as one."""
     d = lbd.Dataset(title="maps")

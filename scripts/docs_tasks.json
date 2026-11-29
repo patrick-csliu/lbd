@@ -1,0 +1,716 @@
+[
+ {
+  "id": "N1",
+  "reader": "New user",
+  "task": "What is LBD, and is it for me?",
+  "answer": [
+   "index.md",
+   "getting-started/how-it-works.md"
+  ],
+  "search": [
+   "what is lbd",
+   "lbd"
+  ]
+ },
+ {
+  "id": "N2",
+  "reader": "New user",
+  "task": "Install LBD Viewer on Windows",
+  "answer": [
+   "getting-started/install.md"
+  ],
+  "search": [
+   "install windows",
+   "install"
+  ]
+ },
+ {
+  "id": "N3",
+  "reader": "New user",
+  "task": "Install the Python module so my scripts can write files",
+  "answer": [
+   "getting-started/install.md"
+  ],
+  "search": [
+   "pip install",
+   "install python"
+  ]
+ },
+ {
+  "id": "N4",
+  "reader": "New user",
+  "task": "Open my first data file in the viewer",
+  "answer": [
+   "getting-started/quickstart.md",
+   "viewer/index.md"
+  ],
+  "search": [
+   "open a file",
+   "double-click"
+  ]
+ },
+ {
+  "id": "N5",
+  "reader": "New user",
+  "task": "Take the ten-minute tour",
+  "answer": [
+   "getting-started/quickstart.md"
+  ],
+  "search": [
+   "quick start",
+   "tutorial"
+  ]
+ },
+ {
+  "id": "N6",
+  "reader": "New user",
+  "task": "macOS says the app can't be verified: open it anyway",
+  "answer": [
+   "getting-started/install.md",
+   "viewer/troubleshooting.md"
+  ],
+  "search": [
+   "open anyway",
+   "macos blocked"
+  ]
+ },
+ {
+  "id": "N7",
+  "reader": "New user",
+  "task": "What do the words mean (value, axis, view, preset, live file)?",
+  "answer": [
+   "getting-started/concepts.md"
+  ],
+  "search": [
+   "glossary",
+   "preset"
+  ]
+ },
+ {
+  "id": "M1",
+  "reader": "Measuring scientist",
+  "task": "Write a file while measuring, point by point",
+  "answer": [
+   "getting-started/writing-while-measuring.md"
+  ],
+  "search": [
+   "writer",
+   "while measuring"
+  ]
+ },
+ {
+  "id": "M2",
+  "reader": "Measuring scientist",
+  "task": "Add metadata (temperature, instrument settings) to a file",
+  "answer": [
+   "python/files.md",
+   "getting-started/concepts.md"
+  ],
+  "search": [
+   "metadata",
+   "meta"
+  ]
+ },
+ {
+  "id": "M3",
+  "reader": "Measuring scientist",
+  "task": "Give axes and values units",
+  "answer": [
+   "getting-started/concepts.md"
+  ],
+  "search": [
+   "units",
+   "unit"
+  ]
+ },
+ {
+  "id": "M4",
+  "reader": "Measuring scientist",
+  "task": "Save a sweep whose inner points change with the outer one",
+  "answer": [
+   "getting-started/concepts.md",
+   "python/files.md"
+  ],
+  "search": [
+   "variable sweep",
+   "axis group"
+  ]
+ },
+ {
+  "id": "M5",
+  "reader": "Measuring scientist",
+  "task": "Recover a measurement that stopped (crash)",
+  "answer": [
+   "getting-started/writing-while-measuring.md",
+   "viewer/library.md"
+  ],
+  "search": [
+   "recover",
+   "crash"
+  ]
+ },
+ {
+  "id": "M6",
+  "reader": "Measuring scientist",
+  "task": "Read a file in MATLAB",
+  "answer": [
+   "matlab.md"
+  ],
+  "search": [
+   "matlab load",
+   "lbd.load"
+  ]
+ },
+ {
+  "id": "M7",
+  "reader": "Measuring scientist",
+  "task": "Read part of a file larger than memory",
+  "answer": [
+   "getting-started/large-files.md"
+  ],
+  "search": [
+   "large files",
+   "larger than memory"
+  ]
+ },
+ {
+  "id": "M8",
+  "reader": "Measuring scientist",
+  "task": "Store complex data (I/Q)",
+  "answer": [
+   "getting-started/concepts.md"
+  ],
+  "search": [
+   "complex",
+   "complex data"
+  ]
+ },
+ {
+  "id": "M9",
+  "reader": "Measuring scientist",
+  "task": "Name the positions of an axis (ground, excited)",
+  "answer": [
+   "getting-started/concepts.md",
+   "python/files.md"
+  ],
+  "search": [
+   "elements",
+   "named positions"
+  ]
+ },
+ {
+  "id": "M10",
+  "reader": "Measuring scientist",
+  "task": "Add metadata to a file that already exists",
+  "answer": [
+   "python/files.md",
+   "matlab.md",
+   "julia.md"
+  ],
+  "search": [
+   "add metadata existing file",
+   "r+"
+  ]
+ },
+ {
+  "id": "V1",
+  "reader": "Daily viewer user",
+  "task": "Add my data folder to the Library",
+  "answer": [
+   "viewer/library.md"
+  ],
+  "search": [
+   "add folder",
+   "folders"
+  ]
+ },
+ {
+  "id": "V2",
+  "reader": "Daily viewer user",
+  "task": "Find files by tag and date with the search box",
+  "answer": [
+   "viewer/search.md"
+  ],
+  "search": [
+   "search",
+   "tag:"
+  ]
+ },
+ {
+  "id": "V3",
+  "reader": "Daily viewer user",
+  "task": "Label a file: star, project, tags",
+  "answer": [
+   "viewer/library.md"
+  ],
+  "search": [
+   "labels",
+   "tags"
+  ]
+ },
+ {
+  "id": "V4",
+  "reader": "Daily viewer user",
+  "task": "Read an exact value with a cursor",
+  "answer": [
+   "viewer/explore.md"
+  ],
+  "search": [
+   "cursor",
+   "read values"
+  ]
+ },
+ {
+  "id": "V5",
+  "reader": "Daily viewer user",
+  "task": "Show a cut through a map and save it",
+  "answer": [
+   "viewer/explore.md"
+  ],
+  "search": [
+   "cut",
+   "cuts"
+  ]
+ },
+ {
+  "id": "V6",
+  "reader": "Daily viewer user",
+  "task": "Subtract the background from a map",
+  "answer": [
+   "viewer/explore.md"
+  ],
+  "search": [
+   "subtract background",
+   "operations"
+  ]
+ },
+ {
+  "id": "V7",
+  "reader": "Daily viewer user",
+  "task": "Show two values side by side and zoom them together",
+  "answer": [
+   "viewer/explore.md"
+  ],
+  "search": [
+   "panels",
+   "sync"
+  ]
+ },
+ {
+  "id": "V8",
+  "reader": "Daily viewer user",
+  "task": "Save what is shown as CSV",
+  "answer": [
+   "viewer/explore.md"
+  ],
+  "search": [
+   "csv",
+   "save as csv"
+  ]
+ },
+ {
+  "id": "V9",
+  "reader": "Daily viewer user",
+  "task": "Plot a formula of the data (equations)",
+  "answer": [
+   "viewer/explore.md"
+  ],
+  "search": [
+   "equations",
+   "formula"
+  ]
+ },
+ {
+  "id": "V10",
+  "reader": "Daily viewer user",
+  "task": "Watch a measurement grow while it is written",
+  "answer": [
+   "getting-started/writing-while-measuring.md",
+   "viewer/library.md"
+  ],
+  "search": [
+   "measuring",
+   "live"
+  ]
+ },
+ {
+  "id": "V11",
+  "reader": "Daily viewer user",
+  "task": "Move an open file to another browser tab",
+  "answer": [
+   "viewer/folders-and-files.md"
+  ],
+  "search": [
+   "browser tabs",
+   "move to page"
+  ]
+ },
+ {
+  "id": "V12",
+  "reader": "Daily viewer user",
+  "task": "Switch to the dark theme",
+  "answer": [
+   "viewer/index.md"
+  ],
+  "search": [
+   "dark",
+   "theme"
+  ]
+ },
+ {
+  "id": "V13",
+  "reader": "Daily viewer user",
+  "task": "Draw a histogram of single shots",
+  "answer": [
+   "viewer/explore.md"
+  ],
+  "search": [
+   "histogram"
+  ]
+ },
+ {
+  "id": "F1",
+  "reader": "Figure maker",
+  "task": "Make a figure and export it as PDF",
+  "answer": [
+   "viewer/saving-and-exporting.md",
+   "viewer/plotting.md"
+  ],
+  "search": [
+   "export pdf",
+   "export"
+  ]
+ },
+ {
+  "id": "F2",
+  "reader": "Figure maker",
+  "task": "Use the same style for every figure of a paper",
+  "answer": [
+   "styles/consistent-figures.md",
+   "viewer/styles-page.md"
+  ],
+  "search": [
+   "preset",
+   "same style"
+  ]
+ },
+ {
+  "id": "F3",
+  "reader": "Figure maker",
+  "task": "See a figure at its real printed size on screen",
+  "answer": [
+   "viewer/index.md"
+  ],
+  "search": [
+   "print size",
+   "real size"
+  ]
+ },
+ {
+  "id": "F4",
+  "reader": "Figure maker",
+  "task": "Put the legend outside the plot",
+  "answer": [
+   "viewer/plotting.md"
+  ],
+  "search": [
+   "legend"
+  ]
+ },
+ {
+  "id": "F5",
+  "reader": "Figure maker",
+  "task": "Fix the colour range of a quantity for all heat maps",
+  "answer": [
+   "styles/scales-and-units.md"
+  ],
+  "search": [
+   "fixed scale",
+   "colour range"
+  ]
+ },
+ {
+  "id": "F6",
+  "reader": "Figure maker",
+  "task": "Make my own matplotlib figure match the viewer's",
+  "answer": [
+   "styles/consistent-figures.md",
+   "python/plotting.md"
+  ],
+  "search": [
+   "matplotlib",
+   "lp.use"
+  ]
+ },
+ {
+  "id": "F7",
+  "reader": "Figure maker",
+  "task": "Change the font of the figures",
+  "answer": [
+   "styles/settings.md",
+   "viewer/styles-page.md"
+  ],
+  "search": [
+   "font"
+  ]
+ },
+ {
+  "id": "F8",
+  "reader": "Figure maker",
+  "task": "Save the plot settings into the file",
+  "answer": [
+   "viewer/saving-and-exporting.md"
+  ],
+  "search": [
+   "save view"
+  ]
+ },
+ {
+  "id": "A1",
+  "reader": "Lab admin",
+  "task": "Install for several people on one computer",
+  "answer": [
+   "getting-started/install.md"
+  ],
+  "search": [
+   "all users",
+   "several users"
+  ]
+ },
+ {
+  "id": "A2",
+  "reader": "Lab admin",
+  "task": "Keep data on a NAS / network drive",
+  "answer": [
+   "viewer/library.md",
+   "getting-started/several-computers.md"
+  ],
+  "search": [
+   "network drive",
+   "nas"
+  ]
+ },
+ {
+  "id": "A3",
+  "reader": "Lab admin",
+  "task": "Use LBD on several computers with a synced folder",
+  "answer": [
+   "getting-started/several-computers.md"
+  ],
+  "search": [
+   "sync",
+   "several computers"
+  ]
+ },
+ {
+  "id": "A4",
+  "reader": "Lab admin",
+  "task": "Update to a new version",
+  "answer": [
+   "getting-started/install.md"
+  ],
+  "search": [
+   "update",
+   "upgrade"
+  ]
+ },
+ {
+  "id": "A5",
+  "reader": "Lab admin",
+  "task": "Find where settings and presets are stored",
+  "answer": [
+   "viewer/command-line.md"
+  ],
+  "search": [
+   "settings folder",
+   "settings.json"
+  ]
+ },
+ {
+  "id": "A6",
+  "reader": "Lab admin",
+  "task": "Uninstall",
+  "answer": [
+   "getting-started/install.md"
+  ],
+  "search": [
+   "uninstall"
+  ]
+ },
+ {
+  "id": "D1",
+  "reader": "Developer",
+  "task": "Run the tests",
+  "answer": [
+   "developers/testing.md"
+  ],
+  "search": [
+   "tests",
+   "test_all"
+  ]
+ },
+ {
+  "id": "D2",
+  "reader": "Developer",
+  "task": "Add a programming language",
+  "answer": [
+   "developers/adding-a-language.md"
+  ],
+  "search": [
+   "add a language",
+   "language.toml"
+  ]
+ },
+ {
+  "id": "D3",
+  "reader": "Developer",
+  "task": "Call the viewer's HTTP API",
+  "answer": [
+   "developers/http-api.md"
+  ],
+  "search": [
+   "http api",
+   "api"
+  ]
+ },
+ {
+  "id": "D4",
+  "reader": "Developer",
+  "task": "Make a release",
+  "answer": [
+   "developers/releases.md"
+  ],
+  "search": [
+   "release"
+  ]
+ },
+ {
+  "id": "N8",
+  "reader": "New user",
+  "task": "What's new in this version?",
+  "answer": [
+   "changelog.md"
+  ],
+  "search": [
+   "what's new",
+   "changelog"
+  ]
+ },
+ {
+  "id": "N9",
+  "reader": "New user",
+  "task": "How are these docs organised, where do I look?",
+  "answer": [
+   "index.md"
+  ],
+  "search": [
+   "about these docs",
+   "how to use the docs"
+  ]
+ },
+ {
+  "id": "M11",
+  "reader": "Measuring scientist",
+  "task": "My metadata entry is refused: how large may it be?",
+  "answer": [
+   "python/files.md",
+   "matlab.md",
+   "julia.md",
+   "format.md"
+  ],
+  "search": [
+   "metadata limit",
+   "64 KB"
+  ]
+ },
+ {
+  "id": "M12",
+  "reader": "Measuring scientist",
+  "task": "A file can't be read after a crash: repair it",
+  "answer": [
+   "getting-started/writing-while-measuring.md",
+   "viewer/troubleshooting.md"
+  ],
+  "search": [
+   "repair",
+   "open for writing"
+  ]
+ },
+ {
+  "id": "V14",
+  "reader": "Daily viewer user",
+  "task": "See what a file holds while on the Figure page (File contents)",
+  "answer": [
+   "viewer/plotting.md",
+   "viewer/index.md"
+  ],
+  "search": [
+   "file contents",
+   "file details"
+  ]
+ },
+ {
+  "id": "V15",
+  "reader": "Daily viewer user",
+  "task": "Delete a data file, and get it back",
+  "answer": [
+   "viewer/library.md",
+   "viewer/folders-and-files.md"
+  ],
+  "search": [
+   "delete file",
+   "recycle bin"
+  ]
+ },
+ {
+  "id": "F9",
+  "reader": "Figure maker",
+  "task": "A log axis on the Figure page",
+  "answer": [
+   "viewer/plotting.md"
+  ],
+  "search": [
+   "log x",
+   "log axis"
+  ]
+ },
+ {
+  "id": "F10",
+  "reader": "Figure maker",
+  "task": "A bar chart or a matrix figure",
+  "answer": [
+   "viewer/plotting.md",
+   "viewer/explore.md",
+   "styles/plot-settings.md"
+  ],
+  "search": [
+   "bars",
+   "matrix"
+  ]
+ },
+ {
+  "id": "A7",
+  "reader": "Lab admin",
+  "task": "Which sync tool is safe, and what about conflict copies?",
+  "answer": [
+   "getting-started/several-computers.md"
+  ],
+  "search": [
+   "sync tool",
+   "conflict copy"
+  ]
+ },
+ {
+  "id": "D5",
+  "reader": "Developer",
+  "task": "Build the docs and check their examples",
+  "answer": [
+   "developers/testing.md",
+   "developers/index.md"
+  ],
+  "search": [
+   "docs build",
+   "doc examples"
+  ]
+ }
+]

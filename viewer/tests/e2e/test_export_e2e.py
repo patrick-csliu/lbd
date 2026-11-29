@@ -66,6 +66,22 @@ def test_save_as_csv_from_the_data_menu(sweep, viewer, new_page, monkeypatch, tm
     assert a.shape == (153, 3)
 
 
+def test_a_cut_with_operations_on_starts_on_stored(sweep, viewer, new_page):
+    """F-1214: the dialog started on "as shown", which a cut with operations on refuses."""
+    from test_explore_e2e import at
+    from test_explore_shown_range_e2e import add_operation
+
+    page = new_page("Explore")
+    frames(page, lambda: row(page, "sweep.lbd").dblclick())
+    meta = add_operation(page, "Subtract the mean")
+    page.mouse.click(*at(page, meta, 5e9, -20))                       # (the file's numbers: Hz)
+    explore(page).get_by_role("button", name="Save row as CSV…").click()
+    dialog = page.get_by_role("dialog", name="Save this row as CSV")
+    expect(dialog.get_by_label("stored", exact=True)).to_be_checked()
+    expect(dialog.get_by_label("as shown", exact=True)).to_be_disabled()
+    expect(dialog.locator(".field-error, .error-box")).to_have_count(0)
+
+
 def test_without_a_save_dialog_the_name_is_typed(sweep, viewer, new_page):
     """Where the system has no dialog (501): the file goes next to the data, named here."""
     page = new_page("Explore")

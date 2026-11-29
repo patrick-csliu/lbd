@@ -14,18 +14,30 @@ from lbd.io import _warn
 
 from . import kinds
 from .points import _fixed
-from .render import (RenderError, RenderWarning, _annotate, _auto_prefix, _legend, _legend_label, _slices, _unit_scale,
-                     apply_complex, find_quantity, flat, position_text)
+from .render import (RenderError, RenderWarning, _auto_prefix, _legend, _mark_axes, _legend_label, _slices, _unit_scale,
+                     apply_complex, find_quantity, flat, own_choices, position_text, view_scale)
 from .style import Style
 from .units import axis_label, mathsafe
 
 MOST_BINS = 10_000
+CONSTANT_SHARE = 0.01       # one number (lo == hi): the bins span this share of it each way
 
+
+
+class _ExploreHistogram:
+    """How Explore's histograms look (plan 20.18: a histogram is a computation, so it is Explore
+    only and not in the figure style any more)."""
+    fill_alpha = 0.8      # opacity of filled bars
+    line_width = 1.25     # width of outlines, in points
+
+
+EXPLORE_HISTOGRAM = _ExploreHistogram()
 
 def count_bins(values: Any, bins: Any = 50, range: Optional[Tuple[float, float]] = None) -> Tuple[np.ndarray, np.ndarray]:
     """(edges, counts) of the finite numbers in `values`. `bins`: how many, or the edges themselves
     (then `range` is ignored, and blocks counted with the same edges simply add up). `range`: (lo, hi);
-    None: the numbers' own. lo == hi (up to rounding) widens by 0.5 each way. As numpy: the last bin includes its
+    None: the numbers' own. lo == hi (up to rounding) widens by `CONSTANT_SHARE` of the number each
+    way (0.5 for 0), so a constant's bar keeps its scale (F-1309). As numpy: the last bin includes its
     right edge; numbers outside aren't counted. Counts are int64."""
     numbers = np.asarray(values).ravel()
     if np.iscomplexobj(numbers):
@@ -41,7 +53,9 @@ def count_bins(values: Any, bins: Any = 50, range: Optional[Tuple[float, float]]
             range = (float(numbers.min()), float(numbers.max()))
         lo, hi = float(range[0]), float(range[1])
         if hi - lo <= 4 * bins * np.spacing(max(abs(lo), abs(hi))):      # (numbers differing by rounding only)
-            lo, hi = lo - 0.5, hi + 0.5
+            mid = (lo + hi) / 2
+            pad = abs(mid) * CONSTANT_SHARE if mid != 0 else 0.5
+            lo, hi = mid - pad, mid + pad
         counts, edges = np.histogram(numbers, int(bins), (lo, hi))
     else:
         counts, edges = np.histogram(numbers, np.asarray(bins, dtype=float))
@@ -87,7 +101,8 @@ class HistSeries:
 
 @dataclass
 class HistModel:
-    """A histogram worked out from its counts. `edges` in plot units (the unit prefix applied)."""
+    """A histogram worked out from its counts. `edges` in the file's numbers (plan 28a, D1); the
+    tick labels show them with the unit prefix in `prefix`."""
 
     edges: np.ndarray
     series: List[HistSeries]
@@ -104,6 +119,11 @@ class HistModel:
     notes: List[str] = field(default_factory=list)
     label: str = ""                             # what is counted, and its stored unit
     unit: str = ""
+    # each axis' unit as shown (with its prefix), for the Figure page (shown_axes; F-2200)
+    units: Dict[str, str] = field(default_factory=dict)
+    # x: numbers shown per file number (the unit prefix), and the automatic label with the stored unit
+    prefix: Dict[str, float] = field(default_factory=dict)
+    plain: Dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -116,6 +136,7 @@ class Counted:
     left_out: int = 0
     shown: Optional[Tuple[str, str]] = None
     ops: Optional[Dict[str, Any]] = None        # LBD Viewer: what the operations did
+    ends: Optional[Tuple[float, float]] = None  # the lowest and highest number counted
 
 
 class Span:
@@ -124,6 +145,7 @@ class Span:
     def __init__(self) -> None:
         self.lo, self.hi = np.inf, -np.inf
         self.count = self.left_out = 0
+        self.whole = True                       # every finite number seen is a whole number (F-1304)
         self._parts: List[np.ndarray] = []
         self._kept = 0
         self._rate = 1                          # one number in this many is kept
@@ -135,6 +157,7 @@ class Span:
         if not good.size:
             return
         self.lo, self.hi = min(self.lo, float(good.min())), max(self.hi, float(good.max()))
+        self.whole = self.whole and bool(np.all(good == np.floor(good)))
         self.count += good.size
         kept = good if self._rate == 1 else good[self._rng.random(good.size) < 1 / self._rate]
         self._parts.append(kept)
@@ -144,13 +167,16 @@ class Span:
             self._parts = [p[self._rng.random(p.size) < 0.5] for p in self._parts]
             self._kept = sum(p.size for p in self._parts)
 
-    def edges(self, bins: Any, integers: bool = False) -> np.ndarray:
-        """The bins' edges for what was seen. `bins`: "auto" or how many. `integers`: every number
-        is whole, so Auto gives each a bin of its own when they are few."""
+    def edges(self, bins: Any) -> np.ndarray:
+        """The bins' edges for what was seen. `bins`: a number: that many from the lowest number to
+        the highest. "auto": whole numbers (every number seen equal to its rounding, whatever its
+        type: counts are often stored as floats) in a span of at most `INTEGER_SPAN` get a bin
+        each; otherwise `auto_bins` (Freedman-Diaconis, at most `AUTO_MOST`) from the lowest number
+        to the highest, so every number is counted."""
         if not self.count:
             return count_bins([], 2 if bins == "auto" else bins, (0.0, 1.0))[0]
         if bins == "auto":
-            if integers and self.hi - self.lo <= INTEGER_SPAN:
+            if self.whole and self.hi - self.lo <= INTEGER_SPAN:
                 return np.arange(self.lo - 0.5, self.hi + 1.0)
             bins = auto_bins(np.concatenate(self._parts), AUTO_MOST, self.count, (self.lo, self.hi))
         return count_bins([], bins, (self.lo, self.hi))[0]
@@ -237,21 +263,22 @@ def blocks(d: Any, spec: Dict[str, Any], block: int = BLOCK) -> Iterator[Tuple[i
         first += v.shape[v.axes.index(spec["color"])] if spec.get("color") in v.axes else 1
 
 
-def is_integer(d: Any, spec: Dict[str, Any]) -> bool:
-    """Whether every number counted is whole by its type."""
-    return all(d.values[n].dtype.startswith(("int", "uint", "bool")) for n in spec["values"])
-
-
 def count(d: Any, spec: Dict[str, Any], block: int = BLOCK) -> Counted:
     """Two passes over the numbers: the bins, then the counts; only the bins are held."""
     span = Span()
     for _, numbers in blocks(d, spec, block):
         span.add(numbers)
-    edges = span.edges(spec["options"]["bins"], is_integer(d, spec))
+    edges = span.edges(own_choices(spec, "histogram")["bins"])
     counts = [np.zeros(edges.size - 1, dtype=np.int64) for _ in series_of(d, spec)]
     for k, numbers in blocks(d, spec, block):
         counts[k] += count_bins(numbers, edges)[1]
-    return Counted(edges, counts, span.left_out)
+    return finished(Counted(edges, counts, span.left_out), span)
+
+
+def finished(counted: Counted, span: Span) -> Counted:
+    """`counted` with what its Span saw: the lowest and highest number."""
+    counted.ends = (span.lo, span.hi) if span.count else None
+    return counted
 
 
 def prepare(d: Any, spec: Dict[str, Any], style: Style, big: Optional[Counted] = None) -> HistModel:
@@ -260,17 +287,16 @@ def prepare(d: Any, spec: Dict[str, Any], style: Style, big: Optional[Counted] =
     d = flat(d)
     counted = big if big is not None else count(d, spec)
     first = d.values[spec["values"][0]]
-    xs, ys = style.axis_style("x"), style.axis_style("y")
     shown = [counted.shown] if counted.shown else [_shown(d.values[n], spec["complex"]) for n in spec["values"]]
     labels = {label for label, _ in shown}
     unit = shown[0][1]
     q = find_quantity(style, first.name, first.label, spec["complex"] if first.dtype.startswith("complex") else None)
-    xf, xunit = _unit_scale(counted.edges[[0, -1]], unit, q, xs.label.auto_prefix)
-    auto_axes = [(first.name, xunit)] if _auto_prefix(q, unit, xs.label.auto_prefix) else []
-    colours = style.figure.axes.colors
+    xf, xunit = _unit_scale(counted.edges[[0, -1]], unit, q, style.lbd.labels.auto_prefix)     # (the prefix)
+    auto_axes = [(first.name, xunit)] if _auto_prefix(q, unit, style.lbd.labels.auto_prefix) else []
+    colours = style.colors
     named = series_of(d, spec)
     series = [HistSeries(label, c, colours[k % len(colours)]) for k, ((_, _, label), c) in enumerate(zip(named, counted.counts))]
-    options = spec["options"]
+    options = own_choices(spec, "histogram")
     y_mode = options["hist_y"]
     y_unit = f"1/{xunit}" if y_mode == "density" and xunit else ""
     notes = []
@@ -278,13 +304,24 @@ def prepare(d: Any, spec: Dict[str, Any], style: Style, big: Optional[Counted] =
     if groups:
         notes.append(f"{', '.join(dict.fromkeys(groups))}: part of a variable sweep, so all its points are counted "
                      "(no slider or colours on it)")
+    if counted.ends is not None and counted.ends[0] == counted.ends[1]:
+        n = int(sum(int(c.sum()) for c in counted.counts))
+        many = f"all {n:,} numbers are" if n != 1 else "the one number is"
+        notes.append(f"{many} {_number(counted.ends[0], xf, xunit)}")
+    text = shown[0][0] if len(labels) == 1 else "Value"
+    fmt = style.lbd.labels.unit_format
     return HistModel(
-        edges=counted.edges * xf, series=series, xf=xf,
-        x_label=axis_label(spec.get("x_label") or (shown[0][0] if len(labels) == 1 else "Value"), xunit, xs.label.unit_format),
-        x_unit=xunit, y_label=axis_label(spec.get("y_label") or y_mode.capitalize(), y_unit, ys.label.unit_format),
-        y_mode=y_mode, y_scale=spec["y_scale"], style="outline" if len(series) > 1 else options["hist_style"],
+        edges=counted.edges, series=series, xf=1.0, x_label=axis_label(text, xunit, fmt),
+        x_unit=xunit, y_label=axis_label(y_mode.capitalize(), y_unit, fmt),
+        prefix={"x": xf}, plain={"x": axis_label(text, unit, fmt)},
+        y_mode=y_mode, y_scale=view_scale(spec, "axes", "yscale") or "linear", style="outline" if len(series) > 1 else options["hist_style"],
         left_out=counted.left_out, auto_axes=auto_axes, notes=notes,
-        label=shown[0][0] if len(labels) == 1 else "Value", unit=unit)
+        label=shown[0][0] if len(labels) == 1 else "Value", unit=unit, units={"x": xunit, "y": y_unit})
+
+
+def _number(v: float, xf: float, unit: str) -> str:
+    """A stored number as the axis shows it: in its unit with the axis's prefix."""
+    return f"{v * xf:.4g} {unit}".strip()
 
 
 def heights(model: HistModel, series: HistSeries) -> np.ndarray:
@@ -293,7 +330,8 @@ def heights(model: HistModel, series: HistSeries) -> np.ndarray:
     total = h.sum()
     if model.y_mode == "count" or not total:
         return h
-    return h / total if model.y_mode == "fraction" else h / total / np.diff(model.edges)
+    shown = model.prefix.get("x", 1.0)                  # density: per unit shown (1/GHz), as its axis says
+    return h / total if model.y_mode == "fraction" else h / total / (np.diff(model.edges) * shown)
 
 
 def y_limits(model: HistModel, log: bool) -> Tuple[float, float]:
@@ -326,7 +364,7 @@ def _outline(model: HistModel, series: HistSeries, log: bool) -> Tuple[np.ndarra
 
 def draw_series(ax: Any, model: HistModel, style: Style, log: bool) -> List[Any]:
     """The bars or outlines: one path per series, so many bins stay quick."""
-    hist = style.figure.axes.histogram
+    hist = EXPLORE_HISTOGRAM                              # histograms are Explore only (20.18): its own look
     drawn = []
     for s in model.series:
         if model.style == "bars":
@@ -356,8 +394,8 @@ def draw(fig: Any, ax: Any, model: HistModel, d: Any, spec: Dict[str, Any], styl
     ax.set_yscale(model.y_scale)
     ax.set_xlim(model.edges[0], model.edges[-1])
     ax.set_ylim(*y_limits(model, log))
-    _annotate(ax, d, spec, model.auto_axes)
-    _legend(ax, style.figure.axes)
+    _mark_axes(ax, model)
+    _legend(ax, style)
     if not quiet:
         for note in notes_of(model):
             _warn(note, RenderWarning)
@@ -383,8 +421,9 @@ def fits(d: Any, name: str) -> Optional[str]:
 
 
 def _check_options(raw: Any) -> Dict[str, Any]:
+    """A histogram's own choices (the view's lbd.histogram), every one filled in."""
     if not isinstance(raw, dict):
-        raise RenderError(f"options must be a dict of a plot type's own choices, not {type(raw).__name__}")
+        raise RenderError(f"lbd.histogram must be a dict of a histogram's own choices, not {type(raw).__name__}")
     bins = raw.get("bins", "auto")
     if bins != "auto" and (isinstance(bins, bool) or not isinstance(bins, numbers.Real) or int(bins) != bins
                            or not 2 <= bins <= MOST_BINS):
@@ -442,7 +481,7 @@ def resolve(d, out, values, pick, spec, index_in, warn_unused, file_spec) -> Dic
     whole = [a for a in out.get("all", []) if a != colour] if given else _starting_all(d, first, colour, sliders)
     whole += [a for a in first.axes if a in on_group and a not in whole]
     out["all"] = whole
-    out["options"] = pick("options", _check_options, _check_options({}))
+    out["lbd"] = {**(out.get("lbd") or {}), "histogram": _check_options(own_choices(out, "histogram"))}
     all_axes: List[str] = []
     for name in values:
         all_axes += [a for a in d.values[name].axes if a not in all_axes]
@@ -456,4 +495,4 @@ def resolve(d, out, values, pick, spec, index_in, warn_unused, file_spec) -> Dic
 
 
 KIND = kinds.Kind("histogram", "Histogram", fits, resolve, prepare, draw,
-                  frozenset({"color", "index", "y_scale", "x_label", "y_label", "annotations"}))
+                  frozenset({"color", "index"}))

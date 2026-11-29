@@ -7,9 +7,12 @@
    the viewer, each language's [[version]] files, uv.lock and package-lock.json), each in its
    own spelling (1.2.0.dev0 in Python files, 1.2.0-dev.0 in npm files, 1.2.0-dev elsewhere).
 2. CHANGELOG.md:
-   - --dev: a new top section "## 1.2.0 (in development)" (kept if it is already there);
+   - --dev: a new top section "## Unreleased" (kept if a section is already there): it names no
+     version, as the next release's number is chosen when it is released;
    - release: the top section, "## Unreleased" or "## <version> (in development)", becomes
      "## 1.2.0 (2026-11-03)". A release needs notes, so a missing or empty section is an error.
+   - release: every "{next version}" in the docs, the spec, the viewer and the languages (texts
+     that name the coming version) becomes the number (check_versions.marker_files).
 3. Checks the result with check_versions and prints the next steps.
 
 The new version must not be lower than the current one: 1.2.0-dev -> 1.2.0 releases it, and the
@@ -24,8 +27,8 @@ from pathlib import Path
 from typing import Dict, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_versions import (REPO, Version, VersionError, form_of, parse_version,  # noqa: E402
-                            the_version, version_locations)
+from check_versions import (MARKER, REPO, Version, VersionError, form_of, marker_files,  # noqa: E402
+                            parse_version, the_version, version_locations)
 
 # The section to release; the lookahead keeps a Windows line ending (\r) in place.
 SECTION_RE = re.compile(r"^## (?:Unreleased|\S+ \(in development\))[ \t]*(?=\r?$)", re.MULTILINE)
@@ -65,17 +68,12 @@ def date_changelog(text: str, version: str, today: str) -> str:
 
 
 def start_changelog(text: str, version: str) -> str:
-    """CHANGELOG text with "## <version> (in development)" as its top section: "## Unreleased"
-    is renamed, a missing section is added."""
-    heading = f"## {version} (in development)"
-    m = SECTION_RE.search(text)
-    if m and m.group(0).strip() == heading:
+    """CHANGELOG text with "## Unreleased" as its top section (a missing one is added). The section
+    names no version: the number of the next release is chosen when it is released (plan 19, 19.1).
+    A section already there ("## Unreleased", or "## <version> (in development)" from before) is kept."""
+    heading = "## Unreleased"
+    if SECTION_RE.search(text):
         return text
-    if m and m.group(0).strip() == "## Unreleased":
-        return text[:m.start()] + heading + text[m.end():]
-    if m:
-        raise BumpError(f'CHANGELOG.md already starts with "{m.group(0).strip()}"; '
-                        f'rename it to "{heading}" or release it first')
     first = re.search(r"^## ", text, re.MULTILINE)
     if not first:
         raise BumpError("CHANGELOG.md has no version sections")
@@ -119,12 +117,15 @@ def main(argv=None, repo: Path = REPO, today: Optional[str] = None) -> int:
             texts[changelog] = start_changelog(read(changelog), new.spell("number"))
         else:
             texts[changelog] = date_changelog(read(changelog), str(new), today)
+            # texts that name the coming version say {next version} until now (plan 19, 19.1)
+            for path in marker_files(repo):
+                texts[path] = (texts.get(path) or read(path)).replace(MARKER, str(new))
     except (BumpError, FileNotFoundError) as e:
         print(f"bump_version: {e}", file=sys.stderr)
         return 1
 
     rel = [p.resolve().relative_to(repo.resolve()).as_posix() for p in texts]
-    heading = f"## {new.spell('number')} (in development)" if new.dev else f"## {new} ({today})"
+    heading = "## Unreleased" if new.dev else f"## {new} ({today})"
     if args.dry_run:
         print(f"Would set {old} -> {new} in:\n  " + "\n  ".join(rel))
         print(f'and head the CHANGELOG section "{heading}". Nothing written (--dry-run).')

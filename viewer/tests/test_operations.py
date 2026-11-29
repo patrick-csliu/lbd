@@ -73,9 +73,22 @@ def test_the_fft_finds_a_sine_and_its_amplitude():
     f = run(g, ("fft",)).grid
     peak = int(np.argmax(f.a[0, 1:])) + 1
     assert f.x[peak] == pytest.approx(50e3) and f.a[0, peak] == pytest.approx(2, rel=1e-3)
-    assert f.a[0, 0] == pytest.approx(0.5) and f.xq == Quantity("Frequency", "") and not f.one_to_one
+    assert f.a[0, 0] == pytest.approx(0.5) and f.xq == Quantity("Frequency", "Hz") and not f.one_to_one
     uneven = run(grid([[1, 2, 3, 4, 5]], x=[0, 1, 2, 4, 5]), ("fft",))
     assert uneven.applied == 0 and "evenly spaced" in uneven.notes[0]
+
+
+@pytest.mark.parametrize("n", [8, 9, 1000])
+def test_the_fft_of_a_cosine_at_the_nyquist_frequency_shows_its_amplitude(n):
+    """F-604: for an even number of points the last term (Nyquist) is not doubled, as DC isn't:
+    a cosine of amplitude 0.5 at that frequency shows 0.5. An odd N has no such term."""
+    k = np.arange(n)
+    last = n // 2                                                 # the last term: Nyquist for an even N
+    f = run(grid([0.5 * np.cos(2 * np.pi * last * k / n)], x=k.astype(float)), ("fft",)).grid
+    assert f.a[0, -1] == pytest.approx(0.5) and f.x[-1] == pytest.approx(last / n)
+    t = np.arange(n) / n
+    s = run(grid([np.sin(2 * np.pi * 2 * t)], x=t), ("fft",)).grid      # a sine still peaks at its amplitude
+    assert s.a[0, 2] == pytest.approx(1.0)
 
 
 def test_the_histogram_counts_values():
@@ -143,7 +156,7 @@ def test_a_derivative_is_drawn_with_its_unit_and_read_with_the_stored_value(clie
     sess = client.app.state.lbd.explore.get(o["session"])
     assert sess.ax.get_ylabel() == "dS21/dFrequency"                   # the unit changed: none shown
     c = client.post(f"/api/explore/{o['session']}/cursors",
-                    json={"cursors": [{"x": 5.0, "y": 2.0, "trace": 1}], "xlim": meta["xlim"], "ylim": meta["ylim"],
+                    json={"cursors": [{"x": 5e9, "y": 2.0, "trace": 1}], "xlim": meta["xlim"], "ylim": meta["ylim"],
                           "width": 500, "height": 300}).json()["cursors"][0]
     shown = next(i for i in c["items"] if i["role"] == "y")
     assert shown["value"] == pytest.approx(2e-9) and shown["unit"] == ""          # dB per Hz, as stored
@@ -189,9 +202,9 @@ def test_a_maps_background_is_removed_along_its_vertical_axis(client, data_dir):
     o = open_view(client, data_dir / "bg.lbd", {"kind": "heatmap", "x": "x", "y": "y"})
     render(client, o, {"ops": [{"op": "subtract_mean", "along": "x"}]})
     sess = client.app.state.lbd.explore.get(o["session"])
-    assert sess.kind == "heatmap" and sess.model.z / sess.model.zf == pytest.approx(np.tile([-2.0, -1, 0, 1, 2], (4, 1)))
+    assert sess.kind == "heatmap" and sess.model.z == pytest.approx(np.tile([-2.0, -1, 0, 1, 2], (4, 1)))
     render(client, o, {"ops": [{"op": "fft", "along": "x"}]})
-    assert sess.ax.get_xlabel() == "Time" and sess.ops_shown.x_changed               # FFT of Hz: time, no unit
+    assert sess.ax.get_xlabel().startswith("Time (") and sess.ops_shown.x_changed     # FFT of Hz: time, in s (F-1509)
 
 
 # ---- complex values: delay, rotation, auto-rotate, Calculate; the I/Q histogram ---------------------
@@ -222,14 +235,14 @@ def calculate(client, o, what, index, xlim, trace=None):
 def test_calculate_finds_the_delay_and_removing_it_flattens_the_phase(client, vna):
     o = open_view(client, vna, VNA)
     render(client, o, {"ops": [{"op": "delay", "tau": 0}]})
-    tau = calculate(client, o, "delay", 0, [4.0, 4.1])            # x in plot units (GHz)
+    tau = calculate(client, o, "delay", 0, [4.0e9, 4.1e9])        # x: the file's numbers (Hz)
     assert tau["value"] == pytest.approx(60e-9, rel=1e-6) and tau["unit"] == "s"
     render(client, o, {"ops": [{"op": "delay", "tau": tau["value"]}]})
     sess = client.app.state.lbd.explore.get(o["session"])
-    phase = sess.model.lines[0][0] / sess.model.yf
+    phase = sess.model.lines[0][0]
     assert np.ptp(phase) < 1e-6 and phase[0] == pytest.approx(30, abs=1e-4)   # flat, at the offset
     c = client.post(f"/api/explore/{o['session']}/cursors",
-                    json={"cursors": [{"x": 4.05, "y": 30, "trace": 1}], "xlim": [4, 4.1], "ylim": [0, 60],
+                    json={"cursors": [{"x": 4.05e9, "y": 30, "trace": 1}], "xlim": [4e9, 4.1e9], "ylim": [0, 60],
                           "width": 500, "height": 300}).json()["cursors"][0]
     assert "stored" in c                                           # the file's phase, before the correction
 
@@ -247,7 +260,7 @@ def test_calculate_finds_the_rotation_that_puts_the_spread_on_re(client, data_di
     assert phi["value"] == pytest.approx(-40, abs=1) and phi["unit"] == "°"
     render(client, o, {"ops": [{"op": "rotation", "phi": phi["value"]}]})
     sess = client.app.state.lbd.explore.get(o["session"])
-    assert np.std(sess.model.lines[0][0] / sess.model.yf) < 0.1      # the imaginary part: only the narrow spread
+    assert np.std(sess.model.lines[0][0]) < 0.1      # the imaginary part: only the narrow spread
 
 
 def test_auto_rotate_lines_up_each_trace(client, data_dir):
@@ -277,7 +290,7 @@ def test_the_iq_histogram_turns_curves_into_a_map_of_counts(client, data_dir):
     meta = render(client, o, {"ops": [{"op": "iq_histogram", "bins": 40}, {"op": "derivative"}]})
     sess = client.app.state.lbd.explore.get(o["session"])
     assert sess.kind == "heatmap" and meta["ops"]["notes"][0] is None and "last operation" in meta["ops"]["notes"][1]
-    counts = np.nan_to_num(sess.model.z / sess.model.zf)
+    counts = np.nan_to_num(sess.model.z)
     assert counts.sum() == 4 * 2000 and sess.ax.get_xlabel().startswith("Re v (I)")
     top = np.unravel_index(np.argsort(counts, axis=None)[-2:], counts.shape)   # the two blobs
     assert {np.sign(sess.model.x[top[1][0]]), np.sign(sess.model.x[top[1][1]])} == {-1.0, 1.0}
@@ -286,7 +299,7 @@ def test_the_iq_histogram_turns_curves_into_a_map_of_counts(client, data_dir):
                           "width": 400, "height": 400}).json()["cursors"][0]
     assert c["index"] == {} and next(i for i in c["items"] if i["role"] == "z")["label"] == "Counts"
     meta = render(client, o, {"select": {"rep": [0]}, "ops": [{"op": "iq_histogram", "bins": 40}]})
-    assert np.nansum(sess.model.z / sess.model.zf) == 2000          # only the chosen trace counted
+    assert np.nansum(sess.model.z) == 2000          # only the chosen trace counted
 
 
 def test_complex_operations_come_first(client, vna):
@@ -294,6 +307,15 @@ def test_complex_operations_come_first(client, vna):
     r = client.post(f"/api/explore/{o['session']}/render",
                     json={"settings": {"ops": [{"op": "smooth"}, {"op": "delay", "tau": 1e-9}]}})
     assert r.status_code == 400 and "before the operations on the values as shown" in r.json()["detail"]
+
+
+def test_a_rotation_kept_for_a_real_value_says_it_does_nothing(client, sweep):
+    """F-607: a rotation or delay kept from a complex value, on a real one: its row says so
+    instead of counting as applied."""
+    o = open_view(client, sweep)
+    meta = render(client, o, {"ops": [{"op": "rotation", "phi": 0.5}, {"op": "subtract_mean"}]})
+    assert meta["ops"]["notes"][0] == "on complex values only: this value is real"
+    assert meta["ops"]["notes"][1] is None and meta["ops"]["applied"] == 1
 
 
 def test_a_gaussian_smooths_symmetrically_and_skips_gaps():

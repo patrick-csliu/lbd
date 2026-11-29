@@ -4,8 +4,11 @@
   changes only when the user chooses **Update preview** (right-click in the Library) or
   **Use as Library picture** in Explore.
 - **Automatic** (rules 2 and 3), for a file without one: a single panel, of the file's saved
-  figure view (/plot) when it has one, else of the first value that isn't a single number (the
-  plot type by its number of axes). A file of single numbers only has no picture and says why.
+  figure view (/plot) when it has one (a view of an older LBD is not read: spec §1.5), else of the
+  first value that isn't a single number (the
+  plot type by its number of axes). Of a saved view a preview takes only what Explore takes
+  (FIRST_VIEW_KEYS, the data choices and scales): never its title, calls, looks or a plot type's own choices
+  (F-1001, F-1300). The same holds for a chosen picture. A file of single numbers only has no picture and says why.
   **Chosen** (rule 4): the user pressed "Use as Library picture" in Explore; the panels as shown
   are drawn once and only the picture is kept (catalog.py), never how it was made. Only a chosen
   picture has several panels: each gets a thin frame, with a gap between them.
@@ -48,10 +51,9 @@ from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
-import numpy as np
-
 import lbd
-from lbd.plot.render import RenderWarning, flat
+import numpy as np
+from lbd.plot.render import flat
 from lbd.plot.style import Style
 
 PREVIEW_SIZE = (640, 480)           # drawn as a 640×480 Explore panel (text in proportion), 4:3
@@ -114,7 +116,7 @@ def draw(path: Path, panels: Sequence[Panel], grid: Tuple[int, int], style: Styl
     them, so two maps don't read as one. Raises PreviewError with the reason."""
     from PIL import Image
 
-    from .explore import ExploreSession
+    from .explore import FIRST_VIEW_KEYS, ExploreSession
 
     rows, cols = grid
     if not panels or len(panels) > rows * cols:
@@ -131,13 +133,17 @@ def draw(path: Path, panels: Sequence[Panel], grid: Tuple[int, int], style: Styl
         x0, x1 = c * width // cols + pad, (c + 1) * width // cols - pad
         y0, y1 = r * height // rows + pad, (r + 1) * height // rows - pad
         try:
-            # a preview is a picture: the notices about how a plot is drawn (e.g. a variable sweep
-            # against its point number) are shown when the file is opened, not on its thumbnail
+            # a preview is a picture: LBD's notices, about how a plot is drawn (e.g. a variable sweep
+            # against its point number) or about reading the file (e.g. a view an older LBD saved),
+            # are shown where the file is shown (its details in the Library, Explore, the Figure
+            # page), not on its thumbnail; an error still makes the preview say it can't be drawn
             with warnings.catch_warnings():
-                warnings.simplefilter("ignore", RenderWarning)
+                warnings.simplefilter("ignore", lbd.LBDWarning)
+                # of the saved view only the data choices, as Explore takes them (F-1001, F-1300):
+                # a preview never draws the view's title, calls, looks or a plot type's own choices
                 s = ExploreSession(Path(path), version, dict(panel.get("spec") or {}), style,
                                    x1 - x0, y1 - y0, PREVIEW_DPR, saved_view=saved_view, summarise=False,
-                                   bare=True)
+                                   bare=True, view_keys=FIRST_VIEW_KEYS)
                 try:
                     s.apply(panel.get("settings") or {})
                     view = panel.get("view") or {}
@@ -168,7 +174,9 @@ def draw_automatic(path: Path, style: Style) -> bytes:
     """A file's automatic preview: one panel, of its saved figure view (/plot) if it has one,
     else of its first value that isn't a single number (automatic_panels)."""
     try:
-        header = lbd.info(path)
+        with warnings.catch_warnings():             # its notes are shown where the file is shown
+            warnings.simplefilter("ignore", lbd.LBDWarning)
+            header = lbd.info(path)
     except Exception as e:
         raise PreviewError(_reason(e)) from e
     panels, grid = automatic_panels(header)
@@ -407,7 +415,9 @@ class Previewer:
             return {"error": "The file is gone (moved, renamed or deleted)."}
         row = self.cache.get(path)
         if row is not None and current(row, version):
-            return {"picture": row["picture"], "error": row["error"], "drawn_at": row["drawn_at"]}
+            # a picture stays when the file changes (until Update): `changed_since` says so (F-512)
+            return {"picture": row["picture"], "error": row["error"], "drawn_at": row["drawn_at"],
+                    "changed_since": row["version"] != version}
         with self._cond:
             busy = path in self._drawing or path in self._queue
         if busy:
@@ -422,8 +432,16 @@ class Previewer:
         are off) first; otherwise as the rows near the selection (not when previews are off)."""
         if not now and self.mode() == "off":
             return
+        paths = list(paths)
         priority = NOW if now else NEAR
         with self._cond:
+            if now:
+                # what the user looks at now is drawn first; files asked for "now" before (the
+                # selection has moved on, e.g. ↓ held down) wait as rows near it, so the newest
+                # selection never waits behind them (F-1612)
+                for p, (prio, nb) in list(self._queue.items()):
+                    if prio == NOW and p not in paths:
+                        self._queue[p] = (NEAR, nb)
             for p in paths:
                 if p.lower().endswith(".lbd.writing"):   # no preview while it is written
                     continue

@@ -152,8 +152,8 @@ def single_shot_iq(small: bool) -> lbd.Dataset:
 
 
 def tomography(small: bool) -> lbd.Dataset:
-    """State tomography against drive amplitude (format 1.2): each data point is a Bloch vector
-    (x, y, z) and a 2×2 I/Q covariance matrix."""
+    """State tomography against drive amplitude (format 3.0): each data point is a Bloch vector
+    (x, y, z) and a 2×2 I/Q covariance matrix (its dimensions named row and column)."""
     rng = np.random.default_rng(12)
     amp = np.linspace(0, 0.5, 6 if small else 41)
     theta = np.pi * amp / 0.25                                          # a π pulse at 0.25 V
@@ -167,7 +167,7 @@ def tomography(small: bool) -> lbd.Dataset:
     d.add_axis("amp", amp, unit="V", label="Drive amplitude")
     d.add_value("bloch", bloch, axes="amp", shape=(3,), elements=["x", "y", "z"], label="Bloch vector")
     d.add_value("cov", cov, axes="amp", shape=(2, 2), elements=[["I", "Q"], ["I", "Q"]], unit="V^2",
-                label="Covariance")
+                label="Covariance", point_labels=["row", "column"])
     return d
 
 
@@ -301,7 +301,7 @@ def log_axis_map(small: bool) -> lbd.Dataset:
     d.add_axis("a", a, label="Setting")
     d.add_axis("f", f, unit="Hz", label="Frequency")
     d.add_value("gain", 10 * np.log10(roll), axes=["a", "f"], unit="dB", label="Gain")
-    d.plot = {"kind": "heatmap", "x": "f", "y": "a", "x_scale": "log"}
+    d.plot = {"kind": "heatmap", "x": "f", "y": "a", "axes": {"xscale": "log"}}
     return d
 
 

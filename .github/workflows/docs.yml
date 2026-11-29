@@ -58,6 +58,7 @@ jobs:
       - name: Build (strict, so a broken link or missing page fails it)
         env:
           NO_MKDOCS_2_WARNING: "1"      # Material's notice about MkDocs 2; pyproject keeps mkdocs below 2
+          LBD_DOCS_PUBLISH: "1"         # the published site links the repository (scripts/mkdocs_hooks.py)
         run: |
           uv sync --all-packages --group docs
           uv run mkdocs build --strict --site-dir site

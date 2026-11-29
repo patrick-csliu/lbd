@@ -23,9 +23,9 @@ export const COLUMNS: { id: LibraryColumn; title: string; width: string; min: nu
   { id: "comment", title: "Comment", width: "minmax(100px, 2fr)", min: 100 },
   { id: "copies", title: "Copies", width: "64px", min: 64 },
 ];
-/** When the list is too narrow for the chosen columns, they are left out in this order (first
- * the ones least needed to tell files apart) instead of the list scrolling sideways. Name stays. */
-const DROP_ORDER: LibraryColumn[] = ["modified", "file", "folder", "copies", "size", "comment", "users", "tags", "project", "values", "star", "sweep", "date"];
+/** The narrowest a column gets when its title's first letter isn't measured (plan 28, item 14:
+ * every chosen column is always shown, however narrow). */
+export const MIN_COL = 16;
 
 /** The columns of a new Library list (and after "Reset columns"); as config.py's LIBRARY_DEFAULTS. */
 export const DEFAULT_COLUMNS: LibraryColumn[] = ["name", "date", "sweep"];
@@ -37,22 +37,26 @@ export function chosenColumns(ids: LibraryColumn[]): typeof COLUMNS {
   return ids.map((id) => COLUMNS.find((c) => c.id === id)).filter((c): c is (typeof COLUMNS)[number] => !!c);
 }
 
-/** The grid's columns: a dragged width in px, the others their own; the last one also takes
- * what is left when every column has a dragged width, so the rows reach the right edge. */
-export function gridTemplate(cols: typeof COLUMNS, widths: Widths): string {
-  const fixed = cols.every((c) => widths[c.id]);
-  return cols.map((c, i) => (widths[c.id] ? (fixed && i === cols.length - 1 ? `minmax(${widths[c.id]}px, 1fr)` : `${widths[c.id]}px`) : c.width)).join(" ");
+/** The grid's columns. Until a width is changed, each column's own width. Once one is, every
+ * column is a share of the list's width (the saved numbers are the widths in px when they were
+ * set, used as shares), so all chosen columns always fit, never hidden, never scrolled sideways:
+ * a wider or narrower list makes every column wider or narrower in proportion. */
+export function gridTemplate(cols: typeof COLUMNS, widths: Widths, mins: Widths = {}): string {
+  if (!cols.some((c) => widths[c.id])) return cols.map((c) => c.width).join(" ");
+  return cols.map((c) => `minmax(${mins[c.id] ?? MIN_COL}px, ${widths[c.id] ?? c.min}fr)`).join(" ");
 }
 
-/** The chosen columns that fit in `width` px (dragged widths counted as they are). */
-export function fittingColumns(chosen: typeof COLUMNS, width: number, widths: Widths = {}): typeof COLUMNS {
-  let shown = chosen;
-  const need = (cols: typeof COLUMNS) => cols.reduce((n, c) => n + (widths[c.id] ?? c.min), 0);
-  for (const id of DROP_ORDER) {
-    if (need(shown) <= width || shown.length <= 1) break;
-    shown = shown.filter((c) => c.id !== id);
-  }
-  return shown;
+/** Column `i` made `want` px wide by moving the border it shares with its neighbour: the next
+ * column, or for the last column the one before. The two together keep their width, so the
+ * list's other columns don't move; neither gets narrower than its smallest (`mins`: each
+ * column's, so the first letter of its title still shows). `now`: every column's width in px.
+ * Gives the new widths (the same array when there is no neighbour). */
+export function withWidth(now: number[], i: number, want: number, mins: number[] = []): number[] {
+  const j = i < now.length - 1 ? i + 1 : i - 1;
+  if (j < 0) return now;
+  const pair = now[i] + now[j];
+  const w = Math.max(mins[i] ?? MIN_COL, Math.min(pair - (mins[j] ?? MIN_COL), want));
+  return now.map((x, k) => (k === i ? w : k === j ? pair - w : x));
 }
 
 /** "2026-03-14 23:30 +08": the date as written in the file, in its own time zone (shortened, see
@@ -111,7 +115,8 @@ function moment(r: LibraryRow): number | null {
   return Number.isNaN(t) ? null : t;
 }
 
-function zonedText(ms: number): string {
+/** A moment (ms) as "2026-11-23 20:10" in the zone of Show dates in (Modified, Files using it…, F-1808). */
+export function zonedText(ms: number): string {
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone: zoneNow(), hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(ms);
   const p = (t: string) => parts.find((x) => x.type === t)?.value ?? "";
   return `${p("year")}-${p("month")}-${p("day")} ${p("hour")}:${p("minute")}`;
@@ -163,7 +168,9 @@ export function cellText(r: LibraryRow, c: LibraryColumn): string {
     case "file":
       return r.name;
     case "modified":
-      return localTime(r.mtime);
+      // a moment on the disk: in the zone of Show dates in, as the Date column (this computer's
+      // when dates are shown as written: the disk writes no zone)
+      return dateZone === "file" ? localTime(r.mtime) : zonedText(r.mtime * 1000);
     case "star":
       return r.star ? "★" : "";
     case "project":

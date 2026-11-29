@@ -87,6 +87,26 @@ def test_stop_that_doesnt_end_in_time(monkeypatch, capsys):
     assert "still running" in capsys.readouterr().err
 
 
+def test_a_port_in_use_says_what_to_do(tmp_path):
+    """F-2006: `lbd-view --port N` with N taken printed uvicorn's raw bind error (exit 3)."""
+    import socket
+
+    held = socket.socket()
+    held.bind(("127.0.0.1", 0))
+    held.listen()
+    port = held.getsockname()[1]
+    env = {**os.environ, "LBD_RUNTIME_DIR": str(tmp_path / "rt"), "LBD_CONFIG_DIR": str(tmp_path / "cfg"),
+           "LBD_NO_UPDATE_CHECK": "1"}
+    try:
+        r = subprocess.run([sys.executable, "-m", "lbd_viewer", "--no-browser", "--new", "--port", str(port)],
+                           env=env, capture_output=True, text=True, timeout=60)
+    finally:
+        held.close()
+    assert r.returncode == 2, r.stdout + r.stderr
+    assert f"lbd-view: port {port} is in use by another program. Choose another port, or leave --port out" in r.stderr
+    assert "Errno" not in r.stderr and "Traceback" not in r.stderr
+
+
 def test_a_real_viewer_stops_gently(tmp_path):
     """Start a viewer in its own process, then `lbd-view --stop`: it ends within 10 s, with its
     "running viewer" record removed (Running.run's normal end, after AppState.close)."""

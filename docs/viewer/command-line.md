@@ -1,38 +1,46 @@
-# Command line and settings
+# Command line
 
-## Command line
+How to start and stop LBD Viewer from a terminal, and how it runs.
 
 ```
-lbd-view [paths...] [--port N] [--no-browser] [--idle-exit SECONDS] [--new] [--dev] [--version]
+lbd-view [paths...] [--port N] [--no-browser] [--idle-exit SECONDS] [--new] [--stop] [--dev] [--version]
 ```
 
 | Argument | Meaning |
 |---|---|
-| `paths` | `.lbd` files to open, and/or folders to add to the Library's folders. If a viewer is already running, files open as tabs in the viewer page you used last (or in new browser tabs, as set under **⚙**); without files, a new browser tab opens. |
+| `paths` | `.lbd` files to open, and/or folders to add to the Library's folders. If a viewer is already running, files open as tabs in the viewer page you used last (or in new browser tabs, as set in [Settings](settings.md#general)); without files, a new browser tab opens. Several started at once (several files opened together from Explorer or Finder) give one viewer: the others hand it their files. A file being moved between viewer pages at that moment opens once the move has ended. |
 | `--port N` | Use this port instead of a free one. |
 | `--no-browser` | Print the address instead of opening a browser. |
 | `--idle-exit SECONDS` | Stop this long after the last viewer tab closes (default 90). `0` keeps it running. |
 | `--new` | Start a separate viewer even if one is running. |
+| `--stop` | Stops the running viewer and exits; labels waiting are written first. The installers use it. |
 | `--dev` | For development: port 8765, session code `dev`, never stops by itself. |
 | `--version` | Print the version. |
 
 On Windows, the installed program is `lbd-view.exe` in the install folder. On Linux,
 `install.sh` puts `lbd-view` in `~/.local/bin`. On macOS, it is
 `"/Applications/LBD Viewer.app/Contents/MacOS/lbd-view"`, or `lbd-view` after a uv install.
+Where the viewer keeps its settings, database and logs: [Settings → Where things are
+stored](settings.md#where-things-are-stored).
 
-## Where things are stored
+## How it runs
 
-| What | Windows | Linux | macOS |
-|---|---|---|---|
-| Settings: folder list, default preset, the **⚙** settings (`settings.json`) | `%APPDATA%\lbd\` | `~/.config/lbd/` | `~/Library/Application Support/lbd/` |
-| Style presets (`styles/<name>.lbd.json`) | `%APPDATA%\lbd\styles\` | `~/.config/lbd/styles/` | `~/Library/Application Support/lbd/styles/` |
-| Log of the installed app (`viewer.log`) | `%LOCALAPPDATA%\lbd\Logs\` | none; messages go to the terminal or the desktop session log | `~/Library/Logs/lbd/` (the app); with uv none, messages go to the terminal |
-| LBD's database: the remembered [Explore](explore.md#what-is-remembered-and-where) views (`catalog.sqlite`), the [Library](library.md#what-is-kept-and-where)'s index of your data files (`library.sqlite`, a cache: deleting it only means the files are read again), and the log of unexpected errors (`viewer.log`) | `%LOCALAPPDATA%\lbd\` | `~/.local/share/lbd/` | `~/Library/Application Support/lbd/` |
-| Summaries of maps and curves larger than memory (`summaries/`, a cache: emptied from **⚙**, made again when needed) | `%LOCALAPPDATA%\lbd\summaries\` | `~/.local/share/lbd/summaries/` | `~/Library/Application Support/lbd/summaries/` |
-| Running-viewer lock (`server.json`) | `%LOCALAPPDATA%\Temp\lbd\` | `$XDG_RUNTIME_DIR/lbd/` | `~/Library/Caches/TemporaryItems/lbd/` |
-| Which folders are expanded in the Files sidebar's folder tree | the browser's site storage | the browser's site storage | the browser's site storage |
+- The viewer is a small web server on your computer. It only accepts connections from this
+  computer (`127.0.0.1`).
+- Each start creates a random *session code*. It is part of the address the viewer opens and is
+  required for every request, so other web pages in your browser can't read your files through
+  the viewer. A bookmarked address only works while that viewer is running.
+- *One viewer at a time:* a second start (for example double-clicking another file) hands the
+  file to the running viewer instead of starting a second server.
+- *Automatic shutdown:* open tabs tell the viewer every 10 seconds that they are still there.
+  About 90 seconds after the last tab closes, the viewer stops by itself. If no tab connects at
+  all after a start, it waits at least 60 seconds first. While a tab is open the viewer keeps
+  running, also after the computer slept: on waking, the tabs get 15 seconds to say they are
+  still there.
+- *Stopping it yourself:* `lbd-view --stop`, or Ctrl+C in the terminal where it runs (it
+  prints "LBD viewer stopped"), stops it within a second or two. A save in progress finishes first, and
+  labels not yet written go into their files. The drawing processes of the Library's previews
+  stop with it, and also stop by themselves if the viewer was ended another way (killed,
+  crashed).
 
-Uninstalling the viewer asks whether to keep settings and presets (the default is to keep
-them). Set the environment variable `LBD_CONFIG_DIR` to use a different settings folder (the database
-then goes there too), and
-`LBD_RUNTIME_DIR` for a different running-viewer lock (e.g. to run a second, separate copy).
+Next: [Troubleshooting](../getting-started/troubleshooting.md), when something doesn't work.

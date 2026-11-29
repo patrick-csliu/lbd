@@ -26,6 +26,7 @@ from typing import Any, Deque, Dict, List, Optional, Tuple, Union
 
 import numpy as np
 
+from . import _durable
 from .io import WRITING_SUFFIX, LBDError, _warn
 
 LIVE_SUFFIX = ".live"        # name.lbd.live
@@ -89,6 +90,38 @@ def writing_progress(path: PathLike) -> Optional[Dict[str, Any]]:
     if not isinstance(data, dict) or data.get("lbd_live") != 1:
         raise LBDError(f"{p.name} is not an LBD heartbeat file")
     return data
+
+
+def beat_from_elsewhere(path: PathLike) -> Optional[Dict[str, Any]]:
+    """The heartbeat of a file being written, when the measurement may still run on another
+    computer (spec §7): it names another computer, or names none, or can't be read. Its
+    `computer` is then that name, or "another computer". None when there is no heartbeat or it
+    is this computer's (`is_this_computer`; the guard tells then).
+
+    Never judged by the heartbeat file's time: a sync tool may deliver it late, and the
+    computers' clocks differ. When in doubt, the file is kept."""
+    if not live_path(path).is_file():
+        return None
+    try:
+        beat = writing_progress(path) or {}
+    except LBDError:
+        beat = {}                                  # being synced right now, or not a heartbeat: in doubt
+    computer = beat.get("computer")
+    computer = computer.strip() if isinstance(computer, str) else ""
+    if computer and is_this_computer(computer):
+        return None
+    return {**beat, "computer": computer or "another computer"}
+
+
+def is_this_computer(name: str) -> bool:
+    """`name` is this computer's: as a heartbeat writes it (`socket.gethostname()`) or as other
+    programs do (the COMPUTERNAME or HOSTNAME variable); without case and without a domain
+    ("LAB-PC" and "lab-pc.local" are one computer)."""
+    def short(n: str) -> str:
+        return n.strip().split(".", 1)[0].lower()
+
+    mine = [socket.gethostname() or "", os.environ.get("COMPUTERNAME", ""), os.environ.get("HOSTNAME", "")]
+    return bool(short(name)) and any(short(m) == short(name) for m in mine if m.strip())
 
 
 def _iso(t: float) -> str:
@@ -228,14 +261,7 @@ class Heartbeat:
         tmp = self.path.with_name(self.path.name + ".tmp")
         try:
             tmp.write_text(json.dumps(content, indent=1), encoding="utf-8")
-            for attempt in range(20):                  # a reader may have it open (Windows)
-                try:
-                    os.replace(tmp, self.path)
-                    break
-                except PermissionError:
-                    if attempt == 19:
-                        raise
-                    time.sleep(0.05)
+            _durable.replace(tmp, self.path, wait=1.0)     # a reader may have it open (Windows)
         except OSError as e:
             if not self.failed:
                 self.failed = True

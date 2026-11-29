@@ -55,7 +55,7 @@ def test_the_uneven_grids(tmp_path, small):
     assert v[2, 3] == 3 + 10 * 2 and d.plot["kind"] == "heatmap"     # a cell's value says where it is
     d = lbd.load(paths["21 log axis map.lbd"])
     assert np.allclose(np.diff(np.log10(d.axes["f"].data)), np.diff(np.log10(d.axes["f"].data))[0])
-    assert d.plot["x_scale"] == "log"
+    assert d.plot["axes"]["xscale"] == "log"
     x = lbd.load(paths["22 uneven curve.lbd"]).axes["x"].data
     steps = np.diff(x)
     assert np.all(steps > 0) and steps.max() > 10 * steps.min()        # dense near the peak, sparse away

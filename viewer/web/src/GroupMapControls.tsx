@@ -1,4 +1,5 @@
 import type { KindControlsProps } from "./plotKinds";
+import { ownChoices, ownPatch } from "./plotOwn";
 
 const CELLS: [string, string, string][] = [
   ["auto", "Automatic", "Rows where each row has its own points, otherwise the nearest point"],
@@ -10,11 +11,11 @@ const CELLS: [string, string, string][] = [
 /** A map of a variable sweep: how its stored points become a picture. */
 export function GroupMapDisplay({ resolved, update }: KindControlsProps) {
   if (!resolved.levels) return null;
-  const cells = String(resolved.options?.cells ?? "auto");
+  const cells = String(ownChoices(resolved, "heatmap").cells ?? "auto");
   return (
     <label className="field" title={CELLS.find(([v]) => v === cells)?.[2]}>
       <span>Cells</span>
-      <select aria-label="Cells" value={cells} onChange={(e) => update({ options: { ...(resolved.options ?? {}), cells: e.target.value } })}>
+      <select aria-label="Cells" value={cells} onChange={(e) => update(ownPatch("heatmap", { cells: e.target.value }))}>
         {CELLS.map(([v, text, tip]) => (
           <option key={v} value={v} title={tip}>
             {text}

@@ -7,6 +7,8 @@ requirements = "MATLAB R2021b or newer. No extra toolboxes."
 example = "example.m"
 check = "lbd.version()"
 notes = ["Integers written by Python or Julia (e.g. averages = 4) are read as int64."]
+# The module's copy of LBD's built-in style (written by scripts/write_builtin_style.py)
+builtin_style = "+lbd/private/builtin-style.json"
 
 [[version]]
 file = "+lbd/version.m"
@@ -15,6 +17,11 @@ pattern = "'package',\\s*\"([^\"]+)\""
 [format_version]
 file = "+lbd/version.m"
 pattern = "'lbd_version',\\s*\"([^\"]+)\""
+
+# The docs pages of this language: its Reference (relative to docs/; "x/" is a folder).
+# scripts/check_docs.py checks every public name of the module against them.
+[docs]
+pages = ["reference/matlab.md"]
 
 # MATLAB reads paths from environment variables (LBD_*), so no path is quoted inside MATLAB code.
 [test]
@@ -27,6 +34,8 @@ write = ["matlab", "-batch", "addpath(getenv('LBD_LANG_DIR')); addpath(fullfile(
 check = ["matlab", "-batch", "addpath(getenv('LBD_LANG_DIR')); addpath(fullfile(getenv('LBD_LANG_DIR'), 'crosslang')); check_fixture(getenv('LBD_ROOT'))"]
 read_live = ["matlab", "-batch", "addpath(getenv('LBD_LANG_DIR')); addpath(fullfile(getenv('LBD_LANG_DIR'), 'crosslang')); read_live(getenv('LBD_FILE'))"]
 write_heartbeat = ["matlab", "-batch", "addpath(getenv('LBD_LANG_DIR')); addpath(fullfile(getenv('LBD_LANG_DIR'), 'crosslang')); write_heartbeat(getenv('LBD_OUT'))"]
+write_style = ["matlab", "-batch", "addpath(getenv('LBD_LANG_DIR')); addpath(fullfile(getenv('LBD_LANG_DIR'), 'crosslang')); write_style(getenv('LBD_FILE'), getenv('LBD_OUT'))"]
+big_meta = ["matlab", "-batch", "addpath(getenv('LBD_LANG_DIR')); addpath(fullfile(getenv('LBD_LANG_DIR'), 'crosslang')); big_meta(getenv('LBD_FILE'), getenv('LBD_OUT'))"]
 
 [sdk]
 requires = "matlab"

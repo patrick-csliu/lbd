@@ -3,6 +3,7 @@
 Your own figure, written with plain matplotlib, in the same style as the viewer's plots: a noise
 power spectral density on log-log axes with guide lines for the 1/f and the white noise.
 
+Section: gallery
 Figure: log-log axes, data and two guide lines, a legend and a fit result.
 Code: lp.use for the style, lp.axis_label for "Name (unit)", lp.prefix for a readable number, lp.save.
 Tasks: Your own matplotlib figure in the house style; Log axes

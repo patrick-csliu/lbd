@@ -27,9 +27,16 @@ classdef Dataset < handle
         Title (1,1) string = ""
         Description (1,1) string = ""
         Meta (1,1) struct = struct()   % free metadata; nested structs become sub-groups
-        Plot = []                      % struct: default plot spec, stored as JSON
-        Style = []                     % struct: per-file style override, stored as JSON
+        % struct: the saved view (default plot spec), stored as JSON; one set gets "lbd_view": 2
+        % first when it has none (spec 1.5). A file's view of an older LBD isn't read (empty).
+        Plot = []
+        % struct: per-file style changes, stored as JSON; one set gets "lbd_style": 4 first when it
+        % has none. A file's style of an older LBD isn't read (empty).
+        Style = []
         StyleName string = string.empty
+        % struct: the complete style the view was made with (every setting, LBD's built-in
+        % defaults included), stored as JSON; set by setStyle, read from a file as it is
+        StyleBase = []
         Matplotlib string = string.empty  % matplotlib version that last wrote the saved view (kept as is)
         % When the data was created: ISO-8601 text with a UTC offset, or a datetime. Empty: save
         % fills in the time of the first save; a loaded file keeps its time, and saving keeps it.
@@ -43,23 +50,35 @@ classdef Dataset < handle
             'Tags', strings(1, 0), 'Comment', "", 'Written', "")
     end
 
+    properties (Dependent, SetAccess = private)
+        % Whether the file holds a saved view (PlotOlder), own style changes (StyleOlder) or a
+        % complete style (StyleBaseOlder) of an older LBD, without "lbd_view": 2 / "lbd_style": 4
+        % (spec 1.5): it is not read (Plot, Style or StyleBase is empty) and stays in the file
+        % until that property is set.
+        PlotOlder
+        StyleOlder
+        StyleBaseOlder
+    end
+
     properties (SetAccess = private)
-        % Axes.<name> = struct(Name, Data, Unit, Label, Elements, Role, Grows, Group, Parent): the
+        % Axes.<name> = struct(Name, Data, Unit, Label, Elements, Grows, Group, Parent): the
         % sweep axes. Elements, a text per position (string.empty: numbered); Grows, true for an
         % axis whose points write adds (addAxis(..., Grows=true)); Group, the axis group it is in
         % ("" for a fixed axis), whose points Data lists one per point of its level; Parent, for
         % each point of a group's axis below its first, the index (from 1) of its point in the
-        % level above ([] otherwise). Role is "" (a data point's dimensions aren't axes).
+        % level above ([] otherwise). A data point's dimensions aren't axes (they are its value's).
         Axes (1,1) struct = struct()
         % Groups.<name> = struct(Name, Order): axis groups (format 2.0), Order their axes, outer
         % to inner
         Groups (1,1) struct = struct()
         % Values.<name> = struct(Name, Data, Axes, Dims, Unit, Label, Shape, Dtype, PointShape,
-        % Elements, Measured): Axes, the sweep axes it depends on; Dims, how the sweep part is
+        % Elements, PointLabels, Categories, Measured): Axes, the sweep axes it depends on; Dims, how the sweep part is
         % stored, a cell with the axis names of each dimension ("A" for a fixed axis, ["A" "B"]
         % for the points of a group's level); PointShape, the size of one data point ([] for a
         % number); Shape, the data's size (the Dims' lengths, then PointShape); Elements, a cell
-        % with each data point dimension's texts (string.empty: numbered); Measured, for an
+        % with each data point dimension's texts (string.empty: numbered); PointLabels, a name for
+        % each data point dimension ("": none; format 3.0); Categories, what the value's numbers
+        % stand for (number k is Categories(k+1); string.empty: themselves); Measured, for an
         % integer or logical value filled by write, true where something was written ([] for
         % every other value: NaN means "not measured")
         Values (1,1) struct = struct()
@@ -76,6 +95,9 @@ classdef Dataset < handle
     end
 
     properties (Hidden)
+        % lbd.recover: the save keeps Writer (the program that measured) and names this one in
+        % the attribute recovered_by (spec 1.1, F-1224)
+        Recovering (1,1) logical = false
         % lbd.Writer: values without data take no memory (their data is in the file)
         LiveWriting (1,1) logical = false
         Placeholders string = strings(1, 0)
@@ -85,6 +107,30 @@ classdef Dataset < handle
         Source = []
         % reading a file: its settings are taken as they are (no checks), its labels keep their time
         LabelsFromFile (1,1) logical = false
+        % the saved view as read from a file (lbd_plot_read): spec and style as their raw JSON
+        % text and decoded struct, so writing loses nothing (lbd_plot_json); /plot attributes
+        % this LBD doesn't know, written back as they were
+        PlotFromFile (1,1) struct = struct('spec', [], 'style', [], 'style_base', [])
+        % /plot spec, style and style_base of an older LBD (no "lbd_view" 2 / "lbd_style" 4,
+        % spec 1.5) as their JSON text ("" for none): not read (Plot, Style, StyleBase stay
+        % empty), written back unchanged until a new view or style replaces them
+        OlderTexts (1,1) struct = struct('spec', "", 'style', "", 'style_base', "")
+        PlotExtras = struct('Name', {}, 'Value', {}, 'AsArray', {})
+        % the metadata as read from a file (lbd_read_meta): each field's key and how it was
+        % stored, so a save writes the same keys back (also ones that aren't MATLAB names)
+        MetaFromFile (1,1) struct = struct()
+        % what the file holds beyond what LBD reads (lbd_extras): /extra, other groups, unknown
+        % attributes; written back by save, so a load -> save loses nothing
+        FileExtras = struct('Attrs', struct('Where', {}, 'Name', {}, 'Value', {}, 'Nd', {}), ...
+            'Objects', strings(1, 0), 'Store', [])
+        % the class each axis of an axis group is stored with (read as double), written back so
+        GroupAxisClass (1,1) struct = struct()
+        % the version of Path as loaded or last saved (lbd_file_version), or []: a save back to
+        % Path compares it, so a change made meanwhile is never replaced (spec 7.1)
+        Version = []
+        % [asked, saved]: a save to ASKED went to SAVED because ASKED had changed; later saves
+        % to ASKED go to SAVED, the dataset's own file now
+        SavedAs string = strings(1, 0)
     end
 
     methods
@@ -101,22 +147,33 @@ classdef Dataset < handle
             end
         end
 
+        function delete(obj)
+            lbd_extras("close", obj.FileExtras);       % the copy of the file's unknown parts
+        end
+
         function set.Labels(obj, v)
             obj.Labels = lbd_labels_check(v, obj.Labels, obj.LabelsFromFile); %#ok<MCSUP>
         end
 
         % Settings are checked when they are set, so a mistake shows before measuring (plan 17).
         function set.Meta(obj, v)
-            if ~obj.LabelsFromFile, lbd_check_meta(v); end %#ok<MCSUP>
+            if ~obj.LabelsFromFile, lbd_check_meta(v, obj.MetaFromFile); end %#ok<MCSUP>
             obj.Meta = v;
         end
+        % A view or style set by the user gets this LBD's version first when it gives none
+        % ("lbd_view": 2, "lbd_style": 4; spec 1.5), and replaces an older one read from the
+        % file whole (setting it empty removes that one too).
+        function v = get.PlotOlder(obj), v = obj.OlderTexts.spec ~= ""; end
+        function v = get.StyleOlder(obj), v = obj.OlderTexts.style ~= ""; end
+        function v = get.StyleBaseOlder(obj), v = obj.OlderTexts.style_base ~= ""; end
         function set.Plot(obj, v)
-            if ~isempty(v) && ~obj.LabelsFromFile, lbd_to_json(v, "Plot"); end %#ok<MCSUP>
-            obj.Plot = v;
+            obj.Plot = obj.userSetting(v, "Plot", "spec");
         end
         function set.Style(obj, v)
-            if ~isempty(v) && ~obj.LabelsFromFile, lbd_to_json(v, "Style"); end %#ok<MCSUP>
-            obj.Style = v;
+            obj.Style = obj.userSetting(v, "Style", "style");
+        end
+        function set.StyleBase(obj, v)
+            obj.StyleBase = obj.userSetting(v, "StyleBase", "style_base");
         end
         function set.StyleName(obj, v)
             if ~isempty(v) && ~obj.LabelsFromFile && (~isscalar(v) || strlength(v) == 0) %#ok<MCSUP>
@@ -125,7 +182,8 @@ classdef Dataset < handle
             obj.StyleName = v;
         end
         function set.Created(obj, v)
-            if ~isempty(v) && ~obj.LabelsFromFile && ~(isstring(v) && strlength(v) == 0) %#ok<MCSUP>
+            % checked when set; one read from a file is kept as it is, also when saved again
+            if ~isempty(v) && ~obj.LabelsFromFile && ~(isstring(v) && strlength(v) == 0) && ~isequal(v, obj.Created) %#ok<MCSUP>
                 lbd_created_text(v);
             end
             obj.Created = v;
@@ -142,12 +200,31 @@ classdef Dataset < handle
                 problems(end+1) = struct('Where', "data", 'What', string(err.message), 'Fix', "fix it before saving");
             end
             try
-                lbd_check_meta(obj.Meta);
+                lbd_check_meta(obj.Meta, obj.MetaFromFile);
                 if ~isempty(obj.Plot), lbd_to_json(obj.Plot, "Plot"); end
                 if ~isempty(obj.Style), lbd_to_json(obj.Style, "Style"); end
+                if ~isempty(obj.StyleBase), lbd_to_json(obj.StyleBase, "StyleBase"); end
             catch err
                 problems(end+1) = struct('Where', "settings", 'What', string(err.message), 'Fix', "change or remove it");
             end
+        end
+
+        function setStyle(obj, file)
+            %SETSTYLE  Make this file's figures with the style in a style file (.lbd.json),
+            %   saved whole with the data: StyleName gets the style's name (its "name", else the
+            %   file name without .lbd.json) and StyleBase the complete style (the file's settings
+            %   over LBD's built-in defaults). The file then draws the same figure in LBD Viewer
+            %   and lbd.plot on every computer, also where that style is missing or different.
+            %   Style (this file's own changes) stays as it is.
+            %   d.setStyle("thesis.lbd.json"); d.save("sweep.lbd");
+            %   Style files are made on LBD Viewer's Styles page or with Python's lbd.plot
+            %   (Style.save). Their settings are checked when the file is drawn. A style file of
+            %   an older LBD (without "lbd_style": 4) is refused: older styles are not converted.
+            [name, text] = lbd_style_complete(file);
+            base = jsondecode(text);
+            obj.StyleBase = base;
+            obj.StyleName = name;
+            obj.PlotFromFile.style_base = struct('Text', text, 'Read', base);   % written exactly
         end
 
         function addTags(obj, tags)
@@ -254,7 +331,9 @@ classdef Dataset < handle
             %   d.addValue("fit_Q", 1.2e4)                 % scalar, no axes
             %   d.addValue("v", x, "freq", Dtype="float32")
             %   d.addValue("bloch", b, "amp", Shape=3, Elements=["x" "y" "z"])   % a vector per point
-            %   d.addValue("cov", c, "amp", Shape=[2 2], Elements={["I" "Q"], ["I" "Q"]})
+            %   d.addValue("cov", c, "amp", Shape=[2 2], Elements={["I" "Q"], ["I" "Q"]}, ...
+            %       PointLabels=["row" "column"])                            % its dimensions named
+            %   d.addValue("state", s, "shot", Categories=["ground" "excited"])  % 0 ground, 1 excited
             %   d.addValue("S21", [], ["power" "freq"], Dtype="complex128")   % filled by write
             %   Each data point is one number unless Shape says otherwise; DATA's dimensions are
             %   the value's axes first, then the data point's. DATA empty ([]): every point
@@ -270,6 +349,8 @@ classdef Dataset < handle
                 opts.Dtype (1,1) string = "auto"
                 opts.Shape double = zeros(1, 0)
                 opts.Elements = []
+                opts.PointLabels string = string.empty
+                opts.Categories string = string.empty
             end
             obj.checkNewName(name);
             dims = obj.parseDims(lbd.Dataset.axesList(axes), sprintf('value "%s"', name));
@@ -348,11 +429,25 @@ classdef Dataset < handle
                     name, mat2str(shape(nd+1:end)), mat2str(point));
             end
             named = lbd.Dataset.valueElements(opts.Elements, point, name);
-            pointNames = name + "_dim" + string(1:numel(point));
-            for k = 1:numel(point)
-                if isfield(obj.Axes, pointNames(k)) || isfield(obj.Values, pointNames(k)) || isfield(obj.Groups, pointNames(k))
-                    error('lbd:invalid', ['value "%s" needs the name "%s" for a dimension of its data points in the ' ...
-                        'file, but it is already used; rename that axis or value'], name, pointNames(k));
+            pointLabels = strings(1, numel(point));
+            if ~isempty(opts.PointLabels)
+                if numel(opts.PointLabels) ~= numel(point)
+                    error('lbd:invalid', 'value "%s": PointLabels must have one name per dimension of a data point (%d), not %d', ...
+                        name, numel(point), numel(opts.PointLabels));
+                end
+                pointLabels = reshape(opts.PointLabels, 1, []);
+            end
+            categories = reshape(opts.Categories, 1, []);
+            if ~isempty(categories) && ~placeholder && ~isa(data, 'lbd.OnDisk')
+                if ~isnumeric(data) || ~isreal(data)
+                    error('lbd:invalid', 'value "%s": Categories name whole numbers 0 ... %d; its data is %s', ...
+                        name, numel(categories) - 1, class(data));
+                end
+                shown = double(data(~isnan(double(data))));
+                bad = shown(shown ~= round(shown) | shown < 0 | shown >= numel(categories));
+                if ~isempty(bad)
+                    error('lbd:invalid', ['value "%s": with %d categories its numbers must be whole numbers 0 ... %d ' ...
+                        '(or NaN: not measured), but it holds %g'], name, numel(categories), numel(categories) - 1, bad(1));
                 end
             end
             label = opts.Label;
@@ -360,7 +455,7 @@ classdef Dataset < handle
             if isempty(dtypeName), dtypeName = lbd_dtype_name(data); end
             value = struct('Name', name, 'Data', data, 'Axes', axesList, 'Dims', {dims}, 'Unit', opts.Unit, ...
                 'Label', label, 'Shape', shape, 'Dtype', dtypeName, 'PointShape', point, ...
-                'Elements', {named}, 'Measured', measured);
+                'Elements', {named}, 'PointLabels', pointLabels, 'Categories', categories, 'Measured', measured);
             obj.Values.(name) = value;
             if placeholder, obj.Placeholders(end+1) = name; end
         end
@@ -475,19 +570,23 @@ classdef Dataset < handle
             %   and logicals). It doesn't interpolate; always a copy.
             %   m = d.toDense("f");
             %   m = d.toDense("f", Round=9);       % merge coordinates that differ only by rounding
-            %   m = d.toDense("f", RTol=1e-9);     % ... as isclose: |a - b| <= ATol + RTol*|b|
+            %   m = d.toDense("f", RelTol=1e-9);   % ... as isclose: |a - b| <= AbsTol + RelTol*|b|
             %   m = d.toDense("f", Limit=Inf);     % no size limit (default 1e8 cells)
             arguments
                 obj
                 name (1,1) string
                 opts.Round double = []
-                opts.RTol double = []
+                opts.RelTol double = []
+                opts.AbsTol double = []
+                opts.RTol double = []          % old names: an error naming the new one
                 opts.ATol double = []
                 opts.Limit (1,1) double = 1e8
             end
             v = obj.valueNamed(name);
-            if ~isempty(opts.Round) && (~isempty(opts.RTol) || ~isempty(opts.ATol))
-                error('lbd:invalid', 'toDense: give Round or RTol / ATol, not both');
+            if ~isempty(opts.RTol), error('lbd:invalid', 'toDense: RTol was renamed RelTol (as MATLAB''s own functions name it)'); end
+            if ~isempty(opts.ATol), error('lbd:invalid', 'toDense: ATol was renamed AbsTol (as MATLAB''s own functions name it)'); end
+            if ~isempty(opts.Round) && (~isempty(opts.RelTol) || ~isempty(opts.AbsTol))
+                error('lbd:invalid', 'toDense: give Round or RelTol / AbsTol, not both');
             end
             ticks = struct();
             where = cell(1, numel(v.Dims));
@@ -543,7 +642,7 @@ classdef Dataset < handle
             end
             if numel(unique(lin)) < numel(lin)
                 error('lbd:invalid', ['toDense: two points of "%s" fall into one cell: merging must not drop a ' ...
-                    'result. Use a smaller Round / RTol / ATol'], name);
+                    'result. Use a smaller Round / RelTol / AbsTol'], name);
             end
             data = lbd.Dataset.whole(v.Data);              % opened with lbd.open: read now
             out = lbd.Dataset.fillLike(data, [max(prod(T), 1) P]);
@@ -567,7 +666,7 @@ classdef Dataset < handle
             m.Values.(name) = struct('Name', name, 'Data', out, 'Axes', v.Axes, ...
                 'Dims', {arrayfun(@(a) a, v.Axes, 'UniformOutput', false)}, 'Unit', v.Unit, 'Label', v.Label, ...
                 'Shape', shape, 'Dtype', v.Dtype, 'PointShape', v.PointShape, 'Elements', {v.Elements}, ...
-                'Measured', measured);
+                'PointLabels', v.PointLabels, 'Categories', v.Categories, 'Measured', measured);
         end
 
         function close(obj)
@@ -588,7 +687,11 @@ classdef Dataset < handle
         function [path, report] = save(obj, path, opts)
             %SAVE  Write the dataset to PATH (.lbd). Compression=true gzips large arrays.
             %   The file is written under a temporary name and then renamed, so a viewer
-            %   never sees a half-written file. A dataset opened with lbd.open(..., Mode="r+"):
+            %   never sees a half-written file. A save back to the file the dataset was loaded
+            %   from (or last saved to), when another program or LBD Viewer changed that file
+            %   since, keeps both: the dataset is saved as "name (2).lbd", with the warning
+            %   lbd:changed, and the returned path says so (later saves to the name go there).
+            %   A dataset opened with lbd.open(..., Mode="r+"):
             %   d.save() rewrites its description, metadata and saved view in the file;
             %   d.save("copy.lbd") copies it piece by piece.
             arguments
@@ -628,11 +731,31 @@ classdef Dataset < handle
                 return
             end
             obj.checkComplete();
+            problem = obj.dataProblem();
+            if strlength(problem) > 0          % data that can't make a valid file: kept as it is, nothing lost
+                rescue = lbd_rescue("write", obj, path, problem);
+                [~, n, e] = fileparts(path);
+                [~, rn, re] = fileparts(rescue);
+                error('lbd:invalid', ['%s was not saved: %s. Everything given is kept in %s; lbd.recover("%s") ' ...
+                    'reads it back, to fix and save.'], n + e, problem, rn + re, rescue);
+            end
             % Check the saved view before anything is written.
             if ~isempty(obj.Plot), lbd_to_json(obj.Plot, "Plot"); end
             if ~isempty(obj.Style), lbd_to_json(obj.Style, "Style"); end
+            if ~isempty(obj.StyleBase), lbd_to_json(obj.StyleBase, "StyleBase"); end
             if ~isempty(obj.StyleName) && (~isscalar(obj.StyleName) || strlength(obj.StyleName) == 0)
                 error('lbd:invalid', 'StyleName must be one non-empty name (or empty to remove it)');
+            end
+            % A save back to the file this dataset was loaded from (or last saved to) that changed
+            % since, by another program or LBD Viewer: saved as "name (2).lbd" instead, both kept.
+            requested = path;
+            if numel(obj.SavedAs) == 2 && lbd.Dataset.samePath(path, obj.SavedAs(1))
+                path = obj.SavedAs(2);
+            end
+            target = path;
+            if ~isempty(obj.Version) && ~isempty(obj.Path) && lbd.Dataset.samePath(obj.Path, path) && ...
+                    isfile(path) && lbd_file_version(path, obj.Version)
+                target = lbd_free_name(path);
             end
             % The identity: kept when saved again to the same file; new (the old one as ParentId)
             % when saved to another file; made now for a dataset never saved.
@@ -644,9 +767,22 @@ classdef Dataset < handle
                 parent = id;
                 id = lbd_uuid7();
             end
+            asked = path;
+            path = target;
+            why = lbd_cant_write(path, 0, []);       % a read-only file: refused before anything is written
+            if ~isempty(why), throw(why); end
             tmp = path + ".tmp-" + string(feature('getpid'));
             try
                 obj.writeFile(tmp, opts.Compression, id, parent);
+                lbd_force_to_disk(tmp);         % on the disk before it replaces the old file (spec 7.1)
+                lbd_crash_point("save.tmp_written");
+            catch err
+                if isfile(tmp), delete(tmp); end
+                why = lbd_cant_write(path, obj.dataBytes(), err);    % a full disk, a read-only folder
+                if isempty(why), rethrow(err); end
+                throw(why.addCause(err));
+            end
+            try
                 % On Windows the file can't be replaced while another program has it open, even
                 % for a moment (LBD Viewer reading the new version, a sync client, an antivirus
                 % scan): try again for up to 3 s.
@@ -655,17 +791,36 @@ classdef Dataset < handle
                     [ok, msg] = movefile(tmp, path, 'f');
                     if ok, break; end
                     if ~ispc || toc(started) > 3
-                        error('lbd:write', ['can''t write %s: %s. If another program has it open ' ...
-                            '(e.g. LBD Viewer or a sync client), close it there and save again.'], path, msg);
+                        why = lbd_cant_write(path, 0, MException('lbd:write', '%s', msg), false);
+                        if isempty(why)
+                            [~, n, e] = fileparts(path);
+                            why = MException('lbd:write', '%s', sprintf('couldn''t write %s: %s. Nothing was replaced.', n + e, msg));
+                        end
+                        throw(why);
                     end
                     pause(0.05);
                 end
+                lbd_crash_point("save.renamed");
+                lbd_force_to_disk(path, "folder");
             catch err
                 if isfile(tmp), delete(tmp); end
                 rethrow(err);
             end
+            if path ~= asked
+                [~, n, e] = fileparts(asked);
+                [~, tn, te] = fileparts(path);
+                warning('lbd:changed', '%s', sprintf(['%s changed since it was loaded (by another program, or LBD ' ...
+                    'Viewer), so this was saved as %s. Both are kept; compare them, then delete the one you ' ...
+                    'don''t need.'], n + e, tn + te));
+                obj.SavedAs = [requested path];
+            end
             if ~isempty(obj.Source), return; end     % a copy of an opened file: this one stays as it is
             obj.Path = path;
+            try
+                obj.Version = lbd_file_version(path);
+            catch
+                obj.Version = [];       % can't be read now (held by another program): no check next time
+            end
             obj.Id = id;
             obj.ParentId = parent;
         end
@@ -690,6 +845,17 @@ classdef Dataset < handle
     end
 
     methods (Access = private)
+        function v = userSetting(obj, v, name, key)
+            % Plot, Style or StyleBase (NAME, the /plot attribute KEY) as set: from a file, as
+            % read; by the user, checked, with this LBD's version, replacing an older one.
+            if obj.LabelsFromFile, return; end
+            if ~isempty(v)
+                lbd_to_json(v, name);                        % a JSON object, or refused
+                v = lbd_versions("stamp", v, name);
+            end
+            obj.OlderTexts.(key) = "";
+        end
+
         function checkNewName(obj, name)
             if isempty(regexp(name, '^[A-Za-z][A-Za-z0-9_]{0,62}$', 'once'))
                 error('lbd:invalid', ['invalid name "%s": must start with a letter and contain only ' ...
@@ -698,12 +864,6 @@ classdef Dataset < handle
             if isfield(obj.Axes, name) || isfield(obj.Values, name) || isfield(obj.Groups, name)
                 error('lbd:invalid', 'name "%s" is already used by an axis, group or value', name);
             end
-            vn = string(fieldnames(obj.Values))';
-            for k = vn
-                if any(lbd.Dataset.pointNames(obj.Values.(k)) == name)
-                    error('lbd:invalid', 'name "%s" is used in the file for a dimension of the data points of "%s"', name, k);
-                end
-            end
         end
 
         function writeFile(obj, path, compression, id, parent)
@@ -711,10 +871,21 @@ classdef Dataset < handle
             if isempty(obj.Created) || (isstring(obj.Created) && strlength(obj.Created) == 0)
                 created = string(datetime('now', 'TimeZone', 'local', 'Format', "yyyy-MM-dd'T'HH:mm:ssxxx"));
             else
-                created = lbd_created_text(obj.Created);
+                try
+                    created = lbd_created_text(obj.Created);
+                catch err
+                    % one read from a file that isn't ISO is kept as it was (spec 1.1); one set is checked when set
+                    if ~isstring(obj.Created), rethrow(err); end
+                    created = obj.Created;
+                end
             end
             v = lbd.version();
             writer = "matlab lbd " + v.package;
+            recoveredBy = "";
+            if obj.Recovering && ~isempty(obj.Writer) && strlength(obj.Writer) > 0
+                recoveredBy = writer;               % recovered: the program that measured stays the writer
+                writer = obj.Writer;
+            end
             fid = H5F.create(path, 'H5F_ACC_TRUNC', 'H5P_DEFAULT', 'H5P_DEFAULT');
             closer = onCleanup(@() H5F.close(fid));
             lbd_write_attr(fid, 'lbd_format', "LBD");
@@ -728,6 +899,9 @@ classdef Dataset < handle
             if ~isempty(parent) && strlength(parent) > 0
                 lbd_write_attr(fid, 'parent_id', parent);
             end
+            if strlength(recoveredBy) > 0
+                lbd_write_attr(fid, 'recovered_by', recoveredBy);
+            end
 
             gid = H5G.create(fid, 'axes', 'H5P_DEFAULT', 'H5P_DEFAULT', 'H5P_DEFAULT');
             fa = obj.fileAxes();
@@ -740,9 +914,6 @@ classdef Dataset < handle
                     lbd.Dataset.checkElements(a.Elements, numel(a.Data), sprintf('axis "%s"', a.Name));
                     lbd_write_attr(did, 'elements', string(a.Elements), true);
                 end
-                if isfield(a, 'Role') && strlength(a.Role) > 0
-                    lbd_write_attr(did, 'role', a.Role);
-                end
                 H5D.close(did);
             end
             for gname = string(fieldnames(obj.Groups))'     % axis groups (spec 1.8), level by level
@@ -751,7 +922,17 @@ classdef Dataset < handle
                 lbd_write_attr(ggid, 'order', strjoin(g.Order, ","));
                 for k = 1:numel(g.Order)
                     a = obj.Axes.(g.Order(k));
-                    did = lbd_write_dataset(ggid, a.Name, a.Data, 1, compression);
+                    data = a.Data;
+                    if isfield(obj.GroupAxisClass, a.Name)      % as the file stored it, when it still fits
+                        cls = obj.GroupAxisClass.(a.Name);
+                        if startsWith(cls, ["int" "uint"]) && all(data == round(data)) && ...
+                                all(data >= double(intmin(cls)) & data <= double(intmax(cls)))
+                            data = cast(data, cls);
+                        elseif strcmp(cls, 'single') && isequal(double(single(data)), data)
+                            data = single(data);
+                        end
+                    end
+                    did = lbd_write_dataset(ggid, a.Name, data, 1, compression);
                     lbd_write_attr(did, 'unit', a.Unit);
                     lbd_write_attr(did, 'label', a.Label);
                     H5D.close(did);
@@ -772,7 +953,7 @@ classdef Dataset < handle
                     where = data.Where;
                     obj.Source.run(@(src) copyValue(src, where, gid, val.Name));
                     did = H5D.open(gid, char(val.Name));
-                    for a = ["unit" "label" "axes"]
+                    for a = ["unit" "label" "axes" "point_shape" "point_elements" "point_labels" "categories"]
                         try, H5A.delete(did, char(a)); catch, end
                     end
                     isBool = false;                  % lbd_bool is copied with it
@@ -786,7 +967,8 @@ classdef Dataset < handle
                 end
                 lbd_write_attr(did, 'unit', val.Unit);
                 lbd_write_attr(did, 'label', val.Label);
-                lbd_write_attr(did, 'axes', strjoin([val.Axes lbd.Dataset.pointNames(val)], ","));
+                lbd_write_attr(did, 'axes', strjoin(val.Axes, ","));
+                lbd_write_point(did, val);
                 if isBool, lbd_write_attr(did, 'lbd_bool', int64(1)); end
                 H5D.close(did);
             end
@@ -805,21 +987,13 @@ classdef Dataset < handle
                 H5G.close(gid);
             end
 
-            gid = H5G.create(fid, 'meta', 'H5P_DEFAULT', 'H5P_DEFAULT', 'H5P_DEFAULT');
-            lbd_write_meta(gid, obj.Meta, "meta");
+            gid = lbd_meta_group(fid, 'meta', obj.Meta, obj.MetaFromFile);
+            lbd_write_meta(gid, obj.Meta, "meta", obj.MetaFromFile);
             H5G.close(gid);
 
-            if ~isempty(obj.Plot) || ~isempty(obj.Style) || ~isempty(obj.StyleName)
-                gid = H5G.create(fid, 'plot', 'H5P_DEFAULT', 'H5P_DEFAULT', 'H5P_DEFAULT');
-                if ~isempty(obj.Plot), lbd_write_attr(gid, 'spec', lbd_to_json(obj.Plot, "Plot")); end
-                if ~isempty(obj.Style), lbd_write_attr(gid, 'style', lbd_to_json(obj.Style, "Style")); end
-                if ~isempty(obj.StyleName), lbd_write_attr(gid, 'style_name', obj.StyleName); end
-                if ~isempty(obj.Matplotlib) && strlength(obj.Matplotlib) > 0
-                    lbd_write_attr(gid, 'matplotlib', obj.Matplotlib);
-                end
-                H5G.close(gid);
-            end
+            lbd_plot_write(fid, obj);
             lbd_labels_write(fid, obj.Labels);
+            lbd_extras("write", fid, obj.FileExtras, obj.Source);
             obj.Created = created;
             obj.Writer = writer;
             obj.LbdVersion = ver;
@@ -846,6 +1020,30 @@ classdef Dataset < handle
             end
         end
 
+        function checkFileName(name, what, base)
+            %CHECKFILENAME  A value's or axis's name as the spec allows (and MATLAB can use).
+            if isempty(regexp(name, '^[A-Za-z][A-Za-z0-9_]{0,62}$', 'once'))
+                error('lbd:invalid', ['%s: the %s "%s" has a name LBD doesn''t allow (a letter, then letters, ' ...
+                    'digits or _); it breaks the LBD format'], base, what, name);
+            end
+        end
+
+        function checkAxisData(did, name, base)
+            %CHECKAXISDATA  An axis is a 1-D dataset of real numbers (spec section 1.2).
+            t = H5D.get_type(did);
+            cls = H5T.get_class(t);
+            H5T.close(t);
+            if ~any(cls == [H5ML.get_constant_value('H5T_INTEGER') H5ML.get_constant_value('H5T_FLOAT')])
+                error('lbd:invalid', '%s: axis "%s" doesn''t hold real numbers; it breaks the LBD format', base, name);
+            end
+            sp = H5D.get_space(did);
+            nd = H5S.get_simple_extent_dims(sp);
+            H5S.close(sp);
+            if nd ~= 1
+                error('lbd:invalid', '%s: axis "%s" has %d dimensions, not 1; it breaks the LBD format', base, name, nd);
+            end
+        end
+
         function same = samePath(a, b)
             %SAMEPATH  Whether two paths name the same file (full paths; case-insensitive on Windows).
             fa = string(java.io.File(char(a)).getCanonicalPath());
@@ -868,7 +1066,13 @@ classdef Dataset < handle
             base = fname + fext;
             writing = lower(fext) == ".writing";
             if ~writing
-                d = lbd.Dataset.readFile(path, loadAll, names, false, base);
+                try
+                    d = lbd.Dataset.readFile(path, loadAll, names, false, base);
+                catch err
+                    marked = lbd_marked_error(path);    % HDF5's "open for writing" mark (spec 7.1)
+                    if ~isempty(marked), throw(marked.addCause(err)); end
+                    lbd.Dataset.unreadable(err, path, base);
+                end
                 return
             end
             warning('lbd:writing', ['%s is still being written, or its writer stopped before finishing ' ...
@@ -880,14 +1084,50 @@ classdef Dataset < handle
                     d = lbd.Dataset.readFile(path, loadAll, names, true, base);
                     return
                 catch err
-                    if attempt == 20 || err.identifier == "lbd:notFound", rethrow(err); end
+                    if err.identifier == "lbd:notFound", rethrow(err); end
                     if ~isfile(path)
                         error('lbd:notFound', '%s was finished while it was read: open %s', base, ...
                             extractBefore(base, strlength(base) - strlength(".writing") + 1));
                     end
+                    if lbd_superblock("finishing", path)    % flagged "open for writing" outside SWMR
+                        status = lbd.writingStatus(path);
+                        if status == "stopped"
+                            error('lbd:stoppedWhileFinished', ['%s was being finished when its program stopped, so ' ...
+                                'HDF5 refuses to read it as it is; the data is in it: lbd.recover("%s") (or the ' ...
+                                'viewer''s Recover) repairs it and makes it an .lbd file'], base, base);
+                        elseif attempt == 20
+                            error('lbd:held', '%s is being finished by its writer right now; read it again in a moment', base);
+                        end
+                    end
+                    if attempt == 20, lbd.Dataset.unreadable(err, path, base); end
                     pause(0.05);
                 end
             end
+        end
+
+        function unreadable(err, path, base)
+            %UNREADABLE  Rethrow ERR, said in words when HDF5 couldn't read the file: not an HDF5
+            %   file, one written with a newer HDF5 format than this MATLAB reads, or a damaged one;
+            %   LBD's own errors as they are.
+            if startsWith(string(err.identifier), "lbd:"), rethrow(err); end
+            fid = fopen(path, 'r');
+            head = uint8([]);
+            if fid >= 0, head = fread(fid, 8, '*uint8')'; fclose(fid); end
+            if ~isequal(head, uint8([137 72 68 70 13 10 26 10]))
+                extra = '';
+                if isempty(head), extra = ' (it is empty)'; end
+                error('lbd:invalid', '%s is not an LBD file: it isn''t an HDF5 file%s', base, extra);
+            end
+            detail = strtrim(regexprep(string(err.message), '\s+', ' '));
+            if contains(detail, "bad version number") || contains(detail, "version not supported")
+                [major, minor, release] = H5.get_libversion();
+                error('lbd:hdf5Version', ['%s was written with a newer HDF5 format than this MATLAB''s HDF5 (%s) reads. ' ...
+                    'Save it again with LBD from Python or Julia (LBD writes a format every HDF5 since 1.10 reads), ' ...
+                    'then open it here'], base, sprintf('%d.%d.%d', major, minor, release));
+            end
+            if strlength(detail) > 160, detail = extractBefore(detail, 160) + "…"; end
+            error('lbd:damaged', ['%s is damaged or incomplete (it may have been cut short or overwritten in part), ' ...
+                'so it can''t be read; a copy or backup of it may be whole. HDF5 said: %s'], base, detail);
         end
 
         function d = readFile(path, loadAll, names, writing, base)
@@ -912,6 +1152,22 @@ classdef Dataset < handle
             d = lbd.Dataset(lbd_attr_or(fid, 'title', ""), lbd_attr_or(fid, 'description', ""));
             d.LabelsFromFile = true;                % a file is read as it is
             d.Created = lbd_attr_or(fid, 'created', string.empty);
+            if ~isempty(d.Created) && strlength(d.Created) > 0
+                try
+                    lbd_created_text(d.Created);
+                catch
+                    warning('lbd:created', '%s: created "%s" isn''t an ISO 8601 time; it is kept as it is (a save writes it unchanged)', ...
+                        base, d.Created);
+                end
+            end
+            for g = ["axes" "values"]
+                if ~H5L.exists(fid, char(g), 'H5P_DEFAULT')
+                    error('lbd:invalid', '%s has no /%s group, which every LBD file has; it is damaged, or not written by LBD', base, g);
+                end
+            end
+            if ~H5L.exists(fid, 'meta', 'H5P_DEFAULT')
+                warning('lbd:noMeta', '%s has no /meta group (every LBD file has one); read with no metadata', base);
+            end
             d.Writer = lbd_attr_or(fid, 'writer', string.empty);
             d.LbdVersion = ver;
             d.Path = path;
@@ -920,22 +1176,22 @@ classdef Dataset < handle
 
             if H5L.exists(fid, 'meta', 'H5P_DEFAULT')
                 gid = H5G.open(fid, 'meta');
-                d.Meta = lbd_read_meta(gid);
+                [meta, metaInfo] = lbd_read_meta(gid);
+                d.Meta = meta;
+                d.MetaFromFile = metaInfo;
                 H5G.close(gid);
             end
             if H5L.exists(fid, 'plot', 'H5P_DEFAULT')
                 gid = H5G.open(fid, 'plot');
-                d.Plot = lbd_from_json(lbd_attr_or(gid, 'spec', ""), base, 'spec');
-                d.Style = lbd_from_json(lbd_attr_or(gid, 'style', ""), base, 'style');
-                d.StyleName = lbd_attr_or(gid, 'style_name', string.empty);
-                if d.StyleName == "", d.StyleName = string.empty; end
-                d.Matplotlib = lbd_attr_or(gid, 'matplotlib', string.empty);
-                if d.Matplotlib == "", d.Matplotlib = string.empty; end
+                lbd_plot_read(gid, d, base);
                 H5G.close(gid);
             end
             d.Labels = lbd_labels_read(fid, base);
             d.LabelsFromFile = false;
+            d.FileExtras = lbd_extras("read", fid, base, loadAll || ~isempty(names));
 
+            oldPoint = strings(1, 0);          % axes of files 1.2 - 2.1 that are a data point's dimension
+            fromAttr = strings(1, 0);          % values with point_shape (format 3.0)
             if H5L.exists(fid, 'axes', 'H5P_DEFAULT')
                 gid = H5G.open(fid, 'axes');
                 for name = lbd_link_names(gid)
@@ -946,24 +1202,29 @@ classdef Dataset < handle
                         d.readGroup(gid, name, base);
                         continue
                     end
+                    lbd.Dataset.checkFileName(name, "axis", base);
                     did = H5D.open(gid, char(name));
+                    lbd.Dataset.checkAxisData(did, name, base);
                     data = lbd_read_dataset(did);
+                    if any(~isfinite(data))
+                        warning('lbd:axisNotFinite', ['%s: axis "%s" contains NaN or Inf; a fixed axis must be finite ' ...
+                            '(spec section 1.2). It is read as it is, but can''t be saved so: give it finite coordinates'], base, name);
+                    end
                     elements = lbd_attr_or(did, 'elements', string.empty);
                     if ~isempty(elements) && (~isstring(elements) || numel(elements) ~= numel(data))
                         warning('lbd:badElements', ['%s: axis "%s" has elements that aren''t one text per ' ...
                             'position; they are ignored'], base, name);
                         elements = string.empty;
                     end
-                    role = string(lbd_attr_or(did, 'role', ""));
-                    if strlength(role) > 0 && role ~= "point"
+                    role = string(lbd_attr_or(did, 'role', ""));   % 1.2 - 2.1: a data point's dimension
+                    if role == "point"
+                        oldPoint(end+1) = name; %#ok<AGROW>
+                    elseif strlength(role) > 0
                         warning('lbd:badRole', '%s: axis "%s" has an unknown role "%s"; it is read as a sweep axis', ...
                             base, name, role);
-                        role = "";
                     end
-                    a = lbd.Dataset.axisStruct(name, data(:), lbd_attr_or(did, 'unit', ""), ...
+                    d.Axes.(name) = lbd.Dataset.axisStruct(name, data(:), lbd_attr_or(did, 'unit', ""), ...
                         lbd_attr_or(did, 'label', name), reshape(string(elements), 1, []), "", []);
-                    a.Role = role;
-                    d.Axes.(name) = a;
                     H5D.close(did);
                 end
                 H5G.close(gid);
@@ -973,18 +1234,33 @@ classdef Dataset < handle
             if H5L.exists(fid, 'values', 'H5P_DEFAULT')
                 gid = H5G.open(fid, 'values');
                 for name = lbd_link_names(gid)
+                    lbd.Dataset.checkFileName(name, "value", base);
+                    oid = H5O.open(gid, char(name), 'H5P_DEFAULT');
+                    isData = H5I.get_type(oid) == H5ML.get_constant_value('H5I_DATASET');
+                    H5O.close(oid);
+                    if ~isData
+                        error('lbd:invalid', '%s: /values/%s is not a dataset; it breaks the LBD format', base, name);
+                    end
                     did = H5D.open(gid, char(name));
-                    [shape, dtype] = lbd_describe_dataset(did);
+                    [shape, dtype] = lbd_describe_dataset(did, name);
                     data = [];
                     if loadAll || any(names == name)
                         data = lbd_read_dataset(did);
                         if dtype == "bool", data = logical(data); end
                     end
+                    [point, pointElements, pointLabels, found3] = lbd_read_point(did, name, base, shape);
+                    categories = lbd_attr_or(did, 'categories', string.empty);   % format 1.4 / 2.2 / 3.0
+                    if ~isempty(categories) && ~isstring(categories)
+                        warning('lbd:badCategories', ['%s: value "%s" has categories that aren''t a list of texts; ' ...
+                            'they are ignored (its numbers are shown)'], base, name);
+                        categories = string.empty;
+                    end
+                    if found3, fromAttr(end+1) = name; end %#ok<AGROW>
                     d.Values.(name) = struct('Name', name, 'Data', data, ...
                         'Axes', lbd.Dataset.axesList(lbd_attr_or(did, 'axes', "")), 'Dims', {{}}, ...
                         'Unit', lbd_attr_or(did, 'unit', ""), 'Label', lbd_attr_or(did, 'label', name), ...
-                        'Shape', shape, 'Dtype', dtype, 'PointShape', zeros(1, 0), 'Elements', {{}}, ...
-                        'Measured', []);
+                        'Shape', shape, 'Dtype', dtype, 'PointShape', point, 'Elements', {pointElements}, ...
+                        'PointLabels', pointLabels, 'Categories', reshape(string(categories), 1, []), 'Measured', []);
                     found(end+1) = name; %#ok<AGROW>
                     H5D.close(did);
                 end
@@ -1002,6 +1278,7 @@ classdef Dataset < handle
                         m = lbd.Dataset.cutTo(m, size(v.Data));
                     end
                     if isequal(size(m), size(v.Data))
+                        if ~writing && all(m(:)), continue; end     % measured everywhere: no mask (spec 1.7)
                         v.Measured = m;
                         d.Values.(name) = v;
                     else
@@ -1011,7 +1288,7 @@ classdef Dataset < handle
                 end
                 H5G.close(gid);
             end
-            d.resolveDims(base);
+            d.resolveDims(base, oldPoint, fromAttr);
             if writing                 % a growing axis, a group's levels and their values may be caught mid-write
                 d.sameLengths();
             end
@@ -1734,7 +2011,7 @@ classdef Dataset < handle
             if ~isempty(v.Measured), measured = reshape(lbd.Dataset.pick(v.Measured, idx), sz); end
             nd.Values.(v.Name) = struct('Name', v.Name, 'Data', data, 'Axes', [strings(1, 0) dims{:}], 'Dims', {dims}, ...
                 'Unit', v.Unit, 'Label', v.Label, 'Shape', shape, 'Dtype', v.Dtype, 'PointShape', v.PointShape, ...
-                'Elements', {v.Elements}, 'Measured', measured);
+                'Elements', {v.Elements}, 'PointLabels', v.PointLabels, 'Categories', v.Categories, 'Measured', measured);
         end
 
         function copyDim(obj, nd, dm)
@@ -1748,40 +2025,26 @@ classdef Dataset < handle
         end
 
         function fa = fileAxes(obj)
-            %FILEAXES  The axes the file stores at its top: the fixed axes, then each value's
-            %   data point dimensions (format 1.2: role "point", 0 ... n-1).
+            %FILEAXES  The fixed axes, which the file stores at the top of /axes (a group's are
+            %   in its own group).
             fa = {};
             for name = string(fieldnames(obj.Axes))'
                 if strlength(obj.Axes.(name).Group) == 0, fa{end+1} = obj.Axes.(name); end %#ok<AGROW>
             end
-            done = strings(1, 0);
-            for name = string(fieldnames(obj.Values))'
-                v = obj.Values.(name);
-                pn = lbd.Dataset.pointNames(v);
-                for k = 1:numel(v.PointShape)
-                    if any(done == pn(k)), continue; end
-                    done(end+1) = pn(k); %#ok<AGROW>
-                    label = v.Label;
-                    if numel(v.PointShape) > 1, label = v.Label + " (dim" + k + ")"; end
-                    el = string.empty;
-                    if k <= numel(v.Elements), el = v.Elements{k}; end
-                    a = lbd.Dataset.axisStruct(pn(k), int64(0:v.PointShape(k) - 1)', "", label, el, "", []);
-                    a.Role = "point";
-                    fa{end+1} = a; %#ok<AGROW>
-                end
-            end
         end
 
-        function resolveDims(obj, base)
-            %RESOLVEDIMS  Each value's axes as the file lists them -> its dimensions: the last
-            %   ones with role "point" are its data point's (they leave Axes), the others sweep
-            %   dimensions (a fixed axis, or a group's level).
+        function resolveDims(obj, base, oldPoint, fromAttr)
+            %RESOLVEDIMS  Each value's axes as the file lists them -> its dimensions (a fixed
+            %   axis, or a group's level). A data point is on the value (format 3.0: point_shape,
+            %   read already, FROMATTR). Files of 1.2 - 2.1 stored a data point's dimensions as
+            %   axes with role "point" (OLDPOINT), listed last: this is the one place that turns
+            %   them into the value's data point (they leave Axes).
             trailing = strings(1, 0);
             for name = string(fieldnames(obj.Values))'
                 v = obj.Values.(name);
                 names = v.Axes;
                 k = numel(names);
-                while k > 0 && isfield(obj.Axes, names(k)) && obj.Axes.(names(k)).Role == "point"
+                while ~any(fromAttr == name) && k > 0 && any(oldPoint == names(k))
                     k = k - 1;
                 end
                 trailing = [trailing names(k+1:end)]; %#ok<AGROW>
@@ -1790,17 +2053,22 @@ classdef Dataset < handle
                 catch err
                     error('lbd:invalid', '%s: %s', base, err.message);
                 end
-                if numel(dims) + numel(names) - k ~= numel(v.Shape)
+                inside = numel(names) - k;
+                if any(fromAttr == name), inside = numel(v.PointShape); end
+                if numel(dims) + inside ~= numel(v.Shape)
                     error('lbd:invalid', '%s: value "%s" has %d dimension(s) but axes=%s', base, name, numel(v.Shape), strjoin(names, ","));
                 end
-                v.Elements = arrayfun(@(a) obj.Axes.(a).Elements, names(k+1:end), 'UniformOutput', false);
+                if ~any(fromAttr == name)                 % the old form
+                    v.Elements = arrayfun(@(a) obj.Axes.(a).Elements, names(k+1:end), 'UniformOutput', false);
+                    v.PointShape = v.Shape(numel(dims)+1:end);
+                    v.PointLabels = strings(1, numel(v.PointShape));
+                end
                 v.Axes = [strings(1, 0) dims{:}];
                 v.Dims = dims;
-                v.PointShape = v.Shape(numel(dims)+1:end);
                 obj.Values.(name) = v;
             end
-            for a = string(fieldnames(obj.Axes))'
-                if obj.Axes.(a).Role ~= "point", continue; end
+            for a = oldPoint
+                if ~isfield(obj.Axes, a), continue; end
                 swept = false;
                 for name = string(fieldnames(obj.Values))'
                     swept = swept || any(obj.Values.(name).Axes == a);
@@ -1810,7 +2078,6 @@ classdef Dataset < handle
                 elseif any(trailing == a)
                     obj.Axes = rmfield(obj.Axes, a);
                 else
-                    obj.Axes.(a).Role = "";
                     warning('lbd:badRole', ['%s: axis "%s" is marked as a dimension of a data point (role "point") but ' ...
                         'no value''s data point uses it; it is read as a sweep axis'], base, a);
                 end
@@ -1837,7 +2104,9 @@ classdef Dataset < handle
                     error('lbd:invalid', '%s: /axes/%s/%s is missing', base, name, a);
                 end
                 did = H5D.open(ggid, char(a));
+                lbd.Dataset.checkAxisData(did, a, base);
                 data = lbd_read_dataset(did);
+                obj.GroupAxisClass.(a) = class(data);
                 ax = lbd.Dataset.axisStruct(a, double(data(:)), lbd_attr_or(did, 'unit', ""), lbd_attr_or(did, 'label', a), ...
                     string.empty, name, []);
                 H5D.close(did);
@@ -1846,6 +2115,13 @@ classdef Dataset < handle
                         error('lbd:invalid', '%s: axis "%s" of group "%s" has no "%s._parent"; it breaks the LBD format', base, a, name, a);
                     end
                     did = H5D.open(ggid, char(a + "._parent"));
+                    t = H5D.get_type(did);
+                    isInt = H5T.get_class(t) == H5ML.get_constant_value('H5T_INTEGER');
+                    H5T.close(t);
+                    if ~isInt
+                        H5D.close(did);
+                        error('lbd:invalid', '%s: "%s._parent" of group "%s" must be 1-D whole numbers; it breaks the LBD format', base, a, name);
+                    end
                     p = lbd_read_dataset(did);
                     H5D.close(did);
                     ax.Parent = int64(p(:)) + 1;                     % from 1 in MATLAB
@@ -1879,11 +2155,12 @@ classdef Dataset < handle
             %SAVEINPLACE  The description, metadata and saved view rewritten in the opened file.
             if ~isempty(obj.Plot), lbd_to_json(obj.Plot, "Plot"); end
             if ~isempty(obj.Style), lbd_to_json(obj.Style, "Style"); end
+            if ~isempty(obj.StyleBase), lbd_to_json(obj.StyleBase, "StyleBase"); end
             check = tempname + ".h5";                % metadata that can't be stored: refused before any change
             cfid = H5F.create(check, 'H5F_ACC_TRUNC', 'H5P_DEFAULT', 'H5P_DEFAULT');
             try
-                gid = H5G.create(cfid, 'meta', 'H5P_DEFAULT', 'H5P_DEFAULT', 'H5P_DEFAULT');
-                lbd_write_meta(gid, obj.Meta, "meta");
+                gid = lbd_meta_group(cfid, 'meta', obj.Meta, obj.MetaFromFile);
+                lbd_write_meta(gid, obj.Meta, "meta", obj.MetaFromFile);
                 H5G.close(gid);
                 H5F.close(cfid);
                 delete(check);
@@ -1893,8 +2170,23 @@ classdef Dataset < handle
                 rethrow(err);
             end
             obj.Source.run(@(fid) rewriteDescription(fid, obj));
+            obj.Source.run(@(fid) lbd_crash_point("edit.changed", fid));
+            obj.Source.run(@(fid) H5F.flush(fid, 'H5F_SCOPE_GLOBAL'));
+            lbd_force_to_disk(obj.Source.Path);      % a change in place: on the disk (spec 7.1)
             if lbd_labels_has(obj.Labels)
                 obj.LbdVersion = lbd_labels_version(obj.LbdVersion);
+            end
+        end
+
+        function problem = dataProblem(obj)
+            %DATAPROBLEM  What makes the data unable to make a valid file ("" if nothing).
+            problem = "";
+            for name = string(fieldnames(obj.Axes))'
+                a = obj.Axes.(name);
+                if strlength(a.Group) == 0 && isnumeric(a.Data) && any(~isfinite(a.Data))
+                    problem = sprintf('axis "%s" contains NaN or Inf; a fixed axis must be finite (spec section 1.2)', name);
+                    return
+                end
             end
         end
 
@@ -1911,6 +2203,18 @@ classdef Dataset < handle
             for i = 1:numel(vnames)
                 if isempty(obj.Values.(vnames{i}).Data) && prod(obj.Values.(vnames{i}).Shape) > 0
                     error('lbd:invalid', 'value "%s" was not loaded; load the file fully to re-save it', vnames{i});
+                end
+            end
+        end
+
+        function n = dataBytes(obj)
+            %DATABYTES  The bytes of the data in memory: about what a save needs on the disk.
+            n = 0;
+            for kind = ["Axes" "Values"]
+                for name = string(fieldnames(obj.(kind)))'
+                    x = obj.(kind).(name).Data; %#ok<NASGU>
+                    w = whos('x');
+                    n = n + w.bytes;
                 end
             end
         end
@@ -1982,13 +2286,7 @@ classdef Dataset < handle
         function a = axisStruct(name, data, unit, label, elements, group, parent)
             %AXISSTRUCT  One axis, as Axes holds it.
             a = struct('Name', name, 'Data', data, 'Unit', unit, 'Label', label, 'Elements', elements, ...
-                'Role', "", 'Grows', false, 'Group', group, 'Parent', parent);
-        end
-
-        function names = pointNames(v)
-            %POINTNAMES  The file's names for the dimensions of V's data points.
-            names = v.Name + "_dim" + string(1:numel(v.PointShape));
-            if isempty(v.PointShape), names = strings(1, 0); end
+                'Grows', false, 'Group', group, 'Parent', parent);
         end
 
         function x = pick(data, idx)
@@ -2007,10 +2305,10 @@ classdef Dataset < handle
             c = double(c(:));
             if ~isempty(opts.Round), c = round(c, opts.Round); end
             [u, ~, inv] = unique(c);
-            if ~isempty(opts.RTol) || ~isempty(opts.ATol)
+            if ~isempty(opts.RelTol) || ~isempty(opts.AbsTol)
                 r = 0; a = 0;
-                if ~isempty(opts.RTol), r = opts.RTol; end
-                if ~isempty(opts.ATol), a = opts.ATol; end
+                if ~isempty(opts.RelTol), r = opts.RelTol; end
+                if ~isempty(opts.AbsTol), a = opts.AbsTol; end
                 cl = zeros(size(u));
                 first = NaN; k = 0;
                 for i = 1:numel(u)
@@ -2028,7 +2326,7 @@ classdef Dataset < handle
                 close = find(diff(u) <= 1e-9 * scale);
                 if ~isempty(close)
                     warning('lbd:nearEqual', ['toDense: "%s" has coordinates that differ only by rounding (%.17g and %.17g): ' ...
-                        'they become separate ticks. Merge them with Round= or RTol= / ATol='], name, u(close(1)), u(close(1) + 1));
+                        'they become separate ticks. Merge them with Round= or RelTol= / AbsTol='], name, u(close(1)), u(close(1) + 1));
                 end
             end
             t = u;
@@ -2106,17 +2404,10 @@ end
 lbd_write_attr(fid, 'title', d.Title);
 lbd_write_attr(fid, 'description', d.Description);
 if H5L.exists(fid, 'meta', 'H5P_DEFAULT'), H5L.delete(fid, 'meta', 'H5P_DEFAULT'); end
-gid = H5G.create(fid, 'meta', 'H5P_DEFAULT', 'H5P_DEFAULT', 'H5P_DEFAULT');
-lbd_write_meta(gid, d.Meta, "meta");
+gid = lbd_meta_group(fid, 'meta', d.Meta, d.MetaFromFile);
+lbd_write_meta(gid, d.Meta, "meta", d.MetaFromFile);
 H5G.close(gid);
 if H5L.exists(fid, 'plot', 'H5P_DEFAULT'), H5L.delete(fid, 'plot', 'H5P_DEFAULT'); end
-if ~isempty(d.Plot) || ~isempty(d.Style) || ~isempty(d.StyleName)
-    gid = H5G.create(fid, 'plot', 'H5P_DEFAULT', 'H5P_DEFAULT', 'H5P_DEFAULT');
-    if ~isempty(d.Plot), lbd_write_attr(gid, 'spec', lbd_to_json(d.Plot, "Plot")); end
-    if ~isempty(d.Style), lbd_write_attr(gid, 'style', lbd_to_json(d.Style, "Style")); end
-    if ~isempty(d.StyleName), lbd_write_attr(gid, 'style_name', d.StyleName); end
-    if ~isempty(d.Matplotlib) && strlength(d.Matplotlib) > 0, lbd_write_attr(gid, 'matplotlib', d.Matplotlib); end
-    H5G.close(gid);
-end
+lbd_plot_write(fid, d);
 lbd_labels_write(fid, d.Labels, true);
 end

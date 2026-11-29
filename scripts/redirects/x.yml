@@ -1,0 +1,3 @@
+# Lane X (plan 25): examples and styles.
+pages:
+  styles/examples.html: examples/style-gallery.html

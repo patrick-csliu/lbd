@@ -103,6 +103,33 @@ def test_the_viewer_remembers_explore_views_by_file(client, data_dir):
     assert client.get("/api/explore/remembered", params={"path": path}).json()["note"] is None
 
 
+def test_slider_positions_past_a_shorter_axis_are_moved_to_its_end(client, data_dir):
+    """F-608: a slider at the end of axis 'g' (6 points), the file rewritten with 'g' of 2: the
+    remembered panel is kept with its slider on the last position, said in a note, and the plot
+    can be shown (it was "index 5 is out of range"); rows chosen past the end are dropped."""
+    path = data_dir / "shrink.lbd"
+
+    def write(n):
+        d = lbd.Dataset(title="shrink")
+        d.add_axis("g", np.arange(float(n)))
+        d.add_axis("y", np.arange(3.0))
+        d.add_axis("x", np.arange(4.0))
+        d.add_value("z", np.zeros((n, 3, 4)), axes=["g", "y", "x"])
+        d.save(path)
+
+    write(6)
+    spec = {"kind": "heatmap", "values": ["z"], "x": "x", "y": "y", "index": {"g": 5}}
+    state = {"version": 2, "panels": [{"spec": spec, "settings": {"select": {"g": [1, 4]}}}], "active": 0}
+    client.put("/api/explore/remembered", json={"path": str(path), "state": state}).raise_for_status()
+    write(2)
+    r = client.get("/api/explore/remembered", params={"path": str(path)}).json()
+    panel = r["state"]["panels"][0]
+    assert panel["spec"]["index"] == {"g": 1} and panel["settings"]["select"] == {"g": [1]}
+    assert "'g' now has 2 points" in r["note"], r["note"]
+    o = client.post("/api/explore", json={"path": str(path), "spec": panel["spec"], "width": 300, "height": 200})
+    assert o.status_code == 200, o.text
+
+
 def test_a_view_remembered_before_panels_becomes_one_panel(client, values_files):
     """Records written before plan 4 hold one plot; they open as one panel, nothing lost."""
     import mock_values

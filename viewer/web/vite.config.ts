@@ -7,6 +7,8 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
+    // the page reads lbd.plot's leave-out classes (view_paths.json, figureState.ts) from the repo
+    fs: { allow: [".", "../../languages/python/src/lbd/plot/view_paths.json"] },
     proxy: {
       "/api": { target: "http://127.0.0.1:8765", changeOrigin: true },
       "/docs": { target: "http://127.0.0.1:8765", changeOrigin: true },

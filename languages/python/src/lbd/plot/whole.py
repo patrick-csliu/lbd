@@ -28,6 +28,7 @@ from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tupl
 import numpy as np
 
 import lbd
+from lbd import _durable
 from lbd import groups as _groups
 
 from . import tables as _t
@@ -136,9 +137,7 @@ class FileTable:
         others = [n for g in _grouped(d) for n in g if n not in self.names]
         if others:
             out.append("in other tables (other axes): " + ", ".join(others))
-        for a, _, _ in self.axes:
-            if d.axes[a].elements:
-                out.append(f"{a}: " + ", ".join(f"{i} = {e}" for i, e in enumerate(d.axes[a].elements)))
+        out += [c for c in (_t.elements_comment(a, d.axes[a]) for a, _, _ in self.axes) if c]
         for n, v in d.values.items():
             if not v.dims and not v.point_shape:
                 out.append(f"{n} = {np.asarray(v._read(())).item()}" + (f" {v.unit}" if v.unit else ""))
@@ -227,7 +226,7 @@ class FileTable:
                     for line in self.header_lines():
                         f.write("# " + line.replace("\n", " ") + "\n")
                     self._write_rows(f, progress)
-                os.replace(part, path)
+                _durable.replace(part, path)
             except BaseException:
                 try:
                     part.unlink()

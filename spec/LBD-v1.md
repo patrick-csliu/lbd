@@ -1,14 +1,19 @@
-# LBD file format — version 2.1
+# LBD file format — version 3.0
 
 LBD ("Lab Data", extension `.lbd`) is a file format for measurement and simulation data that can be written and read identically from any programming language, and viewed with the LBD viewer. Any language with HDF5 support can implement it; this repository provides implementations for Python, MATLAB and Julia.
 
 An `.lbd` file **is a plain HDF5 file**. Every HDF5 tool (HDFView, `h5dump`, h5py, MATLAB `h5info`, HDF5.jl) can open it. LBD only adds a fixed layout and a few conventions on top.
 
+A finished file uses at most the object formats of **HDF5 1.10** (HDF5's library version bounds
+from the earliest up to 1.10, never "latest"), so that every HDF5 since 1.10 reads it, MATLAB's
+included. A reader whose HDF5 can't read a file written with newer formats says so ("written with
+a newer HDF5 than this one reads"), and that saving it again with an LBD writer fixes it.
+
 Keywords **must**, **should** and **may** follow RFC 2119.
 
 For a plain-language introduction, see [Concepts](../docs/getting-started/concepts.md). For the APIs
-that implement this spec, see [Python](../docs/python/files.md), [MATLAB](../docs/matlab.md) and
-[Julia](../docs/julia.md).
+that implement this spec, see [Save and read a file](../docs/programs/save-and-read.md) and the
+Reference of each language (for example [MATLAB](../docs/reference/matlab.md)).
 
 ---
 
@@ -20,15 +25,15 @@ that implement this spec, see [Python](../docs/python/files.md), [MATLAB](../doc
 /                       (root group)
 ├── attrs               lbd_format, lbd_version, title, description, created, writer [, id, parent_id]
 ├── axes/               (group)  one 1-D dataset per fixed axis, one group per axis group
-│   ├── <axis name>     attrs: unit, label [, elements, role]
+│   ├── <axis name>     attrs: unit, label [, elements]
 │   └── <group name>/   (group, since 2.0)  attrs: order
 │       ├── <axis name>           attrs: unit, label
 │       └── <axis name>._parent   (for every axis of the group but the first)
 ├── values/             (group)  one N-D dataset per value
-│   └── <value name>    attrs: unit, label, axes [, lbd_bool]
+│   └── <value name>    attrs: unit, label, axes [, lbd_bool, categories, point_shape, point_elements, point_labels]
 ├── meta/               (group)  free key/value metadata, stored as attributes; may contain sub-groups
 ├── measured/           (group, optional)  one uint8 mask per integer / boolean value not fully measured
-├── plot/               (group, optional)  attrs: spec, style, style_name [, matplotlib]
+├── plot/               (group, optional)  attrs: spec, style, style_name [, style_base, matplotlib]
 ├── labels/             (group, optional, since 1.3)  attrs: star, project, users, tags, comment, written
 └── extra/              (group, optional)  anything; ignored by LBD readers
 ```
@@ -38,13 +43,14 @@ that implement this spec, see [Python](../docs/python/files.md), [MATLAB](../doc
 | Attribute | Type | Required | Meaning |
 |---|---|---|---|
 | `lbd_format` | string, `"LBD"` | must | Identifies the file as LBD. |
-| `lbd_version` | string, `"<major>.<minor>"` | must | Format version: `"1.2"` for a file without an axis group (§1.8) or labels (§1.9), `"1.3"` with labels, `"2.0"` with an axis group, `"2.1"` with both (`"1.0"` and `"1.1"` files are valid 1.2 files without the content added since). See §6. |
+| `lbd_version` | string, `"<major>.<minor>"` | must | Format version: `"3.0"` for a file with a data point of a shape (§1.3); otherwise `"1.2"` for a file without an axis group (§1.8) or labels (§1.9), `"1.3"` with labels, `"2.0"` with an axis group, `"2.1"` with both, `"1.4"` / `"2.2"` with a value's `categories` (`"1.0"` and `"1.1"` files are valid 1.2 files without the content added since). See §6. |
 | `title` | string | must (may be `""`) | Short human-readable title. |
 | `description` | string | must (may be `""`) | Free text. |
-| `created` | string, ISO-8601 with UTC offset | must | When the data was created (measured), e.g. `2026-10-13T16:09:00+08:00`. Given by the user when known; otherwise writers fill in the time of the first save. A writer saving a dataset that already has a `created` (set by the user, or read from a file) writes it unchanged. |
+| `created` | string, ISO-8601 with UTC offset | must | When the data was created (measured), e.g. `2026-10-13T16:09:00+08:00`. Given by the user when known; otherwise writers fill in the time of the first save. A writer saving a dataset that already has a `created` (set by the user, or read from a file) writes it unchanged. A reader that finds a `created` that isn't such a text reads it as the text it is, with a warning, and a writer saving the dataset again writes that text unchanged (a `created` given by the user must be a date and time). |
 | `writer` | string | must | Writer and its version, e.g. `"python lbd 1.0.0"`, `"matlab lbd 1.0.0"`, `"julia LBD 1.0.0"`. |
 | `id` | string, a UUID version 7 (RFC 9562), lower case, e.g. `0192d4e2-7b3a-7c1e-9f2a-1c2b3d4e5f60` | should (since 1.1) | The measurement's identity: lets programs recognise the same measurement in two places (a copy, a backup, a synced folder). Rules below. |
 | `parent_id` | string, a UUID | may (since 1.1) | The `id` of the file this one was made from. |
+| `recovered_by` | string | may | The program that made this file from a stopped measurement (a `.writing` file, §7: `recover`), e.g. `"python lbd 3.0.0"`. `writer` then still names the program that measured. Informational; a later save keeps it, as every attribute a writer doesn't know. |
 
 **`id` rules for writers.** The id is made from the current time in milliseconds and random
 bits from the operating system's secure source (never from a seeded generator), so writers on
@@ -67,14 +73,19 @@ with a warning.
 A dataset in `/axes` is a **fixed axis**: one dimension of a grid, the same points for every
 point of the other axes. (A group in `/axes` is an axis group, §1.8.)
 
-- 1-D numeric dataset (real; integer or floating point).
+- 1-D numeric dataset (real; integer or floating point), whose numbers are finite (not `NaN`
+  or infinite). A reader refuses an axis of another shape or type, naming it; one with `NaN` or
+  infinite numbers is read with a warning naming it, and writers refuse to save it (an LBD
+  writer keeps everything given in a rescue file).
 - Attributes:
   - `unit`: string, must; `""` for dimensionless.
   - `label`: string, must; a human-readable name used on plot axes, e.g. `"Frequency"`. Defaults to the axis name.
   - `elements`: 1-D array of strings, may (since 1.2); a text for each position of the axis, in order, e.g. `["ground", "excited"]` for an axis swept over named states. Readers show them instead of the numbers (tick labels, legends, read-outs). Any text; repeats allowed. Variable-length UTF-8 when written; readers must also accept fixed-length strings.
-  - `role`: string, may (since 1.2); `"point"` for an axis of a dimension inside a value's data point (§1.3). Absent: a sweep axis (every axis written before 1.2).
+- Every axis is something that was swept: a data point's own dimensions are described on its
+  value (§1.3), never as axes. (Files of 1.2 – 2.1 did store them as axes: §1.3, *Files written
+  before 3.0*.)
 - Axis values should be monotonic, but this is not enforced.
-- A reader that finds `elements` with another count than the axis's length, or not strings, or a `role` other than `"point"`, ignores it with a warning.
+- A reader that finds `elements` with another count than the axis's length, or not strings, ignores it with a warning.
 
 ### 1.3 Values — `/values/<name>`
 
@@ -84,7 +95,9 @@ point of the other axes. (A group in `/axes` is an axis group, §1.8.)
   - `label`: string, must; defaults to the value name.
   - `axes`: string, must. The names of the axes along each dimension, **comma-separated, in logical order** (see §2), e.g. `"power,freq"`. It is `""` for a 0-D value.
   - `lbd_bool`: integer `1`, only for boolean data (see §3).
-- For every dimension *i*: the axis named in position *i* must exist in `/axes`, and its length must equal the size of dimension *i*.
+  - `categories`: 1-D array of strings, may (since 1.4 / 2.2 / 3.0); what the value's numbers stand for: number *k* (from 0) is `categories[k]`, e.g. `["ground", "excited"]` for a state read out per shot. The data are whole numbers `0 … n−1` (`NaN` where not measured). Readers show the names (read-outs, tables, tick labels); a number without a category (negative, too large, not whole) is shown as the number, with a warning. Strings as for `elements`; a reader that finds something else ignores it with a warning. (Not to be confused with `point_elements`, which names the positions in a data point.)
+  - `point_shape`, `point_elements`, `point_labels`: a data point with a shape (since 3.0), below.
+- For every swept dimension *i*: the axis named in position *i* must exist in `/axes`, and its length must equal the size of dimension *i*.
 - **Dimensions on an axis group** (since 2.0). A dimension can be one level of an axis group
   (§1.8): its points are the dimension's entries, so its size is the level's number of points.
   In `axes` it is written as the group's first *k* axes, consecutive and in the group's order
@@ -95,14 +108,34 @@ point of the other axes. (A group in `/axes` is an axis group, §1.8.)
   Consecutive names from one group form one dimension, so `axes="A,B,C"` with A, B in a group
   and C a fixed axis has two dimensions: the (A, B) points, then C. Fixed axes and other groups
   combine with it as a grid.
-- **Data points with a shape** (since 1.2). Each data point of a value is one number, unless its
-  last dimensions lie on axes with `role="point"`: then one data point is the array over those
-  dimensions (a vector, a matrix). Writers make one such axis per dimension of the data point,
-  named `<value>_dim<k>` (k = 1, 2 … within the data point), holding `0 … n−1` (and `elements` if
-  the positions have names); e.g. a Bloch vector per drive amplitude: `axes="amp,bloch_dim1"`,
-  with `/axes/bloch_dim1` = `[0, 1, 2]`, `role="point"`, `elements=["x", "y", "z"]`. These are
-  ordinary axes, so readers of earlier versions read such values (with every dimension as an
-  axis).
+- **Data points with a shape** (since 3.0). Each data point of a value is one number, unless the
+  value has `point_shape`: then one data point is an array of that shape (a vector, a matrix),
+  stored after the swept dimensions. `axes` names the swept dimensions only.
+  - `point_shape`: 1-D integer array, must for such a value; the shape of one data point, each
+    entry ≥ 1, e.g. `[3]` for a vector of 3, `[2, 2]` for a 2 × 2 matrix. The dataset's shape must
+    be the swept dimensions' sizes followed by `point_shape`; a reader refuses a file where it
+    isn't, saying so.
+  - `point_elements`: string, may; JSON, a list with one entry per dimension of the data point:
+    a list of texts, one per position (as an axis's `elements`), or `null` for a dimension known
+    by number. E.g. `'[["x", "y", "z"]]'`, `'[["I", "Q"], ["I", "Q"]]'`.
+  - `point_labels`: string, may; JSON, a list with one name (or `null`) per dimension of the data
+    point, e.g. `'["row", "column"]'`. Readers show "Covariance row"; without a name a dimension is
+    called by its number.
+  - A reader that finds `point_elements` or `point_labels` that aren't a list with one entry per
+    dimension, or an entry that doesn't fit (another count of texts than the dimension's size),
+    ignores it (or that entry) with a warning, as for an axis's `elements`.
+  - On a growing axis (§7) the growing axis is the first dimension and the data point the last;
+    on an axis group (§1.8), the group's points first, then the data point.
+  - E.g. a Bloch vector and a covariance matrix per drive amplitude: `/values/bloch` of shape
+    (21, 3), `axes="amp"`, `point_shape=[3]`, `point_elements='[["x", "y", "z"]]'`.
+- **Files written before 3.0.** Files of format 1.2 – 2.1 stored each dimension of a data point
+  as an axis in `/axes` with the attribute `role="point"` (named `<value>_dim<k>`, holding
+  `0 … n−1`, with `elements` for named positions), listed last in the value's `axes`
+  (`axes="amp,bloch_dim1"`). Readers of 3.0 read such a value as the same data point (its
+  `point_shape` from those dimensions, its `point_elements` from their `elements`); those axes are
+  not axes of the file. An axis with `role="point"` that no value's data point uses is read as a
+  sweep axis, with a warning; one that is also swept is an error. Writers of 3.0 write only the
+  new form.
 
 ### 1.4 Meta — `/meta`
 
@@ -117,16 +150,54 @@ Allowed attribute values:
 
 Booleans are stored as integers `0`/`1`. There is no null/missing; writers must reject it or the user must omit the key.
 
+**Size.** One entry holds at most 64 KB (64 000 bytes), counted as: its key's UTF-8 bytes, plus
+the numbers' bytes (8 for an int64 or float64, 16 for a complex128, a smaller type its own size;
+booleans as int64), a text's UTF-8 bytes, and for an array of strings each text's bytes plus 16.
+(HDF5 keeps an attribute in its object's header, whose messages hold at most 64 KiB.) Writers
+refuse a larger entry when it is set, before anything is written, with the message
+`metadata '<key>' is <n> KB; metadata holds at most 64 KB: store it as a value` (`<key>` the
+path below `/meta`, e.g. `vna/trace`; `<n>` in units of 1000 bytes, with decimals only as needed
+to show it is over 64). A long array belongs in a value (§1.3). Readers read a larger entry (as
+older writers stored it, in HDF5's dense attribute storage), and a writer saving that dataset
+again writes the entry back as it was, while it is unchanged.
+
 ### 1.5 Plot — `/plot` (optional)
 
 | Attribute | Type | Meaning |
 |---|---|---|
-| `spec` | JSON string | Default plot for this file, e.g. `{"kind": "heatmap", "values": ["S21"], "complex": "db"}`. |
-| `style` | JSON string | Per-file style override, deep-merged on top of the selected style preset. |
-| `style_name` | string | Name of a viewer style preset to use for this file. |
-| `matplotlib` | string, optional | The matplotlib version that last wrote the saved view, e.g. `"3.11.2"`. Informational: the view may contain matplotlib calls (annotations), and this says which matplotlib they were written for. Writers that don't use matplotlib (MATLAB, Julia) keep the value they read. |
+| `spec` | JSON string | The saved view: the default plot for this file, e.g. `{"lbd_view": 2, "kind": "heatmap", "values": ["S21"], "complex": "db"}`. |
+| `style` | JSON string | Per-file style changes, e.g. `{"lbd_style": 4, "rcparams": {"font.size": 9}}`, deep-merged on top of the style below (`style_base`, else the selected style preset). |
+| `style_name` | string | Name of the style preset (or style file) the view was made with. With `style_base`, information: where the look came from. Without it (files of older writers), the preset to use. |
+| `style_base` | JSON string, optional | The complete style the view was made with (`"lbd_style": 4`): LBD's built-in settings and the ones the user set, so the file draws the same figure everywhere. Written together with `style_name` when a view is saved with a style; readers draw with it (plus `style`) unless a style is chosen when drawing. |
+| `matplotlib` | string, optional | The matplotlib version that last wrote the saved view, e.g. `"3.11.2"`. Informational: the view may contain matplotlib calls (`calls`), and this says which matplotlib they were written for. Writers that don't use matplotlib (MATLAB, Julia) keep the value they read. |
 
-The meaning of the JSON keys is defined by the viewer, not by this spec. Readers must preserve them as opaque JSON.
+The meaning of the JSON keys is defined by LBD (the "Plot settings" and "Style settings" pages of
+the documentation), not by this spec. Readers that don't draw must preserve them as opaque JSON.
+
+**The versions of the saved view and the style.** The views and styles of LBD 3 hold matplotlib's
+own settings by matplotlib's names. Each carries its version as a JSON key:
+
+- a view (`spec`): `"lbd_view": 2`;
+- a style (`style`, `style_base`, and style files `.lbd.json`): `"lbd_style": 4`.
+
+Writers:
+
+- **Every writer stamps the version** on a view or style it writes. A program that sets a view or
+  a style without the key gets it added (Python always; MATLAB and Julia on a view or style the
+  user sets). A view or style read from the file and written back unchanged keeps what it has.
+- **A new view replaces an older one whole**: none of the older view's keys are kept in it.
+- Between views of the new format, keys a writer doesn't know are kept as they are (another LBD
+  wrote them).
+
+Readers:
+
+- **A `spec` without `"lbd_view"` 2 or more is an older view** (LBD 2 and before). It is not read
+  and not merged with anything: the file draws as a file without a saved view, and the reader says
+  so in words. It stays in the file until a new view replaces it.
+- **A `style` or `style_base` without `"lbd_style"` 4 or more is an older style**: it is not read.
+  For an older `style_base`, the preset named by `style_name` draws if there is one, else the
+  default style.
+- Older views and styles are never converted.
 
 ### 1.6 Extra — `/extra` (optional)
 
@@ -139,8 +210,11 @@ piece and not completely (a measurement stopped early). Floating-point and compl
 `NaN` for "not measured" instead and have no mask.
 
 - A `uint8` dataset with the same shape as `/values/<value name>`: `1` where the point was
-  measured, `0` where it was not (the value holds `0` there, which means nothing).
-- Writers omit the mask when every point was measured.
+  measured, `0` where it was not (the value holds `0` there, which means nothing). A reader
+  ignores a mask of another shape, with a warning naming the value.
+- Writers usually omit the mask when every point was measured. A writer may also keep a mask that
+  is `1` everywhere (a file written while measuring and finished without rewriting it, §7);
+  readers treat it as no mask.
 - Readers that don't know masks read the value as usual; LBD readers should hide the points
   whose mask is `0`.
 
@@ -153,7 +227,7 @@ measured points listed together, level by level. Only measured points are stored
 - A group in `/axes`, with attribute `order` (string, must): its axes, outer to inner,
   comma-separated (one or more).
 - For each axis X in `order`, a dataset `X`: 1-D numeric, with `unit` and `label` as in §1.2
-  (`elements` and `role` are not used on a group's axes; readers ignore them with a warning).
+  (`elements` is not used on a group's axes, nor `role` of files before 3.0; readers ignore them with a warning).
   It holds the coordinates of **level X**'s points:
   - level 1 (the first axis): each distinct coordinate once;
   - every further level: one entry per point of that level, and a dataset `X._parent` (1-D
@@ -193,7 +267,7 @@ file goes (a copy, a move to another computer).
   then.
 - Writers keep the labels when they save a file again, also to another file. A program changing
   only the labels of an existing file rewrites `/labels` in place, sets `written` to the time of
-  the change, and raises `lbd_version` to `1.3` (from 1.0 to 1.2) or `2.1` (from 2.0).
+  the change, and raises `lbd_version` to `1.3` (from 1.0 to 1.2) or `2.1` (from 2.0); a 3.0 file has them already.
 - A reader that can't read one attribute (wrong type, not a JSON list of strings) ignores it with
   a warning and reads the others.
 
@@ -223,7 +297,7 @@ implementations that count from 1 convert them when reading and writing.
 | float32 / float64 | IEEE little-endian float |
 | int8 … int64, uint8 … uint64 | little-endian integers |
 | complex64 / complex128 | compound `{ r: float32, i: float32 }` / `{ r: float64, i: float64 }`, members in that order. This is the native convention of h5py and HDF5.jl. |
-| bool | `uint8` with values 0/1, and attribute `lbd_bool = 1` on the dataset. Readers convert back to boolean. |
+| bool | `uint8` with values 0/1, and attribute `lbd_bool = 1` on the dataset. Readers convert back to boolean, and refuse `lbd_bool` on a dataset that isn't `uint8` (reading `0, 1, 2` as `false, true, true` would be wrong data). |
 | string | variable-length UTF-8. Readers must also accept fixed-length or ASCII strings. |
 
 - Missing numeric values are `NaN` (floating point and complex); for integers and booleans, the
@@ -238,7 +312,7 @@ Writers choose the type automatically from the input ("auto"): the input's numer
 
 - Axis and value names must match `^[A-Za-z][A-Za-z0-9_]{0,62}$`, so they are valid identifiers in common programming languages.
 - Names are case-sensitive.
-- The order of axes and values inside `/axes` and `/values` has no meaning. Most HDF5 libraries list them alphabetically. The dimension order of a value is defined only by its `axes` attribute.
+- The order of values and axes is not part of the format: HDF5 groups promise no order, and readers list the members of `/axes` and `/values` by name, whatever order they were written in. Anything that needs "the first value" (e.g. the default plot without a saved `spec`) takes the first by name. The dimension order of a value is defined only by its `axes` attribute.
 - An axis and a value must not share a name. Since 2.0 the same holds for groups: fixed axes,
   groups, the axes in groups and values all have different names, and a group's name follows
   the same rule. The datasets `X._parent` contain a `.`, which no name may, so they can't clash.
@@ -257,17 +331,29 @@ Writers may store datasets chunked and gzip-compressed. Readers must handle this
 - `lbd_version` is `"<major>.<minor>"`.
 - A **minor** bump only adds optional content. A reader for `1.x` must read any `1.y` file, ignoring what it does not understand, and should warn when `y > x`.
 - A **major** bump may break compatibility. A reader must refuse a file whose major version is newer than it supports, with an error telling the user to update.
-- Readers must ignore unknown attributes, groups and datasets anywhere in the file.
-- **Writers write the lowest version their content needs**: `"1.2"` for a file without an axis
-  group or labels, `"1.3"` with labels, `"2.0"` with an axis group, `"2.1"` with both. Readers
-  of 1.x keep reading every file without a group, and older readers ignore the labels.
-- A reader that supports 2.x reads every 1.x file. It warns for a minor version newer than it
-  knows within that major (1.4 or later, 2.2 or later).
+- Readers must ignore unknown attributes, groups and datasets anywhere in the file. Writers
+  that save a dataset read from a file keep them: `/extra`, groups and attributes they don't
+  know, copied back as they were (also when saving to another file).
+- **Broken files.** A reader refuses a file it can't read correctly, with a message naming the
+  file and the part (`/axes` or `/values` missing, an axis or `_parent` of the wrong type or
+  shape, a value that isn't a dataset, an invalid name), and says what a damaged file is
+  ("damaged or incomplete: it ends early") rather than the HDF5 library's text alone. It never
+  returns wrong data without a word. `tests/crosslang/broken.py` in LBD's repository lists such
+  files and what every reader does with each.
+- **Writers write the lowest version their content needs**: `"3.0"` for a file with a data point
+  of a shape (§1.3); otherwise `"1.2"` for a file without an axis group or labels, `"1.3"` with
+  labels, `"2.0"` with an axis group, `"2.1"` with both, and `"1.4"` / `"2.2"` with a value's
+  `categories` (with or without labels). Readers of 1.x keep reading every file without a group or
+  a data point of a shape, and older readers ignore the labels and categories (showing numbers).
+- A reader that supports 3.x reads every 1.x and 2.x file (and one for 2.x every 1.x file). It
+  warns for a minor version newer than it knows within that major (1.5, 2.3, 3.1 or later).
 - Version history: **1.1** added the root `id` and `parent_id`; **1.2** added an axis's
-  `elements` and `role`, data points with a shape (§1.2, §1.3), the `/measured` masks (§1.7)
-  and files being written (§7); **2.0** added axis groups (§1.8, and dimensions on them in
-  §1.3). Readers of 1.x refuse 2.0 files with "please update". **1.3** and **2.1** added the
-  labels (§1.9).
+  `elements`, data points with a shape (as `role="point"` axes), the `/measured` masks (§1.7) and
+  files being written (§7); **2.0** added axis groups (§1.8, and dimensions on them in §1.3).
+  Readers of 1.x refuse 2.0 files with "please update". **1.3** and **2.1** added the labels
+  (§1.9). **3.0** stores a data point's shape on its value (§1.3: `point_shape`,
+  `point_elements`, `point_labels`) instead of as axes; readers of 2.x refuse 3.0 files with
+  "please update". **1.4**, **2.2** and **3.0** have a value's `categories` (§1.3).
 
 ---
 
@@ -281,7 +367,7 @@ when complete.
   (SWMR) mode, which needs the HDF5 1.10 file format. Writers use exactly that format (HDF5's
   library version bounds 1.10 to 1.10), not the newest their HDF5 knows, so every HDF5 since
   1.10 can read the file. When complete, the writer closes it and renames it to `<name>.lbd`;
-  the content is not copied.
+  the content is not copied (unless it finishes on a copy, below).
 - While written: values may hold `NaN` (or a `0` mask, §1.7) where nothing was measured yet, and
   an axis whose length isn't known in advance (a log, "until stopped") may be shorter than it
   will be, together with the values on it. Every value on such an axis has it as its first axis.
@@ -294,14 +380,46 @@ when complete.
   The lock disappears with the writing process, so it tells the two cases apart:
   held → **measuring**; not held → **stopped** (the writer crashed or was stopped before
   finishing). A stopped file holds everything written before the last flush and is made into
-  an LBD file by copying its content into `<name>.lbd`.
+  an LBD file by copying its content into `<name>.lbd` (**recovering** it, below).
 - Readers open a `.lbd.writing` file in SWMR read mode with HDF5 file locking turned off, read
-  what they need and close it again; they must not keep it open or write to it. When the writer
-  finishes, it rewrites the description and metadata outside SWMR, just before the rename: a
-  reader that fails to read the file then should read it again a moment later (or find it
-  finished, renamed to `<name>.lbd`). Other programs
+  what they need and close it again; they must not keep it open or write to it. SWMR lets a
+  writer add data to datasets that exist, nothing else: so the writer writes the description,
+  metadata, `/plot` and labels at the start, and a writer whose program changed one of them
+  after the start rewrites it when it finishes, outside SWMR, just before the rename. A writer
+  with nothing changed since the start skips that step (and keeps complete masks, §1.7). A
+  reader that fails to read the file during that step should read it again a moment later (or
+  find it finished, renamed to `<name>.lbd`).
+- **Finishing on a copy** (optional, the writer's choice; LBD's writers: `finish_on_copy`,
+  off by default). HDF5 has no journal: a writer killed while HDF5 rewrites the file's
+  structure outside SWMR can leave a file no HDF5 can read. To rule that out, the writer copies
+  `<name>.lbd.writing` to `<name>.lbd.finishing`, rewrites the copy, checks that it reads,
+  makes it durable (§7.1), renames it to `<name>.lbd`, then removes the `.writing` file and its
+  heartbeat. A `.finishing` file left behind is not an LBD file; the `.writing` file beside it is
+  the measurement. Other programs
   opening it in the ordinary way are refused by HDF5 while it is written; this does not
   disturb the writer.
+- **Recovering a stopped file.** A program recovering it reads it as a reader does and saves
+  everything into `<name>.lbd` (or another free name), keeping the file's `id` and its `writer`
+  (the program that measured) and naming itself in `recovered_by` (§1.1), then removes the
+  `.writing` file and its heartbeat. Two cases need more:
+  - *Stopped while it was finished.* While the writer rewrites the description outside SWMR,
+    HDF5 marks the file as open for writing in its superblock (version 3: the file-consistency
+    flags, byte 11, hold `0x01` without `0x04`). A writer stopped then leaves the mark, and HDF5
+    refuses to open the file, also in SWMR read mode; the data is intact. A program recovering
+    a stopped file clears the mark first, as HDF5's `h5clear -s` does: byte 11 set to `0`, and
+    the superblock's checksum (the 4 bytes after it: Jenkins' lookup3 `hashlittle`, initial
+    value 0, over the superblock's bytes before the checksum) written again. It repairs a copy
+    when it keeps the `.writing` file. Readers that meet such a file say that it was being
+    finished when its program stopped, and how to recover it.
+  - *Measured on another computer.* When the heartbeat (below) names another computer, or names
+    no computer, the measurement may still run there: a program can't tell from here, because a
+    sync tool may deliver the heartbeat late and clocks differ. The program keeps the `.writing`
+    file (and its heartbeat) and makes a copy, `<name> (recovered).lbd`, saying why; a writer
+    asked to replace it refuses. Only the computer that measured (the heartbeat names it, and the
+    guard isn't held) removes it. Code never judges this by the heartbeat file's modification
+    time.
+  - A stopped file with a growing axis that has no point yet holds nothing measured: there is
+    nothing to recover, and the program says so (the file can be deleted).
 - **The heartbeat** (optional; LBD's writers write it). The guard is seen only on the writer's
   computer. So that other computers (e.g. through a sync tool) can tell a running measurement
   from a stopped one, the writer keeps a small UTF-8 JSON file `<name>.lbd.live` beside the
@@ -324,6 +442,28 @@ when complete.
   reader judges whether the writer is alive by when **it** saw the file change, never by
   comparing `updated` with its own clock (two computers' clocks differ). The file is not part
   of the LBD file; readers that don't know it ignore it.
+
+### 7.1 Changing a finished file
+
+- **A new file is durable before it replaces another.** A program that writes a file under a
+  temporary name and renames it over an existing one (saving, recovering, finishing on a copy,
+  changing a copy and swapping it in) forces the new file to the disk first (`fsync`; on macOS
+  `F_FULLFSYNC`), and on macOS and Linux forces the folder after the rename. A power cut then
+  leaves the old file or the new one, both whole. A program that changes a file in place forces
+  it to the disk after closing it.
+- **Nothing that changed meanwhile is replaced.** A program that replaces a file with a changed
+  copy checks, just before the rename, that the file is still the version it copied; if not, it
+  doesn't replace it. A program that saves a whole dataset back to the file it was read from,
+  when that file changed since (its size, or its modification time and its content), saves to
+  the next free name instead (`<name> (2).lbd`) and says why: both are kept.
+- **Repairing a finished file.** HDF5 marks a file in the newer superblock formats (2 and 3) as
+  open for writing while any program has it open to write (the mark of §7). A program stopped
+  then leaves the mark on a finished `<name>.lbd`, and HDF5 refuses the file; the data is most
+  likely intact. Readers that meet such a file say so and name the repair. A program repairing
+  it copies the file, clears the mark on the copy (as for a stopped `.writing` file), checks
+  that the copy reads, and puts it in the file's place (durably, as above). It refuses while a
+  program still has the file open, or when the file changed during the repair. Viewing a file
+  never repairs it: only an explicit action does.
 
 ---
 
@@ -349,14 +489,31 @@ The same file with labels (format 1.3):
                           tags='["calibration"]' comment="" written="2026-11-11T09:30:00.125Z"
 ```
 
-A file with named positions and a vector per data point (format 1.2):
+A file with named positions (format 1.2):
 
 ```
 /axes/state         int64[2]     unit="" label="Prepared state" elements=["ground","excited"]
 /axes/amp           float64[21]  unit="V" label="Drive"
-/axes/bloch_dim1    int64[3]     unit="" label="bloch" role="point" elements=["x","y","z"]
 /values/P1          float64[2,21]    unit="" label="P1" axes="state,amp"
-/values/bloch       float64[21,3]    unit="" label="bloch" axes="amp,bloch_dim1"
+```
+
+A vector and a matrix per data point (format 3.0): only what was swept is an axis.
+
+```
+/                   lbd_version="3.0" …
+/axes/amp           float64[21]  unit="V" label="Drive"
+/values/bloch       float64[21,3]    unit="" label="Bloch vector" axes="amp"
+                                     point_shape=[3] point_elements='[["x", "y", "z"]]'
+/values/cov         float64[21,2,2]  unit="V^2" label="Covariance" axes="amp"
+                                     point_shape=[2, 2] point_elements='[["I", "Q"], ["I", "Q"]]'
+                                     point_labels='["row", "column"]'
+```
+
+The same Bloch vector as files of 1.2 – 2.1 stored it (still read, never written):
+
+```
+/axes/bloch_dim1    int64[3]     unit="" label="bloch" role="point" elements=["x","y","z"]
+/values/bloch       float64[21,3]    axes="amp,bloch_dim1"
 ```
 
 A variable sweep (format 2.0): A from [1, 2, 3]; for each A, B in `0 … A−1`; for each (A, B), C in
@@ -377,7 +534,7 @@ A variable sweep (format 2.0): A from [1, 2, 3]; for each A, B in `0 … A−1`;
 `g[3]`: `C[3]` = 1, `C._parent[3]` = 5 → B = `B[5]` = 2, `B._parent[5]` = 2 → A = `A[2]` = 3: the
 point (3, 2, 1); its f is `f[5]`.
 
-A group together with a fixed axis and a data point of shape (2, 2) (format 2.0): B chosen per A,
+A group together with a fixed axis and a data point of shape (2, 2) (format 3.0): B chosen per A,
 a spectrum over a fixed `freq` at each (A, B) point, and a 2 × 2 matrix per point:
 
 ```
@@ -386,10 +543,9 @@ a spectrum over a fixed `freq` at each (A, B) point, and a 2 × 2 matrix per poi
 /axes/AB/B          float64[6]   = [10, 10, 20, 15, 25, 35]
 /axes/AB/B._parent  int64[6]     = [0, 1, 1, 2, 2, 2]
 /axes/freq          float64[401]                        ← a fixed axis
-/axes/cov_dim1      int64[2]     role="point" elements=["I","Q"]
-/axes/cov_dim2      int64[2]     role="point" elements=["I","Q"]
 /values/S           float64[6,401]   axes="A,B,freq"            ← (A, B) points × freq
-/values/cov         float64[6,2,2]   axes="A,B,cov_dim1,cov_dim2"
+/values/cov         float64[6,2,2]   axes="A,B" point_shape=[2, 2]
+                                     point_elements='[["I", "Q"], ["I", "Q"]]'  ← (A, B) points, then the matrix
 ```
 
 <!-- --8<-- [end:body] -->

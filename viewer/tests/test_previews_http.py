@@ -96,6 +96,17 @@ def test_a_chosen_preview_is_kept_and_reset(client, data_dir):
     assert about["source"] == "automatic"
 
 
+def test_an_automatic_preview_says_the_file_changed_since_it_was_drawn(client, data_dir):
+    """F-512: an automatic picture stays when the file changes (until Update), and says so."""
+    path = write(data_dir / "a.lbd")
+    first, about = preview(client, path)
+    assert about["source"] == "automatic" and about["changed_since"] is False
+    time.sleep(0.02)
+    write(path, n=80)
+    again, about = preview(client, path)
+    assert again == first and about["changed_since"] is True
+
+
 def test_a_chosen_preview_follows_a_rename_and_goes_with_the_file(client, data_dir):
     path = write(data_dir / "a.lbd")
     client.post("/api/library/preview/choose", json={"path": str(path), **ONE_PANEL}).raise_for_status()

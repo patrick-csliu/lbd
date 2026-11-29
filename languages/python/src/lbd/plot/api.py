@@ -17,13 +17,15 @@ from lbd.io import _warn
 
 from . import render as _r
 from .presets import PresetStore, default_preset_name
-from .style import MM, STYLE_SUFFIX, Style, StyleError, StyleWarning, from_dict
+from .style import STYLE_SUFFIX, Style, StyleError, StyleWarning, from_dict, is_older, older_style_text
 from .units import axis_label as _axis_label
 from .units import prefix_scale
 
 StyleLike = Union[None, str, "os.PathLike[str]", Mapping[str, Any], Style]
-SPEC_KEYS = frozenset(_r.SPEC_KEYS - {"kind", "values"})
-_QUICK_SPEC_KEYS = frozenset({"complex", "x_scale", "y_scale", "annotations"})
+# lp.plot's keywords: the view's keys (lbd.plot.view) but kind and values (its own arguments) and
+# lbd_view (the version a file's view is saved with)
+SPEC_KEYS = frozenset(_r.SPEC_KEYS - {"kind", "values", "lbd_view"})
+_QUICK_SPEC_KEYS = frozenset({"complex", "axes", "calls"})
 
 
 # ---- styles ---------------------------------------------------------------------
@@ -76,8 +78,8 @@ def default_style() -> Style:
 def load_style(style: StyleLike = None) -> Style:
     """A complete style from a preset name, a style file, a dict, or a Style.
 
-    Use it to look at or change settings in Python (`s.figure.width_mm`), to start a variant
-    of a preset, or to save a style file. Every `style=` argument in `lbd.plot` accepts the
+    Use it to look at or change settings in Python (`s.rcparams["font.size"]`), to start a
+    variant of a preset, or to save a style file. Every `style=` argument in `lbd.plot` accepts the
     same forms, so you rarely need to call it just to plot.
 
     Parameters
@@ -86,7 +88,8 @@ def load_style(style: StyleLike = None) -> Style:
         - a preset name (`"thesis"`);
         - a style file: a path ending in `.json`, a path with a folder, or an existing file
           that isn't also a preset name;
-        - a dict of (partial) settings, merged over the defaults;
+        - a dict of (partial) settings (`{"rcparams": {...}, "kwargs": {...}, "lbd": {...}}`),
+          merged over LBD's built-in style;
         - a `Style` (a copy is returned);
         - `None`: the default preset chosen on the viewer's Styles page.
 
@@ -97,10 +100,13 @@ def load_style(style: StyleLike = None) -> Style:
 
     Raises
     ------
+    OlderStyleError
+        The preset or style file was made by an older LBD (style version 3 or before): it is
+        not read; make it again.
     StyleError
         Unknown preset (the message lists the available ones), unreadable style file, an
         unknown setting in a dict (with the closest known name), or an invalid value (the
-        message names the setting, e.g. `figure.font.size_pt`).
+        message names the setting, e.g. `rcparams.font.size`).
     TypeError
         `style` is of another type.
 
@@ -113,9 +119,9 @@ def load_style(style: StyleLike = None) -> Style:
     --------
     >>> s = lp.load_style("thesis")
     >>> s = lp.load_style("figs/paper.lbd.json")
-    >>> s = lp.load_style({"figure": {"width_mm": 120}})
-    >>> s.figure.width_mm
-    120.0
+    >>> s = lp.load_style({"rcparams": {"font.size": 9}})
+    >>> s.rc("font.size")
+    9.0
     """
     if style is None:
         return default_style()
@@ -131,8 +137,8 @@ def load_style(style: StyleLike = None) -> Style:
     path = Path(text).expanduser()
     store = PresetStore()
     looks_like_path = isinstance(style, os.PathLike) or path.suffix.lower() == ".json" or len(path.parts) > 1
-    if not looks_like_path and text in store.names():
-        return store.style(text)
+    if not looks_like_path and (text in store.names() or text in store.older_names()):
+        return store.style(text)          # an older preset says so (OlderStyleError)
     if looks_like_path or path.is_file():
         s = Style.load(path)
         if not s.name:
@@ -146,10 +152,11 @@ def use(style: StyleLike = None) -> Iterator[Style]:
     """Draw your own matplotlib figures in a style, inside a `with` block.
 
     **Use it when** you make a figure LBD Viewer doesn't offer (fits, histograms, combined
-    panels) and want it to match the others. Inside the block, `plt.subplots()` /
-    `plt.figure()` get the style's size and constrained layout; lines, markers, colours, fonts,
-    frame, ticks and grid follow the style; and `fig.savefig()` uses the style's dpi and embeds
-    fonts. Afterwards matplotlib's previous settings come back.
+    panels) and want it to match the others. Inside the block matplotlib draws from its own
+    defaults with the style's `rcparams` over them, as LBD does (not from your `matplotlibrc`):
+    `plt.subplots()` / `plt.figure()` get the style's size and constrained layout; lines,
+    markers, colours, fonts, frame, ticks and grid follow the style; and `fig.savefig()` uses
+    the style's dpi and embeds fonts. Afterwards matplotlib's previous settings come back.
 
     Create, draw **and save** inside the block: matplotlib reads some settings while drawing.
     To save later, use [`save`][lbd.plot.save].
@@ -186,8 +193,8 @@ def activate(style: StyleLike = None) -> Style:
     """Apply a style for the rest of the session, like `plt.style.use()`.
 
     **Use it when** every figure of a notebook or script should have the style, so you don't
-    have to wrap each one in `with lp.use(...)`. Undo with `plt.rcdefaults()` or by activating
-    another style.
+    have to wrap each one in `with lp.use(...)`. Every other rcParam goes back to matplotlib's
+    own default, as LBD draws. Undo with `plt.rcdefaults()` or by activating another style.
 
     Parameters
     ----------
@@ -208,17 +215,20 @@ def activate(style: StyleLike = None) -> Style:
     return s
 
 
-def _size_mm(v: Any, what: str) -> Optional[float]:
+def _figsize(v: Any) -> Optional[Tuple[float, float]]:
     if v is None:
         return None
-    if isinstance(v, bool) or not isinstance(v, numbers.Real) or not math.isfinite(v) or v <= 0:
-        raise ValueError(f"{what} must be a positive number of millimetres, not {v!r}")
-    return float(v)
+    ok = isinstance(v, (list, tuple)) and len(v) == 2 and all(
+        not isinstance(x, bool) and isinstance(x, numbers.Real) and math.isfinite(x) and x > 0 for x in v)
+    if not ok:
+        raise ValueError(f"figsize must be (width, height) in inches, two positive numbers, not {v!r}; "
+                         "e.g. figsize=(170 / 25.4, 64 / 25.4) for 170 × 64 mm")
+    return float(v[0]), float(v[1])
 
 
-def subplots(nrows: int = 1, ncols: int = 1, style: StyleLike = None, width_mm: Optional[float] = None,
-             height_mm: Optional[float] = None, **kwargs):
-    """`plt.subplots()` with the style's size (or a size you give in mm) and constrained layout.
+def subplots(nrows: int = 1, ncols: int = 1, style: StyleLike = None, figsize: Optional[Tuple[float, float]] = None,
+             **kwargs):
+    """`plt.subplots()` with the style's size (or `figsize`) and constrained layout.
 
     **Use it when** a figure needs another size than the style's (a full-width panel figure)
     or a grid of axes. Call it inside `with lp.use(style):` so what you draw follows the style
@@ -230,8 +240,9 @@ def subplots(nrows: int = 1, ncols: int = 1, style: StyleLike = None, width_mm: 
         Grid of axes, as in `plt.subplots`.
     style : str, path, dict or Style, optional
         As for [`load_style`][lbd.plot.load_style]. `None`: the default preset.
-    width_mm, height_mm : float, optional
-        Figure size in mm instead of the style's.
+    figsize : (float, float), optional
+        Figure size in inches, as matplotlib's `figsize`, instead of the style's
+        `figure.figsize` (e.g. `(170 / 25.4, 64 / 25.4)` for 170 × 64 mm).
     **kwargs
         Passed on to `plt.subplots` (e.g. `sharex=True`, `gridspec_kw=...`).
 
@@ -243,26 +254,29 @@ def subplots(nrows: int = 1, ncols: int = 1, style: StyleLike = None, width_mm: 
     Raises
     ------
     ValueError
-        `nrows`/`ncols` below 1, or a size that isn't a positive number.
+        `nrows`/`ncols` below 1, or a size that isn't two positive numbers.
+    TypeError
+        `width_mm` / `height_mm` (LBD 2): give `figsize` in inches instead.
 
     Examples
     --------
     >>> with lp.use("thesis"):
-    ...     fig, axs = lp.subplots(2, 1, height_mm=120, sharex=True)
+    ...     fig, axs = lp.subplots(2, 1, figsize=(85 / 25.4, 120 / 25.4), sharex=True)
     """
     import matplotlib.pyplot as plt
 
     for name, n in (("nrows", nrows), ("ncols", ncols)):
         if isinstance(n, bool) or not isinstance(n, numbers.Integral) or n < 1:
             raise ValueError(f"{name} must be a whole number >= 1, not {n!r}")
+    gone = [k for k in ("width_mm", "height_mm") if k in kwargs]
+    if gone:
+        raise TypeError(f"{' and '.join(gone)} {'is' if len(gone) == 1 else 'are'} no longer taken: give "
+                        "figsize=(width, height) in inches, as matplotlib does, e.g. figsize=(170 / 25.4, 64 / 25.4)")
     s = load_style(style)
-    w = _size_mm(width_mm, "width_mm") or s.figure.width_mm
-    h = _size_mm(height_mm, "height_mm") or s.figure.height_mm
-    if "figsize" in kwargs:
-        raise TypeError("give the size as width_mm= / height_mm= instead of figsize=")
+    size = _figsize(figsize) or s.figsize
     kwargs.setdefault("layout", "constrained")
     with matplotlib.rc_context(s.to_rcparams()):
-        fig, axs = plt.subplots(nrows, ncols, figsize=(w * MM, h * MM), **kwargs)
+        fig, axs = plt.subplots(nrows, ncols, figsize=size, **kwargs)
     return fig, axs
 
 
@@ -270,9 +284,11 @@ def apply(target, style: StyleLike = None) -> Style:
     """Restyle an existing figure that was made without the style.
 
     **Use it when** a figure comes from elsewhere (another library, old code) and you can't
-    draw it inside [`use`][lbd.plot.use]. It sets the background colours; the frame (width,
-    colour, visible sides); ticks (direction, length, width, mirroring, minor ticks); the grid;
-    label, title, tick and legend text sizes; and the font family of existing text.
+    draw it inside [`use`][lbd.plot.use]. From the style's rcParams it sets the background
+    colours (`figure.facecolor`, `axes.facecolor`); the frame (`axes.linewidth`,
+    `axes.edgecolor`, `axes.spines.*`); ticks (`xtick.*` / `ytick.*`: direction, length, width,
+    colour, pad, sides, minor ticks); the grid (`axes.grid`, `grid.*`); label, title, tick and
+    legend text sizes; and the font family (`font.family`) of existing text.
 
     It does **not** change what is already drawn: line and marker colours, widths and sizes,
     and the figure size stay as they are. For those, draw inside `lp.use(style)`.
@@ -302,7 +318,6 @@ def apply(target, style: StyleLike = None) -> Style:
     """
     from matplotlib.axes import Axes
     from matplotlib.figure import Figure, SubFigure
-    from matplotlib.ticker import AutoMinorLocator, NullLocator
 
     if isinstance(target, (Figure, SubFigure)):
         fig, axes = target, list(target.axes)
@@ -314,54 +329,65 @@ def apply(target, style: StyleLike = None) -> Style:
             raise TypeError(f"target must be a matplotlib Figure, Axes or a list of Axes, not {type(target).__name__}")
         fig, axes = items[0].figure, items
     s = load_style(style)
-    rc = s.to_rcparams()
-    a = s.figure.axes
-    font = s.figure.font
-    fig.set_facecolor(s.figure.facecolor)
-    for ax in axes:
-        ax.set_facecolor(a.facecolor)
-        for side, spine in ax.spines.items():
-            if side in ("top", "right", "bottom", "left"):
-                spine.set_visible(getattr(a.frame, side))
-                spine.set_linewidth(a.frame.linewidth_pt)
-                spine.set_edgecolor(a.frame.color)
-        for name, axis in (("x", ax.xaxis), ("y", ax.yaxis)):
-            st = s.axis_style(name)
-            ax.tick_params(axis=name, which="major", direction=st.ticks.direction, length=st.ticks.length_pt,
-                           width=rc[f"{name}tick.major.width"], labelsize=st.ticks.label_size_pt or font.size_pt,
-                           color=a.frame.color)
-            ax.tick_params(axis=name, which="minor", direction=st.ticks.direction, length=st.minor.length_pt,
-                           width=rc[f"{name}tick.minor.width"], color=a.frame.color)
-            if name == "x":
-                ax.tick_params(axis="x", which="both", top=st.ticks.mirror, bottom=True)
-            else:
-                ax.tick_params(axis="y", which="both", right=st.ticks.mirror, left=True)
-            if axis.get_scale() == "linear":
-                axis.set_minor_locator(AutoMinorLocator() if st.minor.visible else NullLocator())
-            elif st.minor.visible is False:
-                axis.set_minor_locator(NullLocator())
-            axis.label.set_size(st.label.size_pt or font.size_pt)
-            axis.labelpad = st.label.pad_pt
-        if a.grid.visible:
-            ax.grid(True, which=a.grid.which, linewidth=rc["grid.linewidth"], color=a.grid.color,
-                    alpha=a.grid.alpha, linestyle=a.grid.linestyle)
-        else:
-            ax.grid(False, which="both")
-        ax.title.set_size(a.title.size_pt or font.size_pt)
-        ax.title.set_fontweight(a.title.weight)
-        texts = [ax.title, ax.xaxis.label, ax.yaxis.label, *ax.get_xticklabels(), *ax.get_yticklabels(), *ax.texts]
-        legend = ax.get_legend()
-        if legend is not None:
-            legend.set_frame_on(a.legend.frame)
-            for t in legend.get_texts():
-                t.set_size(a.legend.size_pt or font.size_pt)
-            texts += list(legend.get_texts())
-        for t in texts:
-            t.set_fontfamily(rc["font.family"])
+    rc = s.rc
+    with matplotlib.rc_context(s.to_rcparams()):       # sizes such as "medium" read the style's font size
+        fig.set_facecolor(rc("figure.facecolor"))
+        for ax in axes:
+            _apply_to_axes(ax, rc)
     return s
 
 
-def prefix(values, unit: str, to: str = "auto", style: StyleLike = None, axis: str = "x") -> Tuple[np.ndarray, str]:
+def _apply_to_axes(ax, rc) -> None:
+    """`apply` on one Axes: each setting read from the style's rcParams (`rc(key)`)."""
+    from matplotlib.font_manager import FontProperties
+    from matplotlib.ticker import AutoMinorLocator, NullLocator
+
+    def size(key: str) -> float:
+        return FontProperties(size=rc(key)).get_size_in_points()
+
+    ax.set_facecolor(rc("axes.facecolor"))
+    for side, spine in ax.spines.items():
+        if side in ("top", "right", "bottom", "left"):
+            spine.set_visible(rc(f"axes.spines.{side}"))
+            spine.set_linewidth(rc("axes.linewidth"))
+            spine.set_edgecolor(rc("axes.edgecolor"))
+    for name, axis in (("x", ax.xaxis), ("y", ax.yaxis)):
+        t = f"{name}tick"
+        for which in ("major", "minor"):
+            ax.tick_params(axis=name, which=which, direction=rc(f"{t}.direction"), length=rc(f"{t}.{which}.size"),
+                           width=rc(f"{t}.{which}.width"), color=rc(f"{t}.color"), pad=rc(f"{t}.{which}.pad"),
+                           **({"labelsize": size(f"{t}.labelsize")} if which == "major" else {}))
+        if name == "x":
+            ax.tick_params(axis="x", which="both", top=rc("xtick.top"), bottom=rc("xtick.bottom"))
+        else:
+            ax.tick_params(axis="y", which="both", right=rc("ytick.right"), left=rc("ytick.left"))
+        minor = rc(f"{t}.minor.visible")
+        if axis.get_scale() == "linear":
+            axis.set_minor_locator(AutoMinorLocator() if minor else NullLocator())
+        elif not minor:
+            axis.set_minor_locator(NullLocator())
+        axis.label.set_size(size("axes.labelsize"))
+        axis.label.set_color(rc("axes.labelcolor"))
+        axis.labelpad = rc("axes.labelpad")
+    if rc("axes.grid"):
+        ax.grid(True, which=rc("axes.grid.which"), axis=rc("axes.grid.axis"), linewidth=rc("grid.linewidth"),
+                color=rc("grid.color"), alpha=rc("grid.alpha"), linestyle=rc("grid.linestyle"))
+    else:
+        ax.grid(False, which="both")
+    ax.title.set_size(size("axes.titlesize"))
+    ax.title.set_fontweight(rc("axes.titleweight"))
+    texts = [ax.title, ax.xaxis.label, ax.yaxis.label, *ax.get_xticklabels(), *ax.get_yticklabels(), *ax.texts]
+    legend = ax.get_legend()
+    if legend is not None:
+        legend.set_frame_on(rc("legend.frameon"))
+        for t in legend.get_texts():
+            t.set_size(size("legend.fontsize"))
+        texts += list(legend.get_texts())
+    for t in texts:
+        t.set_fontfamily(rc("font.family"))
+
+
+def prefix(values, unit: str, to: str = "auto", style: StyleLike = None) -> Tuple[np.ndarray, str]:
     """Put a unit prefix on data: 7e9 Hz becomes 7 GHz (the numbers are scaled to match).
 
     **Use it when** you plot data yourself and want the same readable units as LBD Viewer, or
@@ -384,9 +410,7 @@ def prefix(values, unit: str, to: str = "auto", style: StyleLike = None, axis: s
         - `""`: no prefix (the data comes back unchanged).
     style : str, path, dict or Style, optional
         With `to="auto"`: if this style turns automatic prefixes off
-        (`axis.label.auto_prefix`), nothing is changed. Ignored for an explicit `to`.
-    axis : {"x", "y"}, optional
-        Which axis's setting to read from `style`.
+        (`lbd.labels.auto_prefix`), nothing is changed. Ignored for an explicit `to`.
 
     Returns
     -------
@@ -398,7 +422,7 @@ def prefix(values, unit: str, to: str = "auto", style: StyleLike = None, axis: s
     Raises
     ------
     ValueError
-        Unknown prefix, a prefix for an empty unit, or `axis` not `"x"`/`"y"`.
+        Unknown prefix, or a prefix for an empty unit.
     TypeError
         `unit` isn't a string or `values` isn't numeric.
 
@@ -415,21 +439,19 @@ def prefix(values, unit: str, to: str = "auto", style: StyleLike = None, axis: s
     >>> lp.axis_label("Frequency", f_unit)
     'Frequency (GHz)'
     """
-    if axis not in ("x", "y"):
-        raise ValueError(f"axis must be 'x' or 'y', not {axis!r}")
-    if to == "auto" and style is not None and not load_style(style).axis_style(axis).label.auto_prefix:
+    if to == "auto" and style is not None and not load_style(style).lbd.labels.auto_prefix:
         return np.asarray(values), unit
     factor, new_unit = prefix_scale(values, unit, to)
     arr = np.asarray(values)
     return (arr * factor if factor != 1.0 else arr), new_unit
 
 
-def axis_label(label: str, unit: str = "", style: StyleLike = None, axis: str = "x") -> str:
+def axis_label(label: str, unit: str = "", style: StyleLike = None) -> str:
     """An axis title with its unit, written the way the style says: `Frequency (GHz)`.
 
     **Use it when** you label your own figures, so they match the viewer's: the format
     (`Frequency (GHz)`, `Frequency [GHz]` or `Frequency / GHz`) comes from the style setting
-    `axis.label.unit_format`, so changing the style changes every label. Pair it with
+    `lbd.labels.unit_format`, so changing the style changes every label. Pair it with
     [`prefix`][lbd.plot.prefix], which gives the unit.
 
     Parameters
@@ -441,8 +463,6 @@ def axis_label(label: str, unit: str = "", style: StyleLike = None, axis: str = 
     style : str, path, dict or Style, optional
         As for [`load_style`][lbd.plot.load_style]. `None`: the default preset. Use the same
         style as the figure.
-    axis : {"x", "y"}, optional
-        Which axis's settings to use (they can differ with `xaxis`/`yaxis` overrides).
 
     Returns
     -------
@@ -451,19 +471,15 @@ def axis_label(label: str, unit: str = "", style: StyleLike = None, axis: str = 
 
     Raises
     ------
-    ValueError
-        `axis` is not `"x"` or `"y"`.
     TypeError
         `label` or `unit` is not a string.
 
     Examples
     --------
-    >>> lp.axis_label("Frequency", "GHz", style={"figure": {"axes": {"axis": {"label": {"unit_format": "slash"}}}}})
+    >>> lp.axis_label("Frequency", "GHz", style={"lbd": {"labels": {"unit_format": "slash"}}})
     'Frequency / GHz'
     """
-    if axis not in ("x", "y"):
-        raise ValueError(f"axis must be 'x' or 'y', not {axis!r}")
-    fmt = load_style(style).axis_style(axis).label.unit_format
+    fmt = load_style(style).lbd.labels.unit_format
     return _axis_label(label, unit, fmt)
 
 
@@ -488,11 +504,12 @@ def save(fig, path: Union[str, Path], style: StyleLike = None, title: Optional[s
     path : str or path-like
         Output file, with an extension.
     style : str, path, dict or Style, optional
-        As for [`load_style`][lbd.plot.load_style]. `None`: the default preset.
+        As for [`load_style`][lbd.plot.load_style]. `None`: the style a figure from
+        [`plot`][lbd.plot.plot] was drawn with; for any other figure, the default preset.
     title : str, optional
         Stored as the file's title metadata (PDF, SVG, PNG).
     dpi : int, optional
-        Resolution instead of the style's `figure.dpi`.
+        Resolution instead of the style's `savefig.dpi`.
 
     Returns
     -------
@@ -502,7 +519,8 @@ def save(fig, path: Union[str, Path], style: StyleLike = None, title: Optional[s
     Raises
     ------
     ValueError
-        No or an unsupported extension, or `dpi` not a positive whole number.
+        No or an unsupported extension, `dpi` not a positive whole number, or a picture too large
+        to make (more than 20 000 px a side or 200 Mpx: a RenderError, which is a ValueError).
     TypeError
         `fig` is not a matplotlib Figure.
 
@@ -535,7 +553,9 @@ def save(fig, path: Union[str, Path], style: StyleLike = None, title: Optional[s
         _warn(f"a title can't be stored in .{fmt} files; it is left out")
     if fmt in ("jpg", "jpeg"):
         _warn(f"{path.name}: {JPG_NOTE}")
-    s = load_style(style)
+    s = getattr(fig, "_lbd_style", None) if style is None else None
+    s = s or load_style(style)
+    _r.check_export_size(*fig.get_size_inches(), dpi or s.dpi)
     creator = f"LBD {lbd.__version__} (matplotlib {matplotlib.__version__})"
     title = title or ""
     meta: Optional[Dict[str, Any]] = {
@@ -544,14 +564,61 @@ def save(fig, path: Union[str, Path], style: StyleLike = None, title: Optional[s
         "svg": {"Creator": creator, "Title": title, "Date": None},
     }.get(fmt)
     extra = {"pil_kwargs": {"quality": 95}} if fmt in ("jpg", "jpeg") else {"metadata": meta}
-    with matplotlib.rc_context(s.to_rcparams()):
-        fig.savefig(path, dpi=dpi or s.figure.dpi, **extra)
+    _layout_from_the_start(fig)
+    with matplotlib.rc_context(s.to_rcparams()), _r.ticks_as_on_screen(fig, fmt):   # ticks as in an SVG (F-1203)
+        getattr(fig, "_lbd_plain_savefig", fig.savefig)(path, dpi=dpi or s.dpi, **extra)
     return path
 
 
 # ---- the tool's plot types ---------------------------------------------------------
 
 
+def _saved_as_drawn(fig, s: Style) -> None:
+    """A figure from `lp.plot` is saved as it was drawn, however it is saved:
+    - `lp.save(fig, path)` without a style uses the style `lp.plot` drew it with, not the default
+      preset (F-1310: 3D axes make their tick labels while they draw, from the settings of that
+      moment, so a 30 pt figure saved in the default style placed its box apart);
+    - a plain `fig.savefig(...)` also draws inside that style, with the same ticks as on screen in
+      every format (F-1203: a PDF or PNG could get another tick step, 0, −2.5 … for 0, −2 …);
+    - each save lays it out from where it started (`_layout_from_the_start`), so a second save
+      is the first one's picture."""
+    fig._lbd_style = s
+    plain = fig._lbd_plain_savefig = fig.savefig          # lp.save calls it: it does both itself
+
+    def savefig(fname, *args, **kwargs):
+        fmt = kwargs.get("format")
+        if fmt is None:
+            name = os.fspath(fname) if isinstance(fname, (str, os.PathLike)) else ""
+            fmt = os.path.splitext(name)[1][1:].lower() or matplotlib.rcParams["savefig.format"]
+        _layout_from_the_start(fig)
+        with matplotlib.rc_context(s.to_rcparams()), _r.ticks_as_on_screen(fig, str(fmt).lower()):
+            return plain(fname, *args, **kwargs)
+
+    savefig.__doc__ = plain.__doc__
+    fig.savefig = savefig
+    fig._lbd_layout_start = [(a, a.get_position(original=True).frozen(), a.get_position().frozen(),
+                              [axis.labelpad for axis in _axes3d_axes(a)]) for a in fig.axes]
+
+
+def _axes3d_axes(a) -> List[Any]:
+    """A 3D Axes' x, y and z axis (their title distances are LBD's, fitted at each drawing), else none."""
+    return [a.xaxis, a.yaxis, a.zaxis] if getattr(a, "name", "") == "3d" else []
+
+
+def _layout_from_the_start(fig) -> None:
+    """Before each save of an `lp.plot` figure, its axes go back to the places they had when
+    `lp.plot` returned it, so saving it again (in any format, after a look on screen) gives the
+    picture of the first save and of the viewer's export (28a recheck R-4). matplotlib's
+    constrained layout measures the tick labels at the axes' current size (and 3D axis titles at
+    the distance the last drawing fitted), and the number of ticks follows that size: started from
+    the last drawing, the layout came out a little different each time. Axes a program places
+    itself (`set_position`, which takes them out of the layout) or adds later are left alone."""
+    for a, original, active, pads in getattr(fig, "_lbd_layout_start", ()):
+        if a.figure is fig and a.get_in_layout():
+            a._set_position(original, which="original")
+            a._set_position(active, which="active")
+            for axis, pad in zip(_axes3d_axes(a), pads):
+                axis.labelpad = pad
 def plot(data, kind: Optional[str] = None, values: Union[None, str, Sequence[str]] = None, *,
          style: StyleLike = None, ax=None, file_style: bool = True, **spec: Any):
     """Draw a dataset the way LBD Viewer does: curves, scatter or a heat map.
@@ -571,20 +638,34 @@ def plot(data, kind: Optional[str] = None, values: Union[None, str, Sequence[str
         The plot type. `None`/`"auto"`: curves, or a heat map when the value has two or more axes
         with more than one point.
     values : str or list of str, optional
-        The value(s) to plot. Default: the saved view's, else the first value with axes. Single
+        The value(s) to plot. Default: the saved view's, else the first value with axes (by name in a file read back). Single
         numbers (values without axes) can only be drawn as bars.
     style : optional
-        As for [`load_style`][lbd.plot.load_style]. `None` works like the viewer: the dataset's
-        own preset (`style_name`) if it exists here, else the default preset.
+        As for [`load_style`][lbd.plot.load_style]. `None` works like the viewer: the style
+        saved whole in the dataset (`style_base`, with a warning once per style when the preset
+        of that name here differs), else its preset (`style_name`) if it exists here, else the
+        default preset. A saved style made by an older LBD is not read (a warning says so).
+        LBD draws from matplotlib's own defaults with the style over them, so your
+        `matplotlibrc` and earlier `plt.style.use` calls don't change the figure.
     ax : matplotlib Axes, optional
         Draw into this Axes (one panel of a larger figure) instead of a new figure.
     file_style : bool, optional
         Apply the style changes saved in the dataset (`d.style`) on top of `style`, as the
-        viewer does (default). `False` uses `style` alone.
+        viewer does (default); changes made by an older LBD are not read, with a warning.
+        `False` uses `style` alone.
     **spec
-        Plot settings: `complex` (`abs`, `db`, `phase`, `phase_deg`, `phase_unwrap`,
-        `phase_deg_unwrap`, `real`, `imag`, and `iq` for scatter), `x`, `y`, `series`, `color`, `index`, `x_scale`, `y_scale`, `title`,
-        `x_label`, `y_label`, `z_label`. See the plot settings page of the documentation.
+        Plot settings, as a saved view has them (see the plot settings page of the
+        documentation). LBD's data choices: `complex` (`abs`, `db`, `phase`, `phase_deg`,
+        `phase_unwrap`, `phase_deg_unwrap`, `real`, `imag`, and `iq` for scatter), `x`, `y`,
+        `series`, `select`, `color`, `index`, `all`, and for curves `right` (the values on a
+        right-hand axis; default: those of a second unit). matplotlib's own: `axes` (Axes
+        properties: `{"title": "…", "xlabel": "…", "xscale": "log", "xlim": [6.99e9, 7.01e9]}`),
+        `right_axes`, `mappable` (`clim`, `norm`, `cmap`, `alpha`), `kwargs` (`colorbar`,
+        `view_init`, `set_box_aspect`), `lines` (each curve's look) and `calls` (matplotlib calls,
+        e.g. `[{"method": "axvline", "args": [7e9]}]`). Each plot type's own: `lbd`. Positions
+        are the file's numbers (Hz, also where the axis shows GHz); a label typed is the whole
+        label (no unit added). A group given here goes over the saved view's property by
+        property.
 
     Returns
     -------
@@ -604,13 +685,15 @@ def plot(data, kind: Optional[str] = None, values: Union[None, str, Sequence[str
     -----
     RenderWarning
         A setting doesn't apply to this plot type and was ignored (e.g. `color` on a curve),
-        or the file's saved view refers to something that no longer exists.
+        the file's saved view refers to something that no longer exists, a log scale has values
+        <= 0 (those points aren't drawn), or the title is wider than the figure.
 
     Examples
     --------
     >>> fig = lp.plot("sweep.lbd")                                   # the file's saved view
     >>> fig = lp.plot(d, "heatmap", "S21", complex="db", style="thesis")
     >>> fig = lp.plot(d, "curve", "S21", complex="phase_deg", series="power")
+    >>> fig = lp.plot(d, "curve", "S21", axes={"xscale": "log", "xlim": [1e9, 1e10]})
     """
     unknown = set(spec) - SPEC_KEYS
     if unknown:
@@ -626,17 +709,20 @@ def plot(data, kind: Optional[str] = None, values: Union[None, str, Sequence[str
         full_spec["values"] = [values] if isinstance(values, str) else list(values)
 
     if isinstance(data, (str, os.PathLike)):
-        header = lbd.info(data)
         import warnings
 
-        with warnings.catch_warnings():  # checked again below, on the loaded data
-            warnings.simplefilter("ignore", _r.RenderWarning)
+        # the header's notes (a newer format, unknown saved settings) and the plot's checks come
+        # again below, when the values are read: said once (F-1004)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", lbd.LBDWarning)
+            header = lbd.info(data)
             resolved = _r.resolve_spec(header, full_spec)
         d = lbd.load(data, values=_r.needed_values(header, resolved))
     elif isinstance(data, lbd.Dataset):
         d = data
     else:
         raise TypeError(f"data must be an lbd.Dataset or a path to an .lbd file, not {type(data).__name__}")
+    full_spec = _r.figure_spec(d, full_spec)             # computed plots are Explore only (20.18)
     resolved = _r.resolve_spec(d, full_spec)
     missing = [n for n in _r.needed_values(d, resolved) if d.values[n].data is None]
     if missing:
@@ -648,8 +734,9 @@ def plot(data, kind: Optional[str] = None, values: Union[None, str, Sequence[str
         if ax is None:
             import matplotlib.pyplot as plt
 
-            fig = plt.figure(figsize=(s.figure.width_mm * MM, s.figure.height_mm * MM), layout="constrained")
+            fig = plt.figure(figsize=s.figsize, layout="constrained")
             _r.build_figure(d, resolved, s, fig=fig)
+            _saved_as_drawn(fig, s)
             return fig
         from matplotlib.axes import Axes
 
@@ -659,10 +746,230 @@ def plot(data, kind: Optional[str] = None, values: Union[None, str, Sequence[str
         return ax
 
 
+def right_axis(ax):
+    """The right-hand axis that [`plot`][lbd.plot.plot] drew beside `ax`, or None.
+
+    Curves of two units get a second matplotlib Axes on the right (the values of the first
+    value's unit on the left, the others on the right; or the values in `right=[...]`). Use it
+    for your own changes to that side.
+
+    Parameters
+    ----------
+    ax : matplotlib Axes
+        The plot's axes (`fig.axes[0]` of a figure from `plot`, or the `ax` you passed).
+
+    Returns
+    -------
+    matplotlib Axes or None
+        The right-hand Axes, or None when the plot has one vertical axis.
+
+    Examples
+    --------
+    >>> fig = lp.plot(d, "curve", ["V", "I"])        # volts left, amperes right
+    >>> lp.right_axis(fig.axes[0]).set_ylim(0, 5)    # in the numbers shown (mA)
+    """
+    return _r.right_axis(ax)
+
+
+def preview(style: StyleLike = None, sample: str = "curves"):
+    """Draw a built-in sample figure in a style, to see what the style looks like.
+
+    **Use it when** you are making or changing a style preset (or a style file) and want to see
+    it without data of your own: the same sample figures as the preview of LBD Viewer's Styles
+    page, drawn by the same code. Each sample is made for a group of settings, so pick the one
+    that shows what you are changing.
+
+    Parameters
+    ----------
+    style : optional
+        As for [`load_style`][lbd.plot.load_style]: a preset name, a style file, a dict or a
+        Style. `None`: the default preset.
+    sample : {"curves", "map", "scatter", "two_axes"}, optional
+        `"curves"` (colours, lines, markers, legend, title, axis labels, ticks, grid, frame),
+        `"map"` (colour map and colour bar), `"scatter"` (markers, colours by group, legend) or
+        `"two_axes"` (the right-hand axis).
+
+    Returns
+    -------
+    matplotlib.figure.Figure
+        The figure at the style's size: show it, or save it with [`save`][lbd.plot.save].
+
+    Raises
+    ------
+    ValueError
+        `sample` is not one of the samples (the message lists them).
+    StyleError
+        The style is invalid or the preset doesn't exist.
+
+    Examples
+    --------
+    >>> fig = lp.preview("default")                      # the curves sample
+    >>> fig = lp.preview({"rcparams": {"figure.figsize": [120 / 25.4, 64 / 25.4]}}, sample="map")
+    """
+    from .samples import sample as _sample
+
+    d = _sample(sample)
+    return plot(d, style=load_style(style), file_style=False)
+
+
+def complete_style(style: StyleLike) -> Tuple[Optional[str], Dict[str, Any]]:
+    """(its name, the style made complete) as a file stores them (`style_name`, `style_base`)."""
+    s = load_style(style)
+    return s.name or None, s.model_dump(mode="json", exclude={"name"})   # LBD's built-in set and the user's (D6)
+
+
+def saved_style(d: "lbd.Dataset") -> Optional[Style]:
+    """The style saved whole in the file (`style_base`), or None (none saved, or it can't be read:
+    a warning says so and the file is drawn as if it had none)."""
+    where = f"{d.path.name + ': ' if getattr(d, 'path', None) else ''}the style saved in the file"
+    # an older LBD's complete style read from the file is not read (d.style_base is None, spec §1.5);
+    # reading the file said so (lbd.load), so it isn't said again here
+    if getattr(d, "style_base", None) and is_older(d.style_base):
+        # one set by a program with an older version: said here, as nothing read it
+        _warn(f"{older_style_text(d.style_base.get('lbd_style'), where)}; drawn with the preset named by the file",
+              StyleWarning)
+        return None
+    if not getattr(d, "style_base", None):
+        return None
+    try:
+        s = from_dict(d.style_base, unknown="warn", where=where)
+    except StyleError as e:
+        _warn(f"{where} can't be used ({e}); drawn with the preset named by the file", StyleWarning)
+        return None
+    s.name = d.style_name
+    return s
+
+
+def _flat(v: Any, at: str = "") -> Dict[str, Any]:
+    if isinstance(v, Mapping) and v:
+        out: Dict[str, Any] = {}
+        for k, x in v.items():
+            out.update(_flat(x, f"{at}.{k}" if at else str(k)))
+        return out
+    return {at: v}
+
+
+def style_differences(d: Union["lbd.Dataset", str, os.PathLike]) -> List[Dict[str, Any]]:
+    """How the style saved in a file differs from the preset of the same name on this computer.
+
+    A file saved with a preset carries that style whole (`style_base`) and is drawn with it.
+    When the preset of that name here has other settings, `plot` warns once and draws the file
+    as saved; this lists the differences.
+
+    Parameters
+    ----------
+    d : lbd.Dataset or path
+        The dataset or `.lbd` file (only its header is read).
+
+    Returns
+    -------
+    list of dict
+        One `{"setting": "rcparams.font.size", "file": 9.0, "computer": 10.0}` per setting
+        that differs (`None`: not set on that side); the description is not compared, it doesn't
+        change the figure. Empty when they are the same, when the file
+        carries no style, or when this computer has no preset of that name.
+
+    Examples
+    --------
+    >>> for x in lp.style_differences("sweep.lbd"):
+    ...     print(x["setting"], x["file"], "→", x["computer"])
+    """
+    if isinstance(d, (str, os.PathLike)):
+        d = lbd.info(d)
+    return saved_differences(d, PresetStore())
+
+
+def saved_differences(d: "lbd.Dataset", store: PresetStore) -> List[Dict[str, Any]]:
+    """`style_differences` against the presets of `store` (LBD Viewer passes its own)."""
+    saved = saved_style(d)
+    if saved is None or not d.style_name or d.style_name not in store.names():
+        return []
+    # the description doesn't change the figure: not a difference (F-1709)
+    a = _flat(saved.model_dump(mode="json", exclude={"name", "description"}))
+    b = _flat(store.style(d.style_name).model_dump(mode="json", exclude={"name", "description"}))
+    return [{"setting": k, "file": a.get(k), "computer": b.get(k)}
+            for k in sorted(set(a) | set(b)) if a.get(k) != b.get(k)]
+
+
+_WARNED_DIFFERENT: set = set()     # style names warned about in this run (once per style, 20a §11.11)
+
+
+def _say_if_different(d: "lbd.Dataset") -> None:
+    if not d.style_name or d.style_name in _WARNED_DIFFERENT:
+        return
+    import warnings
+
+    # reads the saved style again: what that reading says (unknown settings, a bad value) the
+    # caller's own reading has already said, so it is said once
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", StyleWarning)
+        diff = style_differences(d)
+    if not diff:
+        return
+    _WARNED_DIFFERENT.add(d.style_name)
+    shown = ", ".join(f"{x['setting']} {x['file']} → {x['computer']}" for x in diff[:3])
+    more = f" and {len(diff) - 3} more" if len(diff) > 3 else ""
+    where = d.path.name if d.path else "this dataset"
+    _warn(f"'{d.style_name}' saved in {where} differs from '{d.style_name}' on this computer ({shown}{more}); "
+          f"drawn as saved in the file. To use this computer's version: lp.plot(d, style={d.style_name!r}); "
+          "lp.style_differences(d) lists the differences, lp.restyle(paths, name) updates files", StyleWarning)
+
+
+def restyle(paths: Union[str, os.PathLike, Sequence[Union[str, os.PathLike]]], style: StyleLike) -> List[Path]:
+    """Save `style` whole into files' saved views (their `style_name` and `style_base`).
+
+    Files never follow a preset by themselves: after changing a preset, use this to update the
+    files that should look like it now (their data, saved view settings and own style changes
+    are not touched).
+
+    Parameters
+    ----------
+    paths : path or list of paths
+        `.lbd` files.
+    style : str, path, dict or Style
+        As for [`load_style`][lbd.plot.load_style], e.g. the preset's name.
+
+    Returns
+    -------
+    list of Path
+        The files updated. A file that can't be (being measured, read-only, not an LBD file) is
+        left as it is, with a warning naming it and why. (A view's calls are in the file's
+        numbers, so another style's unit prefix doesn't move them.)
+
+    Examples
+    --------
+    >>> lp.restyle(sorted(Path("run7").glob("*.lbd")), "thesis")
+    """
+    name, base = complete_style(style)
+    new = load_style(style)
+    items = [paths] if isinstance(paths, (str, os.PathLike)) else list(paths)
+    done: List[Path] = []
+    for p in items:
+        try:
+            lbd.set_plot(p, style_name=name, style_base=base)
+            done.append(Path(p))
+        except (lbd.LBDError, OSError) as e:
+            _warn(f"{Path(p).name}: not restyled: {e}", StyleWarning)
+    return done
+
+
 def _style_for(d: "lbd.Dataset", style: StyleLike, file_style: bool) -> Style:
     store = PresetStore()
     own = d.style if file_style else None
+    # an older LBD's own style changes read from the file are not read (d.style is None, spec §1.5);
+    # reading the file said so (lbd.load), so it isn't said again here
+    if own and is_older(own):
+        # set by a program with an older version: said here, as nothing read it
+        where = f"{d.path.name + ': ' if d.path else ''}the file's own style changes"
+        _warn(f"{older_style_text(own.get('lbd_style'), where)}; drawn without them", StyleWarning)
+        own = None
     if style is None:
+        saved = saved_style(d)              # the file's complete style (20a §11.11, case 2)
+        if saved is not None:
+            _say_if_different(d)
+            if not own:
+                return saved
+            return from_dict(own, base=saved.model_dump(mode="json"), unknown="warn", where="the file's own style")
         name = default_preset_name()
         if d.style_name:
             if d.style_name in store.names():
@@ -674,7 +981,7 @@ def _style_for(d: "lbd.Dataset", style: StyleLike, file_style: bool) -> Style:
     base = load_style(style)
     if not own:
         return base
-    return from_dict(own, base=base.model_dump(), unknown="warn", where="the file's own style")
+    return from_dict(own, base=base.model_dump(mode="json"), unknown="warn", where="the file's own style")
 
 
 def quick(x, y=None, kind: Optional[str] = None, *, z=None, color=None,
@@ -708,7 +1015,8 @@ def quick(x, y=None, kind: Optional[str] = None, *, z=None, color=None,
     style, ax
         As for [`plot`][lbd.plot.plot].
     **spec
-        `complex`, `x_scale`, `y_scale`, `annotations` (see the plot settings page).
+        `complex`, `axes` (matplotlib's Axes properties: `{"xscale": "log"}`) and `calls` (see
+        the plot settings page).
 
     Returns
     -------
@@ -738,7 +1046,10 @@ def quick(x, y=None, kind: Optional[str] = None, *, z=None, color=None,
     if y is None:
         raise TypeError("quick() needs y (and z for a heat map)")
     kind = kind or ("heatmap" if z is not None else "curve")
-    extra = {"title": title} if title else {}
+    spec = dict(spec)
+    if title:
+        spec["axes"] = {**(spec.get("axes") or {}), "title": title}
+    extra: Dict[str, Any] = {}
     d = lbd.Dataset(title=title or "")
     x = _numeric(x, "x")
 
@@ -797,9 +1108,14 @@ def quick(x, y=None, kind: Optional[str] = None, *, z=None, color=None,
         plot_spec["color"] = "c"
     if kind == "scatter":
         plot_spec["x"] = "x"
-    if len(names) > 1:
-        plot_spec["y_label"] = y_label
-    return plot(d, kind, names, style=style, ax=ax, file_style=False, **extra, **plot_spec)
+    s = load_style(style)
+    out = plot(d, kind, names, style=s, ax=ax, file_style=False, **extra, **plot_spec)
+    if len(names) > 1 and "ylabel" not in (spec.get("axes") or {}):
+        # several series: the axis is named by y_label (the legend names the series), with the unit shown
+        drawn = out if ax is not None else out.axes[0]
+        p = _r.ticks.prefix_of(drawn.yaxis)
+        drawn.set_ylabel(_axis_label(y_label, p.unit if p is not None else y_unit, s.lbd.labels.unit_format))
+    return out
 
 
 def _numeric(a: Any, what: str) -> np.ndarray:

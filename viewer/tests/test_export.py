@@ -79,7 +79,7 @@ def test_chosen_traces_and_zoom_in_stored_units(client, sweep):
     sid = open_view(client, path, CURVES)
     render(client, sid, {"select": {"power": [0, 2]}})
     (out,) = save(client, [sid], path.with_name("z.csv"), zoomed=True,
-                  views=[{"xlim": [4.5, 5.0], "ylim": [-100, 100]}])                  # the view: GHz, as drawn
+                  views=[{"xlim": [4.5e9, 5.0e9], "ylim": [-100, 100]}])              # the view: the file's numbers (Hz)
     a = read(out)
     keep = (F >= 4.5e9) & (F <= 5.0e9)
     assert set(a[:, 0]) == {-30, -10} and a.shape[0] == 2 * keep.sum()
@@ -259,6 +259,17 @@ def test_a_cut_as_csv(client, sweep):
     assert "cut: row at Power = -20" in text and f"# id: {lbd.info(path).id}" in text
 
 
+def test_a_cut_with_operations_says_which_choices_it_has(client, sweep):
+    """F-1214: asked "as shown" with operations on, the plan was refused (400), so the dialog
+    never learnt that "stored" is the choice to take."""
+    path, _ = sweep
+    sid = open_view(client, path, MAP_T)
+    render(client, sid, {"ops": [{"op": "subtract_mean", "along": "x"}]})
+    plan = ask(client, [sid], cuts=[cut()], numbers="shown")
+    assert plan["options"]["shown"] and plan["options"]["stored"] is None and plan["error"]
+    assert ask(client, [sid], cuts=[cut()], numbers="stored")["error"] is None
+
+
 def test_a_cut_of_a_complex_value_as_stored(client, sweep):
     path, d = sweep
     sid = open_view(client, path, {"kind": "heatmap", "values": ["S21"], "x": "f", "y": "power", "complex": "db"})
@@ -284,7 +295,9 @@ def test_with_operations_a_cut_holds_the_stored_numbers(client, sweep):
     sid = open_view(client, path, MAP_T)
     render(client, sid, {"ops": [{"op": "subtract_mean", "along": "x"}]})
     r = client.post("/api/explore/export-csv", json={"sessions": [sid], "cuts": [cut()]})
-    assert r.status_code == 400 and "choose stored" in r.text
+    assert r.status_code == 200 and "choose stored" in r.json()["error"]   # the plan says why (F-1214)
+    r = client.post("/api/explore/export-csv", json={"sessions": [sid], "cuts": [cut()], "path": str(path.with_name("x.csv"))})
+    assert r.status_code == 400 and "choose stored" in r.text           # saving it is refused
     plan = ask(client, [sid], cuts=[cut()], numbers="stored")
     assert plan["options"]["shown"] and plan["options"]["stored"] is None
 
@@ -350,3 +363,14 @@ def test_every_mock_file_converts(client, values_files):
             assert client.app.state.lbd.exports.wait(out["job"])["state"] == "done", (path.name, g)
             lines = [x for x in open(plan["path"], encoding="utf-8") if not x.startswith("#")]
             assert lines and len(lines) <= g["rows"], (path.name, g)
+
+
+def test_axes_given_per_trace_are_compared_item_by_item():
+    """F-2201: a horizontal axis that is a value gives one array per trace; such a list never
+    equalled even itself, so Save as CSV found no panel to save and failed with an IndexError."""
+    from lbd_viewer.export import _same
+
+    a = [np.array([1.0, 2.0]), np.array([3.0, 4.0])]
+    assert _same(a, [np.array([1.0, 2.0]), np.array([3.0, 4.0])])
+    assert not _same(a, [np.array([1.0, 2.0])])
+    assert not _same(a, np.array([1.0, 2.0]))

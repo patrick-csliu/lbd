@@ -32,7 +32,7 @@ class Curve(Interaction):
     def pick(self, px, py):
         return self.s._pick_curve(px, py)
 
-    def find(self, what, xlim, ylim, trace):
+    def find(self, what, xlim, ylim, trace, at=None, cuts=None):
         from .. import reading
 
         return reading._find_curve(self.s, what, xlim, trace)

@@ -113,25 +113,37 @@ def measure(folder: Path, seconds: float, step: Optional[Step] = None, name: str
     return w.path
 
 
-def measure_curve(folder: Path, seconds: float, step: Optional[Step] = None, name: str = NAMES["curve"]) -> Path:
-    """curve: a fridge's cool-down log, a point a step (time grows): each stage cools towards its
-    base temperature, the mixing chamber last and slowest."""
-    rng = np.random.default_rng()
-    n = _steps(seconds)
-    w = lbd.Writer(folder / f"{name}.lbd", title=name, description="written by viewer/tests/mock_live.py --kind curve")
+def start_curve(path: Path) -> lbd.Writer:
+    """The fridge log's Writer (curve): three temperatures against a time that grows."""
+    w = lbd.Writer(path, title=path.stem, description="written by viewer/tests/mock_live.py --kind curve")
     w.add_axis("time", unit="s", grows=True, label="Time")
     w.add_value("T_MXC", axes="time", unit="mK", label="Mixing chamber")
     w.add_value("T_still", axes="time", unit="K", label="Still")
     w.add_value("T_4K", axes="time", unit="K", label="4 K plate")
     w.plot = {"kind": "curve", "values": ["T_MXC"]}
+    return w
+
+
+def cool_down_point(w: lbd.Writer, i: int, n: int, t: float, rng: Optional[np.random.Generator] = None) -> None:
+    """Point `i` of `n` of the cool-down at time `t`: each stage cools towards its base
+    temperature, the mixing chamber last and slowest."""
+    rng = rng or np.random.default_rng()
+    x = i / max(1, n - 1)                                  # 0 … 1 through the cool-down
+    w.write(time=t,
+            T_MXC=10 + 790 * np.exp(-5 * x) + rng.normal(scale=0.3),
+            T_still=0.7 + 1.3 * np.exp(-4 * x) + rng.normal(scale=0.005),
+            T_4K=3.2 + 0.8 * np.exp(-6 * x) + rng.normal(scale=0.01))
+
+
+def measure_curve(folder: Path, seconds: float, step: Optional[Step] = None, name: str = NAMES["curve"]) -> Path:
+    """curve: a fridge's cool-down log, a point a step (time grows): each stage cools towards its
+    base temperature, the mixing chamber last and slowest."""
+    n = _steps(seconds)
+    w = start_curve(folder / f"{name}.lbd")
     t0 = time.monotonic()
     with w:
         for i in range(n):
-            x = i / max(1, n - 1)                          # 0 … 1 through the cool-down
-            w.write(time=time.monotonic() - t0,
-                    T_MXC=10 + 790 * np.exp(-5 * x) + rng.normal(scale=0.3),
-                    T_still=0.7 + 1.3 * np.exp(-4 * x) + rng.normal(scale=0.005),
-                    T_4K=3.2 + 0.8 * np.exp(-6 * x) + rng.normal(scale=0.01))
+            cool_down_point(w, i, n, time.monotonic() - t0)
             _progress(i, n, "points")
             if step:
                 step(w, i)

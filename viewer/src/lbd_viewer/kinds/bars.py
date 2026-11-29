@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 
 from lbd.plot import bars, render as rnd
-from lbd.plot.tables import Column, Rows, Table
+from lbd.plot.tables import Column, Rows, Table, elements_comment
 
 from .shape_ops import ShapeOps
 
@@ -72,8 +72,14 @@ class Bars(ShapeOps):
             items[0]["text"] = b.groups[g]
         if b.names[k]:
             items.append({"role": "series", "name": b.columns[k], "label": "Bar", "unit": "", "value": None, "text": b.names[k]})
-        items.append({"role": "z", "name": b.columns[k], "label": str(b.bar_labels[k, g]), "unit": str(b.bar_units[k, g]),
+        # after operations, the unit the result has (Normalize: none, F-1508), as for curves and maps
+        unit = str(s.ops_result.grid.value.unit) if reading._operated(s) else str(b.bar_units[k, g])
+        items.append({"role": "z", "name": b.columns[k], "label": str(b.bar_labels[k, g]), "unit": unit,
                       "value": reading._num(b.raw[k, g])})
+        errors = bars.errors_of(rnd.own_choices(s.spec, "bars"))
+        if m.errors is not None and errors and b.spread_raw is not None:      # the error bar's size (19.11)
+            items.append({"role": "spread", "name": f"{b.columns[k]}_{errors}", "label": bars.error_title(errors),
+                          "unit": str(b.bar_units[k, g]), "value": reading._num(b.spread_raw[k, g])})
         out = {"x": left + m.width / 2, "y": bottom + height / 2, "free": False, "items": items, "at": [g, k],
                "index": {}, "cell": [left, min(bottom, bottom + height), left + m.width, max(bottom, bottom + height)]}
         if axis:
@@ -122,7 +128,7 @@ class Bars(ShapeOps):
 
     def table(self, numbers: str, view: Optional[Dict[str, Any]]) -> Table:
         s, m = self.s, self.s.model
-        shown = self._columns(m.bars)
+        shown = self._columns(m.bars) + self._spread_columns(m)
         stored = self._stored()
         names: Dict[str, Any] = {}
         for column, rows in {"shown": shown, "stored": stored, "both": shown + stored}[numbers]:
@@ -130,12 +136,15 @@ class Bars(ShapeOps):
         if not s.spec.get("x"):
             return self._one_row(m.bars, numbers)
         xa = s.data.axes[s.spec["x"]]
-        comments = ([f"{xa.label or xa.name}: " + ", ".join(f"{k} = {t}" for k, t in enumerate(xa.elements))]
-                    if xa.elements is not None else [])
+        comments = [c for c in (elements_comment(s.spec["x"], xa),) if c]
         if s.spec.get("all"):                            # one bar stands for many numbers (16.48)
-            stat = bars.STATS[(s.spec.get("options") or {}).get("stat", "mean")][0].lower()
+            stat = bars.STATS[rnd.own_choices(s.spec, "bars").get("stat", "mean")][0].lower()
             whole = ", ".join(s.data.axes[a].label or a for a in s.spec["all"])
             comments.append(f"Each bar: the {stat} of all {whole} (empty points left out)")
+            errors = bars.errors_of(rnd.own_choices(s.spec, "bars"))
+            if m.errors is not None and errors:
+                comments.append(f"Error bars: one {bars.ERRORS[errors][0]} of each bar's numbers, up and down "
+                                f"(columns ending _{errors})")
         t = Table(x=np.asarray(xa.data, dtype=float), x_col=Column(xa.name, xa.label, xa.unit), values=list(names.values()),
                   comments=comments, kind="bars")
         if view is not None:
@@ -146,6 +155,14 @@ class Bars(ShapeOps):
     def _columns(b: "bars.BarSet") -> List[Tuple[Column, Rows]]:
         return [(Column(b.columns[k], str(b.bar_labels[k, 0]), str(b.bar_units[k, 0])), Rows(b.raw[k]))
                 for k in range(len(b.columns))]
+
+    def _spread_columns(self, m) -> List[Tuple[Column, Rows]]:
+        """The error bars' standard deviations, a column per bar of a group (19.11), stored units."""
+        b, errors = m.bars, bars.errors_of(rnd.own_choices(self.s.spec, "bars"))
+        if m.errors is None or not errors or b.spread_raw is None:
+            return []
+        return [(Column(f"{b.columns[k]}_{errors}", f"{bars.error_title(errors)} of {b.bar_labels[k, 0]}", str(b.bar_units[k, 0])),
+                 Rows(b.spread_raw[k])) for k in range(len(b.columns))]
 
     def _stored(self) -> List[Tuple[Column, Rows]]:
         s = self.s

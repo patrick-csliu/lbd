@@ -386,3 +386,29 @@ def test_a_vertical_and_a_horizontal_cursor_read_every_trace(sweep, new_page):
     assert "crossings" in a["cursors"][0]
     expect(panel).to_contain_text("Where the traces cross")
     expect(panel.locator(".cursor-table")).to_contain_text("doesn't cross")
+
+
+def test_a_crosshairs_max_lands_on_the_higher_of_its_two_cuts(small_map, new_page):
+    """Plan 28 item 10: one crosshair on a map: Max searches its row and its column (in view)."""
+    page = new_page("Explore")
+    meta = frames(page, lambda: row(page, "small_map.lbd").dblclick())
+    cursor_answer(page, lambda: page.mouse.click(*at(page, meta, 8, 20)))
+    insp = explore(page).locator(".explore-inspector")
+    expect(insp.locator(".cursor-find-where")).to_contain_text("Along cursor 1's cuts (its row and its column), in view")
+    # row y = 20 goes up to 9 (at x = 16), column x = 8 up to 18 (at y = 40): the column's
+    cursor_answer(page, lambda: insp.get_by_role("button", name="Max").click())
+    expect(readout(page).first).to_contain_text("value = 18 at x = 8, y = 40")
+
+
+def test_max_min_peak_come_right_after_the_cursor_types(small_map, new_page):
+    """Plan 28 item 17: the Max · Min · Peak block is at the top of the Cursors panel, before the
+    cursors' numbers, and Max still moves cursor 1."""
+    page = new_page("Explore")
+    meta = frames(page, lambda: row(page, "small_map.lbd").dblclick())
+    cursor_answer(page, lambda: page.mouse.click(*at(page, meta, 2, 10)))
+    panel = explore(page).locator(".explore-inspector .cursor-panel")
+    expect(panel.locator(".cursor-types-row + .cursor-find")).to_have_count(1)
+    expect(panel.locator(".cursor-find ~ .cursor-numbers")).to_have_count(1)    # the numbers after it
+    a = cursor_answer(page, lambda: panel.get_by_role("button", name="Max").click())
+    assert a["cursors"][0]["at"] == [1, 3]                                       # its column, up to y = 40
+    expect(readout(page).first).to_contain_text("value = 16 at x = 2, y = 40")

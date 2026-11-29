@@ -1,6 +1,8 @@
+import { drawnAxes, drawnAxesOf } from "./api";
 import { useEffect, useState } from "react";
 import { AxesChoice } from "./AxesChoice";
 import type { KindControlsProps, PlotKind } from "./plotKinds";
+import { ownChoices, ownPatch } from "./plotOwn";
 
 /** How many bins a histogram can have (as the server's `count_bins`). */
 const MOST_BINS = 10000;
@@ -35,8 +37,8 @@ function BinsField({ bins, onBins }: { bins: unknown; onBins: (bins: number | "a
 
 function axesOf(info: KindControlsProps["info"], resolved: KindControlsProps["resolved"]) {
   const first = info.values.find((v) => v.name === resolved.values?.[0]);
-  return (first?.axes ?? []).flatMap((name) => {
-    const a = info.axes.find((x) => x.name === name);
+  return (first ? drawnAxesOf(first) : []).flatMap((name) => {
+    const a = drawnAxes(info).find((x) => x.name === name);
     return a && !a.group ? [{ name, label: a.label || a.name, length: a.length, elements: a.elements }] : [];
   });
 }
@@ -49,10 +51,10 @@ function HistogramControls({ info, resolved, update }: KindControlsProps) {
 }
 
 /** How a histogram is drawn: bins, bars or outlines, what the vertical axis counts (Display,
- * 16.47). Its log scale is Display's Log vertical. */
+ * 16.47). Its log scale is Display's Log y. */
 function HistogramDisplay({ info, resolved, update }: KindControlsProps) {
-  const options = resolved.options ?? {};
-  const setOption = (patch: Record<string, string | number>) => update({ options: { ...options, ...patch } });
+  const options = ownChoices(resolved, "histogram");
+  const setOption = (patch: Record<string, string | number>) => update(ownPatch("histogram", patch));
   const values = resolved.values ?? [];
   const color = resolved.color ?? "none";
   const steps = axesOf(info, resolved).find((a) => a.name === color)?.length ?? 1;
@@ -86,7 +88,6 @@ export const kindRow: PlotKind = {
   display: HistogramDisplay,
   cursorTypes: ["vertical"],
   strips: null,
-  darkInverted: true,
   openInFigure: true,
   cursorMark: "lines",
   axes: "2d",
