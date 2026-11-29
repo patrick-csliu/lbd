@@ -148,7 +148,8 @@ def test_a_value_the_field_cant_show_is_set_in_json_until_changed(viewer, new_pa
     expect(where).to_contain_text('set in JSON: "(0.5, 0.5)"')
     style = sent_style(page, lambda: where.get_by_role("combobox").select_option("outside right"))
     assert style["kwargs"] == {"legend": {"loc": "outside right upper"}}
-    assert style["rcparams"]["legend.loc"] == "(0.5, 0.5)"            # left as it is: another setting
+    # beside the plot, this style gives no place inside of its own: one style never gives both (R-5)
+    assert "legend.loc" not in style.get("rcparams", {})
     style = sent_style(page, lambda: where.get_by_role("combobox").select_option("upper left"))
     assert style["rcparams"]["legend.loc"] == "upper left" and "kwargs" not in style
 
