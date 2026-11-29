@@ -1593,7 +1593,10 @@ def math_problem(text: str) -> Optional[str]:
     if not cbook.is_math_text(text):
         return None
     try:
-        MathTextParser("path").parse(text, 72, FontProperties())
+        # matplotlib's math parser (pyparsing, with a shared cache) is not safe in two threads at
+        # once: a check beside a drawing refused valid math (seen on Linux); one at a time, as drawing
+        with RENDER_LOCK:
+            MathTextParser("path").parse(text, 72, FontProperties())
     except ValueError as e:
         lines = [ln.strip() for ln in str(e).splitlines() if ln.strip()]
         return lines[-1] if lines else "it can't be read"

@@ -168,8 +168,8 @@ def test_two_cursors_show_two_cuts_and_move_together(small_map, new_page):
     end = at(page, meta, b["cursors"][1]["x"] - 4, b["cursors"][1]["y"])
     page.mouse.move(*start)
     page.mouse.down()
-    c = cursor_answer(page, lambda: page.mouse.move(*end, steps=3))
-    page.mouse.up()
+    # the answer may come with the release on a slow machine: both inside the wait
+    c = cursor_answer(page, lambda: (page.mouse.move(*end, steps=3), page.mouse.up()))
     assert c["cursors"][1]["x"] < b["cursors"][1]["x"] and c["cursors"][0]["x"] <= b["cursors"][0]["x"]
 
 

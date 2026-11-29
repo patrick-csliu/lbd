@@ -2289,6 +2289,9 @@ def _cant_open(path: Path, e: BaseException) -> OSError:
     if "unable to lock" in text.lower():
         return LBDFileError(f"{path.name} is open for writing in another program (HDF5's file lock); close it "
                             f"there, then try again ({text})")
+    if "already open for read-only" in text:     # HDF5: in use in this program, not damaged
+        return LBDFileError(f"{path.name} is being read or changed elsewhere in this program right now; try again "
+                            f"in a moment ({text})")
     if "truncated" in text.lower():
         return LBDFileError(f"{path.name} is damaged or incomplete: it ends early (it was cut off while copied, "
                             "downloaded or synced?). A copy or backup of it may be whole")
