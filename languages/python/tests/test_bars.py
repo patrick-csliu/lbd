@@ -388,3 +388,16 @@ def _explore_plot(data, kind=None, values=None, style=None, **spec):
         fig, _ = _rnd.build_figure(d, _rnd.resolve_spec(d, full), s)
     FigureCanvasAgg(fig)                                  # drawn on, as lp.plot's figures
     return fig
+
+
+def test_the_bars_legend_is_not_offered_for_dragging(tmp_path):
+    """Bars place their legend themselves (above them): the render answer has no legend box to drag
+    (a drag would write kwargs.legend.bbox_to_anchor, which bars refuse); curves keep theirs."""
+    on_states().save(tmp_path / "b.lbd")
+    style = lp.load_style()
+    _, answer = render.render_file(tmp_path / "b.lbd", {"kind": "bars", "values": ["population", "error"]},
+                                   style, "svg")
+    assert "frame" in answer and "legend_box" not in answer
+    _, curves = render.render_file(tmp_path / "b.lbd", {"kind": "curve", "values": ["population", "error"]},
+                                   style, "svg")
+    assert "legend_box" in curves

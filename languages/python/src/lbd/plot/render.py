@@ -2281,6 +2281,12 @@ def plot_frame(ax) -> Optional[Dict[str, Any]]:
             "xscale": ax.get_xscale(), "yscale": ax.get_yscale()}
 
 
+def legend_movable(kind: str) -> bool:
+    """Whether the Figure page may drag the legend of a plot type: not when the type sets its
+    legend's position itself (bars: above them), as a drag would write a setting it refuses."""
+    return "kwargs.legend.bbox_to_anchor" not in kinds.KINDS[kind].style_set_by_lbd
+
+
 def legend_box(fig, ax, style: Style) -> Optional[Dict[str, Any]]:
     """Where the style's legend is in the saved picture (as `plot_frame`'s box: fractions from the
     top left) and its `corner` (fractions of the box from its top left) that a position (legend
@@ -2355,7 +2361,7 @@ def render_dataset(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], style: Styl
             frame = plot_frame(ax)                        # after saving: the layout is final
             if frame:
                 resolved = {**resolved, "frame": frame}
-                box = legend_box(fig, ax, style)
+                box = legend_box(fig, ax, style) if legend_movable(resolved["kind"]) else None
                 if box:
                     resolved = {**resolved, "legend_box": box}
     return data, resolved
