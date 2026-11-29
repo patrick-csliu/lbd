@@ -55,17 +55,34 @@ export interface Source {
   inheritedFrom: string;
 }
 
+const BESIDE = ["kwargs", "legend", "loc"];
+const INSIDE = ["rcparams", "legend.loc"];
+const isBeside = (path: string[]) => path.length === 3 && path.every((k, i) => k === BESIDE[i]);
+
+/** A layer's own value at `path`, as the server merges layers: a layer that gives the legend a new
+ * place inside the plot (`legend.loc`) and says nothing of `kwargs.legend.loc` puts it back
+ * inside over a lower layer's place beside the plot, as if it gave `kwargs.legend.loc: null`
+ * (plan 28a recheck R-5; lbd.plot.style does the same). */
+function ownAt(value: Json | undefined, path: string[], insideBelow: Json | undefined): Json | undefined {
+  const own = getAt(value, path);
+  if (own !== undefined || !isBeside(path)) return own;
+  const inside = getAt(value, INSIDE);
+  return inside !== undefined && JSON.stringify(inside) !== JSON.stringify(insideBelow) ? null : undefined;
+}
+
 export function sourceOf(layers: Layer[], changes: JsonObject, path: string[]): Source {
   let inherited: Json | undefined;
   let inheritedFrom = "";
+  let insideBelow: Json | undefined;
   for (const layer of layers) {
-    const own = getAt(layer.value, path);
+    const own = ownAt(layer.value, path, insideBelow);
     if (own !== undefined) {
       inherited = own;
       inheritedFrom = layer.name;
     }
+    insideBelow = getAt(layer.value, INSIDE) ?? insideBelow;
   }
-  const mine = getAt(changes, path);
+  const mine = ownAt(changes, path, insideBelow);
   if (mine !== undefined) return { value: mine, from: "changed", inherited, inheritedFrom };
   return { value: inherited, from: inheritedFrom, inherited, inheritedFrom };
 }

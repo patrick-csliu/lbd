@@ -65,3 +65,15 @@ test("titles and colour swatches", () => {
   assert.equal(swatch("navy"), "navy");
   assert.equal(swatch("not a colour!"), null);
 });
+
+test("a layer giving a new place inside puts the legend back inside over a lower place beside (R-5, as the server merges)", () => {
+  const beside = { name: "preset", value: { kwargs: { legend: { loc: "outside upper center" } }, rcparams: { "legend.loc": "best" } } };
+  const inside = { name: "file", value: { rcparams: { "legend.loc": "upper left" } } };
+  const same = { name: "file", value: { rcparams: { "legend.loc": "best" } } };
+  assert.deepEqual(sourceOf([...LAYERS, beside, inside], {}, ["kwargs", "legend", "loc"]).value, null);
+  assert.deepEqual(sourceOf([...LAYERS, beside, inside], {}, ["kwargs", "legend", "loc"]).from, "file");
+  // the same place inside as below says nothing new: the place beside stays
+  assert.deepEqual(sourceOf([...LAYERS, beside, same], {}, ["kwargs", "legend", "loc"]).value, "outside upper center");
+  // in the changes too
+  assert.deepEqual(sourceOf([...LAYERS, beside], { rcparams: { "legend.loc": "lower right" } }, ["kwargs", "legend", "loc"]).value, null);
+});

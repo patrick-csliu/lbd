@@ -285,7 +285,12 @@ export const COMMON: CommonField[] = [
     },
     write: (place, _values, below) => {
       const p = String(place);
-      if (LEGEND_OUTSIDE[p]) return [{ path: ["kwargs", "legend", "loc"], value: LEGEND_OUTSIDE[p] }];
+      // beside the plot: this layer gives no inside place of its own, so one style never gives
+      // both (refused, plan 28a recheck R-5); the layers below keep theirs
+      if (LEGEND_OUTSIDE[p]) return [
+        { path: ["kwargs", "legend", "loc"], value: LEGEND_OUTSIDE[p] },
+        { path: rc("legend.loc"), value: undefined },
+      ];
       // over a layer that puts it beside the plot, null says "no figure legend" (back inside)
       const besideBelow = below[1] !== undefined && below[1] !== null;
       return [

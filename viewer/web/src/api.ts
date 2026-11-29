@@ -785,7 +785,7 @@ export interface StyleLbd {
   colorbar?: { visible?: boolean };
   /** LBD's group width (a part of the room for a group) and the gap between bars (a part of a bar) */
   bars?: { width?: number; gap?: number };
-  bars3d?: { width?: number; cmap?: string | null; phase_cmap?: string };
+  bars3d?: { width?: number; phase_cmap?: string };   // the heights' colour map is image.cmap (D9)
   matrix?: { cmap_signed?: string };
 }
 

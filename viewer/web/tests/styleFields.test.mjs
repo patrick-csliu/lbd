@@ -152,3 +152,7 @@ test("what a plot type sets itself, in words: for the type in view, or for every
   assert.deepEqual(setByLbd(kinds, "style", ["rcparams", "axes.grid"], "bars"), []);
   assert.deepEqual(setByLbd(undefined, "style", ["rcparams", "axes.grid"], null), []);
 });
+test("beside the plot over this layer's own place inside: the place inside goes, so one style never gives both (R-5)", () => {
+  assert.deepEqual(edit("legend-where", { rcparams: { "legend.loc": "upper left" } }, "outside right"),
+    { kwargs: { legend: { loc: "outside right upper" } } });
+});
