@@ -59,3 +59,7 @@ CLAUDE.md
 
 # The example files, made by examples/make_examples.py where they are needed (not kept in git)
 examples/data/
+
+# a Java crash dump of a MATLAB halted on purpose (the kill tests)
+replay_pid*.log
+hs_err_pid*.log
