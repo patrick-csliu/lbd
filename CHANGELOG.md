@@ -10,6 +10,13 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **Save view no longer refused on macOS and Linux while the viewer reads the same file.** A
   picture or preview of the file being drawn at that moment made HDF5 refuse the change ("already
   open for read-only"); Save view now waits for it, up to 3 s, as it already did on Windows.
+- **Valid math in a label is no longer refused now and then.** matplotlib's math reader isn't safe in
+  two threads at once: checking a label (Save view) beside a drawing could refuse `$E_\parallel$`.
+  The check now waits for the drawing, as drawing does.
+- **The Styles page keeps unsaved changes when the shown style is read again** (a second read of
+  it right after opening replaced what was typed meanwhile).
+- **A file open elsewhere in the same program is no longer called damaged.** HDF5's "already open
+  for read-only" now says the file is in use and to try again in a moment.
 - **The top bar folds into ⋯ below 700 px** (was 600 px): with Linux's wider font (DejaVu Sans)
   Help ran past the window's edge at 600 px.
 - **`lbd.plot` needs matplotlib 3.11 (and so Python 3.11).** It said matplotlib 3.8, but uses

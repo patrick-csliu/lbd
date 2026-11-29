@@ -178,6 +178,8 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
       .catch((e) => toast(`Can't load the style settings: ${(e as Error).message}`, "error"));
   }, [reloadList, toast]);
 
+  // the style whose settings the form holds (load), so a second load of it keeps unsaved changes
+  const shownRef = useRef<string | null>(null);
   // the warnings an import just said, so loading the imported preset doesn't say them again
   const toldOnImport = useRef<{ name: string; warnings: string[] } | null>(null);
   const load = useCallback(
@@ -192,8 +194,11 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
         return;
       }
       const s = await api.style(name);
+      // the style already shown, read again (a second load of it): its unsaved changes stay (bug 3)
+      const again = shownRef.current === name && dirtyRef.current;
+      shownRef.current = name;
       setSaved(s.known);
-      setWorking(s.known);
+      if (!again) setWorking(s.known);
       setKept(s.kept);
       setVersion(s.version);
       setElsewhere(null);

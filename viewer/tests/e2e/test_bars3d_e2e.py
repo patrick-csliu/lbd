@@ -95,7 +95,8 @@ def test_turning_never_moves_another_panel(viewer, new_page):
         page.get_by_role("menuitem").first.click()
     quiet(page, arrived)                                    # both panels drawn, sizes settled
     before = len(arrived)
-    drag(page, 40, 0)
+    with page.expect_response(lambda r: r.url.endswith("/render"), timeout=30_000):
+        drag(page, 40, 0)                                   # its first picture (over 1 s on a slow machine)
     quiet(page, arrived)
     seen = arrived[before:]
     assert seen and all('"angle"' in s for s in seen if s)  # only the turned 3D panel drew

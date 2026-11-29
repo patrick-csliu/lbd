@@ -199,8 +199,16 @@ def test_a_refused_matplotlib_setting_says_why_and_which_setting(cfg, viewer, ne
         confirm_dialog(page).get_by_role("button", name="OK").click()   # its settings arrive: a search before is redrawn away
     expect(page.locator(".style-editor h2")).to_contain_text("rc")
     form = page.locator(".styles-form")
-    form.get_by_role("searchbox", name="Search settings").fill("usetex")
     usetex = form.locator(".style-field[data-rcparam='text.usetex']")
+    # On GitHub's Linux machines the search typed right after + New was sometimes empty again (not
+    # seen elsewhere, cause not found yet); typed once more then.
+    for _ in range(3):
+        form.get_by_role("searchbox", name="Search settings").fill("usetex")
+        try:
+            usetex.wait_for(timeout=3000)
+            break
+        except Exception:
+            continue
     expect(usetex).to_contain_text("not allowed")
     expect(usetex).to_contain_text("it runs LaTeX")
     expect(usetex.locator("input, select")).to_have_count(0)
