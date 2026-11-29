@@ -4,32 +4,21 @@ What changed for users in each release, newest first, in a few lines each. Every
 detail is in the [Changelog](changelog.md); its "Changes to how things behave" are worth reading
 before an upgrade.
 
-## Next release (in development)
+## 3.0.0 (2026-11-29)
 
-- The Figure page, rebuilt: a View line that says what is shown, a Style section with the
-  settings most figures change, each curve's look, limits and ticks, annotations placed by
-  clicking, a legend you can drag, place beside the plot or turn on and off.
-- A file carries its complete style when you save a view, so it draws the same figure on every
-  computer; the Styles page offers to update the files saved with a preset when you change it.
-- **Open in Figure** asks what goes with the plot (its zoom, a map's colour range).
-- A file being measured opens in Explore only; Explore and the Library's previews have their own
-  look, no longer a paper's style.
-- Categories (names for a value's numbers) and data points that are vectors or matrices (file
-  format 3.0).
-- The Library's search takes filters typed as words (`tag:`, dates), as on GitHub; Explore's
-  **Follow the data** shows all of a growing measurement.
-- Calibrate the screen once (⚙ Settings → Display), and 100 % is a figure's printed size.
-- One metadata entry holds at most 64 KB in every language; synced folders need a sync tool that
-  keeps both copies ([Several computers](getting-started/several-computers.md)).
-- These docs: a new order by what you do, About these docs, a Glossary and this page.
 - Settings are matplotlib's own: a style holds matplotlib's settings (rcParams) by their names,
-  every one of them settable and listed with its help ([matplotlib's settings](styles/rcparams.md)),
-  and a view holds matplotlib's Axes properties and calls, in the file's numbers (Hz, also where
-  the axis shows GHz). The Figure page and the Styles page show them in LBD's words; **View as
-  JSON…** shows the same view.
-- *No longer read:* saved views, styles and presets made by LBD 2.0 and before are not read and
-  not converted. Such a file draws with its preset (or the default) and no saved view, saying so;
-  save its view again. The Styles page lists older presets, to delete or make again.
+  each listed with its help ([matplotlib's settings](styles/rcparams.md)); a view holds matplotlib's
+  Axes properties and calls, in the file's numbers (the axis still shows GHz). **View as JSON…**
+  shows the whole view.
+- *No longer read:* views, styles and presets of LBD 2.0 and before. Such a file draws with its
+  preset (or the default), saying so; save its view again. The Styles page lists older presets.
+- The Figure page, rebuilt: each curve's look, limits and ticks, annotations placed by clicking, a
+  legend you drag or place beside the plot. A saved view carries its complete style.
+- Categories (names for a value's numbers) and data points that are vectors or matrices (file
+  format 3.0). A file being measured opens in Explore only.
+- The Library: filters typed as words (`tag:`, dates), several folders, dates or tags at once
+  (Ctrl+click, Shift+click); Explore's **Follow the data** shows all of a growing measurement.
+- Calibrate the screen once (⚙ Settings → Display), and 100 % is a figure's printed size.
 
 ## 2.0.0 (2026-11-16)
 

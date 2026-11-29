@@ -365,7 +365,7 @@ function Writer(f::Function, path::AbstractString; kw...)
     return close(w)
 end
 
-"`lbd_writer` was renamed: `LBD.Writer(path; kw...) do w … end` (LBD 2.1). Calling it is an error that says so."
+"`lbd_writer` was renamed: `LBD.Writer(path; kw...) do w … end` (LBD 3.0). Calling it is an error that says so."
 lbd_writer(args...; kw...) = throw(LBDError(
     "lbd_writer was renamed: write `LBD.Writer(path; ...) do w ... end` (as `open(path) do f`)"))
 

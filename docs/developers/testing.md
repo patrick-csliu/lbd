@@ -110,6 +110,8 @@ Run everything before a release (with `--perf`), and when a change is wide.
 | Suites (per system) | `--fast` |
 | Browser tests | in shards (3 on Linux and Windows, 2 on macOS), each in parallel inside |
 | Cross-language (per system) | the matrix, without MATLAB |
+| File safety (per system) | `--only safety`, without MATLAB's part |
+| Seeded random browser runs (Linux) | `--only random` |
 | MATLAB | with MathWorks' GitHub actions, because MATLAB isn't on `PATH` there |
 
 The documentation's MATLAB examples and the matrix's MATLAB part don't run on GitHub, so run them

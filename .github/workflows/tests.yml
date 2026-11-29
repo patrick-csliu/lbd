@@ -11,6 +11,8 @@
 #     split into parts of about equal time (viewer/tests/e2e/shards.py, durations.json), each part
 #     itself in parallel (pytest-xdist);
 #   - crosslang (per system): the cross-language round-trip matrix;
+#   - safety (per system): file safety, kills, races, a full disk, in every language found;
+#   - random (Linux): the seeded random browser runs;
 #   - matlab: the MATLAB tests with MathWorks' actions (free for public repositories). MATLAB
 #     isn't on PATH in the other jobs, so test_all reports its suites as skipped there.
 # Chromium and (on Linux) Arial are cached between runs.
@@ -158,6 +160,59 @@ jobs:
         run: julia --project=. --startup-file=no -e "using Pkg; Pkg.instantiate(); Pkg.precompile()"
       - name: Run the cross-language matrix
         run: uv run python scripts/test_all.py --only crosslang
+
+  safety:
+    name: File safety (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          enable-cache: true
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: "1"
+      - name: Install Python packages
+        run: uv sync --all-packages
+      - name: Install the Julia module's packages
+        working-directory: languages/julia
+        run: julia --project=. --startup-file=no -e "using Pkg; Pkg.instantiate(); Pkg.precompile()"
+      - name: Run the file safety suite (kills, races, full disk; MATLAB's part is skipped here)
+        run: uv run python scripts/test_all.py --only safety
+
+  random:
+    name: Seeded random browser runs
+    needs: build-ui
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          enable-cache: true
+      - uses: ./.github/actions/arial
+      - name: Install Python packages
+        run: uv sync --all-packages
+      - uses: actions/download-artifact@v8
+        with:
+          name: web-ui
+          path: viewer/src/lbd_viewer/static
+      - uses: actions/cache@v4
+        id: chromium
+        with:
+          path: ~/.cache/ms-playwright
+          key: chromium-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+      - name: Install Chromium for the browser tests
+        if: steps.chromium.outputs.cache-hit != 'true'
+        run: uv run playwright install --with-deps chromium
+      - name: Install Chromium's system libraries (Chromium from the cache)
+        if: steps.chromium.outputs.cache-hit == 'true'
+        run: uv run playwright install-deps chromium
+      - name: Run the seeded random browser runs
+        run: uv run python scripts/test_all.py --only random
 
   matlab:
     name: MATLAB tests

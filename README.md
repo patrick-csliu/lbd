@@ -68,10 +68,12 @@ once, and every figure follows; the data is never touched. [More](docs/getting-s
 ## More features
 
 - **Styles and figures:**
-  - styles shaped like matplotlib (Figure → Axes → frame, axis, ticks, legend, …): presets shared
-    with Python, style files (`*.lbd.json`) to keep with a paper, `.mplstyle` export;
+  - styles hold matplotlib's own settings (rcParams) by their names, each listed with its help:
+    presets shared with Python, style files (`*.lbd.json`) to keep with a paper, `.mplstyle`
+    export;
   - fixed colour scales per quantity, for fair comparisons;
-  - save a view (plot settings, style, annotations) into the file;
+  - save a view (plot settings, the complete style, annotations and other matplotlib calls) into
+    the file, so it draws the same figure on every computer;
   - export PDF/SVG/PNG/JPG at an exact physical size.
 - **The `.lbd` format:** plain HDF5 inside, so HDFView and h5py can also open it.
   - Axes with units and labels; N-D values; complex and boolean data; nested metadata.

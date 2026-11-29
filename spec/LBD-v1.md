@@ -50,7 +50,7 @@ Reference of each language (for example [MATLAB](../docs/reference/matlab.md)).
 | `writer` | string | must | Writer and its version, e.g. `"python lbd 1.0.0"`, `"matlab lbd 1.0.0"`, `"julia LBD 1.0.0"`. |
 | `id` | string, a UUID version 7 (RFC 9562), lower case, e.g. `0192d4e2-7b3a-7c1e-9f2a-1c2b3d4e5f60` | should (since 1.1) | The measurement's identity: lets programs recognise the same measurement in two places (a copy, a backup, a synced folder). Rules below. |
 | `parent_id` | string, a UUID | may (since 1.1) | The `id` of the file this one was made from. |
-| `recovered_by` | string | may | The program that made this file from a stopped measurement (a `.writing` file, §7: `recover`), e.g. `"python lbd 2.1.0"`. `writer` then still names the program that measured. Informational; a later save keeps it, as every attribute a writer doesn't know. |
+| `recovered_by` | string | may | The program that made this file from a stopped measurement (a `.writing` file, §7: `recover`), e.g. `"python lbd 3.0.0"`. `writer` then still names the program that measured. Informational; a later save keeps it, as every attribute a writer doesn't know. |
 
 **`id` rules for writers.** The id is made from the current time in milliseconds and random
 bits from the operating system's secure source (never from a seeded generator), so writers on

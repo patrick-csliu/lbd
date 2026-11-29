@@ -1396,7 +1396,7 @@ function formatLine(info: FileInfo): string {
   return info.read_by ? `${file}, read by LBD ${info.read_by.version} (it reads formats up to ${info.read_by.format})` : file;
 }
 
-/** "LBD 2.1 (Python)", with "recovered by …" when another program recovered the file after its
+/** "LBD 3.0 (Python)", with "recovered by …" when another program recovered the file after its
  *  measurement stopped (the measuring program stays the writer). */
 function writtenBy(info: FileInfo): string {
   const by = info.writer ?? "—";

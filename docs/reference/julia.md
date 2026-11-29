@@ -344,7 +344,7 @@ file)`, `add_tags!(w, ...)`, and `w.axes`, `w.groups`, `w.values`, `w.id`. Also 
 `w.writing_path`, `w.mode`, `w.finish_on_copy` and `w.state` (`:new`, `:writing`, `:finished`,
 `:stopped`). It warns when its folder is on a network share.
 
-Before LBD 2.1 the do-block was `lbd_writer(path) do w … end`; that name now throws an error
+Before LBD 3.0 the do-block was `lbd_writer(path) do w … end`; that name now throws an error
 naming the new form.
 
 ### `add_axis!`, `add_value!`, `add_group!` on a Writer

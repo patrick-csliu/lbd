@@ -159,7 +159,7 @@ Reading a value of a [variable sweep](../programs/save-and-read.md#variable-swee
   `RelTol=` / `AbsTol=` (as `isclose`: `|a - b| <= AbsTol + RelTol*|b|`), merge coordinates that
   differ only by rounding (warning `lbd:nearEqual` names them otherwise); giving both is an
   error. Errors with `lbd:invalid` above `Limit` cells (`Limit=Inf`: no limit) and when two
-  measured points would fall into one cell. Before LBD 2.1 the tolerances were `RTol` / `ATol`:
+  measured points would fall into one cell. Before LBD 3.0 the tolerances were `RTol` / `ATol`:
   those names are now an error naming the new one.
 
 ### `get`

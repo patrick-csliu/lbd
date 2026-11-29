@@ -39,7 +39,7 @@ The last check and your choice are kept in the settings (`settings.json`, `updat
 
 A new version replaces the old one; no two versions are installed side by side. The Windows and
 Linux installers refuse to put an older version over a newer one, with a message such as *"LBD
-Viewer 2.1.0 is installed, newer than this installer (2.0.0)"*. To go back: uninstall the newer
+Viewer 3.0.0 is installed, newer than this installer (2.0.0)"*. To go back: uninstall the newer
 version first ([Install](install.md) says how on each system), then run the older installer. A
 disk image on macOS can't refuse; the older app says so once, at its first start, and carries on.
 
