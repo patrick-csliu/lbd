@@ -14,7 +14,7 @@ dependencies = [
 [project.optional-dependencies]
 # lbd.plot: figures with LBD styles (the same engine as LBD Viewer)
 plot = [
-    "matplotlib>=3.8",
+    "matplotlib>=3.11",  # lbd.plot uses matplotlib 3.11 (3D bars, rcParams); it needs Python 3.11+
     "pydantic>=2.5",
     "platformdirs>=4.0",
 ]

@@ -7,6 +7,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## 3.0.0 (2026-11-29)
 
+- **`lbd.plot` needs matplotlib 3.11 (and so Python 3.11).** It said matplotlib 3.8, but uses
+  matplotlib 3.11's calls: with an older matplotlib most figures failed. The `[plot]` extra now
+  asks for 3.11, and LBD Viewer for Python 3.11. Reading and writing files (`lbd` without
+  `[plot]`) still works from Python 3.9.
+
 **What the user found** (plan 28)
 
 - **A log axis over less than a decade gets plain numbers.** A log axis with no power of ten in

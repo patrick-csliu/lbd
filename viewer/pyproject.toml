@@ -2,7 +2,7 @@
 name = "lbd-viewer"
 version = "3.0.0"
 description = "LBD Viewer: find, explore and plot your LBD (.lbd) data files, in the browser"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = "MIT"
 dependencies = [
     "lbd[plot]==3.0.0",   # styles and the plotting engine; exact: the viewer ships with its own lbd
