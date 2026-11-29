@@ -7,6 +7,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## 3.0.0 (2026-11-29)
 
+- **Save view no longer refused on macOS and Linux while the viewer reads the same file.** A
+  picture or preview of the file being drawn at that moment made HDF5 refuse the change ("already
+  open for read-only"); Save view now waits for it, up to 3 s, as it already did on Windows.
+- **The top bar folds into ⋯ below 700 px** (was 600 px): with Linux's wider font (DejaVu Sans)
+  Help ran past the window's edge at 600 px.
 - **`lbd.plot` needs matplotlib 3.11 (and so Python 3.11).** It said matplotlib 3.8, but uses
   matplotlib 3.11's calls: with an older matplotlib most figures failed. The `[plot]` extra now
   asks for 3.11, and LBD Viewer for Python 3.11. Reading and writing files (`lbd` without

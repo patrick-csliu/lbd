@@ -5,7 +5,7 @@ import re
 
 from playwright.sync_api import Page, expect
 
-from test_styles_page_e2e import confirm_dialog, open_styles
+from test_styles_page_e2e import change_description, confirm_dialog, open_styles
 
 
 def test_a_preset_from_a_newer_lbd_can_be_previewed_and_saved(cfg, viewer, new_page):
@@ -54,7 +54,7 @@ def test_new_after_the_unsaved_question_asks_for_the_name(cfg, viewer, new_page)
     page = new_page()
     open_styles(page, "paper")
     for answer in ("Save", "Discard"):
-        page.get_by_label("Description").fill(f"before {answer}")
+        change_description(page, f"before {answer}")   # Save enabled: the change is seen as unsaved
         page.get_by_role("button", name="+ New").first.click()
         expect(confirm_dialog(page)).to_contain_text("Unsaved changes")
         confirm_dialog(page).get_by_role("button", name=answer).click()

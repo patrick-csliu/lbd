@@ -66,7 +66,7 @@ def test_apply_and_ctrl_enter_redraw(viewer, new_page):
     answer = rendered(page, lambda: w.get_by_role("button", name="Apply").click())
     assert answer["size_mm"][0] == 76.2
     type_json(w, '{"rcparams": {"figure.figsize": [4, 2]}}')
-    answer = rendered(page, lambda: w.locator(".cm-content").press("Control+Enter"))
+    answer = rendered(page, lambda: w.locator(".cm-content").press("ControlOrMeta+Enter"))
     assert answer["size_mm"][0] == 101.6
 
 

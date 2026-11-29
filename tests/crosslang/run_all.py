@@ -60,27 +60,34 @@ def main(argv=None) -> int:
     root = args.keep or Path(tempfile.mkdtemp(prefix="lbd-crosslang-"))
     root.mkdir(parents=True, exist_ok=True)
     print(f"fixtures in {root}")
-    ok = True
+    failed = []   # the steps that failed, named again at the end (a CI log shows only the last lines)
+
+    def step(name, passed):
+        if not passed:
+            failed.append(name)
+
     for lang in langs:
         print(f"[write] {lang.name}")
         r = lang.run(lang.section("crosslang")["write"], out=root / lang.id, root=root)
         show(r)
-        ok &= r.returncode == 0
-    ok &= old_form_files(langs, root)
-    ok &= plot_keep_file(langs, root)
+        step(f"write {lang.name}", r.returncode == 0)
+    step("old form files", old_form_files(langs, root))
+    step("plot keep file", plot_keep_file(langs, root))
     for lang in langs:
         print(f"[check] {lang.name}")
         r = lang.run(lang.section("crosslang")["check"], root=root)
         show(r)
-        ok &= r.returncode == 0
-    ok &= read_while_measuring(langs, root)
-    ok &= heartbeats(langs, root)
-    ok &= styles(langs, root)
-    ok &= large_meta(langs, root)
+        step(f"check {lang.name}", r.returncode == 0)
+    step("live", read_while_measuring(langs, root))
+    step("heartbeat", heartbeats(langs, root))
+    step("style", styles(langs, root))
+    step("large metadata", large_meta(langs, root))
+    ok = not failed
     if not args.keep:
         shutil.rmtree(root, ignore_errors=True)
     n = len(langs)
-    print(f"{'ALL OK' if ok else 'FAILURES'} ({n} languages, {n}x{n} reads)")
+    print(f"{'ALL OK' if ok else 'FAILURES'} ({n} languages, {n}x{n} reads)"
+          + ("" if ok else ": " + ", ".join(failed) + " (each step's output is above)"))
     return 0 if ok else 1
 
 

@@ -135,7 +135,7 @@ textarea { font-family: var(--mono); font-size: 12.5px; width: 100%; resize: ver
 .pages button.top-more { font-size: 16px; padding: 10px 10px; }
 /* a narrow window (21.5j): Styles, Language modules and Help are in the ⋯ menu; the logo stands
    for the name, so the bar fits without sideways scroll */
-@media (max-width: 599px) {
+@media (max-width: 699px) {
   .topbar { gap: 6px; padding: 0 8px; }
   .brand { gap: 4px; }
   .brand-name { display: none; }

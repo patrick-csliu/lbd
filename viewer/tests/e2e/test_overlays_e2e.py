@@ -290,7 +290,7 @@ def test_esc_closes_the_json_search_panel_then_asks_then_closes(viewer, new_page
     section(figure, "Style").get_by_role("button", name="Style changes as JSON…").click()
     w = page.get_by_role("dialog", name="Style changes for this file")
     content = w.locator(".cm-content")
-    content.press("Control+f")
+    content.press("ControlOrMeta+f")
     search = w.locator(".cm-search")
     expect(search).to_be_visible()
     page.keyboard.press("Escape")                                         # the search panel only

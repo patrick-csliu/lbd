@@ -41,7 +41,7 @@ It has three workspaces, switched at the top left:
 12. **File contents:** the file's description, values, axes and metadata, in a panel of its own.
     See [Figure → File contents](plotting.md#file-contents).
 
-In a window narrower than 600 px, the pages and **Help** are in the **⋯** menu, so the page never
+In a window narrower than 700 px, the pages and **Help** are in the **⋯** menu, so the page never
 scrolls sideways.
 
 ## Open a file: starting the viewer
