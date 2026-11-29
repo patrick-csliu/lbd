@@ -98,7 +98,7 @@ def type_json(where, text):
     insert. (`fill` sometimes inserts at the cursor the editor just moved to a marked problem.)"""
     box = where if "cm-content" in (where.get_attribute("class") or "") else where.locator(".cm-content")
     box.click()
-    box.press("Control+a")
+    box.press("ControlOrMeta+a")                   # ⌘A on macOS
     box.page.keyboard.insert_text(text)
 
 

@@ -195,7 +195,8 @@ def test_a_refused_matplotlib_setting_says_why_and_which_setting(cfg, viewer, ne
     open_styles(page)
     page.get_by_role("button", name="+ New").first.click()   # a fresh preset to change
     confirm_dialog(page).get_by_role("textbox").fill("rc")
-    confirm_dialog(page).get_by_role("button", name="OK").click()
+    with page.expect_response(lambda r: r.request.method == "GET" and r.url.split("?")[0].endswith("/api/styles/rc")):
+        confirm_dialog(page).get_by_role("button", name="OK").click()   # its settings arrive: a search before is redrawn away
     expect(page.locator(".style-editor h2")).to_contain_text("rc")
     form = page.locator(".styles-form")
     form.get_by_role("searchbox", name="Search settings").fill("usetex")

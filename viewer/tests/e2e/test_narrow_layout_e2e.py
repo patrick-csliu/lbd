@@ -1,6 +1,7 @@
-"""No sideways page scroll in a narrow window (plan 21.5j, F-009): below 600 px the top bar folds
-Styles, Language modules and Help into a ⋯ menu, and a file's header puts its actions under the
-title and its path on one line (cut with an ellipsis, the whole path in the tooltip)."""
+"""No sideways page scroll in a narrow window (plan 21.5j, F-009): below 700 px the top bar folds
+Styles, Language modules and Help into a ⋯ menu (room for wider fonts, as Linux's DejaVu Sans),
+and below 600 px a file's header puts its actions under the title and its path on one line (cut
+with an ellipsis, the whole path in the tooltip)."""
 
 import lbd
 import numpy as np
@@ -28,7 +29,7 @@ def no_sideways_scroll(page: Page):
     assert width <= inner, f"the page is {width} px wide in a {inner} px window"
 
 
-@pytest.mark.parametrize("width", [360, 480, 600])
+@pytest.mark.parametrize("width", [360, 480, 600, 720])
 def test_narrow_windows_have_no_sideways_scroll(deep_file, new_page, width):
     page = new_page()
     page.set_viewport_size({"width": 1280, "height": 800})       # the Files bar beside the page
@@ -48,7 +49,7 @@ def test_narrow_windows_have_no_sideways_scroll(deep_file, new_page, width):
     head.get_by_role("button", name="Open in Explore").click()
     expect(page.locator("main:not([hidden]) .explore-head")).to_be_visible()
     no_sideways_scroll(page)
-    if width < 600:
+    if width < 700:
         # the settings pages through the ⋯ menu
         expect(page.get_by_role("button", name="Styles", exact=True)).to_have_count(0)
         page.get_by_role("button", name="More pages").click()

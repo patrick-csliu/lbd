@@ -29,7 +29,6 @@ import re
 import secrets
 import threading
 import time
-import warnings
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -48,7 +47,7 @@ from lbd.plot.reduce import (STATS, CurvePyramid, MapPyramid, ReduceError, cell_
 from lbd.plot.style import Style, from_dict
 from lbd.plot.units import prefix_scale
 
-from . import crange as crange_mod, equations, kinds, memory, summaries
+from . import crange as crange_mod, equations, hearing, kinds, memory, summaries
 from .config import LOOKS_DEFAULTS
 from . import operations as ops_mod
 
@@ -317,8 +316,7 @@ class ExploreSession:
         if older:
             raise ExploreError(f"this plot's settings were made by an older LBD (they hold {', '.join(older)}), "
                                "which this LBD doesn't read: close the panel and add it again")
-        with warnings.catch_warnings():               # the same checks run again on the loaded data
-            warnings.simplefilter("ignore", rnd.RenderWarning)
+        with hearing.leave_out(rnd.RenderWarning):    # the same checks run again on the loaded data
             resolved = rnd.resolve_spec(self.header, spec, warn_unused=False)
         needed = rnd.needed_values(self.header, resolved)
         loaded = [n for n, v in self.flat_data.values.items() if v.data is not None]
@@ -500,8 +498,8 @@ class ExploreSession:
                              if name in new else v) for name, v in self.data.values.items()}
         same = ("prefix", "x_label", "y_label", "x_ticks", "y_ticks")
         try:
-            with warnings.catch_warnings(), rnd.RENDER_LOCK, matplotlib.rc_context(self.style.to_rcparams()):
-                warnings.simplefilter("ignore", rnd.RenderWarning)     # said when the plot was made
+            with hearing.leave_out(rnd.RenderWarning), rnd.RENDER_LOCK, matplotlib.rc_context(self.style.to_rcparams()):
+                # its warnings were said when the plot was made
                 if self.base_kind == "curve":
                     if self.spec.get("x") != axis or self.spec.get("along", axis) != axis:
                         return False
@@ -1351,8 +1349,8 @@ class ExploreSession:
             self.base_model = self.raw_model
             return
         prepare = rnd.prepare_curves if self.base_kind == "curve" else rnd.prepare_map
-        with rnd.RENDER_LOCK, matplotlib.rc_context(self.style.to_rcparams()), warnings.catch_warnings():
-            warnings.simplefilter("ignore", rnd.RenderWarning)     # the same data, warned about at opening
+        with rnd.RENDER_LOCK, matplotlib.rc_context(self.style.to_rcparams()), hearing.leave_out(rnd.RenderWarning):
+            # the same data, warned about at opening
             self._check_open()
             self.base_model = prepare(self.complex_data, self.spec, self.style)
 

@@ -153,7 +153,7 @@ def test_the_search_box_grows_while_focused_and_list_pictures_sit_in_the_status_
     assert abs(page.locator(".library-list").bounding_box()["y"] - list_top) < 1
     box.click()
     # Enter makes no new line; suggestions open under the grown box
-    box.press("Control+End")                                           # (End: the end of a line)
+    box.evaluate("e => e.setSelectionRange(e.value.length, e.value.length)")   # the end (Ctrl+End is not that on macOS)
     box.press("Enter")
     assert "\n" not in box.input_value()
     page.keyboard.type(" is:")

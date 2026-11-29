@@ -44,10 +44,12 @@ def test_opening_a_group_shows_its_sample_until_one_is_picked_by_hand(viewer, ne
     group(s, "LBD's own choices (lbd)").click()
     group(s, "Right axis").click()
     expect(picks(s).get_by_role("button", name="Two axes")).to_have_attribute("aria-pressed", "true")
-    with page.expect_response(lambda r: r.url.endswith("/api/style-preview") and r.request.method == "POST") as answer:
+    def asks_for_a_map(r):     # not the first preview asked: the Two axes one may still be on its way
+        return r.url.endswith("/api/style-preview") and r.method == "POST" and (r.post_data_json or {}).get("sample") == "map"
+
+    with page.expect_request(asks_for_a_map):
         group(s, "matplotlib settings (rcparams)").click()
         group(s, "image").click()                                      # colour map (and the colour bar)
-    assert answer.value.request.post_data_json["sample"] == "map"
     expect(picks(s).get_by_role("button", name="Heat map")).to_have_attribute("aria-pressed", "true")
     picks(s).get_by_role("button", name="Scatter").click()               # by hand: it stays
     group(s, "legend").click()

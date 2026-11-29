@@ -1755,7 +1755,9 @@ end
 
 function exitCode = runMatlab(tc, code, env)
 % Run CODE in another MATLAB (matlab -batch) with the environment variables ENV; its exit code.
-% Its output goes to a log in the test folder, shown when it fails to end.
+% Its output goes to a log in the test folder, shown when it fails to end. Where no other MATLAB can
+% start (GitHub's MATLAB action licenses only its own), the test is not run, saying why.
+childMatlabRuns(tc);
 pb = java.lang.ProcessBuilder({fullfile(matlabroot, 'bin', 'matlab'), '-batch', code});
 for name = string(fieldnames(env))'
     pb.environment().put(char(name), char(env.(name)));
@@ -1769,6 +1771,30 @@ if ~proc.waitFor(600, java.util.concurrent.TimeUnit.SECONDS)
     tc.assertFail("the other MATLAB didn't end in 10 minutes: " + fileread(log));
 end
 exitCode = proc.exitValue();
+end
+
+function childMatlabRuns(tc)
+% Whether another MATLAB starts here (asked once): if not, the calling test is not run, with the
+% other MATLAB's own words.
+persistent said
+if isempty(said)
+    pb = java.lang.ProcessBuilder({fullfile(matlabroot, 'bin', 'matlab'), '-batch', 'exit(0)'});
+    log = string(tempname) + ".log";
+    pb.redirectErrorStream(true);
+    pb.redirectOutput(java.io.File(char(log)));
+    proc = pb.start();
+    if ~proc.waitFor(600, java.util.concurrent.TimeUnit.SECONDS)
+        proc.destroy();
+        said = "another MATLAB didn't start in 10 minutes";
+    elseif proc.exitValue() ~= 0
+        said = "another MATLAB can't start here (exit code " + proc.exitValue() + "): " ...
+            + strtrim(string(fileread(log)));
+    else
+        said = "";
+    end
+    if isfile(log), delete(log); end
+end
+tc.assumeEqual(said, "", "this test runs another MATLAB, and " + said);
 end
 
 function out = callPrivate(fn, varargin)

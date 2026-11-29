@@ -152,6 +152,8 @@ jobs:
       - uses: julia-actions/setup-julia@v3
         with:
           version: "1"
+      - uses: ./.github/actions/arial   # the default style's font: the matrix draws figures
+        if: runner.os == 'Linux'
       - name: Install Python packages
         run: uv sync --all-packages
       # The Julia module's packages (HDF5, JSON3 …); in the suites job its own tests install them.
@@ -176,6 +178,8 @@ jobs:
       - uses: julia-actions/setup-julia@v3
         with:
           version: "1"
+      - uses: ./.github/actions/arial   # the default style's font: Save view draws the view first
+        if: runner.os == 'Linux'
       - name: Install Python packages
         run: uv sync --all-packages
       - name: Install the Julia module's packages

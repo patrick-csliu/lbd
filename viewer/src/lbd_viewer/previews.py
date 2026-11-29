@@ -45,7 +45,6 @@ import sqlite3
 import sys
 import threading
 import time
-import warnings
 from concurrent.futures import Executor, Future, ProcessPoolExecutor, ThreadPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
@@ -55,6 +54,8 @@ import lbd
 import numpy as np
 from lbd.plot.render import flat
 from lbd.plot.style import Style
+
+from . import hearing
 
 PREVIEW_SIZE = (640, 480)           # drawn as a 640×480 Explore panel (text in proportion), 4:3
 PREVIEW_DPR = 2.0                   # 1280×960 pixels: sharp up to 640×480 on a high-density (2×, e.g. 4K) screen
@@ -137,8 +138,7 @@ def draw(path: Path, panels: Sequence[Panel], grid: Tuple[int, int], style: Styl
             # against its point number) or about reading the file (e.g. a view an older LBD saved),
             # are shown where the file is shown (its details in the Library, Explore, the Figure
             # page), not on its thumbnail; an error still makes the preview say it can't be drawn
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore", lbd.LBDWarning)
+            with hearing.leave_out(lbd.LBDWarning):      # this thread's only (hearing.py)
                 # of the saved view only the data choices, as Explore takes them (F-1001, F-1300):
                 # a preview never draws the view's title, calls, looks or a plot type's own choices
                 s = ExploreSession(Path(path), version, dict(panel.get("spec") or {}), style,
@@ -174,8 +174,7 @@ def draw_automatic(path: Path, style: Style) -> bytes:
     """A file's automatic preview: one panel, of its saved figure view (/plot) if it has one,
     else of its first value that isn't a single number (automatic_panels)."""
     try:
-        with warnings.catch_warnings():             # its notes are shown where the file is shown
-            warnings.simplefilter("ignore", lbd.LBDWarning)
+        with hearing.leave_out(lbd.LBDWarning):     # its notes are shown where the file is shown
             header = lbd.info(path)
     except Exception as e:
         raise PreviewError(_reason(e)) from e

@@ -47,7 +47,7 @@ from lbd.io import _warn
 from lbd.plot import render as rnd
 from lbd.plot.reduce import CurvePyramid, MapPyramid, ReduceError, curve_levels, map_levels
 
-from . import memory
+from . import hearing, memory
 
 # What a map, its drawn numbers and an in-memory pyramid take per cell: a map whose cells need more
 # than the memory available is summarised instead. The map and its drawn numbers: 8 + 8; the
@@ -272,8 +272,7 @@ class BigMap:
         raw = np.asarray(data[idx] if hasattr(data, "_source") else np.asarray(data)[idx])
         if v.axes.index(self.x) < v.axes.index(self.y):
             raw = raw.T
-        with warnings.catch_warnings():                 # said once, when the summary was made
-            warnings.simplefilter("ignore", rnd.RenderWarning)
+        with hearing.leave_out(rnd.RenderWarning):      # said once, when the summary was made
             z, _, _ = rnd.apply_complex(raw, "", "", self.mode, axis=1)
         z = np.asarray(z, dtype=float)
         if keep is not None:
@@ -335,8 +334,7 @@ class BigCurves:
             raw = raw.T                                  # traces × points
         if len(k) != rows.stop - rows.start:             # a list with gaps: the box, then those traces
             raw = raw[[t - rows.start for t in k]]
-        with warnings.catch_warnings():                  # said once, when the summary was made
-            warnings.simplefilter("ignore", rnd.RenderWarning)
+        with hearing.leave_out(rnd.RenderWarning):       # said once, when the summary was made
             y, _, _ = rnd.apply_complex(raw, "", "", self.mode, axis=1)
         return np.asarray(y, dtype=float)
 
@@ -573,10 +571,9 @@ class SummaryCache:
             self.jobs[path] = job
         said: List[str] = []
         try:
-            with h5py.File(part, "w") as f, warnings.catch_warnings(record=True) as caught:
-                warnings.simplefilter("always", rnd.RenderWarning)
+            with h5py.File(part, "w") as f, hearing.record(rnd.RenderWarning) as caught:
                 big.build(f, max(memory.shared().memory.room() // 2, MIN_BUDGET), job.step)
-                said = sorted({str(w.message) for w in caught if issubclass(w.category, rnd.RenderWarning)})
+            said = sorted(set(caught))
             _durable.replace(part, self.folder / f"{key}.h5")   # on the disk before it is used (plan 24)
         except Cancelled:
             self._remove(part)

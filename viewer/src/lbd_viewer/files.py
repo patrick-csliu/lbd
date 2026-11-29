@@ -43,8 +43,10 @@ IN_USE_WAIT = 3.0      # seconds to wait for a file another program has open (Wi
 
 def _in_use(e: BaseException) -> bool:
     """Windows' "the file is open in another program" (sharing violation, or access denied while
-    it is being read)."""
-    return isinstance(e, PermissionError) or getattr(e, "winerror", None) in (5, 32)
+    it is being read), or HDF5's "already open for read-only": a read of the same file in this
+    viewer (a picture, a preview) that hasn't ended yet, on every system."""
+    return (isinstance(e, PermissionError) or getattr(e, "winerror", None) in (5, 32)
+            or "already open for read-only" in str(e))
 
 
 def _read_only(path: Path) -> bool:
