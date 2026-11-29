@@ -194,11 +194,17 @@ def settle(page: Page) -> None:
     page.wait_for_timeout(200)
 
 
+def tab_label(page: Page, name: str):
+    """A file's tab by its file name: tabs show the title by default (plan 28 item 27), so the
+    tab's `data-file` names the file."""
+    return page.locator(f'.tab[data-file="{name}"] .tab-label').first
+
+
 def open_file(page: Page, name: str) -> None:
     """Double-click a file in the folder panel (it may be inside a folder: open that first)."""
     row = page.locator(".row-label", has_text=name).first
     row.dblclick()
-    page.locator(".tab-label", has_text=name).wait_for()
+    tab_label(page, name).wait_for()
     page.locator(".tab-body:not([hidden]) .figure img, .tab-body:not([hidden]) .numbers-only").first.wait_for()
     settle(page)
 
@@ -665,7 +671,7 @@ def tabs_menu(page: Page, url: str, ctx) -> None:
     page.bring_to_front()
     open_file(page, "sweep.lbd")
     open_file(page, "t1_noise.lbd")
-    page.locator(".tab-label", has_text="sweep.lbd").click(button="right")
+    tab_label(page, "sweep.lbd").click(button="right")
     menu = page.locator(".context-menu")
     menu.wait_for()
     # Entries: Close, Close others, Move to Page 2, Move to a new browser tab | Show in folder,
