@@ -16,7 +16,11 @@ def files(viewer):
 
 def open_bars(page: Page, name: str = "assign.lbd"):
     frames(page, lambda: row(page, name).dblclick())
-    return frames(page, lambda: explore(page).get_by_label("Plot type").select_option("bars3d"))
+    meta = frames(page, lambda: explore(page).get_by_label("Plot type").select_option("bars3d"))
+    # the page has taken the first picture's angle (the angle to turn from): a drag before that
+    # turns nothing (on a slow machine the picture arrives a moment before the page uses it)
+    expect(explore(page).get_by_label("Elevation")).to_have_value("35")
+    return meta
 
 
 def middle(page: Page):
@@ -40,6 +44,12 @@ def drag(page: Page, dx: float, dy: float):
         page.mouse.move(x + dx * k / 4, y + dy * k / 4)
         page.wait_for_timeout(60)
     page.mouse.up()
+
+
+def turned(page: Page, azim: int):
+    """Wait until the page shows the angle a drag turned to: on a slow machine the drag's last
+    picture comes after a moment without one (frames' wait), and an action then starts too soon."""
+    expect(explore(page).get_by_label("Azimuth")).to_have_value(str(azim))
 
 
 def wheel(page: Page, by: float):
@@ -190,6 +200,7 @@ def test_the_angle_is_remembered(viewer, cfg, new_page):
     page = new_page("Explore")
     open_bars(page)
     frames(page, lambda: drag(page, 100, 0))
+    turned(page, -90)
     page.wait_for_timeout(1500)                             # remembered a moment later
     page.reload()
     meta = frames(page, lambda: row(page, "assign.lbd").dblclick())
@@ -201,6 +212,7 @@ def test_a_slider_keeps_the_angle(viewer, new_page):
     page = new_page("Explore")
     open_bars(page, "rho.lbd")
     frames(page, lambda: drag(page, 100, 0))
+    turned(page, -90)
     slider = explore(page).locator(".controls").locator("input[type=range]")
     meta = frames(page, lambda: slider.fill("1"))
     assert meta["angle"]["azim"] == -90
@@ -236,6 +248,7 @@ def test_open_in_figure_keeps_the_angle(viewer, new_page):
     page = new_page("Explore")
     open_bars(page)
     frames(page, lambda: drag(page, 100, 0))
+    turned(page, -90)
     open_in_figure(page, choose=["3D angle"])                       # optional (20.2 point 9)
     body = page.locator(".tab-body:not([hidden])")
     expect(plot_type(page)).to_have_value("bars3d")
