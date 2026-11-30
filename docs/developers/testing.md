@@ -51,7 +51,8 @@ Nothing hangs the run. A browser test still running after 5 minutes (15 for a se
 prints where every thread is and ends its process; pytest-xdist reports that test as crashed and
 goes on with a new worker. The limit is in seconds in `LBD_E2E_TEST_LIMIT`; `0` turns it off, for
 a debugger. A suite's command still running after 90 minutes is stopped with everything it
-started (`--suite-limit MIN`), and the summary shows what it printed until then.
+started (`--suite-limit MIN`; 30 minutes on GitHub, where each job also stops after 60), and the
+summary shows what it printed until then.
 
 ### Inside a suite
 

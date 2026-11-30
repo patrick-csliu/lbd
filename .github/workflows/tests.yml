@@ -15,7 +15,8 @@
 #   - random (Linux): the seeded random browser runs;
 #   - matlab: the MATLAB tests with MathWorks' actions (free for public repositories). MATLAB
 #     isn't on PATH in the other jobs, so test_all reports its suites as skipped there.
-# Chromium and (on Linux) Arial are cached between runs.
+# Chromium and (on Linux) Arial are cached between runs. No job can hang for long: each command of
+# test_all.py stops after 30 minutes (--suite-limit, printing what it had done), each job after 60.
 name: Tests
 
 on:
@@ -39,6 +40,7 @@ jobs:
   build-ui:
     name: Web UI (build, type check)
     runs-on: ubuntu-latest
+    timeout-minutes: 60                    # a hang stops here, not after GitHub's 6 hours
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -65,6 +67,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]   # macOS includes Arial
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60                    # a hang stops here, not after GitHub's 6 hours
     steps:
       - uses: actions/checkout@v7
       # setup-uv publishes no short tags like "v10", only exact versions; pinned by commit as its README does.
@@ -88,7 +91,7 @@ jobs:
           name: web-ui
           path: viewer/src/lbd_viewer/static
       - name: Run the suites (all but the browser tests and the cross-language matrix)
-        run: uv run python scripts/test_all.py --fast
+        run: uv run python scripts/test_all.py --fast --suite-limit 30
 
   e2e:
     name: Browser tests (${{ matrix.os }}, ${{ matrix.shard }})
@@ -106,6 +109,7 @@ jobs:
           - { os: macos-latest, shard: 1/2 }
           - { os: macos-latest, shard: 2/2 }
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60                    # a hang stops here, not after GitHub's 6 hours
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
@@ -135,7 +139,7 @@ jobs:
         if: steps.chromium.outputs.cache-hit == 'true' && runner.os == 'Linux'
         run: uv run playwright install-deps chromium
       - name: Run the browser tests (shard ${{ matrix.shard }})
-        run: uv run python scripts/test_all.py --only e2e --shard ${{ matrix.shard }}
+        run: uv run python scripts/test_all.py --only e2e --shard ${{ matrix.shard }} --suite-limit 30
 
   crosslang:
     name: Cross-language (${{ matrix.os }})
@@ -144,6 +148,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60                    # a hang stops here, not after GitHub's 6 hours
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
@@ -161,7 +166,7 @@ jobs:
         working-directory: languages/julia
         run: julia --project=. --startup-file=no -e "using Pkg; Pkg.instantiate(); Pkg.precompile()"
       - name: Run the cross-language matrix
-        run: uv run python scripts/test_all.py --only crosslang
+        run: uv run python scripts/test_all.py --only crosslang --suite-limit 30
 
   safety:
     name: File safety (${{ matrix.os }})
@@ -170,6 +175,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60                    # a hang stops here, not after GitHub's 6 hours
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
@@ -186,12 +192,13 @@ jobs:
         working-directory: languages/julia
         run: julia --project=. --startup-file=no -e "using Pkg; Pkg.instantiate(); Pkg.precompile()"
       - name: Run the file safety suite (kills, races, full disk; MATLAB's part is skipped here)
-        run: uv run python scripts/test_all.py --only safety
+        run: uv run python scripts/test_all.py --only safety --suite-limit 30
 
   random:
     name: Seeded random browser runs
     needs: build-ui
     runs-on: ubuntu-latest
+    timeout-minutes: 60                    # a hang stops here, not after GitHub's 6 hours
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
@@ -216,11 +223,12 @@ jobs:
         if: steps.chromium.outputs.cache-hit == 'true'
         run: uv run playwright install-deps chromium
       - name: Run the seeded random browser runs
-        run: uv run python scripts/test_all.py --only random
+        run: uv run python scripts/test_all.py --only random --suite-limit 30
 
   matlab:
     name: MATLAB tests
     runs-on: ubuntu-latest
+    timeout-minutes: 60                    # a hang stops here, not after GitHub's 6 hours
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
