@@ -22,6 +22,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   gives a deleted file's inode number to a new file, so a second measurement (after the first one's
   file was deleted) could be taken for the first: its open tab never moved to the finished file.
   The measurement's id is now read again once the file has changed.
+- **Duplicate no longer fails now and then on macOS and Linux.** The Library could be reading the
+  new copy (it had just appeared) when Duplicate gave it its new id, and HDF5 refused; Duplicate
+  now waits for that read, as Save view does.
 - **A file open elsewhere in the same program is no longer called damaged.** HDF5's "already open
   for read-only" now says the file is in use and to try again in a moment.
 - **The top bar folds into ⋯ below 700 px** (was 600 px): with Linux's wider font (DejaVu Sans)

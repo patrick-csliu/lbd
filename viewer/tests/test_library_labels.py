@@ -121,6 +121,23 @@ def test_duplicate_as_new_measurement(lib):
     assert Path(path2).name == "one (copy 2).lbd"                     # never replaces a file
 
 
+def test_duplicate_waits_while_the_library_reads_the_new_copy(lib, monkeypatch):
+    """Linux, macOS: the Library may read the new copy as soon as it appears; HDF5 then refuses
+    to change it in the same program ("already open for read-only"), so Duplicate waits."""
+    ix, a, b = lib
+    real, refused = h5py.File, []
+
+    def busy_once(path, mode="r", *args, **kwargs):
+        if mode == "r+" and not refused:
+            refused.append(path)
+            raise OSError("Unable to synchronously open file (file is already open for read-only)")
+        return real(path, mode, *args, **kwargs)
+
+    monkeypatch.setattr(ll.h5py, "File", busy_once)
+    path, _ = ll.duplicate(ix, str(a / "one.lbd"))
+    assert refused and lbd.info(path).parent_id == lbd.info(a / "one.lbd").id
+
+
 def test_labels_follow_files_renamed_or_moved_outside_lbd(lib):
     ix, a, b = lib
     ll.set_labels(ix, [str(a / "one.lbd")], {"add_tags": ["moved with it"]})

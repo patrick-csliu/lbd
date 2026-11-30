@@ -459,10 +459,15 @@ def duplicate(ix: "LibraryIndex", path: str, with_labels: bool = True) -> Tuple[
         except FileExistsError:
             k += 1
     new = new_uuid7()
-    with h5py.File(target, "r+") as f:
-        f.attrs["id"] = new
-        if r["id"]:
-            f.attrs["parent_id"] = r["id"]
+
+    def give_its_id() -> None:
+        with h5py.File(target, "r+") as f:
+            f.attrs["id"] = new
+            if r["id"]:
+                f.attrs["parent_id"] = r["id"]
+
+    # the Library may be reading the new copy already (it saw it appear): wait for that read (Linux, macOS)
+    files._while_in_use(give_its_id)
     _durable.force(target)                   # the copy on the disk, and its name in the folder (plan 24)
     _durable.force_folder(target.parent)
     notes: List[str] = []
