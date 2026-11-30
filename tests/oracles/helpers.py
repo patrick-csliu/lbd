@@ -177,7 +177,9 @@ def plot_group(path: Path) -> Dict[str, Any]:
 
     import h5py
 
-    with h5py.File(path, "r", locking=False) as f:
+    # as the viewer opens a finished file (default locking): its Library may be reading this one in
+    # this process right now, and HDF5 refuses a second open with other locking flags (macOS CI)
+    with h5py.File(path, "r") as f:
         if "plot" not in f:
             return {}
         out = {}
