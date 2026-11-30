@@ -306,7 +306,8 @@ def main(argv=None) -> int:
             missing = lang.missing_tool("test")
             if missing:
                 return ("skipped", f"{missing} not on PATH")
-            r = lang.run(test["command"])
+            # through run(): its time limit holds here too (a hung Julia test held a CI job 6 hours)
+            r = run(lang.command(test["command"]), lang.dir, lang.env())
             return ("passed" if r.returncode == 0 else "FAILED", r.stdout + r.stderr)
 
         suites.append((lang.id, f"{lang.name} tests", lang_test))

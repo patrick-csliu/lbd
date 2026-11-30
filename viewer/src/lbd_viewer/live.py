@@ -156,8 +156,9 @@ class LiveWatch:
         # path → (data file signature, when seen changed (clock), (wall), longest gap seen)
         self._data: Dict[str, Tuple[str, float, float, float]] = {}
         self._steady: Dict[str, _Steady] = {}
-        # path → (the measurement's id, seen while written; the file it was read from (device, inode))
-        self._ids: Dict[str, Tuple[str, Tuple[int, int]]] = {}
+        # path → (the measurement's id, seen while written; the file it was read from (device, inode);
+        # that file's (time, size) when the id was last checked)
+        self._ids: Dict[str, Tuple[str, Tuple[int, int], Tuple[int, int]]] = {}
         self._gone: set = set()                    # paths seen gone since their id was noted
         self._followed: set = set()
 
@@ -249,28 +250,44 @@ class LiveWatch:
         """Note the measurement's id while its file is being written, to find it once finished.
         A measurement made again under the same name (F-610) is a new file: when the file was
         seen gone since, or isn't the same file on disk, its id is read again and what was known
-        of the earlier measurement is let go (its LBD records may follow this one's end too)."""
+        of the earlier measurement is let go (its LBD records may follow this one's end too).
+        The same file on disk by (device, inode) isn't proof: Linux soon gives a deleted file's
+        inode to a new one, so once the file has changed its id is read again and compared."""
         try:
             st = os.stat(path)
         except OSError:
             return
-        sig = (st.st_dev, st.st_ino)
+        sig, changed = (st.st_dev, st.st_ino), (st.st_mtime_ns, st.st_size)
         old = self._ids.get(path)
         if old is not None and old[1] == sig and path not in self._gone:
-            return
+            if old[2] == changed:
+                return
+            ident = self._read_id(path)
+            if ident is None:                        # being written: read again next time
+                return
+            if ident == old[0]:                      # the same measurement, written on
+                self._ids[path] = (ident, sig, changed)
+                return
         if old is not None:                          # an earlier measurement under this name
             for table in (self._beats, self._data, self._steady):
                 table.pop(path, None)
             self._followed.discard(path)
             self._ids.pop(path, None)
         self._gone.discard(path)
+        ident = self._read_id(path)
+        if ident is not None:                        # (None: being written, read again next time)
+            self._ids[path] = (ident, sig, changed)
+
+    @staticmethod
+    def _read_id(path: str) -> Optional[str]:
+        """The measurement's id, None when it can't be read now (being written)."""
         try:
             from .server import leave_out_warnings   # (server imports this module)
 
             with leave_out_warnings():               # only its id: its notes are said when it is shown
-                self._ids[path] = (lbd.info(path).id, sig)
-        except Exception:                            # being written: read again next time
-            pass
+                return lbd.info(path).id
+        except Exception:
+            return None
 
     def finished(self, path: str) -> Optional[Path]:
         """The finished file of a measurement whose `name.lbd.writing` is gone: `name.lbd` (or

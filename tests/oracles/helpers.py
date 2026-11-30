@@ -149,8 +149,22 @@ def data_twin(src: Path, folder: Path) -> Path:
     dst = copy_to(src, folder, f"twin-{src.name}")
     saved = lbd.info(dst).plot or {}
     first = first_view(saved)
-    lbd.set_plot(dst, spec=first or None, style=None, style_name=None, style_base=None)
+    in_process(lambda: lbd.set_plot(dst, spec=first or None, style=None, style_name=None, style_base=None))
     return dst
+
+
+def in_process(change, wait: float = 10.0):
+    """Do `change` to a file in a scratch folder. The viewer runs in this process: its Library may
+    be reading a copy just made there (it saw it appear), and HDF5 refuses a change in the same
+    process meanwhile ("being read or changed elsewhere in this program"), so wait for that read."""
+    deadline = time.monotonic() + wait
+    while True:
+        try:
+            return change()
+        except lbd.LBDFileError as e:
+            if "elsewhere in this program" not in str(e) or time.monotonic() > deadline:
+                raise
+            time.sleep(0.1)
 
 
 def saved_view(path: Path) -> Dict[str, Any]:

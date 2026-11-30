@@ -9,6 +9,24 @@ function safety_sweep()
     return d
 end
 
+# Run `cmd` (its exit code kept, its output dropped) and wait at most `limit` seconds: a child
+# still running then is killed and the test fails naming `what` (a hung child held a CI job for
+# six hours, with nothing said).
+function run_within(cmd, what; limit=300)
+    child = run(pipeline(ignorestatus(cmd); stdout=devnull, stderr=devnull); wait=false)
+    deadline = time() + limit
+    while process_running(child)
+        if time() > deadline
+            kill(child, Base.SIGKILL)
+            wait(child)
+            error("$what: the child Julia was still running after $limit s; stopped")
+        end
+        sleep(0.05)
+    end
+    wait(child)
+    return child
+end
+
 # The file's modification time set to `t` (seconds since 1970), as a sync tool may leave it.
 function set_mtime(path, t)
     f = Base.Filesystem.open(path, Base.Filesystem.JL_O_RDWR)
@@ -157,12 +175,14 @@ end
                 sleep(600)
                 """
             cmd = `$(Base.julia_cmd()) --startup-file=no --project=$(Base.active_project()) -e $script $p $ready`
-            child = run(pipeline(cmd; stdout=devnull, stderr=devnull); wait=false)
+            said = p * ".stderr"                                  # what the child said, shown if it ended early
+            child = run(pipeline(cmd; stdout=devnull, stderr=said); wait=false)
             try
                 for _ in 1:3000                                   # starting Julia and loading LBD takes a while
                     (isfile(ready) || !process_running(child)) && break
                     sleep(0.1)
                 end
+                isfile(ready) || @error "B5: the child Julia ended before it was ready" said = read(said, String)
                 @test isfile(ready)
             finally
                 kill(child)
@@ -392,8 +412,8 @@ end
                 end
                 cmd = addenv(`$(Base.julia_cmd()) --startup-file=no --project=$(Base.active_project()) $scenario $kind $folder`,
                              "LBD_CRASH_AT" => point, "LBD_TEST_COPY" => copy, "LBD_TEST_CHANGE" => change)
-                child = run(pipeline(ignorestatus(cmd); stdout=devnull, stderr=devnull))
                 what = "$kind at $point (finish_on_copy $copy)"
+                child = run_within(cmd, what)
                 @test (child.exitcode != 0) == killed || error("$what: exit code $(child.exitcode)")
                 check_after_crash(folder, what, point == "writer.started")
             end

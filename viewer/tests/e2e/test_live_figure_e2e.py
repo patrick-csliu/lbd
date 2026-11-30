@@ -73,7 +73,7 @@ def test_a_double_click_in_figure_opens_it_in_explore(viewer, new_page):
     button.click()
     # the dialog comes when the hand-over has something to say (e.g. a zoom while the data grew)
     dialog = page.get_by_role("dialog", name=re.compile("in the Figure page"))
-    expect(tab(page, "live.lbd").or_(dialog)).to_be_visible()
+    expect(tab(page, "live.lbd").or_(dialog).first).to_be_visible()       # either, or both at once
     if dialog.is_visible():
         dialog.get_by_role("button", name="Open in Figure").click()
     expect(tab(page, "live.lbd")).to_be_visible()
