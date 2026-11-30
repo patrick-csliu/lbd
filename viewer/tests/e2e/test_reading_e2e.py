@@ -21,6 +21,28 @@ def cursor_answer(page: Page, action):
     return resp.value.json()
 
 
+def cursor_answer_where(page: Page, action, ok, timeout_ms: int = 10_000):
+    """Do `action` and return the first cursors answer that `ok` accepts: on a slow machine an
+    answer to the step before can still arrive after the action (it isn't the action's)."""
+    seen = []
+    listen = lambda r: seen.append(r) if r.url.endswith("/cursors") else None
+    page.on("response", listen)
+    try:
+        action()
+        checked, waited = 0, 0
+        while waited < timeout_ms:
+            for r in seen[checked:]:
+                answer = r.json()
+                if ok(answer):
+                    return answer
+            checked = len(seen)
+            page.wait_for_timeout(50)
+            waited += 50
+        raise AssertionError(f"no cursors answer as expected among {[r.json()['cursors'] for r in seen]}")
+    finally:
+        page.remove_listener("response", listen)
+
+
 def readout(page: Page):
     return explore(page).locator(".explore-readout .explore-pick")
 
@@ -160,9 +182,9 @@ def test_two_cursors_show_two_cuts_and_move_together(small_map, new_page):
     two.check()
     page.locator(".explore-overlay").first.focus()
     cells = lambda r: [c["at"][0] for c in r["cursors"]]               # (this map's columns aren't evenly spaced)
-    b = cursor_answer(page, lambda: page.keyboard.press("ArrowLeft"))
-    assert cells(b) == [cells(a)[0] - 1, cells(a)[1] - 1]              # both, by one stored point
-    assert cursor_answer(page, lambda: page.keyboard.press("ArrowLeft"))["cursors"][0]["at"][0] == cells(b)[0] - 1
+    moved = lambda before: lambda r: cells(r) == [cells(before)[0] - 1, cells(before)[1] - 1]
+    b = cursor_answer_where(page, lambda: page.keyboard.press("ArrowLeft"), moved(a))   # both, by one stored point
+    cursor_answer_where(page, lambda: page.keyboard.press("ArrowLeft"), moved(b))
     # a drag of one moves both
     start = at(page, meta, b["cursors"][1]["x"], b["cursors"][1]["y"])
     end = at(page, meta, b["cursors"][1]["x"] - 4, b["cursors"][1]["y"])
