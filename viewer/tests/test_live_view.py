@@ -233,6 +233,29 @@ def test_a_measurement_made_again_under_the_same_name_finishes_too(client, data_
         os.remove(finished)                                              # moved away or deleted
 
 
+def test_a_measurement_made_again_on_the_same_inode_finishes_too(client, data_dir, monkeypatch):
+    """F-610 on Linux: a deleted file's inode number is soon given to a new file, so the second
+    measurement can be the "same file on disk" as the first one by (device, inode). Its id is read
+    again once the file has changed, and the second one is followed to its own finished file."""
+    real = os.stat
+
+    def one_inode(path, *a, **k):                         # every file the same (device, inode)
+        st = real(path, *a, **k)
+        return os.stat_result((st.st_mode, 7, 7) + tuple(st)[3:], {"st_mtime_ns": st.st_mtime_ns})
+
+    monkeypatch.setattr(live.os, "stat", one_inode)
+    p = str(data_dir / "live.lbd.writing")
+    finished = str(data_dir / "live.lbd")
+    for run in range(2):
+        w = measuring(data_dir)
+        client.get("/api/live", params={"path": p})
+        w.close(stopped=True)
+        if run == 1:
+            out = client.post("/api/changes", json={"files": [p], "dirs": []}).json()
+            assert out["finished"] == {p: finished}
+        os.remove(finished)
+
+
 def test_recover_another_computers_file_makes_a_copy(client, data_dir):
     s = stopped(data_dir)
     beat = heartbeat(s)                                  # it says: measured on another computer

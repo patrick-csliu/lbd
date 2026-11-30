@@ -15,6 +15,13 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   The check now waits for the drawing, as drawing does.
 - **The Styles page keeps unsaved changes when the shown style is read again** (a second read of
   it right after opening replaced what was typed meanwhile).
+- **On the Styles page, what you type right after choosing a style is no longer lost.** Until the
+  chosen style's settings have arrived the form held the previous style's, and their arrival
+  replaced what was typed (so + New didn't ask about it); the form now waits for them.
+- **A measurement made again under the same name is followed to its end on Linux too.** Linux soon
+  gives a deleted file's inode number to a new file, so a second measurement (after the first one's
+  file was deleted) could be taken for the first: its open tab never moved to the finished file.
+  The measurement's id is now read again once the file has changed.
 - **A file open elsewhere in the same program is no longer called damaged.** HDF5's "already open
   for read-only" now says the file is in use and to try again in a moment.
 - **The top bar folds into ⋯ below 700 px** (was 600 px): with Linux's wider font (DejaVu Sans)

@@ -371,6 +371,8 @@ td.num { font-variant-numeric: tabular-nums; }
 .form { display: flex; flex-direction: column; gap: 10px; }
 .form fieldset { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
 .form fieldset > legend { grid-column: 1 / -1; }
+/* the Styles form, disabled while the clicked style loads: no box of its own */
+.form fieldset.until-loaded { display: contents; }
 .form fieldset > p, .form fieldset > div, .form fieldset > table { grid-column: 1 / -1; }
 .form .field small { font-size: 11px; }
 .colors { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 6px; }

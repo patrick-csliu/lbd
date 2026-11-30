@@ -180,6 +180,9 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
 
   // the style whose settings the form holds (load), so a second load of it keeps unsaved changes
   const shownRef = useRef<string | null>(null);
+  // the same, for drawing: until the clicked style's settings have arrived the form still holds the
+  // one before, so it can't be typed into (what was typed would be replaced when they arrive)
+  const [loadedName, setLoadedName] = useState<string | null>(null);
   // the warnings an import just said, so loading the imported preset doesn't say them again
   const toldOnImport = useRef<{ name: string; warnings: string[] } | null>(null);
   const load = useCallback(
@@ -191,12 +194,15 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
         setKept({});
         setVersion(null);
         setElsewhere(null);
+        shownRef.current = name;
+        setLoadedName(name);
         return;
       }
       const s = await api.style(name);
       // the style already shown, read again (a second load of it): its unsaved changes stay (bug 3)
       const again = shownRef.current === name && dirtyRef.current;
       shownRef.current = name;
+      setLoadedName(name);
       setSaved(s.known);
       if (!again) setWorking(s.known);
       setKept(s.kept);
@@ -775,15 +781,17 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
                 </p>
               </section>
             ) : catalogue ? (
-              <StyleForm
-                catalogue={catalogue}
-                layers={builtinLayers}
-                changes={working}
-                onChange={setWorking}
-                lists={lists?.words ?? null}
-                changedLabel="this preset"
-                refusedSays="the preview says why"
-              />
+              <fieldset className="until-loaded" disabled={loadedName !== selected} aria-busy={loadedName !== selected}>
+                <StyleForm
+                  catalogue={catalogue}
+                  layers={builtinLayers}
+                  changes={working}
+                  onChange={setWorking}
+                  lists={lists?.words ?? null}
+                  changedLabel="this preset"
+                  refusedSays="the preview says why"
+                />
+              </fieldset>
             ) : noCatalogue ? (
               <div className="error-box" role="alert">
                 {noCatalogue}
