@@ -175,12 +175,14 @@ end
                 sleep(600)
                 """
             cmd = `$(Base.julia_cmd()) --startup-file=no --project=$(Base.active_project()) -e $script $p $ready`
-            child = run(pipeline(cmd; stdout=devnull, stderr=devnull); wait=false)
+            said = p * ".stderr"                                  # what the child said, shown if it ended early
+            child = run(pipeline(cmd; stdout=devnull, stderr=said); wait=false)
             try
                 for _ in 1:3000                                   # starting Julia and loading LBD takes a while
                     (isfile(ready) || !process_running(child)) && break
                     sleep(0.1)
                 end
+                isfile(ready) || @error "B5: the child Julia ended before it was ready" said = read(said, String)
                 @test isfile(ready)
             finally
                 kill(child)
