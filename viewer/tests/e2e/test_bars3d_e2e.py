@@ -23,13 +23,22 @@ def open_bars(page: Page, name: str = "assign.lbd"):
     return meta
 
 
+# the part of the first panel's picture that is seen: the picture as clipped by its panel (a
+# picture of the layout before can still be taller than its panel for a moment)
+SEEN = """el => { const a = el.getBoundingClientRect(), p = (el.closest('.panel') || el).getBoundingClientRect();
+  const x0 = Math.max(a.left, p.left), x1 = Math.min(a.right, p.right);
+  const y0 = Math.max(a.top, p.top), y1 = Math.min(a.bottom, p.bottom);
+  return {x: x0, y: y0, width: x1 - x0, height: y1 - y0}; }"""
+
+
 def middle(page: Page):
-    """The picture's middle, once the picture stays where it is (on a busy computer the panel's
-    layout settles later, 16.3: a drag that starts before would be measured from elsewhere)."""
+    """The middle of the picture as seen, once it stays where it is (on a busy computer the
+    panel's layout settles later, 16.3: a drag that starts before would be measured from
+    elsewhere, or start in the next panel)."""
     overlay = explore(page).locator(".explore-overlay").first
     box = None
     for _ in range(40):
-        was, box = box, overlay.bounding_box()
+        was, box = box, overlay.evaluate(SEEN)
         if was == box:
             break
         page.wait_for_timeout(150)
@@ -104,6 +113,11 @@ def test_turning_never_moves_another_panel(viewer, new_page):
     with page.expect_response(lambda r: r.url.endswith("/render")):
         page.get_by_role("menuitem").first.click()
     quiet(page, arrived)                                    # both panels drawn, sizes settled
+    # the 3D panel made the active one first (the new panel is): on a slow machine the switch, and
+    # what it redraws, came during the drag
+    explore(page).locator(".panel").first.locator(".panel-title").click()
+    expect(explore(page).get_by_label("Azimuth")).to_have_value("-50")
+    quiet(page, arrived)
     before = len(arrived)
     with page.expect_response(lambda r: r.url.endswith("/render"), timeout=30_000):
         drag(page, 40, 0)                                   # its first picture (over 1 s on a slow machine)
