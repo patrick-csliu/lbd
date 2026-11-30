@@ -1,7 +1,6 @@
 """Matrix in an Explore session: a click reads a cell, as stored; Save as CSV gives the grid."""
 
 import dataclasses
-import warnings
 from typing import Any, Dict, List, Optional, Tuple
 
 import matplotlib.colors as mcolors
@@ -10,6 +9,7 @@ import numpy as np
 from lbd.plot import matrix, render as rnd
 from lbd.plot.tables import Column, Rows, Table, elements_comment
 
+from .. import hearing
 from .shape_ops import ShapeOps
 
 
@@ -22,8 +22,7 @@ class Matrix(ShapeOps):
     def setup(self) -> None:
         s = self.s
         s.eq_legend = []
-        with warnings.catch_warnings():                  # said once, by `notes`
-            warnings.simplefilter("ignore", rnd.RenderWarning)
+        with hearing.leave_out(rnd.RenderWarning):                  # said once, by `notes`
             matrix.draw(s.fig, s.ax, s.model, s.data, s.spec, s.style)
 
     def lay_out(self) -> None:

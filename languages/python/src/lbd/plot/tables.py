@@ -106,10 +106,8 @@ class ValueRows(Rows):
         elif v.axes.index(self.cols) < v.axes.index(self.rows):
             a = a.T
         if self.mode is not None:
-            import warnings
 
-            with warnings.catch_warnings():              # said when the plot was made
-                warnings.simplefilter("ignore", _r.RenderWarning)
+            with lbd.io._quiet(_r.RenderWarning):              # said when the plot was made
                 a = _r.apply_complex(a, "", "", self.mode, axis=1)[0]
         elif self.part == "re":
             a = a.real
@@ -407,11 +405,9 @@ def table(data, kind: Optional[str] = None, values: Any = None, *, numbers: str 
     if values is not None:
         full["values"] = [values] if isinstance(values, str) else list(values)
     if isinstance(data, (str, os.PathLike)):
-        import warnings
 
         header = lbd.info(data)
-        with warnings.catch_warnings():                  # checked again below, on the loaded data
-            warnings.simplefilter("ignore", _r.RenderWarning)
+        with lbd.io._quiet(_r.RenderWarning):                  # checked again below, on the loaded data
             resolved = _r.resolve_spec(header, full)
         d = lbd.load(data, values=_r.needed_values(header, resolved))
     elif isinstance(data, lbd.Dataset):

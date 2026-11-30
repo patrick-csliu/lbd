@@ -247,7 +247,7 @@ def _as_set(v: Any) -> Any:
 
 def _saved_x(d: "lbd.Dataset") -> Optional[str]:
     """The horizontal axis the saved view draws when it names none (automatic), or None."""
-    with warnings.catch_warnings():
+    with warnings.catch_warnings(), lbd.io._quiet():
         warnings.simplefilter("ignore")
         try:
             return resolve_spec(d, {}, warn_unused=False).get("x")
@@ -1332,7 +1332,7 @@ def whole_numbers(v: "lbd.Value", mode: str) -> Optional[np.ndarray]:
     to choose one unit prefix and one range for every slider position (16.49)."""
     if not isinstance(v.data, np.ndarray):
         return None
-    with warnings.catch_warnings():
+    with warnings.catch_warnings(), lbd.io._quiet():
         warnings.simplefilter("ignore")
         numbers = apply_complex(v.data, v.label, v.unit, mode)[0]
     return np.ravel(numbers)
@@ -2476,10 +2476,8 @@ def render_file(path, spec: Optional[Dict[str, Any]], style: Style, fmt: str = "
         if figure:                                         # the saved view's refused settings: a note
             spec = figure_spec(header, spec, saved_view=header.plot if isinstance(header.plot, dict) else {})
         header = without_saved_view(header)
-    import warnings as _w
 
-    with _w.catch_warnings():  # the same checks run again below on the loaded data
-        _w.simplefilter("ignore", RenderWarning)
+    with lbd.io._quiet(RenderWarning):  # the same checks run again below on the loaded data
         resolved = resolve_spec(header, figure_spec(header, spec) if figure else spec, warn_unused=warn_unused)
     names = needed_values(header, resolved)
     d = load(path, names) if load else lbd.load(path, values=names)

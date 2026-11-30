@@ -102,16 +102,16 @@ def test_render_and_kinds_read_inside_the_gathering(client, two):
     assert any("is not a UUID" in w for w in r.json()["warnings"])
 
 
-def test_a_block_inside_that_sets_its_own_filters_is_respected():
-    """Inside a gathering, code that leaves warnings out (or records them) with Python's
-    catch_warnings still does; the rest is gathered; nested gatherings each keep their own."""
+def test_a_block_inside_that_leaves_some_out_is_respected():
+    """Inside a gathering, a block that leaves LBD's warnings out with a hearing of its own
+    (lbd.io._quiet, leave_out_warnings, quiet_writing) still does; the rest is gathered; nested
+    gatherings each keep their own."""
     with collect_warnings() as found:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", lbd.LBDWarning)
-            lbd.io._warn("left out by the block")
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            lbd.io._warn("recorded by the block")
+        with lbd.io._quiet(lbd.LBDWarning):
+            lbd.io._warn("left out by lbd")
+        with lbd.io._quiet(lbd.LBDWarning, ".*only this"):
+            lbd.io._warn("x: only this is left out")
+            lbd.io._warn("said through a narrow _quiet")
         with leave_out_warnings():
             lbd.io._warn("left out by the viewer")
         with quiet_writing():
@@ -121,9 +121,34 @@ def test_a_block_inside_that_sets_its_own_filters_is_respected():
             lbd.io._warn("the inner one's")
         lbd.io._warn("gathered")
         lbd.io._warn("gathered")
-    assert [str(w.message) for w in caught] == ["recorded by the block"]
     assert inner == ["the inner one's"]
-    assert found == ["said through quiet_writing", "gathered"]
+    assert found == ["said through a narrow _quiet", "said through quiet_writing", "gathered"]
+
+
+def test_another_threads_filter_takes_none_of_a_requests_warnings():
+    """Python's warning filters are shared by every thread: a filter another thread sets for a
+    moment to leave its own warnings out (the Library reading a file in the background) took a
+    request's warnings at that moment too, and the file's summary said nothing (Linux CI)."""
+    go, inside, done = threading.Event(), threading.Event(), threading.Event()
+
+    def other():
+        go.wait(10)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", lbd.LBDWarning)
+            inside.set()
+            done.wait(10)
+
+    t = threading.Thread(target=other)
+    t.start()
+    try:
+        with collect_warnings() as found:
+            go.set()                          # the other thread's filter comes while this request runs
+            assert inside.wait(10)
+            lbd.io._warn("this request's")
+    finally:
+        done.set()
+        t.join()
+    assert found == ["this request's"]
 
 
 def test_outside_a_gathering_warnings_go_to_python():

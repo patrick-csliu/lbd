@@ -1,6 +1,5 @@
 """Bars in an Explore session: a click reads a bar, a horizontal cursor is a level to compare them with."""
 
-import warnings
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -8,6 +7,7 @@ import numpy as np
 from lbd.plot import bars, render as rnd
 from lbd.plot.tables import Column, Rows, Table, elements_comment
 
+from .. import hearing
 from .shape_ops import ShapeOps
 
 
@@ -20,8 +20,7 @@ class Bars(ShapeOps):
     def setup(self) -> None:
         s = self.s
         s.eq_legend = []
-        with warnings.catch_warnings():                  # said when the model was made
-            warnings.simplefilter("ignore", rnd.RenderWarning)
+        with hearing.leave_out(rnd.RenderWarning):                  # said when the model was made
             bars.draw(s.fig, s.ax, s.model, s.data, s.spec, s.style)
 
     def limits(self) -> Tuple[Tuple[float, float], Tuple[float, float]]:
@@ -168,8 +167,7 @@ class Bars(ShapeOps):
         s = self.s
         if not any(s.data.values[n].dtype.startswith("complex") for n in s.spec["values"]):
             return self._columns(s.raw_model.bars)
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", rnd.RenderWarning)
+        with hearing.leave_out(rnd.RenderWarning):
             return self._columns(bars.read_bars(s.data, {**s.spec, "complex": "re_im"}, s.style))
 
     def _one_row(self, b: "bars.BarSet", numbers: str) -> Table:
