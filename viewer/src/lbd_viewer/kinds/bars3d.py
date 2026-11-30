@@ -5,7 +5,6 @@ the angle of the next picture. The rest (labels, Save as CSV, operations) is Mat
 """
 
 import math
-import warnings
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -13,6 +12,7 @@ from mpl_toolkits.mplot3d import proj3d
 
 from lbd.plot import bars3d, render as rnd
 
+from .. import hearing
 from .matrix import Matrix
 
 
@@ -28,8 +28,7 @@ class Bars3d(Matrix):
     def setup(self) -> None:
         s = self.s
         s.eq_legend = []
-        with warnings.catch_warnings():                  # said once, by `notes`
-            warnings.simplefilter("ignore", rnd.RenderWarning)
+        with hearing.leave_out(rnd.RenderWarning):                  # said once, by `notes`
             bars3d.draw(s.fig, s.ax, s.model, s.data, s.spec, s.style)
         self.angle = {"elev": s.model.elev, "azim": s.model.azim, "zoom": s.model.zoom}
 

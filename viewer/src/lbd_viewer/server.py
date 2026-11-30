@@ -23,7 +23,6 @@ import subprocess
 import sys
 import threading
 import time
-import warnings
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Literal, Optional, Set, Tuple
 
@@ -301,27 +300,18 @@ def _is_relative_to(p: Path, root: Path) -> bool:
 WRITING_NOTE = "is still being written"     # lbd's note on a file being measured: its status line says so
 
 
-def _matches(f: Tuple[Any, ...], text: str, category: type) -> bool:
-    """Whether a filter of Python's warnings module (action, message, category, module, line)
-    applies to this warning (a filter for one module counts as applying: its module isn't known)."""
-    _, message, cat, _, _ = f
-    return (message is None or bool(message.match(text))) and issubclass(category, cat)
-
-
 @contextlib.contextmanager
 def _hearing(take: Callable[[str], bool]) -> Iterator[None]:
     """LBD's warnings raised in this context inside the block go to `take(text)` (True: taken;
     False: to the hearing around this one, or else to Python's warnings module).
 
-    A block inside that sets Python's warning filters for itself (`catch_warnings` to leave some
-    out, to record them, to make them errors) is respected: a warning such a filter applies to goes
-    to Python's warnings module, as that block asked."""
+    Python's warning filters don't count here: every thread shares them, so a filter another thread
+    set for a moment (to leave its own warnings out) would take this request's warnings too (a
+    file's summary said nothing about a mask of the wrong shape). A block inside that leaves some
+    of LBD's warnings out uses a hearing of its own (lbd.io._quiet, hearing.leave_out)."""
     outer = lbd.io._HEARING.get()
-    before = {id(f): f for f in warnings.filters}       # by identity: a filter set again inside is new
 
     def hear(text: str, category: type) -> bool:
-        if any(_matches(f, text, category) for f in warnings.filters if id(f) not in before):
-            return False
         if issubclass(category, lbd.LBDWarning) and take(text):
             return True
         return outer is not None and outer(text, category)

@@ -1078,6 +1078,11 @@ export default function ExploreView({
 
   const specKey = JSON.stringify(spec);
   const openedSpecKey = useRef<string | null>(null); // the plot settings the session shows
+  // one settings request at a time (newest wins): quick slider steps answered out of order left
+  // the page, and the session, at the step before the last (macOS CI)
+  const specOnItsWay = useRef(false);
+  const specKeyRef = useRef(specKey);
+  specKeyRef.current = specKey;
   const everOpened = useRef(false); // a session was opened here before (a new version of the file now)
   const [opens, setOpens] = useState(0); // a session opened: plot settings changed meanwhile are sent then
   const [openKey, setOpenKey] = useState(0); // open the file again (a new version the session can't add itself)
@@ -1208,14 +1213,22 @@ export default function ExploreView({
       setOpenKey((k) => k + 1);
       return;
     }
-    if (!sid || openedSpecKey.current === specKey) return;
+    if (!sid || openedSpecKey.current === specKey || specOnItsWay.current) return;
     const before = JSON.parse(openedSpecKey.current ?? "{}") as PlotSpec;
     openedSpecKey.current = specKey;
+    specOnItsWay.current = true;
+    /** The answer came: a newer wish (changed meanwhile) is sent now; true if so (this answer is old). */
+    const sendNewer = () => {
+      specOnItsWay.current = false;
+      if (session.current !== sid || specKeyRef.current === specKey) return false;
+      setOpens((k) => k + 1); // the effect runs again and sends the newest settings
+      return true;
+    };
     setStatus("Drawing…");
     api
       .exploreSpec(sid, specRef.current)
       .then((o) => {
-        if (session.current !== sid) return;
+        if (session.current !== sid || sendNewer()) return;
         setOpened(o);
         onOpenedRef.current(o);
         if (o.warnings.length) onErrorRef.current(o.warnings.join(" "));
@@ -1244,6 +1257,7 @@ export default function ExploreView({
         request();
       })
       .catch((e) => {
+        specOnItsWay.current = false;
         if (e instanceof ApiError && e.status === 404 && session.current === sid) {
           reopenOnce(); // opened again with these settings
           return;

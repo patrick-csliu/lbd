@@ -38,6 +38,7 @@ from .io import (
     SUPERBLOCK_SWMR_WRITE,
     SUPERBLOCK_WRITE,
     WRITING_SUFFIX,
+    _quiet,
     _load_stopped,
     _read_rescue,
     Axis,
@@ -302,7 +303,6 @@ def recover(path: PathLike, keep: bool = False) -> Any:
     if finished.suffix.lower() == ".lbd" and finished.is_file() and (
             marked(finished) or not finished.with_name(finished.name + WRITING_SUFFIX).exists()):
         return _repair(finished, keep)
-    import warnings
 
     from .io import LBDWarning
 
@@ -322,8 +322,7 @@ def recover(path: PathLike, keep: bool = False) -> Any:
     with contextlib.ExitStack() as stack:
         readable, mark = _repaired(src, keep, stack)
         if mark is None:
-            with warnings.catch_warnings():
-                warnings.filterwarnings("ignore", message=".*still being written", category=LBDWarning)
+            with _quiet(LBDWarning, ".*still being written"):
                 d = load(readable)
         else:
             try:
@@ -377,7 +376,6 @@ def marked(path: PathLike) -> bool:
 def _repair(path: Path, keep: bool) -> Path:
     """Repair a finished file left with HDF5's mark (spec §7.1): a copy beside it, the mark
     cleared on the copy, the copy read back, then put in the file's place (`keep`: beside it)."""
-    import warnings
 
     from .io import LBDFileError, LBDWarning, info
 
@@ -394,8 +392,7 @@ def _repair(path: Path, keep: bool) -> Path:
         clear_superblock_flags(tmp)
         _crash.point("repair.cleared")
         try:
-            with warnings.catch_warnings():      # only "does it read": its warnings come when it is read
-                warnings.simplefilter("ignore", LBDWarning)
+            with _quiet(LBDWarning):      # only "does it read": its warnings come when it is read
                 info(tmp)
                 with h5py.File(tmp, "r") as f:   # every object's header, not only the description's
                     f.visititems(lambda name, obj: None)
@@ -1056,7 +1053,6 @@ class Writer:
     def _finish_copy(self, copy: Path, description: tuple) -> List[str]:
         """finish_on_copy: the `.writing` file copied to `copy`, the copy finished and checked;
         the `.writing` file is never changed (spec §7, "Finishing on a copy")."""
-        import warnings
 
         from .io import LBDWarning, info
 
@@ -1072,8 +1068,7 @@ class Writer:
             shutil.copyfile(self.writing_path, copy)
             _crash.point("writer.finish.copied")
             missing = self._finish_description(copy, *description)
-            with warnings.catch_warnings():          # only "does it read": its warnings come when it is read
-                warnings.simplefilter("ignore", LBDWarning)
+            with _quiet(LBDWarning):          # only "does it read": its warnings come when it is read
                 info(copy)
         except BaseException:
             if copy.exists():

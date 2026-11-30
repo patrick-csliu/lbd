@@ -114,6 +114,27 @@ def _heard(message: str, category: type) -> bool:
     return hear is not None and hear(message, category)
 
 
+@contextlib.contextmanager
+def _quiet(category: type = LBDWarning, message: Optional[str] = None) -> Iterator[None]:
+    """Leave out LBD's warnings of `category` (and, given, whose text matches the regular expression
+    `message`) raised in this context inside the block; others go on as usual. Unlike Python's
+    `warnings.catch_warnings`, whose filters every thread shares, this leaves out only this
+    thread's: a program that serves several requests at once (LBD Viewer) loses none of another's."""
+    outer = _HEARING.get()
+    pattern = re.compile(message) if message else None
+
+    def hear(text: str, cat: type) -> bool:
+        if issubclass(cat, category) and (pattern is None or pattern.match(text)):
+            return True
+        return outer is not None and outer(text, cat)
+
+    token = _HEARING.set(hear)
+    try:
+        yield
+    finally:
+        _HEARING.reset(token)
+
+
 def _warn(message: str, category: type = LBDWarning) -> None:
     """Warn, attributing the warning to the first caller outside the lbd package (or give it to
     this context's hearing, `_HEARING`, when one is set and takes it)."""
@@ -1556,8 +1577,7 @@ class Dataset:
                         if self.style is not None else _own_style_json(self))
         out["style_name"] = checked("style_name", self.style_name, _check_style_name)
         with h5py.File(f"lbd-meta-check-{id(self)}", "w", driver="core", backing_store=False) as scratch, \
-                warnings.catch_warnings():
-            warnings.simplefilter("ignore", LBDWarning)        # said once, when the file is written
+                _quiet(LBDWarning):        # said once, when the file is written
             if isinstance(self.meta, Mapping):
                 out["meta"] = _storable_meta(self.meta, "meta", scratch, left)
             else:
@@ -3368,8 +3388,7 @@ class Meta(dict):
         elif isinstance(value, Mapping):
             value = Meta(value, where)
         else:
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore", LBDWarning)   # said when the file is written
+            with _quiet(LBDWarning):   # said when the file is written
                 _meta_to_attr(value, where)
         dict.__setitem__(self, key, value)
 

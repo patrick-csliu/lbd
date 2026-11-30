@@ -16,7 +16,6 @@ import itertools
 import json
 import sys
 import threading
-import warnings
 from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Optional, Set, Tuple
@@ -28,7 +27,7 @@ from lbd.plot import histogram as hist
 from lbd.plot import render as rnd
 from lbd.plot import tables
 
-from .. import crange, memory
+from .. import crange, hearing, memory
 from .. import operations as ops_mod
 from . import Interaction
 
@@ -221,8 +220,7 @@ def _op_blocks(job: Job, path: Any, version: str, spec: Dict[str, Any], style: A
                 if job.cancelled:
                     return
                 steps = {a: i for (a, _), i in zip(turns, positions)}
-                with warnings.catch_warnings():
-                    warnings.simplefilter("ignore", rnd.RenderWarning)
+                with hearing.leave_out(rnd.RenderWarning):
                     if ws is None:
                         ws = ExploreSession(Path(path), version, curves(name, steps), style, 200, 150, 1.0,
                                             saved_view=False, bare=True)
@@ -340,8 +338,7 @@ def names_for_equations(s: Any) -> Optional[Any]:
         from ..explore import ExploreError, ExploreSession
 
         try:
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore", rnd.RenderWarning)
+            with hearing.leave_out(rnd.RenderWarning):
                 ws = ExploreSession(Path(s.path), s.version, {"kind": "curve", "values": [spec], "x": axes[0], "series": "none",
                                                               "complex": s.spec["complex"], "index": s.spec["index"]},
                                     s.style, 200, 150, 1.0, saved_view=False, bare=True)

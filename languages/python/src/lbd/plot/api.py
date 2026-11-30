@@ -709,12 +709,10 @@ def plot(data, kind: Optional[str] = None, values: Union[None, str, Sequence[str
         full_spec["values"] = [values] if isinstance(values, str) else list(values)
 
     if isinstance(data, (str, os.PathLike)):
-        import warnings
 
         # the header's notes (a newer format, unknown saved settings) and the plot's checks come
         # again below, when the values are read: said once (F-1004)
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", lbd.LBDWarning)
+        with lbd.io._quiet(lbd.LBDWarning):
             header = lbd.info(data)
             resolved = _r.resolve_spec(header, full_spec)
         d = lbd.load(data, values=_r.needed_values(header, resolved))
@@ -897,12 +895,10 @@ _WARNED_DIFFERENT: set = set()     # style names warned about in this run (once 
 def _say_if_different(d: "lbd.Dataset") -> None:
     if not d.style_name or d.style_name in _WARNED_DIFFERENT:
         return
-    import warnings
 
     # reads the saved style again: what that reading says (unknown settings, a bad value) the
     # caller's own reading has already said, so it is said once
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", StyleWarning)
+    with lbd.io._quiet(StyleWarning):
         diff = style_differences(d)
     if not diff:
         return

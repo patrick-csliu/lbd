@@ -25,6 +25,15 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **Duplicate no longer fails now and then on macOS and Linux.** The Library could be reading the
   new copy (it had just appeared) when Duplicate gave it its new id, and HDF5 refused; Duplicate
   now waits for that read, as Save view does.
+- **A file's warnings are no longer lost now and then in LBD Viewer.** A part of the program that
+  left its own warnings out for a moment (the Library reading files in the background, lbd's
+  "said once" checks) used Python's warning filters, which every thread shares, so a page asking at
+  that moment lost its warnings (a file's summary said nothing about a mask of the wrong shape).
+  lbd and the viewer now leave out warnings in the current thread only.
+- **Quick steps of a slider in Explore end where they should.** Two quick clicks on › sent two
+  requests at once; when their answers came back in the other order, Explore (and the file's open
+  session) stayed at the step before the last. Explore now sends one at a time, the newest wish
+  next.
 - **A file open elsewhere in the same program is no longer called damaged.** HDF5's "already open
   for read-only" now says the file is in use and to try again in a moment.
 - **The top bar folds into ⋯ below 700 px** (was 600 px): with Linux's wider font (DejaVu Sans)
