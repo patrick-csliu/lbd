@@ -267,6 +267,41 @@ def test_release_notes_of_a_dev_version(notes, tmp_path, capfdbinary):
     assert b"development version; it can't be released" in capfdbinary.readouterr().err
 
 
+def test_release_notes_too_long_for_github_use_whats_new(notes, tmp_path, capfdbinary):
+    """A CHANGELOG section longer than a GitHub release holds: What's new's section, its links into
+    the published docs, and a link to the whole CHANGELOG at the tag."""
+    long = CHANGELOG.replace("- a thing ≥ 0.5 pt", "- a thing ≥ 0.5 pt\n" + "- more\n" * 30_000)
+    (tmp_path / "CHANGELOG.md").write_text(long, encoding="utf-8")
+    (tmp_path / "mkdocs.yml").write_text("site_url: https://example.org/lbd/\nrepo_url: https://github.com/o/lbd\n",
+                                         encoding="utf-8")
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "whats-new.md").write_text(
+        "# What's new\n\n## 0.2.0 (2026-11-03)\n\n- see [settings](styles/rcparams.md#fonts), [start](index.md), "
+        "[web](https://x.org/a.md)\n\n## 0.1.0 (2026-10-01)\n\n- first\n", encoding="utf-8")
+    assert notes.main(["0.2.0"], repo=tmp_path) == 0
+    out = capfdbinary.readouterr().out.decode("utf-8")
+    assert "[settings](https://example.org/lbd/styles/rcparams/#fonts)" in out
+    assert "[start](https://example.org/lbd/)" in out and "[web](https://x.org/a.md)" in out
+    assert "[CHANGELOG.md](https://github.com/o/lbd/blob/v0.2.0/CHANGELOG.md)" in out
+    assert "- more" not in out and len(out) < notes.GITHUB_LIMIT
+    (tmp_path / "docs" / "whats-new.md").write_text("# What's new\n", encoding="utf-8")
+    assert notes.main(["0.2.0"], repo=tmp_path) == 1            # no stand-in: said, not cut
+    assert b"more than a GitHub release holds" in capfdbinary.readouterr().err
+
+
+def test_release_notes_of_this_version_fit_on_github(notes):
+    """The real notes of the version in this checkout fit in a GitHub release (3.0.0's didn't)."""
+    import tomllib
+    version = tomllib.loads((REPO / "languages/python/pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    version = version.split(".dev")[0].split("-dev")[0]
+    changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
+    try:
+        text = notes.section(changelog, version, allow_unreleased=True)
+    except notes.NotesError:
+        pytest.skip(f"no CHANGELOG section for {version} yet")
+    assert len(notes.fitted(text, version, REPO, allow_unreleased=True)) <= notes.GITHUB_LIMIT
+
+
 # ---- smoke_test_app.py --------------------------------------------------------------------------
 
 
