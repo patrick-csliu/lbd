@@ -1,0 +1,143 @@
+# The manifest of LBD's test plugin (plan 30). Read by LBD without importing the plugin's code.
+# One item in every place a plugin can use. The schema follows the research report
+# planning/research/2026-12-plugins/04-rules-and-protocol.md; it is settled by plan 30 and may
+# change with the user's choices there.
+
+lbd_plugin_api = 1
+id = "lbd-demo"
+name = "LBD Demo (every place)"
+requires_lbd = ">=3.1"
+
+[declares]
+network = { uses = false }
+files = { reads = "given" }
+extra = { writes = false }
+
+# ---- its settings (Settings → Plugins → LBD Demo) ----
+[settings.decimals]
+type = "integer"
+title = "Digits shown in results"
+min = 1
+max = 12
+default = 4
+
+[settings.start_from]
+type = "choice"
+title = "Start values from"
+options = [{ value = "cursors", title = "Cursors" }, { value = "view", title = "Visible range" }, { value = "all", title = "Whole data" }]
+default = "cursors"
+
+[settings.notify]
+type = "boolean"
+title = "Say when a long job is done"
+default = true
+
+# ---- ☰ menu → Tools → LBD Demo ----
+[[contributions.commands]]
+name = "convert_folder"
+title = "Convert a folder…"
+function = "lbd_demo.commands:convert_folder"
+on = "folder"
+
+[[contributions.commands]]
+name = "fit_selected"
+title = "Fit every selected file…"
+function = "lbd_demo.commands:fit_selected"
+on = "selected_files"
+
+[[contributions.commands]]
+name = "summary"
+title = "Make a summary of selected files"
+function = "lbd_demo.commands:summary"
+on = "selected_files"
+
+# ---- a file's right-click menu, and the selected file's actions box (Library) ----
+[[contributions.file_actions]]
+name = "convert"
+title = "Convert to .lbd…"
+converter = "demo_table"
+
+[[contributions.file_actions]]
+name = "fit_file"
+title = "Fit this file"
+function = "lbd_demo.commands:fit_file"
+
+# ---- side bar views (left: Explore/Figure; right: floating) ----
+[[contributions.views]]
+name = "runs"
+title = "Demo runs"
+side = "left"
+icon = "icons/runs.svg"
+function = "lbd_demo.views:runs"
+
+[[contributions.views]]
+name = "results"
+title = "Demo results"
+side = "right"
+icon = "icons/results.svg"
+function = "lbd_demo.views:results"
+
+# ---- Library: a section in the left column ----
+[[contributions.library_sections]]
+name = "groups"
+title = "Demo groups"
+function = "lbd_demo.views:groups"
+
+# ---- a converter: a demo text table -> a new .lbd file ----
+[[contributions.converters]]
+name = "demo_table"
+title = "Demo text table"
+suffixes = [".demo.txt"]
+signature = { starts_with = "# demo-table 1" }
+function = "lbd_demo.converter:convert"
+
+# ---- Explore: an analysis (Processing → Analysis) ----
+[[contributions.analyses]]
+name = "peak_fit"
+title = "Demo peak fit"
+function = "lbd_demo.analysis:peak_fit"
+per_trace = true
+offered_on = ["curve"]
+input = "shown"
+seconds = 30
+results = [
+  { name = "centre", title = "Centre", unit_from = "x" },
+  { name = "width", title = "Width", unit_from = "x" },
+]
+
+  [contributions.analyses.parameters.fit_range]
+  type = "range"
+  title = "Fit range"
+  unit_from = "x"
+  default = "view"
+
+  [contributions.analyses.parameters.background]
+  type = "choice"
+  title = "Background"
+  options = [{ value = "constant", title = "Constant" }, { value = "linear", title = "Linear" }, { value = "none", title = "None" }]
+  default = "constant"
+
+# ---- Explore: an inspector tab ----
+[[contributions.inspector_tabs]]
+name = "demo"
+title = "Demo"
+function = "lbd_demo.views:inspector"
+
+# ---- Figure: an exporter ----
+[[contributions.exporters]]
+name = "demo_table"
+title = "Demo table"
+suffix = ".csv"
+takes = "table"
+function = "lbd_demo.exporter:export"
+
+# ---- the status bar ----
+[[contributions.status_items]]
+name = "status"
+function = "lbd_demo.views:status"
+
+# ---- a colour theme (colours only) ----
+[[contributions.themes]]
+name = "sunset"
+title = "Demo sunset"
+colors = { accent = "#c2571a", accent-soft = "#fbe9dc" }

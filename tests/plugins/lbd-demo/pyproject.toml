@@ -1,0 +1,18 @@
+# LBD's test plugin (plan 30): for LBD's own tests only, never installed or published.
+[project]
+name = "lbd-demo"
+version = "0.1.0"
+description = "LBD's test plugin: one item in every place a plugin can use. For LBD's tests only."
+requires-python = ">=3.11"
+license = { text = "Same as LBD" }
+dependencies = []          # nothing beyond LBD's own base (numpy, h5py, matplotlib)
+
+[project.entry-points."lbd.plugins"]
+lbd-demo = "lbd_demo:lbd-plugin.toml"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/lbd_demo"]
