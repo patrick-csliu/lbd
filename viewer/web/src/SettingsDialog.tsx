@@ -3,6 +3,7 @@
 // section with a setting not at its default, and "Reset this section…" puts it back.
 // The server keeps the settings (config.py; SETTINGS_SECTIONS lists each section's settings).
 
+import { PluginSettings } from "./plugins/PluginParts";
 import { AskFirst, EDIT_TEXTS, useAskFirst } from "./askFirst";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, AppState, DataFileEdits, OpenDataIn, OpenFilesIn, Theme } from "./api";
@@ -20,7 +21,7 @@ import { Segmented, Setting, SettingsGroup, Switch } from "./settingsUi";
 import { useToast } from "./toast";
 import { UpdateSettings } from "./Updates";
 
-export type SettingsSection = "about" | "general" | "display" | "library" | "sidebar" | "explore" | "memory" | "measurements";
+export type SettingsSection = "about" | "plugins" | "general" | "display" | "library" | "sidebar" | "explore" | "memory" | "measurements";
 
 /** The sections, and for "Find a setting" every setting in them: its name and the words it is
  * found by (its help, and other words people use). */
@@ -104,6 +105,13 @@ export const SECTIONS: { id: SettingsSection; title: string; settings: { id: str
       { id: "measurements.points", name: "Points measured", words: "progress" },
       { id: "measurements.axes", name: "Slow axes", words: "progress power" },
       { id: "measurements.notify", name: "Notify me when a measurement ends", words: "notification finished stopped background browser" },
+    ],
+  },
+  {
+    id: "plugins",
+    title: "Plugins",
+    settings: [
+      { id: "plugins.list", name: "Plugins", words: "plugin plugins add remove turn on off extension extensions tools" },
     ],
   },
   {
@@ -321,7 +329,7 @@ export function SettingsDialog({
               ))}
             </div>
           )}
-          {section !== "about" && (
+          {section !== "about" && section !== "plugins" && (
           <button className="link small settings-reset" onClick={reset} disabled={!changed.has(section)} title={changed.has(section) ? undefined : "Every setting here is at its default"}>
             Reset this section…
           </button>
@@ -372,6 +380,7 @@ export function SettingsDialog({
           {section === "explore" && <ExploreSettings settings={state.explore} onSettings={onSettings} />}
           {section === "memory" && <MemorySettings settings={state.memory} onSettings={onSettings} />}
           {section === "measurements" && <MeasurementSettings settings={state.measurements} onSettings={onSettings} />}
+          {section === "plugins" && <PluginSettings />}
           {section === "about" && (
             <SettingsGroup title="Versions">
               <Setting id="about.version" name="LBD Viewer">

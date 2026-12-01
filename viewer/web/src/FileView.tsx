@@ -1,3 +1,4 @@
+import { PluginExportButtons } from "./plugins/PluginParts";
 import { drawnAxesOf } from "./api";
 import { applyOnEnter } from "./overlay";
 import { needsRepair, RepairButton } from "./repair";
@@ -1002,6 +1003,7 @@ export default function FileView(props: Props) {
                   <button onClick={copyFigure} title="The figure as PNG on the clipboard, as Export makes it: paste it into slides or a chat">
                     Copy picture
                   </button>
+                  <PluginExportButtons />
                 </span>
               </div>
               {memoryAsk_ && (

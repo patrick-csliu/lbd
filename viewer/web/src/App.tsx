@@ -32,6 +32,10 @@ import { applyTheme } from "./theme";
 import { fileEntries, renameRequest } from "./fileActions";
 import { tabTexts } from "./fileName";
 import { useFileTitles } from "./fileTitles";
+import { AppMenu } from "./plugins/AppMenu";
+import { DEMO, useDemoPlugin } from "./plugins/demoPlugin";
+import { ActivityBar, DetailsView, PluginSideView, StatusBar } from "./plugins/PluginParts";
+import "./plugins/plugins.css";
 
 // The three workspaces (find files, explore data, make figures), and two pages of settings.
 type Page = Workspace | "styles" | "sdk";
@@ -996,6 +1000,14 @@ function Shell() {
     return () => window.removeEventListener("keydown", onKey);
   }, [drawerOpen]);
   const sidebarShown = drawerMode ? drawerOpen : foldersShown;
+  // plan 30 (layout experiment): the activity bars. Left: Files (the sidebar above) or a plugin's
+  // view in its place; right: a separate side bar with LBD's Details or a plugin's view.
+  const demoPlugin = useDemoPlugin();
+  const [leftPlugin, setLeftPlugin] = useState<string | null>(null);
+  const [rightView, setRightView] = useState<string | null>(null);
+  const leftPluginView = demoPlugin ? (DEMO.views.find((v) => v.side === "left" && v.id === leftPlugin) ?? null) : null;
+  const rightPluginView = demoPlugin ? (DEMO.views.find((v) => v.side === "right" && v.id === rightView) ?? null) : null;
+  const rightOpen = rightView === "details" ? "details" : rightPluginView ? rightPluginView.id : null;
   useFocusReturn(sidebarRef, drawerMode && drawerOpen);       // the drawer closed: back to its opener
   useFocusTrap(sidebarRef, drawerMode && drawerOpen);         // open: Tab stays in it (F-1910)
 
@@ -1149,6 +1161,7 @@ function Shell() {
     <div className={stopped ? "app viewer-stopped" : "app"} {...(stopped ? READ_ONLY : {})}>
       {stopped && <StoppedBanner text={stopped} />}
       <header className="topbar">
+        <AppMenu onPage={(p) => goTo(p)} onSettings={(s) => openSettings(s as SettingsSection)} docsUrl={docsUrl()} />
         <div className="brand">
           <span className="logo" aria-hidden>
             <svg viewBox="0 0 32 32" width="20" height="20">
@@ -1249,6 +1262,23 @@ function Shell() {
         />
       )}
 
+      <div className={"plugin-frame" + (leftPluginView ? " left-plugin" : "")} hidden={page !== "explore" && page !== "figure"}>
+      <ActivityBar
+        side="left"
+        open={leftPluginView ? leftPluginView.id : sidebarShown ? "files" : null}
+        onOpen={(id) => {
+          if (id === "files" || id === null) {
+            const wasPlugin = !!leftPluginView;
+            setLeftPlugin(null);
+            if (id === "files" ? !sidebarShown : sidebarShown && !wasPlugin) toggleFolders();
+          } else setLeftPlugin(id);
+        }}
+      />
+      {leftPluginView && (
+        <aside className="side-panel left" aria-label={leftPluginView.title}>
+          <PluginSideView view={leftPluginView} onClose={() => setLeftPlugin(null)} />
+        </aside>
+      )}
       <div
         className={"page" + (drawerMode ? " drawer-mode" : foldersShown ? "" : " no-folders")}
         hidden={page !== "explore" && page !== "figure"}
@@ -1469,6 +1499,17 @@ function Shell() {
             ))}
         </main>
       </div>
+      {rightOpen && (
+        <aside className="side-panel right" aria-label={rightOpen === "details" ? "Details" : rightPluginView!.title}>
+          {rightOpen === "details" ? (
+            <DetailsView path={page === "explore" ? exploreActive : active} onClose={() => setRightView(null)} />
+          ) : (
+            <PluginSideView view={rightPluginView!} onClose={() => setRightView(null)} />
+          )}
+        </aside>
+      )}
+      <ActivityBar side="right" open={rightOpen} onOpen={setRightView} />
+      </div>
 
       {page === "styles" && state && (
         <div className="page single">
@@ -1492,6 +1533,7 @@ function Shell() {
           <SdkPage />
         </div>
       )}
+      <StatusBar />
       {handing && (
         <OpenInFigureDialog
           handover={handing.handover}

@@ -1,0 +1,99 @@
+/* Plan 30 (layout experiment): the ☰ app menu, the activity bars and side bars, the status bar and
+   the places a plugin can use. LBD's colours throughout; a plugin's parts carry the ⧉ mark. */
+
+.plugin-mark { color: var(--accent); font-size: 0.9em; margin-right: 3px; }
+
+/* ---- ☰ app menu ---- */
+.app-menu { position: relative; display: flex; align-items: center; margin-right: 4px; }
+.app-menu-button { font-size: 18px; line-height: 1; padding: 3px 8px; background: transparent; border: 1px solid transparent; color: var(--text); }
+.app-menu-button:hover, .app-menu-button[aria-expanded="true"] { background: var(--accent-soft); border-color: var(--border); }
+.app-menu-panel { position: absolute; top: calc(100% + 4px); left: 0; z-index: var(--z-popup); min-width: 250px; max-height: calc(100vh - 60px); overflow-y: auto; overflow-x: hidden;
+  background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18); padding: 4px 0; }
+/* a submenu opens in place, indented (a fly-out would be cut off by the menu's own scrolling) */
+.app-menu-panel .app-menu-subpanel { position: static; min-width: 0; max-height: none; box-shadow: none; border: 0; border-left: 2px solid var(--accent-soft);
+  border-radius: 0; margin: 0 0 4px 18px; padding: 0; background: transparent; }
+.app-menu-group + .app-menu-group { border-top: 1px solid var(--line-soft); margin-top: 4px; padding-top: 4px; }
+.app-menu-title { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); padding: 2px 12px; }
+.app-menu-panel button { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; border: 0; border-radius: 0;
+  background: transparent; color: var(--text); padding: 5px 12px; }
+.app-menu-panel button:hover:not(:disabled), .app-menu-panel button[aria-expanded="true"] { background: var(--accent-soft); }
+.app-menu-panel button:disabled { color: var(--muted); cursor: default; }
+.app-menu-label { flex: 1; }
+.app-menu-hint { color: var(--muted); font-size: 12px; }
+.app-menu-check { width: 1em; color: var(--accent); }
+.app-menu-sub { position: relative; }
+.app-menu-sep { border-top: 1px solid var(--line-soft); margin: 4px 0; }
+
+/* ---- activity bars and side bars (Explore, Figure) ---- */
+.plugin-frame { flex: 1; display: flex; min-height: 0; }
+.plugin-frame[hidden] { display: none; }
+.plugin-frame > .page { flex: 1; min-width: 0; overflow: clip; }   /* a closed drawer slides past the page's edge: not under a side bar */
+.plugin-frame.left-plugin > .page > .sidebar,
+.plugin-frame.left-plugin > .page > .sidebar-handle { display: none; }
+.plugin-frame.left-plugin > .page { grid-template-columns: minmax(0, 1fr); }
+.activity-bar { flex: none; width: 40px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0;
+  background: var(--panel); border-right: 1px solid var(--border); }
+.activity-bar.right { border-right: 0; border-left: 1px solid var(--border); }
+.activity-item { width: 32px; height: 32px; padding: 0; font-size: 17px; line-height: 1; border: 1px solid transparent; border-radius: var(--radius);
+  background: transparent; color: var(--muted); position: relative; }
+.activity-item:hover { color: var(--text); background: var(--accent-soft); }
+.activity-item.active { color: var(--accent); background: var(--accent-soft); border-color: var(--border); }
+.activity-bar.left .activity-item.active::before { content: ""; position: absolute; left: -5px; top: 6px; bottom: 6px; width: 2px; background: var(--accent); border-radius: 1px; }
+.activity-bar.right .activity-item.active::before { content: ""; position: absolute; right: -5px; top: 6px; bottom: 6px; width: 2px; background: var(--accent); border-radius: 1px; }
+.activity-item.from-plugin::after { content: "⧉"; position: absolute; right: 1px; bottom: -1px; font-size: 9px; color: var(--accent); }
+.activity-sep { width: 22px; border-top: 1px solid var(--border); margin: 4px 0; }
+.side-panel { flex: none; width: 270px; overflow: auto; background: var(--panel); min-height: 0; }
+.side-panel.left { border-right: 1px solid var(--border); }
+.side-panel.right { border-left: 1px solid var(--border); }
+
+/* ---- views, lists, boxes drawn for a plugin ---- */
+.plugin-view { padding: 8px 10px; }
+.plugin-view-head, .plugin-box-head { display: flex; align-items: baseline; gap: 6px; margin-bottom: 6px; flex-wrap: wrap; }
+.plugin-view-head .spacer, .plugin-settings-top .spacer, .plugin-card-head .spacer { flex: 1; }
+.plugin-items { list-style: none; margin: 0; padding: 0; }
+.plugin-item { display: flex; align-items: baseline; gap: 8px; width: 100%; text-align: left; border: 0; border-radius: var(--radius);
+  background: transparent; color: var(--text); padding: 4px 6px; }
+.plugin-item:hover { background: var(--accent-soft); }
+.plugin-item-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plugin-item .count { color: var(--muted); font-size: 12px; }
+.library-plugin-section { margin-top: 8px; }
+.plugin-box { margin-top: 10px; border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: var(--radius); padding: 8px 10px; background: var(--panel); }
+.plugin-box-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+
+/* Explore: Analysis */
+.plugin-analysis { margin-top: 10px; }
+.plugin-analysis-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.plugin-analysis-card { border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: var(--radius); padding: 8px; }
+.plugin-form { display: grid; gap: 6px; margin: 6px 0; }
+.plugin-field { display: grid; grid-template-columns: minmax(90px, 40%) 1fr; gap: 6px; align-items: center; font-size: 13px; }
+.plugin-field input[type="text"], .plugin-field input:not([type]) { max-width: 100%; }
+.plugin-choice { display: inline-flex; flex-wrap: wrap; gap: 0; }
+.plugin-choice button { padding: 2px 8px; border-radius: 0; margin-left: -1px; }
+.plugin-choice button:first-child { border-radius: var(--radius) 0 0 var(--radius); margin-left: 0; }
+.plugin-choice button:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
+.plugin-choice button.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.plugin-range { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.scroll-x { overflow-x: auto; }
+.plugin-results, .plugin-facts { border-collapse: collapse; width: 100%; font-size: 12px; margin-top: 6px; }
+.plugin-results th, .plugin-results td, .plugin-facts th, .plugin-facts td { border: 1px solid var(--line-soft); padding: 3px 6px; text-align: left; }
+.plugin-results th, .plugin-facts th { background: var(--bg); font-weight: 600; }
+.plugin-results tr.failed td { color: var(--warn); background: var(--warn-soft); }
+.plugin-inspector { padding: 2px 0; }
+
+/* ---- status bar and jobs ---- */
+.status-bar { flex: none; display: flex; align-items: center; gap: 12px; height: 24px; padding: 0 10px; border-top: 1px solid var(--border);
+  background: var(--panel); font-size: 12px; position: relative; }
+.status-bar .spacer { flex: 1; }
+.jobs-popover { position: absolute; left: 8px; bottom: 28px; z-index: var(--z-popup); min-width: 360px; background: var(--panel); border: 1px solid var(--border);
+  border-radius: var(--radius); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18); padding: 8px 10px; display: grid; gap: 6px; }
+.job-row { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.job-row progress { flex: 1; min-width: 80px; }
+
+/* ---- Settings → Plugins ---- */
+.plugin-settings { display: grid; gap: 10px; }
+.plugin-settings-top { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.plugin-card { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; display: grid; gap: 6px; }
+.plugin-card-head { display: flex; gap: 10px; align-items: flex-start; }
+.plugin-icon { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: var(--radius); background: var(--accent-soft); color: var(--accent); font-size: 18px; }
+.plugin-card details summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+.plugin-card ul { margin: 4px 0 4px 18px; padding: 0; }

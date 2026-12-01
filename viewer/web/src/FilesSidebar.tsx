@@ -1,3 +1,4 @@
+import { pluginFileEntries } from "./plugins/PluginParts";
 import { CSSProperties, KeyboardEvent, MouseEvent, ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import type React from "react";
 import { api, AppState, baseName, isLive, LibraryColumn, LibraryQuery, LibraryRow, LibrarySettings, LIVE_FIGURE_TIP, SidebarScope } from "./api";
@@ -517,6 +518,7 @@ function RecentList(props: Props & { paths: string[] }) {
       "-",
       ...fileEntries(path, state.platform, toast),
       { label: "Open in a new browser tab", onClick: () => props.onOpenInNewBrowserTab(path) },
+      ...pluginFileEntries(toast), // plan 30: a plugin's entries, after all of LBD's
     ];
     setMenu(menuAt(e, items));
   };

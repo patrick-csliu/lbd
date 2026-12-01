@@ -1,3 +1,5 @@
+import { useDemoPlugin } from "./plugins/demoPlugin";
+import { AnalysisBlock, InspectorDemoTab } from "./plugins/PluginParts";
 import { drawnAxes, drawnAxesOf } from "./api";
 import { CSSProperties, DragEvent, KeyboardEvent, MouseEvent, MutableRefObject, ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useResizable } from "./resizable";
@@ -373,6 +375,7 @@ function grewOnly(before: FileInfo, now: FileInfo): boolean {
 }
 
 export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTitle }: Props) {
+  const demoPlugin = useDemoPlugin(); // plan 30: the demo plugin's inspector tab
   const [info, setInfo] = useState<FileInfo | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [readAgain, setReadAgain] = useState(0); // after Repair: open it again
@@ -1350,7 +1353,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
           </div>
           <aside className="explore-inspector" aria-label="Inspector">
             <div className="inspector-tabs" role="tablist" aria-label="Inspector">
-              {INSPECTOR_TABS.map(([t, label]) => (
+              {(demoPlugin ? [...INSPECTOR_TABS, ["demo", "⧉ Demo"] as [InspectorTab, string]] : INSPECTOR_TABS).map(([t, label]) => (
                 <button
                   key={t}
                   role="tab"
@@ -1371,11 +1374,12 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
                 {inspShown ? "▾" : "▴"}
               </button>
             </div>
-            <div className="inspector-body" role="tabpanel" aria-label={INSPECTOR_TABS.find(([t]) => t === inspTab)![1]}>
+            <div className="inspector-body" role="tabpanel" aria-label={INSPECTOR_TABS.find(([t]) => t === inspTab)?.[1] ?? "Demo"}>
               {inspTab === "cursors" && (cursorPanel ?? <p className="muted small">Opening…</p>)}
               {inspTab === "file" && <FileDetails info={info} layout="library" part="tables" />}
               {inspTab === "meta" && <FileDetails info={info} metaFilter layout="library" part="meta" />}
               {inspTab === "labels" && <FileLabels path={path} />}
+              {inspTab === "demo" && (demoPlugin ? <InspectorDemoTab /> : <p className="muted small">The plugin that added this tab is off.</p>)}
             </div>
           </aside>
         </div>
@@ -1393,7 +1397,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
   );
 }
 
-type InspectorTab = "cursors" | "file" | "meta" | "labels";
+type InspectorTab = "cursors" | "file" | "meta" | "labels" | "demo";
 const INSPECTOR_TABS: [InspectorTab, string][] = [
   ["cursors", "Cursors"],
   ["file", "Values & axes"],
@@ -1776,6 +1780,7 @@ function ExploreControls({ heading, info, resolved, asked, settings, updateSpec,
           })
         }
       />}
+      <AnalysisBlock />
 
       </Section>
       {children}

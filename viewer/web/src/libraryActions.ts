@@ -1,3 +1,4 @@
+import { pluginFileEntries } from "./plugins/PluginParts";
 import { Dispatch, SetStateAction, useState } from "react";
 import { api, baseName, isLive, LabelChanges, LibraryRow, LIVE_FIGURE_TIP } from "./api";
 import { ConfirmRequest, MenuEntry, systemNames } from "./menu";
@@ -156,6 +157,7 @@ export function useFileActions(ctx: FileActionsContext) {
         "-",
         { label: "Rename…", onClick: () => setConfirm(renameRequest(r.path, (newPath) => ctx.onRenamed(r.path, newPath), toast)) },
         { label: `Move to ${names.trash}…`, onClick: () => askTrash(r.path), danger: true },
+        ...pluginFileEntries(toast), // plan 30: a plugin's entries, after all of LBD's
       );
     return items;
   };
