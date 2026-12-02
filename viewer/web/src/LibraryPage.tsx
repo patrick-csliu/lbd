@@ -41,7 +41,7 @@ import { ConfirmDialog, ConfirmRequest, ContextMenu, isMenuKey, MenuAt, menuAt, 
 import { fileEntries } from "./fileActions";
 import { useToast } from "./toast";
 import { useFileActions } from "./libraryActions";
-import { PathLine } from "./PathLine";
+import { PathLine } from "./ui/PathLine";
 import ExportDialog from "./ExportDialog";
 import { LabelChip } from "./LabelChip";
 import { Setting } from "./settingsUi";

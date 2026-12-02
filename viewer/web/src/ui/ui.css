@@ -1,0 +1,83 @@
+/* The shared parts of plan 29 item 10 (one job, one component, one look). Each part's look is
+   here, never in a page's CSS: a page sets only where a part sits (margins, its width). */
+
+/* ---- FileHead: Explore's compact bar (10a) */
+.file-head-bar { display: flex; align-items: center; gap: 6px; padding: 6px 10px 6px 14px; background: var(--panel); border-bottom: 1px solid var(--border); min-width: 0; flex: none; }
+.file-head-bar h1 { font-size: 15px; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; max-width: 45%; }
+.file-head-bar .path-line { flex: 0 1 auto; min-width: 40px; }
+.file-head-bar .measuring-status { margin: 0; flex: none; flex-wrap: nowrap; white-space: nowrap; }
+.file-head-actions { margin-left: auto; display: flex; gap: 2px; align-items: center; flex: none; }
+.file-head-actions > button:not(.ib) { margin-right: 6px; }
+@container (max-width: 520px) { .file-head-bar .path-line { display: none; } }
+
+/* ---- PathLine (10e) */
+.path-line { display: flex; align-items: center; min-width: 0; font-family: var(--mono); font-size: 12px; }
+.path-line .path-folder { flex: 0 1 auto; min-width: 2ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.path-line .path-name { flex: 0 0 auto; max-width: calc(100% - 6ch); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.path-line .path-copy { margin-left: 2px; width: 22px; height: 22px; }
+.path-line .path-copy .icon-svg { width: 13px; height: 13px; }
+
+/* ---- Fold (10b): the mark and count of every fold */
+.fold-mark { color: var(--muted); width: 10px; flex: none; display: inline-block; font-size: 12px; }
+.fold-count { color: var(--muted); font-weight: 400; font-size: 12px; }
+
+/* card: a section of a page's controls (Figure's card, decided 2026-12-02) */
+.fold-card { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); overflow: hidden; }
+.fold-card > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 6px; padding: 7px 12px; font-weight: 600;
+  background: var(--panel-2); user-select: none; }
+.fold-card > summary::-webkit-details-marker { display: none; }
+.fold-card[open] > summary { border-bottom: 1px solid var(--border); }
+.fold-card .fold-badge { margin-left: auto; font-weight: 400; font-size: 11px; color: var(--muted); }
+.fold-card > .fold-body { padding: 2px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
+.fold-card > .fold-body > .field:first-child { margin-top: 6px; }
+.fold-card fieldset { min-width: 0; }
+
+/* tree: a part of one list (a light heading) */
+.fold-tree > .fold-head { display: flex; align-items: center; gap: 6px; width: 100%; padding: 4px 0; border: none; background: none; color: var(--text);
+  font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.fold-tree > .fold-head:hover .fold-title { text-decoration: underline; text-decoration-color: var(--border); }
+.fold-tree > .fold-body { padding: 0 0 6px 16px; }
+
+/* ---- RemoveButton / CloseButton (10g) */
+.remove-button, .close-button { display: inline-flex; align-items: center; justify-content: center; padding: 0; flex: none; cursor: pointer;
+  border: 1px solid transparent; border-radius: 5px; background: none; color: var(--muted); }
+.remove-button { width: 22px; height: 22px; }
+.remove-button .icon-svg { width: 12px; height: 12px; }
+.close-button { width: 28px; height: 28px; color: var(--text); }
+.remove-button:hover:not(:disabled), .close-button:hover { background: var(--panel-2); border-color: var(--border); color: var(--text); }
+.remove-button:disabled { opacity: 0.35; cursor: default; }
+
+/* ---- FilterBox (10f): its height comes from the font size of where it sits */
+.filter-box { position: relative; display: inline-flex; align-items: center; min-width: 0; }
+.filter-box input { width: 100%; min-width: 0; padding-right: 24px; }
+.filter-box-clear { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); width: 20px; height: 20px; padding: 0; border: none; border-radius: 4px;
+  background: none; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.filter-box-clear:hover { background: var(--panel-2); color: var(--text); }
+.filter-box-clear .icon-svg { width: 11px; height: 11px; }
+
+/* ---- Problem / Warning / Note (10h, item 11) */
+.msg { padding: 6px 10px; border-radius: var(--radius); font-size: 12.5px; line-height: 1.4; overflow-wrap: anywhere; }
+.msg-problem { background: var(--danger-soft); color: var(--danger); }
+.msg-warning { background: var(--warn-soft); color: var(--warn-text); border: 1px solid var(--warn-line); }
+.msg-note { background: var(--accent-soft); }
+.msg.inline { padding: 2px 0; background: none; border: none; border-radius: 0; font-size: 12px; }
+.msg-list { padding: 0; }
+.msg-head { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; padding: 5px 10px; border: none; background: none; color: inherit;
+  font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.msg-head .fold-mark { color: inherit; opacity: 0.7; }
+.msg-first { flex: 1 1 0; min-width: 0; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.85; }
+.msg-items { margin: 0; padding: 4px 10px 6px 26px; max-height: calc(6 * 1.4em + 10px); overflow-y: auto; }
+.msg-head + .msg-items { padding-top: 0; }
+.msg-items li { margin: 2px 0; }
+
+/* ---- GrowingText (item 9): one line at rest, grows downward with the focus, floating */
+.grow-field { position: relative; --grow-line: 1.4; min-width: 0; }
+.grow-sizer { visibility: hidden; padding: 4px 6px; border: 1px solid transparent; line-height: var(--grow-line); white-space: nowrap; }
+.grow-float { position: absolute; top: 0; left: 0; right: 0; bottom: 0; border-radius: var(--radius); }
+.grow-float.grown { bottom: auto; z-index: 6; background: var(--panel); box-shadow: 0 4px 14px rgb(0 0 0 / 0.16); }
+.grow-float textarea { position: relative; z-index: 1; display: block; width: 100%; height: 100%; margin: 0; resize: none; overflow: hidden;
+  font: inherit; line-height: var(--grow-line); background: transparent; white-space: pre; overflow-wrap: normal; }
+.grow-float:not(.grown) textarea.has-text { color: transparent; }
+.grow-float.grown textarea { height: auto; max-height: 50vh; overflow-y: auto; white-space: pre-wrap; overflow-wrap: break-word; }
+.grow-folded { position: absolute; inset: 0; z-index: 2; padding: 4px 6px; border: 1px solid transparent; line-height: var(--grow-line);
+  white-space: pre; overflow: hidden; text-overflow: ellipsis; pointer-events: none; color: var(--text); }

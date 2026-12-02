@@ -25,7 +25,7 @@ between curves and maps. A double-clicked data file opens here. For a figure to 
    axes** (the file's tables), **Metadata** (with a filter) and **Labels** (as in the
    [Library](labels.md); a file outside the Library's folders has none).
 
-The header holds the title, the path (**⧉** copies it), **Open in Figure**, 📂 show in folder,
+The header holds the title, the path (its copy button copies it), **Open in Figure**, 📂 show in folder,
 **ⓘ** file info, the tag button (labels) and **⋯** (**Use as Library picture**, **Save the whole
 file as CSV…**, **Reset all**). **?** above the panels (or on a plot) lists every mouse action and
 key.

@@ -23,7 +23,7 @@ import { useDiskVersion } from "./watch";
 import { forAnotherComplexMode, forAnotherPlot, inPageWords } from "./pageWords";
 import { openCalibration, printLabel, usePrintScale } from "./printScale";
 import { useSteps } from "./SliceSteps";
-import { PathLine } from "./PathLine";
+import { PathLine } from "./ui/PathLine";
 import { TabBoundary } from "./TabBoundary";
 import { columnSi, shownUnit, takesPrefix } from "./units"; // columnSi: FileDetails' From / To (F-1605)
 import { FIGURE_ROOM, FileContentsPanel, useContentsPanel } from "./FileContentsPanel";

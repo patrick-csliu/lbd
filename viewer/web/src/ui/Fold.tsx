@@ -1,0 +1,114 @@
+// Folds (plan 29, item 10b): one component for every part of a page that folds, in two kinds by
+// their job:
+// - "card": a section of a page's controls (Explore's and Figure's Data, Display, Axes …): a
+//   bordered card whose heading has ▾/▸, the title, its help and a badge at the right;
+// - "tree": a part of one list or tree (Values and Axes in a file's panel, the Library sidebar's
+//   lists, Styles' groups): a light heading with the same ▾/▸ mark and its count written "· N".
+// Both remember whether they are open with `useFolds` (in this browser, one key per page).
+
+import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
+import "./ui.css";
+
+/** Which folds of one page are open, remembered in this browser under `storageKey`. Folds not
+ * remembered yet open as `openFirst` says (closed when it doesn't name them). With `openEvent`,
+ * another part of the page can open one by name: `window.dispatchEvent(new CustomEvent(openEvent,
+ * { detail: name }))`. */
+export function useFolds(
+  storageKey: string,
+  openFirst: Record<string, boolean>,
+  openEvent?: string,
+): [Record<string, boolean>, (name: string, open: boolean) => void] {
+  const [open, setOpen] = useState<Record<string, boolean>>(() => {
+    try {
+      return { ...openFirst, ...JSON.parse(localStorage.getItem(storageKey) ?? "{}") };
+    } catch {
+      return { ...openFirst };
+    }
+  });
+  const set = (name: string, on: boolean) =>
+    setOpen((o) => {
+      if (o[name] === on) return o;
+      const next = { ...o, [name]: on };
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(next));
+      } catch {
+        /* not remembered: it opens as at first next time */
+      }
+      return next;
+    });
+  useEffect(() => {
+    if (!openEvent) return;
+    const show = (e: Event) => set((e as CustomEvent<string>).detail, true);
+    window.addEventListener(openEvent, show);
+    return () => window.removeEventListener(openEvent, show);
+  });
+  return [open, set];
+}
+
+/** The ▾ / ▸ mark of every fold (one size and colour everywhere). */
+export function FoldMark({ open }: { open: boolean }) {
+  return (
+    <span className="fold-mark" aria-hidden="true">
+      {open ? "▾" : "▸"}
+    </span>
+  );
+}
+
+/** A count beside a fold's title, written the same way everywhere: "· 3". */
+export function FoldCount({ n }: { n: number | string }) {
+  return <span className="fold-count">· {n}</span>;
+}
+
+export function Fold({
+  kind,
+  name,
+  title,
+  help,
+  badge,
+  count,
+  open,
+  onToggle,
+  className = "",
+  children,
+}: {
+  kind: "card" | "tree";
+  /** its name in `useFolds` */
+  name: string;
+  title: ReactNode;
+  /** a help link after the title (card) */
+  help?: ReactNode;
+  /** a short text at the heading's right end (card) */
+  badge?: ReactNode;
+  /** how many things it holds, shown as "· N" (tree; shown open and folded) */
+  count?: number | string;
+  open: boolean;
+  onToggle: (name: string, open: boolean) => void;
+  className?: string;
+  children: ReactNode;
+}) {
+  if (kind === "card") {
+    // <details>: the browser's own fold (Enter/Space on the heading, find-in-page opens it)
+    return (
+      <details className={`fold-card ${className}`} data-fold={name} open={open} onToggle={(e) => onToggle(name, (e.currentTarget as HTMLDetailsElement).open)}>
+        <summary>
+          <FoldMark open={open} />
+          <span className="fold-title">{title}</span>
+          {help}
+          {badge !== undefined && badge !== null && badge !== "" && <span className="fold-badge">{badge}</span>}
+        </summary>
+        <div className="fold-body">{children}</div>
+      </details>
+    );
+  }
+  return (
+    <section className={`fold-tree ${className}`} data-fold={name}>
+      <button className="fold-head" aria-expanded={open} onClick={() => onToggle(name, !open)}>
+        <FoldMark open={open} />
+        <span className="fold-title">{title}</span>
+        {count !== undefined && <FoldCount n={count} />}
+      </button>
+      {open && <div className="fold-body">{children}</div>}
+    </section>
+  );
+}
