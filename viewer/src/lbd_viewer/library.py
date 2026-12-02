@@ -44,10 +44,10 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 from . import library_watch, scan, search, search_functions, versions, workers
 from .library_watch import is_inside
 
-# 9: the reader's warnings kept with a file's summary (plan 28, item 22); 8: a variable sweep's axes with their stored units (F-1601); 7: a large array's summary marked by
+# 10: a file's `edited` note in its summary (plan 31); 9: the reader's warnings kept with a file's summary (plan 28, item 22); 8: a variable sweep's axes with their stored units (F-1601); 7: a large array's summary marked by
 # ARRAY_SUMMARY (F-1302); 6: nested metadata keys searchable as written (F-511); 5: items and meta
 # tables for the search's fields (plan 22); 4: file_labels (plan 17)
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 # The key that marks a large metadata array's summary (server.jsonable): it starts with a NUL
 # character, which no HDF5 name (so no metadata key of a file) can hold (F-1302).
 ARRAY_SUMMARY = "\x00array"

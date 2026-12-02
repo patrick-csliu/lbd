@@ -620,6 +620,9 @@ export interface FileInfo {
   writer: string | null;
   /** the program that recovered the file after its measurement stopped (spec §1.1), if any */
   recovered_by?: string | null;
+  /** each change of measured data made on request (spec §1.1 `edited`, plan 31), oldest first; a
+   *  `{more: n}` entry stands for n left out of a long list. None: the data is as measured. */
+  edited?: ({ when: string; by: string; changed: string[] } | { more: number })[] | null;
   id?: string | null; // the measurement's identity (format 1.1)
   parent_id?: string | null;
   lbd_version: string;
