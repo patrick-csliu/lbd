@@ -519,7 +519,7 @@ def library(page: Page, url: str, ctx) -> None:
         (2, ".library-tree[aria-label='Dates']", 0, "r"),
         (3, ".library-search", 0, "r"),
         (4, ".library-head", 0, "b"),
-        (5, ".library-detail .library-file-head", 0, "L"),
+        (5, ".library-detail .file-head-bar", 0, "L"),
     ])
     save(page, VIEWER_IMG / "library.png")
 
@@ -534,7 +534,7 @@ def library_pictures(page: Page, url: str, ctx) -> None:
     page.wait_for_function(                             # the pictures in view, drawn (or why not)
         "() => [...document.querySelectorAll('.library-card:not(.loading)')].every(c => !c.textContent.includes('Drawing'))",
         timeout=60_000)
-    page.locator(".library-detail .library-file-head").wait_for()   # (no second preview on the right)
+    page.locator(".library-detail .file-head-bar").wait_for()   # (no second preview on the right)
     page.mouse.move(5, 400)
     page.wait_for_timeout(800)
     mark(page, [])                                      # no numbers; the path as on the other shots
