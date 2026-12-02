@@ -74,10 +74,10 @@ def test_a_save_in_another_tab_is_seen_and_never_overwritten_silently(cfg, viewe
     change_description(b, "from b")
     change_description(a, "from a, again")
     a.get_by_role("button", name="Save", exact=True).click()
-    expect(b.locator(".notice-bar")).to_contain_text("changed in another tab")
+    expect(b.locator(".styles-notice")).to_contain_text("changed in another tab")
     expect(b.get_by_label("Description")).to_have_value("from b")
     # Keep mine, then Save: the outdated copy asks before overwriting
-    b.locator(".notice-bar").get_by_role("button", name="Keep mine").click()
+    b.locator(".styles-notice").get_by_role("button", name="Keep mine").click()
     b.get_by_role("button", name="Save", exact=True).click()
     expect(confirm_dialog(b)).to_contain_text("changed elsewhere")
     confirm_dialog(b).get_by_role("button", name="Overwrite").click()

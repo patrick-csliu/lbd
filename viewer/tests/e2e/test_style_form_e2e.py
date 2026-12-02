@@ -28,7 +28,7 @@ def open_form(viewer, new_page, style=None):
     figure = page.locator("main:not([hidden]) .tab-body:not([hidden])")
     section(figure, "Style").get_by_role("button", name="All style settings…").click()
     w = page.get_by_role("dialog", name="All style settings")
-    expect(w.get_by_role("searchbox", name="Search settings")).to_be_visible()
+    expect(w.get_by_role("searchbox", name="Find a setting")).to_be_visible()
     return page, figure, w
 
 
@@ -38,7 +38,7 @@ def field(w, name):
 
 
 def search(w, text):
-    w.get_by_role("searchbox", name="Search settings").fill(text)
+    w.get_by_role("searchbox", name="Find a setting").fill(text)
 
 
 def sent_style(page, action):

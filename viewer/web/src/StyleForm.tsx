@@ -24,7 +24,10 @@ import { applyWrites, argsShown, argText, argValue, choicesOf, COMMON, found, js
 import type { CommonField, Shown } from "./styleFields";
 import { countSet, getAt, matches, setAt, sourceOf, swatch, titleOf } from "./styleLayers";
 import type { Json, JsonObject, Layer, Source } from "./styleLayers";
+import { Icon } from "./icons";
 import { RemoveButton } from "./ui/buttons";
+import { FilterBox } from "./ui/FilterBox";
+import { FoldMark } from "./ui/Fold";
 import { GrowingText } from "./ui/GrowingText";
 
 /** Lists the form offers (from the server: /api/editor/words). */
@@ -169,7 +172,7 @@ export function StyleForm({ catalogue, layers: below, changes, onChange, lists, 
   return (
     <div className="style-form">
       <div className="style-form-bar">
-        <input type="search" placeholder="Search settings (e.g. tick, legend, font.size)" aria-label="Search settings" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <FilterBox className="style-form-find" placeholder="Find a setting (e.g. tick, legend, font.size)" label="Find a setting" value={query} onChange={setQuery} />
         <label className="check">
           <input type="checkbox" checked={onlyChanged} onChange={(e) => setOnlyChanged(e.target.checked)} />
           Only changed{n ? ` (${n})` : ""}
@@ -248,6 +251,7 @@ function Group({ title, sampleKey, depth, defaultOpen = false, forceOpen = false
   return (
     <details className={`style-group depth-${depth}`} data-group={sampleKey} data-title={title} open={shown} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary title={help}>
+        <FoldMark open={shown} />
         {title}
         {badge > 0 && <span className="badge accent">{badge} changed</span>}
       </summary>
@@ -286,7 +290,7 @@ export function SourceChip({ src, onReset, label }: { src: Pick<Source, "from" |
   if (src.from === "changed") {
     return (
       <button className="src-chip changed" title={`Set by ${label}; click to take the value below again (${src.inheritedFrom || "matplotlib"}: ${shownValue(src.inherited)})`} onClick={onReset}>
-        {label} ↺
+        {label} <Icon name="reset" />
       </button>
     );
   }

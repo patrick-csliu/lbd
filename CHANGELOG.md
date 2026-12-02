@@ -7,6 +7,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+- **The Styles page uses the viewer's shared parts**: its groups fold with the same ▾/▸ mark as
+  other folds, the box that finds a setting ("Find a setting (e.g. tick, legend, font.size)") has
+  an × to empty it and Escape, and is as tall as the "Only changed" row beside it; the chip that
+  takes the value below again shows the reset icon (it was "↺"); the notes above the form (changed
+  or renamed in another tab, files saved with the preset) are the shared warning and note boxes.
 - **The Figure page's Style section fits its panel.** Each setting had its name, a sliver of an
   input and its chip pressed into one line, and the second column was cut off at the panel's edge.
   The section now takes as many columns as fit (one in the side panel); in a narrow column a

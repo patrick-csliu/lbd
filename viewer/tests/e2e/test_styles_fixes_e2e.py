@@ -97,7 +97,7 @@ def test_a_fixed_scale_takes_decimals_and_minus_typed_key_by_key(cfg, viewer, ne
     cfg.save_preset("paper", {})
     page = new_page()
     open_styles(page, "paper")
-    page.get_by_role("searchbox", name="Search settings").fill("quantities")
+    page.get_by_role("searchbox", name="Find a setting").fill("quantities")
     page.get_by_role("button", name="+ Fixed scale").click()
     vmin = page.get_by_role("textbox", name="quantity1 vmin")
     vmin.click()

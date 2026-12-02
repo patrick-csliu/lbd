@@ -66,7 +66,7 @@ def test_the_remove_buttons_show_a_cross_and_say_what_they_remove(cfg, viewer, n
                               "kwargs": {"scatter": {"alpha": 0.5}}})
     page = new_page()
     open_styles(page, "three")
-    page.get_by_role("searchbox", name="Search settings").fill("alpha")
+    page.get_by_role("searchbox", name="Find a setting").fill("alpha")
     arg = page.locator(".style-field[data-argument='scatter.alpha']")
     remove = arg.get_by_role("button", name="Remove scatter alpha")
     expect(remove).to_have_attribute("title", "Remove it here: the value below again")

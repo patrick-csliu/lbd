@@ -23,7 +23,7 @@ def picks(s):
 
 def group(s, title):
     """The summary of a group of the style form, by its title."""
-    return s.locator(".styles-form summary").filter(has_text=re.compile(rf"^{re.escape(title)}"))
+    return s.locator(".styles-form summary").filter(has_text=re.compile(rf"^[▸▾]?\s*{re.escape(title)}"))
 
 
 def test_no_file_open_shows_the_curves_sample(viewer, new_page):

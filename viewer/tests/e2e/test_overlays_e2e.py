@@ -273,7 +273,7 @@ def test_esc_in_a_style_field_puts_the_value_back_and_keeps_the_window(viewer, n
     from test_style_form_e2e import field, open_form
 
     page, figure, w = open_form(viewer, new_page)
-    w.get_by_role("searchbox", name="Search settings").fill("width")
+    w.get_by_role("searchbox", name="Find a setting").fill("width")
     box = field(w, "Width (mm)").get_by_role("textbox")
     box.fill("71")
     box.press("Escape")
