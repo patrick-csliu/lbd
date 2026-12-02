@@ -7,6 +7,8 @@ order = 1
 requirements = "Python 3.9 or newer. Installs numpy and h5py if missing."
 example = "example.py"
 check = 'python -c "import lbd; print(lbd.version())"'
+# The module's copy of the names of a saved view (written by scripts/write_view_names.py)
+view_names = "src/lbd/view-names.json"
 notes = [
     "Install into every Python environment that should read or write .lbd files.",
     "With [plot] you also get lbd.plot: make figures in Python with the same styles as the viewer (presets and .lbd.json files), including your own matplotlib figures. It adds matplotlib and pydantic.",

@@ -25,7 +25,20 @@ def plot_attrs(path: Path) -> dict:
         return out
 
 
+# What every module says reading plotkeep/'s view (names a view doesn't have: kept, not used)
+PLOT_KEEP_WORDS = ("fixture.lbd: the saved view has setting(s) this LBD doesn't know: 'annotations', 'title' (did you mean "
+                   "'axes.title'?), 'y_label' (did you mean 'axes.ylabel'?), 'zzz'. They are kept in the file but not used. If "
+                   "a program wrote them, see Plot settings for the names LBD reads; if a newer LBD wrote them, update LBD.")
+
+
 def check(path: Path) -> None:
+    if path.parent.name == "plotkeep":
+        import warnings
+        with warnings.catch_warnings(record=True) as rec:
+            warnings.simplefilter("always")
+            lbd.load(path)
+        said = [str(w.message) for w in rec]
+        assert said == [PLOT_KEEP_WORDS], said
     d = lbd.load(path)
     assert d.title == "Fixture – ünïcode", d.title
     assert d.created == "2025-03-01T23:30:00+08:00", d.created

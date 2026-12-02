@@ -305,8 +305,8 @@ A view is applied in one order, never the JSON's key order:
   is drawn, a heat map of several values (only the first is shown).
 - *Saved views are lenient.* A file's saved view may be older than its data. If it refers to
   something that no longer exists, that part is ignored with a warning and the default is used,
-  so the file still opens. Keys this LBD doesn't know (a newer LBD wrote them) are kept, with the
-  note "another LBD wrote them".
+  so the file still opens. Names this LBD doesn't know (a program or a newer LBD wrote them) are
+  kept in the file but not used, with a note that names them, with a "did you mean" as below.
 - *Another plot leaves out what was made for the saved one* (another `kind` or `x`), path by
   path: the axes' positions and texts (`axes.xlim`, `axes.xlabel` …), `aspect`, `right_axes`,
   `mappable.clim`, `kwargs`, `lines` and `calls`; with another `kind` its axes and sliders too.
@@ -318,6 +318,32 @@ A view is applied in one order, never the JSON's key order:
 
 LBD Viewer shows warnings as notes under the figure. It doesn't report a plot type's own choices
 (`lbd`) that don't apply to the chosen type, because it keeps them while you switch between types.
+
+### Names a program may use
+
+A view has only the names on this page: at the top, LBD's data choices (`kind` … `select`), the
+groups (`axes`, `right_axes`, `mappable`, `kwargs`, `lines`, `calls`, `lbd`) and `lbd_view`
+([the spec](../format.md) lists them). A view a program sets with another name is refused in
+every language, naming it and the closest name, if one is close. A title, a y label and lines
+set at the top:
+
+<!-- no-check -->
+```python
+d.plot = {"kind": "curve", "title": "Sweep", "y_label": "Signal (V)",
+          "annotations": [{"method": "axvline", "args": [7e9]}]}
+```
+
+are refused with *unknown plot setting(s) 'annotations', 'title' (did you mean 'axes.title'?),
+'y_label' (did you mean 'axes.ylabel'?)*. They belong in `axes` and `calls`:
+
+```python
+d.plot = {"kind": "curve", "axes": {"title": "Sweep", "ylabel": "Signal (V)"},
+          "calls": [{"method": "axvline", "args": [7e9]}]}
+```
+
+A file whose view has such names (written by a program with HDF5 directly, or by a newer LBD) is
+read and saved again keeping them, and reading it names them: *the saved view has setting(s)
+this LBD doesn't know: … They are kept in the file but not used.*
 
 ### A view made by an older LBD
 

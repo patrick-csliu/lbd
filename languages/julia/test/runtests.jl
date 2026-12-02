@@ -242,6 +242,50 @@ end
         end
     end
 
+    @testset "a view's names: unknown ones refused when set, kept when read (plan 29 item 7)" begin
+        # The user's case: the title, the y label and lines set at the top of the view; in view 2
+        # they are axes.title, axes.ylabel and calls. The same words as Python's.
+        users = "'annotations', 'title' (did you mean 'axes.title'?), 'y_label' (did you mean 'axes.ylabel'?)"
+        d = make_sweep()
+        err = try
+            d.plot = Dict("kind" => "curve", "title" => "T", "y_label" => "Y", "annotations" => [Dict("method" => "axvline")])
+            nothing
+        catch e
+            e
+        end
+        @test err isa LBDError
+        @test occursin("plot: unknown plot setting(s) $users; a view's names are lbd_view, kind, values,", err.msg)
+        @test occursin("(see Plot settings)", err.msg)
+        @test d.plot === nothing                                      # nothing was set
+        @test_throws LBDError (d.plot = Dict(:colour => "z"))         # Symbol keys too
+        @test occursin("'colour' (did you mean 'color'?)",
+                       try; d.plot = Dict("colour" => "z"); ""; catch e; e.msg; end)
+        @test LBD.view_name_hint("x_label") == "axes.xlabel"
+        @test LBD.view_name_hint("xlim") == "axes.xlim"
+        @test LBD.view_name_hint("clim") == "mappable.clim"
+        @test LBD.view_name_hint("annotations") === nothing
+        @test LBD.view_name_hint("legend") === nothing
+        @test LBD.view_name_hint("q"^300) === nothing
+        d.plot = Dict("kind" => "curve", "axes" => Dict("title" => "T", "ylabel" => "Y"))   # where they belong
+
+        # written by a program (HDF5 directly here), read: said in Python's words, kept
+        spec = """{"lbd_view": 2, "kind": "curve", "title": "T", "y_label": "Y", "annotations": []}"""
+        p = LBD.save(joinpath(dir, "unknownnames.lbd"), make_sweep())
+        h5open(f -> (create_group(f, "plot"); write_attribute(f["plot"], "spec", spec)), p, "r+")
+        words = "unknownnames.lbd: the saved view has setting(s) this LBD doesn't know: $users. They are kept in " *
+                "the file but not used. If a program wrote them, see Plot settings for the names LBD reads; if a " *
+                "newer LBD wrote them, update LBD."
+        r = @test_logs (:warn, words) LBD.load(p)
+        q = LBD.save(joinpath(dir, "unknownnames2.lbd"), r)
+        @test h5open(f -> attr_string(f["plot"], "spec"), q) == replace(spec, " " => "")
+        # read, changed and set again: the names read with it are kept (not the program's to fix)
+        v = copy(r.plot); v["kind"] = "heatmap"
+        r.plot = v
+        @test r.plot["title"] == "T"
+        v = copy(r.plot); v["title"] = "changed"                       # but not changed ones
+        @test_throws LBDError (r.plot = v)
+    end
+
     @testset "info, partial load, compression" begin
         p = joinpath(dir, "sweep.lbd")
         i = LBD.info(p)

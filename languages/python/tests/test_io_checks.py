@@ -486,7 +486,7 @@ def test_load_warnings(tmp_path):
     text = " | ".join(str(w.message) for w in rec)
     assert "other than 0 and 1" in text
     assert "/meta/table is a dataset" in text
-    assert "setting(s) ['colour'] that this LBD doesn't know" in text
+    assert "setting(s) this LBD doesn't know: 'colour' (did you mean 'color'?)" in text
     assert "must be a JSON object" in text
     assert d.plot == {"lbd_view": 2, "kind": "curve"} and d.style is None
 
@@ -660,6 +660,56 @@ def test_a_typed_unknown_setting_is_still_an_error(tmp_path):
     d = lbd.Dataset()
     with pytest.raises(LBDError, match="unknown plot setting"):
         d.plot = {"knd": "curve"}
+
+
+# The user's case (plan 29 item 7): a script set the title, the y label and lines at the top of
+# the view; in view 2 they are axes.title, axes.ylabel and calls.
+USERS_CASE = "'annotations', 'title' (did you mean 'axes.title'?), 'y_label' (did you mean 'axes.ylabel'?)"
+
+
+def test_a_view_set_with_unknown_names_is_refused_with_did_you_mean():
+    d = lbd.Dataset()
+    with pytest.raises(LBDError) as e:
+        d.plot = {"kind": "curve", "title": "T", "y_label": "Y", "annotations": [{"method": "axvline"}]}
+    assert USERS_CASE in str(e.value)
+    assert "a view's names are lbd_view, kind, values," in str(e.value) and "see Plot settings" in str(e.value)
+    assert d.plot is None                                          # nothing was set
+    with pytest.raises(LBDError, match=r"'colour' \(did you mean 'color'\?\)"):
+        d.plot = {"colour": "z"}
+
+
+def test_did_you_mean_close_names_only():
+    # the closest of the view's names and its groups' names (as paths); no hint when none is close
+    hint = lbd.io._view_name_hint
+    assert hint("title") == "axes.title"
+    assert hint("y_label") == "axes.ylabel"
+    assert hint("x_label") == "axes.xlabel"
+    assert hint("colour") == "color"
+    assert hint("xlim") == "axes.xlim"                       # the axes before right_axes
+    assert hint("clim") == "mappable.clim"
+    assert hint("annotations") is None
+    assert hint("legend") is None
+    assert hint("q" * 300) is None                           # a long name: no hint, no error
+
+
+def test_the_readers_words_for_unknown_names(tmp_path):
+    p = _with_unknown_spec(tmp_path, {"lbd_view": 2, "kind": "curve", "values": ["v"], "title": "T",
+                                      "y_label": "Y", "annotations": []})
+    with pytest.warns(LBDWarning) as rec:
+        d = lbd.load(p)
+    assert [str(w.message) for w in rec] == [
+        f"{p.name}: the saved view has setting(s) this LBD doesn't know: {USERS_CASE}. They are kept in the file but "
+        "not used. If a program wrote them, see Plot settings for the names LBD reads; if a newer LBD wrote them, "
+        "update LBD."]
+    d.save(tmp_path / "out.lbd")                                   # read and written back: kept
+    assert _saved_spec(tmp_path / "out.lbd") == _saved_spec(p)
+
+
+def test_the_view_names_file_is_the_views_names():
+    # the copy every module reads (scripts/write_view_names.py); tests/scripts checks the others
+    names, paths = lbd.io._view_names()
+    assert set(names) == lbd.PLOT_SPEC_KEYS and len(names) == len(lbd.PLOT_SPEC_KEYS)
+    assert "axes.title" in paths and "mappable.clim" in paths
 
 
 def test_version_rules(tmp_path):

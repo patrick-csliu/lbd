@@ -10,9 +10,11 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import copy
+import difflib
 import dataclasses
 import datetime as _dt
 import errno
+import functools
 import json
 import os
 import re
@@ -3158,6 +3160,50 @@ def _stamped_view(spec: Any, what: str) -> Any:
     return spec
 
 
+@functools.lru_cache(maxsize=1)
+def _view_names() -> Tuple[Tuple[str, ...], Tuple[str, ...]]:
+    """(a view's top-level names, the names inside its groups as paths such as `axes.title`),
+    from `view-names.json`: the same file every language module has a copy of
+    (scripts/write_view_names.py writes them from lbd.plot.view), so each says the same."""
+    data = json.loads(Path(_PACKAGE_DIR, "view-names.json").read_text(encoding="utf-8"))
+    return tuple(data["names"]), tuple(data["paths"])
+
+
+# How close a name must be to be offered as "did you mean" (difflib's ratio, as get_close_matches)
+_HINT_CUTOFF = 0.6
+
+
+def _view_name_hint(name: str) -> Optional[str]:
+    """The name of a saved view that `name` (one it doesn't have) probably means, or None.
+
+    `name` is compared with the view's top-level names and with the names inside its groups (a
+    group's name is matched by its last part, `ylabel`, and given as its path, `axes.ylabel`).
+    The closest one with a ratio of at least 0.6 (difflib's measure: twice the matching letters
+    over both lengths) is the hint; of equally close ones, the first in the list. No list of
+    known mistakes: a name close to none (`annotations`) gets no hint. Julia and MATLAB compute
+    the same ratio the same way, so every module gives the same hint.
+    """
+    names, paths = _view_names()
+    best, best_ratio = None, -1.0
+    for path in (*names, *paths):
+        last = path.split(".", 1)[-1]
+        # autojunk off: difflib would otherwise ignore frequent letters of a name of 200 or more
+        ratio = difflib.SequenceMatcher(None, last, name, autojunk=False).ratio()
+        if ratio >= _HINT_CUTOFF and ratio > best_ratio:
+            best, best_ratio = path, ratio
+    return best
+
+
+def _unknown_view_names_text(names: Iterable[str]) -> str:
+    """Names a view doesn't have, each with its "did you mean" where one is close:
+    `'title' (did you mean 'axes.title'?), 'annotations'` (sorted, as every module writes it)."""
+    parts = []
+    for name in sorted(names):
+        hint = _view_name_hint(name)
+        parts.append(f"'{name}'" + (f" (did you mean '{hint}'?)" if hint else ""))
+    return ", ".join(parts)
+
+
 def _plot_json(spec: Any, what: str, kept: Optional[Mapping[str, Any]] = None) -> str:
     """The saved view as JSON text, checked, with its version (`lbd_view`). `kept`: settings read
     from the file that this LBD doesn't know (plan 20.17); written back as they were, unless
@@ -3165,9 +3211,10 @@ def _plot_json(spec: Any, what: str, kept: Optional[Mapping[str, Any]] = None) -
     if not isinstance(spec, Mapping):
         raise LBDError(f"{what} must be a dict of plot settings, not {type(spec).__name__}")
     spec = _stamped_view(spec, what)
-    unknown = sorted(str(k) for k in spec if k not in PLOT_SPEC_KEYS)
+    unknown = [str(k) for k in spec if k not in PLOT_SPEC_KEYS]
     if unknown:
-        raise LBDError(f"{what}: unknown plot setting(s) {unknown}; allowed: {sorted(PLOT_SPEC_KEYS)}")
+        raise LBDError(f"{what}: unknown plot setting(s) {_unknown_view_names_text(unknown)}; a view's names are "
+                       f"{', '.join(_view_names()[0])} (see Plot settings)")
     calls = spec.get("calls")
     if calls is not None and not (isinstance(calls, list) and all(isinstance(a, Mapping) for a in calls)):
         raise LBDError(f"{what}: calls must be a list of objects such as "
@@ -3960,10 +4007,18 @@ def _write_plot_extras(g: h5py.Group, extras: Mapping[str, Any]) -> None:
             g.attrs[key] = value
 
 
+def _unknown_view_names_warning(file_name: str, names: Iterable[str]) -> str:
+    """The words for a saved view read from a file with names this LBD doesn't know (every
+    module says the same): a program may have written them, or a newer LBD."""
+    return (f"{file_name}: the saved view has setting(s) this LBD doesn't know: {_unknown_view_names_text(names)}. "
+            "They are kept in the file but not used. If a program wrote them, see Plot settings for the names LBD "
+            "reads; if a newer LBD wrote them, update LBD.")
+
+
 def _split_spec(spec: Optional[Dict[str, Any]],
                 path: Path) -> Tuple[Optional[Dict[str, Any]], Dict[str, Any], Optional[Dict[str, Any]]]:
     """A saved view read from a file: (the settings this LBD knows, the ones it doesn't, an older
-    view). The unknown ones (another LBD wrote them) are kept and written back unchanged, never
+    view). The unknown ones (a newer LBD or a program wrote them) are kept and written back unchanged, never
     drawn (plan 20.17: a view saved by an older LBD must not lose them). A view of an older LBD (no
     `lbd_view` 2) is not read at all (spec §1.5): it is kept to be written back unchanged, and
     drawing it says so (lbd.plot)."""
@@ -3976,8 +4031,7 @@ def _split_spec(spec: Optional[Dict[str, Any]],
         return None, {}, spec
     unknown = {k: v for k, v in spec.items() if k not in PLOT_SPEC_KEYS}
     if unknown:
-        _warn(f"{path.name}: the saved view has setting(s) {sorted(unknown)} that this LBD doesn't know "
-              "(another LBD wrote them); they are kept in the file but not used")
+        _warn(_unknown_view_names_warning(path.name, unknown))
     return {k: v for k, v in spec.items() if k in PLOT_SPEC_KEYS}, unknown, None
 
 
