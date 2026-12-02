@@ -178,8 +178,10 @@ def check_open(path: Path) -> None:
 def check_rplus(path: Path) -> None:
     d = lbd.load(path)
     np.testing.assert_array_equal(d["y"].data, [0, 0, 7, 0, 0])
-    assert d.meta["edited"] == 1 and d.title == "R plus"
+    assert d.meta["edit_count"] == 1 and d.title == "R plus"
     assert d.labels.tags == ["kept"], d.labels
+    assert [e["changed"] for e in d.edited] == [["values/y"]], d.edited     # plan 31: the edit is noted
+    assert d.edited[0]["when"] and d.edited[0]["by"], d.edited
 
 
 def check_notsaved(path: Path) -> None:

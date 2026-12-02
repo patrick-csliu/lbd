@@ -541,6 +541,10 @@ class Dataset:
         # (asked, saved): a save to `asked` went to `saved` ("name (2).lbd") because `asked` had
         # changed; later saves to `asked` go to `saved`, the dataset's own file now.
         self._saved_as: Optional[Tuple[Path, Path]] = None
+        # The file's `edited` note (plan 31): each deliberate change of its measured data. Written by
+        # every save from here, so a save to another name carries the current list.
+        self._edited: List[Dict[str, Any]] = []
+        self._recovered_by: Optional[str] = None    # the file's `recovered_by` (spec §1.1), as read
 
     @property
     def id(self) -> Optional[str]:
@@ -551,6 +555,25 @@ class Dataset:
     def parent_id(self) -> Optional[str]:
         """The id of the file this one was made from, or None."""
         return self._parent_id
+
+    @property
+    def edited(self) -> List[Dict[str, Any]]:
+        """Each deliberate change of the file's measured data (read-only; a copy): a list of
+        `{"when": ISO-8601 time, "by": the program, "changed": ["values/S21", ...]}`, oldest
+        first. Empty for a file whose data was never changed after it was measured.
+
+        Written by a save with `overwrite=True` that changed measured data, and by a write with
+        [`lbd.open(..., "r+", overwrite=True)`][lbd.open] over measured points. Kept by every
+        later save, also to another name (the data's history goes with it). Long lists keep the
+        first 10 and the last 40 entries, with `{"more": n}` between them."""
+        return copy.deepcopy(self._edited)
+
+    @property
+    def recovered_by(self) -> Optional[str]:
+        """The program that made this file from a stopped measurement with
+        [`lbd.recover`][lbd.recover] (spec §1.1; `writer` stays the program that measured), or
+        None (read-only)."""
+        return self._recovered_by
 
     # ---- settings, each checked when it is set (a mistake shows before measuring) ----------
 
@@ -1027,7 +1050,11 @@ class Dataset:
           data point, always whole), in order: a point is one number, a trace at `power=3` of
           `S21[power, freq]` is one number per frequency; n points of a group, n entries.
 
-        Writing again to the same place replaces the data there.
+        Writing again to the same place replaces the data there. In a file opened with
+        [`lbd.open(path, "r+")`][lbd.open] the data goes into the file at once, and measured data
+        is write-once: writing into points never measured (NaN, or `measured` False) is
+        allowed, writing over measured points is refused unless the file was opened with
+        `overwrite=True` (then the file notes it in [`edited`][lbd.Dataset.edited]).
 
         Parameters
         ----------
@@ -1323,7 +1350,7 @@ class Dataset:
     # ---- saving ---------------------------------------------------------
 
     def save(self, path: Optional[PathLike] = None, compression: Optional[str] = None,
-             dry_run: bool = False) -> "SaveReport":
+             dry_run: bool = False, *, overwrite: bool = False) -> "SaveReport":
         """Write the dataset to an `.lbd` file.
 
         Everything is checked again first, also axes, values and attributes changed by hand
@@ -1341,16 +1368,32 @@ class Dataset:
         ----------
         path : str or path-like
             File to write. Use the `.lbd` extension (other extensions give a warning). An
-            existing file is replaced, except the file this dataset was loaded from (or last
-            saved to) when another program or LBD Viewer changed it since (its size, or its
-            time and content): then both are kept, this one saved as `name (2).lbd` (the next
-            free number) with a warning, and later saves to `path` go there too.
+            existing file is replaced when its measured data stays as it is (see `overwrite`),
+            except the file this dataset was loaded from (or last saved to) when another
+            program or LBD Viewer changed it since (its size, or its time and content): then
+            both are kept, this one saved as `name (2).lbd` (the next free number) with a
+            warning, and later saves to `path` go there too.
         compression : {None, "gzip"}, optional
             `"gzip"` compresses arrays of 1024 elements or more (lossless, level 4). All readers
             decompress transparently.
         dry_run : bool, optional
-            Write nothing: the report's `problems` list what `check` finds, and whether the
-            folder exists, can be written and has room.
+            Write nothing: the report's `problems` list what `check` finds, whether the
+            folder exists, can be written and has room, and (a quick look, without reading
+            the data) whether an existing file's axes or values would change.
+        overwrite : bool, optional
+            **Measured data is write-once.** Saving onto an existing file is refused (nothing
+            is written, the file stays as it was) when it would change the file's measured
+            data: a measured point's number (NaN equals NaN), a measured point made
+            unmeasured, a value or axis removed, points dropped, an axis's coordinates, a
+            value's `axes`, a group's order or its points' parents, a unit, an axis's
+            `elements` or a value's `categories`. It is the same when another file happens to
+            have that name. Allowed without `overwrite`: filling points never measured (NaN,
+            or `measured` False), a new value, more points on an axis, and title,
+            description, metadata, display names, saved view and labels. `overwrite=True`
+            replaces the data, and the file notes it in [`edited`][lbd.Dataset.edited] (when,
+            which program, what changed). It also replaces an existing file that can't be
+            read as an LBD file. A save to a new name, `lbd.Writer(..., mode="w")` and
+            `lbd.recover` don't need it.
 
         Returns
         -------
@@ -1369,7 +1412,13 @@ class Dataset:
         ------
         LBDError
             Data that can't make a valid file (kept in `name.lbd.rescue`), a value read
-            without its data, an invalid `compression`.
+            without its data, an invalid `compression`. The save would change an existing
+            file's measured data: "sweep.lbd already holds measured data, and this save would
+            change it (values/S21; axes/power). Save to a new name, e.g. d.save("sweep
+            fixed.lbd"), or if you mean to replace the measured data: d.save("sweep.lbd",
+            overwrite=True)". An existing file that isn't an LBD file ("… exists and can't be
+            read as an LBD file; overwrite=True replaces it"), or that HDF5 marks as open for
+            writing ([`lbd.recover`][lbd.recover] repairs it).
         LBDFileError
             (an `OSError` and an `LBDError`) the file couldn't be written, in words: "the disk is
             full (… free; … needed)", the file or its folder "is read-only" (a read-only file is
@@ -1391,6 +1440,7 @@ class Dataset:
         --------
         >>> d.save("sweep.lbd")
         >>> d.save("big.lbd", compression="gzip")
+        >>> d.save("sweep.lbd", overwrite=True)     # replace measured data on purpose
         """
         if self._source is not None:               # opened with lbd.open
             from . import lazy
@@ -1407,8 +1457,10 @@ class Dataset:
             _warn(f"{path.name}: LBD files should use the .lbd extension")
         if compression not in (None, "gzip"):
             raise LBDError(f"compression must be None or 'gzip', not {compression!r}")
+        if not isinstance(overwrite, (bool, np.bool_)):
+            raise TypeError(f"overwrite must be True or False, not {overwrite!r}")
         if dry_run:
-            return self._dry_run(path)
+            return self._dry_run(path, bool(overwrite))
         try:
             self._check_complete()
         except (LBDError, TypeError) as e:
@@ -1464,6 +1516,7 @@ class Dataset:
                     g = f.require_group("extra").require_group("not_saved")
                     for item in left:
                         g.attrs[item.where.replace("/", ".")] = f"{item.value}  ({item.reason})"
+            edited = _protect_existing(tmp, path, bool(overwrite), self._edited)   # plan 31: refused, or the note
             _crash.point("save.tmp_written")
             _replace(tmp, path)
             _crash.point("save.renamed")
@@ -1492,6 +1545,9 @@ class Dataset:
             self._saved_as = (asked, path)
         self._created, self.writer, self.path = created, writer, path
         self._id, self._parent_id = ident, parent
+        self._edited = edited
+        if recovered_by is not None:
+            self._recovered_by = recovered_by
         self._seen = _durable.file_version(path)
         return report
 
@@ -1518,11 +1574,14 @@ class Dataset:
             problems.append(Problem(item.where, item.reason, "change or remove it; a save would leave it out"))
         return problems
 
-    def _dry_run(self, path: Path) -> "SaveReport":
-        """save(dry_run=True): `check`, and whether the folder exists, can be written and has room."""
+    def _dry_run(self, path: Path, overwrite: bool = False) -> "SaveReport":
+        """save(dry_run=True): `check`, whether the folder exists, can be written and has room,
+        and whether an existing file's axes or values would change (structure only)."""
         import shutil
 
         problems = self.check()
+        if path.is_file() and not overwrite:
+            problems.extend(self._existing_problems(path))
         folder = path.parent if str(path.parent) else Path(".")
         if not folder.is_dir():
             problems.append(Problem("path", f"the folder {folder} doesn't exist", "make it, or save elsewhere"))
@@ -1538,6 +1597,29 @@ class Dataset:
         report = SaveReport(path)
         report.problems = problems
         return report
+
+    def _existing_problems(self, path: Path) -> List["Problem"]:
+        """dry_run: what a save onto the existing `path` would refuse, from the structure (the
+        data is compared only by the save itself)."""
+        from . import _protect, lazy
+
+        try:
+            with _quiet(LBDWarning):
+                old = lazy.open(path)
+        except (OSError, LBDError) as e:
+            return [Problem("path", f"{path.name} exists and can't be read as an LBD file ({e})",
+                            "save to a new name, or pass overwrite=True to replace it")]
+        try:
+            changed, _ = _protect.structure_changes(old, self)
+        except Exception as e:                      # noqa: BLE001 - dry_run never raises
+            changed = [f"({type(e).__name__}: {e})"]
+        finally:
+            old.close()
+        if not changed:
+            return []
+        return [Problem("path", f"{path.name} already holds measured data, and this save would change it "
+                        f"({_protect.shown(changed)})",
+                        "save to a new name, or if you mean to replace the measured data: overwrite=True")]
 
     def _rescuable(self) -> bool:
         """Whether every axis and value has its data here (not a value read without it)."""
@@ -1705,6 +1787,10 @@ class Dataset:
         f.attrs["description"] = self.description if description is None else description
         f.attrs["created"] = created
         f.attrs["writer"] = writer
+        if self._edited:                              # plan 31: the data's history goes with it
+            from . import _protect
+
+            f.attrs["edited"] = _protect.text(_protect.capped(self._edited))
 
         g_axes = f.create_group("axes")
         for a in _file_axes(self):
@@ -1764,6 +1850,54 @@ class Dataset:
 
 WRITING_SUFFIX = ".writing"   # name.lbd.writing: being written by lbd.Writer (spec §7)
 REPLACE_WAIT = 3.0   # seconds `save` waits for a file another program has open (Windows)
+
+
+def _protect_existing(tmp: Path, path: Path, overwrite: bool, edited: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Measured data is write-once (plan 31): the finished temporary file `tmp` against the
+    existing `path`, both read as a reader sees them. Raises when the save would change
+    measured data without `overwrite`; with it, notes the change in `tmp`'s `edited`. Returns
+    the `edited` list the saved file holds."""
+    from . import _durable, _protect
+
+    if not path.exists():
+        return list(edited)
+    try:
+        with _quiet(LBDWarning):
+            _open(path, "r").close()                  # readable at all? (said in words below)
+    except FileNotFoundError:
+        return list(edited)                          # gone meanwhile: nothing to keep
+    except (OSError, LBDError) as e:
+        if overwrite:
+            return list(edited)                      # replaced as asked; nothing to compare with
+        if getattr(e, "errno", None) == errno.EACCES:
+            raise _durable.held(path) from e
+        flags = superblock_flags(path)
+        if flags is not None and flags & (SUPERBLOCK_WRITE | SUPERBLOCK_SWMR_WRITE):
+            if _durable.held_by(path, wait=0) is not None:
+                raise _durable.held(path) from e
+            raise LBDFileError(
+                f"{path.name} exists, and HDF5 marks it as open for writing (a program stopped while it changed "
+                f"it), so its data can't be compared: lbd.recover({str(path)!r}) repairs it, then save again; or "
+                f'if you mean to replace it: d.save("{path.name}", overwrite=True)') from e
+        raise LBDError(f"{path.name} exists and can't be read as an LBD file; overwrite=True replaces it: "
+                       f'd.save("{path.name}", overwrite=True). (Reading it: {e})') from e
+    try:
+        changed = _protect.compare_files(path, tmp)
+    except (OSError, LBDError) as e:              # opened, but not read as an LBD file
+        if overwrite:
+            return list(edited)
+        if isinstance(e, LBDFileError) and getattr(e, "errno", None) == errno.EACCES:
+            raise _durable.held(path) from e
+        raise LBDError(f"{path.name} exists and can't be read as an LBD file; overwrite=True replaces it: "
+                       f'd.save("{path.name}", overwrite=True). (Reading it: {e})') from e
+    if not changed:
+        return list(edited)
+    if not overwrite:
+        raise LBDError(_protect.refusal(path.name, changed))
+    now = _protect.capped(list(edited) + [_protect.entry(changed)])
+    with h5py.File(tmp, "r+") as f:
+        f.attrs["edited"] = _protect.text(now)
+    return now
 
 
 def _replace(tmp: Path, path: Path) -> None:
@@ -2435,6 +2569,8 @@ def _read_structure(f: h5py.File, path: Path, writing: bool) -> tuple:
     if writing:                     # a growing axis, a group's levels and their values may be caught mid-write
         _same_lengths(d, described)
     d._kept = _read_kept(f, path, writing)
+    if getattr(d, "_edited_unread", False):          # kept as it was, as an attribute LBD doesn't know
+        d._kept["attrs"].setdefault("/", {})["edited"] = (f.attrs["edited"], f.attrs.get_id("edited").dtype)
     return d, described
 
 
@@ -2533,6 +2669,18 @@ def _read_header(f: h5py.File, path: Path) -> Dataset:
         setattr(d, "_" + attr, text.lower() or None)
     d.lbd_version = d._file_version = ver
     d.path = path
+    d._recovered_by = _attr_str(f, "recovered_by", "", path) or None
+    if "edited" in f.attrs:
+        from . import _protect
+
+        raw = _attr_str(f, "edited", "", path)
+        got = _protect.parse(raw) if raw else []
+        if got is None:
+            _warn(f"{path.name}: its 'edited' note isn't a JSON list of edits; it is kept unchanged, and a "
+                  "change of measured data saved over it replaces it")
+            d._edited_unread = True
+        else:
+            d._edited = got
     if "meta" in f:
         d._meta = Meta._unchecked(_read_meta(f["meta"], path, "/meta"))
     else:
@@ -3829,8 +3977,9 @@ def _subgroups(g: h5py.Group) -> List[str]:
 
 
 # What LBD knows in a file (spec §1): a save keeps everything else as it was (F-102, rule 4).
+# `recovered_by` is read (Dataset.recovered_by) but kept as an attribute LBD doesn't write itself.
 _KNOWN_ROOT_ATTRS = frozenset({"lbd_format", "lbd_version", "title", "description", "created", "writer", "id",
-                               "parent_id"})
+                               "parent_id", "edited"})
 _KNOWN_ROOT_PARTS = frozenset({"axes", "values", "meta", "measured", "plot", "labels"})
 _KNOWN_AXIS_ATTRS = frozenset({"unit", "label", "elements", "role"})
 _KNOWN_VALUE_ATTRS = frozenset({"unit", "label", "axes", "lbd_bool", "categories", "point_shape", "point_elements",
