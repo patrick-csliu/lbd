@@ -23,6 +23,7 @@ import subprocess
 import sys
 import threading
 import time
+import warnings
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Literal, Optional, Set, Tuple
 
@@ -247,6 +248,13 @@ class AppState:
             self._library = None
         if self._catalog is not None:
             self._catalog.close()
+
+    def rebuild_library(self) -> None:
+        """Rebuild the Library (Settings → Library, plan 29 item 4 row 13): the labels waiting are
+        written into their data files first, then the index is forgotten and made again."""
+        if self._label_writer is not None:
+            self._label_writer.run_due(everything=True)
+        self.library.rebuild()
 
     def wake_library(self) -> None:
         """The open folders or the Library settings changed: the index checks at once (if it runs)."""
@@ -495,6 +503,15 @@ class MissingEntry(BaseModel):
 class MissingBody(_Body):
     entry: MissingEntry
     path: Optional[str] = None               # None: discard the labels
+
+
+class DryBody(_Body):
+    dry: bool = False                        # only count
+
+
+class MoveRootBody(_Body):
+    old: str                                 # an open folder that can't be found
+    new: str                                 # where it is now
 
 
 class RenderBody(_Body):
@@ -1019,14 +1036,14 @@ def nothing_measured(p: Path, d: "lbd.Dataset") -> None:
     if state == "measuring":
         lbd.io._warn(f"{said}; it shows once its measurement writes its first point")
     elif state == "stopped":
-        raise lbd.LBDError(f"{said}, and its measurement stopped before its first point, so there is nothing to show "
-                           "or recover. The file can be deleted")
+        raise live.NothingMeasured(f"{said}, and its measurement stopped before its first point, so there is nothing to show "
+                                   "or recover. The file can be deleted")
     else:
         # no measurement on this computer writes it, and a heartbeat comes only with the first
         # point: it stopped, or it is measured on another computer that hasn't written one yet
-        raise lbd.LBDError(f"{said}, and no measurement on this computer is writing it: it stopped before its first "
-                           "point, or it is measured on another computer and its first point hasn't come yet. If it "
-                           "stopped, there is nothing to recover and the file can be deleted")
+        raise live.NothingMeasured(f"{said}, and no measurement on this computer is writing it: it stopped before its first "
+                                   "point, or it is measured on another computer and its first point hasn't come yet. If it "
+                                   "stopped, there is nothing to recover and the file can be deleted")
 
 
 def _given(x: Any) -> Any:
@@ -1756,6 +1773,35 @@ def create_app(state: AppState) -> FastAPI:
         out["inside"] = [r for r in roots if str(Path(r).resolve()).startswith(prefix)]
         return out
 
+    @app.post("/api/roots/move")
+    def move_root(body: MoveRootBody):
+        """An open folder that can't be found was renamed or moved: the Library follows it to its new
+        place ("Choose its new place…"): its files keep their rows and labels, nothing is read
+        again; what LBD keeps about each file (Explore's views, chosen previews) and open tabs
+        follow. 409 with what to do when the new place doesn't look like that folder."""
+        if not any(_same_path(body.old, r) for r in cfg.settings()["roots"]):
+            raise HTTPException(404, f"{body.old} is not one of your folders")
+
+        def change_roots(old: str, new: str) -> None:
+            cfg.remove_root(body.old)
+            cfg.add_root(new)
+
+        try:
+            moved = state.library.move_root(body.old, body.new, change_roots)
+        except (ValueError, ConfigError) as e:
+            raise HTTPException(409, str(e))
+        for old, new in moved:
+            state.catalog.renamed(old, new)
+            versions.renamed(old, new)
+            if state._previews is not None:
+                state._previews.renamed(old, new)
+        opened = {os.path.normcase(f) for p in state.pages.live_pages() for f in p.files}
+        for old, new in moved:
+            if os.path.normcase(old) in opened:
+                state.pages.broadcast("renamed", old=old, new=new)
+        state.pages.broadcast("roots_changed")
+        return {"roots": cfg.settings()["roots"], "moved": len(moved)}
+
     @app.delete("/api/roots")
     def remove_root(path: str = Query(...)):
         try:
@@ -1974,6 +2020,21 @@ def create_app(state: AppState) -> FastAPI:
         state.check_allowed(entry["folder"])
         return {"notes": _labels_call(lambda: library_labels.resolve_missing(state.library, entry, path))}
 
+    @app.post("/api/library/missing/discard-all")
+    def library_missing_discard_all(body: DryBody):
+        """Discard the labels of every missing file (their folders' label files; the data files
+        keep theirs), except in folders that can't be read now; `dry`: only count. {folders:
+        [{folder, count}], discarded, left (folders that can't be reached now), notes}."""
+        return _labels_call(lambda: library_labels.discard_missing(state.library, body.dry))
+
+    @app.post("/api/library/rebuild")
+    def library_rebuild():
+        """Forget the Library's index and read the open folders again (labels, data files,
+        Explore's views, previews and settings are not touched)."""
+        state.rebuild_library()
+        state.pages.broadcast("roots_changed")
+        return {"generation": state.library.generation}
+
     @app.get("/api/library/same")
     def library_same(path: str = Query(...)):
         """The other files with this file's id (the same measurement elsewhere): copies, or a
@@ -1993,9 +2054,11 @@ def create_app(state: AppState) -> FastAPI:
         a new one means the list changed."""
         lib = state.library
         lib.last_request = time.monotonic()
+        lib.writing_states()                              # stopped / silent change without a file changing
         notes, lib.notes = lib.notes, []                  # told once
         previews = {**state.previews.status, "mode": previews_mode(cfg.settings()["library"])}
         return {**lib.status, "generation": lib.generation, "notes": notes, "previews": previews,
+                "unreachable": lib.away_folders(),
                 "left_behind": lib.left_behind()}
 
     @app.post("/api/library/left-behind/trash")
@@ -3298,14 +3361,39 @@ def create_app(state: AppState) -> FastAPI:
             state.library.wake()
         return {"path": str(target), "beside": beside, "kept": kept, "warnings": warns}
 
+    # file version -> whether nothing was measured into it yet (its header read once per version)
+    nothing_seen: Dict[str, bool] = {}
+
     @app.get("/api/live")
     def live_status(path: str = Query(...), value: Optional[str] = Query(None)):
         """The state of a file being measured (measuring here or on another computer, no sign
-        lately, stopped) and its progress as steady text (live.py)."""
+        lately, stopped) and its progress as steady text (live.py); `nothing_measured`: no point
+        was written into it yet (a growing axis without a point), so a stopped one has nothing to
+        recover (plan 29, item 12a)."""
         p = state.check_allowed(path)
         if not scan.is_writing(p.name):
             raise HTTPException(400, f"{p.name} is not a file being measured (name.lbd.writing)")
-        return state.live.status(str(p), value)
+        out = state.live.status(str(p), value)
+        if out.get("state") != "gone":
+            out["nothing_measured"] = _nothing_measured_yet(p)
+        return out
+
+    def _nothing_measured_yet(p: Path) -> bool:
+        try:
+            key = f"{p}|{file_version(p)}"
+        except OSError:
+            return False
+        if key not in nothing_seen:
+            try:
+                with warnings.catch_warnings():        # (its reading notes are said where it is read)
+                    warnings.simplefilter("ignore", lbd.LBDWarning)
+                    d = lbd.info(p)
+                nothing_seen[key] = any(a.group is None and np.asarray(a.data).size == 0 for a in d.axes.values())
+            except Exception:                          # noqa: BLE001 - can't be read: not this mark
+                nothing_seen[key] = False
+            if len(nothing_seen) > 200:
+                nothing_seen.pop(next(iter(nothing_seen)))
+        return nothing_seen[key]
 
     @app.get("/api/file/network")
     def file_network(path: str = Query(...)):

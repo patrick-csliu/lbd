@@ -23,6 +23,8 @@ export interface FileActionsContext {
   onDeleted: (path: string) => void;
 }
 
+const AWAY_TIP = "Its folder can't be reached now: it can't be opened until it is back";
+
 export function useFileActions(ctx: FileActionsContext) {
   const toast = useToast();
   const names = systemNames(ctx.platform);
@@ -63,13 +65,14 @@ export function useFileActions(ctx: FileActionsContext) {
 
   const askTrash = async (path: string) => {
     const name = baseName(path);
-    setConfirm(
-      await trashRequest(path, ctx.platform, async () => {
-        await api.trashFile(path);
-        ctx.onDeleted(path);
-        toast(`Moved ${name} to the ${names.trash}`);
-      }),
-    );
+    const ask = await trashRequest(path, ctx.platform, async () => {
+      await api.trashFile(path);
+      ctx.onDeleted(path);
+      toast(`Moved ${name} to the ${names.trash}`);
+    });
+    // its entry leaves its folder's label file at once (plan 29 item 4 row 15): restored by hand,
+    // it brings back the labels written into it, not a change of the last few seconds
+    setConfirm({ ...ask, text: `${ask.text} Restored, it brings back the labels written into the file itself (a moment after each change).` });
   };
 
   const askText = (title: string, action: string, value: string, what: string, apply: (v: string) => Promise<void>) =>
@@ -147,8 +150,14 @@ export function useFileActions(ctx: FileActionsContext) {
       // one file: also what can be done with the file itself
       items.push(
         "-",
-        { label: "Open in Explore", onClick: () => ctx.onOpenIn(r.path, "explore") },
-        { label: "Open in Figure", onClick: () => ctx.onOpenIn(r.path, "figure"), disabled: isLive(r.path), title: isLive(r.path) ? LIVE_FIGURE_TIP : undefined },
+        // a file whose folder can't be reached now can't be opened: said (plan 29 item 4)
+        { label: "Open in Explore", onClick: () => ctx.onOpenIn(r.path, "explore"), disabled: !!r.away, title: r.away ? AWAY_TIP : undefined },
+        {
+          label: "Open in Figure",
+          onClick: () => ctx.onOpenIn(r.path, "figure"),
+          disabled: isLive(r.path) || !!r.away,
+          title: r.away ? AWAY_TIP : isLive(r.path) ? LIVE_FIGURE_TIP : undefined,
+        },
         { label: "Save as CSV…", onClick: () => ctx.onSaveCsv(r.path) },
         "-",
         ...fileEntries(r.path, ctx.platform, toast),

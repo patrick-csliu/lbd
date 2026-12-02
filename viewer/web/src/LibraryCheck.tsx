@@ -3,7 +3,10 @@
  * how many files are new (or that nothing is new), and names every folder it couldn't read.
  * Also how the folders are watched (WatchingNote), so a slow file can be explained. */
 import { Dispatch, SetStateAction, useCallback, useState } from "react";
-import { api, FolderWatch, formatBytes, LeftBehind, LibraryCheck } from "./api";
+import { api, ApiError, AwayFolder, baseName, FolderWatch, formatBytes, LeftBehind, LibraryCheck } from "./api";
+import { clockTime, localTime } from "./libraryColumns";
+import { Warning } from "./ui/messages";
+import { CloseButton } from "./ui/buttons";
 import { networkTrashText } from "./fileActions";
 import { ConfirmRequest, systemNames } from "./menu";
 import { useToast } from "./toast";
@@ -119,6 +122,7 @@ export function LeftBehindNote({
 export function useFolderCheck(onChecked: () => void) {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const check = useCallback(() => {
+    // (also the notice's "Check again", AwayNotice)
     setOutcome({ state: "checking" });
     api
       .libraryCheck()
@@ -163,12 +167,74 @@ export function useFolderCheck(onChecked: () => void) {
           </span>
         )}
         {outcome.state !== "checking" && (
-          <button className="icon subtle" aria-label="Close" title="Close" onClick={() => setOutcome(null)}>
-            ×
-          </button>
+          <CloseButton what="what the check found" onClick={() => setOutcome(null)} />
         )}
       </div>
     );
   }
-  return { button, result };
+  return { button, result, check };
+}
+
+/** "since 14:02" today, else "since 2026-12-01 14:02". */
+export function sinceText(seconds: number): string {
+  const today = new Date().toDateString() === new Date(seconds * 1000).toDateString();
+  return `since ${today ? clockTime(seconds) : localTime(seconds)}`;
+}
+
+/** Asked by the notice's "Remove from the Library…": the folder list asks first, as from its menu. */
+export const REMOVE_ROOT_EVENT = "lbd-library-remove-root";
+
+/**
+ * The folders of the Library that can't be reached or listed now (plan 29 item 4, rows 2-4 and
+ * 14), above the list: LBD can't tell a deleted folder from an offline one (a network drive, a
+ * USB drive, a paused sync), so its files stay listed, marked "not reachable", nothing is read
+ * again or lost meanwhile. **Check again** looks now; for an open folder, **Choose its new
+ * place…** (it was renamed or moved: its files and labels follow, nothing is read again) and
+ * **Remove from the Library…** (asks first, as from the folder's menu).
+ */
+export function AwayNotice({ away, onCheck, checking, onRootsChanged }: { away: AwayFolder[] | undefined; onCheck: () => void; checking: boolean; onRootsChanged: (roots: string[]) => void }) {
+  const toast = useToast();
+  if (!away?.length) return null;
+  const choose = async (f: AwayFolder) => {
+    try {
+      const picked = await api.pickFolder();
+      if (!picked.path) return;
+      const r = await api.moveRoot(f.folder, picked.path);
+      toast(`The Library follows ${baseName(f.folder)} to ${picked.path} (${plural(r.moved, "file")})`);
+      onRootsChanged(r.roots);
+    } catch (e) {
+      toast((e as Error).message, e instanceof ApiError && e.status === 501 ? "info" : "error");
+    }
+  };
+  return (
+    <div className="library-away" aria-label="Folders that can't be reached">
+      {away.map((f) => (
+        <Warning key={f.folder} className="library-away-one">
+          <span title={`${f.folder}: ${f.reason}`}>
+            <strong>{baseName(f.folder)}</strong> {f.exists ? "can't be read" : "can't be found"} ({sinceText(f.since)})
+            {f.open
+              ? f.exists
+                ? `: ${f.reason}. Its ${plural(f.files, "file")} stay listed as they were; check again once it can be read, or remove it from the Library.`
+                : ": reconnect it, choose its new place, or remove it from the Library. Its files stay listed as they were until then."
+              : `: ${f.reason}. Its ${plural(f.files, "file")} stay listed as they were until it can be read again.`}
+          </span>{" "}
+          <span className="library-away-actions">
+            <button className="small" onClick={onCheck} disabled={checking}>
+              Check again
+            </button>
+            {f.open && !f.exists && (
+              <button className="small" onClick={() => void choose(f)} title="It was renamed or moved: point the Library to where it is now; its files and labels follow, nothing is read again">
+                Choose its new place…
+              </button>
+            )}
+            {f.open && (
+              <button className="small danger" onClick={() => window.dispatchEvent(new CustomEvent(REMOVE_ROOT_EVENT, { detail: f.folder }))}>
+                Remove from the Library…
+              </button>
+            )}
+          </span>
+        </Warning>
+      ))}
+    </div>
+  );
 }

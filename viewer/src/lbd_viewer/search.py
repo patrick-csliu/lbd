@@ -49,7 +49,7 @@ FIELDS: Dict[str, str] = {
     "axis": "text", "unit": "text", "meta": "text", "comment": "text",
     "project": "label", "user": "label", "tag": "label",
     "in": "folder", "id": "id", "from": "id", "date": "date", "points": "number", "size": "size",
-    "is": "state", "has": "state", "no": "state",
+    "is": "state", "has": "state", "no": "state", "unreadable": "state",
 }
 ALIASES = {"desc": "description"}
 # What each field searches, in a few words (the suggestions and the parse answer use them).
@@ -61,12 +61,22 @@ FIELD_HELP: Dict[str, str] = {
     "project": "project label", "user": "user label", "tag": "tag label", "comment": "the comment label",
     "id": "the file's id (whole, its start or its end)", "from": "files made from that id", "date": "the file's date",
     "points": "the sweep's number of points", "size": "file size (KB, MB, GB)",
-    "is": "starred, measuring, copy, conflict, damaged, unread", "has": "a label or part the file has",
+    "is": "starred, measuring, copy, conflict, unreadable, stopped, silent, unread",
+    "unreadable": "why a file can't be read: left-open, cut-off, newer, nothing-measured, other",
+    "has": "a label or part the file has",
     "no": "a label or part the file doesn't have",
 }
 IS_WORDS: Dict[str, str] = {
     "starred": "starred files", "measuring": "being measured (.lbd.writing)", "copy": "has copies",
-    "conflict": "copies that differ", "damaged": "can't be read", "unread": "details not read",
+    "conflict": "copies that differ", "unreadable": "can't be read", "damaged": "can't be read (as unreadable)",
+    "stopped": "measurement stopped before finishing", "silent": "measured elsewhere, no sign lately",
+    "unread": "details not read",
+}
+# `unreadable:` — the kinds of "can't be read" (the Library's index tells them, library.unreadable_kind)
+UNREADABLE_WORDS: Dict[str, str] = {
+    "left-open": "HDF5 still marks it open after a crash (Recover / Repair)",
+    "cut-off": "the file ends early (copy it again)", "newer": "written by a newer LBD (update LBD)",
+    "nothing-measured": "stopped before its first point", "other": "any other reason",
 }
 HAS_WORDS: Dict[str, str] = {
     "project": "a project", "user": "a user", "tag": "a tag", "comment": "a comment",
@@ -625,7 +635,7 @@ class _Parser:
                 if parse_date(v) is None:
                     return (f"{label}: takes a date like 2026, 2026-03, 2026-03-14 or 2026-03-14T09:30, not '{v}'")
         elif kind == "state":
-            words = IS_WORDS if term.field == "is" else HAS_WORDS
+            words = _state_words(term.field)
             for v in vals:
                 if v.lower() not in words:
                     guess = _suggest(v, words)
@@ -639,6 +649,11 @@ class _Parser:
             if term.op == ".." and len({parse_number(v) is None for v in vals}) > 1:
                 return f"{label}: a range needs two numbers or two dates"
         return None
+
+
+def _state_words(field: Optional[str]) -> Dict[str, str]:
+    """The words an `is:`, `unreadable:`, `has:` or `no:` part takes."""
+    return IS_WORDS if field == "is" else UNREADABLE_WORDS if field == "unreadable" else HAS_WORDS
 
 
 def term_numbers(term: Term) -> List[Optional[Tuple[float, str]]]:
@@ -783,6 +798,9 @@ def _chip(t: Term, negated: bool) -> str:
             return f"{'not ' if negated else ''}{words}"
         has = (t.field == "has") != negated
         return f"{'has' if has else 'no'} {words}"
+    if t.field == "unreadable":
+        text = "can't be read: " + " or ".join(v.lower() for v in t.values)
+        return f"{'not ' if negated else ''}{text}"
     if t.regex:
         text = f"{label} matches /{t.values[0]}/"
     elif t.op == "..":

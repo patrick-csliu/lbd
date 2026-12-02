@@ -32,6 +32,58 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   Escape puts the stored text back. It was a one-line box of 16 characters' width.
 - **The Styles form's remove buttons show ×** again, with a tooltip saying what they remove; they
   showed a "?" that looked like the help links.
+- **The Library's parts look as on the other pages**: the selected file's head is the file head
+  of Explore (with its star; the date and path under it), and so is "N files selected"; the label lists'
+  folds use the same ▾/▸ marks and "· N" counts; "Find a label…", "Find files in all folders…"
+  (was "Filter files…") and Settings' "Find a setting…" are the same box, with × and Escape to
+  empty it; the × of label chips, of Settings and of Check folders now's note is the same icon;
+  messages are the shared problem, warning and note boxes (a file's reading notes fold when long).
+  The column edges of the Library's list and the Files sidebar look the same and, focused, take ←
+  and →. The note under a preview writes its date year-month-day ("Drawn 12-03 14:02"), as the
+  Files sidebar does.
+- **The Library keeps its place**: back from Explore or Figure, the list (and the **Pictures**
+  view) is where you left it, not at the top, once its rows have come; the selected file stays in
+  view, also in a smaller window. A new search still starts at the top, and so does a reload.
+- **A notice for an open folder that can't be found** (deleted, a network or USB drive offline, a
+  paused sync, renamed or moved: LBD can't tell which): it names the folder and since when (kept
+  over a restart), with **Check again**, **Choose its new place…** (its files and labels follow,
+  nothing is read again) and **Remove from the Library…**. Its files stay listed, marked *not
+  reachable*; opening one says why instead of failing. Before, the only sign was a small "couldn't
+  be read" in the status line. A folder that can't be listed gets the same notice, with the reason.
+- **Missing files: Discard all…**, after a question with how many in each folder; it warns when an
+  open folder can't be reached now (a missing file may be there). The panel also says that a file
+  moved to a folder not in the Library is followed once that folder is added.
+- **Settings → Library → Rebuild the Library…**: forget the Library's list and read every folder
+  again, when something went wrong. Files, labels, Explore's views, previews and settings are not
+  touched; the question says what is lost.
+- **A folder's label file deleted or damaged is said**: its labels come back from the data files,
+  and the files whose labels couldn't come back (not yet written into them) are named, never lost
+  silently.
+- The question before **Move to Recycle Bin** in the Library says that a file restored by hand
+  brings back the labels written into it. Docs: a section "When files or folders move, go away or
+  come back", and a line on a file replaced by another with the same name.
+- **No Recover… for a measurement that stopped before its first point**: there is nothing to
+  recover, so the measurement box says "Stopped before its first point: nothing to recover" and
+  offers **Show in folder** (delete it there; LBD doesn't delete a file being written). The red
+  "can't be read" box says it once; the measurement box no longer repeats it. Told by what the
+  viewer found in the file, not by the error's words.
+- **Library: "Needs attention"**, a fold under the label lists with the files that need a look,
+  each kind with its count: **⚠ Copies that differ** (moved here from the switches), **⚠ Can't be
+  read** with its kinds folded under it (**Left open (repair)**, **Cut off**, **Needs a newer
+  LBD**, **Nothing measured**, **Other**), **Stopped before finishing** and **No sign lately**.
+  Entries are chosen as in every filter list, and each writes its search word: `is:conflict`,
+  `is:unreadable` (`is:damaged` is the same), `unreadable:left-open|cut-off|newer|nothing-measured|other`,
+  `is:stopped`, `is:silent`. The kind of a file that can't be read is told by what the reader
+  found, never by the message's words; every such file is in **Can't be read**, and its kinds
+  always add up to it.
+- **Removing a folder from the Library no longer lists its labelled files as Missing files**, and
+  no longer changes anything in it: its label file stays as it was (before, if its files had copies
+  in another open folder, its labels were moved there and its label file deleted), and renaming or
+  removing a label doesn't write into it. Adding the folder again brings its labels back. A label
+  renamed while a folder is out of the Library doesn't reach it.
+- **A folder that is there but can't be listed** (no permission, a cloud drive's error) is treated
+  like an open folder that can't be reached: its files stay listed with their labels until it can
+  be read again, instead of leaving the list and their labels going to Missing files.
 - **Every language module refuses a saved view with a name a view doesn't have** (`d.plot = …` and
   its equivalents). Julia and MATLAB used to take any name, stamp the view as version 2 and save it;
   nothing was said until the file was drawn, and the setting was missing from the figure (a

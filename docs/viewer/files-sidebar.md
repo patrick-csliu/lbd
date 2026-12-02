@@ -68,7 +68,7 @@ files below. It is a way in by place, apart from the Library's filters.
 
 ![The folder tree with a file's right-click menu](img/folders.png){ width="560" }
 
-1. **Filter files in all folders…:** part of a file name, found in every subfolder of every
+1. **Find files in all folders…:** part of a file name, found in every subfolder of every
    listed folder, ignoring case (at most 500 matches per folder).
 2. **⋯:** **Fold all folders**, **Read the folders again**, **Manage folders in Library**.
 3. *A folder you added.*

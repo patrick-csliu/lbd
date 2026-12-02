@@ -18,6 +18,8 @@ import { isApproximate } from "./printScale";
 import { PreviewSettings } from "./LibraryPage";
 import { Segmented, Setting, SettingsGroup, Switch } from "./settingsUi";
 import { useToast } from "./toast";
+import { FilterBox } from "./ui/FilterBox";
+import { CloseButton } from "./ui/buttons";
 import { UpdateSettings } from "./Updates";
 
 export type SettingsSection = "about" | "general" | "display" | "library" | "sidebar" | "explore" | "memory" | "measurements";
@@ -51,6 +53,7 @@ export const SECTIONS: { id: SettingsSection; title: string; settings: { id: str
       { id: "library.cache", name: "Picture cache", words: "previews disk empty clear space" },
       { id: "library.date_zone", name: "Show dates in", words: "time zone utc offset convert date column" },
       { id: "library.data_file_edits", name: "Edit data files", words: "write labels id saved view in place copy swap power cut safe disk room" },
+      { id: "library.rebuild", name: "Rebuild the Library", words: "reset index database start again forget read again wrong broken" },
     ],
   },
   {
@@ -282,13 +285,11 @@ export function SettingsDialog({
     >
       <div className="settings-dialog-head">
         <h2>Settings</h2>
-        <button className="icon subtle" aria-label="Close the settings" title="Close (Esc)" onClick={onClose}>
-          ×
-        </button>
+        <CloseButton what="the settings" onClick={onClose} />
       </div>
       <div className="settings-dialog-body">
         <nav className="settings-nav" aria-label="Settings sections">
-          <input type="search" className="settings-find" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find a setting…" aria-label="Find a setting" />
+          <FilterBox className="settings-find" value={find} onChange={setFind} placeholder="Find a setting…" label="Find a setting" />
           {needle ? (
             <ul className="settings-found" aria-label="Settings found">
               {found.length === 0 && <li className="muted small">Nothing found</li>}
@@ -365,6 +366,9 @@ export function SettingsDialog({
               <SettingsGroup title="Writing into data files">
                 <DataFileEditsSetting value={state.library.data_file_edits} onSettings={onSettings} />
               </SettingsGroup>
+              <SettingsGroup title="When something went wrong">
+                <RebuildSetting onAsk={setConfirm} />
+              </SettingsGroup>
             </>
           )}
           {section === "display" && <DisplaySettings tabNames={state.display?.tab_names ?? "title"} onSettings={onSettings} />}
@@ -388,6 +392,46 @@ export function SettingsDialog({
       </div>
       {confirm && <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />}
     </dialog>
+  );
+}
+
+/** Rebuild the Library (plan 29 item 4 row 13): "something unexpected happened, I need to reset".
+ * The question says what it loses; label files, data files, Explore's views, previews and these
+ * settings are not touched. */
+function RebuildSetting({ onAsk }: { onAsk: (r: ConfirmRequest) => void }) {
+  const toast = useToast();
+  const ask = () =>
+    onAsk({
+      title: "Rebuild the Library?",
+      action: "Rebuild",
+      danger: true,
+      body: (
+        <div className="remove-summary">
+          <p>LBD forgets its list of your files and reads every folder again. Your files, their labels (in the label files and in the data files), Explore's views, previews and settings are not touched.</p>
+          <p>What is lost:</p>
+          <ul>
+            <li>Missing files whose folder has no data file left: their labels stay in the folder's label file, but aren't listed any more.</li>
+            <li>Files without an id that were renamed or moved and not seen yet: their labels are no longer followed to them.</li>
+            <li>The files of a folder that can't be reached now: they leave the list until it is back.</li>
+            <li>The time to read every file again (minutes for many files; the list fills meanwhile).</li>
+          </ul>
+        </div>
+      ),
+      onConfirm: async () => {
+        try {
+          await api.libraryRebuild();
+          toast("The Library is being read again");
+        } catch (e) {
+          toast((e as Error).message, "error");
+        }
+      },
+    });
+  return (
+    <Setting id="library.rebuild" name="Rebuild the Library" help="Forget the Library's list and read the folders again, when the list looks wrong and Check folders now doesn't put it right.">
+      <button className="danger" onClick={ask}>
+        Rebuild the Library…
+      </button>
+    </Setting>
   );
 }
 
