@@ -7,6 +7,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+- **The Library keeps its place**: back from Explore or Figure, the list (and the **Pictures**
+  view) is where you left it, not at the top, once its rows have come; the selected file stays in
+  view, also in a smaller window. A new search still starts at the top, and so does a reload.
 - **A notice for an open folder that can't be found** (deleted, a network or USB drive offline, a
   paused sync, renamed or moved: LBD can't tell which): it names the folder and since when (kept
   over a restart), with **Check again**, **Choose its new place…** (its files and labels follow,

@@ -57,6 +57,7 @@ import { useFocusReturn, useFocusTrap } from "./overlay";
 import { useResizable, widestContent } from "./resizable";
 import { SidebarToggle } from "./SidebarToggle";
 import { NO_FILTERS, useSearchParse } from "./libraryQuery";
+import { placeKey, rememberedPlace, rememberPlace } from "./libraryPlace";
 import { MeasuringStatus } from "./MeasuringStatus";
 import { useDiskVersion } from "./watch";
 import { PAGE, useLibraryRows, useLibraryStatus } from "./libraryRows";
@@ -359,7 +360,10 @@ export default function LibraryPage(props: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const headRef = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ top: 0, height: 600, width: 800 });
-  const measure = (el: HTMLElement) => setView({ top: el.scrollTop, height: el.clientHeight, width: el.clientWidth });
+  // the place to go back to (libraryPlace.ts), until the rows there have arrived: the list is
+  // then scrolled there once, so it doesn't jump twice (plan 29, item 1)
+  const goingBack = useRef<{ top: number; shown: string | null } | null>(null);
+  const measure = (el: HTMLElement) => setView({ top: goingBack.current?.top ?? el.scrollTop, height: el.clientHeight, width: el.clientWidth });
   // rows, or pictures in a grid: how many items per line, and a line's height
   const pictures = settings.list_view === "pictures";
   // as many pictures per line as fit at CARD_W, or one more when they then stay at least CARD_MIN
@@ -376,15 +380,37 @@ export default function LibraryPage(props: Props) {
   const fileColumnShown = columns.some((c) => c.id === "file");
   const fileAfterTitle = settings.file_beside && !fileColumnShown;
 
-  // a new query: from the top
+  // a search shown before (in this browser tab): back to where the list was; a new one: from the top
+  const place = placeKey(queryKey, pictures);
   useEffect(() => {
-    if (scroller.current) scroller.current.scrollTop = 0;
-    setView((v) => ({ ...v, top: 0 }));
-  }, [queryKey]);
+    const back = rememberedPlace(place);
+    goingBack.current = back;
+    if (back === null && scroller.current) scroller.current.scrollTop = 0;
+    setView((v) => ({ ...v, top: back?.top ?? 0 }));
+  }, [place]);
 
   const firstPage = Math.max(0, Math.floor((Math.floor(view.top / lineH) * perLine) / PAGE));
   const lastPage = Math.floor(((Math.floor((view.top + view.height) / lineH) + 1) * perLine) / PAGE) + 1;
   const { total, rowAt, indexOf, loadedRows, listError, problems: listProblems, pages } = useLibraryRows(query, generation, firstPage, lastPage);
+  // going back to a remembered place: once the page that holds it is there, scroll there; then the
+  // selected file, if it was in view and that place doesn't show it now (another window size), into view
+  useEffect(() => {
+    const back = goingBack.current;
+    const el = scroller.current;
+    if (back === null || !el || total === null) return;
+    const first = Math.min(Math.max(0, total - 1), Math.floor(back.top / lineH) * perLine);
+    if (total > 0 && rowAt(first) === undefined) return; // not there yet
+    goingBack.current = null;
+    el.scrollTop = back.top;
+    const i = back.shown !== null && back.shown === selected ? indexOf(selected) : -1;
+    if (i >= 0) {
+      const rowTop = Math.floor(i / perLine) * lineH, bottom = rowTop + lineH + head;
+      if (rowTop < el.scrollTop) el.scrollTop = Math.max(0, rowTop);
+      else if (bottom > el.scrollTop + el.clientHeight) el.scrollTop = bottom - el.clientHeight;
+    }
+    measure(el);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [total, pages]);
 
   // ---- several selected files (Ctrl / Shift / Ctrl+A); `selected` is the one last clicked
   const [chosen, setChosen] = useState<string[]>([]);
@@ -466,8 +492,22 @@ export default function LibraryPage(props: Props) {
   const [showMissing, setShowMissing] = useState(false);
   const onScroll = () => {
     const el = scroller.current;
-    if (el) measure(el);
+    if (!el) return;
+    if (goingBack.current === null) rememberPlace(place, el.scrollTop, selectedInView(el)); // (not while going back to it)
+    measure(el);
   };
+  /** The selected file, if its row is in the list's window now. */
+  const selectedInView = (el: HTMLElement): string | null => {
+    const i = indexOf(selected);
+    if (i < 0) return null;
+    const rowTop = Math.floor(i / perLine) * lineH + head;
+    return rowTop >= el.scrollTop && rowTop + lineH <= el.scrollTop + el.clientHeight ? selected : null;
+  };
+  useEffect(() => {
+    const el = scroller.current;
+    if (el && goingBack.current === null) rememberPlace(place, el.scrollTop, selectedInView(el));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected]);
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;

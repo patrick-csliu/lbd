@@ -84,7 +84,9 @@ empty box says *None in these results*.
 number counts the filters in use). Drag the edge of the filters or of the selected file to make
 them wider (double-click: fit the longest name); the widths are remembered in this browser. The
 filters belong to the browser tab: they stay while you go to Explore or Figure, and the
-[Files sidebar](files-sidebar.md) there lists the same files.
+[Files sidebar](files-sidebar.md) there lists the same files. Back in the Library, the list is
+where you left it (also in **Pictures**), with the selected file in view; a new search starts at
+the top, and so does a reload.
 
 ### Needs attention
 
