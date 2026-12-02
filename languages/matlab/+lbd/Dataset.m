@@ -58,6 +58,14 @@ classdef Dataset < handle
         PlotOlder
         StyleOlder
         StyleBaseOlder
+        % The file's edits of its measured data (the root attribute "edited"): a cell row with
+        % one struct per deliberate change, oldest first: When (ISO-8601 text), By (the program,
+        % e.g. "matlab lbd 3.1.0"), Changed (e.g. ["values/S21" "axes/power"]); an entry with
+        % only More = n stands for n edits left out (the first 10 and the last 40 are kept).
+        % {} for a file never edited. Written by save(..., Overwrite=true) when the measured data
+        % changed, and by the first change of measured data in a file opened with
+        % lbd.open(..., Mode="r+", Overwrite=true); a save to another file copies it.
+        Edited
     end
 
     properties (SetAccess = private)
@@ -131,6 +139,10 @@ classdef Dataset < handle
         % [asked, saved]: a save to ASKED went to SAVED because ASKED had changed; later saves
         % to ASKED go to SAVED, the dataset's own file now
         SavedAs string = strings(1, 0)
+        % the file's "edited" note (see Edited); EditedText: a note that isn't a list of edits,
+        % as its text, written back unchanged (a new edit starts a new list)
+        EditedList = {}
+        EditedText (1,1) string = ""
     end
 
     methods
@@ -163,6 +175,13 @@ classdef Dataset < handle
         % A view or style set by the user gets this LBD's version first when it gives none
         % ("lbd_view": 2, "lbd_style": 4; spec 1.5), and replaces an older one read from the
         % file whole (setting it empty removes that one too).
+        function v = get.Edited(obj)
+            if ~isempty(obj.Source)
+                v = obj.Source.Edited;      % an opened file: its note as this session left it
+            else
+                v = obj.EditedList;
+            end
+        end
         function v = get.PlotOlder(obj), v = obj.OlderTexts.spec ~= ""; end
         function v = get.StyleOlder(obj), v = obj.OlderTexts.style ~= ""; end
         function v = get.StyleBaseOlder(obj), v = obj.OlderTexts.style_base ~= ""; end
@@ -489,6 +508,11 @@ classdef Dataset < handle
             %   replaces. Returns the index (from 1) of the group's point at the deepest level
             %   given (a column for several points), for Parent=; a struct by group name for
             %   several groups; [] without a group.
+            %   Measured data is write-once in a finished file: in a file opened with
+            %   lbd.open(..., Mode="r+"), write fills points not measured yet (NaN, or 0 in a
+            %   measured mask) and refuses to change a measured point (lbd:dataProtected) unless
+            %   it was opened with Overwrite=true; a loaded dataset changes freely in memory, and a
+            %   save over a file refuses to change its measured data unless Overwrite=true (see save).
             if ~isempty(obj.Source), obj.Source.check("write"); end
             plan = obj.planWrite(varargin);
             if ~isempty(obj.Source) && (~isempty(plan.grow) || ~isempty(plan.levels))
@@ -694,11 +718,30 @@ classdef Dataset < handle
             %   A dataset opened with lbd.open(..., Mode="r+"):
             %   d.save() rewrites its description, metadata and saved view in the file;
             %   d.save("copy.lbd") copies it piece by piece.
+            %
+            %   Measured data is write-once. A save over an existing file is refused (error
+            %   lbd:dataProtected; the file stays exactly as it was) when it would change that
+            %   file's measured data: a measured point's number (NaN equals NaN), a measured point
+            %   made unmeasured, a value or axis removed or points dropped, an axis's coordinates,
+            %   a value's axes (their order too), a group's order or parents, a unit, an axis's
+            %   elements or a value's categories. Free: filling points never measured (NaN, or 0
+            %   in a measured mask), a new value, more points on a growing axis, and the title,
+            %   description, metadata, labels (display names), saved view, style and the file's
+            %   labels. To replace measured data on purpose:
+            %   d.save("sweep.lbd", Overwrite=true)
+            %   which also adds an entry to the file's note of edits (d.Edited: when, by which
+            %   program, what changed). Or save to a new name. The file is compared as a reader
+            %   sees it, after the new one is written (about half a second for a 76 MB file).
+            %   An existing file that can't be read is refused too, saying why: open in another
+            %   program; marked as open for writing (lbd.recover repairs it); not an LBD file.
+            %   Overwrite=true replaces it. DryRun=true reports a refusal's structure part (no
+            %   data is compared) in its problems.
             arguments
                 obj
                 path (1,1) string = ""
                 opts.Compression (1,1) logical = false
                 opts.DryRun (1,1) logical = false
+                opts.Overwrite (1,1) logical = false
             end
             report = struct('Path', path, 'Problems', struct('Where', {}, 'What', {}, 'Fix', {}));
             if ~isempty(obj.Source)
@@ -726,6 +769,17 @@ classdef Dataset < handle
                 if ~isfolder(folder)
                     problems(end+1) = struct('Where', "path", 'What', "the folder " + string(folder) + ...
                         " doesn't exist", 'Fix', "make it, or save elsewhere");
+                end
+                changedSince = ~isempty(obj.Version) && ~isempty(obj.Path) && lbd.Dataset.samePath(obj.Path, path) && ...
+                    isfile(path) && lbd_file_version(path, obj.Version);    % saved as "name (2).lbd" then
+                if isfile(path) && ~opts.Overwrite && ~changedSince
+                    try
+                        obj.guardMeasured(path, path, false, false);       % the structure only
+                    catch err
+                        fix = "save to a new name, or pass Overwrite=true if you mean to replace the measured data";
+                        if err.identifier == "lbd:held", fix = "close it there"; end
+                        problems(end+1) = struct('Where', "path", 'What', string(err.message), 'Fix', fix);
+                    end
                 end
                 report.Problems = problems;
                 return
@@ -772,12 +826,17 @@ classdef Dataset < handle
             why = lbd_cant_write(path, 0, []);       % a read-only file: refused before anything is written
             if ~isempty(why), throw(why); end
             tmp = path + ".tmp-" + string(feature('getpid'));
+            noted = [];
             try
                 obj.writeFile(tmp, opts.Compression, id, parent);
+                if isfile(path)                 % measured data is write-once (plan 31)
+                    noted = obj.guardMeasured(path, tmp, opts.Overwrite, true);
+                end
                 lbd_force_to_disk(tmp);         % on the disk before it replaces the old file (spec 7.1)
                 lbd_crash_point("save.tmp_written");
             catch err
                 if isfile(tmp), delete(tmp); end
+                if any(err.identifier == ["lbd:dataProtected" "lbd:marked" "lbd:held"]), rethrow(err); end
                 why = lbd_cant_write(path, obj.dataBytes(), err);    % a full disk, a read-only folder
                 if isempty(why), rethrow(err); end
                 throw(why.addCause(err));
@@ -815,6 +874,10 @@ classdef Dataset < handle
                 obj.SavedAs = [requested path];
             end
             if ~isempty(obj.Source), return; end     % a copy of an opened file: this one stays as it is
+            if ~isempty(noted)
+                obj.EditedList = noted;              % the file's note now
+                obj.EditedText = "";
+            end
             obj.Path = path;
             try
                 obj.Version = lbd_file_version(path);
@@ -854,6 +917,61 @@ classdef Dataset < handle
                 v = lbd_versions("stamp", v, name);
             end
             obj.OlderTexts.(key) = "";
+        end
+
+        function noted = guardMeasured(obj, target, written, overwrite, withData)
+            %GUARDMEASURED  Measured data is write-once (plan 31): whether a save over TARGET (an
+            %   existing file) would change its measured data, compared as a reader sees both:
+            %   TARGET and the new file WRITTEN (its temporary name; WITHDATA false: this dataset,
+            %   the structure only). Refused unless OVERWRITE (lbd:dataProtected; an unreadable
+            %   TARGET: lbd:held, lbd:marked, lbd:dataProtected). With OVERWRITE and a change, the
+            %   edit is noted in WRITTEN's "edited"; NOTED is the note then ([] otherwise).
+            noted = [];
+            state = warning('off', 'all');            % the files are read to compare, not shown
+            restore = onCleanup(@() warning(state));
+            [~, n, e] = fileparts(target);
+            name = n + e;
+            try
+                t = lbd.open(target);
+            catch err
+                if overwrite, return; end              % replaced whole
+                who = lbd_held_by(target, 0);
+                if who ~= ""
+                    throw(MException('lbd:held', '%s', sprintf(['couldn''t write %s: it is open in %s; close it ' ...
+                        'there and save again.'], name, who)).addCause(err));
+                end
+                if err.identifier == "lbd:marked"
+                    throw(MException('lbd:marked', '%s', sprintf(['%s was being changed when its program stopped, so ' ...
+                        'HDF5 still marks it as open for writing, and this save can''t tell whether it would change ' ...
+                        'its measured data. lbd.recover("%s") repairs it (then save again), or d.save("%s", ' ...
+                        'Overwrite=true) replaces it'], name, target, target)).addCause(err));
+                end
+                throw(MException('lbd:dataProtected', '%s', sprintf(['%s exists and can''t be read as an LBD file; ' ...
+                    'Overwrite=true replaces it: d.save("%s", Overwrite=true)'], name, target)).addCause(err));
+            end
+            closeT = onCleanup(@() t.close());
+            if withData
+                new = lbd.open(written);
+                closeN = onCleanup(@() new.close());
+            else
+                new = obj;
+            end
+            changed = lbd_measured_changes(t, new, withData);
+            clear closeT closeN
+            if isempty(changed), return; end
+            if ~overwrite
+                list = strjoin(changed(1:min(5, end)), "; ");
+                if numel(changed) > 5, list = list + "; …"; end
+                [folder, ~, ~] = fileparts(target);
+                fixed = string(fullfile(folder, n + " fixed" + e));
+                error('lbd:dataProtected', ['%s already holds measured data, and this save would change it (%s). ' ...
+                    'Save to a new name, e.g. d.save("%s"), or if you mean to replace the measured data: ' ...
+                    'd.save("%s", Overwrite=true)'], name, list, fixed, target);
+            end
+            noted = lbd_edited("add", obj.Edited, changed);
+            fid = H5F.open(written, 'H5F_ACC_RDWR', 'H5P_DEFAULT');
+            closer = onCleanup(@() H5F.close(fid));
+            lbd_edited("write", fid, noted);
         end
 
         function checkNewName(obj, name)
@@ -901,6 +1019,12 @@ classdef Dataset < handle
             end
             if strlength(recoveredBy) > 0
                 lbd_write_attr(fid, 'recovered_by', recoveredBy);
+            end
+            edited = obj.Edited;                % the current note (an opened file's, as changed now)
+            if ~isempty(edited)
+                lbd_write_attr(fid, 'edited', lbd_edited("json", edited));
+            elseif strlength(obj.EditedText) > 0
+                lbd_write_attr(fid, 'edited', obj.EditedText);
             end
 
             gid = H5G.create(fid, 'axes', 'H5P_DEFAULT', 'H5P_DEFAULT', 'H5P_DEFAULT');
@@ -1189,6 +1313,7 @@ classdef Dataset < handle
             d.Labels = lbd_labels_read(fid, base);
             d.LabelsFromFile = false;
             d.FileExtras = lbd_extras("read", fid, base, loadAll || ~isempty(names));
+            [d.EditedList, d.EditedText] = lbd_edited("read", fid, base);
 
             oldPoint = strings(1, 0);          % axes of files 1.2 - 2.1 that are a data point's dimension
             fromAttr = strings(1, 0);          % values with point_shape (format 3.0)
@@ -1736,7 +1861,10 @@ classdef Dataset < handle
             for k = 1:numel(plan.puts)
                 p = plan.puts{k};
                 v = obj.Values.(p.name);
-                if isempty(p.idx)
+                if isempty(p.idx) && isa(v.Data, 'lbd.OnDisk')
+                    v.Data(1) = p.data;             % a single number in an opened file: written there
+                    if ~isempty(v.Measured), v.Measured(1) = true; end
+                elseif isempty(p.idx)
                     v.Data = p.data;
                     if ~isempty(v.Measured), v.Measured = true; end
                 else
@@ -2139,6 +2267,7 @@ classdef Dataset < handle
         function attachSource(obj, source)
             %ATTACHSOURCE  lbd.open: each value's data (and mask) becomes an lbd.OnDisk.
             obj.Source = source;
+            source.startNote(obj.EditedList);
             for name = string(fieldnames(obj.Values))'
                 v = obj.Values.(name);
                 v.Data = lbd.OnDisk(source, "/values/" + name, v.Shape, v.Dtype);
