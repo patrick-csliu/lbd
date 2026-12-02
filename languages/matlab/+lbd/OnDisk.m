@@ -73,6 +73,10 @@ classdef OnDisk < matlab.mixin.indexing.RedefinesParen
         end
 
         function obj = parenAssign(obj, indexOp, varargin)
+            % Writing into a file opened with Mode="r+": measured points are write-once (plan 31).
+            % In one file access: the place's present numbers (and its value's measured mask) are
+            % read; a measured point that would change is refused unless the file was opened
+            % with Overwrite=true, whose first change notes the edit in the file first.
             obj.Source.check("write");
             idx = indexOp(1).Indices;
             [start, count, take] = obj.box(idx);
@@ -82,8 +86,22 @@ classdef OnDisk < matlab.mixin.indexing.RedefinesParen
             data = varargin{1};
             if obj.Dtype == "bool", data = uint8(data); end
             if startsWith(obj.Dtype, "complex"), data = complex(data); end
+            boxSize = [count ones(1, max(0, 2 - numel(count)))];
+            if isscalar(data)
+                data = repmat(data, boxSize);             % one number for the whole place
+                if startsWith(obj.Dtype, "complex"), data = complex(data); end
+            elseif numel(data) ~= prod(boxSize)
+                error('lbd:invalid', 'writing %d numbers into a place of %s points (%d): give one number, or one per point', ...
+                    numel(data), mat2str(count), prod(boxSize));
+            end
+            wasComplex = ~isreal(data);
+            data = reshape(data, boxSize);
+            if wasComplex, data = complex(data); end
             where = obj.Where;
-            obj.Source.run(@(fid) writeBox(fid, where, start, count, data));
+            source = obj.Source;
+            nd = numel(obj.Shape);
+            isFloat = startsWith(obj.Dtype, ["float" "complex"]);
+            source.run(@(fid) guardedWrite(fid, source, where, start, count, nd, data, isFloat));
         end
 
         function n = parenListLength(~, ~, ~)
@@ -209,4 +227,42 @@ end
 function writeBox(fid, where, start, count, data)
 idx = arrayfun(@(s, c) s + (1:c), start, count, 'UniformOutput', false);
 lbd_live_put(fid, where, idx, data, start + count);
+end
+
+function guardedWrite(fid, source, where, start, count, nd, data, isFloat)
+% DATA into the box (START, COUNT) of WHERE ("/values/S21" or "/measured/S21"), measured points
+% kept unless SOURCE was opened with Overwrite=true (then noted first in the file's "edited").
+parts = split(where, "/");
+name = parts(end);
+old = reshape(readBox(fid, where, start, count, nd), size(data));
+if isnumeric(old) && ~isa(old, class(data)) && isreal(old) == isreal(data) && isfloat(old)
+    new = cast(data, class(old));               % compared as the file stores it (float32)
+else
+    new = data;
+end
+if parts(2) == "measured"                       % a measured mask: 1 -> 0 makes a point unmeasured
+    changes = old ~= 0 & new == 0;
+else
+    mask = "/measured/" + name;
+    if H5L.exists(fid, '/measured', 'H5P_DEFAULT') && H5L.exists(fid, char(mask), 'H5P_DEFAULT')
+        measured = reshape(readBox(fid, mask, start, count, nd), size(data)) ~= 0;
+    elseif isFloat
+        measured = ~isnan(old);                 % NaN: not measured
+    else
+        measured = true(size(old));             % an integer or logical value without a mask: all measured
+    end
+    changes = measured & ~lbd_same_points(old, new);
+end
+if any(changes(:))
+    if ~source.Overwrite
+        [~, n, e] = fileparts(source.Path);
+        error('lbd:dataProtected', ['%s: this write would change measured points of values/%s. Open it with ' ...
+            'lbd.open("%s", Mode="r+", Overwrite=true) to change measured data, or write only into points ' ...
+            'not measured yet'], n + e, name, source.Path);
+    end
+    source.noteEdit(fid, "values/" + name);     % before the data: a crash leaves the note, not a silent change
+end
+writeBox(fid, where, start, count, data);
+H5F.flush(fid, 'H5F_SCOPE_GLOBAL');
+lbd_crash_point("edit.changed", fid);
 end
