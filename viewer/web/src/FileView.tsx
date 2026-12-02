@@ -1277,6 +1277,8 @@ export function FileDetails({ info, metaFilter = false, layout = "explore", part
   return (
     <div className={"details" + (library ? " library" : "")}>
       {!library && info.description && <p>{info.description}</p>}
+      {/* Explore's File tab: the edit note above the tables (the Library shows it with the file's facts) */}
+      {library && part === "tables" && info.edited?.length ? <dl className="props"><DataEdited info={info} /></dl> : null}
       {!library && <dl className="props">
         <dt>Created</dt>
         <dd>{info.created ? readableDate(info.created) : "—"}</dd>
