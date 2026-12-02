@@ -5,6 +5,20 @@ The file format has its own version (`lbd_version`, currently 3.0; a file is wri
 lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with categories, 2.0 with an axis group,
 3.0 with a data point of a shape).
 
+## Unreleased
+
+- **Every language module refuses a saved view with a name a view doesn't have** (`d.plot = …` and
+  its equivalents). Julia and MATLAB used to take any name, stamp the view as version 2 and save it;
+  nothing was said until the file was drawn, and the setting was missing from the figure (a
+  `title` at the top instead of in `axes`). Python already refused such a view. A view read from a
+  file and saved again still keeps names this LBD doesn't know (a newer LBD may have written them).
+  The spec (§1.5) now lists a view's names and says writers refuse others.
+- **"Did you mean" for a view's unknown names**, in every language module: the refusal and the
+  note when such a file is read name each unknown name with the closest name of the view or of
+  its groups (`title` → `axes.title`, `y_label` → `axes.ylabel`, `colour` → `color`); a name close
+  to none gets no hint. Reading such a file no longer guesses that another LBD wrote the names: it
+  says they are kept but not used, and what to do if a program or a newer LBD wrote them.
+
 ## 3.0.0 (2026-11-29)
 
 - **Save view no longer refused on macOS and Linux while the viewer reads the same file.** A

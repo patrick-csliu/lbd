@@ -77,9 +77,23 @@ end
 
 function restore = quietIfOlder(p)
 % plotolder/ holds an older LBD's view and styles, which every load says in words: said once
-% here (checked), then quiet for the rest of this file's checks.
+% here (checked), then quiet for the rest of this file's checks. So does plotkeep/: a view with
+% names a view doesn't have, said in the same words as every module's.
 restore = [];
 [~, folder] = fileparts(fileparts(p));
+if folder == "plotkeep"
+    lastwarn('', '');
+    lbd.load(p);
+    [msg, id] = lastwarn;
+    words = "fixture.lbd: the saved view has setting(s) this LBD doesn't know: 'annotations', 'title' " + ...
+        "(did you mean 'axes.title'?), 'y_label' (did you mean 'axes.ylabel'?), 'zzz'. They are kept in the " + ...
+        "file but not used. If a program wrote them, see Plot settings for the names LBD reads; if a newer " + ...
+        "LBD wrote them, update LBD.";
+    expect(string(id) == "lbd:unknownView" && string(msg) == words, "the reader's words: " + string(msg));
+    state = warning('off', 'lbd:unknownView');
+    restore = onCleanup(@() warning(state));
+    return
+end
 if folder ~= "plotolder", return; end
 lastwarn('', '');
 lbd.load(p);
