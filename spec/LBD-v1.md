@@ -473,8 +473,8 @@ when complete.
   mask). Not counted, so allowed without the request: filling points not measured yet, adding a
   value, adding points to an axis after its old ones (the points already there, and their data,
   unchanged; an axis's `elements` may gain names with them), and changing the title, description,
-  metadata (§1.4), display names (`label`), saved view (§1.5) and labels (§1.9). A writer compares the file it would put in place with the
-  existing one, as a reader sees both, and refuses with a message naming what would change and
+  metadata (§1.4), display names (`label`), saved view (§1.5) and labels (§1.9). A writer
+  compares the file it would put in place with the existing one, as a reader sees both, and refuses with a message naming what would change and
   the two ways out (a new name, or the request). When it changes measured data on request, it
   appends an entry to `edited` (§1.1). Replacing a file with a new measurement (a Writer told to
   replace one, §7) is not an edit and starts no `edited` list.

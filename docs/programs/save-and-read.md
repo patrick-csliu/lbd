@@ -6,7 +6,8 @@ language in any tab: the tabs on every page switch together. What a file holds a
 language.
 
 LBD has rules that keep your data safe while you do this. A save to a file name never leaves
-half a file, never replaces a version another program wrote meanwhile, and never loses data.
+half a file, a save back to the file it read never replaces a version another program wrote
+meanwhile, and no save loses data.
 Measured data changes only when you ask for it (`overwrite=True`; MATLAB `Overwrite=true`, Julia
 `overwrite=true`). All the rules, and every way a program reads and writes a file, are in
 [Reading, writing and keeping data safe](reading-writing-safely.md).

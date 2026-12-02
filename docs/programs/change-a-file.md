@@ -38,8 +38,8 @@ LBD doesn't know. Its description, metadata, saved view and labels change freely
 data (numbers, axes, units) only with `overwrite=True` (MATLAB `Overwrite=true`, Julia
 `overwrite=true`), and the file then notes the edit: [Changing measured data on
 purpose](reading-writing-safely.md#changing-measured-data-on-purpose). If another program
-changed it meanwhile, both are kept ([Saving](save-and-read.md#saving)). For a file too large to load, change it in place with
-[`open(..., mode="r+")`](../getting-started/large-files.md#changing-an-opened-file-moder).
+changed it meanwhile, both are kept ([Saving](save-and-read.md#saving)). For a file too large to
+load, change it in place with [`open(..., mode="r+")`](../getting-started/large-files.md#changing-an-opened-file-moder).
 
 ## The saved view: plot settings and style
 

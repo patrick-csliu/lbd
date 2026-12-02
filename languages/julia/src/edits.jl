@@ -5,7 +5,7 @@
 # measured point's number (NaN equals NaN; a complex number part by part), a measured point made
 # unmeasured (mask 1 → 0), a value or axis removed or points dropped, an axis's coordinates, a
 # value's axes, a group's order or parents, a unit, an axis's elements or a value's categories.
-# Free: filling points never measured (NaN, or mask 0), a new value, more points on a growing axis,
+# Free: filling points never measured (NaN, or mask 0), a new value, more points on an axis after its old ones,
 # and everything that isn't measured data (title, description, metadata, labels, the saved view).
 # A change made with overwrite=true is noted in the file's root attribute `edited`.
 #

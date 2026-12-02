@@ -77,6 +77,8 @@ class _Source:
         self.closed = False
         if self.hold:
             self.file = _open(path, mode)
+            if mode == "r+":
+                _crash.point("edit.opened")         # opened to change it, as in MATLAB and Julia
 
     def run(self, fn):
         """`fn(file)` with the file open; refused once closed."""
@@ -207,6 +209,7 @@ class OnDisk:
                 source.note(f, f"values/{name}")
             ds[idx] = arr
             source.wrote = True
+            _crash.point("edit.changed", f)          # the data written, not yet flushed (as MATLAB, Julia)
             f.flush()
 
         source.run(write)

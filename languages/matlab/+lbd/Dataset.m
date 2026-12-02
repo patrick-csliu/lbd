@@ -725,7 +725,7 @@ classdef Dataset < handle
             %   made unmeasured, a value or axis removed or points dropped, an axis's coordinates,
             %   a value's axes (their order too), a group's order or parents, a unit, an axis's
             %   elements or a value's categories. Free: filling points never measured (NaN, or 0
-            %   in a measured mask), a new value, more points on a growing axis, and the title,
+            %   in a measured mask), a new value, more points on an axis after its old ones, and the title,
             %   description, metadata, labels (display names), saved view, style and the file's
             %   labels. To replace measured data on purpose:
             %   d.save("sweep.lbd", Overwrite=true)

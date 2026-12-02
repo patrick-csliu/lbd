@@ -33,8 +33,8 @@ A finished file holds two kinds of things:
   never changes a number.
 
 A point is *measured* when something was written there. A point never measured holds `NaN` (for
-integer and boolean values, its [measured mask](../getting-started/writing-while-measuring.md#points-not-measured)
-says so; a `NaN` your program wrote counts as never measured too), and filling it in later is not
+integer and boolean values, its
+[measured mask](../getting-started/writing-while-measuring.md#points-not-measured) says so; a `NaN` your program wrote counts as never measured too), and filling it in later is not
 a change.
 
 ## Every way to read and write
@@ -44,8 +44,8 @@ reading a `.writing` file while it is measured (with a warning that it is still 
 
 *Writing.* The names are Python's; MATLAB and Julia have the same functions under their own
 names (`Overwrite=true` in MATLAB, `overwrite=true` in Julia). `open(..., mode="r+")` opens a
-file to change it in place without loading it ([Large files](../getting-started/large-files.md#changing-an-opened-file-moder));
-a *Writer* writes a measurement point by point while it is measured.
+file to change it in place without loading it
+([Large files](../getting-started/large-files.md#changing-an-opened-file-moder)); a *Writer* writes a measurement point by point while it is measured.
 
 | What your program does | What happens |
 |---|---|
@@ -82,30 +82,32 @@ correction you know is right. Write the permission once, in the call that saves:
     ```python
     import lbd
 
-    d = lbd.load("signal.lbd")
+    lbd.load("signal.lbd").save("trial.lbd", overwrite=True)   # a copy to try this on (made again each run)
+    d = lbd.load("trial.lbd")
     d.values["signal"].data[0] = 0               # the first trace set to zero: measured numbers changed
     try:
-        d.save("signal.lbd")                     # refused: signal.lbd would change
+        d.save("trial.lbd")                      # refused: trial.lbd would change
     except lbd.LBDError as e:
         print(e)
-    d.save("signal fixed.lbd", overwrite=True)   # a new name (overwrite: when run again)
-    d.save("signal.lbd", overwrite=True)         # or replaced on purpose; the edit is noted
-    print(lbd.load("signal.lbd").edited)         # [{'when': ..., 'by': ..., 'changed': ['values/signal']}]
+    d.save("trial fixed.lbd", overwrite=True)    # a new name (overwrite: when run again)
+    d.save("trial.lbd", overwrite=True)          # or replaced on purpose; the edit is noted
+    print(lbd.load("trial.lbd").edited)          # [{'when': ..., 'by': ..., 'changed': ['values/signal']}]
     ```
 
 === "MATLAB"
 
     ```matlab
-    d = lbd.load("signal.lbd");
+    lbd.load("signal.lbd").save("trial.lbd", Overwrite=true);  % a copy to try this on (made again each run)
+    d = lbd.load("trial.lbd");
     d.write(voltage=1, signal=zeros(1, numel(d.Axes.freq.Data)));    % the first trace (position 1) set to zero
     try
-        d.save("signal.lbd");                    % refused: signal.lbd would change
+        d.save("trial.lbd");                     % refused: trial.lbd would change
     catch e
         disp(e.message)
     end
-    d.save("signal fixed.lbd", Overwrite=true);  % a new name (Overwrite: when run again)
-    d.save("signal.lbd", Overwrite=true);        % or replaced on purpose; the edit is noted
-    disp(lbd.load("signal.lbd").Edited)
+    d.save("trial fixed.lbd", Overwrite=true);   % a new name (Overwrite: when run again)
+    d.save("trial.lbd", Overwrite=true);         % or replaced on purpose; the edit is noted
+    disp(lbd.load("trial.lbd").Edited)
     ```
 
 === "Julia"
@@ -113,16 +115,17 @@ correction you know is right. Write the permission once, in the call that saves:
     ```julia
     using LBD
 
-    d = LBD.load("signal.lbd")
+    LBD.save("trial.lbd", LBD.load("signal.lbd"); overwrite=true)   # a copy to try this on (made again each run)
+    d = LBD.load("trial.lbd")
     d["signal"].data[1, :] .= 0                  # the first trace set to zero: measured numbers changed
     try
-        LBD.save("signal.lbd", d)                # refused: signal.lbd would change
+        LBD.save("trial.lbd", d)                 # refused: trial.lbd would change
     catch e
         println(e)
     end
-    LBD.save("signal fixed.lbd", d; overwrite=true)   # a new name (overwrite: when run again)
-    LBD.save("signal.lbd", d; overwrite=true)    # or replaced on purpose; the edit is noted
-    println(LBD.load("signal.lbd").edited)
+    LBD.save("trial fixed.lbd", d; overwrite=true)   # a new name (overwrite: when run again)
+    LBD.save("trial.lbd", d; overwrite=true)     # or replaced on purpose; the edit is noted
+    println(LBD.load("trial.lbd").edited)
     ```
 
 *The edit note.* Each change made on request is noted in the file, so nobody later mistakes
@@ -153,9 +156,9 @@ them.
 ## What LBD can't protect
 
 - *Changes made in place.* `open(..., mode="r+")` with `save()` or `write`, `set_plot`,
-  `set_labels`, and LBD Viewer's labels and saved views with its *In place* setting write into the
-  file itself, which takes a moment. A program stopped at that moment leaves HDF5's "open for
-  writing" mark, which `recover` repairs ([A finished file that HDF5 still marks as
+  `set_labels`, `remove_labels`, and LBD Viewer's labels, ids and saved views with its *In place*
+  setting write into the file itself, which takes a moment. A program stopped at that moment can
+  leave, in a file a Writer made, HDF5's "open for writing" mark, which `recover` repairs ([A finished file that HDF5 still marks as
   open](../getting-started/writing-while-measuring.md#a-finished-file-that-hdf5-still-marks-as-open));
   a power cut at that moment can damage the file. LBD Viewer's *Copy and swap* setting avoids
   that for its own changes ([Edit data files](../viewer/settings.md#library)).

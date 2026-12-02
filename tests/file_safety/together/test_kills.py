@@ -67,12 +67,7 @@ KILLED_BY = {lang: list(CASES) if lang == "python" else KILLED_BY_EACH for lang 
 MATRIX = [(lang, case) for lang in ALL for case in KILLED_BY[lang]]
 # Crash points a language's module doesn't have yet (the child runs to its end instead of dying
 # there). Strict: the test fails once the point exists, so this list is kept true.
-NO_CRASH_POINT = {
-    ("python", "edit_data.opened"): "Python's lbd.open(mode='r+') has no crash point edit.opened "
-                                    "(MATLAB's and Julia's open have one)",
-    ("python", "edit_data.changed"): "Python's OnDisk.__setitem__ has no crash point edit.changed after "
-                                     "writing the data (MATLAB's parenAssign and Julia's setindex! have one)",
-}
+NO_CRASH_POINT: dict = {}   # (language, case): reason, for a crash point a module lacks (none now)
 PARAMS = [pytest.param(lang, case, id=f"{lang}-{case}",
                        marks=[pytest.mark.xfail(strict=True, reason=NO_CRASH_POINT[(lang, case)])]
                        if (lang, case) in NO_CRASH_POINT else [])
