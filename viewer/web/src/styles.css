@@ -1121,18 +1121,12 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
   grid-template-rows: minmax(0, 1fr); grid-template-areas: "ctl main insp"; }
 .explore-body.numbers { display: block; overflow: auto; padding: 14px 18px; }
 .explore-controls { grid-area: ctl; min-height: 0; overflow: auto; background: var(--panel); border-right: 1px solid var(--border); }
-.explore-controls .controls { gap: 0; }
+/* the sections are cards (ui/Fold, as the Figure page's), apart from each other and the edges */
+.explore-controls .controls { gap: 8px; padding-bottom: 10px; }
+.explore-controls .controls > .fold-card { margin: 0 8px; }
+.explore-controls .controls > .fold-card:first-child, .explore-controls .panel-heading + .fold-card { margin-top: 8px; }
 .explore-controls .panel-heading { position: sticky; top: 0; z-index: 3; background: var(--panel); padding: 7px 12px; border-bottom: 1px solid var(--border); font-size: 13px; }
 .explore-controls > .controls > p, .explore-controls > .controls > button { margin: 10px 12px 0; }
-.controls-section > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 6px; padding: 7px 12px; font-weight: 600;
-  background: var(--panel-2); border-bottom: 1px solid var(--border); user-select: none; }
-.controls-section > summary::-webkit-details-marker { display: none; }
-.controls-section > summary::before { content: "▸"; color: var(--muted); width: 10px; }
-.controls-section[open] > summary::before { content: "▾"; }
-.controls-section .section-badge { margin-left: auto; font-weight: 400; font-size: 11px; color: var(--muted); }
-.controls-section .section-body { padding: 2px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
-.controls-section .section-body > .field:first-child { margin-top: 6px; }
-.controls-section fieldset { min-width: 0; }
 .explore-controls .cursor-panel, .explore-controls fieldset { min-width: 0; }
 .panels { grid-area: main; display: flex; flex-direction: column; min-height: 0; min-width: 0; padding: 6px 8px 8px; gap: 6px; }
 .panels .panel-bar { gap: 6px; flex-wrap: nowrap; min-height: 28px; overflow: hidden; }
@@ -1435,9 +1429,6 @@ label.check.cant { opacity: 0.55; cursor: not-allowed; }
    the picture is sized to fit its width and height (FileView.tsx fitWidth) */
 .figure-mode .figure-page .figure-col > .figure.fit { flex: 1 1 auto; min-height: 120px; box-sizing: border-box; }
 .figure-controls { gap: 10px; }
-.figure-section { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); overflow: hidden; }
-.figure-section > summary { border-bottom: none; }
-.figure-section[open] > summary { border-bottom: 1px solid var(--border); }
 @media (max-width: 900px) {
   .plot-area.figure-page { grid-template-columns: minmax(0, 1fr); }
   .file-view.figure-mode .figure-body > .plot-area { grid-template-rows: auto minmax(0, 1fr); }

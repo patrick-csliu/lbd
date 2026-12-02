@@ -306,7 +306,7 @@ def explore(page: Page, url: str, ctx) -> None:
     mark(page, [                                # the numbers of the list in explore.md
         (1, ".pages", 0, "b"),
         (2, "main:not([hidden]) .tabs .tab", 0, "b"),
-        (3, "main:not([hidden]) .controls-section", 0, "r"),
+        (3, "main:not([hidden]) .fold-card", 0, "r"),
         (4, "main:not([hidden]) .explore-toolbar .ib", 0, "b"),
         (5, "main:not([hidden]) .explore-readout", 0, "b"),
         (6, "main:not([hidden]) .explore-host", 0, "tr"),
@@ -356,9 +356,9 @@ def explore_operations(page: Page, url: str, ctx) -> None:
     page.wait_for_timeout(1200)
     area.get_by_label("Complex values").select_option("db")
     page.wait_for_timeout(1200)
-    summary = area.locator(".controls-section > summary", has_text="Processing")
+    summary = area.locator(".fold-card > summary", has_text="Processing")
     if summary.locator("xpath=..").get_attribute("open") is None:
-        summary.click()
+        summary.locator(".fold-title").click()
     area.locator(".operations").get_by_role("button", name="+ Add operation ▾").click()
     page.locator(".context-menu").get_by_role("menuitem", name="Subtract the mean", exact=True).click()
     page.wait_for_timeout(1000)
@@ -435,9 +435,9 @@ def explore_equations(page: Page, url: str, ctx) -> None:
     area.get_by_label("Complex values").select_option("db")
     page.wait_for_timeout(1200)
     for section in ("Processing",):             # folded at first
-        summary = area.locator(".controls-section > summary", has_text=section)
+        summary = area.locator(".fold-card > summary", has_text=section)
         if summary.locator("xpath=..").get_attribute("open") is None:
-            summary.click()
+            summary.locator(".fold-title").click()
     area.locator(".equations > summary").click()
     area.locator(".eq-names > summary").click()
     box = area.get_by_label("Equation for z")
@@ -590,7 +590,7 @@ def plot_controls(page: Page, url: str, ctx) -> None:
     fresh(page, url)
     open_file(page, "t1_noise.lbd")
     controls = ".tab-body:not([hidden]) .figure-controls"
-    body(page).locator(".figure-section > summary", has_text="Axes").click()   # folded: every section shows
+    body(page).locator(".fold-card > summary", has_text="Axes").locator(".fold-title").click()   # folded: every section shows
     page.wait_for_timeout(200)
     mark(page, [
         (1, f"{controls} select", 0, "L"),
@@ -598,10 +598,10 @@ def plot_controls(page: Page, url: str, ctx) -> None:
         (3, f"{controls} .value-group", 0, "L"),
         (4, f"{controls} .axes-field", 0, "L"),
         (5, f"{controls} .field.inline", 0, "L"),
-        (6, f"{controls} .figure-section > summary", 1, "L"),
-        (7, f"{controls} .figure-section > summary", 2, "L"),
-        (8, f"{controls} .figure-section > summary", 3, "L"),
-        (9, f"{controls} .figure-section > summary", 4, "L"),
+        (6, f"{controls} .fold-card > summary", 1, "L"),
+        (7, f"{controls} .fold-card > summary", 2, "L"),
+        (8, f"{controls} .fold-card > summary", 3, "L"),
+        (9, f"{controls} .fold-card > summary", 4, "L"),
     ])
     page.set_viewport_size({"width": SIZE["width"], "height": 900})    # every section head in the picture
     save(page, VIEWER_IMG / "plot-controls.png", clip=region(page, controls, pad=34))
@@ -620,7 +620,7 @@ def slider(page: Page, url: str, ctx) -> None:
         (1, f"{controls} input[type=range]", 0, "L"),
         (2, f"{controls} .slice-value input", 0, "t"),
     ])
-    save(page, VIEWER_IMG / "slider.png", clip=region(page, f"{controls} .figure-section", pad=34))
+    save(page, VIEWER_IMG / "slider.png", clip=region(page, f"{controls} .fold-card", pad=34))
 
 
 @shot
@@ -630,7 +630,7 @@ def fixed_parameter(page: Page, url: str, ctx) -> None:
     controls = ".tab-body:not([hidden]) .figure-controls"
     fixed = body(page).locator(".field", has_text="(fixed)").first.evaluate("e => [...document.querySelectorAll('.tab-body:not([hidden]) .figure-controls .field')].indexOf(e)")
     mark(page, [(1, f"{controls} .field", fixed, "L")])
-    save(page, VIEWER_IMG / "fixed-parameter.png", clip=region(page, f"{controls} .figure-section", pad=34))
+    save(page, VIEWER_IMG / "fixed-parameter.png", clip=region(page, f"{controls} .fold-card", pad=34))
 
 
 @shot
@@ -787,7 +787,7 @@ def quickstart_explore(page: Page, url: str, ctx) -> None:
     page.wait_for_timeout(1500)
     page.mouse.move(5, 400)
     mark(page, [
-        (1, "main:not([hidden]) .controls-section", 0, "r"),
+        (1, "main:not([hidden]) .fold-card", 0, "r"),
         (2, "main:not([hidden]) .explore-host", 0, "tr"),
         (3, "main:not([hidden]) .file-head-actions button.primary", 0, "b"),
     ])

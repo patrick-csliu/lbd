@@ -44,9 +44,9 @@ def switch(page: Page):
 
 def add_operation(page: Page, name: str):
     view = explore(page)
-    for s in view.locator("details.controls-section").all():
+    for s in view.locator("details.fold-card").all():
         if not s.evaluate("d => d.open"):
-            s.locator("summary").first.click()
+            s.locator(":scope > summary .fold-title").click()
 
     def add():
         view.get_by_role("button", name="+ Add operation ▾").click()

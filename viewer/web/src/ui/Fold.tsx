@@ -46,13 +46,10 @@ export function useFolds(
   return [open, set];
 }
 
-/** The ▾ / ▸ mark of every fold (one size and colour everywhere). */
+/** The ▾ / ▸ mark of every fold (one size and colour everywhere). Drawn by CSS, so it isn't part of
+ * the heading's text (a heading reads "Data", not "▾Data"). */
 export function FoldMark({ open }: { open: boolean }) {
-  return (
-    <span className="fold-mark" aria-hidden="true">
-      {open ? "▾" : "▸"}
-    </span>
-  );
+  return <span className={"fold-mark" + (open ? " open" : "")} aria-hidden="true" />;
 }
 
 /** A count beside a fold's title, written the same way everywhere: "· 3". */

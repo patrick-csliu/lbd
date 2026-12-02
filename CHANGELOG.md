@@ -7,6 +7,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+- **Explore's control sections are cards, as on the Figure page:** **Data**, **Display** and
+  **Processing** look and fold like Figure's sections (one part for both pages), and each has its
+  **?** help link. Each page still remembers which of its sections are open.
 - **One file head on every page that shows a file:** Figure, a picture and a style file now have
   Explore's head, a bar with the title, the path while there is room (its copy button beside it),
   the page's own action as a text button (**Open in Figure**, **Open in Explore**, **Plot**,

@@ -36,6 +36,8 @@ import { useFocusReturn, useFocusTrap } from "./overlay";
 import { useToast } from "./toast";
 import { MeasuringStatus } from "./MeasuringStatus";
 import { FileHead } from "./ui/FileHead";
+import { Fold, useFolds } from "./ui/Fold";
+import { HelpLink } from "./help";
 
 /**
  * One file in the Explore workspace: its header, what to plot (values, kind, axes, slices,
@@ -1516,48 +1518,10 @@ const SECTIONS_KEY = "lbd-explore-sections";
 /** Ask the panel's controls to open a section, e.g. "processing". */
 export const OPEN_SECTION_EVENT = "lbd-explore-open-section";
 
-function useSections(): [Record<string, boolean>, (name: string, open: boolean) => void] {
-  const [open, setOpen] = useState<Record<string, boolean>>(() => {
-    try {
-      return { data: true, ...JSON.parse(localStorage.getItem(SECTIONS_KEY) ?? "{}") };
-    } catch {
-      return { data: true };
-    }
-  });
-  // another part of the panel can open a section (the note line's "N operations not applied", 20.15)
-  useEffect(() => {
-    const show = (e: Event) => set((e as CustomEvent<string>).detail, true);
-    window.addEventListener(OPEN_SECTION_EVENT, show);
-    return () => window.removeEventListener(OPEN_SECTION_EVENT, show);
-  });
-  const set = (name: string, on: boolean) =>
-    setOpen((o) => {
-      const next = { ...o, [name]: on };
-      try {
-        localStorage.setItem(SECTIONS_KEY, JSON.stringify(next));
-      } catch {
-        /* not remembered */
-      }
-      return next;
-    });
-  return [open, set];
-}
-
-/** One folding section of the controls. */
-function Section({ name, title, badge, open, onToggle, children }: { name: string; title: string; badge?: ReactNode; open: boolean; onToggle: (name: string, open: boolean) => void; children: ReactNode }) {
-  return (
-    <details className="controls-section" open={open} onToggle={(e) => onToggle(name, (e.currentTarget as HTMLDetailsElement).open)}>
-      <summary>
-        {title}
-        {badge && <span className="section-badge">{badge}</span>}
-      </summary>
-      <div className="section-body">{children}</div>
-    </details>
-  );
-}
-
 function ExploreControls({ heading, info, resolved, asked, settings, updateSpec, updateSettings, children, contrast, listOpen, onListOpen, opsInfo, calculate, onValueMenu, stat, onStat, failed, onOpenInFigure, crange, angle, setAngle, sidesOn, colourFactor }: ControlsProps) {
-  const [sections, setSection] = useSections();
+  // the sections: Data open at first; another part of the panel can open one (the note line's
+  // "N operations not applied", 20.15)
+  const [sections, setSection] = useFolds(SECTIONS_KEY, { data: true }, OPEN_SECTION_EVENT);
   if (!resolved)
     return failed ? (
       // the controls that can fix it stay (F-1516): the reason in view, the values and the plot
@@ -1626,7 +1590,7 @@ function ExploreControls({ heading, info, resolved, asked, settings, updateSpec,
   return (
     <div className="controls">
       {heading && <h2 className="panel-heading">{heading}</h2>}
-      <Section name="data" title="Data" open={!!sections.data} onToggle={setSection}>
+      <Fold kind="card" name="data" title="Data" help={<HelpLink page="viewer/explore.html" topic="Explore's controls" />} open={!!sections.data} onToggle={setSection}>
       <DataForm
         page="explore"
         info={info}
@@ -1662,10 +1626,10 @@ function ExploreControls({ heading, info, resolved, asked, settings, updateSpec,
         }
       />
 
-      </Section>
+      </Fold>
 
       {(scales.length > 0 || kind === "heatmap" || Display) && (
-      <Section name="display" title="Display" open={!!sections.display} onToggle={setSection}
+      <Fold kind="card" name="display" title="Display" help={<HelpLink page="viewer/explore.html" anchor="scales-colours-and-limits" topic="scales, colours and limits" />} open={!!sections.display} onToggle={setSection}
                badge={settings.xscale === "log" || settings.yscale === "log" || settings.cscale === "log" ? "log" : undefined}>
       {Display && <Display info={info} spec={r} resolved={r} update={updateSpec} settings={settings} updateSettings={updateSettings} page="explore" angle={angle} setAngle={setAngle} look={look} />}
       {kind === "scatter" && sidesOn && <SideBins bins={settings.side_bins} onBins={(b) => updateSettings({ side_bins: b })} />}
@@ -1748,10 +1712,10 @@ function ExploreControls({ heading, info, resolved, asked, settings, updateSpec,
           </select>
         </label>
       )}
-      </Section>
+      </Fold>
       )}
 
-      <Section name="processing" title="Processing" open={!!sections.processing} onToggle={setSection}
+      <Fold kind="card" name="processing" title="Processing" help={<HelpLink page="viewer/operations.html" topic="operations and equations" />} open={!!sections.processing} onToggle={setSection}
                badge={opsCount ? `${opsCount} on${notRun ? ` · ${notRun} not applied` : ""}` : undefined}>
       {<Operations
         kind={kind}
@@ -1775,7 +1739,7 @@ function ExploreControls({ heading, info, resolved, asked, settings, updateSpec,
         }
       />}
 
-      </Section>
+      </Fold>
       {children}
     </div>
   );

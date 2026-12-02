@@ -6,7 +6,6 @@
 
 import { useMemo, useRef, useState } from "react";
 import { applyOnEnter } from "./overlay";
-import type { ReactNode } from "react";
 
 import { api } from "./api";
 import type { FileInfo, JsonObject, PlotCall, PlotSpec, RenderResult } from "./api";
@@ -17,6 +16,7 @@ import { CurvesSection, curvesBadge } from "./CurvesSection";
 import { DataForm } from "./DataForm";
 import { viewAt } from "./figureState";
 import { HelpLink } from "./help";
+import { Fold, useFolds } from "./ui/Fold";
 import { JsonWindow, useEditorWords, useStyleCatalogue } from "./JsonWindow";
 import { kindOf } from "./plotKinds";
 import type { StyleLook } from "./plotOwn";
@@ -29,43 +29,6 @@ import { StyleWindow, useBaseLayers } from "./StyleWindow";
 
 const SECTIONS_KEY = "lbd-figure-sections";
 const OPEN_FIRST: Record<string, boolean> = { data: true, axes: true, curves: false, annotations: false, style: false };
-
-function openSections(): Record<string, boolean> {
-  try {
-    return { ...OPEN_FIRST, ...JSON.parse(localStorage.getItem(SECTIONS_KEY) ?? "{}") };
-  } catch {
-    return { ...OPEN_FIRST };
-  }
-}
-
-function useSections(): [Record<string, boolean>, (name: string, open: boolean) => void] {
-  const [open, setOpen] = useState(openSections);
-  const set = (name: string, value: boolean) => {
-    setOpen((o) => {
-      const next = { ...o, [name]: value };
-      try {
-        localStorage.setItem(SECTIONS_KEY, JSON.stringify(next));
-      } catch {
-        /* not remembered: they open as at first next time */
-      }
-      return next;
-    });
-  };
-  return [open, set];
-}
-
-function Section({ name, title, badge, open, onToggle, children }: { name: string; title: ReactNode; badge?: ReactNode; open: boolean; onToggle: (name: string, open: boolean) => void; children: ReactNode }) {
-  return (
-    <details className="controls-section figure-section" open={open} onToggle={(e) => onToggle(name, (e.target as HTMLDetailsElement).open)}>
-      <summary>
-        {title}
-        {badge !== undefined && badge !== null && badge !== "" && <span className="section-badge">{badge}</span>}
-      </summary>
-      <div className="section-body">{children}</div>
-    </details>
-  );
-}
-
 
 // ---- the controls ---------------------------------------------------------------------------
 
@@ -105,7 +68,7 @@ const LABELS: { path: string; label: string; axis: string | null }[] = [
 ];
 
 export function FigureControls({ info, resolved, update, view, setView, checkView, styles, defaultStyle, preset, setPreset, style, setStyle, setStyleAt, result, placing, onPlace }: FigureControlsProps) {
-  const [open, setOpen] = useSections();
+  const [open, setOpen] = useFolds(SECTIONS_KEY, OPEN_FIRST);
   const controlsRef = useRef<HTMLDivElement>(null);
   // the Curves section's link to where the legend is placed and shown: open Style, show its Legend row
   const openStyleSection = () => {
@@ -148,7 +111,7 @@ export function FigureControls({ info, resolved, update, view, setView, checkVie
           View as JSON…
         </button>
       </div>
-      <Section name="data" title={<>Data <HelpLink page="viewer/plotting.html" topic="plot controls" /></>} open={!!open.data} onToggle={setOpen}>
+      <Fold kind="card" name="data" title="Data" help={<HelpLink page="viewer/plotting.html" topic="plot controls" />} open={!!open.data} onToggle={setOpen}>
         <DataForm page="figure" info={info} kind={kind} spec={resolved} update={update} scales kindProps={{ look }} />
         {KindDisplay && (
           // the plot type's look options; empty for most maps, then not shown at all
@@ -156,26 +119,26 @@ export function FigureControls({ info, resolved, update, view, setView, checkVie
             <KindDisplay info={info} spec={resolved} resolved={resolved} update={update} page="figure" look={look} />
           </div>
         )}
-      </Section>
+      </Fold>
 
-      <Section name="axes" title="Axes" badge="labels · limits · ticks" open={!!open.axes} onToggle={setOpen}>
+      <Fold kind="card" name="axes" title="Axes" badge="labels · limits · ticks" open={!!open.axes} onToggle={setOpen}>
         {labels.map((l) => (
           <LabelField key={`${l.path}:${JSON.stringify(viewAt(resolved, l.path) ?? "")}`} path={l.path} label={l.label} unit={l.axis ? shown[l.axis]?.unit : undefined} value={viewAt(resolved, l.path)} update={update} />
         ))}
         <AxesRanges spec={resolved} update={update} lbdSets={(path) => setByLbd(catalogue?.kinds, "view", path, kind)} />
-      </Section>
+      </Fold>
 
       {kind === "curve" && (
-        <Section name="curves" title="Curves" badge={curvesBadge(resolved)} open={!!open.curves} onToggle={setOpen}>
+        <Fold kind="card" name="curves" title="Curves" badge={curvesBadge(resolved)} open={!!open.curves} onToggle={setOpen}>
           <CurvesSection spec={resolved} update={update} onLegend={openStyleSection} />
-        </Section>
+        </Fold>
       )}
 
-      <Section name="annotations" title="Annotations" badge={calls.length || undefined} open={!!open.annotations || !!placing} onToggle={setOpen}>
+      <Fold kind="card" name="annotations" title="Annotations" badge={calls.length || undefined} open={!!open.annotations || !!placing} onToggle={setOpen}>
         <AnnotationsSection spec={resolved} update={update} placing={placing} onPlace={onPlace} onJson={() => setJsonCalls(true)} look={newLook} canPlace={!!resolved.frame} />
-      </Section>
+      </Fold>
 
-      <Section name="style" title={<>Style <HelpLink page="styles/settings.html" topic="style settings" /></>} badge={look_} open={!!open.style} onToggle={setOpen}>
+      <Fold kind="card" name="style" title="Style" help={<HelpLink page="styles/settings.html" topic="style settings" />} badge={look_} open={!!open.style} onToggle={setOpen}>
         <label className="field">
           <span>Preset or the file's style</span>
           <select value={preset ?? ""} onChange={(e) => setPreset(e.target.value || null)}>
@@ -203,7 +166,7 @@ export function FigureControls({ info, resolved, update, view, setView, checkVie
             Style changes as JSON…
           </button>
         </div>
-      </Section>
+      </Fold>
 
       {allStyle && (
         <StyleWindow

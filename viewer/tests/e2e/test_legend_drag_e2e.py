@@ -50,5 +50,5 @@ def test_dragging_the_legend_moves_it_and_undo_puts_it_back(viewer, new_page):
 def test_the_curves_section_links_to_the_legend_row(viewer, new_page):
     page, fig, _ = open_figure(viewer, new_page)
     section(fig, "Curves").get_by_role("button", name="Legend: place and show → Style").click()
-    expect(fig.locator("details.figure-section", has_text="Preset or the file's style")).to_have_attribute("open", "")
+    expect(fig.locator("details.fold-card", has_text="Preset or the file's style")).to_have_attribute("open", "")
     expect(fig.get_by_role("group", name="Legend")).to_be_in_viewport()

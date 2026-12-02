@@ -25,6 +25,8 @@
 
 /* ---- Fold (10b): the mark and count of every fold */
 .fold-mark { color: var(--muted); width: 10px; flex: none; display: inline-block; font-size: 12px; }
+.fold-mark::before { content: "▸"; }
+.fold-mark.open::before { content: "▾"; }
 .fold-count { color: var(--muted); font-weight: 400; font-size: 12px; }
 
 /* card: a section of a page's controls (Figure's card, decided 2026-12-02) */
@@ -32,6 +34,7 @@
 .fold-card > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 6px; padding: 7px 12px; font-weight: 600;
   background: var(--panel-2); user-select: none; }
 .fold-card > summary::-webkit-details-marker { display: none; }
+.fold-card > summary .help-link { margin-block: -2px; }   /* a heading with its help is as tall as one without */
 .fold-card[open] > summary { border-bottom: 1px solid var(--border); }
 .fold-card .fold-badge { margin-left: auto; font-weight: 400; font-size: 11px; color: var(--muted); }
 .fold-card > .fold-body { padding: 2px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
