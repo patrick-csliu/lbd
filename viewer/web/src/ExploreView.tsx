@@ -44,6 +44,7 @@ import { cancelledText, MemoryAsk, memoryAsk, MemoryQuestion } from "./MemoryQue
 import { changesNumbers, notApplied, numberSettings } from "./Operations";
 import { OPEN_SECTION_EVENT } from "./ExploreTab";
 import { Icon } from "./icons";
+import { CloseButton } from "./ui/buttons";
 import { useToast } from "./toast";
 
 /** The timing line under the plot (server and drawing times) is for developers: ?debug in the address. */
@@ -2102,9 +2103,7 @@ export default function ExploreView({
           // a short panel showed five rows)
           <div className="explore-float" style={floatOver(host.current)}>
           <Popover className="explore-help" label="Mouse and keys" onClose={() => setHelp(false)}>
-            <button className="link" onClick={() => setHelp(false)} aria-label="Close">
-              ×
-            </button>
+            <CloseButton what="the mouse and keys list" onClick={() => setHelp(false)} />
             <table>
               <tbody>
                 {HELP.map(([k, v]) => (

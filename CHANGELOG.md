@@ -7,6 +7,12 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+- **One symbol for each meaning, from one icon set:** close (a window, a message, a tab) and
+  remove (a panel, a cursor, an annotation, an operation, a folder in the first start's list) are
+  each one button, with a tooltip saying what they close or remove; **⋯** (more), copy and help
+  (**?**) are the same icon everywhere in Explore, Figure and the tab rows. Explore's button that
+  shows the controls in a narrow window was a gear that looked like a sun (and a gear means
+  Settings): it is now the same ◧› button as the Files sidebar's, **Show the controls**.
 - **Explore's control sections are cards, as on the Figure page:** **Data**, **Display** and
   **Processing** look and fold like Figure's sections (one part for both pages), and each has its
   **?** help link. Each page still remembers which of its sections are open.

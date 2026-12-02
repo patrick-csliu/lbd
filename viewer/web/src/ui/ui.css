@@ -52,8 +52,10 @@
   border: 1px solid transparent; border-radius: 5px; background: none; color: var(--muted); }
 .remove-button { width: 22px; height: 22px; }
 .remove-button .icon-svg { width: 12px; height: 12px; }
-.close-button { width: 28px; height: 28px; color: var(--text); }
-.remove-button:hover:not(:disabled), .close-button:hover { background: var(--panel-2); border-color: var(--border); color: var(--text); }
+/* a close button takes the colour of what it closes (a dark message, a dialog), so its hover is a neutral tint */
+.close-button { width: 28px; height: 28px; color: inherit; opacity: 0.85; }
+.close-button:hover { background: rgb(128 128 128 / 0.18); opacity: 1; }
+.remove-button:hover:not(:disabled) { background: var(--panel-2); border-color: var(--border); color: var(--text); }
 .remove-button:disabled { opacity: 0.35; cursor: default; }
 
 /* ---- FilterBox (10f): its height comes from the font size of where it sits */

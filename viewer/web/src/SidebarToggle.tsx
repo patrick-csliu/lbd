@@ -2,7 +2,8 @@
  * The button that hides or shows a sidebar (the Library's folders, dates and labels; the Files
  * sidebar of Explore and Figure). It looks like a sidebar control, not like a filter: a window with
  * a panel on its left, and an arrow. While the sidebar is open the button is inside it (‹: hide
- * it); while it is closed, at the edge where it was (›: show it).
+ * it); while it is closed, at the edge where it was (›: show it). Explore's controls column, hidden
+ * in a narrow window, has the same button ("Show the controls", plan 29 item 10g).
  */
 
 export function SidebarIcon() {
@@ -19,6 +20,7 @@ export function SidebarToggle({
   onToggle,
   what,
   count,
+  name = "the sidebar",
   className = "",
 }: {
   /** the sidebar is shown (the button hides it) */
@@ -28,9 +30,11 @@ export function SidebarToggle({
   what: string;
   /** filters in use while it is hidden (a badge, so they aren't forgotten) */
   count?: number;
+  /** what the button shows or hides: "the controls" (default "the sidebar") */
+  name?: string;
   className?: string;
 }) {
-  const label = open ? "Hide the sidebar" : "Show the sidebar";
+  const label = `${open ? "Hide" : "Show"} ${name}`;
   return (
     <button
       className={"sidebar-toggle " + (open ? "is-open " : "is-closed ") + className}

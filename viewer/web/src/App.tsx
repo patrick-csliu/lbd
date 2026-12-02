@@ -16,6 +16,7 @@ import { useFocusReturn, useFocusTrap } from "./overlay";
 import { useResizable, widestContent } from "./resizable";
 import { useWheelSideways, scrollIntoRow } from "./useWheelSideways";
 import { SidebarToggle } from "./SidebarToggle";
+import { Icon } from "./icons";
 import { loadLibraryQuery, saveLibraryQuery } from "./libraryQuery";
 import FileView from "./FileView";
 import LibraryPage from "./LibraryPage";
@@ -1181,7 +1182,7 @@ function Shell() {
               aria-expanded={topMenu !== null}
               onClick={(e) => setTopMenu(topMenu ? null : menuAt(e, topMenuItems))}
             >
-              ⋯
+              <Icon name="more" />
             </button>
           </nav>
         ) : (
@@ -1332,8 +1333,8 @@ function Shell() {
                     {measuredMark(t.path)}
                     {exploreTabText[t.path]}
                   </button>
-                  <button className="tab-close" tabIndex={-1} aria-label={`Close ${baseName(t.path)}`} onClick={() => closeExplore([t.path])}>
-                    ×
+                  <button className="tab-close" tabIndex={-1} aria-label={`Close ${baseName(t.path)}`} title="Close this tab" onClick={() => closeExplore([t.path])}>
+                    <Icon name="close" />
                   </button>
                 </div>
               ))}
@@ -1349,7 +1350,7 @@ function Shell() {
                   showExploreList(r.right - 260, r.bottom);
                 }}
               >
-                ⋯
+                <Icon name="more" />
               </button>
             )}
           </div>
@@ -1404,8 +1405,8 @@ function Shell() {
                       {lock ? (lock.transfer ? "⇢ " : "🔒 ") : ""}
                       {figureTabText[t.path]}
                     </button>
-                    <button className="tab-close" aria-label={`Close ${baseName(t.path)}`} onClick={() => askCloseTabs([t.path])}>
-                      ×
+                    <button className="tab-close" aria-label={`Close ${baseName(t.path)}`} title="Close this tab" onClick={() => askCloseTabs([t.path])}>
+                      <Icon name="close" />
                     </button>
                   </div>
                 );
@@ -1419,7 +1420,7 @@ function Shell() {
                 aria-haspopup="menu"
                 onClick={(e) => openTabMenu(e, null)}
               >
-                ⋯
+                <Icon name="more" />
               </button>
             )}
           </div>

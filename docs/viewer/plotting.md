@@ -346,7 +346,7 @@ title, then the arrow keys move it and Shift+arrows size it.
   written as JSON writes them (`1e9` becomes `1000000000`). Long lines scroll sideways.
 - **Ctrl+Space** suggests what can go where the cursor is: the style's settings, matplotlib's
   settings in `rcparams`, and in calls the targets (`on`) and each one's methods.
-- Esc or **✕** closes the window; with text you haven't applied, it asks first (a second Esc
+- Esc or × at its top right closes the window; with text you haven't applied, it asks first (a second Esc
   closes without applying). Esc closes the suggestions or the search (Ctrl+F) first; in a field of
   All style settings it puts the value back.
 

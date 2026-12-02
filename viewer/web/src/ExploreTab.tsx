@@ -38,6 +38,8 @@ import { MeasuringStatus } from "./MeasuringStatus";
 import { FileHead } from "./ui/FileHead";
 import { Fold, useFolds } from "./ui/Fold";
 import { HelpLink } from "./help";
+import { RemoveButton } from "./ui/buttons";
+import { SidebarToggle } from "./SidebarToggle";
 
 /**
  * One file in the Explore workspace: its header, what to plot (values, kind, axes, slices,
@@ -1223,9 +1225,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
           </aside>
           <div className="panels">
             <div className="panel-bar" onDragOver={allowDrop} onDrop={(e) => dropOn(e, null)}>
-              <button className="ib controls-toggle" aria-label="Controls" aria-expanded={ctlOpen} title="Controls: what to plot, display, processing" onClick={() => setCtlOpen((o) => !o)}>
-                <Icon name="gear" />
-              </button>
+              <SidebarToggle open={ctlOpen} onToggle={() => setCtlOpen((o) => !o)} name="the controls" what="what to plot, display, processing" className="controls-toggle" />
               <button onClick={addMenu} title={full ? `At most ${MAX_PANELS} panels` : "Show a value in a new panel (or drag a value here)"}>
                 + Panel ▾
               </button>
@@ -1329,9 +1329,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
                           <span className="panel-name">{titleOf(p)}</span>
                           {note && <span className="panel-note muted small" title={note}>{note}</span>}
                           {several && (
-                            <button className="ib panel-remove" aria-label={`Remove panel ${i + 1}`} title="Remove this panel" onClick={() => removePanel(i)}>
-                              <Icon name="close" />
-                            </button>
+                            <RemoveButton what={`panel ${i + 1}`} title="Remove this panel" onClick={() => removePanel(i)} />
                           )}
                         </div>
                       }

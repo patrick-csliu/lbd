@@ -260,7 +260,9 @@ button.danger { background: var(--danger); border-color: var(--danger); color: v
 .tab button { border: none; background: none; border-radius: 0; }
 .tab-label { padding: 2px 4px 2px 10px; font-size: 13px; line-height: 20px; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tab.preview .tab-label { font-style: italic; }
-.tab-close { color: var(--muted); padding: 0 8px; align-self: stretch; }
+.tab-close { color: var(--muted); padding: 0 8px; align-self: stretch; display: inline-flex; align-items: center; }
+.tab-close .icon-svg { width: 11px; height: 11px; }
+.tabs-more { display: inline-flex; align-items: center; }
 .tab.selected { background: var(--accent-soft); box-shadow: inset 0 -2px 0 var(--accent); }
 .tab.locked .tab-label { color: var(--muted); }
 .folders-toggle { border: none; border-right: 1px solid var(--border); border-radius: 0; background: none; padding: 0 10px; color: var(--muted); white-space: nowrap; }
@@ -431,8 +433,7 @@ td.num { font-variant-numeric: tabular-nums; }
 .toast > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }   /* a long path wraps (F-1219) */
 .toast.error { background: var(--danger); color: var(--danger-text); }
 .toast.warning { background: var(--warn-soft); color: var(--warn-text); border: 1px solid var(--warn-line); }
-.toast-close { background: none; border: none; color: inherit; font-size: 16px; line-height: 1; padding: 0 2px; cursor: pointer; opacity: 0.8; }
-.toast-close:hover { opacity: 1; }
+.toast .close-button { margin: -4px -2px -4px 0; }
 
 /* ---- narrow screens ---- */
 @media (max-width: 900px) {
@@ -466,12 +467,11 @@ details.group fieldset > .group-fields { margin-top: -4px; }
 /* ---- help links into the documentation (/docs/) ---- */
 .help-button { color: var(--text); text-decoration: none; font-size: 13px; padding: 3px 10px; border: 1px solid var(--border); border-radius: 6px; }
 .help-button:hover { border-color: var(--accent); color: var(--accent); }
-.help-link {
-  display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%;
-  border: 1px solid var(--border); color: var(--muted); font-size: 11px; font-weight: 600; line-height: 1;
-  text-decoration: none; vertical-align: middle; margin-left: 4px;
-}
-.help-link:hover { border-color: var(--accent); color: var(--accent); }
+/* the help icon (a "?" in a circle, icons.tsx `help`), the same wherever help is offered */
+.help-link { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; color: var(--muted);
+  text-decoration: none; vertical-align: middle; margin-left: 4px; flex: none; }
+.help-link .icon-svg { width: 16px; height: 16px; }
+.help-link:hover { color: var(--accent); }
 
 /* ---- notes from the server: something was ignored or adjusted ---- */
 .warn-box { margin: 6px 0; padding: 6px 10px 6px 26px; border: 1px solid var(--warn-line); background: var(--warn-soft); color: var(--warn-text); border-radius: 6px; font-size: 12px; }
@@ -616,7 +616,7 @@ details.group fieldset > .group-fields { margin-top: -4px; }
 .cursor-panel { display: flex; flex-direction: column; gap: 6px; }
 .cursor-numbers { display: flex; flex-direction: column; gap: 3px; padding: 6px 0; border-top: 1px solid var(--border); }
 .cursor-head { display: flex; gap: 8px; align-items: baseline; }
-.cursor-head .cursor-remove { margin-left: auto; width: 22px; height: 22px; color: var(--muted); align-self: center; }
+.cursor-head .remove-button { margin-left: auto; align-self: center; }
 .cursor-types-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between; }
 .cursor-find { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; padding: 2px 0 6px; border-bottom: 1px solid var(--border); }
 .cursor-find .cursor-find-where { flex-basis: 100%; }
@@ -1158,7 +1158,7 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
 .explore-tab .panel.active .panel-title .panel-num { background: var(--accent); color: var(--accent-text); }
 .explore-tab .panel-title .panel-name { font-weight: 600; min-width: 0; }
 .explore-tab .panel-title .panel-note { flex: 0 1 auto; }
-.explore-tab .panel-title .panel-remove { margin-left: auto; width: 22px; height: 22px; color: var(--muted); }
+.explore-tab .panel-title .remove-button { margin-left: auto; }
 .explore-tab .explore-toolbar > .spacer { flex: 0 0 4px; }
 .explore-tab .explore-note { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: 4px; }
 @container panel (max-width: 560px) { .explore-tab .explore-note, .explore-tab .panel-title .panel-note { display: none; } }
@@ -1319,8 +1319,7 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
   user-select: none; touch-action: none; border-bottom: 1px solid var(--border); background: var(--panel-2);
   border-radius: var(--radius) var(--radius) 0 0; }
 .floating-name { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.floating-close { border: none; background: none; padding: 2px 8px; cursor: pointer; color: var(--muted); }
-.floating-close:hover { color: var(--text); background: var(--panel); }
+.floating-close { display: inline-flex; flex: none; }
 .floating-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
 .floating-edge { position: absolute; touch-action: none; }
 .floating-n, .floating-s { left: 8px; right: 8px; height: 6px; cursor: ns-resize; }

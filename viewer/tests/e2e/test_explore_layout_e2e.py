@@ -68,7 +68,8 @@ def test_narrow_windows_have_the_controls_in_a_drawer(values_files, new_page):
     page = new_page("Explore")
     frames(page, lambda: row(page, "7 spectroscopy 3d.lbd").dblclick())
     page.set_viewport_size({"width": 683, "height": 768})
-    toggle = explore(page).get_by_role("button", name="Controls")
+    toggle = explore(page).locator("button.controls-toggle")   # the Files sidebar's button (plan 29, 10g)
+    expect(toggle).to_have_attribute("aria-label", "Show the controls")
     expect(toggle).to_be_visible()
     controls = explore(page).locator(".explore-controls")
     page.wait_for_timeout(400)                                                     # after its slide
