@@ -1435,13 +1435,17 @@ label.check.cant { opacity: 0.55; cursor: not-allowed; }
 }
 /* The Figure page's file panel (ui/SidePanel): closed at first; at the right of a wide area, at the
    bottom of a narrow one. It scrolls on its own; the figure fits what is left. */
-.file-view.figure-mode > .figure-body { flex: 1 1 auto; min-height: 0; display: flex; position: relative; margin-top: 12px; }
-.figure-body.side { flex-direction: row; }
-.figure-body.bottom { flex-direction: column; }
+/* The frame under the head reaches the window's left, right and bottom edges (it cancels the page's
+   padding), so the panel lies along the right edge (or the bottom) from the head down, as Explore's;
+   the View line, controls and figure (figure-main) keep the page's padding. */
+.file-view.figure-mode > .figure-frame { flex: 1 1 auto; min-height: 0; display: flex; margin: 0 -18px -10px; }
+.figure-frame.side { flex-direction: row; }
+.figure-frame.bottom { flex-direction: column; }
+.figure-main { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 0 18px 10px; }
+.figure-main > * { flex: none; }
+.figure-main > .figure-body { flex: 1 1 auto; min-height: 0; display: flex; position: relative; margin-top: 12px; }
 .figure-body > .plot-area { flex: 1 1 auto; min-width: 0; min-height: 0; margin-top: 0; align-items: stretch; }
-.figure-body > .side-panel { flex: none; }
-.figure-body.side > .side-panel { margin-left: 12px; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
-.figure-body.bottom > .side-panel { margin-top: 8px; border: 1px solid var(--border); border-radius: var(--radius); }
+.figure-frame > .side-panel { flex: none; }
 .kind-display { display: flex; flex-direction: column; gap: 6px; }
 .kind-display:empty { display: none; }
 

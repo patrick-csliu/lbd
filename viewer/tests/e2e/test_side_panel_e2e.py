@@ -183,3 +183,25 @@ def test_narrow_the_panel_is_at_the_bottom_and_resized_by_its_handle(viewer, new
     where.get_by_role("button", name="Hide the inspector").click()
     expect(panel.get_by_role("tabpanel")).to_have_count(0)
     assert panel.bounding_box()["height"] < 40                                          # closed: its slim bar
+
+
+@pytest.mark.parametrize("width,height,place", [(1920, 1000, "side"), (820, 700, "bottom")])
+def test_figure_panel_lies_along_the_window_edge_as_explores(viewer, new_page, width, height, place):
+    """The user, 2026-12-03: Figure's panel was a box inside the page's margins; it lies along the
+    window's right edge from the head down (or along its bottom), open and closed, as Explore's."""
+    page, tab = figure(viewer, new_page, width, height)
+    view = tab.locator(".file-view.figure-mode")
+    panel = view.locator(".figure-inspector")
+    for _ in range(2):                                            # closed, then open
+        p, head = panel.bounding_box(), view.locator(".file-head-box").bounding_box()
+        assert place in (panel.get_attribute("class") or ""), panel.get_attribute("class")
+        assert abs(p["x"] + p["width"] - width) <= 1, (p, width)               # at the right edge
+        assert abs(p["y"] + p["height"] - height) <= 1, (p, height)            # down to the bottom
+        if place == "side":
+            assert abs(p["y"] - (head["y"] + head["height"])) <= 1, (p, head)  # from the head down
+        else:
+            assert abs(p["x"] - head["x"]) <= 1, (p, head)                     # as wide as the head
+        assert panel.evaluate("el => getComputedStyle(el).borderTopLeftRadius") == "0px"
+        assert not page_scrolls(page)
+        panel.locator(".side-panel-toggle").click()
+        page.wait_for_timeout(300)

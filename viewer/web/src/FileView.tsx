@@ -901,7 +901,10 @@ export default function FileView(props: Props) {
       )}
 
       {plotted && !onlyNumbers && (
-        <>
+        // the page under the head: the View line, controls and figure (figure-main), and the file's
+        // panel along the window's right edge (or its bottom) as in Explore, from the head down
+        <div className={"figure-frame " + place} ref={setBodyEl}>
+          <div className="figure-main">
           <ViewLine
             saving={savingNow}
             base={info.plot ? "saved" : "automatic"}
@@ -938,7 +941,7 @@ export default function FileView(props: Props) {
           )}
           {!hasSaved && !changed && null}
           {/* the figure and controls, and the File contents panel beside or under them (plan 26 item 7) */}
-          <div className={"figure-body " + place} ref={setBodyEl}>
+          <div className="figure-body">
           <div className="plot-area figure-page">
             {/* only this column scrolls (plan 22.12): the head, the View line and the figure stay put */}
             <div className="controls-col">
@@ -1068,6 +1071,8 @@ export default function FileView(props: Props) {
               <Warning items={notes} title={plotNotesTitle} foldKey={`figure-notes:${path}`} label="Notes about this plot" className="figure-notes" />
             </div>
           </div>
+          </div>
+          </div>
           <SidePanel
             name="the inspector"
             storageKey={PANEL_KEY}
@@ -1085,8 +1090,7 @@ export default function FileView(props: Props) {
               { id: "labels", label: "Labels", content: () => <FileLabels path={info.path} /> },
             ]}
           />
-          </div>
-        </>
+        </div>
       )}
 
       {!figureMode && fileContents}

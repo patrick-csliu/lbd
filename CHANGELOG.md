@@ -93,7 +93,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   **Cursors**, **Values & axes**, **Metadata**, **Labels**; Figure: the same without Cursors), the
   same button to open and close it, Escape, and the same resize handle (drag, double-click for the
   default size, arrow keys). It is at the right of a page area of 1100 px or more and at the
-  bottom of a narrower one, by one rule on both pages. Explore's starts open on Cursors, Figure's
+  bottom of a narrower one, by one rule on both pages, along the window's edge from the head down
+  (or along its bottom), open or closed. Explore's starts open on Cursors, Figure's
   closed on About; each page remembers its own state, size and tab. **About** has the whole
   description (*No description* when there is none), Created, Written by, Size, Format and the Id
   with its copy button; **ⓘ** in the file's head opens it, the tag button opens **Labels**.
