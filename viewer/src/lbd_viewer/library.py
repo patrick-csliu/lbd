@@ -286,6 +286,16 @@ def outermost(roots: Iterable[str]) -> List[str]:
     return out
 
 
+def in_open_folders(folders: Iterable[str], roots: Iterable[str]) -> List[str]:
+    """The folders inside an open folder (`roots`). The index remembers the folders that had labels
+    (the `sidecars` table), so that a folder whose last data file left still has its label file
+    read; a folder removed from the Library isn't one of them any more: its files leave the list,
+    its label file is neither read nor written, and nothing in it is listed as missing (plan 29,
+    item 4)."""
+    open_ = outermost(roots)
+    return [f for f in folders if any(is_inside(f, r) for r in open_)]
+
+
 # A file's id in a search (format 1.1): a whole UUID, or its first or last 8 characters or more.
 _WHOLE_ID = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b")
 _ID_START = re.compile(r"[0-9a-f]{8}[0-9a-f-]*")
@@ -965,10 +975,16 @@ class LibraryIndex:
                 except OSError as e:
                     errors.append({"path": str(p), "error": e.strerror or str(e)})
         self._left = {**{k: v for k, v in self._left.items() if not scope.has_file(k)}, **left}
-        # an open folder that can't be reached now (a network drive offline, renamed for a moment):
-        # its files stay listed as they were, not gone, so nothing is read again when it is back (F-513)
+        # an open folder that can't be reached now (a network drive offline, renamed for a moment),
+        # or a folder that is there but couldn't be listed (no permission, a cloud error; plan 29,
+        # item 4 row 14): its files stay listed as they were, not gone, and their labels as shown,
+        # so nothing is read again or missing when it is back (F-513)
         lost = [r for r in roots if scope.has_folder(r) and not os.path.isdir(r)]
-        self.unreachable = [r for r in self.unreachable if not scope.has_folder(r) and r in roots] + lost
+        lost += [e["path"] for e in errors if e["path"] not in lost and os.path.isdir(e["path"])]
+        self.unreachable = [r for r in self.unreachable if not scope.has_folder(r)
+                            and any(is_inside(r, o) for o in roots)] + lost
+        # a file listed whose details couldn't be read (stat) is there too: not gone either
+        unstatted = {e["path"] for e in errors if e["path"] not in lost and os.path.lexists(e["path"])}
         for r in lost:
             if not any(os.path.normcase(e["path"]) == os.path.normcase(r) for e in errors):
                 errors.append({"path": r, "error": "can't be reached"})
@@ -994,7 +1010,8 @@ class LibraryIndex:
                 self.generation += 1
             self.status["done"] = i + 1
         self._write(batch)
-        gone = {g for g in set(known) - {str(p) for p, _, _ in found} if not any(is_inside(g, r) for r in lost)}
+        gone = {g for g in set(known) - {str(p) for p, _, _ in found}
+                if g not in unstatted and not any(is_inside(g, r) for r in lost)}
         # renamed or moved on the same drive: the file system's id is the same
         new_by_fsid = {f"{st.st_dev}:{st.st_ino}": str(p) for p, _, st in found if str(p) not in known}
         renames = {g: new_by_fsid[known[g][3]] for g in gone if known[g][3] in new_by_fsid}
@@ -1039,7 +1056,8 @@ class LibraryIndex:
 
         folders = {str(p.parent) for p in files}
         with self._lock:
-            folders |= {f for (f,) in self._connect().execute("SELECT folder FROM sidecars") if scope.has_folder(f)}
+            had = [f for (f,) in self._connect().execute("SELECT folder FROM sidecars") if scope.has_folder(f)]
+        folders |= set(in_open_folders(had, self.roots()))
         out = {f: v for f, v in (self._sidecar_state or {}).items() if not scope.has_folder(f)}
         for f in folders:
             try:

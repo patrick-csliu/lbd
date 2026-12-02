@@ -7,6 +7,14 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+- **Removing a folder from the Library no longer lists its labelled files as Missing files**, and
+  no longer changes anything in it: its label file stays as it was (before, if its files had copies
+  in another open folder, its labels were moved there and its label file deleted), and renaming or
+  removing a label doesn't write into it. Adding the folder again brings its labels back. A label
+  renamed while a folder is out of the Library doesn't reach it.
+- **A folder that is there but can't be listed** (no permission, a cloud drive's error) is treated
+  like an open folder that can't be reached: its files stay listed with their labels until it can
+  be read again, instead of leaving the list and their labels going to Missing files.
 - **Every language module refuses a saved view with a name a view doesn't have** (`d.plot = …` and
   its equivalents). Julia and MATLAB used to take any name, stamp the view as version 2 and save it;
   nothing was said until the file was drawn, and the setting was missing from the figure (a

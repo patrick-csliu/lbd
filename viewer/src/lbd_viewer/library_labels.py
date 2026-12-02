@@ -50,12 +50,20 @@ def _inside(path: str, folder: str) -> bool:
     return p == f or p.startswith(f + os.sep)
 
 
+def _in_open_folders(folders: List[str], roots: List[str]) -> List[str]:
+    from .library import in_open_folders           # (library.py imports this module when it needs it)
+
+    return in_open_folders(folders, roots)
+
+
 def _folders(ix: "LibraryIndex", rows: List[Dict[str, Any]]) -> List[str]:
-    """Folders whose sidecar matters: those with data files, those that had labels before, and
-    the open folders (where labels kept without a file are)."""
+    """Folders whose sidecar matters: those with data files, those inside an open folder that had
+    labels before, and the open folders (where labels kept without a file are). A folder removed
+    from the Library isn't one: nothing in it is missing or moved, its label file isn't touched."""
     out = {str(Path(r["path"]).parent) for r in rows} | {str(Path(root).resolve()) for root in ix.roots()}
     with ix._lock:
-        out |= {f for (f,) in ix._connect().execute("SELECT folder FROM sidecars")}
+        had = [f for (f,) in ix._connect().execute("SELECT folder FROM sidecars")]
+    out |= set(_in_open_folders(had, ix.roots()))
     away = getattr(ix, "unreachable", [])
     return sorted(f for f in out if not any(_inside(f, a) for a in away))
 
@@ -547,9 +555,11 @@ def resolve_missing(ix: "LibraryIndex", entry: Dict[str, Any], path: Optional[st
 # ---- managing labels: create, rename or move, remove (everywhere) -------------------------------
 
 def _sidecar_folders(ix: "LibraryIndex") -> List[str]:
+    """The label files a label's rename or removal changes: those in the open folders (never a
+    removed folder's: added back, it shows the labels it had)."""
     with ix._lock:
-        known = {f for (f,) in ix._connect().execute("SELECT folder FROM sidecars")}
-    return sorted(known | {str(Path(root).resolve()) for root in ix.roots()})
+        known = [f for (f,) in ix._connect().execute("SELECT folder FROM sidecars")]
+    return sorted(set(_in_open_folders(known, ix.roots())) | {str(Path(root).resolve()) for root in ix.roots()})
 
 
 def _each(ix: "LibraryIndex", change, dry: bool) -> Tuple[int, List[str], List[str], int]:
