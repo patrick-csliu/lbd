@@ -667,6 +667,6 @@ def test_an_element_axis_may_grow_but_not_rename(tmp_path):
     renamed.add_axis("ch", [0, 1, 2], elements=["a", "x", "c"])
     renamed.add_value("v", np.array([1.0, 2.0, 3.0]), axes="ch")
     before = p.read_bytes()
-    with pytest.raises(lbd.LBDError, match=refused("axes/ch")):
+    with pytest.raises(lbd.LBDError, match=refused("axes/ch", name="e.lbd")):
         renamed.save(p)
     assert p.read_bytes() == before
