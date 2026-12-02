@@ -5,6 +5,10 @@ The file format has its own version (`lbd_version`, currently 3.0; a file is wri
 lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with categories, 2.0 with an axis group,
 3.0 with a data point of a shape).
 
+## Unreleased
+
+**Measured data is protected** (plan 31)
+
 ## 3.0.0 (2026-11-29)
 
 - **Save view no longer refused on macOS and Linux while the viewer reads the same file.** A
