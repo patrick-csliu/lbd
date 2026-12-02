@@ -92,9 +92,14 @@ def test_read_only_by_default(path, tmp_path):
 
 
 def test_r_plus_writes_in_place_and_saves(path, tmp_path):
-    with lbd.open(path, mode="r+") as d:
+    with lbd.open(path, mode="r+") as d:                 # measured data is write-once (plan 31)
+        with pytest.raises(lbd.LBDError, match=r"would change measured points of values/S\. Open it with "
+                           r'lbd\.open\("big\.lbd", mode="r\+", overwrite=True\)'):
+            d.write(power=2, S=np.zeros(50))
+        d.write(power=4, n=9)                            # a point not measured yet: a fill
+    assert lbd.load(path).edited == []
+    with lbd.open(path, mode="r+", overwrite=True) as d:
         d.write(power=2, S=np.zeros(50))
-        d.write(power=4, n=9)
         d.meta["checked"] = 1
         d.title = "checked"
         assert d.save() == path                      # in place
@@ -104,6 +109,7 @@ def test_r_plus_writes_in_place_and_saves(path, tmp_path):
     assert np.all(r.values["S"].data[2] == 0) and r.values["n"].data[4] == 9
     assert r.values["n"].measured.tolist() == [False, True, False, False, True, False]
     assert r.meta["checked"] == 1 and r.title == "checked"
+    assert [e["changed"] for e in r.edited] == [["values/S"]]
     c = lbd.load(copy)
     np.testing.assert_array_equal(c.values["S"].data, r.values["S"].data)
     assert c.values["ok"].data.dtype == bool and c.parent_id == r.id and c.id != r.id
@@ -118,7 +124,7 @@ def test_r_plus_adds_no_points(tmp_path):
     d.add_value("f", axes=["A", "B"])
     d.write(A=1, B=1, f=1.0)
     p = d.save(tmp_path / "g.lbd")
-    with lbd.open(p, mode="r+") as o:
+    with lbd.open(p, mode="r+", overwrite=True) as o:
         o.write(A=1, B=1, f=2.0)                     # a point that exists: in place
         with pytest.raises(lbd.LBDError, match="to add points"):
             o.write(A=2, B=1, f=3.0)

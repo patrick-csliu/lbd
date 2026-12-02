@@ -54,25 +54,28 @@ for f = dir(fullfile(root, '*', 'notsaved.lbd'))'
         fprintf('  matlab reads %-7s notsaved.lbd FAILED: %s\n', lang, err.message);
     end
 end
-for name = ["fixture.lbd" "groups.lbd" "rplus.lbd"]
+for name = ["fixture.lbd" "groups.lbd" "rplus.lbd" "rfill.lbd" "*.lbd"]
     for f = dir(fullfile(root, '*', name))'
         lang = string(regexp(f.folder, '[^\\/]+$', 'match', 'once'));
+        if name == "*.lbd" && ~isfile(fullfile(f.folder, "fixture.lbd")), continue, end   % the fixtures' folders
+        what = "(opened) ";
         try
-            if name == "rplus.lbd", checkRplus(fullfile(f.folder, f.name)); else, checkOpen(fullfile(f.folder, f.name)); end
-            fprintf('  matlab reads %-7s %s %s OK\n', lang, name, string(ifelse(name == "rplus.lbd", "", "(opened)")));
+            switch name
+                case "rplus.lbd", what = ""; checkRplus(fullfile(f.folder, f.name));
+                case "rfill.lbd", what = ""; checkRfill(fullfile(f.folder, f.name));
+                case "*.lbd", what = "(resaved) "; checkResave(fullfile(f.folder, f.name));
+                otherwise, checkOpen(fullfile(f.folder, f.name));
+            end
+            fprintf('  matlab reads %-7s %s %sOK\n', lang, f.name, what);
         catch err
             failed = true;
-            fprintf('  matlab reads %-7s %s FAILED: %s\n', lang, name, err.message);
+            fprintf('  matlab reads %-7s %s %sFAILED: %s\n', lang, f.name, what, err.message);
         end
     end
 end
 if failed
     error('crosslang:failed', 'MATLAB cross-language check failed');
 end
-end
-
-function x = ifelse(c, a, b)
-if c, x = a; else, x = b; end
 end
 
 function restore = quietIfOlder(p)
@@ -134,8 +137,104 @@ end
 function checkRplus(p)
 d = lbd.load(p);
 expect(isequal(d.Values.y.Data(:)', [0 0 7 0 0]), "y written in place");
-expect(d.Meta.edited == 1 && d.Title == "R plus", "meta saved in place");
+expect(d.Meta.edit_count == 1 && d.Title == "R plus", "meta saved in place");
 expect(isequal(d.Labels.Tags, "kept"), "labels kept by the save in place");
+expect(numel(d.Edited) == 1 && isequal(d.Edited{1}.Changed, "values/y") && ...
+    strlength(d.Edited{1}.When) > 0 && strlength(d.Edited{1}.By) > 0, "the edit of measured y is noted (edited)");
+end
+
+function checkRfill(p)
+d = lbd.load(p);
+expect(isequal(d.Values.y.Data(:)', [1 2 3 4 5]), "the points never measured filled in r+");
+expect(d.Title == "R fill", "title");
+expect(isempty(d.Edited), "filling points never measured is not an edit (edited is empty)");
+end
+
+function checkResave(p)
+% The file loaded and saved back over a copy of itself with only the title changed, without
+% Overwrite: allowed, its data and Edited kept. Then a save over a fresh copy that changes one
+% measured number, without Overwrite: refused (lbd:dataProtected), the copy byte-identical,
+% nothing left beside it.
+state = warning('off', 'all');                     % an older view, a setting not saved: said elsewhere
+restore = onCleanup(@() warning(state));
+original = lbd.load(p);
+tmp = tempname;
+mkdir(tmp);
+removeTmp = onCleanup(@() rmdir(tmp, 's'));
+[~, n, e] = fileparts(string(p));
+copy = fullfile(tmp, n + e);
+copyfile(p, copy);
+d = lbd.load(copy);
+d.Title = "resaved by matlab";
+d.save(copy);
+again = lbd.load(copy);
+expect(again.Title == "resaved by matlab", "the title resaved");
+for name = string(fieldnames(original.Values))'
+    expect(isequaln(again.Values.(name).Data, original.Values.(name).Data), name + " kept by the resave");
+end
+expect(isequal(again.Edited, original.Edited), "edited kept by the resave");
+copyfile(p, copy);
+before = bytesOf(copy);
+d = lbd.load(copy);
+[name, args] = measuredChange(d);
+d.write(args{:});
+refused = false;
+try
+    d.save(copy);
+catch err
+    refused = true;
+    expect(err.identifier == "lbd:dataProtected" && contains(err.message, "already holds measured data") ...
+        && contains(err.message, "values/" + name), "refused with " + err.identifier + ": " + err.message);
+end
+expect(refused, "a save changing measured " + name + " without Overwrite was not refused");
+expect(isequal(bytesOf(copy), before), "the refused save changed the file");
+left = dir(tmp);
+left = string({left(~[left.isdir]).name});
+expect(isequal(left, n + e), "the refused save left " + strjoin(left, ", "));
+end
+
+function [name, args] = measuredChange(d)
+% A write that changes D's first measured real floating-point point (by 1): the value's name and
+% write's arguments. Only a value whose axes are fixed axes (given by index) or a group's first
+% axis (by coordinate) is chosen.
+for name = string(fieldnames(d.Values))'
+    v = d.Values.(name);
+    axes = string(v.Axes);
+    if ~isfloat(v.Data) || ~isreal(v.Data) || isempty(v.Data) || isempty(axes) || ~isempty(v.PointShape)
+        continue
+    end
+    m = ~isnan(v.Data);
+    if ~isempty(v.Measured)
+        if ~isequal(size(v.Measured), size(v.Data)), continue, end
+        m = m & logical(v.Measured);
+    end
+    k = find(m, 1);
+    if isempty(k), continue, end
+    sub = cell(1, numel(axes));
+    [sub{:}] = ind2sub(size(v.Data), k);
+    args = {};
+    for i = 1:numel(axes)
+        a = d.Axes.(axes(i));
+        if a.Group == ""
+            args = [args {axes(i), sub{i}}];             % a fixed axis: the index
+        elseif isempty(a.Parent)
+            args = [args {axes(i), a.Data(sub{i})}];     % a group's first axis: the coordinate
+        else
+            args = {};
+            break
+        end
+    end
+    if isempty(args), continue, end
+    args = [args {name, v.Data(k) + 1}];
+    return
+end
+error('crosslang:mismatch', 'mismatch: no measured floating-point point to change');
+end
+
+function b = bytesOf(p)
+fid = fopen(p, 'r');
+b = fread(fid, Inf, '*uint8');
+fclose(fid);
 end
 
 function checkLabels(p)

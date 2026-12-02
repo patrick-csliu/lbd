@@ -209,6 +209,14 @@ The modules and the viewer of one release always share one version number, and t
 Readers ignore anything they don't know, and a save keeps it: other programs may add data under
 `/extra` (or other groups and attributes) without breaking LBD readers.
 
+## Measured data is kept as measured
+
+LBD's modules change a finished file's measured data (its numbers, axes and units) only when your
+program asks for it explicitly (`overwrite=True`; MATLAB `Overwrite=true`, Julia
+`overwrite=true`), and the file then notes the edit. Its description, metadata, saved view and
+labels change freely. See [Reading, writing and keeping data
+safe](../programs/reading-writing-safely.md).
+
 ## Where an .lbd file can be opened
 
 An `.lbd` file is plain HDF5 inside, so you can also inspect it with HDFView, `h5dump`, h5py,

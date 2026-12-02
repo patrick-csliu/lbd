@@ -804,7 +804,10 @@ r = lbd.load(p);
 tc.verifyEqual(r.Values.n.Measured, d.Values.n.Measured);
 tc.verifyEmpty(r.Values.T.Measured);
 tc.verifyEqual(string(h5info(p, '/measured').Datasets.Name), "n");
-d.write(n=ones(2, 4));                                   % now everything is measured
+full = ones(2, 4);                                       % now everything is measured: the points
+full(2, 4) = 7;                                          % measured before keep their numbers
+full(1, 1) = 3;                                          % (measured data is write-once, plan 31)
+d.write(n=full);
 d.save(p);
 tc.verifyEmpty(lbd.load(p).Values.n.Measured);
 end
@@ -1566,14 +1569,20 @@ tc.verifyError(@() d.write(power=1, n=1), 'lbd:readOnly');
 tc.verifyError(@() d.save(fullfile(tc.TestData.dir, "nope.lbd")), 'lbd:readOnly');
 d.close();
 d = lbd.open(p, Mode="r+");
+tc.verifyError(@() d.write(power=3, S=zeros(1, 50)), 'lbd:dataProtected');   % S is measured (plan 31)
+d.write(power=5, n=9);                                  % n wasn't measured at power 5: free
+d.close();
+tc.verifyEqual(lbd.load(p).Values.S.Data(3, :), (100:149) + 1i);   % as it was (bigFile)
+tc.verifyEmpty(lbd.load(p).Edited);
+d = lbd.open(p, Mode="r+", Overwrite=true);             % on purpose
 d.write(power=3, S=zeros(1, 50));
-d.write(power=5, n=9);
 d.Meta.checked = 1;
 d.save();
 copy = d.save(fullfile(tc.TestData.dir, "copy_" + string(randi(1e9)) + ".lbd"));
 tc.verifyEqual(d.Path, p);
 d.close();
 r = lbd.load(p);
+tc.verifyEqual(r.Edited{1}.Changed, "values/S");
 tc.verifyEqual(real(r.Values.S.Data(3, :)), zeros(1, 50));          % MATLAB drops an all-zero imaginary part
 tc.verifyEqual(r.Values.n.Data(5), int16(9));
 tc.verifyEqual(r.Meta.checked, 1);
@@ -2130,6 +2139,9 @@ cases = {
     "edit",      "edit.opened",              "0", "0",    true
     "edit",      "edit.changed",             "0", "0",    true
     "edit_open", "edit.changed",             "0", "0",    true
+    "edit_data", "edit.opened",              "0", "0",    true
+    "edit_data", "edit.noted",               "0", "0",    true
+    "edit_data", "edit.changed",             "0", "0",    true
     "recover",   "recover.copied",           "0", "0",    true
     "recover",   "recover.saved",            "0", "0",    true
     "repair",    "repair.copied",            "0", "0",    true
@@ -2145,6 +2157,12 @@ for k = 1:size(cases, 1)
             d = lbd.Dataset();
             d.addAxis("x", 1:3);
             d.addValue("y", [1.5; 2.5; 3.5], "x");
+            d.save(p);
+        case "edit_data"                         % measured n changed in place (plan 31)
+            d = lbd.Dataset();
+            d.addAxis("x", 1:3);
+            d.addValue("y", [1.5; 2.5; 3.5], "x");
+            d.addValue("n", int64([1; 2; 3]), "x");
             d.save(p);
         case {"edit", "edit_open"}
             writerFile(p);
@@ -2166,6 +2184,13 @@ for k = 1:size(cases, 1)
     what = kind + " at " + point + " (FinishOnCopy " + copy + ")";
     tc.verifyEqual(exitCode ~= 0, killed, what + ": exit code " + exitCode);
     checkAfterCrash(tc, folder, what, point == "writer.started");
+    if kind == "edit_data" && point ~= "edit.opened"     % the note is written before the data
+        state = warning('off', 'all');
+        r = lbd.load(p);
+        warning(state);
+        tc.verifyNumElements(r.Edited, 1, what);
+        tc.verifyEqual(r.Values.n.Data(2), int64(20 * (point == "edit.changed") + 2 * (point ~= "edit.changed")), what);
+    end
 end
 end
 

@@ -53,7 +53,8 @@ def check_one(path):
     except Exception as e:  # noqa: BLE001  (every failure is reported to the test)
         return {"how": "error", "error": str(e)}
     return {"how": how, "file": path.name, "y": plain(d["y"].data), "id": d.id,
-            "tags": sorted(d.labels.tags), "star": bool(d.labels.star), "title": d.title}
+            "tags": sorted(d.labels.tags), "star": bool(d.labels.star), "title": d.title,
+            "edited": [e.get("changed") for e in d.edited]}
 
 
 def check(root):
@@ -96,6 +97,13 @@ elif kind == "edit_open":
     o.title = "in place"
     o.save()
     o.close()
+elif kind == "overwrite":
+    d = lbd.load(p)
+    d["y"].data[1] = 9.5
+    d.save(p, overwrite=True)
+elif kind == "edit_data":
+    with lbd.open(p, mode="r+", overwrite=True) as o:
+        o.write(x=1, y=9.5)                  # x: the index of the position
 elif kind == "recover":
     lbd.recover(str(p) + ".writing")
 elif kind == "repair":

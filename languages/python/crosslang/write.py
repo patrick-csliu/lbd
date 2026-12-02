@@ -92,16 +92,27 @@ for p in range(1, 4):                                                 # by paren
 g.labels.tags.add("groups")                                           # labels: format 2.1
 g.save(out / "groups.lbd")
 
-# The r+ fixture (plan 6d): saved, then opened with mode="r+" and changed in place.
+# The r+ fixture (plan 6d): saved, then opened with mode="r+" and changed in place. y is measured,
+# so writing over it needs overwrite=True, and the file notes it in `edited` (plan 31).
 r = lbd.Dataset(title="R plus")
 r.add_axis("x", np.arange(5.0))
 r.add_value("y", np.zeros(5), axes="x")
 r.add_tags("kept")
 r.save(out / "rplus.lbd")
-with lbd.open(out / "rplus.lbd", mode="r+") as o:
+with lbd.open(out / "rplus.lbd", mode="r+", overwrite=True) as o:
     o.write(x=2, y=7.0)
-    o.meta["edited"] = 1
+    o.meta["edit_count"] = 1
     o.save()
+
+# The r+ fill fixture (plan 31): y has points never measured (NaN); opened with mode="r+" WITHOUT
+# overwrite, they are filled in: allowed, and not an edit of measured data (no `edited` entry).
+rf = lbd.Dataset(title="R fill")
+rf.add_axis("x", np.arange(5.0))
+rf.add_value("y", [1.0, np.nan, 3.0, np.nan, 5.0], axes="x")
+rf.save(out / "rfill.lbd")
+with lbd.open(out / "rfill.lbd", mode="r+") as o:
+    o.write(x=1, y=2.0)                                   # x: the index of the position (from 0)
+    o.write(x=3, y=4.0)
 
 # The labels fixture (format 1.3): labels given at creation, then changed on the file.
 lb = lbd.Dataset(title="Labels")

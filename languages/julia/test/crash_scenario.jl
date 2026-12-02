@@ -5,7 +5,8 @@
 #
 # KIND: "writer" (LBD_TEST_COPY=1: finish_on_copy; LBD_TEST_CHANGE=1: the description set after
 # the start), "save", "edit" (set_labels), "edit_open" (LBD.open, mode="r+"), "recover",
-# "repair". The file is FOLDER/f.lbd; its y is [1.5, 2.5, 3.5] in every case.
+# "edit_data" (LBD.open, mode="r+", overwrite=true: y changed, plan 31), "repair". The file is
+# FOLDER/f.lbd; its y is [1.5, 2.5, 3.5] in every case (edit_data is killed before y is written).
 using LBD
 
 kind, folder = ARGS
@@ -30,6 +31,10 @@ elseif kind == "edit_open"
     LBD.open(p; mode="r+") do o
         o.title = "in place"
         LBD.save(o)
+    end
+elseif kind == "edit_data"
+    LBD.open(p; mode="r+", overwrite=true) do o
+        o["y"].data[1] = 9.5
     end
 elseif kind == "recover"
     recover(p * ".writing")

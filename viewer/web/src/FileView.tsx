@@ -1317,6 +1317,7 @@ export function FileDetails({ info, metaFilter = false, layout = "explore", part
         <dd>{info.created ? readableDate(info.created) : "—"}</dd>
         <dt>Written by</dt>
         <dd>{writtenBy(info)}</dd>
+        <DataEdited info={info} />
         <dt>Size</dt>
         <dd>{formatBytes(info.size)}</dd>
         <dt>Format</dt>
@@ -1457,6 +1458,31 @@ function writtenBy(info: FileInfo): string {
   return info.recovered_by ? `${by}; recovered by ${info.recovered_by}` : by;
 }
 
+/** "Data edited 2026-12-03 14:02 (values/S21)": the file's measured data was changed on request
+ *  after it was measured (spec §1.1 `edited`, plan 31); several edits: how many and the last one,
+ *  every edit in the tooltip. Nothing for data as measured. */
+function DataEdited({ info }: { info: FileInfo }) {
+  const list = info.edited ?? [];
+  if (!list.length) return null;
+  const edits = list.filter((e): e is { when: string; by: string; changed: string[] } => "when" in e);
+  const count = edits.length + list.reduce((n, e) => n + ("more" in e ? e.more : 0), 0);
+  const last = edits[edits.length - 1];
+  const one = (e: { when: string; by: string; changed: string[] }) =>
+    `${readableDate(e.when)} (${e.changed.join(", ")}) by ${e.by}`;
+  const text = last
+    ? (count === 1 ? `${readableDate(last.when)} (${last.changed.join(", ")})`
+      : `${count} times, last ${readableDate(last.when)} (${last.changed.join(", ")})`)
+    : `${count} times`;
+  return (
+    <>
+      <dt>Data edited</dt>
+      <dd className="data-edited" title={["Measured data changed on request after it was measured:", ...edits.map(one)].join("\n")}>
+        {text}
+      </dd>
+    </>
+  );
+}
+
 /** The Library's selected file beside its preview: its description, when it was created, its
  * size, and folded what wrote it and its format (what the "explore" layout of FileDetails shows
  * above its tables). The file's own facts stay here, apart from its metadata (plan 28, item 6). */
@@ -1469,6 +1495,7 @@ export function FileFacts({ info }: { info: FileInfo }) {
         <dd>{info.created ? readableDate(info.created) : "—"}</dd>
         <dt>Size</dt>
         <dd>{formatBytes(info.size)}</dd>
+        <DataEdited info={info} />
         <FileId info={info} />
       </dl>
       <details className="file-written">

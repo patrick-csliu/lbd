@@ -10,6 +10,7 @@ import os
 import sys
 import tempfile
 import traceback
+from pathlib import Path
 import warnings
 
 PRELUDE = '''
@@ -34,12 +35,12 @@ d = lbd.Dataset(title="prelude")
 d.add_axis("power", p, unit="dBm"); d.add_axis("freq", f, unit="Hz"); d.add_axis("t", t, unit="s")
 d.add_value("S21", s21, axes=["power", "freq"]); d.add_value("trace", v, axes="t")
 d.add_value("signal", s21, axes=["power", "freq"])   # the Quick start's value name
-d.save("sweep.lbd"); d.save("run.lbd")
+d.save("sweep.lbd", overwrite=True); d.save("run.lbd", overwrite=True)   # the prelude owns these files
 # a file in general words (plan 25): voltage x freq, value "signal"
 e = lbd.Dataset(title="Voltage sweep"); e.add_axis("voltage", np.linspace(-1, 1, 11), unit="V"); e.add_axis("freq", f, unit="Hz")
 e.add_value("signal", np.exp(1j * np.outer(np.linspace(-1, 1, 11), f) * 1e-9), axes=["voltage", "freq"])
-e.save("signal.lbd"); e.save("big.lbd"); del e
-Path("data").mkdir(exist_ok=True); d.save("data/a.lbd")
+e.save("signal.lbd", overwrite=True); e.save("big.lbd", overwrite=True); del e
+Path("data").mkdir(exist_ok=True); d.save("data/a.lbd", overwrite=True)
 temperatures = [10, 20]; out = Path("out"); out.mkdir(exist_ok=True)
 measure = lambda T: np.ones(401)
 d = lbd.Dataset(title="fresh")
@@ -52,6 +53,20 @@ def is_signature(code: str) -> bool:
         return False
     except SyntaxError:
         return "->" in code or ": str" in code or "=..." in code
+
+
+def made_here(code: str) -> list:
+    """The prelude's files a block makes itself: the first call that names the file saves it. On a
+    reader's computer they are new files, so the block starts without the prelude's copy (a save
+    over different measured data is refused: plan 31)."""
+    import re
+
+    made = []
+    for name in dict.fromkeys(re.findall(r"""save\(\s*["']([^"']+\.lbd)["']""", code)):
+        first = re.search(r"""(\w+)\(\s*["']""" + re.escape(name) + """["']""", code)
+        if first and first.group(1) == "save":
+            made.append(name)
+    return made
 
 
 def main() -> int:
@@ -73,6 +88,8 @@ def main() -> int:
             try:
                 ns = {}
                 exec(prelude, ns)
+                for name in made_here(b["code"]):          # a file the block makes itself: new to a reader
+                    Path(name).unlink(missing_ok=True)
                 exec(compile(b["code"], b["where"], "exec"), ns)
                 last = None
                 break

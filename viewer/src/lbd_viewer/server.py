@@ -935,6 +935,8 @@ def file_summary(d: "lbd.Dataset") -> Dict[str, Any]:
     # the program that recovered a stopped measurement (spec §1.1, optional; the measuring one
     # stays in `writer`): shown beside Written by
     recovered_by = getattr(d, "recovered_by", None)
+    # each change of measured data made on request (spec §1.1 `edited`, plan 31): shown with the file
+    edited = jsonable(list(getattr(d, "edited", None) or [])) or None
     d = rnd.flat(d)                     # a group's level as one axis; a data point's dimensions apart
     point = lambda name: d.axes[name].point_of is not None    # noqa: E731 (a dimension of a data point)
     # HDF5 lists group members alphabetically; show axes in the order the values use them.
@@ -976,7 +978,7 @@ def file_summary(d: "lbd.Dataset") -> Dict[str, Any]:
     return {
         "path": str(d.path), "name": d.path.name if d.path else "",
         "title": d.title, "description": d.description, "created": d.created, "writer": d.writer,
-        "recovered_by": recovered_by,
+        "recovered_by": recovered_by, "edited": edited,
         "id": d.id, "parent_id": d.parent_id,
         "lbd_version": d.lbd_version, "size": stat.st_size if stat else None,
         # who reads it: this viewer's version and the newest format it reads (F-1224's one sentence)
@@ -1125,7 +1127,7 @@ def rescue_summary(p: Path) -> Dict[str, Any]:
             + f" In Python, lbd.recover({str(p)!r}) reads it back, to fix and save.")
     return {
         "path": str(p), "name": p.name, "title": r["title"], "description": r["description"],
-        "created": _given(r["created"]), "writer": None, "recovered_by": None, "id": None, "parent_id": None,
+        "created": _given(r["created"]), "writer": None, "recovered_by": None, "edited": None, "id": None, "parent_id": None,
         "lbd_version": None, "size": stat.st_size, "read_by": {"version": VERSION_SHOWN, "format": lbd.FORMAT_VERSION},
         "axes": [axis(n, a) for n, a in r["axes"].items()], "values": values, "meta": jsonable(r["meta"] or {}),
         "groups": {}, "plot": None, "style": None, "style_name": None, "style_base": None, "matplotlib": None,

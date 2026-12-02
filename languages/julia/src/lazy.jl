@@ -14,9 +14,12 @@ mutable struct LazySource
     file::Union{HDF5.File,Nothing}
     closed::Bool
     lock::ReentrantLock
+    overwrite::Bool          # opened with overwrite=true: measured points may be changed (plan 31)
+    edited::Vector{Any}      # the file's `edited` list: the dataset's own (the same vector)
+    entry::Any               # this session's entry in it, from its first change of measured data
 end
 
-function LazySource(path::AbstractString, mode::AbstractString)
+function LazySource(path::AbstractString, mode::AbstractString; overwrite::Bool=false)
     writing = endswith(lowercase(path), ".writing")
     if !writing && mode == "r+"                   # a read-only file says so, before HDF5 is asked
         read_only = cant_write(path, 0, nothing)
@@ -29,7 +32,7 @@ function LazySource(path::AbstractString, mode::AbstractString)
         why === nothing ? rethrow() : throw(why)
     end
     writing || mode != "r+" || crash_point("edit.opened")
-    return LazySource(String(path), String(mode), writing, file, false, ReentrantLock())
+    return LazySource(String(path), String(mode), writing, file, false, ReentrantLock(), overwrite, Any[], nothing)
 end
 
 function run_on(f::Function, s::LazySource)
@@ -120,22 +123,66 @@ function read_box(x::OnDisk{T,N}, box) where {T,N}
     return convert(Array{T}, arr)
 end
 
+# Writing into the file (`write!`, or `x[i, :] = …`). Measured data is write-once (plan 31): in
+# the same file access the box is read first (and the value's mask); a change of a measured point
+# (its number, or measured made unmeasured) is refused unless the file was opened with
+# overwrite=true, and then noted in `edited` before the data is written.
 function Base.setindex!(x::OnDisk{T,N}, v, I...) where {T,N}
-    check_change(x.source, "write!")
+    s = x.source
+    check_change(s, "write!")
     J = to_indices(x, I)
     box = [j isa Integer ? (j:j) : (collect(j) == first(j):last(j) ? (first(j):last(j)) :
            throw(LBDError("writing into an opened file takes indices and ranges of consecutive points"))) for j in J]
     block = reshape(v isa Number ? [v] : collect(v), Tuple(length.(box)))
     data = x.isbool ? UInt8.(block) : convert(Array{T}, block)
-    run_on(x.source) do f
+    new = x.isbool ? data .!= 0 : data
+    kind, name = String.(split(x.where_, "/"; limit=2))
+    run_on(s) do f
+        old = box_on_disk(f, x.where_, box, x.isbool, T)
+        changes = if kind == "values"
+            mask = haskey(f, "measured") && haskey(f["measured"], name) ?
+                   box_on_disk(f, "measured/$name", box, true, Bool) : nothing
+            changed_points(old, new, mask, nothing)
+        else                                             # measured/name: a measured point made unmeasured
+            any(old .& .!new)
+        end
+        if changes
+            s.overwrite || throw(LBDError(write_refusal(s.path, "values/$name")))
+            note_edit!(s, f, "values/$name")
+        end
         f[x.where_][reverse(Tuple(box))...] = to_file(data)
+        flush(f)
     end
     return x
 end
 
+# The box `box` of the dataset `where_` of the open file `f`, as the reader gives it.
+function box_on_disk(f, where_, box, isbool, T)
+    ds = f[where_]
+    arr = isempty(box) ? fill(read(ds)) : from_file(ds[reverse(Tuple(box))...])
+    isbool && (arr = arr .!= 0)
+    return convert(Array{T}, arr)
+end
+
+# This session's change of measured data `key`, noted in the file's `edited`: an entry at the
+# first change (written before the data), its `changed` list after.
+function note_edit!(s::LazySource, f, key)
+    if s.entry === nothing
+        s.entry = edit_entry([key])
+        list = with_entry(s.edited, s.entry)
+        write_edited!(f, list)
+        empty!(s.edited)
+        append!(s.edited, list)                  # the dataset's `edited` too (the same vector)
+        crash_point("edit.noted", f)
+    elseif !(key in s.entry["changed"])
+        push!(s.entry["changed"], key)
+        write_edited!(f, s.edited)
+    end
+end
+
 """
-    LBD.open(path; mode="r") -> Dataset
-    LBD.open(path; mode="r") do d … end
+    LBD.open(path; mode="r", overwrite=false) -> Dataset
+    LBD.open(path; mode="r", overwrite=false) do d … end
 
 Open an `.lbd` file to read only what is needed: the structure now, value data when it is
 indexed. Each value's `data` is an `OnDisk` array: `d["S21"].data[4, :]` reads row 4 only,
@@ -146,13 +193,23 @@ need. `close(d)` (or the end of the do-block) closes it; what was read stays usa
 into the file at points that exist (no new points or axes), `LBD.save(d)` rewrites the
 description, metadata and saved view in place, `LBD.save("copy.lbd", d)` copies the file
 piece by piece. A file being written (`.lbd.writing`) opens with `mode="r"`, as it was then.
+
+Measured data is write-once: with `mode="r+"`, a write that fills points never measured (NaN, or
+not measured by the value's mask) is free, but one that changes a measured point's number or makes
+it unmeasured throws an `LBDError` and writes nothing. `overwrite=true` (only with `mode="r+"`)
+allows it: the first such change notes an entry in the file's `edited` (`d.edited`: when, by
+which program, and later changes of the session add to its `changed` list) before the data is
+written. After a session that wrote, `close` puts the file on the disk.
 """
-function open(path::AbstractString; mode::AbstractString="r")
+function open(path::AbstractString; mode::AbstractString="r", overwrite::Bool=false)
     mode in ("r", "r+") || throw(LBDError("mode must be \"r\" (read) or \"r+\" (read and write), not \"$mode\""))
+    overwrite && mode != "r+" && throw(LBDError("overwrite=true lets a write change measured data, so it needs " *
+        "mode=\"r+\": LBD.open(\"$(basename(path))\"; mode=\"r+\", overwrite=true)"))
     endswith(lowercase(path), ".writing") && mode != "r" &&
         throw(LBDError("$(basename(path)) is being written by a measurement: open it with mode=\"r\""))
     d = load(path; values=String[])                    # the structure; no value data
-    source = LazySource(path, mode)
+    source = LazySource(path, mode; overwrite=overwrite)
+    source.edited = getfield(d, :edited)               # one list: a write's note is the dataset's too
     try
         has_mask = run_on(source) do f
             Dict(name => haskey(f, "measured") && haskey(f["measured"], name) for name in keys(d.values))

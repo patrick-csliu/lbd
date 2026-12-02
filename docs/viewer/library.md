@@ -133,7 +133,10 @@ The right side shows as much as it can without scrolling, laid out for its own w
 - **The [preview](previews.md) and the file's facts** side by side when there is room (about 650
   pixels), else one under the other: the description, when it was created, its size, folded
   **File (written by, format)**, and its [labels](labels.md): **Project**, **Users**, **Tags** and
-  **Comment**.
+  **Comment**. A file whose measured data a program changed on request after it was measured says
+  so: **Data edited** with when and what (every edit when you point at it; [the
+  rules](../programs/reading-writing-safely.md#changing-measured-data-on-purpose)). The file
+  panel's **About** tab in Explore and Figure shows it too.
 - **Values** and **Axes:** the tables of what the file holds. An axis's **From** and **To** are
   its first and last points, with a unit prefix (5120310000 Hz is 5.12031 GHz); a variable
   sweep's give its range. A file of single numbers says *None* under Axes.

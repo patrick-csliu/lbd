@@ -17,7 +17,7 @@ def big_curve(tmp_path):
     d = lbd.Dataset(title="big curve")
     d.add_axis("t", np.arange(200_000.0))
     d.add_value("v", np.sin(np.arange(200_000.0) / 1e3), axes="t")
-    return d.save(tmp_path / "curve.lbd")
+    return d.save(tmp_path / "curve.lbd", overwrite=True)
 
 
 def thin_map(tmp_path):
@@ -25,7 +25,7 @@ def thin_map(tmp_path):
     d.add_axis("y", np.arange(2.0))
     d.add_axis("x", np.arange(2_000_000.0))
     d.add_value("z", np.zeros((2, 2_000_000)), axes=["y", "x"])
-    return d.save(tmp_path / "map.lbd")
+    return d.save(tmp_path / "map.lbd", overwrite=True)
 
 
 def test_a_curve_larger_than_memory_is_summarised_and_says_so(monkeypatch, tmp_path):
@@ -55,7 +55,7 @@ def test_a_map_too_long_both_ways_says_what_to_do(monkeypatch, tmp_path):
     d.add_axis("x", np.arange(400.0))
     d.add_value("z", np.zeros((300, 400)), axes=["y", "x"])
     with pytest.raises(ExploreError, match="don't fit in the memory available; free some memory or set a larger maximum"):
-        open_quietly(d.save(tmp_path / "square.lbd"), {"kind": "heatmap", "x": "x", "y": "y"})
+        open_quietly(d.save(tmp_path / "square.lbd", overwrite=True), {"kind": "heatmap", "x": "x", "y": "y"})
 
 
 def _levels_of(z, top):
@@ -85,7 +85,7 @@ def test_a_map_of_2_by_10_million_cells_gets_its_summary_by_columns(monkeypatch,
     d.add_axis("y", np.arange(2.0))
     d.add_axis("x", np.arange(float(n)))
     d.add_value("z", z, axes=["y", "x"])
-    path = d.save(tmp_path / "thin.lbd")
+    path = d.save(tmp_path / "thin.lbd", overwrite=True)
     no_free_memory(monkeypatch, tmp_path, always_whole=0)
     t0 = time.perf_counter()
     s = open_quietly(path, {"kind": "heatmap", "x": "x", "y": "y"})
@@ -119,7 +119,7 @@ def test_a_variable_sweep_too_large_as_curves_says_so_before_reading(monkeypatch
     for a in range(200):
         n = 2_000 if a == 0 else 5
         d.write(A=float(a), B=np.arange(float(n)), v=np.zeros(n))
-    p = d.save(tmp_path / "sweep.lbd")
+    p = d.save(tmp_path / "sweep.lbd", overwrite=True)
     with pytest.raises(lbd.LBDError, match="too large to draw this way. Show it as a Heat map"):
         open_quietly(p, {"kind": "curve"})
     assert open_quietly(p, {"kind": "heatmap"}).kind == "heatmap"          # as a map it opens

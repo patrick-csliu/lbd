@@ -167,6 +167,7 @@ nav:
   - Your programs:
       - Concepts: getting-started/concepts.md
       - Save and read a file: programs/save-and-read.md
+      - Reading, writing and keeping data safe: programs/reading-writing-safely.md
       - Change a file: programs/change-a-file.md
       - Labels in the file: programs/labels.md
       - Writing while measuring: getting-started/writing-while-measuring.md

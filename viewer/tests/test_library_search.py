@@ -24,7 +24,7 @@ def _file(path: Path, title="", meta=None, values=("signal",), axis=("time", "s"
         d.add_value(v, np.zeros(5), axes=axis[0], unit="V", label=v.capitalize())
     d.meta = meta or {}
     path.parent.mkdir(parents=True, exist_ok=True)
-    d.save(path)
+    d.save(path, overwrite=True)
     return path
 
 
@@ -37,7 +37,7 @@ def test_values_axes_and_metadata_have_their_own_tables(tmp_path):
     ix = index_of(tmp_path, [root])
     ix.scan()
     db = ix._connect()
-    assert db.execute("PRAGMA user_version").fetchone()[0] == library.SCHEMA_VERSION == 9
+    assert db.execute("PRAGMA user_version").fetchone()[0] == library.SCHEMA_VERSION == 10
     items = db.execute("SELECT kind, name, label, unit FROM items WHERE path = ? ORDER BY kind", (str(f),)).fetchall()
     assert items == [("axis", "time", "Time", "s"), ("value", "signal", "Signal", "V")]
     meta = {r[0]: r[1:] for r in db.execute("SELECT key, text, number, unit, base, scaled FROM meta WHERE path = ?",

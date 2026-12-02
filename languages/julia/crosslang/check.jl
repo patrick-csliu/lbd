@@ -130,8 +130,71 @@ end
 function check_rplus(path)
     d = LBD.load(path)
     @test d["y"].data == [0, 0, 7, 0, 0]
-    @test d.meta["edited"] == 1 && d.title == "R plus"
+    @test d.meta["edit_count"] == 1 && d.title == "R plus"
     @test d.labels.tags == ["kept"]
+    @test length(d.edited) == 1 && d.edited[1]["changed"] == ["values/y"]    # the overwrite, noted (plan 31)
+end
+
+function check_rfill(path)
+    d = LBD.load(path)
+    @test d["y"].data == [1.0, 2.0, 3.0, 4.0, 5.0]
+    @test d.title == "R fill"
+    @test isempty(d.edited)                       # filling points never measured is not an edit
+end
+
+# The first measured real floating-point point of `d`: (value name, linear index), or nothing.
+function first_measured(d)
+    for (name, v) in d.values
+        data = v.data
+        data isa AbstractArray{<:AbstractFloat} && !isempty(data) || continue
+        m = .!isnan.(data)
+        if v.measured !== nothing
+            size(v.measured) == size(data) || continue
+            m .&= v.measured
+        end
+        k = findfirst(m)
+        k === nothing || return name, LinearIndices(data)[k]
+    end
+    return nothing
+end
+
+# The file loaded and saved back over a copy of itself with only the title changed, without
+# overwrite: allowed, its data and `edited` kept. Then a save over a fresh copy that changes one
+# measured number, without overwrite: refused, the copy byte-identical, nothing left beside it.
+function check_resave(path)
+    with_logger(NullLogger()) do                  # an older view, a setting not saved: said elsewhere
+        original = LBD.load(path)
+        tmp = mktempdir()
+        copy = joinpath(tmp, basename(path))
+        cp(path, copy)
+        d = LBD.load(copy)
+        d.title = "resaved by julia"
+        LBD.save(copy, d)
+        again = LBD.load(copy)
+        @test again.title == "resaved by julia"
+        for (name, v) in original.values
+            @test isequal(again[name].data, v.data)
+        end
+        @test isequal(again.edited, original.edited)
+        cp(path, copy; force=true)
+        before = read(copy)
+        d = LBD.load(copy)
+        where = first_measured(d)
+        @test where !== nothing
+        where === nothing && return
+        name, k = where
+        d[name].data[k] += 1
+        err = try
+            LBD.save(copy, d)
+            nothing
+        catch e
+            e
+        end
+        @test err isa LBDError && occursin("already holds measured data", err.msg) && occursin("values/$name", err.msg)
+        @test read(copy) == before                # the refused save left the file as it was
+        @test readdir(tmp) == [basename(path)]    # ... and nothing beside it
+        rm(tmp; recursive=true)
+    end
 end
 
 function check_notsaved(path)
@@ -190,33 +253,24 @@ for lang in sort(readdir(root))
     ts = @testset "julia reads $lang" begin
         check(p)
     end
-    p = joinpath(root, lang, "live.lbd")
-    isfile(p) || continue
-    @testset "julia reads $lang live.lbd" begin
-        check_live(p)
-    end
-    p = joinpath(root, lang, "groups.lbd")
-    isfile(p) || continue
-    @testset "julia reads $lang groups.lbd" begin
-        check_groups(p)
+    for (name, test) in (("live.lbd", check_live), ("groups.lbd", check_groups), ("rplus.lbd", check_rplus),
+                         ("rfill.lbd", check_rfill), ("labels.lbd", check_labels), ("notsaved.lbd", check_notsaved))
+        f = joinpath(root, lang, name)
+        isfile(f) || continue
+        @testset "julia reads $lang $name" begin
+            test(f)
+        end
     end
     @testset "julia opens $lang fixture.lbd, groups.lbd" begin
-        check_open(joinpath(root, lang, "fixture.lbd"))
         check_open(p)
+        g = joinpath(root, lang, "groups.lbd")
+        isfile(g) && check_open(g)
     end
-    p = joinpath(root, lang, "rplus.lbd")
-    isfile(p) || continue
-    @testset "julia reads $lang rplus.lbd" begin
-        check_rplus(p)
-    end
-    p = joinpath(root, lang, "labels.lbd")
-    isfile(p) || continue
-    @testset "julia reads $lang labels.lbd" begin
-        check_labels(p)
-    end
-    p = joinpath(root, lang, "notsaved.lbd")
-    isfile(p) || continue
-    @testset "julia reads $lang notsaved.lbd" begin
-        check_notsaved(p)
+end
+# Every file of every folder, resaved on a scratch copy (README.md, "Resaving every file").
+for lang in sort(readdir(root)), name in (isdir(joinpath(root, lang)) ? sort(readdir(joinpath(root, lang))) : String[])
+    endswith(name, ".lbd") && isfile(joinpath(root, lang, "fixture.lbd")) || continue   # the fixtures' folders
+    @testset "julia resaves $lang $name" begin
+        check_resave(joinpath(root, lang, name))
     end
 end
