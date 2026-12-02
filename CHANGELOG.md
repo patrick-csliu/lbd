@@ -7,6 +7,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+- **A panel that gets smaller no longer shows its old picture cut off:** while the picture for the
+  new size is drawn (a second panel added, the window made smaller), the old one is shrunk to fit
+  the panel, its proportions kept and centred; its cursors, cuts and the area you drag follow the
+  picture as shown. Every plot type does so (a 3D one, slowest to draw, showed it most).
 - **One file panel on Explore and Figure, the inspector, with an About tab:** the Figure page's File
   contents became the same panel as Explore's inspector, with tabs (Explore: **About**,
   **Cursors**, **Values & axes**, **Metadata**, **Labels**; Figure: the same without Cursors), the

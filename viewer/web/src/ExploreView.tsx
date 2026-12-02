@@ -341,6 +341,11 @@ export default function ExploreView({
   const [size, setSize] = useState<Size | null>(null);
   const sizeRef = useRef(size);
   sizeRef.current = size;
+  // The panel's box as it is now (`size` follows it 250 ms after it settles): while the picture for
+  // a smaller box is on its way, the old one is shrunk to fit it (plan 29, item 12b)
+  const [hostBox, setHostBox] = useState<Size | null>(null);
+  // how much the picture is shrunk as shown (1: as drawn); the mouse's places are divided by it
+  const shownScale = useRef(1);
   const [opened, setOpened] = useState<ExploreOpen | null>(null);
   const [status, setStatus] = useState("Opening…");
   const [error, setError] = useState<string | null>(null);
@@ -914,7 +919,8 @@ export default function ExploreView({
       for (const cur of r?.cursors ?? []) {
         for (const p of (m && cur?.points) || []) {
           const [x, y] = toPx(m!, p.x, p.y);
-          if (Math.hypot(x - (e.clientX - box.left), y - (e.clientY - box.top)) > 6) continue;
+          const s = shownScale.current;
+          if (Math.hypot(x - (e.clientX - box.left) / s, y - (e.clientY - box.top) / s) > 6) continue;
           const row = cur!.table?.rows.find((q) => q.trace === p.trace);
           text = row ? `${p.label}: ${si(row.value, row.unit ?? cur!.table!.unit)}` : `${p.label}: ${si(p.x, cur!.crossings?.x_unit ?? "")}`;
         }
@@ -1002,6 +1008,15 @@ export default function ExploreView({
     showView({ xlim: f.xlim ?? v.xlim, ylim: f.ylim ?? v.ylim });
   }, [followSeq, showView, markMoving]);
 
+  // The box as laid out now, read before the screen is painted (a layout that changes with the
+  // picture, as the cuts coming or going, is never shown with the box of the frame before)
+  useLayoutEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    const w = el.clientWidth, h = el.clientHeight;
+    setHostBox((old) => (old && old.w === w && old.h === h ? old : { w, h }));
+  });
+
   // ---- the session: opened for this file, plot settings and panel size; closed when they change
 
   useEffect(() => {
@@ -1015,8 +1030,14 @@ export default function ExploreView({
         const w = el.clientWidth, h = el.clientHeight;
         return old && old.w === w && old.h === h ? old : { w, h };
       });
+    const boxNow = () =>
+      setHostBox((old) => {
+        const w = el.clientWidth, h = el.clientHeight;
+        return old && old.w === w && old.h === h ? old : { w, h };
+      });
     // Measured once the layout has settled, so the first session is opened for the final size.
     const later = () => {
+      boxNow();
       window.clearTimeout(timer);
       timer = window.setTimeout(measure, 250);
     };
@@ -1325,8 +1346,8 @@ export default function ExploreView({
   // ---- mouse
 
   const cssPoint = (e: { clientX: number; clientY: number }): [number, number] => {
-    const r = overlay.current!.getBoundingClientRect();
-    return [e.clientX - r.left, e.clientY - r.top];
+    const r = overlay.current!.getBoundingClientRect(), s = shownScale.current; // (a shrunk picture: 12b)
+    return [(e.clientX - r.left) / s, (e.clientY - r.top) / s];
   };
 
   useEffect(() => {
@@ -1798,7 +1819,7 @@ export default function ExploreView({
       if (mm && box) {
         const c1 = r?.cursors[0];
         const [x, y] = c1 && kindOf(kindRef.current).axes !== "3d" ? toPx(mm, c1.x, c1.y) : [mm.plot[0] + mm.plot[2] / 2, mm.plot[1] + mm.plot[3] / 2];
-        openMenu(box.left + x, box.top + y, x, y);
+        openMenu(box.left + x * shownScale.current, box.top + y * shownScale.current, x, y);
       }
       e.preventDefault();
       return;
@@ -1865,9 +1886,23 @@ export default function ExploreView({
 
   // ---- layout
 
-  const cssSize: CSSProperties = meta ? { width: meta.width / meta.dpr, height: meta.height / meta.dpr } : {};
+  // A picture drawn for a larger box than the panel has now (a panel added, the window made
+  // smaller): until the new picture comes, it is shrunk to fit, its proportions kept, centred, not
+  // cut off (12b); the cursors, cuts and drag area follow it as shown (the same transform, the
+  // mouse's places divided by the scale).
+  const drawnW = meta ? meta.width / meta.dpr : 0, drawnH = meta ? meta.height / meta.dpr : 0;
+  // (a pixel or two over, from rounding, isn't shrunk)
+  const over = !!meta && !!hostBox && hostBox.w > 0 && hostBox.h > 0 && (drawnW > hostBox.w + 2 || drawnH > hostBox.h + 2);
+  const fit = over && hostBox ? Math.min(1, hostBox.w / drawnW, hostBox.h / drawnH) : 1;
+  const shrunk = over && hostBox ? { s: fit, dx: (hostBox.w - drawnW * fit) / 2, dy: (hostBox.h - drawnH * fit) / 2 } : null;
+  shownScale.current = shrunk?.s ?? 1;
+  const cssSize: CSSProperties = meta
+    ? { width: drawnW, height: drawnH, ...(shrunk ? { transform: `translate(${shrunk.dx}px, ${shrunk.dy}px) scale(${shrunk.s})`, transformOrigin: "0 0" } : {}) }
+    : {};
   const showCuts = shownCuts;
-  const plotCss = meta ? meta.plot.map((v) => v / meta.dpr) : null;
+  const plotCss = meta
+    ? meta.plot.map((v, i) => (shrunk ? (i === 0 ? shrunk.dx : i === 1 ? shrunk.dy : 0) + (v / meta.dpr) * shrunk.s : v / meta.dpr))
+    : null;
   const c1 = reading?.cursors[0] ?? null, c2 = reading?.cursors[1] ?? null;
 
   return (
