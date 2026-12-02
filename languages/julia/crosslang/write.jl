@@ -103,6 +103,17 @@ LBD.open(joinpath(out, "rplus.lbd"); mode="r+", overwrite=true) do o
     LBD.save(o)
 end
 
+# The r+ fill fixture (plan 31): y has points never measured (NaN); opened with mode="r+" WITHOUT
+# overwrite, they are filled in: allowed, and not an edit of measured data (no `edited` entry).
+rf = LBD.Dataset("R fill")
+add_axis!(rf, "x", collect(0.0:4))
+add_value!(rf, "y", [1.0, NaN, 3.0, NaN, 5.0], "x")
+LBD.save(joinpath(out, "rfill.lbd"), rf)
+LBD.open(joinpath(out, "rfill.lbd"); mode="r+") do o
+    write!(o; x=2, y=2.0)                              # x: the index of the position (from 1)
+    write!(o; x=4, y=4.0)
+end
+
 # The labels fixture (format 1.3): labels given at creation, then changed on the file.
 lb = LBD.Dataset("Labels")
 add_axis!(lb, "x", [0.0, 1.0, 2.0])
