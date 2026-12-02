@@ -130,8 +130,9 @@ end
 function check_rplus(path)
     d = LBD.load(path)
     @test d["y"].data == [0, 0, 7, 0, 0]
-    @test d.meta["edited"] == 1 && d.title == "R plus"
+    @test d.meta["edit_count"] == 1 && d.title == "R plus"
     @test d.labels.tags == ["kept"]
+    @test length(d.edited) == 1 && d.edited[1]["changed"] == ["values/y"]    # the overwrite, noted (plan 31)
 end
 
 function check_notsaved(path)
