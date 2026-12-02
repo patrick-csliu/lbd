@@ -42,15 +42,18 @@ import { ConfirmDialog, ConfirmRequest, ContextMenu, isMenuKey, MenuAt, menuAt, 
 import { fileEntries } from "./fileActions";
 import { useToast } from "./toast";
 import { useFileActions } from "./libraryActions";
+import { FileHead } from "./ui/FileHead";
 import { PathLine } from "./ui/PathLine";
+import { ColumnResizer } from "./ui/ColumnResizer";
 import { FoldCount, FoldMark } from "./ui/Fold";
-import { Warning } from "./ui/messages";
+import { Note, Problem, Warning } from "./ui/messages";
+import { FilterBox } from "./ui/FilterBox";
 import ExportDialog from "./ExportDialog";
 import { LabelChip } from "./LabelChip";
 import { Setting } from "./settingsUi";
 import { labelPath, shortLabel } from "./labelText";
 import { whereItGoes } from "./labelPath";
-import { cellText, chosenColumns as chosenColumnsOf, COLUMNS, createdTip, dateZoneName, DEFAULT_COLUMNS, writtenText, gridTemplate, localTime, MIN_COL, Widths, withWidth } from "./libraryColumns";
+import { cellText, chosenColumns as chosenColumnsOf, COLUMNS, createdTip, dateZoneName, DEFAULT_COLUMNS, writtenText, gridTemplate, localTime, MIN_COL, shortMoment, Widths, withWidth } from "./libraryColumns";
 import { columnWidthQuestion, reorder, useColumnMove } from "./columnDrag";
 import { DRAWER_MEDIA, ONE_PANE_MEDIA, useMedia } from "./useMedia";
 import { useFocusReturn, useFocusTrap } from "./overlay";
@@ -104,6 +107,7 @@ const ROW_H = 28; // px: every row has this height (the list is windowed)
 const CARD_W = 220, CARD_MIN = 180, CARD_BASE = 188, CARD_LINE = 18; // px: a picture of the picture view with its name (at least this wide), and each line under it
 const NEAR = 5; // rows above and below the selection whose previews are drawn ahead
 const DOUBLE_CLICK_MS = 400; // one pane: the selected file opens over the list this long after a click (F-1801)
+// month names: the date tree's months (its entries are still written year-month-day in the search)
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 // Whether this browser tab shows the Library's filters in a wide window.
 const FILTERS_KEY = "lbd-library-filters-shown";
@@ -1040,23 +1044,23 @@ export default function LibraryPage(props: Props) {
         {/* (before what Check folders now found, which floats over what is below it) */}
         <AwayNotice away={status?.unreachable} onCheck={folderCheck.check} checking={false} onRootsChanged={onRootsChanged} />
         {folderCheck.result && <div className="library-float-note">{folderCheck.result}</div>}
-        {listError && <div className="error-box">{listError}</div>}
+        {listError && <Problem>{listError}</Problem>}
         {!!facets?.conflicts && !conflicts && (
-          <div className="library-conflicts" role="note">
+          <Warning className="library-conflicts">
             ⚠ {facets.conflicts === 1 ? "1 file looks like a copy of another file but differs" : `${facets.conflicts} files look like copies of each other but differ`}
             {status?.indexing ? " (still counting: the folders are being read)" : ""}.{" "}
             <button className="link" onClick={() => setAttention(["conflict"])}>
               Show them
             </button>
-          </div>
+          </Warning>
         )}
         {pointing && (
-          <div className="library-pointing" role="note">
+          <Note className="library-pointing">
             Click the file the labels of <strong>{pointing.name}</strong> belong to.{" "}
             <button className="link" onClick={() => setPointing(null)}>
               Cancel
             </button>
-          </div>
+          </Note>
         )}
 
         <div
@@ -1121,10 +1125,11 @@ export default function LibraryPage(props: Props) {
                   {c.title}
                   {sort === c.id ? (order === "asc" ? " ▴" : " ▾") : ""}
                 </button>
-                <span
-                  className="col-resize"
+                <ColumnResizer
+                  column={c.title}
                   title={i < columns.length - 1 ? "Drag to move the border with the next column; double-click: as wide as its title" : "Double-click: as wide as its title"}
                   onPointerDown={(e) => resizeColumn(e, i)}
+                  onStep={(d) => i < columns.length - 1 && setColumnWidth(i, widthsNow()[i] + d)}
                   onDoubleClick={() => titleWidth(i)}
                 />
               </div>
@@ -1304,9 +1309,7 @@ export default function LibraryPage(props: Props) {
           />
         ) : chosen.length > 1 ? (
           <div className="file-view">
-            <div className="file-head">
-              <h1>{chosen.length} files selected</h1>
-            </div>
+            <FileHead title={`${chosen.length} files selected`} />
             {leftOut > 0 && (
               <p className="library-left-out small muted" role="note">
                 {leftOut === chosen.length ? "None of them is" : `${leftOut} of them ${leftOut === 1 ? "isn't" : "aren't"}`} in the list now: the
@@ -1360,10 +1363,10 @@ export default function LibraryPage(props: Props) {
             {selectedRow && !selectedRow.error && (
               <>
                 {selectedRow.labels_problem && (
-                  <div className="library-labels-note" role="note" aria-label="Labels not in the data file">
+                  <Warning className="library-labels-note">
                     Labels not yet in the data file: {selectedRow.labels_problem} They are kept in the folder's label file, and
                     written into the data file as soon as it can be changed.
-                  </div>
+                  </Warning>
                 )}
                 {(selectedRow.copies > 0 || !!selectedRow.conflict) && (
                   <SameIdBox
@@ -1372,7 +1375,7 @@ export default function LibraryPage(props: Props) {
                     onShow={(path) => {
                       // the other copy may be in another folder: every folder, not only copies that differ
                       editSearch((text, parts) => {
-                        const own = [readBox(parts, "in").own, readBox(parts, "conflict").own];
+                        const own = [readBox(parts, "in").own, readBox(parts, "attention").own];
                         return withEdits(text, own.filter((p): p is SearchPart => !!p).map((part) => ({ part, written: null })));
                       });
                       setChosen([path]);
@@ -1576,7 +1579,7 @@ function LibraryFolders({
       >
         {f.children.length ? (
           <button className="link twisty" aria-label={(unfolded(f, isRoot) ? "Fold " : "Unfold ") + f.name} onClick={() => toggle(isRoot ? "-" + f.path : f.path)}>
-            {unfolded(f, isRoot) ? "▾" : "▸"}
+            <FoldMark open={unfolded(f, isRoot)} />
           </button>
         ) : (
           <span className="twisty" />
@@ -1763,7 +1766,7 @@ function DateTree({
             <li key={y} role="treeitem" aria-expanded={open.has(y)} aria-selected={isChosen(y)}>
               <div className={"library-folder" + (isChosen(y) ? " active" : "")} style={indent(0)}>
                 <button className="link twisty" aria-label={(open.has(y) ? "Fold " : "Unfold ") + y} onClick={() => toggle(y)}>
-                  {open.has(y) ? "▾" : "▸"}
+                  <FoldMark open={open.has(y)} />
                 </button>
                 <button className="link folder-name" {...pick(y)}>
                   {y}
@@ -1781,7 +1784,7 @@ function DateTree({
                         <li key={ym} role="treeitem" aria-expanded={open.has(ym)} aria-selected={isChosen(ym)}>
                           <div className={"library-folder" + (isChosen(ym) ? " active" : "")} style={indent(1)}>
                             <button className="link twisty" aria-label={(open.has(ym) ? "Fold " : "Unfold ") + `${MONTHS[Number(m) - 1]} ${y}`} onClick={() => toggle(ym)}>
-                              {open.has(ym) ? "▾" : "▸"}
+                              <FoldMark open={open.has(ym)} />
                             </button>
                             <button className="link folder-name" {...pick(ym)}>
                               {MONTHS[Number(m) - 1]}
@@ -1914,7 +1917,7 @@ function RescueBox({ path, rescue, onRecovered }: { path: string; rescue: NonNul
     }
   };
   return (
-    <div className="warn-box rescue-box" role="status">
+    <Warning className="rescue-box">
       <p>
         <strong>A save that failed:</strong> this is the data that couldn't be saved.
       </p>
@@ -1944,7 +1947,7 @@ function RescueBox({ path, rescue, onRecovered }: { path: string; rescue: NonNul
           </button>
         )}
       </div>
-    </div>
+    </Warning>
   );
 }
 
@@ -2045,39 +2048,46 @@ function SelectedFile({
   const date = row ? writtenText(row, true) : shown?.created ?? "";
   return (
     <div className="file-view library-file">
-      <div className="library-file-head">
-        {star && (
-          <button className={"star-icon" + (star.on ? " on" : "")} aria-pressed={star.on} aria-label={star.on ? "Starred (click: unstar)" : "Star"} title="Star (Space in the list)" onClick={star.toggle}>
-            {star.on ? "★" : "☆"}
-          </button>
+      {/* the file's head as on every page (FileHead, plan 29 item 10a), with its star; the file name
+          is in the path line (F-1212) */}
+      <FileHead
+        lead={
+          star && (
+            <button className={"star-icon" + (star.on ? " on" : "")} aria-pressed={star.on} aria-label={star.on ? "Starred (click: unstar)" : "Star"} title="Star (Space in the list)" onClick={star.toggle}>
+              {star.on ? "★" : "☆"}
+            </button>
+          )
+        }
+        title={mainName(shown?.title || row?.title, path)}
+        actions={
+          <>
+            {/* a file that can't be read can't be opened either: said, not offered (F-1211) */}
+            <button className="primary" onClick={() => onOpenIn(path, "explore")} disabled={!!row?.error || isRescue(path) || !!row?.away} title={row?.away ? awayWords(row.away) : row?.error ? UNREADABLE_TIP : isRescue(path) ? RESCUE_TIP : undefined}>
+              Open in Explore
+            </button>
+            <button
+              onClick={() => onOpenIn(path, "figure")}
+              disabled={isLive(path) || !!row?.error || isRescue(path) || !!row?.away}
+              title={row?.away ? awayWords(row.away) : row?.error ? UNREADABLE_TIP : isRescue(path) ? RESCUE_TIP : isLive(path) ? LIVE_FIGURE_TIP : undefined}
+            >
+              Open in Figure
+            </button>
+          </>
+        }
+      />
+      {/* the date and the path under the head, always (the narrow right column has no room for
+          the path in it; the file name is in the path, F-1212) */}
+      <div className="file-sub small">
+        {date && (
+          <span className="file-date" title={row?.date_from_file ? `The file's own date: the file has no date of its own${row.read ? "" : " read yet"}` : undefined}>
+            {date}
+            {row?.date_from_file ? <span className="muted"> (file date)</span> : null}
+          </span>
         )}
-        {/* the file name is beside it, in the path line below (F-1212) */}
-        <h1>{mainName(shown?.title || row?.title, path)}</h1>
-        <div className="actions">
-          {/* a file that can't be read can't be opened either: said, not offered (F-1211) */}
-          <button className="primary" onClick={() => onOpenIn(path, "explore")} disabled={!!row?.error || isRescue(path) || !!row?.away} title={row?.away ? awayWords(row.away) : row?.error ? UNREADABLE_TIP : isRescue(path) ? RESCUE_TIP : undefined}>
-            Open in Explore
-          </button>
-          <button
-            onClick={() => onOpenIn(path, "figure")}
-            disabled={isLive(path) || !!row?.error || isRescue(path) || !!row?.away}
-            title={row?.away ? awayWords(row.away) : row?.error ? UNREADABLE_TIP : isRescue(path) ? RESCUE_TIP : isLive(path) ? LIVE_FIGURE_TIP : undefined}
-          >
-            Open in Figure
-          </button>
-        </div>
-        <div className="file-sub small">
-          {date && (
-            <span className="file-date" title={row?.date_from_file ? `The file's own date: the file has no date of its own${row.read ? "" : " read yet"}` : undefined}>
-              {date}
-              {row?.date_from_file ? <span className="muted"> (file date)</span> : null}
-            </span>
-          )}
-          <PathLine path={path} />
-        </div>
+        <PathLine path={path} />
       </div>
       {(error || row?.error) && (
-        <div className="error-box">
+        <Problem className="library-read-problem">
           <strong>This file can't be read.</strong> {plainReadError(error ?? row?.error ?? "", row?.error ? row.error_kind : null)}
           {needsRepair(error ?? row?.error) && (
             <div className="error-actions">
@@ -2095,7 +2105,7 @@ function SelectedFile({
             <summary>Details</summary>
             <code className="path">{error ?? row?.error}</code>
           </details>
-        </div>
+        </Problem>
       )}
       {row?.away && (
         <Warning className="library-away-note">
@@ -2104,11 +2114,7 @@ function SelectedFile({
       )}
       {/* what LBD's reader said reading it, in its words (plan 28, item 22) */}
       {shown && shown.warnings?.length > 0 && (
-        <ul className="warn-box file-warnings" aria-label="What LBD said reading this file">
-          {shown.warnings.map((w) => (
-            <li key={w}>{w}</li>
-          ))}
-        </ul>
+        <Warning className="file-warnings" items={shown.warnings} label="What LBD said reading this file" title={(n) => `⚠ ${n} note${n === 1 ? "" : "s"} from reading this file`} />
       )}
       {shown?.rescue && <RescueBox path={path} rescue={shown.rescue} onRecovered={(p) => onFollow?.(p)} />}
       {status}
@@ -2229,7 +2235,7 @@ function PreviewBox({ path, version, stopped = false }: { path: string; version:
       .catch((e) => toast((e as Error).message, "error"));
   let inside: ReactNode;
   if (url) inside = <img src={url} alt="Preview of the file" />;
-  else if (error) inside = <span className="warn">The preview couldn't be asked for: {error}</span>;
+  else if (error) inside = <Problem inline>The preview couldn't be asked for: {error}</Problem>;
   else if (!preview || (!preview.picture && preview.state === "drawing")) inside = <span className="muted">Drawing the preview…</span>;
   else if (!preview.picture && preview.state === "off")
     inside = (
@@ -2267,15 +2273,6 @@ function PreviewBox({ path, version, stopped = false }: { path: string; version:
   );
 }
 
-/** "20 Nov 16:00" (with the year when it isn't this year's): short, in the tool's own words
- *  whatever the browser's language, like every date in the Library. */
-function shortDate(seconds: number, withTime: boolean): string {
-  const d = new Date(seconds * 1000);
-  const year = d.getFullYear() === new Date().getFullYear() ? "" : ` ${d.getFullYear()}`;
-  const time = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; // as localTime writes it
-  return `${d.getDate()} ${MONTHS[d.getMonth()]}${year}${withTime ? ` ${time}` : ""}`;
-}
-
 /** The one line under the selected file's picture (22.10a): when it was drawn or chosen, Update or
  *  Reset, and an ⓘ; the explanation is the line's tooltip. */
 function PreviewNote({ preview, onUpdate, onReset }: { preview: Preview & { picture: Blob }; onUpdate: () => void; onReset: () => void }) {
@@ -2295,7 +2292,7 @@ function PreviewNote({ preview, onUpdate, onReset }: { preview: Preview & { pict
   const title = tip.filter(Boolean).join(" ");
   return (
     <div className="preview-about small muted" title={title} data-drawn-at={chosen ? undefined : preview.drawn_at}>
-      <span className="preview-about-when">{chosen ? `Chosen in Explore ${shortDate(preview.chosen_at, false)}` : `Drawn ${shortDate(preview.drawn_at, true)}`}</span>
+      <span className="preview-about-when">{chosen ? `Chosen in Explore ${shortMoment(preview.chosen_at, false)}` : `Drawn ${shortMoment(preview.drawn_at, true)}`}</span>
       {preview.changed_since && <span className="warn">file changed since</span>}
       <span aria-hidden="true">·</span>
       {chosen ? (
@@ -2553,7 +2550,7 @@ function LabelFilters(props: {
       {/* shown from FIND_FROM labels, and while it holds text: a hidden box never filters (F-1209) */}
       {(labelCount > FIND_FROM || !!find) && (
         <div className="label-find">
-          <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find a label…" aria-label="Find a label" />
+          <FilterBox value={find} onChange={setFind} placeholder="Find a label…" label="Find a label" />
         </div>
       )}
       <LabelTree kind="project" title="Project" empty={filtered ? "" : "No projects yet"} nodes={facets?.projects ?? []} box={boxes.project} onLabels={(l) => props.onLabels("project", l)} onUncross={(l) => props.onUncross("project", l)} manage={manage} {...foldProps("project")} />
@@ -2800,7 +2797,7 @@ function LabelTree({
       >
         {n.children.length ? (
           <button className="link twisty" aria-label={(isOpen(n) ? "Fold " : "Unfold ") + n.label} onClick={() => toggle(n.label)}>
-            {isOpen(n) ? "▾" : "▸"}
+            <FoldMark open={isOpen(n)} />
           </button>
         ) : (
           <span className="twisty" />
@@ -2832,12 +2829,10 @@ function LabelTree({
       <div className={"label-tree-head" + (over === "" ? " drop-here" : "")} {...dropTarget(null)} title="Drop a label here to move it to the top level">
         <h3>
           <button className="link label-tree-title" aria-expanded={!hidden} onClick={onFold} title={hidden ? `Show the ${title.toLowerCase()}` : `Fold the ${title.toLowerCase()} away`}>
-            <span className="twisty" aria-hidden="true">
-              {hidden ? "▸" : "▾"}
-            </span>
+            <FoldMark open={!hidden} />
             <LabelKindIcon kind={kind} />
             {title}
-            <span className="label-tree-count">· {total}</span>
+            <FoldCount n={total} />
           </button>
           <TypedFilters count={box.typed} />
         </h3>
@@ -2943,7 +2938,7 @@ function SameIdBox({
       live = false;
     };
   }, [row.path, row.size, row.mtime, row.conflict, generation]);
-  if (error) return <div className="error-box">{error}</div>;
+  if (error) return <Problem>{error}</Problem>;
   if (!same || !same.others.length) return null;
   const help = (
     <a href={HELP_COPIES} target="_blank" rel="noopener">
@@ -3073,24 +3068,26 @@ function MissingPanel({
   }, [generation]);
   return (
     <div className="file-view library-missing" aria-label="Missing files">
-      <div className="file-head">
-        <h1>Labels of files that can't be found</h1>
-        <div className="actions">
-          {missing && missing.length > 1 && (
-            <button className="danger" onClick={onDiscardAll}>
-              Discard all…
-            </button>
-          )}
-          <button onClick={onClose}>Close</button>
-        </div>
-      </div>
+      <FileHead
+        title="Labels of files that can't be found"
+        actions={
+          <>
+            {missing && missing.length > 1 && (
+              <button className="danger" onClick={onDiscardAll}>
+                Discard all…
+              </button>
+            )}
+            <button onClick={onClose}>Close</button>
+          </>
+        }
+      />
       <p className="small">
         These files were probably renamed, moved or deleted outside LBD. Point each to its file (it may have a new name or folder), or discard its
         labels. A file you point to gets these labels, in its folder's label file at once and in the file itself about 2 s later, as for any
         label; its data is never changed.
       </p>
       <p className="small muted">Moved to a folder not in the Library? Add that folder, and its labels follow.</p>
-      {error && <div className="error-box">{error}</div>}
+      {error && <Problem>{error}</Problem>}
       {missing && missing.length === 0 && <p className="muted">None: every labelled file was found.</p>}
       <ul className="missing-list">
         {(missing ?? []).map((m) => (

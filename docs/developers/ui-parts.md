@@ -12,8 +12,9 @@ in `ui/ui.css`.
 
 | Job | Part | Used for |
 |---|---|---|
-| A file's head: title, path, status, the page's buttons | `FileHead` | Explore, Figure, a picture, a style file |
+| A file's head: title, path, status, the page's buttons | `FileHead` | Explore, Figure, a picture, a style file, the Library's selected file (with its star, `lead`) and "N files selected" (no `path`) |
 | A file's path, with a copy button | `PathLine` | every file head, the Library's selected file |
+| A column title's edge that changes its width (drag, ← → when focused) | `ColumnResizer` | the Library's list, the Files sidebar's columns |
 | A section of a page's controls that folds | `Fold kind="card"` + `useFolds` | Explore's and Figure's controls |
 | A part of one list that folds | `Fold kind="tree"`, or `FoldMark` and `FoldCount` in a list's own heading | a file's Values and Axes, the Library sidebar, Styles' groups |
 | Remove one item of a list | `RemoveButton` | colours, cursors, annotations, operations |

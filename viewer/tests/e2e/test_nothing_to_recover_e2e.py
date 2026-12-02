@@ -33,7 +33,7 @@ def test_nothing_to_recover_is_said_once_and_recover_isnt_offered(viewer, new_pa
     expect(box.get_by_role("button", name="Show in folder")).to_be_visible()
     expect(detail(page).get_by_role("button", name="Recover…")).to_have_count(0)
     expect(detail(page).get_by_text("nothing to recover")).to_have_count(1)
-    expect(detail(page).locator(".error-box")).to_contain_text("nothing to show or recover")
+    expect(detail(page).locator(".msg-problem")).to_contain_text("nothing to show or recover")
 
     page.get_by_role("button", name="Clear all").click()
     page.locator(".library-row", has_text="stopped sweep").click()

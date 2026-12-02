@@ -12,20 +12,25 @@ import "./ui.css";
 export function FileHead({
   title,
   path,
+  lead,
   status,
   actions,
   onContextMenu,
 }: {
   title: string;
-  path: string;
+  /** none: a head of several files or of a list (the Library's "3 files selected") */
+  path?: string;
+  /** before the title: the Library's star */
+  lead?: ReactNode;
   status?: ReactNode;
   actions?: ReactNode;
   onContextMenu?: (e: MouseEvent) => void;
 }) {
   return (
     <div className="file-head-bar" onContextMenu={onContextMenu}>
+      {lead}
       <h1 title={title}>{title}</h1>
-      <PathLine path={path} />
+      {path && <PathLine path={path} />}
       {status}
       {actions && <span className="file-head-actions">{actions}</span>}
     </div>

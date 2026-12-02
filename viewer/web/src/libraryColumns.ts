@@ -144,6 +144,19 @@ export function localTime(seconds: number): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${clockTime(seconds)}`;
 }
 
+/** A day as the narrow places write it (plan 29, item 10i): "12-01" in this year, else
+ *  "2025-12-01" (year-month-day, as every date). The Files sidebar's date column and the note under
+ *  the Library's preview. `day`: "2026-12-01…". */
+export function shortDay(day: string): string {
+  const d = day.slice(0, 10);
+  return d.startsWith(`${new Date().getFullYear()}-`) ? d.slice(5) : d;
+}
+
+/** A moment in this computer's time zone, short: "12-03 14:02" (without `withTime`: "12-03"). */
+export function shortMoment(seconds: number, withTime: boolean): string {
+  return shortDay(localTime(seconds)) + (withTime ? ` ${clockTime(seconds)}` : "");
+}
+
 /** "23:30" (or "23:30:05" with `withSeconds`) in this computer's time zone, as localTime writes it. */
 export function clockTime(seconds: number, withSeconds = false): string {
   const d = new Date(seconds * 1000);

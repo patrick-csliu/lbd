@@ -7,6 +7,15 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+- **The Library's parts look as on the other pages**: the selected file's head is the file head
+  of Explore (with its star; the date and path under it), and so is "N files selected"; the label lists'
+  folds use the same ▾/▸ marks and "· N" counts; "Find a label…", "Find files in all folders…"
+  (was "Filter files…") and Settings' "Find a setting…" are the same box, with × and Escape to
+  empty it; the × of label chips, of Settings and of Check folders now's note is the same icon;
+  messages are the shared problem, warning and note boxes (a file's reading notes fold when long).
+  The column edges of the Library's list and the Files sidebar look the same and, focused, take ←
+  and →. The note under a preview writes its date year-month-day ("Drawn 12-03 14:02"), as the
+  Files sidebar does.
 - **The Library keeps its place**: back from Explore or Figure, the list (and the **Pictures**
   view) is where you left it, not at the top, once its rows have come; the selected file stays in
   view, also in a smaller window. A new search still starts at the top, and so does a reload.

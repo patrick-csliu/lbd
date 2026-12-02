@@ -94,7 +94,7 @@ def test_a_marked_file_is_repaired_and_then_opens_in_explore(viewer, new_page):
     p = broken.marked_finished(viewer.data / "marked.lbd")
     library = new_page("Library")
     lib_row(library, "marked.lbd").click()
-    box = library.locator(".library-file .error-box")
+    box = library.locator(".library-file .msg-problem")
     expect(box).to_contain_text("HDF5 still marks it as open for writing")
     expect(box.get_by_role("button", name="Repair")).to_be_visible()
 

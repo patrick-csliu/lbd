@@ -9,6 +9,7 @@ import { api, baseName, finishedName, LiveStatus, MeasurementSettings } from "./
 import { clockTime } from "./libraryColumns";
 import { ConfirmDialog, ConfirmRequest } from "./menu";
 import { useToast } from "./toast";
+import { Problem } from "./ui/messages";
 
 export const DEFAULT_MEASUREMENTS: MeasurementSettings = {
   progress: true,
@@ -162,7 +163,7 @@ export function MeasuringStatus({
     [path, value, toast],
   );
 
-  if (error) return <div className="measuring-status error small">{error}</div>;
+  if (error) return <Problem inline className="measuring-status">{error}</Problem>;
   if (!st || st.state === "gone") return null;
   const shown = settings.progress ? (st.progress ?? []).filter((p) => settings[p.kind]) : [];
   // stopped before its first point: nothing to recover, so no Recover… (LBD doesn't delete or

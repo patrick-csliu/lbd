@@ -6,6 +6,7 @@ import { Dispatch, SetStateAction, useCallback, useState } from "react";
 import { api, ApiError, AwayFolder, baseName, FolderWatch, formatBytes, LeftBehind, LibraryCheck } from "./api";
 import { clockTime, localTime } from "./libraryColumns";
 import { Warning } from "./ui/messages";
+import { CloseButton } from "./ui/buttons";
 import { networkTrashText } from "./fileActions";
 import { ConfirmRequest, systemNames } from "./menu";
 import { useToast } from "./toast";
@@ -166,9 +167,7 @@ export function useFolderCheck(onChecked: () => void) {
           </span>
         )}
         {outcome.state !== "checking" && (
-          <button className="icon subtle" aria-label="Close" title="Close" onClick={() => setOutcome(null)}>
-            ×
-          </button>
+          <CloseButton what="what the check found" onClick={() => setOutcome(null)} />
         )}
       </div>
     );

@@ -18,6 +18,8 @@ import { isApproximate } from "./printScale";
 import { PreviewSettings } from "./LibraryPage";
 import { Segmented, Setting, SettingsGroup, Switch } from "./settingsUi";
 import { useToast } from "./toast";
+import { FilterBox } from "./ui/FilterBox";
+import { CloseButton } from "./ui/buttons";
 import { UpdateSettings } from "./Updates";
 
 export type SettingsSection = "about" | "general" | "display" | "library" | "sidebar" | "explore" | "memory" | "measurements";
@@ -283,13 +285,11 @@ export function SettingsDialog({
     >
       <div className="settings-dialog-head">
         <h2>Settings</h2>
-        <button className="icon subtle" aria-label="Close the settings" title="Close (Esc)" onClick={onClose}>
-          ×
-        </button>
+        <CloseButton what="the settings" onClick={onClose} />
       </div>
       <div className="settings-dialog-body">
         <nav className="settings-nav" aria-label="Settings sections">
-          <input type="search" className="settings-find" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find a setting…" aria-label="Find a setting" />
+          <FilterBox className="settings-find" value={find} onChange={setFind} placeholder="Find a setting…" label="Find a setting" />
           {needle ? (
             <ul className="settings-found" aria-label="Settings found">
               {found.length === 0 && <li className="muted small">Nothing found</li>}

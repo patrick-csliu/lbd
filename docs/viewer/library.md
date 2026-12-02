@@ -127,8 +127,9 @@ searched: if nothing is found, add the folder that holds the file.
 
 The right side shows as much as it can without scrolling, laid out for its own width:
 
-- *The header:* ☆ / ★ (click to star), the title, **Open in Explore** and **Open in Figure**;
-  then the date and the path (⧉ copies it; point at it for the whole path).
+- *The header*, as on the Explore and Figure pages: ☆ / ★ (click to star), the title, **Open in
+  Explore** and **Open in Figure**; under it the date and the path (its copy button copies it;
+  point at it for the whole path).
 - **The [preview](previews.md) and the file's facts** side by side when there is room (about 650
   pixels), else one under the other: the description, when it was created, its size, folded
   **File (written by, format)**, and its [labels](labels.md): **Project**, **Users**, **Tags** and

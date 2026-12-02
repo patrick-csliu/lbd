@@ -7,10 +7,26 @@
 import { Icon } from "../icons";
 import "./ui.css";
 
-export function RemoveButton({ what, onClick, disabled, title }: { what: string; onClick: () => void; disabled?: boolean; title?: string }) {
-  const words = title ?? `Remove ${what}`;
+export function RemoveButton({
+  what,
+  onClick,
+  disabled,
+  title,
+  label,
+  className = "",
+}: {
+  what: string;
+  onClick: () => void;
+  disabled?: boolean;
+  title?: string;
+  /** its whole words, when "Remove <what>" doesn't say it (a filter's chip: "Not only tag paper") */
+  label?: string;
+  /** where it sits (e.g. inside a label's pill): a page's placement, never its look */
+  className?: string;
+}) {
+  const words = title ?? label ?? `Remove ${what}`;
   return (
-    <button type="button" className="remove-button" aria-label={`Remove ${what}`} title={words} disabled={disabled} onClick={onClick}>
+    <button type="button" className={`remove-button ${className}`} aria-label={label ?? `Remove ${what}`} title={words} disabled={disabled} onClick={onClick}>
       <Icon name="close" />
     </button>
   );
