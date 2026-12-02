@@ -1395,8 +1395,35 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
   background-image: linear-gradient(45deg, #ccc 25%, transparent 25%, transparent 75%, #ccc 75%); }
 .src-chip { font-size: 11px; padding: 0 7px; border-radius: 9px; background: var(--panel-2); color: var(--muted); border: 1px solid var(--border); white-space: nowrap; }
 button.src-chip.changed, .src-chip.changed { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); cursor: pointer; }
-.style-values-list { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.style-values-item { display: inline-flex; gap: 3px; align-items: center; }
+/* the property cycle as a table of entries (CycleTable.tsx, plan 29 item 5): fits a narrow panel,
+   scrolls sideways inside itself when a cycle has many properties */
+.cycle-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; width: 100%; }
+.cycle-field.inherited .cycle-table td, .cycle-field.inherited .cycle-table th { opacity: 0.6; }
+.cycle-field.inherited .cycle-table:focus-within td, .cycle-field.inherited .cycle-table:focus-within th { opacity: 1; }
+.cycle-scroll { overflow-x: auto; max-width: 100%; }
+.cycle-table { border-collapse: collapse; font-size: 12.5px; width: auto; }
+.cycle-table th { font-weight: 500; text-align: left; color: var(--muted); padding: 0 4px 2px; white-space: nowrap; }
+.cycle-table td { padding: 1px 4px; vertical-align: middle; }
+.cycle-table td.bad input, .cycle-table td.bad select { border-color: var(--danger); }
+.cycle-table .cycle-n { width: 1.6em; text-align: right; color: var(--muted); font-weight: 400; padding-right: 6px; }
+.cycle-prop { display: inline-flex; align-items: center; gap: 2px; }
+.cycle-cell { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.cycle-cell input { width: 7.5em; min-width: 3em; }
+.cycle-cell.kind-linestyle input, .cycle-cell.kind-number_list input { width: 4.5em; }
+.cycle-table td > input { width: 5em; }
+/* the cycle's table takes the row under its name and chip, the whole width of the form */
+.style-field.cycle-row > .style-field-control { grid-column: 1 / -1; grid-row: 2; }
+.style-field.cycle-row > .src-chip { grid-column: -2; grid-row: 1; justify-self: end; }
+.cycle-table select { max-width: 9em; }
+.cycle-table td.cycle-actions { white-space: nowrap; }
+.cycle-actions button.ib { width: 22px; height: 22px; }
+.cycle-actions .icon-svg { width: 12px; height: 12px; }
+.cycle-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.line-sample { width: 28px; height: 8px; flex: none; display: inline-block; }
+.cycle-add { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.cycle-add select { width: auto; }
+.cycle-refused { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; min-width: 0; }
+.cycle-text { font-size: 12px; overflow-wrap: anywhere; }
 .rc-row { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .rc-row code { min-width: 12em; }
 .style-field.wide > table, .style-field.wide > button, .style-field.wide > .error-text { grid-column: 1 / -1; justify-self: start; }

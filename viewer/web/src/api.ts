@@ -881,6 +881,43 @@ export interface StyleCatalogue {
   /** what each plot type sets itself, {path or group: why} (lbd.plot's Kind.set_by_lbd for view
    *  paths, Kind.style_set_by_lbd for style paths): the forms show such a field as "set by LBD" */
   kinds: KindSetsItself[];
+  /** the properties a property cycle may set, with each one's input (plan 29 item 5) */
+  cycle: CycleProperty[];
+}
+
+/** A property a property cycle (`axes.prop_cycle`) may set (lbd.plot.rcparams.cycle_properties). */
+export interface CycleProperty {
+  /** matplotlib's long name: "color", "linestyle" */
+  prop: string;
+  /** its short name ("c", "ls"), or "" */
+  short: string;
+  /** the rcParam whose input and bounds a cell uses ("lines.linewidth"), or "" */
+  rcparam: string;
+  kind: RcKind;
+  choices?: Json[];
+  bounds?: [number, number];
+  /** the rcParam whose value (in the style) a new column's cells take, or "" */
+  fill: string;
+  /** what a new column's cells take without `fill` */
+  default: Json;
+}
+
+/** A property cycle as a table of entries (POST /api/style/cycle): `props` in the order written,
+ *  one {prop: value} per entry; `problem` why the text can't be a cycle (then no entries);
+ *  `colours` what C0, C1 … stand for; `plain` the text the table is written as. */
+export interface CycleTable {
+  props: string[];
+  entries: Record<string, Json>[];
+  problem: string | null;
+  colours: string[];
+  plain: string | null;
+}
+
+/** A table written as a cycle's text (POST /api/style/cycle-text): the text, or why not and where. */
+export interface CycleText {
+  text: string | null;
+  problem: string | null;
+  cell: { entry: number; prop: string | null } | null;
 }
 
 /** One plot type's settings it sets itself (GET /api/style-catalogue `kinds`). */
@@ -1743,6 +1780,10 @@ export const api = {
   checkCalls: (calls: unknown) => call<{ ok: true }>("POST", "/api/check/calls", { calls }),
   /** Every rcParam, the calls' arguments and LBD's own parts, for the style forms (28a §6). */
   styleCatalogue: () => call<StyleCatalogue>("GET", "/api/style-catalogue"),
+  /** A property cycle's text as a table of entries, read by matplotlib (null: its default). */
+  styleCycle: (text: string | null) => call<CycleTable>("POST", "/api/style/cycle", { text }),
+  /** A table of entries written as a property cycle's text, checked and read back. */
+  styleCycleText: (props: string[], entries: Record<string, Json>[]) => call<CycleText>("POST", "/api/style/cycle-text", { props, entries }),
   /** The preset files made by an older LBD: not read; to delete (deleteStyle) or make again. */
   olderStyles: () => call<{ older: OlderStyle[] }>("GET", "/api/older-styles"),
   setDefaultStyle: (name: string) => call<AppState>("PUT", "/api/settings", { default_style: name }),

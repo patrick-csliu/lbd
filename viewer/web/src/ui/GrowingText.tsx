@@ -70,7 +70,7 @@ export function GrowingText({
     <div className={`grow-field ${className}`} title={focused ? undefined : title ?? (shown || undefined)}>
       {/* this one line keeps the box's place; the box floats over it and grows */}
       <div className="grow-sizer" aria-hidden="true">
-        {" "}
+        {" "}
       </div>
       <div className={"grow-float" + (focused ? " grown" : "")}>
         <textarea

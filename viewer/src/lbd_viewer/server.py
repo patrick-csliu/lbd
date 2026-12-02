@@ -901,11 +901,13 @@ def _catalogue() -> Dict[str, Any]:
     (this matplotlib's rcParams, the built-in style), so it is made once. With `kinds`: what each
     plot type sets itself (Kind.set_by_lbd: view paths; Kind.style_set_by_lbd: style paths, each
     {path or group: why}), so the forms show such a field as "set by LBD for <type>: <why>"."""
+    from lbd.plot.rcparams import cycle_properties
     from lbd.plot.style import catalogue
 
     kinds = [{"name": k.name, "title": k.title, "set_by_lbd": dict(k.set_by_lbd),
               "style_set_by_lbd": dict(k.style_set_by_lbd)} for k in rnd.kinds.KINDS.values()]
-    return {**catalogue(), "kinds": kinds}
+    # the properties a property cycle may set, with each one's input (plan 29 item 5)
+    return {**catalogue(), "kinds": kinds, "cycle": cycle_properties()}
 
 
 def file_summary(d: "lbd.Dataset") -> Dict[str, Any]:
@@ -2746,6 +2748,38 @@ def create_app(state: AppState) -> FastAPI:
         help, bounds, the common ones in LBD's words), the calls' arguments, and the schema of LBD's
         own parts."""
         return _catalogue()
+
+    @app.post("/api/style/cycle")
+    def style_cycle(body: Dict[str, Any] = Body(...)):
+        """A property cycle's text (`axes.prop_cycle`) as a table, read by matplotlib itself (plan
+        29 item 5): {props, entries, problem, colours, plain}. `text` null: matplotlib's default
+        cycle. `colours`: what C0, C1 … stand for (the cycle's colours; matplotlib's when it has
+        none); `plain`: the text the table is written as (cycle-text).
+        A text that can't be a cycle is an answer too: `problem` says why, with no entries."""
+        from matplotlib.colors import to_hex
+
+        from lbd.plot.rcparams import cycle_colours, cycle_table, cycle_text
+
+        text = body.get("text")
+        if text is not None and not isinstance(text, str):
+            raise HTTPException(400, "send the cycle's text: {\"text\": \"cycler('color', ['#000000'])\"}")
+        table = cycle_table(text)
+        # colours given as numbers (matplotlib's own default cycle) as #rrggbb, for the swatches
+        table["colours"] = [] if table["problem"] else [c if isinstance(c, str) else to_hex(c, keep_alpha=len(c) == 4)
+                                                         for c in cycle_colours(text)]
+        # the text the table is written as (a text written another way stays until edited)
+        table["plain"] = None if table["problem"] else cycle_text(table["props"], table["entries"])["text"]
+        return table
+
+    @app.post("/api/style/cycle-text")
+    def style_cycle_text(body: Dict[str, Any] = Body(...)):
+        """A property cycle given as a table ({props, entries}, as /api/style/cycle answers) written
+        as text in one plain form, checked by matplotlib and read back (plan 29 item 5): {text,
+        problem, cell}. A value that can't be is an answer too: `problem` says why and `cell`
+        ({entry, prop}) where; no text."""
+        from lbd.plot.rcparams import cycle_text
+
+        return cycle_text(body.get("props"), body.get("entries"))
 
     @app.get("/api/older-styles")
     def older_styles():

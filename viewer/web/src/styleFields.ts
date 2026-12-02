@@ -9,7 +9,8 @@
 // - Ticks ↔ `xtick.direction` and `ytick.direction` together ("mixed" when they differ);
 // - Where (the legend) ↔ `legend.loc` inside the plot, `kwargs.legend.loc` beside it;
 // - Point size ↔ `kwargs.scatter.s` (an area in pt²) as a diameter in pt;
-// - Colours ↔ the colours of `axes.prop_cycle` written as `cycler('color', [...])`.
+// - Colours ↔ `axes.prop_cycle` as stored (a text): the server reads it into a table of entries and
+//   writes a table back (CycleTable.tsx, plan 29 item 5); the browser never reads the text.
 // A stored value a field can't show (e.g. `legend.loc: "(0.5, 0.5)"`) is shown as "set in JSON:
 // <value>" and left as it is until the field is changed.
 
@@ -75,7 +76,7 @@ export interface Write {
   value: Json | undefined;
 }
 
-export type CommonInput = "number" | "choice" | "text" | "bool" | "colours";
+export type CommonInput = "number" | "choice" | "text" | "bool" | "cycle";
 
 /** A common setting in LBD's words (plan 28a §6), over one or more stored paths. */
 export interface CommonField {
@@ -112,34 +113,6 @@ export function mmOf(inches: number): number {
 export const LEGEND_INSIDE = ["best", "upper right", "upper left", "lower left", "lower right", "right", "center left", "center right", "lower center", "upper center", "center"];
 export const LEGEND_OUTSIDE: Record<string, string> = { "outside right": "outside right upper", "outside top": "outside upper center" };
 export const FONT_SIZE_NAMES = ["xx-small", "x-small", "small", "medium", "large", "x-large", "xx-large", "smaller", "larger"];
-
-/** The colours of a property cycle written as `cycler('color', [...])` of texts, or null when the
- * text is anything else (other properties, `+`, `*`, colours as numbers). */
-export function cycleColours(text: Json | undefined): string[] | null {
-  if (typeof text !== "string") return null;
-  const m = text.trim().match(/^cycler\(\s*(['"])color\1\s*,\s*\[(.*)\]\s*\)$/s);
-  if (!m) return null;
-  const inner = m[2].trim();
-  if (!inner) return [];
-  const out: string[] = [];
-  const item = /\s*(?:'([^'\\]*)'|"([^"\\]*)")\s*(,|$)/y;
-  let at = 0;
-  while (at < inner.length) {
-    item.lastIndex = at;
-    const x = item.exec(inner);
-    if (!x) return null;
-    out.push(x[1] ?? x[2]);
-    at = item.lastIndex;
-    if (!x[3]) break;
-  }
-  return at >= inner.length ? out : null;
-}
-
-/** The text of a property cycle of `colours`, written as LBD's Python writes it (so the built-in
- * cycle written back is the same text). */
-export function cycleText(colours: string[]): string {
-  return `cycler('color', [${colours.map((c) => (c.includes("'") ? JSON.stringify(c) : `'${c}'`)).join(", ")}])`;
-}
 
 /** A font size as matplotlib takes it: a number of pt or a name ("medium"); the text typed. */
 function fontSize(t: string): number | string {
@@ -240,20 +213,11 @@ export const COMMON: CommonField[] = [
   {
     id: "colours",
     label: "Colours",
-    help: "The colours curves and bars take in turn: matplotlib's axes.prop_cycle, written as cycler('color', [...]).",
+    help: "What curves and bars take in turn, one row each: their colour, and line style, marker … where the cycle gives them. matplotlib's axes.prop_cycle, written as cycler('color', [...]) + cycler('linestyle', [...]) + …",
     paths: [rc("axes.prop_cycle")],
-    input: "colours",
-    show: ([v]) => {
-      if (v === undefined) return { value: null };
-      const c = cycleColours(v);
-      return c ? { value: c } : { json: v };
-    },
-    write: (colours) => {
-      const list = (colours as string[]).map((c) => c.trim());
-      if (!list.length) return "Give at least one colour";
-      if (list.some((c) => !c)) return "A colour is empty: give one, or remove it (×)";
-      return [{ path: rc("axes.prop_cycle"), value: cycleText(list) }];
-    },
+    input: "cycle",
+    show: ([v]) => (v === undefined ? { value: null } : typeof v === "string" ? { value: v } : { json: v }),
+    write: (text) => [{ path: rc("axes.prop_cycle"), value: String(text) }],
   },
   rcField("dpi", "DPI (PNG/JPG)", "savefig.dpi", "number", { bounds: [50, 2400], help: "matplotlib's savefig.dpi: the resolution of exported pictures" }),
   {

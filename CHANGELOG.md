@@ -7,6 +7,15 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+- **The Styles page's Colours show the whole property cycle as a table**: one row per curve, one
+  column per property (colour, line style, marker, width …), each with its own input. A cycle that
+  also sets line styles (`cycler('color', …) + cycler('linestyle', …)`) showed the built-in colours
+  as if they were the style's, and changing one colour dropped the line styles without a word. Any
+  way of writing a cycle is read back (by matplotlib, on the server): `+`, `*`, `2 * …`, a slice,
+  `concat`. Rows and properties can be added, moved and removed; a text you didn't change stays as
+  written; a cycle matplotlib refuses shows its reason instead of other colours. `C0`, `C1` …
+  elsewhere in the form show the cycle's own colours. A style may now repeat (`2 * cycler(...)`) or
+  slice (`cycler(...)[::2]`) a cycle, as matplotlib allows.
 - **The Styles page's Description box can be read and edited whole.** It is as wide as the form:
   one line at rest, ending in "…" when longer (the whole text in its tooltip), and while you edit
   it, it grows downward over the settings below (nothing moves). Enter or leaving the box applies,

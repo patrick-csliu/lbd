@@ -17,9 +17,10 @@
 
 import { useId, useMemo, useState } from "react";
 
-import type { CallEntry, RcParamEntry, StyleCatalogue } from "./api";
+import type { CallEntry, CycleProperty, RcParamEntry, StyleCatalogue } from "./api";
+import { CycleField, useCycleColours } from "./CycleTable";
 import type { SchemaNode } from "./jsonTools";
-import { applyWrites, argsShown, argText, argValue, choicesOf, COMMON, cycleColours, found, jsonText, matplotlibLayer, rcGroups, rcMatches, rcRefusal, rcText, rcValue, resetField, setByLbd } from "./styleFields";
+import { applyWrites, argsShown, argText, argValue, choicesOf, COMMON, found, jsonText, matplotlibLayer, rcGroups, rcMatches, rcRefusal, rcText, rcValue, resetField, setByLbd } from "./styleFields";
 import type { CommonField, Shown } from "./styleFields";
 import { countSet, getAt, matches, setAt, sourceOf, swatch, titleOf } from "./styleLayers";
 import type { Json, JsonObject, Layer, Source } from "./styleLayers";
@@ -119,6 +120,8 @@ interface Ctx {
   set: (path: string[], v: Json | undefined) => void;
   lists: StyleLists | null;
   cycle: string[];
+  /** the properties a property cycle may set, with their inputs (the catalogue's) */
+  cycleProps: CycleProperty[];
   changedLabel: string;
   refusedSays: string;
   defs: Record<string, SchemaNode>;
@@ -149,9 +152,10 @@ export function StyleForm({ catalogue, layers: below, changes, onChange, lists, 
   }, [schema]);   // eslint-disable-line react-hooks/exhaustive-deps
   const descNode = schema.properties?.description;
   const n = countSet(Object.fromEntries(Object.entries(changes).filter(([k]) => !SKIP.has(k))) as JsonObject);
-  const cycle = cycleColours(sourceOf(layers, changes, ["rcparams", "axes.prop_cycle"]).value) ?? [];
+  // what C0, C1 … stand for: the colours of the cycle as matplotlib reads it (any way it is written)
+  const cycle = useCycleColours(sourceOf(layers, changes, ["rcparams", "axes.prop_cycle"]).value);
   const lbdSets = (path: string[]) => setByLbd(catalogue.kinds, "style", path, kind);
-  const ctx: Ctx = { layers, changes, onChange, set: (path, v) => onChange(setAt(changes, path, v)), lists, cycle, changedLabel, refusedSays, defs, lbdSets, locked: kind !== null };
+  const ctx: Ctx = { layers, changes, onChange, set: (path, v) => onChange(setAt(changes, path, v)), lists, cycle, cycleProps: catalogue.cycle ?? [], changedLabel, refusedSays, defs, lbdSets, locked: kind !== null };
   const searching = !!query.trim() || onlyChanged;
 
   const common = COMMON.filter((f) => matchesCommon(f, query) && (!onlyChanged || f.paths.some((p) => getAt(changes, p) !== undefined)));
@@ -293,7 +297,7 @@ export function SourceChip({ src, onReset, label }: { src: Pick<Source, "from" |
 
 function CommonFields({ fields, ctx }: { fields: CommonField[]; ctx: Ctx }) {
   const rows = Array.from(new Set(fields.map((f) => f.row).filter((r): r is string => !!r)));
-  const one = (f: CommonField) => <CommonSetting key={f.id} field={f} layers={ctx.layers} changes={ctx.changes} onChange={ctx.onChange} lists={ctx.lists} changedLabel={ctx.changedLabel} cycle={ctx.cycle} lbdSets={fieldSetByLbd(f, ctx.lbdSets)} locked={ctx.locked} />;
+  const one = (f: CommonField) => <CommonSetting key={f.id} field={f} layers={ctx.layers} changes={ctx.changes} onChange={ctx.onChange} lists={ctx.lists} changedLabel={ctx.changedLabel} cycle={ctx.cycle} cycleProps={ctx.cycleProps} lbdSets={fieldSetByLbd(f, ctx.lbdSets)} locked={ctx.locked} />;
   return (
     <>
       {fields.filter((f) => !f.row).map(one)}
@@ -333,12 +337,13 @@ const shownText = (s: Shown | null): string => (s && "value" in s && s.value !==
  * the layers below the changes, matplotlib's defaults included. `lbdSets`: what the plot types
  * set themselves among its settings ("set by LBD for Matrix: …"); with `locked` (the plot type in
  * view sets it) the field has no input, else it keeps its input and says so below it. */
-export function CommonSetting({ field, layers, changes, onChange, lists, changedLabel, cycle = [], lbdSets = [], locked = false }: { field: CommonField; layers: Layer[]; changes: JsonObject; onChange: (c: JsonObject) => void; lists: { cmaps: string[]; markers: string[] } | null; changedLabel: string; cycle?: string[]; lbdSets?: string[]; locked?: boolean }) {
+export function CommonSetting({ field, layers, changes, onChange, lists, changedLabel, cycle = [], cycleProps = [], lbdSets = [], locked = false }: { field: CommonField; layers: Layer[]; changes: JsonObject; onChange: (c: JsonObject) => void; lists: { cmaps: string[]; markers: string[] } | null; changedLabel: string; cycle?: string[]; cycleProps?: CycleProperty[]; lbdSets?: string[]; locked?: boolean }) {
   const [problem, setProblem] = useState<string | null>(null);
   const f = found(layers, changes, field.paths);
   const mine = f.from === "changed" ? field.show(f.values) : null;
   const under = field.show(f.below);
-  const inJson = mine && "json" in mine ? mine.json : null;
+  // a cycle that isn't text is shown by the cycle's table, with why
+  const inJson = mine && "json" in mine && field.input !== "cycle" ? mine.json : null;
   const belowText = "json" in under ? `set in JSON: ${jsonText(under.json)}` : shownText(under) || "not set";
   const write = (v: number | string | boolean | string[] | undefined) => {
     if (v === undefined) {
@@ -383,9 +388,21 @@ export function CommonSetting({ field, layers, changes, onChange, lists, changed
         ))}
       </select>
     );
-  } else if (field.input === "colours") {
-    const list = Array.isArray(mineValue) ? mineValue : "value" in under && Array.isArray(under.value) ? under.value : [];
-    control = <ColourList title={field.label} colours={list} cycle={cycle} onChange={(c) => write(c)} />;
+  } else if (field.input === "cycle") {
+    control = (
+      <CycleField
+        label={field.label}
+        value={f.values[0]}
+        mine={f.from === "changed"}
+        from={f.from}
+        belowFrom={f.belowFrom}
+        properties={cycleProps}
+        markers={lists?.markers ?? []}
+        cycle={cycle}
+        fill={(rc) => found(layers, changes, [["rcparams", rc]]).values[0]}
+        onText={(t) => write(t)}
+      />
+    );
   } else {
     control = (
       <TextInput
@@ -399,8 +416,8 @@ export function CommonSetting({ field, layers, changes, onChange, lists, changed
     );
   }
   return (
-    <div className={`style-field${f.from === "changed" ? " is-changed" : ""}${locked && lbdSets.length ? " refused" : ""}`} data-common={field.id} data-set-by-lbd={lbdSets.length ? "" : undefined}>
-      <label className="style-field-name" htmlFor={field.input === "colours" || (locked && lbdSets.length) ? undefined : id} title={field.help}>
+    <div className={`style-field${field.input === "cycle" ? " cycle-row" : ""}${f.from === "changed" ? " is-changed" : ""}${locked && lbdSets.length ? " refused" : ""}`} data-common={field.id} data-set-by-lbd={lbdSets.length ? "" : undefined}>
+      <label className="style-field-name" htmlFor={field.input === "cycle" || (locked && lbdSets.length) ? undefined : id} title={field.help}>
         {field.label}
       </label>
       <span className="style-field-control">{control}</span>
@@ -414,30 +431,6 @@ export function CommonSetting({ field, layers, changes, onChange, lists, changed
       <SetByLbdNotes texts={lbdSets} />
       <small className="muted style-field-help">{field.help}</small>
     </div>
-  );
-}
-
-/** Colours (C1, tab:blue, #rrggbbaa): one box each with a swatch; applied on leaving a box or Enter,
- * + Add and × at once. */
-function ColourList({ title, colours, cycle, onChange }: { title: string; colours: string[]; cycle: string[]; onChange: (c: string[]) => void }) {
-  const [draft, setDraft] = useState<string[] | null>(null);
-  const list = draft ?? colours;
-  const commit = () => {
-    if (draft === null) return;
-    setDraft(null);
-    if (JSON.stringify(draft) !== JSON.stringify(colours)) onChange(draft);
-  };
-  return (
-    <span className="style-values-list" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && commit()}>
-      {list.map((x, i) => (
-        <span key={i} className="style-values-item">
-          <span className="swatch" style={{ background: swatch(x, cycle) ?? "transparent" }} />
-          <input aria-label={`${title} ${i + 1}`} value={x} size={9} onChange={(e) => setDraft(list.map((y, j) => (j === i ? e.target.value : y)))} onKeyDown={(e) => e.key === "Enter" && commit()} />
-          <RemoveButton what={`${title} ${i + 1}`} title={list.length <= 1 ? "A cycle needs at least one colour" : "Remove this colour"} disabled={list.length <= 1} onClick={() => (setDraft(null), onChange(list.filter((_, j) => j !== i)))} />
-        </span>
-      ))}
-      <button onClick={() => (setDraft(null), onChange([...list, "#000000"]))}>+ Add</button>
-    </span>
   );
 }
 
