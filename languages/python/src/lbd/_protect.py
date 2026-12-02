@@ -149,7 +149,9 @@ def structure_changes(old: Any, new: Any) -> Tuple[List[str], List[str]]:
     changed: List[str] = []
     for name, a in old.axes.items():
         b = new.axes.get(name)
-        if (b is None or a.group != b.group or a.unit != b.unit or _names(a.elements) != _names(b.elements)
+        # an axis's element names may grow at the end with its points, as MATLAB and Julia allow
+        if (b is None or a.group != b.group or a.unit != b.unit or (a.elements is None) != (b.elements is None)
+                or (a.elements is not None and _names(b.elements)[:len(a.elements)] != _names(a.elements))
                 or _dtype(a.data) != _dtype(b.data) or not _prefix(a.data, b.data)):
             changed.append(f"axes/{name}")
     for name, g in old.groups.items():

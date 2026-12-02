@@ -650,3 +650,23 @@ def test_compare_time_of_a_big_file(tmp_path):
     took = time.perf_counter() - t0
     print(f"compare of {p.stat().st_size / 1e6:.0f} MB: {took:.2f} s")
     assert took < 20
+
+
+def test_an_element_axis_may_grow_but_not_rename(tmp_path):
+    """As MATLAB and Julia: element names may gain entries at the end with their points."""
+    p = tmp_path / "e.lbd"
+    d = lbd.Dataset()
+    d.add_axis("ch", [0, 1], elements=["a", "b"])
+    d.add_value("v", np.array([1.0, 2.0]), axes="ch")
+    d.save(p)
+    grown = lbd.Dataset()
+    grown.add_axis("ch", [0, 1, 2], elements=["a", "b", "c"])
+    grown.add_value("v", np.array([1.0, 2.0, 3.0]), axes="ch")
+    grown.save(p)                                                  # growth: allowed
+    renamed = lbd.Dataset()
+    renamed.add_axis("ch", [0, 1, 2], elements=["a", "x", "c"])
+    renamed.add_value("v", np.array([1.0, 2.0, 3.0]), axes="ch")
+    before = p.read_bytes()
+    with pytest.raises(lbd.LBDError, match=refused("axes/ch")):
+        renamed.save(p)
+    assert p.read_bytes() == before
