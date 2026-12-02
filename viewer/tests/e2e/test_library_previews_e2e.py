@@ -180,7 +180,7 @@ def test_update_preview_draws_a_changed_file_again_also_a_chosen_picture(viewer,
     seen = viewer.state.library.versions().get(path)
     d = lbd.load(viewer.data / "own.lbd")                 # other data: the same measurement, changed
     d.values["v"].data[:] = np.cos(np.linspace(0, 6, 40))
-    d.save(viewer.data / "own.lbd")
+    d.save(viewer.data / "own.lbd", overwrite=True)        # changed on purpose (plan 31)
     # the Library has seen the change (its index has the new version), not a fixed wait (19.2)
     deadline = time.monotonic() + 30
     while viewer.state.library.versions().get(path) == seen:
