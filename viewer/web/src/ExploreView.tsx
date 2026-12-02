@@ -45,6 +45,7 @@ import { changesNumbers, notApplied, numberSettings } from "./Operations";
 import { OPEN_SECTION_EVENT } from "./ExploreTab";
 import { Icon } from "./icons";
 import { CloseButton } from "./ui/buttons";
+import { plotNotesTitle, Problem, Warning, withoutFileName } from "./ui/messages";
 import { useToast } from "./toast";
 
 /** The timing line under the plot (server and drawing times) is for developers: ?debug in the address. */
@@ -352,6 +353,9 @@ export default function ExploreView({
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  // notes about what is drawn (a variable sweep against its point number …): a Warning of their own,
+  // never mixed with the short messages above ("Saved …"), as on the Figure page (plan 29, item 10h)
+  const [plotNotes, setPlotNotes] = useState<string[]>([]);
   const [cutHover, setCutHover] = useState<string | null>(null);
 
   const onErrorRef = useRef(onError);
@@ -1123,7 +1127,7 @@ export default function ExploreView({
           resolvedRef.current = { ...o.spec, kind: o.kind };
           onOpenedRef.current(o);
           // notes about what is drawn (a variable sweep against its point number …): in the panel, not a red toast
-          if (o.warnings.length) setNote(o.warnings.map((w) => w.replace(/^[^:]*\.lbd: /, "")).join(" "));
+          setPlotNotes(o.warnings.map((w) => withoutFileName(w, info.name)));
           // the zoom to keep, else all the data as the server finds it (with the view settings applied)
           // (a zoom remembered from before can miss the data as it is drawn now: all of it then)
           // opened again after the server closed it (16.38): the view asked for now, not the first one
@@ -2034,7 +2038,7 @@ export default function ExploreView({
         />
       )}
       {error && !ask && (
-        <div className="error-box explore-error" role="alert">
+        <Problem className="explore-error">
           <strong>This plot can't be shown.</strong>
           <details>
             <summary>Details</summary>
@@ -2047,8 +2051,9 @@ export default function ExploreView({
               </button>
             </div>
           )}
-        </div>
+        </Problem>
       )}
+      <Warning items={plotNotes} title={plotNotesTitle} foldKey={`explore-notes:${info.path}`} label="Notes about this plot" className="explore-plot-notes" />
       {meta?.hidden && meta.hidden.length > 0 && (
         <div className="explore-hidden" role="status">
           {meta.hidden.map((h) => (

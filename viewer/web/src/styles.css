@@ -284,10 +284,10 @@ button.danger { background: var(--danger); border-color: var(--danger); color: v
   .file-head { flex-direction: column; align-items: stretch; gap: 6px; }
   .file-head .actions { flex-wrap: wrap; }
 }
-/* The file changed on disk: updated (quiet), being read, gone, or unreadable. */
-.disk-note { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
-.disk-note.updating, .disk-note.gone { color: var(--accent); }
-.disk-note.failed { background: var(--danger-soft); color: var(--danger); padding: 6px 10px; border-radius: var(--radius); }
+/* The file changed on disk: updated, being read, gone (a Note), or unreadable (a Problem): where
+   they sit; their look is ui/messages'. In Explore a strip under the head. */
+.file-view .disk-note, .file-view .figure-locked { margin: 6px 0 0; }
+.explore-tab > .disk-note { border-radius: 0; flex: none; }
 .plot-area { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 16px; margin-top: 12px; align-items: start; }
 .controls { display: flex; flex-direction: column; gap: 10px; }
 fieldset { border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px 10px; margin: 0; background: var(--panel); }
@@ -319,7 +319,10 @@ legend { padding: 0 4px; font-weight: 600; font-size: 12px; color: var(--muted);
 .drawing-badge { position: absolute; top: 6px; right: 6px; z-index: 1; padding: 2px 8px; font-size: 12px; color: var(--muted); background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); pointer-events: none; }
 .figure-size { min-width: 11ch; font-variant-numeric: tabular-nums; }
 .export-group { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.figure-notes { margin-top: 8px; }
+.figure-notes { margin-top: 8px; flex: none; }
+.figure-problem { margin: 0 0 8px; }
+.explore-plot-notes { margin: 4px 0 0; flex: none; }
+.explore-controls .controls > .controls-problem { margin: 10px 12px 0; }
 /* the legend being dragged on the figure (plan 21.2c): where it will go */
 .legend-drag { position: absolute; border: 2px dashed var(--accent); border-radius: 3px; background: color-mix(in srgb, var(--accent) 12%, transparent); pointer-events: none; z-index: 2; }
 .figure img { display: block; margin: 0 auto; }
@@ -1436,7 +1439,6 @@ label.check.cant { opacity: 0.55; cursor: not-allowed; }
   .figure-page .figure-col { order: -1; --sticky-top: 0px; --sticky-max: 45vh; padding-bottom: 6px; }
   .figure-page .figure-col .figure { flex: 0 1 auto; min-height: 0; display: flex; justify-content: center; }
   .figure-page .figure-col .figure.fit img { width: auto; max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; }
-  .figure-page .figure-col .figure-notes { flex: none; max-height: 4.5em; overflow: auto; }
   .figure-mode .figure-page .figure-col:has(> .figure.fit) { height: 45vh; }
 }
 /* The Figure page's File contents panel (FileContentsPanel.tsx, plan 26 item 7): closed by default;

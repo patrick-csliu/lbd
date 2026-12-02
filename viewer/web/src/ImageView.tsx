@@ -3,6 +3,7 @@ import { api, formatBytes, ImageInfo } from "./api";
 import { useDiskVersion, useLatestVersion } from "./watch";
 import { Icon } from "./icons";
 import { FileHead } from "./ui/FileHead";
+import { Problem } from "./ui/messages";
 
 const MM_TO_PX = 96 / 25.4;
 
@@ -39,9 +40,9 @@ export default function ImageView({ path, onError }: { path: string; onError: (m
   if (error) {
     return (
       <div className="file-view">
-        <div className="error-box">
+        <Problem>
           <strong>Can't show this image.</strong> {error}
-        </div>
+        </Problem>
       </div>
     );
   }

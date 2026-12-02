@@ -24,6 +24,7 @@ import { forAnotherComplexMode, forAnotherPlot, inPageWords } from "./pageWords"
 import { openCalibration, printLabel, usePrintScale } from "./printScale";
 import { useSteps } from "./SliceSteps";
 import { FileHead } from "./ui/FileHead";
+import { Note, plotNotesTitle, Problem, Warning, withoutFileName } from "./ui/messages";
 import { TabBoundary } from "./TabBoundary";
 import { columnSi, shownUnit, takesPrefix } from "./units"; // columnSi: FileDetails' From / To (F-1605)
 import { FIGURE_ROOM, FileContentsPanel, useContentsPanel } from "./FileContentsPanel";
@@ -765,14 +766,14 @@ export default function FileView(props: Props) {
   if (loadError) {
     return (
       <div className="file-view">
-        <div className="error-box">
+        <Problem>
           <strong>Can't open this file.</strong> {loadError}
           {needsRepair(loadError) && (
             <div className="error-actions">
               <RepairButton path={path} onRepaired={loadInfo} onError={onError} />
             </div>
           )}
-        </div>
+        </Problem>
       </div>
     );
   }
@@ -849,7 +850,7 @@ export default function FileView(props: Props) {
     ...(presetNote ? [presetNote] : []),
     ...(info.warnings ?? []),
     ...(!renderError && result ? result.warnings : []),
-  ].map((w) => inPageWords(w, labels));
+  ].map((w) => withoutFileName(inPageWords(w, labels), info.name));
 
   return (
     <div className={"file-view" + (figureMode ? " figure-mode" : "")} ref={viewRef}>
@@ -885,16 +886,13 @@ export default function FileView(props: Props) {
           </>
         }
       />
-      {locked && (
-        <div className="warn-box" role="status">
-          🔒 {locked}
-        </div>
-      )}
-      {diskNote && (
-        <div className={`disk-note ${diskNote.kind}`} role="status">
-          {diskNote.text}
-        </div>
-      )}
+      {locked && <Warning className="figure-locked">🔒 {locked}</Warning>}
+      {diskNote &&
+        (diskNote.kind === "failed" ? (
+          <Problem className="disk-note">{diskNote.text}</Problem>
+        ) : (
+          <Note className={`disk-note ${diskNote.kind}`}>{diskNote.text}</Note>
+        ))}
 
       {plotted && onlyNumbers && (
         <div className="numbers-only" role="status">
@@ -1029,7 +1027,7 @@ export default function FileView(props: Props) {
                 />
               )}
               {renderError && (
-                <div className="error-box" role="alert">
+                <Problem className="figure-problem">
                   {history.past.length > 0 ? (
                     <>
                       This change can't be drawn: {inPageWords(renderError, labels)}{" "}
@@ -1039,7 +1037,7 @@ export default function FileView(props: Props) {
                   ) : (
                     <>This figure can't be drawn: {inPageWords(renderError, labels)}</>
                   )}
-                </div>
+                </Problem>
               )}
               <div className={"figure" + (zoom === "fit" ? " fit" : "") + (placing ? " placing" : "")} aria-busy={busy} ref={setFigEl}>
                 {busy && (
@@ -1073,13 +1071,8 @@ export default function FileView(props: Props) {
                   />
                 )}
               </div>
-              {notes.length > 0 && (
-                <ul className="warn-box figure-notes" aria-label="Notes about this plot">
-                  {notes.map((w) => (
-                    <li key={w}>{w}</li>
-                  ))}
-                </ul>
-              )}
+              {/* each note once, foldable; folded it stays so for this file while the notes are the same (item 11) */}
+              <Warning items={notes} title={plotNotesTitle} foldKey={`figure-notes:${path}`} label="Notes about this plot" className="figure-notes" />
             </div>
           </div>
           <FileContentsPanel side={side} state={panel} set={setPanel} areaHeight={room.h}>

@@ -23,7 +23,7 @@ def value_box(fig, label):
 
 
 def no_error(fig):
-    expect(fig.locator(".error-box")).to_have_count(0)
+    expect(fig.locator(".msg-problem")).to_have_count(0)
 
 
 def test_bars_dont_offer_a_matrix_value(viewer, new_page):

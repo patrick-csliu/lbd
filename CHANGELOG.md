@@ -7,6 +7,16 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+- **The notes under a figure are said once each, and fold:** a note that came both from reading
+  the file and from drawing it (a saved view with names a view doesn't have) is listed once, and
+  without the file's name in front on that file's own page. The notes fold under "⚠ N notes about
+  this plot"; folded, the box stays folded for that file while its notes are the same (a new or
+  changed note opens it again), and open it is at most about six lines tall and scrolls, so the
+  figure keeps its room.
+- **Problems, warnings and notes look the same on every page:** a red box when something didn't
+  happen ("This plot can't be shown"), a yellow one when it was done but needs a look, a neutral one
+  for information (the file changed on disk). Explore's notes about a plot are now the same
+  yellow box as Figure's, apart from short messages such as "Saved …".
 - **One symbol for each meaning, from one icon set:** close (a window, a message, a tab) and
   remove (a panel, a cursor, an annotation, an operation, a folder in the first start's list) are
   each one button, with a tooltip saying what they close or remove; **⋯** (more), copy and help

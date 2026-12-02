@@ -12,7 +12,8 @@ then [the View line](#the-view-line), **View as JSON…**, the controls in foldi
 the left (**Data**, **Axes**, **Curves**, **Annotations**, **Style**) and the figure on the right. Only the controls
 scroll; in a narrow window the figure is on top and the controls scroll under it. **Data** and
 **Axes** start open; the others remember whether you opened them. While a figure is drawn,
-*Drawing…* shows on it; notes about the plot are under it.
+*Drawing…* shows on it; notes about the plot are under it, each once, in a box that folds
+(*⚠ N notes about this plot*; it stays folded for that file until its notes change).
 
 [File contents](#file-contents) (the file's description, values, axes and metadata) is a panel of
 its own beside or under the figure.

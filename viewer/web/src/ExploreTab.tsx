@@ -36,6 +36,7 @@ import { useFocusReturn, useFocusTrap } from "./overlay";
 import { useToast } from "./toast";
 import { MeasuringStatus } from "./MeasuringStatus";
 import { FileHead } from "./ui/FileHead";
+import { Note, Problem } from "./ui/messages";
 import { Fold, useFolds } from "./ui/Fold";
 import { HelpLink } from "./help";
 import { RemoveButton } from "./ui/buttons";
@@ -945,7 +946,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
     const damaged = /truncated|eof|signature|unable to (synchronously )?open|not an hdf5|can't read/i.test(loadError);
     return (
       <div className="file-view explore-tab explore-failed">
-        <div className="error-box">
+        <Problem>
           <strong>
             {needsRepair(loadError)
               ? "A program stopped while changing this file, so HDF5 still marks it as open for writing. Its data is most likely intact: Repair puts it right."
@@ -970,7 +971,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
             <summary>Details</summary>
             <p className="small mono">{loadError}</p>
           </details>
-        </div>
+        </Problem>
       </div>
     );
   }
@@ -1157,16 +1158,10 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
           </>
         }
       />
-      {updating && (
-        <div className="disk-note" role="status">
-          {updating}
-        </div>
-      )}
+      {updating && <Note className="disk-note">{updating}</Note>}
       {gone && !updating && (
         // the same words as the Figure page (F-1609: "This plot can't be shown" instead)
-        <div className="disk-note" role="status">
-          The file is gone (deleted, moved, or being written again). This shows it as it was, and updates when it is back.
-        </div>
+        <Note className="disk-note">The file is gone (deleted, moved, or being written again). This shows it as it was, and updates when it is back.</Note>
       )}
       {plottable.length === 0 ? (
         <div className="explore-body numbers">
@@ -1506,7 +1501,7 @@ function SideBins({ bins, onBins }: { bins: number | undefined; onBins: (bins: n
           else if (Number.isInteger(v) && v >= 2 && v <= SIDE_BINS_MOST) onBins(v);
         }}
       />
-      {!fine && <span className="small export-warning">A whole number from 2 to {SIDE_BINS_MOST}, or empty for Auto.</span>}
+      {!fine && <Problem inline>A whole number from 2 to {SIDE_BINS_MOST}, or empty for Auto.</Problem>}
     </label>
   );
 }
@@ -1526,9 +1521,9 @@ function ExploreControls({ heading, info, resolved, asked, settings, updateSpec,
       // type of what was asked; the rest comes back once a plot is shown
       <div className="controls">
         {heading && <h2 className="panel-heading">{heading}</h2>}
-        <div className="error-box small" role="alert">
+        <Problem className="controls-problem">
           <strong>This plot can't be shown:</strong> {failed.charAt(0).toUpperCase() + failed.slice(1)}
-        </div>
+        </Problem>
         <label className="field">
           <span>Plot type</span>
           <PlotKindSelect path={info.path} value={asked.kind ?? ""} first={asked.values?.[0]} page="explore" onChoose={(k) => updateSpec({ kind: k })} />
@@ -1687,7 +1682,7 @@ function ExploreControls({ heading, info, resolved, asked, settings, updateSpec,
                   Working out every slice's range: {Math.round((crange.fraction ?? 0) * 100)} % of {crange.slices} slices; until then this slice's.
                 </span>
               )}
-              {crange?.state === "failed" && <span className="small export-warning">{crange.error}</span>}
+              {crange?.state === "failed" && <Problem inline>{crange.error}</Problem>}
             </div>
           )}
           <NumberRange
