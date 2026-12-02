@@ -1319,7 +1319,9 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
 
 /* A preset changed or deleted elsewhere while the Styles page holds unsaved changes (plan 20.21) */
 .notice-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 10px; margin: 0 0 8px; border-radius: 4px; }
-.notice-bar.warning { background: var(--warn-soft); }
+/* the Styles page's notes above its form (Warning / Note, plan 29 item 10h): where they sit */
+.styles-notice { margin: 0 0 8px; }
+.styles-notice button { margin-left: 4px; }
 
 /* Operations that don't run on this plot type (plan 20.15) */
 .ops-none-here { background: var(--warn-soft); padding: 4px 8px; border-radius: 4px; margin: 2px 0 6px; }
@@ -1361,18 +1363,23 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
 
 /* The style form (StyleForm.tsx): settings by matplotlib's tree, each with where its value comes from */
 .style-form { display: flex; flex-direction: column; min-height: 0; flex: 1; }
-.style-form-bar { display: flex; gap: 12px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
-.style-form-bar input[type="search"] { flex: 1; min-width: 12em; }
+/* the box that finds a setting is as tall as the "Only changed" row beside it (plan 29 item 10f) */
+.style-form-bar { display: flex; gap: 12px; align-items: stretch; padding: 8px 10px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.style-form-bar .style-form-find { flex: 1; min-width: 12em; }
 .style-form-body { overflow: auto; padding: 6px 10px 12px; flex: 1; min-height: 0; }
 .style-group > summary { cursor: pointer; padding: 5px 0; font-weight: 600; display: flex; gap: 8px; align-items: center; }
-/* the fold sign, as on the controls' sections (F-1807): a folded group isn't taken for an empty heading */
-.style-group > summary::before { content: "▸"; color: var(--muted); width: 10px; flex: none; }
-.style-group[open] > summary::before { content: "▾"; }
+.style-group > summary { list-style: none; }
+.style-group > summary::-webkit-details-marker { display: none; }
 .style-group.depth-1 > summary, .style-group.depth-2 > summary, .style-group.depth-3 > summary { font-weight: 500; }
 .style-group-body { padding-left: 14px; border-left: 1px solid var(--line-soft); margin-left: 4px; }
 .style-field { display: grid; grid-template-columns: minmax(8em, 13em) minmax(0, 1fr) auto; gap: 2px 10px; align-items: center;
   padding: 4px 0; border-bottom: 1px solid var(--line-soft); }
 .style-field.wide { grid-template-columns: minmax(8em, 13em) minmax(0, 1fr) auto; }
+/* the Description (plan 29 item 9a): the name, the box across the whole form, then chip and help */
+.style-field.description-field { grid-template-columns: minmax(0, 1fr); }
+.style-field.description-field > .description-box { width: 100%; }
+.description-foot { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+.description-foot > .src-chip { flex: none; }
 .style-field-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .style-field.is-changed .style-field-name { font-weight: 600; }
 .style-field-control { display: flex; gap: 6px; align-items: center; min-width: 0; }
@@ -1389,9 +1396,37 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
 .swatch { width: 16px; height: 16px; flex: none; border-radius: 3px; border: 1px solid var(--border);
   background-image: linear-gradient(45deg, #ccc 25%, transparent 25%, transparent 75%, #ccc 75%); }
 .src-chip { font-size: 11px; padding: 0 7px; border-radius: 9px; background: var(--panel-2); color: var(--muted); border: 1px solid var(--border); white-space: nowrap; }
+.src-chip .icon-svg { display: inline-block; width: 10px; height: 10px; vertical-align: -1px; margin-left: 2px; }
 button.src-chip.changed, .src-chip.changed { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); cursor: pointer; }
-.style-values-list { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.style-values-item { display: inline-flex; gap: 3px; align-items: center; }
+/* the property cycle as a table of entries (CycleTable.tsx, plan 29 item 5): fits a narrow panel,
+   scrolls sideways inside itself when a cycle has many properties */
+.cycle-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; width: 100%; }
+.cycle-field.inherited .cycle-table td, .cycle-field.inherited .cycle-table th { opacity: 0.6; }
+.cycle-field.inherited .cycle-table:focus-within td, .cycle-field.inherited .cycle-table:focus-within th { opacity: 1; }
+.cycle-scroll { overflow-x: auto; max-width: 100%; }
+.cycle-table { border-collapse: collapse; font-size: 12.5px; width: auto; }
+.cycle-table th { font-weight: 500; text-align: left; color: var(--muted); padding: 0 4px 2px; white-space: nowrap; }
+.cycle-table td { padding: 1px 4px; vertical-align: middle; }
+.cycle-table td.bad input, .cycle-table td.bad select { border-color: var(--danger); }
+.cycle-table .cycle-n { width: 1.6em; text-align: right; color: var(--muted); font-weight: 400; padding-right: 6px; }
+.cycle-prop { display: inline-flex; align-items: center; gap: 2px; }
+.cycle-cell { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.cycle-cell input { width: 7.5em; min-width: 3em; }
+.cycle-cell.kind-linestyle input, .cycle-cell.kind-number_list input { width: 4.5em; }
+.cycle-table td > input { width: 5em; }
+/* the cycle's table takes the row under its name and chip, the whole width of the form */
+.style-field.cycle-row > .style-field-control { grid-column: 1 / -1; grid-row: 2; }
+.style-field.cycle-row > .src-chip { grid-column: -2; grid-row: 1; justify-self: end; }
+.cycle-table select { max-width: 9em; }
+.cycle-table td.cycle-actions { white-space: nowrap; }
+.cycle-actions button.ib { width: 22px; height: 22px; }
+.cycle-actions .icon-svg { width: 12px; height: 12px; }
+.cycle-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.line-sample { width: 28px; height: 8px; flex: none; display: inline-block; }
+.cycle-add { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.cycle-add select { width: auto; }
+.cycle-refused { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; min-width: 0; }
+.cycle-text { font-size: 12px; overflow-wrap: anywhere; }
 .rc-row { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .rc-row code { min-width: 12em; }
 .style-field.wide > table, .style-field.wide > button, .style-field.wide > .error-text { grid-column: 1 / -1; justify-self: start; }
@@ -1523,19 +1558,28 @@ label.check.cant { opacity: 0.55; cursor: not-allowed; }
 .notice-bar.placing { margin: 0; }
 
 /* The Style section's common settings (StyleCommon.tsx) and the ⚠ window */
-.style-common { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; }
-.common-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.common-field label { font-size: 12px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
-.common-field input, .common-field select { min-width: 0; width: 100%; font-size: 13px; }
-.common-field input.bad { border-color: var(--danger); background: var(--danger-soft); }
-.common-label { font-size: 12px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
-/* a row of settings of one thing (the legend: Show, Where, Position across / up) */
-.common-row { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: flex-end;
-  border-top: 1px solid var(--line-soft); padding-top: 8px; }
-.common-row-title { flex-basis: 100%; font-size: 12.5px; font-weight: 600; }
-.common-row .common-field { flex: 1 1 8em; }
-.common-row .common-field.pair { flex: 2 1 14em; }
-.common-field .style-pair-item input { width: 5.5em; }
+/* As many columns as fit, each at least about 20em (plan 29 item 6): one in the side panel today.
+   Each setting is the Styles page's row (CommonSetting); in a column narrower than about 24em its
+   name goes on its own line above the input and chip, so the input gets the whole width: one
+   column below 24em, two below 48em, three below 72em (the columns start at 20em, 40em, 60em).
+   Nothing is cut off sideways. */
+.style-common { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20em), 1fr)); gap: 0 14px;
+  container-type: inline-size; container-name: style-common; min-width: 0; }
+.style-common > .style-field { min-width: 0; align-self: start; }
+/* the property cycle's table takes a whole row: beside it a short setting would stand alone */
+.style-common > .style-field.cycle-row { grid-column: 1 / -1; }
+/* a row of settings of one thing (the legend: Show, Where, Position, Frame, Text size): laid out the same way */
+.common-row { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20em), 1fr)); gap: 0 14px;
+  border-top: 1px solid var(--line-soft); padding-top: 8px; min-width: 0; }
+.common-row-title { grid-column: 1 / -1; font-size: 12.5px; font-weight: 600; }
+@container style-common (max-width: 24em) or ((min-width: 40em) and (max-width: 48em)) or ((min-width: 60em) and (max-width: 72em)) {
+  .style-field, .style-field.wide { grid-template-columns: minmax(0, 1fr) auto; }
+  .style-field > .style-field-name { grid-column: 1 / -1; }
+  .style-field-control > input, .style-field-control > select, .style-text input { max-width: none; }
+  .style-field.cycle-row > .style-field-name { grid-column: 1; }
+  .cycle-cell input { width: 6.5em; }
+  .cycle-cell.kind-linestyle input { width: 3.5em; }
+}
 button.link.warn-link { color: #9a6700; font-size: 12px; }
 :root[data-theme="dark"] button.link.warn-link { color: #e3b341; }
 .differs { padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }

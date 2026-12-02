@@ -58,6 +58,8 @@ export function GrowingText({
   const box = useRef<HTMLTextAreaElement>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
+  // Escape leaves the box without applying: its blur must not apply the draft it still sees
+  const putBack = useRef(false);
   const shown = draft ?? value;
   useFitToText(box, focused, true, ".grow-field");
   const commit = () => {
@@ -68,7 +70,7 @@ export function GrowingText({
     <div className={`grow-field ${className}`} title={focused ? undefined : title ?? (shown || undefined)}>
       {/* this one line keeps the box's place; the box floats over it and grows */}
       <div className="grow-sizer" aria-hidden="true">
-        {" "}
+        {" "}
       </div>
       <div className={"grow-float" + (focused ? " grown" : "")}>
         <textarea
@@ -83,13 +85,18 @@ export function GrowingText({
           onFocus={() => setFocused(true)}
           onBlur={() => {
             setFocused(false);
-            commit();
+            if (putBack.current) {
+              putBack.current = false;
+              setDraft(null);
+            } else commit();
           }}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault(); // one paragraph: Enter applies
               commit();
             } else if (e.key === "Escape") {
+              e.stopPropagation(); // the box, not the window it is in
+              putBack.current = true;
               setDraft(null);
               e.currentTarget.blur();
             }

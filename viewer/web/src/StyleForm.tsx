@@ -17,12 +17,18 @@
 
 import { useId, useMemo, useState } from "react";
 
-import type { CallEntry, RcParamEntry, StyleCatalogue } from "./api";
+import type { CallEntry, CycleProperty, RcParamEntry, StyleCatalogue } from "./api";
+import { CycleField, useCycleColours } from "./CycleTable";
 import type { SchemaNode } from "./jsonTools";
-import { applyWrites, argsShown, argText, argValue, choicesOf, COMMON, cycleColours, found, jsonText, matplotlibLayer, rcGroups, rcMatches, rcRefusal, rcText, rcValue, resetField, setByLbd } from "./styleFields";
+import { applyWrites, argsShown, argText, argValue, choicesOf, COMMON, found, jsonText, matplotlibLayer, rcGroups, rcMatches, rcRefusal, rcText, rcValue, resetField, setByLbd } from "./styleFields";
 import type { CommonField, Shown } from "./styleFields";
 import { countSet, getAt, matches, setAt, sourceOf, swatch, titleOf } from "./styleLayers";
 import type { Json, JsonObject, Layer, Source } from "./styleLayers";
+import { Icon } from "./icons";
+import { RemoveButton } from "./ui/buttons";
+import { FilterBox } from "./ui/FilterBox";
+import { FoldMark } from "./ui/Fold";
+import { GrowingText } from "./ui/GrowingText";
 
 /** Lists the form offers (from the server: /api/editor/words). */
 export interface StyleLists {
@@ -117,6 +123,8 @@ interface Ctx {
   set: (path: string[], v: Json | undefined) => void;
   lists: StyleLists | null;
   cycle: string[];
+  /** the properties a property cycle may set, with their inputs (the catalogue's) */
+  cycleProps: CycleProperty[];
   changedLabel: string;
   refusedSays: string;
   defs: Record<string, SchemaNode>;
@@ -147,9 +155,10 @@ export function StyleForm({ catalogue, layers: below, changes, onChange, lists, 
   }, [schema]);   // eslint-disable-line react-hooks/exhaustive-deps
   const descNode = schema.properties?.description;
   const n = countSet(Object.fromEntries(Object.entries(changes).filter(([k]) => !SKIP.has(k))) as JsonObject);
-  const cycle = cycleColours(sourceOf(layers, changes, ["rcparams", "axes.prop_cycle"]).value) ?? [];
+  // what C0, C1 … stand for: the colours of the cycle as matplotlib reads it (any way it is written)
+  const cycle = useCycleColours(sourceOf(layers, changes, ["rcparams", "axes.prop_cycle"]).value);
   const lbdSets = (path: string[]) => setByLbd(catalogue.kinds, "style", path, kind);
-  const ctx: Ctx = { layers, changes, onChange, set: (path, v) => onChange(setAt(changes, path, v)), lists, cycle, changedLabel, refusedSays, defs, lbdSets, locked: kind !== null };
+  const ctx: Ctx = { layers, changes, onChange, set: (path, v) => onChange(setAt(changes, path, v)), lists, cycle, cycleProps: catalogue.cycle ?? [], changedLabel, refusedSays, defs, lbdSets, locked: kind !== null };
   const searching = !!query.trim() || onlyChanged;
 
   const common = COMMON.filter((f) => matchesCommon(f, query) && (!onlyChanged || f.paths.some((p) => getAt(changes, p) !== undefined)));
@@ -163,7 +172,7 @@ export function StyleForm({ catalogue, layers: below, changes, onChange, lists, 
   return (
     <div className="style-form">
       <div className="style-form-bar">
-        <input type="search" placeholder="Search settings (e.g. tick, legend, font.size)" aria-label="Search settings" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <FilterBox className="style-form-find" placeholder="Find a setting (e.g. tick, legend, font.size)" label="Find a setting" value={query} onChange={setQuery} />
         <label className="check">
           <input type="checkbox" checked={onlyChanged} onChange={(e) => setOnlyChanged(e.target.checked)} />
           Only changed{n ? ` (${n})` : ""}
@@ -171,7 +180,7 @@ export function StyleForm({ catalogue, layers: below, changes, onChange, lists, 
       </div>
       <div className="style-form-body">
         {nothing && <p className="muted small">{onlyChanged && !n ? `Nothing ${changedLabel === "changed" ? "changed" : `set by ${changedLabel}`} yet.` : "No setting matches."}</p>}
-        {showDesc && <LeafField item={{ kind: "leaf", key: "description", path: ["description"], title: "Description", description: String(descNode.description ?? ""), node: descNode }} ctx={ctx} />}
+        {showDesc && <DescriptionField help={String(descNode.description ?? "")} ctx={ctx} />}
         {common.length > 0 && (
           <Group title="Common" sampleKey="common" depth={0} defaultOpen forceOpen={searching} badge={countAt(changes, COMMON.flatMap((f) => f.paths))} help="The settings most figures change, in LBD's words; each says which matplotlib setting it stores.">
             {() => <CommonFields fields={common} ctx={ctx} />}
@@ -242,6 +251,7 @@ function Group({ title, sampleKey, depth, defaultOpen = false, forceOpen = false
   return (
     <details className={`style-group depth-${depth}`} data-group={sampleKey} data-title={title} open={shown} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary title={help}>
+        <FoldMark open={shown} />
         {title}
         {badge > 0 && <span className="badge accent">{badge} changed</span>}
       </summary>
@@ -280,7 +290,7 @@ export function SourceChip({ src, onReset, label }: { src: Pick<Source, "from" |
   if (src.from === "changed") {
     return (
       <button className="src-chip changed" title={`Set by ${label}; click to take the value below again (${src.inheritedFrom || "matplotlib"}: ${shownValue(src.inherited)})`} onClick={onReset}>
-        {label} ↺
+        {label} <Icon name="reset" />
       </button>
     );
   }
@@ -291,7 +301,7 @@ export function SourceChip({ src, onReset, label }: { src: Pick<Source, "from" |
 
 function CommonFields({ fields, ctx }: { fields: CommonField[]; ctx: Ctx }) {
   const rows = Array.from(new Set(fields.map((f) => f.row).filter((r): r is string => !!r)));
-  const one = (f: CommonField) => <CommonSetting key={f.id} field={f} layers={ctx.layers} changes={ctx.changes} onChange={ctx.onChange} lists={ctx.lists} changedLabel={ctx.changedLabel} cycle={ctx.cycle} lbdSets={fieldSetByLbd(f, ctx.lbdSets)} locked={ctx.locked} />;
+  const one = (f: CommonField) => <CommonSetting key={f.id} field={f} layers={ctx.layers} changes={ctx.changes} onChange={ctx.onChange} lists={ctx.lists} changedLabel={ctx.changedLabel} cycle={ctx.cycle} cycleProps={ctx.cycleProps} lbdSets={fieldSetByLbd(f, ctx.lbdSets)} locked={ctx.locked} />;
   return (
     <>
       {fields.filter((f) => !f.row).map(one)}
@@ -331,12 +341,13 @@ const shownText = (s: Shown | null): string => (s && "value" in s && s.value !==
  * the layers below the changes, matplotlib's defaults included. `lbdSets`: what the plot types
  * set themselves among its settings ("set by LBD for Matrix: …"); with `locked` (the plot type in
  * view sets it) the field has no input, else it keeps its input and says so below it. */
-export function CommonSetting({ field, layers, changes, onChange, lists, changedLabel, cycle = [], lbdSets = [], locked = false }: { field: CommonField; layers: Layer[]; changes: JsonObject; onChange: (c: JsonObject) => void; lists: { cmaps: string[]; markers: string[] } | null; changedLabel: string; cycle?: string[]; lbdSets?: string[]; locked?: boolean }) {
+export function CommonSetting({ field, layers, changes, onChange, lists, changedLabel, cycle = [], cycleProps = [], lbdSets = [], locked = false }: { field: CommonField; layers: Layer[]; changes: JsonObject; onChange: (c: JsonObject) => void; lists: { cmaps: string[]; markers: string[] } | null; changedLabel: string; cycle?: string[]; cycleProps?: CycleProperty[]; lbdSets?: string[]; locked?: boolean }) {
   const [problem, setProblem] = useState<string | null>(null);
   const f = found(layers, changes, field.paths);
   const mine = f.from === "changed" ? field.show(f.values) : null;
   const under = field.show(f.below);
-  const inJson = mine && "json" in mine ? mine.json : null;
+  // a cycle that isn't text is shown by the cycle's table, with why
+  const inJson = mine && "json" in mine && field.input !== "cycle" ? mine.json : null;
   const belowText = "json" in under ? `set in JSON: ${jsonText(under.json)}` : shownText(under) || "not set";
   const write = (v: number | string | boolean | string[] | undefined) => {
     if (v === undefined) {
@@ -381,9 +392,21 @@ export function CommonSetting({ field, layers, changes, onChange, lists, changed
         ))}
       </select>
     );
-  } else if (field.input === "colours") {
-    const list = Array.isArray(mineValue) ? mineValue : "value" in under && Array.isArray(under.value) ? under.value : [];
-    control = <ColourList title={field.label} colours={list} cycle={cycle} onChange={(c) => write(c)} />;
+  } else if (field.input === "cycle") {
+    control = (
+      <CycleField
+        label={field.label}
+        value={f.values[0]}
+        mine={f.from === "changed"}
+        from={f.from}
+        belowFrom={f.belowFrom}
+        properties={cycleProps}
+        markers={lists?.markers ?? []}
+        cycle={cycle}
+        fill={(rc) => found(layers, changes, [["rcparams", rc]]).values[0]}
+        onText={(t) => write(t)}
+      />
+    );
   } else {
     control = (
       <TextInput
@@ -397,8 +420,8 @@ export function CommonSetting({ field, layers, changes, onChange, lists, changed
     );
   }
   return (
-    <div className={`style-field${f.from === "changed" ? " is-changed" : ""}${locked && lbdSets.length ? " refused" : ""}`} data-common={field.id} data-set-by-lbd={lbdSets.length ? "" : undefined}>
-      <label className="style-field-name" htmlFor={field.input === "colours" || (locked && lbdSets.length) ? undefined : id} title={field.help}>
+    <div className={`style-field${field.input === "cycle" ? " cycle-row" : ""}${f.from === "changed" ? " is-changed" : ""}${locked && lbdSets.length ? " refused" : ""}`} data-common={field.id} data-set-by-lbd={lbdSets.length ? "" : undefined}>
+      <label className="style-field-name" htmlFor={field.input === "cycle" || (locked && lbdSets.length) ? undefined : id} title={field.help}>
         {field.label}
       </label>
       <span className="style-field-control">{control}</span>
@@ -412,32 +435,6 @@ export function CommonSetting({ field, layers, changes, onChange, lists, changed
       <SetByLbdNotes texts={lbdSets} />
       <small className="muted style-field-help">{field.help}</small>
     </div>
-  );
-}
-
-/** Colours (C1, tab:blue, #rrggbbaa): one box each with a swatch; applied on leaving a box or Enter,
- * + Add and ? at once. */
-function ColourList({ title, colours, cycle, onChange }: { title: string; colours: string[]; cycle: string[]; onChange: (c: string[]) => void }) {
-  const [draft, setDraft] = useState<string[] | null>(null);
-  const list = draft ?? colours;
-  const commit = () => {
-    if (draft === null) return;
-    setDraft(null);
-    if (JSON.stringify(draft) !== JSON.stringify(colours)) onChange(draft);
-  };
-  return (
-    <span className="style-values-list" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && commit()}>
-      {list.map((x, i) => (
-        <span key={i} className="style-values-item">
-          <span className="swatch" style={{ background: swatch(x, cycle) ?? "transparent" }} />
-          <input aria-label={`${title} ${i + 1}`} value={x} size={9} onChange={(e) => setDraft(list.map((y, j) => (j === i ? e.target.value : y)))} onKeyDown={(e) => e.key === "Enter" && commit()} />
-          <button className="icon subtle" aria-label={`Remove ${title} ${i + 1}`} disabled={list.length <= 1} onClick={() => (setDraft(null), onChange(list.filter((_, j) => j !== i)))}>
-            ?
-          </button>
-        </span>
-      ))}
-      <button onClick={() => (setDraft(null), onChange([...list, "#000000"]))}>+ Add</button>
-    </span>
   );
 }
 
@@ -661,9 +658,7 @@ function RcField({ item, ctx }: { item: RcParamEntry; ctx: Ctx }) {
       </span>
       {!refusal && <SourceChip src={src} label={ctx.changedLabel} onReset={() => set(undefined)} />}
       {refusal && mine !== undefined && (
-        <button className="icon subtle" aria-label={`Remove ${item.key}`} onClick={() => set(undefined)}>
-          ?
-        </button>
+        <RemoveButton what={item.key} title="Remove it: the value below again" onClick={() => set(undefined)} />
       )}
       {item.common && <small className="style-field-words">{item.common}</small>}
       {!refusal && mine !== undefined && mineText === null && <small className="set-in-json">set in JSON: {jsonText(mine)}; kept until you change it here</small>}
@@ -689,9 +684,7 @@ function UnknownRcField({ name, ctx }: { name: string; ctx: Ctx }) {
         <code>{jsonText(src.value)}</code>
       </span>
       {src.from === "changed" ? (
-        <button className="icon subtle" aria-label={`Remove ${name}`} onClick={() => ctx.set(path, undefined)}>
-          ?
-        </button>
+        <RemoveButton what={name} title="Remove it from this style" onClick={() => ctx.set(path, undefined)} />
       ) : (
         <span className="src-chip">{src.from}</span>
       )}
@@ -784,9 +777,7 @@ function ArgField({ call, arg, ctx, onDropped }: { call: CallEntry; arg: string;
         )}
       </span>
       {src.from === "changed" || src.from === "" ? (
-        <button className="icon subtle" aria-label={`Remove ${call.call} ${arg}`} title="Remove it here: the value below again" onClick={() => (onDropped(), ctx.set(path, undefined))}>
-          ?
-        </button>
+        <RemoveButton what={`${call.call} ${arg}`} title="Remove it here: the value below again" onClick={() => (onDropped(), ctx.set(path, undefined))} />
       ) : (
         <SourceChip src={src} label={ctx.changedLabel} onReset={() => ctx.set(path, undefined)} />
       )}
@@ -802,6 +793,35 @@ function ArgField({ call, arg, ctx, onDropped }: { call: CallEntry; arg: string;
 }
 
 // ---- LBD's own choices and fixed scales -------------------------------------------------------------
+
+/** The style's description (plan 29 item 9a): one paragraph, as wide as the form. Without the
+ * focus one line ending in "…" (the whole text in its tooltip); with the focus it grows over the
+ * settings below. Enter or leaving applies, Escape puts back the stored text; empty takes the
+ * layer below's. */
+function DescriptionField({ help, ctx }: { help: string; ctx: Ctx }) {
+  const path = ["description"];
+  const src = sourceOf(ctx.layers, ctx.changes, path);
+  const mine = getAt(ctx.changes, path);
+  const below = typeof src.inherited === "string" ? src.inherited : "";
+  return (
+    <div className={`style-field description-field${src.from === "changed" ? " is-changed" : ""}`} data-field="description">
+      <span className="style-field-name" title={help}>
+        Description
+      </span>
+      <GrowingText
+        className="description-box"
+        label="Description"
+        value={typeof mine === "string" ? mine : ""}
+        placeholder={below ? `${src.inheritedFrom || "built-in"}: ${below.replace(/\s*[\r\n]+\s*/g, " ")}` : "What this style is for"}
+        onCommit={(t) => ctx.set(path, t.trim() === "" ? undefined : t)}
+      />
+      <div className="description-foot">
+        <SourceChip src={src} label={ctx.changedLabel} onReset={() => ctx.set(path, undefined)} />
+        {help && <small className="muted style-field-help">{help}</small>}
+      </div>
+    </div>
+  );
+}
 
 function LeafField({ item, ctx }: { item: Extract<Item, { kind: "leaf" }>; ctx: Ctx }) {
   const src = sourceOf(ctx.layers, ctx.changes, item.path);
@@ -920,9 +940,7 @@ function QuantitiesField({ item, ctx }: { item: Extract<Item, { kind: "quantitie
                     title={below ? `${name}: from the layer below, its name can't change here` : name}
                     onBlur={(e) => rename(name, e.target.value)}
                   />
-                  <button className="icon subtle" aria-label={`Remove ${name}`} disabled={below} title={below ? "From the layer below: it can't be removed here" : undefined} onClick={() => ctx.set([...item.path, name], undefined)}>
-                    ?
-                  </button>
+                  <RemoveButton what={name} disabled={below} title={below ? "From the layer below: it can't be removed here" : "Remove this fixed scale"} onClick={() => ctx.set([...item.path, name], undefined)} />
                   {own && below && <span className="src-chip changed">{ctx.changedLabel}</span>}
                 </div>
                 <div className="quantity-fields">

@@ -27,7 +27,6 @@ KNOWN = {
     ("ExploreTab.tsx", "def Section"), ("ExploreTab.tsx", "def useSections"),
     ("FigureControls.tsx", "def Section"), ("FigureControls.tsx", "def useSections"),
     ("FilesSidebar.tsx", "def shortDate"), ("LibraryPage.tsx", "def shortDate"),
-    ("StyleForm.tsx", "? button"),
 }
 
 

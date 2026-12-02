@@ -7,6 +7,31 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+- **The Styles page uses the viewer's shared parts**: its groups fold with the same ▾/▸ mark as
+  other folds, the box that finds a setting ("Find a setting (e.g. tick, legend, font.size)") has
+  an × to empty it and Escape, and is as tall as the "Only changed" row beside it; the chip that
+  takes the value below again shows the reset icon (it was "↺"); the notes above the form (changed
+  or renamed in another tab, files saved with the preset) are the shared warning and note boxes.
+- **The Figure page's Style section fits its panel.** Each setting had its name, a sliver of an
+  input and its chip pressed into one line, and the second column was cut off at the panel's edge.
+  The section now takes as many columns as fit (one in the side panel); in a narrow column a
+  setting's name is on its own line above its input, which gets the whole width. The legend's row
+  and the property cycle's table fit the same way.
+- **The Styles page's Colours show the whole property cycle as a table**: one row per curve, one
+  column per property (colour, line style, marker, width …), each with its own input. A cycle that
+  also sets line styles (`cycler('color', …) + cycler('linestyle', …)`) showed the built-in colours
+  as if they were the style's, and changing one colour dropped the line styles without a word. Any
+  way of writing a cycle is read back (by matplotlib, on the server): `+`, `*`, `2 * …`, a slice,
+  `concat`. Rows and properties can be added, moved and removed; a text you didn't change stays as
+  written; a cycle matplotlib refuses shows its reason instead of other colours. `C0`, `C1` …
+  elsewhere in the form show the cycle's own colours. A style may now repeat (`2 * cycler(...)`) or
+  slice (`cycler(...)[::2]`) a cycle, as matplotlib allows.
+- **The Styles page's Description box can be read and edited whole.** It is as wide as the form:
+  one line at rest, ending in "…" when longer (the whole text in its tooltip), and while you edit
+  it, it grows downward over the settings below (nothing moves). Enter or leaving the box applies,
+  Escape puts the stored text back. It was a one-line box of 16 characters' width.
+- **The Styles form's remove buttons show ×** again, with a tooltip saying what they remove; they
+  showed a "?" that looked like the help links.
 - **Every language module refuses a saved view with a name a view doesn't have** (`d.plot = …` and
   its equivalents). Julia and MATLAB used to take any name, stamp the view as version 2 and save it;
   nothing was said until the file was drawn, and the setting was missing from the figure (a

@@ -62,6 +62,7 @@ def test_duplicate_keeps_the_settings_kept_from_a_newer_lbd(cfg, viewer, new_pag
     page = new_page()
     open_styles(page, "newer")
     page.get_by_label("Description").fill("unsaved here")
+    page.get_by_label("Description").press("Enter")   # applies (plan 29 item 9a)
     page.get_by_role("button", name="Duplicate").click()
     dialog = confirm_dialog(page)
     dialog.get_by_role("textbox").fill("newer dup")
@@ -203,7 +204,7 @@ def test_a_refused_matplotlib_setting_says_why_and_which_setting(cfg, viewer, ne
     # On GitHub's Linux machines the search typed right after + New was sometimes empty again (not
     # seen elsewhere, cause not found yet); typed once more then.
     for _ in range(3):
-        form.get_by_role("searchbox", name="Search settings").fill("usetex")
+        form.get_by_role("searchbox", name="Find a setting").fill("usetex")
         try:
             usetex.wait_for(timeout=3000)
             break
@@ -300,6 +301,7 @@ def rename_in_another_page(cfg, new_page):
     open_styles(a, "lab")
     open_styles(b, "lab")
     b.get_by_label("Description").fill("mine, unsaved")
+    b.get_by_label("Description").press("Enter")   # applies (plan 29 item 9a)
     a.get_by_role("button", name="Rename…").click()
     confirm_dialog(a).get_by_role("textbox").fill("group")
     confirm_dialog(a).get_by_role("button", name="OK").click()
@@ -309,7 +311,7 @@ def rename_in_another_page(cfg, new_page):
 def test_a_rename_in_another_page_names_the_new_name(cfg, viewer, new_page):
     """F-1702: page b's bar said "was deleted"; Save it again made "lab" again beside "group"."""
     b = rename_in_another_page(cfg, new_page)
-    bar = b.locator(".notice-bar.warning")
+    bar = b.locator(".styles-notice.msg-warning")
     expect(bar).to_contain_text('"lab" was renamed to "group" in another tab or program')
     expect(bar.get_by_role("button", name="Save it again")).to_have_count(0)
     # Save as group (yours): page b's settings go into "group"; no "lab" is made again
@@ -324,10 +326,10 @@ def test_a_rename_in_another_page_names_the_new_name(cfg, viewer, new_page):
 def test_show_the_new_name_after_a_rename_elsewhere(cfg, viewer, new_page):
     """F-1702: Show group drops the unsaved change and opens the renamed preset."""
     b = rename_in_another_page(cfg, new_page)
-    b.locator(".notice-bar.warning").get_by_role("button", name="Show group").click()
+    b.locator(".styles-notice.msg-warning").get_by_role("button", name="Show group").click()
     expect(b.locator(".style-editor h2")).to_contain_text("group")
     expect(b.get_by_label("Description")).not_to_have_value("mine, unsaved")
-    expect(b.locator(".notice-bar.warning")).to_have_count(0)
+    expect(b.locator(".styles-notice.msg-warning")).to_have_count(0)
     # nothing is unsaved now: another preset opens without a question
     b.locator(".style-list").get_by_role("button", name=re.compile("^default")).click()
     expect(b.locator(".style-editor h2")).to_contain_text("default")
