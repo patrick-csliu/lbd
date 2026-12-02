@@ -189,6 +189,7 @@ function Base.setproperty!(d::Dataset, s::Symbol, x)
         if x !== nothing
             x isa AbstractDict || throw(LBDError("$s must be a Dict, not $(typeof(x))"))
             x = stamped(x, s)          # with this LBD's view or style version (spec §1.5)
+            s === :plot && check_view_names(x, getfield(d, :plot))   # only a view's names (viewnames.jl)
             text = json_or_error(x, String(s))
             s === :style_base && check_style_size(text, "style_base")
             # a Dict{String,Any} or OrderedDict{String,Any} is kept as given; other key/value types
@@ -2173,6 +2174,10 @@ function read_header(f, path)
                 @warn older_plot_text(path, key, x, d.style_name)
                 x = nothing
             end
+            if key == "spec" && x !== nothing   # names this LBD doesn't know: kept, said (viewnames.jl)
+                words = unknown_view_names_warning(path, x)
+                words === nothing || @warn words
+            end
             setfield!(d, field, x)
         end
         m = attr_str(g, "matplotlib"); d.matplotlib = isempty(m) ? nothing : m
@@ -2356,6 +2361,7 @@ to_plain(x::JSON3.Array) = Any[to_plain(v) for v in x]
 to_plain(x) = x
 
 include("style.jl")
+include("viewnames.jl")
 include("safety.jl")
 include("live.jl")
 include("writer.jl")
