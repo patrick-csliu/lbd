@@ -44,6 +44,7 @@ The content of one file in memory, a mutable struct:
 | `matplotlib` | `String` or `nothing` | The matplotlib version that last wrote the saved view (set by Python and LBD Viewer); kept when saving. |
 | `labels` | [`Labels`](#labels) | The file's [labels](../programs/labels.md). |
 | `created` | `String`, `DateTime` or `nothing` | When the data was created, ISO-8601 with a UTC offset (`"2026-10-13T16:09:00+08:00"`); a `DateTime`, or a text without an offset, is taken in this computer's time zone. `nothing`: `save` fills in the time of the first save. |
+| `edited` | `Vector` (of `Dict`s), read only | Each change of measured data made on request ([the rules](../programs/reading-writing-safely.md#changing-measured-data-on-purpose)), oldest first: `"when"`, `"by"`, `"changed"` (e.g. `["values/S21"]`), or `"more"` (how many were left out of a long list). Empty for data as measured; `save` writes it with the data, also to another name. |
 | `id`, `parent_id` | `String` or `nothing` | The measurement's [id](../getting-started/concepts.md#the-id) and the one it was made from; set by `save` and `new_id!`, not by hand. |
 | `writer` | `String` or `nothing` | The program that wrote the file, e.g. `"julia LBD 2.0.0"`. |
 | `lbd_version` | `String` | The file's format version. |
@@ -183,7 +184,7 @@ Reading a value of a [variable sweep](../programs/save-and-read.md#variable-swee
 
 <!-- no-check -->
 ```julia
-LBD.save(path, d; compression=false, dry_run=false, report=false) -> path
+LBD.save(path, d; compression=false, overwrite=false, dry_run=false, report=false) -> path
 LBD.save(d)                       # a dataset opened with LBD.open(...; mode="r+")
 ```
 
@@ -195,7 +196,8 @@ file, what is kept) are in [Saving](../programs/save-and-read.md#saving).
 |---|---|
 | `path` | File path. A path not ending in `.lbd` logs a warning; a `.writing` name is refused. |
 | `compression` | `true` gzip-compresses arrays of 1024 elements or more (lossless). |
-| `dry_run` | `true`: write nothing; returns `(path, left_out, problems)` with what [`LBD.check`](#lbdcheck) finds and a folder that doesn't exist or a disk without room. |
+| `overwrite` | `true`: the save may change an existing file's measured data, and the file notes the edit in `edited`. Without it such a save is refused; the title, description, metadata, saved view and labels, new values and new points save without it ([the rules](../programs/reading-writing-safely.md)). |
+| `dry_run` | `true`: write nothing; returns `(path, left_out, problems)` with what [`LBD.check`](#lbdcheck) finds, a folder that doesn't exist or a disk without room, and a change of an existing file's measured data. |
 | `report` | `true`: returns `(path, left_out, problems)`, `left_out` being the settings it left out. |
 
 For a dataset opened with `LBD.open(...; mode="r+")`, `LBD.save(d)` writes its title,
@@ -207,7 +209,10 @@ file can't be written, in plain words: read-only ("couldn't write signal.lbd: it
 Nothing was replaced."), the folder doesn't exist, the disk is full (with how much is free and
 needed), or another program has it open (Windows: `save` waits 3 s first, then names the
 program). Data that can't make a valid file is written as it is to `name.lbd.rescue`, and the
-`LBDError` names it; `recover` reads it back.
+`LBDError` names it; `recover` reads it back. Throws `LBDError` when the save would change
+measured data of an existing file without `overwrite=true` (naming what would change and the two
+ways out), or the existing file can't be read as an LBD file (marked "open for writing":
+`recover` repairs it).
 
 ## `LBD.check`
 
@@ -286,6 +291,7 @@ for very large files.
 <!-- no-check -->
 ```julia
 LBD.open(path; mode="r") -> Dataset
+LBD.open(path; mode="r+", overwrite=true)     # may write over measured points
 LBD.open(path; mode="r") do d … end           # closed at the end of the block
 close(d)
 ```
@@ -300,7 +306,12 @@ Reads the file's structure and leaves the value data in the file: each value's `
 | `"r"` (default) | Read only: `write!` and `save` are refused. A file being written opens only so, as it was at that moment. |
 | `"r+"` | `write!` puts data into the file at points that exist (no new points or axes), `LBD.save(d)` writes the title, description, metadata and saved view into it, `LBD.save(other, d)` copies it piece by piece. |
 
-Throws `LBDError` for another mode, or `"r+"` on a `.writing` file; otherwise as `LBD.load`.
+With `"r+"`, writing into points never measured (`NaN`, or not in the measured mask) is allowed;
+writing over measured points throws `LBDError` unless `overwrite=true`, and then the first such
+write notes the edit in the file (`edited`).
+
+Throws `LBDError` for another mode, `overwrite=true` with `mode="r"`, or `"r+"` on a `.writing`
+file; otherwise as `LBD.load`.
 
 ## `LBD.OnDisk`
 
@@ -460,7 +471,7 @@ LBD.version()    # (package = "X.Y.Z", lbd_version = "3.0"): the module and the 
 
 | Exception | When |
 |---|---|
-| `LBDError` | Invalid names, shapes or types; not an LBD file, or one that breaks the rules, is damaged or is marked "open for writing"; data or metadata that can't be stored; a file that can't be written (the message says why: read-only, no folder, a full disk, held by another program). |
+| `LBDError` | A save or an `r+` write that would change measured data without `overwrite=true`; invalid names, shapes or types; not an LBD file, or one that breaks the rules, is damaged or is marked "open for writing"; data or metadata that can't be stored; a file that can't be written (the message says why: read-only, no folder, a full disk, held by another program). |
 | `LBDVersionError` | The file's major format version is newer than supported. |
 | `KeyError` | `d["name"]` or `values=` names nothing in the file. |
 
