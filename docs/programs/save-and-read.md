@@ -89,9 +89,9 @@ and writes a file, are in [Reading, writing and keeping data safe](reading-writi
 
 There are two ways to get a measurement into a file:
 
-- **Save once**: your program builds the dataset in memory and calls `save` at the end. This page
+- *Save once*: your program builds the dataset in memory and calls `save` at the end. This page
   is about this way.
-- **Write while measuring**: a *Writer* puts each point into the file as it is measured. While
+- *Write while measuring*: a *Writer* puts each point into the file as it is measured. While
   it measures, the file is `name.lbd.writing`, which LBD Viewer shows as it grows; when the
   measurement finishes, it becomes `name.lbd`. If the program stops before that, the `.writing`
   file keeps what was measured, and `recover` makes it into a finished file.
