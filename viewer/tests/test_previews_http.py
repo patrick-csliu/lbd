@@ -16,7 +16,7 @@ def write(path, n=50, title="t"):
     d.add_axis("x", x)
     d.add_value("y", np.sin(5 * x), axes=["x"])
     d.add_value("z", np.cos(5 * x), axes=["x"])
-    d.save(path)
+    d.save(path, overwrite=True)
     return path
 
 
@@ -56,7 +56,7 @@ def test_an_automatic_preview_is_drawn_and_described(client, data_dir):
 def test_a_file_that_cant_be_drawn_says_why(client, data_dir):
     d = lbd.Dataset(title="numbers")
     d.add_value("f0", 7.0)
-    d.save(data_dir / "numbers.lbd")
+    d.save(data_dir / "numbers.lbd", overwrite=True)
     picture, body = preview(client, data_dir / "numbers.lbd")
     assert picture is None and body["state"] == "error" and "single numbers" in body["reason"]
 
@@ -127,7 +127,7 @@ def test_identical_copies_share_a_chosen_preview_but_copies_that_differ_dont(cli
     # the copy changed: copies that differ, each keeps its own
     d = lbd.load(data_dir / "sub" / "copy.lbd")
     d.description = "changed later"
-    d.save(data_dir / "sub" / "copy.lbd")
+    d.save(data_dir / "sub" / "copy.lbd", overwrite=True)
     indexed(client)
     assert preview(client, data_dir / "sub" / "copy.lbd")[1]["source"] == "automatic"
     assert preview(client, a)[1]["source"] == "chosen"

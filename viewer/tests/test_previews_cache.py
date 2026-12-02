@@ -19,7 +19,7 @@ def write(path, n=50, title="t"):
     d = lbd.Dataset(title=title)
     d.add_axis("x", x)
     d.add_value("y", np.sin(5 * x), axes=["x"])
-    d.save(path)
+    d.save(path, overwrite=True)
     return str(path)
 
 

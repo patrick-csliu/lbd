@@ -96,7 +96,7 @@ def test_the_viewer_remembers_explore_views_by_file(client, data_dir):
     d2 = lbd.Dataset(title="curve")
     d2.add_axis("t", d.axes["t"].data, unit="s")
     d2.add_value("b", d.values["b"].data, axes="t")
-    d2.save(path)
+    d2.save(path, overwrite=True)
     r = client.get("/api/explore/remembered", params={"path": path}).json()
     assert r["state"] is None and "the value 'a' is gone" in r["note"]
     client.delete("/api/explore/remembered", params={"path": path}).raise_for_status()
@@ -115,7 +115,7 @@ def test_slider_positions_past_a_shorter_axis_are_moved_to_its_end(client, data_
         d.add_axis("y", np.arange(3.0))
         d.add_axis("x", np.arange(4.0))
         d.add_value("z", np.zeros((n, 3, 4)), axes=["g", "y", "x"])
-        d.save(path)
+        d.save(path, overwrite=True)
 
     write(6)
     spec = {"kind": "heatmap", "values": ["z"], "x": "x", "y": "y", "index": {"g": 5}}
