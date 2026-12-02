@@ -6,7 +6,7 @@
 //   lists, Styles' groups): a light heading with the same ▾/▸ mark and its count written "· N".
 // Both remember whether they are open with `useFolds` (in this browser, one key per page).
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import "./ui.css";
 
@@ -32,25 +32,31 @@ export function useFolds(
   openEvent?: string,
 ): [Record<string, boolean>, (name: string, open: boolean) => void] {
   const [open, setOpen] = useState<Record<string, boolean>>(() => remembered(storageKey, openFirst));
-  const set = (name: string, on: boolean) =>
-    setOpen((o) => {
-      if (o[name] === on) return o;
-      const next = { ...o, [name]: on };
-      try {
-        localStorage.setItem(storageKey, JSON.stringify(next));
-        // (only once it is stored: the others read it from there)
-        window.setTimeout(() => window.dispatchEvent(new CustomEvent(CHANGED, { detail: storageKey })), 0);
-      } catch {
-        /* not remembered: it opens as at first next time */
-      }
-      return next;
-    });
+  // the folds as they are now, also between a change and the render that shows it, so a change is
+  // stored at once (a page closed right after a click keeps it)
+  const now = useRef(open);
+  now.current = open;
+  const set = (name: string, on: boolean) => {
+    if (now.current[name] === on) return;
+    const next = { ...now.current, [name]: on };
+    now.current = next;
+    setOpen(next);
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(next));
+      // (only once it is stored: the others read it from there)
+      window.setTimeout(() => window.dispatchEvent(new CustomEvent(CHANGED, { detail: storageKey })), 0);
+    } catch {
+      /* not remembered: it opens as at first next time */
+    }
+  };
   // another part with the same key changed its folds: read them again
   useEffect(() => {
     const changed = (e: Event) => {
       if ((e as CustomEvent<string>).detail !== storageKey) return;
-      const now = remembered(storageKey, openFirst);
-      setOpen((o) => (JSON.stringify(o) === JSON.stringify(now) ? o : now));
+      const stored = remembered(storageKey, openFirst);
+      if (JSON.stringify(now.current) === JSON.stringify(stored)) return;
+      now.current = stored;
+      setOpen(stored);
     };
     window.addEventListener(CHANGED, changed);
     return () => window.removeEventListener(CHANGED, changed);
@@ -103,10 +109,19 @@ export function Fold({
   children: ReactNode;
 }) {
   if (kind === "card") {
-    // <details>: the browser's own fold (Enter/Space on the heading, find-in-page opens it)
+    // <details>: the browser's own fold (Enter/Space on the heading, find-in-page opens it). A click
+    // on the heading (or Enter/Space) changes it at once, not after the browser's later toggle
+    // event, so it is remembered even when the page closes right after; a link in the heading
+    // (its help) stays a link.
     return (
       <details className={`fold-card ${className}`} data-fold={name} open={open} onToggle={(e) => onToggle(name, (e.currentTarget as HTMLDetailsElement).open)}>
-        <summary>
+        <summary
+          onClick={(e) => {
+            if ((e.target as HTMLElement).closest("a, button, input, select")) return;
+            e.preventDefault();
+            onToggle(name, !open);
+          }}
+        >
           <FoldMark open={open} />
           <span className="fold-title">{title}</span>
           {help}
