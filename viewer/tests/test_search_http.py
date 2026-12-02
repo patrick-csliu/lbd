@@ -158,7 +158,7 @@ def test_suggest_fields_labels_names_keys_and_words(labelled):
     assert out["items"][0] == {"insert": "meta.fridge.T_mK:", "label": "fridge.T_mK", "kind": "meta_key",
                                "detail": f"{total(client, q='meta.fridge.T_mK:>0')} files"}
     assert {i["label"] for i in suggest("meta.operator:")["items"]} == set(mock_library.OPERATORS)
-    assert [i["label"] for i in suggest("is:st")["items"]] == ["starred"]
+    assert [i["label"] for i in suggest("is:st")["items"]] == ["starred", "stopped"]
     assert {i["kind"] for i in suggest("no:")["items"]} == {"word"}
     out = suggest("tag:pa rabi", at=6)                                  # the cursor inside the first part
     assert (out["from"], out["to"]) == (0, 6) and out["items"][0]["insert"] == "tag:paper"

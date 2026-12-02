@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { andTexts, choiceText, datesChosen, datesText, filtersText, hasTopOr, isInside, quoted, readBox, samePath, withChoice, withEdits, withPart, withoutPart, withPartReplaced, withValues, writtenQuoted } from "../src/searchText.ts";
+import { andTexts, attentionText, choiceText, datesChosen, datesText, filtersText, hasTopOr, isInside, quoted, readBox, samePath, withChoice, withEdits, withPart, withoutPart, withPartReplaced, withValues, writtenQuoted } from "../src/searchText.ts";
 
 /** A part as the server gives it, found in `text` by its written form. */
 function part(text, written, extra = {}) {
@@ -207,4 +207,35 @@ test("folders compare as paths: either slash, no slash at the end, case on Windo
   assert.equal(isInside("D:\\Data\\2026\\x.lbd", "d:/data", true), true);
   assert.equal(isInside("D:\\Database\\x.lbd", "D:\\Data", true), false);
   assert.equal(isInside("/home/a/Data/x.lbd", "/home/a/data", false), false);
+});
+
+test("the Needs attention fold: its entries' words, ticks, crossed entries, and the part it writes (plan 29, item 3)", () => {
+  assert.equal(attentionText([]), null);
+  assert.equal(attentionText(["conflict"]), "is:conflict");
+  assert.equal(attentionText(["unreadable", "cut-off", "stopped"]), "is:unreadable OR unreadable:cut-off OR is:stopped");
+  // a typed word ticks its entry; is:damaged is the entry "unreadable"
+  const t = "x is:damaged";
+  const one = readBox({ parts: [part(t, "x"), part(t, "is:damaged", { field: "is", values: ["damaged"] })], problems: [] }, "attention");
+  assert.deepEqual(one.ticked, ["unreadable"]);
+  // several, as the fold writes them: one OR
+  const o = "is:conflict OR unreadable:left-open";
+  const g = { start: 0, end: o.length };
+  const two = readBox(
+    {
+      parts: [
+        part(o, "is:conflict", { field: "is", values: ["conflict"], top: false, group: g }),
+        part(o, "unreadable:left-open", { field: "unreadable", values: ["left-open"], top: false, group: g }),
+      ],
+      problems: [],
+    },
+    "attention",
+  );
+  assert.deepEqual(two.ticked, ["conflict", "left-open"]);
+  assert.equal(two.own.start, 0);
+  // "without": crossed; ★ isn't the fold's
+  const n = "-is:stopped is:starred";
+  const three = readBox({ parts: [part(n, "-is:stopped", { field: "is", values: ["stopped"], negated: true }), part(n, "is:starred", { field: "is", values: ["starred"] })], problems: [] }, "attention");
+  assert.deepEqual(three.ticked, []);
+  assert.deepEqual(three.crossed.map((c) => c.value), ["stopped"]);
+  assert.equal(three.typed, 0);
 });

@@ -40,7 +40,7 @@ def side(fig, label):
 
 def drawn(page, action):
     answer = rendered(page, action)
-    expect(page.locator("main:not([hidden]) .tab-body:not([hidden]) .error-box")).to_have_count(0)
+    expect(page.locator("main:not([hidden]) .tab-body:not([hidden]) .msg-problem")).to_have_count(0)
     return answer["spec"]
 
 

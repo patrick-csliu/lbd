@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Optional
 REPO = Path(__file__).resolve().parents[1]
 LANGUAGES_DIR = REPO / "languages"
 
-TOP_KEYS = {"id", "name", "order", "requirements", "example", "check", "notes", "builtin_style",
+TOP_KEYS = {"id", "name", "order", "requirements", "example", "check", "notes", "builtin_style", "view_names",
             "version", "format_version", "test", "crosslang", "sdk", "install", "docs"}
 DOCS_DIR = REPO / "docs"
 SECTION_KEYS = {
@@ -144,7 +144,7 @@ def load(lang_dir: Path) -> Language:
         fail(f"unknown keys {sorted(unknown)}")
     if "order" in data and (isinstance(data["order"], bool) or not isinstance(data["order"], int)):
         fail(f"'order' must be a whole number, not {data['order']!r}")
-    for key in ("requirements", "example", "check", "builtin_style"):
+    for key in ("requirements", "example", "check", "builtin_style", "view_names"):
         if key in data:
             text(data[key], f"'{key}'")
     if "notes" in data:

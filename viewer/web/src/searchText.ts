@@ -163,8 +163,37 @@ export function filtersText(old: OldFilters): string {
   return out.join(" ");
 }
 
-/** The left boxes: the three label trees, the folder tree, the date tree, ★ and ⚠. */
-export type BoxKind = "project" | "user" | "tag" | "in" | "date" | "starred" | "conflict";
+/** The left boxes: the three label trees, the folder tree, the date tree, ★, ⚠ and the "Needs
+ *  attention" fold (`attention`: its entries are `is:` and `unreadable:` words, attentionText). */
+export type BoxKind = "project" | "user" | "tag" | "in" | "date" | "starred" | "conflict" | "attention";
+
+/** The "Needs attention" fold's entries and the part each writes (plan 29, item 3). */
+export const ATTENTION_WORDS: Record<string, string> = {
+  conflict: "is:conflict",
+  unreadable: "is:unreadable",
+  "left-open": "unreadable:left-open",
+  "cut-off": "unreadable:cut-off",
+  newer: "unreadable:newer",
+  "nothing-measured": "unreadable:nothing-measured",
+  other: "unreadable:other",
+  stopped: "is:stopped",
+  silent: "is:silent",
+};
+/** The `is:` words that are the fold's (`damaged` is `unreadable`, kept from before). */
+const ATTENTION_IS = ["conflict", "unreadable", "damaged", "stopped", "silent"];
+const UNREADABLE_WORDS = ["left-open", "cut-off", "newer", "nothing-measured", "other"];
+
+/** The fold's entry a part's value is (`is:damaged` is the entry `unreadable`). */
+function attentionEntry(part: SearchPart, value: string): string {
+  const v = value.toLowerCase();
+  return part.field === "is" && v === "damaged" ? "unreadable" : v;
+}
+
+/** The part the fold writes for its chosen entries (null: none): each entry's word, joined by OR. */
+export function attentionText(entries: string[]): string | null {
+  const words = entries.map((e) => ATTENTION_WORDS[e]).filter(Boolean);
+  return words.length ? words.join(" OR ") : null;
+}
 
 export interface BoxReading {
   /** the part a click in this box wrote, or one typed the same way: its values are ticked */
@@ -182,6 +211,11 @@ const DAY = /^\d{4}(-\d{2}(-\d{2})?)?$/;
 /** Whether a part is about this box's field at all. */
 function about(part: SearchPart, box: BoxKind): boolean {
   if (box === "starred" || box === "conflict") return part.field === "is" && part.values.includes(box);
+  if (box === "attention")
+    return (
+      (part.field === "unreadable" && part.values.every((v) => UNREADABLE_WORDS.includes(v.toLowerCase()))) ||
+      (part.field === "is" && part.values.every((v) => ATTENTION_IS.includes(v.toLowerCase())))
+    );
   if (box === "in") return part.field === "in" || part.field === "folder";
   return part.field === box;
 }
@@ -197,11 +231,13 @@ function clickable(part: SearchPart, box: BoxKind): boolean {
   if (LABEL_BOXES.includes(box)) return writtenQuoted(part);
   if (box === "in") return part.field === "in" && writtenQuoted(part);
   if (box === "date") return part.values.every((v) => DAY.test(v));
+  if (box === "attention") return true; // (about() checked its words)
   return part.values.length === 1;
 }
 
 /** A part's values as its box ticks them: a range of dates is one tick, `from..to`. */
 function tickedValues(part: SearchPart): string[] {
+  if (part.field === "is" || part.field === "unreadable") return part.values.map((v) => attentionEntry(part, v));
   return part.op === ".." ? [`${part.values[0]}..${part.values[1]}`] : [...part.values];
 }
 
@@ -230,6 +266,8 @@ export function readBox(parse: SearchParse | null, box: BoxKind): BoxReading {
       reading.ticked = tickedValues(part);
     } else if (LABEL_BOXES.includes(box) && part.top && part.negated && part.op === ":" && !part.regex && writtenQuoted(part)) {
       for (const value of part.values) reading.crossed.push({ value, part });
+    } else if (box === "attention" && part.top && part.negated && part.op === ":") {
+      for (const value of part.values) reading.crossed.push({ value: attentionEntry(part, value), part });
     } else reading.typed++;
   }
   return reading;

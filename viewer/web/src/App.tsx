@@ -14,7 +14,9 @@ import { UpdateReminder } from "./Updates";
 import { DRAWER_MEDIA, NARROW_BAR_MEDIA, useMedia } from "./useMedia";
 import { useFocusReturn, useFocusTrap } from "./overlay";
 import { useResizable, widestContent } from "./resizable";
+import { useWheelSideways, scrollIntoRow } from "./useWheelSideways";
 import { SidebarToggle } from "./SidebarToggle";
+import { Icon } from "./icons";
 import { loadLibraryQuery, saveLibraryQuery } from "./libraryQuery";
 import FileView from "./FileView";
 import LibraryPage from "./LibraryPage";
@@ -142,16 +144,6 @@ interface TabMenu {
   y: number;
   path: string | null;
   pages: PageEntry[];
-}
-
-/** The mouse wheel over a tab strip that doesn't fit scrolls it sideways (28.15); a sideways
- *  wheel or touchpad gesture scrolls it as the browser does. */
-function scrollSideways(e: WheelEvent) {
-  const strip = e.currentTarget as HTMLElement;
-  if (strip.scrollWidth <= strip.clientWidth || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
-  const LINE_PX = 16; // a wheel that counts in lines (deltaMode 1)
-  strip.scrollLeft += e.deltaMode === 1 ? e.deltaY * LINE_PX : e.deltaY;
-  e.preventDefault();
 }
 
 /** A promise with its resolve function: "wait until this page is registered". */
@@ -548,16 +540,19 @@ function Shell() {
     [openTab, showInExplore],
   );
 
-  // the wheel over either page's tab strip scrolls it sideways (not passive: it replaces the page's scrolling)
+  // the mouse wheel over either page's tab row scrolls it sideways (plan 29, item 2)
+  useWheelSideways(exploreStrip);
+  useWheelSideways(figureStrip);
+  // the active tab (opened, chosen in the ⋯ list, moved to with the keyboard) is scrolled into view,
+  // again when the tabs' texts change (a title arrives after the tab: the tabs get wider)
+  const exploreTexts = Object.values(exploreTabText).join("|");
+  const figureTexts = Object.values(figureTabText).join("|");
   useEffect(() => {
-    const strips = [exploreStrip.current, figureStrip.current].filter((s): s is HTMLDivElement => !!s);
-    for (const s of strips) s.addEventListener("wheel", scrollSideways, { passive: false });
-    return () => strips.forEach((s) => s.removeEventListener("wheel", scrollSideways));
-  }, []);
-  // the active Explore tab (a new preview tab too) is scrolled into view in the tab strip
+    scrollIntoRow(exploreStrip.current, exploreStrip.current?.querySelector(".tab.active") ?? null);
+  }, [exploreActive, exploreTabs.length, exploreTexts, page]);
   useEffect(() => {
-    exploreStrip.current?.querySelector(".tab.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [exploreActive, exploreTabs.length]);
+    scrollIntoRow(figureStrip.current, figureStrip.current?.querySelector(".tab.active") ?? null);
+  }, [active, tabs.length, figureTexts, page]);
   const closeExplore = useCallback((paths: string[]) => {
     const gone = new Set(paths);
     setExploreTabs((prev) => {
@@ -1187,7 +1182,7 @@ function Shell() {
               aria-expanded={topMenu !== null}
               onClick={(e) => setTopMenu(topMenu ? null : menuAt(e, topMenuItems))}
             >
-              ⋯
+              <Icon name="more" />
             </button>
           </nav>
         ) : (
@@ -1338,8 +1333,8 @@ function Shell() {
                     {measuredMark(t.path)}
                     {exploreTabText[t.path]}
                   </button>
-                  <button className="tab-close" tabIndex={-1} aria-label={`Close ${baseName(t.path)}`} onClick={() => closeExplore([t.path])}>
-                    ×
+                  <button className="tab-close" tabIndex={-1} aria-label={`Close ${baseName(t.path)}`} title="Close this tab" onClick={() => closeExplore([t.path])}>
+                    <Icon name="close" />
                   </button>
                 </div>
               ))}
@@ -1355,7 +1350,7 @@ function Shell() {
                   showExploreList(r.right - 260, r.bottom);
                 }}
               >
-                ⋯
+                <Icon name="more" />
               </button>
             )}
           </div>
@@ -1410,8 +1405,8 @@ function Shell() {
                       {lock ? (lock.transfer ? "⇢ " : "🔒 ") : ""}
                       {figureTabText[t.path]}
                     </button>
-                    <button className="tab-close" aria-label={`Close ${baseName(t.path)}`} onClick={() => askCloseTabs([t.path])}>
-                      ×
+                    <button className="tab-close" aria-label={`Close ${baseName(t.path)}`} title="Close this tab" onClick={() => askCloseTabs([t.path])}>
+                      <Icon name="close" />
                     </button>
                   </div>
                 );
@@ -1425,7 +1420,7 @@ function Shell() {
                 aria-haspopup="menu"
                 onClick={(e) => openTabMenu(e, null)}
               >
-                ⋯
+                <Icon name="more" />
               </button>
             )}
           </div>

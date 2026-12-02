@@ -60,7 +60,7 @@ def test_right_click_on_the_file_header_opens_its_tab_menu(viewer, new_page):
     one = new_page()
     open_file(one, "a.lbd")
     open_file(one, "b.lbd")
-    one.locator(".tab-body:not([hidden]) .file-head h1").click(button="right")
+    one.locator(".tab-body:not([hidden]) .file-head-bar h1").click(button="right")
     menu(one, exactly("Close")).click()
     expect(one.locator(".tab")).to_have_count(1)
     assert tab_names(one) == ["a.lbd"]
@@ -145,3 +145,61 @@ def test_tabs_keep_their_height_when_the_strip_scrolls(viewer, new_page):
     one.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
     one.mouse.wheel(0, 200)
     one.wait_for_function("() => document.querySelector('main:not([hidden]) .tabs').scrollLeft > 0")
+
+
+def _in_view(strip, item) -> bool:
+    """Whether a tab is wholly inside the visible part of its scrolling row."""
+    s, t = strip.bounding_box(), item.bounding_box()
+    return t["x"] >= s["x"] - 1 and t["x"] + t["width"] <= s["x"] + s["width"] + 1
+
+
+def test_the_wheel_scrolls_a_tab_row_and_the_active_tab_is_in_view(viewer, new_page):
+    """Plan 29, item 2: with more tabs than fit, the mouse wheel over the row scrolls it sideways
+    (down: right, up: left) and the page doesn't scroll; the scroll bar grows while the mouse is
+    over the row, without moving the tabs; the last tab opened and the ⋯ list's choice are in view."""
+    from pageui import row
+
+    for i in range(12):
+        shutil.copy(viewer.data / "curve.lbd", viewer.data / f"run_{i:02d}.lbd")
+    page = new_page("Explore")
+    strip = page.locator("main:not([hidden]) .tabs")
+    for i in range(12):
+        row(page, f"run_{i:02d}.lbd").dblclick()
+        expect(tab(page, f"run_{i:02d}.lbd")).to_have_class(re.compile(r"\bactive\b"))
+    assert strip.evaluate("s => s.scrollWidth > s.clientWidth")
+    last = tab(page, "run_11.lbd")
+    assert _in_view(strip, last)                                     # the last one opened
+
+    # the ⋯ list's choice (the first tab, scrolled away) comes into view
+    page.get_by_role("button", name="All Explore tabs").click()
+    page.locator(".context-menu").get_by_role("menuitem").first.click()
+    first = tab(page, "run_00.lbd")
+    expect(first).to_have_class(re.compile(r"\bactive\b"))
+    page.wait_for_function("() => document.querySelector('main:not([hidden]) .tabs').scrollLeft === 0")
+    assert _in_view(strip, first)
+
+    # the wheel: down scrolls to the right, up back to the left; nothing else scrolls
+    def scrolled_elsewhere():
+        return page.evaluate("""() => [...document.querySelectorAll('*')]
+            .filter(e => !e.classList.contains('tabs') && (e.scrollTop > 0))
+            .map(e => e.className)""")
+
+    before = scrolled_elsewhere()
+    # the scroll bar's height as styled (Playwright's Chromium hides scroll bars, so not measured)
+    bar = "s => getComputedStyle(s, '::-webkit-scrollbar').height"
+    thin = strip.evaluate(bar)
+    tab_box = first.bounding_box()
+    box = strip.bounding_box()
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    assert (thin, strip.evaluate(bar)) == ("4px", "8px")               # easier to grab
+    assert first.bounding_box() == tab_box                                  # the tabs didn't move
+    page.mouse.wheel(0, 300)
+    page.wait_for_function("() => document.querySelector('main:not([hidden]) .tabs').scrollLeft > 0")
+    right = strip.evaluate("s => s.scrollLeft")
+    page.mouse.wheel(0, -100)
+    page.wait_for_function(f"() => document.querySelector('main:not([hidden]) .tabs').scrollLeft < {right}")
+    assert scrolled_elsewhere() == before and page.evaluate("window.scrollY") == 0
+
+    # away from the row the scroll bar is thin again
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + 300)
+    assert strip.evaluate(bar) == thin

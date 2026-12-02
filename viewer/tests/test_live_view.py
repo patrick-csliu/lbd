@@ -324,6 +324,8 @@ ELSEWHERE = {   # write only beside the file (the labels file), into LBD's datab
     "/api/library/text",    # changes nothing: turns stored filters into a search text
     "/api/library/left-behind/trash",   # only temporary files beside the data (never a .lbd or .lbd.writing)
     "/api/file/recover-rescue",         # only a rescue file (400 for any other), into a new .lbd file
+    "/api/library/missing/discard-all",  # only the label files of folders whose files are gone
+    "/api/library/rebuild",             # only LBD's index, made again
 }
 
 

@@ -82,6 +82,8 @@ export interface LiveStatus {
   since: number | null;
   progress: { kind: "axes" | "percent" | "points" | "time"; text: string; width: string }[] | null;
   note?: string;
+  /** no point was written into it yet: a stopped one has nothing to recover (plan 29, item 12a) */
+  nothing_measured?: boolean;
 }
 
 /** Memory for data (plan 6d): GB; null = automatic (reserve) / no maximum. */
@@ -307,6 +309,11 @@ export interface LibraryRow {
   points: number;
   value_names: string;
   error: string | null; // why it couldn't be read
+  /** what kind of "can't be read" it is, as the index told it from what the reader found (plan 29,
+   *  item 3): "in-use" comes and goes; anything else is "other" */
+  error_kind: UnreadableKind | "in-use" | "other" | null;
+  /** the folder that can't be reached now that it is in (plan 29 item 4): it can't be opened meanwhile */
+  away: string | null;
   id: string | null; // the measurement's identity (format 1.1), null for older files
   parent_id: string | null;
   copies: number; // other files with the same id
@@ -398,17 +405,40 @@ export interface LibraryFolder {
   children: LibraryFolder[];
 }
 
+/** The kinds of "can't be read" the Library tells apart (`unreadable:<kind>`, library.UNREADABLE_KINDS). */
+export const UNREADABLE_KINDS = ["left-open", "cut-off", "newer", "nothing-measured"] as const;
+export type UnreadableKind = (typeof UNREADABLE_KINDS)[number];
+/** The entries of the Library's "Needs attention" fold, as `facets.attention` counts them. */
+export type AttentionEntry = "conflict" | "unreadable" | UnreadableKind | "other" | "stopped" | "silent";
+
 export interface LibraryFacets {
   dates: { [year: string]: { [month: string]: { [day: string]: number } } };
   folders: LibraryFolder[];
   total: number; // files under all open folders (a folder opened inside another counted once)
   conflicts: number;
+  /** "Needs attention" (plan 29, item 3): each entry's count, the fold's own parts left out */
+  attention: Record<AttentionEntry, number>;
   projects: LabelNode[];
   users: LabelNode[];
   tags: LabelNode[];
   starred: number;
   missing: number;
   generation: number;
+}
+
+/** A folder of the Library that can't be reached (deleted, offline, renamed) or listed now. */
+export interface AwayFolder {
+  folder: string;
+  /** seconds since 1970: when it was first found so (kept over a restart) */
+  since: number;
+  reason: string;
+  /** its open folder; `open`: it is one (it can be pointed to its new place, or removed) */
+  root: string;
+  open: boolean;
+  /** it is there, but couldn't be listed (no permission, a cloud error) */
+  exists: boolean;
+  /** the listed files in it */
+  files: number;
 }
 
 export interface LibraryStatus {
@@ -420,6 +450,8 @@ export interface LibraryStatus {
   /** how each open folder is watched (library_watch.py): the system's notifications, or timed
    * checks every `every` seconds (a network drive, notifications that couldn't start: `reason`) */
   watching: FolderWatch[];
+  /** folders that can't be reached or listed now (plan 29 item 4): their files stay listed */
+  unreachable?: AwayFolder[];
   generation: number;
   notes?: string[]; // about labels (merged sync copies, …): told once
   /** automatic previews: drawn (current) of total files, how many are waiting or being drawn, the mode in effect */
@@ -881,6 +913,43 @@ export interface StyleCatalogue {
   /** what each plot type sets itself, {path or group: why} (lbd.plot's Kind.set_by_lbd for view
    *  paths, Kind.style_set_by_lbd for style paths): the forms show such a field as "set by LBD" */
   kinds: KindSetsItself[];
+  /** the properties a property cycle may set, with each one's input (plan 29 item 5) */
+  cycle: CycleProperty[];
+}
+
+/** A property a property cycle (`axes.prop_cycle`) may set (lbd.plot.rcparams.cycle_properties). */
+export interface CycleProperty {
+  /** matplotlib's long name: "color", "linestyle" */
+  prop: string;
+  /** its short name ("c", "ls"), or "" */
+  short: string;
+  /** the rcParam whose input and bounds a cell uses ("lines.linewidth"), or "" */
+  rcparam: string;
+  kind: RcKind;
+  choices?: Json[];
+  bounds?: [number, number];
+  /** the rcParam whose value (in the style) a new column's cells take, or "" */
+  fill: string;
+  /** what a new column's cells take without `fill` */
+  default: Json;
+}
+
+/** A property cycle as a table of entries (POST /api/style/cycle): `props` in the order written,
+ *  one {prop: value} per entry; `problem` why the text can't be a cycle (then no entries);
+ *  `colours` what C0, C1 … stand for; `plain` the text the table is written as. */
+export interface CycleTable {
+  props: string[];
+  entries: Record<string, Json>[];
+  problem: string | null;
+  colours: string[];
+  plain: string | null;
+}
+
+/** A table written as a cycle's text (POST /api/style/cycle-text): the text, or why not and where. */
+export interface CycleText {
+  text: string | null;
+  problem: string | null;
+  cell: { entry: number; prop: string | null } | null;
 }
 
 /** One plot type's settings it sets itself (GET /api/style-catalogue `kinds`). */
@@ -1743,6 +1812,10 @@ export const api = {
   checkCalls: (calls: unknown) => call<{ ok: true }>("POST", "/api/check/calls", { calls }),
   /** Every rcParam, the calls' arguments and LBD's own parts, for the style forms (28a §6). */
   styleCatalogue: () => call<StyleCatalogue>("GET", "/api/style-catalogue"),
+  /** A property cycle's text as a table of entries, read by matplotlib (null: its default). */
+  styleCycle: (text: string | null) => call<CycleTable>("POST", "/api/style/cycle", { text }),
+  /** A table of entries written as a property cycle's text, checked and read back. */
+  styleCycleText: (props: string[], entries: Record<string, Json>[]) => call<CycleText>("POST", "/api/style/cycle-text", { props, entries }),
   /** The preset files made by an older LBD: not read; to delete (deleteStyle) or make again. */
   olderStyles: () => call<{ older: OlderStyle[] }>("GET", "/api/older-styles"),
   setDefaultStyle: (name: string) => call<AppState>("PUT", "/api/settings", { default_style: name }),
@@ -1796,6 +1869,13 @@ export const api = {
   libraryStatus: () => call<LibraryStatus>("GET", "/api/library/status"),
   /** Check the open folders now (waits for a check that is running): what it found. */
   libraryCheck: () => call<LibraryCheck>("POST", "/api/library/check"),
+  /** Discard the labels of every missing file (`dry`: only count). */
+  libraryDiscardMissing: (dry: boolean) =>
+    call<{ folders: { folder: string; count: number }[]; discarded: number; left: string[]; notes: string[] }>("POST", "/api/library/missing/discard-all", { dry }),
+  /** Forget the Library's index and read the open folders again. */
+  libraryRebuild: () => call<{ generation: number }>("POST", "/api/library/rebuild"),
+  /** An open folder that can't be found is now at `newPlace`: the Library follows it. */
+  moveRoot: (old: string, newPlace: string) => call<{ roots: string[]; moved: number }>("POST", "/api/roots/move", { old, new: newPlace }),
   /** Move files left behind by a stopped program to the Recycle Bin, each checked again first. */
   libraryTrashLeftBehind: (paths: string[]) =>
     call<{ trashed: string[]; skipped: { path: string; reason: string }[] }>("POST", "/api/library/left-behind/trash", { paths }),

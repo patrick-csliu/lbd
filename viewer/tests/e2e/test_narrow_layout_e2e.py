@@ -35,19 +35,17 @@ def test_narrow_windows_have_no_sideways_scroll(deep_file, new_page, width):
     page.set_viewport_size({"width": 1280, "height": 800})       # the Files bar beside the page
     row(page, LONG).locator(".row-label").first.click()          # unfold the folder
     open_file(page, "sweep.lbd")
-    head = page.locator(".tab-body:not([hidden]) .file-head")
+    head = page.locator(".tab-body:not([hidden]) .file-head-bar")
     expect(head.locator(".path-line")).to_have_attribute("title", str(deep_file))
     page.set_viewport_size({"width": width, "height": 800})
     no_sideways_scroll(page)
-    if width < 600:
-        # the actions under the title; the path on one line
-        title, actions = head.locator("h1").bounding_box(), head.locator(".actions").bounding_box()
-        assert actions["y"] >= title["y"] + title["height"] - 1
-        line = head.locator(".path-line").bounding_box()
-        assert line["height"] < 30
+    # the head is one line at every width (plan 29, 10a): the path gives way first, then the title
+    assert head.bounding_box()["height"] <= 44
+    if width <= 520:
+        expect(head.locator(".path-line")).to_be_hidden()
     # Explore's header too
     head.get_by_role("button", name="Open in Explore").click()
-    expect(page.locator("main:not([hidden]) .explore-head")).to_be_visible()
+    expect(page.locator("main:not([hidden]) .file-head-bar")).to_be_visible()
     no_sideways_scroll(page)
     if width < 700:
         # the settings pages through the ⋯ menu

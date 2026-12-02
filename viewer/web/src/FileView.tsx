@@ -12,6 +12,7 @@ import { setAt } from "./styleLayers";
 import type { Json as LayerJson, JsonObject as LayerJsonObject } from "./styleLayers";
 import { clockTime } from "./libraryColumns";
 import { MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { api, ApiError, AxisInfo, AxisValues, baseName, figurePng, FileInfo, formatBytes, Json, JsonObject, lastDownloadWarnings, PlotSpec, RenderResult, Slice, TabState, ValueInfo } from "./api";
 import { isEmptyObject } from "./util";
 import { copyPng } from "./clipboard";
@@ -23,10 +24,14 @@ import { useDiskVersion } from "./watch";
 import { forAnotherComplexMode, forAnotherPlot, inPageWords } from "./pageWords";
 import { openCalibration, printLabel, usePrintScale } from "./printScale";
 import { useSteps } from "./SliceSteps";
-import { PathLine } from "./PathLine";
+import { FileHead } from "./ui/FileHead";
+import { FilterBox } from "./ui/FilterBox";
+import { SidePanel, usePanelPlace, useSidePanel } from "./ui/SidePanel";
+import { FileLabels } from "./ExploreTab";
+import { Fold, useFolds } from "./ui/Fold";
+import { Note, plotNotesTitle, Problem, Warning, withoutFileName } from "./ui/messages";
 import { TabBoundary } from "./TabBoundary";
 import { columnSi, shownUnit, takesPrefix } from "./units"; // columnSi: FileDetails' From / To (F-1605)
-import { FIGURE_ROOM, FileContentsPanel, useContentsPanel } from "./FileContentsPanel";
 
 interface Props {
   path: string;
@@ -131,8 +136,9 @@ export default function FileView(props: Props) {
   const [zoom, setZoom] = useState("fit");
   const printScale = usePrintScale();
   const [showInfo, setShowInfo] = useState(true);
-  // the File contents panel (plan 26 item 7): its state is this browser's; the room it has
-  const [panel, setPanel] = useContentsPanel();
+  // the file panel (ui/SidePanel, plan 29 items 10c and 8): closed at first (the figure keeps the
+  // room), on About the very first time; then as left, remembered in this browser (Figure's own)
+  const panel = useSidePanel(PANEL_KEY, { openFirst: false, firstTab: "about", tabs: PANEL_TABS });
   // Zoom: Fit shows the whole figure, its width and height (F-1215): the room in the figure's box
   const [figEl, setFigEl] = useState<HTMLDivElement | null>(null);
   const [figBox, setFigBox] = useState({ w: 0, h: 0 });
@@ -151,21 +157,7 @@ export default function FileView(props: Props) {
     return () => ro.disconnect();
   }, [figEl]);
   const [bodyEl, setBodyEl] = useState<HTMLDivElement | null>(null);
-  const [room, setRoom] = useState({ w: 0, h: 0, beside: 0 });
-  useEffect(() => {
-    if (!bodyEl) return;
-    const measure = () => {
-      const controls = bodyEl.querySelector<HTMLElement>(".controls-col");
-      const figure = bodyEl.querySelector<HTMLElement>(".figure-col");
-      // the controls column beside the figure (a wide window), or above it (narrow)
-      const beside = controls && figure && Math.abs(controls.getBoundingClientRect().top - figure.getBoundingClientRect().top) < 4 ? controls.offsetWidth + 16 : 0;
-      setRoom((r) => (r.w === bodyEl.clientWidth && r.h === bodyEl.clientHeight && r.beside === beside ? r : { w: bodyEl.clientWidth, h: bodyEl.clientHeight, beside }));
-    };
-    const ro = new ResizeObserver(measure);
-    ro.observe(bodyEl);
-    measure();
-    return () => ro.disconnect();
-  }, [bodyEl]);
+  const { place, short } = usePanelPlace(bodyEl);
   const renderSeq = useRef(0);
   const [placing, setPlacing] = useState<Placing | null>(null);
   const [showDiffers, setShowDiffers] = useState(false);
@@ -765,14 +757,14 @@ export default function FileView(props: Props) {
   if (loadError) {
     return (
       <div className="file-view">
-        <div className="error-box">
+        <Problem>
           <strong>Can't open this file.</strong> {loadError}
           {needsRepair(loadError) && (
             <div className="error-actions">
               <RepairButton path={path} onRepaired={loadInfo} onError={onError} />
             </div>
           )}
-        </div>
+        </Problem>
       </div>
     );
   }
@@ -807,9 +799,6 @@ export default function FileView(props: Props) {
     result && figBox.w > 0
       ? Math.max(80, Math.floor(Math.min(900, figBox.w, figBox.h > 40 ? (figBox.h * result.size_mm[0]) / result.size_mm[1] : Infinity)))
       : undefined;
-  // the File contents panel is a sidebar while the figure keeps about FIGURE_ROOM beside it
-  // (with the controls column, when that is beside the figure), else it is at the bottom
-  const side = room.w > 0 && room.w - room.beside - Math.max(280, Math.min(panel.width, window.innerWidth / 2)) - 16 >= FIGURE_ROOM;
   const fileContents = (
     <>
       <div className="info-toggle">
@@ -849,39 +838,54 @@ export default function FileView(props: Props) {
     ...(presetNote ? [presetNote] : []),
     ...(info.warnings ?? []),
     ...(!renderError && result ? result.warnings : []),
-  ].map((w) => inPageWords(w, labels));
+  ].map((w) => withoutFileName(inPageWords(w, labels), info.name));
 
   return (
     <div className={"file-view" + (figureMode ? " figure-mode" : "")} ref={viewRef}>
-      {locked && (
-        <div className="warn-box" role="status">
-          🔒 {locked}
-        </div>
-      )}
-      <div className="file-head" onContextMenu={onMenu}>
-        <div className="file-title">
-          <h1 title={info.title || info.name}>{info.title || info.name}</h1>
-          <PathLine path={info.path} />
-        </div>
-        <div className="actions">
-          {!plotted && (
-            <button className="primary" onClick={onPlot}>
-              Plot
+      <FileHead
+        title={info.title || info.name}
+        path={info.path}
+        onContextMenu={onMenu}
+        actions={
+          <>
+            {!plotted && (
+              <button className="primary" onClick={onPlot}>
+                Plot
+              </button>
+            )}
+            {onOpenInExplore && !onlyNumbers && (
+              <button className={plotted ? "primary" : ""} onClick={onOpenInExplore} title="Explore this file: zoom, pan, read values">
+                Open in Explore
+              </button>
+            )}
+            <button className="ib" aria-label="Show in folder" title="Show in folder" onClick={() => api.reveal(info.path).catch((e) => onError(e.message))}>
+              <Icon name="folder" />
             </button>
-          )}
-          {onOpenInExplore && !onlyNumbers && (
-            <button onClick={onOpenInExplore} title="Explore this file: zoom, pan, read values">
-              Open in Explore
-            </button>
-          )}
-          <button onClick={() => api.reveal(info.path).catch((e) => onError(e.message))}>Show in folder</button>
-        </div>
-      </div>
-      {diskNote && (
-        <div className={`disk-note ${diskNote.kind}`} role="status">
-          {diskNote.text}
-        </div>
-      )}
+            {plotted && (
+              <button className="ib" aria-label="File info" title="About this file: its description and details (the file panel's About tab)" onClick={() => panel.show("about")}>
+                <Icon name="info" />
+              </button>
+            )}
+            {plotted && (
+              <button className="ib" aria-label="Labels" title="Labels: star, project, users, tags, comment" onClick={() => panel.show("labels")}>
+                <Icon name="tag" />
+              </button>
+            )}
+            {onMenu && (
+              <button className="ib" aria-label="More" aria-haspopup="menu" title="More: close, move to another page, copy path, rename" onClick={onMenu}>
+                <Icon name="more" />
+              </button>
+            )}
+          </>
+        }
+      />
+      {locked && <Warning className="figure-locked">🔒 {locked}</Warning>}
+      {diskNote &&
+        (diskNote.kind === "failed" ? (
+          <Problem className="disk-note">{diskNote.text}</Problem>
+        ) : (
+          <Note className={`disk-note ${diskNote.kind}`}>{diskNote.text}</Note>
+        ))}
 
       {plotted && onlyNumbers && (
         <div className="numbers-only" role="status">
@@ -934,7 +938,7 @@ export default function FileView(props: Props) {
           )}
           {!hasSaved && !changed && null}
           {/* the figure and controls, and the File contents panel beside or under them (plan 26 item 7) */}
-          <div className={"figure-body " + (side ? "side" : "bottom")} ref={setBodyEl}>
+          <div className={"figure-body " + place} ref={setBodyEl}>
           <div className="plot-area figure-page">
             {/* only this column scrolls (plan 22.12): the head, the View line and the figure stay put */}
             <div className="controls-col">
@@ -1016,7 +1020,7 @@ export default function FileView(props: Props) {
                 />
               )}
               {renderError && (
-                <div className="error-box" role="alert">
+                <Problem className="figure-problem">
                   {history.past.length > 0 ? (
                     <>
                       This change can't be drawn: {inPageWords(renderError, labels)}{" "}
@@ -1026,7 +1030,7 @@ export default function FileView(props: Props) {
                   ) : (
                     <>This figure can't be drawn: {inPageWords(renderError, labels)}</>
                   )}
-                </div>
+                </Problem>
               )}
               <div className={"figure" + (zoom === "fit" ? " fit" : "") + (placing ? " placing" : "")} aria-busy={busy} ref={setFigEl}>
                 {busy && (
@@ -1060,18 +1064,27 @@ export default function FileView(props: Props) {
                   />
                 )}
               </div>
-              {notes.length > 0 && (
-                <ul className="warn-box figure-notes" aria-label="Notes about this plot">
-                  {notes.map((w) => (
-                    <li key={w}>{w}</li>
-                  ))}
-                </ul>
-              )}
+              {/* each note once, foldable; folded it stays so for this file while the notes are the same (item 11) */}
+              <Warning items={notes} title={plotNotesTitle} foldKey={`figure-notes:${path}`} label="Notes about this plot" className="figure-notes" />
             </div>
           </div>
-          <FileContentsPanel side={side} state={panel} set={setPanel} areaHeight={room.h}>
-            <FileDetails info={info} />
-          </FileContentsPanel>
+          <SidePanel
+            name="the inspector"
+            storageKey={PANEL_KEY}
+            state={panel}
+            place={place}
+            short={short}
+            area={bodyEl}
+            width={340}
+            height={240}
+            className="figure-inspector"
+            tabs={[
+              { id: "about", label: "About", content: () => <FileDetails info={info} part="about" /> },
+              { id: "file", label: "Values & axes", content: () => <FileDetails info={info} layout="library" part="tables" /> },
+              { id: "meta", label: "Metadata", content: () => <FileDetails info={info} metaFilter layout="library" part="meta" /> },
+              { id: "labels", label: "Labels", content: () => <FileLabels path={info.path} /> },
+            ]}
+          />
           </div>
         </>
       )}
@@ -1265,8 +1278,25 @@ export function pointText(p: NonNullable<ValueInfo["point"]>): string {
   return parts.some(Boolean) ? `${what}: ${parts.map((t) => t || "numbered").join(" × ")}` : what;
 }
 
-export function FileDetails({ info, metaFilter = false, layout = "explore", part = "all" }: { info: FileInfo; metaFilter?: boolean; layout?: "explore" | "library"; part?: "all" | "tables" | "meta" }) {
-  const tables = part !== "meta", metaShown = part !== "tables";
+/** The Figure page's file panel: its key in this browser, and its tabs (Explore's without Cursors). */
+const PANEL_KEY = "lbd-figure-panel";
+const PANEL_TABS = ["about", "file", "meta", "labels"];
+
+/** The folds of a file panel's Values & axes tab (plan 29, item 8): open at first, remembered in
+ * this browser once for every file and both pages (Explore, Figure), at the right and the bottom. */
+const PANEL_FOLDS_KEY = "lbd-file-panel-folds";
+
+/**
+ * What is in a file. `part`: everything ("all": the Figure page of a file it can't plot), or one
+ * tab of the file panel (ui/SidePanel): "about" (the description and the file's details),
+ * "tables" (Values and Axes, each a fold), "meta" (the metadata, with its filter). The Library's
+ * preview and Explore's single-numbers page use the "library" layout of "all", without folds.
+ */
+export function FileDetails({ info, metaFilter = false, layout = "explore", part = "all" }: { info: FileInfo; metaFilter?: boolean; layout?: "explore" | "library"; part?: "all" | "about" | "tables" | "meta" }) {
+  const tables = part === "all" || part === "tables", metaShown = part === "all" || part === "meta";
+  const about = part === "about" || (part === "all" && layout !== "library");
+  const folding = part === "tables";
+  const [folds, setFold] = useFolds(PANEL_FOLDS_KEY, { values: true, axes: true });
   const [filter, setFilter] = useState("");
   const meta = metaFilter && filter.trim() ? filterMeta(info.meta, filter.trim().toLowerCase()) : info.meta;
   const library = layout === "library";
@@ -1276,8 +1306,13 @@ export function FileDetails({ info, metaFilter = false, layout = "explore", part
   const points = info.values.some((v) => v.point); // the Data point column: only when a value has one
   return (
     <div className={"details" + (library ? " library" : "")}>
-      {!library && info.description && <p>{info.description}</p>}
-      {!library && <dl className="props">
+      {about && (part === "about" ? (
+        // the whole description, wrapping (the About tab)
+        <p className={"file-description" + (info.description ? "" : " muted")}>{info.description || "No description"}</p>
+      ) : (
+        info.description && <p>{info.description}</p>
+      ))}
+      {about && <dl className="props">
         <dt>Created</dt>
         <dd>{info.created ? readableDate(info.created) : "—"}</dd>
         <dt>Written by</dt>
@@ -1297,7 +1332,7 @@ export function FileDetails({ info, metaFilter = false, layout = "explore", part
       </dl>}
 
       {tables && <>
-      <h3>Values</h3>
+      <TablesFold folding={folding} name="values" title="Values" count={info.values.length} open={folds.values !== false} onToggle={setFold}>
       <table>
         <thead>
           <tr>
@@ -1329,8 +1364,9 @@ export function FileDetails({ info, metaFilter = false, layout = "explore", part
           ))}
         </tbody>
       </table>
+      </TablesFold>
 
-      <h3>Axes</h3>
+      <TablesFold folding={folding} name="axes" title="Axes" count={info.axes.length} open={folds.axes !== false} onToggle={setFold}>
       {/* a file of single numbers: said in words, as Metadata says None (F-1608) */}
       {info.axes.length === 0 ? <p className="muted">None: {info.values.length ? "single numbers only" : "the file holds no values"}</p> : <table>
         <thead>
@@ -1369,12 +1405,13 @@ export function FileDetails({ info, metaFilter = false, layout = "explore", part
           ))}
         </tbody>
       </table>}
+      </TablesFold>
 
       </>}
       {metaShown && <>
-      <h3>Metadata</h3>
+      {part !== "meta" && <h3>Metadata</h3>}
       {metaFilter && !isEmptyObject(info.meta) && (
-        <input className="meta-filter" type="search" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter metadata…" aria-label="Filter metadata" />
+        <FilterBox className="meta-filter" value={filter} onChange={setFilter} placeholder="Find in metadata…" label="Find in metadata" />
       )}
       {isEmptyObject(info.meta) ? (
         <p className="muted">None</p>
@@ -1385,6 +1422,23 @@ export function FileDetails({ info, metaFilter = false, layout = "explore", part
       )}
       </>}
     </div>
+  );
+}
+
+/** Values or Axes in a file panel: a fold (tree kind) whose count shows while folded; elsewhere a
+ * plain heading. */
+function TablesFold({ folding, name, title, count, open, onToggle, children }: { folding: boolean; name: string; title: string; count: number; open: boolean; onToggle: (name: string, open: boolean) => void; children: ReactNode }) {
+  if (!folding)
+    return (
+      <>
+        <h3>{title}</h3>
+        {children}
+      </>
+    );
+  return (
+    <Fold kind="tree" name={name} title={title} count={open ? undefined : count} open={open} onToggle={onToggle} className="tables-fold">
+      {children}
+    </Fold>
   );
 }
 

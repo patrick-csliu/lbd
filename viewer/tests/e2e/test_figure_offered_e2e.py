@@ -21,8 +21,8 @@ def test_a_matrix_as_curves_offers_only_choices_that_draw(viewer, new_page):
     assert "cov[1·2]" in choices and len(choices) == 2, choices                    # amp, the entries
     for c in choices:
         rendered(page, lambda: horizontal.select_option(c))
-        expect(fig.locator(".error-box")).to_have_count(0)
+        expect(fig.locator(".msg-problem")).to_have_count(0)
     per = data.get_by_label("One curve per")
     for c in per.locator("option").evaluate_all("os => os.map(o => o.value)") if per.count() else []:
         rendered(page, lambda: per.select_option(c))
-        expect(fig.locator(".error-box")).to_have_count(0)
+        expect(fig.locator(".msg-problem")).to_have_count(0)

@@ -9,6 +9,7 @@ import { api, baseName, finishedName, LiveStatus, MeasurementSettings } from "./
 import { clockTime } from "./libraryColumns";
 import { ConfirmDialog, ConfirmRequest } from "./menu";
 import { useToast } from "./toast";
+import { Problem } from "./ui/messages";
 
 export const DEFAULT_MEASUREMENTS: MeasurementSettings = {
   progress: true,
@@ -162,10 +163,13 @@ export function MeasuringStatus({
     [path, value, toast],
   );
 
-  if (error) return <div className="measuring-status error small">{error}</div>;
+  if (error) return <Problem inline className="measuring-status">{error}</Problem>;
   if (!st || st.state === "gone") return null;
   const shown = settings.progress ? (st.progress ?? []).filter((p) => settings[p.kind]) : [];
-  const canRecover = st.state === "stopped" || st.state === "silent";
+  // stopped before its first point: nothing to recover, so no Recover… (LBD doesn't delete or
+  // recycle a file being written: the user does it in its folder; plan 29, item 12a)
+  const empty = st.state === "stopped" && !!st.nothing_measured;
+  const canRecover = (st.state === "stopped" || st.state === "silent") && !empty;
   const elsewhere = st.state === "silent" || (st.state === "elsewhere" && st.computer !== null);
   const recover = () =>
     setConfirm({
@@ -186,7 +190,7 @@ export function MeasuringStatus({
   return (
     <div className={`measuring-status ${st.state}`} role="status" aria-label="Measurement">
       <span className="measuring-dot" aria-hidden="true" />
-      <strong>{headline(st)}</strong>
+      <strong>{empty ? "Stopped before its first point: nothing to recover" : headline(st)}</strong>
       {shown.map((p) => (
         <span key={p.kind} className="measuring-part">
           <span className="measuring-text">{p.text}</span>
@@ -195,6 +199,11 @@ export function MeasuringStatus({
           </span>
         </span>
       ))}
+      {empty && (
+        <button className="small" title="Opens its folder, with it selected: delete it there" onClick={() => api.reveal(path).catch((e) => toast((e as Error).message, "error"))}>
+          Show in folder
+        </button>
+      )}
       {canRecover && (
         <button className="primary small" onClick={recover}>
           {elsewhere ? "Recover a copy…" : "Recover…"}

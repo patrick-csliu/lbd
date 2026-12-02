@@ -36,7 +36,7 @@ def type_a_setting(walk):
 
 
 def fold_a_section(walk):
-    summaries = figure(walk.page).locator("details.figure-section > summary")
+    summaries = figure(walk.page).locator("details.fold-card > summary")
     if not summaries.count():
         return None
     k = walk.rng.randrange(summaries.count())

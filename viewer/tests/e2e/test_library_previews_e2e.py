@@ -52,7 +52,7 @@ def test_the_picture_view_shows_the_files_as_pictures(viewer, new_page):
     expect(cards.first.locator("img")).to_be_visible(timeout=30_000)
     cards.first.click()
     expect(cards.first).to_have_class(re.compile("selected"))
-    expect(page.locator(".library-detail .library-file-head")).to_be_visible()
+    expect(page.locator(".library-detail .file-head-bar")).to_be_visible()
     expect(preview(page)).to_have_count(0)                  # the card shows the picture: not again on the right
     page.reload()                                           # remembered
     expect(page.locator(".library-card").first).to_be_visible(timeout=20_000)
@@ -96,9 +96,9 @@ def test_the_picture_view_sorts_and_shows_the_chosen_fields(viewer, new_page):
 
 
 def test_a_preview_says_when_it_was_drawn_in_the_tools_date_format(viewer, browser):
-    """Dates are written in the tool's own words (14 Mar 23:30; in the tooltip as the Library writes
-    them, 2026-03-14 23:30), whatever the browser's language: a browser set to Chinese (Taiwan)
-    showed "Drawn on 2026年11月13日 下午5:46"."""
+    """Dates are written year-month-day whatever the browser's language (short: 03-14 23:30, the
+    year when it isn't this year's, as the Files sidebar does, plan 29 item 10i; in the tooltip
+    2026-03-14 23:30): a browser set to Chinese (Taiwan) showed "Drawn on 2026年11月13日 下午5:46"."""
     c = browser.new_context(viewport={"width": 1280, "height": 800}, locale="zh-TW")
     try:
         page = c.new_page()
@@ -106,7 +106,7 @@ def test_a_preview_says_when_it_was_drawn_in_the_tools_date_format(viewer, brows
         row(page, "c.lbd").click()
         expect(preview(page).locator("img")).to_be_visible(timeout=30_000)
         about = preview(page).locator(".preview-about")
-        expect(about).to_contain_text(re.compile(r"Drawn \d{1,2} [A-Z][a-z]{2}( \d{4})? \d{2}:\d{2}"))
+        expect(about).to_contain_text(re.compile(r"Drawn (\d{4}-)?\d{2}-\d{2} \d{2}:\d{2}"))
         expect(about).to_have_attribute("title", re.compile(r"Drawn on \d{4}-\d{2}-\d{2} \d{2}:\d{2}\."))
     finally:
         c.close()
@@ -209,7 +209,7 @@ def test_update_preview_draws_a_changed_file_again_also_a_chosen_picture(viewer,
 
 
 def test_the_preview_note_is_one_line_and_its_update_draws_again(viewer, browser):
-    """22.10a: under the picture one short line, "Drawn 20 Nov 16:00 · Update ⓘ", also in a 960 px
+    """22.10a: under the picture one short line, "Drawn 11-20 16:00 · Update ⓘ", also in a 960 px
     window; Update draws the picture again (a new drawn_at); the explanation is in the tooltip."""
     c = browser.new_context(viewport={"width": 960, "height": 800})
     try:

@@ -20,7 +20,9 @@ A tab shows the file's title, and its file name when it has no title or when ano
 the same title; the tooltip has the rest. **⚙ Settings → Display → Tab names** switches every tab,
 on both pages and in every browser tab, to the file name instead
 ([Settings](settings.md#file-tabs-tab-names)). When there are more tabs than fit, a thin scroll
-bar shows under them, and the mouse wheel over the tabs scrolls them sideways.
+bar shows under them (wider while the mouse is over the tabs, easier to grab), and the mouse wheel
+over the tabs scrolls them sideways: down to the right, up to the left. The tab shown is always
+scrolled into view, also when you choose it in the **⋯** list.
 
 ### The tab menu
 

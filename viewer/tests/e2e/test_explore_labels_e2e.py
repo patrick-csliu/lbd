@@ -11,7 +11,7 @@ from test_library_labels_e2e import api_rows, eventually
 
 def labels_tab(page):
     explore(page).get_by_role("button", name="Labels", exact=True).first.click()      # the tag button beside ⓘ
-    return explore(page).locator(".inspector-body")
+    return explore(page).locator(".side-panel-body")
 
 
 def test_a_tag_added_in_explore_is_in_the_library(values_files, viewer, new_page):
@@ -30,13 +30,13 @@ def test_a_tag_added_in_explore_is_in_the_library(values_files, viewer, new_page
     eventually(lambda: [r["name"] for r in api_rows(viewer, tags="explored")], ["6 rabi.lbd"])
 
 
-def test_the_four_tabs_fit_at_the_narrowest(values_files, new_page):
+def test_the_five_tabs_fit_at_the_narrowest(values_files, new_page):
     page = new_page("Explore")
     page.set_viewport_size({"width": 1280, "height": 800})
     frames(page, lambda: row(page, "6 rabi.lbd").dblclick())
     labels_tab(page)
-    tabs = explore(page).locator(".inspector-tabs [role=tab]")
-    expect(tabs).to_have_count(4)
+    tabs = explore(page).locator(".side-panel-tabs [role=tab]")
+    expect(tabs).to_have_count(5)                       # About, Cursors, Values & axes, Metadata, Labels
     cut = tabs.evaluate_all("ts => ts.filter(t => t.scrollWidth > t.clientWidth + 1).map(t => t.textContent)")
     assert cut == []
 

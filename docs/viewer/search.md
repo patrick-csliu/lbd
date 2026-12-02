@@ -49,7 +49,8 @@ back on one line, ending in "…". A search is one line of text: Enter makes no 
 | `date:` | the file's date, as the Library shows it | `date:2026-03`, `date:>=2026-01-15` |
 | `points:` | the sweep's number of points | `points:>1000` |
 | `size:` | the file's size, with B, KB, MB, GB or TB (1 KB = 1024 bytes, as the list shows sizes) | `size:>100MB` |
-| `is:` | `starred`, `measuring` (being written, `.lbd.writing`), `copy` (has copies), `conflict` (copies that differ), `damaged` (can't be read), `unread` (details not read: folders with "read details" off) | `is:starred -is:measuring` |
+| `is:` | `starred`, `measuring` (being written, `.lbd.writing`), `copy` (has copies), `conflict` (copies that differ), `unreadable` (can't be read; `damaged` is the same), `stopped` (a measurement that stopped before finishing), `silent` (measured on another computer, no sign lately), `unread` (details not read: folders with "read details" off) | `is:starred -is:measuring` |
+| `unreadable:` | why a file can't be read: `left-open` (HDF5 still marks it open: Recover or Repair), `cut-off` (it ends early), `newer` (needs a newer LBD), `nothing-measured`, `other` (any other reason) | `unreadable:cut-off,left-open` |
 | `has:` / `no:` | `project`, `user`, `tag`, `comment`, `description`, `view` (a saved Figure view), `labels` (any label or a star) | `no:tag`, `has:view` |
 
 A file whose details aren't read (the setting for cloud folders) is known only by its name, size
