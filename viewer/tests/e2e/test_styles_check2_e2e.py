@@ -109,7 +109,7 @@ def test_the_differs_window_shows_its_three_columns(viewer, new_page, cfg):
 SECTION_IDS = {"General": "general", "Display": "display", "Library": "library", "Files sidebar": "sidebar",
                "Explore": "explore", "Memory": "memory", "Measurements": "measurements"}
 # rows that are not a setting kept in settings.json, or kept under another name
-NOT_RESET = {"library.cache": None, "display.calibration": "display.screens"}
+NOT_RESET = {"library.cache": None, "library.rebuild": None, "display.calibration": "display.screens"}   # rebuild: a button
 
 
 def test_every_setting_shown_in_a_section_is_in_its_list(new_page):

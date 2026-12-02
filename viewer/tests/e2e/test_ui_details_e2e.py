@@ -137,8 +137,9 @@ def test_style_groups_show_a_fold_sign(viewer, new_page):
 
     page, figure, w = open_form(viewer, new_page)
     signs = w.locator("details.style-group > summary").evaluate_all(
-        "ss => ss.map(s => [s.parentElement.open, s.querySelector('.fold-mark').textContent])")   # FoldMark (plan 29 item 10b)
-    assert signs and all(c == ("▾" if o else "▸") for o, c in signs), signs
+        "ss => ss.map(s => [s.parentElement.open, s.querySelector('.fold-mark').classList.contains('open')])")
+    # FoldMark (plan 29 item 10b) draws ▾ / ▸ with CSS (its `open` class), so the heading's text is only its title
+    assert signs and all(shown == o for o, shown in signs), signs
 
 
 # ---- F-1809: a floating window stays whole on screen when the browser window narrows -----------

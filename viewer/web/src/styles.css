@@ -1350,7 +1350,7 @@ button.src-chip.changed, .src-chip.changed { background: var(--accent-soft); col
 .cycle-field.inherited .cycle-table td, .cycle-field.inherited .cycle-table th { opacity: 0.6; }
 .cycle-field.inherited .cycle-table:focus-within td, .cycle-field.inherited .cycle-table:focus-within th { opacity: 1; }
 .cycle-scroll { overflow-x: auto; max-width: 100%; }
-.cycle-table { border-collapse: collapse; font-size: 12.5px; width: auto; }
+.cycle-table { border-collapse: collapse; font-size: 12.5px; width: auto; position: relative; }   /* holds .cycle-hidden: without it the hidden word is placed against the page and stretches a scrolling column (Figure) */
 .cycle-table th { font-weight: 500; text-align: left; color: var(--muted); padding: 0 4px 2px; white-space: nowrap; }
 .cycle-table td { padding: 1px 4px; vertical-align: middle; }
 .cycle-table td.bad input, .cycle-table td.bad select { border-color: var(--danger); }
