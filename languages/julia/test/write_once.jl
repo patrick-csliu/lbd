@@ -2,7 +2,8 @@
 # opened with mode="r+", that would change measured data needs overwrite=true, and is then noted
 # in the file's `edited`. (The compare's time on a 76 MB file is noted in src/edits.jl.)
 
-# x: n points (at most 5); y has a point never measured (NaN), z partly-NaN and NaN points,
+# x: n points (at most 5); y has a point never measured (NaN), z partly-NaN and NaN points (both
+# never measured: a complex point is NaN when either part is),
 # n a mask (state 1, x 1 measured), k an Int value with no mask, sq a square value on a, b.
 function wo_base(; n=4)
     d = Dataset("write-once")
@@ -67,16 +68,18 @@ end
         @test allowed(p, d)
         d["y"].data[3] = 3.0                              # a point never measured: NaN
         d["z"].data[3] = 3 + 3im                          # both parts NaN: never measured
+        d["z"].data[2] = 5 + 5im                          # one part NaN: never measured too
         write!(d; state=2, x=3, n=7)                      # mask 0 → 1
         @test allowed(p, d)
         r = LBD.load(p)
-        @test r["y"].data[3] == 3.0 && r["z"].data[3] == 3 + 3im && r["n"].data[2, 3] == 7
+        @test r["y"].data[3] == 3.0 && r["z"].data[2:3] == [5 + 5im, 3 + 3im] && r["n"].data[2, 3] == 7
         add_value!(d, "w", ones(4), "x")                  # a new value
         @test allowed(p, d)
         @test allowed(p, LBD.load(p))                     # NaN equals NaN: the same file again
-        z = LBD.load(p)                                   # NaN with other bits is still NaN
-        z["z"].data[2] = complex(-NaN, 2.0)
-        @test allowed(p, z)
+        n, z = fresh()                                    # NaN with other bits is still NaN
+        z["y"].data[3] = -NaN
+        z["z"].data[3] = complex(-NaN, NaN)
+        @test allowed(n, z)
         q, _ = fresh()                                    # more points on an axis, the old ones unchanged
         @test allowed(q, wo_base(; n=5))
     end
@@ -96,7 +99,7 @@ end
         cases = [
             "a measured number" => (d -> d["y"].data[2] = 2.5, "values/y"),
             "a measured point made NaN" => (d -> d["y"].data[1] = NaN, "values/y"),
-            "a partly-NaN complex number, part by part" => (d -> d["z"].data[2] = complex(NaN, 3.0), "values/z"),
+            "a measured complex number made partly NaN" => (d -> d["z"].data[1] = complex(1.0, NaN), "values/z"),
             "a complex number's other part" => (d -> d["z"].data[1] = 1 + 2im, "values/z"),
             "an Int value without a mask: every point is measured" => (d -> d["k"].data[3] = 0, "values/k"),
             "a masked point's number" => (d -> d["n"].data[1, 1] = 6, "values/n"),

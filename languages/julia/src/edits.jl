@@ -77,10 +77,11 @@ end
 
 # ---- what counts as changing measured data ---------------------------------------------------
 
-# A point holds nothing yet: NaN (a complex number: both parts NaN). Every other point is measured,
+# A point holds nothing yet: NaN (a complex number: either part NaN, as numpy and MATLAB's isnan
+# say; MATLAB writes a missing complex point as NaN+0i). Every other point is measured,
 # unless the value has a mask (`measured`), which then says it.
 never_measured(x::AbstractFloat) = isnan(x)
-never_measured(x::Complex) = isnan(real(x)) && isnan(imag(x))
+never_measured(x::Complex) = isnan(x)
 never_measured(x) = false
 
 same_number(a::Complex, b::Complex) = same_number(real(a), real(b)) && same_number(imag(a), imag(b))

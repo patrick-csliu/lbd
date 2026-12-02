@@ -1176,7 +1176,8 @@ as it was:
 - a value or an axis is removed, or points are dropped;
 - an axis's coordinates, a value's axes (also their order), a group's order or parents change;
 - a unit, an axis's elements or a value's categories change.
-Free, with no option: filling points never measured (NaN, or 0 in the value's mask), a new value,
+Free, with no option: filling points never measured (NaN, a complex number with either part NaN,
+or 0 in the value's mask), a new value,
 more points on an axis (the old ones unchanged), and the title, description, metadata, labels and
 saved view. To change measured data on purpose, give `overwrite=true`: the change is noted in the
 file's root attribute `edited`, `d.edited` (read-only), a list of
