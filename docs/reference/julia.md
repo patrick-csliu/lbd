@@ -197,7 +197,7 @@ file, what is kept) are in [Saving](../programs/save-and-read.md#saving).
 | `path` | File path. A path not ending in `.lbd` logs a warning; a `.writing` name is refused. |
 | `compression` | `true` gzip-compresses arrays of 1024 elements or more (lossless). |
 | `overwrite` | `true`: the save may change an existing file's measured data, and the file notes the edit in `edited`. Without it such a save is refused; the title, description, metadata, saved view and labels, new values and new points save without it ([the rules](../programs/reading-writing-safely.md)). |
-| `dry_run` | `true`: write nothing; returns `(path, left_out, problems)` with what [`LBD.check`](#lbdcheck) finds, a folder that doesn't exist or a disk without room, and a change of an existing file's measured data. |
+| `dry_run` | `true`: write nothing; returns `(path, left_out, problems)` with what [`LBD.check`](#lbdcheck) finds, a folder that doesn't exist or a disk without room, and a change of an existing file's measured data that shows without reading the data (its axes, units, values removed). |
 | `report` | `true`: returns `(path, left_out, problems)`, `left_out` being the settings it left out. |
 
 For a dataset opened with `LBD.open(...; mode="r+")`, `LBD.save(d)` writes its title,

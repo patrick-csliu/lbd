@@ -5,10 +5,11 @@ language in any tab: the tabs on every page switch together. What a file holds a
 [Concepts](../getting-started/concepts.md); every call and argument is in the Reference of your
 language.
 
-LBD has rules that keep your data safe while you do this: a save never leaves half a file, never
-replaces a version another program wrote meanwhile, and never loses data, and measured data
-changes only when you ask for it with `overwrite=True`. All of them, and every way a program reads
-and writes a file, are in [Reading, writing and keeping data safe](reading-writing-safely.md).
+LBD has rules that keep your data safe while you do this. A save to a file name never leaves
+half a file, never replaces a version another program wrote meanwhile, and never loses data.
+Measured data changes only when you ask for it (`overwrite=True`; MATLAB `Overwrite=true`, Julia
+`overwrite=true`). All the rules, and every way a program reads and writes a file, are in
+[Reading, writing and keeping data safe](reading-writing-safely.md).
 
 ## Quick example
 
@@ -85,13 +86,13 @@ and writes a file, are in [Reading, writing and keeping data safe](reading-writi
     The file functions are called with the module's name (`LBD.save`, `LBD.load`, `LBD.info`,
     `LBD.open`), so they don't clash with other packages.
 
-## Saving once, or writing while measuring
+## One save, or writing while measuring
 
 There are two ways to get a measurement into a file:
 
-- *Save once*: your program builds the dataset in memory and calls `save` at the end. This page
+- *One save*: your program builds the dataset in memory and calls `save` at the end. This page
   is about this way.
-- *Write while measuring*: a *Writer* puts each point into the file as it is measured. While
+- *The Writer* (writing while measuring): it puts each point into the file as it is measured. While
   it measures, the file is `name.lbd.writing`, which LBD Viewer shows as it grows; when the
   measurement finishes, it becomes `name.lbd`. If the program stops before that, the `.writing`
   file keeps what was measured, and `recover` makes it into a finished file.
@@ -101,8 +102,10 @@ measuring:   sweep.lbd.writing   (+ sweep.lbd.live, how far it is)
 finished:    sweep.lbd
 ```
 
-Use the Writer when a crash would cost hours, or when you want to watch the data come in: how,
-and every rule, in [Writing while measuring](../getting-started/writing-while-measuring.md).
+Which one to use:
+[One save, or the Writer?](../getting-started/writing-while-measuring.md#one-save-or-the-writer);
+how the Writer works, and every rule of it:
+[Writing while measuring](../getting-started/writing-while-measuring.md).
 
 ## Building a dataset
 
@@ -516,7 +519,9 @@ What can't be stored is refused when it is set, and one entry holds at most 64 K
 
 ## Saving
 
-`save` writes the file and returns its path; it also sets the dataset's writer and path.
+`save` writes the file and returns its path; it also sets the dataset's writer and path. Every
+save follows LBD's rules for keeping data safe; all of them, with every case, are in [Reading,
+writing and keeping data safe](reading-writing-safely.md#every-way-to-read-and-write).
 
 === "Python"
 
@@ -560,13 +565,9 @@ What can't be stored is refused when it is set, and one entry holds at most 64 K
   A created time in a file that isn't a date and time is kept as that text (with a warning when
   it is read).
 - The first save gives the file its [id](../getting-started/concepts.md#the-id).
-- *Saving over an existing file keeps its measured data.* A save may change the title,
-  description, metadata, saved view and labels of an existing file, add values, and add points to
-  an axis written one position at a time. If it would change measured data (a number, an axis,
-  a unit, a value removed), it is refused, saying what would change; save to a new name, or give
-  `overwrite=True` (MATLAB `Overwrite=true`, Julia `overwrite=true`) to replace the data on
-  purpose: the file then notes the edit. The rules, with examples, are in [Reading, writing and
-  keeping data safe](reading-writing-safely.md#changing-measured-data-on-purpose).
+- *Saving over an existing file keeps its measured data:* a save that would change it is refused,
+  unless you give `overwrite=True` ([Changing measured data on
+  purpose](reading-writing-safely.md#changing-measured-data-on-purpose)).
 - *A file changed since it was loaded is never replaced.* When another program or
   LBD Viewer changed the file a dataset was loaded from (or last saved to), a save back to it
   keeps both: the dataset is saved as `name (2).lbd` (the next free number), with a warning
@@ -759,4 +760,5 @@ of your language.
 
 ## Next
 
-[Change a file](change-a-file.md): its metadata, saved view and style, or data in place.
+[Reading, writing and keeping data safe](reading-writing-safely.md): every way to read and write a
+file, and how LBD keeps your data safe.

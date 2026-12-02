@@ -89,7 +89,7 @@ By default an opened file is read only: `write` and `save` are refused. With `mo
 
     f = lbd.info("big.lbd").axes["freq"].data
     with lbd.open("big.lbd", mode="r+", overwrite=True) as d:
-        d.write(voltage=0, signal=np.zeros(len(f)))   # replace the first trace, in place (measured: overwrite)
+        d.write(voltage=0, signal=np.zeros(len(f)))   # the first trace (position 0) set to zero, in place (over measured points: overwrite)
         d.meta["checked_by"] = "Ana"
         d.save()                                   # metadata written into big.lbd
         d.save("big_copy.lbd")                     # a copy, piece by piece
@@ -99,7 +99,7 @@ By default an opened file is read only: `write` and `save` are refused. With `mo
 
     ```matlab
     d = lbd.open("big.lbd", Mode="r+", Overwrite=true);
-    d.write(voltage=1, signal=zeros(1, numel(d.Axes.freq.Data)));   % replace the first trace, in place (measured: Overwrite)
+    d.write(voltage=1, signal=zeros(1, numel(d.Axes.freq.Data)));   % the first trace (position 1) set to zero, in place (over measured points: Overwrite)
     d.Meta.checked_by = "Ana";
     d.save();                                      % metadata written into big.lbd
     d.save("big_copy.lbd");                        % a copy, piece by piece
@@ -112,7 +112,7 @@ By default an opened file is read only: `write` and `save` are refused. With `mo
     using LBD
 
     LBD.open("big.lbd"; mode="r+", overwrite=true) do d
-        write!(d; voltage=1, signal=zeros(length(d.axes["freq"].data)))   # replace the first trace, in place (measured: overwrite)
+        write!(d; voltage=1, signal=zeros(length(d.axes["freq"].data)))   # the first trace (position 1) set to zero, in place (over measured points: overwrite)
         d.meta["checked_by"] = "Ana"
         LBD.save(d)                                # metadata written into big.lbd
         LBD.save("big_copy.lbd", d)                # a copy, piece by piece

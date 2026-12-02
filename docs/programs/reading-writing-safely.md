@@ -11,9 +11,11 @@ How to build, save and read a file is in [Save and read a file](save-and-read.md
 |---|---|---|
 | `name.lbd` | A finished file: the measurement, its description, metadata, saved view and labels. | `save`, or a Writer when it finishes |
 | `name.lbd.writing` | A measurement still being written, point by point. LBD Viewer shows it as it grows. It becomes `name.lbd` when the measurement finishes. | a Writer ([Writing while measuring](../getting-started/writing-while-measuring.md)) |
-| `name.lbd.live` | The heartbeat beside a `.writing` file: how far the measurement is. Not part of the data. | a Writer |
-| `name (2).lbd` | A second copy, kept when saving over `name.lbd` would have replaced a version another program wrote meanwhile. Both are kept. | `save` |
+| `name.lbd.live` | The heartbeat beside a `.writing` file: whether the measurement still runs, and how far it is. Not part of the data. | a Writer |
+| `name (2).lbd` | A second file, kept when the name was taken: saving back over a version another program wrote meanwhile, or a Writer or `recover` finding the name in use. Both are kept. | `save`, a Writer, `recover` |
+| `name (recovered).lbd`, `name (repaired).lbd` | A copy that `recover` made, leaving the original as it is. | `recover` |
 | `name.lbd.rescue` | Everything given to a `save` that couldn't make a valid file, kept as it was, to fix and save again. | `save` |
+| `name.lbd.tmp-…`, `name.lbd.finishing` | Temporary files a program stopped during a save or a Writer's finish can leave behind. LBD Viewer offers to move old ones to the Recycle Bin ([Files left after a program stopped](../viewer/library.md#files-left-after-a-program-stopped)). | a stopped program |
 
 A measurement that stopped before finishing leaves its `.writing` file; `recover` makes it into a
 finished file ([When it stops before finishing](../getting-started/writing-while-measuring.md#when-it-stops-before-finishing)).
@@ -23,70 +25,46 @@ finished file ([When it stops before finishing](../getting-started/writing-while
 A finished file holds two kinds of things:
 
 - *Measured data*: the axes (their coordinates, units and element names, and the order of an
-  axis group), each value's axes, unit and category names, and every measured point. These are
-  what was measured, and LBD changes them only when you ask for it in so many words (below).
-- *Everything else*: the title, description, metadata, saved view and labels. These change
-  freely: they say *about* the data, and changing them never changes a number.
+  axis group), each value's axes, unit, type and category names (and the shape and element names
+  of its data point), and every measured point. This is what was measured, and LBD's modules
+  change it only when you ask for it explicitly (below).
+- *Everything else*: the title, description, metadata, display names (labels of axes and
+  values), saved view and labels. These change freely: they describe the data, and changing them
+  never changes a number.
 
-A point is *measured* when it holds a number. A point never measured holds `NaN` (for integer and
-boolean values, its [measured mask](../getting-started/writing-while-measuring.md#points-not-measured)
-says so), and filling it in later is not a change.
+A point is *measured* when something was written there. A point never measured holds `NaN` (for
+integer and boolean values, its [measured mask](../getting-started/writing-while-measuring.md#points-not-measured)
+says so; a `NaN` your program wrote counts as never measured too), and filling it in later is not
+a change.
 
 ## Every way to read and write
-
-`with` or not makes no difference to the rules: it only decides when an opened file is closed.
-
-=== "Python"
-
-    ```python
-    import lbd
-
-    with lbd.open("signal.lbd") as d:        # closed at the end of the block
-        print(d.values["signal"].data[0, :3])
-    d = lbd.open("signal.lbd")               # stays open until close()
-    print(d.title)
-    d.close()
-    ```
-
-=== "MATLAB"
-
-    ```matlab
-    d = lbd.open("signal.lbd");              % stays open until close
-    disp(d.Title)
-    d.close();
-    ```
-
-=== "Julia"
-
-    ```julia
-    using LBD
-
-    LBD.open("signal.lbd") do d              # closed at the end of the block
-        println(d.title)
-    end
-    ```
 
 *Reading never changes a file:* `load`, `info`, `open` (read only by default), `labels`, and
 reading a `.writing` file while it is measured (with a warning that it is still being written).
 
 *Writing.* The names are Python's; MATLAB and Julia have the same functions under their own
-names (`Overwrite=true` in MATLAB, `overwrite=true` in Julia):
+names (`Overwrite=true` in MATLAB, `overwrite=true` in Julia). `open(..., mode="r+")` opens a
+file to change it in place without loading it ([Large files](../getting-started/large-files.md#changing-an-opened-file-moder));
+a *Writer* writes a measurement point by point while it is measured.
 
 | What your program does | What happens |
 |---|---|
 | `save` to a new name | Written. |
-| `save` over an existing file, when only the title, description, metadata, saved view or labels differ | Written. |
-| `save` over an existing file, adding a value or more points to an axis written one position at a time, with every measured number unchanged | Written: nothing measured changes. |
+| `save` over an existing file, when only the title, description, metadata, display names, saved view or labels differ | Written. |
+| `save` over an existing file, adding a value, or more points to an axis after its old ones (the points already there, and their data, unchanged) | Written: nothing measured changes. |
 | `save` over an existing file when *measured data would change* (also another file that happens to have that name) | *Refused*, saying what would change and the two ways out. With `overwrite=True` it is written, and the file notes the edit. |
+| `save` over a file that can't be read as an LBD file | *Refused*; `overwrite=True` replaces it. A finished file HDF5 still marks as "open for writing": `recover` repairs it. |
 | `save` back to the file it was read from, after another program changed that file | Saved as `name (2).lbd`, with a warning: both are kept. |
-| `open(..., mode="r+")`, then `save()` | The title, description, metadata and saved view are written into the file itself. |
+| `open(..., mode="r+")`, then `save()` | The title, description, metadata, saved view and labels are written into the file itself. |
 | `open(..., mode="r+")`, then `save("other.lbd")` | A copy, piece by piece; over an existing file, as `save` above. |
 | `open(..., mode="r+")`, then writing into *points never measured* | Written: filling isn't changing. |
 | `open(..., mode="r+")`, then writing over *measured points* | *Refused.* `open(..., mode="r+", overwrite=True)` allows it, and the file notes the edit. |
 | a Writer (measuring), default mode | Refuses a name that exists. |
 | a Writer with `mode="w"` | Replaces the existing file with the new measurement when it finishes. This is a new measurement, not an edit. |
 | `set_plot`, `set_labels`, `remove_labels` | Change only the saved view or the labels. |
-| `recover` | Makes a stopped measurement into a finished file under a free name; never replaces one. |
+| `recover` | Makes a stopped measurement into a finished file under a free name; repairs a finished file HDF5 still marks as "open for writing", checking the copy before it takes the file's place. |
+
+`with` or not makes no difference to these rules: it only decides when an opened file is closed.
 
 The refusal says what would change and how to go on, e.g.:
 
@@ -105,13 +83,13 @@ correction you know is right. Write the permission once, in the call that saves:
     import lbd
 
     d = lbd.load("signal.lbd")
-    d.values["signal"].data *= 2                 # measured numbers changed
+    d.values["signal"].data[0] = 0               # the first trace set to zero: measured numbers changed
     try:
         d.save("signal.lbd")                     # refused: signal.lbd would change
     except lbd.LBDError as e:
         print(e)
-    d.save("signal doubled.lbd")                 # a new file: fine
-    d.save("signal.lbd", overwrite=True)         # replaced on purpose; the edit is noted
+    d.save("signal fixed.lbd", overwrite=True)   # a new name (overwrite: when run again)
+    d.save("signal.lbd", overwrite=True)         # or replaced on purpose; the edit is noted
     print(lbd.load("signal.lbd").edited)         # [{'when': ..., 'by': ..., 'changed': ['values/signal']}]
     ```
 
@@ -119,14 +97,14 @@ correction you know is right. Write the permission once, in the call that saves:
 
     ```matlab
     d = lbd.load("signal.lbd");
-    d.write(voltage=1, signal=2 * d.Values.signal.Data(1, :));   % measured numbers changed
+    d.write(voltage=1, signal=zeros(1, numel(d.Axes.freq.Data)));    % the first trace (position 1) set to zero
     try
         d.save("signal.lbd");                    % refused: signal.lbd would change
     catch e
         disp(e.message)
     end
-    d.save("signal doubled.lbd");                % a new file: fine
-    d.save("signal.lbd", Overwrite=true);        % replaced on purpose; the edit is noted
+    d.save("signal fixed.lbd", Overwrite=true);  % a new name (Overwrite: when run again)
+    d.save("signal.lbd", Overwrite=true);        % or replaced on purpose; the edit is noted
     disp(lbd.load("signal.lbd").Edited)
     ```
 
@@ -136,31 +114,31 @@ correction you know is right. Write the permission once, in the call that saves:
     using LBD
 
     d = LBD.load("signal.lbd")
-    d["signal"].data .*= 2                       # measured numbers changed
+    d["signal"].data[1, :] .= 0                  # the first trace set to zero: measured numbers changed
     try
         LBD.save("signal.lbd", d)                # refused: signal.lbd would change
     catch e
         println(e)
     end
-    LBD.save("signal doubled.lbd", d)            # a new file: fine
-    LBD.save("signal.lbd", d; overwrite=true)    # replaced on purpose; the edit is noted
+    LBD.save("signal fixed.lbd", d; overwrite=true)   # a new name (overwrite: when run again)
+    LBD.save("signal.lbd", d; overwrite=true)    # or replaced on purpose; the edit is noted
     println(LBD.load("signal.lbd").edited)
     ```
 
 *The edit note.* Each change made on request is noted in the file, so nobody later mistakes
 edited data for data as measured: when, by which program, and what changed
 (`edited` in Python and Julia, `Edited` in MATLAB). The note goes with the data when the dataset
-is saved under another name. LBD Viewer shows it with the file's details (*Data edited …*).
+is saved under another name. LBD Viewer shows it with the file's details, as **Data edited**.
 A file keeps at most the first 10 and the last 40 notes, and says how many were left out between
 them.
 
 ## What LBD does to keep data safe
 
-- *A save never leaves half a file.* It is written under a temporary name, forced to the disk
-  and then renamed into place: a crash or a power cut leaves the old file or the new one, never
-  half of one. A failed save leaves the old file untouched.
-- *A save never replaces a version it didn't see.* When another program or LBD Viewer changed
-  a file since your program read it, saving back keeps both (`name (2).lbd`).
+- *A save to a file name never leaves half a file.* It is written under a temporary name, forced
+  to the disk and then renamed into place: a crash or a power cut leaves the old file or the new
+  one, never half of one. A failed save leaves the old file untouched.
+- *A save back never replaces a version changed meanwhile.* When another program or LBD Viewer
+  changed a file since your program read it, saving back keeps both (`name (2).lbd`).
 - *A save never loses data.* A setting that can't be stored is left out and named, its text
   kept in the file; data that can't make a valid file goes to `name.lbd.rescue` ([If a save goes
   wrong](save-and-read.md#if-a-save-goes-wrong)).
@@ -174,8 +152,15 @@ them.
 
 ## What LBD can't protect
 
+- *Changes made in place.* `open(..., mode="r+")` with `save()` or `write`, `set_plot`,
+  `set_labels`, and LBD Viewer's labels and saved views with its *In place* setting write into the
+  file itself, which takes a moment. A program stopped at that moment leaves HDF5's "open for
+  writing" mark, which `recover` repairs ([A finished file that HDF5 still marks as
+  open](../getting-started/writing-while-measuring.md#a-finished-file-that-hdf5-still-marks-as-open));
+  a power cut at that moment can damage the file. LBD Viewer's *Copy and swap* setting avoids
+  that for its own changes ([Edit data files](../viewer/settings.md#library)).
 - *Other programs.* h5py, HDFView or any program that writes HDF5 files directly can change
-  anything in a file; LBD's rules are in LBD's modules. Open files with LBD to keep them.
+  anything in a file; LBD's rules are in LBD's modules. Write files with LBD to keep them.
 - *Copies and sync.* A sync tool or a shared folder decides which copy wins when two computers
   change the same file: [Several computers](../getting-started/several-computers.md).
 - *Deleting.* A deleted or overwritten file is gone unless you have a backup. LBD Viewer moves

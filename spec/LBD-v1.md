@@ -468,11 +468,12 @@ when complete.
   only when its caller asked for it explicitly (the `overwrite` option of the language modules):
   when saving over an existing file, or when writing into a file opened to be changed. Measured
   data is: the axes (their coordinates, units and `elements`, a group's `order` and `._parent`),
-  each value's `axes`, unit and `categories`, and every **measured** point of a value (§1.7: not
-  `NaN`, and not `0` in its mask). Not counted, so allowed without the request: filling points
-  not measured yet, adding a value, adding points to an axis written one position at a time (the
-  points already there unchanged), and changing the title, description, metadata (§1.4), saved
-  view (§1.5) and labels (§1.9). A writer compares the file it would put in place with the
+  each value's `axes`, unit, type, `categories` and data point (`point_shape`,
+  `point_elements`), and every **measured** point of a value (§1.7: not `NaN`, and not `0` in its
+  mask). Not counted, so allowed without the request: filling points not measured yet, adding a
+  value, adding points to an axis after its old ones (the points already there, and their data,
+  unchanged; an axis's `elements` may gain names with them), and changing the title, description,
+  metadata (§1.4), display names (`label`), saved view (§1.5) and labels (§1.9). A writer compares the file it would put in place with the
   existing one, as a reader sees both, and refuses with a message naming what would change and
   the two ways out (a new name, or the request). When it changes measured data on request, it
   appends an entry to `edited` (§1.1). Replacing a file with a new measurement (a Writer told to
