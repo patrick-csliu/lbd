@@ -64,11 +64,11 @@ SORTS = {
 }
 ROW_FIELDS = ["path", "root", "folder", "name", "size", "mtime", "read", "title", "description", "created",
               "day", "date_from_file", "sweep", "points", "value_names", "error", "id", "parent_id",
-              "copies", "conflict", "star", "project", "users", "tags", "comment"]
+              "copies", "conflict", "star", "project", "users", "tags", "comment", "error_kind"]
 # what a file's row holds that isn't read from the file, kept when it is read again (`_write`),
 # and its value for a file new to the index
 _KEPT_NEW = {"star": 0, "project": None, "users": "", "tags": "", "comment": "", "label_text": "",
-             "copies": 0, "conflict": 0}
+             "copies": 0, "conflict": 0, "live": None}
 _KEPT = tuple(_KEPT_NEW)
 LABEL_SORTS = {"star": "star", "project": "project COLLATE NOCASE", "users": "users COLLATE NOCASE",
                "tags": "tags COLLATE NOCASE", "comment": "comment COLLATE NOCASE", "copies": "copies"}
@@ -256,7 +256,8 @@ def _stat_row(path: Path, root: str, st: os.stat_result, error: Optional[str] = 
         "version": _version(st, path), "size": st.st_size, "mtime": st.st_mtime, "read": 0, "title": "", "description": "",
         "created": None, "sort_time": st.st_mtime, "day": local.date().isoformat(), "date_from_file": 1,
         "writer": None, "lbd_version": None, "sweep": "", "points": 0, "value_names": "",
-        "searchable": path.name.lower(), "summary": None, "error": error, "seen": time.time(), "file_labels": None,
+        "searchable": path.name.lower(), "summary": None, "error": error, "error_kind": None, "seen": time.time(),
+        "file_labels": None,
         "id": None, "parent_id": None, "fsid": f"{st.st_dev}:{st.st_ino}", "hash": None, "copies": 0, "conflict": 0,
         "pieces": path.name, "view": 0, "_items": [], "_meta": [],
     }
@@ -268,6 +269,75 @@ def _stat_row(path: Path, root: str, st: os.stat_result, error: Optional[str] = 
 # that couldn't be fetched). A file that isn't HDF5 or LBD, or is damaged, raises something else.
 _PASSING_ERRNO = {errno.EACCES, errno.EPERM, errno.EBUSY, errno.EIO, errno.EAGAIN, errno.ETIMEDOUT, errno.EINTR}
 _PASSING_WINERROR = {5, 21, 32, 33, 362, *range(380, 400)}
+
+
+# The kinds of "can't be read" the Library tells apart (plan 29, item 3), each by what the reader
+# found, never by a message's words (they change): `error_kind` in the index. Anything else is
+# "other" (an error never seen before too): every file with an error is one of them.
+UNREADABLE_KINDS = ("left-open", "cut-off", "newer", "nothing-measured")
+
+
+def unreadable_kind(path: Path, e: BaseException) -> str:
+    """The kind of a file's reading error: "newer" (lbd's newer-version error), "nothing-measured"
+    (the viewer's own check, live.NothingMeasured), "in-use" (another program holds it: it comes
+    and goes), "left-open" (HDF5's "open for writing" mark, lbd.writer.marked), "cut-off" (the
+    file ends before the end its HDF5 superblock gives), else "other"."""
+    import lbd
+    from lbd.writer import marked
+
+    from .live import NothingMeasured
+
+    if isinstance(e, lbd.LBDVersionError):
+        return "newer"
+    if isinstance(e, NothingMeasured):
+        return "nothing-measured"
+    if may_pass(e):
+        return "in-use"
+    try:
+        if marked(path):
+            return "left-open"
+    except OSError:
+        pass
+    if _ends_early(path):
+        return "cut-off"
+    return "other"
+
+
+_HDF5_SIGNATURE = b"\x89HDF\r\n\x1a\n"
+
+
+def _ends_early(path: Path) -> bool:
+    """Whether the file is shorter than its HDF5 superblock says it is (cut off while copied,
+    downloaded or synced). The superblock is at the start, or after a user block of 512, 1024, …
+    bytes; its "end of file" address (from its base address) is compared with the file's size."""
+    try:
+        size = path.stat().st_size
+        with open(path, "rb") as fh:
+            at = 0
+            while at == 0 or at < min(size, 1 << 20):
+                fh.seek(at)
+                head = fh.read(64)
+                if head[:8] == _HDF5_SIGNATURE:
+                    break
+                at = 512 if at == 0 else at * 2
+            else:
+                return False
+    except OSError:
+        return False
+    version = head[8] if len(head) > 8 else -1
+    if version in (0, 1):
+        n = head[13]                                   # size of offsets
+        start = 24 if version == 0 else 28             # the base address
+    elif version in (2, 3):
+        n = head[9]
+        start = 12
+    else:
+        return False
+    if n not in (2, 4, 8) or len(head) < start + 4 * n:
+        return False
+    base = int.from_bytes(head[start:start + n], "little")
+    eof = int.from_bytes(head[start + 2 * n:start + 3 * n], "little")
+    return base + eof > size
 
 
 def may_pass(e: BaseException) -> bool:
@@ -284,6 +354,16 @@ def outermost(roots: Iterable[str]) -> List[str]:
                    os.path.normcase(r) == os.path.normcase(o) for o in out):
             out.append(r)
     return out
+
+
+def in_open_folders(folders: Iterable[str], roots: Iterable[str]) -> List[str]:
+    """The folders inside an open folder (`roots`). The index remembers the folders that had labels
+    (the `sidecars` table), so that a folder whose last data file left still has its label file
+    read; a folder removed from the Library isn't one of them any more: its files leave the list,
+    its label file is neither read nor written, and nothing in it is listed as missing (plan 29,
+    item 4)."""
+    open_ = outermost(roots)
+    return [f for f in folders if any(is_inside(f, r) for r in open_)]
 
 
 # A file's id in a search (format 1.1): a whole UUID, or its first or last 8 characters or more.
@@ -336,8 +416,32 @@ _HAS["labels"] = "(files.star = 1 OR " + " OR ".join(_HAS[k] for k in ("project"
 _IS = {
     "starred": "files.star = 1", "measuring": "lower(files.name) LIKE '%.lbd.writing'",
     "copy": "files.copies > 0", "conflict": "files.conflict = 1", "damaged": "files.error IS NOT NULL",
-    "unread": "files.read = 0",
+    "unread": "files.read = 0", "unreadable": "files.error IS NOT NULL",
+    # a file being written, by its state as the index last looked (writing_states)
+    "stopped": "COALESCE(files.live, '') = 'stopped'", "silent": "COALESCE(files.live, '') = 'silent'",
 }
+
+
+def _unreadable_sql(word: str) -> str:
+    """`unreadable:<kind>`: a file with a reading error of that kind; "other": every other one."""
+    if word == "other":
+        known = ", ".join(f"'{k}'" for k in UNREADABLE_KINDS)
+        return f"(files.error IS NOT NULL AND COALESCE(files.error_kind, '') NOT IN ({known}))"
+    return f"(files.error IS NOT NULL AND COALESCE(files.error_kind, '') = '{word}')"
+# The "Needs attention" fold's entries (plan 29, item 3): name -> how a file is counted in it. The
+# kinds of "can't be read" add up to "unreadable" (every file with an error: "other" takes the rest).
+_ATTENTION = [("conflict", "SUM(files.conflict = 1)"), ("unreadable", f"SUM({_IS['unreadable']})"),
+              *[(k, f"SUM({_unreadable_sql(k)})") for k in (*UNREADABLE_KINDS, "other")],
+              ("stopped", f"SUM({_IS['stopped']})"), ("silent", f"SUM({_IS['silent']})")]
+_ATTENTION_IS = {"conflict", "unreadable", "damaged", "stopped", "silent"}
+
+
+def _attention_part(t: "search.Term") -> bool:
+    """A part of the search the fold writes (its counts leave them out): `unreadable:…`, or `is:`
+    with only the fold's words."""
+    return t.field == "unreadable" or (t.field == "is" and all(v.lower() in _ATTENTION_IS for v in t.values))
+
+
 _DATE_TEXT = "m.text GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]*' AND "    # a metadata text that is a date
 
 
@@ -419,6 +523,8 @@ class _Sql:
         if kind == "state":
             if t.field == "is":
                 return self.any_of(t, lambda v, q: _IS[v.lower()])
+            if t.field == "unreadable":
+                return self.any_of(t, lambda v, q: _unreadable_sql(v.lower()))
             has = self.any_of(t, lambda v, q: _HAS[v.lower()])
             return has if t.field == "has" else f"NOT ({has})"
         if kind == "number":
@@ -735,11 +841,15 @@ class LibraryIndex:
         self.kept: Dict[str, Dict[str, List[str]]] = {}  # kind -> label -> folders keeping it without a file
         self.notes: List[str] = []                       # about labels, for the page (told once)
         self.told_copies: set = set()                    # (path, version) of unreadable conflict copies said
-        self.unreachable: List[str] = []                 # open folders that can't be reached now (F-513)
+        self.unreachable: List[str] = []                 # folders that can't be reached or listed now (F-513)
+        # each of them: since when (stored: kept over a restart), why, its open folder (plan 29 item 4)
+        self.away: Dict[str, Dict[str, Any]] = {}
+        self._away_read = False
         # temporary files the scans saw (left_behind_name): path -> (open folder, size, modification
         # time, not a heartbeat of a file being written); only listed (left_behind), never removed here
         self._left: Dict[str, Tuple[str, int, float, bool]] = {}
         self._sidecar_state: Optional[Dict[str, Optional[str]]] = None
+        self._states_at = -math.inf                      # when writing_states last looked
         # how finished data files are changed (Settings: edit in place or copy and swap; files.edit_data_file)
         self.edit_method: Callable[[], str] = lambda: "in_place"
         # each file's labels as shown, when and where last changed, and what its data file holds
@@ -834,7 +944,18 @@ class LibraryIndex:
             # an entry's number, and its number in its unit's base, found without reading the table
             db.execute("CREATE INDEX IF NOT EXISTS meta_key ON meta (key COLLATE NOCASE, number, path)")
             db.execute("CREATE INDEX IF NOT EXISTS meta_scaled ON meta (key COLLATE NOCASE, base, scaled, path)")
+            # added later without building the index again (plan 29): the kind of a reading error
+            # (unreadable_kind; files that couldn't be read are read again once to tell it) and
+            # the state of a file being written as last looked at (writing_states)
+            have = {r[1] for r in db.execute("PRAGMA table_info(files)")}
+            if "error_kind" not in have:
+                db.execute("ALTER TABLE files ADD COLUMN error_kind TEXT")
+                db.execute("UPDATE files SET version = '' WHERE error IS NOT NULL")
+            if "live" not in have:
+                db.execute("ALTER TABLE files ADD COLUMN live TEXT")
             db.execute("CREATE TABLE IF NOT EXISTS sidecars (folder TEXT PRIMARY KEY)")
+            # folders that can't be reached or listed now, since when (plan 29, item 4)
+            db.execute("CREATE TABLE IF NOT EXISTS away (folder TEXT PRIMARY KEY, since REAL, reason TEXT)")
             db.execute("CREATE INDEX IF NOT EXISTS files_id ON files (id)")
             db.execute("CREATE INDEX IF NOT EXISTS files_root ON files (root)")
             db.execute("CREATE INDEX IF NOT EXISTS files_day ON files (day)")
@@ -864,6 +985,7 @@ class LibraryIndex:
             return row_from_summary(path, root, st, self._summary(path))
         except Exception as e:                     # damaged, not LBD, newer format, …: listed, with why
             row = _stat_row(path, root, st, error=str(e) or type(e).__name__)
+            row["error_kind"] = unreadable_kind(path, e)
             # tried: read again only when the file changes; but an error that may pass (held by
             # another program, a cloud file not downloaded, an I/O error) at the next check (F-503)
             row["read"] = 0 if may_pass(e) else 1
@@ -965,10 +1087,17 @@ class LibraryIndex:
                 except OSError as e:
                     errors.append({"path": str(p), "error": e.strerror or str(e)})
         self._left = {**{k: v for k, v in self._left.items() if not scope.has_file(k)}, **left}
-        # an open folder that can't be reached now (a network drive offline, renamed for a moment):
-        # its files stay listed as they were, not gone, so nothing is read again when it is back (F-513)
+        # an open folder that can't be reached now (a network drive offline, renamed for a moment),
+        # or a folder that is there but couldn't be listed (no permission, a cloud error; plan 29,
+        # item 4 row 14): its files stay listed as they were, not gone, and their labels as shown,
+        # so nothing is read again or missing when it is back (F-513)
         lost = [r for r in roots if scope.has_folder(r) and not os.path.isdir(r)]
-        self.unreachable = [r for r in self.unreachable if not scope.has_folder(r) and r in roots] + lost
+        lost += [e["path"] for e in errors if e["path"] not in lost and os.path.isdir(e["path"])]
+        self.unreachable = [r for r in self.unreachable if not scope.has_folder(r)
+                            and any(is_inside(r, o) for o in roots)] + lost
+        # a file listed whose details couldn't be read (stat) is there too: not gone either
+        unstatted = {e["path"] for e in errors if e["path"] not in lost and os.path.lexists(e["path"])}
+        self._remember_away(lost, errors, scope, roots)
         for r in lost:
             if not any(os.path.normcase(e["path"]) == os.path.normcase(r) for e in errors):
                 errors.append({"path": r, "error": "can't be reached"})
@@ -994,7 +1123,8 @@ class LibraryIndex:
                 self.generation += 1
             self.status["done"] = i + 1
         self._write(batch)
-        gone = {g for g in set(known) - {str(p) for p, _, _ in found} if not any(is_inside(g, r) for r in lost)}
+        gone = {g for g in set(known) - {str(p) for p, _, _ in found}
+                if g not in unstatted and not any(is_inside(g, r) for r in lost)}
         # renamed or moved on the same drive: the file system's id is the same
         new_by_fsid = {f"{st.st_dev}:{st.st_ino}": str(p) for p, _, st in found if str(p) not in known}
         renames = {g: new_by_fsid[known[g][3]] for g in gone if known[g][3] in new_by_fsid}
@@ -1013,6 +1143,8 @@ class LibraryIndex:
                      if (k := known.get(str(p))) is not None and (k[0] != _version(st, p) or k[2] != root)],
             gone=sorted(g for g in gone if g not in renames), moved=renames, errors=errors)
         changed = bool(todo or gone)
+        if self.writing_states(every=0.0):
+            changed = True
         if changed:
             self._compare_same_ids()
         sidecars = self._sidecars([p for p, _, _ in found], scope)
@@ -1032,6 +1164,50 @@ class LibraryIndex:
         result.changed_any = changed
         return result
 
+    def _remember_away(self, lost: List[str], errors: List[Dict[str, str]], scope: "_Scope", roots: List[str]) -> None:
+        """The folders that can't be reached or listed now (`self.away`), each with since when
+        (stored in the index, so a restart doesn't make it "since now"), why, and its open folder."""
+        with self._lock:
+            db = self._connect()
+            if not self._away_read:
+                self.away = {f: {"since": since, "reason": reason} for f, since, reason in
+                             db.execute("SELECT folder, since, reason FROM away")}
+                self._away_read = True
+            now = time.time()
+            kept = {f: a for f, a in self.away.items() if not scope.has_folder(f) and any(is_inside(f, o) for o in roots)}
+            for f in lost:
+                why = next((e["error"] for e in errors if os.path.normcase(e["path"]) == os.path.normcase(f)), "")
+                why = why.split("; its files stay listed")[0] or ("can't be found" if not os.path.isdir(f) else "can't be listed")
+                kept[f] = {"since": self.away.get(f, {}).get("since") or now, "reason": why}
+            if kept != self.away:
+                db.execute("BEGIN")
+                db.execute("DELETE FROM away")
+                db.executemany("INSERT INTO away (folder, since, reason) VALUES (?, ?, ?)",
+                               [(f, a["since"], a["reason"]) for f, a in kept.items()])
+                db.execute("COMMIT")
+            self.away = kept
+        for f, a in self.away.items():
+            a["root"] = next((o for o in roots if is_inside(f, o)), f)
+
+    def away_folders(self) -> List[Dict[str, Any]]:
+        """For the page's notice (plan 29, item 4, rows 2-4 and 14): each folder that can't be
+        reached or listed now, with since when, why, its open folder (`open`: it is one) and how
+        many of the listed files are in it."""
+        out = []
+        with self._lock:
+            db = self._connect()
+            for f, a in sorted(self.away.items()):
+                like = _escape_like(f.rstrip("\\/") + os.sep) + "%"
+                n = db.execute("SELECT COUNT(*) FROM files WHERE path LIKE ? ESCAPE '\\'", [like]).fetchone()[0]
+                out.append({"folder": f, "since": a["since"], "reason": a["reason"], "root": a.get("root", f),
+                            "open": os.path.normcase(a.get("root", f)) == os.path.normcase(f), "files": n,
+                            "exists": os.path.isdir(f)})
+        return out
+
+    def _away_of(self, path: str) -> Optional[str]:
+        """The folder that can't be reached now that `path` is in, or None."""
+        return next((f for f in self.away if is_inside(path, f)), None)
+
     def _sidecars(self, files: List[Path], scope: "_Scope") -> Dict[str, Optional[str]]:
         """The version of the label file of every folder with data files (or labels before): looked
         at now in the folders checked (`scope`), as last seen in the others."""
@@ -1039,7 +1215,8 @@ class LibraryIndex:
 
         folders = {str(p.parent) for p in files}
         with self._lock:
-            folders |= {f for (f,) in self._connect().execute("SELECT folder FROM sidecars") if scope.has_folder(f)}
+            had = [f for (f,) in self._connect().execute("SELECT folder FROM sidecars") if scope.has_folder(f)]
+        folders |= set(in_open_folders(had, self.roots()))
         out = {f: v for f, v in (self._sidecar_state or {}).items() if not scope.has_folder(f)}
         for f in folders:
             try:
@@ -1051,6 +1228,109 @@ class LibraryIndex:
                 if name.lower().startswith(".lbd-library") and name != SIDECAR and ".broken-" not in name:
                     out[f] = (out[f] or "") + "+" + name
         return out
+
+    def writing_states(self, every: float = 5.0) -> bool:
+        """The state of every file being written (live.py: measuring, elsewhere, silent, stopped)
+        into the index (`live`), so `is:stopped` / `is:silent` and their counts are one query.
+        They change without the file changing (a measurement goes silent), so the Library's
+        status asks too, at most every `every` seconds; a change is a new generation (the list and
+        its counts are asked again). Returns whether any changed."""
+        now = time.monotonic()
+        if every and now - self._states_at < every:
+            return False
+        self._states_at = now
+        with self._lock:
+            rows = self._connect().execute(
+                "SELECT path, live FROM files WHERE lower(name) LIKE '%.lbd.writing'").fetchall()
+        changes = [(state, path) for path, old in rows if (state := writing_status(path)) != old]
+        if not changes:
+            return False
+        with self._lock:
+            db = self._connect()
+            db.execute("BEGIN")
+            db.executemany("UPDATE files SET live = ? WHERE path = ?", changes)
+            db.execute("COMMIT")
+        self.generation += 1
+        return True
+
+    def rebuild(self) -> None:
+        """Forget the index and read the open folders again (Settings → Library → Rebuild the
+        Library, plan 29 item 4 row 13): the indexing stops, the database is closed, deleted and
+        made again, then every open folder is read. Label files, data files, Explore's views,
+        previews and settings are not touched. (The caller lets the label writer finish first.)"""
+        running = self._thread is not None
+        self.stop()
+        with self._scanning, self._lock:
+            if self._db is not None:
+                self._db.close()
+                self._db = None
+            for p in (self.path, self.path.with_name(self.path.name + "-wal"), self.path.with_name(self.path.name + "-shm")):
+                p.unlink(missing_ok=True)
+            self.unreachable, self.away, self._away_read = [], {}, False
+            self._sidecar_state = None
+            self._left = {}
+            self.missing, self.kept, self.label_state = [], {}, {}
+            self.status.update({"indexing": True, "done": 0, "total": 0, "errors": []})
+            self.generation += 1
+            self._connect()
+        if running:
+            self.start()
+            self.wake()
+
+    def move_root(self, old: str, new: str, change_roots: Callable[[str, str], None]) -> List[Tuple[str, str]]:
+        """An open folder that can't be found was renamed or moved (plan 29 item 4 row 4, "Choose
+        its new place…"): its rows in the index follow it to `new` (their paths inside it stay),
+        so nothing is read again. Refused (ValueError, with what to do) when `new` doesn't look
+        like the same folder (fewer than half of its files are there), is or is inside an open
+        folder already. `change_roots(old, new)` changes the settings' open folders while no scan
+        runs (a scan between would take the files for gone). Returns the files' (old path, new
+        path), for what else follows a file (catalog, tabs)."""
+        old_r, new_r = str(Path(old).resolve()), str(Path(new).resolve())
+        roots = outermost(self.roots())
+        if not any(os.path.normcase(old_r) == os.path.normcase(r) for r in roots):
+            raise ValueError(f"{old} isn't one of your folders")
+        if not os.path.isdir(new_r):
+            raise ValueError(f"{new} isn't a folder")
+        inside = next((r for r in roots if is_inside(new_r, r) or is_inside(r, new_r)), None)
+        if inside is not None:
+            raise ValueError(f"{new} is (or holds) a folder of the Library already ({inside}): remove {Path(old).name} "
+                             "from the Library instead")
+        with self._scanning:
+            with self._lock:
+                db = self._connect()
+                rows = db.execute("SELECT path, version FROM files WHERE root = ?", [old_r]).fetchall()
+            moved = [(p, os.path.join(new_r, os.path.relpath(p, old_r))) for p, _ in rows]
+            # the same folder: most of its files are there, unchanged (a move keeps their time and size)
+            same = 0
+            for (p, version), (_, q) in zip(rows, moved):
+                try:
+                    same += versions.raw(os.stat(q)) == version or versions.content(q) == version
+                except OSError:
+                    pass
+            if rows and same * 2 < len(rows):
+                raise ValueError(f"{new} doesn't look like {Path(old).name} moved: only {same} of its {len(rows)} files are "
+                                 "there as they were. Add it as a folder of its own instead (+ Add folder)")
+            with self._lock:
+                db = self._connect()
+                db.execute("BEGIN")
+                db.executemany("UPDATE files SET path = ?, root = ? WHERE path = ?", [(q, new_r, p) for p, q in moved])
+                for table in ("items", "meta"):
+                    db.executemany(f"UPDATE {table} SET path = ? WHERE path = ?", [(q, p) for p, q in moved])
+                for (folder,) in db.execute("SELECT folder FROM sidecars").fetchall():
+                    if is_inside(folder, old_r):
+                        rel = os.path.relpath(folder, old_r)
+                        db.execute("UPDATE sidecars SET folder = ? WHERE folder = ?",
+                                   [new_r if rel == "." else os.path.join(new_r, rel), folder])
+                db.execute("DELETE FROM away WHERE folder = ? OR folder LIKE ? ESCAPE '\\'",
+                           [old_r, _escape_like(old_r.rstrip("\\/") + os.sep) + "%"])
+                db.execute("COMMIT")
+            self.away = {f: a for f, a in self.away.items() if not is_inside(f, old_r)}
+            self.unreachable = [f for f in self.unreachable if not is_inside(f, old_r)]
+            self._sidecar_state = None                     # the next scan looks at every label file
+            self.generation += 1
+            change_roots(old_r, new_r)
+        self.wake()
+        return moved
 
     def refresh(self, path: str) -> None:
         """Read one file again now (LBD itself just changed it), then compare same ids. The labels
@@ -1333,6 +1613,7 @@ class LibraryIndex:
         written whose measurement is also here finished (the same id: a synced folder got the
         finished file first, F-115), that file's path as `finished_as`."""
         r["writing"] = writing_status(r["path"])
+        r["away"] = self._away_of(r["path"])          # its folder can't be reached now: can't be opened
         r["users"] = [u for u in (r["users"] or "").split("\n") if u]
         r["tags"] = [t for t in (r["tags"] or "").split("\n") if t]
         r["star"] = bool(r["star"])
@@ -1391,7 +1672,7 @@ class LibraryIndex:
         self.last_request = time.monotonic()
         tree, _ = self._search(folder, q, date, project, tags, users, starred, conflicts)
         # the patterns once for every box (in a worker), on the files the parts no box leaves out leave
-        resolved, _ = self._patterns(tree, kept_out=("date", "project", "user", "tag", "is"))
+        resolved, _ = self._patterns(tree, kept_out=("date", "project", "user", "tag", "is", "unreadable"))
 
         def leaving_out(field: str, word: Optional[str] = None) -> Tuple[str, List[Any]]:
             return self._where(search.without(tree, lambda t: t.field == field and
@@ -1405,9 +1686,11 @@ class LibraryIndex:
             days = db.execute(f"SELECT day, COUNT(*) FROM files{where} GROUP BY day", args).fetchall()
             folders = db.execute("SELECT root, folder, COUNT(*) FROM files GROUP BY root, folder").fetchall()
             total = db.execute("SELECT COUNT(*) FROM files").fetchone()[0]
-            where, args = leaving_out("is", "conflict")
-            n_conflicts = db.execute(f"SELECT COUNT(*) FROM files{where}{' AND' if where else ' WHERE'} conflict = 1",
-                                     args).fetchone()[0]
+            # "Needs attention" (plan 29, item 3): each entry counted without the fold's own parts
+            where, args = self._where(search.without(tree, _attention_part), resolved)
+            counts = db.execute(f"SELECT {', '.join(sql for _, sql in _ATTENTION)} FROM files{where}", args).fetchone()
+            attention = {name: int(n or 0) for (name, _), n in zip(_ATTENTION, counts)}
+            n_conflicts = attention["conflict"]
             labelled: Dict[str, list] = {}
             answers: Dict[Tuple[str, Tuple[Any, ...]], list] = {}    # boxes with the same search: one query
             for box, (where, args) in boxes.items():
@@ -1441,6 +1724,7 @@ class LibraryIndex:
         for _, _, ts, _ in labelled["tag"]:
             _count_file(trees["tags"], (ts or "").split("\n"))
         return {"dates": dates, "folders": self._folder_tree(folders), "total": total, "conflicts": n_conflicts,
+                "attention": attention,
                 "projects": _label_tree(trees["projects"]), "users": _label_tree(trees["users"]),
                 "tags": _label_tree(trees["tags"]), "starred": n_starred, "missing": len(self.missing),
                 "generation": self.generation}
@@ -1590,8 +1874,8 @@ class LibraryIndex:
             for key, n in rows:
                 items.append({"insert": "meta." + ".".join(search.quote_key_part(k) for k in key.split(".")) + ":",
                               "label": key, "kind": "meta_key", "detail": files(n)})
-        elif s.field in ("is", "has", "no"):
-            words = search.IS_WORDS if s.field == "is" else search.HAS_WORDS
+        elif s.field in ("is", "has", "no", "unreadable"):
+            words = search._state_words(s.field)
             items = [{"insert": s.head + w, "label": w, "kind": "word", "detail": d} for w, d in words.items()
                      if w.startswith(p)]
         elif s.field in ("project", "user", "tag"):

@@ -20,7 +20,7 @@ from lbd_viewer.library import ID_END_LENGTH, LibraryIndex, _ID_START, _WHOLE_ID
 
 COLUMNS = ["path", "name", "title", "description", "comment", "project", "users", "tags", "star", "copies",
            "conflict", "error", "read", "points", "size", "day", "sort_time", "id", "parent_id", "searchable",
-           "label_text", "pieces", "view", "summary"]
+           "label_text", "pieces", "view", "summary", "error_kind", "live"]
 
 
 def facts(ix):
@@ -183,7 +183,12 @@ def one(t, f, v, q):
     if field == "is":
         return {"starred": f["star"] == 1, "measuring": f["name"].lower().endswith(".lbd.writing"),
                 "copy": f["copies"] > 0, "conflict": f["conflict"] == 1, "damaged": f["error"] is not None,
+                "unreadable": f["error"] is not None, "stopped": f["live"] == "stopped", "silent": f["live"] == "silent",
                 "unread": f["read"] == 0}[v.lower()]
+    if field == "unreadable":
+        known = ("left-open", "cut-off", "newer", "nothing-measured")
+        return f["error"] is not None and ((f["error_kind"] or "") not in known if v.lower() == "other"
+                                           else f["error_kind"] == v.lower())
     if field in ("has", "no"):
         h = {"project": f["project"] != "", "user": f["users"].replace("\n", "") != "",
              "tag": f["tags"].replace("\n", "") != "", "comment": f["comment"] != "",
@@ -307,8 +312,8 @@ def random_term(rng):
         values = rng.sample(LABELS[field], rng.randint(1, 2))
         return f"{field}:" + ",".join(f'"{v}"' if rng.random() < 0.5 or " " in v else v for v in values)
     if kind == "state":
-        field = rng.choice(["is", "has", "no"])
-        return f"{field}:" + rng.choice(list(search.IS_WORDS if field == "is" else search.HAS_WORDS))
+        field = rng.choice(["is", "has", "no", "unreadable"])
+        return f"{field}:" + rng.choice(list(search._state_words(field)))
     if kind == "date":
         return "date:" + rng.choice(["2025", "2026-03", "2025-06-02", ">=2026-01-15", "<2025", "2025-01..2025-06",
                                      "2026..*", ">2026-03-14T23:00:00+08:00", "<=2025-12"])

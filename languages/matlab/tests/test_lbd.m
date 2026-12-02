@@ -325,18 +325,90 @@ function testSavedViewChangedKeepsTheRest(tc)
 p = writeRawPlot(tc, "rawplot3.lbd");
 r = lbd.load(p);
 r.Plot.kind = "heatmap";
-r.Plot.title = "T";                                       % a key the user adds
+r.Plot.axes = struct('title', "T");                       % a key the user adds
 r.Style.quantities.S21_db.vmin = -30;
 q = r.save(fullfile(tc.TestData.dir, "rawplot4.lbd"));
 tc.verifyEqual(compact(h5readatt(q, '/plot', 'spec')), ...
-    "{""lbd_view"":2,""values"":[""signal""],""kind"":""heatmap"",""zzz"":{""a"":1},""title"":""T""}");
+    "{""lbd_view"":2,""values"":[""signal""],""kind"":""heatmap"",""zzz"":{""a"":1},""axes"":{""title"":""T""}}");
 tc.verifyEqual(compact(h5readatt(q, '/plot', 'style')), ...
     "{""lbd_style"":4,""quantities"":{""S21.db"":{""vmin"":-30}},""rcparams"":{""xtick.major.pad"":2}}");
 r.Plot.values = {'signal', 'other'};                      % a list changed keeps being a list
 r.Plot = rmfield(r.Plot, 'zzz');                           % a key the user removes
 q = r.save(fullfile(tc.TestData.dir, "rawplot5.lbd"));
 tc.verifyEqual(compact(h5readatt(q, '/plot', 'spec')), ...
-    "{""lbd_view"":2,""values"":[""signal"",""other""],""kind"":""heatmap"",""title"":""T""}");
+    "{""lbd_view"":2,""values"":[""signal"",""other""],""kind"":""heatmap"",""axes"":{""title"":""T""}}");
+end
+
+function t = usersCase()
+% The user's case (plan 29 item 7): the title, the y label and lines set at the top of the view;
+% in view 2 they are axes.title, axes.ylabel and calls. The same words as Python's.
+t = "'annotations', 'title' (did you mean 'axes.title'?), 'y_label' (did you mean 'axes.ylabel'?)";
+end
+
+function testViewWithUnknownNamesRefused(tc)
+d = makeSweep();
+try
+    d.Plot = struct('kind', "curve", 'title', "T", 'y_label', "Y", 'annotations', {{}});
+    tc.verifyFail("a view with unknown names was set");
+catch err
+    tc.verifyEqual(string(err.identifier), "lbd:invalid");
+    tc.verifySubstring(string(err.message), "plot: unknown plot setting(s) " + usersCase() + ...
+        "; a view's names are lbd_view, kind, values,");
+    tc.verifySubstring(string(err.message), "(see Plot settings)");
+end
+tc.verifyEmpty(d.Plot);                                    % nothing was set
+try
+    d.Plot = '{"colour": "z", "S21.db": 1}';               % JSON text: the names as written
+    tc.verifyFail("a view with unknown names was set");
+catch err
+    tc.verifySubstring(string(err.message), "'S21.db', 'colour' (did you mean 'color'?)");
+end
+d.Plot = struct('kind', "curve", 'axes', struct('title', "T", 'ylabel', "Y"));   % where they belong
+tc.verifyEqual(d.Plot.axes.title, "T");
+end
+
+function testUnknownViewNamesReadAndKept(tc)
+spec = '{"lbd_view": 2, "kind": "curve", "title": "T", "y_label": "Y", "annotations": []}';
+d = makeSweep();
+d.StyleName = "thesis";                                    % a /plot group to write the view into
+p = d.save(fullfile(tc.TestData.dir, "unknownnames.lbd"));
+h5writeatt(p, '/plot', 'spec', spec);                      % as a program could write it
+words = "unknownnames.lbd: the saved view has setting(s) this LBD doesn't know: " + usersCase() + ...
+    ". They are kept in the file but not used. If a program wrote them, see Plot settings for the names " + ...
+    "LBD reads; if a newer LBD wrote them, update LBD.";
+tc.verifyWarning(@() lbd.load(p), 'lbd:unknownView');
+lastwarn('');
+r = lbd.load(p);
+[msg, id] = lastwarn();
+tc.verifyEqual(string(id), "lbd:unknownView");
+tc.verifyEqual(string(msg), words);
+q = r.save(fullfile(tc.TestData.dir, "unknownnames2.lbd"));
+tc.verifyEqual(string(h5readatt(q, '/plot', 'spec')), string(spec));   % written back as read
+r.Plot.kind = "heatmap";                                   % read, changed: the names read are kept
+q = r.save(fullfile(tc.TestData.dir, "unknownnames3.lbd"));
+tc.verifyEqual(compact(h5readatt(q, '/plot', 'spec')), ...
+    "{""lbd_view"":2,""kind"":""heatmap"",""title"":""T"",""y_label"":""Y"",""annotations"":[]}");
+tc.verifyError(@() setTitle(r), 'lbd:invalid');           % but not a changed one
+end
+
+function setTitle(r)
+r.Plot.title = "changed";
+end
+
+function testViewNameHints(tc)
+% the closest of the view's names and its groups' names, as Python's difflib measures it
+names = ["x_label" "xlim" "clim" "annotations" "legend" string(repmat('q', 1, 300))];
+d = makeSweep();
+expected = ["'x_label' (did you mean 'axes.xlabel'?)", "'xlim' (did you mean 'axes.xlim'?)", ...
+    "'clim' (did you mean 'mappable.clim'?)", "'annotations'", "'legend'", "'" + names(6) + "'"];
+for k = 1:numel(names)
+    try
+        d.Plot = "{""" + names(k) + """: 1}";
+        tc.verifyFail("refused");
+    catch err
+        tc.verifySubstring(string(err.message), "unknown plot setting(s) " + expected(k) + ";");
+    end
+end
 end
 
 function testSavedViewKeptInPlace(tc)

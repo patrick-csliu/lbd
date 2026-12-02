@@ -181,14 +181,21 @@ own settings by matplotlib's names. Each carries its version as a JSON key:
 - a view (`spec`): `"lbd_view": 2`;
 - a style (`style`, `style_base`, and style files `.lbd.json`): `"lbd_style": 4`.
 
+**The names of a view.** A view of version 2 has these top-level names: `lbd_view`; LBD's data
+choices `kind`, `values`, `x`, `y`, `series`, `color`, `index`, `all`, `complex`, `right`,
+`select`; matplotlib's groups `axes`, `right_axes`, `mappable`, `kwargs`, `lines`, `calls`,
+`lbd`. Their meaning is LBD's (the "Plot settings" page).
+
 Writers:
 
 - **Every writer stamps the version** on a view or style it writes. A program that sets a view or
   a style without the key gets it added (Python always; MATLAB and Julia on a view or style the
   user sets). A view or style read from the file and written back unchanged keeps what it has.
 - **A new view replaces an older one whole**: none of the older view's keys are kept in it.
-- Between views of the new format, keys a writer doesn't know are kept as they are (another LBD
-  wrote them).
+- **A view a program sets has only the names above**: one with another top-level name is
+  refused when it is set, naming that name (and the closest name of the view, if one is close).
+- Between views of the new format, keys a writer doesn't know are kept as they are (a newer LBD
+  may have written them): a view read from the file and written back keeps them unchanged.
 
 Readers:
 

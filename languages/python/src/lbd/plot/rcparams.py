@@ -164,15 +164,43 @@ def rcparam_problem(key: Any) -> Optional[str]:
 CYCLE_MOST = 100           # entries of a property cycle
 CYCLE_TEXT_MOST = 20_000   # characters
 CYCLE_HOW = ("write it as matplotlib's text, e.g. \"cycler('color', ['#000000', '#0072B2'])\": cycler(...) or "
-             "concat(...) of written-out lists, joined with + or * between cyclers")
+             "concat(...) of written-out lists, joined with + or * between cyclers, repeated (2 * ...) or "
+             "sliced ([::2])")
 
 
 class _NotACycle(ValueError):
     pass
 
 
+class _TooLong(_NotACycle):
+    """More than CYCLE_MOST entries, found before matplotlib makes them."""
+
+
+def _at_most(n: int) -> int:
+    """`n` entries, or _TooLong: every step of a cycle's text is checked (a slice of a huge
+    product would still make the product first)."""
+    if n > CYCLE_MOST:
+        raise _TooLong(f"the property cycle has {n:,} entries; at most {CYCLE_MOST}")
+    return n
+
+
+def _whole(node: ast.AST) -> Optional[int]:
+    """A whole number written in the text (5, -1), or None."""
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+        inner = _whole(node.operand)
+        return None if inner is None else -inner
+    if isinstance(node, ast.Constant) and isinstance(node.value, int) and not isinstance(node.value, bool):
+        return node.value
+    return None
+
+
 def _literal_list(node: ast.AST, depth: int = 0) -> int:
-    """The length of a written-out list (of texts, numbers, or such lists), else _NotACycle."""
+    """The length of a written-out list (of texts, numbers, or such lists), else _NotACycle. A
+    cycler's values may also be one text, a list of its letters: cycler('color', 'rgb')."""
+    if depth == 0 and isinstance(node, ast.Constant) and isinstance(node.value, str):
+        if len(node.value) > CYCLE_MOST:
+            raise _NotACycle(f"a text of values has {len(node.value)} letters; at most {CYCLE_MOST}")
+        return len(node.value)
     if not isinstance(node, (ast.List, ast.Tuple)):
         raise _NotACycle("a cycler's values must be a written-out list, e.g. ['#000000', '#0072B2']")
     if len(node.elts) > CYCLE_MOST:
@@ -189,20 +217,39 @@ def _literal_list(node: ast.AST, depth: int = 0) -> int:
 
 
 def _cycle_length(node: ast.AST) -> int:
-    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Mult)):
+    """How many entries the cycle written as `node` has, without making it; _NotACycle for anything
+    but cycler(...) and concat(...) of written-out lists, + and * between them, a whole number
+    times one (repeated) and a slice of one ([1:], [::2])."""
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mult):
+        for times, other in ((node.left, node.right), (node.right, node.left)):
+            n = _whole(times)
+            if n is not None:
+                if not 1 <= n <= CYCLE_MOST:
+                    raise _NotACycle(f"a cycle can be repeated 1 to {CYCLE_MOST} times, not {n}")
+                return _at_most(_cycle_length(other) * n)
+        return _at_most(_cycle_length(node.left) * _cycle_length(node.right))
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
         a, b = _cycle_length(node.left), _cycle_length(node.right)
-        if isinstance(node.op, ast.Mult):
-            return a * b
         if a != b:
             raise _NotACycle(f"cyclers joined with + must be of the same length ({a} and {b})")
         return a
+    if isinstance(node, ast.Subscript):
+        part = node.slice
+        if not isinstance(part, ast.Slice):
+            raise _NotACycle("a cycle can be cut only with a slice, e.g. [1:] or [::2]")
+        ends = [None if x is None else _whole(x) for x in (part.lower, part.upper, part.step)]
+        if any(x is None and y is not None for x, y in zip(ends, (part.lower, part.upper, part.step))):
+            raise _NotACycle("a slice of a cycle takes whole numbers, e.g. [1:] or [::2]")
+        if ends[2] == 0:
+            raise _NotACycle("a slice's step can't be 0")
+        return len(range(_cycle_length(node.value))[slice(*ends)])
     if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in ("cycler", "concat"):
         if any(isinstance(a, ast.Starred) for a in node.args) or any(k.arg is None for k in node.keywords):
             raise _NotACycle("* and ** can't be used inside cycler(...)")
         if node.func.id == "concat":
             if len(node.args) != 2 or node.keywords:
                 raise _NotACycle("concat(...) takes two cyclers")
-            return _cycle_length(node.args[0]) + _cycle_length(node.args[1])
+            return _at_most(_cycle_length(node.args[0]) + _cycle_length(node.args[1]))
         if node.keywords:
             if node.args:
                 raise _NotACycle("give cycler('key', [...]) or cycler(key=[...]), not both")
@@ -223,8 +270,9 @@ def _cycle_length(node: ast.AST) -> int:
 
 def cycler_problem(text: Any) -> Optional[str]:
     """Why `text` can't be an `axes.prop_cycle`, or None. LBD's own reading, before matplotlib's:
-    only cycler(...) / concat(...) of written-out lists, + and * only between cyclers (no whole
-    number as a multiplier), at most CYCLE_MOST entries; then matplotlib's check."""
+    only cycler(...) / concat(...) of written-out lists (or a text of letters), + and * between
+    cyclers, a whole number times one (1 to CYCLE_MOST) and slices, at most CYCLE_MOST entries at
+    every step; then matplotlib's check."""
     if not isinstance(text, str):
         return f"a property cycle is text; {CYCLE_HOW}"
     return _cycler_text_problem(text)
@@ -240,6 +288,8 @@ def _cycler_text_problem(text: str) -> Optional[str]:
         return f"{text!r} can't be read ({e.msg}); {CYCLE_HOW}"
     try:
         n = _cycle_length(tree.body)
+    except _TooLong as e:
+        return str(e)
     except _NotACycle as e:
         return f"{text!r}: {e}; {CYCLE_HOW}"
     if n > CYCLE_MOST:
@@ -267,6 +317,190 @@ def cycler_for_mplstyle(text: str) -> str:
                 and re.fullmatch(r"#[0-9a-fA-F]{3,8}", node.value):
             node.value = node.value[1:]
     return ast.unparse(tree)
+
+
+# ---- axes.prop_cycle as a table of entries (plan 29, item 5) ---------------------------------
+#
+# Whatever way a cycle is written (cycler(...) + cycler(...), a product, 2 * ..., a slice,
+# concat(...)), matplotlib makes it a list of entries, each with the same properties: the
+# curves take them in turn. The forms show and edit that list; it is written back in one plain
+# form, cycler('color', [...]) + cycler('linestyle', [...]) + …
+
+# The properties a cycle may set (matplotlib's own list, `rcsetup._prop_validators`), each with its
+# short name and the rcParam whose input and bounds a form uses for it ("" for none). A property a
+# newer matplotlib adds is at worst a text column: `cycle_properties` lists every one it has.
+CYCLE_PROPERTIES: Tuple[Tuple[str, str, str], ...] = (
+    ("color", "c", "lines.color"), ("facecolor", "fc", "lines.color"), ("edgecolor", "ec", "lines.color"),
+    ("markerfacecolor", "mfc", "lines.color"), ("markeredgecolor", "mec", "lines.color"),
+    ("linestyle", "ls", "lines.linestyle"), ("linewidth", "lw", "lines.linewidth"),
+    ("dashes", "", "lines.dashed_pattern"), ("capstyle", "", ""), ("joinstyle", "", ""),
+    ("marker", "", "lines.marker"), ("markersize", "ms", "lines.markersize"),
+    ("markeredgewidth", "mew", "lines.markeredgewidth"), ("fillstyle", "", "markers.fillstyle"),
+    ("markevery", "", ""), ("alpha", "", ""), ("hatch", "", ""),
+)
+# The rcParam whose value a new column's cells take (+ Property), where it is another one than the
+# input's (a face colour is a patch's), and the value they take where no rcParam fits
+CYCLE_FILL = {"color": "lines.color", "facecolor": "patch.facecolor", "edgecolor": "patch.edgecolor",
+              "markerfacecolor": "lines.markerfacecolor", "markeredgecolor": "lines.markeredgecolor",
+              "capstyle": "lines.solid_capstyle", "joinstyle": "lines.solid_joinstyle"}
+CYCLE_FILL_VALUE = {"alpha": 1.0, "hatch": "/", "markevery": None}
+# Inputs of the properties with no rcParam of their own
+CYCLE_INPUTS = {
+    "capstyle": {"kind": "choice", "choices": ["butt", "round", "projecting"]},
+    "joinstyle": {"kind": "choice", "choices": ["miter", "round", "bevel"]},
+    "alpha": {"kind": "number", "bounds": [0.0, 1.0]},
+}
+
+
+def _cell_json(v: Any) -> Any:
+    """A cycle's value as JSON: tuples as lists, matplotlib's named styles (CapStyle) as text."""
+    import enum
+
+    if isinstance(v, enum.Enum):
+        return v.value
+    if isinstance(v, (list, tuple)):
+        return [_cell_json(x) for x in v]
+    if hasattr(v, "item") and not isinstance(v, (str, bytes)):     # a numpy number
+        return v.item()
+    return v
+
+
+def _cell_python(v: Any) -> Any:
+    """A JSON value as the Python literal a cycle's text holds (lists as tuples: (0, (1, 1)))."""
+    return tuple(_cell_python(x) for x in v) if isinstance(v, list) else v
+
+
+def _long_names() -> Dict[str, str]:
+    """Every name a cycle's property may be given by, to its long name (c → color)."""
+    from matplotlib import rcsetup
+
+    names = {p: p for p in rcsetup._prop_validators}
+    names.update(rcsetup._prop_aliases)
+    return names
+
+
+@functools.lru_cache(maxsize=1)
+def cycle_properties() -> List[Dict[str, Any]]:
+    """The properties a cycle may set, for the forms: the long and short name, the input (the
+    kind of value, its choices and bounds: those of the rcParam named, else its own), and what a
+    new column's cells take (`fill`: an rcParam, whose value the form takes from the style, and
+    `default` where that value can't be a cycle's)."""
+    from matplotlib import rcsetup
+
+    known = {p: (short, rc) for p, short, rc in CYCLE_PROPERTIES}
+    out = []
+    for prop in [p for p, _, _ in CYCLE_PROPERTIES] + sorted(set(rcsetup._prop_validators) - set(known)):
+        short, rc = known.get(prop, ("", ""))
+        item: Dict[str, Any] = {"prop": prop, "short": short, "rcparam": rc}
+        if prop in CYCLE_INPUTS:
+            item.update(CYCLE_INPUTS[prop])
+        elif rc:
+            item.update(_validator_kind(rc))
+            bounds = _bounds(rc)
+            if bounds:
+                item["bounds"] = bounds
+        else:
+            item["kind"] = "text"
+        fill = CYCLE_FILL.get(prop, rc)
+        default = _json_default(default_value(fill)) if fill else CYCLE_FILL_VALUE.get(prop, "")
+        if fill and cycle_table(f"cycler({prop!r}, [{_cell_python(default)!r}])")["problem"]:
+            fill, default = "", CYCLE_FILL_VALUE.get(prop, "#000000")        # e.g. 'auto', 'C0'
+        item["fill"] = fill
+        item["default"] = default
+        out.append(item)
+    return out
+
+
+def cycle_table(text: Optional[str]) -> Dict[str, Any]:
+    """A cycle's text as a table, read by matplotlib itself: `props` (long names, in the order
+    written), `entries` (one {prop: value} per entry, in the order the curves take them) and
+    `problem` (why the text can't be a cycle; then no entries). None: matplotlib's default cycle."""
+    import matplotlib
+
+    if text is None:
+        cycle = matplotlib.rcParamsDefault["axes.prop_cycle"]
+    else:
+        why = cycler_problem(text)
+        if why:
+            return {"props": [], "entries": [], "problem": why}
+        cycle = _cycle(text)
+    entries = [{k: _cell_json(v) for k, v in e.items()} for e in cycle]
+    return {"props": list(entries[0]) if entries else [], "entries": entries, "problem": None}
+
+
+def _cell_problem(i: int, prop: str, value: Any) -> Optional[str]:
+    """Why `value` can't be entry `i`'s `prop`: matplotlib's check, then the bounds of the rcParam
+    of that property (LBD's, as in the form), or None."""
+    import matplotlib
+    from matplotlib import rcsetup
+
+    where = f"entry {i + 1}, {prop}"
+    v = _cell_python(value)
+    if not (_json_value(value) and _finite(value)):
+        return f"{where}: {value!r} isn't a value a style file can hold"
+    try:
+        rcsetup._prop_validators[prop]([v])
+    except (ValueError, TypeError) as e:
+        return f"{where}: {e}"
+    if prop == "alpha" and not 0 <= float(v) <= 1:
+        return f"{where}: from 0 to 1, not {value!r}"
+    rc = next((r for p, _, r in CYCLE_PROPERTIES if p == prop), "")
+    if rc and prop not in ("color", "facecolor", "edgecolor", "markerfacecolor", "markeredgecolor"):
+        try:
+            why = bounds_problem(rc, matplotlib.rcParams.validate[rc](v), value)
+        except (ValueError, TypeError):
+            why = None                                    # matplotlib's cycle check took it
+        if why:
+            return f"{where}: {why.split(': ', 1)[1]}"
+    return None
+
+
+def cycle_text(props: Any, entries: Any) -> Dict[str, Any]:
+    """The text of a cycle given as a table (`cycle_table`'s `props` and `entries`), in the plain
+    form: cycler('color', [...]) for colours only (the built-in cycle's text), else one
+    cycler(...) per property joined with +. Checked by LBD and matplotlib, and read back: it must
+    give the same table. {text, problem, cell}: on a problem no text, and `cell` names the entry
+    ({entry, prop}) where one is to blame."""
+    def refused(why: str, cell: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        return {"text": None, "problem": why, "cell": cell}
+
+    if not isinstance(props, list) or not props:
+        return refused("A cycle needs at least one property")
+    if not isinstance(entries, list) or not entries:
+        return refused("A cycle needs at least one entry")
+    if len(entries) > CYCLE_MOST:
+        return refused(f"the property cycle has {len(entries):,} entries; at most {CYCLE_MOST}")
+    names = _long_names()
+    seen: Dict[str, str] = {}
+    for p in props:
+        if not isinstance(p, str) or p not in names:
+            return refused(f"a cycle has no property {p!r}; it takes {', '.join(sorted(set(names.values())))}")
+        if names[p] in seen:
+            return refused(f"{p!r} and {seen[names[p]]!r} are the same property ({names[p]}): give it once")
+        seen[names[p]] = p
+    for i, e in enumerate(entries):
+        if not isinstance(e, dict) or set(e) != set(props):
+            return refused(f"entry {i + 1} must give a value for each property ({', '.join(props)})",
+                           {"entry": i, "prop": None})
+        for p in props:
+            why = _cell_problem(i, names[p], e[p])
+            if why:
+                return refused(why, {"entry": i, "prop": p})
+    text = " + ".join(f"cycler({names[p]!r}, [{', '.join(repr(_cell_python(e[p])) for e in entries)}])"
+                      for p in props)
+    why = cycler_problem(text)
+    if why:
+        return refused(why)
+    back = cycle_table(text)
+    long = [names[p] for p in props]
+    if back["props"] != long:
+        return refused(f"matplotlib reads the properties back as {back['props']}, not {long}")
+    for i, (e, b) in enumerate(zip(entries, back["entries"])):
+        for p in props:
+            if _cell_json(_cell_python(e[p])) != b[names[p]]:
+                return refused(f"entry {i + 1}, {p}: matplotlib reads {e[p]!r} as {b[names[p]]!r}; give that",
+                               {"entry": i, "prop": p})
+    return {"text": text, "problem": None, "cell": None}
 
 
 # ---- LBD's bounds ------------------------------------------------------------------------
@@ -695,17 +929,24 @@ def rcparams_catalogue(builtin: Dict[str, Any]) -> List[Dict[str, Any]]:
             item["why"] = c.why
         if key in builtin:
             item["builtin"] = builtin[key]
-        if key in FONT_SIZE_KEYS:
-            item["bounds"] = list(FONT_SIZE_PT)
-        elif key in COUNTS:
-            item["bounds"] = list(COUNTS[key])
-        elif key == "savefig.dpi":
-            item["bounds"] = list(DPI)
-        elif key == "figure.figsize":
-            item["bounds"] = [FIGURE_SIZE_MM[0] * MM, FIGURE_SIZE_MM[1] * MM]
-        elif key.endswith(".minor.ndivs"):
-            item["bounds"] = list(MINOR_NDIVS)
-        elif size_bounds(key):
-            item["bounds"] = list(size_bounds(key)[:2])
+        bounds = _bounds(key)
+        if bounds:
+            item["bounds"] = bounds
         out.append(item)
     return out
+
+
+def _bounds(key: str) -> Optional[List[float]]:
+    """LBD's [lowest, highest] of a number rcParam, for a form's input, or None."""
+    if key in FONT_SIZE_KEYS:
+        return list(FONT_SIZE_PT)
+    if key in COUNTS:
+        return list(COUNTS[key])
+    if key == "savefig.dpi":
+        return list(DPI)
+    if key == "figure.figsize":
+        return [FIGURE_SIZE_MM[0] * MM, FIGURE_SIZE_MM[1] * MM]
+    if key.endswith(".minor.ndivs"):
+        return list(MINOR_NDIVS)
+    sized = size_bounds(key)
+    return list(sized[:2]) if sized else None

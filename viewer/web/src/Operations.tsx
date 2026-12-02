@@ -1,4 +1,5 @@
 import { KeyboardEvent, MouseEvent, useEffect, useRef, useState } from "react";
+import { RemoveButton } from "./ui/buttons";
 import { Op, OpName, OpsInfo } from "./api";
 import { ContextMenu, MenuAt, MenuEntry } from "./menu";
 
@@ -176,9 +177,7 @@ export default function Operations({ kind, xLabel, tracesLabel, ops, on, info, o
                   <button className="link" disabled={lastComplex} onClick={() => move(i, 1)} aria-label="Move down">
                     ▼
                   </button>
-                  <button className="link" onClick={() => onChange(ops.filter((_, j) => j !== i))} aria-label={`Remove ${c.name}`}>
-                    ×
-                  </button>
+                  <RemoveButton what={c.name} onClick={() => onChange(ops.filter((_, j) => j !== i))} />
                 </div>
                 <div className="op-settings">
                   {o.op === "delay" && (
@@ -239,9 +238,7 @@ export default function Operations({ kind, xLabel, tracesLabel, ops, on, info, o
                 <button className="link" disabled={i === ops.length - 1} onClick={() => move(i, 1)} aria-label="Move down">
                   ▼
                 </button>
-                <button className="link" onClick={() => onChange(ops.filter((_, j) => j !== i))} aria-label={`Remove ${k?.name ?? o.op}`}>
-                  ×
-                </button>
+                <RemoveButton what={k?.name ?? o.op} onClick={() => onChange(ops.filter((_, j) => j !== i))} />
               </div>
               <div className="op-settings">
                 {k && k.along.length > 1 && tracesLabel ? (

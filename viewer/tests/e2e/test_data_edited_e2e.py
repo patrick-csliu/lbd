@@ -34,5 +34,5 @@ def test_the_library_and_explore_show_data_edited(viewer, new_page):
     page.get_by_role("tab", name="Explore", exact=True).click()
     row(page, "edited.lbd").dblclick()
     explore = page.locator("main:not([hidden]) .tab-body:not([hidden])")
-    explore.get_by_role("tab", name="Values & axes").click()                       # the inspector's tab
+    explore.get_by_role("tab", name="About").click()                               # the file panel's About tab
     expect(explore.locator("dd.data-edited")).to_contain_text("(values/v)")

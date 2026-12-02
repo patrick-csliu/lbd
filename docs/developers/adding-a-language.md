@@ -51,6 +51,11 @@ Folders whose names start with `_` (like `languages/_template/`) are ignored.
    - **Complex numbers**: an HDF5 compound with members `r`, `i`.
    - **Booleans**: `uint8` plus the attribute `lbd_bool = 1`.
    - **Strings**: variable-length UTF-8.
+   - **The saved view's names** (spec §1.5): a view the program sets with a name a view doesn't
+     have is refused, naming it, with the closest name as a "did you mean" (Python's `difflib`
+     ratio, at least 0.6); a view read from the file keeps such names and the reader says so.
+     The names are in the module's copy of `view-names.json`, named by the manifest's
+     `view_names` and written by `scripts/write_view_names.py`; use the same words as Python.
 3. **Write unit tests** in the language's usual framework.
 4. **Write the cross-language scripts** in `crosslang/`, following
    the [cross-language fixture](testing.md#cross-language-fixture):
@@ -115,6 +120,8 @@ check = "python -c ..."    # command users run to check the install
 notes = ["..."]            # extra remarks for users
 builtin_style = "src/builtin-style.json"   # optional: where a module that doesn't draw keeps its copy
                            # of LBD's built-in style (scripts/write_builtin_style.py writes it)
+view_names = "src/view-names.json"   # where the module keeps its copy of the names of a saved
+                           # view (scripts/write_view_names.py writes it)
 ```
 
 ### `[[version]]` and `[format_version]`

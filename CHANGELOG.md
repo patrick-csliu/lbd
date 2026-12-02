@@ -7,6 +7,140 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+- **The Styles page uses the viewer's shared parts**: its groups fold with the same ▾/▸ mark as
+  other folds, the box that finds a setting ("Find a setting (e.g. tick, legend, font.size)") has
+  an × to empty it and Escape, and is as tall as the "Only changed" row beside it; the chip that
+  takes the value below again shows the reset icon (it was "↺"); the notes above the form (changed
+  or renamed in another tab, files saved with the preset) are the shared warning and note boxes.
+- **The Figure page's Style section fits its panel.** Each setting had its name, a sliver of an
+  input and its chip pressed into one line, and the second column was cut off at the panel's edge.
+  The section now takes as many columns as fit (one in the side panel); in a narrow column a
+  setting's name is on its own line above its input, which gets the whole width. The legend's row
+  and the property cycle's table fit the same way.
+- **The Styles page's Colours show the whole property cycle as a table**: one row per curve, one
+  column per property (colour, line style, marker, width …), each with its own input. A cycle that
+  also sets line styles (`cycler('color', …) + cycler('linestyle', …)`) showed the built-in colours
+  as if they were the style's, and changing one colour dropped the line styles without a word. Any
+  way of writing a cycle is read back (by matplotlib, on the server): `+`, `*`, `2 * …`, a slice,
+  `concat`. Rows and properties can be added, moved and removed; a text you didn't change stays as
+  written; a cycle matplotlib refuses shows its reason instead of other colours. `C0`, `C1` …
+  elsewhere in the form show the cycle's own colours. A style may now repeat (`2 * cycler(...)`) or
+  slice (`cycler(...)[::2]`) a cycle, as matplotlib allows.
+- **The Styles page's Description box can be read and edited whole.** It is as wide as the form:
+  one line at rest, ending in "…" when longer (the whole text in its tooltip), and while you edit
+  it, it grows downward over the settings below (nothing moves). Enter or leaving the box applies,
+  Escape puts the stored text back. It was a one-line box of 16 characters' width.
+- **The Styles form's remove buttons show ×** again, with a tooltip saying what they remove; they
+  showed a "?" that looked like the help links.
+- **The Library's parts look as on the other pages**: the selected file's head is the file head
+  of Explore (with its star; the date and path under it), and so is "N files selected"; the label lists'
+  folds use the same ▾/▸ marks and "· N" counts; "Find a label…", "Find files in all folders…"
+  (was "Filter files…") and Settings' "Find a setting…" are the same box, with × and Escape to
+  empty it; the × of label chips, of Settings and of Check folders now's note is the same icon;
+  messages are the shared problem, warning and note boxes (a file's reading notes fold when long).
+  The column edges of the Library's list and the Files sidebar look the same and, focused, take ←
+  and →. The note under a preview writes its date year-month-day ("Drawn 12-03 14:02"), as the
+  Files sidebar does.
+- **The Library keeps its place**: back from Explore or Figure, the list (and the **Pictures**
+  view) is where you left it, not at the top, once its rows have come; the selected file stays in
+  view, also in a smaller window. A new search still starts at the top, and so does a reload.
+- **A notice for an open folder that can't be found** (deleted, a network or USB drive offline, a
+  paused sync, renamed or moved: LBD can't tell which): it names the folder and since when (kept
+  over a restart), with **Check again**, **Choose its new place…** (its files and labels follow,
+  nothing is read again) and **Remove from the Library…**. Its files stay listed, marked *not
+  reachable*; opening one says why instead of failing. Before, the only sign was a small "couldn't
+  be read" in the status line. A folder that can't be listed gets the same notice, with the reason.
+- **Missing files: Discard all…**, after a question with how many in each folder; it warns when an
+  open folder can't be reached now (a missing file may be there). The panel also says that a file
+  moved to a folder not in the Library is followed once that folder is added.
+- **Settings → Library → Rebuild the Library…**: forget the Library's list and read every folder
+  again, when something went wrong. Files, labels, Explore's views, previews and settings are not
+  touched; the question says what is lost.
+- **A folder's label file deleted or damaged is said**: its labels come back from the data files,
+  and the files whose labels couldn't come back (not yet written into them) are named, never lost
+  silently.
+- The question before **Move to Recycle Bin** in the Library says that a file restored by hand
+  brings back the labels written into it. Docs: a section "When files or folders move, go away or
+  come back", and a line on a file replaced by another with the same name.
+- **No Recover… for a measurement that stopped before its first point**: there is nothing to
+  recover, so the measurement box says "Stopped before its first point: nothing to recover" and
+  offers **Show in folder** (delete it there; LBD doesn't delete a file being written). The red
+  "can't be read" box says it once; the measurement box no longer repeats it. Told by what the
+  viewer found in the file, not by the error's words.
+- **Library: "Needs attention"**, a fold under the label lists with the files that need a look,
+  each kind with its count: **⚠ Copies that differ** (moved here from the switches), **⚠ Can't be
+  read** with its kinds folded under it (**Left open (repair)**, **Cut off**, **Needs a newer
+  LBD**, **Nothing measured**, **Other**), **Stopped before finishing** and **No sign lately**.
+  Entries are chosen as in every filter list, and each writes its search word: `is:conflict`,
+  `is:unreadable` (`is:damaged` is the same), `unreadable:left-open|cut-off|newer|nothing-measured|other`,
+  `is:stopped`, `is:silent`. The kind of a file that can't be read is told by what the reader
+  found, never by the message's words; every such file is in **Can't be read**, and its kinds
+  always add up to it.
+- **Removing a folder from the Library no longer lists its labelled files as Missing files**, and
+  no longer changes anything in it: its label file stays as it was (before, if its files had copies
+  in another open folder, its labels were moved there and its label file deleted), and renaming or
+  removing a label doesn't write into it. Adding the folder again brings its labels back. A label
+  renamed while a folder is out of the Library doesn't reach it.
+- **A folder that is there but can't be listed** (no permission, a cloud drive's error) is treated
+  like an open folder that can't be reached: its files stay listed with their labels until it can
+  be read again, instead of leaving the list and their labels going to Missing files.
+- **A panel that gets smaller no longer shows its old picture cut off:** while the picture for the
+  new size is drawn (a second panel added, the window made smaller), the old one is shrunk to fit
+  the panel, its proportions kept and centred; its cursors, cuts and the area you drag follow the
+  picture as shown. Every plot type does so (a 3D one, slowest to draw, showed it most).
+- **One file panel on Explore and Figure, the inspector, with an About tab:** the Figure page's File
+  contents became the same panel as Explore's inspector, with tabs (Explore: **About**,
+  **Cursors**, **Values & axes**, **Metadata**, **Labels**; Figure: the same without Cursors), the
+  same button to open and close it, Escape, and the same resize handle (drag, double-click for the
+  default size, arrow keys). It is at the right of a page area of 1100 px or more and at the
+  bottom of a narrower one, by one rule on both pages. Explore's starts open on Cursors, Figure's
+  closed on About; each page remembers its own state, size and tab. **About** has the whole
+  description (*No description* when there is none), Created, Written by, Size, Format and the Id
+  with its copy button; **ⓘ** in the file's head opens it, the tag button opens **Labels**.
+- **Values and Axes fold** in the inspector's **Values & axes** tab, open at first, with their
+  count while folded; folding one keeps it folded for every file, on both pages. **Metadata** has
+  its find box ("Find in metadata…").
+- **The notes under a figure are said once each, and fold:** a note that came both from reading
+  the file and from drawing it (a saved view with names a view doesn't have) is listed once, and
+  without the file's name in front on that file's own page. The notes fold under "⚠ N notes about
+  this plot"; folded, the box stays folded for that file while its notes are the same (a new or
+  changed note opens it again), and open it is at most about six lines tall and scrolls, so the
+  figure keeps its room.
+- **Problems, warnings and notes look the same on every page:** a red box when something didn't
+  happen ("This plot can't be shown"), a yellow one when it was done but needs a look, a neutral one
+  for information (the file changed on disk). Explore's notes about a plot are now the same
+  yellow box as Figure's, apart from short messages such as "Saved …".
+- **One symbol for each meaning, from one icon set:** close (a window, a message, a tab) and
+  remove (a panel, a cursor, an annotation, an operation, a folder in the first start's list) are
+  each one button, with a tooltip saying what they close or remove; **⋯** (more), copy and help
+  (**?**) are the same icon everywhere in Explore, Figure and the tab rows. Explore's button that
+  shows the controls in a narrow window was a gear that looked like a sun (and a gear means
+  Settings): it is now the same ◧› button as the Files sidebar's, **Show the controls**.
+- **Explore's control sections are cards, as on the Figure page:** **Data**, **Display** and
+  **Processing** look and fold like Figure's sections (one part for both pages), and each has its
+  **?** help link. Each page still remembers which of its sections are open.
+- **One file head on every page that shows a file:** Figure, a picture and a style file now have
+  Explore's head, a bar with the title, the path while there is room (its copy button beside it),
+  the page's own action as a text button (**Open in Figure**, **Open in Explore**, **Plot**,
+  **Import as preset**) and icon buttons (📂 show in folder, **ⓘ** file info, **⋯** more). On a
+  narrow page the head stays one line: the path gives way first, then the title is cut.
+- **The mouse wheel scrolls a row of file tabs** in Explore and Figure while the mouse is over it
+  (down: to the right, up: to the left); the page doesn't scroll instead. The row's thin scroll
+  bar grows while the mouse is over it, without moving the tabs, and the tab shown is scrolled
+  into view when it changes (opened, chosen in the **⋯** list, or moved to with the arrow keys),
+  on both pages.
+- **Every language module refuses a saved view with a name a view doesn't have** (`d.plot = …` and
+  its equivalents). Julia and MATLAB used to take any name, stamp the view as version 2 and save it;
+  nothing was said until the file was drawn, and the setting was missing from the figure (a
+  `title` at the top instead of in `axes`). Python already refused such a view. A view read from a
+  file and saved again still keeps names this LBD doesn't know (a newer LBD may have written them).
+  The spec (§1.5) now lists a view's names and says writers refuse others.
+- **"Did you mean" for a view's unknown names**, in every language module: the refusal and the
+  note when such a file is read name each unknown name with the closest name of the view or of
+  its groups (`title` → `axes.title`, `y_label` → `axes.ylabel`, `colour` → `color`); a name close
+  to none gets no hint. Reading such a file no longer guesses that another LBD wrote the names: it
+  says they are kept but not used, and what to do if a program or a newer LBD wrote them.
+
 **Measured data is protected** (plan 31)
 
 - **A save or an `r+` write no longer changes measured data unless asked.** Saving over an

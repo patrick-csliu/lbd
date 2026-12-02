@@ -3,6 +3,7 @@
 // choices can't be made (with why); the file is written in the background with progress and Cancel
 // (server: export.py, lbd.plot.tables).
 
+import { Warning } from "./ui/messages";
 import { FormEvent, useEffect, useRef, useState } from "react";
 
 import { useFocusReturn } from "./overlay";
@@ -291,14 +292,14 @@ export default function ExportDialog({ sources, file, onClose, onSaved }: Props)
               )}
             </div>
             {plan && plan.left_out.length > 0 && (
-              <p className="export-warning small">
+              <Warning inline>
                 Left out ({cut ? "no cut along this axis at this place" : "other axes"}; a save writes one file): {plan.left_out.join(", ")}.
-              </p>
+              </Warning>
             )}
             {est?.warnings.map((w) => (
-              <p key={w} className="export-warning small">
+              <Warning key={w} inline>
                 {w}
-              </p>
+              </Warning>
             ))}
             {noDialog && (
               <label className="export-name">

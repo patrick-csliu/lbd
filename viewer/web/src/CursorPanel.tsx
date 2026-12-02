@@ -1,4 +1,5 @@
 import { KeyboardEvent, MutableRefObject, useEffect, useState } from "react";
+import { RemoveButton } from "./ui/buttons";
 import { api, ApiError, BinRow, CursorRead, CursorsAnswer, CursorType, ReadItem, TraceStep } from "./api";
 import { between, columnSi, CursorsState, differenceUnit, digitsOf, findRange, item, si } from "./cursors";
 import { ExploreActions } from "./ExploreView";
@@ -342,9 +343,7 @@ function CellNumbers({ n, c, other, actions }: { n: number; c: CursorRead; other
       <div className="cursor-head">
         <span className={`cursor-tag c${n}`}>{n}</span>
         {n === 2 && (
-          <button className="ib cursor-remove" aria-label="Remove cursor 2" title="Remove cursor 2 (cursor 1 stays)" onClick={() => actions.current?.removeSecond()}>
-            ×
-          </button>
+          <RemoveButton what="cursor 2" title="Remove cursor 2 (cursor 1 stays)" onClick={() => actions.current?.removeSecond()} />
         )}
       </div>
       {c.items.map((it) => (
@@ -374,9 +373,7 @@ function CursorNumbers({ n, c, other, kind, type, actions }: { n: number; c: Cur
         {c.label && kind === "curve" && <span className="small">{c.label}</span>}
         {c.free && <span className="muted small">free position</span>}
         {n === 2 && (
-          <button className="ib cursor-remove" aria-label="Remove cursor 2" title="Remove cursor 2 (cursor 1 stays)" onClick={() => actions.current?.removeSecond()}>
-            ×
-          </button>
+          <RemoveButton what="cursor 2" title="Remove cursor 2 (cursor 1 stays)" onClick={() => actions.current?.removeSecond()} />
         )}
       </div>
       {x && type !== "horizontal" && <PositionBox it={x} onSet={(v) => actions.current?.typed(n - 1, "x", v)} />}

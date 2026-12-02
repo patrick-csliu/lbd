@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 
 export type IconName =
   | "reset" | "limits" | "cuts" | "download" | "folder" | "info" | "more" | "link" | "side" | "stacked"
-  | "gear" | "copy" | "help" | "swap" | "close" | "files" | "tag" | "follow";
+  | "copy" | "help" | "swap" | "close" | "files" | "tag" | "follow";
 
 const PATHS: Record<IconName, ReactNode> = {
   reset: (
@@ -55,12 +55,6 @@ const PATHS: Record<IconName, ReactNode> = {
     <>
       <rect x="2" y="1.5" width="12" height="5.5" rx="1" />
       <rect x="2" y="9" width="12" height="5.5" rx="1" />
-    </>
-  ),
-  gear: (
-    <>
-      <circle cx="8" cy="8" r="2.3" />
-      <path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4" />
     </>
   ),
   copy: (

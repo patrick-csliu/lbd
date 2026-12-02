@@ -137,8 +137,9 @@ def test_style_groups_show_a_fold_sign(viewer, new_page):
 
     page, figure, w = open_form(viewer, new_page)
     signs = w.locator("details.style-group > summary").evaluate_all(
-        "ss => ss.map(s => [s.parentElement.open, getComputedStyle(s, '::before').content])")
-    assert signs and all(c == ('"▾"' if o else '"▸"') for o, c in signs), signs
+        "ss => ss.map(s => [s.parentElement.open, s.querySelector('.fold-mark').classList.contains('open')])")
+    # FoldMark (plan 29 item 10b) draws ▾ / ▸ with CSS (its `open` class), so the heading's text is only its title
+    assert signs and all(shown == o for o, shown in signs), signs
 
 
 # ---- F-1809: a floating window stays whole on screen when the browser window narrows -----------
@@ -240,7 +241,7 @@ def test_a_long_file_title_can_be_read_whole(viewer, new_page):
     page = new_page()
     rendered(page, lambda: row(page, "long.lbd").dblclick())
     page.set_viewport_size({"width": 960, "height": 760})
-    h1 = page.locator("main:not([hidden]) .tab-body:not([hidden]) .file-head h1")
+    h1 = page.locator("main:not([hidden]) .tab-body:not([hidden]) .file-head-bar h1")
     expect(h1).to_have_attribute("title", long)
 
 

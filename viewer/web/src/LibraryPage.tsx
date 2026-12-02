@@ -5,6 +5,7 @@ import {
   api,
   ApiError,
   AppState,
+  AttentionEntry,
   baseName,
   finishedName,
   isLive,
@@ -28,32 +29,38 @@ import {
   SearchParse,
   SearchPart,
 } from "./api";
-import { BoxReading, choiceText, datesChosen, datesText, isInside, readBox, samePath, withChoice, withEdits, withoutPart, withPart, withValues } from "./searchText";
+import { attentionText, BoxReading, choiceText, datesChosen, datesText, isInside, readBox, samePath, withChoice, withEdits, withoutPart, withPart, withValues } from "./searchText";
 import { ChoiceKeys, choiceKeys, clickChoice } from "./listChoice";
 import { SearchBox, SearchChips, TypedFilters } from "./SearchBox";
 import { docsUrl } from "./help";
 import { FileDetails, FileFacts } from "./FileView";
 import { SortButtons } from "./SortButtons";
-import { LeftBehindNote, useFolderCheck, WatchingNote } from "./LibraryCheck";
+import { AwayNotice, LeftBehindNote, REMOVE_ROOT_EVENT, useFolderCheck, WatchingNote } from "./LibraryCheck";
 import { needsRepair, RepairButton } from "./repair";
 import { LabelsEditor } from "./LabelsEditor";
 import { ConfirmDialog, ConfirmRequest, ContextMenu, isMenuKey, MenuAt, menuAt, MenuEntry } from "./menu";
 import { fileEntries } from "./fileActions";
 import { useToast } from "./toast";
 import { useFileActions } from "./libraryActions";
-import { PathLine } from "./PathLine";
+import { FileHead } from "./ui/FileHead";
+import { PathLine } from "./ui/PathLine";
+import { ColumnResizer } from "./ui/ColumnResizer";
+import { FoldCount, FoldMark } from "./ui/Fold";
+import { Note, Problem, Warning } from "./ui/messages";
+import { FilterBox } from "./ui/FilterBox";
 import ExportDialog from "./ExportDialog";
 import { LabelChip } from "./LabelChip";
 import { Setting } from "./settingsUi";
 import { labelPath, shortLabel } from "./labelText";
 import { whereItGoes } from "./labelPath";
-import { cellText, chosenColumns as chosenColumnsOf, COLUMNS, createdTip, dateZoneName, DEFAULT_COLUMNS, writtenText, gridTemplate, localTime, MIN_COL, Widths, withWidth } from "./libraryColumns";
+import { cellText, chosenColumns as chosenColumnsOf, COLUMNS, createdTip, dateZoneName, DEFAULT_COLUMNS, writtenText, gridTemplate, localTime, MIN_COL, shortMoment, Widths, withWidth } from "./libraryColumns";
 import { columnWidthQuestion, reorder, useColumnMove } from "./columnDrag";
 import { DRAWER_MEDIA, ONE_PANE_MEDIA, useMedia } from "./useMedia";
 import { useFocusReturn, useFocusTrap } from "./overlay";
 import { useResizable, widestContent } from "./resizable";
 import { SidebarToggle } from "./SidebarToggle";
 import { NO_FILTERS, useSearchParse } from "./libraryQuery";
+import { placeKey, rememberedPlace, rememberPlace } from "./libraryPlace";
 import { MeasuringStatus } from "./MeasuringStatus";
 import { useDiskVersion } from "./watch";
 import { PAGE, useLibraryRows, useLibraryStatus } from "./libraryRows";
@@ -100,6 +107,7 @@ const ROW_H = 28; // px: every row has this height (the list is windowed)
 const CARD_W = 220, CARD_MIN = 180, CARD_BASE = 188, CARD_LINE = 18; // px: a picture of the picture view with its name (at least this wide), and each line under it
 const NEAR = 5; // rows above and below the selection whose previews are drawn ahead
 const DOUBLE_CLICK_MS = 400; // one pane: the selected file opens over the list this long after a click (F-1801)
+// month names: the date tree's months (its entries are still written year-month-day in the search)
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 // Whether this browser tab shows the Library's filters in a wide window.
 const FILTERS_KEY = "lbd-library-filters-shown";
@@ -278,15 +286,15 @@ export default function LibraryPage(props: Props) {
     in: readBox(shownParse, "in"),
     date: readBox(shownParse, "date"),
     starred: readBox(shownParse, "starred"),
-    conflict: readBox(shownParse, "conflict"),
+    attention: readBox(shownParse, "attention"),
   };
-  // ★ and ⚠ follow a click at once (a check box can't wait for the server to read the new text)
-  const [wantIs, setWantIs] = useState<{ starred?: boolean; conflict?: boolean }>({});
+  // ★ follows a click at once (a check box can't wait for the server to read the new text)
+  const [wantIs, setWantIs] = useState<{ starred?: boolean }>({});
   useEffect(() => {
     if (parse) setWantIs({}); // the new text read: the boxes show it
   }, [parse]);
   const starred = wantIs.starred ?? !!boxes.starred.own;
-  const conflicts = wantIs.conflict ?? !!boxes.conflict.own;
+  const conflicts = boxes.attention.ticked.includes("conflict");
 
   // ---- the index: changes (generation), progress
   const { status, generation, refresh } = useLibraryStatus(true);
@@ -326,8 +334,18 @@ export default function LibraryPage(props: Props) {
   const setFolders = (chosen: string[]) => editSearch((text, parts) => withChoice(text, readBox(parts, "in").own, choiceText("in", chosen)));
   /** The years, months and days chosen in the date tree (`days`: every day it has); none: any date. */
   const setDates = (chosen: string[], days: string[]) => editSearch((text, parts) => withChoice(text, readBox(parts, "date").own, datesText(chosen, days)));
-  /** ★ Starred only, ⚠ Copies that differ: `is:starred`, `is:conflict`. */
-  const setIs = (word: "starred" | "conflict", on: boolean) => {
+  /** The entries chosen in "Needs attention" (plan 29, item 3): their words joined by OR. */
+  const setAttention = (entries: string[]) => editSearch((text, parts) => withChoice(text, readBox(parts, "attention").own, attentionText(entries)));
+  /** A crossed-out entry clicked (typed -is:stopped): that word taken out of its part. */
+  const uncrossAttention = (entry: string) =>
+    editSearch((text, parts) => {
+      const crossed = readBox(parts, "attention").crossed.find((c) => c.value === entry);
+      if (!crossed) return text;
+      const rest = crossed.part.values.filter((v) => v.toLowerCase() !== entry && !(entry === "unreadable" && v.toLowerCase() === "damaged"));
+      return withValues(text, crossed.part, rest);
+    });
+  /** ★ Starred only: `is:starred`. */
+  const setIs = (word: "starred", on: boolean) => {
     setWantIs((w) => ({ ...w, [word]: on }));
     return editSearch((text, parts) => {
       const own = readBox(parts, word).own;
@@ -346,7 +364,10 @@ export default function LibraryPage(props: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const headRef = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ top: 0, height: 600, width: 800 });
-  const measure = (el: HTMLElement) => setView({ top: el.scrollTop, height: el.clientHeight, width: el.clientWidth });
+  // the place to go back to (libraryPlace.ts), until the rows there have arrived: the list is
+  // then scrolled there once, so it doesn't jump twice (plan 29, item 1)
+  const goingBack = useRef<{ top: number; shown: string | null } | null>(null);
+  const measure = (el: HTMLElement) => setView({ top: goingBack.current?.top ?? el.scrollTop, height: el.clientHeight, width: el.clientWidth });
   // rows, or pictures in a grid: how many items per line, and a line's height
   const pictures = settings.list_view === "pictures";
   // as many pictures per line as fit at CARD_W, or one more when they then stay at least CARD_MIN
@@ -363,15 +384,37 @@ export default function LibraryPage(props: Props) {
   const fileColumnShown = columns.some((c) => c.id === "file");
   const fileAfterTitle = settings.file_beside && !fileColumnShown;
 
-  // a new query: from the top
+  // a search shown before (in this browser tab): back to where the list was; a new one: from the top
+  const place = placeKey(queryKey, pictures);
   useEffect(() => {
-    if (scroller.current) scroller.current.scrollTop = 0;
-    setView((v) => ({ ...v, top: 0 }));
-  }, [queryKey]);
+    const back = rememberedPlace(place);
+    goingBack.current = back;
+    if (back === null && scroller.current) scroller.current.scrollTop = 0;
+    setView((v) => ({ ...v, top: back?.top ?? 0 }));
+  }, [place]);
 
   const firstPage = Math.max(0, Math.floor((Math.floor(view.top / lineH) * perLine) / PAGE));
   const lastPage = Math.floor(((Math.floor((view.top + view.height) / lineH) + 1) * perLine) / PAGE) + 1;
   const { total, rowAt, indexOf, loadedRows, listError, problems: listProblems, pages } = useLibraryRows(query, generation, firstPage, lastPage);
+  // going back to a remembered place: once the page that holds it is there, scroll there; then the
+  // selected file, if it was in view and that place doesn't show it now (another window size), into view
+  useEffect(() => {
+    const back = goingBack.current;
+    const el = scroller.current;
+    if (back === null || !el || total === null) return;
+    const first = Math.min(Math.max(0, total - 1), Math.floor(back.top / lineH) * perLine);
+    if (total > 0 && rowAt(first) === undefined) return; // not there yet
+    goingBack.current = null;
+    el.scrollTop = back.top;
+    const i = back.shown !== null && back.shown === selected ? indexOf(selected) : -1;
+    if (i >= 0) {
+      const rowTop = Math.floor(i / perLine) * lineH, bottom = rowTop + lineH + head;
+      if (rowTop < el.scrollTop) el.scrollTop = Math.max(0, rowTop);
+      else if (bottom > el.scrollTop + el.clientHeight) el.scrollTop = bottom - el.clientHeight;
+    }
+    measure(el);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [total, pages]);
 
   // ---- several selected files (Ctrl / Shift / Ctrl+A); `selected` is the one last clicked
   const [chosen, setChosen] = useState<string[]>([]);
@@ -444,6 +487,7 @@ export default function LibraryPage(props: Props) {
   /** A row's double-click: explore it (the panel a first click would open stays closed). */
   const exploreRow = (r: LibraryRow) => {
     window.clearTimeout(openTimer.current);
+    if (r.away) return toast(awayWords(r.away), "error"); // said, not tried (plan 29 item 4)
     onOpenIn(r.path, "explore");
   };
 
@@ -452,8 +496,22 @@ export default function LibraryPage(props: Props) {
   const [showMissing, setShowMissing] = useState(false);
   const onScroll = () => {
     const el = scroller.current;
-    if (el) measure(el);
+    if (!el) return;
+    if (goingBack.current === null) rememberPlace(place, el.scrollTop, selectedInView(el)); // (not while going back to it)
+    measure(el);
   };
+  /** The selected file, if its row is in the list's window now. */
+  const selectedInView = (el: HTMLElement): string | null => {
+    const i = indexOf(selected);
+    if (i < 0) return null;
+    const rowTop = Math.floor(i / perLine) * lineH + head;
+    return rowTop >= el.scrollTop && rowTop + lineH <= el.scrollTop + el.clientHeight ? selected : null;
+  };
+  useEffect(() => {
+    const el = scroller.current;
+    if (el && goingBack.current === null) rememberPlace(place, el.scrollTop, selectedInView(el));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected]);
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
@@ -894,11 +952,11 @@ export default function LibraryPage(props: Props) {
           facets={facets}
           boxes={boxes}
           starred={starred}
-          conflicts={conflicts}
           onLabels={setLabels}
           onUncross={uncrossLabel}
           onStarred={(on) => setIs("starred", on)}
-          onConflicts={(on) => setIs("conflict", on)}
+          onAttention={setAttention}
+          onUncrossAttention={uncrossAttention}
           onMissing={() => setShowMissing(true)}
           manage={manage}
           filtered={!!q}
@@ -983,24 +1041,26 @@ export default function LibraryPage(props: Props) {
           </span>
         </div>
         {/* over the list's top, not above it: closing it moves no row under the pointer (F-1220) */}
+        {/* (before what Check folders now found, which floats over what is below it) */}
+        <AwayNotice away={status?.unreachable} onCheck={folderCheck.check} checking={false} onRootsChanged={onRootsChanged} />
         {folderCheck.result && <div className="library-float-note">{folderCheck.result}</div>}
-        {listError && <div className="error-box">{listError}</div>}
+        {listError && <Problem>{listError}</Problem>}
         {!!facets?.conflicts && !conflicts && (
-          <div className="library-conflicts" role="note">
+          <Warning className="library-conflicts">
             ⚠ {facets.conflicts === 1 ? "1 file looks like a copy of another file but differs" : `${facets.conflicts} files look like copies of each other but differ`}
             {status?.indexing ? " (still counting: the folders are being read)" : ""}.{" "}
-            <button className="link" onClick={() => setIs("conflict", true)}>
+            <button className="link" onClick={() => setAttention(["conflict"])}>
               Show them
             </button>
-          </div>
+          </Warning>
         )}
         {pointing && (
-          <div className="library-pointing" role="note">
+          <Note className="library-pointing">
             Click the file the labels of <strong>{pointing.name}</strong> belong to.{" "}
             <button className="link" onClick={() => setPointing(null)}>
               Cancel
             </button>
-          </div>
+          </Note>
         )}
 
         <div
@@ -1065,10 +1125,11 @@ export default function LibraryPage(props: Props) {
                   {c.title}
                   {sort === c.id ? (order === "asc" ? " ▴" : " ▾") : ""}
                 </button>
-                <span
-                  className="col-resize"
+                <ColumnResizer
+                  column={c.title}
                   title={i < columns.length - 1 ? "Drag to move the border with the next column; double-click: as wide as its title" : "Double-click: as wide as its title"}
                   onPointerDown={(e) => resizeColumn(e, i)}
+                  onStep={(d) => i < columns.length - 1 && setColumnWidth(i, widthsNow()[i] + d)}
                   onDoubleClick={() => titleWidth(i)}
                 />
               </div>
@@ -1093,6 +1154,7 @@ export default function LibraryPage(props: Props) {
                     "library-row" +
                     (r.path === selected || chosen.includes(r.path) ? " selected" : "") +
                     (r.error ? " unreadable" : "") +
+                    (r.away ? " away" : "") +
                     (r.star ? " starred" : "") +
                     (r.conflict ? " conflict" : "")
                   }
@@ -1136,6 +1198,11 @@ export default function LibraryPage(props: Props) {
                       {c.id === "name" && r.conflict ? (
                         <span className="mark-conflict" title={CONFLICT_TIP} aria-label="differs from its copy">
                           ⚠{" "}
+                        </span>
+                      ) : null}
+                      {c.id === "name" && r.away ? (
+                        <span className="mark-away small" title={`Its folder ${r.away} can't be reached now: it stays listed as it was, and can't be opened until it is back`}>
+                          not reachable ·{" "}
                         </span>
                       ) : null}
                       {c.id === "name" && r.star ? <span className="mark-star" aria-label="starred">★ </span> : null}
@@ -1197,6 +1264,39 @@ export default function LibraryPage(props: Props) {
               setPointing(m);
               setShowMissing(false);
             }}
+            onDiscardAll={async () => {
+              try {
+                const d = await api.libraryDiscardMissing(true);
+                const away = status?.unreachable?.filter((f) => f.open) ?? [];
+                setConfirm({
+                  title: `Discard the labels of all ${d.discarded} missing files?`,
+                  danger: true,
+                  action: "Discard all",
+                  body: (
+                    <div className="remove-summary">
+                      <p>They are taken out of their folders' label files:</p>
+                      <ul>
+                        {d.folders.map((f) => (
+                          <li key={f.folder}>
+                            <code>{f.folder}</code>: {f.count === 1 ? "1 file" : `${f.count} files`}
+                          </li>
+                        ))}
+                      </ul>
+                      {away.length > 0 && (
+                        <Warning>
+                          {away.map((f) => baseName(f.folder)).join(", ")} can't be reached now: a missing file may be there. Check again once {away.length === 1 ? "it is" : "they are"} back before
+                          discarding.
+                        </Warning>
+                      )}
+                      <p>The data files keep the labels written into them: a file found again later gets them back. This can't be undone.</p>
+                    </div>
+                  ),
+                  onConfirm: () => run(api.libraryDiscardMissing(false), "Discarded the labels of the missing files"),
+                });
+              } catch (e) {
+                toast((e as Error).message, "error");
+              }
+            }}
             onDiscard={(m) =>
               setConfirm({
                 title: "Discard these labels?",
@@ -1209,9 +1309,7 @@ export default function LibraryPage(props: Props) {
           />
         ) : chosen.length > 1 ? (
           <div className="file-view">
-            <div className="file-head">
-              <h1>{chosen.length} files selected</h1>
-            </div>
+            <FileHead title={`${chosen.length} files selected`} />
             {leftOut > 0 && (
               <p className="library-left-out small muted" role="note">
                 {leftOut === chosen.length ? "None of them is" : `${leftOut} of them ${leftOut === 1 ? "isn't" : "aren't"}`} in the list now: the
@@ -1265,10 +1363,10 @@ export default function LibraryPage(props: Props) {
             {selectedRow && !selectedRow.error && (
               <>
                 {selectedRow.labels_problem && (
-                  <div className="library-labels-note" role="note" aria-label="Labels not in the data file">
+                  <Warning className="library-labels-note">
                     Labels not yet in the data file: {selectedRow.labels_problem} They are kept in the folder's label file, and
                     written into the data file as soon as it can be changed.
-                  </div>
+                  </Warning>
                 )}
                 {(selectedRow.copies > 0 || !!selectedRow.conflict) && (
                   <SameIdBox
@@ -1277,7 +1375,7 @@ export default function LibraryPage(props: Props) {
                     onShow={(path) => {
                       // the other copy may be in another folder: every folder, not only copies that differ
                       editSearch((text, parts) => {
-                        const own = [readBox(parts, "in").own, readBox(parts, "conflict").own];
+                        const own = [readBox(parts, "in").own, readBox(parts, "attention").own];
                         return withEdits(text, own.filter((p): p is SearchPart => !!p).map((part) => ({ part, written: null })));
                       });
                       setChosen([path]);
@@ -1437,6 +1535,15 @@ function LibraryFolders({
       onConfirm: () => removeRoot(f.path),
     });
   };
+  // the notice of a folder that can't be found asks the same (AwayNotice: Remove from the Library…)
+  useEffect(() => {
+    const ask = (e: Event) => {
+      const path = (e as CustomEvent<string>).detail;
+      void askRemove({ path, name: baseName(path), count: 0, children: [] });
+    };
+    window.addEventListener(REMOVE_ROOT_EVENT, ask);
+    return () => window.removeEventListener(REMOVE_ROOT_EVENT, ask);
+  });
   const folderMenu = (e: MouseEvent | KeyboardEvent, f: LibraryFolder, isRoot: boolean) => {
     e.preventDefault();
     e.stopPropagation();
@@ -1472,7 +1579,7 @@ function LibraryFolders({
       >
         {f.children.length ? (
           <button className="link twisty" aria-label={(unfolded(f, isRoot) ? "Fold " : "Unfold ") + f.name} onClick={() => toggle(isRoot ? "-" + f.path : f.path)}>
-            {unfolded(f, isRoot) ? "▾" : "▸"}
+            <FoldMark open={unfolded(f, isRoot)} />
           </button>
         ) : (
           <span className="twisty" />
@@ -1659,7 +1766,7 @@ function DateTree({
             <li key={y} role="treeitem" aria-expanded={open.has(y)} aria-selected={isChosen(y)}>
               <div className={"library-folder" + (isChosen(y) ? " active" : "")} style={indent(0)}>
                 <button className="link twisty" aria-label={(open.has(y) ? "Fold " : "Unfold ") + y} onClick={() => toggle(y)}>
-                  {open.has(y) ? "▾" : "▸"}
+                  <FoldMark open={open.has(y)} />
                 </button>
                 <button className="link folder-name" {...pick(y)}>
                   {y}
@@ -1677,7 +1784,7 @@ function DateTree({
                         <li key={ym} role="treeitem" aria-expanded={open.has(ym)} aria-selected={isChosen(ym)}>
                           <div className={"library-folder" + (isChosen(ym) ? " active" : "")} style={indent(1)}>
                             <button className="link twisty" aria-label={(open.has(ym) ? "Fold " : "Unfold ") + `${MONTHS[Number(m) - 1]} ${y}`} onClick={() => toggle(ym)}>
-                              {open.has(ym) ? "▾" : "▸"}
+                              <FoldMark open={open.has(ym)} />
                             </button>
                             <button className="link folder-name" {...pick(ym)}>
                               {MONTHS[Number(m) - 1]}
@@ -1765,10 +1872,10 @@ function WritingBox({ row, onRecovered }: { row: LibraryRow; onRecovered: (path:
           have checked the finished file, this one can go.
         </p>
       )}
-      <p className="small muted">
-        {/nothing was measured yet/i.test(row.error ?? "") ? (
-          <>Nothing was measured into it before its measurement stopped: there is nothing to recover, and the file can be deleted.</>
-        ) : row.writing === "stopped" ? (
+      {/* nothing measured: the red "can't be read" box says so, once (plan 29, item 12a) */}
+      {row.error_kind !== "nothing-measured" && (
+        <p className="small muted">
+        {row.writing === "stopped" ? (
           <>
             Its measurement ended without finishing it. <strong>Recover…</strong> makes it{" "}
             <code>{finishedName(baseName(row.path))}</code> with everything it holds.
@@ -1780,7 +1887,8 @@ function WritingBox({ row, onRecovered }: { row: LibraryRow; onRecovered: (path:
             meanwhile.
           </>
         )}
-      </p>
+        </p>
+      )}
     </div>
   );
 }
@@ -1809,7 +1917,7 @@ function RescueBox({ path, rescue, onRecovered }: { path: string; rescue: NonNul
     }
   };
   return (
-    <div className="warn-box rescue-box" role="status">
+    <Warning className="rescue-box">
       <p>
         <strong>A save that failed:</strong> this is the data that couldn't be saved.
       </p>
@@ -1839,7 +1947,7 @@ function RescueBox({ path, rescue, onRecovered }: { path: string; rescue: NonNul
           </button>
         )}
       </div>
-    </div>
+    </Warning>
   );
 }
 
@@ -1914,7 +2022,8 @@ function SelectedFile({
   const [followed, setFollowed] = useState<"looking" | "none" | null>(null);
   useEffect(() => {
     setFollowed(null);
-    if (!gone) return;
+    // (a file whose folder can't be reached now isn't gone: it isn't followed elsewhere)
+    if (!gone || row?.away) return;
     const id = idOf.current.id;
     if (!id || !onFollow) return void setFollowed("none");
     let live = true;
@@ -1939,40 +2048,47 @@ function SelectedFile({
   const date = row ? writtenText(row, true) : shown?.created ?? "";
   return (
     <div className="file-view library-file">
-      <div className="library-file-head">
-        {star && (
-          <button className={"star-icon" + (star.on ? " on" : "")} aria-pressed={star.on} aria-label={star.on ? "Starred (click: unstar)" : "Star"} title="Star (Space in the list)" onClick={star.toggle}>
-            {star.on ? "★" : "☆"}
-          </button>
+      {/* the file's head as on every page (FileHead, plan 29 item 10a), with its star; the file name
+          is in the path line (F-1212) */}
+      <FileHead
+        lead={
+          star && (
+            <button className={"star-icon" + (star.on ? " on" : "")} aria-pressed={star.on} aria-label={star.on ? "Starred (click: unstar)" : "Star"} title="Star (Space in the list)" onClick={star.toggle}>
+              {star.on ? "★" : "☆"}
+            </button>
+          )
+        }
+        title={mainName(shown?.title || row?.title, path)}
+        actions={
+          <>
+            {/* a file that can't be read can't be opened either: said, not offered (F-1211) */}
+            <button className="primary" onClick={() => onOpenIn(path, "explore")} disabled={!!row?.error || isRescue(path) || !!row?.away} title={row?.away ? awayWords(row.away) : row?.error ? UNREADABLE_TIP : isRescue(path) ? RESCUE_TIP : undefined}>
+              Open in Explore
+            </button>
+            <button
+              onClick={() => onOpenIn(path, "figure")}
+              disabled={isLive(path) || !!row?.error || isRescue(path) || !!row?.away}
+              title={row?.away ? awayWords(row.away) : row?.error ? UNREADABLE_TIP : isRescue(path) ? RESCUE_TIP : isLive(path) ? LIVE_FIGURE_TIP : undefined}
+            >
+              Open in Figure
+            </button>
+          </>
+        }
+      />
+      {/* the date and the path under the head, always (the narrow right column has no room for
+          the path in it; the file name is in the path, F-1212) */}
+      <div className="file-sub small">
+        {date && (
+          <span className="file-date" title={row?.date_from_file ? `The file's own date: the file has no date of its own${row.read ? "" : " read yet"}` : undefined}>
+            {date}
+            {row?.date_from_file ? <span className="muted"> (file date)</span> : null}
+          </span>
         )}
-        {/* the file name is beside it, in the path line below (F-1212) */}
-        <h1>{mainName(shown?.title || row?.title, path)}</h1>
-        <div className="actions">
-          {/* a file that can't be read can't be opened either: said, not offered (F-1211) */}
-          <button className="primary" onClick={() => onOpenIn(path, "explore")} disabled={!!row?.error || isRescue(path)} title={row?.error ? UNREADABLE_TIP : isRescue(path) ? RESCUE_TIP : undefined}>
-            Open in Explore
-          </button>
-          <button
-            onClick={() => onOpenIn(path, "figure")}
-            disabled={isLive(path) || !!row?.error || isRescue(path)}
-            title={row?.error ? UNREADABLE_TIP : isRescue(path) ? RESCUE_TIP : isLive(path) ? LIVE_FIGURE_TIP : undefined}
-          >
-            Open in Figure
-          </button>
-        </div>
-        <div className="file-sub small">
-          {date && (
-            <span className="file-date" title={row?.date_from_file ? `The file's own date: the file has no date of its own${row.read ? "" : " read yet"}` : undefined}>
-              {date}
-              {row?.date_from_file ? <span className="muted"> (file date)</span> : null}
-            </span>
-          )}
-          <PathLine path={path} />
-        </div>
+        <PathLine path={path} />
       </div>
       {(error || row?.error) && (
-        <div className="error-box">
-          <strong>This file can't be read.</strong> {plainReadError(error ?? row?.error ?? "")}
+        <Problem className="library-read-problem">
+          <strong>This file can't be read.</strong> {plainReadError(error ?? row?.error ?? "", row?.error ? row.error_kind : null)}
           {needsRepair(error ?? row?.error) && (
             <div className="error-actions">
               <RepairButton
@@ -1989,41 +2105,53 @@ function SelectedFile({
             <summary>Details</summary>
             <code className="path">{error ?? row?.error}</code>
           </details>
-        </div>
+        </Problem>
+      )}
+      {row?.away && (
+        <Warning className="library-away-note">
+          {awayWords(row.away)} What it shows is what the Library knew of it.
+        </Warning>
       )}
       {/* what LBD's reader said reading it, in its words (plan 28, item 22) */}
       {shown && shown.warnings?.length > 0 && (
-        <ul className="warn-box file-warnings" aria-label="What LBD said reading this file">
-          {shown.warnings.map((w) => (
-            <li key={w}>{w}</li>
-          ))}
-        </ul>
+        <Warning className="file-warnings" items={shown.warnings} label="What LBD said reading this file" title={(n) => `⚠ ${n} note${n === 1 ? "" : "s"} from reading this file`} />
       )}
       {shown?.rescue && <RescueBox path={path} rescue={shown.rescue} onRecovered={(p) => onFollow?.(p)} />}
       {status}
       <div className="file-top">
-        {preview && !row?.error && !isRescue(path) && <PreviewBox path={path} version={`${version}-${generation}`} stopped={row?.writing === "stopped"} />}
+        {preview && !row?.error && !isRescue(path) && !row?.away && <PreviewBox path={path} version={`${version}-${generation}`} stopped={row?.writing === "stopped"} />}
         <div className="file-facts">
           {shown && <FileFacts info={shown} />}
           {labels}
         </div>
       </div>
       {children}
-      {gone && !error && (
+      {gone && !error && !row?.away && (
         <p className="muted" role="status">
           {followed === "none"
             ? "It isn't here any more: renamed, moved or deleted outside LBD, and the list has no file with its id. Pick it again in the list once it is back."
             : "This file isn't at this place any more (renamed, moved, or its measurement finished): looking for it in the list…"}
         </p>
       )}
-      {!shown && !error && !gone && <p className="muted">Reading…</p>}
+      {!shown && !error && !gone && !row?.away && <p className="muted">Reading…</p>}
       {shown && <FileDetails info={shown} metaFilter layout="library" />}
     </div>
   );
 }
 
+/** Why a file in a folder that can't be reached now can't be opened (plan 29 item 4). */
+function awayWords(folder: string): string {
+  return `${baseName(folder)} can't be reached now (deleted, offline or moved?): this file can't be opened until it is back.`;
+}
+
 /** What a read error means, in plain words (the technical message stays under Details). */
-function plainReadError(e: string): string {
+function plainReadError(e: string, kind: LibraryRow["error_kind"]): string {
+  // the kind the Library's index told from what the reader found (plan 29, item 3), first
+  if (kind === "nothing-measured") return "Nothing was measured into it: its measurement stopped before its first point, or hasn't written one yet. There is nothing to show or recover.";
+  if (kind === "left-open") return "A program stopped while writing or changing it, so HDF5 still marks it as open for writing. Its data is most likely intact: Recover or Repair puts it right.";
+  if (kind === "cut-off") return "It is damaged or incomplete (it ends early, e.g. a copy that didn't finish): copy it again from where it came from, or use a backup.";
+  if (kind === "newer") return "It was written by a newer LBD, in a format this version can't read: update LBD.";
+  // read now on its own (no kind from the index): as before
   // a file being written that stopped before its first point: the reader's words (plan 28, item 24)
   if (/nothing was measured yet/i.test(e)) return e.replace(/^.*?: nothing/, "Nothing") + ".";
   if (needsRepair(e)) return "A program stopped while changing it, so HDF5 still marks it as open for writing. Its data is most likely intact: Repair puts it right.";
@@ -2107,7 +2235,7 @@ function PreviewBox({ path, version, stopped = false }: { path: string; version:
       .catch((e) => toast((e as Error).message, "error"));
   let inside: ReactNode;
   if (url) inside = <img src={url} alt="Preview of the file" />;
-  else if (error) inside = <span className="warn">The preview couldn't be asked for: {error}</span>;
+  else if (error) inside = <Problem inline>The preview couldn't be asked for: {error}</Problem>;
   else if (!preview || (!preview.picture && preview.state === "drawing")) inside = <span className="muted">Drawing the preview…</span>;
   else if (!preview.picture && preview.state === "off")
     inside = (
@@ -2145,15 +2273,6 @@ function PreviewBox({ path, version, stopped = false }: { path: string; version:
   );
 }
 
-/** "20 Nov 16:00" (with the year when it isn't this year's): short, in the tool's own words
- *  whatever the browser's language, like every date in the Library. */
-function shortDate(seconds: number, withTime: boolean): string {
-  const d = new Date(seconds * 1000);
-  const year = d.getFullYear() === new Date().getFullYear() ? "" : ` ${d.getFullYear()}`;
-  const time = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; // as localTime writes it
-  return `${d.getDate()} ${MONTHS[d.getMonth()]}${year}${withTime ? ` ${time}` : ""}`;
-}
-
 /** The one line under the selected file's picture (22.10a): when it was drawn or chosen, Update or
  *  Reset, and an ⓘ; the explanation is the line's tooltip. */
 function PreviewNote({ preview, onUpdate, onReset }: { preview: Preview & { picture: Blob }; onUpdate: () => void; onReset: () => void }) {
@@ -2173,7 +2292,7 @@ function PreviewNote({ preview, onUpdate, onReset }: { preview: Preview & { pict
   const title = tip.filter(Boolean).join(" ");
   return (
     <div className="preview-about small muted" title={title} data-drawn-at={chosen ? undefined : preview.drawn_at}>
-      <span className="preview-about-when">{chosen ? `Chosen in Explore ${shortDate(preview.chosen_at, false)}` : `Drawn ${shortDate(preview.drawn_at, true)}`}</span>
+      <span className="preview-about-when">{chosen ? `Chosen in Explore ${shortMoment(preview.chosen_at, false)}` : `Drawn ${shortMoment(preview.drawn_at, true)}`}</span>
       {preview.changed_since && <span className="warn">file changed since</span>}
       <span aria-hidden="true">·</span>
       {chosen ? (
@@ -2371,32 +2490,34 @@ export const DRAG_FILES = "application/x-lbd-files";
 function LabelFilters(props: {
   facets: LibraryFacets | null;
   /** what each box shows of the search (searchText.ts readBox) */
-  boxes: Record<"project" | "user" | "tag" | "starred" | "conflict", BoxReading>;
-  /** ★ Starred only and ⚠ Copies that differ ticked (at once after a click) */
+  boxes: Record<"project" | "user" | "tag" | "starred" | "attention", BoxReading>;
+  /** ★ Starred only ticked (at once after a click) */
   starred: boolean;
-  conflicts: boolean;
   /** the labels chosen now in one tree (none: no filter of that kind) */
   onLabels: (kind: "project" | "user" | "tag", labels: string[]) => void;
   /** a crossed-out label clicked (typed -tag:"x"): its part removed */
   onUncross: (kind: "project" | "user" | "tag", label: string) => void;
   onStarred: (s: boolean) => void;
-  onConflicts: (c: boolean) => void;
+  /** the entries chosen now in "Needs attention" */
+  onAttention: (entries: string[]) => void;
+  /** a crossed-out entry clicked (typed -is:stopped): its "without" taken out */
+  onUncrossAttention: (entry: string) => void;
   onMissing: () => void;
   manage: LabelManagement;
   /** a search is on: an empty box says "None in these results", not "No tags yet" */
   filtered: boolean;
 }) {
   const { facets, boxes, manage, filtered } = props;
-  const { starred, conflicts } = props;
+  const { starred } = props;
   const [find, setFind] = useState("");
-  const [folded, setFolded] = useState<LabelKind[]>(() => {
+  const [folded, setFolded] = useState<FoldedPart[]>(() => {
     try {
       return JSON.parse(localStorage.getItem(FOLDED_KEY) ?? "[]");
     } catch {
       return [];
     }
   });
-  const fold = (kind: LabelKind) =>
+  const fold = (kind: FoldedPart) =>
     setFolded((f) => {
       const next = f.includes(kind) ? f.filter((k) => k !== kind) : [...f, kind];
       try {
@@ -2412,7 +2533,7 @@ function LabelFilters(props: {
     <div className="library-labels">
       <div className="panel-head">
         <h2>
-          Labels <TypedFilters count={boxes.starred.typed + boxes.conflict.typed} />
+          Labels <TypedFilters count={boxes.starred.typed} />
         </h2>
       </div>
       <div className="library-label-switches">
@@ -2420,12 +2541,6 @@ function LabelFilters(props: {
           <input type="checkbox" checked={starred} onChange={(e) => props.onStarred(e.target.checked)} />★ Starred only
           <span className="count">{facets?.starred ?? 0}</span>
         </label>
-        {!!facets?.conflicts && (
-          <label className="check" title="Files that look like copies of each other but differ">
-            <input type="checkbox" checked={conflicts} onChange={(e) => props.onConflicts(e.target.checked)} />⚠ Copies that differ
-            <span className="count">{facets.conflicts}</span>
-          </label>
-        )}
         {!!facets?.missing && (
           <button className="link" onClick={props.onMissing} title="Labels whose file was renamed, moved or deleted outside LBD">
             Missing files: {facets.missing}
@@ -2435,12 +2550,133 @@ function LabelFilters(props: {
       {/* shown from FIND_FROM labels, and while it holds text: a hidden box never filters (F-1209) */}
       {(labelCount > FIND_FROM || !!find) && (
         <div className="label-find">
-          <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find a label…" aria-label="Find a label" />
+          <FilterBox value={find} onChange={setFind} placeholder="Find a label…" label="Find a label" />
         </div>
       )}
       <LabelTree kind="project" title="Project" empty={filtered ? "" : "No projects yet"} nodes={facets?.projects ?? []} box={boxes.project} onLabels={(l) => props.onLabels("project", l)} onUncross={(l) => props.onUncross("project", l)} manage={manage} {...foldProps("project")} />
       <LabelTree kind="users" title="Users" empty={filtered ? "" : "No users yet"} nodes={facets?.users ?? []} box={boxes.user} onLabels={(l) => props.onLabels("user", l)} onUncross={(l) => props.onUncross("user", l)} manage={manage} {...foldProps("users")} />
       <LabelTree kind="tags" title="Tags" empty={filtered ? "" : "No tags yet"} nodes={facets?.tags ?? []} box={boxes.tag} onLabels={(l) => props.onLabels("tag", l)} onUncross={(l) => props.onUncross("tag", l)} manage={manage} {...foldProps("tags")} />
+      <NeedsAttention counts={facets?.attention ?? null} box={boxes.attention} onChoose={props.onAttention} onUncross={props.onUncrossAttention} folded={folded.includes("attention")} onFold={() => fold("attention")} />
+    </div>
+  );
+}
+
+/** The parts of the Labels column that fold (remembered in this browser). */
+type FoldedPart = LabelKind | "attention";
+
+/** The entries of "Needs attention" (plan 29, item 3), in their order; `under`: folded under "Can't
+ *  be read", which chooses them all at once. */
+const ATTENTION: { entry: AttentionEntry; name: string; tip: string; under?: true }[] = [
+  { entry: "conflict", name: "⚠ Copies that differ", tip: "Files that look like copies of each other (the same id) but differ (is:conflict)" },
+  { entry: "unreadable", name: "⚠ Can't be read", tip: "Every file the Library can't read, whatever the reason (is:unreadable)" },
+  { entry: "left-open", name: "Left open (repair)", under: true, tip: "HDF5 still marks it as open for writing after its program stopped: Recover or Repair puts it right (unreadable:left-open)" },
+  { entry: "cut-off", name: "Cut off", under: true, tip: "The file ends early (cut while copied, downloaded or synced): copy it again from where it came from (unreadable:cut-off)" },
+  { entry: "newer", name: "Needs a newer LBD", under: true, tip: "Written in a newer major format: update LBD (unreadable:newer)" },
+  { entry: "nothing-measured", name: "Nothing measured", under: true, tip: "Its measurement stopped before its first point: there is nothing in it (unreadable:nothing-measured)" },
+  { entry: "other", name: "Other", under: true, tip: "Every other reason, e.g. the file breaks the LBD format: fix the program that wrote it (unreadable:other)" },
+  { entry: "stopped", name: "Stopped before finishing", tip: "Measurements that ended without finishing: Recover makes them .lbd files (is:stopped)" },
+  { entry: "silent", name: "No sign lately", tip: "Measured on another computer that hasn't given a sign for a while (is:silent)" },
+];
+
+/**
+ * "Needs attention" (plan 29, item 3): the kinds of file that need a look, under the label trees.
+ * Not labels, but like them it filters the list: clicks as in every filter list, chosen entries
+ * highlighted with ✓, ⊘ for a typed "without". An entry with no file isn't shown, nor the fold when
+ * nothing needs attention (unless one of its entries is chosen).
+ */
+function NeedsAttention({
+  counts,
+  box,
+  onChoose,
+  onUncross,
+  folded,
+  onFold,
+}: {
+  counts: Record<AttentionEntry, number> | null;
+  box: BoxReading;
+  onChoose: (entries: string[]) => void;
+  onUncross: (entry: string) => void;
+  folded: boolean;
+  onFold: () => void;
+}) {
+  const [kindsOpen, setKindsOpen] = useState(false);
+  const chosen = box.ticked;
+  const crossed = box.crossed.map((c) => c.value);
+  const choice = useListClick(chosen, (c) => onChoose(c));
+  const marked = (e: string) => chosen.includes(e) || crossed.includes(e);
+  const count = (e: AttentionEntry) => counts?.[e] ?? 0;
+  const shown = ATTENTION.filter((a) => count(a.entry) > 0 || marked(a.entry));
+  if (!shown.length) return null;
+  // the files that need attention: those that can't be read, copies that differ, the measurements
+  const total = count("conflict") + count("unreadable") + count("stopped") + count("silent");
+  const kindsShown = kindsOpen || shown.some((a) => a.under && marked(a.entry));
+  /** An entry's row; `inside`: the rows under it, made after its own (the list's order for Shift+click). */
+  const row = (a: (typeof ATTENTION)[number], inside?: () => ReactNode) => {
+    const isChosen = chosen.includes(a.entry);
+    const isCrossed = crossed.includes(a.entry);
+    const click = choice.entry(a.entry, isCrossed ? () => onUncross(a.entry) : undefined);
+    const under = inside?.();
+    const parent = a.entry === "unreadable" && shown.some((x) => x.under);
+    return (
+      <li key={a.entry} role="treeitem" aria-selected={isChosen} aria-expanded={parent ? kindsShown : undefined}>
+        <div className={"library-folder" + (isChosen ? " active" : "")} style={indent(a.under ? 1 : 0)} data-entry={a.entry}>
+          {parent ? (
+            <button className="link twisty" aria-label={(kindsShown ? "Fold" : "Unfold") + " the kinds of can't be read"} onClick={() => setKindsOpen(!kindsShown)}>
+              <FoldMark open={kindsShown} />
+            </button>
+          ) : (
+            <span className="twisty" />
+          )}
+          <button className={"link folder-name" + (isCrossed ? " crossed" : "")} {...click} title={isCrossed ? "Without these files (typed in the search) — click to remove that part" : `${a.tip}. ${CHOICE_TIP}`}>
+            {isChosen && <span className="tree-check" aria-hidden="true">✓ </span>}
+            {isCrossed && <span className="tree-without" aria-hidden="true">⊘ </span>}
+            <span className="label-name">{a.name}</span>
+          </button>
+          <span className="count">{count(a.entry)}</span>
+        </div>
+        {under}
+      </li>
+    );
+  };
+  const kinds = shown.filter((a) => a.under);
+  return (
+    <div className={"library-label-tree library-attention" + (folded ? " folded" : "")}>
+      <div className="label-tree-head">
+        <h3>
+          <button className="link label-tree-title" aria-expanded={!folded} onClick={onFold} title={folded ? "Show the files that need attention" : "Fold them away"}>
+            <FoldMark open={!folded} />
+            Needs attention
+            <FoldCount n={total} />
+          </button>
+          <TypedFilters count={box.typed} />
+        </h3>
+      </div>
+      {folded ? (
+        chosen.length + crossed.length > 0 && (
+          <div className="label-tree-chosen">
+            {chosen.map((c) => (
+              <LabelChip key={c} label={ATTENTION.find((a) => a.entry === c)?.name ?? c} max={30} removeLabel={`Not only ${c}`} onRemove={() => onChoose(chosen.filter((x) => x !== c))} />
+            ))}
+            {crossed.map((c) => (
+              <LabelChip key={"⊘" + c} prefix="⊘" label={ATTENTION.find((a) => a.entry === c)?.name ?? c} max={30} removeLabel={`Not without ${c}`} onRemove={() => onUncross(c)} />
+            ))}
+          </div>
+        )
+      ) : (
+        <ul className="library-tree" role="tree" aria-label="Needs attention" aria-multiselectable="true">
+          {shown
+            .filter((a) => !a.under)
+            .map((a) =>
+              row(a, () =>
+                a.entry === "unreadable" && kindsShown && kinds.length > 0 ? (
+                  <ul role="group" style={guide(0)}>
+                    {kinds.map((k) => row(k))}
+                  </ul>
+                ) : null,
+              ),
+            )}
+        </ul>
+      )}
     </div>
   );
 }
@@ -2561,7 +2797,7 @@ function LabelTree({
       >
         {n.children.length ? (
           <button className="link twisty" aria-label={(isOpen(n) ? "Fold " : "Unfold ") + n.label} onClick={() => toggle(n.label)}>
-            {isOpen(n) ? "▾" : "▸"}
+            <FoldMark open={isOpen(n)} />
           </button>
         ) : (
           <span className="twisty" />
@@ -2593,12 +2829,10 @@ function LabelTree({
       <div className={"label-tree-head" + (over === "" ? " drop-here" : "")} {...dropTarget(null)} title="Drop a label here to move it to the top level">
         <h3>
           <button className="link label-tree-title" aria-expanded={!hidden} onClick={onFold} title={hidden ? `Show the ${title.toLowerCase()}` : `Fold the ${title.toLowerCase()} away`}>
-            <span className="twisty" aria-hidden="true">
-              {hidden ? "▸" : "▾"}
-            </span>
+            <FoldMark open={!hidden} />
             <LabelKindIcon kind={kind} />
             {title}
-            <span className="label-tree-count">· {total}</span>
+            <FoldCount n={total} />
           </button>
           <TypedFilters count={box.typed} />
         </h3>
@@ -2704,7 +2938,7 @@ function SameIdBox({
       live = false;
     };
   }, [row.path, row.size, row.mtime, row.conflict, generation]);
-  if (error) return <div className="error-box">{error}</div>;
+  if (error) return <Problem>{error}</Problem>;
   if (!same || !same.others.length) return null;
   const help = (
     <a href={HELP_COPIES} target="_blank" rel="noopener">
@@ -2811,11 +3045,14 @@ function MissingPanel({
   onClose,
   onPoint,
   onDiscard,
+  onDiscardAll,
 }: {
   generation: number;
   onClose: () => void;
   onPoint: (m: MissingLabels) => void;
   onDiscard: (m: MissingLabels) => void;
+  /** Discard all: asks first, with a count per folder */
+  onDiscardAll: () => void;
 }) {
   const [missing, setMissing] = useState<MissingLabels[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -2831,18 +3068,26 @@ function MissingPanel({
   }, [generation]);
   return (
     <div className="file-view library-missing" aria-label="Missing files">
-      <div className="file-head">
-        <h1>Labels of files that can't be found</h1>
-        <div className="actions">
-          <button onClick={onClose}>Close</button>
-        </div>
-      </div>
+      <FileHead
+        title="Labels of files that can't be found"
+        actions={
+          <>
+            {missing && missing.length > 1 && (
+              <button className="danger" onClick={onDiscardAll}>
+                Discard all…
+              </button>
+            )}
+            <button onClick={onClose}>Close</button>
+          </>
+        }
+      />
       <p className="small">
         These files were probably renamed, moved or deleted outside LBD. Point each to its file (it may have a new name or folder), or discard its
         labels. A file you point to gets these labels, in its folder's label file at once and in the file itself about 2 s later, as for any
         label; its data is never changed.
       </p>
-      {error && <div className="error-box">{error}</div>}
+      <p className="small muted">Moved to a folder not in the Library? Add that folder, and its labels follow.</p>
+      {error && <Problem>{error}</Problem>}
       {missing && missing.length === 0 && <p className="muted">None: every labelled file was found.</p>}
       <ul className="missing-list">
         {(missing ?? []).map((m) => (

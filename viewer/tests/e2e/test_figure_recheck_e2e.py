@@ -28,7 +28,7 @@ def notes(fig):
 
 
 def no_error(fig):
-    expect(fig.locator(".error-box")).to_have_count(0)
+    expect(fig.locator(".msg-problem")).to_have_count(0)
 
 
 def test_f020_values_off_the_horizontal_values_axes_are_not_offered(viewer, new_page):

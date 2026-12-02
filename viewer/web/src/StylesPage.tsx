@@ -21,6 +21,7 @@ import { newPresetNameProblem } from "./styleNames";
 import { StyleUsersWindow } from "./StyleUsers";
 import { countSet } from "./styleLayers";
 import { useToast } from "./toast";
+import { Note, Warning } from "./ui/messages";
 import { useMedia } from "./useMedia";
 import { openCalibration, printLabel, usePrintScale } from "./printScale";
 import { deepMerge } from "./util";
@@ -687,14 +688,14 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
       <section className="style-editor">
         {listAsMenu && presetMenu}
         {elsewhere === "renamed" && renamedTo && (
-          <div className="notice-bar warning" role="status">
+          <Warning className="styles-notice">
             {`"${selected}" was renamed to "${renamedTo}" in another tab or program. Your changes here are not saved.`}{" "}
             <button onClick={() => showRenamed(renamedTo)}>Show {renamedTo}</button>{" "}
             <button onClick={() => void saveAsRenamed(renamedTo)}>Save as {renamedTo} (yours)</button>
-          </div>
+          </Warning>
         )}
         {elsewhere && elsewhere !== "renamed" && (
-          <div className="notice-bar warning" role="status">
+          <Warning className="styles-notice">
             {elsewhere === "changed"
               ? `"${selected}" was changed in another tab or program. Your changes here are not saved.`
               : `"${selected}" was deleted in another tab or program. Your changes here are not saved.`}{" "}
@@ -704,17 +705,17 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
             <button onClick={() => (elsewhere === "deleted" ? save(selected, true) : setElsewhere(null))}>
               {elsewhere === "changed" ? "Keep mine" : "Save it again"}
             </button>
-          </div>
+          </Warning>
         )}
         {users && users.name === selected && (
-          <div className="notice-bar" role="status">
+          <Note className="styles-notice">
             <span>
               {users.count} file{users.count === 1 ? " in your Library was" : "s in your Library were"} saved with '{users.name}'. Update{" "}
               {users.count === 1 ? "it" : "them"} to '{users.name}' as it is now?
             </span>
             <button onClick={() => setUsersOpen(users.name)}>Choose files…</button>
             <button onClick={() => setUsers(null)}>Not now</button>
-          </div>
+          </Note>
         )}
         {confirm && <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />}
         <div className="editor-head">
@@ -762,9 +763,9 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
           )}
         </div>
         {entry?.builtin && entry.older && (
-          <div className="notice-bar" role="status">
+          <Note className="styles-notice">
             {`An older LBD's file of "${selected}" is on this computer: it is not read (older styles aren't converted), so "${selected}" draws with its built-in settings. Reset deletes that file.`}
-          </div>
+          </Note>
         )}
 
         <div className="editor-body">

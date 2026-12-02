@@ -1,7 +1,9 @@
 import { CSSProperties, KeyboardEvent, MouseEvent, ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import type React from "react";
 import { api, AppState, baseName, isLive, LibraryColumn, LibraryQuery, LibraryRow, LibrarySettings, LIVE_FIGURE_TIP, SidebarScope } from "./api";
-import { cellText, COLUMNS, createdText } from "./libraryColumns";
+import { cellText, COLUMNS, createdText, shortDay } from "./libraryColumns";
+import { Problem } from "./ui/messages";
+import { ColumnResizer } from "./ui/ColumnResizer";
 import { SortButtons } from "./SortButtons";
 import { columnWidthQuestion, reorder, startResize, useColumnMove } from "./columnDrag";
 import { ConfirmDialog, ConfirmRequest, ContextMenu, isMenuKey, MenuAt, menuAt, MenuEntry } from "./menu";
@@ -308,7 +310,7 @@ function LibraryList(props: Props & { showFilters: boolean }) {
       <div className="files-sort small">
         <SortButtons sort={ownSort?.sort} order={ownSort?.order} nameBy={main === "file" ? "file" : "name"} onSort={sortBy} />
       </div>
-      {listError && <div className="error-box small">{listError}</div>}
+      {listError && <Problem>{listError}</Problem>}
       <div
         className={"files-list layout-" + layout}
         ref={scroller}
@@ -345,7 +347,18 @@ function LibraryList(props: Props & { showFilters: boolean }) {
                   {c === "name" ? (main === "file" ? "File name" : "Name") : FIELD_TITLES[c as LibraryColumn]}
                   {shownSort.sort === c ? (shownSort.order === "asc" ? " ▴" : " ▾") : ""}
                 </button>
-                <span className="col-resize" title="Drag to change the width" onPointerDown={(e) => startColDrag(e, c)} />
+                <ColumnResizer
+                  column={c === "name" ? "Name" : FIELD_TITLES[c as LibraryColumn]}
+                  title="Drag to change the width"
+                  onPointerDown={(e) => startColDrag(e, c)}
+                  onStep={(d) =>
+                    setWidths((old) => {
+                      const next = { ...old, [c]: Math.max(40, Math.min(2000, colWidth(c) + d)) };
+                      saveWidths(next);
+                      return next;
+                    })
+                  }
+                />
               </div>
             ))}
           </div>
@@ -398,14 +411,14 @@ function LibraryList(props: Props & { showFilters: boolean }) {
                   <>
                     <span className="files-line1">
                       {name}
-                      {fields.includes("date") && <span className="files-date muted">{shortDate(r)}</span>}
+                      {fields.includes("date") && <span className="files-date muted">{rowDay(r)}</span>}
                     </span>
                     <span className="files-line2 muted">{second || "\u00a0"}</span>
                   </>
                 ) : (
                   <>
                     {name}
-                    {fields[0] && <span className="files-date muted">{fields[0] === "date" ? shortDate(r) : fieldText(r, fields[0])}</span>}
+                    {fields[0] && <span className="files-date muted">{fields[0] === "date" ? rowDay(r) : fieldText(r, fields[0])}</span>}
                   </>
                 )}
               </div>
@@ -464,16 +477,15 @@ function saveWidths(w: Record<string, number>) {
 
 /** A field in the one- or two-line rows: short (the date without the year this year). */
 function fieldText(r: LibraryRow, f: LibraryColumn): string {
-  if (f === "date") return shortDate(r);
+  if (f === "date") return rowDay(r);
   if (f === "folder") return r.folder || "";
   if (f === "star") return r.star ? "★" : "";
   return cellText(r, f);
 }
 
 /** "03-14" this year, "2025-03-14" before: the file's own date, short. */
-function shortDate(r: LibraryRow): string {
-  const day = createdText(r).slice(0, 10);
-  return day.startsWith(String(new Date().getFullYear())) ? day.slice(5) : day;
+function rowDay(r: LibraryRow): string {
+  return shortDay(createdText(r));
 }
 
 /** The data files opened lately in this browser tab. */
@@ -532,7 +544,7 @@ function RecentList(props: Props & { paths: string[] }) {
   return (
     <>
       <SidebarSearch typed={typed} words={words} onTyped={setTyped} />
-      {searchError && <div className="error-box small">The search didn't answer: {searchError}</div>}
+      {searchError && <Problem>The search didn't answer: {searchError}</Problem>}
       {searching && outside > 0 && (
         <p className="files-note small" role="note">
           {outside === 1 ? "1 file here is" : `${outside} files here are`} outside the Library's folders: the search can't find {outside === 1 ? "it" : "them"}.

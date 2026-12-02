@@ -107,8 +107,10 @@ def old_form_files(langs, root: Path) -> bool:
     return True
 
 
-PLOT_KEEP = {   # a saved view as a newer LBD could write it (plan 20.17, 20a §11.2)
-    "spec": {"lbd_view": 2, "kind": "heatmap", "values": ["M"], "zzz": {"a": [1], "b": None}},
+PLOT_KEEP = {   # a saved view as a newer LBD (zzz) or a program (plan 29 item 7: title, y_label,
+    # annotations at the top, not in axes and calls) could write it (plan 20.17, 20a §11.2)
+    "spec": {"lbd_view": 2, "kind": "heatmap", "values": ["M"], "zzz": {"a": [1], "b": None},
+             "title": "T", "y_label": "Y", "annotations": [{"method": "axvline", "args": [1]}]},
     "style": {"lbd_style": 4, "quantities": {"S21.db": {"vmin": -20}},
               "rcparams": {"font.size": 9, "xtick.major.pad": 2}},
 }
@@ -122,7 +124,7 @@ PLOT_OLDER = {  # a saved view and styles as an older LBD wrote them (spec §1.5
 
 def plot_keep_file(langs, root: Path) -> bool:
     """One language's fixture.lbd, twice, with a saved view an older reader could lose. In
-    `plotkeep/`: a setting it doesn't know, a key that isn't a name in every language (`S21.db`,
+    `plotkeep/`: settings it doesn't know (each reader says so in the same words), a key that isn't a name in every language (`S21.db`,
     `xtick.major.pad`), one-item lists, and an attribute it doesn't know. In `plotolder/`: a view
     and styles of an older LBD, which no language reads (spec §1.5). Every check reads both as
     fixtures, and its load-and-save-again step must keep /plot as written."""

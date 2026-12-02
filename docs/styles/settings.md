@@ -70,8 +70,11 @@ and units, and stores matplotlib's value):
 | **Legend: Where**, **Frame**, **Text size** | `legend.loc` (inside), `legend.frameon`, `legend.fontsize` | beside the plot: `kwargs.legend.loc` ([legend](#the-legend)) |
 
 *The colours.* `axes.prop_cycle` is read by LBD before matplotlib: only `cycler(...)` and
-`concat(...)` of written-out lists, with `+` and `*` only between cyclers, at most 100 entries
-(matplotlib's own check of some texts runs for minutes). The built-in colours are the
+`concat(...)` of written-out lists (or a text of letters, `'rgb'`), joined with `+` or `*`,
+repeated (`2 * ...`, 1 to 100 times) or sliced (`[::2]`), at most 100 entries at every step
+(matplotlib's own check of some texts runs for minutes). Besides colours a cycle may set line
+styles, markers, widths and other properties of the curves; the forms show it as a table of
+entries. The built-in colours are the
 colour-blind-safe Okabe–Ito palette, ordered so that the first colours also differ in greyscale
 print: `#000000` (black), `#0072B2` (blue), `#E69F00` (orange), `#D55E00`, `#56B4E9`, `#009E73`,
 `#CC79A7`. From the fourth curve on, also vary the line style or marker.

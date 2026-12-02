@@ -915,6 +915,9 @@ classdef Dataset < handle
             if ~isempty(v)
                 lbd_to_json(v, name);                        % a JSON object, or refused
                 v = lbd_versions("stamp", v, name);
+                if name == "Plot"                            % only a view's names (lbd_view_names)
+                    lbd_view_names("check", v, obj.Plot);
+                end
             end
             obj.OlderTexts.(key) = "";
         end

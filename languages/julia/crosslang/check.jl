@@ -153,6 +153,11 @@ function check_labels(path)
     @test c == l && c.written == l.written
 end
 
+# What every module says reading plotkeep/'s view (names a view doesn't have: kept, not used)
+const PLOT_KEEP_WORDS = "fixture.lbd: the saved view has setting(s) this LBD doesn't know: 'annotations', 'title' " *
+    "(did you mean 'axes.title'?), 'y_label' (did you mean 'axes.ylabel'?), 'zzz'. They are kept in the file but " *
+    "not used. If a program wrote them, see Plot settings for the names LBD reads; if a newer LBD wrote them, update LBD."
+
 root = ARGS[1]
 failed = false
 for lang in sort(readdir(root))
@@ -162,6 +167,18 @@ for lang in sort(readdir(root))
         @testset "julia reads plotolder: it says so" begin
             @test_logs((:warn, r"its saved view was made by an older LBD"), (:warn, r"\(/plot style\) were made by an older LBD"),
                        (:warn, r"\(/plot style_base\) was made by an older LBD"), LBD.load(p))
+        end
+        @testset "julia reads $lang" begin
+            with_logger(() -> check(p), NullLogger())
+        end
+        @testset "julia opens $lang fixture.lbd" begin
+            with_logger(() -> check_open(p), NullLogger())
+        end
+        continue
+    end
+    if lang == "plotkeep"           # names a view doesn't have: said in Python's words on every load
+        @testset "julia reads plotkeep: it says so" begin
+            @test_logs (:warn, PLOT_KEEP_WORDS) LBD.load(p)
         end
         @testset "julia reads $lang" begin
             with_logger(() -> check(p), NullLogger())
