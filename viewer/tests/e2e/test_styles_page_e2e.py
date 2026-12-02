@@ -23,6 +23,7 @@ def open_styles(page: Page, preset: str = "default") -> None:
 
 def change_description(page: Page, text: str) -> None:
     page.get_by_label("Description").fill(text)
+    page.get_by_label("Description").press("Enter")   # applies (plan 29 item 9a)
     expect(page.get_by_role("button", name="Save", exact=True)).to_be_enabled()
 
 

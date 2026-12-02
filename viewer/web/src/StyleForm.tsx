@@ -23,6 +23,8 @@ import { applyWrites, argsShown, argText, argValue, choicesOf, COMMON, cycleColo
 import type { CommonField, Shown } from "./styleFields";
 import { countSet, getAt, matches, setAt, sourceOf, swatch, titleOf } from "./styleLayers";
 import type { Json, JsonObject, Layer, Source } from "./styleLayers";
+import { RemoveButton } from "./ui/buttons";
+import { GrowingText } from "./ui/GrowingText";
 
 /** Lists the form offers (from the server: /api/editor/words). */
 export interface StyleLists {
@@ -171,7 +173,7 @@ export function StyleForm({ catalogue, layers: below, changes, onChange, lists, 
       </div>
       <div className="style-form-body">
         {nothing && <p className="muted small">{onlyChanged && !n ? `Nothing ${changedLabel === "changed" ? "changed" : `set by ${changedLabel}`} yet.` : "No setting matches."}</p>}
-        {showDesc && <LeafField item={{ kind: "leaf", key: "description", path: ["description"], title: "Description", description: String(descNode.description ?? ""), node: descNode }} ctx={ctx} />}
+        {showDesc && <DescriptionField help={String(descNode.description ?? "")} ctx={ctx} />}
         {common.length > 0 && (
           <Group title="Common" sampleKey="common" depth={0} defaultOpen forceOpen={searching} badge={countAt(changes, COMMON.flatMap((f) => f.paths))} help="The settings most figures change, in LBD's words; each says which matplotlib setting it stores.">
             {() => <CommonFields fields={common} ctx={ctx} />}
@@ -416,7 +418,7 @@ export function CommonSetting({ field, layers, changes, onChange, lists, changed
 }
 
 /** Colours (C1, tab:blue, #rrggbbaa): one box each with a swatch; applied on leaving a box or Enter,
- * + Add and ? at once. */
+ * + Add and × at once. */
 function ColourList({ title, colours, cycle, onChange }: { title: string; colours: string[]; cycle: string[]; onChange: (c: string[]) => void }) {
   const [draft, setDraft] = useState<string[] | null>(null);
   const list = draft ?? colours;
@@ -431,9 +433,7 @@ function ColourList({ title, colours, cycle, onChange }: { title: string; colour
         <span key={i} className="style-values-item">
           <span className="swatch" style={{ background: swatch(x, cycle) ?? "transparent" }} />
           <input aria-label={`${title} ${i + 1}`} value={x} size={9} onChange={(e) => setDraft(list.map((y, j) => (j === i ? e.target.value : y)))} onKeyDown={(e) => e.key === "Enter" && commit()} />
-          <button className="icon subtle" aria-label={`Remove ${title} ${i + 1}`} disabled={list.length <= 1} onClick={() => (setDraft(null), onChange(list.filter((_, j) => j !== i)))}>
-            ?
-          </button>
+          <RemoveButton what={`${title} ${i + 1}`} title={list.length <= 1 ? "A cycle needs at least one colour" : "Remove this colour"} disabled={list.length <= 1} onClick={() => (setDraft(null), onChange(list.filter((_, j) => j !== i)))} />
         </span>
       ))}
       <button onClick={() => (setDraft(null), onChange([...list, "#000000"]))}>+ Add</button>
@@ -661,9 +661,7 @@ function RcField({ item, ctx }: { item: RcParamEntry; ctx: Ctx }) {
       </span>
       {!refusal && <SourceChip src={src} label={ctx.changedLabel} onReset={() => set(undefined)} />}
       {refusal && mine !== undefined && (
-        <button className="icon subtle" aria-label={`Remove ${item.key}`} onClick={() => set(undefined)}>
-          ?
-        </button>
+        <RemoveButton what={item.key} title="Remove it: the value below again" onClick={() => set(undefined)} />
       )}
       {item.common && <small className="style-field-words">{item.common}</small>}
       {!refusal && mine !== undefined && mineText === null && <small className="set-in-json">set in JSON: {jsonText(mine)}; kept until you change it here</small>}
@@ -689,9 +687,7 @@ function UnknownRcField({ name, ctx }: { name: string; ctx: Ctx }) {
         <code>{jsonText(src.value)}</code>
       </span>
       {src.from === "changed" ? (
-        <button className="icon subtle" aria-label={`Remove ${name}`} onClick={() => ctx.set(path, undefined)}>
-          ?
-        </button>
+        <RemoveButton what={name} title="Remove it from this style" onClick={() => ctx.set(path, undefined)} />
       ) : (
         <span className="src-chip">{src.from}</span>
       )}
@@ -784,9 +780,7 @@ function ArgField({ call, arg, ctx, onDropped }: { call: CallEntry; arg: string;
         )}
       </span>
       {src.from === "changed" || src.from === "" ? (
-        <button className="icon subtle" aria-label={`Remove ${call.call} ${arg}`} title="Remove it here: the value below again" onClick={() => (onDropped(), ctx.set(path, undefined))}>
-          ?
-        </button>
+        <RemoveButton what={`${call.call} ${arg}`} title="Remove it here: the value below again" onClick={() => (onDropped(), ctx.set(path, undefined))} />
       ) : (
         <SourceChip src={src} label={ctx.changedLabel} onReset={() => ctx.set(path, undefined)} />
       )}
@@ -802,6 +796,35 @@ function ArgField({ call, arg, ctx, onDropped }: { call: CallEntry; arg: string;
 }
 
 // ---- LBD's own choices and fixed scales -------------------------------------------------------------
+
+/** The style's description (plan 29 item 9a): one paragraph, as wide as the form. Without the
+ * focus one line ending in "…" (the whole text in its tooltip); with the focus it grows over the
+ * settings below. Enter or leaving applies, Escape puts back the stored text; empty takes the
+ * layer below's. */
+function DescriptionField({ help, ctx }: { help: string; ctx: Ctx }) {
+  const path = ["description"];
+  const src = sourceOf(ctx.layers, ctx.changes, path);
+  const mine = getAt(ctx.changes, path);
+  const below = typeof src.inherited === "string" ? src.inherited : "";
+  return (
+    <div className={`style-field description-field${src.from === "changed" ? " is-changed" : ""}`} data-field="description">
+      <span className="style-field-name" title={help}>
+        Description
+      </span>
+      <GrowingText
+        className="description-box"
+        label="Description"
+        value={typeof mine === "string" ? mine : ""}
+        placeholder={below ? `${src.inheritedFrom || "built-in"}: ${below.replace(/\s*[\r\n]+\s*/g, " ")}` : "What this style is for"}
+        onCommit={(t) => ctx.set(path, t.trim() === "" ? undefined : t)}
+      />
+      <div className="description-foot">
+        <SourceChip src={src} label={ctx.changedLabel} onReset={() => ctx.set(path, undefined)} />
+        {help && <small className="muted style-field-help">{help}</small>}
+      </div>
+    </div>
+  );
+}
 
 function LeafField({ item, ctx }: { item: Extract<Item, { kind: "leaf" }>; ctx: Ctx }) {
   const src = sourceOf(ctx.layers, ctx.changes, item.path);
@@ -920,9 +943,7 @@ function QuantitiesField({ item, ctx }: { item: Extract<Item, { kind: "quantitie
                     title={below ? `${name}: from the layer below, its name can't change here` : name}
                     onBlur={(e) => rename(name, e.target.value)}
                   />
-                  <button className="icon subtle" aria-label={`Remove ${name}`} disabled={below} title={below ? "From the layer below: it can't be removed here" : undefined} onClick={() => ctx.set([...item.path, name], undefined)}>
-                    ?
-                  </button>
+                  <RemoveButton what={name} disabled={below} title={below ? "From the layer below: it can't be removed here" : "Remove this fixed scale"} onClick={() => ctx.set([...item.path, name], undefined)} />
                   {own && below && <span className="src-chip changed">{ctx.changedLabel}</span>}
                 </div>
                 <div className="quantity-fields">

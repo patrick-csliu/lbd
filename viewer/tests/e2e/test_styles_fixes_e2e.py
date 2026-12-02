@@ -23,6 +23,7 @@ def test_a_preset_from_a_newer_lbd_can_be_previewed_and_saved(cfg, viewer, new_p
     expect(page.locator(".styles-preview img")).to_be_visible()
     expect(page.locator(".styles-preview .error-box")).to_have_count(0)
     page.get_by_label("Description").fill("changed here")
+    page.get_by_label("Description").press("Enter")   # applies (plan 29 item 9a)
     page.get_by_role("button", name="Save", exact=True).click()
     expect(page.locator(".toast").filter(has_text='Saved style "newer"')).to_be_visible()
     on_disk = json.loads(path.read_text(encoding="utf-8"))

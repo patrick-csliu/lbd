@@ -1373,6 +1373,11 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
 .style-field { display: grid; grid-template-columns: minmax(8em, 13em) minmax(0, 1fr) auto; gap: 2px 10px; align-items: center;
   padding: 4px 0; border-bottom: 1px solid var(--line-soft); }
 .style-field.wide { grid-template-columns: minmax(8em, 13em) minmax(0, 1fr) auto; }
+/* the Description (plan 29 item 9a): the name, the box across the whole form, then chip and help */
+.style-field.description-field { grid-template-columns: minmax(0, 1fr); }
+.style-field.description-field > .description-box { width: 100%; }
+.description-foot { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+.description-foot > .src-chip { flex: none; }
 .style-field-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .style-field.is-changed .style-field-name { font-weight: 600; }
 .style-field-control { display: flex; gap: 6px; align-items: center; min-width: 0; }

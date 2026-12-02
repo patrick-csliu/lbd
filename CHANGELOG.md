@@ -7,6 +7,12 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+- **The Styles page's Description box can be read and edited whole.** It is as wide as the form:
+  one line at rest, ending in "…" when longer (the whole text in its tooltip), and while you edit
+  it, it grows downward over the settings below (nothing moves). Enter or leaving the box applies,
+  Escape puts the stored text back. It was a one-line box of 16 characters' width.
+- **The Styles form's remove buttons show ×** again, with a tooltip saying what they remove; they
+  showed a "?" that looked like the help links.
 - **Every language module refuses a saved view with a name a view doesn't have** (`d.plot = …` and
   its equivalents). Julia and MATLAB used to take any name, stamp the view as version 2 and save it;
   nothing was said until the file was drawn, and the setting was missing from the figure (a
