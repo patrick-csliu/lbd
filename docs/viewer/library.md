@@ -46,11 +46,11 @@ always shows everything the list is narrowed by.
 | a year, month or day | `date:2026`, `date:2026-03`, `date:2026-03-14` |
 | a project, user or tag | `project:"Project A"`, `user:"alex"`, `tag:"paper"` |
 | ★ Starred only | `is:starred` |
-| ⚠ Copies that differ | `is:conflict` |
+| an entry of **Needs attention** | its word, below (`is:conflict`, `is:unreadable`, …) |
 
 ### Choose several
 
-Every filter list (Folders, Dates, Project, Users, Tags) takes the same keys, as the list of
+Every filter list (Folders, Dates, Project, Users, Tags, Needs attention) takes the same keys, as the list of
 files does:
 
 | Key | Chooses |
@@ -85,6 +85,33 @@ number counts the filters in use). Drag the edge of the filters or of the select
 them wider (double-click: fit the longest name); the widths are remembered in this browser. The
 filters belong to the browser tab: they stay while you go to Explore or Figure, and the
 [Files sidebar](files-sidebar.md) there lists the same files.
+
+### Needs attention
+
+Under the label lists, **Needs attention** gathers the files that need a look, each kind with the
+number of its files. It shows only the kinds some file has, and isn't there at all when nothing
+needs attention. Its entries are chosen as in every filter list: a click, **Ctrl**+click,
+**Shift**+click; several chosen show the files of any of them.
+
+| Entry | Writes | What to do |
+|---|---|---|
+| **⚠ Copies that differ** | `is:conflict` | see [Copies that differ](copies.md#copies-that-differ) |
+| **⚠ Can't be read** (every reason) | `is:unreadable` (`is:damaged` is the same) | see its kinds below |
+| · **Left open (repair)** | `unreadable:left-open` | its program stopped while writing it, so HDF5 still marks it open: **Recover…** or **Repair** |
+| · **Cut off** | `unreadable:cut-off` | it ends early: copy it again from where it came from |
+| · **Needs a newer LBD** | `unreadable:newer` | update LBD |
+| · **Nothing measured** | `unreadable:nothing-measured` | its measurement stopped before its first point: there is nothing in it |
+| · **Other** | `unreadable:other` | any other reason (most often a file that breaks the LBD format: fix the program that wrote it) |
+| **Stopped before finishing** | `is:stopped` | **Recover…** makes it an `.lbd` file |
+| **No sign lately** | `is:silent` | a measurement on another computer that went silent: look there |
+
+**⚠ Can't be read** holds every file the Library can't read, whatever the reason, also one never
+seen before; its kinds always add up to it (**Other** takes the rest), and it chooses them all at
+once. A file that another program holds for a moment isn't broken: the next check usually reads
+it. Chosen entries show ✓; a word typed as "without" (`-is:stopped`) shows ⊘. The states of
+files being measured follow the measurement: one that finishes leaves **Stopped before
+finishing** by itself. ★ Starred only stays a switch, and **Missing files** stays a link (those
+files aren't in the list).
 
 ## Find a file by its id
 

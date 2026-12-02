@@ -7,6 +7,15 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+- **Library: "Needs attention"**, a fold under the label lists with the files that need a look,
+  each kind with its count: **⚠ Copies that differ** (moved here from the switches), **⚠ Can't be
+  read** with its kinds folded under it (**Left open (repair)**, **Cut off**, **Needs a newer
+  LBD**, **Nothing measured**, **Other**), **Stopped before finishing** and **No sign lately**.
+  Entries are chosen as in every filter list, and each writes its search word: `is:conflict`,
+  `is:unreadable` (`is:damaged` is the same), `unreadable:left-open|cut-off|newer|nothing-measured|other`,
+  `is:stopped`, `is:silent`. The kind of a file that can't be read is told by what the reader
+  found, never by the message's words; every such file is in **Can't be read**, and its kinds
+  always add up to it.
 - **Removing a folder from the Library no longer lists its labelled files as Missing files**, and
   no longer changes anything in it: its label file stays as it was (before, if its files had copies
   in another open folder, its labels were moved there and its label file deleted), and renaming or

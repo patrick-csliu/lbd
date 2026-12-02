@@ -64,11 +64,11 @@ SORTS = {
 }
 ROW_FIELDS = ["path", "root", "folder", "name", "size", "mtime", "read", "title", "description", "created",
               "day", "date_from_file", "sweep", "points", "value_names", "error", "id", "parent_id",
-              "copies", "conflict", "star", "project", "users", "tags", "comment"]
+              "copies", "conflict", "star", "project", "users", "tags", "comment", "error_kind"]
 # what a file's row holds that isn't read from the file, kept when it is read again (`_write`),
 # and its value for a file new to the index
 _KEPT_NEW = {"star": 0, "project": None, "users": "", "tags": "", "comment": "", "label_text": "",
-             "copies": 0, "conflict": 0}
+             "copies": 0, "conflict": 0, "live": None}
 _KEPT = tuple(_KEPT_NEW)
 LABEL_SORTS = {"star": "star", "project": "project COLLATE NOCASE", "users": "users COLLATE NOCASE",
                "tags": "tags COLLATE NOCASE", "comment": "comment COLLATE NOCASE", "copies": "copies"}
@@ -256,7 +256,8 @@ def _stat_row(path: Path, root: str, st: os.stat_result, error: Optional[str] = 
         "version": _version(st, path), "size": st.st_size, "mtime": st.st_mtime, "read": 0, "title": "", "description": "",
         "created": None, "sort_time": st.st_mtime, "day": local.date().isoformat(), "date_from_file": 1,
         "writer": None, "lbd_version": None, "sweep": "", "points": 0, "value_names": "",
-        "searchable": path.name.lower(), "summary": None, "error": error, "seen": time.time(), "file_labels": None,
+        "searchable": path.name.lower(), "summary": None, "error": error, "error_kind": None, "seen": time.time(),
+        "file_labels": None,
         "id": None, "parent_id": None, "fsid": f"{st.st_dev}:{st.st_ino}", "hash": None, "copies": 0, "conflict": 0,
         "pieces": path.name, "view": 0, "_items": [], "_meta": [],
     }
@@ -268,6 +269,75 @@ def _stat_row(path: Path, root: str, st: os.stat_result, error: Optional[str] = 
 # that couldn't be fetched). A file that isn't HDF5 or LBD, or is damaged, raises something else.
 _PASSING_ERRNO = {errno.EACCES, errno.EPERM, errno.EBUSY, errno.EIO, errno.EAGAIN, errno.ETIMEDOUT, errno.EINTR}
 _PASSING_WINERROR = {5, 21, 32, 33, 362, *range(380, 400)}
+
+
+# The kinds of "can't be read" the Library tells apart (plan 29, item 3), each by what the reader
+# found, never by a message's words (they change): `error_kind` in the index. Anything else is
+# "other" (an error never seen before too): every file with an error is one of them.
+UNREADABLE_KINDS = ("left-open", "cut-off", "newer", "nothing-measured")
+
+
+def unreadable_kind(path: Path, e: BaseException) -> str:
+    """The kind of a file's reading error: "newer" (lbd's newer-version error), "nothing-measured"
+    (the viewer's own check, live.NothingMeasured), "in-use" (another program holds it: it comes
+    and goes), "left-open" (HDF5's "open for writing" mark, lbd.writer.marked), "cut-off" (the
+    file ends before the end its HDF5 superblock gives), else "other"."""
+    import lbd
+    from lbd.writer import marked
+
+    from .live import NothingMeasured
+
+    if isinstance(e, lbd.LBDVersionError):
+        return "newer"
+    if isinstance(e, NothingMeasured):
+        return "nothing-measured"
+    if may_pass(e):
+        return "in-use"
+    try:
+        if marked(path):
+            return "left-open"
+    except OSError:
+        pass
+    if _ends_early(path):
+        return "cut-off"
+    return "other"
+
+
+_HDF5_SIGNATURE = b"\x89HDF\r\n\x1a\n"
+
+
+def _ends_early(path: Path) -> bool:
+    """Whether the file is shorter than its HDF5 superblock says it is (cut off while copied,
+    downloaded or synced). The superblock is at the start, or after a user block of 512, 1024, …
+    bytes; its "end of file" address (from its base address) is compared with the file's size."""
+    try:
+        size = path.stat().st_size
+        with open(path, "rb") as fh:
+            at = 0
+            while at == 0 or at < min(size, 1 << 20):
+                fh.seek(at)
+                head = fh.read(64)
+                if head[:8] == _HDF5_SIGNATURE:
+                    break
+                at = 512 if at == 0 else at * 2
+            else:
+                return False
+    except OSError:
+        return False
+    version = head[8] if len(head) > 8 else -1
+    if version in (0, 1):
+        n = head[13]                                   # size of offsets
+        start = 24 if version == 0 else 28             # the base address
+    elif version in (2, 3):
+        n = head[9]
+        start = 12
+    else:
+        return False
+    if n not in (2, 4, 8) or len(head) < start + 4 * n:
+        return False
+    base = int.from_bytes(head[start:start + n], "little")
+    eof = int.from_bytes(head[start + 2 * n:start + 3 * n], "little")
+    return base + eof > size
 
 
 def may_pass(e: BaseException) -> bool:
@@ -346,8 +416,32 @@ _HAS["labels"] = "(files.star = 1 OR " + " OR ".join(_HAS[k] for k in ("project"
 _IS = {
     "starred": "files.star = 1", "measuring": "lower(files.name) LIKE '%.lbd.writing'",
     "copy": "files.copies > 0", "conflict": "files.conflict = 1", "damaged": "files.error IS NOT NULL",
-    "unread": "files.read = 0",
+    "unread": "files.read = 0", "unreadable": "files.error IS NOT NULL",
+    # a file being written, by its state as the index last looked (writing_states)
+    "stopped": "COALESCE(files.live, '') = 'stopped'", "silent": "COALESCE(files.live, '') = 'silent'",
 }
+
+
+def _unreadable_sql(word: str) -> str:
+    """`unreadable:<kind>`: a file with a reading error of that kind; "other": every other one."""
+    if word == "other":
+        known = ", ".join(f"'{k}'" for k in UNREADABLE_KINDS)
+        return f"(files.error IS NOT NULL AND COALESCE(files.error_kind, '') NOT IN ({known}))"
+    return f"(files.error IS NOT NULL AND COALESCE(files.error_kind, '') = '{word}')"
+# The "Needs attention" fold's entries (plan 29, item 3): name -> how a file is counted in it. The
+# kinds of "can't be read" add up to "unreadable" (every file with an error: "other" takes the rest).
+_ATTENTION = [("conflict", "SUM(files.conflict = 1)"), ("unreadable", f"SUM({_IS['unreadable']})"),
+              *[(k, f"SUM({_unreadable_sql(k)})") for k in (*UNREADABLE_KINDS, "other")],
+              ("stopped", f"SUM({_IS['stopped']})"), ("silent", f"SUM({_IS['silent']})")]
+_ATTENTION_IS = {"conflict", "unreadable", "damaged", "stopped", "silent"}
+
+
+def _attention_part(t: "search.Term") -> bool:
+    """A part of the search the fold writes (its counts leave them out): `unreadable:…`, or `is:`
+    with only the fold's words."""
+    return t.field == "unreadable" or (t.field == "is" and all(v.lower() in _ATTENTION_IS for v in t.values))
+
+
 _DATE_TEXT = "m.text GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]*' AND "    # a metadata text that is a date
 
 
@@ -429,6 +523,8 @@ class _Sql:
         if kind == "state":
             if t.field == "is":
                 return self.any_of(t, lambda v, q: _IS[v.lower()])
+            if t.field == "unreadable":
+                return self.any_of(t, lambda v, q: _unreadable_sql(v.lower()))
             has = self.any_of(t, lambda v, q: _HAS[v.lower()])
             return has if t.field == "has" else f"NOT ({has})"
         if kind == "number":
@@ -750,6 +846,7 @@ class LibraryIndex:
         # time, not a heartbeat of a file being written); only listed (left_behind), never removed here
         self._left: Dict[str, Tuple[str, int, float, bool]] = {}
         self._sidecar_state: Optional[Dict[str, Optional[str]]] = None
+        self._states_at = -math.inf                      # when writing_states last looked
         # how finished data files are changed (Settings: edit in place or copy and swap; files.edit_data_file)
         self.edit_method: Callable[[], str] = lambda: "in_place"
         # each file's labels as shown, when and where last changed, and what its data file holds
@@ -844,6 +941,15 @@ class LibraryIndex:
             # an entry's number, and its number in its unit's base, found without reading the table
             db.execute("CREATE INDEX IF NOT EXISTS meta_key ON meta (key COLLATE NOCASE, number, path)")
             db.execute("CREATE INDEX IF NOT EXISTS meta_scaled ON meta (key COLLATE NOCASE, base, scaled, path)")
+            # added later without building the index again (plan 29): the kind of a reading error
+            # (unreadable_kind; files that couldn't be read are read again once to tell it) and
+            # the state of a file being written as last looked at (writing_states)
+            have = {r[1] for r in db.execute("PRAGMA table_info(files)")}
+            if "error_kind" not in have:
+                db.execute("ALTER TABLE files ADD COLUMN error_kind TEXT")
+                db.execute("UPDATE files SET version = '' WHERE error IS NOT NULL")
+            if "live" not in have:
+                db.execute("ALTER TABLE files ADD COLUMN live TEXT")
             db.execute("CREATE TABLE IF NOT EXISTS sidecars (folder TEXT PRIMARY KEY)")
             db.execute("CREATE INDEX IF NOT EXISTS files_id ON files (id)")
             db.execute("CREATE INDEX IF NOT EXISTS files_root ON files (root)")
@@ -874,6 +980,7 @@ class LibraryIndex:
             return row_from_summary(path, root, st, self._summary(path))
         except Exception as e:                     # damaged, not LBD, newer format, …: listed, with why
             row = _stat_row(path, root, st, error=str(e) or type(e).__name__)
+            row["error_kind"] = unreadable_kind(path, e)
             # tried: read again only when the file changes; but an error that may pass (held by
             # another program, a cloud file not downloaded, an I/O error) at the next check (F-503)
             row["read"] = 0 if may_pass(e) else 1
@@ -1030,6 +1137,8 @@ class LibraryIndex:
                      if (k := known.get(str(p))) is not None and (k[0] != _version(st, p) or k[2] != root)],
             gone=sorted(g for g in gone if g not in renames), moved=renames, errors=errors)
         changed = bool(todo or gone)
+        if self.writing_states(every=0.0):
+            changed = True
         if changed:
             self._compare_same_ids()
         sidecars = self._sidecars([p for p, _, _ in found], scope)
@@ -1069,6 +1178,30 @@ class LibraryIndex:
                 if name.lower().startswith(".lbd-library") and name != SIDECAR and ".broken-" not in name:
                     out[f] = (out[f] or "") + "+" + name
         return out
+
+    def writing_states(self, every: float = 5.0) -> bool:
+        """The state of every file being written (live.py: measuring, elsewhere, silent, stopped)
+        into the index (`live`), so `is:stopped` / `is:silent` and their counts are one query.
+        They change without the file changing (a measurement goes silent), so the Library's
+        status asks too, at most every `every` seconds; a change is a new generation (the list and
+        its counts are asked again). Returns whether any changed."""
+        now = time.monotonic()
+        if every and now - self._states_at < every:
+            return False
+        self._states_at = now
+        with self._lock:
+            rows = self._connect().execute(
+                "SELECT path, live FROM files WHERE lower(name) LIKE '%.lbd.writing'").fetchall()
+        changes = [(state, path) for path, old in rows if (state := writing_status(path)) != old]
+        if not changes:
+            return False
+        with self._lock:
+            db = self._connect()
+            db.execute("BEGIN")
+            db.executemany("UPDATE files SET live = ? WHERE path = ?", changes)
+            db.execute("COMMIT")
+        self.generation += 1
+        return True
 
     def refresh(self, path: str) -> None:
         """Read one file again now (LBD itself just changed it), then compare same ids. The labels
@@ -1409,7 +1542,7 @@ class LibraryIndex:
         self.last_request = time.monotonic()
         tree, _ = self._search(folder, q, date, project, tags, users, starred, conflicts)
         # the patterns once for every box (in a worker), on the files the parts no box leaves out leave
-        resolved, _ = self._patterns(tree, kept_out=("date", "project", "user", "tag", "is"))
+        resolved, _ = self._patterns(tree, kept_out=("date", "project", "user", "tag", "is", "unreadable"))
 
         def leaving_out(field: str, word: Optional[str] = None) -> Tuple[str, List[Any]]:
             return self._where(search.without(tree, lambda t: t.field == field and
@@ -1423,9 +1556,11 @@ class LibraryIndex:
             days = db.execute(f"SELECT day, COUNT(*) FROM files{where} GROUP BY day", args).fetchall()
             folders = db.execute("SELECT root, folder, COUNT(*) FROM files GROUP BY root, folder").fetchall()
             total = db.execute("SELECT COUNT(*) FROM files").fetchone()[0]
-            where, args = leaving_out("is", "conflict")
-            n_conflicts = db.execute(f"SELECT COUNT(*) FROM files{where}{' AND' if where else ' WHERE'} conflict = 1",
-                                     args).fetchone()[0]
+            # "Needs attention" (plan 29, item 3): each entry counted without the fold's own parts
+            where, args = self._where(search.without(tree, _attention_part), resolved)
+            counts = db.execute(f"SELECT {', '.join(sql for _, sql in _ATTENTION)} FROM files{where}", args).fetchone()
+            attention = {name: int(n or 0) for (name, _), n in zip(_ATTENTION, counts)}
+            n_conflicts = attention["conflict"]
             labelled: Dict[str, list] = {}
             answers: Dict[Tuple[str, Tuple[Any, ...]], list] = {}    # boxes with the same search: one query
             for box, (where, args) in boxes.items():
@@ -1459,6 +1594,7 @@ class LibraryIndex:
         for _, _, ts, _ in labelled["tag"]:
             _count_file(trees["tags"], (ts or "").split("\n"))
         return {"dates": dates, "folders": self._folder_tree(folders), "total": total, "conflicts": n_conflicts,
+                "attention": attention,
                 "projects": _label_tree(trees["projects"]), "users": _label_tree(trees["users"]),
                 "tags": _label_tree(trees["tags"]), "starred": n_starred, "missing": len(self.missing),
                 "generation": self.generation}
@@ -1608,8 +1744,8 @@ class LibraryIndex:
             for key, n in rows:
                 items.append({"insert": "meta." + ".".join(search.quote_key_part(k) for k in key.split(".")) + ":",
                               "label": key, "kind": "meta_key", "detail": files(n)})
-        elif s.field in ("is", "has", "no"):
-            words = search.IS_WORDS if s.field == "is" else search.HAS_WORDS
+        elif s.field in ("is", "has", "no", "unreadable"):
+            words = search._state_words(s.field)
             items = [{"insert": s.head + w, "label": w, "kind": "word", "detail": d} for w, d in words.items()
                      if w.startswith(p)]
         elif s.field in ("project", "user", "tag"):

@@ -1017,14 +1017,14 @@ def nothing_measured(p: Path, d: "lbd.Dataset") -> None:
     if state == "measuring":
         lbd.io._warn(f"{said}; it shows once its measurement writes its first point")
     elif state == "stopped":
-        raise lbd.LBDError(f"{said}, and its measurement stopped before its first point, so there is nothing to show "
-                           "or recover. The file can be deleted")
+        raise live.NothingMeasured(f"{said}, and its measurement stopped before its first point, so there is nothing to show "
+                                   "or recover. The file can be deleted")
     else:
         # no measurement on this computer writes it, and a heartbeat comes only with the first
         # point: it stopped, or it is measured on another computer that hasn't written one yet
-        raise lbd.LBDError(f"{said}, and no measurement on this computer is writing it: it stopped before its first "
-                           "point, or it is measured on another computer and its first point hasn't come yet. If it "
-                           "stopped, there is nothing to recover and the file can be deleted")
+        raise live.NothingMeasured(f"{said}, and no measurement on this computer is writing it: it stopped before its first "
+                                   "point, or it is measured on another computer and its first point hasn't come yet. If it "
+                                   "stopped, there is nothing to recover and the file can be deleted")
 
 
 def _given(x: Any) -> Any:
@@ -1991,6 +1991,7 @@ def create_app(state: AppState) -> FastAPI:
         a new one means the list changed."""
         lib = state.library
         lib.last_request = time.monotonic()
+        lib.writing_states()                              # stopped / silent change without a file changing
         notes, lib.notes = lib.notes, []                  # told once
         previews = {**state.previews.status, "mode": previews_mode(cfg.settings()["library"])}
         return {**lib.status, "generation": lib.generation, "notes": notes, "previews": previews,

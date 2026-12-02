@@ -5,6 +5,7 @@ import {
   api,
   ApiError,
   AppState,
+  AttentionEntry,
   baseName,
   finishedName,
   isLive,
@@ -28,7 +29,7 @@ import {
   SearchParse,
   SearchPart,
 } from "./api";
-import { BoxReading, choiceText, datesChosen, datesText, isInside, readBox, samePath, withChoice, withEdits, withoutPart, withPart, withValues } from "./searchText";
+import { attentionText, BoxReading, choiceText, datesChosen, datesText, isInside, readBox, samePath, withChoice, withEdits, withoutPart, withPart, withValues } from "./searchText";
 import { ChoiceKeys, choiceKeys, clickChoice } from "./listChoice";
 import { SearchBox, SearchChips, TypedFilters } from "./SearchBox";
 import { docsUrl } from "./help";
@@ -42,6 +43,7 @@ import { fileEntries } from "./fileActions";
 import { useToast } from "./toast";
 import { useFileActions } from "./libraryActions";
 import { PathLine } from "./ui/PathLine";
+import { FoldCount, FoldMark } from "./ui/Fold";
 import ExportDialog from "./ExportDialog";
 import { LabelChip } from "./LabelChip";
 import { Setting } from "./settingsUi";
@@ -278,15 +280,15 @@ export default function LibraryPage(props: Props) {
     in: readBox(shownParse, "in"),
     date: readBox(shownParse, "date"),
     starred: readBox(shownParse, "starred"),
-    conflict: readBox(shownParse, "conflict"),
+    attention: readBox(shownParse, "attention"),
   };
-  // ★ and ⚠ follow a click at once (a check box can't wait for the server to read the new text)
-  const [wantIs, setWantIs] = useState<{ starred?: boolean; conflict?: boolean }>({});
+  // ★ follows a click at once (a check box can't wait for the server to read the new text)
+  const [wantIs, setWantIs] = useState<{ starred?: boolean }>({});
   useEffect(() => {
     if (parse) setWantIs({}); // the new text read: the boxes show it
   }, [parse]);
   const starred = wantIs.starred ?? !!boxes.starred.own;
-  const conflicts = wantIs.conflict ?? !!boxes.conflict.own;
+  const conflicts = boxes.attention.ticked.includes("conflict");
 
   // ---- the index: changes (generation), progress
   const { status, generation, refresh } = useLibraryStatus(true);
@@ -326,8 +328,18 @@ export default function LibraryPage(props: Props) {
   const setFolders = (chosen: string[]) => editSearch((text, parts) => withChoice(text, readBox(parts, "in").own, choiceText("in", chosen)));
   /** The years, months and days chosen in the date tree (`days`: every day it has); none: any date. */
   const setDates = (chosen: string[], days: string[]) => editSearch((text, parts) => withChoice(text, readBox(parts, "date").own, datesText(chosen, days)));
-  /** ★ Starred only, ⚠ Copies that differ: `is:starred`, `is:conflict`. */
-  const setIs = (word: "starred" | "conflict", on: boolean) => {
+  /** The entries chosen in "Needs attention" (plan 29, item 3): their words joined by OR. */
+  const setAttention = (entries: string[]) => editSearch((text, parts) => withChoice(text, readBox(parts, "attention").own, attentionText(entries)));
+  /** A crossed-out entry clicked (typed -is:stopped): that word taken out of its part. */
+  const uncrossAttention = (entry: string) =>
+    editSearch((text, parts) => {
+      const crossed = readBox(parts, "attention").crossed.find((c) => c.value === entry);
+      if (!crossed) return text;
+      const rest = crossed.part.values.filter((v) => v.toLowerCase() !== entry && !(entry === "unreadable" && v.toLowerCase() === "damaged"));
+      return withValues(text, crossed.part, rest);
+    });
+  /** ★ Starred only: `is:starred`. */
+  const setIs = (word: "starred", on: boolean) => {
     setWantIs((w) => ({ ...w, [word]: on }));
     return editSearch((text, parts) => {
       const own = readBox(parts, word).own;
@@ -894,11 +906,11 @@ export default function LibraryPage(props: Props) {
           facets={facets}
           boxes={boxes}
           starred={starred}
-          conflicts={conflicts}
           onLabels={setLabels}
           onUncross={uncrossLabel}
           onStarred={(on) => setIs("starred", on)}
-          onConflicts={(on) => setIs("conflict", on)}
+          onAttention={setAttention}
+          onUncrossAttention={uncrossAttention}
           onMissing={() => setShowMissing(true)}
           manage={manage}
           filtered={!!q}
@@ -989,7 +1001,7 @@ export default function LibraryPage(props: Props) {
           <div className="library-conflicts" role="note">
             ⚠ {facets.conflicts === 1 ? "1 file looks like a copy of another file but differs" : `${facets.conflicts} files look like copies of each other but differ`}
             {status?.indexing ? " (still counting: the folders are being read)" : ""}.{" "}
-            <button className="link" onClick={() => setIs("conflict", true)}>
+            <button className="link" onClick={() => setAttention(["conflict"])}>
               Show them
             </button>
           </div>
@@ -1972,7 +1984,7 @@ function SelectedFile({
       </div>
       {(error || row?.error) && (
         <div className="error-box">
-          <strong>This file can't be read.</strong> {plainReadError(error ?? row?.error ?? "")}
+          <strong>This file can't be read.</strong> {plainReadError(error ?? row?.error ?? "", row?.error ? row.error_kind : null)}
           {needsRepair(error ?? row?.error) && (
             <div className="error-actions">
               <RepairButton
@@ -2023,7 +2035,13 @@ function SelectedFile({
 }
 
 /** What a read error means, in plain words (the technical message stays under Details). */
-function plainReadError(e: string): string {
+function plainReadError(e: string, kind: LibraryRow["error_kind"]): string {
+  // the kind the Library's index told from what the reader found (plan 29, item 3), first
+  if (kind === "nothing-measured") return "Nothing was measured into it: its measurement stopped before its first point, or hasn't written one yet. There is nothing to show or recover.";
+  if (kind === "left-open") return "A program stopped while writing or changing it, so HDF5 still marks it as open for writing. Its data is most likely intact: Recover or Repair puts it right.";
+  if (kind === "cut-off") return "It is damaged or incomplete (it ends early, e.g. a copy that didn't finish): copy it again from where it came from, or use a backup.";
+  if (kind === "newer") return "It was written by a newer LBD, in a format this version can't read: update LBD.";
+  // read now on its own (no kind from the index): as before
   // a file being written that stopped before its first point: the reader's words (plan 28, item 24)
   if (/nothing was measured yet/i.test(e)) return e.replace(/^.*?: nothing/, "Nothing") + ".";
   if (needsRepair(e)) return "A program stopped while changing it, so HDF5 still marks it as open for writing. Its data is most likely intact: Repair puts it right.";
@@ -2371,32 +2389,34 @@ export const DRAG_FILES = "application/x-lbd-files";
 function LabelFilters(props: {
   facets: LibraryFacets | null;
   /** what each box shows of the search (searchText.ts readBox) */
-  boxes: Record<"project" | "user" | "tag" | "starred" | "conflict", BoxReading>;
-  /** ★ Starred only and ⚠ Copies that differ ticked (at once after a click) */
+  boxes: Record<"project" | "user" | "tag" | "starred" | "attention", BoxReading>;
+  /** ★ Starred only ticked (at once after a click) */
   starred: boolean;
-  conflicts: boolean;
   /** the labels chosen now in one tree (none: no filter of that kind) */
   onLabels: (kind: "project" | "user" | "tag", labels: string[]) => void;
   /** a crossed-out label clicked (typed -tag:"x"): its part removed */
   onUncross: (kind: "project" | "user" | "tag", label: string) => void;
   onStarred: (s: boolean) => void;
-  onConflicts: (c: boolean) => void;
+  /** the entries chosen now in "Needs attention" */
+  onAttention: (entries: string[]) => void;
+  /** a crossed-out entry clicked (typed -is:stopped): its "without" taken out */
+  onUncrossAttention: (entry: string) => void;
   onMissing: () => void;
   manage: LabelManagement;
   /** a search is on: an empty box says "None in these results", not "No tags yet" */
   filtered: boolean;
 }) {
   const { facets, boxes, manage, filtered } = props;
-  const { starred, conflicts } = props;
+  const { starred } = props;
   const [find, setFind] = useState("");
-  const [folded, setFolded] = useState<LabelKind[]>(() => {
+  const [folded, setFolded] = useState<FoldedPart[]>(() => {
     try {
       return JSON.parse(localStorage.getItem(FOLDED_KEY) ?? "[]");
     } catch {
       return [];
     }
   });
-  const fold = (kind: LabelKind) =>
+  const fold = (kind: FoldedPart) =>
     setFolded((f) => {
       const next = f.includes(kind) ? f.filter((k) => k !== kind) : [...f, kind];
       try {
@@ -2412,7 +2432,7 @@ function LabelFilters(props: {
     <div className="library-labels">
       <div className="panel-head">
         <h2>
-          Labels <TypedFilters count={boxes.starred.typed + boxes.conflict.typed} />
+          Labels <TypedFilters count={boxes.starred.typed} />
         </h2>
       </div>
       <div className="library-label-switches">
@@ -2420,12 +2440,6 @@ function LabelFilters(props: {
           <input type="checkbox" checked={starred} onChange={(e) => props.onStarred(e.target.checked)} />★ Starred only
           <span className="count">{facets?.starred ?? 0}</span>
         </label>
-        {!!facets?.conflicts && (
-          <label className="check" title="Files that look like copies of each other but differ">
-            <input type="checkbox" checked={conflicts} onChange={(e) => props.onConflicts(e.target.checked)} />⚠ Copies that differ
-            <span className="count">{facets.conflicts}</span>
-          </label>
-        )}
         {!!facets?.missing && (
           <button className="link" onClick={props.onMissing} title="Labels whose file was renamed, moved or deleted outside LBD">
             Missing files: {facets.missing}
@@ -2441,6 +2455,127 @@ function LabelFilters(props: {
       <LabelTree kind="project" title="Project" empty={filtered ? "" : "No projects yet"} nodes={facets?.projects ?? []} box={boxes.project} onLabels={(l) => props.onLabels("project", l)} onUncross={(l) => props.onUncross("project", l)} manage={manage} {...foldProps("project")} />
       <LabelTree kind="users" title="Users" empty={filtered ? "" : "No users yet"} nodes={facets?.users ?? []} box={boxes.user} onLabels={(l) => props.onLabels("user", l)} onUncross={(l) => props.onUncross("user", l)} manage={manage} {...foldProps("users")} />
       <LabelTree kind="tags" title="Tags" empty={filtered ? "" : "No tags yet"} nodes={facets?.tags ?? []} box={boxes.tag} onLabels={(l) => props.onLabels("tag", l)} onUncross={(l) => props.onUncross("tag", l)} manage={manage} {...foldProps("tags")} />
+      <NeedsAttention counts={facets?.attention ?? null} box={boxes.attention} onChoose={props.onAttention} onUncross={props.onUncrossAttention} folded={folded.includes("attention")} onFold={() => fold("attention")} />
+    </div>
+  );
+}
+
+/** The parts of the Labels column that fold (remembered in this browser). */
+type FoldedPart = LabelKind | "attention";
+
+/** The entries of "Needs attention" (plan 29, item 3), in their order; `under`: folded under "Can't
+ *  be read", which chooses them all at once. */
+const ATTENTION: { entry: AttentionEntry; name: string; tip: string; under?: true }[] = [
+  { entry: "conflict", name: "⚠ Copies that differ", tip: "Files that look like copies of each other (the same id) but differ (is:conflict)" },
+  { entry: "unreadable", name: "⚠ Can't be read", tip: "Every file the Library can't read, whatever the reason (is:unreadable)" },
+  { entry: "left-open", name: "Left open (repair)", under: true, tip: "HDF5 still marks it as open for writing after its program stopped: Recover or Repair puts it right (unreadable:left-open)" },
+  { entry: "cut-off", name: "Cut off", under: true, tip: "The file ends early (cut while copied, downloaded or synced): copy it again from where it came from (unreadable:cut-off)" },
+  { entry: "newer", name: "Needs a newer LBD", under: true, tip: "Written in a newer major format: update LBD (unreadable:newer)" },
+  { entry: "nothing-measured", name: "Nothing measured", under: true, tip: "Its measurement stopped before its first point: there is nothing in it (unreadable:nothing-measured)" },
+  { entry: "other", name: "Other", under: true, tip: "Every other reason, e.g. the file breaks the LBD format: fix the program that wrote it (unreadable:other)" },
+  { entry: "stopped", name: "Stopped before finishing", tip: "Measurements that ended without finishing: Recover makes them .lbd files (is:stopped)" },
+  { entry: "silent", name: "No sign lately", tip: "Measured on another computer that hasn't given a sign for a while (is:silent)" },
+];
+
+/**
+ * "Needs attention" (plan 29, item 3): the kinds of file that need a look, under the label trees.
+ * Not labels, but like them it filters the list: clicks as in every filter list, chosen entries
+ * highlighted with ✓, ⊘ for a typed "without". An entry with no file isn't shown, nor the fold when
+ * nothing needs attention (unless one of its entries is chosen).
+ */
+function NeedsAttention({
+  counts,
+  box,
+  onChoose,
+  onUncross,
+  folded,
+  onFold,
+}: {
+  counts: Record<AttentionEntry, number> | null;
+  box: BoxReading;
+  onChoose: (entries: string[]) => void;
+  onUncross: (entry: string) => void;
+  folded: boolean;
+  onFold: () => void;
+}) {
+  const [kindsOpen, setKindsOpen] = useState(false);
+  const chosen = box.ticked;
+  const crossed = box.crossed.map((c) => c.value);
+  const choice = useListClick(chosen, (c) => onChoose(c));
+  const marked = (e: string) => chosen.includes(e) || crossed.includes(e);
+  const count = (e: AttentionEntry) => counts?.[e] ?? 0;
+  const shown = ATTENTION.filter((a) => count(a.entry) > 0 || marked(a.entry));
+  if (!shown.length) return null;
+  // the files that need attention: those that can't be read, copies that differ, the measurements
+  const total = count("conflict") + count("unreadable") + count("stopped") + count("silent");
+  const kindsShown = kindsOpen || shown.some((a) => a.under && marked(a.entry));
+  /** An entry's row; `inside`: the rows under it, made after its own (the list's order for Shift+click). */
+  const row = (a: (typeof ATTENTION)[number], inside?: () => ReactNode) => {
+    const isChosen = chosen.includes(a.entry);
+    const isCrossed = crossed.includes(a.entry);
+    const click = choice.entry(a.entry, isCrossed ? () => onUncross(a.entry) : undefined);
+    const under = inside?.();
+    const parent = a.entry === "unreadable" && shown.some((x) => x.under);
+    return (
+      <li key={a.entry} role="treeitem" aria-selected={isChosen} aria-expanded={parent ? kindsShown : undefined}>
+        <div className={"library-folder" + (isChosen ? " active" : "")} style={indent(a.under ? 1 : 0)} data-entry={a.entry}>
+          {parent ? (
+            <button className="link twisty" aria-label={(kindsShown ? "Fold" : "Unfold") + " the kinds of can't be read"} onClick={() => setKindsOpen(!kindsShown)}>
+              <FoldMark open={kindsShown} />
+            </button>
+          ) : (
+            <span className="twisty" />
+          )}
+          <button className={"link folder-name" + (isCrossed ? " crossed" : "")} {...click} title={isCrossed ? "Without these files (typed in the search) — click to remove that part" : `${a.tip}. ${CHOICE_TIP}`}>
+            {isChosen && <span className="tree-check" aria-hidden="true">✓ </span>}
+            {isCrossed && <span className="tree-without" aria-hidden="true">⊘ </span>}
+            <span className="label-name">{a.name}</span>
+          </button>
+          <span className="count">{count(a.entry)}</span>
+        </div>
+        {under}
+      </li>
+    );
+  };
+  const kinds = shown.filter((a) => a.under);
+  return (
+    <div className={"library-label-tree library-attention" + (folded ? " folded" : "")}>
+      <div className="label-tree-head">
+        <h3>
+          <button className="link label-tree-title" aria-expanded={!folded} onClick={onFold} title={folded ? "Show the files that need attention" : "Fold them away"}>
+            <FoldMark open={!folded} />
+            Needs attention
+            <FoldCount n={total} />
+          </button>
+          <TypedFilters count={box.typed} />
+        </h3>
+      </div>
+      {folded ? (
+        chosen.length + crossed.length > 0 && (
+          <div className="label-tree-chosen">
+            {chosen.map((c) => (
+              <LabelChip key={c} label={ATTENTION.find((a) => a.entry === c)?.name ?? c} max={30} removeLabel={`Not only ${c}`} onRemove={() => onChoose(chosen.filter((x) => x !== c))} />
+            ))}
+            {crossed.map((c) => (
+              <LabelChip key={"⊘" + c} prefix="⊘" label={ATTENTION.find((a) => a.entry === c)?.name ?? c} max={30} removeLabel={`Not without ${c}`} onRemove={() => onUncross(c)} />
+            ))}
+          </div>
+        )
+      ) : (
+        <ul className="library-tree" role="tree" aria-label="Needs attention" aria-multiselectable="true">
+          {shown
+            .filter((a) => !a.under)
+            .map((a) =>
+              row(a, () =>
+                a.entry === "unreadable" && kindsShown && kinds.length > 0 ? (
+                  <ul role="group" style={guide(0)}>
+                    {kinds.map((k) => row(k))}
+                  </ul>
+                ) : null,
+              ),
+            )}
+        </ul>
+      )}
     </div>
   );
 }

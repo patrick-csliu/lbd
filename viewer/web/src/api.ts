@@ -307,6 +307,9 @@ export interface LibraryRow {
   points: number;
   value_names: string;
   error: string | null; // why it couldn't be read
+  /** what kind of "can't be read" it is, as the index told it from what the reader found (plan 29,
+   *  item 3): "in-use" comes and goes; anything else is "other" */
+  error_kind: UnreadableKind | "in-use" | "other" | null;
   id: string | null; // the measurement's identity (format 1.1), null for older files
   parent_id: string | null;
   copies: number; // other files with the same id
@@ -398,11 +401,19 @@ export interface LibraryFolder {
   children: LibraryFolder[];
 }
 
+/** The kinds of "can't be read" the Library tells apart (`unreadable:<kind>`, library.UNREADABLE_KINDS). */
+export const UNREADABLE_KINDS = ["left-open", "cut-off", "newer", "nothing-measured"] as const;
+export type UnreadableKind = (typeof UNREADABLE_KINDS)[number];
+/** The entries of the Library's "Needs attention" fold, as `facets.attention` counts them. */
+export type AttentionEntry = "conflict" | "unreadable" | UnreadableKind | "other" | "stopped" | "silent";
+
 export interface LibraryFacets {
   dates: { [year: string]: { [month: string]: { [day: string]: number } } };
   folders: LibraryFolder[];
   total: number; // files under all open folders (a folder opened inside another counted once)
   conflicts: number;
+  /** "Needs attention" (plan 29, item 3): each entry's count, the fold's own parts left out */
+  attention: Record<AttentionEntry, number>;
   projects: LabelNode[];
   users: LabelNode[];
   tags: LabelNode[];
