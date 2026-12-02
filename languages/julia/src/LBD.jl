@@ -164,13 +164,18 @@ mutable struct Dataset
     # asked => saved: a save to `asked` went to `saved` because `asked` had changed; later saves to
     # `asked` go to `saved`, the dataset's own file now.
     saved_as::Union{Pair{String,String},Nothing}
+    # The file's edits of measured data (root attribute `edited`, plan 31): one entry per save or
+    # `LBD.open(...; mode="r+", overwrite=true)` session that changed measured data, each an
+    # OrderedDict "when", "by", "changed" (["values/S21", ...]); `Dict("more" => n)` stands for n
+    # entries left out (the first 10 and the last 40 are kept). Read-only: LBD writes it.
+    edited::Vector{Any}
 end
 
 Dataset(title::AbstractString=""; description::AbstractString="", created=nothing) = Dataset(
     String(title), String(description), created === nothing ? nothing : created_text(created), nothing, GRID_VERSION,
     OrderedDict{String,Axis}(), OrderedDict{String,Group}(), OrderedDict{String,Value}(), OrderedDict{String,Any}(),
     nothing, nothing, nothing, nothing, nothing, Labels(), nothing, nothing, nothing, false, String[], Dict{String,Any}(), nothing,
-    Pair{String,Any}[], Dict{String,String}(), nothing, nothing, nothing,
+    Pair{String,Any}[], Dict{String,String}(), nothing, nothing, nothing, Any[],
 )
 
 # Settings are checked when they are set, so a mistake shows before measuring (plan 17):
@@ -178,6 +183,8 @@ Dataset(title::AbstractString=""; description::AbstractString="", created=nothin
 # `d.plot = ...`, `d.style = ...`, `d.style_base = ...`, `d.created = ...`. A file is read
 # without these checks.
 function Base.setproperty!(d::Dataset, s::Symbol, x)
+    s === :edited && throw(LBDError("edited is the file's record of changes to its measured data: LBD writes it " *
+                                    "(LBD.save(path, d; overwrite=true) adds an entry), so it can't be set"))
     if s === :labels
         l = as_labels(x)
         x isa Labels || setfield!(l, :written, label_time())   # also for nothing: removed now
@@ -480,9 +487,15 @@ or several values at once, at the place the axes say.
 
 `parent=`: instead of the outer coordinates, the index of the outer point, as an earlier
 `write!` returned it. Names that can't be keywords go in the `Dict` (also a value called
-`parent`). Writing again to the same place replaces the data. Returns the index (from 1) of the
-group's point at the deepest level given (a vector for several points); a `Dict` by group name
-for several groups; `nothing` without a group.
+`parent`). Writing again to the same place replaces the data in memory. Returns the index (from
+1) of the group's point at the deepest level given (a vector for several points); a `Dict` by
+group name for several groups; `nothing` without a group.
+
+Into a file opened with `LBD.open(path; mode="r+")`, `write!` (and `x[i, :] = …` on a value's
+data) writes into the file, and measured data is write-once: filling points never measured (NaN,
+or not yet measured by the value's mask) is free; changing a measured point's number, or making
+it unmeasured, throws an `LBDError` unless the file was opened with `overwrite=true`, and then the
+change is noted in the file's `edited` (see `LBD.save`).
 
 ```julia
 write!(d; power=3, S21=trace)               # a trace
@@ -1148,11 +1161,30 @@ from_file(x) = x
 # ---- saving -----------------------------------------------------------------
 
 """
-    LBD.save(path, d; compression=false)
+    LBD.save(path, d; compression=false, overwrite=false, dry_run=false, report=false)
 
 Write `d` to `path`. With `compression=true`, large arrays are gzip-compressed. The file is
 written under a temporary name and then renamed, so a viewer never sees a half-written file.
 Returns the path written.
+
+Measured data is write-once. When `path` exists, the file just written is compared with it (both
+read as `LBD.open` reads them) before it replaces it. A save that would change the measured data
+there throws an `LBDError` naming what (`values/S21`, `axes/power`), and the file is left exactly
+as it was:
+- a measured point's number changes (NaN equals NaN; a complex number part by part), or a
+  measured point becomes unmeasured (its mask goes from 1 to 0);
+- a value or an axis is removed, or points are dropped;
+- an axis's coordinates, a value's axes (also their order), a group's order or parents change;
+- a unit, an axis's elements or a value's categories change.
+Free, with no option: filling points never measured (NaN, a complex number with either part NaN,
+or 0 in the value's mask), a new value,
+more points on an axis (the old ones unchanged), and the title, description, metadata, labels and
+saved view. To change measured data on purpose, give `overwrite=true`: the change is noted in the
+file's root attribute `edited`, `d.edited` (read-only), a list of
+`Dict("when" => …, "by" => "julia LBD …", "changed" => ["values/S21"])`, the first 10 and the
+last 40 kept with `Dict("more" => n)` between them; a save to another name copies it. An existing
+file that isn't an LBD file, or that HDF5 marks as open for writing (`LBD.recover` repairs it), is
+replaced only with `overwrite=true`. `dry_run=true` also says when the structure would change.
 
 A save back to the file `d` was loaded from (or last saved to), when another program or LBD
 Viewer changed that file since, keeps both: `d` is saved as `name (2).lbd` (the next free
@@ -1168,7 +1200,8 @@ program ("couldn't write sweep.lbd: it is open in …"). A read-only file, a rea
 full disk are said as such (`LBDError`), and nothing is replaced.
 """
 # `LBD.save(d)`: a dataset opened with `LBD.open(path; mode="r+")`: its description, metadata
-# and saved view rewritten in the file (the data is already there).
+# and saved view rewritten in the file (the data is already there; `write!` changed it, under the
+# write-once rule).
 function save(d::Dataset)
     d.source === nothing && throw(LBDError("save needs a path: LBD.save(path, d)"))
     check_change(d.source, "save")
@@ -1178,7 +1211,7 @@ end
 # `recovering` (for `recover`): `writer` stays the program that measured, and this one is named
 # in `recovered_by` (spec §1.1, F-1224).
 function save(path::AbstractString, d::Dataset; compression::Bool=false, dry_run::Bool=false, report::Bool=false,
-              recovering::Bool=false)
+              recovering::Bool=false, overwrite::Bool=false)
     if d.source !== nothing                      # opened with LBD.open
         check_change(d.source, "save")
         same_file(path, d.source.path) && return save_in_place(d)
@@ -1188,7 +1221,7 @@ function save(path::AbstractString, d::Dataset; compression::Bool=false, dry_run
         if ex isa FileExtras && !isempty(ex.objects) && ex.store === nothing     # /extra and the like, from the file
             copy.extras = FileExtras(ex.attrs, ex.objects, run_on(src -> extras_store(src, ex.objects), d.source), ex.meta_as_read)
         end
-        return save(path, copy; compression=compression)
+        return save(path, copy; compression=compression, dry_run=dry_run, report=report, overwrite=overwrite)
     end
     endswith(lowercase(path), ".writing") &&
         throw(LBDError("$(basename(path)): a \".writing\" file is written only by LBD.Writer; save to the .lbd name"))
@@ -1200,7 +1233,7 @@ function save(path::AbstractString, d::Dataset; compression::Bool=false, dry_run
     for v in values(d.values)
         v.data === nothing && throw(LBDError("value \"$(v.name)\" was not loaded; load the file without `values=` to re-save it"))
     end
-    dry_run && return LBD.dry_run(path, d)
+    dry_run && return LBD.dry_run(path, d; overwrite=overwrite)
     problem = data_problem(d)
     if problem !== nothing                # data that can't make a valid file: kept as it is, nothing lost
         rescue = write_rescue(d, path, problem)
@@ -1226,6 +1259,7 @@ function save(path::AbstractString, d::Dataset; compression::Bool=false, dry_run
     why = cant_write(target, 0, nothing)          # a read-only file: refused before anything is written
     why === nothing || throw(why)
     tmp = "$target.tmp-$(getpid())"
+    edited = nothing                              # the new list, when this save changes measured data
     try
         h5open(tmp, "w") do f
             write_file(f, d, compression; meta=s.meta, plot=s.plot, style=s.style,
@@ -1237,6 +1271,18 @@ function save(path::AbstractString, d::Dataset; compression::Bool=false, dry_run
                     key = replace(l.where, "/" => ".")
                     haskey(attributes(g), key) && delete_attribute(g, key)
                     write_str_attr(g, key, "$(l.value)  ($(l.reason))")
+                end
+            end
+        end
+        # Measured data is write-once (plan 31): onto an existing file, a save that would change it
+        # needs overwrite=true, and one that does notes it in `edited`.
+        if !recovering && isfile(target)
+            changed = changes_to_measured(target, tmp, overwrite)
+            if !isempty(changed)
+                edited = with_edit(d.edited, changed)
+                h5open(tmp, "r+") do f
+                    haskey(attributes(f), "edited") && delete_attribute(f, "edited")
+                    write_str_attr(f, "edited", JSON3.write(edited))
                 end
             end
         end
@@ -1260,6 +1306,7 @@ function save(path::AbstractString, d::Dataset; compression::Bool=false, dry_run
     path = target
     d.path = String(path)
     d.version = try_file_version(path)
+    edited === nothing || setfield!(d, :edited, edited)
     isempty(s.left_out) || @warn "$(basename(path)) was saved without $(join((l.where for l in s.left_out), ", ")): " *
         join((l.reason for l in s.left_out), "; ") * ". What they held is in the file's /extra/not_saved; fix them and save again."
     return report ? (path=String(path), left_out=s.left_out, problems=Problem[]) : path
@@ -1347,6 +1394,7 @@ function write_file(f, d::Dataset, compression::Bool; meta=d.meta,
     write_str_attr(f, "id", d.id)
     d.parent_id === nothing || write_str_attr(f, "parent_id", d.parent_id)
     recovered_by === nothing || write_str_attr(f, "recovered_by", recovered_by)
+    isempty(d.edited) || write_str_attr(f, "edited", JSON3.write(d.edited))     # the current list (plan 31)
 
     ga = create_group(f, "axes")
     for a in file_axes(d)
@@ -1732,7 +1780,7 @@ end
 # F-102). The attributes are read as values; the objects are copied whole into a file in memory
 # when the file is loaded, and copied into the file a save writes.
 
-const ROOT_ATTRS = ("lbd_format", "lbd_version", "title", "description", "created", "writer", "id", "parent_id")
+const ROOT_ATTRS = ("lbd_format", "lbd_version", "title", "description", "created", "writer", "id", "parent_id", "edited")
 const ROOT_OBJECTS = ("axes", "values", "meta", "plot", "labels", "measured")
 const AXIS_ATTRS = ("unit", "label", "elements", "role")
 const VALUE_ATTRS = ("unit", "label", "axes", "point_shape", "point_elements", "point_labels", "categories", "lbd_bool")
@@ -2159,6 +2207,7 @@ function read_header(f, path)
     w = attr_str(f, "writer"); d.writer = isempty(w) ? nothing : w
     d.id = read_id(f, "id", path)
     d.parent_id = read_id(f, "parent_id", path)
+    setfield!(d, :edited, read_edited(f, path))
     d.lbd_version = ver
     d.path = String(path)
     haskey(f, "meta") && setfield!(d, :meta, read_meta(f["meta"]))
@@ -2360,5 +2409,6 @@ include("safety.jl")
 include("live.jl")
 include("writer.jl")
 include("lazy.jl")
+include("edits.jl")
 
 end # module

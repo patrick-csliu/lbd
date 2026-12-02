@@ -544,8 +544,9 @@ end
         @test r["n"].measured == d["n"].measured
         @test r["T"].measured === nothing
         @test h5open(f -> collect(keys(f["measured"])), p) == ["n"]
-        write!(d; n=ones(Int, 2, 4))                         # now everything is measured
-        LBD.save(p, d)
+        write!(d; n=ones(Int, 2, 4))                         # now everything is measured ...
+        @test_throws LBDError LBD.save(p, d)                 # ... and 7 and 3, measured before, changed
+        LBD.save(p, d; overwrite=true)
         @test LBD.load(p)["n"].measured === nothing
         # errors, and nothing half written
         @test_throws LBDError write!(d; power=2, S21=ones(4))
@@ -1119,9 +1120,15 @@ end
     @test_throws LBDError LBD.save(joinpath(dir, "nope.lbd"), d)
     close(d)
     copy = joinpath(dir, "copy.lbd")
-    LBD.open(p; mode="r+") do d
+    LBD.open(p; mode="r+") do d                     # S is measured: changing it needs overwrite=true
+        @test_throws LBDError write!(d; power=3, S=zeros(ComplexF64, 50))
+        write!(d; power=5, n=9)                      # n at power 5 was never measured: free
+        @test isempty(d.edited)
+    end
+    @test !h5open(f -> haskey(attributes(f), "edited"), p)
+    LBD.open(p; mode="r+", overwrite=true) do d
         write!(d; power=3, S=zeros(ComplexF64, 50))
-        write!(d; power=5, n=9)
+        @test d.edited[end]["changed"] == ["values/S"]
         d.meta["checked"] = 1
         LBD.save(d)
         LBD.save(copy, d)
@@ -1307,6 +1314,8 @@ end
 end
 
 include("style_base.jl")
+
+include("write_once.jl")
 
 include("broken.jl")
 
