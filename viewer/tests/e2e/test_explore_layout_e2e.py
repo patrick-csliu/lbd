@@ -56,11 +56,11 @@ def test_explore_fits_the_window(values_files, new_page, size):
     assert 0 <= m["roTop"] and m["roBottom"] <= h, m
     # the inspector: the file's values and axes, and its metadata with a filter
     explore(page).get_by_role("tab", name="Values & axes").click()
-    body = explore(page).locator(".inspector-body")
+    body = explore(page).locator(".side-panel-body")
     expect(body).to_contain_text("amplitude")
     expect(body).to_contain_text("Axes")
     explore(page).get_by_role("tab", name="Metadata").click()
-    expect(body.get_by_label("Filter metadata").or_(body.get_by_text("None"))).to_be_visible()
+    expect(body.get_by_label("Find in metadata").or_(body.get_by_text("None"))).to_be_visible()
     assert layout(page)["scrollY"] <= 1
 
 
@@ -194,7 +194,7 @@ def test_two_cursors_are_read_without_cutting(values_files, new_page, size):
         """() => {
           const main = document.querySelector('main:not([hidden])');
           const rows = [...main.querySelectorAll('.panel .readout-row')];
-          const body = main.querySelector('.inspector-body');
+          const body = main.querySelector('.side-panel-body');
           const out = rows.filter((r) => r.scrollWidth > r.clientWidth + 1 && r.querySelector('.explore-pick:first-child')
                                    && r.querySelector('.explore-pick:first-child').scrollWidth > r.clientWidth + 1).length;
           return { rows: out, inspector: body && body.offsetParent ? body.scrollWidth - body.clientWidth : 0 };
@@ -212,7 +212,7 @@ def test_values_and_axes_are_a_list_in_a_narrow_inspector(values_files, new_page
     page.set_viewport_size({"width": 1920, "height": 1080})
     frames(page, lambda: row(page, "7 spectroscopy 3d.lbd").dblclick())
     explore(page).get_by_role("tab", name="Values & axes").click()
-    body = explore(page).locator(".inspector-body")
+    body = explore(page).locator(".side-panel-body")
     expect(body.locator("thead").first).to_be_hidden()
     to = body.locator("td[data-label='To']").first
     expect(to).to_be_visible()

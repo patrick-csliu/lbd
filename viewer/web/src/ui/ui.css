@@ -92,3 +92,33 @@
 .grow-float.grown textarea { height: auto; max-height: 50vh; overflow-y: auto; white-space: pre-wrap; overflow-wrap: break-word; }
 .grow-folded { position: absolute; inset: 0; z-index: 2; padding: 4px 6px; border: 1px solid transparent; line-height: var(--grow-line);
   white-space: pre; overflow: hidden; text-overflow: ellipsis; pointer-events: none; color: var(--text); }
+
+/* ---- SidePanel (10c, item 8): the file's panel of Explore and Figure. Right: a column with its
+   head (tabs, the button) on top; bottom: a strip. Closed: a slim bar along the same edge with the
+   button and the tabs (right: written downwards). The resize handle is on its inner edge. */
+.side-panel { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--panel); box-sizing: border-box; }
+.side-panel.side { border-left: 1px solid var(--border); height: 100%; }
+.side-panel.bottom { border-top: 1px solid var(--border); width: 100%; }
+.side-panel-head { display: flex; align-items: stretch; flex: none; min-width: 0; }
+.side-panel.open .side-panel-head { border-bottom: 1px solid var(--border); }
+.side-panel-tabs { display: flex; flex-wrap: wrap; flex: 1; min-width: 0; }
+.side-panel-tabs [role=tab] { border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 6px 10px; font-size: 12.5px;
+  color: var(--muted); white-space: nowrap; }
+.side-panel-tabs [role=tab]:hover { color: var(--text); }
+.side-panel.open .side-panel-tabs [role=tab].on { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+.side-panel-toggle { flex: none; border: none; border-radius: 0; background: none; color: var(--muted); padding: 0 10px; font-size: 15px; line-height: 1; }
+.side-panel-toggle:hover { color: var(--accent); background: var(--panel-2); }
+.side-panel-body { flex: 1 1 auto; min-height: 0; min-width: 0; overflow: auto; padding: 8px 10px 12px; outline: none; overscroll-behavior: contain;
+  container: side-panel / inline-size; }
+.side-panel-body:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+/* closed at the right: a slim column, the button on top and the tabs written downwards */
+.side-panel.side.closed { width: 30px; }
+.side-panel.side.closed .side-panel-head { flex-direction: column-reverse; justify-content: flex-end; height: 100%; }
+.side-panel.side.closed .side-panel-tabs { flex-direction: column; flex: none; }
+.side-panel.side.closed .side-panel-tabs [role=tab] { writing-mode: vertical-rl; padding: 10px 6px; border-bottom: none; }
+.side-panel.side.closed .side-panel-toggle { padding: 8px 0; }
+/* the handle on the inner edge (resizable.ts: drag, double-click, arrow keys) */
+.side-panel-resize { position: absolute; z-index: 4; background: transparent; touch-action: none; }
+.side-panel.side .side-panel-resize { left: -4px; top: 0; bottom: 0; width: 8px; cursor: col-resize; }
+.side-panel.bottom .side-panel-resize { top: -4px; left: 0; right: 0; height: 8px; cursor: row-resize; }
+.side-panel-resize:hover, .side-panel-resize:focus-visible { background: var(--accent-soft); outline: none; }

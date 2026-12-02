@@ -46,12 +46,13 @@ def test_file_contents_scroll_in_their_own_panel(viewer, new_page):
     """Plan 26 item 7: File contents left the controls column for a panel of its own."""
     page, fig = open_figure(viewer, new_page, 1440, 900)
     expect(fig.locator(".controls-col")).not_to_contain_text("operator")
-    fig.get_by_role("button", name="Show file contents").click()
-    panel = fig.get_by_role("complementary", name="File contents")
+    fig.get_by_role("button", name="Show the inspector").click()
+    panel = fig.get_by_role("complementary", name="The inspector")
+    panel.get_by_role("tab", name="Metadata").click()                 # (plan 29: its own tab)
     img = fig.locator(".figure img")
     page.wait_for_timeout(300)
     before = img.bounding_box()
-    panel.locator(".contents-body").evaluate("el => el.scrollTop = el.scrollHeight")
+    panel.locator(".side-panel-body").evaluate("el => el.scrollTop = el.scrollHeight")
     expect(panel.get_by_text("operator")).to_be_visible()
     assert img.bounding_box() == before
 

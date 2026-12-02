@@ -7,6 +7,18 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+- **One file panel on Explore and Figure, the inspector, with an About tab:** the Figure page's File
+  contents became the same panel as Explore's inspector, with tabs (Explore: **About**,
+  **Cursors**, **Values & axes**, **Metadata**, **Labels**; Figure: the same without Cursors), the
+  same button to open and close it, Escape, and the same resize handle (drag, double-click for the
+  default size, arrow keys). It is at the right of a page area of 1100 px or more and at the
+  bottom of a narrower one, by one rule on both pages. Explore's starts open on Cursors, Figure's
+  closed on About; each page remembers its own state, size and tab. **About** has the whole
+  description (*No description* when there is none), Created, Written by, Size, Format and the Id
+  with its copy button; **ⓘ** in the file's head opens it, the tag button opens **Labels**.
+- **Values and Axes fold** in the inspector's **Values & axes** tab, open at first, with their
+  count while folded; folding one keeps it folded for every file, on both pages. **Metadata** has
+  its find box ("Find in metadata…").
 - **The notes under a figure are said once each, and fold:** a note that came both from reading
   the file and from drawing it (a saved view with names a view doesn't have) is listed once, and
   without the file's name in front on that file's own page. The notes fold under "⚠ N notes about

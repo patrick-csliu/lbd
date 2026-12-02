@@ -1120,8 +1120,12 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
 .tab-body:has(> .explore-tab) { overflow: hidden; }
 .explore-tab { height: 100%; display: flex; flex-direction: column; min-height: 0; container-type: inline-size; container-name: ex; }
 .explore-tab > .disk-note { margin: 0; padding: 4px 14px; }
-.explore-body { flex: 1; min-height: 0; position: relative; display: grid; grid-template-columns: var(--ctl-w, 260px) minmax(0, 1fr) var(--insp-w, 300px);
+/* the file panel (ui/SidePanel) at the right of a wide Explore area, at the bottom of a narrow one
+   (SIDE_FROM: the panel-side / panel-bottom class); it sizes itself */
+.explore-body { flex: 1; min-height: 0; position: relative; display: grid; grid-template-columns: var(--ctl-w, 260px) minmax(0, 1fr) auto;
   grid-template-rows: minmax(0, 1fr); grid-template-areas: "ctl main insp"; }
+.explore-body.panel-bottom { grid-template-columns: var(--ctl-w, 240px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: "ctl main" "ctl insp"; }
+.explore-body > .side-panel { grid-area: insp; }
 .explore-body.numbers { display: block; overflow: auto; padding: 14px 18px; }
 .explore-controls { grid-area: ctl; min-height: 0; overflow: auto; background: var(--panel); border-right: 1px solid var(--border); }
 /* the sections are cards (ui/Fold, as the Figure page's), apart from each other and the edges */
@@ -1181,35 +1185,27 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
   background: color-mix(in srgb, var(--panel) 85%, transparent); color: var(--muted); font-variant-numeric: tabular-nums; }
 .explore-error .error-actions, .explore-failed .error-actions { display: flex; gap: 6px; margin: 8px 0 4px; }
 .explore-failed { padding: 18px; }
-/* the inspector: cursors, the file's values & axes, its metadata */
-.explore-inspector { grid-area: insp; min-height: 0; min-width: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--panel); border-left: 1px solid var(--border); }
-.inspector-tabs { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--border); background: var(--panel-2); }
-.inspector-tabs [role=tab] { flex: 1 0 auto; font: inherit; font-size: 13px; border: none; border-bottom: 2px solid transparent; background: none; padding: 7px 8px; cursor: pointer; color: var(--muted); white-space: nowrap; }
-.explore-labels .star-button { margin-bottom: 8px; }
-.inspector-tabs [role=tab].on { color: var(--accent); border-bottom-color: var(--accent); background: var(--panel); font-weight: 600; }
-.inspector-fold { display: none !important; align-self: center; margin-right: 4px; }
-.inspector-body { min-height: 0; min-width: 0; overflow: auto; padding: 8px 10px 12px; container: inspector / inline-size; }
-.inspector-body .details table { font-size: 12px; width: 100%; }
-/* a narrow panel: each value and axis as a small block, so nothing needs sideways scrolling */
-@container inspector (max-width: 420px) {
-  .inspector-body .details table, .inspector-body .details tbody, .inspector-body .details tr { display: block; }
-  .inspector-body .details thead { display: none; }
-  .inspector-body .details tr { padding: 4px 0; border-bottom: 1px solid var(--line-soft); }
-  .inspector-body .details tr:last-child { border-bottom: none; }   /* the next title has its own line */
-  .inspector-body .details td { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 6px; padding: 1px 0; border: none; overflow-wrap: anywhere; }
-  .inspector-body .details td:first-child { display: block; }   /* the name, not bold: the titles stand out */
-  .inspector-body .details td[data-label]::before { content: attr(data-label); color: var(--muted); }
-  .inspector-body .details td:empty { display: none; }
+/* the inspector (ui/SidePanel): in a narrow one, each value and axis is a small block (plan 14) */
+@container side-panel (max-width: 420px) {
+  .side-panel-body .details table, .side-panel-body .details tbody, .side-panel-body .details tr { display: block; }
+  .side-panel-body .details thead { display: none; }
+  .side-panel-body .details tr { padding: 4px 0; border-bottom: 1px solid var(--line-soft); }
+  .side-panel-body .details tr:last-child { border-bottom: none; }   /* the next title has its own line */
+  .side-panel-body .details td { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 6px; padding: 1px 0; border: none; overflow-wrap: anywhere; }
+  .side-panel-body .details td:first-child { display: block; }   /* the name, not bold: the titles stand out */
+  .side-panel-body .details td[data-label]::before { content: attr(data-label); color: var(--muted); }
+  .side-panel-body .details td:empty { display: none; }
 }
-.inspector-body .cursor-panel { border: none; padding: 0; background: none; min-width: 0; }
+.side-panel-body .details table { font-size: 12px; width: 100%; }
+.side-panel-body .cursor-panel { border: none; padding: 0; background: none; min-width: 0; }
 /* nothing in the inspector is wider than it (plan 10): numbers wrap instead of being cut */
-.inspector-body .cursor-panel * { min-width: 0; }
-.inspector-body .cursor-others table { width: 100%; table-layout: fixed; }
-.inspector-body .cursor-between { width: 100%; }
-.inspector-body .cursor-between td, .inspector-body .cursor-between th { padding: 2px 6px 2px 0; white-space: normal; }
-.inspector-body .cursor-others td, .inspector-body .cursor-others th { white-space: normal; overflow-wrap: anywhere; }
-.inspector-body .segmented { flex-wrap: wrap; }
-.inspector-body .cursor-panel > legend { display: none; }
+.side-panel-body .cursor-panel * { min-width: 0; }
+.side-panel-body .cursor-others table { width: 100%; table-layout: fixed; }
+.side-panel-body .cursor-between { width: 100%; }
+.side-panel-body .cursor-between td, .side-panel-body .cursor-between th { padding: 2px 6px 2px 0; white-space: normal; }
+.side-panel-body .cursor-others td, .side-panel-body .cursor-others th { white-space: normal; overflow-wrap: anywhere; }
+.side-panel-body .segmented { flex-wrap: wrap; }
+.side-panel-body .cursor-panel > legend { display: none; }
 .controls-toggle, .explore-scrim { display: none !important; }
 /* resize handles on the inner edges (plan 10): each shares its pane's grid area, on its edge */
 .ex-handle { z-index: 4; touch-action: none; min-width: 0; min-height: 0; }
@@ -1217,22 +1213,10 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
 /* an edge reached by Tab (arrow keys size it): a clear ring, not only the faint hover bar (F-1217) */
 .sidebar-handle:focus-visible, .pane-handle:focus-visible, .ex-handle:focus-visible { opacity: 1; outline: 2px solid var(--accent); outline-offset: 0; }
 .ctl-handle { grid-area: ctl; justify-self: end; width: 6px; margin-right: -3px; cursor: col-resize; }
-.insp-w-handle { grid-area: insp; justify-self: start; width: 6px; margin-left: -3px; cursor: col-resize; }
-.insp-h-handle { grid-area: insp; align-self: start; height: 6px; margin-top: -3px; cursor: row-resize; display: none; }
 
-/* sizes: below 1500 px the inspector is a strip under the plots; below 1100 px the controls are a
-   drawer (⚙) and the inspector folds to its tab row; below 700 px it opens as a taller sheet */
-@container ex (max-width: 1499px) {
-  .explore-body { grid-template-columns: var(--ctl-w, 240px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: "ctl main" "ctl insp"; }
-  .explore-inspector { border-left: none; border-top: 1px solid var(--border); grid-template-columns: 130px minmax(0, 1fr); grid-template-rows: var(--insp-h, 190px); }
-  .insp-w-handle { display: none; }
-  .insp-h-handle { display: block; }
-  .inspector-tabs { flex-direction: column; border-bottom: none; border-right: 1px solid var(--border); }
-  .inspector-tabs [role=tab] { flex: none; text-align: left; padding: 7px 12px; border-bottom: none; border-left: 2px solid transparent; }
-  .inspector-tabs [role=tab].on { border-left-color: var(--accent); }
-}
+/* sizes: below 900 px the controls are a drawer (Show the controls) */
 @container ex (max-width: 899px) {
-  .explore-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: "main" "insp"; }
+  .explore-body, .explore-body.panel-bottom { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: "main" "insp"; }
   .explore-controls { position: absolute; left: 0; top: 0; bottom: 0; width: min(290px, 88%); z-index: 20; transform: translateX(-105%);
     transition: transform 0.18s, visibility 0s 0.18s; box-shadow: 4px 0 18px rgb(0 0 0 / 0.18); visibility: hidden; }
   /* closed: hidden after its slide, so Tab doesn't stop at fields off screen (F-1910) */
@@ -1241,40 +1225,11 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
   .controls-toggle { display: inline-flex !important; }
   .ctl-handle { display: none; }
 }
-@container ex (max-width: 1099px) {
-  .explore-inspector { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
-  .explore-tab.inspector-open .explore-inspector { grid-template-rows: auto var(--insp-h, 190px); }
-  .explore-tab:not(.inspector-open) .inspector-body { display: none; }
-  .explore-tab:not(.inspector-open) .insp-h-handle { display: none; }
-  .explore-tab:not(.inspector-open) .inspector-tabs [role=tab].on { color: var(--muted); background: none; border-bottom-color: transparent; font-weight: 400; }
-  .inspector-tabs { flex-direction: row; border-right: none; border-bottom: none; }
-  .explore-tab.inspector-open .inspector-tabs { border-bottom: 1px solid var(--border); }
-  .inspector-tabs [role=tab] { flex: 1; text-align: center; border-left: none; border-bottom: 2px solid transparent; }
-  .inspector-tabs [role=tab].on { border-bottom-color: var(--accent); }
-  .inspector-fold { display: inline-flex !important; }
-}
 @container ex (max-width: 699px) {
-  .explore-tab.inspector-open .explore-inspector { grid-template-rows: auto var(--insp-h, 260px); }
   .panels .panel-sync .toggle-chip { padding: 0 6px; }
 }
 @container ex (min-width: 2400px) {
-  .explore-body { grid-template-columns: var(--ctl-w, 320px) minmax(0, 1fr) var(--insp-w, 380px); }
-}
-@media (max-height: 820px) {
-  @container ex (min-width: 1100px) and (max-width: 1499px) { .explore-inspector { grid-template-rows: var(--insp-h, 160px); } }
-}
-/* a short window (ExploreTab SQUEEZED_BELOW_PX, F-1215): the strip under the panels folds to its
-   tab row (as below 1100 px), so the plots keep their room; ▴ or a tab opens it */
-@container ex (max-width: 1499px) {
-  .explore-tab.inspector-squeezed .explore-inspector { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
-  .explore-tab.inspector-squeezed.inspector-open .explore-inspector { grid-template-rows: auto var(--insp-h, 160px); }
-  .explore-tab.inspector-squeezed:not(.inspector-open) .inspector-body,
-  .explore-tab.inspector-squeezed:not(.inspector-open) .insp-h-handle { display: none; }
-  .explore-tab.inspector-squeezed .inspector-tabs { flex-direction: row; border-right: none; border-bottom: none; }
-  .explore-tab.inspector-squeezed .inspector-tabs [role=tab] { flex: 1; text-align: center; border-left: none; border-bottom: 2px solid transparent; padding: 4px 8px; }
-  .explore-tab.inspector-squeezed .inspector-tabs [role=tab].on { border-bottom-color: var(--accent); }
-  .explore-tab.inspector-squeezed:not(.inspector-open) .inspector-tabs [role=tab].on { color: var(--muted); background: none; border-bottom-color: transparent; font-weight: 400; }
-  .explore-tab.inspector-squeezed .inspector-fold { display: inline-flex !important; }
+  .explore-body { grid-template-columns: var(--ctl-w, 320px) minmax(0, 1fr) auto; }
 }
 .tab.preview { background: color-mix(in srgb, var(--accent-soft) 55%, transparent); }
 .equations > summary, .eq-names > summary { cursor: pointer; }
@@ -1441,32 +1396,15 @@ label.check.cant { opacity: 0.55; cursor: not-allowed; }
   .figure-page .figure-col .figure.fit img { width: auto; max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; }
   .figure-mode .figure-page .figure-col:has(> .figure.fit) { height: 45vh; }
 }
-/* The Figure page's File contents panel (FileContentsPanel.tsx, plan 26 item 7): closed by default;
-   wide: a round ‹ handle on the right edge opens a right sidebar; narrow: a bar at the bottom opens
-   a bottom panel. The panel scrolls on its own; the figure fits what is left. */
+/* The Figure page's file panel (ui/SidePanel): closed at first; at the right of a wide area, at the
+   bottom of a narrow one. It scrolls on its own; the figure fits what is left. */
 .file-view.figure-mode > .figure-body { flex: 1 1 auto; min-height: 0; display: flex; position: relative; margin-top: 12px; }
 .figure-body.side { flex-direction: row; }
 .figure-body.bottom { flex-direction: column; }
 .figure-body > .plot-area { flex: 1 1 auto; min-width: 0; min-height: 0; margin-top: 0; align-items: stretch; }
-.contents-closed.side { position: absolute; right: -6px; top: 50%; transform: translateY(-50%); z-index: 3; }
-.contents-handle { width: 28px; height: 28px; border-radius: 50%; padding: 0; line-height: 1; font-size: 17px;
-  background: var(--panel); border: 1px solid var(--border); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2); }
-.contents-panel { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0;
-  background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); }
-.contents-panel.side { flex: none; margin-left: 16px; }
-.contents-panel.side > .contents-handle { position: absolute; left: -15px; top: 50%; transform: translateY(-50%); z-index: 3; }
-.contents-panel.bottom { flex: none; margin-top: 8px; }
-.contents-resizer { position: absolute; z-index: 2; touch-action: none; }
-.contents-panel.side > .contents-resizer { left: -5px; top: 0; bottom: 0; width: 9px; cursor: col-resize; }
-.contents-panel.bottom > .contents-resizer { top: -5px; left: 0; right: 0; height: 9px; cursor: row-resize; }
-.contents-title { font-size: 14px; margin: 0; padding: 8px 12px 8px 18px; border-bottom: 1px solid var(--border); }
-.contents-head { border-bottom: 1px solid var(--border); }
-.contents-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 8px 12px 8px 18px; overscroll-behavior: contain; }
-.contents-panel.bottom .contents-body { padding-left: 12px; }
-.contents-body .details table { width: 100%; }
-.contents-closed.bottom { flex: none; margin-top: 6px; }
-.contents-bar { width: 100%; text-align: left; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 3px 10px; }
-.contents-head .contents-bar { border: none; border-radius: var(--radius) var(--radius) 0 0; }
+.figure-body > .side-panel { flex: none; }
+.figure-body.side > .side-panel { margin-left: 12px; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.figure-body.bottom > .side-panel { margin-top: 8px; border: 1px solid var(--border); border-radius: var(--radius); }
 .kind-display { display: flex; flex-direction: column; gap: 6px; }
 .kind-display:empty { display: none; }
 

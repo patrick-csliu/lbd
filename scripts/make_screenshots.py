@@ -285,7 +285,7 @@ def overview(page: Page, url: str, ctx) -> None:
         (9, ".tab-body:not([hidden]) .figure-toolbar", 0, "b"),
         (10, ".tab-body:not([hidden]) .figure", 0, "tr"),
         (11, ".tab-body:not([hidden]) .view-line", 0, "r"),
-        (12, ".contents-closed", 0, "L"),   # the File contents handle (one file open)
+        (12, ".tab-body:not([hidden]) .side-panel.closed", 0, "L"),   # the inspector, closed (one file open)
     ])
     save(page, VIEWER_IMG / "overview.png")
 
@@ -310,7 +310,7 @@ def explore(page: Page, url: str, ctx) -> None:
         (4, "main:not([hidden]) .explore-toolbar .ib", 0, "b"),
         (5, "main:not([hidden]) .explore-readout", 0, "b"),
         (6, "main:not([hidden]) .explore-host", 0, "tr"),
-        (7, "main:not([hidden]) .inspector-tabs", 0, "l"),
+        (7, "main:not([hidden]) .side-panel-tabs", 0, "l"),
     ])
     save(page, VIEWER_IMG / "explore.png")
 
@@ -465,7 +465,7 @@ def explore_panels(page: Page, url: str, ctx) -> None:
     page.wait_for_timeout(1500)
     box = area.locator(".panel .explore-overlay").nth(0).bounding_box()
     page.mouse.click(box["x"] + box["width"] * 0.42, box["y"] + box["height"] * 0.5)   # one cursor in every panel
-    if not area.locator(".inspector-body").is_visible():
+    if not area.locator(".side-panel-body").is_visible():
         area.get_by_role("tab", name="Cursors").click()       # the inspector folded at this width
     area.locator(".cursor-others").wait_for()
     page.mouse.move(5, 400)                     # no mouse position over the plots
@@ -653,12 +653,12 @@ def file_contents(page: Page, url: str, ctx) -> None:
     page.set_viewport_size({"width": 1720, "height": 800})   # room for the panel beside the figure
     fresh(page, url)
     open_file(page, "sweep.lbd")
-    page.get_by_role("button", name="Show file contents").click()
-    page.locator(".contents-panel.side").wait_for()
+    page.get_by_role("button", name="Show the inspector").click()
+    page.locator(".side-panel.side.open").wait_for()
     settle(page)
-    mark(page, [                                # the numbers of File contents in plotting.md
-        (1, ".contents-panel.side .contents-title", 0, "b"),
-        (2, ".contents-panel.side .contents-handle", 0, "L"),
+    mark(page, [                                # the numbers of the inspector in plotting.md
+        (1, ".side-panel.side.open .side-panel-tabs", 0, "b"),
+        (2, ".side-panel.side.open .side-panel-toggle", 0, "L"),
     ])
     save(page, VIEWER_IMG / "file-contents.png")
 

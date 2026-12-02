@@ -10,33 +10,51 @@ import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import "./ui.css";
 
+/** Told to every `useFolds` of this browser tab when one of them changes its folds, so two parts
+ * that share a key (a file panel's folds in Explore and Figure) show the same at once. */
+const CHANGED = "lbd-folds-changed";
+
+function remembered(storageKey: string, openFirst: Record<string, boolean>): Record<string, boolean> {
+  try {
+    return { ...openFirst, ...JSON.parse(localStorage.getItem(storageKey) ?? "{}") };
+  } catch {
+    return { ...openFirst };
+  }
+}
+
 /** Which folds of one page are open, remembered in this browser under `storageKey`. Folds not
  * remembered yet open as `openFirst` says (closed when it doesn't name them). With `openEvent`,
  * another part of the page can open one by name: `window.dispatchEvent(new CustomEvent(openEvent,
- * { detail: name }))`. */
+ * { detail: name }))`. Parts that use the same key follow each other. */
 export function useFolds(
   storageKey: string,
   openFirst: Record<string, boolean>,
   openEvent?: string,
 ): [Record<string, boolean>, (name: string, open: boolean) => void] {
-  const [open, setOpen] = useState<Record<string, boolean>>(() => {
-    try {
-      return { ...openFirst, ...JSON.parse(localStorage.getItem(storageKey) ?? "{}") };
-    } catch {
-      return { ...openFirst };
-    }
-  });
+  const [open, setOpen] = useState<Record<string, boolean>>(() => remembered(storageKey, openFirst));
   const set = (name: string, on: boolean) =>
     setOpen((o) => {
       if (o[name] === on) return o;
       const next = { ...o, [name]: on };
       try {
         localStorage.setItem(storageKey, JSON.stringify(next));
+        // (only once it is stored: the others read it from there)
+        window.setTimeout(() => window.dispatchEvent(new CustomEvent(CHANGED, { detail: storageKey })), 0);
       } catch {
         /* not remembered: it opens as at first next time */
       }
       return next;
     });
+  // another part with the same key changed its folds: read them again
+  useEffect(() => {
+    const changed = (e: Event) => {
+      if ((e as CustomEvent<string>).detail !== storageKey) return;
+      const now = remembered(storageKey, openFirst);
+      setOpen((o) => (JSON.stringify(o) === JSON.stringify(now) ? o : now));
+    };
+    window.addEventListener(CHANGED, changed);
+    return () => window.removeEventListener(CHANGED, changed);
+  });
   useEffect(() => {
     if (!openEvent) return;
     const show = (e: Event) => set((e as CustomEvent<string>).detail, true);

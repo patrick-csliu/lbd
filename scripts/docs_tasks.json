@@ -639,7 +639,7 @@
  {
   "id": "V14",
   "reader": "Daily viewer user",
-  "task": "See what a file holds while on the Figure page (File contents)",
+  "task": "See what a file holds while on the Figure page (the inspector)",
   "answer": [
    "viewer/plotting.md",
    "viewer/index.md"

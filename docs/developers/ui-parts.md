@@ -15,6 +15,7 @@ in `ui/ui.css`.
 | A file's head: title, path, status, the page's buttons | `FileHead` | Explore, Figure, a picture, a style file |
 | A file's path, with a copy button | `PathLine` | every file head, the Library's selected file |
 | A section of a page's controls that folds | `Fold kind="card"` + `useFolds` | Explore's and Figure's controls |
+| A file's panel at the right, at the bottom when narrow, with tabs | `SidePanel` + `useSidePanel`, `usePanelPlace` | the inspector of Explore and Figure |
 | A part of one list that folds | `Fold kind="tree"`, or `FoldMark` and `FoldCount` in a list's own heading | a file's Values and Axes, the Library sidebar, Styles' groups |
 | Remove one item of a list | `RemoveButton` | colours, cursors, annotations, operations |
 | Close a window, dialog or panel | `CloseButton` | dialogs, floating windows |

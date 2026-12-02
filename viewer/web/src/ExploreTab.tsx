@@ -37,6 +37,7 @@ import { useToast } from "./toast";
 import { MeasuringStatus } from "./MeasuringStatus";
 import { FileHead } from "./ui/FileHead";
 import { Note, Problem } from "./ui/messages";
+import { SidePanel, usePanelPlace, useSidePanel } from "./ui/SidePanel";
 import { Fold, useFolds } from "./ui/Fold";
 import { HelpLink } from "./help";
 import { RemoveButton } from "./ui/buttons";
@@ -115,8 +116,6 @@ export function setNewPanels(n: number) {
 }
 /** Whether a new panel follows its data (Settings → Explore → When the data changes, 19.13). */
 let followDefault = true;
-/** Below this height of the Explore area the inspector's strip folds by itself (F-1215). */
-const SQUEEZED_BELOW_PX = 480;
 export function setFollowDefault(on: boolean) {
   followDefault = on;
 }
@@ -781,77 +780,23 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
   const scrimRef = useRef<HTMLDivElement>(null);
   useFocusTrap(ctlRef, ctlOpen, { backdrop: scrimRef, onEscape: () => setCtlOpen(false) });
   useFocusReturn(ctlRef, ctlOpen);
-  const [inspTab, setInspTabState] = useState<InspectorTab>(() => {
-    try {
-      const t = localStorage.getItem(INSPECTOR_KEY) as InspectorTab | null;
-      return t && INSPECTOR_TABS.some(([x]) => x === t) ? t : "cursors";
-    } catch {
-      return "cursors";
-    }
-  });
-  const setInspTab = (t: InspectorTab) => {
-    setInspTabState(t);
-    try {
-      localStorage.setItem(INSPECTOR_KEY, t);
-    } catch {
-      /* not remembered */
-    }
-  };
-  // The controls column and the inspector (right, or a strip below) are resized at their inner
-  // edge; double-click goes back to the default (the size the layout gives, from styles.css).
-  const bodyRef = useRef<HTMLDivElement>(null);
+  // the file panel (ui/SidePanel, plan 29 items 10c and 8): open at first, on Cursors the very first
+  // time; then as left, its tab and size remembered in this browser (Explore's own, apart from Figure's)
+  const insp = useSidePanel(INSPECTOR_KEY, { openFirst: true, firstTab: "cursors", tabs: INSPECTOR_TABS.map(([t]) => t) });
+  // The controls column is resized at its inner edge; double-click goes back to the default (the
+  // size the layout gives, from styles.css). The file panel has its own handle (SidePanel).
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const [bodyEl, setBodyEl] = useState<HTMLDivElement | null>(null);
+  const { place: inspPlace, short: inspShort } = usePanelPlace(bodyEl);
   const sizeOf = (sel: string, tall = false) => () => {
     const r = bodyRef.current?.querySelector<HTMLElement>(sel)?.getBoundingClientRect();
     return r ? (tall ? r.height : r.width) : tall ? 190 : 260;
   };
   const ctlSize = useResizable({ key: "lbd-explore-ctl-w", initial: sizeOf(".explore-controls"), min: 200, maxShare: 0.4,
                                  maxOfContainer: true, side: "left", container: bodyRef, resetOnDoubleClick: true });
-  const inspWidth = useResizable({ key: "lbd-explore-insp-w", initial: sizeOf(".explore-inspector"), min: 220, maxShare: 0.45,
-                                   maxOfContainer: true, side: "right", container: bodyRef, resetOnDoubleClick: true });
-  const inspHeight = useResizable({ key: "lbd-explore-insp-h", initial: sizeOf(".explore-inspector .inspector-body", true), min: 100,
-                                    maxShare: 0.6, maxOfContainer: true, side: "bottom", container: bodyRef, resetOnDoubleClick: true });
   const bodySizes = {
     ...(ctlSize.chosen ? { "--ctl-w": `${ctlSize.width}px` } : {}),
-    ...(inspWidth.chosen ? { "--insp-w": `${inspWidth.width}px` } : {}),
-    ...(inspHeight.chosen ? { "--insp-h": `${inspHeight.width}px` } : {}),
   } as CSSProperties;
-  // narrow windows: the inspector strip unfolded (remembered in this browser)
-  const [inspOpen, setInspOpenState] = useState(() => {
-    try {
-      return localStorage.getItem(INSPECTOR_KEY + "-open") === "yes";
-    } catch {
-      return false;
-    }
-  });
-  const setInspOpen = (v: boolean | ((o: boolean) => boolean)) =>
-    setInspOpenState((o) => {
-      const next = typeof v === "function" ? v(o) : v;
-      try {
-        localStorage.setItem(INSPECTOR_KEY + "-open", next ? "yes" : "no");
-      } catch {
-        /* not remembered */
-      }
-      return next;
-    });
-  // A short window (a laptop at 125 %: F-1215): the inspector's strip under the panels folds to
-  // its tab row, so the plots keep their room; a tab or ▴ opens it all the same, until the window
-  // is tall enough again. Decided on the whole Explore area, which folding doesn't change.
-  const [bodyBox, setBodyBox] = useState({ w: 0, h: 0 });
-  useEffect(() => {
-    const el = bodyRef.current;
-    if (!el) return;
-    const measure = () => setBodyBox((b) => (b.w === el.clientWidth && b.h === el.clientHeight ? b : { w: el.clientWidth, h: el.clientHeight }));
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    measure();
-    return () => ro.disconnect();
-  });
-  const squeezed = bodyBox.h > 0 && bodyBox.h < SQUEEZED_BELOW_PX && bodyBox.w < 1500;
-  const [openAnyway, setOpenAnyway] = useState(false);
-  useEffect(() => {
-    if (!squeezed) setOpenAnyway(false);
-  }, [squeezed]);
-  const inspShown = inspOpen && (!squeezed || openAnyway);
   // the panels' width: side by side panels narrower than 450 px are stacked instead
   const gridRef = useRef<HTMLDivElement>(null);
   const [gridWidth, setGridWidth] = useState(0);
@@ -1119,20 +1064,8 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
       }}
     />
   );
-  const showInspector = (t: InspectorTab) => {
-    setInspTab(t);
-    setInspOpen(true);
-    if (squeezed) setOpenAnyway(true);
-  };
-  const foldInspector = () => {
-    if (inspShown) {
-      if (squeezed) setOpenAnyway(false);
-      else setInspOpen(false);
-    } else showInspector(inspTab);
-  };
-
   return (
-    <div className={"explore-tab" + (ctlOpen ? " controls-open" : "") + (inspShown ? " inspector-open" : "") + (squeezed ? " inspector-squeezed" : "")} onKeyDown={onKeyDown}>
+    <div className={"explore-tab" + (ctlOpen ? " controls-open" : "")} onKeyDown={onKeyDown}>
       <FileHead
         title={info.title || info.name}
         path={info.path}
@@ -1146,10 +1079,10 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
             <button className="ib" aria-label="Show in folder" title="Show in folder" onClick={() => api.reveal(info.path).catch((e) => onError(e.message))}>
               <Icon name="folder" />
             </button>
-            <button className="ib" aria-label="File info" title="File info: its values, axes and metadata" onClick={() => showInspector("file")}>
+            <button className="ib" aria-label="File info" title="About this file: its description and details (the file panel's About tab)" onClick={() => insp.show("about")}>
               <Icon name="info" />
             </button>
-            <button className="ib" aria-label="Labels" title="Labels: star, project, users, tags, comment" onClick={() => showInspector("labels")}>
+            <button className="ib" aria-label="Labels" title="Labels: star, project, users, tags, comment" onClick={() => insp.show("labels")}>
               <Icon name="tag" />
             </button>
             <button className="ib" aria-label="More" aria-haspopup="menu" title="More: Library picture, Reset all" onClick={headMenu}>
@@ -1178,11 +1111,16 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
           <FileDetails info={info} metaFilter layout="library" />
         </div>
       ) : (
-        <div className="explore-body" ref={bodyRef} style={bodySizes}>
+        <div
+          className={`explore-body panel-${inspPlace}`}
+          ref={(el) => {
+            bodyRef.current = el;
+            setBodyEl(el);
+          }}
+          style={bodySizes}
+        >
           <div className="explore-scrim" ref={scrimRef} onClick={() => setCtlOpen(false)} />
           <div className="ex-handle ctl-handle" aria-label="Width of the controls" title="Drag to change the width · Double-click: the default" {...ctlSize.handle} />
-          <div className="ex-handle insp-w-handle" aria-label="Width of the inspector" title="Drag to change the width · Double-click: the default" {...inspWidth.handle} />
-          <div className="ex-handle insp-h-handle" aria-label="Height of the inspector" title="Drag to change the height · Double-click: the default" {...inspHeight.handle} />
           <aside className="explore-controls" ref={ctlRef} aria-label="Controls">
             <ExploreControls
               heading={several ? `Panel ${rec.active + 1}: ${titleOf(act)}` : null}
@@ -1341,36 +1279,24 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
               })}
             </div>
           </div>
-          <aside className="explore-inspector" aria-label="Inspector">
-            <div className="inspector-tabs" role="tablist" aria-label="Inspector">
-              {INSPECTOR_TABS.map(([t, label]) => (
-                <button
-                  key={t}
-                  role="tab"
-                  aria-selected={inspTab === t}
-                  className={inspTab === t ? "on" : ""}
-                  onClick={() => (inspTab === t && inspShown ? foldInspector() : showInspector(t))}
-                >
-                  {label}
-                </button>
-              ))}
-              <button
-                className="ib inspector-fold"
-                aria-label={inspShown ? "Fold the inspector" : "Unfold the inspector"}
-                aria-expanded={inspShown}
-                title={squeezed && !inspShown ? "Folded: the window is short, so the plots keep their room. Click to open it anyway" : undefined}
-                onClick={foldInspector}
-              >
-                {inspShown ? "▾" : "▴"}
-              </button>
-            </div>
-            <div className="inspector-body" role="tabpanel" aria-label={INSPECTOR_TABS.find(([t]) => t === inspTab)![1]}>
-              {inspTab === "cursors" && (cursorPanel ?? <p className="muted small">Opening…</p>)}
-              {inspTab === "file" && <FileDetails info={info} layout="library" part="tables" />}
-              {inspTab === "meta" && <FileDetails info={info} metaFilter layout="library" part="meta" />}
-              {inspTab === "labels" && <FileLabels path={path} />}
-            </div>
-          </aside>
+          <SidePanel
+            name="the inspector"
+            storageKey={INSPECTOR_KEY}
+            state={insp}
+            place={inspPlace}
+            short={inspShort}
+            area={bodyEl}
+            width={300}
+            height={190}
+            className="explore-inspector"
+            tabs={[
+              { id: "about", label: "About", content: () => <FileDetails info={info} part="about" /> },
+              { id: "cursors", label: "Cursors", content: () => cursorPanel ?? <p className="muted small">Opening…</p> },
+              { id: "file", label: "Values & axes", content: () => <FileDetails info={info} layout="library" part="tables" /> },
+              { id: "meta", label: "Metadata", content: () => <FileDetails info={info} metaFilter layout="library" part="meta" /> },
+              { id: "labels", label: "Labels", content: () => <FileLabels path={path} /> },
+            ]}
+          />
         </div>
       )}
       {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
@@ -1386,8 +1312,9 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
   );
 }
 
-type InspectorTab = "cursors" | "file" | "meta" | "labels";
+type InspectorTab = "about" | "cursors" | "file" | "meta" | "labels";
 const INSPECTOR_TABS: [InspectorTab, string][] = [
+  ["about", "About"],
   ["cursors", "Cursors"],
   ["file", "Values & axes"],
   ["meta", "Metadata"],
@@ -1740,7 +1667,7 @@ function ExploreControls({ heading, info, resolved, asked, settings, updateSpec,
 
 /** The Labels tab (16.31): the file's star and labels, edited as in the Library (the Library sees
  * a change at once: it is the same index). A file outside the Library's folders has no labels. */
-function FileLabels({ path }: { path: string }) {
+export function FileLabels({ path }: { path: string }) {
   const toast = useToast();
   const [row, setRow] = useState<LibraryRow | null | undefined>(undefined);
   const [facets, setFacets] = useState<LibraryFacets | null>(null);

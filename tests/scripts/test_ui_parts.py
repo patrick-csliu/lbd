@@ -20,7 +20,7 @@ SRC = Path(__file__).resolve().parents[2] / "viewer" / "web" / "src"
 SHARED = (
     "Fold", "FoldMark", "FoldCount", "useFolds", "Section", "useSections", "PathLine", "FileHead",
     "FilterBox", "RemoveButton", "CloseButton", "GrowingText", "useFitToText", "Warning", "Problem",
-    "Note", "shortDate",
+    "Note", "shortDate", "SidePanel", "useSidePanel", "usePanelPlace",
 )
 
 KNOWN = {
