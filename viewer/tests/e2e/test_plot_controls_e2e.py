@@ -57,7 +57,7 @@ def body(page: Page):
 
 
 def notes(page: Page):
-    return body(page).locator(".warn-box li")
+    return body(page).locator(".figure-notes li")
 
 
 def wait_for_render(page: Page, action, wanted=lambda sent: True):
@@ -107,7 +107,7 @@ def test_a_file_with_only_single_numbers_lists_them(viewer, new_page):
     box = body(page).locator(".numbers-only")
     expect(box).to_contain_text("nothing to plot")
     expect(box.locator("li")).to_have_text(["T1 = 21 µs", "f_q = 5.123 GHz"])
-    expect(body(page).locator(".error-box")).to_have_count(0)
+    expect(body(page).locator(".msg-problem")).to_have_count(0)
 
 
 def test_an_axis_with_one_point_is_a_fixed_parameter(files, new_page):

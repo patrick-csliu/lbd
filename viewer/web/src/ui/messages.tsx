@@ -25,6 +25,15 @@ export function Note({ children, inline, className = "" }: { children: ReactNode
   );
 }
 
+/** A note as said on its own file's page: without the file's name in front ("rabi.lbd: …"), which
+ * the page already shows (plan 29, item 11). Only the file's own name is taken off. */
+export function withoutFileName(note: string, fileName: string): string {
+  return note.startsWith(`${fileName}: `) ? note.slice(fileName.length + 2) : note;
+}
+
+/** The heading of a plot's notes, the same on Explore and Figure: "⚠ 2 notes about this plot". */
+export const plotNotesTitle = (n: number) => `⚠ ${n} note${n === 1 ? "" : "s"} about this plot`;
+
 /** Notes longer than this many (one note, or more than one) fold. */
 const FOLDS_FROM = 2;
 
@@ -57,7 +66,7 @@ export function Warning({
   foldKey?: string;
   inline?: boolean;
   className?: string;
-  /** for screen readers, the list's name */
+  /** the list's name, for screen readers: "Notes about this plot" */
   label?: string;
 }) {
   const notes = items ? items.filter((w, i) => items.indexOf(w) === i) : null;
@@ -93,7 +102,7 @@ export function Warning({
   const foldable = notes.length >= FOLDS_FROM || notes[0].length > 160;
   const heading = title ? title(notes.length) : `⚠ ${notes.length} note${notes.length === 1 ? "" : "s"}`;
   return (
-    <div className={`msg msg-warning msg-list ${className}`} role="status" aria-label={label}>
+    <div className={`msg msg-warning msg-list ${className}`} role="status">
       {foldable && (
         <button className="msg-head" aria-expanded={!isFolded} onClick={toggle}>
           <FoldMark open={!isFolded} />
@@ -102,7 +111,7 @@ export function Warning({
         </button>
       )}
       {(!foldable || !isFolded) && (
-        <ul className="msg-items">
+        <ul className="msg-items" aria-label={label}>
           {notes.map((w) => (
             <li key={w}>{w}</li>
           ))}

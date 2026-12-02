@@ -1,3 +1,4 @@
+import { Problem } from "./ui/messages";
 import { drawnAxes, drawnAxesOf } from "./api";
 import { useEffect, useState } from "react";
 import { AxesChoice } from "./AxesChoice";
@@ -30,7 +31,7 @@ function BinsField({ bins, onBins }: { bins: unknown; onBins: (bins: number | "a
           else if (Number.isInteger(v) && v >= 2 && v <= MOST_BINS) onBins(v);
         }}
       />
-      {!fine && <span className="small export-warning">A whole number from 2 to {MOST_BINS}, or empty for Auto.</span>}
+      {!fine && <Problem inline>A whole number from 2 to {MOST_BINS}, or empty for Auto.</Problem>}
     </label>
   );
 }

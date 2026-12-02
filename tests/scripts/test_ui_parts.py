@@ -20,13 +20,10 @@ SRC = Path(__file__).resolve().parents[2] / "viewer" / "web" / "src"
 SHARED = (
     "Fold", "FoldMark", "FoldCount", "useFolds", "Section", "useSections", "PathLine", "FileHead",
     "FilterBox", "RemoveButton", "CloseButton", "GrowingText", "useFitToText", "Warning", "Problem",
-    "Note", "shortDate",
+    "Note", "shortDate", "SidePanel", "useSidePanel", "usePanelPlace",
 )
 
-KNOWN = {
-    ("ExploreTab.tsx", "def Section"), ("ExploreTab.tsx", "def useSections"),
-    ("FigureControls.tsx", "def Section"), ("FigureControls.tsx", "def useSections"),
-}
+KNOWN: set = set()  # every place plan 29 found is fixed: keep it empty
 
 
 def _found() -> set:

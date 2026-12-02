@@ -29,7 +29,7 @@ def test_a_row_per_curve_and_a_change_goes_to_that_curve(viewer, new_page):
     fig = page.locator("main:not([hidden]) .tab-body:not([hidden])")
     curves = section(fig, "Curves")
     expect(curves.locator(".curve-row")).to_have_count(3)
-    expect(fig.locator("details.figure-section summary", has_text="Curves")).to_contain_text("3 curves")
+    expect(fig.locator("details.fold-card summary", has_text="Curves")).to_contain_text("3 curves")
     middle = curves.get_by_role("group", name="Curve Power = −30 dBm")
     answer = rendered(page, lambda: middle.get_by_label("Line of Power = −30 dBm").select_option("--"))
     assert answer["spec"]["lines"] == [{"value": "v", "index": 1, "linestyle": "--"}]
@@ -39,7 +39,7 @@ def test_a_row_per_curve_and_a_change_goes_to_that_curve(viewer, new_page):
     middle.get_by_role("button", name="Change the colour of Power = −30 dBm").click()
     answer = rendered(page, lambda: middle.get_by_role("textbox", name="Colour of Power = −30 dBm").fill("tab:red"))
     assert answer["spec"]["drawn_curves"][1]["color"] == "#d62728"
-    expect(fig.locator("details.figure-section summary", has_text="Curves")).to_contain_text("1 changed")
+    expect(fig.locator("details.fold-card summary", has_text="Curves")).to_contain_text("1 changed")
     answer = rendered(page, lambda: middle.get_by_label("Line of Power = −30 dBm").select_option(""))
     assert answer["spec"]["lines"] == [{"value": "v", "index": 1, "label": "at -30", "color": "tab:red"}]
     page.get_by_role("group", name="View").get_by_role("button", name="Save view").click()

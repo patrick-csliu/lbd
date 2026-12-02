@@ -51,4 +51,4 @@ def test_a_saved_histogram_view_opens_with_a_note(viewer, new_page):
     assert answer["spec"]["kind"] != "histogram"
     fig = page.locator("main:not([hidden]) .tab-body:not([hidden])")
     expect(fig.get_by_role("list", name="Notes about this plot")).to_contain_text("histogram")
-    expect(fig.locator(".error-box")).to_have_count(0)
+    expect(fig.locator(".msg-problem")).to_have_count(0)

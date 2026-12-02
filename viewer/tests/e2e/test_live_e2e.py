@@ -123,9 +123,9 @@ def test_the_display_controls_stay_still_while_a_measurement_grows(viewer, new_p
     try:
         page = new_page("Explore")
         frames(page, lambda: row(page, "grows.lbd.writing").dblclick())
-        display = explore(page).locator("details.controls-section", has_text="Display").first
+        display = explore(page).locator("details.fold-card", has_text="Display").first
         if not display.evaluate("d => d.open"):
-            display.locator("summary").click()
+            display.locator(":scope > summary .fold-title").click()
         page.wait_for_timeout(1500)
         heights = []
         watch = ("d => { const out = []; const t = setInterval(() => out.push(d.getBoundingClientRect().height), 40);"

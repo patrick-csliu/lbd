@@ -7,6 +7,7 @@
 // the axes show; Edit as JSON… for anything else.
 
 import { useState } from "react";
+import { RemoveButton } from "./ui/buttons";
 import { applyOnEnter } from "./overlay";
 
 import type { Json, JsonObject, PlotCall, PlotSpec } from "./api";
@@ -237,9 +238,7 @@ export function AnnotationsSection({ spec, update, placing, onPlace, onJson, loo
                   >
                     ✎
                   </button>
-                  <button className="icon subtle" aria-label={`Remove ${text}`} title="Remove it" onClick={() => set(items.filter((_, j) => j !== i))}>
-                    ×
-                  </button>
+                  <RemoveButton what={text} title="Remove it" onClick={() => set(items.filter((_, j) => j !== i))} />
                 </div>
                 {editing === i && form && <CallForm item={a} shown={spec.shown} onChange={(n) => set(items.map((x, j) => (j === i ? n : x)))} />}
               </li>

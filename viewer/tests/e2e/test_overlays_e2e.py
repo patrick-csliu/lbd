@@ -189,7 +189,7 @@ FOCUS_SHOWN = """() => { const a = document.activeElement; if (!a || a === docum
 def test_tab_skips_the_closed_controls_drawer_and_stays_in_the_open_one(viewer, new_page):
     page, ex = open_explore(viewer, new_page)
     page.set_viewport_size({"width": 860, "height": 760})
-    toggle = ex.get_by_role("button", name="Controls")
+    toggle = ex.locator("button.controls-toggle")
     expect(toggle).to_be_visible()
     page.wait_for_timeout(300)                                            # after its slide
     toggle.focus()

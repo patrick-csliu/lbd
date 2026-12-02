@@ -280,12 +280,12 @@ def overview(page: Page, url: str, ctx) -> None:
         (4, ".help-button", 0, "b"),
         (5, ".sidebar", 0, "r"),
         (6, "main:not([hidden]) .tabs .tab", 0, "b"),
-        (7, ".tab-body:not([hidden]) .file-head", 0, "r"),
+        (7, ".tab-body:not([hidden]) .file-head-bar", 0, "r"),
         (8, ".tab-body:not([hidden]) .figure-controls", 0, "tr"),
         (9, ".tab-body:not([hidden]) .figure-toolbar", 0, "b"),
         (10, ".tab-body:not([hidden]) .figure", 0, "tr"),
         (11, ".tab-body:not([hidden]) .view-line", 0, "r"),
-        (12, ".contents-closed", 0, "L"),   # the File contents handle (one file open)
+        (12, ".tab-body:not([hidden]) .side-panel.closed", 0, "L"),   # the inspector, closed (one file open)
     ])
     save(page, VIEWER_IMG / "overview.png")
 
@@ -306,11 +306,11 @@ def explore(page: Page, url: str, ctx) -> None:
     mark(page, [                                # the numbers of the list in explore.md
         (1, ".pages", 0, "b"),
         (2, "main:not([hidden]) .tabs .tab", 0, "b"),
-        (3, "main:not([hidden]) .controls-section", 0, "r"),
+        (3, "main:not([hidden]) .fold-card", 0, "r"),
         (4, "main:not([hidden]) .explore-toolbar .ib", 0, "b"),
         (5, "main:not([hidden]) .explore-readout", 0, "b"),
         (6, "main:not([hidden]) .explore-host", 0, "tr"),
-        (7, "main:not([hidden]) .inspector-tabs", 0, "l"),
+        (7, "main:not([hidden]) .side-panel-tabs", 0, "l"),
     ])
     save(page, VIEWER_IMG / "explore.png")
 
@@ -356,9 +356,9 @@ def explore_operations(page: Page, url: str, ctx) -> None:
     page.wait_for_timeout(1200)
     area.get_by_label("Complex values").select_option("db")
     page.wait_for_timeout(1200)
-    summary = area.locator(".controls-section > summary", has_text="Processing")
+    summary = area.locator(".fold-card > summary", has_text="Processing")
     if summary.locator("xpath=..").get_attribute("open") is None:
-        summary.click()
+        summary.locator(".fold-title").click()
     area.locator(".operations").get_by_role("button", name="+ Add operation ▾").click()
     page.locator(".context-menu").get_by_role("menuitem", name="Subtract the mean", exact=True).click()
     page.wait_for_timeout(1000)
@@ -435,9 +435,9 @@ def explore_equations(page: Page, url: str, ctx) -> None:
     area.get_by_label("Complex values").select_option("db")
     page.wait_for_timeout(1200)
     for section in ("Processing",):             # folded at first
-        summary = area.locator(".controls-section > summary", has_text=section)
+        summary = area.locator(".fold-card > summary", has_text=section)
         if summary.locator("xpath=..").get_attribute("open") is None:
-            summary.click()
+            summary.locator(".fold-title").click()
     area.locator(".equations > summary").click()
     area.locator(".eq-names > summary").click()
     box = area.get_by_label("Equation for z")
@@ -465,7 +465,7 @@ def explore_panels(page: Page, url: str, ctx) -> None:
     page.wait_for_timeout(1500)
     box = area.locator(".panel .explore-overlay").nth(0).bounding_box()
     page.mouse.click(box["x"] + box["width"] * 0.42, box["y"] + box["height"] * 0.5)   # one cursor in every panel
-    if not area.locator(".inspector-body").is_visible():
+    if not area.locator(".side-panel-body").is_visible():
         area.get_by_role("tab", name="Cursors").click()       # the inspector folded at this width
     area.locator(".cursor-others").wait_for()
     page.mouse.move(5, 400)                     # no mouse position over the plots
@@ -590,7 +590,7 @@ def plot_controls(page: Page, url: str, ctx) -> None:
     fresh(page, url)
     open_file(page, "t1_noise.lbd")
     controls = ".tab-body:not([hidden]) .figure-controls"
-    body(page).locator(".figure-section > summary", has_text="Axes").click()   # folded: every section shows
+    body(page).locator(".fold-card > summary", has_text="Axes").locator(".fold-title").click()   # folded: every section shows
     page.wait_for_timeout(200)
     mark(page, [
         (1, f"{controls} select", 0, "L"),
@@ -598,10 +598,10 @@ def plot_controls(page: Page, url: str, ctx) -> None:
         (3, f"{controls} .value-group", 0, "L"),
         (4, f"{controls} .axes-field", 0, "L"),
         (5, f"{controls} .field.inline", 0, "L"),
-        (6, f"{controls} .figure-section > summary", 1, "L"),
-        (7, f"{controls} .figure-section > summary", 2, "L"),
-        (8, f"{controls} .figure-section > summary", 3, "L"),
-        (9, f"{controls} .figure-section > summary", 4, "L"),
+        (6, f"{controls} .fold-card > summary", 1, "L"),
+        (7, f"{controls} .fold-card > summary", 2, "L"),
+        (8, f"{controls} .fold-card > summary", 3, "L"),
+        (9, f"{controls} .fold-card > summary", 4, "L"),
     ])
     page.set_viewport_size({"width": SIZE["width"], "height": 900})    # every section head in the picture
     save(page, VIEWER_IMG / "plot-controls.png", clip=region(page, controls, pad=34))
@@ -620,7 +620,7 @@ def slider(page: Page, url: str, ctx) -> None:
         (1, f"{controls} input[type=range]", 0, "L"),
         (2, f"{controls} .slice-value input", 0, "t"),
     ])
-    save(page, VIEWER_IMG / "slider.png", clip=region(page, f"{controls} .figure-section", pad=34))
+    save(page, VIEWER_IMG / "slider.png", clip=region(page, f"{controls} .fold-card", pad=34))
 
 
 @shot
@@ -630,7 +630,7 @@ def fixed_parameter(page: Page, url: str, ctx) -> None:
     controls = ".tab-body:not([hidden]) .figure-controls"
     fixed = body(page).locator(".field", has_text="(fixed)").first.evaluate("e => [...document.querySelectorAll('.tab-body:not([hidden]) .figure-controls .field')].indexOf(e)")
     mark(page, [(1, f"{controls} .field", fixed, "L")])
-    save(page, VIEWER_IMG / "fixed-parameter.png", clip=region(page, f"{controls} .figure-section", pad=34))
+    save(page, VIEWER_IMG / "fixed-parameter.png", clip=region(page, f"{controls} .fold-card", pad=34))
 
 
 @shot
@@ -653,12 +653,12 @@ def file_contents(page: Page, url: str, ctx) -> None:
     page.set_viewport_size({"width": 1720, "height": 800})   # room for the panel beside the figure
     fresh(page, url)
     open_file(page, "sweep.lbd")
-    page.get_by_role("button", name="Show file contents").click()
-    page.locator(".contents-panel.side").wait_for()
+    page.get_by_role("button", name="Show the inspector").click()
+    page.locator(".side-panel.side.open").wait_for()
     settle(page)
-    mark(page, [                                # the numbers of File contents in plotting.md
-        (1, ".contents-panel.side .contents-title", 0, "b"),
-        (2, ".contents-panel.side .contents-handle", 0, "L"),
+    mark(page, [                                # the numbers of the inspector in plotting.md
+        (1, ".side-panel.side.open .side-panel-tabs", 0, "b"),
+        (2, ".side-panel.side.open .side-panel-toggle", 0, "L"),
     ])
     save(page, VIEWER_IMG / "file-contents.png")
 
@@ -787,9 +787,9 @@ def quickstart_explore(page: Page, url: str, ctx) -> None:
     page.wait_for_timeout(1500)
     page.mouse.move(5, 400)
     mark(page, [
-        (1, "main:not([hidden]) .controls-section", 0, "r"),
+        (1, "main:not([hidden]) .fold-card", 0, "r"),
         (2, "main:not([hidden]) .explore-host", 0, "tr"),
-        (3, "main:not([hidden]) .explore-head-actions button.primary", 0, "b"),
+        (3, "main:not([hidden]) .file-head-actions button.primary", 0, "b"),
     ])
     save(page, QUICKSTART_IMG / "quickstart-explore.png")
 
@@ -800,7 +800,7 @@ def quickstart_open(page: Page, url: str, ctx) -> None:
     page.locator(".row-label", has_text="sweep.lbd").first.dblclick()
     page.locator("main:not([hidden]) .explore-note").first.wait_for()
     page.wait_for_timeout(800)
-    page.locator("main:not([hidden]) .explore-head-actions button.primary").click()
+    page.locator("main:not([hidden]) .file-head-actions button.primary").click()
     page.locator("dialog.open-in-figure").get_by_role("button", name="Open in Figure").click()
     page.locator(".tab-body:not([hidden]) .figure img").first.wait_for()
     settle(page)

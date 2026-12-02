@@ -175,7 +175,7 @@ def test_explores_labels_tab_follows_a_tag_added_in_another_page(viewer, new_pag
     row(two, "c.lbd").dblclick()
     main = two.locator("main:not([hidden])")
     main.get_by_role("button", name="Labels", exact=True).first.click()
-    body = main.locator(".inspector-body")
+    body = main.locator(".side-panel-body")
     expect(body.get_by_role("button", name="Add a tag")).to_be_visible()
     add_tag(viewer, "c.lbd", "from-page-one")
     expect(body.get_by_label("Tags", exact=True)).to_contain_text("from-page-one", timeout=2_000)

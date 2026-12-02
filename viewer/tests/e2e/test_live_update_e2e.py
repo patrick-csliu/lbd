@@ -25,7 +25,7 @@ def body(page: Page):
 
 
 def title(page: Page):
-    return body(page).locator(".file-head h1")
+    return body(page).locator(".file-head-bar h1")
 
 
 def note(page: Page):

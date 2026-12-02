@@ -1,14 +1,20 @@
 /* The shared parts of plan 29 item 10 (one job, one component, one look). Each part's look is
    here, never in a page's CSS: a page sets only where a part sits (margins, its width). */
 
-/* ---- FileHead: Explore's compact bar (10a) */
-.file-head-bar { display: flex; align-items: center; gap: 6px; padding: 6px 10px 6px 14px; background: var(--panel); border-bottom: 1px solid var(--border); min-width: 0; flex: none; }
-.file-head-bar h1 { font-size: 15px; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; max-width: 45%; }
+/* ---- FileHead: Explore's compact bar (10a). Its box is a container, so the head follows its own
+   width (the path gives way first, then the title and a measurement's words). */
+.file-head-box { container: file-head / inline-size; flex: none; }
+.file-head-bar { display: flex; align-items: center; gap: 6px; padding: 6px 10px 6px 14px; background: var(--panel); border-bottom: 1px solid var(--border); min-width: 0; min-height: 43px; box-sizing: border-box; }
+.file-head-bar h1 { font-size: 15px; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 0 auto; max-width: 45%; }   /* the path gives way first */
 .file-head-bar .path-line { flex: 0 1 auto; min-width: 40px; }
 .file-head-bar .measuring-status { margin: 0; flex: none; flex-wrap: nowrap; white-space: nowrap; }
 .file-head-actions { margin-left: auto; display: flex; gap: 2px; align-items: center; flex: none; }
-.file-head-actions > button:not(.ib) { margin-right: 6px; }
-@container (max-width: 520px) { .file-head-bar .path-line { display: none; } }
+.file-head-actions > button:not(.ib), .file-head-actions > label { margin-right: 6px; }
+@container file-head (max-width: 699px) {
+  .file-head-bar h1 { max-width: none; flex: 1 1 auto; }
+  .file-head-bar .measuring-status > :not(.measuring-dot):not(:first-child) { display: none; }
+}
+@container file-head (max-width: 520px) { .file-head-bar .path-line { display: none; } }
 
 /* ---- PathLine (10e) */
 .path-line { display: flex; align-items: center; min-width: 0; font-family: var(--mono); font-size: 12px; }
@@ -19,6 +25,8 @@
 
 /* ---- Fold (10b): the mark and count of every fold */
 .fold-mark { color: var(--muted); width: 10px; flex: none; display: inline-block; font-size: 12px; }
+.fold-mark::before { content: "▸"; }
+.fold-mark.open::before { content: "▾"; }
 .fold-count { color: var(--muted); font-weight: 400; font-size: 12px; }
 
 /* card: a section of a page's controls (Figure's card, decided 2026-12-02) */
@@ -26,6 +34,7 @@
 .fold-card > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 6px; padding: 7px 12px; font-weight: 600;
   background: var(--panel-2); user-select: none; }
 .fold-card > summary::-webkit-details-marker { display: none; }
+.fold-card > summary .help-link { margin-block: -2px; }   /* a heading with its help is as tall as one without */
 .fold-card[open] > summary { border-bottom: 1px solid var(--border); }
 .fold-card .fold-badge { margin-left: auto; font-weight: 400; font-size: 11px; color: var(--muted); }
 .fold-card > .fold-body { padding: 2px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
@@ -43,8 +52,10 @@
   border: 1px solid transparent; border-radius: 5px; background: none; color: var(--muted); }
 .remove-button { width: 22px; height: 22px; }
 .remove-button .icon-svg { width: 12px; height: 12px; }
-.close-button { width: 28px; height: 28px; color: var(--text); }
-.remove-button:hover:not(:disabled), .close-button:hover { background: var(--panel-2); border-color: var(--border); color: var(--text); }
+/* a close button takes the colour of what it closes (a dark message, a dialog), so its hover is a neutral tint */
+.close-button { width: 28px; height: 28px; color: inherit; opacity: 0.85; }
+.close-button:hover { background: rgb(128 128 128 / 0.18); opacity: 1; }
+.remove-button:hover:not(:disabled) { background: var(--panel-2); border-color: var(--border); color: var(--text); }
 .remove-button:disabled { opacity: 0.35; cursor: default; }
 
 /* ---- FilterBox (10f): its height comes from the font size of where it sits */
@@ -88,3 +99,33 @@
 .col-resize::after { content: ""; position: absolute; top: 6px; bottom: 6px; right: 0; width: 1px; background: var(--muted); opacity: 0.45; }
 .col-resize:hover, .col-resize:focus-visible { background: color-mix(in srgb, var(--accent) 35%, transparent); outline: none; }
 .col-resize:hover::after, .col-resize:focus-visible::after { background: var(--accent); opacity: 1; width: 2px; }
+
+/* ---- SidePanel (10c, item 8): the file's panel of Explore and Figure. Right: a column with its
+   head (tabs, the button) on top; bottom: a strip. Closed: a slim bar along the same edge with the
+   button and the tabs (right: written downwards). The resize handle is on its inner edge. */
+.side-panel { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--panel); box-sizing: border-box; }
+.side-panel.side { border-left: 1px solid var(--border); height: 100%; }
+.side-panel.bottom { border-top: 1px solid var(--border); width: 100%; }
+.side-panel-head { display: flex; align-items: stretch; flex: none; min-width: 0; }
+.side-panel.open .side-panel-head { border-bottom: 1px solid var(--border); }
+.side-panel-tabs { display: flex; flex-wrap: wrap; flex: 1; min-width: 0; }
+.side-panel-tabs [role=tab] { border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 6px 10px; font-size: 12.5px;
+  color: var(--muted); white-space: nowrap; }
+.side-panel-tabs [role=tab]:hover { color: var(--text); }
+.side-panel.open .side-panel-tabs [role=tab].on { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+.side-panel-toggle { flex: none; border: none; border-radius: 0; background: none; color: var(--muted); padding: 0 10px; font-size: 15px; line-height: 1; }
+.side-panel-toggle:hover { color: var(--accent); background: var(--panel-2); }
+.side-panel-body { flex: 1 1 auto; min-height: 0; min-width: 0; overflow: auto; padding: 8px 10px 12px; outline: none; overscroll-behavior: contain;
+  container: side-panel / inline-size; }
+.side-panel-body:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+/* closed at the right: a slim column, the button on top and the tabs written downwards */
+.side-panel.side.closed { width: 30px; }
+.side-panel.side.closed .side-panel-head { flex-direction: column-reverse; justify-content: flex-end; height: 100%; }
+.side-panel.side.closed .side-panel-tabs { flex-direction: column; flex: none; }
+.side-panel.side.closed .side-panel-tabs [role=tab] { writing-mode: vertical-rl; padding: 10px 6px; border-bottom: none; }
+.side-panel.side.closed .side-panel-toggle { padding: 8px 0; }
+/* the handle on the inner edge (resizable.ts: drag, double-click, arrow keys) */
+.side-panel-resize { position: absolute; z-index: 4; background: transparent; touch-action: none; }
+.side-panel.side .side-panel-resize { left: -4px; top: 0; bottom: 0; width: 8px; cursor: col-resize; }
+.side-panel.bottom .side-panel-resize { top: -4px; left: 0; right: 0; height: 8px; cursor: row-resize; }
+.side-panel-resize:hover, .side-panel-resize:focus-visible { background: var(--accent-soft); outline: none; }

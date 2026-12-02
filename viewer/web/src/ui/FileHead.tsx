@@ -27,12 +27,14 @@ export function FileHead({
   onContextMenu?: (e: MouseEvent) => void;
 }) {
   return (
-    <div className="file-head-bar" onContextMenu={onContextMenu}>
-      {lead}
-      <h1 title={title}>{title}</h1>
-      {path && <PathLine path={path} />}
-      {status}
-      {actions && <span className="file-head-actions">{actions}</span>}
+    <div className="file-head-box">
+      <div className="file-head-bar" onContextMenu={onContextMenu}>
+        {lead}
+        <h1 title={title}>{title}</h1>
+        {path && <PathLine path={path} />}
+        {status}
+        {actions && <span className="file-head-actions">{actions}</span>}
+      </div>
     </div>
   );
 }

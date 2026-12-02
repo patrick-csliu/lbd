@@ -60,7 +60,7 @@ def test_a_refused_change_doesnt_stay_under_the_next_one(viewer, new_page):
     refuse_next_render(page)
     with page.expect_response(lambda r: r.url.endswith("/api/render") and r.status == 400):
         value_box(fig, "Value c").click()
-    error = fig.locator(".error-box")
+    error = fig.locator(".msg-problem")
     expect(error).to_contain_text("This change can't be drawn: refused for the test")
     expect(value_box(fig, "Value c")).not_to_be_checked()             # the controls show the figure drawn
     answer = rendered(page, lambda: value_box(fig, "Value b").click())  # the next change draws again
@@ -74,9 +74,9 @@ def test_undo_it_takes_the_refused_change_back(viewer, new_page):
     refuse_next_render(page)
     with page.expect_response(lambda r: r.url.endswith("/api/render") and r.status == 400):
         value_box(fig, "Value c").click()
-    answer = rendered(page, lambda: fig.locator(".error-box").get_by_role("button", name="Undo it").click())
+    answer = rendered(page, lambda: fig.locator(".msg-problem").get_by_role("button", name="Undo it").click())
     assert answer["spec"]["values"] == ["a"]
-    expect(fig.locator(".error-box")).to_have_count(0)
+    expect(fig.locator(".msg-problem")).to_have_count(0)
     expect(value_box(fig, "Value c")).not_to_be_checked()
 
 

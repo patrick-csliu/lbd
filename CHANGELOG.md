@@ -84,6 +84,51 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **A folder that is there but can't be listed** (no permission, a cloud drive's error) is treated
   like an open folder that can't be reached: its files stay listed with their labels until it can
   be read again, instead of leaving the list and their labels going to Missing files.
+- **A panel that gets smaller no longer shows its old picture cut off:** while the picture for the
+  new size is drawn (a second panel added, the window made smaller), the old one is shrunk to fit
+  the panel, its proportions kept and centred; its cursors, cuts and the area you drag follow the
+  picture as shown. Every plot type does so (a 3D one, slowest to draw, showed it most).
+- **One file panel on Explore and Figure, the inspector, with an About tab:** the Figure page's File
+  contents became the same panel as Explore's inspector, with tabs (Explore: **About**,
+  **Cursors**, **Values & axes**, **Metadata**, **Labels**; Figure: the same without Cursors), the
+  same button to open and close it, Escape, and the same resize handle (drag, double-click for the
+  default size, arrow keys). It is at the right of a page area of 1100 px or more and at the
+  bottom of a narrower one, by one rule on both pages. Explore's starts open on Cursors, Figure's
+  closed on About; each page remembers its own state, size and tab. **About** has the whole
+  description (*No description* when there is none), Created, Written by, Size, Format and the Id
+  with its copy button; **ⓘ** in the file's head opens it, the tag button opens **Labels**.
+- **Values and Axes fold** in the inspector's **Values & axes** tab, open at first, with their
+  count while folded; folding one keeps it folded for every file, on both pages. **Metadata** has
+  its find box ("Find in metadata…").
+- **The notes under a figure are said once each, and fold:** a note that came both from reading
+  the file and from drawing it (a saved view with names a view doesn't have) is listed once, and
+  without the file's name in front on that file's own page. The notes fold under "⚠ N notes about
+  this plot"; folded, the box stays folded for that file while its notes are the same (a new or
+  changed note opens it again), and open it is at most about six lines tall and scrolls, so the
+  figure keeps its room.
+- **Problems, warnings and notes look the same on every page:** a red box when something didn't
+  happen ("This plot can't be shown"), a yellow one when it was done but needs a look, a neutral one
+  for information (the file changed on disk). Explore's notes about a plot are now the same
+  yellow box as Figure's, apart from short messages such as "Saved …".
+- **One symbol for each meaning, from one icon set:** close (a window, a message, a tab) and
+  remove (a panel, a cursor, an annotation, an operation, a folder in the first start's list) are
+  each one button, with a tooltip saying what they close or remove; **⋯** (more), copy and help
+  (**?**) are the same icon everywhere in Explore, Figure and the tab rows. Explore's button that
+  shows the controls in a narrow window was a gear that looked like a sun (and a gear means
+  Settings): it is now the same ◧› button as the Files sidebar's, **Show the controls**.
+- **Explore's control sections are cards, as on the Figure page:** **Data**, **Display** and
+  **Processing** look and fold like Figure's sections (one part for both pages), and each has its
+  **?** help link. Each page still remembers which of its sections are open.
+- **One file head on every page that shows a file:** Figure, a picture and a style file now have
+  Explore's head, a bar with the title, the path while there is room (its copy button beside it),
+  the page's own action as a text button (**Open in Figure**, **Open in Explore**, **Plot**,
+  **Import as preset**) and icon buttons (📂 show in folder, **ⓘ** file info, **⋯** more). On a
+  narrow page the head stays one line: the path gives way first, then the title is cut.
+- **The mouse wheel scrolls a row of file tabs** in Explore and Figure while the mouse is over it
+  (down: to the right, up: to the left); the page doesn't scroll instead. The row's thin scroll
+  bar grows while the mouse is over it, without moving the tabs, and the tab shown is scrolled
+  into view when it changes (opened, chosen in the **⋯** list, or moved to with the arrow keys),
+  on both pages.
 - **Every language module refuses a saved view with a name a view doesn't have** (`d.plot = …` and
   its equivalents). Julia and MATLAB used to take any name, stamp the view as version 2 and save it;
   nothing was said until the file was drawn, and the setting was missing from the figure (a

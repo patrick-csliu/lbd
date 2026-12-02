@@ -6,15 +6,17 @@ The same settings are available in Python as the [plot settings](../styles/plot-
 [`lbd.plot.plot`][lbd.plot.plot]: the controls and **View as JSON…** edit the same stored
 settings, matplotlib's own wherever matplotlib has one.
 
-The page has the file's line at the top (name, path, **Open in Explore**, **Show in folder**),
+The page has the file's line at the top, as in Explore (name, path, **Open in Explore**, 📂 show
+in folder, **ⓘ** the file's contents, **⋯** the tab's menu),
 then [the View line](#the-view-line), **View as JSON…**, the controls in folding sections on
 the left (**Data**, **Axes**, **Curves**, **Annotations**, **Style**) and the figure on the right. Only the controls
 scroll; in a narrow window the figure is on top and the controls scroll under it. **Data** and
 **Axes** start open; the others remember whether you opened them. While a figure is drawn,
-*Drawing…* shows on it; notes about the plot are under it.
+*Drawing…* shows on it; notes about the plot are under it, each once, in a box that folds
+(*⚠ N notes about this plot*; it stays folded for that file until its notes change).
 
-[File contents](#file-contents) (the file's description, values, axes and metadata) is a panel of
-its own beside or under the figure.
+[The inspector](#the-inspector) (the file's description and details, its values, axes, metadata
+and labels) is a panel of its own beside or under the figure, the same as Explore's.
 
 ## The controls
 
@@ -224,25 +226,36 @@ changes asks first (the browser's own question); a reloaded page shows the same 
 open tabs. Closing such a Figure tab (its ×, **Close**, **Close others**, **Close all**) asks too:
 **Close without saving** or **Cancel**.
 
-## File contents
+## The inspector
 
-**File contents** shows the file's details: its description, creation time, writing program (and the one that recovered it, if any),
-size and format (*file format 1.2, read by LBD 2.0.0 (it reads formats up to 3.0)*: see
-[Versions and compatibility](../getting-started/concepts.md#versions-and-compatibility)); its id;
-a **Values** table (name, label, unit, axes, shape, type), an **Axes** table (name, label, unit,
-points, first and last value) and **Metadata** as a tree (large arrays summarized). A saved view
-or style made by an older LBD gets a line saying it isn't read.
+The inspector shows the file's contents in tabs, the same panel as Explore's (without its
+**Cursors**):
 
-![The File contents panel beside the figure](img/file-contents.png)
+- **About:** the whole description (*No description* when there is none), then when it was
+  created, the writing program (and the one that recovered it, if any), its size and format (*file
+  format 1.2, read by LBD 2.0.0 (it reads formats up to 3.0)*: see
+  [Versions and compatibility](../getting-started/concepts.md#versions-and-compatibility)), its id
+  (with a copy button) and the matplotlib the view was saved with. A saved view or style made by
+  an older LBD gets a line saying it isn't read.
+- **Values & axes:** a **Values** table (name, label, unit, axes, shape, type) and an **Axes**
+  table (name, label, unit, points, first and last value). Each folds (its count shows while it is
+  folded); folding one keeps it folded for every file, here and in Explore.
+- **Metadata:** a tree (large arrays summarized), with a box to find in it.
+- **Labels:** as in the [Library](labels.md).
 
-1. **File contents** as a sidebar: drag its left edge to widen it.
+![The inspector beside the figure](img/file-contents.png)
+
+1. *The inspector* beside the figure, on its **About** tab: drag its left edge to widen it.
 2. **›** closes it.
 
-- With room beside the figure, the round **‹** on the window's right edge opens it as a sidebar.
-- With less room, the **▴ File contents** bar at the bottom opens it under the figure (drag its
-  top edge).
+- It starts closed, so the figure has the room; **ⓘ** in the file's head opens it on **About**,
+  the tag button on **Labels**. Closed, it is a slim bar with **‹** and its tabs.
+- In a page area of 1100 px or more it is at the right; in a narrower one at the bottom (**▴**
+  opens it; drag its top edge). Double-click the edge for the default size; with the focus on the
+  edge the arrow keys resize it.
 - Esc closes it while the focus is in it. The figure is drawn to fit what is left; whether it is
-  open, and its size, are remembered in this browser.
+  open, its tab and its size are remembered in this browser (the Figure page's apart from
+  Explore's).
 
 ## Common tasks
 
@@ -318,7 +331,7 @@ and says afterwards what it replaced.
 
 | Option | Meaning |
 |---|---|
-| **Fit** | The whole figure, in the room beside the controls (and File contents, when open). |
+| **Fit** | The whole figure, in the room beside the controls (and the inspector, when open). |
 | **100% (print size)** | The figure at its real printed size, on a screen calibrated once ([Settings → Display](settings.md#display)), at any browser zoom. On a screen not calibrated it says **100% (approximate)**: about 96 pixels per inch, also at any browser zoom ([Not calibrated](settings.md#print-size-calibrate-the-screen)). |
 | 150 % / 200 % | Enlarges it. |
 
@@ -345,7 +358,7 @@ title, then the arrow keys move it and Shift+arrows size it.
   written as JSON writes them (`1e9` becomes `1000000000`). Long lines scroll sideways.
 - **Ctrl+Space** suggests what can go where the cursor is: the style's settings, matplotlib's
   settings in `rcparams`, and in calls the targets (`on`) and each one's methods.
-- Esc or **✕** closes the window; with text you haven't applied, it asks first (a second Esc
+- Esc or × at its top right closes the window; with text you haven't applied, it asks first (a second Esc
   closes without applying). Esc closes the suggestions or the search (Ctrl+F) first; in a field of
   All style settings it puts the value back.
 

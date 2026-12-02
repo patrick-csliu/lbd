@@ -72,7 +72,7 @@ def test_f212_a_figure_above_the_free_memory_asks_and_try_anyway_draws_it(viewer
     fig = page.locator("main:not([hidden]) .tab-body:not([hidden])")
     question = fig.get_by_role("alertdialog", name="More than the free memory")
     expect(question).to_contain_text("needs about")
-    expect(fig.locator(".error-box[role=alert]")).to_have_count(0)
+    expect(fig.locator(".msg-problem")).to_have_count(0)
     rendered(page, lambda: question.get_by_role("button", name="Try anyway").click())
     expect(question).to_have_count(0)
     no_error(fig)

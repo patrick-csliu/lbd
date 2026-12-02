@@ -57,8 +57,8 @@ def test_look_options_are_under_display(values_files, viewer, new_page):
         frames(page, lambda: row(page, name).dblclick())
         ctl = explore(page).get_by_role("complementary", name="Controls")
         frames(page, lambda: ctl.get_by_label("Plot type").select_option(kind))
-        data = ctl.locator("details.controls-section").filter(has=page.locator("summary", has_text="Data"))
-        display = ctl.locator("details.controls-section").filter(has=page.locator("summary", has_text="Display"))
+        data = ctl.locator("details.fold-card").filter(has=page.locator("summary", has_text="Data"))
+        display = ctl.locator("details.fold-card").filter(has=page.locator("summary", has_text="Display"))
         expect(data.get_by_label(option, exact=True)).to_have_count(0)
         expect(display.get_by_label(option, exact=True)).to_have_count(1)
         if kind == "histogram":                                            # one log switch: Log y

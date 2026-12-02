@@ -29,13 +29,19 @@ import type { Handover } from "./OpenInFigure";
 import { FileDetails } from "./FileView";
 import { Segmented } from "./settingsUi";
 import { Icon } from "./icons";
-import { middle } from "./labelText";
 import { copyPath } from "./fileActions";
 import { useDiskVersion } from "./watch";
 import { ContextMenu, MenuAt, menuAt } from "./menu";
 import { useFocusReturn, useFocusTrap } from "./overlay";
 import { useToast } from "./toast";
 import { MeasuringStatus } from "./MeasuringStatus";
+import { FileHead } from "./ui/FileHead";
+import { Note, Problem } from "./ui/messages";
+import { SidePanel, usePanelPlace, useSidePanel } from "./ui/SidePanel";
+import { Fold, useFolds } from "./ui/Fold";
+import { HelpLink } from "./help";
+import { RemoveButton } from "./ui/buttons";
+import { SidebarToggle } from "./SidebarToggle";
 
 /**
  * One file in the Explore workspace: its header, what to plot (values, kind, axes, slices,
@@ -110,8 +116,6 @@ export function setNewPanels(n: number) {
 }
 /** Whether a new panel follows its data (Settings → Explore → When the data changes, 19.13). */
 let followDefault = true;
-/** Below this height of the Explore area the inspector's strip folds by itself (F-1215). */
-const SQUEEZED_BELOW_PX = 480;
 export function setFollowDefault(on: boolean) {
   followDefault = on;
 }
@@ -776,77 +780,23 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
   const scrimRef = useRef<HTMLDivElement>(null);
   useFocusTrap(ctlRef, ctlOpen, { backdrop: scrimRef, onEscape: () => setCtlOpen(false) });
   useFocusReturn(ctlRef, ctlOpen);
-  const [inspTab, setInspTabState] = useState<InspectorTab>(() => {
-    try {
-      const t = localStorage.getItem(INSPECTOR_KEY) as InspectorTab | null;
-      return t && INSPECTOR_TABS.some(([x]) => x === t) ? t : "cursors";
-    } catch {
-      return "cursors";
-    }
-  });
-  const setInspTab = (t: InspectorTab) => {
-    setInspTabState(t);
-    try {
-      localStorage.setItem(INSPECTOR_KEY, t);
-    } catch {
-      /* not remembered */
-    }
-  };
-  // The controls column and the inspector (right, or a strip below) are resized at their inner
-  // edge; double-click goes back to the default (the size the layout gives, from styles.css).
-  const bodyRef = useRef<HTMLDivElement>(null);
+  // the file panel (ui/SidePanel, plan 29 items 10c and 8): open at first, on Cursors the very first
+  // time; then as left, its tab and size remembered in this browser (Explore's own, apart from Figure's)
+  const insp = useSidePanel(INSPECTOR_KEY, { openFirst: true, firstTab: "cursors", tabs: INSPECTOR_TABS.map(([t]) => t) });
+  // The controls column is resized at its inner edge; double-click goes back to the default (the
+  // size the layout gives, from styles.css). The file panel has its own handle (SidePanel).
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const [bodyEl, setBodyEl] = useState<HTMLDivElement | null>(null);
+  const { place: inspPlace, short: inspShort } = usePanelPlace(bodyEl);
   const sizeOf = (sel: string, tall = false) => () => {
     const r = bodyRef.current?.querySelector<HTMLElement>(sel)?.getBoundingClientRect();
     return r ? (tall ? r.height : r.width) : tall ? 190 : 260;
   };
   const ctlSize = useResizable({ key: "lbd-explore-ctl-w", initial: sizeOf(".explore-controls"), min: 200, maxShare: 0.4,
                                  maxOfContainer: true, side: "left", container: bodyRef, resetOnDoubleClick: true });
-  const inspWidth = useResizable({ key: "lbd-explore-insp-w", initial: sizeOf(".explore-inspector"), min: 220, maxShare: 0.45,
-                                   maxOfContainer: true, side: "right", container: bodyRef, resetOnDoubleClick: true });
-  const inspHeight = useResizable({ key: "lbd-explore-insp-h", initial: sizeOf(".explore-inspector .inspector-body", true), min: 100,
-                                    maxShare: 0.6, maxOfContainer: true, side: "bottom", container: bodyRef, resetOnDoubleClick: true });
   const bodySizes = {
     ...(ctlSize.chosen ? { "--ctl-w": `${ctlSize.width}px` } : {}),
-    ...(inspWidth.chosen ? { "--insp-w": `${inspWidth.width}px` } : {}),
-    ...(inspHeight.chosen ? { "--insp-h": `${inspHeight.width}px` } : {}),
   } as CSSProperties;
-  // narrow windows: the inspector strip unfolded (remembered in this browser)
-  const [inspOpen, setInspOpenState] = useState(() => {
-    try {
-      return localStorage.getItem(INSPECTOR_KEY + "-open") === "yes";
-    } catch {
-      return false;
-    }
-  });
-  const setInspOpen = (v: boolean | ((o: boolean) => boolean)) =>
-    setInspOpenState((o) => {
-      const next = typeof v === "function" ? v(o) : v;
-      try {
-        localStorage.setItem(INSPECTOR_KEY + "-open", next ? "yes" : "no");
-      } catch {
-        /* not remembered */
-      }
-      return next;
-    });
-  // A short window (a laptop at 125 %: F-1215): the inspector's strip under the panels folds to
-  // its tab row, so the plots keep their room; a tab or ▴ opens it all the same, until the window
-  // is tall enough again. Decided on the whole Explore area, which folding doesn't change.
-  const [bodyBox, setBodyBox] = useState({ w: 0, h: 0 });
-  useEffect(() => {
-    const el = bodyRef.current;
-    if (!el) return;
-    const measure = () => setBodyBox((b) => (b.w === el.clientWidth && b.h === el.clientHeight ? b : { w: el.clientWidth, h: el.clientHeight }));
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    measure();
-    return () => ro.disconnect();
-  });
-  const squeezed = bodyBox.h > 0 && bodyBox.h < SQUEEZED_BELOW_PX && bodyBox.w < 1500;
-  const [openAnyway, setOpenAnyway] = useState(false);
-  useEffect(() => {
-    if (!squeezed) setOpenAnyway(false);
-  }, [squeezed]);
-  const inspShown = inspOpen && (!squeezed || openAnyway);
   // the panels' width: side by side panels narrower than 450 px are stacked instead
   const gridRef = useRef<HTMLDivElement>(null);
   const [gridWidth, setGridWidth] = useState(0);
@@ -941,7 +891,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
     const damaged = /truncated|eof|signature|unable to (synchronously )?open|not an hdf5|can't read/i.test(loadError);
     return (
       <div className="file-view explore-tab explore-failed">
-        <div className="error-box">
+        <Problem>
           <strong>
             {needsRepair(loadError)
               ? "A program stopped while changing this file, so HDF5 still marks it as open for writing. Its data is most likely intact: Repair puts it right."
@@ -966,7 +916,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
             <summary>Details</summary>
             <p className="small mono">{loadError}</p>
           </details>
-        </div>
+        </Problem>
       </div>
     );
   }
@@ -1114,57 +1064,37 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
       }}
     />
   );
-  const showInspector = (t: InspectorTab) => {
-    setInspTab(t);
-    setInspOpen(true);
-    if (squeezed) setOpenAnyway(true);
-  };
-  const foldInspector = () => {
-    if (inspShown) {
-      if (squeezed) setOpenAnyway(false);
-      else setInspOpen(false);
-    } else showInspector(inspTab);
-  };
-
   return (
-    <div className={"explore-tab" + (ctlOpen ? " controls-open" : "") + (inspShown ? " inspector-open" : "") + (squeezed ? " inspector-squeezed" : "")} onKeyDown={onKeyDown}>
-      <div className="explore-head" onContextMenu={onMenu}>
-        <h1 title={info.title || info.name}>{info.title || info.name}</h1>
-        <span className="explore-path mono" title={info.path}>
-          {middle(info.path, 90)}
-        </span>
-        <button className="ib" aria-label="Copy path" title="Copy the file's path" onClick={() => void copyPath(info.path, toast)}>
-          <Icon name="copy" />
-        </button>
-        {isLive(info.path) && <MeasuringStatus path={info.path} />}
-        <span className="explore-head-actions">
-          <button className="primary" onClick={openFigure} disabled={isLive(info.path)} title={isLive(info.path) ? LIVE_FIGURE_TIP : "Make a figure of this file: styles and export"}>
-            Open in Figure
-          </button>
-          <button className="ib" aria-label="Show in folder" title="Show in folder" onClick={() => api.reveal(info.path).catch((e) => onError(e.message))}>
-            <Icon name="folder" />
-          </button>
-          <button className="ib" aria-label="File info" title="File info: its values, axes and metadata" onClick={() => showInspector("file")}>
-            <Icon name="info" />
-          </button>
-          <button className="ib" aria-label="Labels" title="Labels: star, project, users, tags, comment" onClick={() => showInspector("labels")}>
-            <Icon name="tag" />
-          </button>
-          <button className="ib" aria-label="More" aria-haspopup="menu" title="More: Library picture, Reset all" onClick={headMenu}>
-            <Icon name="more" />
-          </button>
-        </span>
-      </div>
-      {updating && (
-        <div className="disk-note" role="status">
-          {updating}
-        </div>
-      )}
+    <div className={"explore-tab" + (ctlOpen ? " controls-open" : "")} onKeyDown={onKeyDown}>
+      <FileHead
+        title={info.title || info.name}
+        path={info.path}
+        onContextMenu={onMenu}
+        status={isLive(info.path) && <MeasuringStatus path={info.path} />}
+        actions={
+          <>
+            <button className="primary" onClick={openFigure} disabled={isLive(info.path)} title={isLive(info.path) ? LIVE_FIGURE_TIP : "Make a figure of this file: styles and export"}>
+              Open in Figure
+            </button>
+            <button className="ib" aria-label="Show in folder" title="Show in folder" onClick={() => api.reveal(info.path).catch((e) => onError(e.message))}>
+              <Icon name="folder" />
+            </button>
+            <button className="ib" aria-label="File info" title="About this file: its description and details (the file panel's About tab)" onClick={() => insp.show("about")}>
+              <Icon name="info" />
+            </button>
+            <button className="ib" aria-label="Labels" title="Labels: star, project, users, tags, comment" onClick={() => insp.show("labels")}>
+              <Icon name="tag" />
+            </button>
+            <button className="ib" aria-label="More" aria-haspopup="menu" title="More: Library picture, Reset all" onClick={headMenu}>
+              <Icon name="more" />
+            </button>
+          </>
+        }
+      />
+      {updating && <Note className="disk-note">{updating}</Note>}
       {gone && !updating && (
         // the same words as the Figure page (F-1609: "This plot can't be shown" instead)
-        <div className="disk-note" role="status">
-          The file is gone (deleted, moved, or being written again). This shows it as it was, and updates when it is back.
-        </div>
+        <Note className="disk-note">The file is gone (deleted, moved, or being written again). This shows it as it was, and updates when it is back.</Note>
       )}
       {plottable.length === 0 ? (
         <div className="explore-body numbers">
@@ -1181,11 +1111,16 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
           <FileDetails info={info} metaFilter layout="library" />
         </div>
       ) : (
-        <div className="explore-body" ref={bodyRef} style={bodySizes}>
+        <div
+          className={`explore-body panel-${inspPlace}`}
+          ref={(el) => {
+            bodyRef.current = el;
+            setBodyEl(el);
+          }}
+          style={bodySizes}
+        >
           <div className="explore-scrim" ref={scrimRef} onClick={() => setCtlOpen(false)} />
           <div className="ex-handle ctl-handle" aria-label="Width of the controls" title="Drag to change the width · Double-click: the default" {...ctlSize.handle} />
-          <div className="ex-handle insp-w-handle" aria-label="Width of the inspector" title="Drag to change the width · Double-click: the default" {...inspWidth.handle} />
-          <div className="ex-handle insp-h-handle" aria-label="Height of the inspector" title="Drag to change the height · Double-click: the default" {...inspHeight.handle} />
           <aside className="explore-controls" ref={ctlRef} aria-label="Controls">
             <ExploreControls
               heading={several ? `Panel ${rec.active + 1}: ${titleOf(act)}` : null}
@@ -1223,9 +1158,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
           </aside>
           <div className="panels">
             <div className="panel-bar" onDragOver={allowDrop} onDrop={(e) => dropOn(e, null)}>
-              <button className="ib controls-toggle" aria-label="Controls" aria-expanded={ctlOpen} title="Controls: what to plot, display, processing" onClick={() => setCtlOpen((o) => !o)}>
-                <Icon name="gear" />
-              </button>
+              <SidebarToggle open={ctlOpen} onToggle={() => setCtlOpen((o) => !o)} name="the controls" what="what to plot, display, processing" className="controls-toggle" />
               <button onClick={addMenu} title={full ? `At most ${MAX_PANELS} panels` : "Show a value in a new panel (or drag a value here)"}>
                 + Panel ▾
               </button>
@@ -1329,9 +1262,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
                           <span className="panel-name">{titleOf(p)}</span>
                           {note && <span className="panel-note muted small" title={note}>{note}</span>}
                           {several && (
-                            <button className="ib panel-remove" aria-label={`Remove panel ${i + 1}`} title="Remove this panel" onClick={() => removePanel(i)}>
-                              <Icon name="close" />
-                            </button>
+                            <RemoveButton what={`panel ${i + 1}`} title="Remove this panel" onClick={() => removePanel(i)} />
                           )}
                         </div>
                       }
@@ -1348,36 +1279,24 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
               })}
             </div>
           </div>
-          <aside className="explore-inspector" aria-label="Inspector">
-            <div className="inspector-tabs" role="tablist" aria-label="Inspector">
-              {INSPECTOR_TABS.map(([t, label]) => (
-                <button
-                  key={t}
-                  role="tab"
-                  aria-selected={inspTab === t}
-                  className={inspTab === t ? "on" : ""}
-                  onClick={() => (inspTab === t && inspShown ? foldInspector() : showInspector(t))}
-                >
-                  {label}
-                </button>
-              ))}
-              <button
-                className="ib inspector-fold"
-                aria-label={inspShown ? "Fold the inspector" : "Unfold the inspector"}
-                aria-expanded={inspShown}
-                title={squeezed && !inspShown ? "Folded: the window is short, so the plots keep their room. Click to open it anyway" : undefined}
-                onClick={foldInspector}
-              >
-                {inspShown ? "▾" : "▴"}
-              </button>
-            </div>
-            <div className="inspector-body" role="tabpanel" aria-label={INSPECTOR_TABS.find(([t]) => t === inspTab)![1]}>
-              {inspTab === "cursors" && (cursorPanel ?? <p className="muted small">Opening…</p>)}
-              {inspTab === "file" && <FileDetails info={info} layout="library" part="tables" />}
-              {inspTab === "meta" && <FileDetails info={info} metaFilter layout="library" part="meta" />}
-              {inspTab === "labels" && <FileLabels path={path} />}
-            </div>
-          </aside>
+          <SidePanel
+            name="the inspector"
+            storageKey={INSPECTOR_KEY}
+            state={insp}
+            place={inspPlace}
+            short={inspShort}
+            area={bodyEl}
+            width={300}
+            height={190}
+            className="explore-inspector"
+            tabs={[
+              { id: "about", label: "About", content: () => <FileDetails info={info} part="about" /> },
+              { id: "cursors", label: "Cursors", content: () => cursorPanel ?? <p className="muted small">Opening…</p> },
+              { id: "file", label: "Values & axes", content: () => <FileDetails info={info} layout="library" part="tables" /> },
+              { id: "meta", label: "Metadata", content: () => <FileDetails info={info} metaFilter layout="library" part="meta" /> },
+              { id: "labels", label: "Labels", content: () => <FileLabels path={path} /> },
+            ]}
+          />
         </div>
       )}
       {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
@@ -1393,8 +1312,9 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
   );
 }
 
-type InspectorTab = "cursors" | "file" | "meta" | "labels";
+type InspectorTab = "about" | "cursors" | "file" | "meta" | "labels";
 const INSPECTOR_TABS: [InspectorTab, string][] = [
+  ["about", "About"],
   ["cursors", "Cursors"],
   ["file", "Values & axes"],
   ["meta", "Metadata"],
@@ -1508,7 +1428,7 @@ function SideBins({ bins, onBins }: { bins: number | undefined; onBins: (bins: n
           else if (Number.isInteger(v) && v >= 2 && v <= SIDE_BINS_MOST) onBins(v);
         }}
       />
-      {!fine && <span className="small export-warning">A whole number from 2 to {SIDE_BINS_MOST}, or empty for Auto.</span>}
+      {!fine && <Problem inline>A whole number from 2 to {SIDE_BINS_MOST}, or empty for Auto.</Problem>}
     </label>
   );
 }
@@ -1518,57 +1438,19 @@ const SECTIONS_KEY = "lbd-explore-sections";
 /** Ask the panel's controls to open a section, e.g. "processing". */
 export const OPEN_SECTION_EVENT = "lbd-explore-open-section";
 
-function useSections(): [Record<string, boolean>, (name: string, open: boolean) => void] {
-  const [open, setOpen] = useState<Record<string, boolean>>(() => {
-    try {
-      return { data: true, ...JSON.parse(localStorage.getItem(SECTIONS_KEY) ?? "{}") };
-    } catch {
-      return { data: true };
-    }
-  });
-  // another part of the panel can open a section (the note line's "N operations not applied", 20.15)
-  useEffect(() => {
-    const show = (e: Event) => set((e as CustomEvent<string>).detail, true);
-    window.addEventListener(OPEN_SECTION_EVENT, show);
-    return () => window.removeEventListener(OPEN_SECTION_EVENT, show);
-  });
-  const set = (name: string, on: boolean) =>
-    setOpen((o) => {
-      const next = { ...o, [name]: on };
-      try {
-        localStorage.setItem(SECTIONS_KEY, JSON.stringify(next));
-      } catch {
-        /* not remembered */
-      }
-      return next;
-    });
-  return [open, set];
-}
-
-/** One folding section of the controls. */
-function Section({ name, title, badge, open, onToggle, children }: { name: string; title: string; badge?: ReactNode; open: boolean; onToggle: (name: string, open: boolean) => void; children: ReactNode }) {
-  return (
-    <details className="controls-section" open={open} onToggle={(e) => onToggle(name, (e.currentTarget as HTMLDetailsElement).open)}>
-      <summary>
-        {title}
-        {badge && <span className="section-badge">{badge}</span>}
-      </summary>
-      <div className="section-body">{children}</div>
-    </details>
-  );
-}
-
 function ExploreControls({ heading, info, resolved, asked, settings, updateSpec, updateSettings, children, contrast, listOpen, onListOpen, opsInfo, calculate, onValueMenu, stat, onStat, failed, onOpenInFigure, crange, angle, setAngle, sidesOn, colourFactor }: ControlsProps) {
-  const [sections, setSection] = useSections();
+  // the sections: Data open at first; another part of the panel can open one (the note line's
+  // "N operations not applied", 20.15)
+  const [sections, setSection] = useFolds(SECTIONS_KEY, { data: true }, OPEN_SECTION_EVENT);
   if (!resolved)
     return failed ? (
       // the controls that can fix it stay (F-1516): the reason in view, the values and the plot
       // type of what was asked; the rest comes back once a plot is shown
       <div className="controls">
         {heading && <h2 className="panel-heading">{heading}</h2>}
-        <div className="error-box small" role="alert">
+        <Problem className="controls-problem">
           <strong>This plot can't be shown:</strong> {failed.charAt(0).toUpperCase() + failed.slice(1)}
-        </div>
+        </Problem>
         <label className="field">
           <span>Plot type</span>
           <PlotKindSelect path={info.path} value={asked.kind ?? ""} first={asked.values?.[0]} page="explore" onChoose={(k) => updateSpec({ kind: k })} />
@@ -1628,7 +1510,7 @@ function ExploreControls({ heading, info, resolved, asked, settings, updateSpec,
   return (
     <div className="controls">
       {heading && <h2 className="panel-heading">{heading}</h2>}
-      <Section name="data" title="Data" open={!!sections.data} onToggle={setSection}>
+      <Fold kind="card" name="data" title="Data" help={<HelpLink page="viewer/explore.html" topic="Explore's controls" />} open={!!sections.data} onToggle={setSection}>
       <DataForm
         page="explore"
         info={info}
@@ -1664,10 +1546,10 @@ function ExploreControls({ heading, info, resolved, asked, settings, updateSpec,
         }
       />
 
-      </Section>
+      </Fold>
 
       {(scales.length > 0 || kind === "heatmap" || Display) && (
-      <Section name="display" title="Display" open={!!sections.display} onToggle={setSection}
+      <Fold kind="card" name="display" title="Display" help={<HelpLink page="viewer/explore.html" anchor="scales-colours-and-limits" topic="scales, colours and limits" />} open={!!sections.display} onToggle={setSection}
                badge={settings.xscale === "log" || settings.yscale === "log" || settings.cscale === "log" ? "log" : undefined}>
       {Display && <Display info={info} spec={r} resolved={r} update={updateSpec} settings={settings} updateSettings={updateSettings} page="explore" angle={angle} setAngle={setAngle} look={look} />}
       {kind === "scatter" && sidesOn && <SideBins bins={settings.side_bins} onBins={(b) => updateSettings({ side_bins: b })} />}
@@ -1727,7 +1609,7 @@ function ExploreControls({ heading, info, resolved, asked, settings, updateSpec,
                   Working out every slice's range: {Math.round((crange.fraction ?? 0) * 100)} % of {crange.slices} slices; until then this slice's.
                 </span>
               )}
-              {crange?.state === "failed" && <span className="small export-warning">{crange.error}</span>}
+              {crange?.state === "failed" && <Problem inline>{crange.error}</Problem>}
             </div>
           )}
           <NumberRange
@@ -1750,10 +1632,10 @@ function ExploreControls({ heading, info, resolved, asked, settings, updateSpec,
           </select>
         </label>
       )}
-      </Section>
+      </Fold>
       )}
 
-      <Section name="processing" title="Processing" open={!!sections.processing} onToggle={setSection}
+      <Fold kind="card" name="processing" title="Processing" help={<HelpLink page="viewer/operations.html" topic="operations and equations" />} open={!!sections.processing} onToggle={setSection}
                badge={opsCount ? `${opsCount} on${notRun ? ` · ${notRun} not applied` : ""}` : undefined}>
       {<Operations
         kind={kind}
@@ -1777,7 +1659,7 @@ function ExploreControls({ heading, info, resolved, asked, settings, updateSpec,
         }
       />}
 
-      </Section>
+      </Fold>
       {children}
     </div>
   );
@@ -1785,7 +1667,7 @@ function ExploreControls({ heading, info, resolved, asked, settings, updateSpec,
 
 /** The Labels tab (16.31): the file's star and labels, edited as in the Library (the Library sees
  * a change at once: it is the same index). A file outside the Library's folders has no labels. */
-function FileLabels({ path }: { path: string }) {
+export function FileLabels({ path }: { path: string }) {
   const toast = useToast();
   const [row, setRow] = useState<LibraryRow | null | undefined>(undefined);
   const [facets, setFacets] = useState<LibraryFacets | null>(null);
