@@ -1777,10 +1777,10 @@ function WritingBox({ row, onRecovered }: { row: LibraryRow; onRecovered: (path:
           have checked the finished file, this one can go.
         </p>
       )}
-      <p className="small muted">
-        {/nothing was measured yet/i.test(row.error ?? "") ? (
-          <>Nothing was measured into it before its measurement stopped: there is nothing to recover, and the file can be deleted.</>
-        ) : row.writing === "stopped" ? (
+      {/* nothing measured: the red "can't be read" box says so, once (plan 29, item 12a) */}
+      {row.error_kind !== "nothing-measured" && (
+        <p className="small muted">
+        {row.writing === "stopped" ? (
           <>
             Its measurement ended without finishing it. <strong>Recover…</strong> makes it{" "}
             <code>{finishedName(baseName(row.path))}</code> with everything it holds.
@@ -1792,7 +1792,8 @@ function WritingBox({ row, onRecovered }: { row: LibraryRow; onRecovered: (path:
             meanwhile.
           </>
         )}
-      </p>
+        </p>
+      )}
     </div>
   );
 }

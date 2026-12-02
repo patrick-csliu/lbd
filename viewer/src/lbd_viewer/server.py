@@ -23,6 +23,7 @@ import subprocess
 import sys
 import threading
 import time
+import warnings
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Literal, Optional, Set, Tuple
 
@@ -3265,14 +3266,39 @@ def create_app(state: AppState) -> FastAPI:
             state.library.wake()
         return {"path": str(target), "beside": beside, "kept": kept, "warnings": warns}
 
+    # file version -> whether nothing was measured into it yet (its header read once per version)
+    nothing_seen: Dict[str, bool] = {}
+
     @app.get("/api/live")
     def live_status(path: str = Query(...), value: Optional[str] = Query(None)):
         """The state of a file being measured (measuring here or on another computer, no sign
-        lately, stopped) and its progress as steady text (live.py)."""
+        lately, stopped) and its progress as steady text (live.py); `nothing_measured`: no point
+        was written into it yet (a growing axis without a point), so a stopped one has nothing to
+        recover (plan 29, item 12a)."""
         p = state.check_allowed(path)
         if not scan.is_writing(p.name):
             raise HTTPException(400, f"{p.name} is not a file being measured (name.lbd.writing)")
-        return state.live.status(str(p), value)
+        out = state.live.status(str(p), value)
+        if out.get("state") != "gone":
+            out["nothing_measured"] = _nothing_measured_yet(p)
+        return out
+
+    def _nothing_measured_yet(p: Path) -> bool:
+        try:
+            key = f"{p}|{file_version(p)}"
+        except OSError:
+            return False
+        if key not in nothing_seen:
+            try:
+                with warnings.catch_warnings():        # (its reading notes are said where it is read)
+                    warnings.simplefilter("ignore", lbd.LBDWarning)
+                    d = lbd.info(p)
+                nothing_seen[key] = any(a.group is None and np.asarray(a.data).size == 0 for a in d.axes.values())
+            except Exception:                          # noqa: BLE001 - can't be read: not this mark
+                nothing_seen[key] = False
+            if len(nothing_seen) > 200:
+                nothing_seen.pop(next(iter(nothing_seen)))
+        return nothing_seen[key]
 
     @app.get("/api/file/network")
     def file_network(path: str = Query(...)):

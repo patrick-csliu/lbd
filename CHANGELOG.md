@@ -7,6 +7,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+- **No Recover… for a measurement that stopped before its first point**: there is nothing to
+  recover, so the measurement box says "Stopped before its first point: nothing to recover" and
+  offers **Show in folder** (delete it there; LBD doesn't delete a file being written). The red
+  "can't be read" box says it once; the measurement box no longer repeats it. Told by what the
+  viewer found in the file, not by the error's words.
 - **Library: "Needs attention"**, a fold under the label lists with the files that need a look,
   each kind with its count: **⚠ Copies that differ** (moved here from the switches), **⚠ Can't be
   read** with its kinds folded under it (**Left open (repair)**, **Cut off**, **Needs a newer

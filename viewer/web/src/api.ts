@@ -82,6 +82,8 @@ export interface LiveStatus {
   since: number | null;
   progress: { kind: "axes" | "percent" | "points" | "time"; text: string; width: string }[] | null;
   note?: string;
+  /** no point was written into it yet: a stopped one has nothing to recover (plan 29, item 12a) */
+  nothing_measured?: boolean;
 }
 
 /** Memory for data (plan 6d): GB; null = automatic (reserve) / no maximum. */
