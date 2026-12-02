@@ -29,13 +29,13 @@ import type { Handover } from "./OpenInFigure";
 import { FileDetails } from "./FileView";
 import { Segmented } from "./settingsUi";
 import { Icon } from "./icons";
-import { middle } from "./labelText";
 import { copyPath } from "./fileActions";
 import { useDiskVersion } from "./watch";
 import { ContextMenu, MenuAt, menuAt } from "./menu";
 import { useFocusReturn, useFocusTrap } from "./overlay";
 import { useToast } from "./toast";
 import { MeasuringStatus } from "./MeasuringStatus";
+import { FileHead } from "./ui/FileHead";
 
 /**
  * One file in the Explore workspace: its header, what to plot (values, kind, axes, slices,
@@ -1128,33 +1128,31 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
 
   return (
     <div className={"explore-tab" + (ctlOpen ? " controls-open" : "") + (inspShown ? " inspector-open" : "") + (squeezed ? " inspector-squeezed" : "")} onKeyDown={onKeyDown}>
-      <div className="explore-head" onContextMenu={onMenu}>
-        <h1 title={info.title || info.name}>{info.title || info.name}</h1>
-        <span className="explore-path mono" title={info.path}>
-          {middle(info.path, 90)}
-        </span>
-        <button className="ib" aria-label="Copy path" title="Copy the file's path" onClick={() => void copyPath(info.path, toast)}>
-          <Icon name="copy" />
-        </button>
-        {isLive(info.path) && <MeasuringStatus path={info.path} />}
-        <span className="explore-head-actions">
-          <button className="primary" onClick={openFigure} disabled={isLive(info.path)} title={isLive(info.path) ? LIVE_FIGURE_TIP : "Make a figure of this file: styles and export"}>
-            Open in Figure
-          </button>
-          <button className="ib" aria-label="Show in folder" title="Show in folder" onClick={() => api.reveal(info.path).catch((e) => onError(e.message))}>
-            <Icon name="folder" />
-          </button>
-          <button className="ib" aria-label="File info" title="File info: its values, axes and metadata" onClick={() => showInspector("file")}>
-            <Icon name="info" />
-          </button>
-          <button className="ib" aria-label="Labels" title="Labels: star, project, users, tags, comment" onClick={() => showInspector("labels")}>
-            <Icon name="tag" />
-          </button>
-          <button className="ib" aria-label="More" aria-haspopup="menu" title="More: Library picture, Reset all" onClick={headMenu}>
-            <Icon name="more" />
-          </button>
-        </span>
-      </div>
+      <FileHead
+        title={info.title || info.name}
+        path={info.path}
+        onContextMenu={onMenu}
+        status={isLive(info.path) && <MeasuringStatus path={info.path} />}
+        actions={
+          <>
+            <button className="primary" onClick={openFigure} disabled={isLive(info.path)} title={isLive(info.path) ? LIVE_FIGURE_TIP : "Make a figure of this file: styles and export"}>
+              Open in Figure
+            </button>
+            <button className="ib" aria-label="Show in folder" title="Show in folder" onClick={() => api.reveal(info.path).catch((e) => onError(e.message))}>
+              <Icon name="folder" />
+            </button>
+            <button className="ib" aria-label="File info" title="File info: its values, axes and metadata" onClick={() => showInspector("file")}>
+              <Icon name="info" />
+            </button>
+            <button className="ib" aria-label="Labels" title="Labels: star, project, users, tags, comment" onClick={() => showInspector("labels")}>
+              <Icon name="tag" />
+            </button>
+            <button className="ib" aria-label="More" aria-haspopup="menu" title="More: Library picture, Reset all" onClick={headMenu}>
+              <Icon name="more" />
+            </button>
+          </>
+        }
+      />
       {updating && (
         <div className="disk-note" role="status">
           {updating}

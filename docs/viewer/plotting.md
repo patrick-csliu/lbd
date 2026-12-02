@@ -6,7 +6,8 @@ The same settings are available in Python as the [plot settings](../styles/plot-
 [`lbd.plot.plot`][lbd.plot.plot]: the controls and **View as JSON…** edit the same stored
 settings, matplotlib's own wherever matplotlib has one.
 
-The page has the file's line at the top (name, path, **Open in Explore**, **Show in folder**),
+The page has the file's line at the top, as in Explore (name, path, **Open in Explore**, 📂 show
+in folder, **ⓘ** the file's contents, **⋯** the tab's menu),
 then [the View line](#the-view-line), **View as JSON…**, the controls in folding sections on
 the left (**Data**, **Axes**, **Curves**, **Annotations**, **Style**) and the figure on the right. Only the controls
 scroll; in a narrow window the figure is on top and the controls scroll under it. **Data** and

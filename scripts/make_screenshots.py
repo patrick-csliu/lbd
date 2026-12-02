@@ -280,7 +280,7 @@ def overview(page: Page, url: str, ctx) -> None:
         (4, ".help-button", 0, "b"),
         (5, ".sidebar", 0, "r"),
         (6, "main:not([hidden]) .tabs .tab", 0, "b"),
-        (7, ".tab-body:not([hidden]) .file-head", 0, "r"),
+        (7, ".tab-body:not([hidden]) .file-head-bar", 0, "r"),
         (8, ".tab-body:not([hidden]) .figure-controls", 0, "tr"),
         (9, ".tab-body:not([hidden]) .figure-toolbar", 0, "b"),
         (10, ".tab-body:not([hidden]) .figure", 0, "tr"),
@@ -789,7 +789,7 @@ def quickstart_explore(page: Page, url: str, ctx) -> None:
     mark(page, [
         (1, "main:not([hidden]) .controls-section", 0, "r"),
         (2, "main:not([hidden]) .explore-host", 0, "tr"),
-        (3, "main:not([hidden]) .explore-head-actions button.primary", 0, "b"),
+        (3, "main:not([hidden]) .file-head-actions button.primary", 0, "b"),
     ])
     save(page, QUICKSTART_IMG / "quickstart-explore.png")
 
@@ -800,7 +800,7 @@ def quickstart_open(page: Page, url: str, ctx) -> None:
     page.locator(".row-label", has_text="sweep.lbd").first.dblclick()
     page.locator("main:not([hidden]) .explore-note").first.wait_for()
     page.wait_for_timeout(800)
-    page.locator("main:not([hidden]) .explore-head-actions button.primary").click()
+    page.locator("main:not([hidden]) .file-head-actions button.primary").click()
     page.locator("dialog.open-in-figure").get_by_role("button", name="Open in Figure").click()
     page.locator(".tab-body:not([hidden]) .figure img").first.wait_for()
     settle(page)

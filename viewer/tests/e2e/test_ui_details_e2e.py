@@ -240,7 +240,7 @@ def test_a_long_file_title_can_be_read_whole(viewer, new_page):
     page = new_page()
     rendered(page, lambda: row(page, "long.lbd").dblclick())
     page.set_viewport_size({"width": 960, "height": 760})
-    h1 = page.locator("main:not([hidden]) .tab-body:not([hidden]) .file-head h1")
+    h1 = page.locator("main:not([hidden]) .tab-body:not([hidden]) .file-head-bar h1")
     expect(h1).to_have_attribute("title", long)
 
 

@@ -58,7 +58,7 @@ def test_a_double_click_in_figure_opens_it_in_explore(viewer, new_page):
         expect(status(page)).to_contain_text("Measuring")
         expect(figure_tabs(page)).to_have_count(0)
         # Explore's Open in Figure (its header, and the tab's menu) waits, saying why
-        button = explore(page).locator(".explore-head").get_by_role("button", name="Open in Figure")
+        button = explore(page).locator(".file-head-bar").get_by_role("button", name="Open in Figure")
         expect(button).to_be_disabled()
         expect(button).to_have_attribute("title", TIP)
         explore_tab(page, "Live sweep").click(button="right")
@@ -112,7 +112,7 @@ def test_a_stopped_file_opens_in_explore_too(viewer, new_page):
     expect(toast(page, message("stopped.lbd.writing"))).to_be_visible()
     expect(explore_tab(page, "Stopped sweep")).to_be_visible()
     expect(figure_tabs(page)).to_have_count(0)
-    button = explore(page).locator(".explore-head").get_by_role("button", name="Open in Figure")
+    button = explore(page).locator(".file-head-bar").get_by_role("button", name="Open in Figure")
     expect(button).to_be_disabled()
     row(page, "stopped.lbd.writing").click(button="right")
     expect(menu(page, "Open in Figure")).to_be_disabled()

@@ -1,14 +1,20 @@
 /* The shared parts of plan 29 item 10 (one job, one component, one look). Each part's look is
    here, never in a page's CSS: a page sets only where a part sits (margins, its width). */
 
-/* ---- FileHead: Explore's compact bar (10a) */
-.file-head-bar { display: flex; align-items: center; gap: 6px; padding: 6px 10px 6px 14px; background: var(--panel); border-bottom: 1px solid var(--border); min-width: 0; flex: none; }
+/* ---- FileHead: Explore's compact bar (10a). Its box is a container, so the head follows its own
+   width (the path gives way first, then the title and a measurement's words). */
+.file-head-box { container: file-head / inline-size; flex: none; }
+.file-head-bar { display: flex; align-items: center; gap: 6px; padding: 6px 10px 6px 14px; background: var(--panel); border-bottom: 1px solid var(--border); min-width: 0; min-height: 43px; box-sizing: border-box; }
 .file-head-bar h1 { font-size: 15px; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; max-width: 45%; }
 .file-head-bar .path-line { flex: 0 1 auto; min-width: 40px; }
 .file-head-bar .measuring-status { margin: 0; flex: none; flex-wrap: nowrap; white-space: nowrap; }
 .file-head-actions { margin-left: auto; display: flex; gap: 2px; align-items: center; flex: none; }
-.file-head-actions > button:not(.ib) { margin-right: 6px; }
-@container (max-width: 520px) { .file-head-bar .path-line { display: none; } }
+.file-head-actions > button:not(.ib), .file-head-actions > label { margin-right: 6px; }
+@container file-head (max-width: 699px) {
+  .file-head-bar h1 { max-width: none; flex: 1 1 auto; }
+  .file-head-bar .measuring-status > :not(.measuring-dot):not(:first-child) { display: none; }
+}
+@container file-head (max-width: 520px) { .file-head-bar .path-line { display: none; } }
 
 /* ---- PathLine (10e) */
 .path-line { display: flex; align-items: center; min-width: 0; font-family: var(--mono); font-size: 12px; }

@@ -273,10 +273,10 @@ button.danger { background: var(--danger); border-color: var(--danger); color: v
 
 /* ---- file view ---- */
 .file-view { padding: 14px 18px 40px; }
+/* the file's head (ui/FileHead) is a bar across the whole page, as in Explore */
+.file-view > .file-head-box:first-child { margin: -14px -18px 0; }
 .file-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 .file-head .actions { display: flex; gap: 6px; flex: none; }
-.file-head .file-title { flex: 1; min-width: 0; }
-.file-head .file-title h1 { overflow-wrap: anywhere; }
 /* a narrow window: the actions under the title, the path on its own line (21.5j) */
 @media (max-width: 599px) {
   .file-head { flex-direction: column; align-items: stretch; gap: 6px; }
@@ -1116,12 +1116,6 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
 /* ---- Explore: a workbench that fills the window; the page never scrolls, each column does */
 .tab-body:has(> .explore-tab) { overflow: hidden; }
 .explore-tab { height: 100%; display: flex; flex-direction: column; min-height: 0; container-type: inline-size; container-name: ex; }
-.explore-head { display: flex; align-items: center; gap: 6px; padding: 6px 10px 6px 14px; background: var(--panel); border-bottom: 1px solid var(--border); min-width: 0; flex: none; }
-.explore-head h1 { font-size: 15px; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; max-width: 45%; }
-.explore-path { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 40px; flex: 0 1 auto; }
-.explore-head .measuring-status { margin: 0; flex: none; flex-wrap: nowrap; white-space: nowrap; }
-.explore-head-actions { margin-left: auto; display: flex; gap: 2px; align-items: center; flex: none; }
-.explore-head-actions > button:not(.ib) { margin-right: 6px; }
 .explore-tab > .disk-note { margin: 0; padding: 4px 14px; }
 .explore-body { flex: 1; min-height: 0; position: relative; display: grid; grid-template-columns: var(--ctl-w, 260px) minmax(0, 1fr) var(--insp-w, 300px);
   grid-template-rows: minmax(0, 1fr); grid-template-areas: "ctl main insp"; }
@@ -1248,7 +1242,6 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
   .explore-tab.controls-open .explore-controls { transform: none; visibility: visible; transition: transform 0.18s; }
   .explore-tab.controls-open .explore-scrim { display: block !important; position: absolute; inset: 0; z-index: 15; background: rgb(0 0 0 / 0.12); }
   .controls-toggle { display: inline-flex !important; }
-  .explore-path { display: none; }
   .ctl-handle { display: none; }
 }
 @container ex (max-width: 1099px) {
@@ -1262,12 +1255,9 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
   .inspector-tabs [role=tab] { flex: 1; text-align: center; border-left: none; border-bottom: 2px solid transparent; }
   .inspector-tabs [role=tab].on { border-bottom-color: var(--accent); }
   .inspector-fold { display: inline-flex !important; }
-  .explore-path { display: none; }
 }
 @container ex (max-width: 699px) {
   .explore-tab.inspector-open .explore-inspector { grid-template-rows: auto var(--insp-h, 260px); }
-  .explore-head h1 { max-width: none; flex: 1 1 auto; }
-  .explore-head .measuring-status > :not(.measuring-dot):not(:first-child) { display: none; }
   .panels .panel-sync .toggle-chip { padding: 0 6px; }
 }
 @container ex (min-width: 2400px) {
@@ -1440,12 +1430,6 @@ label.check.cant { opacity: 0.55; cursor: not-allowed; }
 .figure-mode .figure-page .figure-col { min-height: 0; overflow: auto; }
 /* at 100 % / 150 % / 200 % the figure keeps its size (printScale.ts) and the column scrolls: never scaled down */
 .figure-page .figure:not(.fit) img { max-width: none; max-height: none; flex: none; }
-@media (min-width: 600px) { .figure-mode .file-head { align-items: center; } }
-.figure-mode .file-head .file-title { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
-.figure-mode .file-head .file-title h1 { font-size: 17px; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; max-width: 50%; }
-.figure-mode .file-head .file-title > :not(h1) { flex: 1 1 0; min-width: 0; overflow: hidden; }
-.figure-mode .file-head { min-width: 0; }
-.figure-mode .file-head .actions { min-width: 0; flex-wrap: wrap; }
 .figure-page .figure-col { --sticky-top: 8px; --sticky-max: none; }
 /* Zoom: Fit shows the whole figure (F-1215): the figure's box takes the column's height left, and
    the picture is sized to fit its width and height (FileView.tsx fitWidth) */

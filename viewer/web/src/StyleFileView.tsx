@@ -5,6 +5,8 @@ import { mmOf } from "./styleFields";
 import { newPresetNameProblem } from "./styleNames";
 import { useToast } from "./toast";
 import { useDiskVersion, useLatestVersion } from "./watch";
+import { Icon } from "./icons";
+import { FileHead } from "./ui/FileHead";
 
 interface Props {
   path: string;
@@ -95,20 +97,20 @@ export default function StyleFileView({ path, previewPath, onImported, onError }
 
   return (
     <div className="file-view">
-      <div className="file-head">
-        <div>
-          <h1>Style: {info.name}</h1>
-          <div className="muted small path" title={info.path}>
-            {info.path}
-          </div>
-        </div>
-        <div className="actions">
-          <button className="primary" onClick={importIt}>
-            Import as preset
-          </button>
-          <button onClick={() => api.reveal(path).catch((e) => onError(e.message))}>Show in folder</button>
-        </div>
-      </div>
+      <FileHead
+        title={`Style: ${info.name}`}
+        path={info.path}
+        actions={
+          <>
+            <button className="primary" onClick={importIt}>
+              Import as preset
+            </button>
+            <button className="ib" aria-label="Show in folder" title="Show in folder" onClick={() => api.reveal(path).catch((e) => onError(e.message))}>
+              <Icon name="folder" />
+            </button>
+          </>
+        }
+      />
       {info.description && <p>{info.description}</p>}
       {info.warnings.length > 0 && (
         <ul className="warn-box" aria-label="Notes about this style file">

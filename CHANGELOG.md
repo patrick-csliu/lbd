@@ -7,6 +7,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+- **One file head on every page that shows a file:** Figure, a picture and a style file now have
+  Explore's head, a bar with the title, the path while there is room (its copy button beside it),
+  the page's own action as a text button (**Open in Figure**, **Open in Explore**, **Plot**,
+  **Import as preset**) and icon buttons (📂 show in folder, **ⓘ** file info, **⋯** more). On a
+  narrow page the head stays one line: the path gives way first, then the title is cut.
 - **The mouse wheel scrolls a row of file tabs** in Explore and Figure while the mouse is over it
   (down: to the right, up: to the left); the page doesn't scroll instead. The row's thin scroll
   bar grows while the mouse is over it, without moving the tabs, and the tab shown is scrolled

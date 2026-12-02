@@ -60,7 +60,7 @@ def test_right_click_on_the_file_header_opens_its_tab_menu(viewer, new_page):
     one = new_page()
     open_file(one, "a.lbd")
     open_file(one, "b.lbd")
-    one.locator(".tab-body:not([hidden]) .file-head h1").click(button="right")
+    one.locator(".tab-body:not([hidden]) .file-head-bar h1").click(button="right")
     menu(one, exactly("Close")).click()
     expect(one.locator(".tab")).to_have_count(1)
     assert tab_names(one) == ["a.lbd"]

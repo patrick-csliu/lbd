@@ -42,9 +42,9 @@ def test_explore_fits_the_window(values_files, new_page, size):
     assert m["picTop"] is not None and 0 <= m["picTop"] < h - 60, m        # the plot is in the first screen
     assert m["wide"] == 0, m                                               # nothing sticks out of the window
     assert all(x >= 240 for x in m["hosts"]), m                            # maps keep a usable width (or stack)
-    path = explore(page).locator(".explore-path")
+    path = explore(page).locator(".file-head-bar .path-line .path-name")
     if path.is_visible():                                                  # the copy icon right after the path
-        copy = explore(page).locator(".explore-head").get_by_role("button", name="Copy path")
+        copy = explore(page).locator(".file-head-bar").get_by_role("button", name="Copy the path")
         assert copy.bounding_box()["x"] - (path.bounding_box()["x"] + path.bounding_box()["width"]) <= 8
     # a click: its value on the panel, in the window
     overlay = explore(page).locator(".panel .explore-overlay").first

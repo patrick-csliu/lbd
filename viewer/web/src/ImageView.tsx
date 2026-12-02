@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { api, formatBytes, ImageInfo } from "./api";
 import { useDiskVersion, useLatestVersion } from "./watch";
+import { Icon } from "./icons";
+import { FileHead } from "./ui/FileHead";
 
 const MM_TO_PX = 96 / 25.4;
 
@@ -50,25 +52,25 @@ export default function ImageView({ path, onError }: { path: string; onError: (m
 
   return (
     <div className="file-view">
-      <div className="file-head">
-        <div>
-          <h1>{info?.name ?? ""}</h1>
-          <div className="muted small path" title={path}>
-            {path}
-          </div>
-        </div>
-        <div className="actions">
-          <label>
-            Zoom{" "}
-            <select value={zoom} onChange={(e) => setZoom(e.target.value)}>
-              <option value="fit">Fit</option>
-              <option value="1">{info?.size_mm ? "100% (print size)" : "100%"}</option>
-              <option value="2">200%</option>
-            </select>
-          </label>
-          <button onClick={() => api.reveal(path).catch((e) => onError(e.message))}>Show in folder</button>
-        </div>
-      </div>
+      <FileHead
+        title={info?.name ?? ""}
+        path={path}
+        actions={
+          <>
+            <label>
+              Zoom{" "}
+              <select value={zoom} onChange={(e) => setZoom(e.target.value)}>
+                <option value="fit">Fit</option>
+                <option value="1">{info?.size_mm ? "100% (print size)" : "100%"}</option>
+                <option value="2">200%</option>
+              </select>
+            </label>
+            <button className="ib" aria-label="Show in folder" title="Show in folder" onClick={() => api.reveal(path).catch((e) => onError(e.message))}>
+              <Icon name="folder" />
+            </button>
+          </>
+        }
+      />
 
       <div className={"figure image" + (zoom === "fit" ? " fit" : "")}>
         {url ? <img src={url} alt={info?.name ?? "image"} style={style} /> : <span className="muted small">Loading…</span>}

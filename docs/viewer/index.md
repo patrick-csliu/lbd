@@ -29,7 +29,8 @@ It has three workspaces, switched at the top left:
 6. **Tabs:** the files open in this page. ◧‹ at the top of the Files sidebar hides it;
    ◧› at the left of the tabs shows it again. Right-click a tab to close it or move it to
    another page.
-7. **File header:** the file's title and path, and **Show in folder**.
+7. **File header:** the file's title and path (its copy button copies it), **Open in Explore**,
+   📂 show in folder, **ⓘ** file info and **⋯** (the tab's menu). It looks the same in Explore.
 8. **Plot controls,** in folding sections: **Data**, **Axes**, **Curves**, **Annotations** and
    **Style**. See [Figure](plotting.md).
 9. **Figure toolbar:** zoom, the figure's printed size, and **Export** as PDF, SVG, PNG or JPG.

@@ -23,7 +23,7 @@ import { useDiskVersion } from "./watch";
 import { forAnotherComplexMode, forAnotherPlot, inPageWords } from "./pageWords";
 import { openCalibration, printLabel, usePrintScale } from "./printScale";
 import { useSteps } from "./SliceSteps";
-import { PathLine } from "./ui/PathLine";
+import { FileHead } from "./ui/FileHead";
 import { TabBoundary } from "./TabBoundary";
 import { columnSi, shownUnit, takesPrefix } from "./units"; // columnSi: FileDetails' From / To (F-1605)
 import { FIGURE_ROOM, FileContentsPanel, useContentsPanel } from "./FileContentsPanel";
@@ -853,30 +853,43 @@ export default function FileView(props: Props) {
 
   return (
     <div className={"file-view" + (figureMode ? " figure-mode" : "")} ref={viewRef}>
+      <FileHead
+        title={info.title || info.name}
+        path={info.path}
+        onContextMenu={onMenu}
+        actions={
+          <>
+            {!plotted && (
+              <button className="primary" onClick={onPlot}>
+                Plot
+              </button>
+            )}
+            {onOpenInExplore && !onlyNumbers && (
+              <button className={plotted ? "primary" : ""} onClick={onOpenInExplore} title="Explore this file: zoom, pan, read values">
+                Open in Explore
+              </button>
+            )}
+            <button className="ib" aria-label="Show in folder" title="Show in folder" onClick={() => api.reveal(info.path).catch((e) => onError(e.message))}>
+              <Icon name="folder" />
+            </button>
+            {plotted && (
+              <button className="ib" aria-label="File info" title="File info: its values, axes and metadata" onClick={() => setPanel({ open: true })}>
+                <Icon name="info" />
+              </button>
+            )}
+            {onMenu && (
+              <button className="ib" aria-label="More" aria-haspopup="menu" title="More: close, move to another page, copy path, rename" onClick={onMenu}>
+                <Icon name="more" />
+              </button>
+            )}
+          </>
+        }
+      />
       {locked && (
         <div className="warn-box" role="status">
           🔒 {locked}
         </div>
       )}
-      <div className="file-head" onContextMenu={onMenu}>
-        <div className="file-title">
-          <h1 title={info.title || info.name}>{info.title || info.name}</h1>
-          <PathLine path={info.path} />
-        </div>
-        <div className="actions">
-          {!plotted && (
-            <button className="primary" onClick={onPlot}>
-              Plot
-            </button>
-          )}
-          {onOpenInExplore && !onlyNumbers && (
-            <button onClick={onOpenInExplore} title="Explore this file: zoom, pan, read values">
-              Open in Explore
-            </button>
-          )}
-          <button onClick={() => api.reveal(info.path).catch((e) => onError(e.message))}>Show in folder</button>
-        </div>
-      </div>
       {diskNote && (
         <div className={`disk-note ${diskNote.kind}`} role="status">
           {diskNote.text}
