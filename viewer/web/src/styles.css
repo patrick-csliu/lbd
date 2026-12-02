@@ -1555,19 +1555,26 @@ label.check.cant { opacity: 0.55; cursor: not-allowed; }
 .notice-bar.placing { margin: 0; }
 
 /* The Style section's common settings (StyleCommon.tsx) and the ⚠ window */
-.style-common { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; }
-.common-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.common-field label { font-size: 12px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
-.common-field input, .common-field select { min-width: 0; width: 100%; font-size: 13px; }
-.common-field input.bad { border-color: var(--danger); background: var(--danger-soft); }
-.common-label { font-size: 12px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
-/* a row of settings of one thing (the legend: Show, Where, Position across / up) */
-.common-row { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: flex-end;
-  border-top: 1px solid var(--line-soft); padding-top: 8px; }
-.common-row-title { flex-basis: 100%; font-size: 12.5px; font-weight: 600; }
-.common-row .common-field { flex: 1 1 8em; }
-.common-row .common-field.pair { flex: 2 1 14em; }
-.common-field .style-pair-item input { width: 5.5em; }
+/* As many columns as fit, each at least about 20em (plan 29 item 6): one in the side panel today.
+   Each setting is the Styles page's row (CommonSetting); in a column narrower than about 24em its
+   name goes on its own line above the input and chip, so the input gets the whole width: one
+   column below 24em, two below 48em, three below 72em (the columns start at 20em, 40em, 60em).
+   Nothing is cut off sideways. */
+.style-common { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20em), 1fr)); gap: 0 14px;
+  container-type: inline-size; container-name: style-common; min-width: 0; }
+.style-common > .style-field { min-width: 0; }
+/* a row of settings of one thing (the legend: Show, Where, Position, Frame, Text size): laid out the same way */
+.common-row { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20em), 1fr)); gap: 0 14px;
+  border-top: 1px solid var(--line-soft); padding-top: 8px; min-width: 0; }
+.common-row-title { grid-column: 1 / -1; font-size: 12.5px; font-weight: 600; }
+@container style-common (max-width: 24em) or ((min-width: 40em) and (max-width: 48em)) or ((min-width: 60em) and (max-width: 72em)) {
+  .style-field, .style-field.wide { grid-template-columns: minmax(0, 1fr) auto; }
+  .style-field > .style-field-name { grid-column: 1 / -1; }
+  .style-field-control > input, .style-field-control > select, .style-text input { max-width: none; }
+  .style-field.cycle-row > .style-field-name { grid-column: 1; }
+  .cycle-cell input { width: 6.5em; }
+  .cycle-cell.kind-linestyle input { width: 3.5em; }
+}
 button.link.warn-link { color: #9a6700; font-size: 12px; }
 :root[data-theme="dark"] button.link.warn-link { color: #e3b341; }
 .differs { padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }

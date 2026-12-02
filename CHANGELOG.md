@@ -7,6 +7,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+- **The Figure page's Style section fits its panel.** Each setting had its name, a sliver of an
+  input and its chip pressed into one line, and the second column was cut off at the panel's edge.
+  The section now takes as many columns as fit (one in the side panel); in a narrow column a
+  setting's name is on its own line above its input, which gets the whole width. The legend's row
+  and the property cycle's table fit the same way.
 - **The Styles page's Colours show the whole property cycle as a table**: one row per curve, one
   column per property (colour, line style, marker, width …), each with its own input. A cycle that
   also sets line styles (`cycler('color', …) + cycler('linestyle', …)`) showed the built-in colours
