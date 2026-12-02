@@ -7,6 +7,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+- **The mouse wheel scrolls a row of file tabs** in Explore and Figure while the mouse is over it
+  (down: to the right, up: to the left); the page doesn't scroll instead. The row's thin scroll
+  bar grows while the mouse is over it, without moving the tabs, and the tab shown is scrolled
+  into view when it changes (opened, chosen in the **⋯** list, or moved to with the arrow keys),
+  on both pages.
 - **Every language module refuses a saved view with a name a view doesn't have** (`d.plot = …` and
   its equivalents). Julia and MATLAB used to take any name, stamp the view as version 2 and save it;
   nothing was said until the file was drawn, and the setting was missing from the figure (a
