@@ -212,5 +212,5 @@ Crash points (plan 24, A0/B3): with the environment variable `LBD_CRASH_AT=<name
 ends its process (exit code 3) when it reaches the step of that name, and does nothing otherwise.
 The names, the same in every language: `writer.started`, `writer.finish.reopened`,
 `writer.finish.rewritten`, `writer.finish.copied`, `writer.finish.renamed`, `save.tmp_written`,
-`save.renamed`, `edit.opened`, `edit.changed`, `recover.copied`, `recover.saved`,
+`save.renamed`, `edit.opened`, `edit.noted`, `edit.changed`, `recover.copied`, `recover.saved`,
 `repair.copied`, `repair.cleared`.

@@ -54,6 +54,7 @@ These are read-only; the methods and `lbd.load` set them:
 | `ParentId` | string | The `Id` of the file this one was made from. |
 | `LbdVersion` | string | The file's format version. |
 | `Path` | string | Where it was last loaded from or saved to. |
+| `Edited` | cell | Each change of measured data made on request ([the rules](../programs/reading-writing-safely.md#changing-measured-data-on-purpose)), oldest first: a struct with `When`, `By` and `Changed` (e.g. `"values/S21"`), or with `More` (how many were left out of a long list). Empty for data as measured. A save writes it with the data, also to another name. |
 
 ### `addAxis`
 
@@ -188,6 +189,7 @@ What a save would refuse, without writing anything: a struct array with `Where`,
 <!-- no-check -->
 ```matlab
 path = d.save(path, Compression=false)
+path = d.save(path, Overwrite=true)    % change measured data of an existing file on purpose
 [path, report] = d.save(path, DryRun=true)
 d.save()                               % a dataset opened with lbd.open(..., Mode="r+")
 ```
@@ -200,7 +202,8 @@ in [Saving](../programs/save-and-read.md#saving).
 |---|---|
 | `path` | File path. Use `.lbd`; another extension gives the warning `lbd:extension`; a `.writing` name is refused. |
 | `Compression` | `true` gzip-compresses arrays of 1024 elements or more (lossless). |
-| `DryRun` | `true`: write nothing; `report.Problems` lists what `check` finds, and a folder that doesn't exist. |
+| `DryRun` | `true`: write nothing; `report.Problems` lists what `check` finds, a folder that doesn't exist, and a change of an existing file's measured data (its axes, units, values). |
+| `Overwrite` | `true`: the save may change an existing file's measured data, and the file notes the edit in `Edited`. Without it such a save is refused with `lbd:dataProtected`; the title, description, metadata, saved view and labels, new values and new points save without it ([the rules](../programs/reading-writing-safely.md)). |
 
 For a dataset opened with `lbd.open(..., Mode="r+")`, `d.save()` writes its title, description,
 metadata and saved view into the file, and `d.save(other)` copies it piece by piece.
@@ -209,7 +212,10 @@ Errors with `lbd:invalid` if a value was loaded without its data, or the data ca
 file (a fixed axis with `NaN` or `Inf`): then everything is written as it is to
 `name.lbd.rescue`, the error names that file, and `lbd.recover` reads it back. Errors
 `lbd:noFolder`, `lbd:readOnly`, `lbd:diskFull` or `lbd:held` when the file can't be written
-(nothing is replaced). Warns `lbd:changed` when it kept both files.
+(nothing is replaced). Errors with `lbd:dataProtected` when the save would change measured data
+of an existing file and `Overwrite` isn't `true`, or the existing file can't be read as an LBD
+file; `lbd:marked` when it has HDF5's "open for writing" mark (`lbd.recover` repairs it). Warns
+`lbd:changed` when it kept both files.
 
 ### `setStyle`
 
@@ -293,6 +299,7 @@ Reads everything except value data: fast, even for very large files. Errors as `
 ```matlab
 d = lbd.open(path)
 d = lbd.open(path, Mode="r+")
+d = lbd.open(path, Mode="r+", Overwrite=true)
 ```
 
 Reads the file's structure and leaves the value data in the file: each value's `Data` is an
@@ -304,8 +311,12 @@ closes the file. How to use it: [Large files](../getting-started/large-files.md)
 | `"r"` (default) | Read only: `write` and `save` are refused (`lbd:readOnly`). A file being written opens only so, as it was at that moment. |
 | `"r+"` | `write` puts data into the file at points that exist (no new points or axes), `d.save()` writes the title, description, metadata and saved view into it, `d.save(other)` copies it piece by piece. |
 
-Errors with `lbd:invalid` for another mode, or `"r+"` on a `.writing` file; otherwise as
-`lbd.load`.
+With `"r+"`, writing into points never measured (`NaN`, or not in the measured mask) is allowed;
+writing over measured points is refused with `lbd:dataProtected` unless `Overwrite=true`, and then
+the first such write notes the edit in the file (`Edited`).
+
+Errors with `lbd:invalid` for another mode, `Overwrite` with `Mode="r"`, or `"r+"` on a
+`.writing` file; otherwise as `lbd.load`.
 
 ## `lbd.OnDisk`
 
@@ -499,6 +510,8 @@ Every error and warning has an identifier, to tell them apart in a `catch` (`err
 | `lbd:closed` | error | Reading from a closed `lbd.open` dataset; writing to a closed Writer. |
 | `lbd:exists` | error | The Writer's file exists and `Mode` is `"x"`. |
 | `lbd:held` | error | Another program has the file open, so it can't be replaced (Windows: `save` and the Writer's finish wait a moment first, then name the program); a `.writing` file that may still be measured; `recover` of a file still being measured. |
+| `lbd:dataProtected` | error | A save or an `r+` write would change measured data of an existing file without `Overwrite=true`; the message names what would change and the two ways out. Also an existing file that can't be read as an LBD file. |
+| `lbd:badEdited` | warning | A file's `edited` note can't be read; it is kept unchanged. |
 | `lbd:changed` | error | `lbd.recover` refused a repair: the file changed meanwhile; nothing was replaced. |
 | `lbd:readOnly` | error | The file (or its folder) is read-only: refused before anything is written ("couldn't write signal.lbd: it is read-only. Nothing was replaced."); also a change to a file opened with `Mode="r"`. |
 | `lbd:noFolder` | error | The folder to save into doesn't exist ("couldn't write signal.lbd: the folder … doesn't exist; make it first, or save elsewhere."). |

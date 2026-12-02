@@ -119,7 +119,7 @@ correction you know is right. Write the permission once, in the call that saves:
 
     ```matlab
     d = lbd.load("signal.lbd");
-    d.Values.signal.Data = 2 * d.Values.signal.Data;   % measured numbers changed
+    d.write(voltage=1, signal=2 * d.Values.signal.Data(1, :));   % measured numbers changed
     try
         d.save("signal.lbd");                    % refused: signal.lbd would change
     catch e
