@@ -35,7 +35,7 @@ import { SearchBox, SearchChips, TypedFilters } from "./SearchBox";
 import { docsUrl } from "./help";
 import { FileDetails, FileFacts } from "./FileView";
 import { SortButtons } from "./SortButtons";
-import { LeftBehindNote, useFolderCheck, WatchingNote } from "./LibraryCheck";
+import { AwayNotice, LeftBehindNote, REMOVE_ROOT_EVENT, useFolderCheck, WatchingNote } from "./LibraryCheck";
 import { needsRepair, RepairButton } from "./repair";
 import { LabelsEditor } from "./LabelsEditor";
 import { ConfirmDialog, ConfirmRequest, ContextMenu, isMenuKey, MenuAt, menuAt, MenuEntry } from "./menu";
@@ -44,6 +44,7 @@ import { useToast } from "./toast";
 import { useFileActions } from "./libraryActions";
 import { PathLine } from "./ui/PathLine";
 import { FoldCount, FoldMark } from "./ui/Fold";
+import { Warning } from "./ui/messages";
 import ExportDialog from "./ExportDialog";
 import { LabelChip } from "./LabelChip";
 import { Setting } from "./settingsUi";
@@ -456,6 +457,7 @@ export default function LibraryPage(props: Props) {
   /** A row's double-click: explore it (the panel a first click would open stays closed). */
   const exploreRow = (r: LibraryRow) => {
     window.clearTimeout(openTimer.current);
+    if (r.away) return toast(awayWords(r.away), "error"); // said, not tried (plan 29 item 4)
     onOpenIn(r.path, "explore");
   };
 
@@ -995,6 +997,8 @@ export default function LibraryPage(props: Props) {
           </span>
         </div>
         {/* over the list's top, not above it: closing it moves no row under the pointer (F-1220) */}
+        {/* (before what Check folders now found, which floats over what is below it) */}
+        <AwayNotice away={status?.unreachable} onCheck={folderCheck.check} checking={false} onRootsChanged={onRootsChanged} />
         {folderCheck.result && <div className="library-float-note">{folderCheck.result}</div>}
         {listError && <div className="error-box">{listError}</div>}
         {!!facets?.conflicts && !conflicts && (
@@ -1105,6 +1109,7 @@ export default function LibraryPage(props: Props) {
                     "library-row" +
                     (r.path === selected || chosen.includes(r.path) ? " selected" : "") +
                     (r.error ? " unreadable" : "") +
+                    (r.away ? " away" : "") +
                     (r.star ? " starred" : "") +
                     (r.conflict ? " conflict" : "")
                   }
@@ -1148,6 +1153,11 @@ export default function LibraryPage(props: Props) {
                       {c.id === "name" && r.conflict ? (
                         <span className="mark-conflict" title={CONFLICT_TIP} aria-label="differs from its copy">
                           ⚠{" "}
+                        </span>
+                      ) : null}
+                      {c.id === "name" && r.away ? (
+                        <span className="mark-away small" title={`Its folder ${r.away} can't be reached now: it stays listed as it was, and can't be opened until it is back`}>
+                          not reachable ·{" "}
                         </span>
                       ) : null}
                       {c.id === "name" && r.star ? <span className="mark-star" aria-label="starred">★ </span> : null}
@@ -1208,6 +1218,39 @@ export default function LibraryPage(props: Props) {
             onPoint={(m) => {
               setPointing(m);
               setShowMissing(false);
+            }}
+            onDiscardAll={async () => {
+              try {
+                const d = await api.libraryDiscardMissing(true);
+                const away = status?.unreachable?.filter((f) => f.open) ?? [];
+                setConfirm({
+                  title: `Discard the labels of all ${d.discarded} missing files?`,
+                  danger: true,
+                  action: "Discard all",
+                  body: (
+                    <div className="remove-summary">
+                      <p>They are taken out of their folders' label files:</p>
+                      <ul>
+                        {d.folders.map((f) => (
+                          <li key={f.folder}>
+                            <code>{f.folder}</code>: {f.count === 1 ? "1 file" : `${f.count} files`}
+                          </li>
+                        ))}
+                      </ul>
+                      {away.length > 0 && (
+                        <Warning>
+                          {away.map((f) => baseName(f.folder)).join(", ")} can't be reached now: a missing file may be there. Check again once {away.length === 1 ? "it is" : "they are"} back before
+                          discarding.
+                        </Warning>
+                      )}
+                      <p>The data files keep the labels written into them: a file found again later gets them back. This can't be undone.</p>
+                    </div>
+                  ),
+                  onConfirm: () => run(api.libraryDiscardMissing(false), "Discarded the labels of the missing files"),
+                });
+              } catch (e) {
+                toast((e as Error).message, "error");
+              }
             }}
             onDiscard={(m) =>
               setConfirm({
@@ -1449,6 +1492,15 @@ function LibraryFolders({
       onConfirm: () => removeRoot(f.path),
     });
   };
+  // the notice of a folder that can't be found asks the same (AwayNotice: Remove from the Library…)
+  useEffect(() => {
+    const ask = (e: Event) => {
+      const path = (e as CustomEvent<string>).detail;
+      void askRemove({ path, name: baseName(path), count: 0, children: [] });
+    };
+    window.addEventListener(REMOVE_ROOT_EVENT, ask);
+    return () => window.removeEventListener(REMOVE_ROOT_EVENT, ask);
+  });
   const folderMenu = (e: MouseEvent | KeyboardEvent, f: LibraryFolder, isRoot: boolean) => {
     e.preventDefault();
     e.stopPropagation();
@@ -1927,7 +1979,8 @@ function SelectedFile({
   const [followed, setFollowed] = useState<"looking" | "none" | null>(null);
   useEffect(() => {
     setFollowed(null);
-    if (!gone) return;
+    // (a file whose folder can't be reached now isn't gone: it isn't followed elsewhere)
+    if (!gone || row?.away) return;
     const id = idOf.current.id;
     if (!id || !onFollow) return void setFollowed("none");
     let live = true;
@@ -1962,13 +2015,13 @@ function SelectedFile({
         <h1>{mainName(shown?.title || row?.title, path)}</h1>
         <div className="actions">
           {/* a file that can't be read can't be opened either: said, not offered (F-1211) */}
-          <button className="primary" onClick={() => onOpenIn(path, "explore")} disabled={!!row?.error || isRescue(path)} title={row?.error ? UNREADABLE_TIP : isRescue(path) ? RESCUE_TIP : undefined}>
+          <button className="primary" onClick={() => onOpenIn(path, "explore")} disabled={!!row?.error || isRescue(path) || !!row?.away} title={row?.away ? awayWords(row.away) : row?.error ? UNREADABLE_TIP : isRescue(path) ? RESCUE_TIP : undefined}>
             Open in Explore
           </button>
           <button
             onClick={() => onOpenIn(path, "figure")}
-            disabled={isLive(path) || !!row?.error || isRescue(path)}
-            title={row?.error ? UNREADABLE_TIP : isRescue(path) ? RESCUE_TIP : isLive(path) ? LIVE_FIGURE_TIP : undefined}
+            disabled={isLive(path) || !!row?.error || isRescue(path) || !!row?.away}
+            title={row?.away ? awayWords(row.away) : row?.error ? UNREADABLE_TIP : isRescue(path) ? RESCUE_TIP : isLive(path) ? LIVE_FIGURE_TIP : undefined}
           >
             Open in Figure
           </button>
@@ -2004,6 +2057,11 @@ function SelectedFile({
           </details>
         </div>
       )}
+      {row?.away && (
+        <Warning className="library-away-note">
+          {awayWords(row.away)} What it shows is what the Library knew of it.
+        </Warning>
+      )}
       {/* what LBD's reader said reading it, in its words (plan 28, item 22) */}
       {shown && shown.warnings?.length > 0 && (
         <ul className="warn-box file-warnings" aria-label="What LBD said reading this file">
@@ -2015,24 +2073,29 @@ function SelectedFile({
       {shown?.rescue && <RescueBox path={path} rescue={shown.rescue} onRecovered={(p) => onFollow?.(p)} />}
       {status}
       <div className="file-top">
-        {preview && !row?.error && !isRescue(path) && <PreviewBox path={path} version={`${version}-${generation}`} stopped={row?.writing === "stopped"} />}
+        {preview && !row?.error && !isRescue(path) && !row?.away && <PreviewBox path={path} version={`${version}-${generation}`} stopped={row?.writing === "stopped"} />}
         <div className="file-facts">
           {shown && <FileFacts info={shown} />}
           {labels}
         </div>
       </div>
       {children}
-      {gone && !error && (
+      {gone && !error && !row?.away && (
         <p className="muted" role="status">
           {followed === "none"
             ? "It isn't here any more: renamed, moved or deleted outside LBD, and the list has no file with its id. Pick it again in the list once it is back."
             : "This file isn't at this place any more (renamed, moved, or its measurement finished): looking for it in the list…"}
         </p>
       )}
-      {!shown && !error && !gone && <p className="muted">Reading…</p>}
+      {!shown && !error && !gone && !row?.away && <p className="muted">Reading…</p>}
       {shown && <FileDetails info={shown} metaFilter layout="library" />}
     </div>
   );
+}
+
+/** Why a file in a folder that can't be reached now can't be opened (plan 29 item 4). */
+function awayWords(folder: string): string {
+  return `${baseName(folder)} can't be reached now (deleted, offline or moved?): this file can't be opened until it is back.`;
 }
 
 /** What a read error means, in plain words (the technical message stays under Details). */
@@ -2947,11 +3010,14 @@ function MissingPanel({
   onClose,
   onPoint,
   onDiscard,
+  onDiscardAll,
 }: {
   generation: number;
   onClose: () => void;
   onPoint: (m: MissingLabels) => void;
   onDiscard: (m: MissingLabels) => void;
+  /** Discard all: asks first, with a count per folder */
+  onDiscardAll: () => void;
 }) {
   const [missing, setMissing] = useState<MissingLabels[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -2970,6 +3036,11 @@ function MissingPanel({
       <div className="file-head">
         <h1>Labels of files that can't be found</h1>
         <div className="actions">
+          {missing && missing.length > 1 && (
+            <button className="danger" onClick={onDiscardAll}>
+              Discard all…
+            </button>
+          )}
           <button onClick={onClose}>Close</button>
         </div>
       </div>
@@ -2978,6 +3049,7 @@ function MissingPanel({
         labels. A file you point to gets these labels, in its folder's label file at once and in the file itself about 2 s later, as for any
         label; its data is never changed.
       </p>
+      <p className="small muted">Moved to a folder not in the Library? Add that folder, and its labels follow.</p>
       {error && <div className="error-box">{error}</div>}
       {missing && missing.length === 0 && <p className="muted">None: every labelled file was found.</p>}
       <ul className="missing-list">

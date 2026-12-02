@@ -841,7 +841,10 @@ class LibraryIndex:
         self.kept: Dict[str, Dict[str, List[str]]] = {}  # kind -> label -> folders keeping it without a file
         self.notes: List[str] = []                       # about labels, for the page (told once)
         self.told_copies: set = set()                    # (path, version) of unreadable conflict copies said
-        self.unreachable: List[str] = []                 # open folders that can't be reached now (F-513)
+        self.unreachable: List[str] = []                 # folders that can't be reached or listed now (F-513)
+        # each of them: since when (stored: kept over a restart), why, its open folder (plan 29 item 4)
+        self.away: Dict[str, Dict[str, Any]] = {}
+        self._away_read = False
         # temporary files the scans saw (left_behind_name): path -> (open folder, size, modification
         # time, not a heartbeat of a file being written); only listed (left_behind), never removed here
         self._left: Dict[str, Tuple[str, int, float, bool]] = {}
@@ -951,6 +954,8 @@ class LibraryIndex:
             if "live" not in have:
                 db.execute("ALTER TABLE files ADD COLUMN live TEXT")
             db.execute("CREATE TABLE IF NOT EXISTS sidecars (folder TEXT PRIMARY KEY)")
+            # folders that can't be reached or listed now, since when (plan 29, item 4)
+            db.execute("CREATE TABLE IF NOT EXISTS away (folder TEXT PRIMARY KEY, since REAL, reason TEXT)")
             db.execute("CREATE INDEX IF NOT EXISTS files_id ON files (id)")
             db.execute("CREATE INDEX IF NOT EXISTS files_root ON files (root)")
             db.execute("CREATE INDEX IF NOT EXISTS files_day ON files (day)")
@@ -1092,6 +1097,7 @@ class LibraryIndex:
                             and any(is_inside(r, o) for o in roots)] + lost
         # a file listed whose details couldn't be read (stat) is there too: not gone either
         unstatted = {e["path"] for e in errors if e["path"] not in lost and os.path.lexists(e["path"])}
+        self._remember_away(lost, errors, scope, roots)
         for r in lost:
             if not any(os.path.normcase(e["path"]) == os.path.normcase(r) for e in errors):
                 errors.append({"path": r, "error": "can't be reached"})
@@ -1158,6 +1164,50 @@ class LibraryIndex:
         result.changed_any = changed
         return result
 
+    def _remember_away(self, lost: List[str], errors: List[Dict[str, str]], scope: "_Scope", roots: List[str]) -> None:
+        """The folders that can't be reached or listed now (`self.away`), each with since when
+        (stored in the index, so a restart doesn't make it "since now"), why, and its open folder."""
+        with self._lock:
+            db = self._connect()
+            if not self._away_read:
+                self.away = {f: {"since": since, "reason": reason} for f, since, reason in
+                             db.execute("SELECT folder, since, reason FROM away")}
+                self._away_read = True
+            now = time.time()
+            kept = {f: a for f, a in self.away.items() if not scope.has_folder(f) and any(is_inside(f, o) for o in roots)}
+            for f in lost:
+                why = next((e["error"] for e in errors if os.path.normcase(e["path"]) == os.path.normcase(f)), "")
+                why = why.split("; its files stay listed")[0] or ("can't be found" if not os.path.isdir(f) else "can't be listed")
+                kept[f] = {"since": self.away.get(f, {}).get("since") or now, "reason": why}
+            if kept != self.away:
+                db.execute("BEGIN")
+                db.execute("DELETE FROM away")
+                db.executemany("INSERT INTO away (folder, since, reason) VALUES (?, ?, ?)",
+                               [(f, a["since"], a["reason"]) for f, a in kept.items()])
+                db.execute("COMMIT")
+            self.away = kept
+        for f, a in self.away.items():
+            a["root"] = next((o for o in roots if is_inside(f, o)), f)
+
+    def away_folders(self) -> List[Dict[str, Any]]:
+        """For the page's notice (plan 29, item 4, rows 2-4 and 14): each folder that can't be
+        reached or listed now, with since when, why, its open folder (`open`: it is one) and how
+        many of the listed files are in it."""
+        out = []
+        with self._lock:
+            db = self._connect()
+            for f, a in sorted(self.away.items()):
+                like = _escape_like(f.rstrip("\\/") + os.sep) + "%"
+                n = db.execute("SELECT COUNT(*) FROM files WHERE path LIKE ? ESCAPE '\\'", [like]).fetchone()[0]
+                out.append({"folder": f, "since": a["since"], "reason": a["reason"], "root": a.get("root", f),
+                            "open": os.path.normcase(a.get("root", f)) == os.path.normcase(f), "files": n,
+                            "exists": os.path.isdir(f)})
+        return out
+
+    def _away_of(self, path: str) -> Optional[str]:
+        """The folder that can't be reached now that `path` is in, or None."""
+        return next((f for f in self.away if is_inside(path, f)), None)
+
     def _sidecars(self, files: List[Path], scope: "_Scope") -> Dict[str, Optional[str]]:
         """The version of the label file of every folder with data files (or labels before): looked
         at now in the folders checked (`scope`), as last seen in the others."""
@@ -1202,6 +1252,85 @@ class LibraryIndex:
             db.execute("COMMIT")
         self.generation += 1
         return True
+
+    def rebuild(self) -> None:
+        """Forget the index and read the open folders again (Settings → Library → Rebuild the
+        Library, plan 29 item 4 row 13): the indexing stops, the database is closed, deleted and
+        made again, then every open folder is read. Label files, data files, Explore's views,
+        previews and settings are not touched. (The caller lets the label writer finish first.)"""
+        running = self._thread is not None
+        self.stop()
+        with self._scanning, self._lock:
+            if self._db is not None:
+                self._db.close()
+                self._db = None
+            for p in (self.path, self.path.with_name(self.path.name + "-wal"), self.path.with_name(self.path.name + "-shm")):
+                p.unlink(missing_ok=True)
+            self.unreachable, self.away, self._away_read = [], {}, False
+            self._sidecar_state = None
+            self._left = {}
+            self.missing, self.kept, self.label_state = [], {}, {}
+            self.status.update({"indexing": True, "done": 0, "total": 0, "errors": []})
+            self.generation += 1
+            self._connect()
+        if running:
+            self.start()
+            self.wake()
+
+    def move_root(self, old: str, new: str, change_roots: Callable[[str, str], None]) -> List[Tuple[str, str]]:
+        """An open folder that can't be found was renamed or moved (plan 29 item 4 row 4, "Choose
+        its new place…"): its rows in the index follow it to `new` (their paths inside it stay),
+        so nothing is read again. Refused (ValueError, with what to do) when `new` doesn't look
+        like the same folder (fewer than half of its files are there), is or is inside an open
+        folder already. `change_roots(old, new)` changes the settings' open folders while no scan
+        runs (a scan between would take the files for gone). Returns the files' (old path, new
+        path), for what else follows a file (catalog, tabs)."""
+        old_r, new_r = str(Path(old).resolve()), str(Path(new).resolve())
+        roots = outermost(self.roots())
+        if not any(os.path.normcase(old_r) == os.path.normcase(r) for r in roots):
+            raise ValueError(f"{old} isn't one of your folders")
+        if not os.path.isdir(new_r):
+            raise ValueError(f"{new} isn't a folder")
+        inside = next((r for r in roots if is_inside(new_r, r) or is_inside(r, new_r)), None)
+        if inside is not None:
+            raise ValueError(f"{new} is (or holds) a folder of the Library already ({inside}): remove {Path(old).name} "
+                             "from the Library instead")
+        with self._scanning:
+            with self._lock:
+                db = self._connect()
+                rows = db.execute("SELECT path, version FROM files WHERE root = ?", [old_r]).fetchall()
+            moved = [(p, os.path.join(new_r, os.path.relpath(p, old_r))) for p, _ in rows]
+            # the same folder: most of its files are there, unchanged (a move keeps their time and size)
+            same = 0
+            for (p, version), (_, q) in zip(rows, moved):
+                try:
+                    same += versions.raw(os.stat(q)) == version or versions.content(q) == version
+                except OSError:
+                    pass
+            if rows and same * 2 < len(rows):
+                raise ValueError(f"{new} doesn't look like {Path(old).name} moved: only {same} of its {len(rows)} files are "
+                                 "there as they were. Add it as a folder of its own instead (+ Add folder)")
+            with self._lock:
+                db = self._connect()
+                db.execute("BEGIN")
+                db.executemany("UPDATE files SET path = ?, root = ? WHERE path = ?", [(q, new_r, p) for p, q in moved])
+                for table in ("items", "meta"):
+                    db.executemany(f"UPDATE {table} SET path = ? WHERE path = ?", [(q, p) for p, q in moved])
+                for (folder,) in db.execute("SELECT folder FROM sidecars").fetchall():
+                    if is_inside(folder, old_r):
+                        rel = os.path.relpath(folder, old_r)
+                        db.execute("UPDATE sidecars SET folder = ? WHERE folder = ?",
+                                   [new_r if rel == "." else os.path.join(new_r, rel), folder])
+                db.execute("DELETE FROM away WHERE folder = ? OR folder LIKE ? ESCAPE '\\'",
+                           [old_r, _escape_like(old_r.rstrip("\\/") + os.sep) + "%"])
+                db.execute("COMMIT")
+            self.away = {f: a for f, a in self.away.items() if not is_inside(f, old_r)}
+            self.unreachable = [f for f in self.unreachable if not is_inside(f, old_r)]
+            self._sidecar_state = None                     # the next scan looks at every label file
+            self.generation += 1
+            change_roots(old_r, new_r)
+        self.wake()
+        return moved
 
     def refresh(self, path: str) -> None:
         """Read one file again now (LBD itself just changed it), then compare same ids. The labels
@@ -1484,6 +1613,7 @@ class LibraryIndex:
         written whose measurement is also here finished (the same id: a synced folder got the
         finished file first, F-115), that file's path as `finished_as`."""
         r["writing"] = writing_status(r["path"])
+        r["away"] = self._away_of(r["path"])          # its folder can't be reached now: can't be opened
         r["users"] = [u for u in (r["users"] or "").split("\n") if u]
         r["tags"] = [t for t in (r["tags"] or "").split("\n") if t]
         r["star"] = bool(r["star"])

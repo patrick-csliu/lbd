@@ -312,6 +312,8 @@ export interface LibraryRow {
   /** what kind of "can't be read" it is, as the index told it from what the reader found (plan 29,
    *  item 3): "in-use" comes and goes; anything else is "other" */
   error_kind: UnreadableKind | "in-use" | "other" | null;
+  /** the folder that can't be reached now that it is in (plan 29 item 4): it can't be opened meanwhile */
+  away: string | null;
   id: string | null; // the measurement's identity (format 1.1), null for older files
   parent_id: string | null;
   copies: number; // other files with the same id
@@ -424,6 +426,21 @@ export interface LibraryFacets {
   generation: number;
 }
 
+/** A folder of the Library that can't be reached (deleted, offline, renamed) or listed now. */
+export interface AwayFolder {
+  folder: string;
+  /** seconds since 1970: when it was first found so (kept over a restart) */
+  since: number;
+  reason: string;
+  /** its open folder; `open`: it is one (it can be pointed to its new place, or removed) */
+  root: string;
+  open: boolean;
+  /** it is there, but couldn't be listed (no permission, a cloud error) */
+  exists: boolean;
+  /** the listed files in it */
+  files: number;
+}
+
 export interface LibraryStatus {
   indexing: boolean;
   done: number;
@@ -433,6 +450,8 @@ export interface LibraryStatus {
   /** how each open folder is watched (library_watch.py): the system's notifications, or timed
    * checks every `every` seconds (a network drive, notifications that couldn't start: `reason`) */
   watching: FolderWatch[];
+  /** folders that can't be reached or listed now (plan 29 item 4): their files stay listed */
+  unreachable?: AwayFolder[];
   generation: number;
   notes?: string[]; // about labels (merged sync copies, …): told once
   /** automatic previews: drawn (current) of total files, how many are waiting or being drawn, the mode in effect */
@@ -1809,6 +1828,13 @@ export const api = {
   libraryStatus: () => call<LibraryStatus>("GET", "/api/library/status"),
   /** Check the open folders now (waits for a check that is running): what it found. */
   libraryCheck: () => call<LibraryCheck>("POST", "/api/library/check"),
+  /** Discard the labels of every missing file (`dry`: only count). */
+  libraryDiscardMissing: (dry: boolean) =>
+    call<{ folders: { folder: string; count: number }[]; discarded: number; left: string[]; notes: string[] }>("POST", "/api/library/missing/discard-all", { dry }),
+  /** Forget the Library's index and read the open folders again. */
+  libraryRebuild: () => call<{ generation: number }>("POST", "/api/library/rebuild"),
+  /** An open folder that can't be found is now at `newPlace`: the Library follows it. */
+  moveRoot: (old: string, newPlace: string) => call<{ roots: string[]; moved: number }>("POST", "/api/roots/move", { old, new: newPlace }),
   /** Move files left behind by a stopped program to the Recycle Bin, each checked again first. */
   libraryTrashLeftBehind: (paths: string[]) =>
     call<{ trashed: string[]; skipped: { path: string; reason: string }[] }>("POST", "/api/library/left-behind/trash", { paths }),

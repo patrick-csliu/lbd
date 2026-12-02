@@ -7,6 +7,24 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+- **A notice for an open folder that can't be found** (deleted, a network or USB drive offline, a
+  paused sync, renamed or moved: LBD can't tell which): it names the folder and since when (kept
+  over a restart), with **Check again**, **Choose its new place…** (its files and labels follow,
+  nothing is read again) and **Remove from the Library…**. Its files stay listed, marked *not
+  reachable*; opening one says why instead of failing. Before, the only sign was a small "couldn't
+  be read" in the status line. A folder that can't be listed gets the same notice, with the reason.
+- **Missing files: Discard all…**, after a question with how many in each folder; it warns when an
+  open folder can't be reached now (a missing file may be there). The panel also says that a file
+  moved to a folder not in the Library is followed once that folder is added.
+- **Settings → Library → Rebuild the Library…**: forget the Library's list and read every folder
+  again, when something went wrong. Files, labels, Explore's views, previews and settings are not
+  touched; the question says what is lost.
+- **A folder's label file deleted or damaged is said**: its labels come back from the data files,
+  and the files whose labels couldn't come back (not yet written into them) are named, never lost
+  silently.
+- The question before **Move to Recycle Bin** in the Library says that a file restored by hand
+  brings back the labels written into it. Docs: a section "When files or folders move, go away or
+  come back", and a line on a file replaced by another with the same name.
 - **No Recover… for a measurement that stopped before its first point**: there is nothing to
   recover, so the measurement box says "Stopped before its first point: nothing to recover" and
   offers **Show in folder** (delete it there; LBD doesn't delete a file being written). The red

@@ -563,6 +563,12 @@ details.group fieldset > .group-fields { margin-top: -4px; }
 .library-row:hover { background: var(--panel-2); }
 .library-row.selected { background: var(--accent-selected); box-shadow: inset 3px 0 0 var(--accent); }
 .library-row.unreadable { color: var(--muted); font-style: italic; }
+/* a file whose folder can't be reached now (plan 29 item 4): greyed, with its mark */
+.library-row.away { color: var(--muted); }
+.mark-away { color: var(--warn-text); }
+.library-away { display: flex; flex-direction: column; gap: 4px; margin: 4px 0; }
+.library-away-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 4px; vertical-align: middle; }
+.library-away-note { margin: 6px 0; }
 .library-row .cell-date, .library-row .cell-size, .library-row .cell-sweep, .library-row .cell-modified { font-variant-numeric: tabular-nums; }
 .library-empty { position: absolute; left: 0; right: 0; top: 60px; text-align: center; padding: 0 16px; }
 .library-detail { overflow: auto; min-height: 0; }
@@ -976,6 +982,7 @@ details.group fieldset > .group-fields { margin-top: -4px; }
 .library-folder .row-more:hover { background: var(--border); color: var(--text); }
 .remove-summary ul { margin: 6px 0; padding-left: 20px; }
 .remove-summary li { margin: 3px 0; }
+.remove-summary code { overflow-wrap: anywhere; }
 .dialog-path { word-break: break-all; margin: 0 0 4px; }
 
 /* Library list titles: drag one to move its column (a line shows where), drag its edge to resize */

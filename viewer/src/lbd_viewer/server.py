@@ -249,6 +249,13 @@ class AppState:
         if self._catalog is not None:
             self._catalog.close()
 
+    def rebuild_library(self) -> None:
+        """Rebuild the Library (Settings → Library, plan 29 item 4 row 13): the labels waiting are
+        written into their data files first, then the index is forgotten and made again."""
+        if self._label_writer is not None:
+            self._label_writer.run_due(everything=True)
+        self.library.rebuild()
+
     def wake_library(self) -> None:
         """The open folders or the Library settings changed: the index checks at once (if it runs)."""
         if self._library is not None:
@@ -496,6 +503,15 @@ class MissingEntry(BaseModel):
 class MissingBody(_Body):
     entry: MissingEntry
     path: Optional[str] = None               # None: discard the labels
+
+
+class DryBody(_Body):
+    dry: bool = False                        # only count
+
+
+class MoveRootBody(_Body):
+    old: str                                 # an open folder that can't be found
+    new: str                                 # where it is now
 
 
 class RenderBody(_Body):
@@ -1755,6 +1771,35 @@ def create_app(state: AppState) -> FastAPI:
         out["inside"] = [r for r in roots if str(Path(r).resolve()).startswith(prefix)]
         return out
 
+    @app.post("/api/roots/move")
+    def move_root(body: MoveRootBody):
+        """An open folder that can't be found was renamed or moved: the Library follows it to its new
+        place ("Choose its new place…"): its files keep their rows and labels, nothing is read
+        again; what LBD keeps about each file (Explore's views, chosen previews) and open tabs
+        follow. 409 with what to do when the new place doesn't look like that folder."""
+        if not any(_same_path(body.old, r) for r in cfg.settings()["roots"]):
+            raise HTTPException(404, f"{body.old} is not one of your folders")
+
+        def change_roots(old: str, new: str) -> None:
+            cfg.remove_root(body.old)
+            cfg.add_root(new)
+
+        try:
+            moved = state.library.move_root(body.old, body.new, change_roots)
+        except (ValueError, ConfigError) as e:
+            raise HTTPException(409, str(e))
+        for old, new in moved:
+            state.catalog.renamed(old, new)
+            versions.renamed(old, new)
+            if state._previews is not None:
+                state._previews.renamed(old, new)
+        opened = {os.path.normcase(f) for p in state.pages.live_pages() for f in p.files}
+        for old, new in moved:
+            if os.path.normcase(old) in opened:
+                state.pages.broadcast("renamed", old=old, new=new)
+        state.pages.broadcast("roots_changed")
+        return {"roots": cfg.settings()["roots"], "moved": len(moved)}
+
     @app.delete("/api/roots")
     def remove_root(path: str = Query(...)):
         try:
@@ -1973,6 +2018,21 @@ def create_app(state: AppState) -> FastAPI:
         state.check_allowed(entry["folder"])
         return {"notes": _labels_call(lambda: library_labels.resolve_missing(state.library, entry, path))}
 
+    @app.post("/api/library/missing/discard-all")
+    def library_missing_discard_all(body: DryBody):
+        """Discard the labels of every missing file (their folders' label files; the data files
+        keep theirs), except in folders that can't be read now; `dry`: only count. {folders:
+        [{folder, count}], discarded, left (folders that can't be reached now), notes}."""
+        return _labels_call(lambda: library_labels.discard_missing(state.library, body.dry))
+
+    @app.post("/api/library/rebuild")
+    def library_rebuild():
+        """Forget the Library's index and read the open folders again (labels, data files,
+        Explore's views, previews and settings are not touched)."""
+        state.rebuild_library()
+        state.pages.broadcast("roots_changed")
+        return {"generation": state.library.generation}
+
     @app.get("/api/library/same")
     def library_same(path: str = Query(...)):
         """The other files with this file's id (the same measurement elsewhere): copies, or a
@@ -1996,6 +2056,7 @@ def create_app(state: AppState) -> FastAPI:
         notes, lib.notes = lib.notes, []                  # told once
         previews = {**state.previews.status, "mode": previews_mode(cfg.settings()["library"])}
         return {**lib.status, "generation": lib.generation, "notes": notes, "previews": previews,
+                "unreachable": lib.away_folders(),
                 "left_behind": lib.left_behind()}
 
     @app.post("/api/library/left-behind/trash")
