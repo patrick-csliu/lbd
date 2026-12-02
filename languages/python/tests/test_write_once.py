@@ -271,9 +271,10 @@ def test_complex_nan_part_by_part(tmp_path):
     d.title = "again"
     d.save(p)                                                      # partly NaN equals itself
     d.values["y"].data[2] = 3 + 3j                                 # both parts NaN: never measured
-    d.save(p)
-    before = p.read_bytes()
-    d.values["y"].data[1] = complex(np.nan, 5.0)                   # measured (its imaginary part)
+    d.values["y"].data[1] = complex(np.nan, 5.0)                   # a NaN part: never measured either
+    d.save(p)                                                      # (numpy's and MATLAB's isnan; MATLAB
+    before = p.read_bytes()                                        #  writes a missing point as NaN+0i)
+    d.values["y"].data[0] = 1 + 2j                                 # measured
     with pytest.raises(lbd.LBDError, match=refused("values/y")):
         d.save(p)
     assert p.read_bytes() == before

@@ -85,10 +85,9 @@ def text(entries: Sequence[Dict[str, Any]]) -> str:
 
 
 def _unmeasured_nan(a: np.ndarray) -> np.ndarray:
-    """Points a float or complex value holds as never measured: NaN (complex: both parts)."""
-    if a.dtype.kind == "c":
-        return np.isnan(a.real) & np.isnan(a.imag)
-    if a.dtype.kind == "f":
+    """Points a float or complex value holds as never measured: NaN (complex: either part, as
+    numpy's isnan and MATLAB's isnan say; MATLAB writes a missing complex point as NaN+0i)."""
+    if a.dtype.kind in "fc":
         return np.isnan(a)
     return np.zeros(a.shape, dtype=bool)
 
