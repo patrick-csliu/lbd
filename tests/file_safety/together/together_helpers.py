@@ -20,10 +20,13 @@ The KINDs, the same in every child (`together <kind> <folder>`; the file is `<fo
     edit        set_labels(f.lbd, star) in place
     tag         set_labels(f.lbd, tags=[LBD_TEST_TAG]) in place
     edit_open   open(f.lbd, "r+"), change the title, save in place
+    overwrite   load f.lbd, change measured y[2] (from 1) to 9.5, save it back with overwrite
+    edit_data   open(f.lbd, "r+", overwrite), write 9.5 over measured y[2] (from 1), close
     recover     recover(f.lbd.writing)
     repair      recover(f.lbd), a finished file with HDF5's mark
     check       <folder> holds case folders: every .lbd and .lbd.writing file in each is loaded,
-                or recovered first; the answers in <case>/<language>.json
+                or recovered first; the answers in <case>/<language>.json (with each
+                file's `edited` note as a list of each edit's `changed`)
 """
 
 from __future__ import annotations
@@ -49,6 +52,7 @@ sys.path.insert(0, str(REPO / "tests" / "crosslang"))
 from languages import discover  # noqa: E402
 
 Y = [1.5, 2.5, 3.5]          # the y of every file these tests make
+Y_NEW = [1.5, 9.5, 3.5]      # ... after `overwrite` or `edit_data` changed its measured y[2] (from 1)
 TIMEOUT = 600                # a MATLAB child on a busy computer takes a while to start
 
 
@@ -193,6 +197,30 @@ def marked_file(path):
     ident = lbd.info(path).id
     broken.set_superblock_flags(path, 0x01)
     return path, ident
+
+
+def edited_notes(folder):
+    """Each .lbd file's `edited` note in `folder`, read raw: "list" (complete JSON, a list),
+    "none" (no note), or what is wrong with it. A file HDF5 can't open is left out (the
+    languages' answers say what happened to it)."""
+    import h5py
+
+    out = {}
+    for f in sorted(folder.glob("*.lbd")):
+        try:
+            with h5py.File(f, "r") as h:
+                text = h.attrs.get("edited")
+        except OSError:
+            continue
+        if text is None:
+            out[f.name] = "none"
+            continue
+        text = text.decode() if isinstance(text, bytes) else str(text)
+        try:
+            out[f.name] = "list" if isinstance(json.loads(text), list) else f"not a list: {text!r}"
+        except ValueError as e:
+            out[f.name] = f"not complete JSON ({e}): {text!r}"
+    return out
 
 
 def copy_case(src, dest):

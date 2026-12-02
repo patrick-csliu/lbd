@@ -25,7 +25,8 @@ function check_one(path)
     end
     y = [isnan(v) ? nothing : v for v in Float64.(d["y"].data)]
     return Dict("how" => how, "file" => basename(path), "y" => y, "id" => d.id,
-                "tags" => sort(d.labels.tags), "star" => d.labels.star, "title" => d.title)
+                "tags" => sort(d.labels.tags), "star" => d.labels.star, "title" => d.title,
+                "edited" => Any[get(e, "changed", nothing) for e in d.edited])
 end
 
 # Every case folder in ROOT: each .lbd and .lbd.writing file read or recovered; the answers in
@@ -77,6 +78,14 @@ elseif kind == "edit_open"
     LBD.open(p; mode="r+") do o
         o.title = "in place"
         LBD.save(o)
+    end
+elseif kind == "overwrite"
+    d = LBD.load(p)
+    d["y"].data[2] = 9.5
+    LBD.save(p, d; overwrite=true)
+elseif kind == "edit_data"
+    LBD.open(p; mode="r+", overwrite=true) do o
+        write!(o; x=2, y=9.5)              # x: the index of the position (1-based)
     end
 elseif kind == "recover"
     recover(p * ".writing")
