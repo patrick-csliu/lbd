@@ -9,6 +9,21 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 **Measured data is protected** (plan 31)
 
+- **A save or an `r+` write no longer changes measured data unless asked.** Saving over an
+  existing file, or writing into a file opened with `mode="r+"`, that would change measured
+  numbers, axes, units, element or category names, or remove a value, is refused, saying what
+  would change and the two ways out: a new name, or `overwrite=True` (MATLAB `Overwrite=true`,
+  Julia `overwrite=true`). Filling points never measured, adding values or points, and changing
+  the title, description, metadata, saved view and labels work as before. **Scripts that load a
+  file, change its numbers and save it under the same name now stop:** add `overwrite=True` if
+  that is what you mean.
+- **Each change of measured data made on request is noted in the file** (`edited`: when, by which
+  program, what changed; `edited` / `Edited` on the dataset), kept and copied with the data.
+  Spec §1.1 and §7.1; the format version stays 3.0.
+- **New page: Reading, writing and keeping data safe**: the kinds of file, every way a program
+  reads and writes one, what LBD protects and what it can't. Save and read a file now says how
+  saving once differs from writing while measuring.
+
 ## 3.0.0 (2026-11-29)
 
 - **Save view no longer refused on macOS and Linux while the viewer reads the same file.** A

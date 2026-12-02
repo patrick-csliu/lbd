@@ -4,6 +4,14 @@ What changed for users in each release, newest first, in a few lines each. Every
 detail is in the [Changelog](changelog.md); its "Changes to how things behave" are worth reading
 before an upgrade.
 
+## {next version}
+
+- Measured data is protected: a save over an existing file, or a write into a file opened with
+  `mode="r+"`, that would change measured numbers, axes or units is refused unless you give
+  `overwrite=True`; the file then notes the edit, and LBD Viewer shows it. Adding values or points
+  and changing descriptions, metadata, views and labels work as before. All the rules: [Reading,
+  writing and keeping data safe](programs/reading-writing-safely.md).
+
 ## 3.0.0 (2026-11-29)
 
 - Settings are matplotlib's own: a style holds matplotlib's settings (rcParams) by their names,

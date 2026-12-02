@@ -378,6 +378,10 @@ Integer and boolean values (counts, flags) have no `NaN`. For them LBD keeps a *
 was written, and `None` / empty / `nothing` when everything was measured. In the file it is
 `/measured/counts`, stored only when something is missing.
 
+A finished file's points never measured can still be filled in later, by opening it with
+`mode="r+"` ([Large files](large-files.md#changing-an-opened-file-moder)); its measured points
+are changed only on request ([the rules](../programs/reading-writing-safely.md)).
+
 When you stop on purpose before the end, say so: `w.close(stopped=True)` (MATLAB
 `w.close(Stopped=true)`, Julia `close(w; stopped=true)`). The file is finished the same way;
 only the warning that an integer value wasn't measured everywhere is left out.
@@ -481,7 +485,8 @@ and a file without the mark (nothing to repair).
 
 The Writer refuses a name that exists, as opening a file with mode `"x"` would: `sweep_live.lbd`,
 or a `sweep_live.lbd.writing` left by an earlier measurement. Give the mode `"w"` to replace
-them:
+them (a new measurement, not an edit of the old one; how LBD keeps finished files safe otherwise:
+[Reading, writing and keeping data safe](../programs/reading-writing-safely.md)):
 
 === "Python"
 

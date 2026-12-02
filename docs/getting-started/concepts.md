@@ -206,6 +206,11 @@ says them in one sentence: *file format 1.2, read by LBD 2.0.0 (it reads formats
 The modules and the viewer of one release always share one version number, and the viewer's
 [Language modules](../viewer/language-modules.md) page shows which one.
 
+Measured data is kept as measured: a program changes a finished file's numbers, axes or units
+only when asked with `overwrite=True`, and the file then notes the edit. Its description,
+metadata, saved view and labels change freely. See [Reading, writing and keeping data
+safe](../programs/reading-writing-safely.md).
+
 Readers ignore anything they don't know, and a save keeps it: other programs may add data under
 `/extra` (or other groups and attributes) without breaking LBD readers.
 

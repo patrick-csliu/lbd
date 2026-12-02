@@ -73,7 +73,10 @@ By default an opened file is read only: `write` and `save` are refused. With `mo
 (MATLAB: `Mode="r+"`; read and write, r+ as for any file) you can change it without loading it:
 
 - `write` puts new numbers at points that exist (the file doesn't grow: no new points or axes;
-  for those, `load` it, or write it with a Writer);
+  for those, `load` it, or write it with a Writer). Points never measured (`NaN`, or not in the
+  measured mask) can be filled in; writing over measured points needs `overwrite=True` (MATLAB
+  `Overwrite=true`, Julia `overwrite=true`) when opening, and the file notes the edit ([the
+  rules](../programs/reading-writing-safely.md));
 - `save()` with no file name writes the title, description, metadata and saved view into the
   file itself (the data is already there);
 - `save("other.lbd")` copies the file piece by piece, never holding a whole value.
@@ -85,8 +88,8 @@ By default an opened file is read only: `write` and `save` are refused. With `mo
     import lbd
 
     f = lbd.info("big.lbd").axes["freq"].data
-    with lbd.open("big.lbd", mode="r+") as d:
-        d.write(voltage=0, signal=np.zeros(len(f)))   # replace the first trace, in place
+    with lbd.open("big.lbd", mode="r+", overwrite=True) as d:
+        d.write(voltage=0, signal=np.zeros(len(f)))   # replace the first trace, in place (measured: overwrite)
         d.meta["checked_by"] = "Ana"
         d.save()                                   # metadata written into big.lbd
         d.save("big_copy.lbd")                     # a copy, piece by piece
@@ -95,8 +98,8 @@ By default an opened file is read only: `write` and `save` are refused. With `mo
 === "MATLAB"
 
     ```matlab
-    d = lbd.open("big.lbd", Mode="r+");
-    d.write(voltage=1, signal=zeros(1, numel(d.Axes.freq.Data)));   % replace the first trace, in place
+    d = lbd.open("big.lbd", Mode="r+", Overwrite=true);
+    d.write(voltage=1, signal=zeros(1, numel(d.Axes.freq.Data)));   % replace the first trace, in place (measured: Overwrite)
     d.Meta.checked_by = "Ana";
     d.save();                                      % metadata written into big.lbd
     d.save("big_copy.lbd");                        % a copy, piece by piece
@@ -108,8 +111,8 @@ By default an opened file is read only: `write` and `save` are refused. With `mo
     ```julia
     using LBD
 
-    LBD.open("big.lbd"; mode="r+") do d
-        write!(d; voltage=1, signal=zeros(length(d.axes["freq"].data)))   # replace the first trace, in place
+    LBD.open("big.lbd"; mode="r+", overwrite=true) do d
+        write!(d; voltage=1, signal=zeros(length(d.axes["freq"].data)))   # replace the first trace, in place (measured: overwrite)
         d.meta["checked_by"] = "Ana"
         LBD.save(d)                                # metadata written into big.lbd
         LBD.save("big_copy.lbd", d)                # a copy, piece by piece

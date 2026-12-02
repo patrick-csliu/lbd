@@ -23,7 +23,7 @@ Reference of each language (for example [MATLAB](../docs/reference/matlab.md)).
 
 ```
 /                       (root group)
-├── attrs               lbd_format, lbd_version, title, description, created, writer [, id, parent_id]
+├── attrs               lbd_format, lbd_version, title, description, created, writer [, id, parent_id, recovered_by, edited]
 ├── axes/               (group)  one 1-D dataset per fixed axis, one group per axis group
 │   ├── <axis name>     attrs: unit, label [, elements]
 │   └── <group name>/   (group, since 2.0)  attrs: order
@@ -51,6 +51,7 @@ Reference of each language (for example [MATLAB](../docs/reference/matlab.md)).
 | `id` | string, a UUID version 7 (RFC 9562), lower case, e.g. `0192d4e2-7b3a-7c1e-9f2a-1c2b3d4e5f60` | should (since 1.1) | The measurement's identity: lets programs recognise the same measurement in two places (a copy, a backup, a synced folder). Rules below. |
 | `parent_id` | string, a UUID | may (since 1.1) | The `id` of the file this one was made from. |
 | `recovered_by` | string | may | The program that made this file from a stopped measurement (a `.writing` file, §7: `recover`), e.g. `"python lbd 3.0.0"`. `writer` then still names the program that measured. Informational; a later save keeps it, as every attribute a writer doesn't know. |
+| `edited` | string, JSON | may | Each time a program changed this file's measured data on request (§7.1): a JSON list of `{"when": <ISO-8601 with UTC offset>, "by": <the program, as in `writer`>, "changed": ["values/<name>", "axes/<name>", …]}`, oldest first. Kept at most the first 10 and the last 40 entries, with `{"more": <n>}` between them for the n left out. Absent when the data was never changed. Informational, for any format version; a writer saving the dataset (to the same file or another) writes the list as it is then, and appends to it only when it changes measured data itself. |
 
 **`id` rules for writers.** The id is made from the current time in milliseconds and random
 bits from the operating system's secure source (never from a seeded generator), so writers on
@@ -456,6 +457,19 @@ when complete.
   doesn't replace it. A program that saves a whole dataset back to the file it was read from,
   when that file changed since (its size, or its modification time and its content), saves to
   the next free name instead (`<name> (2).lbd`) and says why: both are kept.
+- **Measured data is changed only on request.** A writer changes a finished file's measured data
+  only when its caller asked for it explicitly (the `overwrite` option of the language modules):
+  when saving over an existing file, or when writing into a file opened to be changed. Measured
+  data is: the axes (their coordinates, units and `elements`, a group's `order` and `._parent`),
+  each value's `axes`, unit and `categories`, and every **measured** point of a value (§1.7: not
+  `NaN`, and not `0` in its mask). Not counted, so allowed without the request: filling points
+  not measured yet, adding a value, adding points to an axis written one position at a time (the
+  points already there unchanged), and changing the title, description, metadata (§1.4), saved
+  view (§1.5) and labels (§1.9). A writer compares the file it would put in place with the
+  existing one, as a reader sees both, and refuses with a message naming what would change and
+  the two ways out (a new name, or the request). When it changes measured data on request, it
+  appends an entry to `edited` (§1.1). Replacing a file with a new measurement (a Writer told to
+  replace one, §7) is not an edit and starts no `edited` list.
 - **Repairing a finished file.** HDF5 marks a file in the newer superblock formats (2 and 3) as
   open for writing while any program has it open to write (the mark of §7). A program stopped
   then leaves the mark on a finished `<name>.lbd`, and HDF5 refuses the file; the data is most
