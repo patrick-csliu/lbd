@@ -120,8 +120,10 @@ end
 function checkRplus(p)
 d = lbd.load(p);
 expect(isequal(d.Values.y.Data(:)', [0 0 7 0 0]), "y written in place");
-expect(d.Meta.edited == 1 && d.Title == "R plus", "meta saved in place");
+expect(d.Meta.edit_count == 1 && d.Title == "R plus", "meta saved in place");
 expect(isequal(d.Labels.Tags, "kept"), "labels kept by the save in place");
+expect(numel(d.Edited) == 1 && isequal(d.Edited{1}.Changed, "values/y") && ...
+    strlength(d.Edited{1}.When) > 0 && strlength(d.Edited{1}.By) > 0, "the edit of measured y is noted (edited)");
 end
 
 function checkLabels(p)
