@@ -1565,7 +1565,9 @@ label.check.cant { opacity: 0.55; cursor: not-allowed; }
    Nothing is cut off sideways. */
 .style-common { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20em), 1fr)); gap: 0 14px;
   container-type: inline-size; container-name: style-common; min-width: 0; }
-.style-common > .style-field { min-width: 0; }
+.style-common > .style-field { min-width: 0; align-self: start; }
+/* the property cycle's table takes a whole row: beside it a short setting would stand alone */
+.style-common > .style-field.cycle-row { grid-column: 1 / -1; }
 /* a row of settings of one thing (the legend: Show, Where, Position, Frame, Text size): laid out the same way */
 .common-row { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20em), 1fr)); gap: 0 14px;
   border-top: 1px solid var(--line-soft); padding-top: 8px; min-width: 0; }

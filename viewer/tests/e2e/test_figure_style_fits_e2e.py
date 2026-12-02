@@ -52,7 +52,9 @@ def test_every_setting_of_the_style_section_lies_inside_the_panel(viewer, new_pa
         name = f.locator(".style-field-name").evaluate(BOX)
         control = f.locator(".style-field-control").evaluate(BOX)
         what = f.get_attribute("data-common")
-        assert f.evaluate(BOX)["right"] <= panel["right"] + 0.5, what            # not cut off sideways
+        box = f.evaluate(BOX)
+        assert box["right"] <= panel["right"] + 0.5, what                       # not cut off sideways
+        assert name["top"] - box["top"] < 12, what      # not stretched beside a taller one (the cycle)
         assert control["right"] <= panel["right"] + 0.5, what
         inputs = f.locator(".style-field-control > input, .style-field-control > select")
         if inputs.count():
