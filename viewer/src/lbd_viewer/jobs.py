@@ -26,6 +26,7 @@ summary (summaries.py) shows its status on its own page.
 
 from __future__ import annotations
 
+import logging
 import secrets
 import threading
 import time
@@ -36,6 +37,8 @@ from .summaries import Cancelled
 from .summaries import Job as _Progress
 
 KEEP_DONE = 120.0           # seconds an ended job is still listed
+
+log = logging.getLogger("lbd_viewer")
 
 __all__ = ["Cancelled", "Item", "Job", "Jobs", "KEEP_DONE"]
 
@@ -108,7 +111,7 @@ class Job(_Progress):
                 self.item_failed(k, _said(e))
             else:
                 self.item_done(k, result)
-        self.step(1.0)
+        self.fraction = 1.0                    # every item finished: done, even if Stop came just now
 
     def in_worker(self, task: Callable[..., Any], *args: Any, what: str, **kwargs: Any) -> "workers.Result":
         """Run `task(*args, **kwargs)` in the long-work lane of LBD's workers: its progress
@@ -159,8 +162,8 @@ class Jobs:
             revision = self.revision
         try:
             self.on_change(revision)
-        except Exception:                     # telling the pages must never break the work
-            pass
+        except Exception:                     # telling the pages must never break the work: logged
+            log.exception("the pages couldn't be told that the jobs changed")
 
     def start(self, title: str, owner: str, items: Sequence[str], work: Callable[[Job], Any],
               path: str = "", check: Optional[Callable[[List[Job], Job], None]] = None) -> Job:
