@@ -840,6 +840,28 @@ export default function FileView(props: Props) {
     ...(!renderError && result ? result.warnings : []),
   ].map((w) => withoutFileName(inPageWords(w, labels), info.name));
 
+  // the file's panel (item 10c): at the right of a wide page along the window's edge, at the
+  // bottom of a narrow one under the figure (its state lives in `panel`, so moving it keeps it)
+  const inspector = (
+    <SidePanel
+      name="the inspector"
+      storageKey={PANEL_KEY}
+      state={panel}
+      place={place}
+      short={short}
+      area={bodyEl}
+      width={340}
+      height={240}
+      className="figure-inspector"
+      tabs={[
+        { id: "about", label: "About", content: () => <FileDetails info={info} part="about" /> },
+        { id: "file", label: "Values & axes", content: () => <FileDetails info={info} layout="library" part="tables" /> },
+        { id: "meta", label: "Metadata", content: () => <FileDetails info={info} metaFilter layout="library" part="meta" /> },
+        { id: "labels", label: "Labels", content: () => <FileLabels path={info.path} /> },
+      ]}
+    />
+  );
+
   return (
     <div className={"file-view" + (figureMode ? " figure-mode" : "")} ref={viewRef}>
       <FileHead
@@ -1070,26 +1092,13 @@ export default function FileView(props: Props) {
               {/* each note once, foldable; folded it stays so for this file while the notes are the same (item 11) */}
               <Warning items={notes} title={plotNotesTitle} foldKey={`figure-notes:${path}`} label="Notes about this plot" className="figure-notes" />
             </div>
+            {/* at the bottom: under the figure, at the right of the controls (as Explore's) */}
+            {place === "bottom" && inspector}
           </div>
           </div>
           </div>
-          <SidePanel
-            name="the inspector"
-            storageKey={PANEL_KEY}
-            state={panel}
-            place={place}
-            short={short}
-            area={bodyEl}
-            width={340}
-            height={240}
-            className="figure-inspector"
-            tabs={[
-              { id: "about", label: "About", content: () => <FileDetails info={info} part="about" /> },
-              { id: "file", label: "Values & axes", content: () => <FileDetails info={info} layout="library" part="tables" /> },
-              { id: "meta", label: "Metadata", content: () => <FileDetails info={info} metaFilter layout="library" part="meta" /> },
-              { id: "labels", label: "Labels", content: () => <FileLabels path={info.path} /> },
-            ]}
-          />
+          {/* at the right: along the window's edge from the head down */}
+          {place === "side" && inspector}
         </div>
       )}
 

@@ -185,23 +185,103 @@ def test_narrow_the_panel_is_at_the_bottom_and_resized_by_its_handle(viewer, new
     assert panel.bounding_box()["height"] < 40                                          # closed: its slim bar
 
 
-@pytest.mark.parametrize("width,height,place", [(1920, 1000, "side"), (820, 700, "bottom")])
+@pytest.mark.parametrize("width,height,place", [(1920, 1000, "side"), (1280, 800, "beside the controls"), (820, 700, "under all")])
 def test_figure_panel_lies_along_the_window_edge_as_explores(viewer, new_page, width, height, place):
-    """The user, 2026-12-03: Figure's panel was a box inside the page's margins; it lies along the
-    window's right edge from the head down (or along its bottom), open and closed, as Explore's."""
+    """The user, 2026-12-03: Figure's panel was a box inside the page's margins. As Explore's, it lies
+    along the window's right edge from the head down; at the bottom it is under the figure at the
+    right of the controls (which reach the bottom), or under both when the controls are under the
+    figure (a narrow window); always to the window's right and bottom edges, open and closed."""
     page, tab = figure(viewer, new_page, width, height)
     view = tab.locator(".file-view.figure-mode")
     panel = view.locator(".figure-inspector")
     for _ in range(2):                                            # closed, then open
         p, head = panel.bounding_box(), view.locator(".file-head-box").bounding_box()
-        assert place in (panel.get_attribute("class") or ""), panel.get_attribute("class")
+        controls, fig = view.locator(".controls-col").bounding_box(), view.locator(".figure-col").bounding_box()
+        assert ("side" if place == "side" else "bottom") in (panel.get_attribute("class") or "")
         assert abs(p["x"] + p["width"] - width) <= 1, (p, width)               # at the right edge
         assert abs(p["y"] + p["height"] - height) <= 1, (p, height)            # down to the bottom
         if place == "side":
             assert abs(p["y"] - (head["y"] + head["height"])) <= 1, (p, head)  # from the head down
+        elif place == "beside the controls":
+            assert abs(p["x"] - fig["x"]) <= 1 and p["x"] > controls["x"] + controls["width"], (p, controls)
+            assert abs(controls["y"] + controls["height"] - height) <= 1, (controls, height)
         else:
             assert abs(p["x"] - head["x"]) <= 1, (p, head)                     # as wide as the head
         assert panel.evaluate("el => getComputedStyle(el).borderTopLeftRadius") == "0px"
         assert not page_scrolls(page)
         panel.locator(".side-panel-toggle").click()
         page.wait_for_timeout(300)
+
+
+LAYOUT = """() => {
+  const body = [...document.querySelectorAll('main')].find(m => !m.hidden);
+  const ctl = body.querySelector('.controls-col, .explore-controls'), fig = body.querySelector('.figure-col, .panels');
+  const panel = body.querySelector('.side-panel');
+  const c = ctl.getBoundingClientRect(), f = fig.getBoundingClientRect();
+  const column = getComputedStyle(ctl).position !== 'absolute' && c.right <= f.left + 1;   // Explore's drawer is absolute
+  return [panel.classList.contains('side') ? 'side' : 'bottom', column ? 'controls at the left' : 'controls not a column'];
+}"""
+
+
+@pytest.mark.parametrize("width,expected", [(1100, ["side", "controls at the left"]), (1099, ["bottom", "controls at the left"]),
+                                            (900, ["bottom", "controls at the left"]), (899, ["bottom", "controls not a column"])])
+def test_both_pages_change_at_the_same_widths_of_their_area(viewer, new_page, width, expected):
+    """Plan 32 item 1: one rule by one measure on both pages: the panel at the right from 1100 px of
+    the page's area (the Files sidebar hidden, the area is the window), and the panel full width at
+    the bottom exactly where the controls stop being a column at the left (Explore: a drawer;
+    Figure: under the figure), below 900 px of the area."""
+    page, _ = explore(viewer, new_page, 1920, 800)
+    page.get_by_role("tab", name="Figure", exact=True).click()
+    rendered(page, lambda: row(page, "ramp.lbd").dblclick())
+    page.locator(".sidebar").get_by_role("button", name="Hide the sidebar").click()
+    page.set_viewport_size({"width": width, "height": 800})
+    for name in ("Explore", "Figure"):
+        page.get_by_role("tab", name=name, exact=True).click()
+        page.wait_for_timeout(400)
+        assert page.evaluate(LAYOUT) == expected, name
+
+
+def test_moving_the_panel_between_its_places_keeps_its_tab_and_sizes(viewer, new_page):
+    """Plan 32 item 1: the panel is in the controls' grid at the bottom and beside the page at the
+    right; moving between them keeps it open, on its tab, with the width and height chosen in each."""
+    page, fig = figure(viewer, new_page, 1920, 900)
+    panel = fig.get_by_role("complementary", name="The inspector")
+    fig.get_by_role("button", name="Show the inspector").click()
+    panel.get_by_role("tab", name="Metadata").click()
+    fig.get_by_label("Width of the inspector").focus()
+    page.keyboard.press("ArrowLeft")                                                  # wider by 20
+    width = panel.bounding_box()["width"]
+    assert width == pytest.approx(360, abs=2)
+    page.set_viewport_size({"width": 1000, "height": 800})                           # to the bottom
+    expect(panel).to_have_class(re.compile(r"\bbottom\b"))
+    expect(panel.get_by_role("tab", name="Metadata")).to_have_attribute("aria-selected", "true")
+    fig.get_by_label("Height of the inspector").focus()
+    page.keyboard.press("ArrowUp")                                                    # taller by 20
+    height = panel.bounding_box()["height"]
+    assert height == pytest.approx(260, abs=2)
+    panel.get_by_role("tabpanel").click()
+    page.keyboard.press("Escape")                                                     # Esc closes it there too
+    expect(panel.get_by_role("tabpanel")).to_have_count(0)
+    expect(fig.get_by_role("button", name="Show the inspector")).to_be_focused()
+    fig.get_by_role("button", name="Show the inspector").click()
+    page.set_viewport_size({"width": 1920, "height": 900})                           # back to the right
+    expect(panel).to_have_class(re.compile(r"\bside\b"))
+    expect(panel.get_by_role("tab", name="Metadata")).to_have_attribute("aria-selected", "true")
+    assert panel.bounding_box()["width"] == pytest.approx(width, abs=1)
+    page.set_viewport_size({"width": 1000, "height": 800})
+    expect(panel).to_have_class(re.compile(r"\bbottom\b"))
+    assert panel.bounding_box()["height"] == pytest.approx(height, abs=1)
+
+
+def test_a_short_window_the_closed_bar_keeps_its_tabs_inside(viewer, new_page):
+    """Closed at the right in a short window, Explore's five tabs don't run off the window's bottom:
+    the column of tabs scrolls, and the last one is reached and opens the panel."""
+    page, ex = explore(viewer, new_page, 1440, 420)
+    panel = ex.get_by_role("complementary", name="The inspector")
+    ex.get_by_role("button", name="Hide the inspector").click()
+    expect(panel.get_by_role("tabpanel")).to_have_count(0)
+    tabs = panel.get_by_role("tablist").bounding_box()
+    assert tabs["y"] + tabs["height"] <= 420 + 1, tabs
+    assert not page.evaluate("(el => el.scrollHeight > el.clientHeight + 1)([...document.querySelectorAll('.tab-body')].find(b => b.offsetParent))")
+    panel.get_by_role("tab", name="Labels").click()                                   # scrolled into view
+    expect(panel.get_by_role("tabpanel", name="Labels")).to_be_visible()
