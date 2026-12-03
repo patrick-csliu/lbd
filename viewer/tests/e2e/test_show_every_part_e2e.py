@@ -42,7 +42,7 @@ def test_every_part_can_be_shown_in_the_preview_without_changing_the_style(cfg, 
     assert cfg.preset("plain")["rcparams"].get("lines.marker") in ("None", None)
 
     # all: every part on; again: none
-    everything = box.get_by_role("checkbox", name="Show every part")
+    everything = box.get_by_role("checkbox", name="all", exact=True)
     style = preview_style(page, lambda: everything.check())
     assert style["lbd"]["legend"]["show"] == "on" and style["lbd"]["colorbar"]["visible"] is True
     assert all(style["rcparams"][k] is True for k in ("xtick.minor.visible", "ytick.right", "axes.spines.top", "legend.frameon"))
@@ -67,3 +67,15 @@ def test_a_marker_the_style_has_is_kept(cfg, viewer, new_page):
     box = page.get_by_role("region", name="Show every part")
     style = preview_style(page, lambda: box.get_by_role("checkbox", name="Markers", exact=True).check())
     assert style["rcparams"]["lines.marker"] == "D"
+
+
+def test_on_a_narrow_page_it_starts_folded_so_the_preview_keeps_its_room(viewer, new_page):
+    """The narrow page has the preview on top, sticky: the section is one line there until opened."""
+    page = new_page()
+    page.set_viewport_size({"width": 600, "height": 760})
+    page.get_by_role("button", name="More pages").click()
+    page.get_by_role("menuitem", name="Styles").click()
+    box = page.get_by_role("region", name="Show every part")
+    expect(box.get_by_role("checkbox", name="Grid", exact=True)).to_be_hidden()
+    box.locator("summary").click()
+    expect(box.get_by_role("checkbox", name="Grid", exact=True)).to_be_visible()

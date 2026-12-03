@@ -18,6 +18,7 @@ import { JsonWindow, useEditorWords, useStyleCatalogue } from "./JsonWindow";
 import { ConfirmDialog, ConfirmRequest } from "./menu";
 import { StyleForm, TargetLine } from "./StyleForm";
 import { PREVIEW_PARTS, withParts } from "./previewParts";
+import { FoldMark } from "./ui/Fold";
 import { newPresetNameProblem } from "./styleNames";
 import { StyleUsersWindow } from "./StyleUsers";
 import { countSet } from "./styleLayers";
@@ -60,6 +61,8 @@ const same = (a: JsonObject | null, b: JsonObject | null) => JSON.stringify(sett
 /** Below this width the preset list, the form and the preview don't fit side by side: the list
  * becomes a drop-down above the form, so the preview keeps its room (plan 21.3). */
 const LIST_AS_MENU_MEDIA = "(max-width: 1199px)";
+/** The page's narrow layout (styles.css "narrow screens"): the preview on top, sticky. */
+const NARROW_MEDIA = "(max-width: 900px)";
 
 /** What the preview draws: a built-in sample figure by name, or the Figure page's file. */
 type PreviewPick = string;
@@ -931,6 +934,10 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
  * item 5). Preview only: the boxes change the style the page sends for the picture, never the
  * style itself; see previewParts.ts. */
 function ShowEveryPart({ parts, onChange }: { parts: ReadonlySet<string>; onChange: (p: ReadonlySet<string>) => void }) {
+  // a narrow page has the preview on top, sticky: there the section starts folded to one line, so
+  // the picture keeps its room (open it with a click); wider, it starts open
+  const narrow = useMedia(NARROW_MEDIA);
+  const [open, setOpen] = useState(!narrow);
   const all = parts.size === PREVIEW_PARTS.length;
   const some = parts.size > 0 && !all;
   const flip = (id: string) => {
@@ -941,33 +948,39 @@ function ShowEveryPart({ parts, onChange }: { parts: ReadonlySet<string>; onChan
   };
   return (
     <section className="show-every-part" aria-label="Show every part">
-      <label className="check show-all">
-        <input
-          type="checkbox"
-          checked={all}
-          ref={(el) => {
-            if (el) el.indeterminate = some;
-          }}
-          onChange={() => onChange(all ? new Set() : new Set(PREVIEW_PARTS.map((p) => p.id)))}
-        />
-        <strong>Show every part</strong>
-        <span className="muted small">{all ? "all" : some ? "some" : "none"}</span>
-      </label>
-      <ul>
-        {PREVIEW_PARTS.map((p) => (
-          <li key={p.id}>
-            <label className="check">
-              <input type="checkbox" checked={parts.has(p.id)} onChange={() => flip(p.id)} />
-              {p.label}
-            </label>
-            <TargetLine paths={p.paths} />
-          </li>
-        ))}
-      </ul>
-      <p className="muted small show-every-part-note">
-        These change the preview only, never the style. A ticked part is drawn even where the style turns it off (they override the settings
-        named beside them, here only), so you can see and set how it looks: its colour, width, size … come from the style as it is.
-      </p>
+      <details open={open} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
+        <summary>
+          <FoldMark open={open} />
+          <strong>Show every part</strong>
+          <span className="muted small">{all ? "all" : some ? `${parts.size} of ${PREVIEW_PARTS.length}` : "none"}</span>
+        </summary>
+        <label className="check show-all">
+          <input
+            type="checkbox"
+            checked={all}
+            ref={(el) => {
+              if (el) el.indeterminate = some;
+            }}
+            onChange={() => onChange(all ? new Set() : new Set(PREVIEW_PARTS.map((p) => p.id)))}
+          />
+          all
+        </label>
+        <ul>
+          {PREVIEW_PARTS.map((p) => (
+            <li key={p.id}>
+              <label className="check">
+                <input type="checkbox" checked={parts.has(p.id)} onChange={() => flip(p.id)} />
+                {p.label}
+              </label>
+              <TargetLine paths={p.paths} />
+            </li>
+          ))}
+        </ul>
+        <p className="muted small show-every-part-note">
+          These change the preview only, never the style. A ticked part is drawn even where the style turns it off (they override the settings
+          named beside them, here only), so you can see and set how it looks: its colour, width, size … come from the style as it is.
+        </p>
+      </details>
     </section>
   );
 }
