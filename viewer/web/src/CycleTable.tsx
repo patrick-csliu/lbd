@@ -9,7 +9,7 @@ import { useEffect, useState } from "react";
 
 import { api } from "./api";
 import type { CycleProperty, CycleTable as Table, Json } from "./api";
-import { NumberInput, TextInput } from "./StyleForm";
+import { NumberInput, TextInput } from "./SchemaForm";
 import { swatch } from "./styleLayers";
 import { RemoveButton } from "./ui/buttons";
 import { Note, Problem } from "./ui/messages";

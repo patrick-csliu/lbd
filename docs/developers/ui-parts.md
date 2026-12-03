@@ -25,9 +25,39 @@ in `ui/ui.css`.
 | Done, but look at this (yellow); a list folds when long | `Warning` | a plot's notes, a style's notes |
 | Done, or information | `Note` | |
 | One paragraph of text that grows while edited | `GrowingText` (and `useFitToText`) | a style's Description; the Library's search box |
+| A form of settings described by a JSON Schema | `SchemaForm` (its fields: `SchemaControl`, `SchemaGroup`; inputs `NumberInput`, `TextInput`, `PairInput`) | the Styles form's LBD choices and fixed scales, a plugin's parameters and settings |
 
 The Library's search box (`SearchBox`) is a search language with suggestions and marks: its own
 part, using `useFitToText`.
+
+## SchemaForm
+
+`SchemaForm.tsx` draws a form from a JSON Schema (draft 2020-12): the Styles form's fields, taken
+out so that every form of settings uses the same ones. What a schema node is drawn as is decided in
+`schemaFields.ts` (`fieldOf`, tested in plain Node by `viewer/web/tests/schemaFields.test.mjs`):
+
+| Schema | Field |
+|---|---|
+| `type: boolean` | yes / no |
+| `enum: [...]` | a choice of its values |
+| `type: number` or `integer` (`minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`) | a number, refused with the range when outside it |
+| `type: string` | a text (`x-choices: cmap` or `marker` offers that list) |
+| `type: string`, `x-lbd-kind: file` | a file's path |
+| `type: array`, `x-lbd-kind: range` | two numbers: from, to (or the `prefixItems`' titles) |
+| `type: array`, `x-lbd-kind: point` | two numbers: x, y |
+| `type: array` | a list, each item its own field, with + Add and remove |
+| `type: object` with `properties` | a group that folds |
+| anything else | its value written as JSON, with why it has no field of its own |
+
+LBD's keywords beside JSON Schema's: `x-lbd-kind` (`range`, `point`, `file`; any other value is
+shown as JSON with why) and `x-lbd-unit-from: <name>`, the name whose unit a number is in: the form's
+`unitOf(name)` gives that unit, shown beside the number. A node that may be null (`anyOf` or
+`oneOf` with `{"type": "null"}`, or a type list with `"null"`) has an auto box; null is automatic.
+`$ref` into `$defs` is followed; `title`, `description` and `default` give the field's name, its
+help line and what an empty field takes.
+
+The value a form edits holds only what was set: a field emptied is left out and takes the default
+(in the Styles form, the layer below), shown as the placeholder or the first choice.
 
 `tests/scripts/test_ui_parts.py` checks that no page defines one of these parts again and that no
 button's text is a lone "?" (help links are `HelpLink`, `help.tsx`).
