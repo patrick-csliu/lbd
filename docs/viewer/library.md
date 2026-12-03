@@ -247,18 +247,24 @@ and names every folder or file it couldn't read, with why.
   the first order and widths. **File name after the title** in the same menu shows or hides the
   grey file name after a title (on at first).
 - *Move a column:* drag its title, or right-click it → **Move … left / right / to the start**.
-- *Change a width:* drag the line at the right edge of its title: the border with the next
-  column moves, one gets wider and the other narrower. Double-click the line: the column as wide
-  as its title. Or right-click it → **Width of …**.
+- *Change a width:* drag the line at the right edge of its title: only that column changes; the
+  columns after it keep their widths and move. The room freed is an empty space after the last
+  column, which a column added next takes first; a column made wider than the room there is
+  makes the columns after it narrower, together, in proportion. Shift + drag: the two columns
+  beside the line trade width, the others don't move. Double-click the line: the column as wide
+  as its title. With the line focused (Tab), ← and → do the same as a drag, Shift + ← → as
+  Shift + drag. Or right-click a title → **Width of …**.
 
 A cell cut short shows its whole text when the pointer rests on it, with more where there is
 more: a name its title and its file name, each on its line, and its folder; a date its other
 form; a file size its exact number of bytes; a sweep size its axes' names. The **Pictures** cards
 and the [Files sidebar](files-sidebar.md) show the same.
 
-The columns, their order and widths are remembered. Every chosen column is always shown: the
-columns share the list's width, so a narrower window makes each narrower in proportion, and the
-list never scrolls sideways. A column gets no narrower than the first letter of its title.
+The columns, their order and widths are remembered. Every chosen column is always shown and the
+list never scrolls sideways: when the list gets narrower, the empty space after the last column
+goes first, then every column gets narrower in proportion. A column gets no narrower than the
+first letter of its title. Widths set with an earlier version are read as the widths they had
+when they were set.
 
 ## Keys and mouse
 

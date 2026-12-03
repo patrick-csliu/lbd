@@ -1,4 +1,7 @@
 import { formatBytes, LibraryColumn, LibraryRow } from "./api";
+import { MIN_COL, shownWidths } from "./columnWidths";
+
+export { MIN_COL, withOwnWidth, withWidth } from "./columnWidths";
 
 /**
  * The Library's columns, and how a row shows each: shared by the Library's list and the Files
@@ -23,10 +26,6 @@ export const COLUMNS: { id: LibraryColumn; title: string; width: string; min: nu
   { id: "comment", title: "Comment", width: "minmax(100px, 2fr)", min: 100 },
   { id: "copies", title: "Copies", width: "64px", min: 64 },
 ];
-/** The narrowest a column gets when its title's first letter isn't measured (plan 28, item 14:
- * every chosen column is always shown, however narrow). */
-export const MIN_COL = 16;
-
 /** The columns of a new Library list (and after "Reset columns"); as config.py's LIBRARY_DEFAULTS. */
 export const DEFAULT_COLUMNS: LibraryColumn[] = ["name", "date", "sweep"];
 
@@ -37,26 +36,16 @@ export function chosenColumns(ids: LibraryColumn[]): typeof COLUMNS {
   return ids.map((id) => COLUMNS.find((c) => c.id === id)).filter((c): c is (typeof COLUMNS)[number] => !!c);
 }
 
-/** The grid's columns. Until a width is changed, each column's own width. Once one is, every
- * column is a share of the list's width (the saved numbers are the widths in px when they were
- * set, used as shares), so all chosen columns always fit, never hidden, never scrolled sideways:
- * a wider or narrower list makes every column wider or narrower in proportion. */
-export function gridTemplate(cols: typeof COLUMNS, widths: Widths, mins: Widths = {}): string {
+/** The grid's columns in a list `room` px wide. Until a width is changed, each column's own
+ * width, the flexible ones sharing the list's width. Once one is, the saved widths are px
+ * (columnWidths.ts, plan 32 item 9): each column its width, the free room after the last column
+ * (an empty track), and when the list is narrower than its columns they shrink in proportion, so
+ * every chosen column is always shown and the list never scrolls sideways. Widths saved before
+ * (plan 26–29: the px widths when they were set, then used as shares) are read as those px. */
+export function gridTemplate(cols: typeof COLUMNS, widths: Widths, mins: Widths, room: number): string {
   if (!cols.some((c) => widths[c.id])) return cols.map((c) => c.width).join(" ");
-  return cols.map((c) => `minmax(${mins[c.id] ?? MIN_COL}px, ${widths[c.id] ?? c.min}fr)`).join(" ");
-}
-
-/** Column `i` made `want` px wide by moving the border it shares with its neighbour: the next
- * column, or for the last column the one before. The two together keep their width, so the
- * list's other columns don't move; neither gets narrower than its smallest (`mins`: each
- * column's, so the first letter of its title still shows). `now`: every column's width in px.
- * Gives the new widths (the same array when there is no neighbour). */
-export function withWidth(now: number[], i: number, want: number, mins: number[] = []): number[] {
-  const j = i < now.length - 1 ? i + 1 : i - 1;
-  if (j < 0) return now;
-  const pair = now[i] + now[j];
-  const w = Math.max(mins[i] ?? MIN_COL, Math.min(pair - (mins[j] ?? MIN_COL), want));
-  return now.map((x, k) => (k === i ? w : k === j ? pair - w : x));
+  const ws = shownWidths(cols.map((c) => widths[c.id]), cols.map((c) => c.min), cols.map((c) => mins[c.id] ?? MIN_COL), room);
+  return `${ws.map((w) => `${Math.floor(w * 100) / 100}px`).join(" ")} minmax(0, 1fr)`;
 }
 
 /** "2026-03-14 23:30 +08": the date as written in the file, in its own time zone (shortened, see

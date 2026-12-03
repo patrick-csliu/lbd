@@ -44,7 +44,7 @@ import { useToast } from "./toast";
 import { useFileActions } from "./libraryActions";
 import { FileHead } from "./ui/FileHead";
 import { PathLine } from "./ui/PathLine";
-import { ColumnResizer } from "./ui/ColumnResizer";
+import { ColumnResizer, dragBorder } from "./ui/ColumnResizer";
 import { FoldCount, FoldMark } from "./ui/Fold";
 import { Note, Problem, Warning } from "./ui/messages";
 import { FilterBox } from "./ui/FilterBox";
@@ -53,7 +53,8 @@ import { LabelChip } from "./LabelChip";
 import { Setting } from "./settingsUi";
 import { labelPath, shortLabel } from "./labelText";
 import { whereItGoes } from "./labelPath";
-import { cellText, cellTip, chosenColumns as chosenColumnsOf, COLUMNS, dateZoneName, DEFAULT_COLUMNS, writtenText, gridTemplate, localTime, MIN_COL, shortMoment, Widths, withWidth } from "./libraryColumns";
+import { cellText, cellTip, chosenColumns as chosenColumnsOf, COLUMNS, dateZoneName, DEFAULT_COLUMNS, writtenText, gridTemplate, localTime, MIN_COL, shortMoment, Widths } from "./libraryColumns";
+import { borderMoved } from "./columnWidths";
 import { columnWidthQuestion, reorder, useColumnMove } from "./columnDrag";
 import { DRAWER_MEDIA, ONE_PANE_MEDIA, useMedia } from "./useMedia";
 import { useFocusReturn, useFocusTrap } from "./overlay";
@@ -769,32 +770,24 @@ export default function LibraryPage(props: Props) {
   const widthsNow = (): number[] =>
     columns.map((c) => headRef.current?.querySelector<HTMLElement>(`[data-col="${c.id}"]`)?.getBoundingClientRect().width ?? c.min);
   const asWidths = (ws: number[]): Widths => Object.fromEntries(columns.map((c, k) => [c.id, Math.max(1, Math.round(ws[k]))]));
-  /** Column `i` made `want` px wide: the border with its neighbour moves (withWidth), saved. */
-  const setColumnWidth = (i: number, want: number) =>
-    setLibraryColumns({ column_widths: { ...(settings.column_widths ?? {}), ...asWidths(withWidth(widthsNow(), i, want, minsNow())) } });
-  /** Drag a column's right edge: the border between it and the next column moves; the last
-   *  column's right edge is the list's, so it doesn't move (a double-click still works). */
-  const resizeColumn = (e: React.PointerEvent<HTMLElement>, i: number) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (i >= columns.length - 1) return;
-    const start = widthsNow();
-    const x0 = e.clientX;
-    let now = start;
-    const move = (ev: PointerEvent) => {
-      now = withWidth(start, i, start[i] + ev.clientX - x0, minsNow());
-      setLiveWidths({ ...widths, ...asWidths(now) });
-    };
-    const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      document.body.classList.remove("resizing");
-      if (now !== start) void setLibraryColumns({ column_widths: { ...(settings.column_widths ?? {}), ...asWidths(now) } });
-    };
-    document.body.classList.add("resizing");
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-  };
+  /** The list's width: the room the columns have (they never scroll sideways). */
+  const listRoom = () => headRef.current?.clientWidth ?? view.width;
+  /** Column `i` made `want` px wide (plan 32, item 9): only it, the columns after it keep their
+   *  widths and move, the room freed or taken at the right end (`withNeighbour`: it trades width
+   *  with the next column instead); every shown column's width is saved, in px. */
+  const setColumnWidth = (i: number, want: number, withNeighbour = false) =>
+    setLibraryColumns({ column_widths: { ...(settings.column_widths ?? {}), ...asWidths(borderMoved(widthsNow(), i, want, withNeighbour, minsNow(), listRoom())) } });
+  /** Drag a column's right edge: this column only, or with Shift its neighbour too (dragBorder). */
+  const resizeColumn = (e: React.PointerEvent<HTMLElement>, i: number) =>
+    dragBorder(
+      e,
+      widthsNow(),
+      i,
+      minsNow(),
+      listRoom(),
+      (ws) => setLiveWidths({ ...widths, ...asWidths(ws) }),
+      (ws) => void setLibraryColumns({ column_widths: { ...(settings.column_widths ?? {}), ...asWidths(ws) } }),
+    );
   /** Double-click an edge: the column as wide as its title (text, sort arrow, padding), not its
    *  contents, which differ from row to row. */
   const titleWidth = (i: number) => {
@@ -920,7 +913,7 @@ export default function LibraryPage(props: Props) {
   const filtered = !!q;
   // the filters of the search (its parts with a field), on the button that shows the boxes
   const filterCount = parse ? parse.parts.filter((p) => p.field !== null).length : 0;
-  const gridColumns = gridTemplate(columns, widths, titleMins);
+  const gridColumns = gridTemplate(columns, widths, titleMins, view.width);
 
   return (
     <div
@@ -1144,9 +1137,9 @@ export default function LibraryPage(props: Props) {
                 </button>
                 <ColumnResizer
                   column={c.title}
-                  title={i < columns.length - 1 ? "Drag to move the border with the next column; double-click: as wide as its title" : "Double-click: as wide as its title"}
+                  neighbour={i < columns.length - 1}
                   onPointerDown={(e) => resizeColumn(e, i)}
-                  onStep={(d) => i < columns.length - 1 && setColumnWidth(i, widthsNow()[i] + d)}
+                  onStep={(d, withNeighbour) => setColumnWidth(i, widthsNow()[i] + d, withNeighbour)}
                   onDoubleClick={() => titleWidth(i)}
                 />
               </div>

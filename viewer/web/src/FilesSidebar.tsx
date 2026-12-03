@@ -3,9 +3,10 @@ import type React from "react";
 import { api, AppState, baseName, isLive, LibraryColumn, LibraryQuery, LibraryRow, LibrarySettings, LIVE_FIGURE_TIP, SidebarScope } from "./api";
 import { cellText, cellTip, COLUMNS, createdText, shortDay } from "./libraryColumns";
 import { Problem } from "./ui/messages";
-import { ColumnResizer } from "./ui/ColumnResizer";
+import { ColumnResizer, dragBorder } from "./ui/ColumnResizer";
+import { borderMoved } from "./columnWidths";
 import { SortButtons } from "./SortButtons";
-import { columnWidthQuestion, reorder, startResize, useColumnMove } from "./columnDrag";
+import { columnWidthQuestion, reorder, useColumnMove } from "./columnDrag";
 import { ConfirmDialog, ConfirmRequest, ContextMenu, isMenuKey, MenuAt, menuAt, MenuEntry } from "./menu";
 import { fileEntries } from "./fileActions";
 import { useToast } from "./toast";
@@ -265,17 +266,20 @@ function LibraryList(props: Props & { showFilters: boolean }) {
   const shownSort = { sort: shownQuery.sort, order: shownQuery.order };
   const sortBy = (c: LibraryColumn) =>
     setOwnSort(shownSort.sort === c ? { sort: c, order: shownSort.order === "asc" ? "desc" : "asc" } : { sort: c, order: c === "date" || c === "size" || c === "modified" || c === "sweep" ? "desc" : "asc" });
-  const startColDrag = (e: React.PointerEvent<HTMLElement>, c: string) =>
-    startResize(
-      e,
-      colWidth(c),
-      (w) => setWidths((old) => ({ ...old, [c]: w })),
-      () =>
-        setWidths((w) => {
-          saveWidths(w);
-          return w;
-        }),
-    );
+  // a column's width, by the Library's rule (plan 32, item 9, columnWidths.ts): only this column
+  // changes and the columns after it move (the sidebar scrolls sideways: no room to keep); Shift:
+  // it trades width with its neighbour
+  const colIds = ["name", ...colFields];
+  const colMins = colIds.map(() => COL_MIN);
+  const asColWidths = (ws: number[]) => Object.fromEntries(colIds.map((c, k) => [c, Math.round(Math.min(COL_MAX, ws[k]))]));
+  const setColWidths = (ws: number[]) =>
+    setWidths((old) => {
+      const next = { ...old, ...asColWidths(ws) };
+      saveWidths(next);
+      return next;
+    });
+  const startColDrag = (e: React.PointerEvent<HTMLElement>, k: number) =>
+    dragBorder(e, colIds.map(colWidth), k, colMins, Infinity, (ws) => setWidths((old) => ({ ...old, ...asColWidths(ws) })), setColWidths);
   // drag a field's title to move it (Name stays first): the order of the chosen fields
   const colHead = useRef<HTMLDivElement>(null);
   const colMove = useColumnMove(colHead, (id, to) => {
@@ -349,15 +353,10 @@ function LibraryList(props: Props & { showFilters: boolean }) {
                 </button>
                 <ColumnResizer
                   column={c === "name" ? "Name" : FIELD_TITLES[c as LibraryColumn]}
-                  title="Drag to change the width"
-                  onPointerDown={(e) => startColDrag(e, c)}
-                  onStep={(d) =>
-                    setWidths((old) => {
-                      const next = { ...old, [c]: Math.max(40, Math.min(2000, colWidth(c) + d)) };
-                      saveWidths(next);
-                      return next;
-                    })
-                  }
+                  neighbour={i < colFields.length}
+                  onPointerDown={(e) => startColDrag(e, i)}
+                  onStep={(d, withNeighbour) => setColWidths(borderMoved(colIds.map(colWidth), i, colWidth(c) + d, withNeighbour, colMins))}
+                  onDoubleClick={() => setColWidths(borderMoved(colIds.map(colWidth), i, DEFAULT_COL_WIDTH[c] ?? 90, false, colMins))}
                 />
               </div>
             ))}
@@ -440,6 +439,9 @@ const WIDTHS_KEY = "lbd-sidebar-column-widths";
 const SIDEBAR_FIELDS: LibraryColumn[] = ["date", "sweep", "values", "project", "tags", "users", "folder", "file", "size", "modified", "comment", "star", "copies"];
 const FIELD_TITLES = Object.fromEntries(COLUMNS.map((c) => [c.id, c.id === "star" ? "★ Star" : c.title])) as Record<LibraryColumn, string>;
 const DEFAULT_COL_WIDTH: Record<string, number> = { name: 190, date: 74, sweep: 70, size: 70, modified: 128, star: 28, copies: 56 };
+// a column's narrowest and widest (px)
+const COL_MIN = 40;
+const COL_MAX = 2000;
 
 function loadSort(): { sort: LibraryColumn; order: "asc" | "desc" } | null {
   try {

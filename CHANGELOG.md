@@ -7,6 +7,15 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+- **One column's width changes without moving the others.** Dragging a column border in the
+  Library's list changes only the column left of it; the columns after it keep their widths and
+  move, and the room freed is an empty space at the right end, which a column added next takes;
+  made wider than the room, the columns after it shrink together. Shift + drag trades width with
+  the neighbour (the old way); ← → on a focused border change this column, Shift + ← → with its
+  neighbour; the border's tooltip says so. A narrower list loses the empty space first, then
+  every column shrinks in proportion; it never scrolls sideways. Widths are kept in px (widths
+  saved before are read as the px they were set at). The Files sidebar's columns follow the same
+  rule (Shift + drag, Shift + ← →, double-click: the column's own width).
 - **A cut-short cell shows its whole text on hover**, in every column of the Library's list, on
   the Pictures cards and in the Files sidebar (one rule for all): the name its title and its file
   name, each on its line, and its folder; a date its other form; a file size its exact bytes; a
