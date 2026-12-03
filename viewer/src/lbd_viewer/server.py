@@ -2401,6 +2401,14 @@ def create_app(state: AppState) -> FastAPI:
                         "refused": {n: w for n, w in each.items() if w is not None}})
         return {"kinds": out, "warnings": warns}
 
+    @app.get("/api/operations")
+    def operations_list():
+        """The one list of operations Explore offers (operations.py `descriptors`): the page
+        draws its Operations section from it."""
+        from . import operations
+
+        return {"operations": operations.descriptors()}
+
     @app.post("/api/explore")
     def explore_open(body: ExploreBody):
         p = state.check_allowed(body.path)

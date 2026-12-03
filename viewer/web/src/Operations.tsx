@@ -1,6 +1,6 @@
 import { KeyboardEvent, MouseEvent, useEffect, useRef, useState } from "react";
 import { RemoveButton } from "./ui/buttons";
-import { Op, OpName, OpsInfo } from "./api";
+import { api, Op, OperationInfo, OpsInfo } from "./api";
 import { ContextMenu, MenuAt, MenuEntry } from "./menu";
 
 /**
@@ -16,6 +16,9 @@ import { ContextMenu, MenuAt, MenuEntry } from "./menu";
  * For complex values, a first group works on the complex numbers before the complex mode (dB,
  * phase …): electrical delay and rotation (each with Calculate, from the data between the cursors
  * or in view), auto-rotate, and the I/Q histogram (a map of counts; the last operation).
+ *
+ * Which operations there are, their names, tips, parameters' defaults and the ways they run come
+ * from the server's one list (GET /api/operations, lbd.plot.operations): no copy here.
  */
 
 interface Props {
@@ -49,29 +52,55 @@ const EQ_GROUPS: [string, string[]][] = [
 ];
 const EQ_EXAMPLES = ["y - mean(y)", "20*log10(abs(z))", "x/1e9"];
 
-const COMPLEX: { op: OpName; name: string; tip: string }[] = [
-  { op: "delay", name: "Electrical delay", tip: "× e^(i·2π·f·τ): removes a cable's phase slope. Calculate: from the phase between the cursors (else in view)" },
-  { op: "rotation", name: "Rotation", tip: "× e^(iφ). Calculate: the angle that puts the I/Q points' spread onto the real axis" },
-  { op: "auto_rotate", name: "Auto-rotate each trace", tip: "Each trace turned so its I/Q spread lies on the real axis" },
-  { op: "iq_histogram", name: "I/Q histogram", tip: "The complex points counted in the I/Q plane: a map (the last operation)" },
-];
-const isComplex = (o: Op) => COMPLEX.some((c) => c.op === o.op);
+// The one list (GET /api/operations), read once per page; `useOperations` asks for it.
+let known: OperationInfo[] | null = null;
+let loading: Promise<OperationInfo[]> | null = null;
 
-const KINDS: { op: OpName; name: string; tip: string; along: ("x" | "traces")[]; n?: number; bins?: number }[] = [
-  { op: "subtract_mean", name: "Subtract the mean", tip: "Each trace minus its mean (along the other axis: a background)", along: ["x", "traces"] },
-  { op: "normalize", name: "Normalize", tip: "(value − mean) / standard deviation", along: ["x", "traces"] },
-  { op: "derivative", name: "Derivative", tip: "d/dx, with the real steps (uneven ones too)", along: ["x", "traces"] },
-  { op: "smooth", name: "Smooth", tip: "Running mean, Gaussian or median over a few points (missing points skipped)", along: ["x", "traces"], n: 5 },
-  { op: "subtract_first", name: "Subtract the first trace", tip: "Each trace minus the first shown one", along: ["traces"] },
-  { op: "subtract_previous", name: "Subtract the previous trace", tip: "Each trace minus the one before it", along: ["traces"] },
-  { op: "average", name: "Average of the traces", tip: "One curve: the mean of the shown traces", along: ["traces"] },
-  { op: "std", name: "Std of the traces", tip: "One curve: the standard deviation of the shown traces", along: ["traces"] },
-  { op: "fft", name: "FFT", tip: "Amplitude spectrum, positive frequencies (needs even steps)", along: ["x", "traces"] },
-  { op: "histogram", name: "Histogram", tip: "Counts of the values; the value becomes the horizontal axis", along: ["x", "traces"], bins: 50 },
-];
-const byOp = new Map(KINDS.map((k) => [k.op, k]));
-/** Each operation's name as the Processing list shows it (the dialogs name them the same way). */
-export const OP_NAMES: Record<string, string> = Object.fromEntries([...COMPLEX, ...KINDS].map((k) => [k.op, k.name]));
+export function loadOperations(): Promise<OperationInfo[]> {
+  loading ??= api.operations().then(
+    (r) => (known = r.operations),
+    (e) => {
+      loading = null; // asked again next time
+      throw e;
+    },
+  );
+  return loading;
+}
+
+/** The list of operations (null until it arrives), and why it couldn't be read. */
+export function useOperations(): { list: OperationInfo[] | null; error: string | null } {
+  const [list, setList] = useState<OperationInfo[] | null>(known);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (known) return;
+    let live = true;
+    loadOperations()
+      .then((l) => live && setList(l))
+      .catch((e) => live && setError((e as Error).message));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return { list, error };
+}
+
+/** An operation's name as the Processing list shows it (the dialogs name them the same way). */
+export function operationTitle(op: string): string {
+  return known?.find((k) => k.name === op)?.title ?? op;
+}
+
+/** A new step of operation `k`: its default way and parameters. */
+function newStep(k: OperationInfo): Op {
+  const step: Op = { op: k.name, ...Object.fromEntries(k.params.map((p) => [p.name, p.default])) };
+  if (k.group !== "complex") step.along = k.along.includes("x") ? "x" : "traces";
+  return step;
+}
+
+/** A parameter's range (for the number boxes), from the list. */
+function range(k: OperationInfo | undefined, name: string, min: number, max: number): [number, number] {
+  const p = k?.params.find((q) => q.name === name);
+  return [p?.min ?? min, p?.max ?? max];
+}
 
 /** How many operations and equations that are on don't run on this plot type (20.15): shown in the
  * panel's note line and in the Processing section's title, so it is seen without opening it. */
@@ -98,6 +127,11 @@ export function notApplied(ops: { on?: boolean }[] | undefined, opsOn: boolean |
 
 
 export default function Operations({ kind, xLabel, tracesLabel, ops, on, info, onChange, onOn, complexValues, calculate, equations, onEquations, noEquations }: Props) {
+  const { list, error } = useOperations();
+  const byOp = new Map((list ?? []).map((k) => [k.name, k]));
+  const isComplex = (o: Op) => byOp.get(o.op)?.group === "complex";
+  const COMPLEX = (list ?? []).filter((k) => k.group === "complex");
+  const KINDS = (list ?? []).filter((k) => k.group !== "complex");
   // the operations this plot type offers (operations.OFFERED on the server, 16.50); until the
   // first answer, none
   const offered = new Set(info?.offered ?? []);
@@ -119,15 +153,15 @@ export default function Operations({ kind, xLabel, tracesLabel, ops, on, info, o
   const add = (e: MouseEvent) => {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const firstReal = ops.findIndex((o) => !isComplex(o));
-    const complexOffered = COMPLEX.filter((c) => offered.has(c.op));
+    const complexOffered = COMPLEX.filter((c) => offered.has(c.name));
     const complexItems: MenuEntry[] = complexValues && complexOffered.length
       ? [
           ...complexOffered.map((c) => ({
-            label: c.name,
-            disabled: c.op === "iq_histogram" && ops.some((o) => o.op === "iq_histogram"),
+            label: c.title,
+            disabled: c.name === "iq_histogram" && ops.some((o) => o.op === "iq_histogram"),
             onClick: () => {
               // on the complex values: after the complex ones, before the others
-              const op: Op = { op: c.op, ...(c.op === "delay" ? { tau: 0 } : c.op === "rotation" ? { phi: 0 } : c.op === "iq_histogram" ? { bins: 100 } : {}) };
+              const op = newStep(c);
               const at = firstReal < 0 ? ops.length : firstReal;
               onChange([...ops.slice(0, at), op, ...ops.slice(at)]);
             },
@@ -135,11 +169,10 @@ export default function Operations({ kind, xLabel, tracesLabel, ops, on, info, o
           "-" as const,
         ]
       : [];
-    const items: MenuEntry[] = [...complexItems, ...KINDS.filter((k) => offered.has(k.op)).map((k) => ({
-      label: k.name,
+    const items: MenuEntry[] = [...complexItems, ...KINDS.filter((k) => offered.has(k.name)).map((k) => ({
+      label: k.title,
       disabled: !tracesLabel && !k.along.includes("x"), // across traces needs several traces
-      onClick: () =>
-        onChange([...ops, { op: k.op, along: k.along.includes("x") ? "x" : "traces", ...(k.n ? { n: k.n } : {}), ...(k.bins ? { bins: k.bins } : {}) }]),
+      onClick: () => onChange([...ops, newStep(k)]),
     }))];
     setMenu({ x: r.left, y: r.bottom, items });
   };
@@ -156,19 +189,21 @@ export default function Operations({ kind, xLabel, tracesLabel, ops, on, info, o
       </legend>
       {info?.none_here && ops.length > 0 && <p className="ops-none-here small" role="note">{info.none_here}</p>}
       {ops.length === 0 && <p className="muted small" title="Operations change only what Explore shows; never the file">None: the stored data.</p>}
-      <ol className="op-list">
+      {error && <div className="field-error">The list of operations couldn't be read: {error}. Reload the page to try again.</div>}
+      {list && <ol className="op-list">
         {ops.map((o, i) => {
           if (isComplex(o)) {
-            const c = COMPLEX.find((x) => x.op === o.op)!;
+            const c = byOp.get(o.op)!;
+            const [iqMin, iqMax] = range(c, "bins", 2, 2000);
             const note = info?.notes[i] ?? null;
             const bad = on && note !== null && note !== "off";
             const lastComplex = i + 1 >= ops.length || !isComplex(ops[i + 1]);
             return (
               <li key={i} className={"complex" + (bad ? " bad" : o.on === false || !on ? " off" : "")}>
                 <div className="op-row">
-                  <input type="checkbox" checked={o.on !== false} onChange={(e) => set(i, { on: e.target.checked })} aria-label={`${c.name} on`} />
+                  <input type="checkbox" checked={o.on !== false} onChange={(e) => set(i, { on: e.target.checked })} aria-label={`${c.title} on`} />
                   <span className="op-name" title={c.tip}>
-                    {c.name}
+                    {c.title}
                   </span>
                   <span className="spacer" />
                   <button className="link" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Move up">
@@ -177,7 +212,7 @@ export default function Operations({ kind, xLabel, tracesLabel, ops, on, info, o
                   <button className="link" disabled={lastComplex} onClick={() => move(i, 1)} aria-label="Move down">
                     ▼
                   </button>
-                  <RemoveButton what={c.name} onClick={() => onChange(ops.filter((_, j) => j !== i))} />
+                  <RemoveButton what={c.title} onClick={() => onChange(ops.filter((_, j) => j !== i))} />
                 </div>
                 <div className="op-settings">
                   {o.op === "delay" && (
@@ -205,11 +240,11 @@ export default function Operations({ kind, xLabel, tracesLabel, ops, on, info, o
                     <label className="small">
                       <input
                         type="number"
-                        min={2}
-                        max={2000}
+                        min={iqMin}
+                        max={iqMax}
                         value={o.bins ?? 100}
                         aria-label="I/Q histogram: bins"
-                        onChange={(e) => set(i, { bins: Math.min(2000, Math.max(2, Math.round(Number(e.target.value) || 2))) })}
+                        onChange={(e) => set(i, { bins: Math.min(iqMax, Math.max(iqMin, Math.round(Number(e.target.value) || iqMin))) })}
                       />{" "}
                       bins each way
                     </label>
@@ -222,14 +257,15 @@ export default function Operations({ kind, xLabel, tracesLabel, ops, on, info, o
             );
           }
           const k = byOp.get(o.op);
+          const [binsMin, binsMax] = range(k, "bins", 2, 10000);
           const note = info?.notes[i] ?? null;
           const bad = on && note !== null && note !== "off";
           return (
             <li key={i} className={bad ? "bad" : o.on === false || !on ? "off" : ""}>
               <div className="op-row">
-                <input type="checkbox" checked={o.on !== false} onChange={(e) => set(i, { on: e.target.checked })} aria-label={`${k?.name ?? o.op} on`} />
+                <input type="checkbox" checked={o.on !== false} onChange={(e) => set(i, { on: e.target.checked })} aria-label={`${k?.title ?? o.op} on`} />
                 <span className="op-name" title={k?.tip}>
-                  {k?.name ?? o.op}
+                  {k?.title ?? o.op}
                 </span>
                 <span className="spacer" />
                 <button className="link" disabled={i === 0 || isComplex(ops[i - 1])} onClick={() => move(i, -1)} aria-label="Move up">
@@ -238,11 +274,11 @@ export default function Operations({ kind, xLabel, tracesLabel, ops, on, info, o
                 <button className="link" disabled={i === ops.length - 1} onClick={() => move(i, 1)} aria-label="Move down">
                   ▼
                 </button>
-                <RemoveButton what={k?.name ?? o.op} onClick={() => onChange(ops.filter((_, j) => j !== i))} />
+                <RemoveButton what={k?.title ?? o.op} onClick={() => onChange(ops.filter((_, j) => j !== i))} />
               </div>
               <div className="op-settings">
                 {k && k.along.length > 1 && tracesLabel ? (
-                  <select aria-label={`${k.name}: along`} value={o.along ?? "x"} onChange={(e) => set(i, { along: e.target.value as "x" | "traces" })}>
+                  <select aria-label={`${k.title}: along`} value={o.along ?? "x"} onChange={(e) => set(i, { along: e.target.value as "x" | "traces" })}>
                     {k.along.map((a) => (
                       <option key={a} value={a}>
                         {alongText(a)}
@@ -277,11 +313,11 @@ export default function Operations({ kind, xLabel, tracesLabel, ops, on, info, o
                   <label className="small">
                     <input
                       type="number"
-                      min={2}
-                      max={10000}
+                      min={binsMin}
+                      max={binsMax}
                       value={o.bins ?? 50}
                       aria-label="Histogram: bins"
-                      onChange={(e) => set(i, { bins: Math.min(10000, Math.max(2, Math.round(Number(e.target.value) || 2))) })}
+                      onChange={(e) => set(i, { bins: Math.min(binsMax, Math.max(binsMin, Math.round(Number(e.target.value) || binsMin))) })}
                     />{" "}
                     bins
                   </label>
@@ -291,8 +327,8 @@ export default function Operations({ kind, xLabel, tracesLabel, ops, on, info, o
             </li>
           );
         })}
-      </ol>
-      <button onClick={add}>+ Add operation ▾</button>
+      </ol>}
+      <button onClick={add} disabled={!list} title={list ? undefined : "Reading the list of operations"}>+ Add operation ▾</button>
       {!noEquations && (
         <Equations
           kind={kind}
