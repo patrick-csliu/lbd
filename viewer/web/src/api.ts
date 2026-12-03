@@ -153,6 +153,24 @@ export interface ExportJob extends SummaryJob {
   error: string | null;
 }
 
+/** One job of the viewer's one list (server: jobs.py, /api/jobs): Save as CSV, later plugins' long work. */
+export interface JobInfo {
+  id: string;
+  title: string;
+  /** whose work it is: "LBD", or a plugin's id */
+  owner: string;
+  state: "running" | "done" | "stopped" | "failed";
+  fraction: number;
+  /** what the work does now (its last progress message) */
+  text: string;
+  seconds: number;
+  error: string | null;
+  /** each part of the work (a file written, a file changed) with its own state */
+  items: { name: string; state: "waiting" | "running" | "done" | "failed" | "stopped"; error: string | null }[];
+  /** Stop was asked; the work ends at its next step */
+  stopping: boolean;
+}
+
 // ---- Library (server: library.py; keep in sync with /api/library in server.py) ----
 
 /** One part of a search text (GET /api/library/parse; the rules: search.py). */
@@ -1727,6 +1745,9 @@ export const api = {
     }),
   exports: () => call<{ jobs: ExportJob[] }>("GET", "/api/exports"),
   cancelExport: (job: string) => call<{ ok: boolean }>("POST", "/api/exports/cancel", { job }),
+  /** The one list of jobs; `revision` grows with each change (the long poll's "jobs_changed"). */
+  jobs: () => call<{ revision: number; jobs: JobInfo[] }>("GET", "/api/jobs"),
+  stopJob: (job: string) => call<{ ok: boolean }>("POST", "/api/jobs/stop", { job }),
   /** The Explore view LBD remembers for a file (its database, never the file); `note` says why
    *  a remembered view no longer fits. */
   remembered: (path: string) => call<{ state: JsonObject | null; note: string | null }>("GET", "/api/explore/remembered", undefined, { path }),
