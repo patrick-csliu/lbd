@@ -6,8 +6,6 @@ from __future__ import annotations
 
 import os
 import re
-import secrets
-import threading
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Tuple
@@ -18,14 +16,15 @@ from lbd.plot import render as rnd, tables
 from lbd.plot.tables import Column, Rows, Table, ValueRows
 
 from .explore import ExploreError
-from .summaries import Cancelled, Job
+from .jobs import Job, Jobs
+from .summaries import Cancelled
+from .summaries import Job as _Progress
 
 if TYPE_CHECKING:                                    # pragma: no cover
     from .explore import ExploreSession
 
 WARN_BYTES = 100 * 1000 ** 2                         # a file this big: "Save anyway?"
 EXCEL_ROWS, EXCEL_COLUMNS = 1_048_576, 16_384        # what Excel opens
-KEEP_DONE = 120.0                                    # seconds a finished job is still reported
 
 
 def _operated(s: "ExploreSession") -> bool:
@@ -360,64 +359,54 @@ def _size(n: float) -> str:
 
 
 class Exports:
-    """CSV files being written in the background, one thread each: progress, cancel, and the
-    outcome (kept a little while so the page can say "Saved" or what went wrong)."""
+    """CSV files being written in the background: each save is a job of the viewer's one jobs
+    system (jobs.py, plan 30 step 0d: listed in Jobs, with Stop), one item per file. This keeps
+    Save as CSV's own view of them (/api/exports: progress, Cancel, and the outcome, kept a little
+    while so the dialog can say "Saved" or what went wrong)."""
 
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._jobs: Dict[str, Dict[str, Any]] = {}
+    STATES = {"running": "writing", "done": "done", "stopped": "cancelled", "failed": "failed"}
+
+    def __init__(self, jobs: Optional[Jobs] = None) -> None:
+        self.jobs = jobs if jobs is not None else Jobs()
+        self._paths: Dict[str, List[str]] = {}            # job id -> the files it writes
 
     def start(self, work: List[Tuple[Table, Path]], layout: str, rows_are: str) -> str:
-        job_id = secrets.token_urlsafe(6)
-        job = Job(str(work[0][1]), f"saving {', '.join(p.name for _, p in work)}")
-        rec = {"job": job, "paths": [str(p) for _, p in work], "state": "writing", "error": None, "ended": None}
-        with self._lock:
-            self._forget_old()
+        paths = [str(p) for _, p in work]
+
+        def check(running: List[Job], job: Job) -> None:
             # two tabs saving the same name at once (F-408): the second is refused, the first kept
-            writing = {os.path.normcase(p) for r in self._jobs.values() if r["state"] == "writing" for p in r["paths"]}
-            for _, p in work:
-                if os.path.normcase(str(p)) in writing:
+            writing = {os.path.normcase(p) for j in running for p in self._paths.get(j.id, ())}
+            for p in paths:
+                if os.path.normcase(p) in writing:
                     for t, _ in work:
                         getattr(t, "close", lambda: None)()      # a whole-file table holds its file open
                     raise ExploreError(f"'{Path(p).name}' is being saved already; choose another name, or wait "
                                        "until that save has finished")
-            self._jobs[job_id] = rec
+            self._paths[job.id] = paths
 
-        def run() -> None:
-            try:
-                # to_csv writes under another name and renames when complete: a file being
-                # replaced stays whole until then, and Cancel or an error leaves it as it was
-                for k, (t, path) in enumerate(work):
-                    t.to_csv(path, layout, rows_are, progress=lambda f, k=k: job.step((k + f) / len(work)))
-                rec["state"] = "done"
-            except Cancelled:
-                rec["state"] = "cancelled"
-            except Exception as e:                     # shown to the user: nothing fails silently
-                known = isinstance(e, (ValueError, OSError))      # ExploreError is a ValueError
-                rec["state"], rec["error"] = "failed", str(e) if known else f"{type(e).__name__}: {e}"
-            rec["ended"] = time.monotonic()
+        def write(job: Job) -> None:
+            # to_csv writes under another name and renames when complete: a file being
+            # replaced stays whole until then, and Cancel or an error leaves it as it was
+            for k, (t, path) in enumerate(work):
+                job.item_started(k)
+                t.to_csv(path, layout, rows_are, progress=lambda f, k=k: job.step((k + f) / len(work)))
+                job.item_done(k, str(path))
 
-        threading.Thread(target=run, name=f"export-{job_id}", daemon=True).start()
-        return job_id
-
-    def _forget_old(self) -> None:
-        now = time.monotonic()
-        for k in [k for k, r in self._jobs.items() if r["ended"] is not None and now - r["ended"] > KEEP_DONE]:
-            del self._jobs[k]
+        return self.jobs.start("Save as CSV", "LBD", paths, write, path=paths[0], check=check).id
 
     def info(self) -> List[Dict[str, Any]]:
-        with self._lock:
-            self._forget_old()
-            return [{"id": k, **r["job"].info(), "paths": r["paths"], "state": r["state"], "error": r["error"]}
-                    for k, r in self._jobs.items()]
+        out = []
+        for job_id, paths in list(self._paths.items()):
+            job = self.jobs.get(job_id)
+            if job is None:                                # no longer listed (ended a while ago)
+                self._paths.pop(job_id, None)
+                continue
+            out.append({"id": job_id, **_Progress.info(job), "what": f"saving {', '.join(Path(p).name for p in paths)}",
+                        "paths": paths, "state": self.STATES[job.state], "error": job.error})
+        return out
 
     def cancel(self, job_id: str) -> bool:
-        with self._lock:
-            rec = self._jobs.get(job_id)
-        if rec is None or rec["state"] != "writing":
-            return False
-        rec["job"].cancel()
-        return True
+        return job_id in self._paths and self.jobs.stop(job_id)
 
     def wait(self, job_id: str, timeout: float = 30.0) -> Dict[str, Any]:
         """For tests: until the job has ended; its info."""

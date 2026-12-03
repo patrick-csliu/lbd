@@ -148,7 +148,7 @@ class AppState:
         self.explore = Sessions()           # the Explore views' sessions (explore.py)
         # the one list of jobs (jobs.py, plan 30 0d); a change reaches every page by the long poll
         self.jobs = jobs.Jobs(on_change=lambda revision: self.pages.broadcast("jobs_changed", revision=revision))
-        self.exports = csv_export.Exports()  # CSV files being written (export.py)
+        self.exports = csv_export.Exports(self.jobs)  # CSV files being written (export.py): jobs
         self.live = live.shared()           # files being measured: state and progress (live.py)
         self._catalog: Optional[Catalog] = None
         self._library: Optional[LibraryIndex] = None
