@@ -1598,11 +1598,16 @@ class LibraryIndex:
             db = self._connect()
             # the search runs once: the files it finds (their row ids), then the page among them
             ids = [i for (i,) in db.execute(f"SELECT rowid FROM files{where}", args)]
-            cur = db.execute(f"SELECT {', '.join(ROW_FIELDS)}, summary FROM files WHERE rowid IN (SELECT value FROM json_each(?)) "
+            cur = db.execute(f"SELECT {', '.join(ROW_FIELDS)}, rowid FROM files WHERE rowid IN (SELECT value FROM json_each(?)) "
                              f"ORDER BY {sorts[sort]} {direction}, path LIMIT ? OFFSET ?",
                              [json.dumps(ids), max(1, min(limit, 1000)), max(0, offset)])
             total = len(ids)
-            rows = [_with_sweep_axes(dict(zip(ROW_FIELDS, r)), r[-1]) for r in cur]
+            found = [(dict(zip(ROW_FIELDS, r)), r[-1]) for r in cur]
+            # the page's summaries (for the sweep's axes' names) read after the sort, only for the
+            # page: in the sort itself they would be carried for every file the search found
+            summaries = dict(db.execute("SELECT rowid, summary FROM files WHERE rowid IN (SELECT value FROM json_each(?))",
+                                        [json.dumps([i for _, i in found])]).fetchall())
+            rows = [_with_sweep_axes(r, summaries.get(i)) for r, i in found]
         for r in rows:
             self._shown(r)
         return {"rows": rows, "total": total, "generation": self.generation,
