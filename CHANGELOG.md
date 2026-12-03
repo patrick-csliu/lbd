@@ -9,6 +9,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 **Plugins** (plan 30)
 
+- Python: `lbd.plugins` finds LBD plugins and checks their manifests (`lbd-plugin.toml`) without
+  running any plugin code; `lbd.plugins.use("<plugin id>")` lets a script ask for an installed
+  plugin's drawing. Install with `pip install "lbd[plugins]"`. The developer docs have a new
+  part, Plugins (overview, the manifest, versions).
+
 ## 3.1.1 (2026-12-03)
 
 - The Styles preview keeps its size when **Show every part** opens or closes, and when **with this

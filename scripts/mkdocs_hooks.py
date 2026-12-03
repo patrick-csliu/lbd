@@ -8,7 +8,8 @@
   values, description, from lbd.plot.style), {{ rcparams_table() }} (every rcParam: help,
   matplotlib's default, LBD's built-in value, or why a style can't set it: the catalogue the
   Styles form is made from), {{ calls_table() }} (the calls whose arguments a style's `kwargs`
-  gives) and {{ set_by_lbd_table() }} (what each plot type sets itself).
+  gives), {{ set_by_lbd_table() }} (what each plot type sets itself) and {{ manifest_reference() }}
+  (every key of a plugin's manifest, from the models in lbd.plugins.manifest).
 - Says which version the docs describe in every page's footer.
 - Keeps old addresses working (plan 25): the tables in `scripts/redirects/*.yml` (one file per
   part of the docs, so their writers never edit the same file) send a page that moved, or a
@@ -245,8 +246,79 @@ def set_by_lbd_table() -> str:
     return "\n".join(rows)
 
 
+# ---- plugins: the manifest reference -------------------------------------------------------
+
+
+def _manifest_type(annotation, metadata=()) -> str:
+    """Words for a manifest field's type (lbd.plugins.manifest's annotations)."""
+    from pydantic import AfterValidator, BaseModel
+
+    from lbd.plugins import manifest as mf
+
+    named = {mf._plugin_id: "plugin id", mf._name: "name", mf._function: '`"module:function"`',
+             mf._color: 'colour `"#rrggbb"`', mf._requires_lbd: "version range"}
+    for m in metadata:
+        if isinstance(m, AfterValidator) and m.func in named:
+            return named[m.func]
+    origin, args = typing.get_origin(annotation), typing.get_args(annotation)
+    if origin is typing.Annotated:
+        return _manifest_type(args[0], getattr(annotation, "__metadata__", ()))
+    if origin is typing.Union and type(None) in args:
+        return _manifest_type(next(a for a in args if a is not type(None)))
+    if origin is typing.Literal:
+        return "one of " + ", ".join(f'`"{a}"`' for a in args)
+    if origin in (list, typing.List):
+        return f"list of {_manifest_type(args[0])}"
+    if origin in (dict, typing.Dict):
+        if args and typing.get_origin(args[1]) in (dict, typing.Dict):
+            return "tables of JSON Schema"
+        return f"table of {_manifest_type(args[1])}" if args else "table"
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        return f"table ({annotation.__name__})"
+    return {bool: "true/false", int: "integer", float: "number", str: "text"}.get(annotation, str(annotation))
+
+
+def _manifest_default(field) -> str:
+    if field.is_required():
+        return "**required**"
+    d = field.get_default(call_default_factory=True)
+    if d is None:
+        return "*none*"
+    if hasattr(d, "model_dump"):
+        return "its defaults"
+    import json
+
+    return f"`{_cell(json.dumps(d, ensure_ascii=False))}`"
+
+
+def _manifest_rows(model, prefix: str = "") -> list:
+    rows = ["| Key | Type | Default | Meaning |", "|---|---|---|---|"]
+    for name, field in model.model_fields.items():
+        typ = _manifest_type(field.annotation, field.metadata)
+        rows.append(f"| `{prefix}{name}` | {typ} | {_manifest_default(field)} | {_cell(field.description or '')} |")
+    return rows
+
+
+def manifest_reference() -> str:
+    """Every key of `lbd-plugin.toml`, made from the models in lbd.plugins.manifest: the top level,
+    `[declares]`, and one table per contribution kind (`[[contributions.<kind>]]`)."""
+    from lbd.plugins import manifest as mf
+
+    out = ["## The top level", "", *_manifest_rows(mf.Manifest), "",
+           "`requires_plugins` is refused: " + mf.NOT_SUPPORTED_YET + ".", "", "## `[declares]`", ""]
+    for name, field in mf.Declares.model_fields.items():
+        out += [f"### `[declares.{name}]`", "", _cell(field.annotation.__doc__ or ""), "",
+                *_manifest_rows(field.annotation), ""]
+    out += ["## `[[contributions.<kind>]]`", ""]
+    for kind, field in mf.Contributions.model_fields.items():
+        model = typing.get_args(field.annotation)[0]
+        out += [f"### `[[contributions.{kind}]]`", "", f"{_cell(model.__doc__ or '')} Where: {field.description}", "",
+                *_manifest_rows(model), ""]
+    return "\n".join(out)
+
+
 MACROS = {"style_table": style_table, "rcparams_table": rcparams_table, "calls_table": calls_table,
-          "set_by_lbd_table": set_by_lbd_table}
+          "set_by_lbd_table": set_by_lbd_table, "manifest_reference": manifest_reference}
 # {{ name("Arg") }} or {{ name() }}, not in `code`
 _MACRO = re.compile(r'(?<!`)\{\{\s*(' + "|".join(MACROS) + r')\(\s*(?:"(\w+)")?\s*\)\s*\}\}(?!`)')
 

@@ -1,0 +1,112 @@
+---
+search:
+  boost: 0.3
+---
+# Plugins: the manifest
+
+A plugin's manifest, `lbd-plugin.toml`, is a TOML file inside its package. LBD reads it without
+importing the plugin: it is everything LBD knows about the plugin until the plugin is first used.
+The [overview](index.md) says what a plugin is; this page lists every key.
+
+Rules that hold everywhere:
+
+- **Every key is known.** An unknown key is refused with its place in the file, never ignored:
+  `[[contributions.analyses]] 2: unknown key 'acepts'`. A typo can't silently drop a setting.
+- **No plugin needs another plugin, for now:** `requires_plugins` is refused ("needing other plugins
+  isn't supported yet").
+- Version, description, author and licence come from `pyproject.toml`, never from here.
+
+## An example
+
+LBD's test plugin has one item of every kind built so far:
+
+```toml
+--8<-- "tests/plugins/lbd-demo/src/lbd_demo/lbd-plugin.toml"
+```
+
+## Parameters and settings
+
+A setting (`[settings.<name>]`) and a contribution's parameter (`[contributions.<kind>.parameters.<name>]`,
+`options` for drawing parts) is a **JSON Schema** (draft 2020-12), written in TOML. LBD draws its
+form from it and hands the plugin only values the schema accepts. Every one has a `title` (at most
+60 characters) and a type; `description` is its tip (at most 200). A setting also needs a
+`default`. Names are lowercase letters, digits and `_`.
+
+| Keywords | For |
+|---|---|
+| `type` | `"number"`, `"integer"`, `"string"`, `"boolean"`, `"array"`, `"object"`, `"null"`, or a list of them |
+| `title`, `description`, `default`, `examples`, `$comment`, `deprecated` | words and the starting value |
+| `enum`, `const`, `oneOf`, `anyOf` | choices; `oneOf = [{ const = "a", title = "A" }, …]` gives each choice its words |
+| `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf` | numbers |
+| `minLength`, `maxLength`, `pattern`, `format` | text |
+| `items`, `prefixItems`, `minItems`, `maxItems`, `uniqueItems` | lists |
+| `properties`, `required`, `additionalProperties` | tables |
+
+LBD's own keywords:
+
+| Keyword | Values | Means |
+|---|---|---|
+| `x-lbd-kind` | `"range"`, `"point"`, `"file"` | a range of the data (two numbers, low and high, or nothing for all of it), a point (one number, from a cursor or typed), a file chosen in a picker. The JSON type follows from it and may be left out |
+| `x-lbd-unit-from` | `"x"`, `"value"`, `"t"` | the number has the unit of the data's x axis, its value or its traces' coordinate, and is shown with that unit's prefix |
+| `x-lbd-unit` | a unit | a fixed unit (stored units: `"Hz"`, not `"GHz"`) |
+| `x-lbd-default` | a range: `"all"`, `"view"`, `"cursors"`; a point: `"cursor1"` | where the field starts when the form opens |
+| `x-lbd-advanced` | `true` | the field is under More |
+| `x-lbd-group` | text | a heading the field is shown under |
+
+Any other keyword (also `$ref`) is refused with its place. For example:
+
+```toml
+[settings.decimals]
+type = "integer"
+title = "Digits shown in results"
+minimum = 1
+maximum = 12
+default = 4
+
+[[contributions.analyses]]
+name = "peak_fit"
+title = "Demo peak fit"
+function = "lbd_demo.analysis:peak_fit"
+
+  [contributions.analyses.parameters.fit_range]
+  x-lbd-kind = "range"
+  title = "Fit range"
+  x-lbd-unit-from = "x"
+  x-lbd-default = "view"
+```
+
+## Checking a manifest
+
+`lbd.plugins.read_manifest(path)` reads and checks a manifest without importing anything of the
+plugin; every problem is listed at once, each with its place:
+
+```python
+from pathlib import Path
+
+import lbd.plugins
+
+Path("lbd-plugin.toml").write_text('''
+lbd_plugin_api = 1
+id = "lbd-mini"
+name = "Mini"
+requires_lbd = ">=3.2"
+declares = { network = { uses = false }, files = { reads = "given" }, extra = { writes = false } }
+
+[[contributions.commands]]
+name = "hello"
+title = "Say hello"
+function = "lbd_mini.calls:hello"
+acepts = "everything"
+''', encoding="utf-8")
+
+try:
+    lbd.plugins.read_manifest("lbd-plugin.toml")
+except lbd.plugins.ManifestError as e:
+    print(e.problems)       # ["[[contributions.commands]] 1: unknown key 'acepts'"]
+```
+
+## Every key
+
+Made from the models in `lbd/plugins/manifest.py`, so it is always the manifest LBD reads.
+
+{{ manifest_reference() }}

@@ -7,13 +7,13 @@ are the manifest's whole schema, and the source of the manifest reference in the
 
 Rules:
 
-- **Every key is known.** An unknown key is refused with its place in the file
+- Every key is known. An unknown key is refused with its place in the file
   (`[[contributions.analyses]] 2: unknown key 'acepts'`), never ignored: a typo would otherwise
   silently drop a setting.
-- **No plugin needs another plugin, for now.** `requires_plugins` is refused with the reason
+- No plugin needs another plugin, for now. `requires_plugins` is refused with the reason
   ("needing other plugins isn't supported yet"); the manifest's own version `lbd_plugin_api` keeps
   room to add it later.
-- **Parameters and settings are JSON Schema** (draft 2020-12) with LBD's keywords
+- Parameters and settings are JSON Schema (draft 2020-12) with LBD's keywords
   (`lbd.plugins.schema`).
 - Version, description, author and licence come from the package's metadata (`pyproject.toml`),
   never repeated here.
@@ -177,7 +177,7 @@ class Signature(_Model):
 
 
 class Converter(WithParameters):
-    """A foreign file (or folder) into new `.lbd` files: Library → **Convert to .lbd…**."""
+    """A foreign file (or folder) into new `.lbd` files: Library → Convert to .lbd…."""
     suffixes: List[str] = Field(default_factory=list, description='File endings it converts, e.g. `[".csv"]` (case doesn\'t matter).')
     folders: bool = Field(False, description="True: the source is a folder (with `contains`).")
     contains: List[str] = Field(default_factory=list, description="For a folder source: names the folder must contain.")
@@ -204,7 +204,7 @@ PlotKindName = str          # a plot type's name: LBD's (curve, heatmap, …) or
 
 
 class Operation(WithParameters):
-    """Data in, data out, in Explore's Processing: **+ Add operation**."""
+    """Data in, data out, in Explore's Processing: + Add operation."""
     along: List[Along] = Field(default_factory=lambda: ["x"], description='Along which direction it works: `"x"`, `"traces"`.')
     offered_on: List[PlotKindName] = Field(default_factory=lambda: ["curve", "heatmap"], description="The plot types it is offered on.")
     input: Literal["shown", "complex"] = Field("shown", description='`"shown"`: the numbers as shown; `"complex"`: complex values as stored.')
@@ -225,7 +225,7 @@ class Result(_Model):
 
 
 class Analysis(WithParameters):
-    """Numbers from data (e.g. a fit), in Explore's Processing → **Analysis**."""
+    """Numbers from data (e.g. a fit), in Explore's Processing → Analysis."""
     per_trace: bool = Field(False, description="True: called once per shown trace.")
     offered_on: List[PlotKindName] = Field(default_factory=lambda: ["curve"], description="The plot types it is offered on.")
     input: Literal["shown", "complex"] = Field("shown", description='`"shown"` or `"complex"`, as for operations.')
@@ -369,10 +369,10 @@ class Automation(WithParameters):
 
 class Contributions(_Model):
     """What the plugin adds: `[[contributions.<kind>]]`, one table per item."""
-    converters: List[Converter] = Field(default_factory=list, description="Library: **Convert to .lbd…**; `lbd convert`.")
+    converters: List[Converter] = Field(default_factory=list, description="Library: Convert to .lbd…; `lbd convert`.")
     readers: List[Reader] = Field(default_factory=list, description="Library and Explore: open a foreign file read-only.")
-    operations: List[Operation] = Field(default_factory=list, description="Explore → Processing → **+ Add operation**.")
-    analyses: List[Analysis] = Field(default_factory=list, description="Explore → Processing → **Analysis**.")
+    operations: List[Operation] = Field(default_factory=list, description="Explore → Processing → + Add operation.")
+    analyses: List[Analysis] = Field(default_factory=list, description="Explore → Processing → Analysis.")
     plot_types: List[PlotType] = Field(default_factory=list, description="The plot type menu (Explore, Figure).")
     exporters: List[Exporter] = Field(default_factory=list, description="Figure → Export; data export.")
     commands: List[Command] = Field(default_factory=list, description="☰ → Tools → the plugin.")
