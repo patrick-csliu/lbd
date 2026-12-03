@@ -185,20 +185,26 @@ def test_narrow_the_panel_is_at_the_bottom_and_resized_by_its_handle(viewer, new
     assert panel.bounding_box()["height"] < 40                                          # closed: its slim bar
 
 
-@pytest.mark.parametrize("width,height,place", [(1920, 1000, "side"), (820, 700, "bottom")])
+@pytest.mark.parametrize("width,height,place", [(1920, 1000, "side"), (1280, 800, "beside the controls"), (820, 700, "under all")])
 def test_figure_panel_lies_along_the_window_edge_as_explores(viewer, new_page, width, height, place):
-    """The user, 2026-12-03: Figure's panel was a box inside the page's margins; it lies along the
-    window's right edge from the head down (or along its bottom), open and closed, as Explore's."""
+    """The user, 2026-12-03: Figure's panel was a box inside the page's margins. As Explore's, it lies
+    along the window's right edge from the head down; at the bottom it is under the figure at the
+    right of the controls (which reach the bottom), or under both when the controls are under the
+    figure (a narrow window); always to the window's right and bottom edges, open and closed."""
     page, tab = figure(viewer, new_page, width, height)
     view = tab.locator(".file-view.figure-mode")
     panel = view.locator(".figure-inspector")
     for _ in range(2):                                            # closed, then open
         p, head = panel.bounding_box(), view.locator(".file-head-box").bounding_box()
-        assert place in (panel.get_attribute("class") or ""), panel.get_attribute("class")
+        controls, fig = view.locator(".controls-col").bounding_box(), view.locator(".figure-col").bounding_box()
+        assert ("side" if place == "side" else "bottom") in (panel.get_attribute("class") or "")
         assert abs(p["x"] + p["width"] - width) <= 1, (p, width)               # at the right edge
         assert abs(p["y"] + p["height"] - height) <= 1, (p, height)            # down to the bottom
         if place == "side":
             assert abs(p["y"] - (head["y"] + head["height"])) <= 1, (p, head)  # from the head down
+        elif place == "beside the controls":
+            assert abs(p["x"] - fig["x"]) <= 1 and p["x"] > controls["x"] + controls["width"], (p, controls)
+            assert abs(controls["y"] + controls["height"] - height) <= 1, (controls, height)
         else:
             assert abs(p["x"] - head["x"]) <= 1, (p, head)                     # as wide as the head
         assert panel.evaluate("el => getComputedStyle(el).borderTopLeftRadius") == "0px"

@@ -1446,6 +1446,18 @@ label.check.cant { opacity: 0.55; cursor: not-allowed; }
 .figure-main > .figure-body { flex: 1 1 auto; min-height: 0; display: flex; position: relative; margin-top: 12px; }
 .figure-body > .plot-area { flex: 1 1 auto; min-width: 0; min-height: 0; margin-top: 0; align-items: stretch; }
 .figure-frame > .side-panel { flex: none; }
+/* At the bottom the panel is a row of the controls/figure grid, as Explore's ("controls figure" /
+   "controls panel"): under the figure, at the right of the controls, to the window's right and
+   bottom edges. When the controls are under the figure (narrow), it is under both, full width. */
+.figure-frame.bottom .plot-area.figure-page { grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: "ctl fig" "ctl insp"; row-gap: 0; }
+.figure-frame.bottom .plot-area.figure-page > .controls-col { grid-area: ctl; }
+.figure-frame.bottom .plot-area.figure-page > .figure-col { grid-area: fig; }
+.figure-frame.bottom > .figure-main { padding-bottom: 0; }          /* the controls and the panel reach the bottom */
+.figure-frame.bottom .plot-area.figure-page > .side-panel { grid-area: insp; width: auto; margin: 8px -18px 0 0; }
+@media (max-width: 900px) {
+  .figure-frame.bottom .plot-area.figure-page { grid-template-rows: auto minmax(0, 1fr) auto; grid-template-areas: "fig" "ctl" "insp"; }
+  .figure-frame.bottom .plot-area.figure-page > .side-panel { margin: 8px -18px 0; }
+}
 .kind-display { display: flex; flex-direction: column; gap: 6px; }
 .kind-display:empty { display: none; }
 
