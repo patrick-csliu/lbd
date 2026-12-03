@@ -1,0 +1,109 @@
+"""lbd.plugins' public API: the names a plugin imports; importing them loads no plugin and nothing
+heavy."""
+
+import logging
+import subprocess
+import sys
+import warnings
+
+import numpy as np
+import pytest
+
+import lbd.plugins as lp
+from lbd.plugins import Cancelled, Context, Curve, Grid, Mark, Number, Output, PluginError, PluginWarning, Quantity, log
+
+
+def test_importing_the_api_imports_nothing_heavy_and_no_plugin():
+    code = ("import sys\n"
+            "from lbd.plugins import Grid, Context, PluginError, log\n"
+            "heavy = [m for m in ('matplotlib', 'pydantic', 'scipy', 'lbd.plot', 'lbd.plugins.manifest',\n"
+            "                     'lbd.plugins.discovery', 'lbd_demo', 'lbd_crash') if m in sys.modules]\n"
+            "assert not heavy, heavy\n")
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+
+
+def test_the_public_names():
+    for name in lp.__all__:
+        assert getattr(lp, name) is not None, name
+    assert callable(lp.use) and callable(lp.discover) and lp.PLUGIN_API == 1
+    with pytest.raises(AttributeError):
+        lp.nothing_here
+
+
+def test_grid_checks_its_shapes_and_makes_new_grids():
+    g = Grid(a=np.zeros((2, 3)), x=[1.0, 2.0, 3.0], value=Quantity("S", "V"), xq=Quantity("f", "Hz"),
+             t=[0.0, 1.0], tq=Quantity("P", "dBm"), labels=("a", "b"))
+    assert g.traces == 2 and isinstance(g.x, np.ndarray)
+    h = g.with_values(np.ones((2, 3)), unit="mV")
+    assert h.value == Quantity("S", "mV") and g.a.sum() == 0 and h.a.sum() == 6
+    k = g.with_x([4, 5, 6], Quantity("t", "s"))
+    assert k.xq.unit == "s" and list(k.x) == [4, 5, 6]
+    with pytest.raises(ValueError, match="one number per point"):
+        Grid(a=np.zeros((2, 3)), x=[1.0, 2.0], value=Quantity("S"), xq=Quantity("f"))
+    with pytest.raises(ValueError, match="2 dimensions"):
+        Grid(a=np.zeros(3), x=[1.0, 2.0, 3.0], value=Quantity("S"), xq=Quantity("f"))
+    with pytest.raises(ValueError, match="new values should have the shape"):
+        g.with_values(np.zeros((1, 3)))
+
+
+def test_results():
+    assert Number("centre", 7e9, error=3e3, unit="Hz").error == 3e3
+    assert len(Curve([1, 2], [3, 4]).x) == 2
+    with pytest.raises(ValueError):
+        Curve([1, 2], [3])
+    with pytest.raises(ValueError):
+        Mark()
+    assert Output(dataset="d", name="run 12").name == "run 12"
+
+
+def test_context_progress_stop_and_warnings():
+    seen, warned, stop = [], [], [False]
+    ctx = Context(plugin_id="lbd-demo", plugin_version="0.1.0", lbd_version="3.2.0-dev",
+                  settings={"decimals": 4}, on_progress=lambda d, t, s: seen.append((d, t, s)),
+                  on_warn=warned.append, cancelled=lambda: stop[0])
+    ctx.progress(1, 4, "row 1")
+    ctx.warn("a row didn't converge")
+    assert seen == [(1.0, 4.0, "row 1")] and warned == ["a row didn't converge"]
+    with pytest.raises(TypeError):
+        ctx.settings["decimals"] = 5                    # read-only
+    stop[0] = True
+    with pytest.raises(Cancelled):
+        ctx.progress(2, 4)
+    with pytest.raises(Cancelled):
+        ctx.check_cancel()
+
+
+def test_cancelled_is_not_caught_by_except_exception():
+    def plugin_code(ctx):
+        try:
+            ctx.check_cancel()
+        except Exception:                                # a plugin's broad except
+            return "swallowed"
+        return "went on"
+
+    ctx = Context(plugin_id="lbd-demo", plugin_version="0.1.0", lbd_version="3.2.0", cancelled=lambda: True)
+    with pytest.raises(Cancelled):
+        plugin_code(ctx)
+    assert issubclass(PluginError, Exception) and issubclass(PluginWarning, UserWarning)
+
+
+def test_a_warning_without_lbd_around_is_a_plugin_warning():
+    ctx = Context(plugin_id="lbd-demo", plugin_version="0.1.0", lbd_version="3.2.0")
+    with pytest.warns(PluginWarning, match="lbd-demo 0.1.0: careful"):
+        ctx.warn("careful")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        ctx.progress(0.5)                               # no callbacks: nothing happens
+
+
+def test_log_levels_trace_to_error(caplog):
+    with caplog.at_level(1, logger="lbd.plugins"):
+        log.trace("t")
+        log.debug("d")
+        log.info("i %s", "x")
+        log.warning("w")
+        log.error("e")
+    assert [(r.levelname, r.getMessage()) for r in caplog.records] == [
+        ("TRACE", "t"), ("DEBUG", "d"), ("INFO", "i x"), ("WARNING", "w"), ("ERROR", "e")]
+    assert logging.getLevelName(5) == "TRACE"

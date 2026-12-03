@@ -1,0 +1,21 @@
+# lbd-crash: LBD's test plugin for failures
+
+**For LBD's own tests only. Not for users; never installed, never shipped.**
+
+It does what a plugin must not, or what goes wrong, on purpose, so the tests of the plugin host
+can check that LBD names the plugin, stops it and keeps everything else working. Each is a
+command (☰ → Tools → LBD crash):
+
+| Command | What it does | What LBD should do |
+|---|---|---|
+| `crash` | raises `ValueError("crash on purpose")` | name the plugin, its version and the call; ask whether to keep it on |
+| `hang` | sleeps 10 minutes without a word | end its process at the time limit, or after 30 s without progress |
+| `slow` | reports progress for 60 s | show the progress; **Stop** ends it |
+| `print` | prints `printed to stdout` and `printed to stderr` | write both lines into the plugin's log |
+| `write_data` | opens a given `.lbd` file with `open(..., "a")` and with `h5py.File(..., "r+")` | refuse both; the file unchanged |
+| `net` | opens a local socket, without declaring the internet | log a warning |
+
+The test plugin that shows every place is `tests/plugins/lbd-demo`; this one keeps the failure
+paths out of it, so the demo stays readable.
+
+Load it in a viewer (scratch settings): `lbd-view --plugin-dev tests/plugins/lbd-crash`.
