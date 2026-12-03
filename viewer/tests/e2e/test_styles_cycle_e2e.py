@@ -42,16 +42,16 @@ def test_the_cream_cycle_is_six_rows_and_a_changed_colour_keeps_the_line_styles(
     open_styles(page, "cream")
     field = colours(page)
     expect(field.locator("tr.cycle-entry")).to_have_count(6)
-    expect(field.get_by_label("Colours 1 color")).to_have_value("#D4A373")
+    expect(field.get_by_label("Property cycle 1 color")).to_have_value("#D4A373")
     tan = field.locator("tr.cycle-entry").first.locator(".swatch")
     assert tan.evaluate("e => getComputedStyle(e).backgroundColor") == "rgb(212, 163, 115)"
-    assert [field.get_by_label(f"Colours {i} linestyle").input_value() for i in range(1, 7)] == ["-", "-", ":", "--", "--", ":"]
+    assert [field.get_by_label(f"Property cycle {i} linestyle").input_value() for i in range(1, 7)] == ["-", "-", ":", "--", "--", ":"]
     expect(field.locator(".cycle-field")).not_to_have_class(re.compile("inherited"))
     expected = CREAM_CYCLE.replace("'#D4A373', '#000000'", "'#112233', '#000000'", 1)
     with page.expect_request(lambda r: r.url.endswith("/api/style-preview") and "#112233" in (r.post_data or "")) as preview:
-        assert stored_after(page, lambda: type_into(field.get_by_label("Colours 1 color"), "#112233")) == expected
+        assert stored_after(page, lambda: type_into(field.get_by_label("Property cycle 1 color"), "#112233")) == expected
     assert preview.value.post_data_json["style"]["rcparams"]["axes.prop_cycle"] == expected   # the line styles are kept
-    expect(field.get_by_label("Colours 3 linestyle")).to_have_value(":")
+    expect(field.get_by_label("Property cycle 3 linestyle")).to_have_value(":")
     save(page)
     assert cfg.preset("cream")["rcparams"]["axes.prop_cycle"] == expected
 
@@ -70,7 +70,7 @@ def test_entries_and_properties_are_added_moved_and_removed(cfg, viewer, new_pag
     # an entry moved down: an earlier curve takes the next one's values
     assert stored_after(page, lambda: field.get_by_role("button", name="Move entry 1 down").click()) == \
         "cycler('color', ['#222222', '#111111', '#222222'])"
-    expect(field.get_by_label("Colours 2 color")).to_have_value("#111111")
+    expect(field.get_by_label("Property cycle 2 color")).to_have_value("#111111")
     # × removes that entry: a cross (an icon), with a tooltip saying what it removes
     remove = field.get_by_role("button", name="Remove entry 3")
     expect(remove).to_have_attribute("title", "Remove this entry")
@@ -79,8 +79,8 @@ def test_entries_and_properties_are_added_moved_and_removed(cfg, viewer, new_pag
     # + Property: a column filled from the style's matching setting (lines.marker), × removes it
     assert stored_after(page, lambda: field.get_by_label("Add a property to every entry").select_option("marker")) == \
         "cycler('color', ['#222222', '#111111']) + cycler('marker', ['None', 'None'])"
-    stored_after(page, lambda: field.get_by_label("Colours 2 marker").select_option("o"))
-    expect(field.get_by_label("Colours 2 marker")).to_have_value("o")
+    stored_after(page, lambda: field.get_by_label("Property cycle 2 marker").select_option("o"))
+    expect(field.get_by_label("Property cycle 2 marker")).to_have_value("o")
     assert stored_after(page, lambda: field.get_by_role("button", name="Remove the property marker").click()) == \
         "cycler('color', ['#222222', '#111111'])"
     # the last property and the last entry can't be removed
@@ -99,9 +99,9 @@ def test_a_product_is_kept_as_written_until_edited(cfg, viewer, new_page):
     open_styles(page, "star")
     field = colours(page)
     expect(field.locator("tr.cycle-entry")).to_have_count(4)
-    assert [field.get_by_label(f"Colours {i} color").input_value() for i in range(1, 5)] == ["r", "r", "g", "g"]
+    assert [field.get_by_label(f"Property cycle {i} color").input_value() for i in range(1, 5)] == ["r", "r", "g", "g"]
     expect(page.get_by_role("button", name="Save", exact=True)).to_be_disabled()     # read, not rewritten
-    text = stored_after(page, lambda: type_into(field.get_by_label("Colours 4 linestyle"), "--"))
+    text = stored_after(page, lambda: type_into(field.get_by_label("Property cycle 4 linestyle"), "--"))
     assert text == "cycler('color', ['r', 'r', 'g', 'g']) + cycler('linestyle', ['-', ':', '-', '--'])"
     expect(field.locator(".msg-note")).to_have_text(f"Written as a list of 4 entries (was: {star})")
 
@@ -114,7 +114,7 @@ def test_a_cycle_not_set_here_shows_the_layer_below_and_the_first_edit_copies_it
     expect(field.locator(".cycle-field.inherited")).to_be_visible()
     expect(field.locator(".src-chip")).to_have_text("built-in")
     expect(field.locator("tr.cycle-entry")).to_have_count(7)
-    text = stored_after(page, lambda: type_into(field.get_by_label("Colours 1 color"), "tab:red"))
+    text = stored_after(page, lambda: type_into(field.get_by_label("Property cycle 1 color"), "tab:red"))
     assert text.startswith("cycler('color', ['tab:red', '#0072B2', '#E69F00'")
     expect(field.locator(".cycle-field.inherited")).to_have_count(0)
 
@@ -124,7 +124,7 @@ def test_a_refused_cell_says_why_beside_it_and_nothing_is_stored(cfg, viewer, ne
     page = new_page()
     open_styles(page, "two")
     field = colours(page)
-    type_into(field.get_by_label("Colours 2 color"), "nocolour")
+    type_into(field.get_by_label("Property cycle 2 color"), "nocolour")
     expect(field.locator("tr.cycle-problem")).to_contain_text("entry 2, color")
     expect(field.locator("td.bad")).to_have_count(1)
     expect(page.get_by_role("button", name="Save", exact=True)).to_be_disabled()

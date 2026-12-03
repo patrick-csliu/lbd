@@ -7,6 +7,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+- **Property cycle** (Styles, Common; it was *Colours*): the name of matplotlib's `axes.prop_cycle`,
+  which gives curves, points and bars their colour, line style, marker … in turn. Every Common
+  field now says under it what it stores, in one form (*matplotlib:* `axes.prop_cycle`, *LBD's
+  call:* `kwargs.scatter.s`, *LBD:* `lbd.legend.show`), each name a link to its row in the Help's
+  settings tables (highlighted when opened), so it can be looked up there or searched by name.
 - **The Styles page's preview stays where it is when you edit or save:** "Unsaved changes shown"
   sits beside the Preview title and keeps its room; it no longer pushes the figure down on the
   first edit, so a small change can be compared. A value the preview can't draw is said under the
