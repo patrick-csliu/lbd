@@ -372,7 +372,8 @@ def discover(*, environment: bool = True, plugin_folder: Optional[Union[str, Pat
         for f in group:
             if f.source != used and f.error is None:
                 first = next(g for g in group if g.source == used)
-                f.error = (f"{fid} {f.version} ({f.source}) is not used: {fid} is also added as "
-                           f"{'a development folder' if used == 'development' else "a plugin in LBD's plugin folder"} "
-                           f"({first.where.parent if used != 'environment' else first.where}), which is used")
+                how = {"development": "a development folder", "folder": "a plugin in LBD's plugin folder",
+                       "environment": "a package installed in this Python"}[used]
+                f.error = (f"{fid} {f.version} ({f.source}) is not used: {fid} is also added as {how} "
+                           f"({first.where}), which is used")
     return sorted(found, key=lambda f: (f.id, SOURCES.index(f.source), f.version))
