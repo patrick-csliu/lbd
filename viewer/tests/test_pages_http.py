@@ -227,7 +227,7 @@ def test_save_refuses_a_file_changed_since_it_was_opened(api, data_dir):
 def test_theme_setting_reaches_every_page(api):
     one, _ = new_page(api)
     two, _ = new_page(api)
-    assert api.get("/api/state").json()["theme"] == "system"
+    assert api.get("/api/state").json()["theme"] == "light"
     assert api.put("/api/settings", json={"theme": "dark"}).json()["theme"] == "dark"
     for page in (one, two):                       # every page shows the new setting at once
         assert {"event": "settings_changed"} in [c["data"] for c in drain(api, page) if c["kind"] == "event"]

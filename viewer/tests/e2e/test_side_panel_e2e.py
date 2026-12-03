@@ -83,7 +83,8 @@ def test_explore_opens_on_cursors_with_about_first_and_the_head_info_opens_about
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
-def test_figure_is_closed_at_first_and_opens_on_about(viewer, new_page, scheme):
+def test_figure_is_closed_at_first_and_opens_on_about(cfg, viewer, new_page, scheme):
+    cfg.set_theme("system")      # follows the computer's light or dark mode (the default is light, plan 32 item 10)
     page, fig = figure(viewer, new_page, scheme=scheme)
     panel = fig.get_by_role("complementary", name="The inspector")
     expect(panel.get_by_role("tabpanel")).to_have_count(0)                            # closed at first

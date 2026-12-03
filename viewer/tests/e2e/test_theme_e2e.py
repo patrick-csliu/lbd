@@ -46,3 +46,12 @@ def test_system_follows_the_operating_system(new_page):
     expect(theme(page)).to_have_attribute("data-theme", "dark")
     page.emulate_media(color_scheme="light")                       # switched while open
     expect(theme(page)).to_have_attribute("data-theme", "light")
+
+
+def test_light_is_the_default_whatever_the_computer_uses(new_page):
+    """Plan 32 item 10: the default theme is Light (it was System), also on a computer in dark mode."""
+    page = new_page()
+    page.emulate_media(color_scheme="dark")
+    expect(theme(page)).to_have_attribute("data-theme", "light")
+    assert background(page) == LIGHT_BG
+    expect(open_settings(page, "General").get_by_label("Light", exact=True)).to_be_checked()

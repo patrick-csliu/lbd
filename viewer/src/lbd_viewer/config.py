@@ -30,7 +30,7 @@ __all__ = ["Config", "ConfigError", "Style", "QuantityStyle", "StyleError", "dee
 OPEN_FILES_IN = ("viewer", "browser-tab")
 # The workspace a data file opens in when it comes from Explorer / Finder.
 OPEN_DATA_IN = ("explore", "figure")
-THEMES = ("system", "light", "dark")      # the viewer's colours; "system" follows the OS setting
+THEMES = ("system", "light", "dark")      # the viewer's colours; "system" follows the OS setting; default light
 # The Library (library.py): read each data file's header for the list (off: names, sizes and
 # file dates only; for cloud storage, where opening a file downloads it), whether the notice
 # about that was seen, and the list's columns. Previews (plan 8c, previews.py): drawn for every
@@ -111,7 +111,7 @@ SCREEN_KEY = re.compile(r"^\d{1,6}x\d{1,6}$")
 PHYSICAL_PX_PER_MM = (0.5, 100.0)            # from a projector to a dense phone (printScale.ts the same)
 # The sections of the Settings dialog (SettingsDialog.tsx) and the settings in each, as
 # "key" (top level) or "group.key"; "Reset this section" puts these back to their defaults.
-GENERAL_DEFAULTS: Dict[str, Any] = {"theme": "system", "open_files_in": "viewer", "open_data_in": "explore"}
+GENERAL_DEFAULTS: Dict[str, Any] = {"theme": "light", "open_files_in": "viewer", "open_data_in": "explore"}
 SETTINGS_SECTIONS: Dict[str, List[str]] = {
     "general": ["theme", "open_files_in", "open_data_in"],
     "library": ["library.read_headers", "library.previews", "library.date_zone", "library.data_file_edits"],
@@ -176,7 +176,7 @@ class Config:
             data = _read_json(self.settings_path)
         if data is None:
             return {"roots": [], "default_style": None, "open_files_in": "viewer", "open_data_in": "explore",
-                    "theme": "system", "library": dict(LIBRARY_DEFAULTS), "memory": dict(MEMORY_DEFAULTS),
+                    "theme": "light", "library": dict(LIBRARY_DEFAULTS), "memory": dict(MEMORY_DEFAULTS),
                     "measurements": dict(MEASUREMENTS_DEFAULTS), "explore": dict(EXPLORE_DEFAULTS),
                     "last_version": None, "updates": dict(UPDATES_DEFAULTS),
                     "first_start_done": False, "check_updates": None,
@@ -197,7 +197,7 @@ class Config:
         if open_data not in OPEN_DATA_IN:
             raise ConfigError(f"{self.settings_path}: 'open_data_in' must be one of {', '.join(OPEN_DATA_IN)}, "
                               f"not {open_data!r}; fix or delete the file")
-        theme = data.get("theme", "system")
+        theme = data.get("theme", "light")      # a file without it: the default (light, plan 32 item 10)
         if theme not in THEMES:
             raise ConfigError(f"{self.settings_path}: 'theme' must be one of {', '.join(THEMES)}, "
                               f"not {theme!r}; fix or delete the file")
