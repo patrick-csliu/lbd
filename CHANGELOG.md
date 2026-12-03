@@ -7,6 +7,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+- **Back in the Library, the list is there at once.** Coming back from Explore or Figure shows the
+  rows, the counts and the previews last seen without reading them again (it asks only whether
+  anything changed); if files changed meanwhile, the rows in view are brought up to date in place,
+  without an empty list or a jump.
 - **Library search: no word is reserved.** The search's ⓘ help and the Library's page say it in one
   line: a word is a filter only with a colon straight after it (`is:starred`); alone (`is`,
   `unreadable`) it is searched as text, and so is text in quotes (`"is:x"`).

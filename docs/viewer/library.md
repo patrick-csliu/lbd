@@ -88,7 +88,9 @@ them wider (double-click: fit the longest name); the widths are remembered in th
 filters belong to the browser tab: they stay while you go to Explore or Figure, and the
 [Files sidebar](files-sidebar.md) there lists the same files. Back in the Library, the list is
 where you left it (also in **Pictures**), with the selected file in view; a new search starts at
-the top, and so does a reload.
+the top, and so does a reload. The rows, the counts and the previews you saw are shown at once,
+without being read again; if files changed meanwhile, the rows in view are brought up to date in
+place.
 
 ### Needs attention
 

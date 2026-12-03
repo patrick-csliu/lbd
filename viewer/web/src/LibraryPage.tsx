@@ -1,6 +1,6 @@
 import type React from "react";
 import { useAskFirst } from "./askFirst";
-import { CSSProperties, Dispatch, FormEvent, KeyboardEvent, MouseEvent, ReactNode, SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CSSProperties, Dispatch, FormEvent, KeyboardEvent, MouseEvent, ReactNode, SetStateAction, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   api,
   ApiError,
@@ -60,7 +60,7 @@ import { useFocusReturn, useFocusTrap } from "./overlay";
 import { useResizable, widestContent } from "./resizable";
 import { SidebarToggle } from "./SidebarToggle";
 import { NO_FILTERS, useSearchParse } from "./libraryQuery";
-import { placeKey, rememberedPlace, rememberPlace } from "./libraryPlace";
+import { keepFacets, keptFacets, placeKey, rememberedPlace, rememberedSize, rememberPlace, rememberSize } from "./libraryPlace";
 import { MeasuringStatus } from "./MeasuringStatus";
 import { useDiskVersion } from "./watch";
 import { PAGE, useLibraryRows, useLibraryStatus } from "./libraryRows";
@@ -300,18 +300,26 @@ export default function LibraryPage(props: Props) {
   const { status, generation, refresh } = useLibraryStatus(true);
   const folderCheck = useFolderCheck(refresh);
 
-  // ---- facets: folders with counts, the date tree
-  const [facets, setFacets] = useState<LibraryFacets | null>(null);
+  // ---- facets: folders with counts, the date tree. The last answer is kept for this browser tab
+  // (libraryPlace.ts): coming back shows it at once, and asks again only if the index changed.
+  const facetsKey = JSON.stringify([q, state.roots]);
+  const [facets, setFacets] = useState<LibraryFacets | null>(() => keptFacets(facetsKey)?.facets ?? null);
   useEffect(() => {
+    const kept = keptFacets(facetsKey);
+    if (kept && kept.generation === generation) return void setFacets(kept.facets);
     let live = true;
     api
       .libraryFacets(q)
-      .then((f) => live && setFacets(f))
+      .then((f) => {
+        keepFacets(facetsKey, generation, f);
+        if (live) setFacets(f);
+      })
       .catch((e) => live && toast((e as Error).message, "error"));
     return () => {
       live = false;
     };
-  }, [q, generation, state.roots, toast]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [facetsKey, generation, toast]);
   // the folders the search is in (in:"…" or several joined by OR), as the folder tree writes them
   const treeFolder = (path: string): string => {
     const seen = facets ? findPath(facets.folders, (p) => samePath(p, path, windows)) : null;
@@ -363,11 +371,19 @@ export default function LibraryPage(props: Props) {
   // ---- the rows: pages of PAGE rows, asked for when they come into view
   const scroller = useRef<HTMLDivElement>(null);
   const headRef = useRef<HTMLDivElement>(null);
-  const [view, setView] = useState({ top: 0, height: 600, width: 800 });
+  // the list's window: made again at the remembered place and size (libraryPlace.ts), so the rows
+  // it asks for (or has kept) first are the ones it shows
+  const [view, setView] = useState(() => ({
+    top: rememberedPlace(placeKey(queryKey, settings.list_view === "pictures"))?.top ?? 0,
+    ...(rememberedSize() ?? { height: 600, width: 800 }),
+  }));
   // the place to go back to (libraryPlace.ts), until the rows there have arrived: the list is
   // then scrolled there once, so it doesn't jump twice (plan 29, item 1)
   const goingBack = useRef<{ top: number; shown: string | null } | null>(null);
-  const measure = (el: HTMLElement) => setView({ top: goingBack.current?.top ?? el.scrollTop, height: el.clientHeight, width: el.clientWidth });
+  const measure = (el: HTMLElement) => {
+    rememberSize(el.clientHeight, el.clientWidth);
+    setView({ top: goingBack.current?.top ?? el.scrollTop, height: el.clientHeight, width: el.clientWidth });
+  };
   // rows, or pictures in a grid: how many items per line, and a line's height
   const pictures = settings.list_view === "pictures";
   // as many pictures per line as fit at CARD_W, or one more when they then stay at least CARD_MIN
@@ -386,7 +402,8 @@ export default function LibraryPage(props: Props) {
 
   // a search shown before (in this browser tab): back to where the list was; a new one: from the top
   const place = placeKey(queryKey, pictures);
-  useEffect(() => {
+  // (layout effects: with the rows kept, the list is at its place before it is first drawn)
+  useLayoutEffect(() => {
     const back = rememberedPlace(place);
     goingBack.current = back;
     if (back === null && scroller.current) scroller.current.scrollTop = 0;
@@ -395,10 +412,10 @@ export default function LibraryPage(props: Props) {
 
   const firstPage = Math.max(0, Math.floor((Math.floor(view.top / lineH) * perLine) / PAGE));
   const lastPage = Math.floor(((Math.floor((view.top + view.height) / lineH) + 1) * perLine) / PAGE) + 1;
-  const { total, rowAt, indexOf, loadedRows, listError, problems: listProblems, pages } = useLibraryRows(query, generation, firstPage, lastPage);
+  const { total, rowAt, indexOf, loadedRows, listError, problems: listProblems, pages } = useLibraryRows(query, generation, firstPage, lastPage, true);
   // going back to a remembered place: once the page that holds it is there, scroll there; then the
   // selected file, if it was in view and that place doesn't show it now (another window size), into view
-  useEffect(() => {
+  useLayoutEffect(() => {
     const back = goingBack.current;
     const el = scroller.current;
     if (back === null || !el || total === null) return;
@@ -2166,13 +2183,40 @@ function plainReadError(e: string, kind: LibraryRow["error_kind"]): string {
 
 // ---- previews (plan 8c, previews.py)
 
-/** A file's preview, asked for again when `version` changes; asked again while it is drawn.
- * `now`: the selected file (drawn first); else a picture in view (drawn after it). */
+/** The previews answered in this browser tab, by file and version (plan 32, item 7): a card or
+ *  the selected file's box made again (scrolling, coming back to the Library) shows its picture,
+ *  or why it can't have one, at once, without asking again (one being drawn, or previews off, is asked
+ *  for again). The oldest are let go beyond PICTURES_KEPT; a picture still on screen stays drawn
+ *  (the browser has it). */
+const keptPictures = new Map<string, { preview: Preview; url: string | null }>();
+const PICTURES_KEPT = 400;
+
+function keepPicture(key: string, preview: Preview, url: string | null): void {
+  const before = keptPictures.get(key);
+  if (before?.url && before.url !== url) URL.revokeObjectURL(before.url);
+  keptPictures.delete(key); // (to the end: the newest)
+  keptPictures.set(key, { preview, url });
+  for (const [old, kept] of keptPictures) {
+    if (keptPictures.size <= PICTURES_KEPT) break;
+    keptPictures.delete(old);
+    if (kept.url) URL.revokeObjectURL(kept.url);
+  }
+}
+
+/** A file's preview, asked for again when `version` changes (or `nonce`: asked for again, not
+ * taken from the pictures kept); asked again while it is drawn. `now`: the selected file (drawn
+ * first); else a picture in view (drawn after it). */
 function usePreview(path: string, version: string, now: boolean, nonce = 0): { preview: Preview | null; url: string | null; error: string | null } {
-  const [got, setGot] = useState<{ path: string; preview: Preview; url: string | null } | null>(null);
+  const keyOf = (n: number) => `${path}|${version}|${n}`;
+  const [got, setGot] = useState<{ path: string; preview: Preview; url: string | null } | null>(() => {
+    const kept = keptPictures.get(keyOf(nonce));
+    return kept ? { path, ...kept } : null;
+  });
   const [error, setError] = useState<string | null>(null);
-  const shown = useRef<string | null>(null); // the picture's object URL, freed when replaced
   useEffect(() => {
+    const key = keyOf(nonce);
+    const kept = keptPictures.get(key);
+    if (kept && nonce === 0) return void setGot({ path, ...kept }); // drawn before: nothing to ask
     let live = true;
     let timer = 0;
     const stop = new AbortController();
@@ -2180,11 +2224,10 @@ function usePreview(path: string, version: string, now: boolean, nonce = 0): { p
       api
         .libraryPreview(path, now, stop.signal)
         .then((p) => {
+          const url = p.picture ? URL.createObjectURL(p.picture) : null;
+          if (p.picture || p.state === "error" || p.state === "writing") keepPicture(key, p, url); // (not "drawing", nor "off": may change)
           if (!live) return;
           setError(null);
-          const url = p.picture ? URL.createObjectURL(p.picture) : null;
-          if (shown.current) URL.revokeObjectURL(shown.current);
-          shown.current = url;
           setGot({ path, preview: p, url });
           if (!p.picture && p.state === "drawing") timer = window.setTimeout(ask, now ? 400 : 1500);
         })
@@ -2197,14 +2240,9 @@ function usePreview(path: string, version: string, now: boolean, nonce = 0): { p
       stop.abort();
       window.clearTimeout(timer);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path, version, now, nonce]);
-  useEffect(
-    () => () => {
-      if (shown.current) URL.revokeObjectURL(shown.current);
-    },
-    [],
-  );
-  const mine = got && got.path === path ? got : null;
+  const mine = got && got.path === path ? got : null; // (a new version: the old picture until it comes)
   return { preview: mine?.preview ?? null, url: mine?.url ?? null, error };
 }
 
