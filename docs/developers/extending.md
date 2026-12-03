@@ -49,19 +49,22 @@ makes is one in `kwargs` (`CALLS` in `lbd/plot/style.py`). So:
    `scripts/write_builtin_style.py` (the copies in the other languages).
 
 ## Add a plot kind or plot-spec key
-1. `languages/python/src/lbd/plot/render.py`:
-   - give it a file in `lbd/plot/` ending with `KIND = kinds.Kind(...)` (`lbd/plot/kinds.py`: what it
-     can draw, its settings, `prepare` and `draw`), which must also work on header-only datasets
-     from `lbd.info`;
-   - for Explore, a file in `lbd_viewer/kinds/` ending with `INTERACTION = ...`, and its controls and
-     row in a `*Controls.tsx` (`viewer/web/src/plotKinds.ts`).
-2. A new plot-spec key also goes into `SPEC_KEYS` in `lbd/plot/api.py`, so `lbd.plot.plot()`
-   accepts it.
-3. Add controls to `PlotControls` in `viewer/web/src/FileView.tsx` and the field to `PlotSpec`
-   in `viewer/web/src/api.ts`.
-4. Add tests in `languages/python/tests/test_plot.py` and `test_render_kinds` in the viewer
-   tests. Document it in [Plot settings](../styles/plot-settings.md) and in the docstring of
-   `lbd.plot.plot` (the API reference is generated from it).
+A plot type is one `Kind` in a registry (`lbd/plot/kinds.py`: what it can draw, its settings,
+`prepare` and `draw`, and hooks such as `sees`, the view of the data it draws). Every list of
+types is read from the registry when used, so a type registered later is listed, drawn by
+`lbd.plot.plot` and offered on the Figure page like LBD's own.
+
+1. Give it a file in `lbd/plot/` ending with `KIND = kinds.Kind(...)` and add the module to
+   `load_types()`. It must also work on header-only datasets from `lbd.info`.
+2. For Explore, a file in `lbd_viewer/kinds/` ending with `INTERACTION = ...` (an `Interaction`;
+   a type registered later gives its class to `lbd_viewer.kinds.register`). Its controls and page
+   row go in a `*Controls.tsx` (`viewer/web/src/plotKinds.ts`); without one, the page uses the row
+   the server sends (`/api/kinds`) and no controls of its own.
+3. A new plot-spec key also goes into `SPEC_KEYS` in `lbd/plot/api.py`, so `lbd.plot.plot()`
+   accepts it, and into `PlotSpec` in `viewer/web/src/api.ts`.
+4. Add tests in `languages/python/tests/test_kinds.py` and the viewer tests. Document it in
+   [Plot settings](../styles/plot-settings.md) and in the docstring of `lbd.plot.plot` (the API
+   reference is generated from it).
 
 ## Change the file format
 1. Update [the format specification](../format.md) (`spec/LBD-v1.md`) first.

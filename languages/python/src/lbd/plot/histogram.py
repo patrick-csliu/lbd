@@ -495,4 +495,4 @@ def resolve(d, out, values, pick, spec, index_in, warn_unused, file_spec) -> Dic
 
 
 KIND = kinds.Kind("histogram", "Histogram", fits, resolve, prepare, draw,
-                  frozenset({"color", "index"}))
+                  frozenset({"color", "index"}), in_figures=False)

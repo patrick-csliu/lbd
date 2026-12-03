@@ -3,7 +3,8 @@
 `ExploreSession` keeps the figure, the locks and the picture; it asks `session.view` (an
 Interaction) for everything that depends on the type. A new type fills `kinds/<name>.py` and ends it
 with `INTERACTION = TheClass`; a file with `INTERACTION = None` adds nothing. This module needs no
-edit for a new type.
+edit for a new type. A type registered later (`lbd.plot.kinds.register`) gives its class to
+`register`; Explore's list of types (`explore.KINDS`) is read when used.
 """
 
 from typing import Any, Dict, List, Optional, Tuple, Type
@@ -148,7 +149,7 @@ def equal_view(xlim: Tuple[float, float], ylim: Tuple[float, float], box: Any) -
     return (mid_x - half_x, mid_x + half_x), (mid_y - half_y, mid_y + half_y)
 
 
-def _classes() -> List[Type[Interaction]]:
+def _built_in() -> List[Type[Interaction]]:
     # (plain imports, so a packaged app has them)
     from . import bars, bars3d, curve, groupmap, heatmap, histogram, matrix, scatter
 
@@ -156,13 +157,48 @@ def _classes() -> List[Type[Interaction]]:
     return [m.INTERACTION for m in modules if m.INTERACTION is not None]
 
 
+# The classes registered after LBD's own (`register`): for a plot type added later
+# (lbd.plot.kinds.register) that Explore can show
+REGISTERED: List[Type[Interaction]] = []
+
+
+def register(cls: Type[Interaction]) -> None:
+    """Add the Explore class of a plot type registered after LBD's own; its `name` is the type's."""
+    if not cls.name:
+        raise ValueError("an Explore class needs the name of its plot type")
+    if cls.name in interactions():
+        raise ValueError(f"the Explore class of plot type {cls.name!r} is registered twice")
+    REGISTERED.append(cls)
+
+
+def _classes() -> List[Type[Interaction]]:
+    return _built_in() + REGISTERED
+
+
 def interactions() -> Dict[str, Type[Interaction]]:
     return {c.name: c for c in _classes()}
 
 
+def page_row(name: str) -> Optional[Dict[str, Any]]:
+    """What the page needs to know about a type Explore shows, from its class (`/api/kinds`): the
+    page has its own row for LBD's types (plotKinds.ts) and uses this one for a type it doesn't
+    know. None: Explore doesn't show it."""
+    c = interactions().get(name)
+    if c is None:
+        return None
+    kind = plot_kinds.KINDS.get(name)
+    return {"cursor_types": list(c.cursor_types), "strips": c.strips, "syncs": c.syncs,
+            "axes": "3d" if kind is not None and kind.three_d else "2d",
+            "scales": ["x", "y"] if c.log_x else ["y"], "find": c.find is not Interaction.find}
+
+
 def for_session(s: Any) -> Interaction:
-    """The class for what the session shows: by its model's type, else by the spec's kind."""
-    classes = _classes()
+    """The class for what the session shows: a registered type's own class by the spec's kind;
+    LBD's own by its model's type, else by the spec's kind."""
+    for c in REGISTERED:
+        if c.name == s.spec["kind"]:
+            return c(s)
+    classes = _built_in()
     for c in classes:
         if c.model is not None and isinstance(s.model, c.model):
             return c(s)

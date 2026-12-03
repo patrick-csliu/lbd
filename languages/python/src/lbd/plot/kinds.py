@@ -2,12 +2,14 @@
 
 `render.py` registers curve and heatmap when it is imported, then `load_types()` adds the
 types with a file of their own. A file ends with `KIND = Kind(...)`, or `KIND = None` while it has
-nothing to offer. This module imports nothing from `render.py`.
+nothing to offer. A type registered later (`register`, e.g. by a plugin) is a type like these:
+every list of types (`render.KINDS`, Explore's, the viewer's `/api/kinds`) is read from `KINDS`
+when it is used (`Names`), never copied at import. This module imports nothing from `render.py`.
 """
 
 import dataclasses
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
 
 
 def _plain_axes(fig: Any, model: Any) -> Any:
@@ -45,6 +47,12 @@ class Kind:
     once the view's groups and calls are on (it needs the final limits). `three_d`: its axes are
     matplotlib's Axes3D, so the view's calls are checked against Axes3D's methods.
     `panels(ax, model)`: every axes the view's `axes` group goes on (3D bars of Re and Im: two).
+
+    `sees(d)`: the view of the dataset this type draws (None: the flat view, one axis per
+    dimension): curves see a variable sweep on its real axes, scatter a vector's elements as values.
+    `named_in_sees`: the values asked for are named in that view (scatter's `bloch.x`), so it is
+    taken before they are checked. `in_figures`: False for a type that is computed (it counts the
+    values: Histogram), which figures don't draw (Explore does).
     """
 
     name: str
@@ -62,6 +70,9 @@ class Kind:
     after_view: Optional[Callable[..., None]] = None
     three_d: bool = False
     panels: Callable[[Any, Any], List[Any]] = _one_panel
+    sees: Optional[Callable[[Any], Any]] = None
+    named_in_sees: bool = False
+    in_figures: bool = True
 
 
 def set_by_lbd_problems(kind: Kind, paths: List[str]) -> List[Tuple[str, str]]:
@@ -77,6 +88,35 @@ def set_by_lbd_problems(kind: Kind, paths: List[str]) -> List[Tuple[str, str]]:
 
 
 KINDS: Dict[str, Kind] = {}
+
+
+class Names(Sequence):
+    """A list of names worked out each time it is read (`names()`), so a type registered after
+    import is in it. It reads like the tuple it gives (`in`, `[0]`, `==`, its repr in messages)."""
+
+    def __init__(self, names: Callable[[], Tuple[str, ...]]):
+        self.names = names
+
+    def __getitem__(self, i: Any) -> Any:
+        return self.names()[i]
+
+    def __len__(self) -> int:
+        return len(self.names())
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self.names())
+
+    def __contains__(self, name: object) -> bool:
+        return name in self.names()
+
+    def __eq__(self, other: object) -> bool:
+        return tuple(self) == (tuple(other) if isinstance(other, (tuple, list, Names)) else other)
+
+    def __hash__(self) -> int:
+        return hash(tuple(self))
+
+    def __repr__(self) -> str:
+        return repr(self.names())
 
 # A value whose data point is more than one number (format 3.0): the plot types that mean something
 # for it (plan 19, 19.16): a vector's elements as curves against the sweep, as bars at one sweep

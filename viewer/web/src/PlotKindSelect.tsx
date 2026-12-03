@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, KindInfo } from "./api";
-import { PLOT_KINDS } from "./plotKinds";
+import { learnKinds } from "./plotKinds";
 
 /**
  * The Plot type choice of Explore and Figure: the types the server knows, for this file. A type
@@ -11,17 +11,20 @@ export function PlotKindSelect({ path, value, first, page, onChoose }: { path: s
   useEffect(() => {
     let current = true;
     api.kinds(path, first ? { values: [first] } : {}).then(
-      (r) => current && setKinds(r.kinds),
+      (r) => {
+        learnKinds(r.kinds); // the rows of types this page has none of
+        if (current) setKinds(r.kinds);
+      },
       () => current && setKinds(null), // the choice still works: the server says why when asked
     );
     return () => {
       current = false;
     };
   }, [path, first]);
-  const known = (name: string) => PLOT_KINDS.find((k) => k.kind === name);
   const order = page === "figure" ? ["curve", "scatter", "heatmap"] : ["curve", "heatmap"];
-  // a histogram is computed (it counts the values): Explore only (20.18)
-  const names = [...order, ...(kinds ?? []).map((k) => k.name).filter((n) => !order.includes(n) && known(n) && (page === "figure" ? n !== "histogram" : known(n)?.explore))];
+  // every type the server knows that this page shows: a computed one (Histogram, it counts the
+  // values) is Explore only (20.18)
+  const names = [...order, ...(kinds ?? []).filter((k) => !order.includes(k.name) && (page === "figure" ? k.figure : k.explore)).map((k) => k.name)];
   // one name for a type on both pages (F-1105): the server's title, or these while it hasn't answered
   const title = (name: string, k?: KindInfo) => k?.title ?? { curve: "Curves", heatmap: "Heat map", scatter: "Scatter" }[name] ?? name;
   return (

@@ -110,18 +110,19 @@ class _drawing:
 
 
 def for_kind(d: "lbd.Dataset", kind: str) -> "lbd.Dataset":
-    """The view of `d` that plot kind `kind` draws: curves see a variable sweep of two levels on
-    its real axes (`lbd.groups.curve_view`, 16.41) and a matrix per data point as one curve per
-    entry (`matrix_entries`); every other kind sees the flat view."""
-    if kind == "curve":
-        from lbd.groups import curve_view
+    """The view of `d` that plot kind `kind` draws (its `Kind.sees`): curves see a variable sweep
+    of two levels on its real axes and a matrix per data point as one curve per entry
+    (`_curves_see`), scatter a vector's elements as values; every other kind sees the flat view."""
+    k = kinds.KINDS.get(kind)
+    return k.sees(d) if k is not None and k.sees is not None else flat(d)
 
-        return matrix_entries(curve_view(d))
-    if kind == "scatter":
-        from .scatter import element_values
 
-        return element_values(flat(d))
-    return flat(d)
+def _curves_see(d: "lbd.Dataset") -> "lbd.Dataset":
+    """What curves draw: a variable sweep of two levels on its real axes (`lbd.groups.curve_view`,
+    16.41) and a matrix per data point as one curve per entry (`matrix_entries`)."""
+    from lbd.groups import curve_view
+
+    return matrix_entries(curve_view(d))
 
 
 def matrix_entries(d: "lbd.Dataset") -> "lbd.Dataset":
@@ -195,6 +196,12 @@ def _named(found: List[Tuple[str, str]]) -> str:
     return ", ".join(dict.fromkeys(FIGURE_REFUSED_OPTIONS[k] for _, k in found))
 
 
+def _not_in_figures(kind: Any) -> bool:
+    """Whether `kind` names a type figures don't draw (`Kind.in_figures`: Histogram)."""
+    k = kinds.KINDS.get(kind) if isinstance(kind, str) else None
+    return k is not None and not k.in_figures
+
+
 def figure_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], saved_view: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """The spec for a figure (the Figure page, its exports, lp.plot): computed plots refused.
     Asked for in `spec`: a RenderError saying what to do. From the file's saved view: drawn
@@ -208,7 +215,7 @@ def figure_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], saved_view: Op
     saved = d.plot if isinstance(d.plot, dict) else {}
     if saved_view is not None:
         saved = saved_view
-        if spec.get("kind") == "histogram" and saved.get("kind") == "histogram":
+        if _not_in_figures(spec.get("kind")) and saved.get("kind") == spec.get("kind"):
             del spec["kind"]                               # the saved one: the note below
         from_file = [(kind, k) for kind, k in _computed_in(spec)
                      if own_choices(saved, kind).get(k, object()) == own_choices(spec, kind)[k]]
@@ -216,15 +223,16 @@ def figure_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], saved_view: Op
             _warn(f"{_where(d)}the saved view uses {_named(from_file)}, which figures don't draw (Explore does); "
                   "drawn without", RenderWarning)
             spec["lbd"] = _without_computed(own_choices(spec), from_file)
-    if spec.get("kind") == "histogram":
-        raise RenderError(f"histograms aren't drawn in figures (they count the values): {COMPUTED_PLOTS_HINT}")
+    if _not_in_figures(spec.get("kind")):
+        title = kinds.KINDS[spec["kind"]].title.lower()
+        raise RenderError(f"{title}s aren't drawn in figures (they count the values): {COMPUTED_PLOTS_HINT}")
     asked = _computed_in(spec)
     if asked:
         many = len({k for _, k in asked}) > 1
         raise RenderError(f"{_named(asked)} {'are' if many else 'is'} computed, and figures draw the stored numbers: "
                           f"{COMPUTED_PLOTS_HINT}")
-    if "kind" not in spec and saved.get("kind") == "histogram":
-        _warn(f"{_where(d)}the saved view is a histogram, which figures don't draw (Explore does); "
+    if "kind" not in spec and _not_in_figures(saved.get("kind")):
+        _warn(f"{_where(d)}the saved view is a {kinds.KINDS[saved['kind']].title.lower()}, which figures don't draw (Explore does); "
               "the automatic plot type is shown", RenderWarning)
         spec["kind"] = "auto"
     if "lbd" not in spec:
@@ -390,8 +398,9 @@ def resolve_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], warn_unused: 
         raise RenderError(f"lbd_view {spec['lbd_view']!r}: a view of an older LBD isn't read; leave lbd_view out and "
                           "give the settings of the plot settings page")
     spec = {k: v for k, v in spec.items() if k != "lbd_view"}
-    if (spec.get("kind") or _saved_view(d).get("kind")) == "scatter":
-        d = for_kind(d, "scatter")     # a vector's elements may be named: bloch.x (19.16)
+    named_in = kinds.KINDS.get(spec.get("kind") or _saved_view(d).get("kind"))
+    if named_in is not None and named_in.named_in_sees:
+        d = for_kind(d, named_in.name)     # scatter: a vector's elements may be named: bloch.x (19.16)
     file_spec = _saved_view(d)
     saved_kind = file_spec.get("kind")
     other_kind = (spec.get("kind") not in (None, "") and saved_kind not in (None, "", "auto")
@@ -481,11 +490,9 @@ def resolve_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], warn_unused: 
         return k
 
     kind = pick("kind", check_kind, check_kind("auto"))
-    if kind == "scatter":
-        d = for_kind(d, kind)          # a vector's elements as values of their own (19.16)
-        first = d.values[first.name]
-    if kind == "curve":
-        # curves draw a variable sweep on its real axes (16.41): the curve view of the dataset
+    if kinds.KINDS[kind].sees is not None:
+        # the type's own view: curves a variable sweep on its real axes (16.41), scatter a vector's
+        # elements as values of their own (19.16)
         d = for_kind(d, kind)
         first = d.values[first.name]
 
@@ -1498,7 +1505,7 @@ def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
         else:
             _apply_axes(rax, spec["right_axes"], "right_axes")
     # 4. lines, then the right-hand axis' look and colour
-    if kind.name == "curve" and isinstance(drawn, list):
+    if "lines" in kind.applies and isinstance(drawn, list):
         _apply_lines(ax, model, drawn, spec)
         if fig is not None:                                # the curves as drawn: the Figure page's Curves rows
             fig._lbd_curves = _drawn_curves(model, drawn)
@@ -2546,11 +2553,13 @@ def _fits_map(d, name: str) -> Optional[str]:
 
 kinds.register(kinds.Kind(
     "curve", "Curves", _fits_curve, _resolve_curve_or_map, prepare_curves, draw_curves,
-    frozenset({"x", "series", "select", "index", "right", "right_axes", "lines", "kwargs"})))
+    frozenset({"x", "series", "select", "index", "right", "right_axes", "lines", "kwargs"}), sees=_curves_see))
 kinds.register(kinds.Kind(
     "heatmap", "Heat map", _fits_map, _resolve_curve_or_map, prepare_map, draw_map,
     frozenset({"x", "y", "index", "mappable", "kwargs"})))
 kinds.load_types()
-KINDS = ("auto", *kinds.KINDS)
+# The kinds a view may ask for: "auto" and every registered type, read when used (a type
+# registered later is in it)
+KINDS = kinds.Names(lambda: ("auto", *kinds.KINDS))
 
 from . import groupmap  # noqa: E402  (it uses this module; the session reaches its model through here)

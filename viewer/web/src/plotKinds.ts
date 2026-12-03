@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import type { CursorType, FileInfo, PlotSpec, ValueInfo } from "./api";
+import type { CursorType, FileInfo, KindInfo, PlotSpec, ValueInfo } from "./api";
 import type { StyleLook } from "./plotOwn";
 import type { Angle, ViewSettings } from "./ExploreView";
 import { kindRow as bars } from "./BarsControls";
@@ -12,7 +12,9 @@ import { kindRow as scatter } from "./ScatterControls";
 
 /**
  * What the page knows about each plot type. A type's row lives in its own `*Controls.tsx`
- * (`kindRow`), so a new type edits nothing here, in ExploreTab or in FileView.
+ * (`kindRow`), so a new type edits nothing here, in ExploreTab or in FileView. A type the page
+ * has no row of (one registered later, e.g. by a plugin) gets its row from the server
+ * (`/api/kinds` `row`, learned by `learnKinds`), with no controls of its own.
  */
 
 export interface KindControlsProps {
@@ -61,5 +63,24 @@ const OWN = [matrix, bars, bars3d, histogram, scatter].filter((k): k is PlotKind
 
 export const PLOT_KINDS: PlotKind[] = [...BUILT_IN.filter((k) => !OWN.some((o) => o.kind === k.kind)), ...OWN];
 
-/** A plot type's row; a type this page doesn't know gets a curve's. */
-export const kindOf = (kind: string | null | undefined): PlotKind => PLOT_KINDS.find((k) => k.kind === kind) ?? BUILT_IN[0];
+/** The rows the server sent for types this page has no row of (`learnKinds`). */
+const LEARNED = new Map<string, PlotKind>();
+
+/** Keep the server's rows of the types this page has no row of (from `/api/kinds`). */
+export function learnKinds(kinds: KindInfo[]): void {
+  for (const k of kinds) {
+    if (PLOT_KINDS.some((p) => p.kind === k.name)) continue;
+    const r = k.row;
+    LEARNED.set(k.name, {
+      ...common,
+      kind: k.name,
+      explore: k.explore,
+      openInFigure: k.figure,
+      ...(r ? { cursorTypes: r.cursor_types, strips: r.strips, syncs: r.syncs, axes: r.axes, scales: r.scales, findButtons: r.find } : { strips: null }),
+    });
+  }
+}
+
+/** A plot type's row; a type this page doesn't know gets the server's (`learnKinds`), else a curve's. */
+export const kindOf = (kind: string | null | undefined): PlotKind =>
+  PLOT_KINDS.find((k) => k.kind === kind) ?? (kind ? LEARNED.get(kind) : undefined) ?? BUILT_IN[0];

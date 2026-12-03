@@ -89,3 +89,47 @@ def test_a_wrong_all_says_why():
         render.resolve_spec(two_axes(), {"all": ["nope"]})
     with pytest.raises(render.RenderError, match="lbd must be an object"):
         render.resolve_spec(two_axes(), {"lbd": "rows"})
+
+
+# ---- a type registered after import (plan 30, 0a): every list of types has it -------------------
+
+
+@pytest.fixture()
+def later():
+    """A plot type registered after LBD's own (as a plugin would): curves under another name, with a
+    view of the data of its own (`sees`); removed again after the test."""
+    curve = kinds.KINDS["curve"]
+    seen = []
+
+    def sees(d):
+        seen.append(d)
+        return render.flat(d)
+
+    kinds.register(kinds.Kind("later", "Later", curve.fits, curve.resolve, curve.prepare, curve.draw,
+                              curve.applies, sees=sees))
+    yield seen
+    kinds.KINDS.pop("later", None)
+
+
+def test_a_type_registered_later_is_listed(later):
+    assert "later" in render.KINDS and "later" in lp.KINDS and render.KINDS[-1] == "later"
+    assert "later" in repr(render.KINDS)               # (the messages list the kinds)
+
+
+def test_a_type_registered_later_is_drawn_by_lp_plot(later):
+    fig = lp.plot(two_axes(), "later", "v")
+    curves = lp.plot(two_axes(), "curve", "v")
+    assert len(fig.axes[0].lines) == len(curves.axes[0].lines) == 3 and later   # drawn as curves; its own view taken
+
+
+def test_a_type_registered_later_is_gone_once_removed(later):
+    del kinds.KINDS["later"]
+    with pytest.raises(render.RenderError, match="unknown plot kind 'later'"):
+        render.resolve_spec(two_axes(), {"kind": "later"})
+
+
+def test_figures_refuse_a_type_they_dont_draw():
+    """Kind.in_figures: Histogram is Explore only (20.18), said with its title."""
+    assert not kinds.KINDS["histogram"].in_figures and kinds.KINDS["curve"].in_figures
+    with pytest.raises(render.RenderError, match="histograms aren't drawn in figures"):
+        render.figure_spec(two_axes(), {"kind": "histogram"})

@@ -1112,6 +1112,20 @@ export interface KindInfo {
   /** Why this type can't draw each of the other values. */
   refused?: Record<string, string>;
   explore: boolean;
+  /** Figures draw it (a computed type, Histogram, is Explore only). */
+  figure: boolean;
+  /** What the page needs for a type Explore shows (null: it doesn't); used for a type the page has no row of. */
+  row: KindRow | null;
+}
+
+/** A plot type's page row as the server knows it (`kinds.page_row`). */
+export interface KindRow {
+  cursor_types: CursorType[];
+  strips: "cuts" | "histograms" | null;
+  syncs: boolean;
+  axes: "2d" | "3d";
+  scales: ("x" | "y")[];
+  find: boolean;
 }
 
 export interface EditorWords {

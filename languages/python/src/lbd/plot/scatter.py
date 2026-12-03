@@ -775,4 +775,5 @@ def resolve(d, out, values, pick, spec, index_in, warn_unused, file_spec=None) -
 
 
 KIND = kinds.Kind("scatter", "Scatter", _fits_curve, resolve, prepare_scatter, draw_scatter,
-                  frozenset({"x", "color", "index", "mappable", "kwargs"}), after_view=after_view)
+                  frozenset({"x", "color", "index", "mappable", "kwargs"}), after_view=after_view,
+                  sees=lambda d: element_values(flat(d)), named_in_sees=True)
