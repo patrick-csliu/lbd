@@ -66,7 +66,9 @@ the older one; a built-in preset's older file goes with **Reset**.
 
 Choose what it draws with the buttons above it:
 
-- **Curves:** several curves with a legend, a title and axis labels with units;
+- **Curves:** several curves with a legend, a title and axis labels with units, and annotations
+  without colours of their own (a level, a band, a moment, words and an arrow), so the style's
+  `lines.color`, `patch.facecolor` and `text.color` show on them;
 - **Heat map:** a heat map with its colour bar;
 - **Scatter:** points coloured by group, with a legend;
 - *Two axes:* two values in different units, the second on a right-hand axis;
@@ -83,6 +85,13 @@ the right-hand axis' *Two axes*, scatter's **Scatter**, the legend's and the lin
 the matrix's **Matrix**, the bars' **Bars**, the 3D bars' and the view angle's **3D bars**) until
 you pick one yourself; this browser remembers your pick. Every plot type a figure draws has its
 sample (a histogram is drawn only in Explore).
+
+**Show every part**, under the picture, has a box for each part a style can turn off but still
+has settings for: **Grid**, **Minor ticks**, **Ticks top and right**, **Every frame side**,
+**Legend**, **Legend frame**, **Markers** and **Colour bar**, each naming the settings it
+overrides. A ticked part is drawn in the preview even where the style turns it off, so you can see
+and set how it looks (its colour, width, size … come from the style). The boxes change the preview
+only, never the style, and are all off whenever the page opens.
 
 **Fit** scales the figure to the space; **Real size** shows it at the style's width and height in
 mm. The line under it says **100% (print size)** on a calibrated screen, or **100% (approximate)**

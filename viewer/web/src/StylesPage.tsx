@@ -16,7 +16,8 @@ import type { OlderStyle } from "./api";
 import { HelpLink } from "./help";
 import { JsonWindow, useEditorWords, useStyleCatalogue } from "./JsonWindow";
 import { ConfirmDialog, ConfirmRequest } from "./menu";
-import { StyleForm } from "./StyleForm";
+import { StyleForm, TargetLine } from "./StyleForm";
+import { PREVIEW_PARTS, withParts } from "./previewParts";
 import { newPresetNameProblem } from "./styleNames";
 import { StyleUsersWindow } from "./StyleUsers";
 import { countSet } from "./styleLayers";
@@ -146,6 +147,9 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
   const [users, setUsers] = useState<{ name: string; count: number } | null>(null);
   const [usersOpen, setUsersOpen] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  // "Show every part" (plan 32 item 5): the parts drawn in the preview even where the style turns
+  // them off; all off whenever the page opens (not remembered), so the preview starts as the style draws
+  const [parts, setParts] = useState<ReadonlySet<string>>(new Set());
   const fileInput = useRef<HTMLInputElement>(null);
   const listAsMenu = useMedia(LIST_AS_MENU_MEDIA);
 
@@ -321,9 +325,9 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
         let r: { svg: string; size_mm: [number, number] };
         if (shown === FILE_PICK && previewPath) {
           const style = withFile && fileStyle ? deepMerge(complete, fileStyle) : complete;
-          r = await api.render(previewPath, null, null, style, null, false, true);
+          r = await api.render(previewPath, null, null, withParts(style, parts), null, false, true);
         } else {
-          r = await api.stylePreview(shown, complete);
+          r = await api.stylePreview(shown, withParts(complete, parts));
         }
         if (!cancelled) {
           setPreview({ url: URL.createObjectURL(new Blob([r.svg], { type: "image/svg+xml" })), sizeMm: r.size_mm });
@@ -337,7 +341,7 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
       cancelled = true;
       window.clearTimeout(id);
     };
-  }, [shown, previewPath, working, defaults, withFile, fileStyle, olderSelected]);
+  }, [shown, previewPath, working, defaults, withFile, fileStyle, olderSelected, parts]);
   useEffect(() => () => {
     if (preview) URL.revokeObjectURL(preview.url);
   }, [preview]);
@@ -885,6 +889,7 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
             )}
             {/* under the picture, so a value the preview can't draw doesn't move it (plan 32 item 6) */}
             {previewError && <Problem>{previewError}</Problem>}
+            {!olderSelected && <ShowEveryPart parts={parts} onChange={setParts} />}
           </div>
         </div>
       </section>
@@ -918,5 +923,51 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
         />
       )}
     </div>
+  );
+}
+
+
+/** Under the preview: draw parts the style turns off, to see and set how they look (plan 32
+ * item 5). Preview only: the boxes change the style the page sends for the picture, never the
+ * style itself; see previewParts.ts. */
+function ShowEveryPart({ parts, onChange }: { parts: ReadonlySet<string>; onChange: (p: ReadonlySet<string>) => void }) {
+  const all = parts.size === PREVIEW_PARTS.length;
+  const some = parts.size > 0 && !all;
+  const flip = (id: string) => {
+    const next = new Set(parts);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    onChange(next);
+  };
+  return (
+    <section className="show-every-part" aria-label="Show every part">
+      <label className="check show-all">
+        <input
+          type="checkbox"
+          checked={all}
+          ref={(el) => {
+            if (el) el.indeterminate = some;
+          }}
+          onChange={() => onChange(all ? new Set() : new Set(PREVIEW_PARTS.map((p) => p.id)))}
+        />
+        <strong>Show every part</strong>
+        <span className="muted small">{all ? "all" : some ? "some" : "none"}</span>
+      </label>
+      <ul>
+        {PREVIEW_PARTS.map((p) => (
+          <li key={p.id}>
+            <label className="check">
+              <input type="checkbox" checked={parts.has(p.id)} onChange={() => flip(p.id)} />
+              {p.label}
+            </label>
+            <TargetLine paths={p.paths} />
+          </li>
+        ))}
+      </ul>
+      <p className="muted small show-every-part-note">
+        These change the preview only, never the style. A ticked part is drawn even where the style turns it off (they override the settings
+        named beside them, here only), so you can see and set how it looks: its colour, width, size … come from the style as it is.
+      </p>
+    </section>
   );
 }

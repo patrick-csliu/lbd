@@ -52,7 +52,8 @@ def test_each_sample_draws_with_every_built_in_preset_the_same_every_time(name, 
 def test_built_in_style_and_what_each_sample_shows():
     fig = lp.preview(lp.Style(), sample="curves")
     ax = fig.axes[0]
-    assert len(ax.get_lines()) == 4 and ax.get_legend() is not None
+    assert len(ax.get_lines()) == 4 + 2 and ax.get_legend() is not None   # 4 curves, 2 annotation lines (plan 32 item 5)
+    assert len(ax.get_legend().get_texts()) == 4                     # the annotations aren't in the legend
     assert ax.get_xlabel() == "Time (s)" and ax.get_title() == "Curves"
     fig = lp.preview(sample="map")
     assert len(fig.axes) == 2                                       # the map and its colour bar
@@ -71,3 +72,24 @@ def test_the_style_is_used_and_the_size_follows_it():
 def test_an_unknown_sample_lists_the_samples():
     with pytest.raises(ValueError, match="curves, map, scatter, two_axes"):
         lp.preview(sample="nothing")
+
+
+def test_the_curves_sample_has_annotations_that_take_the_styles_colours():
+    """Plan 32 item 5: a level, a band, a moment, words and an arrow, none with a colour of its own,
+    so a style's `lines.color`, `patch.facecolor` and `text.color` show on them, not on the curves."""
+    from matplotlib import colors as mcolors
+
+    calls = samples.sample("curves").plot["calls"]
+    assert [c["method"] for c in calls] == ["axhline", "axhspan", "axvline", "text", "annotate"]
+    assert not any("color" in str(c.get("kwargs", {})) for c in calls)
+    style = lp.Style(rcparams={"lines.color": "#ff0000", "patch.facecolor": "#00ff00", "text.color": "#0000ff"})
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        ax = lp.preview(style, sample="curves").axes[0]
+    red = mcolors.to_rgba("#ff0000")
+    level = [ln for ln in ax.lines if list(ln.get_ydata()) == [0, 0]]
+    assert level and mcolors.to_rgba(level[0].get_color()) == red
+    curves = [ln for ln in ax.lines if len(ln.get_xdata()) > 2]
+    assert curves and all(mcolors.to_rgba(ln.get_color()) != red for ln in curves)
+    assert any(mcolors.to_rgba(p.get_facecolor())[:3] == (0.0, 1.0, 0.0) for p in ax.patches)
+    assert any(t.get_text() == "mark" and mcolors.to_rgba(t.get_color()) == mcolors.to_rgba("#0000ff") for t in ax.texts)

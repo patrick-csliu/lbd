@@ -26,8 +26,22 @@ def _curves() -> "lbd.Dataset":
     d.add_axis("time", t, unit="s", label="Time")
     signal = np.array([np.exp(-t / (2 + k)) * np.cos(t * (0.6 + 0.15 * k)) * (1 + 0.2 * k) for k in setting])
     d.add_value("signal", signal, axes=("setting", "time"), unit="V", label="Signal")
-    d.plot = {"kind": "curve", "values": ["signal"], "x": "time", "series": "setting", "axes": {"title": "Curves"}}
+    d.plot = {"kind": "curve", "values": ["signal"], "x": "time", "series": "setting", "axes": {"title": "Curves"},
+              "calls": ANNOTATIONS}
     return d
+
+
+# Annotations of each kind, without colours of their own (plan 32 item 5): they take the style's
+# (`lines.color` for the lines, `patch.facecolor`/`edgecolor` for the band, `text.color` for the
+# words), so a style's annotation colours can be seen and tested. In the file's numbers (s, V).
+ANNOTATIONS = [
+    {"method": "axhline", "args": [0]},                                          # a level
+    {"method": "axhspan", "args": [-0.55, -0.35], "kwargs": {"alpha": 0.25}},    # a band
+    {"method": "axvline", "args": [5.0]},                                        # a moment
+    {"method": "text", "args": [5.15, -1.2, "mark"]},                            # words
+    {"method": "annotate", "args": ["start"],                                    # an arrow
+     "kwargs": {"xy": [0.15, 1.75], "xytext": [2.2, 1.6], "arrowprops": {"arrowstyle": "->"}}},
+]
 
 
 def _map() -> "lbd.Dataset":
@@ -119,7 +133,7 @@ def _bars3d() -> "lbd.Dataset":
 
 # name -> (title, what it shows, how it is made); the order is the Styles page's
 _SAMPLES: Dict[str, tuple] = {
-    "curves": ("Curves", "colours, lines, markers, legend, title, axis labels, ticks, grid, frame", _curves),
+    "curves": ("Curves", "colours, lines, markers, legend, title, axis labels, ticks, grid, frame, annotations", _curves),
     "map": ("Heat map", "colour map, colour bar and its label", _map),
     "scatter": ("Scatter", "markers, colours by group, legend", _scatter),
     "two_axes": ("Two axes", "the right-hand axis", _two_axes),

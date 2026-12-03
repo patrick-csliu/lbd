@@ -7,6 +7,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+- **Show every part** under the Styles page's preview: a box for each part a style can turn off
+  (grid, minor ticks, ticks top and right, every frame side, legend, legend frame, markers, colour
+  bar), all off when the page opens; a ticked part is drawn in the preview even where the style
+  turns it off, so its look can be seen and set; the style itself never changes. The **Curves**
+  sample has annotations (a level, a band, a moment, words, an arrow) in the style's own colours.
 - **More sample figures on the Styles page: Matrix, Bars and 3D bars**, so every plot type a figure
   draws can be checked with a style (also `lp.preview(..., sample="matrix" | "bars" | "bars3d")`).
   Opening those settings shows their sample; the note that no sample shows them is gone.
