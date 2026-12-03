@@ -735,6 +735,19 @@ class PickSaveBody(_Body):
     title: str = "Save"
 
 
+class OutputLineBody(_Body):
+    """A message the page showed (a plot's floating warning, plan 30 §3d.1), for LBD's log."""
+    level: Literal["Info", "Warning", "Error"] = "Warning"
+    cause: str
+    where: Optional[str] = Field(default=None, max_length=300)
+    text: str = Field(max_length=4000)
+
+
+class ReportBody(_Body):
+    path: str
+    message: str = Field(max_length=4000)
+
+
 class SaveCutBody(_Body):
     which: str                            # "row" or "column" (maps), "trace" (curves)
     index: Dict[str, int]                 # the cursor's stored indices
@@ -1758,6 +1771,47 @@ def create_app(state: AppState) -> FastAPI:
     async def heartbeat():
         state.last_heartbeat = time.monotonic()
         return {"ok": True}
+
+    # -- LBD's log and the Output panel (log.py, plan 30 §3b, §3d.3)
+
+    @app.get("/api/output")
+    async def output(request: Request, view: str = "all", after: Optional[str] = None, wait: float = 0.0):
+        """The log's lines of a view (a filter by cause), in time order, with the views to choose
+        from (the panel takes them from here, so a plugin's view needs no page work). With `after`
+        (a line's id) only the newer ones; with `wait` (seconds, at most 25) a long poll: it answers
+        when a line is written, or empty after `wait`."""
+        if view not in log.VIEW_IDS:
+            raise HTTPException(400, f"unknown view {view!r}; the views: {', '.join(log.VIEW_IDS)}")
+        path = viewer_log(cfg.dir)
+        start, until = log.written(), time.monotonic() + min(max(wait, 0.0), 25.0)
+        lines = await run_in_threadpool(log.read, path, after, view)
+        while not lines and after and time.monotonic() < until and not await _dropped(request):
+            await asyncio.sleep(0.25)
+            if log.written() != start:
+                start = log.written()
+                lines = await run_in_threadpool(log.read, path, after, view)
+        return {"views": [{"id": v["id"], "name": v["name"]} for v in log.VIEWS], "lines": lines[-5000:],
+                "version": VERSION_SHOWN, "file": str(path)}
+
+    @app.post("/api/output")
+    def output_line(body: OutputLineBody):
+        """A message the page showed, written in the log (each message once per page)."""
+        if body.cause not in lbd.io.CAUSES:
+            raise HTTPException(400, f"unknown cause {body.cause!r}; the causes: {', '.join(lbd.io.CAUSES)}")
+        log.write(body.level, body.text, cause=body.cause, where=body.where)
+        return {"ok": True}
+
+    @app.post("/api/output/folder")
+    def output_folder():
+        """Open the folder of LBD's log in the file manager, the log selected."""
+        files.show_in_file_manager(viewer_log(cfg.dir))
+        return {"ok": True}
+
+    @app.post("/api/output/report")
+    def output_report(body: ReportBody):
+        """Think the file is fine? Report it: the text of a bug report about a file's message (the
+        message, the file's structure without its data, LBD's version), shown before copying."""
+        return {"text": log.report_text(state.check_allowed(body.path), body.message)}
 
     add_stop_route(app, state)
     add_update_routes(app, state)

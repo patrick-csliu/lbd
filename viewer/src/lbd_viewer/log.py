@@ -188,6 +188,60 @@ def causes_of(*lists: Iterable[str]) -> Dict[str, str]:
     return {str(w): w.cause for each in lists for w in each if isinstance(w, Said)}
 
 
+# ---- Report it: a text for a bug report about a file's message (plan 30 §3d.2) ------------------
+
+
+def report_text(path: Path, message: str) -> str:
+    """**Think the file is fine? Report it**: a text for a bug report with the message, the file's
+    details (its structure: names, shapes, types, units; never its data, metadata values or title)
+    and LBD's version. Shown to the user before it is copied; nothing is sent anywhere."""
+    import platform
+    import sys
+
+    import lbd
+
+    lines = ["LBD refused or warned about a file that may be fine.", "", f"Message: {message}", "",
+             f"File: {path.name}"]
+    try:
+        lines.append(f"Size: {path.stat().st_size:,} bytes")
+    except OSError as e:
+        lines.append(f"Size: unknown ({e.strerror or e})")
+    try:
+        with warnings_quiet():
+            d = lbd.info(path)
+    except Exception as e:                 # noqa: BLE001 - the file is the reason for the report
+        lines.append(f"Structure: can't be read ({type(e).__name__})")
+    else:
+        version = getattr(d, "lbd_version", None) or getattr(d, "_version", None)
+        if version:
+            lines.append(f"File format: {version}")
+        if getattr(d, "writer", None):
+            lines.append(f"Written by: {d.writer}")
+        lines.append("Axes:")
+        for name, a in d.axes.items():
+            lines.append(f"  {name}: {len(a)} points, unit {a.unit!r}" + (f", group {a.group}" if a.group else ""))
+        lines.append("Values:")
+        for name, v in d.values.items():
+            lines.append(f"  {name}: {v.dtype} {tuple(v.shape)} on {list(v.axes)}, unit {v.unit!r}")
+        lines.append(f"Metadata: {len(d.meta)} entries (their values are left out)")
+    lines += ["", f"LBD Viewer {VERSION_SHOWN}; lbd {lbd.version()['package']} (file format {lbd.version()['lbd_version']})",
+              f"Python {sys.version.split()[0]}; {platform.platform()}"]
+    return "\n".join(lines)
+
+
+class warnings_quiet:
+    """LBD's warnings left out while a report's details are read (they are the message's own)."""
+
+    def __enter__(self):
+        import lbd.io
+
+        self._cm = lbd.io._quiet()
+        self._cm.__enter__()
+
+    def __exit__(self, *exc):
+        return self._cm.__exit__(*exc)
+
+
 # ---- reading ------------------------------------------------------------------------------------
 
 

@@ -689,6 +689,8 @@ export interface FileInfo {
   /** a file being written (name.lbd.writing): "measuring" or "stopped"; else null */
   writing?: Writing;
   warnings: string[];
+  /** each warning's cause, by its words, when known (plan 30 §3d.2) */
+  causes?: Record<string, Cause>;
   /** a rescue file (name.lbd.rescue, a save that failed): the save's error, the name Recover
    *  makes (`beside`: kept beside an existing name.lbd), what keeps its data from making a valid
    *  file (empty: Recover can), and the note in words */
@@ -1142,6 +1144,8 @@ export interface RenderResult {
   preset: string;
   size_mm: [number, number];
   warnings: string[];
+  /** each warning's cause, by its words, when known (plan 30 §3d.2) */
+  causes?: Record<string, Cause>;
   /** Drawn with the style saved whole in the file (`style_base`, plan 20a §11.11). */
   style_saved: boolean;
   /** How that saved style differs from the preset of the same name on this computer. */
@@ -1300,7 +1304,34 @@ export function onViewerUnreachable(listener: (() => void) | null) {
 }
 
 /** The long polls wait on purpose; every other request is watched. */
-const waitsOnPurpose = (path: string) => path === "/api/pages/poll" || /^\/api\/pages\/[^/]+\/next$/.test(path);
+const waitsOnPurpose = (path: string) => path === "/api/pages/poll" || path === "/api/output" || /^\/api\/pages\/[^/]+\/next$/.test(path);
+
+// ---- LBD's log and the Output panel (plan 30 §3b, §3d.3) ----
+
+/** Whose problem a message is (plan 30 §3d.2); "LBD" marks LBD's own lines in the log. */
+export type Cause = "your action" | "your file" | "the computer" | "a bug in LBD" | "a plugin";
+export const CAUSES: Cause[] = ["your action", "your file", "the computer", "a bug in LBD", "a plugin"];
+export type LogLevel = "Trace" | "Debug" | "Info" | "Warning" | "Error";
+
+/** One line of LBD's log (viewer.log): its id orders the lines (time, then place in that ms). */
+export interface LogLine {
+  id: string;
+  time: string;
+  level: LogLevel;
+  version: string;
+  cause: Cause | "LBD";
+  text: string;
+  /** a traceback, folded under its line */
+  detail: string;
+}
+
+/** /api/output: a view's lines and the views to choose from (the server's list: plugins add theirs). */
+export interface OutputAnswer {
+  views: { id: string; name: string }[];
+  lines: LogLine[];
+  version: string;
+  file: string;
+}
 
 export class ApiError extends Error {
   /** `ask`: reading this needs more than the free memory (server memory.need, 20.7/20.9): the page
@@ -1308,6 +1339,8 @@ export class ApiError extends Error {
   /** `again`: preparing large data was cancelled; the page offers Try again (20.19) */
   /** `problems`: a refused setting's problems with their paths (plan 20a §11.12), for an editor to mark */
   problems?: { path: string; message: string }[];
+  /** whose problem it is (plan 30 §3d.2): your action, your file, the computer, a bug in LBD */
+  cause?: Cause;
   constructor(public status: number, message: string, public ask?: { need: number; free: number }, public again?: boolean) {
     super(message);
   }
@@ -1357,6 +1390,7 @@ async function send(method: string, path: string, body?: unknown, params?: Recor
     let ask: { need: number; free: number } | undefined;
     let again = false;
     let problems: { path: string; message: string }[] | undefined;
+    let cause: Cause | undefined;
     try {
       const j = await r.json();
       if (j && Array.isArray(j.problems)) problems = j.problems;
@@ -1364,11 +1398,13 @@ async function send(method: string, path: string, body?: unknown, params?: Recor
       else if (j && j.detail) msg = JSON.stringify(j.detail);
       if (j && j.ask) ask = j.ask;
       if (j && j.again) again = true;
+      if (j && typeof j.cause === "string") cause = j.cause as Cause;
     } catch {
       /* not JSON */
     }
     const err = new ApiError(r.status, msg, ask, again);
     err.problems = problems;
+    err.cause = cause;
     throw err;
   }
   return r;
@@ -1390,6 +1426,8 @@ export interface ExploreOpen {
   /** each value drawn, named as the plot names it (`|S21| (dB)`) */
   data_labels?: string[];
   warnings: string[];
+  /** each warning's cause, by its words, when known (plan 30 §3d.2) */
+  causes?: Record<string, Cause>;
 }
 
 /** What a picture shows: its size, where the plot area is, and its axes' limits and scales. */
@@ -1674,6 +1712,17 @@ export const api = {
   exploreOpen: (path: string, spec: PlotSpec | null, width: number, height: number, dpr: number) =>
     call<ExploreOpen>("POST", "/api/explore", { path, spec, width: Math.round(width), height: Math.round(height), dpr }, undefined, permitted(path)),
   exploreRender,
+  /** The log's lines of a view; `after` a line's id: only newer ones; `wait` seconds: a long poll. */
+  output: (view: string, after?: string | null, wait = 0, signal?: AbortSignal) =>
+    send("GET", "/api/output", undefined, { view, ...(after ? { after } : {}), ...(wait ? { wait: String(wait) } : {}) }, signal).then(
+      (r) => r.json() as Promise<OutputAnswer>,
+    ),
+  /** A message the page showed, written in LBD's log. */
+  outputLine: (line: { level: "Info" | "Warning" | "Error"; cause: Cause; where?: string | null; text: string }) =>
+    call<{ ok: boolean }>("POST", "/api/output", line),
+  outputFolder: () => call<{ ok: boolean }>("POST", "/api/output/folder"),
+  /** Think the file is fine? Report it: the text of a bug report (shown before copying). */
+  outputReport: (path: string, message: string) => call<{ text: string }>("POST", "/api/output/report", { path, message }),
   /** "Try anyway": the next open of this file, or request to this session, may read more than the free memory. */
   permitOnce,
   exploreClose: (session: string) => call<{ ok: boolean }>("DELETE", `/api/explore/${encodeURIComponent(session)}`),
