@@ -7,6 +7,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+- **The Styles page's preview stays where it is when you edit or save:** "Unsaved changes shown"
+  sits beside the Preview title and keeps its room; it no longer pushes the figure down on the
+  first edit, so a small change can be compared. A value the preview can't draw is said under the
+  picture.
 - **The Styles page uses the viewer's shared parts**: its groups fold with the same ▾/▸ mark as
   other folds, the box that finds a setting ("Find a setting (e.g. tick, legend, font.size)") has
   an × to empty it and Escape, and is as tall as the "Only changed" row beside it; the chip that

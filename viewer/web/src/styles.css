@@ -411,6 +411,8 @@ td.num { font-variant-numeric: tabular-nums; }
 .sticky-picture.real-size > img { flex: none; max-width: none; box-sizing: content-box; object-fit: fill; }
 .preview-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
 .preview-head h3 { margin: 0; }
+.preview-head .preview-unsaved { margin-right: auto; white-space: nowrap; }   /* beside the title; keeps its room when hidden (plan 32 item 6) */
+.preview-head .preview-unsaved.is-hidden { visibility: hidden; }
 .preview-picks { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
 .preview-picks button, .preview-head .segmented button { font-size: 12px; padding: 2px 9px; }
 .preview-picks button.on { background: var(--accent-soft); border-color: var(--accent); }

@@ -21,7 +21,7 @@ import { newPresetNameProblem } from "./styleNames";
 import { StyleUsersWindow } from "./StyleUsers";
 import { countSet } from "./styleLayers";
 import { useToast } from "./toast";
-import { Note, Warning } from "./ui/messages";
+import { Note, Problem, Warning } from "./ui/messages";
 import { useMedia } from "./useMedia";
 import { openCalibration, printLabel, usePrintScale } from "./printScale";
 import { deepMerge } from "./util";
@@ -820,6 +820,10 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
           <div className="styles-preview sticky-preview">
             <div className="preview-head">
               <h3>Preview</h3>
+              {/* always in its place, shown or not: the picture below never moves on an edit or a save (plan 32 item 6) */}
+              <span className={"preview-unsaved muted small" + (dirty ? "" : " is-hidden")} aria-hidden={!dirty}>
+                Unsaved changes shown
+              </span>
               <div className="segmented" role="group" aria-label="Preview size">
                 <button className={realSize ? "" : "on"} aria-pressed={!realSize} onClick={() => chooseRealSize(false)} title="Scaled to fit this space">
                   Fit
@@ -863,7 +867,6 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
                 {previewPath ? baseName(previewPath) : "Open a file on the Figure page"}
               </button>
             </div>
-            {dirty && <p className="muted small">Unsaved changes shown</p>}
             {noSample && shown !== FILE_PICK && (
               <p className="muted small no-sample">
                 No sample here shows the {noSample} settings: open a file drawn with the plot type {noSample} on the Figure page, then choose its
@@ -876,7 +879,6 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
                 with this file's own style settings
               </label>
             )}
-            {previewError && <div className="error-box">{previewError}</div>}
             {olderSelected && <p className="muted small">An older LBD's style is not drawn.</p>}
             {preview && !olderSelected && (
               <div className={realSize ? "sticky-picture real-size" : "sticky-picture"}>
@@ -887,6 +889,8 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
                 />
               </div>
             )}
+            {/* under the picture, so a value the preview can't draw doesn't move it (plan 32 item 6) */}
+            {previewError && <Problem>{previewError}</Problem>}
           </div>
         </div>
       </section>
