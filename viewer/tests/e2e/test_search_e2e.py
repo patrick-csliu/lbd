@@ -224,6 +224,7 @@ def test_suggestions_while_typing_and_the_rules_with_examples(viewer, new_page):
     box(page).fill("")
     page.locator(".library-middle").get_by_role("button", name="Search rules").click()
     rules = page.get_by_role("dialog", name="Search rules")
+    expect(rules).to_contain_text("A word is a filter only with a colon straight after it")   # plan 32.3
     rules.get_by_role("button", name="-word", exact=True).click()
     expect(box(page)).to_have_value("-word")
     expect(rules).to_have_count(0)

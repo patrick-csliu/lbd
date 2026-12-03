@@ -195,18 +195,14 @@ def _meta_row(path: str, key: str, text: str, number: Optional[float], unit: str
     return (path, key, text, number, unit, base, None if number is None else scaled(number, exponent))
 
 
-def row_from_summary(path: Path, root: str, st: os.stat_result, summary: Dict[str, Any]) -> Dict[str, Any]:
-    """A row of the index from a file's header summary (server.file_summary). Its values and axes
-    (`_items`) and metadata entries (`_meta`) go into their own tables (`_write`)."""
-    row = _stat_row(path, root, st)
-    created = parse_created(summary.get("created"))
-    if created:
-        row["sort_time"], row["day"], row["date_from_file"] = created[0], created[1], 0
-    # the sweep: axes with more than one point that values lie on (a data point's dimensions are
-    # the value's, not axes); a group's points count once, as many as its most points a value lies on
-    used = [a for a in summary["axes"] if any(a["name"] in v["axes"] for v in summary["values"])]
+def sweep_of(summary: Dict[str, Any]) -> Tuple[str, int, str]:
+    """A file's sweep from its header summary: its size ("401×31"), its number of points and its
+    axes' names ("x × y", the Library list's tooltip, plan 32 item 8). The sweep: axes with
+    more than one point that values lie on (a data point's dimensions are the value's, not axes);
+    a group's points count once, as many as its most points a value lies on."""
+    used = [a for a in summary.get("axes", []) if any(a["name"] in v["axes"] for v in summary.get("values", []))]
     swept = [a for a in used if a["length"] > 1 and not a.get("group")]
-    groups = {}
+    groups: Dict[str, int] = {}
     for a in used:
         if a.get("group"):
             groups[a["group"]] = max(groups.get(a["group"], 0), a["length"])
@@ -215,6 +211,18 @@ def row_from_summary(path: Path, root: str, st: os.stat_result, summary: Dict[st
     sweep = "×".join(parts)
     if groups and len(parts) == 1:
         sweep = f"{next(iter(groups.values()))} points (variable)"
+    names = [a["name"] for a in swept] + [", ".join(a["name"] for a in used if a.get("group") == g) for g in groups]
+    return sweep, points, " × ".join(names)
+
+
+def row_from_summary(path: Path, root: str, st: os.stat_result, summary: Dict[str, Any]) -> Dict[str, Any]:
+    """A row of the index from a file's header summary (server.file_summary). Its values and axes
+    (`_items`) and metadata entries (`_meta`) go into their own tables (`_write`)."""
+    row = _stat_row(path, root, st)
+    created = parse_created(summary.get("created"))
+    if created:
+        row["sort_time"], row["day"], row["date_from_file"] = created[0], created[1], 0
+    sweep, points, _ = sweep_of(summary)
     values = summary["values"]
     words = [summary.get("title") or "", path.name, summary.get("description") or ""]
     for item in summary["axes"] + values:
@@ -244,6 +252,13 @@ def row_from_summary(path: Path, root: str, st: os.stat_result, summary: Dict[st
                    for kind, items in (("axis", summary["axes"]), ("value", values)) for item in items],
         "_meta": [_meta_row(str(path), *e) for e in entries],
     })
+    return row
+
+
+def _with_sweep_axes(row: Dict[str, Any], summary: Optional[str]) -> Dict[str, Any]:
+    """A listed row with its sweep's axes' names (`sweep_axes`, "" for a file not read), from the
+    summary the index keeps (no column of its own: the index's schema stays)."""
+    row["sweep_axes"] = sweep_of(json.loads(summary))[2] if summary else ""
     return row
 
 
@@ -1583,11 +1598,16 @@ class LibraryIndex:
             db = self._connect()
             # the search runs once: the files it finds (their row ids), then the page among them
             ids = [i for (i,) in db.execute(f"SELECT rowid FROM files{where}", args)]
-            cur = db.execute(f"SELECT {', '.join(ROW_FIELDS)} FROM files WHERE rowid IN (SELECT value FROM json_each(?)) "
+            cur = db.execute(f"SELECT {', '.join(ROW_FIELDS)}, rowid FROM files WHERE rowid IN (SELECT value FROM json_each(?)) "
                              f"ORDER BY {sorts[sort]} {direction}, path LIMIT ? OFFSET ?",
                              [json.dumps(ids), max(1, min(limit, 1000)), max(0, offset)])
             total = len(ids)
-            rows = [dict(zip(ROW_FIELDS, r)) for r in cur]
+            found = [(dict(zip(ROW_FIELDS, r)), r[-1]) for r in cur]
+            # the page's summaries (for the sweep's axes' names) read after the sort, only for the
+            # page: in the sort itself they would be carried for every file the search found
+            summaries = dict(db.execute("SELECT rowid, summary FROM files WHERE rowid IN (SELECT value FROM json_each(?))",
+                                        [json.dumps([i for _, i in found])]).fetchall())
+            rows = [_with_sweep_axes(r, summaries.get(i)) for r, i in found]
         for r in rows:
             self._shown(r)
         return {"rows": rows, "total": total, "generation": self.generation,
@@ -1602,11 +1622,11 @@ class LibraryIndex:
         if root is None or any(scan._skip_dir(part) for part in Path(os.path.relpath(p, root)).parts[:-1]):
             return None
         with self._lock:
-            found = self._connect().execute(f"SELECT {', '.join(ROW_FIELDS)} FROM files WHERE path = ?",
+            found = self._connect().execute(f"SELECT {', '.join(ROW_FIELDS)}, summary FROM files WHERE path = ?",
                                             [str(p)]).fetchone()
         if found is None:
             return None
-        return self._shown(dict(zip(ROW_FIELDS, found)))
+        return self._shown(_with_sweep_axes(dict(zip(ROW_FIELDS, found)), found[-1]))
 
     def _shown(self, r: Dict[str, Any]) -> Dict[str, Any]:
         """A row as the page gets it: the writing state now, labels as lists, and for a file being

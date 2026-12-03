@@ -26,6 +26,27 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   sits beside the Preview title and keeps its room; it no longer pushes the figure down on the
   first edit, so a small change can be compared. A value the preview can't draw is said under the
   picture.
+- **One column's width changes without moving the others.** Dragging a column border in the
+  Library's list changes only the column left of it; the columns after it keep their widths and
+  move, and the room freed is an empty space at the right end, which a column added next takes;
+  made wider than the room, the columns after it shrink together. Shift + drag trades width with
+  the neighbour (the old way); ← → on a focused border change this column, Shift + ← → with its
+  neighbour; the border's tooltip says so. A narrower list loses the empty space first, then
+  every column shrinks in proportion; it never scrolls sideways. Widths are kept in px (widths
+  saved before are read as the px they were set at). The Files sidebar's columns follow the same
+  rule (Shift + drag, Shift + ← →, double-click: the column's own width).
+- **A cut-short cell shows its whole text on hover**, in every column of the Library's list, on
+  the Pictures cards and in the Files sidebar (one rule for all): the name its title and its file
+  name, each on its line, and its folder; a date its other form; a file size its exact bytes; a
+  sweep size its axes' names. The Library's list answer has the sweep's axes' names
+  (`sweep_axes`).
+- **Back in the Library, the list is there at once.** Coming back from Explore or Figure shows the
+  rows, the counts and the previews last seen without reading them again (it asks only whether
+  anything changed); if files changed meanwhile, the rows in view are brought up to date in place,
+  without an empty list or a jump.
+- **Library search: no word is reserved.** The search's ⓘ help and the Library's page say it in one
+  line: a word is a filter only with a colon straight after it (`is:starred`); alone (`is`,
+  `unreadable`) it is searched as text, and so is text in quotes (`"is:x"`).
 - **The Styles page uses the viewer's shared parts**: its groups fold with the same ▾/▸ mark as
   other folds, the box that finds a setting ("Find a setting (e.g. tick, legend, font.size)") has
   an × to empty it and Escape, and is as tall as the "Only changed" row beside it; the chip that

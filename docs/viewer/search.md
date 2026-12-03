@@ -163,6 +163,8 @@ Esc closes the suggestions; it never empties the box (**Clear all** under the Li
 and the × of the Files sidebar's box).
 
 A colon after something that isn't a field name, as in `12:30`, is plain text without a note.
+No word is reserved: a field's name alone (`is`, `unreadable`, `tag`) or with a space before
+the colon (`is :starred`) is searched as text, and so is text in quotes (`"is:x"`).
 
 The [HTTP API](../developers/http-api-library.md) has the same rules for programs
 (`GET /api/library/parse` gives a text's parts and mistakes).

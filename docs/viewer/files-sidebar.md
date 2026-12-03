@@ -50,7 +50,7 @@ starts with the same Library search; after that each tab has its own.
 |---|---|
 | **Two lines** (default) | the name and the date, then a small line with the fields you tick (sweep size, project, tags, …) |
 | **One line** | the name, and the first field you tick on the right |
-| **Columns (sort by any)** | a small version of the Library's list: click a title to sort by it; drag a title's edge (or right-click it → **Width of …**) to widen the column; when the columns don't fit, the list scrolls sideways with the names kept in place |
+| **Columns (sort by any)** | a small version of the Library's list: click a title to sort by it; drag a title's edge (or right-click it → **Width of …**) to change only that column's width, Shift + drag to trade width with the next column, double-click it for the column's own width, as in the [Library](library.md#columns); when the columns don't fit, the list scrolls sideways with the names kept in place |
 
 The name is the file's title, or its file name (**⋯ → Name: the file name**). **Name** and
 **Date** above the list sort it, in every layout; a second click reverses it. It is the sidebar's
