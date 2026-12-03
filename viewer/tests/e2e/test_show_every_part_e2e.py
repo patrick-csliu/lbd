@@ -26,7 +26,7 @@ def test_every_part_can_be_shown_in_the_preview_without_changing_the_style(cfg, 
     page.set_viewport_size({"width": 1440, "height": 900})
     open_styles(page, "plain")
     box = page.get_by_role("region", name="Show every part")
-    expect(box).to_contain_text("These change the preview only, never the style.")
+    expect(box).to_contain_text("Preview only, never the style")
     for part in PARTS:
         expect(box.get_by_role("checkbox", name=part, exact=True)).not_to_be_checked()   # off at first
     expect(box.locator(".style-field-target")).to_have_count(len(PARTS))                   # each names what it overrides
@@ -57,6 +57,40 @@ def test_every_part_can_be_shown_in_the_preview_without_changing_the_style(cfg, 
     page.reload()
     open_styles(page, "plain")
     expect(page.get_by_role("region", name="Show every part").get_by_role("checkbox", name="Grid", exact=True)).not_to_be_checked()
+
+
+def cells(box):
+    """Each part's cell: its left edge, height, and whether its target line is cut."""
+    return box.locator("li").evaluate_all("""ls => ls.map(l => {
+        const r = l.getBoundingClientRect(), t = l.querySelector('.style-field-target');
+        return [Math.round(r.x), Math.round(r.height), t.scrollWidth > t.clientWidth];
+    })""")
+
+
+def test_the_parts_are_an_even_grid_that_uses_the_width(viewer, new_page):
+    """Plan 33 item 1c: every cell one height, each target on one line (a family by one name, every
+    name in its tooltip), as many columns as the width takes; "all" in the heading ticks every box
+    without folding the section."""
+    page = new_page()
+    page.set_viewport_size({"width": 1920, "height": 1000})
+    open_styles(page, "default")
+    box = page.get_by_role("region", name="Show every part")
+    wide = cells(box)
+    assert len({h for _, h, _ in wide}) == 1, wide                     # one height
+    assert not any(cut for *_, cut in wide), wide                      # no target cut or wrapped
+    spines = box.locator("li", has_text="Every frame side").locator(".style-field-target")
+    expect(spines).to_have_text("matplotlib: axes.spines.*")
+    expect(spines).to_have_attribute("title", "axes.spines.top, axes.spines.right, axes.spines.bottom, axes.spines.left")
+    page.set_viewport_size({"width": 1440, "height": 900})
+    narrower = cells(box)
+    assert len({x for x, *_ in wide}) > len({x for x, *_ in narrower}) >= 2, (wide, narrower)
+    assert len({h for _, h, _ in narrower}) == 1 and not any(cut for *_, cut in narrower), narrower
+
+    box.get_by_text("all", exact=True).click()                          # in the heading
+    for part in PARTS:
+        expect(box.get_by_role("checkbox", name=part, exact=True)).to_be_checked()
+    expect(box.locator("summary")).to_contain_text("8 of 8")
+    expect(box.get_by_role("checkbox", name="Grid", exact=True)).to_be_visible()   # still open
 
 
 def test_a_marker_the_style_has_is_kept(cfg, viewer, new_page):

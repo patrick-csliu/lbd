@@ -952,19 +952,21 @@ function ShowEveryPart({ parts, onChange }: { parts: ReadonlySet<string>; onChan
         <summary>
           <FoldMark open={open} />
           <strong>Show every part</strong>
-          <span className="muted small">{all ? "all" : some ? `${parts.size} of ${PREVIEW_PARTS.length}` : "none"}</span>
+          <span className="muted small">{parts.size > 0 ? `${parts.size} of ${PREVIEW_PARTS.length}` : "none"}</span>
+          {/* in the heading, beside the count; its click ticks the box only, never folds the section */}
+          <label className="check show-all small" onClick={(e) => e.stopPropagation()}>
+            <input
+              type="checkbox"
+              checked={all}
+              ref={(el) => {
+                if (el) el.indeterminate = some;
+              }}
+              onChange={() => onChange(all ? new Set() : new Set(PREVIEW_PARTS.map((p) => p.id)))}
+            />
+            all
+          </label>
         </summary>
-        <label className="check show-all">
-          <input
-            type="checkbox"
-            checked={all}
-            ref={(el) => {
-              if (el) el.indeterminate = some;
-            }}
-            onChange={() => onChange(all ? new Set() : new Set(PREVIEW_PARTS.map((p) => p.id)))}
-          />
-          all
-        </label>
+        {/* as many columns as the width takes, every cell one height (plan 33 item 1c) */}
         <ul>
           {PREVIEW_PARTS.map((p) => (
             <li key={p.id}>
@@ -972,13 +974,12 @@ function ShowEveryPart({ parts, onChange }: { parts: ReadonlySet<string>; onChan
                 <input type="checkbox" checked={parts.has(p.id)} onChange={() => flip(p.id)} />
                 {p.label}
               </label>
-              <TargetLine paths={p.paths} />
+              <TargetLine paths={p.paths} short={p.short} />
             </li>
           ))}
         </ul>
         <p className="muted small show-every-part-note">
-          These change the preview only, never the style. A ticked part is drawn even where the style turns it off (they override the settings
-          named beside them, here only), so you can see and set how it looks: its colour, width, size … come from the style as it is.
+          Preview only, never the style: a ticked part is drawn even where the style turns it off; its look still comes from the style.
         </p>
       </details>
     </section>

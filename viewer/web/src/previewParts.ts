@@ -13,6 +13,8 @@ export interface PreviewPart {
   label: string;
   /** the settings it overrides (shown beside it, as the form's target lines) */
   paths: string[][];
+  /** one name for them when they are a family (the cell keeps to one line; every name in its tooltip) */
+  short?: string;
   /** the settings that turn it on, given the style as it is */
   on: (style: JsonObject) => JsonObject;
 }
@@ -23,11 +25,12 @@ const NO_MARKER = new Set(["None", "none", "", " "]);
 
 export const PREVIEW_PARTS: PreviewPart[] = [
   { id: "grid", label: "Grid", paths: [rc("axes.grid")], on: ALL_TRUE("axes.grid") },
-  { id: "minor", label: "Minor ticks", paths: [rc("xtick.minor.visible"), rc("ytick.minor.visible")], on: ALL_TRUE("xtick.minor.visible", "ytick.minor.visible") },
+  { id: "minor", label: "Minor ticks", short: "x/ytick.minor.visible", paths: [rc("xtick.minor.visible"), rc("ytick.minor.visible")], on: ALL_TRUE("xtick.minor.visible", "ytick.minor.visible") },
   { id: "mirror", label: "Ticks top and right", paths: [rc("xtick.top"), rc("ytick.right")], on: ALL_TRUE("xtick.top", "ytick.right") },
   {
     id: "spines",
     label: "Every frame side",
+    short: "axes.spines.*",
     paths: [rc("axes.spines.top"), rc("axes.spines.right"), rc("axes.spines.bottom"), rc("axes.spines.left")],
     on: ALL_TRUE("axes.spines.top", "axes.spines.right", "axes.spines.bottom", "axes.spines.left"),
   },

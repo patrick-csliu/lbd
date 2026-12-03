@@ -5,6 +5,12 @@ The file format has its own version (`lbd_version`, currently 3.0; a file is wri
 lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with categories, 2.0 with an axis group,
 3.0 with a data point of a shape).
 
+## Unreleased
+
+- **Show every part** is an even grid: as many columns as the width takes, every cell one height,
+  each part's settings on one line (a family by one name, `axes.spines.*`, every name in its
+  tooltip); **all** sits beside the title and the note is one short line.
+
 ## 3.1.0 (2026-12-03)
 
 - **Light is the default theme** (Settings → General → Theme; it was *System*). A settings file that

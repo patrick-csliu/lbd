@@ -20,7 +20,7 @@ import { useId, useMemo, useState } from "react";
 import type { CallEntry, CycleProperty, RcParamEntry, StyleCatalogue } from "./api";
 import { CycleField, useCycleColours } from "./CycleTable";
 import type { SchemaNode } from "./jsonTools";
-import { applyWrites, argsShown, argText, argValue, choicesOf, COMMON, found, jsonText, matplotlibLayer, rcGroups, rcMatches, rcRefusal, rcText, rcValue, resetField, setByLbd, targetsOf } from "./styleFields";
+import { applyWrites, argsShown, argText, argValue, choicesOf, COMMON, found, jsonText, matplotlibLayer, rcGroups, rcMatches, rcRefusal, rcText, rcValue, resetField, setByLbd, targetOf, targetsOf } from "./styleFields";
 import type { CommonField, Shown } from "./styleFields";
 import { docsUrl } from "./help";
 import { countSet, getAt, matches, setAt, sourceOf, swatch, titleOf } from "./styleLayers";
@@ -444,17 +444,19 @@ export function CommonSetting({ field, layers, changes, onChange, lists, changed
  * axes.prop_cycle", "LBD's call: kwargs.scatter.s", "LBD: lbd.legend.show"; each name opens its
  * row in LBD's Help (offline) in a new tab. So a matplotlib user knows the setting at once, and
  * anyone else can read about it, or search for its name. */
-export function TargetLine({ paths }: { paths: string[][] }) {
+export function TargetLine({ paths, short }: { paths: string[][]; short?: string }) {
+  // `short`: one name for a family of settings (`axes.spines.*`), linked to the first one's row,
+  // every name in the tooltip (Show every part, where each target keeps to one line)
   return (
-    <small className="muted style-field-target">
+    <small className="muted style-field-target" title={short ? paths.map((p) => targetOf(p).name).join(", ") : undefined}>
       {targetsOf(paths).map(([kind, targets], i) => (
         <span key={kind}>
           {i > 0 && " · "}
           {kind}:{" "}
-          {targets.map((t, j) => (
+          {(short ? [{ ...targets[0], name: short }] : targets).map((t, j) => (
             <span key={t.name}>
               {j > 0 && ", "}
-              <a className="mono" href={docsUrl(t.page, t.anchor)} target="_blank" rel="noopener" title={`About ${t.name} in LBD's Help`}>
+              <a className="mono" href={docsUrl(t.page, t.anchor)} target="_blank" rel="noopener" title={short ? undefined : `About ${t.name} in LBD's Help`}>
                 {t.name}
               </a>
             </span>

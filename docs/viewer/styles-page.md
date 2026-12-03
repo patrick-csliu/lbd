@@ -89,7 +89,8 @@ sample (a histogram is drawn only in Explore).
 **Show every part**, under the picture, has a box for each part a style can turn off but still
 has settings for: **Grid**, **Minor ticks**, **Ticks top and right**, **Every frame side**,
 **Legend**, **Legend frame**, **Markers** and **Colour bar**, each naming the settings it
-overrides. A ticked part is drawn in the preview even where the style turns it off, so you can see
+overrides (a family by one name, `axes.spines.*`; every name in its tooltip). **all**, beside the
+title, ticks them all. A ticked part is drawn in the preview even where the style turns it off, so you can see
 and set how it looks (its colour, width, size … come from the style). The boxes change the preview
 only, never the style, and are all off whenever the page opens.
 
