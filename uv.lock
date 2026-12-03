@@ -1333,6 +1333,10 @@ plot = [
     { name = "platformdirs" },
     { name = "pydantic" },
 ]
+plugins = [
+    { name = "platformdirs" },
+    { name = "pydantic" },
+]
 
 [package.metadata]
 requires-dist = [
@@ -1340,9 +1344,12 @@ requires-dist = [
     { name = "matplotlib", marker = "extra == 'plot'", specifier = ">=3.11" },
     { name = "numpy", specifier = ">=1.21" },
     { name = "platformdirs", marker = "extra == 'plot'", specifier = ">=4.0" },
+    { name = "platformdirs", marker = "extra == 'plugins'", specifier = ">=4.0" },
     { name = "pydantic", marker = "extra == 'plot'", specifier = ">=2.5" },
+    { name = "pydantic", marker = "extra == 'plugins'", specifier = ">=2.5" },
+    { name = "tomli", marker = "python_full_version < '3.11' and extra == 'plugins'", specifier = ">=1.1" },
 ]
-provides-extras = ["plot"]
+provides-extras = ["plot", "plugins"]
 
 [[package]]
 name = "lbd-viewer"

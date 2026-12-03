@@ -18,6 +18,12 @@ plot = [
     "pydantic>=2.5",
     "platformdirs>=4.0",
 ]
+# lbd.plugins: finding and checking LBD plugins (manifests in TOML, checked with pydantic)
+plugins = [
+    "tomli>=1.1; python_version < '3.11'",   # Python 3.11+ reads TOML itself (tomllib)
+    "pydantic>=2.5",
+    "platformdirs>=4.0",
+]
 
 [project.urls]
 Source = "https://github.com/patrick-csliu/lbd"
