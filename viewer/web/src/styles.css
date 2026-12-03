@@ -411,6 +411,8 @@ td.num { font-variant-numeric: tabular-nums; }
 .sticky-picture.real-size > img { flex: none; max-width: none; box-sizing: content-box; object-fit: fill; }
 .preview-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
 .preview-head h3 { margin: 0; }
+.preview-head .preview-unsaved { margin-right: auto; white-space: nowrap; }   /* beside the title; keeps its room when hidden (plan 32 item 6) */
+.preview-head .preview-unsaved.is-hidden { visibility: hidden; }
 .preview-picks { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
 .preview-picks button, .preview-head .segmented button { font-size: 12px; padding: 2px 9px; }
 .preview-picks button.on { background: var(--accent-soft); border-color: var(--accent); }
@@ -1332,6 +1334,9 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
 .style-field-control > input, .style-field-control > select, .style-text input { min-width: 0; width: 100%; max-width: 16em; }
 .style-field-control input.bad { border-color: var(--danger); }
 .style-field-help { grid-column: 1 / -1; font-size: 11.5px; }
+.style-field-target { grid-column: 1 / -1; font-size: 11.5px; }   /* what the field writes, linked to LBD's Help (plan 32 item 2) */
+.style-field-target a { color: inherit; text-decoration: underline dotted; }
+.style-field-target a:hover { color: var(--accent); }
 .style-field .check.auto { font-size: 12px; white-space: nowrap; }
 /* a fixed number of numbers (the legend position: across, up) */
 .style-pair { display: flex; gap: 8px; flex-wrap: wrap; min-width: 0; }
@@ -1550,3 +1555,11 @@ button.link.warn-link { color: #9a6700; font-size: 12px; }
 .style-users { padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
 .style-users-table { border-collapse: collapse; font-size: 12.5px; width: 100%; }
 .style-users-table th, .style-users-table td { border-bottom: 1px solid var(--line-soft); padding: 3px 6px; text-align: left; }
+
+/* "Show every part" under the Styles page's preview (plan 32 item 5) */
+.show-every-part { margin-top: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+.show-every-part .show-all { display: flex; align-items: center; gap: 6px; }
+.show-every-part ul { list-style: none; margin: 6px 0 0; padding: 0 0 0 4px; display: grid; grid-template-columns: repeat(auto-fill, minmax(16em, 1fr)); gap: 2px 14px; }
+.show-every-part li { display: flex; flex-direction: column; }
+.show-every-part li .style-field-target { padding-left: 22px; }
+.show-every-part-note { margin: 8px 0 0; }

@@ -65,7 +65,7 @@ and units, and stores matplotlib's value):
 | **Ticks** | `xtick.direction`, `ytick.direction` | one field writing both; *mixed* when they differ |
 | **Grid** | `axes.grid` | |
 | **Colour map** | `image.cmap` | heat maps, matrices, coloured points, 3D bars |
-| **Colours** | `axes.prop_cycle` | the colours curves and bars take in turn |
+| **Property cycle** | `axes.prop_cycle` | what curves, points and bars take in turn: colour, line style, marker …; with more curves than entries the colour map gives their colours |
 | **DPI (PNG/JPG)** | `savefig.dpi` | the resolution of exported pictures |
 | **Legend: Where**, **Frame**, **Text size** | `legend.loc` (inside), `legend.frameon`, `legend.fontsize` | beside the plot: `kwargs.legend.loc` ([legend](#the-legend)) |
 

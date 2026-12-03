@@ -7,6 +7,25 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+- **Light is the default theme** (Settings → General → Theme; it was *System*). A settings file that
+  says *System* or *Dark* keeps it.
+- **Show every part** under the Styles page's preview: a box for each part a style can turn off
+  (grid, minor ticks, ticks top and right, every frame side, legend, legend frame, markers, colour
+  bar), all off when the page opens; a ticked part is drawn in the preview even where the style
+  turns it off, so its look can be seen and set; the style itself never changes. The **Curves**
+  sample has annotations (a level, a band, a moment, words, an arrow) in the style's own colours.
+- **More sample figures on the Styles page: Matrix, Bars and 3D bars**, so every plot type a figure
+  draws can be checked with a style (also `lp.preview(..., sample="matrix" | "bars" | "bars3d")`).
+  Opening those settings shows their sample; the note that no sample shows them is gone.
+- **Property cycle** (Styles, Common; it was *Colours*): the name of matplotlib's `axes.prop_cycle`,
+  which gives curves, points and bars their colour, line style, marker … in turn. Every Common
+  field now says under it what it stores, in one form (*matplotlib:* `axes.prop_cycle`, *LBD's
+  call:* `kwargs.scatter.s`, *LBD:* `lbd.legend.show`), each name a link to its row in the Help's
+  settings tables (highlighted when opened), so it can be looked up there or searched by name.
+- **The Styles page's preview stays where it is when you edit or save:** "Unsaved changes shown"
+  sits beside the Preview title and keeps its room; it no longer pushes the figure down on the
+  first edit, so a small change can be compared. A value the preview can't draw is said under the
+  picture.
 - **The Styles page uses the viewer's shared parts**: its groups fold with the same ▾/▸ mark as
   other folds, the box that finds a setting ("Find a setting (e.g. tick, legend, font.size)") has
   an × to empty it and Escape, and is as tall as the "Only changed" row beside it; the chip that

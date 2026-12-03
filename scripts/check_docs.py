@@ -721,6 +721,9 @@ def help_targets(ui_dir: Path = UI) -> Tuple[List[Tuple[str, str, str]], List[Fi
             args = m.group(1).strip()
             if f.name == "help.tsx" and args in ("page, anchor",):
                 continue                                  # HelpLink's own call: its uses are below
+            if f.name == "StyleForm.tsx" and args == "t.page, t.anchor":
+                continue                                  # a setting's row in the settings tables (plan 32
+                                                          # item 2): checked by tests/scripts/test_style_targets.py
             if text[max(0, m.start() - 9):m.start()].endswith("function "):
                 continue
             lit = re.fullmatch(r'(?:"([^"]+)"(?:\s*,\s*"([^"]*)")?)?', args)

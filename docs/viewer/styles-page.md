@@ -37,10 +37,10 @@ Python: `lbd.plot.load_style("name")` uses exactly the same settings.
 | Do | How |
 |---|---|
 | Find a setting | Type in **Find a setting** (*tick*, *legend*, `font.size`): only the settings that match stay, in every group. **Only changed** lists what this preset sets. |
-| Change a common setting | **Common** shows the settings most figures change in LBD's words and units, each saying which matplotlib setting it stores: **Width (mm)** and **Height (mm)** write matplotlib's `figure.figsize` (in inches, both numbers), **Ticks** writes `xtick.direction` and `ytick.direction`, **Point size (pt)** the diameter of scatter's `s` (an area), the legend's **Where** `legend.loc` inside the plot or `kwargs.legend.loc` beside it. |
+| Change a common setting | **Common** shows the settings most figures change in LBD's words and units, each with a line under it naming what it stores, in one form (*matplotlib:* `axes.prop_cycle`, *LBD's call:* `kwargs.scatter.s`, *LBD:* `lbd.legend.show`); each name opens its row in this Help, so a matplotlib user knows the setting at once and anyone can read about it: **Width (mm)** and **Height (mm)** write matplotlib's `figure.figsize` (in inches, both numbers), **Ticks** writes `xtick.direction` and `ytick.direction`, **Point size (pt)** the diameter of scatter's `s` (an area), the legend's **Where** `legend.loc` inside the plot or `kwargs.legend.loc` beside it. |
 | Change any matplotlib setting | Open its group under **matplotlib settings (rcparams)**, or search for it: every rcParam is there, with matplotlib's help (or LBD's words where matplotlib has none) and its default; the list is on [matplotlib's settings](../styles/rcparams.md). A setting a style can't set shows *not allowed* or *set by LBD*, with why, and has no field. |
 | Where a value comes from | Beside each field: **this preset** (it sets this value), **built-in** (LBD's built-in style) or **matplotlib** (matplotlib's own default), the value below in grey in the field. Clicking **this preset** takes the value below again. A stored value a field can't show (a list where it shows one number, say) is shown as *set in JSON* and kept until you change the field. The preview shows the result at once. |
-| Colours | What curves and bars take in turn (matplotlib's `axes.prop_cycle`), as a table: one row per entry (row 1 is the first curve), one column per property: **color** (as text with a swatch: `tab:blue`, `#rrggbb`, `#rrggbbaa` with transparency), **linestyle** (with a small sample), and any other a cycle can set (marker, line width, alpha …), each with the input and bounds of matplotlib's setting of the same property. **+ Entry** adds a copy of the last row, **×** removes a row, the arrows move it; **+ Property** adds a column (filled from the style's matching setting, e.g. `lines.marker`), **×** in its heading removes it. Any way of writing a cycle is read back as this table (`+`, `*`, `2 *`, a slice, `concat`, written by hand in the JSON or an `.mplstyle`): it is kept as written until you change the table, then stored as `cycler('color', [...]) + cycler('linestyle', [...])`, and the note under the table says so. A value matplotlib refuses is marked, with its reason under the row, and nothing is stored. Not set in this preset: the rows below are greyed, with where they come from; the first change copies them here. |
+| Property cycle | What curves, points and bars take in turn (matplotlib's `axes.prop_cycle`; with more curves than entries, the colour map gives their colours), as a table: one row per entry (row 1 is the first curve), one column per property: **color** (as text with a swatch: `tab:blue`, `#rrggbb`, `#rrggbbaa` with transparency), **linestyle** (with a small sample), and any other a cycle can set (marker, line width, alpha …), each with the input and bounds of matplotlib's setting of the same property. **+ Entry** adds a copy of the last row, **×** removes a row, the arrows move it; **+ Property** adds a column (filled from the style's matching setting, e.g. `lines.marker`), **×** in its heading removes it. Any way of writing a cycle is read back as this table (`+`, `*`, `2 *`, a slice, `concat`, written by hand in the JSON or an `.mplstyle`): it is kept as written until you change the table, then stored as `cycler('color', [...]) + cycler('linestyle', [...])`, and the note under the table says so. A value matplotlib refuses is marked, with its reason under the row, and nothing is stored. Not set in this preset: the rows below are greyed, with where they come from; the first change copies them here. |
 | Edit as JSON | **Edit as JSON…** opens the preset's settings (only those that differ from the built-in values) in a [JSON window](plotting.md#json-windows), checked when you apply. The style format's version (`lbd_style`) and the preset's name are not in it: LBD keeps them. A fixed scale needs a value name. |
 | Save | **Save** stores the changes; **Discard changes** throws them away. Choosing another preset, **+ New** or another page with unsaved changes asks first (Save, Discard or Cancel). |
 
@@ -66,20 +66,32 @@ the older one; a built-in preset's older file goes with **Reset**.
 
 Choose what it draws with the buttons above it:
 
-- **Curves:** several curves with a legend, a title and axis labels with units;
+- **Curves:** several curves with a legend, a title and axis labels with units, and annotations
+  without colours of their own (a level, a band, a moment, words and an arrow), so the style's
+  `lines.color`, `patch.facecolor` and `text.color` show on them;
 - **Heat map:** a heat map with its colour bar;
 - **Scatter:** points coloured by group, with a legend;
 - *Two axes:* two values in different units, the second on a right-hand axis;
+- **Matrix:** a small signed matrix with its numbers in the cells;
+- **Bars:** groups of bars, one colour per run, with a legend;
+- **3D bars:** a grid of heights as 3D bars, coloured along the colour map;
 - the *name of the file* in front on the Figure page, to see the style with your own data (greyed,
   *Open a file on the Figure page*, while none is open there). Tick **with this file's own style
   settings** to draw the file's own changes on top of the preset, as its figure is drawn.
 
 The samples are made-up data, the same every time, so only the style changes them. Opening a group
 of settings shows the sample made for it (the colour bar's and the image's show **Heat map**,
-the right-hand axis' *Two axes*, scatter's **Scatter**, the legend's and the lines' **Curves**)
-until you pick one yourself; this browser remembers your pick. No sample shows the bars', 3D
-bars' and matrices' settings: open a file of that plot type on the Figure page and choose its
-button.
+the right-hand axis' *Two axes*, scatter's **Scatter**, the legend's and the lines' **Curves**,
+the matrix's **Matrix**, the bars' **Bars**, the 3D bars' and the view angle's **3D bars**) until
+you pick one yourself; this browser remembers your pick. Every plot type a figure draws has its
+sample (a histogram is drawn only in Explore).
+
+**Show every part**, under the picture, has a box for each part a style can turn off but still
+has settings for: **Grid**, **Minor ticks**, **Ticks top and right**, **Every frame side**,
+**Legend**, **Legend frame**, **Markers** and **Colour bar**, each naming the settings it
+overrides. A ticked part is drawn in the preview even where the style turns it off, so you can see
+and set how it looks (its colour, width, size … come from the style). The boxes change the preview
+only, never the style, and are all off whenever the page opens.
 
 **Fit** scales the figure to the space; **Real size** shows it at the style's width and height in
 mm. The line under it says **100% (print size)** on a calibrated screen, or **100% (approximate)**

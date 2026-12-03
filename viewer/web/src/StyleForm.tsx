@@ -20,8 +20,9 @@ import { useId, useMemo, useState } from "react";
 import type { CallEntry, CycleProperty, RcParamEntry, StyleCatalogue } from "./api";
 import { CycleField, useCycleColours } from "./CycleTable";
 import type { SchemaNode } from "./jsonTools";
-import { applyWrites, argsShown, argText, argValue, choicesOf, COMMON, found, jsonText, matplotlibLayer, rcGroups, rcMatches, rcRefusal, rcText, rcValue, resetField, setByLbd } from "./styleFields";
+import { applyWrites, argsShown, argText, argValue, choicesOf, COMMON, found, jsonText, matplotlibLayer, rcGroups, rcMatches, rcRefusal, rcText, rcValue, resetField, setByLbd, targetsOf } from "./styleFields";
 import type { CommonField, Shown } from "./styleFields";
+import { docsUrl } from "./help";
 import { countSet, getAt, matches, setAt, sourceOf, swatch, titleOf } from "./styleLayers";
 import type { Json, JsonObject, Layer, Source } from "./styleLayers";
 import { Icon } from "./icons";
@@ -421,7 +422,7 @@ export function CommonSetting({ field, layers, changes, onChange, lists, changed
   }
   return (
     <div className={`style-field${field.input === "cycle" ? " cycle-row" : ""}${f.from === "changed" ? " is-changed" : ""}${locked && lbdSets.length ? " refused" : ""}`} data-common={field.id} data-set-by-lbd={lbdSets.length ? "" : undefined}>
-      <label className="style-field-name" htmlFor={field.input === "cycle" || (locked && lbdSets.length) ? undefined : id} title={field.help}>
+      <label className="style-field-name" htmlFor={field.input === "cycle" || (locked && lbdSets.length) ? undefined : id} title={field.help || undefined}>
         {field.label}
       </label>
       <span className="style-field-control">{control}</span>
@@ -433,8 +434,34 @@ export function CommonSetting({ field, layers, changes, onChange, lists, changed
         </small>
       )}
       <SetByLbdNotes texts={lbdSets} />
-      <small className="muted style-field-help">{field.help}</small>
+      {field.help && <small className="muted style-field-help">{field.help}</small>}
+      <TargetLine paths={field.paths} />
     </div>
+  );
+}
+
+/** Under a Common field, what it writes, in one form everywhere (plan 32 item 2): "matplotlib:
+ * axes.prop_cycle", "LBD's call: kwargs.scatter.s", "LBD: lbd.legend.show"; each name opens its
+ * row in LBD's Help (offline) in a new tab. So a matplotlib user knows the setting at once, and
+ * anyone else can read about it, or search for its name. */
+export function TargetLine({ paths }: { paths: string[][] }) {
+  return (
+    <small className="muted style-field-target">
+      {targetsOf(paths).map(([kind, targets], i) => (
+        <span key={kind}>
+          {i > 0 && " · "}
+          {kind}:{" "}
+          {targets.map((t, j) => (
+            <span key={t.name}>
+              {j > 0 && ", "}
+              <a className="mono" href={docsUrl(t.page, t.anchor)} target="_blank" rel="noopener" title={`About ${t.name} in LBD's Help`}>
+                {t.name}
+              </a>
+            </span>
+          ))}
+        </span>
+      ))}
+    </small>
   );
 }
 

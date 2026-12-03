@@ -21,7 +21,7 @@ from lbd_viewer.config import Config, ConfigError
 def test_config_settings_roundtrip(tmp_path):
     cfg = Config(tmp_path / "c")
     assert cfg.settings() == {"roots": [], "default_style": "default", "open_files_in": "viewer",
-                              "open_data_in": "explore", "theme": "system",
+                              "open_data_in": "explore", "theme": "light",
                               "library": {"read_headers": True, "notice_seen": False, "columns": ["name", "date", "sweep"],
                                           "column_widths": {}, "file_beside": True, "previews": "all", "list_view": "list", "sidebar_scopes": ["library"],
                                           "sidebar_layout": "two", "sidebar_main": "title",
@@ -165,13 +165,13 @@ def test_a_settings_section_is_reset_to_its_defaults(tmp_path):
     cfg.set_memory({"maximum_gb": 4})
     cfg.reset_section("general")
     s = cfg.settings()
-    assert (s["theme"], s["open_data_in"]) == ("system", "explore") and s["library"]["read_headers"] is False
+    assert (s["theme"], s["open_data_in"]) == ("light", "explore") and s["library"]["read_headers"] is False
     cfg.reset_section("library")
     lib = cfg.settings()["library"]
     assert lib["read_headers"] is True and lib["previews"] == "all" and lib["columns"] == ["star", "name"]   # not the list's columns
     cfg.reset_section("memory")
     assert cfg.settings()["memory"]["maximum_gb"] is None
-    assert section_defaults()["general"] == {"theme": "system", "open_files_in": "viewer", "open_data_in": "explore"}
+    assert section_defaults()["general"] == {"theme": "light", "open_files_in": "viewer", "open_data_in": "explore"}
     assert section_defaults()["sidebar"] == {"library.sidebar_scopes": ["library"]}
     with pytest.raises(ConfigError, match="no settings section"):
         cfg.reset_section("colours")

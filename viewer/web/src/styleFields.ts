@@ -122,6 +122,38 @@ function fontSize(t: string): number | string {
 
 const rc = (key: string) => ["rcparams", key];
 
+/** What a form field writes, named as stored and linked to its row in LBD's Help (plan 32,
+ * item 2): a matplotlib user knows it at once, anyone else can read about it there. The anchors
+ * are made by `scripts/mkdocs_hooks.py` (`rcparams_table`, `calls_table`, `style_table`) by the
+ * same rule; `tests/scripts/test_style_targets.py` checks that every Common field's has its row. */
+export interface Target {
+  /** "matplotlib", "LBD's call" or "LBD": how the line names where it is stored */
+  kind: "matplotlib" | "LBD's call" | "LBD";
+  /** as stored: `axes.prop_cycle`, `kwargs.scatter.s`, `lbd.legend.show` */
+  name: string;
+  /** the Help page and the row's anchor */
+  page: string;
+  anchor: string;
+}
+
+export function targetOf(path: string[]): Target {
+  const [where, a, b] = path;
+  if (where === "rcparams") return { kind: "matplotlib", name: a, page: "styles/rcparams.html", anchor: `rc-${a}` };
+  if (where === "kwargs") return { kind: "LBD's call", name: ["kwargs", a, b].filter(Boolean).join("."), page: "styles/settings.html", anchor: `kw-${a}` };
+  return { kind: "LBD", name: path.join("."), page: "styles/settings.html", anchor: `lbd-${a}-${b}` };
+}
+
+/** A field's targets by kind, in the order the field lists them, each name once. */
+export function targetsOf(paths: string[][]): [Target["kind"], Target[]][] {
+  const out = new Map<Target["kind"], Target[]>();
+  for (const t of paths.map(targetOf)) {
+    const list = out.get(t.kind) ?? [];
+    if (!list.some((x) => x.name === t.name)) list.push(t);
+    out.set(t.kind, list);
+  }
+  return Array.from(out);
+}
+
 function plain(v: Json | undefined, ok: (x: Json) => boolean): Shown {
   if (v === undefined) return { value: null };
   return ok(v) ? { value: v as number | string | boolean } : { json: v };
@@ -131,7 +163,7 @@ function sizeField(id: string, label: string, i: 0 | 1, other: string): CommonFi
   return {
     id,
     label,
-    help: `matplotlib's figure.figsize (width and height in inches). Writes both numbers: the ${other} as shown.`,
+    help: `Width and height are one setting, in inches: changing this writes both numbers, the ${other} as shown.`,
     paths: [rc("figure.figsize")],
     input: "number",
     bounds: [10, 1000],
@@ -150,7 +182,7 @@ function rcField(id: string, label: string, key: string, input: CommonInput, ext
   return {
     id,
     label,
-    help: `matplotlib's ${key}`,
+    help: "",
     paths: [rc(key)],
     input,
     show: ([v]) => plain(v, ok),
@@ -167,7 +199,7 @@ export const COMMON: CommonField[] = [
   {
     id: "font",
     label: "Font",
-    help: "matplotlib's font.family, a list of fonts tried in turn: this is its first one. Writes the whole list, the others as they are.",
+    help: "A list of fonts tried in turn: this is its first one. Writes the whole list, the others as they are.",
     paths: [rc("font.family")],
     input: "text",
     show: ([v]) => (v === undefined ? { value: null } : typeof v === "string" ? { value: v } : Array.isArray(v) && v.length && v.every((x) => typeof x === "string") ? { value: v[0] as string } : { json: v }),
@@ -177,15 +209,15 @@ export const COMMON: CommonField[] = [
     },
   },
   rcField("font-size", "Font size (pt)", "font.size", "number", { bounds: [3, 60] }),
-  rcField("title-size", "Title size", "axes.titlesize", "text", { list: "fontsizes", help: "matplotlib's axes.titlesize: pt, or a size from the font size (medium, large …)", show: ([v]) => plain(v, (x) => typeof x === "string" || isNumber(x)), write: (t) => [{ path: rc("axes.titlesize"), value: fontSize(String(t)) }] }),
-  rcField("label-size", "Axis label size", "axes.labelsize", "text", { list: "fontsizes", help: "matplotlib's axes.labelsize (both axes): pt, or a size from the font size (medium, large …)", show: ([v]) => plain(v, (x) => typeof x === "string" || isNumber(x)), write: (t) => [{ path: rc("axes.labelsize"), value: fontSize(String(t)) }] }),
+  rcField("title-size", "Title size", "axes.titlesize", "text", { list: "fontsizes", help: "pt, or a size from the font size (medium, large …)", show: ([v]) => plain(v, (x) => typeof x === "string" || isNumber(x)), write: (t) => [{ path: rc("axes.titlesize"), value: fontSize(String(t)) }] }),
+  rcField("label-size", "Axis label size", "axes.labelsize", "text", { list: "fontsizes", help: "Both axes: pt, or a size from the font size (medium, large …)", show: ([v]) => plain(v, (x) => typeof x === "string" || isNumber(x)), write: (t) => [{ path: rc("axes.labelsize"), value: fontSize(String(t)) }] }),
   rcField("line-width", "Line width (pt)", "lines.linewidth", "number", { bounds: [0, 50], kinds: ["curve"] }),
-  rcField("markers", "Markers", "lines.marker", "choice", { list: "markers", kinds: ["curve"], help: "matplotlib's lines.marker: a marker on every point of a curve (None: no markers)" }),
+  rcField("markers", "Markers", "lines.marker", "choice", { list: "markers", kinds: ["curve"], help: "A marker on every point of a curve (None: no markers)" }),
   rcField("marker-size", "Marker size (pt)", "lines.markersize", "number", { bounds: [0, 100], kinds: ["curve"] }),
   {
     id: "point-size",
     label: "Point size (pt)",
-    help: "The points' diameter. Stored as matplotlib's scatter s, an area in pt² (the diameter squared).",
+    help: "The points' diameter. Stored as matplotlib's scatter argument s, an area in pt² (the diameter squared).",
     paths: [["kwargs", "scatter", "s"]],
     input: "number",
     bounds: [0, 100],
@@ -197,7 +229,7 @@ export const COMMON: CommonField[] = [
   {
     id: "ticks",
     label: "Ticks",
-    help: "matplotlib's xtick.direction and ytick.direction: writes both.",
+    help: "Both axes: writes both settings.",
     paths: [rc("xtick.direction"), rc("ytick.direction")],
     input: "choice",
     list: "ticks",
@@ -212,18 +244,18 @@ export const COMMON: CommonField[] = [
   rcField("cmap", "Colour map", "image.cmap", "choice", { list: "cmaps", kinds: ["heatmap", "matrix", "scatter", "bars3d"] }),
   {
     id: "colours",
-    label: "Colours",
-    help: "What curves and bars take in turn, one row each: their colour, and line style, marker … where the cycle gives them. matplotlib's axes.prop_cycle, written as cycler('color', [...]) + cycler('linestyle', [...]) + …",
+    label: "Property cycle",
+    help: "What curves, points and bars take in turn, one row each: colour, line style, marker … With more curves than entries, the colour map gives their colours. Written as cycler('color', [...]) + cycler('linestyle', [...]) + …",
     paths: [rc("axes.prop_cycle")],
     input: "cycle",
     show: ([v]) => (v === undefined ? { value: null } : typeof v === "string" ? { value: v } : { json: v }),
     write: (text) => [{ path: rc("axes.prop_cycle"), value: String(text) }],
   },
-  rcField("dpi", "DPI (PNG/JPG)", "savefig.dpi", "number", { bounds: [50, 2400], help: "matplotlib's savefig.dpi: the resolution of exported pictures" }),
+  rcField("dpi", "DPI (PNG/JPG)", "savefig.dpi", "number", { bounds: [50, 2400], help: "The resolution of exported pictures" }),
   {
     id: "legend-show",
     label: "Show",
-    help: "LBD's own choice (lbd.legend.show): automatic shows a legend for 2 to Max entries curves.",
+    help: "LBD's own choice: automatic shows a legend for 2 to Max entries curves.",
     paths: [["lbd", "legend", "show"]],
     input: "choice",
     list: "show",
@@ -234,7 +266,7 @@ export const COMMON: CommonField[] = [
   {
     id: "legend-where",
     label: "Where",
-    help: "Inside the plot: matplotlib's legend.loc (with kwargs.legend.loc null when a layer below puts it beside the plot). Beside it (outside right, outside top): matplotlib's figure legend, kwargs.legend.loc.",
+    help: "Inside the plot: legend.loc (kwargs.legend.loc is then null when a layer below puts the legend beside the plot). Beside it (outside right, outside top): matplotlib's figure legend, kwargs.legend.loc.",
     paths: [rc("legend.loc"), ["kwargs", "legend", "loc"]],
     input: "choice",
     list: "legend",
@@ -263,8 +295,8 @@ export const COMMON: CommonField[] = [
       ];
     },
   },
-  rcField("legend-frame", "Frame", "legend.frameon", "bool", { row: "Legend", help: "matplotlib's legend.frameon: a box around the legend" }),
-  rcField("legend-size", "Text size", "legend.fontsize", "text", { row: "Legend", list: "fontsizes", help: "matplotlib's legend.fontsize: pt, or a size from the font size (medium, small …)", show: ([v]) => plain(v, (x) => typeof x === "string" || isNumber(x)), write: (t) => [{ path: rc("legend.fontsize"), value: fontSize(String(t)) }] }),
+  rcField("legend-frame", "Frame", "legend.frameon", "bool", { row: "Legend", help: "A box around the legend" }),
+  rcField("legend-size", "Text size", "legend.fontsize", "text", { row: "Legend", list: "fontsizes", help: "pt, or a size from the font size (medium, small …)", show: ([v]) => plain(v, (x) => typeof x === "string" || isNumber(x)), write: (t) => [{ path: rc("legend.fontsize"), value: fontSize(String(t)) }] }),
 ];
 
 /** The changes with a field's writes applied. */
