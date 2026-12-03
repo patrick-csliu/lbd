@@ -1,6 +1,6 @@
 import type React from "react";
 import { useAskFirst } from "./askFirst";
-import { CSSProperties, Dispatch, FormEvent, KeyboardEvent, MouseEvent, ReactNode, SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CSSProperties, Dispatch, FormEvent, KeyboardEvent, MouseEvent, ReactNode, SetStateAction, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   api,
   ApiError,
@@ -44,7 +44,7 @@ import { useToast } from "./toast";
 import { useFileActions } from "./libraryActions";
 import { FileHead } from "./ui/FileHead";
 import { PathLine } from "./ui/PathLine";
-import { ColumnResizer } from "./ui/ColumnResizer";
+import { ColumnResizer, dragBorder } from "./ui/ColumnResizer";
 import { FoldCount, FoldMark } from "./ui/Fold";
 import { Note, Problem, Warning } from "./ui/messages";
 import { FilterBox } from "./ui/FilterBox";
@@ -53,14 +53,15 @@ import { LabelChip } from "./LabelChip";
 import { Setting } from "./settingsUi";
 import { labelPath, shortLabel } from "./labelText";
 import { whereItGoes } from "./labelPath";
-import { cellText, chosenColumns as chosenColumnsOf, COLUMNS, createdTip, dateZoneName, DEFAULT_COLUMNS, writtenText, gridTemplate, localTime, MIN_COL, shortMoment, Widths, withWidth } from "./libraryColumns";
+import { cellText, cellTip, chosenColumns as chosenColumnsOf, COLUMNS, dateZoneName, DEFAULT_COLUMNS, writtenText, gridTemplate, localTime, MIN_COL, shortMoment, Widths } from "./libraryColumns";
+import { borderMoved } from "./columnWidths";
 import { columnWidthQuestion, reorder, useColumnMove } from "./columnDrag";
 import { DRAWER_MEDIA, ONE_PANE_MEDIA, useMedia } from "./useMedia";
 import { useFocusReturn, useFocusTrap } from "./overlay";
 import { useResizable, widestContent } from "./resizable";
 import { SidebarToggle } from "./SidebarToggle";
 import { NO_FILTERS, useSearchParse } from "./libraryQuery";
-import { placeKey, rememberedPlace, rememberPlace } from "./libraryPlace";
+import { keepFacets, keptFacets, placeKey, rememberedPlace, rememberedSize, rememberPlace, rememberSize } from "./libraryPlace";
 import { MeasuringStatus } from "./MeasuringStatus";
 import { useDiskVersion } from "./watch";
 import { PAGE, useLibraryRows, useLibraryStatus } from "./libraryRows";
@@ -300,18 +301,26 @@ export default function LibraryPage(props: Props) {
   const { status, generation, refresh } = useLibraryStatus(true);
   const folderCheck = useFolderCheck(refresh);
 
-  // ---- facets: folders with counts, the date tree
-  const [facets, setFacets] = useState<LibraryFacets | null>(null);
+  // ---- facets: folders with counts, the date tree. The last answer is kept for this browser tab
+  // (libraryPlace.ts): coming back shows it at once, and asks again only if the index changed.
+  const facetsKey = JSON.stringify([q, state.roots]);
+  const [facets, setFacets] = useState<LibraryFacets | null>(() => keptFacets(facetsKey)?.facets ?? null);
   useEffect(() => {
+    const kept = keptFacets(facetsKey);
+    if (kept && kept.generation === generation) return void setFacets(kept.facets);
     let live = true;
     api
       .libraryFacets(q)
-      .then((f) => live && setFacets(f))
+      .then((f) => {
+        keepFacets(facetsKey, generation, f);
+        if (live) setFacets(f);
+      })
       .catch((e) => live && toast((e as Error).message, "error"));
     return () => {
       live = false;
     };
-  }, [q, generation, state.roots, toast]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [facetsKey, generation, toast]);
   // the folders the search is in (in:"…" or several joined by OR), as the folder tree writes them
   const treeFolder = (path: string): string => {
     const seen = facets ? findPath(facets.folders, (p) => samePath(p, path, windows)) : null;
@@ -363,11 +372,19 @@ export default function LibraryPage(props: Props) {
   // ---- the rows: pages of PAGE rows, asked for when they come into view
   const scroller = useRef<HTMLDivElement>(null);
   const headRef = useRef<HTMLDivElement>(null);
-  const [view, setView] = useState({ top: 0, height: 600, width: 800 });
+  // the list's window: made again at the remembered place and size (libraryPlace.ts), so the rows
+  // it asks for (or has kept) first are the ones it shows
+  const [view, setView] = useState(() => ({
+    top: rememberedPlace(placeKey(queryKey, settings.list_view === "pictures"))?.top ?? 0,
+    ...(rememberedSize() ?? { height: 600, width: 800 }),
+  }));
   // the place to go back to (libraryPlace.ts), until the rows there have arrived: the list is
   // then scrolled there once, so it doesn't jump twice (plan 29, item 1)
   const goingBack = useRef<{ top: number; shown: string | null } | null>(null);
-  const measure = (el: HTMLElement) => setView({ top: goingBack.current?.top ?? el.scrollTop, height: el.clientHeight, width: el.clientWidth });
+  const measure = (el: HTMLElement) => {
+    rememberSize(el.clientHeight, el.clientWidth);
+    setView({ top: goingBack.current?.top ?? el.scrollTop, height: el.clientHeight, width: el.clientWidth });
+  };
   // rows, or pictures in a grid: how many items per line, and a line's height
   const pictures = settings.list_view === "pictures";
   // as many pictures per line as fit at CARD_W, or one more when they then stay at least CARD_MIN
@@ -386,7 +403,8 @@ export default function LibraryPage(props: Props) {
 
   // a search shown before (in this browser tab): back to where the list was; a new one: from the top
   const place = placeKey(queryKey, pictures);
-  useEffect(() => {
+  // (layout effects: with the rows kept, the list is at its place before it is first drawn)
+  useLayoutEffect(() => {
     const back = rememberedPlace(place);
     goingBack.current = back;
     if (back === null && scroller.current) scroller.current.scrollTop = 0;
@@ -395,10 +413,10 @@ export default function LibraryPage(props: Props) {
 
   const firstPage = Math.max(0, Math.floor((Math.floor(view.top / lineH) * perLine) / PAGE));
   const lastPage = Math.floor(((Math.floor((view.top + view.height) / lineH) + 1) * perLine) / PAGE) + 1;
-  const { total, rowAt, indexOf, loadedRows, listError, problems: listProblems, pages } = useLibraryRows(query, generation, firstPage, lastPage);
+  const { total, rowAt, indexOf, loadedRows, listError, problems: listProblems, pages } = useLibraryRows(query, generation, firstPage, lastPage, true);
   // going back to a remembered place: once the page that holds it is there, scroll there; then the
   // selected file, if it was in view and that place doesn't show it now (another window size), into view
-  useEffect(() => {
+  useLayoutEffect(() => {
     const back = goingBack.current;
     const el = scroller.current;
     if (back === null || !el || total === null) return;
@@ -752,32 +770,24 @@ export default function LibraryPage(props: Props) {
   const widthsNow = (): number[] =>
     columns.map((c) => headRef.current?.querySelector<HTMLElement>(`[data-col="${c.id}"]`)?.getBoundingClientRect().width ?? c.min);
   const asWidths = (ws: number[]): Widths => Object.fromEntries(columns.map((c, k) => [c.id, Math.max(1, Math.round(ws[k]))]));
-  /** Column `i` made `want` px wide: the border with its neighbour moves (withWidth), saved. */
-  const setColumnWidth = (i: number, want: number) =>
-    setLibraryColumns({ column_widths: { ...(settings.column_widths ?? {}), ...asWidths(withWidth(widthsNow(), i, want, minsNow())) } });
-  /** Drag a column's right edge: the border between it and the next column moves; the last
-   *  column's right edge is the list's, so it doesn't move (a double-click still works). */
-  const resizeColumn = (e: React.PointerEvent<HTMLElement>, i: number) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (i >= columns.length - 1) return;
-    const start = widthsNow();
-    const x0 = e.clientX;
-    let now = start;
-    const move = (ev: PointerEvent) => {
-      now = withWidth(start, i, start[i] + ev.clientX - x0, minsNow());
-      setLiveWidths({ ...widths, ...asWidths(now) });
-    };
-    const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      document.body.classList.remove("resizing");
-      if (now !== start) void setLibraryColumns({ column_widths: { ...(settings.column_widths ?? {}), ...asWidths(now) } });
-    };
-    document.body.classList.add("resizing");
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-  };
+  /** The list's width: the room the columns have (they never scroll sideways). */
+  const listRoom = () => headRef.current?.clientWidth ?? view.width;
+  /** Column `i` made `want` px wide (plan 32, item 9): only it, the columns after it keep their
+   *  widths and move, the room freed or taken at the right end (`withNeighbour`: it trades width
+   *  with the next column instead); every shown column's width is saved, in px. */
+  const setColumnWidth = (i: number, want: number, withNeighbour = false) =>
+    setLibraryColumns({ column_widths: { ...(settings.column_widths ?? {}), ...asWidths(borderMoved(widthsNow(), i, want, withNeighbour, minsNow(), listRoom())) } });
+  /** Drag a column's right edge: this column only, or with Shift its neighbour too (dragBorder). */
+  const resizeColumn = (e: React.PointerEvent<HTMLElement>, i: number) =>
+    dragBorder(
+      e,
+      widthsNow(),
+      i,
+      minsNow(),
+      listRoom(),
+      (ws) => setLiveWidths({ ...widths, ...asWidths(ws) }),
+      (ws) => void setLibraryColumns({ column_widths: { ...(settings.column_widths ?? {}), ...asWidths(ws) } }),
+    );
   /** Double-click an edge: the column as wide as its title (text, sort arrow, padding), not its
    *  contents, which differ from row to row. */
   const titleWidth = (i: number) => {
@@ -903,7 +913,7 @@ export default function LibraryPage(props: Props) {
   const filtered = !!q;
   // the filters of the search (its parts with a field), on the button that shows the boxes
   const filterCount = parse ? parse.parts.filter((p) => p.field !== null).length : 0;
-  const gridColumns = gridTemplate(columns, widths, titleMins);
+  const gridColumns = gridTemplate(columns, widths, titleMins, view.width);
 
   return (
     <div
@@ -1127,9 +1137,9 @@ export default function LibraryPage(props: Props) {
                 </button>
                 <ColumnResizer
                   column={c.title}
-                  title={i < columns.length - 1 ? "Drag to move the border with the next column; double-click: as wide as its title" : "Double-click: as wide as its title"}
+                  neighbour={i < columns.length - 1}
                   onPointerDown={(e) => resizeColumn(e, i)}
-                  onStep={(d) => i < columns.length - 1 && setColumnWidth(i, widthsNow()[i] + d)}
+                  onStep={(d, withNeighbour) => setColumnWidth(i, widthsNow()[i] + d, withNeighbour)}
                   onDoubleClick={() => titleWidth(i)}
                 />
               </div>
@@ -1188,7 +1198,7 @@ export default function LibraryPage(props: Props) {
                       key={c.id}
                       role="gridcell"
                       className={`cell-${c.id}` + (c.id === "date" && r.date_from_file ? " muted" : "")}
-                      title={c.id === "date" ? (r.date_from_file ? `The file's own date (the file has no date of its own). ${createdTip(r)}` : createdTip(r)) : undefined}
+                      title={cellTip(r, c.id)}
                     >
                       {c.id === "name" && r.error ? (
                         <span className="mark-conflict" aria-label="can't be read">
@@ -2166,13 +2176,40 @@ function plainReadError(e: string, kind: LibraryRow["error_kind"]): string {
 
 // ---- previews (plan 8c, previews.py)
 
-/** A file's preview, asked for again when `version` changes; asked again while it is drawn.
- * `now`: the selected file (drawn first); else a picture in view (drawn after it). */
+/** The previews answered in this browser tab, by file and version (plan 32, item 7): a card or
+ *  the selected file's box made again (scrolling, coming back to the Library) shows its picture,
+ *  or why it can't have one, at once, without asking again (one being drawn, or previews off, is asked
+ *  for again). The oldest are let go beyond PICTURES_KEPT; a picture still on screen stays drawn
+ *  (the browser has it). */
+const keptPictures = new Map<string, { preview: Preview; url: string | null }>();
+const PICTURES_KEPT = 400;
+
+function keepPicture(key: string, preview: Preview, url: string | null): void {
+  const before = keptPictures.get(key);
+  if (before?.url && before.url !== url) URL.revokeObjectURL(before.url);
+  keptPictures.delete(key); // (to the end: the newest)
+  keptPictures.set(key, { preview, url });
+  for (const [old, kept] of keptPictures) {
+    if (keptPictures.size <= PICTURES_KEPT) break;
+    keptPictures.delete(old);
+    if (kept.url) URL.revokeObjectURL(kept.url);
+  }
+}
+
+/** A file's preview, asked for again when `version` changes (or `nonce`: asked for again, not
+ * taken from the pictures kept); asked again while it is drawn. `now`: the selected file (drawn
+ * first); else a picture in view (drawn after it). */
 function usePreview(path: string, version: string, now: boolean, nonce = 0): { preview: Preview | null; url: string | null; error: string | null } {
-  const [got, setGot] = useState<{ path: string; preview: Preview; url: string | null } | null>(null);
+  const keyOf = (n: number) => `${path}|${version}|${n}`;
+  const [got, setGot] = useState<{ path: string; preview: Preview; url: string | null } | null>(() => {
+    const kept = keptPictures.get(keyOf(nonce));
+    return kept ? { path, ...kept } : null;
+  });
   const [error, setError] = useState<string | null>(null);
-  const shown = useRef<string | null>(null); // the picture's object URL, freed when replaced
   useEffect(() => {
+    const key = keyOf(nonce);
+    const kept = keptPictures.get(key);
+    if (kept && nonce === 0) return void setGot({ path, ...kept }); // drawn before: nothing to ask
     let live = true;
     let timer = 0;
     const stop = new AbortController();
@@ -2180,11 +2217,10 @@ function usePreview(path: string, version: string, now: boolean, nonce = 0): { p
       api
         .libraryPreview(path, now, stop.signal)
         .then((p) => {
+          const url = p.picture ? URL.createObjectURL(p.picture) : null;
+          if (p.picture || p.state === "error" || p.state === "writing") keepPicture(key, p, url); // (not "drawing", nor "off": may change)
           if (!live) return;
           setError(null);
-          const url = p.picture ? URL.createObjectURL(p.picture) : null;
-          if (shown.current) URL.revokeObjectURL(shown.current);
-          shown.current = url;
           setGot({ path, preview: p, url });
           if (!p.picture && p.state === "drawing") timer = window.setTimeout(ask, now ? 400 : 1500);
         })
@@ -2197,14 +2233,9 @@ function usePreview(path: string, version: string, now: boolean, nonce = 0): { p
       stop.abort();
       window.clearTimeout(timer);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path, version, now, nonce]);
-  useEffect(
-    () => () => {
-      if (shown.current) URL.revokeObjectURL(shown.current);
-    },
-    [],
-  );
-  const mine = got && got.path === path ? got : null;
+  const mine = got && got.path === path ? got : null; // (a new version: the old picture until it comes)
   return { preview: mine?.preview ?? null, url: mine?.url ?? null, error };
 }
 
@@ -2355,7 +2386,7 @@ function PictureCard({
           </span>
         )}
       </div>
-      <div className="card-name" role="gridcell" title={typeof name === "string" ? name : undefined}>
+      <div className="card-name" role="gridcell" title={cellTip(row, "name")}>
         {row.conflict ? <span className="mark-conflict" aria-label="differs from its copy">⚠ </span> : null}
         {row.star ? <span className="mark-star" aria-label="starred">★ </span> : null}
         {name}
@@ -2364,7 +2395,7 @@ function PictureCard({
       {fields.map((f) => {
         const text = cellText(row, f);
         return (
-          <div key={f} className="card-field muted small" title={f === "date" ? createdTip(row) : text || undefined}>
+          <div key={f} className="card-field muted small" title={cellTip(row, f)}>
             {text || "\u00a0"}
           </div>
         );

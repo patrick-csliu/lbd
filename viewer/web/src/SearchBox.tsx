@@ -316,7 +316,9 @@ function SearchRules({ onExample, onClose }: { onExample: (example: string) => v
         </tbody>
       </table>
       <p className="small">
-        Case doesn't matter. A mistake is said under the box, and that part is searched as plain text.{" "}
+        Case doesn't matter. A word is a filter only with a colon straight after it (<code>is:starred</code>); alone
+        (<code>is</code>, <code>unreadable</code>) it is searched as text, and so is text in quotes (<code>"is:x"</code>).
+        A mistake is said under the box, and that part is searched as plain text.{" "}
         <a href={docsUrl("viewer/search.html")} target="_blank" rel="noopener">
           All the rules and fields
         </a>

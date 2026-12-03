@@ -56,7 +56,8 @@ def test_a_menu_opened_at_the_right_edge_keeps_its_items_on_one_line(viewer, new
 
 # ---- F-1909: a focused menu item has a clear ring -----------------------------------------------
 
-def test_a_focused_menu_item_shows_a_ring_in_both_themes(viewer, new_page):
+def test_a_focused_menu_item_shows_a_ring_in_both_themes(cfg, viewer, new_page):
+    cfg.set_theme("system")      # follows the computer's light or dark mode (the default is light, plan 32 item 10)
     page, figure = open_figure(viewer, new_page)
     for scheme in ("light", "dark"):
         page.emulate_media(color_scheme=scheme)
@@ -96,7 +97,8 @@ PROBES = """
 """
 
 
-def test_text_meets_the_contrast_rule_in_both_themes(viewer, new_page):
+def test_text_meets_the_contrast_rule_in_both_themes(cfg, viewer, new_page):
+    cfg.set_theme("system")      # follows the computer's light or dark mode (the default is light, plan 32 item 10)
     page = new_page("Library")
     low = []
     for scheme in ("light", "dark"):
@@ -110,7 +112,8 @@ def test_text_meets_the_contrast_rule_in_both_themes(viewer, new_page):
 
 # ---- F-1805: dark theme: the notes box is dark; Explore's pictures follow one rule -------------
 
-def test_dark_theme_notes_and_warning_messages_are_dark(viewer, new_page):
+def test_dark_theme_notes_and_warning_messages_are_dark(cfg, viewer, new_page):
+    cfg.set_theme("system")      # follows the computer's light or dark mode (the default is light, plan 32 item 10)
     page = new_page("Library")
     page.emulate_media(color_scheme="dark")
     expect(page.locator("html")).to_have_attribute("data-theme", "dark")
@@ -122,7 +125,8 @@ def test_dark_theme_notes_and_warning_messages_are_dark(viewer, new_page):
         assert r + g + b < 3 * 100, colours                                  # a dark surface
 
 
-def test_dark_theme_explore_pictures_are_never_inverted(viewer, new_page):
+def test_dark_theme_explore_pictures_are_never_inverted(cfg, viewer, new_page):
+    cfg.set_theme("system")      # follows the computer's light or dark mode (the default is light, plan 32 item 10)
     page, ex = open_explore(viewer, new_page)
     page.emulate_media(color_scheme="dark")
     expect(page.locator("html")).to_have_attribute("data-theme", "dark")

@@ -1,2 +1,6 @@
 /* Keep setting names on one line in the settings tables. */
 .md-typeset table:not([class]) td:first-child code { white-space: nowrap; }
+
+/* A settings table's row opened by a link from the Styles form (plan 32 item 2): highlighted. */
+.md-typeset tr:has(.row-anchor:target) { background: var(--md-accent-fg-color--transparent); }
+.md-typeset .row-anchor { scroll-margin-top: 4rem; }

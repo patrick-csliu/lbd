@@ -16,12 +16,14 @@ import type { OlderStyle } from "./api";
 import { HelpLink } from "./help";
 import { JsonWindow, useEditorWords, useStyleCatalogue } from "./JsonWindow";
 import { ConfirmDialog, ConfirmRequest } from "./menu";
-import { StyleForm } from "./StyleForm";
+import { StyleForm, TargetLine } from "./StyleForm";
+import { PREVIEW_PARTS, withParts } from "./previewParts";
+import { FoldMark } from "./ui/Fold";
 import { newPresetNameProblem } from "./styleNames";
 import { StyleUsersWindow } from "./StyleUsers";
 import { countSet } from "./styleLayers";
 import { useToast } from "./toast";
-import { Note, Warning } from "./ui/messages";
+import { Note, Problem, Warning } from "./ui/messages";
 import { useMedia } from "./useMedia";
 import { openCalibration, printLabel, usePrintScale } from "./printScale";
 import { deepMerge } from "./util";
@@ -59,6 +61,8 @@ const same = (a: JsonObject | null, b: JsonObject | null) => JSON.stringify(sett
 /** Below this width the preset list, the form and the preview don't fit side by side: the list
  * becomes a drop-down above the form, so the preview keeps its room (plan 21.3). */
 const LIST_AS_MENU_MEDIA = "(max-width: 1199px)";
+/** The page's narrow layout (styles.css "narrow screens"): the preview on top, sticky. */
+const NARROW_MEDIA = "(max-width: 900px)";
 
 /** What the preview draws: a built-in sample figure by name, or the Figure page's file. */
 type PreviewPick = string;
@@ -80,12 +84,16 @@ const SAMPLE_FOR_GROUP: Record<string, string> = {
   "kwargs.legend": "curves",
   "lbd.legend": "curves",
   "rcparams.lines": "curves",
+  // every plot type of the Figure page has its sample (plan 32 item 4)
+  "lbd.matrix": "matrix",
+  "kwargs.matrix_cells": "matrix",
+  "kwargs.matrix_numbers": "matrix",
+  "lbd.bars": "bars",
+  "kwargs.bars": "bars",
+  "lbd.bars3d": "bars3d",
+  "kwargs.bars3d": "bars3d",
+  "kwargs.view_init": "bars3d",
 };
-
-/** Groups no sample figure shows (F-706): opening one says where to see them, by its title. */
-const NO_SAMPLE = ["lbd.bars", "lbd.bars3d", "lbd.matrix", "kwargs.bars", "kwargs.bars3d", "kwargs.matrix_cells", "kwargs.matrix_numbers", "kwargs.view_init"];
-/** The plot type a group without a sample is for, as the Figure page names it. */
-const PLOT_TYPE_OF: Record<string, string> = { bars: "Bars", bars3d: "3D bars", matrix: "Matrix", matrix_cells: "Matrix", matrix_numbers: "Matrix", view_init: "3D bars" };
 
 /** The remembered preview choice of this browser ({pick, real}); defaults when there is none. */
 function rememberedPreview(): { pick: PreviewPick; real: boolean } {
@@ -142,8 +150,9 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
   const [users, setUsers] = useState<{ name: string; count: number } | null>(null);
   const [usersOpen, setUsersOpen] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
-  // an open group of the form that no sample figure shows (Bars, 3D bars, Matrix)
-  const [noSample, setNoSample] = useState<string | null>(null);
+  // "Show every part" (plan 32 item 5): the parts drawn in the preview even where the style turns
+  // them off; all off whenever the page opens (not remembered), so the preview starts as the style draws
+  const [parts, setParts] = useState<ReadonlySet<string>>(new Set());
   const fileInput = useRef<HTMLInputElement>(null);
   const listAsMenu = useMedia(LIST_AS_MENU_MEDIA);
 
@@ -299,8 +308,6 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
       const group = e.target as HTMLDetailsElement;
       if (!(group instanceof HTMLDetailsElement)) return;
       const key = group.dataset.group ?? "";
-      const plotType = PLOT_TYPE_OF[key.split(".").pop() ?? ""] ?? "";
-      if (NO_SAMPLE.includes(key)) setNoSample((t) => (group.open ? plotType : t === plotType ? null : t));
       if (!group.open || handPicked.current) return;
       const sample = SAMPLE_FOR_GROUP[key];
       if (sample) choosePreviewRef.current(sample, false);
@@ -321,9 +328,9 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
         let r: { svg: string; size_mm: [number, number] };
         if (shown === FILE_PICK && previewPath) {
           const style = withFile && fileStyle ? deepMerge(complete, fileStyle) : complete;
-          r = await api.render(previewPath, null, null, style, null, false, true);
+          r = await api.render(previewPath, null, null, withParts(style, parts), null, false, true);
         } else {
-          r = await api.stylePreview(shown, complete);
+          r = await api.stylePreview(shown, withParts(complete, parts));
         }
         if (!cancelled) {
           setPreview({ url: URL.createObjectURL(new Blob([r.svg], { type: "image/svg+xml" })), sizeMm: r.size_mm });
@@ -337,7 +344,7 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
       cancelled = true;
       window.clearTimeout(id);
     };
-  }, [shown, previewPath, working, defaults, withFile, fileStyle, olderSelected]);
+  }, [shown, previewPath, working, defaults, withFile, fileStyle, olderSelected, parts]);
   useEffect(() => () => {
     if (preview) URL.revokeObjectURL(preview.url);
   }, [preview]);
@@ -820,6 +827,10 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
           <div className="styles-preview sticky-preview">
             <div className="preview-head">
               <h3>Preview</h3>
+              {/* always in its place, shown or not: the picture below never moves on an edit or a save (plan 32 item 6) */}
+              <span className={"preview-unsaved muted small" + (dirty ? "" : " is-hidden")} aria-hidden={!dirty}>
+                Unsaved changes shown
+              </span>
               <div className="segmented" role="group" aria-label="Preview size">
                 <button className={realSize ? "" : "on"} aria-pressed={!realSize} onClick={() => chooseRealSize(false)} title="Scaled to fit this space">
                   Fit
@@ -863,20 +874,12 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
                 {previewPath ? baseName(previewPath) : "Open a file on the Figure page"}
               </button>
             </div>
-            {dirty && <p className="muted small">Unsaved changes shown</p>}
-            {noSample && shown !== FILE_PICK && (
-              <p className="muted small no-sample">
-                No sample here shows the {noSample} settings: open a file drawn with the plot type {noSample} on the Figure page, then choose its
-                button above.
-              </p>
-            )}
             {shown === FILE_PICK && fileStyle && Object.keys(fileStyle).length > 0 && (
               <label className="check small">
                 <input type="checkbox" checked={withFile} onChange={(e) => setWithFile(e.target.checked)} />
                 with this file's own style settings
               </label>
             )}
-            {previewError && <div className="error-box">{previewError}</div>}
             {olderSelected && <p className="muted small">An older LBD's style is not drawn.</p>}
             {preview && !olderSelected && (
               <div className={realSize ? "sticky-picture real-size" : "sticky-picture"}>
@@ -887,6 +890,9 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
                 />
               </div>
             )}
+            {/* under the picture, so a value the preview can't draw doesn't move it (plan 32 item 6) */}
+            {previewError && <Problem>{previewError}</Problem>}
+            {!olderSelected && <ShowEveryPart parts={parts} onChange={setParts} />}
           </div>
         </div>
       </section>
@@ -920,5 +926,61 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
         />
       )}
     </div>
+  );
+}
+
+
+/** Under the preview: draw parts the style turns off, to see and set how they look (plan 32
+ * item 5). Preview only: the boxes change the style the page sends for the picture, never the
+ * style itself; see previewParts.ts. */
+function ShowEveryPart({ parts, onChange }: { parts: ReadonlySet<string>; onChange: (p: ReadonlySet<string>) => void }) {
+  // a narrow page has the preview on top, sticky: there the section starts folded to one line, so
+  // the picture keeps its room (open it with a click); wider, it starts open
+  const narrow = useMedia(NARROW_MEDIA);
+  const [open, setOpen] = useState(!narrow);
+  const all = parts.size === PREVIEW_PARTS.length;
+  const some = parts.size > 0 && !all;
+  const flip = (id: string) => {
+    const next = new Set(parts);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    onChange(next);
+  };
+  return (
+    <section className="show-every-part" aria-label="Show every part">
+      <details open={open} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
+        <summary>
+          <FoldMark open={open} />
+          <strong>Show every part</strong>
+          <span className="muted small">{all ? "all" : some ? `${parts.size} of ${PREVIEW_PARTS.length}` : "none"}</span>
+        </summary>
+        <label className="check show-all">
+          <input
+            type="checkbox"
+            checked={all}
+            ref={(el) => {
+              if (el) el.indeterminate = some;
+            }}
+            onChange={() => onChange(all ? new Set() : new Set(PREVIEW_PARTS.map((p) => p.id)))}
+          />
+          all
+        </label>
+        <ul>
+          {PREVIEW_PARTS.map((p) => (
+            <li key={p.id}>
+              <label className="check">
+                <input type="checkbox" checked={parts.has(p.id)} onChange={() => flip(p.id)} />
+                {p.label}
+              </label>
+              <TargetLine paths={p.paths} />
+            </li>
+          ))}
+        </ul>
+        <p className="muted small show-every-part-note">
+          These change the preview only, never the style. A ticked part is drawn even where the style turns it off (they override the settings
+          named beside them, here only), so you can see and set how it looks: its colour, width, size … come from the style as it is.
+        </p>
+      </details>
+    </section>
   );
 }

@@ -840,6 +840,28 @@ export default function FileView(props: Props) {
     ...(!renderError && result ? result.warnings : []),
   ].map((w) => withoutFileName(inPageWords(w, labels), info.name));
 
+  // the file's panel (item 10c): at the right of a wide page along the window's edge, at the
+  // bottom of a narrow one under the figure (its state lives in `panel`, so moving it keeps it)
+  const inspector = (
+    <SidePanel
+      name="the inspector"
+      storageKey={PANEL_KEY}
+      state={panel}
+      place={place}
+      short={short}
+      area={bodyEl}
+      width={340}
+      height={240}
+      className="figure-inspector"
+      tabs={[
+        { id: "about", label: "About", content: () => <FileDetails info={info} part="about" /> },
+        { id: "file", label: "Values & axes", content: () => <FileDetails info={info} layout="library" part="tables" /> },
+        { id: "meta", label: "Metadata", content: () => <FileDetails info={info} metaFilter layout="library" part="meta" /> },
+        { id: "labels", label: "Labels", content: () => <FileLabels path={info.path} /> },
+      ]}
+    />
+  );
+
   return (
     <div className={"file-view" + (figureMode ? " figure-mode" : "")} ref={viewRef}>
       <FileHead
@@ -901,7 +923,10 @@ export default function FileView(props: Props) {
       )}
 
       {plotted && !onlyNumbers && (
-        <>
+        // the page under the head: the View line, controls and figure (figure-main), and the file's
+        // panel along the window's right edge (or its bottom) as in Explore, from the head down
+        <div className={"figure-frame " + place} ref={setBodyEl}>
+          <div className="figure-main">
           <ViewLine
             saving={savingNow}
             base={info.plot ? "saved" : "automatic"}
@@ -938,7 +963,7 @@ export default function FileView(props: Props) {
           )}
           {!hasSaved && !changed && null}
           {/* the figure and controls, and the File contents panel beside or under them (plan 26 item 7) */}
-          <div className={"figure-body " + place} ref={setBodyEl}>
+          <div className="figure-body">
           <div className="plot-area figure-page">
             {/* only this column scrolls (plan 22.12): the head, the View line and the figure stay put */}
             <div className="controls-col">
@@ -1067,26 +1092,14 @@ export default function FileView(props: Props) {
               {/* each note once, foldable; folded it stays so for this file while the notes are the same (item 11) */}
               <Warning items={notes} title={plotNotesTitle} foldKey={`figure-notes:${path}`} label="Notes about this plot" className="figure-notes" />
             </div>
+            {/* at the bottom: under the figure, at the right of the controls (as Explore's) */}
+            {place === "bottom" && inspector}
           </div>
-          <SidePanel
-            name="the inspector"
-            storageKey={PANEL_KEY}
-            state={panel}
-            place={place}
-            short={short}
-            area={bodyEl}
-            width={340}
-            height={240}
-            className="figure-inspector"
-            tabs={[
-              { id: "about", label: "About", content: () => <FileDetails info={info} part="about" /> },
-              { id: "file", label: "Values & axes", content: () => <FileDetails info={info} layout="library" part="tables" /> },
-              { id: "meta", label: "Metadata", content: () => <FileDetails info={info} metaFilter layout="library" part="meta" /> },
-              { id: "labels", label: "Labels", content: () => <FileLabels path={info.path} /> },
-            ]}
-          />
           </div>
-        </>
+          </div>
+          {/* at the right: along the window's edge from the head down */}
+          {place === "side" && inspector}
+        </div>
       )}
 
       {!figureMode && fileContents}

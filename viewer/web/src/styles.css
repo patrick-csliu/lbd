@@ -411,6 +411,8 @@ td.num { font-variant-numeric: tabular-nums; }
 .sticky-picture.real-size > img { flex: none; max-width: none; box-sizing: content-box; object-fit: fill; }
 .preview-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
 .preview-head h3 { margin: 0; }
+.preview-head .preview-unsaved { margin-right: auto; white-space: nowrap; }   /* beside the title; keeps its room when hidden (plan 32 item 6) */
+.preview-head .preview-unsaved.is-hidden { visibility: hidden; }
 .preview-picks { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
 .preview-picks button, .preview-head .segmented button { font-size: 12px; padding: 2px 9px; }
 .preview-picks button.on { background: var(--accent-soft); border-color: var(--accent); }
@@ -1332,6 +1334,9 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
 .style-field-control > input, .style-field-control > select, .style-text input { min-width: 0; width: 100%; max-width: 16em; }
 .style-field-control input.bad { border-color: var(--danger); }
 .style-field-help { grid-column: 1 / -1; font-size: 11.5px; }
+.style-field-target { grid-column: 1 / -1; font-size: 11.5px; }   /* what the field writes, linked to LBD's Help (plan 32 item 2) */
+.style-field-target a { color: inherit; text-decoration: underline dotted; }
+.style-field-target a:hover { color: var(--accent); }
 .style-field .check.auto { font-size: 12px; white-space: nowrap; }
 /* a fixed number of numbers (the legend position: across, up) */
 .style-pair { display: flex; gap: 8px; flex-wrap: wrap; min-width: 0; }
@@ -1423,9 +1428,11 @@ label.check.cant { opacity: 0.55; cursor: not-allowed; }
    the picture is sized to fit its width and height (FileView.tsx fitWidth) */
 .figure-mode .figure-page .figure-col > .figure.fit { flex: 1 1 auto; min-height: 120px; box-sizing: border-box; }
 .figure-controls { gap: 10px; }
-@media (max-width: 900px) {
+/* narrow: the controls go under the figure when the page's area (the frame under the head, as wide
+   as Explore's area) is below 900 px: the same measure and size as Explore's controls becoming a
+   drawer (@container ex), so both pages change together */
+@container figure (max-width: 899px) {
   .plot-area.figure-page { grid-template-columns: minmax(0, 1fr); }
-  .file-view.figure-mode .figure-body > .plot-area { grid-template-rows: auto minmax(0, 1fr); }
   .figure-mode .figure-page .figure-col { overflow: hidden; }
   /* narrow: the figure on top stays in view while the controls under it scroll (F-008) */
   .figure-page .figure-col { order: -1; --sticky-top: 0px; --sticky-max: 45vh; padding-bottom: 6px; }
@@ -1435,13 +1442,35 @@ label.check.cant { opacity: 0.55; cursor: not-allowed; }
 }
 /* The Figure page's file panel (ui/SidePanel): closed at first; at the right of a wide area, at the
    bottom of a narrow one. It scrolls on its own; the figure fits what is left. */
-.file-view.figure-mode > .figure-body { flex: 1 1 auto; min-height: 0; display: flex; position: relative; margin-top: 12px; }
-.figure-body.side { flex-direction: row; }
-.figure-body.bottom { flex-direction: column; }
+/* The frame under the head reaches the window's left, right and bottom edges (it cancels the page's
+   padding), so the panel lies along the right edge (or the bottom) from the head down, as Explore's;
+   the View line, controls and figure (figure-main) keep the page's padding. */
+.file-view.figure-mode > .figure-frame { flex: 1 1 auto; min-height: 0; display: flex; margin: 0 -18px -10px; container-type: inline-size; container-name: figure; }
+.figure-frame.side { flex-direction: row; }
+.figure-frame.bottom { flex-direction: column; }
+.figure-main { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 0 18px 10px; }
+.figure-main > * { flex: none; }
+.figure-main > .figure-body { flex: 1 1 auto; min-height: 0; display: flex; position: relative; margin-top: 12px; }
 .figure-body > .plot-area { flex: 1 1 auto; min-width: 0; min-height: 0; margin-top: 0; align-items: stretch; }
-.figure-body > .side-panel { flex: none; }
-.figure-body.side > .side-panel { margin-left: 12px; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
-.figure-body.bottom > .side-panel { margin-top: 8px; border: 1px solid var(--border); border-radius: var(--radius); }
+.figure-frame > .side-panel { flex: none; }
+/* At the bottom the panel is a row of the controls/figure grid, as Explore's ("controls figure" /
+   "controls panel"): under the figure, at the right of the controls, to the window's right and
+   bottom edges. When the controls are under the figure (narrow), it is under both, full width. */
+.figure-frame.bottom .plot-area.figure-page { grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: "ctl fig" "ctl insp"; row-gap: 0; }
+.figure-frame.bottom .plot-area.figure-page > .controls-col { grid-area: ctl; }
+.figure-frame.bottom .plot-area.figure-page > .figure-col { grid-area: fig; }
+.figure-frame.bottom > .figure-main { padding-bottom: 0; }          /* the controls and the panel reach the bottom */
+.figure-frame.bottom .plot-area.figure-page > .side-panel { grid-area: insp; width: auto; margin: 8px -18px 0 0; }
+/* Narrow (the controls under the figure; always the bottom place): the figure, the controls and the
+   panel one under another, the panel full width. A column, not grid rows: when the room is short
+   the figure (45 % of the window at most) and the controls both give some, so the panel still ends
+   at the window's bottom (a grid row of the figure's fixed height couldn't shrink). */
+@container figure (max-width: 899px) {
+  .figure-frame.bottom .plot-area.figure-page { display: flex; flex-direction: column; gap: 10px; }
+  .figure-frame.bottom .plot-area.figure-page > .figure-col { flex: 0 1 auto; }
+  .figure-frame.bottom .plot-area.figure-page > .controls-col { flex: 1 1 120px; }
+  .figure-frame.bottom .plot-area.figure-page > .side-panel { flex: none; margin: 0 -18px; }
+}
 .kind-display { display: flex; flex-direction: column; gap: 6px; }
 .kind-display:empty { display: none; }
 
@@ -1526,3 +1555,13 @@ button.link.warn-link { color: #9a6700; font-size: 12px; }
 .style-users { padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
 .style-users-table { border-collapse: collapse; font-size: 12.5px; width: 100%; }
 .style-users-table th, .style-users-table td { border-bottom: 1px solid var(--line-soft); padding: 3px 6px; text-align: left; }
+
+/* "Show every part" under the Styles page's preview (plan 32 item 5) */
+.show-every-part { margin-top: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+.show-every-part summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 6px; }
+.show-every-part summary::-webkit-details-marker { display: none; }
+.show-every-part .show-all { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.show-every-part ul { list-style: none; margin: 6px 0 0; padding: 0 0 0 4px; display: grid; grid-template-columns: repeat(auto-fill, minmax(16em, 1fr)); gap: 2px 14px; }
+.show-every-part li { display: flex; flex-direction: column; }
+.show-every-part li .style-field-target { padding-left: 22px; }
+.show-every-part-note { margin: 8px 0 0; }

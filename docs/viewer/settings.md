@@ -24,7 +24,7 @@ memory limit is only warned about, under its field.
 
 | Setting | What it does |
 |---|---|
-| **Theme** | *System* follows the light or dark mode of your system, also when it changes while the viewer is open; *Light* and *Dark* stay as chosen. Figures, Explore's pictures and the Library's previews always stay on white: a picture of data keeps the colours it is drawn with. The Help pages have their own light/dark switch. |
+| **Theme** | *Light* at first. *System* follows the light or dark mode of your system, also when it changes while the viewer is open; *Light* and *Dark* stay as chosen. Figures, Explore's pictures and the Library's previews always stay on white: a picture of data keeps the colours it is drawn with. The Help pages have their own light/dark switch. |
 | **Files opened from Explorer / Finder open in** | *This viewer (a tab)*, the default: in the viewer page you used last. *A new browser tab*: a new page every time. |
 | **Data files go to** | *Explore* (the default) or *Figure*, for a data file double-clicked outside LBD. A file being measured always opens in Explore. |
 

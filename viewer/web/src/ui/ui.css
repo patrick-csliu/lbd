@@ -121,7 +121,8 @@
 /* closed at the right: a slim column, the button on top and the tabs written downwards */
 .side-panel.side.closed { width: 30px; }
 .side-panel.side.closed .side-panel-head { flex-direction: column-reverse; justify-content: flex-end; height: 100%; }
-.side-panel.side.closed .side-panel-tabs { flex-direction: column; flex: none; }
+/* a window too short for all the tabs: the column of tabs scrolls (wheel, Tab), it doesn't run off the bottom */
+.side-panel.side.closed .side-panel-tabs { flex-direction: column; flex-wrap: nowrap; flex: 0 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: none; }
 .side-panel.side.closed .side-panel-tabs [role=tab] { writing-mode: vertical-rl; padding: 10px 6px; border-bottom: none; }
 .side-panel.side.closed .side-panel-toggle { padding: 8px 0; }
 /* the handle on the inner edge (resizable.ts: drag, double-click, arrow keys) */

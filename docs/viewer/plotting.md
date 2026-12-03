@@ -10,7 +10,8 @@ The page has the file's line at the top, as in Explore (name, path, **Open in Ex
 in folder, **ⓘ** the file's contents, **⋯** the tab's menu),
 then [the View line](#the-view-line), **View as JSON…**, the controls in folding sections on
 the left (**Data**, **Axes**, **Curves**, **Annotations**, **Style**) and the figure on the right. Only the controls
-scroll; in a narrow window the figure is on top and the controls scroll under it. **Data** and
+scroll; in a narrow page (below 900 px, when Explore's controls become a drawer) the figure is on
+top and the controls scroll under it. **Data** and
 **Axes** start open; the others remember whether you opened them. While a figure is drawn,
 *Drawing…* shows on it; notes about the plot are under it, each once, in a box that folds
 (*⚠ N notes about this plot*; it stays folded for that file until its notes change).
@@ -176,7 +177,7 @@ file's numbers.
 | Control | Meaning |
 |---|---|
 | **Preset or the file's style** | What the figure's look starts from: the style saved in the file (or the preset it names, or the default), or a preset you pick. Edit presets on [Styles](styles-page.md). |
-| **Width (mm)**, **Height (mm)**, **Font**, **Font size (pt)**, **Title size**, **Axis label size**, **Line width (pt)**, **Markers**, **Marker size (pt)**, **Point size (pt)**, **Frame width (pt)**, **Ticks**, **Grid**, **Colour map**, **Colours**, **DPI (PNG/JPG)** | The settings most figures change, for this file only, in LBD's words and units over matplotlib's settings (the Width field writes `figure.figsize` in inches; **Point size** is the diameter of scatter's `s`, an area): the same fields as the Styles page's **Common** group; only those of the plot type are shown. Each says where its value comes from: **this file**, the **preset**, the style **saved in file**, or **matplotlib**; an empty field takes the value in grey. A number applies when you leave the field or press Enter (Esc puts it back); one outside its range is marked red and isn't used. A stored value a field can't show is shown as *set in JSON* and kept until you change the field. DPI is the resolution of PNG and JPG exports. |
+| **Width (mm)**, **Height (mm)**, **Font**, **Font size (pt)**, **Title size**, **Axis label size**, **Line width (pt)**, **Markers**, **Marker size (pt)**, **Point size (pt)**, **Frame width (pt)**, **Ticks**, **Grid**, **Colour map**, **Property cycle**, **DPI (PNG/JPG)** | The settings most figures change, for this file only, in LBD's words and units over matplotlib's settings (the Width field writes `figure.figsize` in inches; **Point size** is the diameter of scatter's `s`, an area): the same fields as the Styles page's **Common** group; only those of the plot type are shown. Each says where its value comes from: **this file**, the **preset**, the style **saved in file**, or **matplotlib**; an empty field takes the value in grey. A number applies when you leave the field or press Enter (Esc puts it back); one outside its range is marked red and isn't used. A stored value a field can't show is shown as *set in JSON* and kept until you change the field. DPI is the resolution of PNG and JPG exports. |
 | **Legend**: **Show**, **Where**, **Frame**, **Text size**, **Position** | See [Legend](#legend). |
 | **All style settings…** | Every [style setting](../styles/settings.md), in a window over the page: **Common** first, then every [matplotlib setting](../styles/rcparams.md) by group, the arguments of LBD's calls (`kwargs`), LBD's own choices and the fixed scales. Each has its help (matplotlib's words, or LBD's where matplotlib has none) and where its value comes from (**matplotlib**, **built-in**, the **preset**, the style **saved in file**, or **this file**); a setting a style can't set shows *not allowed* or *set by LBD*, with why. **Find a setting** keeps the matching settings; **Only changed** lists this file's; clicking **this file** takes the value below again. |
 | **Style changes as JSON…** | This file's own [style settings](../styles/settings.md), on top of the preset, in a [JSON window](#json-windows); delete a key to remove it. Example: `{"rcparams": {"font.size": 9}, "quantities": {"signal.db": {"vmin": -20, "vmax": 0}}}`. |
@@ -250,9 +251,15 @@ The inspector shows the file's contents in tabs, the same panel as Explore's (wi
 
 - It starts closed, so the figure has the room; **ⓘ** in the file's head opens it on **About**,
   the tag button on **Labels**. Closed, it is a slim bar with **‹** and its tabs.
-- In a page area of 1100 px or more it is at the right; in a narrower one at the bottom (**▴**
-  opens it; drag its top edge). Double-click the edge for the default size; with the focus on the
-  edge the arrow keys resize it.
+- It lies along the window's edges, as Explore's, by the same rule: in a page area of 1100 px or
+  more at the right, from the file's line down to the window's bottom. In a narrower one at the
+  bottom, along the window's bottom edge: under the figure, at the right of the controls (they
+  keep the whole height); below 900 px, where the controls go under the figure, the whole width
+  under both. At the bottom **▴** opens it; drag its top edge. Double-click the edge for the
+  default size; with the focus on the edge the arrow keys resize it. Moved from one place to the
+  other (the window resized), it stays open or closed, on its tab, with the size chosen there.
+- In a short window (below about 480 px of page area) at the bottom it starts folded to its bar,
+  so the figure keeps its room.
 - Esc closes it while the focus is in it. The figure is drawn to fit what is left; whether it is
   open, its tab and its size are remembered in this browser (the Figure page's apart from
   Explore's).

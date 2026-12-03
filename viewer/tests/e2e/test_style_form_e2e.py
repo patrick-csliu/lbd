@@ -102,7 +102,7 @@ def test_a_refused_setting_is_shown_with_its_reason_and_never_as_an_input(viewer
 def test_colours_write_the_property_cycle_and_fixed_scales_refuse_a_name_twice(viewer, new_page):
     page, figure, w = open_form(viewer, new_page)
     search(w, "colours")
-    colours = field(w, "Colours")
+    colours = field(w, "Property cycle")
     first = colours.get_by_role("textbox").first
     first.fill("tab:orange")
     style = sent_style(page, lambda: first.press("Enter"))

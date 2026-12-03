@@ -7,6 +7,46 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+- **Light is the default theme** (Settings → General → Theme; it was *System*). A settings file that
+  says *System* or *Dark* keeps it.
+- **Show every part** under the Styles page's preview: a box for each part a style can turn off
+  (grid, minor ticks, ticks top and right, every frame side, legend, legend frame, markers, colour
+  bar), all off when the page opens; a ticked part is drawn in the preview even where the style
+  turns it off, so its look can be seen and set; the style itself never changes. The **Curves**
+  sample has annotations (a level, a band, a moment, words, an arrow) in the style's own colours.
+- **More sample figures on the Styles page: Matrix, Bars and 3D bars**, so every plot type a figure
+  draws can be checked with a style (also `lp.preview(..., sample="matrix" | "bars" | "bars3d")`).
+  Opening those settings shows their sample; the note that no sample shows them is gone.
+- **Property cycle** (Styles, Common; it was *Colours*): the name of matplotlib's `axes.prop_cycle`,
+  which gives curves, points and bars their colour, line style, marker … in turn. Every Common
+  field now says under it what it stores, in one form (*matplotlib:* `axes.prop_cycle`, *LBD's
+  call:* `kwargs.scatter.s`, *LBD:* `lbd.legend.show`), each name a link to its row in the Help's
+  settings tables (highlighted when opened), so it can be looked up there or searched by name.
+- **The Styles page's preview stays where it is when you edit or save:** "Unsaved changes shown"
+  sits beside the Preview title and keeps its room; it no longer pushes the figure down on the
+  first edit, so a small change can be compared. A value the preview can't draw is said under the
+  picture.
+- **One column's width changes without moving the others.** Dragging a column border in the
+  Library's list changes only the column left of it; the columns after it keep their widths and
+  move, and the room freed is an empty space at the right end, which a column added next takes;
+  made wider than the room, the columns after it shrink together. Shift + drag trades width with
+  the neighbour (the old way); ← → on a focused border change this column, Shift + ← → with its
+  neighbour; the border's tooltip says so. A narrower list loses the empty space first, then
+  every column shrinks in proportion; it never scrolls sideways. Widths are kept in px (widths
+  saved before are read as the px they were set at). The Files sidebar's columns follow the same
+  rule (Shift + drag, Shift + ← →, double-click: the column's own width).
+- **A cut-short cell shows its whole text on hover**, in every column of the Library's list, on
+  the Pictures cards and in the Files sidebar (one rule for all): the name its title and its file
+  name, each on its line, and its folder; a date its other form; a file size its exact bytes; a
+  sweep size its axes' names. The Library's list answer has the sweep's axes' names
+  (`sweep_axes`).
+- **Back in the Library, the list is there at once.** Coming back from Explore or Figure shows the
+  rows, the counts and the previews last seen without reading them again (it asks only whether
+  anything changed); if files changed meanwhile, the rows in view are brought up to date in place,
+  without an empty list or a jump.
+- **Library search: no word is reserved.** The search's ⓘ help and the Library's page say it in one
+  line: a word is a filter only with a colon straight after it (`is:starred`); alone (`is`,
+  `unreadable`) it is searched as text, and so is text in quotes (`"is:x"`).
 - **The Styles page uses the viewer's shared parts**: its groups fold with the same ▾/▸ mark as
   other folds, the box that finds a setting ("Find a setting (e.g. tick, legend, font.size)") has
   an × to empty it and Escape, and is as tall as the "Only changed" row beside it; the chip that
@@ -93,7 +133,14 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   **Cursors**, **Values & axes**, **Metadata**, **Labels**; Figure: the same without Cursors), the
   same button to open and close it, Escape, and the same resize handle (drag, double-click for the
   default size, arrow keys). It is at the right of a page area of 1100 px or more and at the
-  bottom of a narrower one, by one rule on both pages. Explore's starts open on Cursors, Figure's
+  bottom of a narrower one, by one rule on both pages, along the window's edge from the head down
+  (or along its bottom), open or closed, not a box inside the page's margins. At the bottom of the
+  Figure page it lies as on Explore: under the figure at the right of the controls, which keep the
+  whole height; below 900 px of page area, where the controls go under the figure (on Explore: a
+  drawer), the whole width. Both pages change at the same widths of their area (the Figure page
+  went by the window's width); in a narrow, short window the panel no longer runs off the
+  window's bottom, and closed at the right of a short one its tabs scroll instead of being cut
+  off. Explore's starts open on Cursors, Figure's
   closed on About; each page remembers its own state, size and tab. **About** has the whole
   description (*No description* when there is none), Created, Written by, Size, Format and the Id
   with its copy button; **ⓘ** in the file's head opens it, the tag button opens **Labels**.
