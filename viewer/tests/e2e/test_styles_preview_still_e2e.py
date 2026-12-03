@@ -34,9 +34,12 @@ def test_the_preview_stays_where_it_is_on_the_first_edit_and_on_save(cfg, viewer
 
 
 def picture_box(page):
+    """The picture's place in its preview column and its size: what the item is about. Its place in
+    the window is not (a click on the fold may scroll the page to show it: Linux, the 3.1.1 run)."""
     page.wait_for_timeout(300)
     return page.locator(".styles-preview .sticky-picture").evaluate(
-        "e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round) }")
+        """e => { const r = e.getBoundingClientRect(), c = e.closest('.styles-preview').getBoundingClientRect();
+                  return [r.left - c.left, r.top - c.top, r.width, r.height].map(Math.round) }""")
 
 
 import pytest  # noqa: E402
