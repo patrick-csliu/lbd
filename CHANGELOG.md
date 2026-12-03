@@ -9,6 +9,12 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 **Plugins** (plan 30)
 
+- **A plugin's results in the file.** The file format gains an optional part, `/plugins/<plugin-id>/`
+  (spec §1.10): what a plugin of LBD Viewer made from the file, with the plugin's version, when it
+  was written and what made it. It is not measured data, every save keeps it, and it needs no new
+  format version. Every language reads it: `lbd.plugin_data` (Python), `lbd.pluginData` (MATLAB),
+  `LBD.plugin_data` (Julia). `/extra` stays free space for people and other programs.
+
 ## 3.1.1 (2026-12-03)
 
 - The Styles preview keeps its size when **Show every part** opens or closes, and when **with this
