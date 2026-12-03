@@ -24,7 +24,7 @@ import type { Json } from "./styleLayers.ts";
 export type FieldKind = "bool" | "choice" | "number" | "text" | "file" | "range" | "point" | "list" | "group" | "json";
 
 /** LBD's own keywords: the kind of a field JSON Schema has no word for. */
-export const LBD_KINDS = ["range", "point", "file"] as const;
+export const EXTRA_KINDS = ["range", "point", "file"] as const;
 
 export interface Field {
   kind: FieldKind;
@@ -92,7 +92,7 @@ export function fieldOf(raw: SchemaNode | undefined, defs: Record<string, Schema
       const parts = pairParts(node, defs);
       return { ...field, kind: lbdKind, parts, names: pairNames(lbdKind, parts) };
     }
-    return { ...field, why: `x-lbd-kind '${String(lbdKind)}' is not one LBD knows (${LBD_KINDS.join(", ")})` };
+    return { ...field, why: `x-lbd-kind '${String(lbdKind)}' is not one LBD knows (${EXTRA_KINDS.join(", ")})` };
   }
   if (Array.isArray(node.enum)) return { ...field, kind: "choice", choices: node.enum as Json[] };
   if (node.type === "boolean") return { ...field, kind: "bool" };
