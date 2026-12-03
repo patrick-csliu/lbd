@@ -6,6 +6,16 @@ before an upgrade.
 
 ## {next version}
 
+- The Library: **Needs attention** lists files that can't be read (and why), copies that differ
+  and stopped measurements; a removed folder's files aren't missing; a folder that can't be found
+  says so; **Rebuild the Library** starts afresh. Coming back keeps your place without reading
+  the list again; hover shows a cell's whole text; a border drag changes that column only.
+- Explore and Figure share one head, one look for sections, and one panel (the inspector) with an
+  **About** tab, at the right of a wide window or at the bottom of a narrow one.
+- Styles: the property cycle (curve colours, line styles …) is a table; every common setting names
+  the matplotlib setting it writes, linked to its Help; sample figures for every plot type a
+  figure draws, with annotations, and **Show every part** to see parts a style turns off.
+- Light is the default theme. Programs that set a saved view with a wrong name are told which.
 - Measured data is protected: a save over an existing file, or a write into a file opened with
   `mode="r+"`, that would change measured numbers, axes or units is refused unless you give
   `overwrite=True`; the file then notes the edit, and LBD Viewer shows it. Adding values or points
