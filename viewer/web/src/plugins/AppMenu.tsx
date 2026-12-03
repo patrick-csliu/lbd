@@ -7,6 +7,7 @@ import { useRef, useState } from "react";
 import { useOutsideClose } from "../menu";
 import { useToast } from "../toast";
 import { DEMO, demoSays, setDemoOn, useDemoPlugin } from "./demoPlugin";
+import { setOutputOpen } from "./OutputPanel";
 
 interface Item {
   label: string;
@@ -85,6 +86,7 @@ export function AppMenu(props: {
     [
       "Help",
       [
+        { label: "Output", hint: "logs", onClick: () => setOutputOpen(true) },
         { label: "Documentation", onClick: () => window.open(props.docsUrl, "_blank", "noopener") },
         { label: "Keyboard shortcuts", onClick: later("Keyboard shortcuts") },
         { label: "Report a problem", onClick: later("Report a problem") },

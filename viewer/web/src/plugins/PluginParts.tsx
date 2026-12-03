@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 
 import type { MenuEntry } from "../menu";
 import { useToast } from "../toast";
+import { OutputButton, OutputPanel } from "./OutputPanel";
 import { DEMO, demoOn, demoSays, PluginField, PluginListItem, PluginView, setDemoOn, useDemoPlugin } from "./demoPlugin";
 
 const mark = <span className="plugin-mark" title={`Added by the plugin ${DEMO.name}`} aria-hidden>⧉</span>;
@@ -303,6 +304,8 @@ export function StatusBar() {
   }, [jobs]);
   return (
     <footer className="status-bar">
+      <OutputPanel />
+      <OutputButton />
       <button className="link small" aria-expanded={jobs} onClick={() => setJobs(!jobs)} title="Long work: exports, conversions, fits">
         Jobs {demo ? "(1)" : "(0)"}
       </button>

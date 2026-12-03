@@ -100,3 +100,42 @@
 .plugin-icon { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: var(--radius); background: var(--accent-soft); color: var(--accent); font-size: 18px; }
 .plugin-card details summary { cursor: pointer; font-weight: 600; font-size: 13px; }
 .plugin-card ul { margin: 4px 0 4px 18px; padding: 0; }
+
+/* ---- the Output panel (plan 30 §3b): VS Code's Output, LBD's colours ---- */
+.output-button { display: inline-flex; align-items: center; gap: 5px; }
+.output-button[aria-pressed="true"] { color: var(--accent); }
+.output-count { font-weight: 600; }
+.output-count.error { color: var(--danger); }
+.output-count.warning { color: var(--warn); }
+.output-panel { position: absolute; left: 0; right: 0; bottom: 100%; z-index: 28; display: flex; flex-direction: column; background: var(--panel);
+  border-top: 1px solid var(--border); box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.14); font-size: 12px; }
+.output-panel.max { height: calc(100vh - 80px); }
+.output-resize { position: absolute; top: -3px; left: 0; right: 0; height: 6px; cursor: ns-resize; }
+.output-bar { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-bottom: 1px solid var(--line-soft); flex-wrap: wrap; }
+.output-bar .spacer { flex: 1; }
+.output-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; border-bottom: 1px solid var(--accent); padding: 2px 2px; }
+.output-filter { width: 220px; max-width: 40vw; font-size: 12px; }
+.output-bar select, .output-bar > button, .output-levels > button { font-size: 12px; padding: 2px 6px; }
+.output-bar button.icon { background: transparent; border: 1px solid transparent; padding: 1px 5px; color: var(--muted); }
+.output-bar button.icon:hover, .output-bar button.icon.on { color: var(--text); background: var(--accent-soft); border-color: var(--border); }
+.output-levels { position: relative; }
+.output-level-menu { position: absolute; top: calc(100% + 3px); left: 0; z-index: var(--z-popup); min-width: 170px; background: var(--panel); border: 1px solid var(--border);
+  border-radius: var(--radius); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18); padding: 6px 10px; display: grid; gap: 3px; }
+.output-level-menu label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.output-level-menu button { text-align: left; }
+.output-call { padding: 3px 10px; background: var(--accent-soft); }
+.output-body { flex: 1; overflow: auto; padding: 4px 0; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+.output-empty { padding: 6px 10px; font-family: inherit; }
+.output-line { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; padding: 1px 10px; white-space: pre-wrap; }
+.output-line:hover { background: var(--accent-soft); }
+.output-time { color: var(--muted); }
+.output-level { width: 7ch; font-weight: 600; }
+.output-channel { color: var(--muted); }
+.output-callid { font-family: inherit; font-size: inherit; padding: 0; }
+.output-text { flex: 1 1 300px; min-width: 0; }
+.output-detail { flex-basis: 100%; margin: 2px 0 4px 2ch; padding: 4px 8px; background: var(--bg); border-left: 2px solid var(--danger); white-space: pre-wrap; font-size: 11px; }
+.level-error .output-level, .output-level-menu .level-error { color: var(--danger); }
+.level-warning .output-level, .output-level-menu .level-warning { color: var(--warn); }
+.level-info .output-level { color: var(--accent); }
+.level-debug, .level-trace { color: var(--muted); }
+.output-line.level-error { background: var(--danger-soft); }
