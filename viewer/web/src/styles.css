@@ -403,6 +403,11 @@ td.num { font-variant-numeric: tabular-nums; }
 .sticky-preview { position: sticky; top: var(--sticky-top, 0px); z-index: 2; max-height: var(--sticky-max, 40vh); display: flex; flex-direction: column; min-height: 0; background: var(--bg); }
 .sticky-preview > * { flex: none; }
 .sticky-preview > img, .sticky-preview > .sticky-picture { flex: 0 1 auto; min-height: 0; }
+/* the Styles preview (plan 33 item 1): the picture never shrinks for what is under it. It may be
+   as high as the column less the head and picks (--preview-top) and one folded line (3rem) kept
+   for what is under it; what is under it takes the rest and scrolls in it */
+.styles-preview > .sticky-picture { flex: none; max-height: calc(var(--sticky-max) - var(--preview-top, 0px) - 3rem); }
+.styles-preview > .preview-below { flex: 0 1 auto; min-height: 3rem; overflow: auto; }
 .sticky-preview img { display: block; max-width: 100%; object-fit: contain; }
 /* the picture's own box inside it: scaled to fit, or at its real size and scrolled (.real-size) */
 .sticky-picture { display: flex; flex-direction: column; overflow: hidden; }

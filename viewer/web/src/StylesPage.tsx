@@ -9,7 +9,7 @@
 // a save from an outdated copy (another tab or program saved meanwhile) is refused with a choice;
 // settings this LBD doesn't know are kept on save (the server keeps them).
 
-import { ChangeEvent, MutableRefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChangeEvent, CSSProperties, MutableRefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { api, ApiError, baseName, JsonObject, StyleEntry, StyleSample } from "./api";
 import type { OlderStyle } from "./api";
@@ -153,6 +153,20 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
   // "Show every part" (plan 32 item 5): the parts drawn in the preview even where the style turns
   // them off; all off whenever the page opens (not remembered), so the preview starts as the style draws
   const [parts, setParts] = useState<ReadonlySet<string>>(new Set());
+  // the height of the preview's head and picks: the picture may take the rest of the column's
+  // room but never what is under it (plan 33 item 1)
+  // (a callback ref: the preview column comes and goes with the page's loading)
+  const [topHeight, setTopHeight] = useState(0);
+  const topWatch = useRef<ResizeObserver | null>(null);
+  const topRef = useCallback((el: HTMLDivElement | null) => {
+    topWatch.current?.disconnect();
+    topWatch.current = null;
+    if (!el) return;
+    const measure = () => setTopHeight(Math.ceil(el.getBoundingClientRect().height));
+    measure();
+    topWatch.current = new ResizeObserver(measure);
+    topWatch.current.observe(el);
+  }, []);
   const fileInput = useRef<HTMLInputElement>(null);
   const listAsMenu = useMedia(LIST_AS_MENU_MEDIA);
 
@@ -824,7 +838,12 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
             )}
           </div>
 
-          <div className="styles-preview sticky-preview">
+          {/* The picture's room depends only on what is above it (plan 33 item 1): --preview-top is
+              the height of the head and the picks; what is under the picture (the file's own
+              settings box, Show every part …) gets what is left and scrolls in it, so opening,
+              closing or showing it never resizes the picture. */}
+          <div className="styles-preview sticky-preview" style={{ "--preview-top": `${topHeight}px` } as CSSProperties}>
+            <div className="preview-top" ref={topRef}>
             <div className="preview-head">
               <h3>Preview</h3>
               {/* always in its place, shown or not: the picture below never moves on an edit or a save (plan 32 item 6) */}
@@ -874,12 +893,7 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
                 {previewPath ? baseName(previewPath) : "Open a file on the Figure page"}
               </button>
             </div>
-            {shown === FILE_PICK && fileStyle && Object.keys(fileStyle).length > 0 && (
-              <label className="check small">
-                <input type="checkbox" checked={withFile} onChange={(e) => setWithFile(e.target.checked)} />
-                with this file's own style settings
-              </label>
-            )}
+            </div>
             {olderSelected && <p className="muted small">An older LBD's style is not drawn.</p>}
             {preview && !olderSelected && (
               <div className={realSize ? "sticky-picture real-size" : "sticky-picture"}>
@@ -890,9 +904,17 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
                 />
               </div>
             )}
-            {/* under the picture, so a value the preview can't draw doesn't move it (plan 32 item 6) */}
-            {previewError && <Problem>{previewError}</Problem>}
-            {!olderSelected && <ShowEveryPart parts={parts} onChange={setParts} />}
+            <div className="preview-below">
+              {shown === FILE_PICK && fileStyle && Object.keys(fileStyle).length > 0 && (
+                <label className="check small">
+                  <input type="checkbox" checked={withFile} onChange={(e) => setWithFile(e.target.checked)} />
+                  with this file's own style settings
+                </label>
+              )}
+              {/* under the picture, so a value the preview can't draw doesn't move it (plan 32 item 6) */}
+              {previewError && <Problem>{previewError}</Problem>}
+              {!olderSelected && <ShowEveryPart parts={parts} onChange={setParts} />}
+            </div>
           </div>
         </div>
       </section>

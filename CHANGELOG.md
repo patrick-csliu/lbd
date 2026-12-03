@@ -7,6 +7,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+- The Styles preview keeps its size when **Show every part** opens or closes, and when **with this
+  file's own style settings** appears: both are under the picture now, in the room it leaves, and
+  scroll there on a short window.
+
 - **Show every part** is an even grid: as many columns as the width takes, every cell one height,
   each part's settings on one line (a family by one name, `axes.spines.*`, every name in its
   tooltip); **all** sits beside the title and the note is one short line.
