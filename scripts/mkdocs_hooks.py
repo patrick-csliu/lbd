@@ -143,12 +143,12 @@ def style_table(model_name: str) -> str:
         limits = _limits(field)
         allowed = ", ".join(x for x in (allowed, limits) if x)
         at = _anchor(f"lbd-{group}-{name}") if group else ""
-        rows.append(f"| {at}`{name}` | {typ} | {_default(field)} | {allowed} | {desc} |")
+        rows.append(f"| `{name}` | {typ} | {_default(field)} | {allowed} | {desc}{at} |")
     return "\n".join(rows)
 
 
 def _anchor(row_id: str) -> str:
-    """An anchor at the start of a table row, so a link (the Styles form's setting names, plan 32
+    """An anchor at the end of a table row (the row still begins with the setting's name), so a link (the Styles form's setting names, plan 32
     item 2) opens that row; the row is highlighted while it is the target (assets/extra.css)."""
     return f'<span class="row-anchor" id="{row_id}"></span>'
 
@@ -202,7 +202,7 @@ def rcparams_table() -> str:
         for it in rows:
             builtin = _value(it["builtin"]) if "builtin" in it else ""
             bounds = f" (LBD allows {it['bounds'][0]:g} to {it['bounds'][1]:g})" if "bounds" in it else ""
-            out.append(f"| {_anchor('rc-' + it['key'])}`{it['key']}` | {_value(it['default'])} | {builtin} | {_cell(it['help'])}{bounds} |")
+            out.append(f"| `{it['key']}` | {_value(it['default'])} | {builtin} | {_cell(it['help'])}{bounds}{_anchor('rc-' + it['key'])} |")
     out += ["", "### Not in a style", "", "| Setting | Why |", "|---|---|"]
     for it in items:
         if it["class"] != "allowed":
@@ -218,8 +218,8 @@ def calls_table() -> str:
             "|---|---|---|---|---|"]
     for c in kwargs_catalogue():
         groups = ", ".join(f"`{g}.*`" for g in c["rc_groups"])
-        rows.append(f"| {_anchor('kw-' + c['call'])}`{c['call']}` | {_cell(c['what'])} | `{c['matplotlib']}` | "
-                    f"{_value(c['builtin']) if c['builtin'] else ''} | {groups} |")
+        rows.append(f"| `{c['call']}` | {_cell(c['what'])} | `{c['matplotlib']}` | "
+                    f"{_value(c['builtin']) if c['builtin'] else ''} | {groups}{_anchor('kw-' + c['call'])} |")
     return "\n".join(rows)
 
 
