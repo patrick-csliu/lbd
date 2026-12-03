@@ -1118,6 +1118,20 @@ export interface KindInfo {
   row: KindRow | null;
 }
 
+/** An entry of a place a figure's look can grow by (GET /api/places): LBD's own and any registered later. */
+export interface PlaceEntry {
+  name: string;
+  title: string;
+  /** The plot types it is offered for (null: every type). */
+  kinds: string[] | null;
+}
+
+/** The places a figure's look can grow by (plan 30, 0f). */
+export interface Places {
+  /** The Complex values list. */
+  value_forms: PlaceEntry[];
+}
+
 /** A plot type's page row as the server knows it (`kinds.page_row`). */
 export interface KindRow {
   cursor_types: CursorType[];
@@ -1830,6 +1844,7 @@ export const api = {
   checkCalls: (calls: unknown) => call<{ ok: true }>("POST", "/api/check/calls", { calls }),
   /** Every rcParam, the calls' arguments and LBD's own parts, for the style forms (28a §6). */
   styleCatalogue: () => call<StyleCatalogue>("GET", "/api/style-catalogue"),
+  places: () => call<Places>("GET", "/api/places"),
   /** A property cycle's text as a table of entries, read by matplotlib (null: its default). */
   styleCycle: (text: string | null) => call<CycleTable>("POST", "/api/style/cycle", { text }),
   /** A table of entries written as a property cycle's text, checked and read back. */

@@ -1,7 +1,7 @@
 import { drawnAxes } from "./api";
 import { useEffect, useState } from "react";
 import { api, FileInfo, PlotSpec } from "./api";
-import { COMPLEX_MODES } from "./FileView";
+import { useComplexModes } from "./places";
 
 /** Fields shared by the plot types that show their own data choices (Matrix, Bars, 3D bars). */
 
@@ -52,6 +52,7 @@ export function ValueSelect({ info, r, names, onChoose }: { info: FileInfo; r: P
 
 /** The usual complex choice, with Re and Im side by side. */
 export function ComplexSelect({ r, update, more = [] }: { r: PlotSpec; update: (patch: PlotSpec) => void; more?: [string, string][] }) {
+  const complexModes = useComplexModes(r.kind ?? ""); // LBD's own and any registered later (value forms)
   return (
     <label className="field">
       <span>Complex values</span>
@@ -62,7 +63,7 @@ export function ComplexSelect({ r, update, more = [] }: { r: PlotSpec; update: (
             {l}
           </option>
         ))}
-        {COMPLEX_MODES.filter(([v]) => v !== "iq").map(([v, l]) => (
+        {complexModes.filter(([v]) => v !== "iq").map(([v, l]) => (
           <option key={v} value={v}>
             {l}
           </option>

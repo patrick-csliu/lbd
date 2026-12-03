@@ -2404,6 +2404,12 @@ def create_app(state: AppState) -> FastAPI:
                         "refused": {n: w for n, w in each.items() if w is not None}})
         return {"kinds": out, "warnings": warns}
 
+    @app.get("/api/places")
+    def design_places():
+        """The entries of the places a figure's look can grow by (plan 30, 0f), LBD's own and any
+        registered later: the value forms (the Complex values list)."""
+        return {"value_forms": rnd.value_forms.listed()}
+
     @app.post("/api/explore")
     def explore_open(body: ExploreBody):
         p = state.check_allowed(body.path)

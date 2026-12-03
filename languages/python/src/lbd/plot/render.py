@@ -41,13 +41,14 @@ import lbd
 from lbd.io import _warn, is_older_view
 from lbd.io import _flat_view as flat   # drawing sees one axis per dimension (a data point's too)
 
-from . import kinds, ticks
+from . import kinds, ticks, value_forms
 from . import view as views
 from .style import QuantityStyle, Style
 from .units import AUTO_UNITS, UnitWarning, axis_label, mathsafe, prefix_scale
 from .view import RenderError, RenderWarning, call_words, check_calls, check_lines  # noqa: F401 - part of this module's interface
 
-COMPLEX_MODES = ("abs", "db", "phase", "phase_deg", "phase_unwrap", "phase_deg_unwrap", "real", "imag", "iq")
+# The value forms (the Complex values list): LBD's own and any registered later (lbd.plot.value_forms)
+COMPLEX_MODES = kinds.Names(lambda: tuple(value_forms.FORMS))
 SCALES = views.SCALES
 FORMATS = {"svg": "image/svg+xml", "pdf": "application/pdf", "png": "image/png", "jpg": "image/jpeg"}
 DISPLAY_RASTER_DPI = 200  # raster layers (heat-map pixels, dense scatter) in the on-screen SVG
@@ -502,8 +503,10 @@ def resolve_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], warn_unused: 
             return m                                 # modes of a plot type's own: read_grid, read_bars, bars3d
         if m not in COMPLEX_MODES:
             raise RenderError(f"unknown complex mode {m!r}; use one of {COMPLEX_MODES}")
-        if m == "iq" and kind != "scatter":
-            raise RenderError("complex='iq' (the I/Q plane) only exists for scatter plots")
+        form = value_forms.FORMS[m]
+        if form.kinds is not None and kind not in form.kinds:
+            where = " or ".join(kinds.KINDS[k].title.lower() if k in kinds.KINDS else k for k in form.kinds)
+            raise RenderError(f"complex={m!r} ({form.only or form.title}) only exists for {where} plots")
         return m
 
     complex_mode = pick("complex", check_complex, "abs")
@@ -1319,18 +1322,7 @@ def _take(v: "lbd.Value", keep: List[str], index: Dict[str, int]) -> np.ndarray:
     return np.transpose(arr, order) if len(order) > 1 else arr
 
 
-def _unwrap(phase: np.ndarray, axis: int) -> np.ndarray:
-    """np.unwrap along `axis`, skipping missing points (np.unwrap would make everything after a
-    NaN missing too). One number has nothing to unwrap (plan 23, F-214)."""
-    if np.ndim(phase) == 0:
-        return np.array(phase, dtype=float)
-    p = np.moveaxis(np.array(phase, dtype=float), axis, -1)
-    flat = p.reshape(-1, p.shape[-1]) if p.ndim else p.reshape(1, 1)
-    for row in flat:
-        ok = np.isfinite(row)
-        if ok.sum() > 1:
-            row[ok] = np.unwrap(row[ok])
-    return np.moveaxis(flat.reshape(p.shape), -1, axis)
+_unwrap = value_forms._unwrap
 
 
 def whole_numbers(v: "lbd.Value", mode: str) -> Optional[np.ndarray]:
@@ -1357,7 +1349,8 @@ def whole_range(arrays: Sequence[Optional[np.ndarray]]) -> Optional[Tuple[float,
 
 
 def apply_complex(arr: np.ndarray, label: str, unit: str, mode: str, axis: int = 0) -> Tuple[np.ndarray, str, str]:
-    """Turn data into what is plotted for a complex mode: (numbers, label, unit).
+    """Turn data into what is plotted for a complex mode (a value form, lbd.plot.value_forms):
+    (numbers, label, unit).
 
     Real data is returned unchanged for every mode (see resolve_spec, which warns). The unwrapped
     phases remove the 2π jumps along `axis`, the direction of the plot's x (the traces).
@@ -1366,25 +1359,9 @@ def apply_complex(arr: np.ndarray, label: str, unit: str, mode: str, axis: int =
         raise RenderError(f"unknown complex mode {mode!r}; use one of {COMPLEX_MODES}")
     if not np.iscomplexobj(arr):
         return (arr.astype(float, copy=False) if arr.dtype.kind in "biu" else arr), label, unit
-    if mode in ("abs", "iq"):
-        return np.abs(arr), f"|{label}|", unit
-    if mode == "db":
-        mag = np.abs(arr)
-        if np.any(mag == 0):
-            _warn(f"'{label}' has zeros; their dB value (-inf) is not drawn", RenderWarning)
-        with np.errstate(divide="ignore"):
-            return 20 * np.log10(mag), f"|{label}|", "dB"
-    if mode == "phase":
-        return np.angle(arr), f"arg {label}", "rad"
-    if mode == "phase_deg":
-        return np.degrees(np.angle(arr)), f"arg {label}", "°"
-    if mode == "phase_unwrap":
-        return _unwrap(np.angle(arr), axis), f"arg {label}", "rad"
-    if mode == "phase_deg_unwrap":
-        return np.degrees(_unwrap(np.angle(arr), axis)), f"arg {label}", "°"
-    if mode == "real":
-        return arr.real, f"Re {label}", unit
-    return arr.imag, f"Im {label}", unit
+    if mode == "db" and np.any(np.abs(arr) == 0):
+        _warn(f"'{label}' has zeros; their dB value (-inf) is not drawn", RenderWarning)
+    return value_forms.apply(arr, label, unit, mode, axis)
 
 
 def find_quantity(style: Style, name: str, label: str, mode: Optional[str]) -> QuantityStyle:

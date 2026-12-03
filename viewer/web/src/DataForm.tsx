@@ -18,7 +18,8 @@ import type { HTMLAttributes, ReactNode } from "react";
 import { drawnAxes, drawnAxesOf, vectorElement } from "./api";
 import AxisSelect from "./AxisSelect";
 import type { FileInfo, PlotSpec, ValueInfo } from "./api";
-import { COMPLEX_MODES, SliceControl } from "./FileView";
+import { SliceControl } from "./FileView";
+import { useComplexModes } from "./places";
 import { kindOf } from "./plotKinds";
 import type { KindControlsProps } from "./plotKinds";
 import { scaleOf, scalePatch } from "./plotOwn";
@@ -51,6 +52,7 @@ const BARS_MOST = 2000;
 
 export function DataForm({ page, info, kind, spec: r, update, kindProps, valueProps, afterControls, afterSlices, scales }: Props) {
   const row = kindOf(kind);
+  const complexModes = useComplexModes(kind); // LBD's own and any registered later (value forms)
   const Controls = row.controls;
   const [curvesOpen, setCurvesOpen] = useState<boolean | undefined>(undefined); // the Figure page's curves list unfolded
   const refusedBy = useRefused(info, kind); // values this plot type can't draw, and why (F-016)
@@ -306,7 +308,7 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
         <label className="field">
           <span>Complex values</span>
           <select aria-label="Complex values" value={r.complex ?? "abs"} onChange={(e) => update({ complex: e.target.value })}>
-            {COMPLEX_MODES.filter(([v]) => v !== "iq" || kind === "scatter").map(([v, l]) => (
+            {complexModes.filter(([v]) => v !== "iq" || kind === "scatter").map(([v, l]) => (
               <option key={v} value={v}>
                 {l}
               </option>
