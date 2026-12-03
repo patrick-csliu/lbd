@@ -306,6 +306,7 @@ export interface LibraryRow {
   day: string; // YYYY-MM-DD in the file's own time zone (or of the file's date)
   date_from_file: number; // 1: no readable `created`: the file's modification date
   sweep: string; // e.g. "401×31"
+  sweep_axes: string; // the sweep's axes' names, e.g. "x × y" ("" for a file not read)
   points: number;
   value_names: string;
   error: string | null; // why it couldn't be read

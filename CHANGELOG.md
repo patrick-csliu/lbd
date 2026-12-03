@@ -7,6 +7,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+- **A cut-short cell shows its whole text on hover**, in every column of the Library's list, on
+  the Pictures cards and in the Files sidebar (one rule for all): the name its title and its file
+  name, each on its line, and its folder; a date its other form; a file size its exact bytes; a
+  sweep size its axes' names. The Library's list answer has the sweep's axes' names
+  (`sweep_axes`).
 - **Back in the Library, the list is there at once.** Coming back from Explore or Figure shows the
   rows, the counts and the previews last seen without reading them again (it asks only whether
   anything changed); if files changed meanwhile, the rows in view are brought up to date in place,

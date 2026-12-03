@@ -198,3 +198,51 @@ export function cellText(r: LibraryRow, c: LibraryColumn): string {
       return r.copies ? String(r.copies) : "";
   }
 }
+
+/** The folder a row's file is in, as a whole path ("D:/Data/2026" of "D:/Data/2026/run.lbd"). */
+function folderPath(r: LibraryRow): string {
+  return r.path.endsWith(r.name) ? r.path.slice(0, r.path.length - r.name.length).replace(/[\\/]+$/, "") : r.path;
+}
+
+/**
+ * A cell's tooltip (plan 32, item 8), the same in every list (the Library's list and its Pictures
+ * cards, the Files sidebar): the cell's whole text, which a narrow column cuts short, with more
+ * where there is more. The name: the title and the file name, each on its line, then the folder
+ * (a file without a title: its name and folder). The date: its other form (as written in the
+ * file, or converted); a size: its exact number of bytes; a sweep: its axes' names. Undefined
+ * when the cell is empty.
+ */
+export function cellTip(r: LibraryRow, c: LibraryColumn): string | undefined {
+  let tip: string;
+  switch (c) {
+    case "name": {
+      const lines = [r.title.trim() && r.title.trim() !== r.name ? r.title.trim() : "", r.name, folderPath(r), r.error ? `Can't be read: ${r.error}` : ""];
+      tip = lines.filter(Boolean).join("\n");
+      break;
+    }
+    case "date":
+      tip = r.date_from_file ? `The file's own date (the file has no date of its own). ${createdTip(r)}` : createdTip(r);
+      break;
+    case "sweep":
+      tip = r.sweep && r.sweep_axes ? `${r.sweep} (${r.sweep_axes})` : r.sweep;
+      break;
+    case "folder":
+      tip = folderPath(r);
+      break;
+    case "size":
+      tip = `${formatBytes(r.size)} (${r.size.toLocaleString("en-US")} bytes)`;
+      break;
+    case "star":
+      tip = r.star ? "Starred" : "";
+      break;
+    case "comment":
+      tip = r.comment; // every line (the cell shows the first)
+      break;
+    case "copies":
+      tip = r.copies ? `The same measurement is also in ${r.copies} other ${r.copies === 1 ? "file" : "files"}` : "";
+      break;
+    default:
+      tip = cellText(r, c);
+  }
+  return tip || undefined;
+}

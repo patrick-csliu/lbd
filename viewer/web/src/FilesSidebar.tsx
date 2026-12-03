@@ -1,7 +1,7 @@
 import { CSSProperties, KeyboardEvent, MouseEvent, ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import type React from "react";
 import { api, AppState, baseName, isLive, LibraryColumn, LibraryQuery, LibraryRow, LibrarySettings, LIVE_FIGURE_TIP, SidebarScope } from "./api";
-import { cellText, COLUMNS, createdText, shortDay } from "./libraryColumns";
+import { cellText, cellTip, COLUMNS, createdText, shortDay } from "./libraryColumns";
 import { Problem } from "./ui/messages";
 import { ColumnResizer } from "./ui/ColumnResizer";
 import { SortButtons } from "./SortButtons";
@@ -387,8 +387,9 @@ function LibraryList(props: Props & { showFilters: boolean }) {
                 style={{ top, height: ROW_H }}
                 role="option"
                 aria-selected={r.path === activePath}
-                // the whole of what the row may cut with … (F-1806): its title, its second line
-                title={`${r.title && main !== "file" ? `${r.title}\n` : ""}${r.path}${r.sweep ? `\nSweep: ${r.sweep}` : ""}${second ? `\n${second}` : ""}${r.error ? `\nCan't be read: ${r.error}` : ""}`}
+                // the whole of what the row may cut with … (F-1806): its name's tooltip (the title,
+                // the file name and the folder, as in every list: cellTip), the sweep, its second line
+                title={[cellTip(r, "name"), r.sweep ? `Sweep: ${cellTip(r, "sweep")}` : "", second].filter(Boolean).join("\n")}
                 onClick={(e) => {
                   if (e.ctrlKey || e.metaKey) props.onOpenInNewBrowserTab(r.path);
                   else onSelect(r.path);
@@ -402,7 +403,7 @@ function LibraryList(props: Props & { showFilters: boolean }) {
                   <>
                     {name}
                     {colFields.map((f) => (
-                      <span key={f} className="files-colcell muted" title={cellText(r, f)}>
+                      <span key={f} className="files-colcell muted" title={cellTip(r, f)}>
                         {fieldText(r, f)}
                       </span>
                     ))}

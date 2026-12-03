@@ -53,7 +53,7 @@ import { LabelChip } from "./LabelChip";
 import { Setting } from "./settingsUi";
 import { labelPath, shortLabel } from "./labelText";
 import { whereItGoes } from "./labelPath";
-import { cellText, chosenColumns as chosenColumnsOf, COLUMNS, createdTip, dateZoneName, DEFAULT_COLUMNS, writtenText, gridTemplate, localTime, MIN_COL, shortMoment, Widths, withWidth } from "./libraryColumns";
+import { cellText, cellTip, chosenColumns as chosenColumnsOf, COLUMNS, dateZoneName, DEFAULT_COLUMNS, writtenText, gridTemplate, localTime, MIN_COL, shortMoment, Widths, withWidth } from "./libraryColumns";
 import { columnWidthQuestion, reorder, useColumnMove } from "./columnDrag";
 import { DRAWER_MEDIA, ONE_PANE_MEDIA, useMedia } from "./useMedia";
 import { useFocusReturn, useFocusTrap } from "./overlay";
@@ -1205,7 +1205,7 @@ export default function LibraryPage(props: Props) {
                       key={c.id}
                       role="gridcell"
                       className={`cell-${c.id}` + (c.id === "date" && r.date_from_file ? " muted" : "")}
-                      title={c.id === "date" ? (r.date_from_file ? `The file's own date (the file has no date of its own). ${createdTip(r)}` : createdTip(r)) : undefined}
+                      title={cellTip(r, c.id)}
                     >
                       {c.id === "name" && r.error ? (
                         <span className="mark-conflict" aria-label="can't be read">
@@ -2393,7 +2393,7 @@ function PictureCard({
           </span>
         )}
       </div>
-      <div className="card-name" role="gridcell" title={typeof name === "string" ? name : undefined}>
+      <div className="card-name" role="gridcell" title={cellTip(row, "name")}>
         {row.conflict ? <span className="mark-conflict" aria-label="differs from its copy">⚠ </span> : null}
         {row.star ? <span className="mark-star" aria-label="starred">★ </span> : null}
         {name}
@@ -2402,7 +2402,7 @@ function PictureCard({
       {fields.map((f) => {
         const text = cellText(row, f);
         return (
-          <div key={f} className="card-field muted small" title={f === "date" ? createdTip(row) : text || undefined}>
+          <div key={f} className="card-field muted small" title={cellTip(row, f)}>
             {text || "\u00a0"}
           </div>
         );
