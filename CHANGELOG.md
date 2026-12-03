@@ -94,7 +94,13 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   same button to open and close it, Escape, and the same resize handle (drag, double-click for the
   default size, arrow keys). It is at the right of a page area of 1100 px or more and at the
   bottom of a narrower one, by one rule on both pages, along the window's edge from the head down
-  (or along its bottom), open or closed. Explore's starts open on Cursors, Figure's
+  (or along its bottom), open or closed, not a box inside the page's margins. At the bottom of the
+  Figure page it lies as on Explore: under the figure at the right of the controls, which keep the
+  whole height; below 900 px of page area, where the controls go under the figure (on Explore: a
+  drawer), the whole width. Both pages change at the same widths of their area (the Figure page
+  went by the window's width); in a narrow, short window the panel no longer runs off the
+  window's bottom, and closed at the right of a short one its tabs scroll instead of being cut
+  off. Explore's starts open on Cursors, Figure's
   closed on About; each page remembers its own state, size and tab. **About** has the whole
   description (*No description* when there is none), Created, Written by, Size, Format and the Id
   with its copy button; **ⓘ** in the file's head opens it, the tag button opens **Labels**.
