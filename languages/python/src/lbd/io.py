@@ -32,7 +32,7 @@ import numpy as np
 from . import _crash, _labels
 from ._labels import Labels
 
-__version__ = "3.1.1.dev0"
+__version__ = "3.1.1"
 FORMAT_VERSION = "3.0"         # the newest format this module reads and writes
 # The version as people read it (plan 33 item 4): a development version is 3.1.1-dev, as in the
 # viewer and the other languages, not Python's own spelling 3.1.1.dev0.

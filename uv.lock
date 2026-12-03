@@ -1319,7 +1319,7 @@ wheels = [
 
 [[package]]
 name = "lbd"
-version = "3.1.1.dev0"
+version = "3.1.1"
 source = { editable = "languages/python" }
 dependencies = [
     { name = "h5py" },
@@ -1346,7 +1346,7 @@ provides-extras = ["plot"]
 
 [[package]]
 name = "lbd-viewer"
-version = "3.1.1.dev0"
+version = "3.1.1"
 source = { editable = "viewer" }
 dependencies = [
     { name = "fastapi" },

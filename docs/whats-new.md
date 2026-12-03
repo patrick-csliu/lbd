@@ -4,7 +4,7 @@ What changed for users in each release, newest first, in a few lines each. Every
 detail is in the [Changelog](changelog.md); its "Changes to how things behave" are worth reading
 before an upgrade.
 
-## {next version}
+## 3.1.1 (2026-12-03)
 
 - The Library: **Needs attention** lists files that can't be read (and why), copies that differ
   and stopped measurements; a removed folder's files aren't missing; a folder that can't be found
@@ -21,6 +21,8 @@ before an upgrade.
   `overwrite=True`; the file then notes the edit, and LBD Viewer shows it. Adding values or points
   and changing descriptions, metadata, views and labels work as before. All the rules: [Reading,
   writing and keeping data safe](programs/reading-writing-safely.md).
+- One way to write the version everywhere; a build between releases names its commit
+  (`X.Y.Z-dev+abc1234`) in About, the installer's name and Windows' installed apps.
 
 ## 3.0.0 (2026-11-29)
 

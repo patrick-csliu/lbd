@@ -36,7 +36,7 @@ are on the [release page](https://github.com/patrick-csliu/lbd/releases)).
 With Git:
 
 ```bash
-git clone --branch v3.0.0 https://github.com/patrick-csliu/lbd.git
+git clone --branch v3.1.1 https://github.com/patrick-csliu/lbd.git
 cd lbd
 ```
 
