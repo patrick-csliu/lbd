@@ -7,6 +7,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+- **Library search: no word is reserved.** The search's ⓘ help and the Library's page say it in one
+  line: a word is a filter only with a colon straight after it (`is:starred`); alone (`is`,
+  `unreadable`) it is searched as text, and so is text in quotes (`"is:x"`).
 - **The Styles page uses the viewer's shared parts**: its groups fold with the same ▾/▸ mark as
   other folds, the box that finds a setting ("Find a setting (e.g. tick, legend, font.size)") has
   an × to empty it and Escape, and is as tall as the "Only changed" row beside it; the chip that

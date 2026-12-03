@@ -285,6 +285,19 @@ def test_text_with_a_colon_but_no_field_name_is_plain_text_without_a_note():
     assert term("12:30").values == ["12:30"] and term("12:30").field is None
 
 
+def test_a_field_word_alone_is_text_a_filter_only_with_its_colon_straight_after():
+    """Plan 32.3: no word is reserved: `is`, `unreadable`, `tag` alone are searched as text; a
+    space before the colon makes them text too; quotes search text that looks like a filter."""
+    for word in list(search.FIELDS) + ["IS"]:
+        assert term(word).field is None and term(word).values == [word], word
+    tree = parse("is unreadable").tree
+    assert isinstance(tree, And) and [(t.field, t.values) for t in tree.items] == [(None, ["is"]), (None, ["unreadable"])]
+    assert parse("is :starred").tree.items[0].field is None
+    assert term("is:starred").field == "is"
+    t = term('"is:x"')
+    assert t.field is None and t.values == ["is:x"] and t.quoted == [True] and not parse('"is:x"').problems
+
+
 def test_an_unknown_field_far_from_any_gets_no_guess():
     (p,) = parse("zzzz:1").problems
     assert p.message == "no field 'zzzz'"

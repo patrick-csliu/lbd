@@ -11,7 +11,9 @@ date, labels and search, and the file you select is described on the right.
    files; click it again to see all dates. Ctrl+click and Shift+click choose several, as in every
    filter list (see [Choose several](#choose-several)).
 3. **Search:** words, fields and comparisons (`tag:paper -user:alex`, `points:>1000`); the box
-   suggests what can come next. See [Searching the Library](search.md).
+   suggests what can come next. No word is reserved: a word is a filter only with a colon
+   straight after it (`is:starred`); alone (`is`, `unreadable`) it is searched as text, and so
+   is text in quotes (`"is:x"`). See [Searching the Library](search.md).
 4. *The list:* one row per data file, newest first. Click a column title to sort by it; click
    again to reverse.
 5. **The selected file:** see [below](#the-selected-file).
