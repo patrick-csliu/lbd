@@ -755,7 +755,9 @@ class Style(_Model):
     """
     lbd_style: int = Field(STYLE_VERSION, ge=1, description="Style format version (4)")
     name: Optional[str] = Field(None, description="Name of the style (presets and style files)")
-    description: str = Field("", description="Free text, e.g. what the style is for")
+    # the built-in style says what it is (plan 33 item 2): a style that writes none reads this one,
+    # as it reads every other setting it doesn't write
+    description: str = Field(BUILTIN_DESCRIPTION, description="Free text, e.g. what the style is for")
     rcparams: Annotated[Dict[str, Any], AfterValidator(_checked_rcparams)] = Field(
         default_factory=lambda: copy.deepcopy(BUILTIN_RCPARAMS), validate_default=True,
         json_schema_extra={"x-map-of": "rcparam"},

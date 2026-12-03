@@ -73,7 +73,7 @@ def test_style_file_roundtrip(tmp_path):
                                 "axes.prop_cycle": "cycler('color', ['#ff0000'])"}, "quantities": {"T": {"vmin": 1}}})
     s.name = "mine"
     p = s.save(tmp_path / "mine.lbd.json")
-    assert json.loads(p.read_text())["lbd_style"] == 4
+    assert json.loads(p.read_text(encoding="utf-8"))["lbd_style"] == 4
     back = Style.load(p)
     assert back.model_dump() == s.model_dump()
     assert lp.load_style(p).size_mm[0] == pytest.approx(120)

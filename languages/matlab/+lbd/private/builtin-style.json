@@ -1,6 +1,6 @@
 {
   "lbd_style": 4,
-  "description": "",
+  "description": "Journal figure for APS and AIP (Physical Review, Applied Physics Letters, …): one column 85 × 64 mm, Arial 10 pt for all text, 600 dpi, every line ≥ 0.5 pt, colours that stay apart in greyscale. For a two-column figure set figure.figsize to [6.693, 2.520] (170 mm wide).",
   "rcparams": {
     "figure.figsize": [
       3.3464566929133857,

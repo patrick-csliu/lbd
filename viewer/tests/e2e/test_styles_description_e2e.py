@@ -4,6 +4,7 @@ edited; Enter applies, Escape puts it back. The remove buttons show × (not a lo
 like a help link) and say what they remove."""
 
 import json
+import re
 from pathlib import Path
 
 from playwright.sync_api import expect
@@ -81,3 +82,23 @@ def test_the_remove_buttons_show_a_cross_and_say_what_they_remove(cfg, viewer, n
     remove.click()
     expect(remove).to_have_count(0)                     # the value below again: its chip says where from
     expect(arg.locator(".src-chip")).to_have_text("built-in")
+
+
+def test_the_default_styles_description_is_the_built_in_one(cfg, viewer, new_page):
+    """Plan 33 item 2: Default's description belongs to the built-in style, so its chip says
+    "built-in" (it said "this preset", as if written by hand); another preset shows the text in grey
+    until it writes its own."""
+    page = new_page()
+    page.set_viewport_size({"width": 1440, "height": 900})
+    open_styles(page, "default")
+    field = page.locator(".style-field.description-field")
+    expect(field.locator(".src-chip")).to_have_text("built-in")
+    expect(field.locator(".src-chip")).not_to_contain_text("this preset")
+    expect(field.get_by_label("Description")).to_have_value("")
+    expect(field.get_by_label("Description")).to_have_attribute("placeholder", re.compile(r"^built-in: Journal figure for APS and AIP"))
+
+    cfg.save_preset("plain", {"rcparams": {"font.size": 9}})
+    page.reload()
+    open_styles(page, "plain")
+    expect(field.locator(".src-chip")).to_have_text("built-in")
+    expect(field.get_by_label("Description")).to_have_attribute("placeholder", re.compile(r"^built-in: Journal figure"))

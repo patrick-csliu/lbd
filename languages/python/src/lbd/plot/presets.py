@@ -21,12 +21,12 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Union
 from lbd import _durable
 from lbd.io import _warn
 
-from .style import (BUILTIN_DESCRIPTION, STYLE_SUFFIX, STYLE_VERSION, OlderStyleError, Style, StyleError,
+from .style import (STYLE_SUFFIX, STYLE_VERSION, OlderStyleError, Style, StyleError,
                     StyleWarning, deep_merge, from_dict, is_older, older_style_text, split_unusable)
 
 # The built-in presets: their settings over LBD's built-in style (style.BUILTIN_RCPARAMS …)
 BUILTIN_PRESETS: Dict[str, Dict[str, Any]] = {
-    "default": {"description": BUILTIN_DESCRIPTION},
+    "default": {},   # the built-in style itself, its description too (Style.description)
 }
 
 # A preset file's list of the names the preset had before (Rename), beside "name": not a style setting.

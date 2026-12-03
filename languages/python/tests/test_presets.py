@@ -201,12 +201,16 @@ def test_lp_functions_use_the_store(tmp_path, monkeypatch):
     assert lp.default_style().rc("font.size") == 11
 
 
-def test_default_preset_has_a_description_and_otherwise_the_defaults(store):
+def test_default_preset_is_the_built_in_style_with_its_description(store):
+    """Plan 33 item 2: the description belongs to the built-in style, so the default preset sets
+    nothing of its own (the Styles page then says "built-in" beside it, as for every setting)."""
+    from lbd.plot.presets import BUILTIN_PRESETS
     from lbd.plot.style import Style
 
+    assert BUILTIN_PRESETS["default"] == {}
+    assert "APS and AIP" in Style().description
     s = store.style("default")
-    assert "APS and AIP" in s.description
-    s.description, s.name = "", None
+    s.name = None
     assert s == Style()
 
 
