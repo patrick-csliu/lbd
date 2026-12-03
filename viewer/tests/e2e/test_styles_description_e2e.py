@@ -13,6 +13,12 @@ from test_styles_page_e2e import open_styles
 CREAM = json.loads((Path(__file__).parents[1] / "data" / "cream.lbd.json").read_text(encoding="utf-8"))
 
 
+def to_end(box):
+    """The caret at the end of the text: Control+End does it on Windows and Linux, not on macOS
+    (the 3.1.0 release run), so it is set directly."""
+    box.evaluate("e => e.setSelectionRange(e.value.length, e.value.length)")
+
+
 def save_cream(cfg):
     cfg.save_preset("cream", {k: v for k, v in CREAM.items() if k != "name"})
 
@@ -45,13 +51,13 @@ def test_the_description_is_one_line_at_rest_and_grows_over_the_settings_while_e
     assert box.evaluate("e => e.scrollHeight <= e.clientHeight + 1")
     assert below.evaluate("e => e.getBoundingClientRect().top") == top_below
     # Escape puts the stored text back; Enter applies
-    box.press("Control+End")
+    to_end(box)
     box.type(" More.")
     box.press("Escape")
     expect(box).to_have_value(text)
     expect(page.get_by_role("button", name="Save", exact=True)).to_be_disabled()
     box.click()
-    box.press("Control+End")
+    to_end(box)
     box.type(" More.")
     box.press("Enter")
     expect(box).to_have_value(text + " More.")

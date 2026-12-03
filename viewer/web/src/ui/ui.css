@@ -4,7 +4,8 @@
 /* ---- FileHead: Explore's compact bar (10a). Its box is a container, so the head follows its own
    width (the path gives way first, then the title and a measurement's words). */
 .file-head-box { container: file-head / inline-size; flex: none; }
-.file-head-bar { display: flex; align-items: center; gap: 6px; padding: 6px 10px 6px 14px; background: var(--panel); border-bottom: 1px solid var(--border); min-width: 0; min-height: 43px; box-sizing: border-box; }
+.file-head-bar { display: flex; align-items: center; gap: 6px; padding: 0 10px 0 14px; height: 43px; box-sizing: border-box;   /* one height on every page, whatever its buttons and fonts (a picture's Zoom list made it 44 px on Windows CI) */
+   background: var(--panel); border-bottom: 1px solid var(--border); min-width: 0; }
 .file-head-bar h1 { font-size: 15px; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 0 auto; max-width: 45%; }   /* the path gives way first */
 .file-head-bar .path-line { flex: 0 1 auto; min-width: 40px; }
 .file-head-bar .measuring-status { margin: 0; flex: none; flex-wrap: nowrap; white-space: nowrap; }
