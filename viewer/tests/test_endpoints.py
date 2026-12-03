@@ -732,6 +732,19 @@ def test_the_page_is_never_kept_stale_by_the_browser(client):
     assert "no-cache" not in client.get(f"/assets/{script}").headers.get("cache-control", "")
 
 
+def test_the_page_has_its_security_header(client):
+    """The page runs only the viewer's own scripts and talks only to this server (plan 30, 0e2.1);
+    the documentation (Help) is the built site, served as it is."""
+    from lbd_viewer.server import STATIC_DIR, UI_CSP
+
+    if not (STATIC_DIR / "index.html").is_file():
+        pytest.skip("the web UI is not built")
+    for url in ("/", "/index.html"):
+        assert client.get(url).headers["content-security-policy"] == UI_CSP, url
+    rules = dict(part.strip().split(" ", 1) for part in UI_CSP.split(";"))
+    assert rules["script-src"] == "'self'" and rules["connect-src"] == "'self'" and rules["object-src"] == "'none'"
+
+
 def test_a_settings_section_is_reset(client):
     client.put("/api/settings", json={"theme": "dark", "measurements": {"notify": True}}).raise_for_status()
     state = client.post("/api/settings/reset", json={"section": "general"}).json()
