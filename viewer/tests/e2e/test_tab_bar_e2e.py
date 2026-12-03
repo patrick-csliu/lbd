@@ -168,7 +168,14 @@ def test_the_wheel_scrolls_a_tab_row_and_the_active_tab_is_in_view(viewer, new_p
         expect(tab(page, f"run_{i:02d}.lbd")).to_have_class(re.compile(r"\bactive\b"))
     assert strip.evaluate("s => s.scrollWidth > s.clientWidth")
     last = tab(page, "run_11.lbd")
-    assert _in_view(strip, last)                                     # the last one opened
+    # the last one opened, also once its title has arrived and widened it (on macOS that came after
+    # the first check: plan 33 item 3)
+    page.wait_for_function("""() => {
+        const s = document.querySelector('main:not([hidden]) .tabs'), t = s.querySelector('.tab.active');
+        const a = s.getBoundingClientRect(), b = t.getBoundingClientRect();
+        return b.left >= a.left - 1 && b.right <= a.right + 1;
+    }""")
+    assert _in_view(strip, last)
 
     # the ⋯ list's choice (the first tab, scrolled away) comes into view
     page.get_by_role("button", name="All Explore tabs").click()
@@ -203,3 +210,23 @@ def test_the_wheel_scrolls_a_tab_row_and_the_active_tab_is_in_view(viewer, new_p
     # away from the row the scroll bar is thin again
     page.mouse.move(box["x"] + box["width"] / 2, box["y"] + 300)
     assert strip.evaluate(bar) == thin
+
+
+def test_the_active_tab_widened_later_is_brought_into_view(viewer, new_page):
+    """Plan 33 item 3: the active tab is kept in view when it gets wider after it was scrolled to (a
+    title or a font arriving late), not only when a tab is opened or chosen."""
+    from pageui import row
+
+    for i in range(12):
+        shutil.copy(viewer.data / "curve.lbd", viewer.data / f"run_{i:02d}.lbd")
+    page = new_page("Explore")
+    strip = page.locator("main:not([hidden]) .tabs")
+    for i in range(12):
+        row(page, f"run_{i:02d}.lbd").dblclick()
+        expect(tab(page, f"run_{i:02d}.lbd")).to_have_class(re.compile(r"\bactive\b"))
+    last = tab(page, "run_11.lbd")
+    page.wait_for_timeout(300)
+    assert _in_view(strip, last)
+    last.evaluate("t => { t.style.paddingRight = '160px'; }")         # it widens: its right end leaves the row
+    page.wait_for_timeout(300)
+    assert _in_view(strip, last)

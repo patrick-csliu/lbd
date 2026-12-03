@@ -14,7 +14,7 @@ import { UpdateReminder } from "./Updates";
 import { DRAWER_MEDIA, NARROW_BAR_MEDIA, useMedia } from "./useMedia";
 import { useFocusReturn, useFocusTrap } from "./overlay";
 import { useResizable, widestContent } from "./resizable";
-import { useWheelSideways, scrollIntoRow } from "./useWheelSideways";
+import { useActiveInView, useWheelSideways } from "./useWheelSideways";
 import { SidebarToggle } from "./SidebarToggle";
 import { Icon } from "./icons";
 import { loadLibraryQuery, saveLibraryQuery } from "./libraryQuery";
@@ -547,12 +547,8 @@ function Shell() {
   // again when the tabs' texts change (a title arrives after the tab: the tabs get wider)
   const exploreTexts = Object.values(exploreTabText).join("|");
   const figureTexts = Object.values(figureTabText).join("|");
-  useEffect(() => {
-    scrollIntoRow(exploreStrip.current, exploreStrip.current?.querySelector(".tab.active") ?? null);
-  }, [exploreActive, exploreTabs.length, exploreTexts, page]);
-  useEffect(() => {
-    scrollIntoRow(figureStrip.current, figureStrip.current?.querySelector(".tab.active") ?? null);
-  }, [active, tabs.length, figureTexts, page]);
+  useActiveInView(exploreStrip, [exploreActive, exploreTabs.length, exploreTexts, page]);
+  useActiveInView(figureStrip, [active, tabs.length, figureTexts, page]);
   const closeExplore = useCallback((paths: string[]) => {
     const gone = new Set(paths);
     setExploreTabs((prev) => {

@@ -28,6 +28,36 @@ export function useWheelSideways(row: RefObject<HTMLElement | null>) {
   });
 }
 
+/** Keeps the row's active tab (`.tab.active`) wholly in view: when `deps` change (a tab opened,
+ * chosen, its text changed) and also when the row or that tab changes size later (a title or a
+ * font arriving after the tab: the 3.1.0 macOS test run, plan 33 item 3). A user's own sideways
+ * scrolling is left alone: no size changes then. */
+export function useActiveInView(row: RefObject<HTMLElement | null>, deps: unknown[]) {
+  useEffect(() => {
+    const el = row.current;
+    if (!el) return;
+    const active = el.querySelector(".tab.active");
+    const show = () => scrollIntoRow(el, el.querySelector(".tab.active"));
+    show();
+    // widths only: the scroll bar growing under the mouse changes the row's height, and must not
+    // bring the active tab back after the user scrolled away from it
+    const widths = new WeakMap<Element, number>();
+    const watch = new ResizeObserver((entries) => {
+      let wider = false;
+      for (const e of entries) {
+        const w = e.target.getBoundingClientRect().width;   // its whole box (text, padding, close button)
+        if (widths.has(e.target) && widths.get(e.target) !== w) wider = true;
+        widths.set(e.target, w);
+      }
+      if (wider) show();
+    });
+    watch.observe(el, { box: "border-box" });
+    if (active) watch.observe(active, { box: "border-box" });
+    return () => watch.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+}
+
 /** Scrolls the row sideways, only as far as needed, so that `item` is wholly in view (the row only:
  * unlike `scrollIntoView`, the page and its other scrolling parts never move). */
 export function scrollIntoRow(row: HTMLElement | null, item: Element | null) {
