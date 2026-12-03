@@ -59,6 +59,20 @@ with a notice. See [languages/README.md](../../languages/README.md) for adding o
 | plot (kept) | **check**'s load-and-save-again step: the saved file's `/plot` attributes equal the fixture's (JSON compared as data; `matplotlib` left out). `run_all.py` also writes two copies of one fixture, which every check reads as fixtures: `plotkeep/fixture.lbd`, whose `/plot` holds what an older reader could lose: settings it doesn't know (`zzz`, and `title`, `y_label`, `annotations` at the top as a program could write them; **check** also checks the reader's warning, the same words in every language, with its "did you mean"), keys that aren't names in every language (`S21.db`, `xtick.major.pad`), one-item lists and an attribute it doesn't know (`zzz_attr`) (plan 20.17); and `plotolder/fixture.lbd`, whose `spec`, `style` and `style_base` an older LBD wrote (no `lbd_view` 2, no `lbd_style` 4): **check** reads no view and no style from it, and each is flagged as older (spec §1.5), and saving it again keeps them as written |
 | plot | `spec={"kind":"heatmap","values":["M"]}` and `style={"rcparams":{"font.size":9}}`, each set without its version, so the file holds `"lbd_view": 2` and `"lbd_style": 4` first (spec §1.5); **check** reads both with their versions, and Python's also draws the file with `lbd.plot` (the built-in style chosen) without a warning. `style_name="thesis"`, `matplotlib` a non-empty version text (Python writes the installed matplotlib version; the other languages write `"3.9.0"`) |
 
+## Plugins fixture definition (spec §1.10)
+
+`run_all.py` copies one language's `fixture.lbd` to `plugins/fixture.lbd` and adds a plugin's
+results, as LBD Viewer writes them, in `/plugins/lbd-demo`. Every **check** reads it as a fixture
+and also reads the group with its plugin-data function (the same in its load-and-save-again
+step: every writer keeps the group); every other `fixture.lbd` has none (Python `None`, MATLAB
+`[]`, Julia `nothing`).
+
+| Item | Definition |
+|---|---|
+| attributes | `plugin="lbd-demo"`, `version="1.2.0"`, `written="2026-12-04T09:30:00.125Z"`, `from` the JSON text of `{"contribution": "find-peaks", "parameters": {"height": 0.5}}` (read as an object); `count=2` (int64) |
+| datasets | `positions` float64 `[1, 3]`; `table` float64 2 × 3, `10·i + j` (`[[0, 1, 2], [10, 11, 12]]`); `names` texts `["first", "zweite – ü"]` |
+| group `details` | attribute `method="local maxima"`, dataset `widths` float64 `[0.1, 0.2]` |
+
 ## Live fixture definition (written with the Writer; 0-based indices)
 
 | Item | Definition |
@@ -117,7 +131,7 @@ values, axes and data points (format 3.0 readers turn the old form into the new 
 
 Every **check** also takes every `.lbd` file in each folder that holds a `fixture.lbd` (every
 language's files — fixture, live, groups, r+, r fill, labels, not-saved — and `oldform/`,
-`plotkeep/` and `plotolder/`), so each language resaves every other language's files and its
+`plotkeep/`, `plotolder/` and `plugins/`), so each language resaves every other language's files and its
 own. It works on a copy in a scratch folder, never on the fixtures the other checks read:
 
 1. the copy is loaded, given the title `resaved by <language id>` and saved back over itself

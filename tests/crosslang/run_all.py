@@ -73,6 +73,7 @@ def main(argv=None) -> int:
         step(f"write {lang.name}", r.returncode == 0)
     step("old form files", old_form_files(langs, root))
     step("plot keep file", plot_keep_file(langs, root))
+    step("plugins file", plugins_file(langs, root))
     for lang in langs:
         print(f"[check] {lang.name}")
         r = lang.run(lang.section("crosslang")["check"], root=root)
@@ -142,6 +143,35 @@ def plot_keep_file(langs, root: Path) -> bool:
             for key, value in attrs.items():
                 g.attrs[key] = json.dumps(value)
             g.attrs["zzz_attr"] = "kept"
+    return True
+
+
+def plugins_file(langs, root: Path) -> bool:
+    """One language's fixture.lbd, in `plugins/`, with a plugin's results (spec §1.10) as LBD
+    Viewer writes them: every check reads them with its `plugin_data`, and its load-and-save-again
+    step must keep them (README.md, "Plugins fixture definition")."""
+    import h5py, json
+    import numpy as np
+    source = next((root / lang.id for lang in langs if (root / lang.id / "fixture.lbd").exists()), None)
+    if source is None:
+        return True
+    print(f"[plugins] {source.name}'s fixture.lbd with a plugin's results in /plugins/lbd-demo")
+    out = root / "plugins"
+    out.mkdir(exist_ok=True)
+    shutil.copy2(source / "fixture.lbd", out / "fixture.lbd")
+    with h5py.File(out / "fixture.lbd", "r+") as f:
+        g = f.create_group("plugins").create_group("lbd-demo")
+        g.attrs["plugin"] = "lbd-demo"
+        g.attrs["version"] = "1.2.0"
+        g.attrs["written"] = "2026-12-04T09:30:00.125Z"
+        g.attrs["from"] = json.dumps({"contribution": "find-peaks", "parameters": {"height": 0.5}})
+        g.attrs["count"] = np.int64(2)
+        g["positions"] = np.array([1.0, 3.0])
+        g["table"] = 10.0 * np.arange(2)[:, None] + np.arange(3)[None, :]
+        g["names"] = np.array(["first", "zweite – ü"], dtype=h5py.string_dtype())
+        d = g.create_group("details")
+        d.attrs["method"] = "local maxima"
+        d["widths"] = np.array([0.1, 0.2])
     return True
 
 

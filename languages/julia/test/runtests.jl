@@ -1357,6 +1357,25 @@ end
     @test LBD.load(old).meta["big_array"] == big && LBD.load(old).description == "in place"
 end
 
+@testset "a plugin's results (spec §1.10)" begin
+    # read whole in the cross-language tests; here: none, a wrong id, a group that isn't one, a bad from
+    p = LBD.save(joinpath(mktempdir(), "plugins.lbd"), make_sweep())
+    @test LBD.plugin_data(p, "lbd-demo") === nothing              # no /plugins at all
+    @test_throws LBDError LBD.plugin_data(p, "a/b")
+    @test_throws LBDError LBD.plugin_data(p, "")
+    h5open(p, "r+") do f
+        g = create_group(f, "plugins")
+        g["lbd-flat"] = [0.0, 0.0]                                 # a dataset, not a group
+        demo = create_group(g, "lbd-demo")
+        attributes(demo)["from"] = "{not json"
+        demo["x"] = [1.0, 2.0]
+    end
+    @test LBD.plugin_data(p, "lbd-other") === nothing             # another plugin's only
+    @test_throws LBDError LBD.plugin_data(p, "lbd-flat")
+    r = @test_logs (:warn, r"/plugins/lbd-demo@from is not valid JSON") LBD.plugin_data(p, "lbd-demo")
+    @test r["from"] == "{not json" && r["x"] == [1.0, 2.0]
+end
+
 include("style_base.jl")
 
 include("write_once.jl")

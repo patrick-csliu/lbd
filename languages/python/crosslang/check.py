@@ -59,6 +59,8 @@ def check(path: Path) -> None:
         assert again.created == "2025-03-01T23:30:00+08:00", "created after saving again"
         assert plot_attrs(Path(tmp) / "again.lbd") == plot_attrs(path), "/plot kept as written after saving again"
         assert again.id != d.id and again.parent_id == d.id, "saved to another file: a new id, parent_id"
+        check_plugin_data(Path(tmp) / "again.lbd", path.parent.name == "plugins")   # kept by the save
+    check_plugin_data(path, path.parent.name == "plugins")
     np.testing.assert_array_equal(d["x"].data, np.arange(10.0))
     assert d["x"].unit == "s" and d["a"].unit == "V" and d["b"].unit == "A" and d["c"].unit == "Hz"
     np.testing.assert_array_equal(d["y"].data, np.arange(10.0) ** 2)
@@ -106,6 +108,22 @@ def check(path: Path) -> None:
     assert d.plot == {"lbd_view": 2, "kind": "heatmap", "values": ["M"]} and not d.plot_older, d.plot
     assert d.style["lbd_style"] == 4 and d.style["rcparams"]["font.size"] == 9, d.style
     drawn(d)
+
+
+def check_plugin_data(path: Path, there: bool) -> None:
+    """A plugin's results (spec §1.10), in plugins/ only (README.md, "Plugins fixture definition")."""
+    got = lbd.plugin_data(path, "lbd-demo")
+    if not there:
+        assert got is None, f"plugin_data of a file without /plugins: {got}"
+        return
+    assert (got["plugin"], got["version"], got["written"]) == ("lbd-demo", "1.2.0", "2026-12-04T09:30:00.125Z"), got
+    assert got["from"] == {"contribution": "find-peaks", "parameters": {"height": 0.5}}, got["from"]
+    assert got["count"] == 2, got["count"]
+    np.testing.assert_array_equal(got["positions"], [1.0, 3.0])
+    np.testing.assert_array_equal(got["table"], [[0, 1, 2], [10, 11, 12]])
+    assert list(got["names"]) == ["first", "zweite – ü"], got["names"]
+    assert got["details"]["method"] == "local maxima", got["details"]
+    np.testing.assert_array_equal(got["details"]["widths"], [0.1, 0.2])
 
 
 def drawn(d: lbd.Dataset) -> None:

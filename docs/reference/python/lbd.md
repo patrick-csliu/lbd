@@ -108,6 +108,12 @@ Every public name of the `lbd` package, generated from the code. How to use them
     options:
       heading_level: 3
 
+## A plugin's results in the file
+
+::: lbd.plugin_data
+    options:
+      heading_level: 3
+
 ## Versions
 
 ::: lbd.version
