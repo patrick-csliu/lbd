@@ -41,7 +41,7 @@ end
 
 now_text() = Dates.format(now(), dateformat"yyyy-mm-ddTHH:MM:SS") * utc_offset()
 
-edit_entry(changed) = OrderedDict{String,Any}("when" => now_text(), "by" => "julia LBD $PACKAGE_VERSION",
+edit_entry(changed) = OrderedDict{String,Any}("when" => now_text(), "by" => "julia lbd $PACKAGE_VERSION",
                                               "changed" => Any[String(c) for c in changed])
 
 is_more(e) = e isa AbstractDict && length(e) == 1 && haskey(e, "more")

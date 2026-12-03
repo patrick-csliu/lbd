@@ -66,7 +66,7 @@ from .pages import PageError, Pages, UnknownPage  # noqa: E402
 from .config import (POINT_SIZES, Config, ConfigError, Style, StyleError, _same_path, from_dict,  # noqa: E402
                      previews_mode, section_defaults)
 
-CREATOR = f"LBD viewer {VERSION} (matplotlib {matplotlib.__version__})"
+CREATOR = f"LBD Viewer {VERSION_SHOWN} (matplotlib {matplotlib.__version__})"
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 META_ARRAY_PREVIEW = 50
@@ -1542,11 +1542,13 @@ def memory_now() -> Dict[str, Any]:
 
 
 def create_app(state: AppState) -> FastAPI:
-    app = FastAPI(title="LBD viewer", version=VERSION, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="LBD Viewer", version=VERSION, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.lbd = state
     cfg = state.config
     # notes on a file's older parts say what to do in the viewer's words (Save view), not Python's (R-9)
     lbd.io.OLDER_PART_WORDS = "viewer"
+    # what the viewer saves names it: "python lbd 3.1.1 (LBD Viewer 3.1.1)" (plan 33 item 4)
+    lbd.io.set_program_note(f"LBD Viewer {VERSION_SHOWN}")
     with contextlib.suppress(ConfigError):
         apply_memory(cfg.settings()["memory"])
 
@@ -3584,7 +3586,7 @@ def create_app(state: AppState) -> FastAPI:
     else:
         @app.get("/", response_class=HTMLResponse)
         def no_ui():
-            return ("<h1>LBD viewer</h1><p>The web UI is not built. Run <code>npm run build</code> "
+            return ("<h1>LBD Viewer</h1><p>The web UI is not built. Run <code>npm run build</code> "
                     "in <code>viewer/web/</code>, or use the Vite dev server.</p>")
 
     return app

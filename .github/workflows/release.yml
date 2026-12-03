@@ -1,6 +1,6 @@
 # Build, test and draft a release. Nothing becomes public until you click "Publish" on GitHub.
 #
-#   Real release:  scripts/bump_version.py X.Y.Z, commit, `git tag vX.Y.Z`, `git push --follow-tags`
+#   Real release:  scripts/bump_version.py X.Y.Z, commit, `git tag -a vX.Y.Z`, `git push origin main vX.Y.Z`
 #   Trial run:     Actions > Release > Run workflow (builds the version in the files, no tag;
 #                  the draft is titled "trial build": look at it, then delete it)
 #
@@ -29,6 +29,10 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       python_version: ${{ steps.version.outputs.python_version }}
+      # as people see it (1.2.0, or 1.2.0-dev+abc1234 in a trial build), and that commit: every job
+      # builds and names its files with these (plan 33 item 4)
+      shown: ${{ steps.version.outputs.shown }}
+      commit: ${{ steps.version.outputs.commit }}
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
@@ -48,6 +52,9 @@ jobs:
             fi
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          commit=$(uv run --no-project python -c 'import sys; sys.path.insert(0, "scripts"); from check_versions import build_commit; print(build_commit())')
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "shown=$(LBD_BUILD_COMMIT=$commit uv run --no-project python scripts/check_versions.py --shown)" >> "$GITHUB_OUTPUT"
           # Wheel file names use the Python spelling (1.2.0.dev0 for 1.2.0-dev).
           echo "python_version=$(uv run --no-project python -c 'import sys; sys.path.insert(0, "scripts"); from check_versions import release_version; print(release_version("python"))')" >> "$GITHUB_OUTPUT"
 
@@ -99,7 +106,8 @@ jobs:
     runs-on: windows-latest
     env:
       PYTHONUTF8: "1"
-      VERSION: ${{ needs.check.outputs.version }}
+      VERSION: ${{ needs.check.outputs.shown }}
+      LBD_BUILD_COMMIT: ${{ needs.check.outputs.commit }}
     defaults:
       run:
         shell: pwsh
@@ -186,7 +194,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: windows
-          path: ${{ runner.temp }}/build/LBD-Viewer-${{ needs.check.outputs.version }}-windows-x64-setup.exe
+          path: ${{ runner.temp }}/build/LBD-Viewer-${{ needs.check.outputs.shown }}-windows-x64-setup.exe
           if-no-files-found: error
 
   linux:
@@ -194,7 +202,8 @@ jobs:
     needs: [check, tests, matlab-toolbox]
     runs-on: ubuntu-latest
     env:
-      VERSION: ${{ needs.check.outputs.version }}
+      VERSION: ${{ needs.check.outputs.shown }}
+      LBD_BUILD_COMMIT: ${{ needs.check.outputs.commit }}
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
@@ -246,7 +255,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: linux
-          path: ${{ runner.temp }}/build/lbd-viewer-${{ needs.check.outputs.version }}-linux-*.tar.gz
+          path: ${{ runner.temp }}/build/lbd-viewer-${{ needs.check.outputs.shown }}-linux-*.tar.gz
           if-no-files-found: error
 
   wheels:
@@ -318,7 +327,8 @@ jobs:
             arch: x86_64
     runs-on: ${{ matrix.runner }}
     env:
-      VERSION: ${{ needs.check.outputs.version }}
+      VERSION: ${{ needs.check.outputs.shown }}
+      LBD_BUILD_COMMIT: ${{ needs.check.outputs.commit }}
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
@@ -381,7 +391,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: macos-${{ matrix.arch }}
-          path: ${{ runner.temp }}/build/LBD-Viewer-${{ needs.check.outputs.version }}-macos-${{ matrix.arch }}.dmg
+          path: ${{ runner.temp }}/build/LBD-Viewer-${{ needs.check.outputs.shown }}-macos-${{ matrix.arch }}.dmg
           if-no-files-found: error
 
   publish:
@@ -392,7 +402,9 @@ jobs:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
-      VERSION: ${{ needs.check.outputs.version }}
+      VERSION: ${{ needs.check.outputs.shown }}
+      LBD_BUILD_COMMIT: ${{ needs.check.outputs.commit }}
+      TAG_VERSION: ${{ needs.check.outputs.version }}   # the tag: without a trial build's commit
     steps:
       - uses: actions/checkout@v7
         with:
@@ -419,7 +431,7 @@ jobs:
 
       - name: Create the draft (replaces an earlier draft of this version)
         run: |
-          tag="v$VERSION"
+          tag="v$TAG_VERSION"
           title="LBD $VERSION"
           [ "${{ github.event_name }}" = "workflow_dispatch" ] && title="$title (trial build)"
           state=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null || echo none)

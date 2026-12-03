@@ -113,7 +113,7 @@ def test_8_overwrite_replaces_and_notes_the_edit(tmp_path):
     r = lbd.load(p)
     assert r.values["y"].data[1] == 99.0
     (e,) = r.edited
-    assert e["changed"] == ["values/y"] and e["by"] == f"python lbd {lbd.__version__}" == r.writer
+    assert e["changed"] == ["values/y"] and e["by"] == f"python lbd {lbd.version()['package']}" == r.writer
     assert e["when"][:4].isdigit() and ("+" in e["when"][19:] or "-" in e["when"][19:])    # with its offset
     assert d.edited == r.edited                                    # the dataset follows its file
     with h5py.File(p, "r") as f:
@@ -472,7 +472,7 @@ def test_recovered_by_is_read(tmp_path):
     w._abandon()
     p = lbd.recover(w.writing_path)
     r = lbd.info(p)
-    assert r.recovered_by == f"python lbd {lbd.__version__}" and r.writer == f"python lbd {lbd.__version__}"
+    assert r.recovered_by == f"python lbd {lbd.version()['package']}" and r.writer == f"python lbd {lbd.version()['package']}"
     assert sweep().recovered_by is None
     r = lbd.load(p)
     r.title = "again"

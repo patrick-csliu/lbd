@@ -129,7 +129,7 @@ class FileTable:
         d = self.d
         path = getattr(d, "path", None)
         name = Path(path).name if path else (d.title or "dataset in memory")
-        out = [f"LBD export: {name}, {_dt.datetime.now().strftime('%Y-%m-%d %H:%M')}, LBD {lbd.__version__}"]
+        out = [f"LBD export: {name}, {_dt.datetime.now().strftime('%Y-%m-%d %H:%M')}, LBD {lbd.io.VERSION_TEXT}"]
         out += _t.identity(d)
         if path and str(path).lower().endswith(".writing"):
             out.append("still being measured: these are the points written so far")

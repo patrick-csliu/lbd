@@ -10,6 +10,25 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - The Styles preview keeps its size when **Show every part** opens or closes, and when **with this
   file's own style settings** appears: both are under the picture now, in the room it leaves, and
   scroll there on a short window.
+- The built-in style's description (*Journal figure for APS and AIP …*) belongs to the built-in
+  style, not the **default** preset: the Styles page says **built-in** beside it (it said *this
+  preset*), and a style that writes no description of its own reads it, as any other setting.
+- Bar charts: the title stands above the legend (they were drawn over each other), and the legend
+  has as many entries side by side as fit the figure.
+- The active tab of a long tab row stays in view also when it widens after it was opened (its title
+  arriving later).
+- **One way to write the version.** A build between releases names the commit it was made from,
+  `3.1.1-dev+abc1234` (`.modified` after it when built with uncommitted changes), in every place a
+  person sees the version: About, `lbd-view --version`, the error log, the installer's file name,
+  Windows' installed apps, the macOS disk and app, the Linux package. A release shows its number
+  only. Versions are compared without the commit. The viewer calls itself *LBD Viewer* everywhere
+  (`lbd-view --version` says `LBD Viewer 3.1.1`); a file's format is always *file format 3.0*,
+  never "LBD 3.0" (*file format 1.2, read by LBD Viewer 3.1.1*). Files written by Julia say
+  `julia lbd …` like the other languages; a development build of the Python module writes
+  `python lbd 3.1.1-dev` (not `3.1.1.dev0`); a file the viewer saves names it too:
+  `python lbd 3.1.1 (LBD Viewer 3.1.1)`.
+- Releasing: `bump_version.py` also dates What's new and writes the release into the build guide's
+  `git clone --branch`; the guide and the script say to push the release tag by name.
 
 - **Show every part** is an even grid: as many columns as the width takes, every cell one height,
   each part's settings on one line (a family by one name, `axes.spines.*`, every name in its

@@ -1456,15 +1456,16 @@ function TablesFold({ folding, name, title, count, open, onToggle, children }: {
   );
 }
 
-/** The file's format and who reads it, in one sentence (F-1224): "file format 1.2, read by LBD
+/** The file's format and who reads it, in one sentence (F-1224): "file format 1.2, read by LBD Viewer
  *  2.1.0 (it reads formats up to 3.0)". A file is written with the lowest format its content
  *  needs, so its number is often lower than the newest one. */
 function formatLine(info: FileInfo): string {
   const file = `file format ${info.lbd_version}`;
-  return info.read_by ? `${file}, read by LBD ${info.read_by.version} (it reads formats up to ${info.read_by.format})` : file;
+  // the software's version by its name, the file's as "format", so the two never read alike (plan 33 item 4)
+  return info.read_by ? `${file}, read by LBD Viewer ${info.read_by.version} (it reads file formats up to ${info.read_by.format})` : file;
 }
 
-/** "LBD 3.0 (Python)", with "recovered by …" when another program recovered the file after its
+/** The writer as the file says it ("python lbd 3.0.0"), with "recovered by …" when another program recovered the file after its
  *  measurement stopped (the measuring program stays the writer). */
 function writtenBy(info: FileInfo): string {
   const by = info.writer ?? "—";

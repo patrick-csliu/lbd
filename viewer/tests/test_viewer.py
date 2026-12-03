@@ -327,7 +327,7 @@ def test_images_listing_info_and_bytes(client, data_dir):
     i = client.get("/api/image/info", params={"path": str(data_dir / "fig.png")}).json()
     assert i["format"] == "PNG" and i["width"] == 2007 and i["dpi"] == [600.0, 600.0]
     assert i["size_mm"][0] == pytest.approx(85, abs=0.1)              # physical size of the export
-    assert i["text"]["Software"].startswith("LBD viewer") and i["text"]["Title"] == "curve"
+    assert i["text"]["Software"].startswith("LBD Viewer ") and i["text"]["Title"] == "curve"
     i = client.get("/api/image/info", params={"path": str(data_dir / "photo.jpg")}).json()
     assert (i["format"], i["width"], i["height"]) == ("JPEG", 40, 20)
     i = client.get("/api/image/info", params={"path": str(data_dir / "cam.tif")}).json()

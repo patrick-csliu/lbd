@@ -593,7 +593,7 @@ def test_module_entry_point():
     import subprocess
 
     r = subprocess.run([sys.executable, "-m", "lbd_viewer", "--version"], capture_output=True, text=True)
-    assert r.returncode == 0 and r.stdout.startswith("lbd-view ")
+    assert r.returncode == 0 and r.stdout.startswith("LBD Viewer ")      # as everywhere (plan 33 item 4)
 
 
 # ---- file actions -------------------------------------------------------------------------------

@@ -46,7 +46,7 @@ The content of one file in memory, a mutable struct:
 | `created` | `String`, `DateTime` or `nothing` | When the data was created, ISO-8601 with a UTC offset (`"2026-10-13T16:09:00+08:00"`); a `DateTime`, or a text without an offset, is taken in this computer's time zone. `nothing`: `save` fills in the time of the first save. |
 | `edited` | `Vector` (of `Dict`s), read only | Each change of measured data made on request ([the rules](../programs/reading-writing-safely.md#changing-measured-data-on-purpose)), oldest first: `"when"`, `"by"`, `"changed"` (e.g. `["values/S21"]`), or `"more"` (how many were left out of a long list). Empty for data as measured; `save` writes it with the data, also to another name. |
 | `id`, `parent_id` | `String` or `nothing` | The measurement's [id](../getting-started/concepts.md#the-id) and the one it was made from; set by `save` and `new_id!`, not by hand. |
-| `writer` | `String` or `nothing` | The program that wrote the file, e.g. `"julia LBD 2.0.0"`. |
+| `writer` | `String` or `nothing` | The program that wrote the file, e.g. `"julia lbd 2.0.0"`. |
 | `lbd_version` | `String` | The file's format version. |
 | `path` | `String` or `nothing` | Where it was last loaded from or saved to. |
 

@@ -1,5 +1,6 @@
 """Check that every component carries the same release version, and that every language
-implements the format version of the spec. Prints the version (e.g. 1.2.0 or 1.2.0-dev);
+implements the format version of the spec. Prints the version (e.g. 1.2.0 or 1.2.0-dev), or with
+--shown as people see it (1.2.0, or 1.2.0-dev+abc1234 for a development build: `shown_version`);
 exits 1 on mismatch.
 
 Where versions live (version_locations(); scripts/bump_version.py writes the same places):
@@ -22,7 +23,9 @@ before LBD {next version}"), it says {next version}, and bump_version.py writes 
 A release version with a marker left is refused (`markers_left`).
 """
 
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 from typing import Dict, List, NamedTuple, Optional, Tuple
@@ -134,6 +137,64 @@ def the_version(repo: Path = REPO) -> Version:
     return next(iter(parsed.values()))
 
 
+MODIFIED = ".modified"
+
+# The build guide clones a release by its tag; bump_version.py writes the released one in, and a
+# release whose guide names another is refused (it said v2.0.0 at 3.1.0: plan 33 item 4).
+BRANCH_FILE = "docs/developers/build-yourself.md"
+BRANCH_RE = re.compile(r"--branch v(\d+\.\d+\.\d+)\b")
+
+
+def branch_named(repo: Path = REPO) -> Optional[str]:
+    """The release the build guide clones (its `--branch vX.Y.Z`), None if it names none."""
+    path = repo / BRANCH_FILE
+    m = BRANCH_RE.search(path.read_text(encoding="utf-8")) if path.is_file() else None
+    return m.group(1) if m else None
+
+
+def build_commit(repo: Path = REPO) -> str:
+    """The commit a development build is made from, as it names it (plan 33 item 4): `abc1234`, or
+    `abc1234.modified` when tracked files differ from it (a build with uncommitted changes); ""
+    outside a git checkout. scripts/stamp_build.py writes it into the viewer. LBD_BUILD_COMMIT, when
+    set, is used as it is: the Release workflow gives every job the one its first job read, so a
+    job's own earlier steps can't make it differ."""
+    given = os.environ.get("LBD_BUILD_COMMIT", "").strip()
+    if given:
+        return given
+
+    def git(*args: str) -> str:
+        return subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, check=True,
+                              timeout=30).stdout.strip()
+
+    try:
+        commit = git("rev-parse", "--short", "HEAD")
+        changed = git("status", "--porcelain", "--untracked-files=no")
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return commit + (MODIFIED if commit and changed else "")
+
+
+def stamped_commit(repo: Path = REPO) -> str:
+    """The commit scripts/stamp_build.py wrote at the start of this build (the build's own steps
+    may change files after it, which must not make it ".modified"); `build_commit` if none."""
+    stamp = repo / "viewer" / "src" / "lbd_viewer" / "_build.py"
+    m = re.search(r'^COMMIT = "([^"]*)"', stamp.read_text(encoding="utf-8"), re.MULTILINE) if stamp.is_file() else None
+    return m.group(1) if m else build_commit(repo)
+
+
+def shown_version(version: Optional[Version] = None, commit: Optional[str] = None) -> str:
+    """The version as people see it, the same in every place (the viewer's About and --version, the
+    installers' names, Windows' installed apps, the macOS disk, the Linux package): `1.2.0` for a
+    release; a development build adds its commit, `1.2.0-dev+abc1234` (`.modified` after it with
+    uncommitted changes), so two builds between releases are never taken for each other. Versions
+    are compared without the part after "+"."""
+    v = version if version is not None else the_version()
+    if not v.dev:
+        return str(v)
+    c = build_commit() if commit is None else commit
+    return f"{v}+{c}" if c else str(v)
+
+
 def release_version(form: str = "text") -> str:
     """The version of every component as `form` spells it (see Version.spell); VersionError if
     they don't agree."""
@@ -194,9 +255,15 @@ def main() -> int:
                   file=sys.stderr)
             for where in left:
                 print(f"  {where}", file=sys.stderr)
+        branch = branch_named()
+        if branch is not None and branch != str(version):
+            ok = False
+            print(f"{BRANCH_FILE} clones v{branch}, not this release (v{version}); bump_version.py writes it in",
+                  file=sys.stderr)
     if not ok:
         return 1
-    print(version)
+    # --shown: as people see it (a development build with its commit); else as the files say it
+    print(shown_version(version) if "--shown" in sys.argv[1:] else version)
     return 0
 
 

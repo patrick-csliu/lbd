@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Dict, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_versions import (MARKER, REPO, Version, VersionError, form_of, marker_files,  # noqa: E402
+from check_versions import (BRANCH_FILE, BRANCH_RE, MARKER, REPO, Version, VersionError, form_of, marker_files,  # noqa: E402
                             parse_version, the_version, version_locations)
 
 # The section to release; the lookahead keeps a Windows line ending (\r) in place.
@@ -65,6 +65,14 @@ def date_changelog(text: str, version: str, today: str) -> str:
     if not body.strip():
         raise BumpError("the CHANGELOG section to release is empty; write what changed first")
     return text[:m.start()] + f"## {version} ({today})" + text[m.end():]
+
+
+def date_whats_new(text: str, version: str, today: str) -> str:
+    """docs/whats-new.md with the release's heading "## <version>" (the {next version} marker,
+    already replaced) dated "## <version> (<today>)", as its older sections are; unchanged if it
+    has no section for this version (a release with nothing new for users)."""
+    return re.sub(rf"^## {re.escape(version)}[ \t]*(?=\r?$)", f"## {version} ({today})", text, count=1,
+                  flags=re.MULTILINE)
 
 
 def start_changelog(text: str, version: str) -> str:
@@ -120,6 +128,14 @@ def main(argv=None, repo: Path = REPO, today: Optional[str] = None) -> int:
             # texts that name the coming version say {next version} until now (plan 19, 19.1)
             for path in marker_files(repo):
                 texts[path] = (texts.get(path) or read(path)).replace(MARKER, str(new))
+            # What's new heads its section with the date too, as the CHANGELOG (plan 33 item 4)
+            whats_new = repo / "docs" / "whats-new.md"
+            if whats_new.is_file():
+                texts[whats_new] = date_whats_new(texts.get(whats_new) or read(whats_new), str(new), today)
+            # the build guide clones the latest release's tag
+            guide = repo / BRANCH_FILE
+            if guide.is_file():
+                texts[guide] = BRANCH_RE.sub(f"--branch v{new}", texts.get(guide) or read(guide))
     except (BumpError, FileNotFoundError) as e:
         print(f"bump_version: {e}", file=sys.stderr)
         return 1
@@ -148,8 +164,8 @@ A development version can't be released; run bump_version.py {new.spell('number'
 Next:
   uv run python scripts/test_all.py
   git commit -am "Release {new}"
-  git tag -a v{new} -m "LBD {new}"   # annotated: --follow-tags pushes only those
-  git push --follow-tags        # GitHub builds and tests it, then makes a draft release""")
+  git tag -a v{new} -m "LBD {new}"
+  git push origin main v{new}   # this tag by name, never --follow-tags (it pushes old local tags too); GitHub builds and tests it, then makes a draft release""")
     return 0
 
 

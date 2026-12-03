@@ -60,7 +60,7 @@ classdef Dataset < handle
         StyleBaseOlder
         % The file's edits of its measured data (the root attribute "edited"): a cell row with
         % one struct per deliberate change, oldest first: When (ISO-8601 text), By (the program,
-        % e.g. "matlab lbd 3.1.0"), Changed (e.g. ["values/S21" "axes/power"]); an entry with
+        % e.g. "matlab lbd <version>"), Changed (e.g. ["values/S21" "axes/power"]); an entry with
         % only More = n stands for n edits left out (the first 10 and the last 40 are kept).
         % {} for a file never edited. Written by save(..., Overwrite=true) when the measured data
         % changed, and by the first change of measured data in a file opened with

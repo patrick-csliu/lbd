@@ -35,7 +35,7 @@ fetch() {
 
 # versions as in lbd_viewer/updates.py: version_newer A B is true if A is newer than B
 version_fields() {
-    v=$1; rel=1
+    v=${1%%+*}; rel=1   # without a development build's commit (1.2.0-dev+abc1234): never compared
     case "$v" in *-dev) rel=0; v=${v%-dev} ;; esac
     echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || return 1
     echo "$v $rel" | tr . ' '
@@ -47,7 +47,9 @@ version_newer() {
         for (i = 1; i <= 4; i++) { if (x[i] + 0 > y[i] + 0) exit 0; if (x[i] + 0 < y[i] + 0) exit 1 }
         exit 1 }'
 }
-app_version() { /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$1/Contents/Info.plist" 2>/dev/null || true; }
+# the version as people see it (LBDVersion, plan 33 item 4); an app before 3.1.1 has only the number
+app_version() { /usr/libexec/PlistBuddy -c "Print :LBDVersion" "$1/Contents/Info.plist" 2>/dev/null \
+    || /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$1/Contents/Info.plist" 2>/dev/null || true; }
 
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/lbd-install.XXXXXX") || fail "couldn't make a temporary folder"
 MNT="$TMP/mnt"

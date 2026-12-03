@@ -2507,7 +2507,7 @@ def needed_values(d: "lbd.Dataset", resolved: Dict[str, Any]) -> List[str]:
 
 
 def metadata(fmt: str, d: "lbd.Dataset", creator: Optional[str] = None) -> Dict[str, Any]:
-    creator = creator or f"LBD {lbd.__version__} (matplotlib {matplotlib.__version__})"
+    creator = creator or f"LBD {lbd.io.VERSION_TEXT} (matplotlib {matplotlib.__version__})"
     title = d.title or (d.path.name if d.path else "")
     if fmt == "png":
         return {"Software": creator, "Title": title, "Source": d.path.name if d.path else ""}

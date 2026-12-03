@@ -234,7 +234,7 @@ The inspector shows the file's contents in tabs, the same panel as Explore's (wi
 
 - **About:** the whole description (*No description* when there is none), then when it was
   created, the writing program (and the one that recovered it, if any), its size and format (*file
-  format 1.2, read by LBD 2.0.0 (it reads formats up to 3.0)*: see
+  format 1.2, read by LBD Viewer 2.0.0 (it reads file formats up to 3.0)*: see
   [Versions and compatibility](../getting-started/concepts.md#versions-and-compatibility)), its id
   (with a copy button) and the matplotlib the view was saved with. A saved view or style made by
   an older LBD gets a line saying it isn't read.

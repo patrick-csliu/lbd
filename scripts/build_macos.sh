@@ -19,7 +19,7 @@ export UV_PROJECT_ENVIRONMENT="$OUT/venv"
 step() { printf '\033[36m==> %s\033[0m\n' "$1"; }
 
 step "Checking versions"
-VERSION=$(uv run python scripts/check_versions.py)
+VERSION=$(uv run python scripts/check_versions.py --shown)   # 1.2.0, or 1.2.0-dev+abc1234 (plan 33 item 4)
 echo "    version $VERSION"
 uv run python scripts/stamp_build.py   # the commit, for a development build
 

@@ -45,3 +45,29 @@ def test_this_checkout_names_its_commit():
     if ".dev" in lbd_viewer.__version__ and lbd_viewer.COMMIT:
         assert lbd_viewer.VERSION_SHOWN == f"{lbd_viewer.VERSION}+{lbd_viewer.COMMIT}"
         assert len(lbd_viewer.COMMIT) >= 7
+
+
+def test_a_build_with_uncommitted_changes_says_so(monkeypatch):
+    """Plan 33 item 4: the stamp of a build made with uncommitted changes, and a source checkout
+    with such changes, name the commit with ".modified"."""
+    m = reload_with(monkeypatch, "2.1.0.dev0", "abc1234.modified")
+    assert m.VERSION_SHOWN == "2.1.0-dev+abc1234.modified"
+
+    answers = {"rev-parse": "abc1234\n", "status": " M viewer/src/x.py\n"}
+
+    def git(args, **kw):
+        return types.SimpleNamespace(returncode=0, stdout=answers[args[1]])
+
+    monkeypatch.setitem(sys.modules, "lbd_viewer._build", None)                 # a source checkout
+    monkeypatch.setattr("subprocess.run", git)
+    source = importlib.util.find_spec("lbd_viewer").origin
+    text = open(source, encoding="utf-8").read().replace(
+        f'__version__ = "{lbd_viewer.__version__}"', '__version__ = "2.1.0.dev0"')
+    module = types.ModuleType("lbd_viewer_test")
+    module.__file__ = source
+    module.__package__ = "lbd_viewer"
+    exec(compile(text, source, "exec"), module.__dict__)
+    assert module.VERSION_SHOWN == "2.1.0-dev+abc1234.modified"
+    answers["status"] = ""
+    exec(compile(text, source, "exec"), module.__dict__)
+    assert module.VERSION_SHOWN == "2.1.0-dev+abc1234"

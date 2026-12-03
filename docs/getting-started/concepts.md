@@ -193,7 +193,7 @@ an axis group `2.0`, with both `2.1`; a file with categories (with or without la
 So three numbers meet: the *file's format* (`1.2`), the *newest format* a program reads and
 writes (`3.0`, `lbd_version` in `version()` and Settings → About → File format), and the
 *program's own version* (`2.0.0`, shared by the viewer and every language module). File contents
-says them in one sentence: *file format 1.2, read by LBD 2.0.0 (it reads formats up to 3.0)*.
+says them in one sentence: *file format 1.2, read by LBD Viewer 2.0.0 (it reads file formats up to 3.0)*.
 
 - A *newer minor version* (for example a `1.3` file read by a reader for `1.2`) can be read. The
   reader warns that some new content may be ignored (here: the labels).

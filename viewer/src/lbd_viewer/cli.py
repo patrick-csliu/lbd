@@ -253,7 +253,7 @@ def _open_tabs(port: int, token: str, files: List[str], no_browser: bool) -> Non
 
 
 def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(prog="lbd-view", description="LBD viewer")
+    ap = argparse.ArgumentParser(prog="lbd-view", description="LBD Viewer")
     ap.add_argument("paths", nargs="*", help=".lbd files to open, or folders to add to the folder panel")
     ap.add_argument("--port", type=_port, default=0, help="port (default: any free port)")
     ap.add_argument("--no-browser", action="store_true", help="print the URL instead of opening a browser")
@@ -264,7 +264,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--new", action="store_true", help="always start a new server")
     ap.add_argument("--stop", action="store_true",
                     help="stop the running viewer (labels waiting are written first) and exit")
-    ap.add_argument("--version", action="version", version=f"lbd-view {VERSION_SHOWN}")
+    ap.add_argument("--version", action="version", version=f"LBD Viewer {VERSION_SHOWN}")
     return ap
 
 
@@ -446,7 +446,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     finally:
         if start_lock is not None:
             start_lock.release()
-    print("LBD viewer stopped", flush=True)
+    print("LBD Viewer stopped", flush=True)
     return 0
 
 
@@ -504,7 +504,7 @@ def start(args: argparse.Namespace, files: List[str], dirs: List[str],
         if on_started:
             on_started(running)
         elif args.dev:
-            print(f"LBD viewer (dev) on http://127.0.0.1:{port}/  token: dev")
+            print(f"LBD Viewer {VERSION_SHOWN} (dev) on http://127.0.0.1:{port}/  token: dev")
         else:
             _open_tabs(port, state.token, files, args.no_browser)
 

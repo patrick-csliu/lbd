@@ -27,7 +27,7 @@ end
         r = LBD.load(p)
         @test r.title == "Resonator power sweep"
         @test r.description == "test"
-        @test r.writer == "julia LBD $(LBD.version().package)"
+        @test r.writer == "julia lbd $(LBD.version().package)"
         @test r["power"].data == d["power"].data
         @test r["freq"].unit == "Hz"
         @test r["S21"].axes == ["power", "freq"]
@@ -931,7 +931,7 @@ end
         add_value!(w, "S21"; axes=["power", "freq"], dtype=ComplexF64)
         write!(w; power=1, S21=ComplexF64[1, 2, 3, 4])
         text = read(p * ".live", String)
-        @test occursin("\"lbd_live\": 1", text) && occursin("\"program\": \"julia LBD", text)
+        @test occursin("\"lbd_live\": 1", text) && occursin("\"program\": \"julia lbd", text)
         @test occursin("\"points\": 4, \"total\": 12, \"per_write\": 4", text)
         @test occursin("\"name\": \"power\", \"index\": 0, \"length\": 3", text)
         LBD.abort!(w)

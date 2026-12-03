@@ -148,7 +148,7 @@ end
                     LBD.write_str_attr(f, "writer", "matlab lbd 2.1.0")
                 end
                 r = LBD.load(recover(p * ".writing"; keep=keep))
-                me = "julia LBD $(LBD.version().package)"
+                me = "julia lbd $(LBD.version().package)"
                 @test r.writer == "matlab lbd 2.1.0"
                 @test h5open(f -> read_attribute(f, "recovered_by"), r.path) == me
                 r.title = "edited"                                  # saved again later: written by this program

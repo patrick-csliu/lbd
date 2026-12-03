@@ -36,7 +36,7 @@ fi
 # before it), as in lbd_viewer/updates.py. The VERSION file is written next to the app by the build.
 # version_fields 1.3.0-dev -> "1 3 0 0", 1.3.0 -> "1 3 0 1"; fails for anything else.
 version_fields() {
-    v=$1; rel=1
+    v=${1%%+*}; rel=1   # without a development build's commit (1.2.0-dev+abc1234): never compared
     case "$v" in *-dev) rel=0; v=${v%-dev} ;; esac
     echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || return 1
     echo "$v $rel" | tr . ' '

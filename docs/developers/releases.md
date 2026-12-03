@@ -30,7 +30,7 @@ public before that click.
 | 3. Screenshots | you | If the viewer's look changed: `uv run python scripts/make_screenshots.py` (on Windows, with Chromium for Playwright), or one shot by name (`make_screenshots.py library`); run a shot that fails now and then on its own. Look at the images and commit them. `tests/scripts/test_screenshots.py` checks that every shot is used and every image exists. |
 | 4. Set the version | you | `uv run python scripts/bump_version.py 0.2.0` (also from `0.2.0-dev`): writes the version into every place `check_versions.py` reads (the viewer, each language's `[[version]]` files, `uv.lock`, `package-lock.json`) and heads the CHANGELOG section `## 0.2.0 (<date>)`. Refuses a lower or malformed version and a missing or empty section. `--dry-run` shows the changes only. |
 | 5. Test | you | `uv run python scripts/test_all.py --perf` (`--perf`: also the Explore benchmark, see [Performance](testing.md#performance)), and try it by hand on mock data: `uv run python scripts/dev_viewer.py --build` (builds the web UI and the docs, so Help is up to date; see [Quick start for developers](index.md#quick-start-for-developers)). |
-| 6. Tag and push | you | `git commit -am "Release 0.2.0"`, `git tag -a v0.2.0 -m "LBD 0.2.0"`, `git push --follow-tags`. The tag must be annotated (`-a`): `--follow-tags` doesn't push plain tags. |
+| 6. Tag and push | you | `git commit -am "Release 0.2.0"`, `git tag -a v0.2.0 -m "LBD 0.2.0"`, `git push origin main v0.2.0`. Push the one tag by name: `--follow-tags` also pushes every older annotated tag only on your computer, and each starts a Release run of its own (a stray `v1.2.0` did in 3.1.0's release). |
 | 7. Build and check | GitHub | The **Release** workflow (`.github/workflows/release.yml`) starts from the tag: it checks that the tag matches the files and that the CHANGELOG has the section, runs all tests, builds `LBD.mltbx` with MATLAB, then the Windows installer, the macOS app for Apple Silicon and Intel (`scripts/build_macos.sh`), the Linux package and the Python wheels (`scripts/build_wheels.py`). Each is checked with `scripts/smoke_test_app.py --release`: the Windows installer is installed silently, checked, and uninstalled (settings must stay); the macOS app is checked, its disk image opened, and a `.lbd` file opened the way Finder does (`open -a`) before the app is quit; the Linux package is unpacked and checked; on Windows and Linux, `scripts/upgrade_test.py` installs the latest published release, the new build over it (settings, labels and Library must survive, the old program files go) and then an older-numbered build of the same installer, which must be refused; the wheels are installed on macOS with `uv tool install`, exactly as the install guide says, and checked. |
 | 8. Draft | GitHub | A *draft* release "LBD 0.2.0" with `LBD-Viewer-0.2.0-windows-x64-setup.exe`, `LBD-Viewer-0.2.0-macos-arm64.dmg` and `…-macos-x86_64.dmg`, `lbd-viewer-0.2.0-linux-x86_64.tar.gz`, `LBD.mltbx`, the two wheels `lbd-0.2.0-py3-none-any.whl` and `lbd_viewer-0.2.0-py3-none-any.whl` (the viewer with its Help and language modules, for macOS and anyone with Python), the install scripts `install.ps1`, `install.sh` and `install-macos.sh` (`packaging/`, see [The install scripts](#the-install-scripts)), and `SHA256SUMS` with the checksum of every file (the install scripts check against it); its text is the CHANGELOG section. Only people with write access see drafts. |
 | 9. Check | you | GitHub → **Releases** → the draft: download the installer, try it, edit the text if needed. |
@@ -70,13 +70,22 @@ Each ecosystem spells it its own way, and `check_versions.py` checks that every 
 | npm (`package.json`, `package-lock.json`) | `1.2.0-dev.0` |
 | everything else (Julia, MATLAB, ...) | `1.2.0-dev` |
 
-All of them sort before `1.2.0`. The viewer shows `1.2.0-dev` with the commit it was built from,
-e.g. `1.2.0-dev+abc1234` (`lbd-view --version`, Settings → About, each line of the error log), so
-two builds between releases are never mixed up; a release shows only `1.2.0`. The build scripts
-write the commit into `viewer/src/lbd_viewer/_build.py` (`scripts/stamp_build.py`, not in git); a
-source checkout asks git. Versions are always compared without the commit. Files written by a
-development build say `python lbd 1.2.0.dev0`. Where only numbers are allowed (the MATLAB toolbox,
-the Windows and macOS file versions), a development build is labelled `1.2.0`.
+All of them sort before `1.2.0`. A development build shows `1.2.0-dev` with the commit it was
+built from, e.g. `1.2.0-dev+abc1234`, and `1.2.0-dev+abc1234.modified` when it was built with
+uncommitted changes, so two builds between releases are never mixed up; a release shows only
+`1.2.0`. That one form (`scripts/check_versions.py --shown`) is in every place a person sees the
+version: `lbd-view --version`, Settings → About, each line of the error log, the installer's file
+name, Windows' installed apps (Settings → Apps), the macOS disk image and its volume, the Linux
+package and its `VERSION` file, a trial build's draft title. The build scripts write the commit into
+`viewer/src/lbd_viewer/_build.py` (`scripts/stamp_build.py`, not in git); a source checkout asks
+git; the Release workflow gives every job the commit its first job read (`LBD_BUILD_COMMIT`).
+Versions are always compared without the part after `+`. Files written by a development build say
+`python lbd 1.2.0-dev`. Where only numbers are allowed (the MATLAB toolbox, the Windows file
+version, the macOS bundle version), a development build is labelled `1.2.0`; the macOS app also
+carries the full form in its `LBDVersion`.
+
+After a release, run `bump_version.py X.Y.Z --dev` at once (the next version): until then every
+build from a later commit says the release's number with no commit, as if it were the release.
 
 ### Naming the coming version
 

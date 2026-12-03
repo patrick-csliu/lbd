@@ -180,7 +180,8 @@ def test_the_coming_version_is_a_marker_until_the_release(bump, versions, repo, 
     exempt = repo / "docs" / "developers" / "releases.md"
     exempt.parent.mkdir(parents=True)
     exempt.write_text("Write {next version} where a text names the coming version.\n", encoding="utf-8")
-    assert versions.markers_left(repo) == ["docs/concepts.md:1"]       # the guide that explains it is exempt
+    own = [m for m in versions.markers_left(repo) if not m.startswith("spec/")]   # (the copied spec may have its own)
+    assert own == ["docs/concepts.md:1"]       # the guide that explains it is exempt
     assert bump.main([higher, "--dev"], repo=repo) == 0
     assert "{next version}" in doc.read_text(encoding="utf-8")         # a development version keeps it
     assert bump.main([higher], repo=repo, today="2026-11-20") == 0
@@ -404,3 +405,62 @@ def test_macos_min_version_reads_both_load_commands(load_module):
     assert sorted(mm.parse_versions(OTOOL)) == [(10, 13), (11, 0), (13, 3)]
     assert mm.as_text(max(mm.parse_versions(OTOOL))) == "13.3"
     assert mm.parse_versions("not an object file") == []
+
+
+# ---- the version as people see it (plan 33 item 4) ---------------------------------------------
+
+
+def test_shown_version_names_a_development_builds_commit(versions):
+    V = versions.Version
+    assert versions.shown_version(V(1, 2, 0, False), "abc1234") == "1.2.0"           # a release: its number
+    assert versions.shown_version(V(1, 2, 0, True), "abc1234") == "1.2.0-dev+abc1234"
+    assert versions.shown_version(V(1, 2, 0, True), "abc1234.modified") == "1.2.0-dev+abc1234.modified"
+    assert versions.shown_version(V(1, 2, 0, True), "") == "1.2.0-dev"                # outside git
+
+
+def test_build_commit_marks_uncommitted_changes(versions, tmp_path, monkeypatch):
+    import subprocess
+
+    monkeypatch.delenv("LBD_BUILD_COMMIT", raising=False)
+
+    def git(*args):
+        return subprocess.run(["git", *args], cwd=tmp_path, capture_output=True, text=True, check=True).stdout.strip()
+
+    git("init", "-q")
+    (tmp_path / "a.txt").write_text("one\n", encoding="utf-8")
+    git("add", "a.txt")
+    git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "first")
+    commit = git("rev-parse", "--short", "HEAD")
+    assert versions.build_commit(tmp_path) == commit
+    (tmp_path / "new.txt").write_text("not in git\n", encoding="utf-8")           # untracked: not a change
+    assert versions.build_commit(tmp_path) == commit
+    (tmp_path / "a.txt").write_text("two\n", encoding="utf-8")
+    assert versions.build_commit(tmp_path) == commit + ".modified"
+    monkeypatch.setenv("LBD_BUILD_COMMIT", "fed4321")                              # the Release workflow's
+    assert versions.build_commit(tmp_path) == "fed4321"
+    assert versions.build_commit(tmp_path / "missing") == "fed4321"
+    monkeypatch.delenv("LBD_BUILD_COMMIT")
+    assert versions.build_commit(tmp_path.parent / "not-a-repo-at-all") == ""
+
+
+def test_stamped_commit_is_the_one_written_at_the_start(versions, tmp_path, monkeypatch):
+    monkeypatch.setenv("LBD_BUILD_COMMIT", "fromgit")
+    stamp = tmp_path / "viewer" / "src" / "lbd_viewer" / "_build.py"
+    assert versions.stamped_commit(tmp_path) == "fromgit"                         # none written: git's
+    stamp.parent.mkdir(parents=True)
+    stamp.write_text('"""..."""\n\nCOMMIT = "abc1234"\n', encoding="utf-8")
+    assert versions.stamped_commit(tmp_path) == "abc1234"
+
+
+def test_a_release_dates_whats_new_and_names_its_tag_in_the_build_guide(bump, versions, repo, higher, current):
+    whats_new = repo / "docs" / "whats-new.md"
+    guide = repo / "docs" / "developers" / "build-yourself.md"
+    guide.parent.mkdir(parents=True)
+    whats_new.write_text("# What's new\n\n## {next version}\n\n- new\n\n## 0.9.0 (2026-01-01)\n\n- old\n", encoding="utf-8")
+    guide.write_text(f"```bash\ngit clone --branch v{current} https://example.invalid/lbd.git\n```\n", encoding="utf-8")
+    assert bump.main([higher, "--dev"], repo=repo) == 0
+    assert "--branch v" + current in guide.read_text(encoding="utf-8")            # between releases: the last one
+    assert bump.main([higher], repo=repo, today="2026-12-04") == 0
+    assert f"## {higher} (2026-12-04)\n\n- new" in whats_new.read_text(encoding="utf-8")
+    assert "## 0.9.0 (2026-01-01)" in whats_new.read_text(encoding="utf-8")
+    assert versions.branch_named(repo) == higher

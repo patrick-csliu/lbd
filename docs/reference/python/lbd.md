@@ -46,7 +46,7 @@ Every public name of the `lbd` package, generated from the code. How to use them
 | `lbd.FORMAT_VERSION` | The newest file format this package reads and writes (`"3.0"`); a file is written with the lowest version its content needs ([Versions](../../getting-started/concepts.md#versions-and-compatibility)). |
 | `lbd.PLOT_SPEC_KEYS` | The keys a saved view (`"lbd_view": 2`) may hold (`kind`, `values`, `x`, `complex`, …): the [Plot settings](../../styles/plot-settings.md). |
 
-`lbd.version()` gives the first two as a dict.
+`lbd.version()` gives both as a dict: `{"package": "2.0.0", "lbd_version": "3.0"}`, the package written as people read it (`"X.Y.Z-dev"` between releases, as MATLAB and Julia say it; `__version__` keeps Python's own spelling). Files name the module `python lbd <version>`; LBD Viewer adds itself: `python lbd 2.0.0 (LBD Viewer 2.0.0)`.
 
 ## Reading
 

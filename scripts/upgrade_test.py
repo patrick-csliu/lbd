@@ -154,8 +154,9 @@ def main(argv=None) -> int:
     step("the new viewer reads the settings, and stops gently with lbd-view --stop")
     viewer, token, port = start_viewer()
     s = get_state(port, token)
-    if s["version"] != args.new_version or s["theme"] != "dark" or str(data) not in s["roots"]:
-        fail(f"the new viewer's state: version {s['version']}, theme {s['theme']}, folders {s['roots']}")
+    # version_shown: 1.2.0, or 1.2.0-dev+abc1234 as the installer records it (a trial build, plan 33 item 4)
+    if s["version_shown"] != args.new_version or s["theme"] != "dark" or str(data) not in s["roots"]:
+        fail(f"the new viewer's state: version {s['version_shown']}, theme {s['theme']}, folders {s['roots']}")
     r = subprocess.run([str(EXE), "--stop"], capture_output=True, text=True, timeout=60)
     if r.returncode != 0:
         fail(f"lbd-view --stop failed ({r.returncode}): {r.stdout}{r.stderr}")
@@ -163,7 +164,7 @@ def main(argv=None) -> int:
         viewer.wait(timeout=5)
     except subprocess.TimeoutExpired:
         fail("lbd-view --stop said the viewer stopped, but it still runs")
-    print(f"    version {s['version']}, theme dark, the folder is listed; stopped")
+    print(f"    version {s['version_shown']}, theme dark, the folder is listed; stopped")
 
     step(f"install an older version ({args.older.name}): refused")
     if install(args.older) == 0:

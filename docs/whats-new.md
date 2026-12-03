@@ -4,7 +4,7 @@ What changed for users in each release, newest first, in a few lines each. Every
 detail is in the [Changelog](changelog.md); its "Changes to how things behave" are worth reading
 before an upgrade.
 
-## 3.1.0
+## {next version}
 
 - The Library: **Needs attention** lists files that can't be read (and why), copies that differ
   and stopped measurements; a removed folder's files aren't missing; a folder that can't be found

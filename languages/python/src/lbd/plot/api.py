@@ -556,7 +556,7 @@ def save(fig, path: Union[str, Path], style: StyleLike = None, title: Optional[s
     s = getattr(fig, "_lbd_style", None) if style is None else None
     s = s or load_style(style)
     _r.check_export_size(*fig.get_size_inches(), dpi or s.dpi)
-    creator = f"LBD {lbd.__version__} (matplotlib {matplotlib.__version__})"
+    creator = f"LBD {lbd.io.VERSION_TEXT} (matplotlib {matplotlib.__version__})"
     title = title or ""
     meta: Optional[Dict[str, Any]] = {
         "png": {"Software": creator, "Title": title},

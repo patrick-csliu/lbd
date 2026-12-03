@@ -47,7 +47,7 @@ from .io import (
     LBDError,
     LBDFileError,
     Value,
-    __version__,
+    program_name,
     _chunk_shape,
     _created_text,
     _file_axes,
@@ -686,7 +686,7 @@ class Writer:
         if d.created is None:
             d.created = _dt.datetime.now().astimezone().isoformat(timespec="seconds")
         d.new_id()
-        d.writer = f"python lbd {__version__}"
+        d.writer = program_name()
         description = self._finished_description()     # bad metadata or view: refused before the file is made
         if self.mode == "w" and self.writing_path.exists():
             self._check_replaceable()

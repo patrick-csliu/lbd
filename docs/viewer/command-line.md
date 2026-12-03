@@ -38,7 +38,7 @@ stored](settings.md#where-things-are-stored).
   running, also after the computer slept: on waking, the tabs get 15 seconds to say they are
   still there.
 - *Stopping it yourself:* `lbd-view --stop`, or Ctrl+C in the terminal where it runs (it
-  prints "LBD viewer stopped"), stops it within a second or two. A save in progress finishes first, and
+  prints "LBD Viewer stopped"), stops it within a second or two. A save in progress finishes first, and
   labels not yet written go into their files. The drawing processes of the Library's previews
   stop with it, and also stop by themselves if the viewer was ended another way (killed,
   crashed).

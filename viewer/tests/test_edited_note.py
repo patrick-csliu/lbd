@@ -65,3 +65,12 @@ def test_no_viewer_edit_changes_measured_data(data_dir, method):
     for name, change in edits.items():
         files.edit_data_file(p, change, method)
         assert measured_parts(p) == before, name
+
+
+def test_what_the_viewer_saves_names_it(client, data_dir):
+    """Plan 33 item 4: a file the viewer saves says the module and the viewer that saved it."""
+    import lbd
+
+    from lbd_viewer import VERSION_SHOWN
+
+    assert lbd.io.program_name() == f"python lbd {lbd.version()['package']} (LBD Viewer {VERSION_SHOWN})"

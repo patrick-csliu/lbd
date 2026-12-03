@@ -1182,7 +1182,7 @@ or 0 in the value's mask), a new value,
 more points on an axis (the old ones unchanged), and the title, description, metadata, labels and
 saved view. To change measured data on purpose, give `overwrite=true`: the change is noted in the
 file's root attribute `edited`, `d.edited` (read-only), a list of
-`Dict("when" => …, "by" => "julia LBD …", "changed" => ["values/S21"])`, the first 10 and the
+`Dict("when" => …, "by" => "julia lbd …", "changed" => ["values/S21"])`, the first 10 and the
 last 40 kept with `Dict("more" => n)` between them; a save to another name copies it. An existing
 file that isn't an LBD file, or that HDF5 marks as open for writing (`LBD.recover` repairs it), is
 replaced only with `overwrite=true`. `dry_run=true` also says when the structure would change.
@@ -1264,7 +1264,7 @@ function save(path::AbstractString, d::Dataset; compression::Bool=false, dry_run
     try
         h5open(tmp, "w") do f
             write_file(f, d, compression; meta=s.meta, plot=s.plot, style=s.style,
-                       recovered_by=recovering ? "julia LBD $PACKAGE_VERSION" : nothing)
+                       recovered_by=recovering ? "julia lbd $PACKAGE_VERSION" : nothing)
             if !isempty(s.left_out)                       # their text, so nothing is lost
                 extra = haskey(f, "extra") ? f["extra"] : create_group(f, "extra")
                 g = haskey(extra, "not_saved") ? extra["not_saved"] : create_group(extra, "not_saved")
@@ -1384,7 +1384,7 @@ function write_file(f, d::Dataset, compression::Bool; meta=d.meta,
     setfield!(d, :created, d.created === nothing ? Dates.format(now(), dateformat"yyyy-mm-ddTHH:MM:SS") * utc_offset() :
         d.created isa AbstractString && !occursin(CREATED_RE, d.created) ? d.created : created_text(d.created))
     # recovered: the program that measured stays the writer (F-1224)
-    d.writer = recovered_by !== nothing && d.writer !== nothing ? d.writer : "julia LBD $PACKAGE_VERSION"
+    d.writer = recovered_by !== nothing && d.writer !== nothing ? d.writer : "julia lbd $PACKAGE_VERSION"
     write_str_attr(f, "lbd_format", "LBD")
     d.lbd_version = version_needed(d)
     write_str_attr(f, "lbd_version", d.lbd_version)

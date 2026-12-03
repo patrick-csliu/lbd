@@ -20,11 +20,16 @@ def _commit():
     from pathlib import Path
 
     try:
-        r = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=Path(__file__).parent,
-                           capture_output=True, text=True, timeout=3)
+        here = Path(__file__).parent
+        r = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=here, capture_output=True, text=True, timeout=3)
         if r.returncode != 0:
             return None                                   # not a git checkout (an installed copy)
-        return r.stdout.strip() or None
+        commit = r.stdout.strip()
+        # with uncommitted changes to tracked files: ".modified", as scripts/check_versions.py's
+        # build_commit names a build (plan 33 item 4)
+        changed = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=here,
+                                 capture_output=True, text=True, timeout=10).stdout.strip()
+        return (commit + (".modified" if changed else "")) or None
     except (OSError, subprocess.SubprocessError):
         return None
 

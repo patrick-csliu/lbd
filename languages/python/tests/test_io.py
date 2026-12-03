@@ -46,7 +46,7 @@ def test_roundtrip_values_and_axes(tmp_path):
     r = lbd.load(p)
     assert r.title == "Resonator power sweep"
     assert r.description == "test"
-    assert r.writer == f"python lbd {lbd.__version__}"
+    assert r.writer == f"python lbd {lbd.version()['package']}"
     assert r.lbd_version == "1.2" and lbd.FORMAT_VERSION == "3.0"   # no axis group: written as 1.2
     assert r.created
     np.testing.assert_array_equal(r["power"].data, d["power"].data)
@@ -265,7 +265,7 @@ def test_fixed_length_strings_accepted(tmp_path):
 def test_version_function():
     v = lbd.version()
     assert v["lbd_version"] == "3.0"
-    assert v["package"] == lbd.__version__
+    assert v["package"] == lbd.__version__.replace(".dev0", "-dev") == lbd.io.VERSION_TEXT   # as people read it (plan 33 item 4)
 
 
 # ---- created: when the data was created ------------------------------------------------------

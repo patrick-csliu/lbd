@@ -244,7 +244,7 @@ end
         LBD.save(p, d; overwrite=true)
         @test length(d.edited) == 1                       # the dataset holds the file's list
         e = d.edited[1]
-        @test collect(keys(e)) == ["when", "by", "changed"] && e["by"] == "julia LBD $(LBD.version().package)"
+        @test collect(keys(e)) == ["when", "by", "changed"] && e["by"] == "julia lbd $(LBD.version().package)"
         @test occursin(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$", e["when"]) && e["changed"] == ["values/y"]
         text = h5open(f -> attr_string(f, "edited"), p)
         @test LBD.JSON3.read(text)[1]["changed"] == ["values/y"]

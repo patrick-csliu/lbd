@@ -45,10 +45,10 @@ BLOCK_BYTES = 16 * 2 ** 20    # the data compare reads about this much of each f
 
 def entry(changed: Sequence[str]) -> Dict[str, Any]:
     """One `edited` entry: now, this LBD, what changed."""
-    from .io import __version__
+    from .io import program_name
 
     return {"when": _dt.datetime.now().astimezone().isoformat(timespec="seconds"),
-            "by": f"python lbd {__version__}", "changed": list(changed)}
+            "by": program_name(), "changed": list(changed)}
 
 
 def capped(entries: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:

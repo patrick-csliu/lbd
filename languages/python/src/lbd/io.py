@@ -34,6 +34,25 @@ from ._labels import Labels
 
 __version__ = "3.1.1.dev0"
 FORMAT_VERSION = "3.0"         # the newest format this module reads and writes
+# The version as people read it (plan 33 item 4): a development version is 3.1.1-dev, as in the
+# viewer and the other languages, not Python's own spelling 3.1.1.dev0.
+VERSION_TEXT = __version__.replace(".dev0", "-dev")
+_program_note = ""             # set_program_note: the program using this module, when it names itself
+
+
+def set_program_note(note: str) -> None:
+    """Name the program using this module in what it writes into files (`writer`, `recovered_by`,
+    an `edited` entry's `by`): LBD Viewer says `"LBD Viewer 3.1.1"`, and a file it saves says
+    `"python lbd 3.1.1 (LBD Viewer 3.1.1)"`. "" names none (the default)."""
+    global _program_note
+    _program_note = note.strip()
+
+
+def program_name() -> str:
+    """This module as files name it: `python lbd <version>`, with the program using it after it in
+    brackets when one was named (`set_program_note`)."""
+    name = f"python lbd {VERSION_TEXT}"
+    return f"{name} ({_program_note})" if _program_note else name
 _GRID_VERSION = "1.2"          # what a file without an axis group is written as (spec §6)
 _GROUP_VERSION = "2.0"         # a file with an axis group
 _POINT_VERSION = "3.0"         # a file with a value whose data point has a shape (spec §1.3)
@@ -167,7 +186,7 @@ def version() -> Dict[str, str]:
     >>> lbd.version()["lbd_version"]
     '3.0'
     """
-    return {"package": __version__, "lbd_version": FORMAT_VERSION}
+    return {"package": VERSION_TEXT, "lbd_version": FORMAT_VERSION}   # 3.1.1-dev between releases, as MATLAB and Julia say it
 
 
 @dataclass
@@ -1480,7 +1499,7 @@ class Dataset:
             mpl = _matplotlib_version() or self.matplotlib
 
         created = s["created"]
-        writer = f"python lbd {__version__}"
+        writer = program_name()
         recovered_by = None
         if getattr(self, "_recovering", False):    # lbd.recover: the program that measured stays the writer
             recovered_by, writer = writer, self.writer or writer
@@ -2709,7 +2728,7 @@ def _check_version(ver: str, path: Path) -> None:
     major, minor = int(m.group(1)), int(m.group(2))
     if major > _FORMAT_MAJOR:
         raise LBDVersionError(
-            f"{path.name} uses LBD format {ver}, but this lbd package ({__version__}) only supports "
+            f"{path.name} uses LBD format {ver}, but this lbd package ({VERSION_TEXT}) only supports "
             f"formats up to {_FORMAT_MAJOR}.x. Please update lbd."
         )
     if major not in _LATEST_MINOR:
