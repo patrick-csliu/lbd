@@ -14,6 +14,9 @@ summary (summaries.py) shows its status on its own page.
   keeps each one's result, and a failing item is recorded with its error while the others go on.
   Work that does its items itself calls `item_started`, `item_done` and `item_failed`.
 - Stop keeps what is finished: the items done keep their results; the others are "stopped".
+- Work that runs in another process uses `job.in_worker(task, …)`: the task runs in the long-work
+  lane of LBD's workers (workers.py), its `workers.progress` reports become the job's, and Stop
+  stops it there too.
 - How a job ended: "done", "stopped", or "failed" (the work raised; its error is kept, as text that
   says what happened). Ended jobs are listed for `KEEP_DONE` seconds more, so the page can say so.
 - `Jobs.revision` grows each time the list changes in a way a page shows (a job started or ended,
@@ -28,6 +31,7 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
+from . import workers
 from .summaries import Cancelled
 from .summaries import Job as _Progress
 
@@ -98,13 +102,20 @@ class Job(_Progress):
             self.item_started(k)
             try:
                 result = fn(item)
-            except Cancelled:
+            except (Cancelled, workers.TaskStopped):
                 raise
             except Exception as e:             # said in the item: nothing fails silently
                 self.item_failed(k, _said(e))
             else:
                 self.item_done(k, result)
         self.step(1.0)
+
+    def in_worker(self, task: Callable[..., Any], *args: Any, what: str, **kwargs: Any) -> "workers.Result":
+        """Run `task(*args, **kwargs)` in the long-work lane of LBD's workers: its progress
+        reports (`workers.progress`) are this job's; Stop stops it (raises Cancelled or
+        workers.TaskStopped, which end the job as stopped). Its value and warnings."""
+        return workers.shared("long").run(task, *args, limit=None, what=what, on_progress=self.step,
+                                          stop=lambda: self.cancelled, **kwargs)
 
     # -- for the list --------------------------------------------------------------------------
 
@@ -166,7 +177,7 @@ class Jobs:
             try:
                 work(job)
                 state = "done"
-            except Cancelled:
+            except (Cancelled, workers.TaskStopped):
                 state = "stopped"
             except Exception as e:             # shown to the user: nothing fails silently
                 job.error, state = _said(e), "failed"
