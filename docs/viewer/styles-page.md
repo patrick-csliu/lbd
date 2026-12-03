@@ -70,16 +70,19 @@ Choose what it draws with the buttons above it:
 - **Heat map:** a heat map with its colour bar;
 - **Scatter:** points coloured by group, with a legend;
 - *Two axes:* two values in different units, the second on a right-hand axis;
+- **Matrix:** a small signed matrix with its numbers in the cells;
+- **Bars:** groups of bars, one colour per run, with a legend;
+- **3D bars:** a grid of heights as 3D bars, coloured along the colour map;
 - the *name of the file* in front on the Figure page, to see the style with your own data (greyed,
   *Open a file on the Figure page*, while none is open there). Tick **with this file's own style
   settings** to draw the file's own changes on top of the preset, as its figure is drawn.
 
 The samples are made-up data, the same every time, so only the style changes them. Opening a group
 of settings shows the sample made for it (the colour bar's and the image's show **Heat map**,
-the right-hand axis' *Two axes*, scatter's **Scatter**, the legend's and the lines' **Curves**)
-until you pick one yourself; this browser remembers your pick. No sample shows the bars', 3D
-bars' and matrices' settings: open a file of that plot type on the Figure page and choose its
-button.
+the right-hand axis' *Two axes*, scatter's **Scatter**, the legend's and the lines' **Curves**,
+the matrix's **Matrix**, the bars' **Bars**, the 3D bars' and the view angle's **3D bars**) until
+you pick one yourself; this browser remembers your pick. Every plot type a figure draws has its
+sample (a histogram is drawn only in Explore).
 
 **Fit** scales the figure to the space; **Real size** shows it at the style's width and height in
 mm. The line under it says **100% (print size)** on a calibrated screen, or **100% (approximate)**

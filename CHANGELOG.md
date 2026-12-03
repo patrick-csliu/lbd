@@ -7,6 +7,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+- **More sample figures on the Styles page: Matrix, Bars and 3D bars**, so every plot type a figure
+  draws can be checked with a style (also `lp.preview(..., sample="matrix" | "bars" | "bars3d")`).
+  Opening those settings shows their sample; the note that no sample shows them is gone.
 - **Property cycle** (Styles, Common; it was *Colours*): the name of matplotlib's `axes.prop_cycle`,
   which gives curves, points and bars their colour, line style, marker … in turn. Every Common
   field now says under it what it stores, in one form (*matplotlib:* `axes.prop_cycle`, *LBD's

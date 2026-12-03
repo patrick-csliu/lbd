@@ -80,12 +80,16 @@ const SAMPLE_FOR_GROUP: Record<string, string> = {
   "kwargs.legend": "curves",
   "lbd.legend": "curves",
   "rcparams.lines": "curves",
+  // every plot type of the Figure page has its sample (plan 32 item 4)
+  "lbd.matrix": "matrix",
+  "kwargs.matrix_cells": "matrix",
+  "kwargs.matrix_numbers": "matrix",
+  "lbd.bars": "bars",
+  "kwargs.bars": "bars",
+  "lbd.bars3d": "bars3d",
+  "kwargs.bars3d": "bars3d",
+  "kwargs.view_init": "bars3d",
 };
-
-/** Groups no sample figure shows (F-706): opening one says where to see them, by its title. */
-const NO_SAMPLE = ["lbd.bars", "lbd.bars3d", "lbd.matrix", "kwargs.bars", "kwargs.bars3d", "kwargs.matrix_cells", "kwargs.matrix_numbers", "kwargs.view_init"];
-/** The plot type a group without a sample is for, as the Figure page names it. */
-const PLOT_TYPE_OF: Record<string, string> = { bars: "Bars", bars3d: "3D bars", matrix: "Matrix", matrix_cells: "Matrix", matrix_numbers: "Matrix", view_init: "3D bars" };
 
 /** The remembered preview choice of this browser ({pick, real}); defaults when there is none. */
 function rememberedPreview(): { pick: PreviewPick; real: boolean } {
@@ -142,8 +146,6 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
   const [users, setUsers] = useState<{ name: string; count: number } | null>(null);
   const [usersOpen, setUsersOpen] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
-  // an open group of the form that no sample figure shows (Bars, 3D bars, Matrix)
-  const [noSample, setNoSample] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const listAsMenu = useMedia(LIST_AS_MENU_MEDIA);
 
@@ -299,8 +301,6 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
       const group = e.target as HTMLDetailsElement;
       if (!(group instanceof HTMLDetailsElement)) return;
       const key = group.dataset.group ?? "";
-      const plotType = PLOT_TYPE_OF[key.split(".").pop() ?? ""] ?? "";
-      if (NO_SAMPLE.includes(key)) setNoSample((t) => (group.open ? plotType : t === plotType ? null : t));
       if (!group.open || handPicked.current) return;
       const sample = SAMPLE_FOR_GROUP[key];
       if (sample) choosePreviewRef.current(sample, false);
@@ -867,12 +867,6 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
                 {previewPath ? baseName(previewPath) : "Open a file on the Figure page"}
               </button>
             </div>
-            {noSample && shown !== FILE_PICK && (
-              <p className="muted small no-sample">
-                No sample here shows the {noSample} settings: open a file drawn with the plot type {noSample} on the Figure page, then choose its
-                button above.
-              </p>
-            )}
             {shown === FILE_PICK && fileStyle && Object.keys(fileStyle).length > 0 && (
               <label className="check small">
                 <input type="checkbox" checked={withFile} onChange={(e) => setWithFile(e.target.checked)} />

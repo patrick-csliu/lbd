@@ -22,9 +22,22 @@ def svg(fig) -> bytes:
 
 
 def test_the_samples_and_what_they_show():
-    assert samples.names() == ["curves", "map", "scatter", "two_axes"]
-    assert [s["title"] for s in samples.describe()] == ["Curves", "Heat map", "Scatter", "Two axes"]
+    assert samples.names() == ["curves", "map", "scatter", "two_axes", "matrix", "bars", "bars3d"]
+    assert [s["title"] for s in samples.describe()] == ["Curves", "Heat map", "Scatter", "Two axes", "Matrix", "Bars", "3D bars"]
     assert all(s["shows"] for s in samples.describe())
+
+
+def test_every_plot_type_a_figure_draws_has_a_sample():
+    """Plan 32 item 4: the Styles page can show a style on every plot type of the Figure page. A
+    histogram isn't drawn in figures (it counts the values: Explore only), so it has none; a new
+    plot type without a sample fails here."""
+    from lbd.plot import kinds, render
+
+    with pytest.raises(render.RenderError, match="histograms aren't drawn in figures"):
+        render.figure_spec(samples.sample("curves"), {"kind": "histogram"})
+    in_figures = set(kinds.KINDS) - {"histogram"}
+    shown = {samples.sample(n).plot["kind"] for n in samples.names()}
+    assert in_figures <= shown, f"plot types without a sample: {sorted(in_figures - shown)}"
 
 
 @pytest.mark.parametrize("name", samples.names())

@@ -76,12 +76,56 @@ def _two_axes() -> "lbd.Dataset":
     return d
 
 
+def _matrix() -> "lbd.Dataset":
+    """A small signed matrix with its numbers in the cells: the signed colour map and the cells."""
+    d = lbd.Dataset("Matrix")
+    names = ["A", "B", "C", "D"]
+    d.add_axis("row", np.arange(4.0), label="Row", elements=names)
+    d.add_axis("column", np.arange(4.0), label="Column", elements=names)
+    m = np.array([[1.0, 0.62, -0.18, 0.05],
+                  [0.62, 1.0, -0.41, 0.22],
+                  [-0.18, -0.41, 1.0, -0.73],
+                  [0.05, 0.22, -0.73, 1.0]])
+    d.add_value("correlation", m, axes=("row", "column"), label="Correlation")
+    d.plot = {"kind": "matrix", "values": ["correlation"], "x": "column", "y": "row",
+              "lbd": {"matrix": {"numbers": True}}, "axes": {"title": "Matrix"}}
+    return d
+
+
+def _bars() -> "lbd.Dataset":
+    """Groups of bars (one per setting in each group) with a legend: bar widths, gaps, edges."""
+    d = lbd.Dataset("Bars")
+    d.add_axis("setting", np.arange(3.0), label="Run", elements=["1", "2", "3"])
+    d.add_axis("state", np.arange(4.0), label="State", elements=["0", "1", "2", "3"])
+    share = np.array([[0.62, 0.25, 0.10, 0.03],
+                      [0.48, 0.31, 0.15, 0.06],
+                      [0.35, 0.33, 0.21, 0.11]])
+    d.add_value("share", share, axes=("setting", "state"), label="Share")
+    d.plot = {"kind": "bars", "values": ["share"], "x": "state", "series": "setting", "axes": {"title": "Bars"}}
+    return d
+
+
+def _bars3d() -> "lbd.Dataset":
+    """A grid of heights as 3D bars: the bars' colours along the colour map, edges, the view angle."""
+    d = lbd.Dataset("3D bars")
+    d.add_axis("row", np.arange(5.0), label="Row")
+    d.add_axis("column", np.arange(4.0), label="Column")
+    r, c = np.meshgrid(np.arange(5.0), np.arange(4.0), indexing="ij")
+    height = 1.0 + 0.8 * np.exp(-((r - 2.0) ** 2 + (c - 1.5) ** 2) / 3.0) + 0.1 * np.cos(r + c)
+    d.add_value("height", height, axes=("row", "column"), unit="V", label="Height")
+    d.plot = {"kind": "bars3d", "values": ["height"], "x": "column", "y": "row", "axes": {"title": "3D bars"}}
+    return d
+
+
 # name -> (title, what it shows, how it is made); the order is the Styles page's
 _SAMPLES: Dict[str, tuple] = {
     "curves": ("Curves", "colours, lines, markers, legend, title, axis labels, ticks, grid, frame", _curves),
     "map": ("Heat map", "colour map, colour bar and its label", _map),
     "scatter": ("Scatter", "markers, colours by group, legend", _scatter),
     "two_axes": ("Two axes", "the right-hand axis", _two_axes),
+    "matrix": ("Matrix", "the signed colour map, the cells' edges, the numbers in them", _matrix),
+    "bars": ("Bars", "bar colours in turn, widths and gaps, edges, legend", _bars),
+    "bars3d": ("3D bars", "bar colours along the colour map, edges, the view angle", _bars3d),
 }
 
 
@@ -100,7 +144,7 @@ def sample(name: str) -> "lbd.Dataset":
 
     Parameters
     ----------
-    name : {"curves", "map", "scatter", "two_axes"}
+    name : {"curves", "map", "scatter", "two_axes", "matrix", "bars", "bars3d"}
         Which sample.
 
     Returns
