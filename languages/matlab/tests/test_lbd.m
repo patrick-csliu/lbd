@@ -325,18 +325,90 @@ function testSavedViewChangedKeepsTheRest(tc)
 p = writeRawPlot(tc, "rawplot3.lbd");
 r = lbd.load(p);
 r.Plot.kind = "heatmap";
-r.Plot.title = "T";                                       % a key the user adds
+r.Plot.axes = struct('title', "T");                       % a key the user adds
 r.Style.quantities.S21_db.vmin = -30;
 q = r.save(fullfile(tc.TestData.dir, "rawplot4.lbd"));
 tc.verifyEqual(compact(h5readatt(q, '/plot', 'spec')), ...
-    "{""lbd_view"":2,""values"":[""signal""],""kind"":""heatmap"",""zzz"":{""a"":1},""title"":""T""}");
+    "{""lbd_view"":2,""values"":[""signal""],""kind"":""heatmap"",""zzz"":{""a"":1},""axes"":{""title"":""T""}}");
 tc.verifyEqual(compact(h5readatt(q, '/plot', 'style')), ...
     "{""lbd_style"":4,""quantities"":{""S21.db"":{""vmin"":-30}},""rcparams"":{""xtick.major.pad"":2}}");
 r.Plot.values = {'signal', 'other'};                      % a list changed keeps being a list
 r.Plot = rmfield(r.Plot, 'zzz');                           % a key the user removes
 q = r.save(fullfile(tc.TestData.dir, "rawplot5.lbd"));
 tc.verifyEqual(compact(h5readatt(q, '/plot', 'spec')), ...
-    "{""lbd_view"":2,""values"":[""signal"",""other""],""kind"":""heatmap"",""title"":""T""}");
+    "{""lbd_view"":2,""values"":[""signal"",""other""],""kind"":""heatmap"",""axes"":{""title"":""T""}}");
+end
+
+function t = usersCase()
+% The user's case (plan 29 item 7): the title, the y label and lines set at the top of the view;
+% in view 2 they are axes.title, axes.ylabel and calls. The same words as Python's.
+t = "'annotations', 'title' (did you mean 'axes.title'?), 'y_label' (did you mean 'axes.ylabel'?)";
+end
+
+function testViewWithUnknownNamesRefused(tc)
+d = makeSweep();
+try
+    d.Plot = struct('kind', "curve", 'title', "T", 'y_label', "Y", 'annotations', {{}});
+    tc.verifyFail("a view with unknown names was set");
+catch err
+    tc.verifyEqual(string(err.identifier), "lbd:invalid");
+    tc.verifySubstring(string(err.message), "plot: unknown plot setting(s) " + usersCase() + ...
+        "; a view's names are lbd_view, kind, values,");
+    tc.verifySubstring(string(err.message), "(see Plot settings)");
+end
+tc.verifyEmpty(d.Plot);                                    % nothing was set
+try
+    d.Plot = '{"colour": "z", "S21.db": 1}';               % JSON text: the names as written
+    tc.verifyFail("a view with unknown names was set");
+catch err
+    tc.verifySubstring(string(err.message), "'S21.db', 'colour' (did you mean 'color'?)");
+end
+d.Plot = struct('kind', "curve", 'axes', struct('title', "T", 'ylabel', "Y"));   % where they belong
+tc.verifyEqual(d.Plot.axes.title, "T");
+end
+
+function testUnknownViewNamesReadAndKept(tc)
+spec = '{"lbd_view": 2, "kind": "curve", "title": "T", "y_label": "Y", "annotations": []}';
+d = makeSweep();
+d.StyleName = "thesis";                                    % a /plot group to write the view into
+p = d.save(fullfile(tc.TestData.dir, "unknownnames.lbd"));
+h5writeatt(p, '/plot', 'spec', spec);                      % as a program could write it
+words = "unknownnames.lbd: the saved view has setting(s) this LBD doesn't know: " + usersCase() + ...
+    ". They are kept in the file but not used. If a program wrote them, see Plot settings for the names " + ...
+    "LBD reads; if a newer LBD wrote them, update LBD.";
+tc.verifyWarning(@() lbd.load(p), 'lbd:unknownView');
+lastwarn('');
+r = lbd.load(p);
+[msg, id] = lastwarn();
+tc.verifyEqual(string(id), "lbd:unknownView");
+tc.verifyEqual(string(msg), words);
+q = r.save(fullfile(tc.TestData.dir, "unknownnames2.lbd"));
+tc.verifyEqual(string(h5readatt(q, '/plot', 'spec')), string(spec));   % written back as read
+r.Plot.kind = "heatmap";                                   % read, changed: the names read are kept
+q = r.save(fullfile(tc.TestData.dir, "unknownnames3.lbd"));
+tc.verifyEqual(compact(h5readatt(q, '/plot', 'spec')), ...
+    "{""lbd_view"":2,""kind"":""heatmap"",""title"":""T"",""y_label"":""Y"",""annotations"":[]}");
+tc.verifyError(@() setTitle(r), 'lbd:invalid');           % but not a changed one
+end
+
+function setTitle(r)
+r.Plot.title = "changed";
+end
+
+function testViewNameHints(tc)
+% the closest of the view's names and its groups' names, as Python's difflib measures it
+names = ["x_label" "xlim" "clim" "annotations" "legend" string(repmat('q', 1, 300))];
+d = makeSweep();
+expected = ["'x_label' (did you mean 'axes.xlabel'?)", "'xlim' (did you mean 'axes.xlim'?)", ...
+    "'clim' (did you mean 'mappable.clim'?)", "'annotations'", "'legend'", "'" + names(6) + "'"];
+for k = 1:numel(names)
+    try
+        d.Plot = "{""" + names(k) + """: 1}";
+        tc.verifyFail("refused");
+    catch err
+        tc.verifySubstring(string(err.message), "unknown plot setting(s) " + expected(k) + ";");
+    end
+end
 end
 
 function testSavedViewKeptInPlace(tc)
@@ -732,7 +804,10 @@ r = lbd.load(p);
 tc.verifyEqual(r.Values.n.Measured, d.Values.n.Measured);
 tc.verifyEmpty(r.Values.T.Measured);
 tc.verifyEqual(string(h5info(p, '/measured').Datasets.Name), "n");
-d.write(n=ones(2, 4));                                   % now everything is measured
+full = ones(2, 4);                                       % now everything is measured: the points
+full(2, 4) = 7;                                          % measured before keep their numbers
+full(1, 1) = 3;                                          % (measured data is write-once, plan 31)
+d.write(n=full);
 d.save(p);
 tc.verifyEmpty(lbd.load(p).Values.n.Measured);
 end
@@ -1494,14 +1569,20 @@ tc.verifyError(@() d.write(power=1, n=1), 'lbd:readOnly');
 tc.verifyError(@() d.save(fullfile(tc.TestData.dir, "nope.lbd")), 'lbd:readOnly');
 d.close();
 d = lbd.open(p, Mode="r+");
+tc.verifyError(@() d.write(power=3, S=zeros(1, 50)), 'lbd:dataProtected');   % S is measured (plan 31)
+d.write(power=5, n=9);                                  % n wasn't measured at power 5: free
+d.close();
+tc.verifyEqual(lbd.load(p).Values.S.Data(3, :), (100:149) + 1i);   % as it was (bigFile)
+tc.verifyEmpty(lbd.load(p).Edited);
+d = lbd.open(p, Mode="r+", Overwrite=true);             % on purpose
 d.write(power=3, S=zeros(1, 50));
-d.write(power=5, n=9);
 d.Meta.checked = 1;
 d.save();
 copy = d.save(fullfile(tc.TestData.dir, "copy_" + string(randi(1e9)) + ".lbd"));
 tc.verifyEqual(d.Path, p);
 d.close();
 r = lbd.load(p);
+tc.verifyEqual(r.Edited{1}.Changed, "values/S");
 tc.verifyEqual(real(r.Values.S.Data(3, :)), zeros(1, 50));          % MATLAB drops an all-zero imaginary part
 tc.verifyEqual(r.Values.n.Data(5), int16(9));
 tc.verifyEqual(r.Meta.checked, 1);
@@ -2058,6 +2139,9 @@ cases = {
     "edit",      "edit.opened",              "0", "0",    true
     "edit",      "edit.changed",             "0", "0",    true
     "edit_open", "edit.changed",             "0", "0",    true
+    "edit_data", "edit.opened",              "0", "0",    true
+    "edit_data", "edit.noted",               "0", "0",    true
+    "edit_data", "edit.changed",             "0", "0",    true
     "recover",   "recover.copied",           "0", "0",    true
     "recover",   "recover.saved",            "0", "0",    true
     "repair",    "repair.copied",            "0", "0",    true
@@ -2073,6 +2157,12 @@ for k = 1:size(cases, 1)
             d = lbd.Dataset();
             d.addAxis("x", 1:3);
             d.addValue("y", [1.5; 2.5; 3.5], "x");
+            d.save(p);
+        case "edit_data"                         % measured n changed in place (plan 31)
+            d = lbd.Dataset();
+            d.addAxis("x", 1:3);
+            d.addValue("y", [1.5; 2.5; 3.5], "x");
+            d.addValue("n", int64([1; 2; 3]), "x");
             d.save(p);
         case {"edit", "edit_open"}
             writerFile(p);
@@ -2094,6 +2184,13 @@ for k = 1:size(cases, 1)
     what = kind + " at " + point + " (FinishOnCopy " + copy + ")";
     tc.verifyEqual(exitCode ~= 0, killed, what + ": exit code " + exitCode);
     checkAfterCrash(tc, folder, what, point == "writer.started");
+    if kind == "edit_data" && point ~= "edit.opened"     % the note is written before the data
+        state = warning('off', 'all');
+        r = lbd.load(p);
+        warning(state);
+        tc.verifyNumElements(r.Edited, 1, what);
+        tc.verifyEqual(r.Values.n.Data(2), int64(20 * (point == "edit.changed") + 2 * (point ~= "edit.changed")), what);
+    end
 end
 end
 

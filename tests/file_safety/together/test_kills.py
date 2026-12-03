@@ -8,15 +8,23 @@ was recovered (with its heartbeat).
 
 The matrix, kept affordable (a MATLAB or Julia child takes 10-20 s to start):
 
-- Python is killed at every step (17 cases: the 13 names, the finish with and without
-  `finish_on_copy`, the in-place edit by `set_labels` and by `open(mode="r+")`).
+- Python is killed at every step (22 cases: the 14 names, the finish with and without
+  `finish_on_copy`, the in-place edit by `set_labels` and by `open(mode="r+")`, a save that
+  replaces measured data (`overwrite`) and a write over a measured point in a file opened
+  `r+` with overwrite (`edit_data`), plan 31).
 - MATLAB and Julia are killed at one step of each kind of work (`KILLED_BY_EACH`): the risky
-  finish rewrite, the finish on a copy, a save, an in-place edit, a recover and a repair. Each
+  finish rewrite, the finish on a copy, a save, an in-place edit, a recover, a repair, a save
+  over measured data and a write over a measured point. Each
   of them is killed at every step in its own suite (test_lbd.m, file_safety.jl) and read there
   by itself; here the other languages read what it left.
 - Every case is read by every language, so each language repairs files the others left.
 
 Files the step works on (to save, edit, recover or repair) are made in Python beforehand.
+
+A step that changes measured data on purpose (`overwrite`, `edit_data`) leaves either the old
+data, or the new data with the file's `edited` note naming `values/y`; the old data may carry
+the note too (killed at `edit.noted`: the note is written before the data). Every note left is
+complete JSON (read raw, after each language's check).
 """
 
 from __future__ import annotations
@@ -25,8 +33,8 @@ import time
 
 import pytest
 
-from together_helpers import (ALL, LANGS, Y, checked, copy_case, marked_file, names, need, output, ran, run,
-                      saved_file, scratch_root, settle, stopped_file, writer_file)
+from together_helpers import (ALL, LANGS, Y, Y_NEW, checked, copy_case, edited_notes, marked_file, names, need,
+                              output, ran, run, saved_file, scratch_root, settle, stopped_file, writer_file)
 
 # (kind, crash point, finish_on_copy, description set after the start, does the child die there)
 CASES = {
@@ -47,19 +55,31 @@ CASES = {
     "recover.saved": ("recover", "recover.saved", "0", "0", True),
     "repair.copied": ("repair", "repair.copied", "0", "0", True),
     "repair.cleared": ("repair", "repair.cleared", "0", "0", True),
+    "overwrite.tmp_written": ("overwrite", "save.tmp_written", "0", "0", True),
+    "overwrite.renamed": ("overwrite", "save.renamed", "0", "0", True),
+    "edit_data.opened": ("edit_data", "edit.opened", "0", "0", True),
+    "edit_data.noted": ("edit_data", "edit.noted", "0", "0", True),
+    "edit_data.changed": ("edit_data", "edit.changed", "0", "0", True),
 }
 KILLED_BY_EACH = ["writer.finish.rewritten", "on_copy.copied", "save.tmp_written", "edit.changed",
-                  "recover.saved", "repair.cleared"]
+                  "recover.saved", "repair.cleared", "overwrite.renamed", "edit_data.noted"]
 KILLED_BY = {lang: list(CASES) if lang == "python" else KILLED_BY_EACH for lang in ALL}
 MATRIX = [(lang, case) for lang in ALL for case in KILLED_BY[lang]]
+# Crash points a language's module doesn't have yet (the child runs to its end instead of dying
+# there). Strict: the test fails once the point exists, so this list is kept true.
+NO_CRASH_POINT: dict = {}   # (language, case): reason, for a crash point a module lacks (none now)
+PARAMS = [pytest.param(lang, case, id=f"{lang}-{case}",
+                       marks=[pytest.mark.xfail(strict=True, reason=NO_CRASH_POINT[(lang, case)])]
+                       if (lang, case) in NO_CRASH_POINT else [])
+          for lang, case in MATRIX]
 
 
 def prepare(kind, folder):
     """The file the step works on, and its id (None: the step makes the file)."""
     p = folder / "f.lbd"
-    if kind == "save":
+    if kind in ("save", "overwrite"):
         return lbd_id(saved_file(p))
-    if kind in ("edit", "edit_open"):
+    if kind in ("edit", "edit_open", "edit_data"):
         return lbd_id(writer_file(p))
     if kind == "recover":
         return stopped_file(p)[1]
@@ -98,12 +118,13 @@ def matrix(tmp_path_factory):
         answers = checked(checker, mine)
         for (lang, case), res in out.items():
             name = f"{lang}-{case}"
-            res[checker] = {"answers": answers[name], "after": names(mine / name)}
+            res[checker] = {"answers": answers[name], "after": names(mine / name),
+                            "notes": edited_notes(mine / name)}
     print(f"\n{len(out)} kills, read by {len(LANGS)} languages, in {time.monotonic() - started:.0f} s")
     return out
 
 
-@pytest.mark.parametrize("writer,case", MATRIX, ids=[f"{w}-{c}" for w, c in MATRIX])
+@pytest.mark.parametrize("writer,case", PARAMS)
 def test_killed_in_one_language_read_or_repaired_in_every_language(matrix, writer, case):
     need(writer)
     kind, point, _, _, dies = CASES[case]
@@ -121,19 +142,28 @@ def test_killed_in_one_language_read_or_repaired_in_every_language(matrix, write
                 continue
             if may_be_empty and all(v is None for v in a["y"]):
                 continue
-            assert a["y"] == Y, f"{what}: {name} holds y = {a['y']}"
+            if kind in ("overwrite", "edit_data"):          # changes measured data on purpose (plan 31)
+                assert a["y"] in (Y, Y_NEW), f"{what}: {name} holds y = {a['y']}"
+                # the new data with its note; the old data without one, or with it (edit.noted)
+                allowed = [[["values/y"]]] if a["y"] == Y_NEW else [[], [["values/y"]]]
+                assert a["edited"] in allowed, f"{what}: {name} holds y = {a['y']} and the edits {a['edited']}"
+            else:
+                assert a["y"] == Y, f"{what}: {name} holds y = {a['y']}"
+                assert a["edited"] == [], f"{what}: {name} notes edits {a['edited']}"
             full += 1
             assert a["tags"] == (["together"] if kind == "writer" else ["old"]), f"{what}: {name} tags {a['tags']}"
             if res["id"] is not None:
                 assert a["id"] == res["id"], f"{what}: {name} has the id {a['id']}, not the file's {res['id']}"
             if name in seen:
                 other, b = seen[name]
-                same = {k: a[k] for k in ("file", "y", "id", "tags", "star", "title")}
+                same = {k: a[k] for k in ("file", "y", "id", "tags", "star", "title", "edited")}
                 assert same == {k: b[k] for k in same}, f"{what}: {name} reads differently in {other}: {b}"
             else:
                 seen[name] = (checker, a)
         assert full or may_be_empty, f"{what}: no file holds the data; left: {res['left']}; answers {answers}"
         assert_nothing_lost(what, res["left"], after, answers)
+        for name, note in res[checker]["notes"].items():
+            assert note in ("list", "none"), f"{what}: {name}'s edited note is {note}"
     ids = {a["id"] for _, a in seen.values()}
     assert len(ids) <= 1, f"{writer} killed at {case}: one measurement, but the ids {ids}"
 

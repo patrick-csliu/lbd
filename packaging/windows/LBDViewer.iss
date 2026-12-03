@@ -3,9 +3,10 @@
 ;   ISCC /DAppVersion=0.1.0 /DDistDir=<out>\dist\LBDViewer /O<out> packaging\windows\LBDViewer.iss
 
 #ifndef AppVersion
-  #error Pass /DAppVersion=x.y.z (or x.y.z-dev)
+  #error Pass /DAppVersion=x.y.z (or x.y.z-dev+<commit>, a development build)
 #endif
-; The Windows file version takes numbers only: 1.2.0-dev -> 1.2.0.
+; The Windows file version takes numbers only: 1.2.0-dev+abc1234 -> 1.2.0. AppVersion is shown in full
+; (the setup file's name, Windows' installed apps), plan 33 item 4.
 #define AppNumber Copy(AppVersion, 1, Pos("-", AppVersion + "-") - 1)
 #ifndef DistDir
   #error Pass /DDistDir=<folder containing lbd-view.exe>
@@ -97,6 +98,9 @@ var
 begin
   Result := False;
   Release := 1;
+  P := Pos('+', Text);                         // a development build's commit (1.2.0-dev+abc1234): never compared
+  if P > 0 then
+    Text := Copy(Text, 1, P - 1);
   P := Pos('-', Text);
   if P > 0 then
   begin

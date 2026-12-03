@@ -133,7 +133,7 @@ def test_open_in_figure_from_a_histogram_opens_the_files_figure_and_says_why(vie
     assert "a histogram" in text                                     # named under Not taken
     figure = page.locator("main:not([hidden]) .tab-body:not([hidden])")
     expect(figure.get_by_label("Plot type")).not_to_have_value("histogram")
-    expect(figure.locator(".error-box")).to_have_count(0)
+    expect(figure.locator(".msg-problem")).to_have_count(0)
 
 def rendered(page, action, quiet_ms=500):
     """Do `action` and return the answer of the last figure it brings."""

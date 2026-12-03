@@ -5,6 +5,9 @@ import { mmOf } from "./styleFields";
 import { newPresetNameProblem } from "./styleNames";
 import { useToast } from "./toast";
 import { useDiskVersion, useLatestVersion } from "./watch";
+import { Icon } from "./icons";
+import { FileHead } from "./ui/FileHead";
+import { Problem, Warning } from "./ui/messages";
 
 interface Props {
   path: string;
@@ -81,9 +84,9 @@ export default function StyleFileView({ path, previewPath, onImported, onError }
   if (error) {
     return (
       <div className="file-view">
-        <div className="error-box">
+        <Problem>
           <strong>Can't read this style file.</strong> {error}
-        </div>
+        </Problem>
       </div>
     );
   }
@@ -95,28 +98,22 @@ export default function StyleFileView({ path, previewPath, onImported, onError }
 
   return (
     <div className="file-view">
-      <div className="file-head">
-        <div>
-          <h1>Style: {info.name}</h1>
-          <div className="muted small path" title={info.path}>
-            {info.path}
-          </div>
-        </div>
-        <div className="actions">
-          <button className="primary" onClick={importIt}>
-            Import as preset
-          </button>
-          <button onClick={() => api.reveal(path).catch((e) => onError(e.message))}>Show in folder</button>
-        </div>
-      </div>
+      <FileHead
+        title={`Style: ${info.name}`}
+        path={info.path}
+        actions={
+          <>
+            <button className="primary" onClick={importIt}>
+              Import as preset
+            </button>
+            <button className="ib" aria-label="Show in folder" title="Show in folder" onClick={() => api.reveal(path).catch((e) => onError(e.message))}>
+              <Icon name="folder" />
+            </button>
+          </>
+        }
+      />
       {info.description && <p>{info.description}</p>}
-      {info.warnings.length > 0 && (
-        <ul className="warn-box" aria-label="Notes about this style file">
-          {info.warnings.map((w) => (
-            <li key={w}>{w}</li>
-          ))}
-        </ul>
-      )}
+      <Warning items={info.warnings} title={(n) => `⚠ ${n} note${n === 1 ? "" : "s"} about this style file`} foldKey={`style-file-notes:${path}`} label="Notes about this style file" />
       <dl className="props">
         <dt>Figure</dt>
         <dd>
@@ -131,7 +128,7 @@ export default function StyleFileView({ path, previewPath, onImported, onError }
       <h3>Preview</h3>
       {!previewPath && <p className="muted small">Open a data file in another tab to preview this style with it.</p>}
       {previewPath && <p className="muted small">With {baseName(previewPath)}</p>}
-      {previewError && <div className="error-box">{previewError}</div>}
+      {previewError && <Problem>{previewError}</Problem>}
       {preview && (
         <div className="figure fit">
           <img src={preview} alt={`Preview of the style ${info.name}`} />

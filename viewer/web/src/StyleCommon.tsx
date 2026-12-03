@@ -11,7 +11,8 @@ import { useMemo } from "react";
 
 import type { JsonObject, PlotSpec, RenderResult, StyleCatalogue } from "./api";
 import { FloatingWindow } from "./FloatingWindow";
-import { COMMON, cycleColours, matplotlibLayer, setByLbd } from "./styleFields";
+import { useCycleColours } from "./CycleTable";
+import { COMMON, matplotlibLayer, setByLbd } from "./styleFields";
 import type { CommonField } from "./styleFields";
 import { CommonSetting, fieldSetByLbd, SetByLbdNotes } from "./StyleForm";
 import { getAt, setAt, sourceOf } from "./styleLayers";
@@ -43,11 +44,12 @@ interface Props {
 export function StyleCommon({ kind, catalogue, style, layers: below, lists, setStyle }: Props) {
   const layers = useMemo(() => [matplotlibLayer(catalogue), ...below], [catalogue, below]);
   const fields = COMMON.filter((f) => !f.kinds || f.kinds.includes(kind));
-  const cycle = cycleColours(sourceOf(layers, style, ["rcparams", "axes.prop_cycle"]).value) ?? [];
+  // what C0, C1 … stand for: the colours of the cycle as matplotlib reads it (any way it is written)
+  const cycle = useCycleColours(sourceOf(layers, style, ["rcparams", "axes.prop_cycle"]).value);
   // what this plot type sets itself: "set by LBD for Bars: …", with no input (Kind.style_set_by_lbd)
   const lbdSets = (path: string[]) => setByLbd(catalogue.kinds, "style", path, kind);
   const one = (f: CommonField) => (
-    <CommonSetting key={f.id} field={f} layers={layers} changes={style} onChange={setStyle} lists={lists} changedLabel="this file" cycle={cycle} lbdSets={fieldSetByLbd(f, lbdSets)} locked />
+    <CommonSetting key={f.id} field={f} layers={layers} changes={style} onChange={setStyle} lists={lists} changedLabel="this file" cycle={cycle} cycleProps={catalogue.cycle ?? []} lbdSets={fieldSetByLbd(f, lbdSets)} locked />
   );
   const rows = Array.from(new Set(fields.map((f) => f.row).filter((r): r is string => !!r)));
   return (

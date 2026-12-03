@@ -49,7 +49,8 @@ back on one line, ending in "…". A search is one line of text: Enter makes no 
 | `date:` | the file's date, as the Library shows it | `date:2026-03`, `date:>=2026-01-15` |
 | `points:` | the sweep's number of points | `points:>1000` |
 | `size:` | the file's size, with B, KB, MB, GB or TB (1 KB = 1024 bytes, as the list shows sizes) | `size:>100MB` |
-| `is:` | `starred`, `measuring` (being written, `.lbd.writing`), `copy` (has copies), `conflict` (copies that differ), `damaged` (can't be read), `unread` (details not read: folders with "read details" off) | `is:starred -is:measuring` |
+| `is:` | `starred`, `measuring` (being written, `.lbd.writing`), `copy` (has copies), `conflict` (copies that differ), `unreadable` (can't be read; `damaged` is the same), `stopped` (a measurement that stopped before finishing), `silent` (measured on another computer, no sign lately), `unread` (details not read: folders with "read details" off) | `is:starred -is:measuring` |
+| `unreadable:` | why a file can't be read: `left-open` (HDF5 still marks it open: Recover or Repair), `cut-off` (it ends early), `newer` (needs a newer LBD), `nothing-measured`, `other` (any other reason) | `unreadable:cut-off,left-open` |
 | `has:` / `no:` | `project`, `user`, `tag`, `comment`, `description`, `view` (a saved Figure view), `labels` (any label or a star) | `no:tag`, `has:view` |
 
 A file whose details aren't read (the setting for cloud folders) is known only by its name, size
@@ -162,6 +163,8 @@ Esc closes the suggestions; it never empties the box (**Clear all** under the Li
 and the × of the Files sidebar's box).
 
 A colon after something that isn't a field name, as in `12:30`, is plain text without a note.
+No word is reserved: a field's name alone (`is`, `unreadable`, `tag`) or with a space before
+the colon (`is :starred`) is searched as text, and so is text in quotes (`"is:x"`).
 
 The [HTTP API](../developers/http-api-library.md) has the same rules for programs
 (`GET /api/library/parse` gives a text's parts and mistakes).

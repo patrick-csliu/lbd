@@ -43,6 +43,12 @@ SLOW_AXIS = 5.0            # seconds per step: an axis this slow or slower is sh
 TIME_CHANGE = 0.10         # the time left changes only when the estimate moves more than this
 
 
+class NothingMeasured(lbd.LBDError):
+    """A file being written that can't be shown because nothing was measured into it yet, and no
+    measurement on this computer writes it (server.nothing_measured). Its own class, so the Library
+    tells this kind of "can't be read" by what was found, not by the words (plan 29, item 3)."""
+
+
 def this_computer() -> str:
     return socket.gethostname() or "this computer"
 

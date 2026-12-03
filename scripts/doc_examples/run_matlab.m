@@ -35,21 +35,36 @@ try
     d = lbd.Dataset("prelude");
     d.addAxis("power", p, Unit="dBm"); d.addAxis("freq", f, Unit="Hz"); d.addAxis("t", t, Unit="s");
     d.addValue("S21", s21, ["power" "freq"]); d.addValue("trace", v, "t");
-    d.save("sweep.lbd"); d.save("run.lbd");
+    d.save("sweep.lbd", Overwrite=true); d.save("run.lbd", Overwrite=true);   % the prelude owns these files
     e = lbd.Dataset("Voltage sweep"); vv = linspace(-1, 1, 11);   % a file in general words (plan 25)
     e.addAxis("voltage", vv, Unit="V"); e.addAxis("freq", f, Unit="Hz");
     e.addValue("signal", exp(1i * (vv' * f) * 1e-9), ["voltage" "freq"]);
-    e.save("signal.lbd"); e.save("big.lbd"); clear e vv
+    e.save("signal.lbd", Overwrite=true); e.save("big.lbd", Overwrite=true); clear e vv
     if ~isfolder("data"), mkdir("data"); end
-    d.save("data/a.lbd");
+    d.save("data/a.lbd", Overwrite=true);
     if ~isfolder("out"), mkdir("out"); end
     T = [10 20]; measure = @(x) ones(1, 401); p = p; %#ok<ASGSL>
     if ~withValues__
         d = lbd.Dataset("fresh");
         d.addAxis("power", p, Unit="dBm"); d.addAxis("freq", f, Unit="Hz"); d.addAxis("t", t, Unit="s");
     end
+    madeHere__(code__);
     evalc(code__);
 catch e
     err = e.message;
+end
+end
+
+function madeHere__(code)
+% The prelude's files a block makes itself (the first call naming the file saves it): on a reader's
+% computer they are new, so the block starts without the prelude's copy (a save over different
+% measured data is refused: plan 31).
+names = regexp(code, 'save\(\s*"([^"]+\.lbd)"', 'tokens');
+for k = 1:numel(names)
+    name = names{k}{1};
+    first = regexp(code, '(\w+)\(\s*"' + regexptranslate("escape", string(name)) + '"', 'tokens', 'once');
+    if ~isempty(first) && first{1} == "save" && isfile(name)
+        delete(name);
+    end
 end
 end

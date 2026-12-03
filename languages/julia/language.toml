@@ -9,6 +9,8 @@ check = "using LBD; LBD.version()"
 notes = ["Run the install once per Julia environment (project) that should use LBD."]
 # The module's copy of LBD's built-in style (written by scripts/write_builtin_style.py)
 builtin_style = "src/builtin-style.json"
+# The module's copy of the names of a saved view (written by scripts/write_view_names.py)
+view_names = "src/view-names.json"
 
 [[version]]
 file = "Project.toml"

@@ -111,11 +111,25 @@ def test_a_file_changed_since_the_datasets_own_last_save(tmp_path):
     assert "theirs" in lbd.load(p).labels.tags
 
 
-def test_saving_over_another_existing_file_replaces_it_as_documented(tmp_path):
+def test_saving_over_another_file_with_the_same_data_replaces_it(tmp_path):
     other = sweep("other").save(tmp_path / "other.lbd")
     d = lbd.load(sweep("mine").save(tmp_path / "m.lbd"))
     assert d.save(other) == other and lbd.load(other).title == "mine"
     assert not (tmp_path / "other (2).lbd").exists()
+
+
+def test_saving_over_another_file_with_other_data_is_refused(tmp_path):
+    """Plan 31: another file under the name holds other measured data: refused, it stays as it
+    was; overwrite=True replaces it."""
+    other = sweep("other", n=5).save(tmp_path / "other.lbd")
+    before = other.read_bytes()
+    d = lbd.load(sweep("mine").save(tmp_path / "m.lbd"))
+    with pytest.raises(lbd.LBDError, match=r"other\.lbd already holds measured data, and this save would change "
+                       r"it \(axes/x; values/y\)"):
+        d.save(other)
+    assert other.read_bytes() == before and not (tmp_path / "other (2).lbd").exists()
+    assert d.save(other, overwrite=True) == other and lbd.load(other).title == "mine"
+    assert lbd.load(other).edited[0]["changed"] == ["axes/x", "values/y"]
 
 
 def test_the_next_free_number(tmp_path):

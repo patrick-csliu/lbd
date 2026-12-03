@@ -24,7 +24,7 @@ memory limit is only warned about, under its field.
 
 | Setting | What it does |
 |---|---|
-| **Theme** | *System* follows the light or dark mode of your system, also when it changes while the viewer is open; *Light* and *Dark* stay as chosen. Figures, Explore's pictures and the Library's previews always stay on white: a picture of data keeps the colours it is drawn with. The Help pages have their own light/dark switch. |
+| **Theme** | *Light* at first. *System* follows the light or dark mode of your system, also when it changes while the viewer is open; *Light* and *Dark* stay as chosen. Figures, Explore's pictures and the Library's previews always stay on white: a picture of data keeps the colours it is drawn with. The Help pages have their own light/dark switch. |
 | **Files opened from Explorer / Finder open in** | *This viewer (a tab)*, the default: in the viewer page you used last. *A new browser tab*: a new page every time. |
 | **Data files go to** | *Explore* (the default) or *Figure*, for a data file double-clicked outside LBD. A file being measured always opens in Explore. |
 
@@ -77,6 +77,7 @@ either. Calibrating the screen replaces it.
 | **Picture cache** | How many preview pictures are kept, and their size; **Empty** deletes them. They are drawn again as needed; previews chosen in Explore are kept. |
 | **Show dates in** | *This computer's time zone* (the default), *Another time zone*, or *As written in the file*. See [Library → Dates](library.md#dates). |
 | **Edit data files** | How LBD writes a label, an id or a saved view into a finished data file. *In place* (the default) takes about 10 ms at any size; if LBD is stopped meanwhile, **Repair** puts the file right, but a power cut at that moment can damage it. *Copy and swap* writes a complete copy and puts it in the file's place, so a power cut leaves the old file or the new one, both whole; it needs room for the copy and takes about 1 s per GB. See [Several computers](../getting-started/several-computers.md). |
+| **Rebuild the Library…** | Forgets the Library's list and reads every folder again, when the list looks wrong and **Check folders now** doesn't put it right. Your files, their labels, Explore's views, previews and settings are not touched; the question says what is lost: see [When files or folders move, go away or come back](copies.md#when-files-or-folders-move-go-away-or-come-back). |
 
 ## Files sidebar
 

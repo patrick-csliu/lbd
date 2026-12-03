@@ -142,7 +142,7 @@ def test_saving_a_view_of_a_file_changed_since_it_was_opened_asks_first(viewer, 
     expect(toast(one, "Saved this view into the file")).to_be_visible()
 
     # The page now knows the new version: saving again doesn't ask.
-    one.locator(".toast-close").first.click()
+    one.locator(".toast .close-button").first.click()
     title = one.locator(".tab-body:not([hidden])").get_by_label("Title", exact=True)       # a change to save
     title.fill("Again")
     title.press("Enter")

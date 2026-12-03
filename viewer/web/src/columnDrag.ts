@@ -25,34 +25,6 @@ export function columnWidthQuestion(name: string, width: number, min: number, on
   };
 }
 
-/** Drag a column's right edge to change its width: `width` gives its width now; `onLive` follows
- * the drag; `onDone` gets the width when the mouse is let go. */
-export function startResize(
-  e: ReactPointerEvent<HTMLElement>,
-  width: number,
-  onLive: (w: number) => void,
-  onDone: (w: number) => void,
-  min = 40,
-): void {
-  e.preventDefault();
-  e.stopPropagation();
-  const x0 = e.clientX;
-  let w = width;
-  const move = (ev: PointerEvent) => {
-    w = Math.max(min, Math.min(2000, Math.round(width + ev.clientX - x0)));
-    onLive(w);
-  };
-  const up = () => {
-    window.removeEventListener("pointermove", move);
-    window.removeEventListener("pointerup", up);
-    document.body.classList.remove("resizing");
-    if (w !== width) onDone(w);
-  };
-  document.body.classList.add("resizing");
-  window.addEventListener("pointermove", move);
-  window.addEventListener("pointerup", up);
-}
-
 /**
  * Drag column titles to put them in another order. The titles are the elements with `data-col`
  * inside `head`. A press that moves less than 4 px stays a click (sorting); a drag shows where

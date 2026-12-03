@@ -139,9 +139,9 @@ def test_the_sections_fold_and_the_figure_stays_beside_them(viewer, new_page):
     for name in ("Data", "Axes", "Curves", "Annotations", "Style"):
         if name == "Curves":
             continue                                                 # (E4)
-        expect(fig.locator("details.figure-section summary", has_text=name)).to_have_count(1)
+        expect(fig.locator("details.fold-card summary", has_text=name)).to_have_count(1)
     expect(section(fig, "Data")).to_have_attribute("open", "")
-    style = fig.locator("details.figure-section").filter(has=page.locator("summary", has_text=re.compile("^Style")))
+    style = fig.locator("details.fold-card").filter(has=page.locator("summary", has_text=re.compile("^Style")))
     expect(style).not_to_have_attribute("open", "")
     controls = fig.locator(".figure-controls").bounding_box()
     figure = fig.locator(".figure-col").bounding_box()

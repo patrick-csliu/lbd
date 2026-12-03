@@ -286,9 +286,10 @@ def test_scatter_offers_its_three_operations(viewer, new_page):
     expect(view.locator(".operations li")).to_have_count(1)
 
 
-def test_the_cursor_shows_in_its_colour_on_a_dark_picture(viewer, new_page):
+def test_the_cursor_shows_in_its_colour_on_a_dark_picture(cfg, viewer, new_page):
     """18.3: in the dark theme the cursor shows in its colour. Since F-1805 no picture is inverted
     (it stays on white, as figures do), so the cursor keeps its light edge and its red line."""
+    cfg.set_theme("system")      # follows the computer's light or dark mode (the default is light, plan 32 item 10)
     shots(viewer)
     page = new_page("Explore")
     page.emulate_media(color_scheme="dark")
@@ -324,9 +325,10 @@ def test_the_cursor_shows_in_its_colour_on_a_dark_picture(viewer, new_page):
     assert filt in ("none", ""), filt
 
 
-def test_the_strips_are_drawn_again_when_the_theme_changes(viewer, new_page):
+def test_the_strips_are_drawn_again_when_the_theme_changes(cfg, viewer, new_page):
     """18.4 (checked, no fault): switched to the dark theme with a scatter plot and a cursor, the
     histograms beside it are drawn again in the dark theme's ink."""
+    cfg.set_theme("system")      # follows the computer's light or dark mode (the default is light, plan 32 item 10)
     shots(viewer)
     page = new_page("Explore")
     page.emulate_media(color_scheme="light")

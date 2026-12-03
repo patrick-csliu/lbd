@@ -79,7 +79,7 @@ def test_a_cut_with_operations_on_starts_on_stored(sweep, viewer, new_page):
     dialog = page.get_by_role("dialog", name="Save this row as CSV")
     expect(dialog.get_by_label("stored", exact=True)).to_be_checked()
     expect(dialog.get_by_label("as shown", exact=True)).to_be_disabled()
-    expect(dialog.locator(".field-error, .error-box")).to_have_count(0)
+    expect(dialog.locator(".field-error, .error-box, .msg-problem")).to_have_count(0)
 
 
 def test_without_a_save_dialog_the_name_is_typed(sweep, viewer, new_page):

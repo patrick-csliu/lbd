@@ -401,3 +401,21 @@ def test_the_bars_legend_is_not_offered_for_dragging(tmp_path):
     _, curves = render.render_file(tmp_path / "b.lbd", {"kind": "curve", "values": ["population", "error"]},
                                    style, "svg")
     assert "legend_box" in curves
+
+def test_the_legend_fits_the_figure_and_the_title_stands_above_it():
+    """Plan 33 item 3: the bars' legend above them was drawn over the title, and one row of all
+    entries ran past the figure's edges. The title now stands above the legend; the legend has as
+    many entries side by side as fit the figure."""
+    import matplotlib.pyplot as plt
+    from lbd.plot import samples
+
+    for width_mm in (85, 50):
+        fig = lp.plot(samples.sample("bars"), style={"rcparams": {"figure.figsize": [width_mm / 25.4, 64 / 25.4]}})
+        fig.canvas.draw()
+        renderer = fig.canvas.get_renderer()
+        ax = fig.axes[0]
+        legend = ax.get_legend().get_window_extent(renderer)
+        title = ax.title.get_window_extent(renderer)
+        assert title.y0 >= legend.y1 - 0.5, (width_mm, title, legend)          # above, not over it
+        assert legend.x0 >= -0.5 and legend.x1 <= fig.bbox.width + 0.5, (width_mm, legend)
+        plt.close(fig)

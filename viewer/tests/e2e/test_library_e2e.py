@@ -147,7 +147,7 @@ def test_an_unreadable_file_and_a_new_file(viewer, library_files, new_page):
     expect(broken).to_have_class(re.compile("unreadable"))
     expect(broken).to_have_attribute("title", re.compile("Can't be read"))
     broken.click()
-    expect(page.locator(".library-detail .error-box")).to_contain_text("can't be read")
+    expect(page.locator(".library-detail .msg-problem")).to_contain_text("can't be read")
     page.get_by_label("Search the files").fill("")
     # a file written while the Library is shown appears by itself
     d = lbd.Dataset(title="Measured just now", created="2026-10-29T10:00:00+08:00")

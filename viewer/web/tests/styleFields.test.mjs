@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { applyWrites, argsShown, argValue, COMMON, cycleColours, cycleText, found, matplotlibLayer, MM, mmOf, rcGroups, rcMatches, rcRefusal, rcText, rcValue, resetField, setByLbd } from "../src/styleFields.ts";
+import { applyWrites, argsShown, argValue, COMMON, found, matplotlibLayer, MM, mmOf, rcGroups, rcMatches, rcRefusal, rcText, rcValue, resetField, setByLbd } from "../src/styleFields.ts";
 
 const field = (id) => COMMON.find((f) => f.id === id);
 const MPL = { name: "matplotlib", value: { rcparams: { "figure.figsize": [6.4, 4.8], "font.family": ["sans-serif"], "legend.loc": "best", "xtick.direction": "out", "ytick.direction": "out" } } };
@@ -77,15 +77,12 @@ test("the point size is a diameter; scatter's s stores its square", () => {
   assert.deepEqual(shown("point-size", { kwargs: { scatter: { s: [1, 4] } } }), { json: [1, 4] });
 });
 
-test("colours are the property cycle's, written as LBD's Python writes them", () => {
-  assert.deepEqual(shown("colours"), { value: ["#000000", "#0072B2"] });
-  assert.deepEqual(edit("colours", {}, ["tab:orange", "k"]), { rcparams: { "axes.prop_cycle": "cycler('color', ['tab:orange', 'k'])" } });
-  assert.equal(cycleText(["#000000", "#0072B2"]), BUILTIN.value.rcparams["axes.prop_cycle"]);
-  assert.deepEqual(cycleColours('cycler("color", ["r", "g"])'), ["r", "g"]);
-  assert.equal(cycleColours("cycler('color', ['r']) + cycler('linestyle', ['-'])"), null);
-  assert.equal(cycleColours("cycler('linestyle', ['-', '--'])"), null);
-  assert.deepEqual(shown("colours", { rcparams: { "axes.prop_cycle": "cycler('lw', [1, 2])" } }), { json: "cycler('lw', [1, 2])" });
-  assert.match(edit("colours", {}, ["#000000", ""]), /empty/);
+test("colours are the property cycle's text, as stored: the server reads it into a table (plan 29 item 5)", () => {
+  assert.deepEqual(shown("colours"), { value: "cycler('color', ['#000000', '#0072B2'])" });
+  const text = "cycler('color', ['r']) + cycler('linestyle', ['-'])";
+  assert.deepEqual(shown("colours", { rcparams: { "axes.prop_cycle": text } }), { value: text });
+  assert.deepEqual(edit("colours", {}, text), { rcparams: { "axes.prop_cycle": text } });
+  assert.deepEqual(shown("colours", { rcparams: { "axes.prop_cycle": 3 } }), { json: 3 });
 });
 
 test("matplotlib's defaults are the lowest layer, of the settings a style may set", () => {

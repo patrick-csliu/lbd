@@ -26,9 +26,9 @@ def fits(meta, axes=(0, 1), margin=0.25):
 
 def processing(page: Page):
     view = explore(page)
-    for s in view.locator("details.controls-section").all():
+    for s in view.locator("details.fold-card").all():
         if not s.evaluate("d => d.open"):
-            s.locator("summary").first.click()
+            s.locator(":scope > summary .fold-title").click()
     return view.locator(".operations")
 
 

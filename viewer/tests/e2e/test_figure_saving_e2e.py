@@ -77,7 +77,7 @@ def test_a_preset_deleted_in_another_page_falls_back_with_a_note(viewer, new_pag
     title = section(fig, "Axes").get_by_label("Title")
     answer = rendered(page, lambda: (title.fill("After"), title.press("Enter")))
     assert answer["spec"]["axes"]["title"] == "After"
-    expect(fig.locator(".error-box")).to_have_count(0)
+    expect(fig.locator(".msg-problem")).to_have_count(0)
     view_line(fig).get_by_role("button", name="Save view").click()
     expect(toast(page, "Saved this view into the file")).to_be_visible()
 

@@ -45,6 +45,14 @@ switch string(kind)
         o.Title = "in place";
         o.save();
         o.close();
+    case "overwrite"
+        d = lbd.load(p);
+        d.write(x=2, y=9.5);                  % x: the index of the position
+        d.save(p, Overwrite=true);
+    case "edit_data"
+        o = lbd.open(p, Mode="r+", Overwrite=true);
+        o.write(x=2, y=9.5);                  % x: the index of the position
+        o.close();
     case "recover"
         lbd.recover(p + ".writing");
     case "repair"
@@ -106,6 +114,13 @@ end
 [~, n, e] = fileparts(path);
 y = double(d.Values.y.Data(:)');                % jsonencode writes NaN as null, as the others do
 tags = sort(string(d.Labels.Tags));
+edited = cellfun(@(x) changedOf(x), d.Edited, 'UniformOutput', false);   % each edit's Changed
 r = struct('how', how, 'file', n + e, 'y', {y}, 'id', string(d.Id), 'tags', {cellstr(tags)}, ...
-    'star', logical(d.Labels.Star), 'title', string(d.Title));
+    'star', logical(d.Labels.Star), 'title', string(d.Title), 'edited', {edited});
+end
+
+function c = changedOf(entry)
+% An edit's Changed as a list (a cell, so jsonencode writes a list even for one name).
+c = {};
+if isfield(entry, 'Changed'), c = cellstr(string(entry.Changed)); end
 end

@@ -37,8 +37,10 @@ lp.PresetStore().save("paper", {
 [`lp.preview`][lbd.plot.preview] draws one of the built-in sample figures in a style: the same
 made-up data as the preview of the Styles page, so you see the style without data of your own.
 Pick the sample that shows what you are changing: `"curves"` (colours, lines, markers, legend,
-title, axis labels, ticks, grid, frame), `"map"` (colour map and colour bar), `"scatter"`
-(markers, colours by group, legend) or `"two_axes"` (the right-hand axis).
+title, axis labels, ticks, grid, frame, annotations), `"map"` (colour map and colour bar),
+`"scatter"` (markers, colours by group, legend), `"two_axes"` (the right-hand axis), `"matrix"`
+(the signed colour map, the cells and their numbers), `"bars"` (bar colours, widths, gaps, edges,
+legend) or `"bars3d"` (3D bars, their edges and view angle): one for every plot type a figure draws.
 
 ```python
 fig = lp.preview("paper")                        # the curves sample

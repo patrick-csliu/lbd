@@ -189,7 +189,7 @@ FOCUS_SHOWN = """() => { const a = document.activeElement; if (!a || a === docum
 def test_tab_skips_the_closed_controls_drawer_and_stays_in_the_open_one(viewer, new_page):
     page, ex = open_explore(viewer, new_page)
     page.set_viewport_size({"width": 860, "height": 760})
-    toggle = ex.get_by_role("button", name="Controls")
+    toggle = ex.locator("button.controls-toggle")
     expect(toggle).to_be_visible()
     page.wait_for_timeout(300)                                            # after its slide
     toggle.focus()
@@ -273,7 +273,7 @@ def test_esc_in_a_style_field_puts_the_value_back_and_keeps_the_window(viewer, n
     from test_style_form_e2e import field, open_form
 
     page, figure, w = open_form(viewer, new_page)
-    w.get_by_role("searchbox", name="Search settings").fill("width")
+    w.get_by_role("searchbox", name="Find a setting").fill("width")
     box = field(w, "Width (mm)").get_by_role("textbox")
     box.fill("71")
     box.press("Escape")

@@ -50,12 +50,20 @@ def _inside(path: str, folder: str) -> bool:
     return p == f or p.startswith(f + os.sep)
 
 
+def _in_open_folders(folders: List[str], roots: List[str]) -> List[str]:
+    from .library import in_open_folders           # (library.py imports this module when it needs it)
+
+    return in_open_folders(folders, roots)
+
+
 def _folders(ix: "LibraryIndex", rows: List[Dict[str, Any]]) -> List[str]:
-    """Folders whose sidecar matters: those with data files, those that had labels before, and
-    the open folders (where labels kept without a file are)."""
+    """Folders whose sidecar matters: those with data files, those inside an open folder that had
+    labels before, and the open folders (where labels kept without a file are). A folder removed
+    from the Library isn't one: nothing in it is missing or moved, its label file isn't touched."""
     out = {str(Path(r["path"]).parent) for r in rows} | {str(Path(root).resolve()) for root in ix.roots()}
     with ix._lock:
-        out |= {f for (f,) in ix._connect().execute("SELECT folder FROM sidecars")}
+        had = [f for (f,) in ix._connect().execute("SELECT folder FROM sidecars")]
+    out |= set(_in_open_folders(had, ix.roots()))
     away = getattr(ix, "unreachable", [])
     return sorted(f for f in out if not any(_inside(f, a) for a in away))
 
@@ -149,6 +157,8 @@ def apply(ix: "LibraryIndex", renames: Optional[Dict[str, str]] = None, _again: 
         else:
             give(row, e)
     held = {r["path"]: json.loads(r["file_labels"]) for r in rows if r.get("file_labels")}
+    if not _again:
+        notes += _label_files_gone(ix, rows, docs, held)
     if not _again and _take_from_files(ix, rows, shown, held, notes):
         return notes + apply(ix, renames, _again=True)        # the label files changed: once more
     _store(ix, rows, shown, accepted)
@@ -168,6 +178,37 @@ def apply(ix: "LibraryIndex", renames: Optional[Dict[str, str]] = None, _again: 
         db.execute("COMMIT")
     for hook in ix.after_apply:                                # the label writer looks what is out of date
         hook()
+    return notes
+
+
+def _label_files_gone(ix: "LibraryIndex", rows, docs: Dict[str, Any], held: Dict[str, Any]) -> List[str]:
+    """A folder's label file that was there at the last look and is gone now (deleted, or set
+    aside as damaged) while its folder is still there (plan 29 item 4 row 12): the labels come
+    back from the data files (`_take_from_files` writes them into a new label file), and what
+    can't come back is said, never lost silently: "The label file of X is gone: labels taken back
+    from N data files; these M files' labels couldn't be (…)". Said only when a file in it had
+    labels (LBD itself removes a label file that holds nothing)."""
+    with ix._lock:
+        db = ix._connect()
+        before = _in_open_folders([f for (f,) in db.execute("SELECT folder FROM sidecars")], ix.roots())
+        labelled = {p for (p,) in db.execute(
+            "SELECT path FROM files WHERE star = 1 OR COALESCE(project, '') != '' OR users != '' OR tags != '' "
+            "OR comment != ''")}
+    away = getattr(ix, "unreachable", [])
+    notes = []
+    for folder in before:
+        if folder in docs or not os.path.isdir(folder) or any(_inside(folder, a) for a in away):
+            continue
+        here = [r for r in rows if str(Path(r["path"]).parent) == folder and r["path"] in labelled]
+        if not here:
+            continue
+        back = [r for r in here if held.get(r["path"])]
+        lost = [r["name"] for r in here if not held.get(r["path"])]
+        text = f"The label file of {folder} is gone: labels taken back from {len(back)} data file{'s' if len(back) != 1 else ''}"
+        if lost:
+            text += (f"; the labels of {len(lost)} file{'s' if len(lost) != 1 else ''} couldn't be taken back (they weren't "
+                     f"written into the file yet): {', '.join(lost[:10])}{' …' if len(lost) > 10 else ''}")
+        notes.append(text + ". A backup or a sync tool's earlier copy of the label file (.lbd-library.json) has them.")
     return notes
 
 
@@ -544,12 +585,47 @@ def resolve_missing(ix: "LibraryIndex", entry: Dict[str, Any], path: Optional[st
     return notes + apply(ix)
 
 
+def discard_missing(ix: "LibraryIndex", dry: bool = False) -> Dict[str, Any]:
+    """Discard all (plan 29 item 4 row 13): every missing file's labels are taken out of its
+    folder's label file, one write per folder; the data files keep the labels written into them.
+    Only folders that can be read now: while an open folder can't be reached, a missing file may
+    be in it, so its entries are left (`left`). `dry`: only count. Returns {folders: [{folder,
+    count}], discarded, left, notes}."""
+    away = getattr(ix, "unreachable", [])
+    by_folder: Dict[str, List[Dict[str, Any]]] = {}
+    for m in ix.missing:
+        by_folder.setdefault(m["folder"], []).append(m)
+    folders = [{"folder": f, "count": len(ms)} for f, ms in sorted(by_folder.items())]
+    out: Dict[str, Any] = {"folders": folders, "discarded": 0, "left": [f for f in away], "notes": []}
+    if dry:
+        out["discarded"] = sum(f["count"] for f in folders)
+        return out
+    refused: List[str] = []
+    for folder, ms in by_folder.items():
+        if not os.path.isdir(folder) or any(_inside(folder, a) for a in away):
+            continue
+        def gone(doc, ms=ms):
+            doc["files"] = [e for e in doc["files"] if not any(
+                (m.get("id") and e.get("id") == m["id"]) or (not m.get("id") and e.get("name") == m.get("name")) for m in ms)]
+        try:
+            out["notes"] += labels.update(Path(folder), gone, ix.trash)
+            out["discarded"] += len(ms)
+        except labels.LabelsError as err:
+            refused.append(str(err))
+    out["notes"] += apply(ix)
+    ix.generation += 1
+    _refuse(refused, len(by_folder), out["notes"])
+    return out
+
+
 # ---- managing labels: create, rename or move, remove (everywhere) -------------------------------
 
 def _sidecar_folders(ix: "LibraryIndex") -> List[str]:
+    """The label files a label's rename or removal changes: those in the open folders (never a
+    removed folder's: added back, it shows the labels it had)."""
     with ix._lock:
-        known = {f for (f,) in ix._connect().execute("SELECT folder FROM sidecars")}
-    return sorted(known | {str(Path(root).resolve()) for root in ix.roots()})
+        known = [f for (f,) in ix._connect().execute("SELECT folder FROM sidecars")]
+    return sorted(set(_in_open_folders(known, ix.roots())) | {str(Path(root).resolve()) for root in ix.roots()})
 
 
 def _each(ix: "LibraryIndex", change, dry: bool) -> Tuple[int, List[str], List[str], int]:

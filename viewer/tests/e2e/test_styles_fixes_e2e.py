@@ -2,6 +2,7 @@
 
 import json
 import re
+import pytest
 
 from playwright.sync_api import Page, expect
 
@@ -23,6 +24,7 @@ def test_a_preset_from_a_newer_lbd_can_be_previewed_and_saved(cfg, viewer, new_p
     expect(page.locator(".styles-preview img")).to_be_visible()
     expect(page.locator(".styles-preview .error-box")).to_have_count(0)
     page.get_by_label("Description").fill("changed here")
+    page.get_by_label("Description").press("Enter")   # applies (plan 29 item 9a)
     page.get_by_role("button", name="Save", exact=True).click()
     expect(page.locator(".toast").filter(has_text='Saved style "newer"')).to_be_visible()
     on_disk = json.loads(path.read_text(encoding="utf-8"))
@@ -67,15 +69,17 @@ def test_new_after_the_unsaved_question_asks_for_the_name(cfg, viewer, new_page)
     assert {"made after save", "made after discard"} <= set(cfg.style_names())
 
 
-def test_a_group_no_sample_shows_says_where_to_see_it(cfg, viewer, new_page):
-    """F-706: Bars, 3D bars and Matrix change no sample figure: opening one says so."""
+@pytest.mark.parametrize("group,sample", [("lbd.matrix", "Matrix"), ("lbd.bars", "Bars"), ("lbd.bars3d", "3D bars")])
+def test_a_plot_types_settings_open_its_sample(cfg, viewer, new_page, group, sample):
+    """F-706, then plan 32 item 4: Bars, 3D bars and Matrix had no sample figure (opening their
+    settings said so); now every plot type of the Figure page has one, and opening its settings
+    shows it."""
     page = new_page()
     open_styles(page)
     page.locator(".styles-form details[data-group='lbd'] > summary").click()     # LBD's own choices
-    group = page.locator(".styles-form details[data-group='lbd.matrix']")
-    group.first.evaluate("d => { d.open = true; }")
-    expect(page.locator(".no-sample")).to_contain_text("No sample here shows the Matrix settings")
-    group.first.evaluate("d => { d.open = false; }")
+    page.locator(f".styles-form details[data-group='{group}']").first.evaluate("d => { d.open = true; }")
+    expect(page.locator(".preview-picks").get_by_role("button", name=sample, exact=True)).to_have_attribute("aria-pressed", "true")
+    expect(page.locator(".styles-preview .sticky-picture img")).to_be_visible()
     expect(page.locator(".no-sample")).to_have_count(0)
 
 
@@ -96,7 +100,7 @@ def test_a_fixed_scale_takes_decimals_and_minus_typed_key_by_key(cfg, viewer, ne
     cfg.save_preset("paper", {})
     page = new_page()
     open_styles(page, "paper")
-    page.get_by_role("searchbox", name="Search settings").fill("quantities")
+    page.get_by_role("searchbox", name="Find a setting").fill("quantities")
     page.get_by_role("button", name="+ Fixed scale").click()
     vmin = page.get_by_role("textbox", name="quantity1 vmin")
     vmin.click()

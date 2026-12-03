@@ -28,7 +28,7 @@ def open_form(viewer, new_page, style=None):
     figure = page.locator("main:not([hidden]) .tab-body:not([hidden])")
     section(figure, "Style").get_by_role("button", name="All style settings…").click()
     w = page.get_by_role("dialog", name="All style settings")
-    expect(w.get_by_role("searchbox", name="Search settings")).to_be_visible()
+    expect(w.get_by_role("searchbox", name="Find a setting")).to_be_visible()
     return page, figure, w
 
 
@@ -38,7 +38,7 @@ def field(w, name):
 
 
 def search(w, text):
-    w.get_by_role("searchbox", name="Search settings").fill(text)
+    w.get_by_role("searchbox", name="Find a setting").fill(text)
 
 
 def sent_style(page, action):
@@ -102,7 +102,7 @@ def test_a_refused_setting_is_shown_with_its_reason_and_never_as_an_input(viewer
 def test_colours_write_the_property_cycle_and_fixed_scales_refuse_a_name_twice(viewer, new_page):
     page, figure, w = open_form(viewer, new_page)
     search(w, "colours")
-    colours = field(w, "Colours")
+    colours = field(w, "Property cycle")
     first = colours.get_by_role("textbox").first
     first.fill("tab:orange")
     style = sent_style(page, lambda: first.press("Enter"))

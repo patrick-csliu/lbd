@@ -126,7 +126,7 @@ def test_ctrl_c_stops_the_viewer_quickly_and_quietly(tmp_path, example_files):
         text = "".join(output)
         assert took < 3, f"stopping took {took:.1f} s:\n{text}"
         assert "Traceback" not in text, text
-        assert text.strip().splitlines()[-1] == "LBD viewer stopped", text
+        assert text.strip().splitlines()[-1] == "LBD Viewer stopped", text
         assert viewer.returncode == 0, text
         assert wait_for(lambda: not any(c.is_running() for c in children), timeout=5), "a worker is left"
     finally:

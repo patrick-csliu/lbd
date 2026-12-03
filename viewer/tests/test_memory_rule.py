@@ -43,7 +43,7 @@ def curve_file(tmp_path, n=200_000, values=("v",)):
     d.add_axis("t", np.arange(float(n)))
     for k, name in enumerate(values):
         d.add_value(name, np.sin(np.arange(n) / 1e3 + k), axes="t")
-    return d.save(tmp_path / "curve.lbd")
+    return d.save(tmp_path / "curve.lbd", overwrite=True)
 
 
 def map_file(tmp_path):
@@ -51,7 +51,7 @@ def map_file(tmp_path):
     d.add_axis("y", np.linspace(0, 1, 600))
     d.add_axis("x", np.linspace(0, 1, 800))
     d.add_value("z", np.random.default_rng(1).normal(size=(600, 800)), axes=["y", "x"])
-    return d.save(tmp_path / "map.lbd")
+    return d.save(tmp_path / "map.lbd", overwrite=True)
 
 
 def complex_curves(tmp_path):
@@ -59,7 +59,7 @@ def complex_curves(tmp_path):
     d.add_axis("r", np.arange(4.0))
     d.add_axis("t", np.arange(100_000.0))
     d.add_value("s", np.exp(1j * np.arange(100_000) / 50)[None, :] * np.ones((4, 1)), axes=["r", "t"])
-    return d.save(tmp_path / "phase.lbd")
+    return d.save(tmp_path / "phase.lbd", overwrite=True)
 
 
 # -- the rule itself -------------------------------------------------------------------------------

@@ -4,6 +4,26 @@ What changed for users in each release, newest first, in a few lines each. Every
 detail is in the [Changelog](changelog.md); its "Changes to how things behave" are worth reading
 before an upgrade.
 
+## 3.1.1 (2026-12-03)
+
+- The Library: **Needs attention** lists files that can't be read (and why), copies that differ
+  and stopped measurements; a removed folder's files aren't missing; a folder that can't be found
+  says so; **Rebuild the Library** starts afresh. Coming back keeps your place without reading
+  the list again; hover shows a cell's whole text; a border drag changes that column only.
+- Explore and Figure share one head, one look for sections, and one panel (the inspector) with an
+  **About** tab, at the right of a wide window or at the bottom of a narrow one.
+- Styles: the property cycle (curve colours, line styles …) is a table; every common setting names
+  the matplotlib setting it writes, linked to its Help; sample figures for every plot type a
+  figure draws, with annotations, and **Show every part** to see parts a style turns off.
+- Light is the default theme. Programs that set a saved view with a wrong name are told which.
+- Measured data is protected: a save over an existing file, or a write into a file opened with
+  `mode="r+"`, that would change measured numbers, axes or units is refused unless you give
+  `overwrite=True`; the file then notes the edit, and LBD Viewer shows it. Adding values or points
+  and changing descriptions, metadata, views and labels work as before. All the rules: [Reading,
+  writing and keeping data safe](programs/reading-writing-safely.md).
+- One way to write the version everywhere; a build between releases names its commit
+  (`X.Y.Z-dev+abc1234`) in About, the installer's name and Windows' installed apps.
+
 ## 3.0.0 (2026-11-29)
 
 - Settings are matplotlib's own: a style holds matplotlib's settings (rcParams) by their names,

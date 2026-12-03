@@ -22,9 +22,9 @@ def test_operation_boxes_keep_their_size_with_long_names(sweep, viewer, new_page
     page = new_page("Explore")
     frames(page, lambda: row(page, "sweep.lbd").dblclick())
     panel = explore(page)
-    for s in panel.locator("details.controls-section").all():
+    for s in panel.locator("details.fold-card").all():
         if not s.evaluate("d => d.open"):
-            s.locator("summary").first.click()
+            s.locator(":scope > summary .fold-title").click()
     for name in ("Subtract the mean", "Normalize"):
         panel.get_by_role("button", name="+ Add operation ▾").click()
         page.get_by_role("menuitem", name=name, exact=True).click()

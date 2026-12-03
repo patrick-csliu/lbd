@@ -289,7 +289,7 @@ def test_project_users_and_tags_are_under_labels(viewer, library_files, new_page
     heading = page.locator(".library-labels .panel-head h2")
     title = page.locator(".label-tree-title").first
     expect(title).to_be_visible()
-    assert title.locator(".twisty").bounding_box()["x"] > heading.bounding_box()["x"]
+    assert title.locator(".fold-mark").bounding_box()["x"] > heading.bounding_box()["x"]
     assert page.locator(".library-label-tree").first.evaluate("e => getComputedStyle(e).borderTopStyle") == "none"
 
 
@@ -387,7 +387,7 @@ def test_labels_are_written_into_the_data_file_a_moment_after_an_edit(viewer, li
     after = httpx.get(f"http://127.0.0.1:{viewer.port}/api/file", headers={"X-LBD-Token": viewer.state.token},
                       params={"path": path}).json()["version"]
     assert after == version
-    expect(detail(page).get_by_role("note", name="Labels not in the data file")).to_have_count(0)
+    expect(detail(page).locator(".library-labels-note")).to_have_count(0)
 
 
 def test_a_change_that_waits_its_turn_says_so_and_a_refusal_says_it_was_not_made(viewer, new_page, monkeypatch):
@@ -432,8 +432,8 @@ def test_project_users_and_tags_line_up_with_starred_only(viewer, library_files,
         const text = [...box.closest('label').childNodes].find(n => n.nodeType === 3);
         const r = document.createRange(); r.setStart(text, 0); r.setEnd(text, 1);
         return {box: left(box), star: Math.round(r.getBoundingClientRect().left),
-                titles: [...document.querySelectorAll('.label-tree-title')].map(t => [left(t.querySelector('.twisty')), left(t.querySelector('svg'))])};
+                titles: [...document.querySelectorAll('.label-tree-title')].filter(t => t.querySelector('svg')).map(t => [left(t.querySelector('.fold-mark')), left(t.querySelector('svg'))])};
     }""")
     assert len(places["titles"]) == 3
     for twisty, icon in places["titles"]:
-        assert abs(twisty - places["box"]) <= 1 and abs(icon - places["star"]) <= 2
+        assert abs(twisty - places["box"]) <= 1 and abs(icon - places["star"]) <= 2, places

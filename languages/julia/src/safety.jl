@@ -116,8 +116,12 @@ function check(d::Dataset)
     return problems
 end
 
-function dry_run(path::AbstractString, d::Dataset)
+function dry_run(path::AbstractString, d::Dataset; overwrite::Bool=false)
     problems = check(d)
+    if !overwrite && isfile(path)          # measured data is write-once (plan 31): the structure, cheaply
+        p = structure_problem(path, d)
+        p === nothing || push!(problems, p)
+    end
     folder = dirname(abspath(path))
     if !isdir(folder)
         push!(problems, (where="path", what="the folder $folder doesn't exist", fix="make it, or save elsewhere"))

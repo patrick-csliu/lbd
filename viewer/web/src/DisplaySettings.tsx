@@ -6,6 +6,7 @@
 // approximate value kept when it was first seen (28.19, printScale.ts); Reset removes either, and
 // a screen without a value gets the approximate one again at once.
 
+import { Problem } from "./ui/messages";
 import { useEffect, useState } from "react";
 import { api, AppState, ScreenSize } from "./api";
 import { APPROX_PX_PER_MM, calibration, CARD_MM, currentScreenKey, physicalPxPerMm, printLabel, usePrintScale, validPhysical } from "./printScale";
@@ -142,8 +143,8 @@ export function DisplaySettings({ tabNames, onSettings }: { tabNames: TabNames; 
               mm long
             </label>
           </div>
-          {!mmOk && <p className="warn small">Type the bar's length in mm, a number above 0.</p>}
-          {mmOk && !physicalOk && <p className="warn small">That gives {physical.toFixed(2)} pixels per mm, which no screen has: check the length.</p>}
+          {!mmOk && <Problem inline>Type the bar's length in mm, a number above 0.</Problem>}
+          {mmOk && !physicalOk && <Problem inline>That gives {physical.toFixed(2)} pixels per mm, which no screen has: check the length.</Problem>}
           <div className="calibration-actions">
             <button className="primary" onClick={save} disabled={!physicalOk}>
               Save for this screen

@@ -8,6 +8,7 @@ import type { LabelChanges, LabelNode, LibraryFacets, LibraryRow } from "./api";
 import { LabelChip } from "./LabelChip";
 import { LabelPathInput, usedMost } from "./labelPath";
 import { useOutsideClose } from "./menu";
+import { Warning } from "./ui/messages";
 
 /** The labels of one or several files. `compact` (the selected file, beside its preview): one row
  * per kind without a box, the star being in front of the title, the comment one line until it is
@@ -151,7 +152,7 @@ export function LabelsEditor({ rows, facets, login, onChange, compact = false }:
         />
       </div>
       {elsewhere !== null && (
-        <p className="label-comment-elsewhere small warn" role="status">
+        <Warning inline className="label-comment-elsewhere">
           The comment was changed on another page meanwhile{elsewhere ? <> to “{elsewhere}”</> : " (removed)"}. Your text is kept: leaving
           the box saves it.{" "}
           <button
@@ -161,7 +162,7 @@ export function LabelsEditor({ rows, facets, login, onChange, compact = false }:
           >
             Use that one
           </button>
-        </p>
+        </Warning>
       )}
     </div>
   );

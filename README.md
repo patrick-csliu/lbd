@@ -34,7 +34,8 @@ Every data file under your folders, in one list. Search names, values and metada
 folder, date, project, users and tags; star and comment. Each file shows a preview; a measurement
 still being written shows how far it is. Labels are kept with the folder and written into the
 file itself, so they travel with it, also to other computers. Copies of one measurement, copies
-that differ and files that went missing are shown as such. [More](docs/viewer/library.md)
+that differ and files that went missing are shown as such; **Needs attention** gathers the files
+that can't be read (and why) and measurements that stopped. [More](docs/viewer/library.md)
 
 ![The Library: every data file under your folders, with filters, labels and a preview](docs/viewer/img/page-library.png)
 
@@ -68,9 +69,11 @@ once, and every figure follows; the data is never touched. [More](docs/getting-s
 ## More features
 
 - **Styles and figures:**
-  - styles hold matplotlib's own settings (rcParams) by their names, each listed with its help:
-    presets shared with Python, style files (`*.lbd.json`) to keep with a paper, `.mplstyle`
-    export;
+  - styles hold matplotlib's own settings (rcParams) by their names, each listed with its help
+    (the common ones name the setting they write, linked to its Help): presets shared with Python,
+    style files (`*.lbd.json`) to keep with a paper, `.mplstyle` export;
+  - a style is previewed on a sample of every plot type a figure draws, with annotations, and can
+    show the parts it turns off;
   - fixed colour scales per quantity, for fair comparisons;
   - save a view (plot settings, the complete style, annotations and other matplotlib calls) into
     the file, so it draws the same figure on every computer;
@@ -87,8 +90,8 @@ once, and every figure follows; the data is never touched. [More](docs/getting-s
   - read only what you need from large files;
   - **`lbd.plot` for Python:** the viewer's styles and plot types in your own scripts, from memory
     or from the file.
-- **LBD Viewer** runs on Windows, macOS and Linux: several browser tabs work together; light,
-  dark or system theme; double-click any `.lbd` file to open it; Help works offline.
+- **LBD Viewer** runs on Windows, macOS and Linux: several browser tabs work together; light
+  (the default), dark or system theme; double-click any `.lbd` file to open it; Help works offline.
 
 ## Quick start
 
@@ -163,7 +166,7 @@ LBD.save("sweep.lbd", d)                 # size(LBD.load("sweep.lbd")["S21"].dat
 
 ### 4. Look at it
 
-Double-click `sweep.lbd`: it opens in **Explore**. Or add its folder in the **Library** (Filters →
+Double-click `sweep.lbd`: it opens in **Explore**. Or add its folder in the **Library** (Folders →
 **+ Add folder**) and find it there. For a figure, **Open in Figure**, then export it or save the
 view into the file.
 

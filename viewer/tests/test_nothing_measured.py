@@ -69,3 +69,22 @@ def test_a_stopped_one_says_its_measurement_stopped(client, data_dir, empty_writ
     r = client.get("/api/file", params={"path": str(copy)})
     assert r.status_code == 400
     assert NOTHING in r.json()["detail"] and "stopped before its first point" in r.json()["detail"]
+
+
+def test_the_status_of_a_stopped_file_says_nothing_was_measured(client, data_dir, empty_writer, tmp_path):
+    """Plan 29, item 12a: the measurement's status marks a file with no point yet, so the page offers
+    no Recover… for a stopped one; a stopped file with points has no such mark; the Library's row
+    says the kind (`nothing-measured`), told by what was found, not by the words."""
+    import mock_live
+
+    copy = data_dir / "stopped.lbd.writing"
+    shutil.copyfile(empty_writer, copy)
+    st = client.get("/api/live", params={"path": str(copy)}).json()
+    assert st["nothing_measured"] is True
+    with_points = mock_live.stopped(data_dir)
+    st = client.get("/api/live", params={"path": str(with_points)}).json()
+    assert st["state"] == "stopped" and st["nothing_measured"] is False
+    client.app.state.lbd.library.scan()
+    rows = client.get("/api/library/list", params={"limit": 100}).json()["rows"]
+    kinds = {os.path.basename(x["path"]): x["error_kind"] for x in rows}
+    assert kinds["stopped.lbd.writing"] == "nothing-measured" and kinds["stopped sweep.lbd.writing"] is None

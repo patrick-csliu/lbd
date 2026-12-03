@@ -14,7 +14,7 @@ from lbd_viewer.explore import ExploreError, ExploreSession
 def session(tmp_path, maker, spec=None, small=False):
     d = maker(small)
     p = tmp_path / "x.lbd"
-    d.save(p)
+    d.save(p, overwrite=True)
     first = next(n for n, v in d.values.items() if len(v.dims) and len(v.dims[0]) >= 2)
     return ExploreSession(p, "v", {"kind": "heatmap", "values": [first], **(spec or {})}, lp.load_style(), 700, 500, 1.0)
 
@@ -153,7 +153,7 @@ def test_steps_together_stop_at_the_edge(tmp_path):
 
 def test_a_preview_is_drawn(tmp_path):
     d = mock_values.adaptive_map(True)
-    d.save(tmp_path / "x.lbd")
+    d.save(tmp_path / "x.lbd", overwrite=True)
     s = ExploreSession(tmp_path / "x.lbd", "v", {}, lp.load_style(), 320, 240, 1.0, saved_view=False, summarise=False, bare=True)
     assert len(s.render(None, None)[0]) > 1000
 

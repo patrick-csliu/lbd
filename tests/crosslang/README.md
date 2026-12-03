@@ -20,13 +20,15 @@ with a notice. See [languages/README.md](../../languages/README.md) for adding o
 
 - **write** creates `<out>/fixture.lbd` with exactly the content below, `<out>/live.lbd`
   with the language's Writer (the live fixture), `<out>/groups.lbd` (the groups fixture),
-  `<out>/rplus.lbd` (changed in place with the language's `open` in mode r+) and
-  `<out>/labels.lbd` (the labels fixture).
+  `<out>/rplus.lbd` (changed in place with the language's `open` in mode r+, with overwrite),
+  `<out>/rfill.lbd` (points never measured filled in with `open` in mode r+, without
+  overwrite) and `<out>/labels.lbd` (the labels fixture).
   `<out>` is given as `{out}` / `LBD_OUT`.
 - **check** finds every `<root>/*/fixture.lbd`, `<root>/*/live.lbd`, `<root>/*/groups.lbd`,
-  `<root>/*/rplus.lbd` and `<root>/*/labels.lbd`, also opens every fixture and groups file with the language's `open` (read
+  `<root>/*/rplus.lbd`, `<root>/*/rfill.lbd` and `<root>/*/labels.lbd`, also opens every fixture and groups file with the language's `open` (read
   lazily: the same values as a full load, read whole and by part) (`{root}` /
-  `LBD_ROOT`), compares each with its definition, prints one line per file (`<language> reads
+  `LBD_ROOT`), compares each with its definition, resaves every file (see "Resaving every
+  file" below), prints one line per file (`<language> reads
   <writer> OK` or `FAILED: <reason>`), and exits non-zero if any check failed.
 - **read_live** (optional) reads a measurement while Python writes it: see "Reading while
   measuring" below.
@@ -54,7 +56,7 @@ with a notice. See [languages/README.md](../../languages/README.md) for adding o
 | value `K(state)` | `[1, 0, 1]` (integers), categories `["off", "on"]` (what its numbers stand for); **check**: the categories and the numbers |
 | value `C(a)` | each data point a 2×2 matrix (shape `(2, 2)`, format 3.0): `C[i, r, c] = 100·i + 10·r + c`; elements `["I", "Q"]` for the first dimension, the second numbered; **check**: its axes are `a` only, its point shape (2, 2), no axis `C_dim1`; in the file (Python's check) `lbd_version="3.0"`, `axes="a"`, `point_shape=[2, 2]` |
 | meta | `sample="chip – é"`, `T_mK=12` (int), `names=["a","b"]`, `vec=[1,2,3]`, `mat=[[0,1,2],[3,4,5]]` (2×3), `vna.ifbw_Hz=1000.0`, `vna.averages=4` (int) |
-| plot (kept) | **check**'s load-and-save-again step: the saved file's `/plot` attributes equal the fixture's (JSON compared as data; `matplotlib` left out). `run_all.py` also writes two copies of one fixture, which every check reads as fixtures: `plotkeep/fixture.lbd`, whose `/plot` holds what an older reader could lose: a setting it doesn't know (`zzz`), keys that aren't names in every language (`S21.db`, `xtick.major.pad`), one-item lists and an attribute it doesn't know (`zzz_attr`) (plan 20.17); and `plotolder/fixture.lbd`, whose `spec`, `style` and `style_base` an older LBD wrote (no `lbd_view` 2, no `lbd_style` 4): **check** reads no view and no style from it, and each is flagged as older (spec §1.5), and saving it again keeps them as written |
+| plot (kept) | **check**'s load-and-save-again step: the saved file's `/plot` attributes equal the fixture's (JSON compared as data; `matplotlib` left out). `run_all.py` also writes two copies of one fixture, which every check reads as fixtures: `plotkeep/fixture.lbd`, whose `/plot` holds what an older reader could lose: settings it doesn't know (`zzz`, and `title`, `y_label`, `annotations` at the top as a program could write them; **check** also checks the reader's warning, the same words in every language, with its "did you mean"), keys that aren't names in every language (`S21.db`, `xtick.major.pad`), one-item lists and an attribute it doesn't know (`zzz_attr`) (plan 20.17); and `plotolder/fixture.lbd`, whose `spec`, `style` and `style_base` an older LBD wrote (no `lbd_view` 2, no `lbd_style` 4): **check** reads no view and no style from it, and each is flagged as older (spec §1.5), and saving it again keeps them as written |
 | plot | `spec={"kind":"heatmap","values":["M"]}` and `style={"rcparams":{"font.size":9}}`, each set without its version, so the file holds `"lbd_view": 2` and `"lbd_style": 4` first (spec §1.5); **check** reads both with their versions, and Python's also draws the file with `lbd.plot` (the built-in style chosen) without a warning. `style_name="thesis"`, `matplotlib` a non-empty version text (Python writes the installed matplotlib version; the other languages write `"3.9.0"`) |
 
 ## Live fixture definition (written with the Writer; 0-based indices)
@@ -99,9 +101,35 @@ values, axes and data points (format 3.0 readers turn the old form into the new 
 | Item | Definition |
 |---|---|
 | file | `<out>/rplus.lbd`, title `R plus` |
-| written | axis `x` `[0, 1, 2, 3, 4]`, value `y(x)` float64 zeros, saved; then opened with mode r+: `y` at x index 2 (from 0) set to 7, meta `edited = 1`, saved in place |
+| written | axis `x` `[0, 1, 2, 3, 4]`, value `y(x)` float64 zeros, saved; then opened with mode r+ **and overwrite** (`y` is measured, plan 31): `y` at x index 2 (from 0) set to 7, meta `edit_count = 1`, saved in place |
 | labels | tag `kept`, given before the first save |
-| check | `y = [0, 0, 7, 0, 0]`, `meta.edited = 1`, title `R plus`, tags `["kept"]` (kept by the save in place) |
+| check | `y = [0, 0, 7, 0, 0]`, `meta.edit_count = 1`, title `R plus`, tags `["kept"]` (kept by the save in place); the file's `edited` note has one entry, its `changed` `["values/y"]`, with a `when` and a `by` |
+
+## R fill fixture definition (plan 31)
+
+| Item | Definition |
+|---|---|
+| file | `<out>/rfill.lbd`, title `R fill` |
+| written | axis `x` `[0, 1, 2, 3, 4]`, value `y(x)` float64 `[1, NaN, 3, NaN, 5]`, saved; then opened with mode r+ **without** overwrite: `y` at x indices 1 and 3 (from 0) set to 2 and 4 (points never measured: allowed), closed |
+| check | `y = [1, 2, 3, 4, 5]`, title `R fill`, and no `edited` note (empty): filling points never measured is not an edit of measured data |
+
+## Resaving every file (plan 31: measured data is write-once)
+
+Every **check** also takes every `.lbd` file in each folder that holds a `fixture.lbd` (every
+language's files — fixture, live, groups, r+, r fill, labels, not-saved — and `oldform/`,
+`plotkeep/` and `plotolder/`), so each language resaves every other language's files and its
+own. It works on a copy in a scratch folder, never on the fixtures the other checks read:
+
+1. the copy is loaded, given the title `resaved by <language id>` and saved back over itself
+   **without** overwrite: the save must succeed (nothing measured changed), and the file read
+   again has that title, the same data in every value (NaN equal to NaN) and the same `edited`
+   note;
+2. a fresh copy is loaded, one measured number (the first measured point of the first real
+   floating-point value; MATLAB changes it with `write`) is increased by 1, and the copy is
+   saved over itself without overwrite: the save must be refused (Python, Julia: `LBDError`;
+   MATLAB: `lbd:dataProtected`) with words that say the file `already holds measured data` and
+   name `values/<name>`; the copy must be **byte-identical** to before, and nothing (no
+   temporary file) left beside it.
 
 ## Labels fixture definition (format 1.3, spec §1.9)
 
@@ -212,5 +240,5 @@ Crash points (plan 24, A0/B3): with the environment variable `LBD_CRASH_AT=<name
 ends its process (exit code 3) when it reaches the step of that name, and does nothing otherwise.
 The names, the same in every language: `writer.started`, `writer.finish.reopened`,
 `writer.finish.rewritten`, `writer.finish.copied`, `writer.finish.renamed`, `save.tmp_written`,
-`save.renamed`, `edit.opened`, `edit.changed`, `recover.copied`, `recover.saved`,
+`save.renamed`, `edit.opened`, `edit.noted`, `edit.changed`, `recover.copied`, `recover.saved`,
 `repair.copied`, `repair.cleared`.

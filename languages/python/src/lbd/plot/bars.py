@@ -528,8 +528,24 @@ def legend(fig, ax, m: BarsModel, style: Style, say: bool = True) -> None:
         _warn(f"{' and '.join(placed)} {'is' if len(placed) == 1 else 'are'} not used for Bars: {LEGEND_PLACE_WHY}",
               r.RenderWarning)
     kw = {k: v for k, v in kw.items() if k not in ("loc", "bbox_to_anchor")}
+    fixed_columns = "ncols" in kw
     kw.setdefault("ncols", min(len(handles), 4))
-    ax.legend(handles, labels, loc="lower center", bbox_to_anchor=(0.5, 1.0), **kw)
+    made = ax.legend(handles, labels, loc="lower center", bbox_to_anchor=(0.5, 1.0), **kw)
+    renderer = fig._get_renderer()
+    # as many entries side by side as fit the figure's width (plan 33 item 3: one row of all of
+    # them ran past both edges), unless the style gives the columns
+    columns = kw["ncols"]
+    while not fixed_columns and columns > 1 and made.get_window_extent(renderer).width > fig.bbox.width:
+        columns -= 1
+        made.remove()
+        made = ax.legend(handles, labels, loc="lower center", bbox_to_anchor=(0.5, 1.0), **{**kw, "ncols": columns})
+    # the title goes above the legend (it was under it, the two drawn over each other)
+    titles = [t for t in (ax.title, ax._left_title, ax._right_title) if t.get_text()]
+    if titles:
+        # the legend's height in points, added to the title's gap over the plot (a gap in points
+        # stays right when the layout then makes the plot shorter; a fraction of its height didn't)
+        over = (made.get_window_extent(renderer).y1 - ax.bbox.y1) * 72.0 / fig.dpi   # its top over the plot's
+        ax._set_title_offset_trans(float(style.rc("axes.titlepad")) + over)
 
 
 # What a bar chart's drawing sets itself (plan 28a §3): the groups' places and names on x

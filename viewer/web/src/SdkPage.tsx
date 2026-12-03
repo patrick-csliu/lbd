@@ -36,7 +36,7 @@ export default function SdkPage() {
         Installing the viewer does not change your {nameList}. You choose where each module goes.
       </p>
       <p className="note">
-        This viewer is version <strong>{info.version}</strong> and uses LBD format <strong>{info.lbd_version}</strong>. Install
+        This is LBD Viewer <strong>{info.version}</strong>; it reads and writes file format <strong>{info.lbd_version}</strong>. Install
         the modules from this version so everything matches. Files written by a newer module version may need a newer viewer.
       </p>
       {!info.bundled && (

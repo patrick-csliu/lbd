@@ -9,7 +9,7 @@ import type { Theme } from "./api";
 
 const STORE_KEY = "lbd-theme";
 const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
-let current: Theme = "system";
+let current: Theme = "light";   // the default (plan 32 item 10) until the setting is known
 
 function show() {
   const dark = current === "dark" || (current === "system" && darkQuery.matches);
@@ -26,11 +26,11 @@ export function applyTheme(theme: Theme) {
   try {
     localStorage.setItem(STORE_KEY, theme);
   } catch {
-    /* storage unavailable: the next load starts from "system" until the server answers */
+    /* storage unavailable: the next load starts light until the server answers */
   }
 }
 
-/** Before the first render: the theme this browser used last (else "system"). */
+/** Before the first render: the theme this browser used last (else light, the default). */
 export function applyStoredTheme() {
   let stored: string | null = null;
   try {
@@ -38,6 +38,6 @@ export function applyStoredTheme() {
   } catch {
     /* storage unavailable */
   }
-  current = stored === "light" || stored === "dark" ? stored : "system";
+  current = stored === "system" || stored === "dark" ? stored : "light";   // nothing stored: the default, light
   show();
 }

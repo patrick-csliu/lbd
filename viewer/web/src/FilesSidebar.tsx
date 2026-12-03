@@ -2,9 +2,12 @@ import { pluginFileEntries } from "./plugins/PluginParts";
 import { CSSProperties, KeyboardEvent, MouseEvent, ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import type React from "react";
 import { api, AppState, baseName, isLive, LibraryColumn, LibraryQuery, LibraryRow, LibrarySettings, LIVE_FIGURE_TIP, SidebarScope } from "./api";
-import { cellText, COLUMNS, createdText } from "./libraryColumns";
+import { cellText, cellTip, COLUMNS, createdText, shortDay } from "./libraryColumns";
+import { Problem } from "./ui/messages";
+import { ColumnResizer, dragBorder } from "./ui/ColumnResizer";
+import { borderMoved } from "./columnWidths";
 import { SortButtons } from "./SortButtons";
-import { columnWidthQuestion, reorder, startResize, useColumnMove } from "./columnDrag";
+import { columnWidthQuestion, reorder, useColumnMove } from "./columnDrag";
 import { ConfirmDialog, ConfirmRequest, ContextMenu, isMenuKey, MenuAt, menuAt, MenuEntry } from "./menu";
 import { fileEntries } from "./fileActions";
 import { useToast } from "./toast";
@@ -264,17 +267,20 @@ function LibraryList(props: Props & { showFilters: boolean }) {
   const shownSort = { sort: shownQuery.sort, order: shownQuery.order };
   const sortBy = (c: LibraryColumn) =>
     setOwnSort(shownSort.sort === c ? { sort: c, order: shownSort.order === "asc" ? "desc" : "asc" } : { sort: c, order: c === "date" || c === "size" || c === "modified" || c === "sweep" ? "desc" : "asc" });
-  const startColDrag = (e: React.PointerEvent<HTMLElement>, c: string) =>
-    startResize(
-      e,
-      colWidth(c),
-      (w) => setWidths((old) => ({ ...old, [c]: w })),
-      () =>
-        setWidths((w) => {
-          saveWidths(w);
-          return w;
-        }),
-    );
+  // a column's width, by the Library's rule (plan 32, item 9, columnWidths.ts): only this column
+  // changes and the columns after it move (the sidebar scrolls sideways: no room to keep); Shift:
+  // it trades width with its neighbour
+  const colIds = ["name", ...colFields];
+  const colMins = colIds.map(() => COL_MIN);
+  const asColWidths = (ws: number[]) => Object.fromEntries(colIds.map((c, k) => [c, Math.round(Math.min(COL_MAX, ws[k]))]));
+  const setColWidths = (ws: number[]) =>
+    setWidths((old) => {
+      const next = { ...old, ...asColWidths(ws) };
+      saveWidths(next);
+      return next;
+    });
+  const startColDrag = (e: React.PointerEvent<HTMLElement>, k: number) =>
+    dragBorder(e, colIds.map(colWidth), k, colMins, Infinity, (ws) => setWidths((old) => ({ ...old, ...asColWidths(ws) })), setColWidths);
   // drag a field's title to move it (Name stays first): the order of the chosen fields
   const colHead = useRef<HTMLDivElement>(null);
   const colMove = useColumnMove(colHead, (id, to) => {
@@ -309,7 +315,7 @@ function LibraryList(props: Props & { showFilters: boolean }) {
       <div className="files-sort small">
         <SortButtons sort={ownSort?.sort} order={ownSort?.order} nameBy={main === "file" ? "file" : "name"} onSort={sortBy} />
       </div>
-      {listError && <div className="error-box small">{listError}</div>}
+      {listError && <Problem>{listError}</Problem>}
       <div
         className={"files-list layout-" + layout}
         ref={scroller}
@@ -346,7 +352,13 @@ function LibraryList(props: Props & { showFilters: boolean }) {
                   {c === "name" ? (main === "file" ? "File name" : "Name") : FIELD_TITLES[c as LibraryColumn]}
                   {shownSort.sort === c ? (shownSort.order === "asc" ? " ▴" : " ▾") : ""}
                 </button>
-                <span className="col-resize" title="Drag to change the width" onPointerDown={(e) => startColDrag(e, c)} />
+                <ColumnResizer
+                  column={c === "name" ? "Name" : FIELD_TITLES[c as LibraryColumn]}
+                  neighbour={i < colFields.length}
+                  onPointerDown={(e) => startColDrag(e, i)}
+                  onStep={(d, withNeighbour) => setColWidths(borderMoved(colIds.map(colWidth), i, colWidth(c) + d, withNeighbour, colMins))}
+                  onDoubleClick={() => setColWidths(borderMoved(colIds.map(colWidth), i, DEFAULT_COL_WIDTH[c] ?? 90, false, colMins))}
+                />
               </div>
             ))}
           </div>
@@ -375,8 +387,9 @@ function LibraryList(props: Props & { showFilters: boolean }) {
                 style={{ top, height: ROW_H }}
                 role="option"
                 aria-selected={r.path === activePath}
-                // the whole of what the row may cut with … (F-1806): its title, its second line
-                title={`${r.title && main !== "file" ? `${r.title}\n` : ""}${r.path}${r.sweep ? `\nSweep: ${r.sweep}` : ""}${second ? `\n${second}` : ""}${r.error ? `\nCan't be read: ${r.error}` : ""}`}
+                // the whole of what the row may cut with … (F-1806): its name's tooltip (the title,
+                // the file name and the folder, as in every list: cellTip), the sweep, its second line
+                title={[cellTip(r, "name"), r.sweep ? `Sweep: ${cellTip(r, "sweep")}` : "", second].filter(Boolean).join("\n")}
                 onClick={(e) => {
                   if (e.ctrlKey || e.metaKey) props.onOpenInNewBrowserTab(r.path);
                   else onSelect(r.path);
@@ -390,7 +403,7 @@ function LibraryList(props: Props & { showFilters: boolean }) {
                   <>
                     {name}
                     {colFields.map((f) => (
-                      <span key={f} className="files-colcell muted" title={cellText(r, f)}>
+                      <span key={f} className="files-colcell muted" title={cellTip(r, f)}>
                         {fieldText(r, f)}
                       </span>
                     ))}
@@ -399,14 +412,14 @@ function LibraryList(props: Props & { showFilters: boolean }) {
                   <>
                     <span className="files-line1">
                       {name}
-                      {fields.includes("date") && <span className="files-date muted">{shortDate(r)}</span>}
+                      {fields.includes("date") && <span className="files-date muted">{rowDay(r)}</span>}
                     </span>
                     <span className="files-line2 muted">{second || "\u00a0"}</span>
                   </>
                 ) : (
                   <>
                     {name}
-                    {fields[0] && <span className="files-date muted">{fields[0] === "date" ? shortDate(r) : fieldText(r, fields[0])}</span>}
+                    {fields[0] && <span className="files-date muted">{fields[0] === "date" ? rowDay(r) : fieldText(r, fields[0])}</span>}
                   </>
                 )}
               </div>
@@ -427,6 +440,9 @@ const WIDTHS_KEY = "lbd-sidebar-column-widths";
 const SIDEBAR_FIELDS: LibraryColumn[] = ["date", "sweep", "values", "project", "tags", "users", "folder", "file", "size", "modified", "comment", "star", "copies"];
 const FIELD_TITLES = Object.fromEntries(COLUMNS.map((c) => [c.id, c.id === "star" ? "★ Star" : c.title])) as Record<LibraryColumn, string>;
 const DEFAULT_COL_WIDTH: Record<string, number> = { name: 190, date: 74, sweep: 70, size: 70, modified: 128, star: 28, copies: 56 };
+// a column's narrowest and widest (px)
+const COL_MIN = 40;
+const COL_MAX = 2000;
 
 function loadSort(): { sort: LibraryColumn; order: "asc" | "desc" } | null {
   try {
@@ -465,16 +481,15 @@ function saveWidths(w: Record<string, number>) {
 
 /** A field in the one- or two-line rows: short (the date without the year this year). */
 function fieldText(r: LibraryRow, f: LibraryColumn): string {
-  if (f === "date") return shortDate(r);
+  if (f === "date") return rowDay(r);
   if (f === "folder") return r.folder || "";
   if (f === "star") return r.star ? "★" : "";
   return cellText(r, f);
 }
 
 /** "03-14" this year, "2025-03-14" before: the file's own date, short. */
-function shortDate(r: LibraryRow): string {
-  const day = createdText(r).slice(0, 10);
-  return day.startsWith(String(new Date().getFullYear())) ? day.slice(5) : day;
+function rowDay(r: LibraryRow): string {
+  return shortDay(createdText(r));
 }
 
 /** The data files opened lately in this browser tab. */
@@ -534,7 +549,7 @@ function RecentList(props: Props & { paths: string[] }) {
   return (
     <>
       <SidebarSearch typed={typed} words={words} onTyped={setTyped} />
-      {searchError && <div className="error-box small">The search didn't answer: {searchError}</div>}
+      {searchError && <Problem>The search didn't answer: {searchError}</Problem>}
       {searching && outside > 0 && (
         <p className="files-note small" role="note">
           {outside === 1 ? "1 file here is" : `${outside} files here are`} outside the Library's folders: the search can't find {outside === 1 ? "it" : "them"}.

@@ -407,7 +407,7 @@ function start!(w::Writer)
     w.mode == "w" ? remove_replaced(w) : check_free(w.path, w.writing_path, "x")
     d.created = d.created === nothing ? Dates.format(now(), dateformat"yyyy-mm-ddTHH:MM:SS") * utc_offset() :
         created_text(d.created)
-    d.writer = "julia LBD $PACKAGE_VERSION"
+    d.writer = "julia lbd $PACKAGE_VERSION"
     d.id = uuid7()
     # the HDF5 1.10 format (SWMR needs it): readable by every HDF5 since, unlike :latest
     f = try

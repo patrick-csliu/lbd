@@ -406,7 +406,7 @@ def test_categories_name_a_values_numbers(path):
     d2.add_axis("x", np.arange(3.0))
     d2.add_value("bloch", np.zeros((3, 3)), axes="x", shape=(3,))
     d2.add_value("n", [0, 1, 0], axes="x", categories=["a", "b"])
-    d2.save(path)
+    d2.save(path, overwrite=True)                    # another file under the name (plan 31)
     assert lbd.load(path).lbd_version == "3.0"
 
 

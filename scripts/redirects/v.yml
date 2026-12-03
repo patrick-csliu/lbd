@@ -37,7 +37,9 @@ anchors:
   viewer/folders-and-files.html#tabs: viewer/tabs.html#tabs
   viewer/folders-and-files.html#several-browser-tabs: viewer/tabs.html#several-browser-tabs
   viewer/folders-and-files.html#files-that-change: viewer/tabs.html#files-that-change
-  viewer/folders-and-files.html#file-details: viewer/plotting.html#file-contents
+  viewer/folders-and-files.html#file-details: viewer/plotting.html#the-inspector
+  # plan 29 (10c): Figure's File contents panel became the inspector, as Explore's
+  viewer/plotting.html#file-contents: viewer/plotting.html#the-inspector
   # sections of the new pages, asked for at the old address (the re-test tried these)
   viewer/folders-and-files.html#the-tab-menu: viewer/tabs.html#the-tab-menu
   viewer/folders-and-files.html#move-tabs-to-another-page: viewer/tabs.html#move-tabs-to-another-page

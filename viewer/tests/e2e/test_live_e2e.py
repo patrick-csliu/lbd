@@ -103,14 +103,14 @@ def test_a_measurement_finishing_while_selected_in_the_library_shows_no_error(vi
     finally:
         w.close(stopped=True)
     errors = []
-    watch = page.locator(".library-detail .error-box")
+    watch = page.locator(".library-detail .msg-problem")
     for _ in range(20):                                    # through the finish: never the red box
         if watch.count():
             errors.append(watch.first.inner_text())
         page.wait_for_timeout(150)
     assert not errors
     expect(page.locator(".library-detail .path-name")).to_have_text("selected.lbd", timeout=15_000)
-    expect(page.locator(".library-detail .error-box")).to_have_count(0)
+    expect(page.locator(".library-detail .msg-problem")).to_have_count(0)
 
 
 def test_the_display_controls_stay_still_while_a_measurement_grows(viewer, new_page):
@@ -123,9 +123,9 @@ def test_the_display_controls_stay_still_while_a_measurement_grows(viewer, new_p
     try:
         page = new_page("Explore")
         frames(page, lambda: row(page, "grows.lbd.writing").dblclick())
-        display = explore(page).locator("details.controls-section", has_text="Display").first
+        display = explore(page).locator("details.fold-card", has_text="Display").first
         if not display.evaluate("d => d.open"):
-            display.locator("summary").click()
+            display.locator(":scope > summary .fold-title").click()
         page.wait_for_timeout(1500)
         heights = []
         watch = ("d => { const out = []; const t = setInterval(() => out.push(d.getBoundingClientRect().height), 40);"

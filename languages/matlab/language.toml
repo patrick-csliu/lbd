@@ -9,6 +9,8 @@ check = "lbd.version()"
 notes = ["Integers written by Python or Julia (e.g. averages = 4) are read as int64."]
 # The module's copy of LBD's built-in style (written by scripts/write_builtin_style.py)
 builtin_style = "+lbd/private/builtin-style.json"
+# The module's copy of the names of a saved view (written by scripts/write_view_names.py)
+view_names = "+lbd/private/view-names.json"
 
 [[version]]
 file = "+lbd/version.m"

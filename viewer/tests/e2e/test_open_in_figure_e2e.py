@@ -84,7 +84,7 @@ def test_operations_are_named_and_keeping_the_figure_cancels(viewer, new_page, c
     page, _ = open_explore(viewer, new_page, cfg)
     ops = explore(page).locator(".operations")
     if not ops.is_visible():
-        explore(page).locator("details.controls-section summary", has_text="Processing").click()
+        explore(page).locator("details.fold-card > summary", has_text="Processing").locator(".fold-title").click()
     ops.get_by_role("button", name="+ Add operation ▾").click()
     frames(page, lambda: page.get_by_role("menuitem", name="Subtract the mean").click())
     explore(page).get_by_role("button", name="Open in Figure").first.click()

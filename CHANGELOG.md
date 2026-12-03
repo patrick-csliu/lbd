@@ -5,6 +5,239 @@ The file format has its own version (`lbd_version`, currently 3.0; a file is wri
 lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with categories, 2.0 with an axis group,
 3.0 with a data point of a shape).
 
+## 3.1.1 (2026-12-03)
+
+- The Styles preview keeps its size when **Show every part** opens or closes, and when **with this
+  file's own style settings** appears: both are under the picture now, in the room it leaves, and
+  scroll there on a short window.
+- The built-in style's description (*Journal figure for APS and AIP …*) belongs to the built-in
+  style, not the **default** preset: the Styles page says **built-in** beside it (it said *this
+  preset*), and a style that writes no description of its own reads it, as any other setting.
+- Bar charts: the title stands above the legend (they were drawn over each other), and the legend
+  has as many entries side by side as fit the figure.
+- The active tab of a long tab row stays in view also when it widens after it was opened (its title
+  arriving later).
+- **One way to write the version.** A build between releases names the commit it was made from,
+  `3.1.1-dev+abc1234` (`.modified` after it when built with uncommitted changes), in every place a
+  person sees the version: About, `lbd-view --version`, the error log, the installer's file name,
+  Windows' installed apps, the macOS disk and app, the Linux package. A release shows its number
+  only. Versions are compared without the commit. The viewer calls itself *LBD Viewer* everywhere
+  (`lbd-view --version` says `LBD Viewer 3.1.1`); a file's format is always *file format 3.0*,
+  never "LBD 3.0" (*file format 1.2, read by LBD Viewer 3.1.1*). Files written by Julia say
+  `julia lbd …` like the other languages; a development build of the Python module writes
+  `python lbd 3.1.1-dev` (not `3.1.1.dev0`); a file the viewer saves names it too:
+  `python lbd 3.1.1 (LBD Viewer 3.1.1)`.
+- Releasing: `bump_version.py` also dates What's new and writes the release into the build guide's
+  `git clone --branch`; the guide and the script say to push the release tag by name.
+
+- **Show every part** is an even grid: as many columns as the width takes, every cell one height,
+  each part's settings on one line (a family by one name, `axes.spines.*`, every name in its
+  tooltip); **all** sits beside the title and the note is one short line.
+
+- **Light is the default theme** (Settings → General → Theme; it was *System*). A settings file that
+  says *System* or *Dark* keeps it.
+- **Show every part** under the Styles page's preview: a box for each part a style can turn off
+  (grid, minor ticks, ticks top and right, every frame side, legend, legend frame, markers, colour
+  bar), all off when the page opens; a ticked part is drawn in the preview even where the style
+  turns it off, so its look can be seen and set; the style itself never changes. The **Curves**
+  sample has annotations (a level, a band, a moment, words, an arrow) in the style's own colours.
+- **More sample figures on the Styles page: Matrix, Bars and 3D bars**, so every plot type a figure
+  draws can be checked with a style (also `lp.preview(..., sample="matrix" | "bars" | "bars3d")`).
+  Opening those settings shows their sample; the note that no sample shows them is gone.
+- **Property cycle** (Styles, Common; it was *Colours*): the name of matplotlib's `axes.prop_cycle`,
+  which gives curves, points and bars their colour, line style, marker … in turn. Every Common
+  field now says under it what it stores, in one form (*matplotlib:* `axes.prop_cycle`, *LBD's
+  call:* `kwargs.scatter.s`, *LBD:* `lbd.legend.show`), each name a link to its row in the Help's
+  settings tables (highlighted when opened), so it can be looked up there or searched by name.
+- **The Styles page's preview stays where it is when you edit or save:** "Unsaved changes shown"
+  sits beside the Preview title and keeps its room; it no longer pushes the figure down on the
+  first edit, so a small change can be compared. A value the preview can't draw is said under the
+  picture.
+- **One column's width changes without moving the others.** Dragging a column border in the
+  Library's list changes only the column left of it; the columns after it keep their widths and
+  move, and the room freed is an empty space at the right end, which a column added next takes;
+  made wider than the room, the columns after it shrink together. Shift + drag trades width with
+  the neighbour (the old way); ← → on a focused border change this column, Shift + ← → with its
+  neighbour; the border's tooltip says so. A narrower list loses the empty space first, then
+  every column shrinks in proportion; it never scrolls sideways. Widths are kept in px (widths
+  saved before are read as the px they were set at). The Files sidebar's columns follow the same
+  rule (Shift + drag, Shift + ← →, double-click: the column's own width).
+- **A cut-short cell shows its whole text on hover**, in every column of the Library's list, on
+  the Pictures cards and in the Files sidebar (one rule for all): the name its title and its file
+  name, each on its line, and its folder; a date its other form; a file size its exact bytes; a
+  sweep size its axes' names. The Library's list answer has the sweep's axes' names
+  (`sweep_axes`).
+- **Back in the Library, the list is there at once.** Coming back from Explore or Figure shows the
+  rows, the counts and the previews last seen without reading them again (it asks only whether
+  anything changed); if files changed meanwhile, the rows in view are brought up to date in place,
+  without an empty list or a jump.
+- **Library search: no word is reserved.** The search's ⓘ help and the Library's page say it in one
+  line: a word is a filter only with a colon straight after it (`is:starred`); alone (`is`,
+  `unreadable`) it is searched as text, and so is text in quotes (`"is:x"`).
+- **The Styles page uses the viewer's shared parts**: its groups fold with the same ▾/▸ mark as
+  other folds, the box that finds a setting ("Find a setting (e.g. tick, legend, font.size)") has
+  an × to empty it and Escape, and is as tall as the "Only changed" row beside it; the chip that
+  takes the value below again shows the reset icon (it was "↺"); the notes above the form (changed
+  or renamed in another tab, files saved with the preset) are the shared warning and note boxes.
+- **The Figure page's Style section fits its panel.** Each setting had its name, a sliver of an
+  input and its chip pressed into one line, and the second column was cut off at the panel's edge.
+  The section now takes as many columns as fit (one in the side panel); in a narrow column a
+  setting's name is on its own line above its input, which gets the whole width. The legend's row
+  and the property cycle's table fit the same way.
+- **The Styles page's Colours show the whole property cycle as a table**: one row per curve, one
+  column per property (colour, line style, marker, width …), each with its own input. A cycle that
+  also sets line styles (`cycler('color', …) + cycler('linestyle', …)`) showed the built-in colours
+  as if they were the style's, and changing one colour dropped the line styles without a word. Any
+  way of writing a cycle is read back (by matplotlib, on the server): `+`, `*`, `2 * …`, a slice,
+  `concat`. Rows and properties can be added, moved and removed; a text you didn't change stays as
+  written; a cycle matplotlib refuses shows its reason instead of other colours. `C0`, `C1` …
+  elsewhere in the form show the cycle's own colours. A style may now repeat (`2 * cycler(...)`) or
+  slice (`cycler(...)[::2]`) a cycle, as matplotlib allows.
+- **The Styles page's Description box can be read and edited whole.** It is as wide as the form:
+  one line at rest, ending in "…" when longer (the whole text in its tooltip), and while you edit
+  it, it grows downward over the settings below (nothing moves). Enter or leaving the box applies,
+  Escape puts the stored text back. It was a one-line box of 16 characters' width.
+- **The Styles form's remove buttons show ×** again, with a tooltip saying what they remove; they
+  showed a "?" that looked like the help links.
+- **The Library's parts look as on the other pages**: the selected file's head is the file head
+  of Explore (with its star; the date and path under it), and so is "N files selected"; the label lists'
+  folds use the same ▾/▸ marks and "· N" counts; "Find a label…", "Find files in all folders…"
+  (was "Filter files…") and Settings' "Find a setting…" are the same box, with × and Escape to
+  empty it; the × of label chips, of Settings and of Check folders now's note is the same icon;
+  messages are the shared problem, warning and note boxes (a file's reading notes fold when long).
+  The column edges of the Library's list and the Files sidebar look the same and, focused, take ←
+  and →. The note under a preview writes its date year-month-day ("Drawn 12-03 14:02"), as the
+  Files sidebar does.
+- **The Library keeps its place**: back from Explore or Figure, the list (and the **Pictures**
+  view) is where you left it, not at the top, once its rows have come; the selected file stays in
+  view, also in a smaller window. A new search still starts at the top, and so does a reload.
+- **A notice for an open folder that can't be found** (deleted, a network or USB drive offline, a
+  paused sync, renamed or moved: LBD can't tell which): it names the folder and since when (kept
+  over a restart), with **Check again**, **Choose its new place…** (its files and labels follow,
+  nothing is read again) and **Remove from the Library…**. Its files stay listed, marked *not
+  reachable*; opening one says why instead of failing. Before, the only sign was a small "couldn't
+  be read" in the status line. A folder that can't be listed gets the same notice, with the reason.
+- **Missing files: Discard all…**, after a question with how many in each folder; it warns when an
+  open folder can't be reached now (a missing file may be there). The panel also says that a file
+  moved to a folder not in the Library is followed once that folder is added.
+- **Settings → Library → Rebuild the Library…**: forget the Library's list and read every folder
+  again, when something went wrong. Files, labels, Explore's views, previews and settings are not
+  touched; the question says what is lost.
+- **A folder's label file deleted or damaged is said**: its labels come back from the data files,
+  and the files whose labels couldn't come back (not yet written into them) are named, never lost
+  silently.
+- The question before **Move to Recycle Bin** in the Library says that a file restored by hand
+  brings back the labels written into it. Docs: a section "When files or folders move, go away or
+  come back", and a line on a file replaced by another with the same name.
+- **No Recover… for a measurement that stopped before its first point**: there is nothing to
+  recover, so the measurement box says "Stopped before its first point: nothing to recover" and
+  offers **Show in folder** (delete it there; LBD doesn't delete a file being written). The red
+  "can't be read" box says it once; the measurement box no longer repeats it. Told by what the
+  viewer found in the file, not by the error's words.
+- **Library: "Needs attention"**, a fold under the label lists with the files that need a look,
+  each kind with its count: **⚠ Copies that differ** (moved here from the switches), **⚠ Can't be
+  read** with its kinds folded under it (**Left open (repair)**, **Cut off**, **Needs a newer
+  LBD**, **Nothing measured**, **Other**), **Stopped before finishing** and **No sign lately**.
+  Entries are chosen as in every filter list, and each writes its search word: `is:conflict`,
+  `is:unreadable` (`is:damaged` is the same), `unreadable:left-open|cut-off|newer|nothing-measured|other`,
+  `is:stopped`, `is:silent`. The kind of a file that can't be read is told by what the reader
+  found, never by the message's words; every such file is in **Can't be read**, and its kinds
+  always add up to it.
+- **Removing a folder from the Library no longer lists its labelled files as Missing files**, and
+  no longer changes anything in it: its label file stays as it was (before, if its files had copies
+  in another open folder, its labels were moved there and its label file deleted), and renaming or
+  removing a label doesn't write into it. Adding the folder again brings its labels back. A label
+  renamed while a folder is out of the Library doesn't reach it.
+- **A folder that is there but can't be listed** (no permission, a cloud drive's error) is treated
+  like an open folder that can't be reached: its files stay listed with their labels until it can
+  be read again, instead of leaving the list and their labels going to Missing files.
+- **A panel that gets smaller no longer shows its old picture cut off:** while the picture for the
+  new size is drawn (a second panel added, the window made smaller), the old one is shrunk to fit
+  the panel, its proportions kept and centred; its cursors, cuts and the area you drag follow the
+  picture as shown. Every plot type does so (a 3D one, slowest to draw, showed it most).
+- **One file panel on Explore and Figure, the inspector, with an About tab:** the Figure page's File
+  contents became the same panel as Explore's inspector, with tabs (Explore: **About**,
+  **Cursors**, **Values & axes**, **Metadata**, **Labels**; Figure: the same without Cursors), the
+  same button to open and close it, Escape, and the same resize handle (drag, double-click for the
+  default size, arrow keys). It is at the right of a page area of 1100 px or more and at the
+  bottom of a narrower one, by one rule on both pages, along the window's edge from the head down
+  (or along its bottom), open or closed, not a box inside the page's margins. At the bottom of the
+  Figure page it lies as on Explore: under the figure at the right of the controls, which keep the
+  whole height; below 900 px of page area, where the controls go under the figure (on Explore: a
+  drawer), the whole width. Both pages change at the same widths of their area (the Figure page
+  went by the window's width); in a narrow, short window the panel no longer runs off the
+  window's bottom, and closed at the right of a short one its tabs scroll instead of being cut
+  off. Explore's starts open on Cursors, Figure's
+  closed on About; each page remembers its own state, size and tab. **About** has the whole
+  description (*No description* when there is none), Created, Written by, Size, Format and the Id
+  with its copy button; **ⓘ** in the file's head opens it, the tag button opens **Labels**.
+- **Values and Axes fold** in the inspector's **Values & axes** tab, open at first, with their
+  count while folded; folding one keeps it folded for every file, on both pages. **Metadata** has
+  its find box ("Find in metadata…").
+- **The notes under a figure are said once each, and fold:** a note that came both from reading
+  the file and from drawing it (a saved view with names a view doesn't have) is listed once, and
+  without the file's name in front on that file's own page. The notes fold under "⚠ N notes about
+  this plot"; folded, the box stays folded for that file while its notes are the same (a new or
+  changed note opens it again), and open it is at most about six lines tall and scrolls, so the
+  figure keeps its room.
+- **Problems, warnings and notes look the same on every page:** a red box when something didn't
+  happen ("This plot can't be shown"), a yellow one when it was done but needs a look, a neutral one
+  for information (the file changed on disk). Explore's notes about a plot are now the same
+  yellow box as Figure's, apart from short messages such as "Saved …".
+- **One symbol for each meaning, from one icon set:** close (a window, a message, a tab) and
+  remove (a panel, a cursor, an annotation, an operation, a folder in the first start's list) are
+  each one button, with a tooltip saying what they close or remove; **⋯** (more), copy and help
+  (**?**) are the same icon everywhere in Explore, Figure and the tab rows. Explore's button that
+  shows the controls in a narrow window was a gear that looked like a sun (and a gear means
+  Settings): it is now the same ◧› button as the Files sidebar's, **Show the controls**.
+- **Explore's control sections are cards, as on the Figure page:** **Data**, **Display** and
+  **Processing** look and fold like Figure's sections (one part for both pages), and each has its
+  **?** help link. Each page still remembers which of its sections are open.
+- **One file head on every page that shows a file:** Figure, a picture and a style file now have
+  Explore's head, a bar with the title, the path while there is room (its copy button beside it),
+  the page's own action as a text button (**Open in Figure**, **Open in Explore**, **Plot**,
+  **Import as preset**) and icon buttons (📂 show in folder, **ⓘ** file info, **⋯** more). On a
+  narrow page the head stays one line: the path gives way first, then the title is cut.
+- **The mouse wheel scrolls a row of file tabs** in Explore and Figure while the mouse is over it
+  (down: to the right, up: to the left); the page doesn't scroll instead. The row's thin scroll
+  bar grows while the mouse is over it, without moving the tabs, and the tab shown is scrolled
+  into view when it changes (opened, chosen in the **⋯** list, or moved to with the arrow keys),
+  on both pages.
+- **Every language module refuses a saved view with a name a view doesn't have** (`d.plot = …` and
+  its equivalents). Julia and MATLAB used to take any name, stamp the view as version 2 and save it;
+  nothing was said until the file was drawn, and the setting was missing from the figure (a
+  `title` at the top instead of in `axes`). Python already refused such a view. A view read from a
+  file and saved again still keeps names this LBD doesn't know (a newer LBD may have written them).
+  The spec (§1.5) now lists a view's names and says writers refuse others.
+- **"Did you mean" for a view's unknown names**, in every language module: the refusal and the
+  note when such a file is read name each unknown name with the closest name of the view or of
+  its groups (`title` → `axes.title`, `y_label` → `axes.ylabel`, `colour` → `color`); a name close
+  to none gets no hint. Reading such a file no longer guesses that another LBD wrote the names: it
+  says they are kept but not used, and what to do if a program or a newer LBD wrote them.
+
+**Measured data is protected** (plan 31)
+
+- **Each change of measured data made on request is noted in the file** (`edited`: when, by which
+  program, what changed; `edited` / `Edited` on the dataset), kept and copied with the data.
+  Spec §1.1 and §7.1; the format version stays 3.0.
+- **New page: Reading, writing and keeping data safe**: the kinds of file, every way a program
+  reads and writes one, what LBD protects and what it can't. Save and read a file now says how
+  saving once differs from writing while measuring.
+- **LBD Viewer shows Data edited** with a file whose measured data was changed on request (the
+  Library's file facts, the file panel's About tab), and now also who recovered a file after its
+  measurement stopped (*Written by …; recovered by …*: it was never shown before).
+
+**Changes to how things behave** (read these when upgrading)
+
+- **A save or an `r+` write no longer changes measured data unless asked** (plan 31). Saving over
+  an existing file, or writing into a file opened with `mode="r+"`, that would change measured
+  numbers, axes, units, element or category names, or remove a value, is refused, saying what
+  would change and the two ways out: a new name, or `overwrite=True` (MATLAB `Overwrite=true`,
+  Julia `overwrite=true`). Filling points never measured, adding values or points, and changing
+  the title, description, metadata, saved view and labels work as before. **Scripts that load a
+  file, change its numbers and save it under the same name now stop:** add `overwrite=True` if
+  that is what you mean.
+
 ## 3.0.0 (2026-11-29)
 
 - **Save view no longer refused on macOS and Linux while the viewer reads the same file.** A

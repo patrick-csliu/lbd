@@ -30,7 +30,7 @@ def test_opens_on_the_default_and_the_preview_shows_a_removal(viewer, new_page, 
     expect(page.locator("main:not([hidden]) .figure img")).to_be_visible()
     s = styles(page)
     expect(s.locator(".style-editor h2")).to_contain_text("paper")         # the current default (bug 10)
-    s.get_by_role("searchbox", name="Search settings").fill("width")
+    s.get_by_role("searchbox", name="Find a setting").fill("width")
     width = s.locator(".style-field").filter(has=page.locator(".style-field-name", has_text=re.compile(r"^Width \(mm\)$"))).first
     expect(width.locator(".src-chip")).to_contain_text("this preset")
     # the preview draws the Curves sample (plan 21.4), with the style as edited; under load the

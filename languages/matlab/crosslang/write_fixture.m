@@ -87,16 +87,29 @@ end
 g.addTags("groups");                                   % labels: format 2.1
 g.save(fullfile(out, "groups.lbd"));
 
-% The r+ fixture (plan 6d): saved, then opened with Mode="r+" and changed in place.
+% The r+ fixture (plan 6d): saved, then opened with Mode="r+" and changed in place: y at x=3 was
+% measured (0), so the write changes measured data and needs Overwrite=true (plan 31), which notes
+% the edit in the file ("edited").
 r = lbd.Dataset("R plus");
 r.addAxis("x", 0:4);
 r.addValue("y", zeros(1, 5), "x");
 r.addTags("kept");
 r.save(fullfile(out, "rplus.lbd"));
-o = lbd.open(fullfile(out, "rplus.lbd"), Mode="r+");
+o = lbd.open(fullfile(out, "rplus.lbd"), Mode="r+", Overwrite=true);
 o.write(x=3, y=7);
-o.Meta.edited = 1;
+o.Meta.edit_count = 1;
 o.save();
+o.close();
+
+% The r+ fill fixture (plan 31): y has points never measured (NaN); opened with Mode="r+" WITHOUT
+% Overwrite, they are filled in: allowed, and not an edit of measured data (no "edited" entry).
+rf = lbd.Dataset("R fill");
+rf.addAxis("x", 0:4);
+rf.addValue("y", [1 NaN 3 NaN 5], "x");
+rf.save(fullfile(out, "rfill.lbd"));
+o = lbd.open(fullfile(out, "rfill.lbd"), Mode="r+");
+o.write(x=2, y=2);                                     % x: the index of the position (from 1)
+o.write(x=4, y=4);
 o.close();
 
 % The labels fixture (format 1.3): labels given at creation, then changed on the file.

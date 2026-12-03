@@ -14,6 +14,8 @@ it, `point` does nothing. The names are the same in every language (tests/crossl
     save.renamed              save: renamed into place
     edit.opened               an in-place edit opened the file
     edit.changed              an in-place edit changed it, file still open
+    edit.noted                a write over measured data (overwrite) wrote the file's `edited` note,
+                              the data not yet written (plan 31)
     recover.copied            recover read what the .writing file holds, nothing saved yet
     recover.saved             recover saved the .lbd file, the .writing file not yet removed
     repair.copied             repair made its temporary copy

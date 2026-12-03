@@ -5,18 +5,23 @@ classdef (Hidden) LazySource < handle
     properties (SetAccess = private)
         Path string
         Mode string             % "r" or "r+"
+        Overwrite logical = false   % Mode="r+" with Overwrite=true: measured points may change
         Writing logical
         Closed logical = false
+        Edited = {}             % the file's "edited" note, as this session left it (lbd_edited)
     end
 
     properties (Access = private)
         Fid = []                % the held file, or [] (opened for each read)
+        Noted logical = false   % this session's entry is in the note (its last one)
     end
 
     methods
-        function obj = LazySource(path, mode)
+        function obj = LazySource(path, mode, overwrite)
+            if nargin < 3, overwrite = false; end
             obj.Path = string(path);
             obj.Mode = string(mode);
+            obj.Overwrite = overwrite;
             obj.Writing = endsWith(lower(obj.Path), ".writing");
             if ~obj.Writing
                 try
@@ -71,6 +76,28 @@ classdef (Hidden) LazySource < handle
             if obj.Closed
                 error('lbd:closed', '%s is closed: open it again, or use lbd.load', name + ext);
             end
+        end
+
+        function startNote(obj, list)
+            %STARTNOTE  The file's "edited" note as read (lbd.open).
+            obj.Edited = list;
+        end
+
+        function noteEdit(obj, fid, changed)
+            %NOTEEDIT  Measured points of CHANGED ("values/S21") are about to change (Overwrite=true):
+            %   the session's first change adds an entry to the file's "edited" note, written before
+            %   the data (crash point edit.noted); a later one adds CHANGED to that entry's list.
+            if ~obj.Noted
+                obj.Edited = lbd_edited("add", obj.Edited, changed);
+                obj.Noted = true;
+            else
+                last = obj.Edited{end};
+                if any(last.Changed == changed), return; end
+                last.Changed(end+1) = changed;
+                obj.Edited{end} = last;
+            end
+            lbd_edited("write", fid, obj.Edited);
+            lbd_crash_point("edit.noted", fid);
         end
 
         function close(obj)

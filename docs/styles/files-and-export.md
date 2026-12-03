@@ -112,6 +112,6 @@ Exports use exactly the same drawing code as the screen.
 | **SVG** | Vector; text as outlines, so it looks the same everywhere without the fonts installed. Good for editing in Inkscape or Illustrator. |
 | **PNG** | Raster at `savefig.dpi`, exactly `figure.figsize` (85 mm at 600 dpi is about 2008 px). The dpi is stored in the file, so other programs know its printed size. |
 
-Each export records its creator (`LBD viewer <version> (matplotlib <version>)`) and the data
+Each export records its creator (`LBD Viewer <version> (matplotlib <version>)`) and the data
 file's title. The viewer's image view shows this information for PNG and SVG files. Figures
 are never cropped automatically, so the printed size is exactly what the style says.

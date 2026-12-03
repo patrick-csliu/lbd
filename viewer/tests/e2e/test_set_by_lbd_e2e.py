@@ -59,7 +59,7 @@ def test_the_bars_legend_place_is_set_by_lbd_on_the_figure_page(viewer, new_page
 def test_the_styles_page_says_which_plot_types_set_a_setting_and_keeps_its_input(cfg, viewer, new_page):
     page = new_page()
     open_styles(page)
-    page.get_by_label("Search settings").fill("axes.grid")
+    page.get_by_label("Find a setting").fill("axes.grid")
     rc = page.locator(".style-form [data-rcparam='axes.grid']")
     expect(rc).to_contain_text("set by LBD for Matrix: a grid would run through the cells")
     expect(rc.locator("select")).to_have_count(1)

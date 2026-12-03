@@ -48,9 +48,10 @@ coll = COLLECT(exe, a.binaries, a.datas, name="LBDViewer")
 if sys.platform == "darwin":
     # macOS: an app bundle that opens .lbd files from Finder (lbd_viewer/macapp.py handles them).
     sys.path.insert(0, str(ROOT / "scripts"))
-    from check_versions import release_version
+    from check_versions import release_version, shown_version, stamped_commit
 
-    # macOS wants numbers only in the bundle version; a development build says "-dev" in the app.
+    # macOS wants numbers only in the bundle version; the version as people see it (1.2.0-dev+abc1234
+    # for a development build, plan 33 item 4) is in LBDVersion, which install-macos.sh reads.
     VERSION = release_version("number")
     # The oldest macOS the app runs on. scripts/build_macos.sh checks that no bundled library
     # needs a newer one.
@@ -66,6 +67,7 @@ if sys.platform == "darwin":
             "CFBundleName": "LBD Viewer",
             "CFBundleDisplayName": "LBD Viewer",
             "CFBundleShortVersionString": VERSION,
+            "LBDVersion": shown_version(commit=stamped_commit()),
             "LSMinimumSystemVersion": MACOS_MIN,
             "NSHighResolutionCapable": True,
             # LBD Viewer opens .lbd files (double-click, "Open With")...

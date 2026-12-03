@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { CloseButton } from "./ui/buttons";
 
 import { useFocusReturn } from "./overlay";
 
@@ -192,9 +193,10 @@ export function FloatingWindow({ id, title, onClose, children, width = 560, heig
         }}
       >
         <span className="floating-name" title={typeof title === "string" ? title : undefined}>{title}</span>
-        <button className="floating-close" title="Close (Esc)" aria-label="Close" onPointerDown={(e) => e.stopPropagation()} onClick={onClose}>
-          ✕
-        </button>
+        {/* a press on it isn't the start of a drag of the window */}
+        <span className="floating-close" onPointerDown={(e) => e.stopPropagation()}>
+          <CloseButton what={`${typeof title === "string" ? title : "the window"} (Esc)`} onClick={onClose} />
+        </span>
       </div>
       <div className="floating-body">{children}</div>
       {DIRS.map((d) => (

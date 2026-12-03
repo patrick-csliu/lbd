@@ -38,6 +38,9 @@ def test_every_data_file_is_listed_with_its_details(tmp_path, library):
     assert rows[mock_library.SPECIAL["numbers"]]["sweep"] == ""              # single numbers only
     broken = rows[mock_library.SPECIAL["broken"]]
     assert broken["error"] and broken["title"] == ""                         # listed, with the reason
+    # the sweep's axes by name (the list's tooltip, plan 32 item 8); none for a file not read
+    assert late["sweep_axes"] == "power × freq" and rows[mock_library.SPECIAL["numbers"]]["sweep_axes"] == ""
+    assert broken["sweep_axes"] == "" and ix.row(late["path"])["sweep_axes"] == "power × freq"
     assert rows[mock_library.SPECIAL["untitled"]]["title"] == ""
     names = [r["name"] for r in every["rows"]]
     assert names.count("calibration.lbd") == 2                               # same name, two folders

@@ -9,6 +9,12 @@ open until `close()` (or the end of a `with` block).
 points that exist, `save()` rewrites the description, metadata and saved view in place, and
 `save(other)` copies the file piece by piece (no value is read whole).
 
+Measured data is write-once (plan 31): a write into the file reads the place first, and writing
+over measured points (not NaN, `measured` True) is refused unless the file was opened with
+`overwrite=True`; then the first such write notes the change in the file's `edited` attribute,
+and later ones add their value's name to that same entry. A session that wrote anything forces
+the file to the disk when it closes.
+
 A file being written (`.lbd.writing`) is read with sizes as they were at `open`, opening the
 file for each read and closing it again (spec §7: readers don't keep it open). LBD Viewer reads
 every file that way (`hold=False`), so it never holds one open.
@@ -48,7 +54,7 @@ from .io import (
     _warn,
     _write_meta,
 )
-from . import _crash, _durable, _labels
+from . import _crash, _durable, _labels, _protect
 
 MODES = ("r", "r+")
 
@@ -57,8 +63,13 @@ class _Source:
     """The file an opened dataset reads from: held open, or opened for each read (`hold=False`).
     Reads are serialised (one at a time), so threads can share an opened dataset."""
 
-    def __init__(self, path: Path, mode: str, hold: bool):
+    def __init__(self, path: Path, mode: str, hold: bool, overwrite: bool = False):
         self.path, self.mode = path, mode
+        self.overwrite = overwrite                  # writing over measured points allowed (plan 31)
+        self.owner: Optional[Dataset] = None        # the dataset opened (its `edited` follows the file)
+        self.wrote = False                          # anything written: forced to the disk at close
+        self.entry: Optional[dict] = None           # this session's `edited` entry, once data was changed
+        self.before: list = []                      # `edited` as it was before that entry
         self.writing = path.name.lower().endswith(WRITING_SUFFIX)
         self.hold = hold and not self.writing
         self.lock = threading.RLock()
@@ -66,6 +77,8 @@ class _Source:
         self.closed = False
         if self.hold:
             self.file = _open(path, mode)
+            if mode == "r+":
+                _crash.point("edit.opened")         # opened to change it, as in MATLAB and Julia
 
     def run(self, fn):
         """`fn(file)` with the file open; refused once closed."""
@@ -82,7 +95,28 @@ class _Source:
             if self.file is not None:
                 self.file.close()
                 self.file = None
+                if self.wrote:                      # HDF5 closed it: now to the disk (spec §7.1)
+                    _durable.force(self.path)
+                    self.wrote = False
             self.closed = True
+
+    def note(self, f: h5py.File, where: str) -> None:
+        """Measured data at `where` is changed (with overwrite): this session's `edited` entry,
+        written at the first change, then `where` added to the same entry."""
+        first = self.entry is None
+        if first:
+            self.before = [] if self.owner is None else self.owner._edited
+            self.entry = _protect.entry([where])
+        elif where in self.entry["changed"]:
+            return
+        else:
+            self.entry["changed"].append(where)
+        now = _protect.capped(list(self.before) + [dict(self.entry, changed=list(self.entry["changed"]))])
+        f.attrs["edited"] = _protect.text(now)
+        if first:
+            _crash.point("edit.noted", f)
+        if self.owner is not None:
+            self.owner._edited = now
 
 
 class OnDisk:
@@ -151,11 +185,34 @@ class OnDisk:
         idx = _simple(key, self.shape)
         arr = np.asarray(value)
         arr = arr.astype(np.uint8) if self._is_bool else arr.astype(self.dtype, copy=False)   # as the value stores it
+        source = self._source
 
         def write(f: h5py.File) -> None:
-            f[self._where][idx] = arr
+            ds = f[self._where]
+            old = np.asarray(ds[idx])                # the place first: does it hold measured data?
+            try:
+                new = np.broadcast_to(arr, old.shape)
+            except ValueError:
+                raise LBDError(f"{source.path.name}: data of shape {arr.shape} doesn't fit {self._where}"
+                               f"[{key!r}] (shape {old.shape})") from None
+            group, _, name = self._where.partition("/")
+            if group == "measured":                  # a mask: 1 → 0 makes a measured point unmeasured
+                changed = bool(np.any((old != 0) & (new == 0)))
+            else:
+                masks = f.get("measured")
+                mask = masks.get(name) if isinstance(masks, h5py.Group) else None
+                mask = np.asarray(mask[idx]) if isinstance(mask, h5py.Dataset) and mask.shape == ds.shape else None
+                changed = bool(_protect.changed_points(old, new, mask, None).any())
+            if changed:
+                if not source.overwrite:
+                    raise LBDError(_protect.write_refusal(source.path.name, [f"values/{name}"]))
+                source.note(f, f"values/{name}")
+            ds[idx] = arr
+            source.wrote = True
+            _crash.point("edit.changed", f)          # the data written, not yet flushed (as MATLAB, Julia)
+            f.flush()
 
-        self._source.run(write)
+        source.run(write)
 
     def _copy_to(self, group: h5py.Group, name: str) -> h5py.Dataset:
         """This dataset copied into another file, inside HDF5 (no value is read whole)."""
@@ -237,7 +294,7 @@ def _simple(key: Any, shape: Tuple[int, ...]) -> Tuple[Any, ...]:
     return tuple(boxes)
 
 
-def open(path: PathLike, mode: str = "r", *, hold: bool = True) -> Dataset:   # noqa: A001 - lbd.open
+def open(path: PathLike, mode: str = "r", *, hold: bool = True, overwrite: bool = False) -> Dataset:   # noqa: A001 - lbd.open
     """Open an `.lbd` file to read only what is needed: the structure now, value data when it
     is indexed.
 
@@ -253,10 +310,16 @@ def open(path: PathLike, mode: str = "r", *, hold: bool = True) -> Dataset:   # 
         The file. A file being written (`.lbd.writing`) is read as it was at `open`, and is
         opened for each read and closed again (spec §7).
     mode : {"r", "r+"}, optional
-        `"r"` (default): read only; `write` and `save` are refused. `"r+"`: `write` puts data
-        into the file at points that exist (no new points or axes), `save()` rewrites the
-        description, metadata and saved view in place, and `save(other)` copies the file piece
-        by piece.
+        `"r"` (default): read only; `write` and `save` are refused. `"r+"`: `write` (and
+        `v.data[i] = x`) puts data into the file at points that exist (no new points or axes),
+        `save()` rewrites the description, metadata and saved view in place, and
+        `save(other)` copies the file piece by piece.
+    overwrite : bool, optional
+        **Measured data is write-once.** With `"r+"`, writing into points never measured (NaN,
+        or `measured` False) is allowed; writing over measured points is refused (nothing is
+        written) unless `overwrite=True`. Then the first such write notes it in the file's
+        [`edited`][lbd.Dataset.edited] (when, which program, what changed), and later writes
+        of the same session add to that entry. Refused with `"r"`.
 
     Returns
     -------
@@ -265,25 +328,36 @@ def open(path: PathLike, mode: str = "r", *, hold: bool = True) -> Dataset:   # 
     Raises
     ------
     LBDError, LBDVersionError, OSError
-        As for [`load`][lbd.load]; also an unknown `mode`, or `"r+"` for a file being written.
+        As for [`load`][lbd.load]; also an unknown `mode`, `"r+"` for a file being written, or
+        `overwrite=True` with `"r"`. A write over measured points without `overwrite`:
+        "sweep.lbd: this write would change measured points of values/S21. Open it with
+        lbd.open("sweep.lbd", mode="r+", overwrite=True) to change measured data, or write
+        only into points not measured yet".
 
     Examples
     --------
     >>> with lbd.open("big.lbd") as d:
     ...     row = d.values["S21"].data[3]          # only row 3 is read
     >>> with lbd.open("big.lbd", mode="r+") as d:
-    ...     d.write(power=3, S21=trace)            # into the file, at once
+    ...     d.write(power=3, S21=trace)            # into the file, at once (points not measured yet)
+    >>> with lbd.open("big.lbd", mode="r+", overwrite=True) as d:
+    ...     d.write(power=3, S21=fixed)            # over measured points, noted in d.edited
     """
     if mode not in MODES:
         raise LBDError(f"mode must be 'r' (read) or 'r+' (read and write), not {mode!r}")
+    if not isinstance(overwrite, (bool, np.bool_)):
+        raise TypeError(f"overwrite must be True or False, not {overwrite!r}")
     path = Path(path)
+    if overwrite and mode != "r+":
+        raise LBDError(f"{path.name}: overwrite=True is for writing over measured data, with mode='r+'; "
+                       "mode='r' only reads")
     writing = path.name.lower().endswith(WRITING_SUFFIX)
     if writing and mode != "r":
         raise LBDError(f"{path.name} is being written by a measurement: open it with mode='r'")
     if writing:
         _warn(f"{path.name} is still being written, or its writer stopped before finishing "
               "(lbd.writing_status tells which); reading it as it is now")
-    source = _Source(path, mode, hold)
+    source = _Source(path, mode, hold, bool(overwrite))
     try:
         def structure(f: h5py.File) -> Dataset:
             d, described = _read_structure(f, path, writing)
@@ -306,6 +380,7 @@ def open(path: PathLike, mode: str = "r", *, hold: bool = True) -> Dataset:   # 
         source.close()
         raise
     d._source = source
+    source.owner = d
     return d
 
 

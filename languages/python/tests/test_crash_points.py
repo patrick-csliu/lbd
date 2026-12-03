@@ -27,7 +27,9 @@ def readme_names():
     return re.findall(r"`([a-z_]+(?:\.[a-z_]+)+)`", part)
 
 
-NAMES = readme_names()
+# Named here until tests/crosslang/README.md lists them (plan 31 adds `edit.noted`).
+NEW_NAMES = ["edit.noted"]
+NAMES = readme_names() + [n for n in NEW_NAMES if n not in readme_names()]
 
 # What each step's child does: the operation that passes the step. `{path}` is a file in the
 # test's folder, made by `prepare` below where the operation needs one.
@@ -52,10 +54,13 @@ EDITS = {
     "set_plot": "lbd.set_plot(path, spec={'kind': 'curve'})",
     "save_in_place": "d = lbd.open(path, mode='r+'); d.title = 'changed'; d.save(); d.close()",
 }
+# plan 31: a write over measured points, allowed; the file's `edited` note is written first
+OVERWRITE_DATA = "d = lbd.open(path, mode='r+', overwrite=True); d.write(x=1, y=5.0); d.close()"
 RECOVER = "lbd.recover(path)"
 REPAIR = "lbd.recover(path)"
 
 STEPS = {
+    "edit.noted": OVERWRITE_DATA,
     "writer.": WRITER,
     "save.": SAVE,
     "edit.": EDITS["set_labels"],
@@ -112,7 +117,7 @@ def marked(path):
 
 
 def test_the_names_are_the_readmes():
-    assert len(NAMES) == 13 and "writer.finish.rewritten" in NAMES and "repair.cleared" in NAMES
+    assert len(NAMES) == 14 and "writer.finish.rewritten" in NAMES and "repair.cleared" in NAMES
     assert all(any(n.startswith(k) for k in STEPS) for n in NAMES)
 
 
@@ -154,3 +159,20 @@ def test_every_in_place_edit_passes_the_edit_steps(tmp_path, edit, step):
     path = writer_made(tmp_path / "m.lbd")
     r = child(EDITS[edit], path, step)
     assert r.returncode == _crash.EXIT_CODE and "done" not in r.stdout, (r.returncode, r.stdout, r.stderr)
+
+
+def test_a_kill_after_edit_noted_leaves_the_note_and_old_data(tmp_path):
+    """Plan 31: the `edited` note is in the file before the data changes; `lbd.recover` repairs
+    the file a kill leaves marked, and it reads with the note."""
+    path = writer_made(tmp_path / "m.lbd")
+    r = child(OVERWRITE_DATA, path, "edit.noted")
+    assert r.returncode == _crash.EXIT_CODE, r.stderr
+    end = time.monotonic() + 10
+    while time.monotonic() < end:
+        try:
+            lbd.recover(path)
+            break
+        except OSError:                              # Windows releases a killed process's files a moment later
+            time.sleep(0.1)
+    d = lbd.load(path)
+    assert [e["changed"] for e in d.edited] == [["values/y"]] and d.values["y"].data.tolist() == [0.0, 1.0, 2.0]

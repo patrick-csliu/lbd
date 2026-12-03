@@ -35,6 +35,8 @@
 
 [allow.matlab]
 "LazySource.run" = "internal: reads a part of a large file for lbd.open; not called by users (Hidden in spirit, public only so OnDisk can call it)"
+"LazySource.startNote" = "internal: the edit note of an r+ session (plan 31), called by OnDisk when measured data is written with Overwrite=true; not called by users"
+"LazySource.noteEdit" = "internal: adds a changed value to the session's edit note (plan 31), called by OnDisk; not called by users"
 
 [allow.julia]
 

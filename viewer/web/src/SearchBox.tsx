@@ -1,6 +1,7 @@
-import { ChangeEvent, KeyboardEvent, ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { ChangeEvent, KeyboardEvent, ReactNode, useEffect, useId, useRef, useState } from "react";
 import { api, baseName, SearchParse, SearchPart, SearchProblem, SearchSuggestions } from "./api";
 import { docsUrl } from "./help";
+import { useFitToText } from "./ui/GrowingText";
 import "./search.css";
 
 /**
@@ -59,30 +60,9 @@ export function SearchBox(props: {
   };
   useEffect(keepMarksAligned);
 
-  // ---- `grows`: the box as tall as its text while it has the focus, one line without it
-  const fit = () => {
-    const el = input.current;
-    if (!props.grows || !el) return;
-    el.style.height = "";
-    if (!grown) {
-      el.scrollTop = 0;
-      el.scrollLeft = 0;
-      return;
-    }
-    const borders = el.offsetHeight - el.clientHeight;
-    el.style.height = `${Math.max(el.offsetHeight, el.scrollHeight + borders)}px`;
-  };
-  useLayoutEffect(fit);
-  const fitNow = useRef(fit);
-  fitNow.current = fit;
-  useEffect(() => {
-    // a wider or narrower box wraps its text again (the window, the panels beside the list)
-    const el = input.current;
-    if (!props.grows || !el) return;
-    const ro = new ResizeObserver(() => fitNow.current());
-    ro.observe(el.closest(".search-field") ?? el);
-    return () => ro.disconnect();
-  }, [props.grows]);
+  // ---- `grows`: the box as tall as its text while it has the focus, one line without it; a
+  // wider or narrower box wraps its text again (the window, the panels beside the list)
+  useFitToText(input, grown, !!props.grows, ".search-field");
 
   // ---- suggestions
   const [sug, setSug] = useState<Suggestions | null>(null);
@@ -336,7 +316,9 @@ function SearchRules({ onExample, onClose }: { onExample: (example: string) => v
         </tbody>
       </table>
       <p className="small">
-        Case doesn't matter. A mistake is said under the box, and that part is searched as plain text.{" "}
+        Case doesn't matter. A word is a filter only with a colon straight after it (<code>is:starred</code>); alone
+        (<code>is</code>, <code>unreadable</code>) it is searched as text, and so is text in quotes (<code>"is:x"</code>).
+        A mistake is said under the box, and that part is searched as plain text.{" "}
         <a href={docsUrl("viewer/search.html")} target="_blank" rel="noopener">
           All the rules and fields
         </a>

@@ -204,7 +204,7 @@ def test_a_label_boxs_heading_counts_labels_not_groups(viewer, many_labels_files
     import httpx
 
     page = new_page("Library")
-    head = page.locator(".library-label-tree", has_text="Project").locator(".label-tree-count").first
+    head = page.locator(".library-label-tree", has_text="Project").locator(".fold-count").first
     expect(head).not_to_have_text("· 0", timeout=20_000)
     facets = httpx.get(f"http://127.0.0.1:{viewer.port}/api/library/facets", headers={"X-LBD-Token": viewer.state.token},
                        params={"q": ""}).json()

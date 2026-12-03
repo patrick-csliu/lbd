@@ -1,4 +1,5 @@
-"""Check every <root>/*/fixture.lbd against the fixture definition in README.md."""
+"""Check every <root>/*/fixture.lbd (and the other fixtures) against the definitions in README.md;
+then resave every <root>/*/*.lbd on a scratch copy (README.md, "Resaving every file")."""
 
 import json
 import sys
@@ -25,7 +26,20 @@ def plot_attrs(path: Path) -> dict:
         return out
 
 
+# What every module says reading plotkeep/'s view (names a view doesn't have: kept, not used)
+PLOT_KEEP_WORDS = ("fixture.lbd: the saved view has setting(s) this LBD doesn't know: 'annotations', 'title' (did you mean "
+                   "'axes.title'?), 'y_label' (did you mean 'axes.ylabel'?), 'zzz'. They are kept in the file but not used. If "
+                   "a program wrote them, see Plot settings for the names LBD reads; if a newer LBD wrote them, update LBD.")
+
+
 def check(path: Path) -> None:
+    if path.parent.name == "plotkeep":
+        import warnings
+        with warnings.catch_warnings(record=True) as rec:
+            warnings.simplefilter("always")
+            lbd.load(path)
+        said = [str(w.message) for w in rec]
+        assert said == [PLOT_KEEP_WORDS], said
     d = lbd.load(path)
     assert d.title == "Fixture – ünïcode", d.title
     assert d.created == "2025-03-01T23:30:00+08:00", d.created
@@ -178,8 +192,72 @@ def check_open(path: Path) -> None:
 def check_rplus(path: Path) -> None:
     d = lbd.load(path)
     np.testing.assert_array_equal(d["y"].data, [0, 0, 7, 0, 0])
-    assert d.meta["edited"] == 1 and d.title == "R plus"
+    assert d.meta["edit_count"] == 1 and d.title == "R plus"
     assert d.labels.tags == ["kept"], d.labels
+    assert [e["changed"] for e in d.edited] == [["values/y"]], d.edited     # plan 31: the edit is noted
+    assert d.edited[0]["when"] and d.edited[0]["by"], d.edited
+
+
+def check_rfill(path: Path) -> None:
+    d = lbd.load(path)
+    np.testing.assert_array_equal(d["y"].data, [1, 2, 3, 4, 5])
+    assert d.title == "R fill", d.title
+    assert d.edited == [], f"filling points never measured is not an edit: {d.edited}"
+
+
+def first_measured(d: lbd.Dataset):
+    """The first measured float point of `d`: (value name, index), or None."""
+    for name, v in d.values.items():
+        data = np.asarray(v.data)
+        if data.dtype.kind != "f" or not data.size:
+            continue
+        measured = ~np.isnan(data)
+        if v.measured is not None:
+            if np.shape(v.measured) != data.shape:
+                continue
+            measured &= np.asarray(v.measured, bool)
+        if measured.any():
+            return name, tuple(np.argwhere(measured)[0])
+    return None
+
+
+def check_resave(path: Path) -> None:
+    """The file loaded and saved back over a copy of itself with only the title changed, without
+    overwrite: allowed, its data and `edited` kept. Then a save over a fresh copy that changes one
+    measured number, without overwrite: refused, the copy byte-identical, nothing left beside it."""
+    import shutil
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", lbd.LBDWarning)     # an older view, a setting not saved: said elsewhere
+        original = lbd.load(path)
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = Path(tmp) / path.name
+            shutil.copy2(path, copy)
+            d = lbd.load(copy)
+            d.title = "resaved by python"
+            d.save(copy)
+            again = lbd.load(copy)
+            assert again.title == "resaved by python", again.title
+            for name, v in original.values.items():
+                np.testing.assert_array_equal(np.asarray(again[name].data), np.asarray(v.data), err_msg=name)
+            assert again.edited == original.edited, (again.edited, original.edited)
+            shutil.copy2(path, copy)
+            before = copy.read_bytes()
+            d = lbd.load(copy)
+            where = first_measured(d)
+            assert where is not None, "no measured float point to change"
+            name, index = where
+            d[name].data[index] += 1
+            try:
+                d.save(copy)
+            except lbd.LBDError as e:
+                assert "already holds measured data" in str(e) and f"values/{name}" in str(e), str(e)
+            else:
+                raise AssertionError(f"a save changing measured {name} without overwrite was not refused")
+            assert copy.read_bytes() == before, "the refused save changed the file"
+            left = sorted(q.name for q in Path(tmp).iterdir())
+            assert left == [path.name], f"the refused save left {left}"
 
 
 def check_notsaved(path: Path) -> None:
@@ -206,12 +284,16 @@ root = Path(sys.argv[1])
 failed = False
 for name, test in (("fixture.lbd", check), ("live.lbd", check_live), ("groups.lbd", check_groups),
                    ("fixture.lbd", check_open), ("groups.lbd", check_open), ("rplus.lbd", check_rplus),
-                   ("labels.lbd", check_labels), ("notsaved.lbd", check_notsaved)):
+                   ("labels.lbd", check_labels), ("notsaved.lbd", check_notsaved), ("rfill.lbd", check_rfill),
+                   ("*.lbd", check_resave)):
     for p in sorted(root.glob(f"*/{name}")):
+        if test is check_resave and not (p.parent / "fixture.lbd").is_file():
+            continue                                    # only the fixtures' folders (not a later step's)
+        what = {check_open: "(opened) ", check_resave: "(resaved) "}.get(test, "")
         try:
             test(p)
-            print(f"  python reads {p.parent.name:7s} {name:11s} {'(opened) ' if test is check_open else ''}OK")
+            print(f"  python reads {p.parent.name:7s} {p.name:11s} {what}OK")
         except Exception as e:  # noqa: BLE001 - report every failure, then exit non-zero
             failed = True
-            print(f"  python reads {p.parent.name:7s} {name:11s} FAILED: {type(e).__name__}: {e}")
+            print(f"  python reads {p.parent.name:7s} {p.name:11s} {what}FAILED: {type(e).__name__}: {e}")
 sys.exit(1 if failed else 0)

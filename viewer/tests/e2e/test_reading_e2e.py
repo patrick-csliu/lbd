@@ -370,19 +370,27 @@ def test_a_cursor_has_a_white_edge_on_any_background(small_map, new_page):
     meta = frames(page, lambda: row(page, "small_map.lbd").dblclick())
     px, py = at(page, meta, 8, 30)
     cursor_answer(page, lambda: page.mouse.click(px, py))
-    # a row of the overlay through the vertical line, away from the circle: edge, colour, edge
-    colours = page.evaluate(
+    # rows of the overlay through the vertical line, away from the circle: edge, colour, edge (the
+    # line may be dashed: a few rows, so one of them is on a dash whatever the plot's height)
+    rows = page.evaluate(
         """([x, y]) => {
           const c = document.querySelector('main:not([hidden]) .explore-overlay');
-          const r = c.getBoundingClientRect(), s = c.width / r.width;
-          const row = c.getContext('2d').getImageData(Math.round((x - r.left - 8) * s), Math.round((y - r.top + 30) * s), Math.round(16 * s), 1).data;
-          const px = [];
-          for (let i = 0; i < row.length; i += 4) px.push([row[i], row[i + 1], row[i + 2], row[i + 3]]);
-          return px;
+          const r = c.getBoundingClientRect(), s = c.width / r.width, out = [];
+          for (let dy = 22; dy <= 40; dy += 3) {
+            const row = c.getContext('2d').getImageData(Math.round((x - r.left - 8) * s), Math.round((y - r.top + dy) * s), Math.round(16 * s), 1).data;
+            const px = [];
+            for (let i = 0; i < row.length; i += 4) px.push([row[i], row[i + 1], row[i + 2], row[i + 3]]);
+            out.push(px);
+          }
+          return out;
         }""", [px, py])
-    painted = [p for p in colours if p[3] > 100]
-    assert any(p[0] > 200 and p[1] > 200 and p[2] > 200 for p in painted)     # the white edge
-    assert any(p[0] > 150 and p[1] < 110 for p in painted)                    # the red line
+
+    def edged(colours):
+        painted = [p for p in colours if p[3] > 100]
+        return (any(p[0] > 200 and p[1] > 200 and p[2] > 200 for p in painted)        # the white edge
+                and any(p[0] > 150 and p[1] < 110 for p in painted))                 # the red line
+
+    assert any(edged(r) for r in rows)
 
 
 def test_a_vertical_and_a_horizontal_cursor_read_every_trace(sweep, new_page):

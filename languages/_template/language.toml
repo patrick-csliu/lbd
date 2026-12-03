@@ -12,6 +12,9 @@ notes = []                 # extra remarks shown on the page
 # Optional: where the module keeps its copy of LBD's built-in style, to save a style file's
 # complete style with the data (scripts/write_builtin_style.py writes it)
 # builtin_style = "src/builtin-style.json"
+# Where the module keeps its copy of the names of a saved view, to refuse a view with a name
+# LBD doesn't read (scripts/write_view_names.py writes it)
+view_names = "src/view-names.json"
 
 # Every place the release version is written. check_versions.py requires them all to match.
 [[version]]

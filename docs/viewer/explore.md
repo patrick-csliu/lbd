@@ -11,7 +11,8 @@ between curves and maps. A double-clicked data file opens here. For a figure to 
 2. **Tabs** of the files open in Explore. A single click on a file shows it in a *preview* tab (in
    italics), which the next single click replaces; a double-click keeps it open. Right-click a tab
    to close it, open it in Figure or in a new browser tab; **⋯** at the end lists every tab.
-3. **The controls**, in three folding sections: **Data** (the plot type, the values, the axes,
+3. **The controls**, in three folding sections (cards, as on the Figure page, each with its
+   **?** help): **Data** (the plot type, the values, the axes,
    one curve per …, complex values, a slider for each other dimension, which traces), **Display**
    (scales, colours, and each plot type's own look) and **Processing**
    ([operations and equations](operations.md)).
@@ -21,11 +22,14 @@ between curves and maps. A double-clicked data file opens here. For a figure to 
    duplicate or remove the panel).
 5. **The cursors' values**, under the panel's title: see [Reading values](reading-values.md).
 6. *The plot.* Zoom, pan and click on it: see [Moving around](#moving-around).
-7. **The inspector:** **Cursors** (every number, typed positions, Max / Min / Peak), **Values &
-   axes** (the file's tables), **Metadata** (with a filter) and **Labels** (as in the
-   [Library](labels.md); a file outside the Library's folders has none).
+7. *The inspector:* **About** (the file's description and details), **Cursors** (every number,
+   typed positions, Max / Min / Peak), **Values & axes** (the file's tables, each folding),
+   **Metadata** (with a box to find in it) and **Labels** (as in the [Library](labels.md); a file
+   outside the Library's folders has none). It is the same panel as the Figure page's
+   ([The inspector](plotting.md#the-inspector)); here it starts open, on **Cursors**. **ⓘ** in the
+   head opens **About**.
 
-The header holds the title, the path (**⧉** copies it), **Open in Figure**, 📂 show in folder,
+The header holds the title, the path (its copy button copies it), **Open in Figure**, 📂 show in folder,
 **ⓘ** file info, the tag button (labels) and **⋯** (**Use as Library picture**, **Save the whole
 file as CSV…**, **Reset all**). **?** above the panels (or on a plot) lists every mouse action and
 key.
@@ -315,16 +319,15 @@ each scroll on their own, so changing a setting never moves the plot.
 
 | Explore's width | Controls | Panels | Inspector |
 |---|---|---|---|
-| 1500 px or more | a column on the left | the middle | a column on the right |
-| 1100–1500 px | a column | the middle | a strip under the panels |
-| 900–1100 px | a column | the middle | a tab row under the panels |
-| below 900 px | a drawer: **⚙** above the panels | the whole width | a tab row; opens as a sheet |
+| 1100 px or more | a column on the left | the middle | a column on the right |
+| 900–1100 px | a column | the middle | a strip under the panels |
+| below 900 px | a drawer: ◧› (**Show the controls**) above the panels | the whole width | a strip under the panels |
 
 - The controls drawer closes with Esc or a click beside it; while it is open, Tab stays inside it.
 - Panels side by side narrower than 450 px are stacked for that size ("stacked: too narrow side by
   side").
-- In a short window (below about 480 px), the inspector folds to its tab row, and a panel too
-  short for its cuts or side histograms leaves them out and says so.
+- In a short window (below about 480 px), the inspector under the panels starts folded to its
+  bar, and a panel too short for its cuts or side histograms leaves them out and says so.
 - Drag the inner edge of the controls or the inspector to resize it; double-click it for the
   default size. The sizes are remembered in this browser.
 

@@ -14,6 +14,7 @@
 // before it, with folders in them (an upgrade), get only question 5.
 
 import { useEffect, useRef, useState } from "react";
+import { RemoveButton } from "./ui/buttons";
 import { api, ApiError, AppState, baseName, DataFileEdits, PreviewMode } from "./api";
 import { EDIT_TEXTS } from "./askFirst";
 import { docsUrl } from "./help";
@@ -115,14 +116,7 @@ export function FirstStart({ state, onSettings }: { state: AppState; onSettings:
             {roots.map((r) => (
               <li key={r}>
                 <span title={r}>{r}</span>
-                <button
-                  className="icon"
-                  title="Remove this folder from the list"
-                  aria-label={`Remove ${r}`}
-                  onClick={() => setRoots((rs) => rs.filter((x) => x !== r))}
-                >
-                  ×
-                </button>
+                <RemoveButton what={r} title="Remove this folder from the list" onClick={() => setRoots((rs) => rs.filter((x) => x !== r))} />
               </li>
             ))}
           </ul>

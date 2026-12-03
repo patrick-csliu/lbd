@@ -1,4 +1,5 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { CloseButton } from "./ui/buttons";
 import { createPortal } from "react-dom";
 
 import { giveFocusBack, useOverlayRoot } from "./overlay";
@@ -118,9 +119,7 @@ function ToastItem({ toast: t, onGone }: { toast: Toast; onGone: (id: number) =>
           {t.action.label}
         </button>
       )}
-      <button className="toast-close" aria-label="Close" title="Close" onClick={() => onGone(t.id)}>
-        ×
-      </button>
+      <CloseButton what="this message" onClick={() => onGone(t.id)} />
     </div>
   );
 }

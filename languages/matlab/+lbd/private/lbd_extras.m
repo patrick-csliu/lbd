@@ -29,7 +29,7 @@ end
 
 function ex = readExtras(fid, base, copyObjects)
 ex = struct('Attrs', struct('Where', {}, 'Name', {}, 'Value', {}, 'Nd', {}), 'Objects', strings(1, 0), 'Store', []);
-ex.Attrs = unknownAttrs(fid, "/", ["lbd_format" "lbd_version" "title" "description" "created" "writer" ...
+ex.Attrs = unknownAttrs(fid, "/", ["lbd_format" "lbd_version" "title" "description" "created" "writer" "edited" ...
     "id" "parent_id"], ex.Attrs, base);
 known = ["axes" "values" "meta" "plot" "labels" "measured"];
 for name = lbd_link_names(fid)

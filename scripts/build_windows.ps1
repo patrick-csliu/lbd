@@ -27,7 +27,7 @@ function Step([string]$Name) { Write-Host "==> $Name" -ForegroundColor Cyan }
 function Check([string]$What) { if ($LASTEXITCODE -ne 0) { throw "$What failed (exit code $LASTEXITCODE)" } }
 
 Step "Checking versions"
-$Version = (& uv run --quiet python scripts/check_versions.py).Trim()
+$Version = (& uv run --quiet python scripts/check_versions.py --shown).Trim()   # 1.2.0, or 1.2.0-dev+abc1234: the setup file, Windows' installed apps
 Check "version check"
 Write-Host "    version $Version"
 & uv run --quiet python scripts/stamp_build.py   # the commit, for a development build

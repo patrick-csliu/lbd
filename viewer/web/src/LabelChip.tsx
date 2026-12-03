@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
 import { labelParts, labelPath, shortLabel } from "./labelText";
+import { RemoveButton } from "./ui/buttons";
 
 /** One label as a pill: its groups muted and "›" between levels, on one line (a long label is
- * shortened in the middle; the whole label is in the tooltip), and its × inside the pill.
+ * shortened in the middle; the whole label is in the tooltip), and its × (RemoveButton) inside the pill.
  * `prefix`: a word in front ("tag"); `extra`: e.g. "(2 of 3)". */
 export function LabelChip({
   label,
@@ -37,11 +38,7 @@ export function LabelChip({
         <span className="chip-name">{name}</span>
         {extra && <span className="chip-extra"> {extra}</span>}
       </span>
-      {onRemove && (
-        <button className="chip-x" aria-label={removeLabel ?? `Remove ${label}`} title={removeLabel ?? `Remove ${label}`} onClick={onRemove}>
-          ×
-        </button>
-      )}
+      {onRemove && <RemoveButton what={label} label={removeLabel} className="chip-x" onClick={onRemove} />}
     </span>
   );
 }
@@ -51,9 +48,7 @@ export function Chip({ children, onRemove, removeLabel }: { children: ReactNode;
   return (
     <span className="chip label-chip">
       <span className="chip-text">{children}</span>
-      <button className="chip-x" aria-label={removeLabel} title={removeLabel} onClick={onRemove}>
-        ×
-      </button>
+      <RemoveButton what={removeLabel} label={removeLabel} className="chip-x" onClick={onRemove} />
     </span>
   );
 }

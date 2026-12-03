@@ -148,7 +148,7 @@ end
                     LBD.write_str_attr(f, "writer", "matlab lbd 2.1.0")
                 end
                 r = LBD.load(recover(p * ".writing"; keep=keep))
-                me = "julia LBD $(LBD.version().package)"
+                me = "julia lbd $(LBD.version().package)"
                 @test r.writer == "matlab lbd 2.1.0"
                 @test h5open(f -> read_attribute(f, "recovered_by"), r.path) == me
                 r.title = "edited"                                  # saved again later: written by this program
@@ -384,6 +384,8 @@ end
                      ("edit", "edit.opened", "0", "0", true),
                      ("edit", "edit.changed", "0", "0", true),
                      ("edit_open", "edit.changed", "0", "0", true),
+                     ("edit_data", "edit.opened", "0", "0", true),
+                     ("edit_data", "edit.noted", "0", "0", true),       # plan 31: noted, the data not yet written
                      ("recover", "recover.copied", "0", "0", true),
                      ("recover", "recover.saved", "0", "0", true),
                      ("repair", "repair.copied", "0", "0", true),
@@ -396,7 +398,7 @@ end
                     add_axis!(d, "x", [1.0, 2, 3])
                     add_value!(d, "y", [1.5, 2.5, 3.5], "x")
                     LBD.save(p, d)
-                elseif kind in ("edit", "edit_open")
+                elseif kind in ("edit", "edit_open", "edit_data")
                     writer_file(p)
                 elseif kind == "recover"
                     w = LBD.Writer(p; flush_every=60)

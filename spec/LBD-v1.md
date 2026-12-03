@@ -23,7 +23,7 @@ Reference of each language (for example [MATLAB](../docs/reference/matlab.md)).
 
 ```
 /                       (root group)
-├── attrs               lbd_format, lbd_version, title, description, created, writer [, id, parent_id]
+├── attrs               lbd_format, lbd_version, title, description, created, writer [, id, parent_id, recovered_by, edited]
 ├── axes/               (group)  one 1-D dataset per fixed axis, one group per axis group
 │   ├── <axis name>     attrs: unit, label [, elements]
 │   └── <group name>/   (group, since 2.0)  attrs: order
@@ -47,10 +47,11 @@ Reference of each language (for example [MATLAB](../docs/reference/matlab.md)).
 | `title` | string | must (may be `""`) | Short human-readable title. |
 | `description` | string | must (may be `""`) | Free text. |
 | `created` | string, ISO-8601 with UTC offset | must | When the data was created (measured), e.g. `2026-10-13T16:09:00+08:00`. Given by the user when known; otherwise writers fill in the time of the first save. A writer saving a dataset that already has a `created` (set by the user, or read from a file) writes it unchanged. A reader that finds a `created` that isn't such a text reads it as the text it is, with a warning, and a writer saving the dataset again writes that text unchanged (a `created` given by the user must be a date and time). |
-| `writer` | string | must | Writer and its version, e.g. `"python lbd 1.0.0"`, `"matlab lbd 1.0.0"`, `"julia LBD 1.0.0"`. |
+| `writer` | string | must | Writer and its version, e.g. `"python lbd 1.0.0"`, `"matlab lbd 1.0.0"`, `"julia lbd 1.0.0"` (`<language> lbd <version>`; files written by Julia before LBD 3.1.1 say `"julia LBD …"`). |
 | `id` | string, a UUID version 7 (RFC 9562), lower case, e.g. `0192d4e2-7b3a-7c1e-9f2a-1c2b3d4e5f60` | should (since 1.1) | The measurement's identity: lets programs recognise the same measurement in two places (a copy, a backup, a synced folder). Rules below. |
 | `parent_id` | string, a UUID | may (since 1.1) | The `id` of the file this one was made from. |
 | `recovered_by` | string | may | The program that made this file from a stopped measurement (a `.writing` file, §7: `recover`), e.g. `"python lbd 3.0.0"`. `writer` then still names the program that measured. Informational; a later save keeps it, as every attribute a writer doesn't know. |
+| `edited` | string, JSON | may | Each time a program changed this file's measured data on request (§7.1): a JSON list of `{"when": <ISO-8601 with UTC offset>, "by": <the program, as in `writer`>, "changed": ["values/<name>", "axes/<name>", …]}`, oldest first. Kept at most the first 10 and the last 40 entries, with `{"more": <n>}` between them for the n left out. Absent when the data was never changed. Informational, for any format version; a writer saving the dataset (to the same file or another) writes the list as it is then, and appends to it only when it changes measured data itself. |
 
 **`id` rules for writers.** The id is made from the current time in milliseconds and random
 bits from the operating system's secure source (never from a seeded generator), so writers on
@@ -180,14 +181,21 @@ own settings by matplotlib's names. Each carries its version as a JSON key:
 - a view (`spec`): `"lbd_view": 2`;
 - a style (`style`, `style_base`, and style files `.lbd.json`): `"lbd_style": 4`.
 
+**The names of a view.** A view of version 2 has these top-level names: `lbd_view`; LBD's data
+choices `kind`, `values`, `x`, `y`, `series`, `color`, `index`, `all`, `complex`, `right`,
+`select`; matplotlib's groups `axes`, `right_axes`, `mappable`, `kwargs`, `lines`, `calls`,
+`lbd`. Their meaning is LBD's (the "Plot settings" page).
+
 Writers:
 
 - **Every writer stamps the version** on a view or style it writes. A program that sets a view or
   a style without the key gets it added (Python always; MATLAB and Julia on a view or style the
   user sets). A view or style read from the file and written back unchanged keeps what it has.
 - **A new view replaces an older one whole**: none of the older view's keys are kept in it.
-- Between views of the new format, keys a writer doesn't know are kept as they are (another LBD
-  wrote them).
+- **A view a program sets has only the names above**: one with another top-level name is
+  refused when it is set, naming that name (and the closest name of the view, if one is close).
+- Between views of the new format, keys a writer doesn't know are kept as they are (a newer LBD
+  may have written them): a view read from the file and written back keeps them unchanged.
 
 Readers:
 
@@ -456,6 +464,20 @@ when complete.
   doesn't replace it. A program that saves a whole dataset back to the file it was read from,
   when that file changed since (its size, or its modification time and its content), saves to
   the next free name instead (`<name> (2).lbd`) and says why: both are kept.
+- **Measured data is changed only on request.** A writer changes a finished file's measured data
+  only when its caller asked for it explicitly (the `overwrite` option of the language modules):
+  when saving over an existing file, or when writing into a file opened to be changed. Measured
+  data is: the axes (their coordinates, units and `elements`, a group's `order` and `._parent`),
+  each value's `axes`, unit, type, `categories` and data point (`point_shape`,
+  `point_elements`), and every **measured** point of a value (§1.7: not `NaN`, and not `0` in its
+  mask). Not counted, so allowed without the request: filling points not measured yet, adding a
+  value, adding points to an axis after its old ones (the points already there, and their data,
+  unchanged; an axis's `elements` may gain names with them), and changing the title, description,
+  metadata (§1.4), display names (`label`), saved view (§1.5) and labels (§1.9). A writer
+  compares the file it would put in place with the existing one, as a reader sees both, and refuses with a message naming what would change and
+  the two ways out (a new name, or the request). When it changes measured data on request, it
+  appends an entry to `edited` (§1.1). Replacing a file with a new measurement (a Writer told to
+  replace one, §7) is not an edit and starts no `edited` list.
 - **Repairing a finished file.** HDF5 marks a file in the newer superblock formats (2 and 3) as
   open for writing while any program has it open to write (the mark of §7). A program stopped
   then leaves the mark on a finished `<name>.lbd`, and HDF5 refuses the file; the data is most

@@ -3,7 +3,8 @@ function lbd_plot_read(gid, d, base)
 % their raw JSON text is kept (d.PlotFromFile) so that writing loses nothing (lbd_plot_json).
 % A view or style of an older LBD (no "lbd_view" 2 / "lbd_style" 4, spec 1.5) is not read: its
 % text is kept (d.OlderTexts) and written back unchanged until a new one replaces it, and a
-% warning says so (lbd:olderView, lbd:olderStyle).
+% warning says so (lbd:olderView, lbd:olderStyle). A view with names this LBD doesn't know is read,
+% keeping them, and a warning names them (lbd:unknownView, lbd_view_names).
 % Attributes this LBD doesn't know are kept as they are (d.PlotExtras) and written back.
 d.StyleName = lbd_attr_or(gid, 'style_name', string.empty);
 if d.StyleName == "", d.StyleName = string.empty; end
@@ -16,6 +17,10 @@ for key = ["spec" "style" "style_base"]
         older.(key) = string(text);
         warnOlder(base, key, value, d.StyleName);
         value = [];
+    end
+    if key == "spec" && ~isempty(value)          % names this LBD doesn't know: kept, said
+        words = lbd_view_names("warning", base, text);
+        if words ~= "", warning('lbd:unknownView', '%s', words); end
     end
     if ~isempty(value)
         from.(key) = struct('Text', text, 'Read', value);

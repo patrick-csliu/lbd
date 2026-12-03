@@ -15,7 +15,7 @@ def test_show_points_in_explore_goes_to_the_figure(viewer, new_page):
     page = new_page("Explore")
     frames(page, lambda: row(page, "wave.lbd").dblclick())
     ctl = explore(page).get_by_role("complementary", name="Controls")
-    display = ctl.locator("details.controls-section").filter(has=page.locator("summary", has_text="Display"))
+    display = ctl.locator("details.fold-card").filter(has=page.locator("summary", has_text="Display"))
     points = display.get_by_label("Show points")
     expect(points).not_to_be_checked()                                # off by default
     frames(page, lambda: points.click())                              # shown checked once the server has it

@@ -31,7 +31,7 @@ def test_a_matrix_drawn_as_curves_lists_its_entries(viewer, new_page):
     assert [c["label"] for c in answer["spec"]["drawn_curves"]] == ["I·I", "Q·Q"]
     expect(shown.locator("legend")).to_contain_text("2 of 4")
     expect(section(fig, "Curves").locator(".curve-row")).to_have_count(2)   # the Curves section: the two drawn
-    expect(fig.locator(".error-box")).to_have_count(0)
+    expect(fig.locator(".msg-problem")).to_have_count(0)
 
     page.get_by_role("group", name="View").get_by_role("button", name="Save view").click()
     page.wait_for_timeout(500)

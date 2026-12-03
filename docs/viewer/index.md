@@ -29,7 +29,8 @@ It has three workspaces, switched at the top left:
 6. **Tabs:** the files open in this page. ◧‹ at the top of the Files sidebar hides it;
    ◧› at the left of the tabs shows it again. Right-click a tab to close it or move it to
    another page.
-7. **File header:** the file's title and path, and **Show in folder**.
+7. **File header:** the file's title and path (its copy button copies it), **Open in Explore**,
+   📂 show in folder, **ⓘ** file info and **⋯** (the tab's menu). It looks the same in Explore.
 8. **Plot controls,** in folding sections: **Data**, **Axes**, **Curves**, **Annotations** and
    **Style**. See [Figure](plotting.md).
 9. **Figure toolbar:** zoom, the figure's printed size, and **Export** as PDF, SVG, PNG or JPG.
@@ -38,8 +39,8 @@ It has three workspaces, switched at the top left:
 11. *The View line:* what is shown and its look; **↶ / ↷** undo and redo; **Save view** stores
     the plot inside the `.lbd` file. See
     [Saving a view](saving-and-exporting.md#saving-a-view-into-the-file).
-12. **File contents:** the file's description, values, axes and metadata, in a panel of its own.
-    See [Figure → File contents](plotting.md#file-contents).
+12. *The inspector:* the file's description and details, values, axes, metadata and labels, in a
+    panel of its own. See [Figure → The inspector](plotting.md#the-inspector).
 
 In a window narrower than 700 px, the pages and **Help** are in the **⋯** menu, so the page never
 scrolls sideways.
@@ -113,7 +114,7 @@ On macOS, ⌘ takes the place of Ctrl.
 | | ? | the list of mouse actions and keys |
 | Figure | Ctrl+S | Save view |
 | | Ctrl+Z, Ctrl+Y | undo, redo (outside a text field) |
-| | Esc | cancels placing an annotation; closes File contents when the focus is in it |
+| | Esc | cancels placing an annotation; closes the inspector when the focus is in it |
 | JSON windows | Ctrl+Enter | Apply |
 | | Shift+Alt+F | Format |
 | | Ctrl+Space | suggestions |

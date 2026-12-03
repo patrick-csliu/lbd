@@ -5,6 +5,7 @@ import { useToast } from "./toast";
 import { useDiskVersion } from "./watch";
 import { fileEntries, renameRequest, trashRequest } from "./fileActions";
 import { NO_FILTERS } from "./libraryQuery";
+import { FilterBox } from "./ui/FilterBox";
 
 interface Props {
   roots: string[];
@@ -207,7 +208,7 @@ export default function FolderPanel(props: Props) {
     <div className="folders">
       {roots.length > 0 ? (
         <div className="filter-row">
-          <input className="filter" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Filter files in all folders…" aria-label="Filter files" />
+          <FilterBox className="filter" value={query} onChange={setQuery} placeholder="Find files in all folders…" label="Find files in all folders" />
           <button className="icon subtle" title="Fold all, read again, manage folders" aria-label="Folder tree menu" onClick={treeMenu}>
             ⋯
           </button>
